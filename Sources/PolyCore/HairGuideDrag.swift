@@ -63,8 +63,8 @@ public struct HairGuideDrag: Sendable {
         guard move.isFinite, simd_length(move) < 6 else { return nil }
         var next = layer, guide = layer.guides[handle.guide]
         for i in guide.indices {
-            let share = [1, 0.5, 0.16]
-            let far = abs(i - handle.point)
+            // What hangs below the point comes along further than what holds it, so that a tip does not bend back.
+            let share = i > handle.point ? [1, 0.85, 0.5, 0.2] : [1, 0.6, 0.25, 0.05], far = abs(i - handle.point)
             guard far < share.count, i > 0 || handle.point == 0 else { continue }
             guide[i] += move * share[far]
             // The root slides over the skin. Everything else stays clear of it.

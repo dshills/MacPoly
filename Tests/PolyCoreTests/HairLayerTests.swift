@@ -60,7 +60,7 @@ final class HairLayerTests: XCTestCase {
             let bent = try XCTUnwrap(held.bent(to: look(x + 0.3 * sign, -0.31))).guides[0], old = side.guides[0]
             // It goes outward on both sides by as much as the pointer, and does not jump to it.
             XCTAssertEqual(bent[2], old[2] + [0.3, -0.1, 0], accuracy: 1e-6)
-            XCTAssertEqual(bent[3], old[3] + [0.15, -0.05, 0], accuracy: 1e-6)
+            XCTAssertEqual(bent[3], old[3] + [0.255, -0.085, 0], accuracy: 1e-6)
             XCTAssertEqual(bent[0], old[0], accuracy: 1e-9)
         }
         // Pushed into the head, the lock lies on the skin.
