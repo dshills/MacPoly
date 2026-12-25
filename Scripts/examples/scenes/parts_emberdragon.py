@@ -70,26 +70,26 @@ def relax(m, rounds=400, limit=.35):
 def put(s, name, m, materials, at=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1), box_uv=0.0):
     """Like Scene.mesh, but keeps colors and picture places. box_uv lays pictures straight on, that many to a meter."""
     if isinstance(materials, str): materials = [materials]
-    root = list(range(len(m.points)))
+    root, own = list(range(len(m.points))), bool(getattr(m, "places", None))
     def find(i):
         while root[i] != i: root[i] = i = root[root[i]]
         return i
     for f in m.faces:
         for a, b in zip(f, f[1:] + f[:1]):
-            if a != b and length(sub(m.points[a], m.points[b])) < 2e-5: root[find(a)] = find(b)
+            if not own and a != b and length(sub(m.points[a], m.points[b])) < 2e-5: root[find(a)] = find(b)
     keep = []
     for f, slot, smooth in zip(m.faces, m.slots, m.smooth):
         f = tuple(find(i) for i in f)
         g = tuple(a for a, b in zip(f, f[-1:] + f[:-1]) if a != b)
         if len(g) < 3 or len(set(g)) < len(g): continue
-        keep += [(h, slot, smooth) for h in pieces(m.points, g)]
+        keep += [(h, slot, smooth) for h in ([g] if own else pieces(m.points, g))]
     order = {}
     for f, _, _ in keep:
         for i in f: order.setdefault(i, len(order))
     old = list(order)
     m.points, m.uv, m.colors = [m.points[i] for i in old], [m.uv[i] for i in old], [m.colors[i] for i in old]
     m.faces, m.slots, m.smooth = [tuple(order[i] for i in k[0]) for k in keep], [k[1] for k in keep], [k[2] for k in keep]
-    uvs = (x * box_uv for x in m.corner_uvs()) if box_uv else (x for f in m.faces for i in f for x in m.uv[i])
+    uvs = (x for f in m.places for q in f for x in q) if getattr(m, "places", None) else (x * box_uv for x in m.corner_uvs()) if box_uv else (x for f in m.faces for i in f for x in m.uv[i])
     ident = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{s.name}/{name}"))
     commands = [{"op": "mesh.add", "id": ident, "meshID": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{s.name}/{name}/mesh")), "name": name,
                  "positions": b64("d", (v for p in m.points for v in p)), "counts": b64("I", map(len, m.faces)),
@@ -974,7 +974,187 @@ def vein_picture(size=512, seed=4):
 
 
 # ---- The broken tower ------------------------------------------------------------
-STONES = [(.115, .108, .098), (.150, .136, .118), (.088, .086, .084), (.135, .115, .092)]
+STONES = [(.27, .25, .22), (.35, .315, .26), (.175, .175, .178), (.30, .245, .185), (.20, .172, .145)]
+CELL_W, CELL_H, ACROSS, DOWN = 224, 112, 4, 8         # the painted stone faces, four in a row
+KINDS = {"plain": range(0, 10), "cracked": range(10, 14), "streaked": range(14, 18), "mossy": range(18, 24), "scorched": range(24, 28), "scratched": range(28, 32)}
+
+
+def stone_paint(k):
+    """One rough-hewn stone face: rows of height, of linear color and of roughness. Row 0 is its upper edge."""
+    kind = next(n for n, r in KINDS.items() if k in r)
+    rng = random.Random(900 + k)
+    u = rng.uniform
+    chips = [(rng.choice((u(0, 2), 0, 2)), rng.choice((0, 1, u(0, 1))), u(.05, .17)) for _ in range(6)]
+    chips = [(x, y, r) for x, y, r in chips if min(x, 2 - x, y, 1 - y) < .1]
+    lichen = [(u(.1, 1.9), u(.08, .92), u(.03, .12), rng.random() < .35) for _ in range(rng.choice((1, 2, 3)) + (5 if kind == "mossy" else 0))]
+    crack = [(u(.4, 1.6), 0, u(-.5, .5))] + ([(u(.2, 1.8), 1, u(-.6, .6))] if rng.random() < .5 else [])
+    claws = [(u(.3, .8) + .20 * i, u(-.10, .04), u(.75, 1.05), u(.018, .030)) for i in range(4)]
+    slant, warm = u(.25, .75), u(-1, 1)
+    # Pits: ragged round holes, many small and a few large, often in groups.
+    holes = [[0.0] * CELL_W for _ in range(CELL_H)]
+    groups = [(u(0, 2), u(0, 1)) for _ in range(5)]
+    for _ in range(95):
+        g = rng.choice(groups)
+        px, py = (g[0] + rng.gauss(0, .16), g[1] + rng.gauss(0, .12)) if rng.random() < .6 else (u(0, 2), u(0, 1))
+        r, flat, lean, q = .008 + .034 * rng.random() ** 3.2, u(.5, 1), u(0, pi), u(0, 99)
+        ca, sa = cos(lean), sin(lean)
+        for j in range(max(0, int((py - 2 * r) * CELL_H)), min(CELL_H, int((py + 2 * r) * CELL_H) + 2)):
+            for i in range(max(0, int((px - 2 * r) * CELL_H)), min(CELL_W, int((px + 2 * r) * CELL_H) + 2)):
+                dx, dy = (i + .5) / CELL_H - px, (j + .5) / CELL_H - py
+                d = hypot(dx * ca + dy * sa, (dy * ca - dx * sa) / flat) / r
+                d += .38 * noise(q + dx / r * 1.3, dy / r * 1.3, 0, 7)
+                holes[j][i] = max(holes[j][i], smoothstep(1.15, .55, d) * min(1, .45 + r * 18))
+    heights, colors, roughs = [], [], []
+    for j in range(CELL_H):
+        hs, cs, rs = [], [], []
+        y = (j + .5) / CELL_H
+        for i in range(CELL_W):
+            x = (i + .5) / CELL_H
+            big = fbm(x * 1.7, y * 1.7, k * 3.1, 3, 200)
+            mid = fbm(x * 6.5, y * 6.5, k * 3.1, 3, 210)
+            gx, gy = x * .82 - y * .57, x * .57 + y * .82        # turned, so that the grid of the noise never shows
+            grain = noise(gx * 27 + mid, gy * 27, k, 220) * .6 + noise(gy * 51, gx * 51 + mid, k, 221) * .4
+            # The mason's blows leave flat facets with ridges between them.
+            a = x * 3.1 + y * 1.6 + .5 * big; b = y * 4.2 - x * .9 + .5 * mid
+            facet = noise(floor(a + .6 * noise(b * 1.3, k, 0, 5)) * 7.3, floor(b) * 3.7, k, 230)
+            edge = min(x, 2 - x, y, 1 - y) + .040 * mid + .030 * big
+            rim = smoothstep(-.01, .13, edge)
+            pit = holes[j][i]
+            h = .50 * rim + .20 * big + .11 * facet + .15 * mid + .045 * grain - .17 * pit
+            hollow = .75 * pit
+            for cx, cy, r in chips:
+                q = smoothstep(r * 1.15, r * .75, hypot(x - cx, y - cy) + .05 * mid)
+                h -= .22 * q; hollow = max(hollow, .15 * q)
+            if kind == "cracked" or k % 5 == 2:
+                for cx, end, lean in crack[:2 if kind == "cracked" else 1]:
+                    down = y if end == 0 else 1 - y
+                    q = clamp(1.4 - abs(x - cx - lean * down - .16 * fbm(down * 3.2, k, 0, 3, 250)) / (.017 * (1.15 - down * .8))) * smoothstep(1.0, .8, down)
+                    h -= .30 * q; hollow = max(hollow, q)
+            c = mix((.40, .395, .385), (.53, .49, .42), clamp(.5 + .5 * big + .25 * warm))
+            c = mul(c, 1 + .32 * facet * .5 + .24 * mid + .20 * grain)
+            rust = smoothstep(.12, .55, fbm(x * 2.3 + 9, y * 1.4, k * 2.7, 3, 260))
+            c = mix(c, (.40, .25, .135), .42 * rust)
+            rough = .84 + .06 * grain
+            run = smoothstep(.02, .5, noise(x * 11, y * .55, k, 270) + .35 * noise(x * 29, y * .8, k, 271))      # rain
+            run *= (.75 if kind == "streaked" else .26) * smoothstep(1.15, .1, y + .3 * mid)
+            c = mix(c, mul(c, .30), run); rough -= .20 * run
+            c = mul(c, lerp(.34, 1, smoothstep(0, .16, edge)) * (1 - .72 * clamp(hollow)))
+            c = mix(c, (.62, .58, .50), .30 * smoothstep(.10, .15, edge) * smoothstep(.27, .18, edge) * clamp(.4 + mid))    # worn edges
+            for lx, ly, r, gold in lichen:
+                q = hypot(x - lx, (y - ly)) + .055 * mid + .02 * grain
+                if q < r * 1.1:
+                    q = smoothstep(r, r * .82, q) * (.55 + .45 * smoothstep(.2 * r, .8 * r, q)) * clamp(.75 + grain)
+                    c = mix(c, (.52, .36, .085) if gold else (.47, .52, .40), .78 * q); h += .035 * q; rough = lerp(rough, .95, q)
+            if kind == "mossy":
+                q = smoothstep(.02, .32, .45 * mid + .75 * big + .38 * smoothstep(.5, 0, y) + .28 * smoothstep(.25, .0, edge) + .15 * hollow + .16 * grain - .17 + .06 * warm)
+                tuft = .5 + .32 * noise(gx * 33 + 2 * mid, gy * 33, k, 280) + .22 * noise(gy * 61, gx * 61, k, 281)
+                c = mix(c, mix((.030, .046, .016), (.125, .150, .045), tuft * clamp(.6 + .6 * mid)), .94 * q); h += q * (.09 + .08 * tuft); rough = lerp(rough, .97, q)
+            if kind in ("scorched", "scratched"):
+                q = smoothstep(-.25, .30, fbm(x * 1.5, y * 1.9, k * 5.3, 4, 290) + (.10 if kind == "scorched" else -.22))
+                c = mix(c, mul((.030, .026, .024), 1 + .5 * grain), .90 * q); rough = lerp(rough, .72, q)
+            if kind == "scratched":
+                for x0, y0, long, wide in claws:
+                    s = (y - y0) / long
+                    if 0 < s < 1:
+                        d = abs(x - x0 - slant * (y - y0) - .05 * sin(s * 3)) / (wide * sin(pi * s) ** .5 + .002)
+                        if d < 1.9:
+                            q = clamp(1.25 - d)
+                            h += .10 * clamp(1 - abs(d - 1.35) * 2.2) - .36 * q
+                            c = mix(c, (.60, .56, .49), .80 * q * (.7 + .3 * grain))
+            hs.append(h); cs.append(tuple(clamp(v, .008, .85) for v in c)); rs.append(clamp(rough, .45, 1))
+        heights.append(hs); colors.append(cs); roughs.append(rs)
+    return heights, colors, roughs
+
+
+def mortar_paint(size=256):
+    """Crumbling mortar with the small stones that fill a wall, for places where the face has fallen away."""
+    rng = random.Random(77)
+    seeds = [(rng.random() * 9, rng.random() * 9, rng.random(), rng.uniform(.75, 1.25)) for _ in range(74)]
+    heights, colors, roughs = [], [], []
+    for j in range(size):
+        hs, cs, rs = [], [], []
+        for i in range(size):
+            x, y = 9 * i / size, 9 * j / size
+            wx, wy = x + .22 * noise(x * 2, y * 2, 0, 5), y + .22 * noise(x * 2, y * 2, 0, 6)
+            near = sorted((hypot(wx - a, (wy - b) * 1.25) / e, k) for a, b, k, e in seeds)[:2]
+            gap = near[1][0] - near[0][0]
+            q = smoothstep(.10, .34, gap) * (1 if near[0][1] > .25 else 0)
+            mid, grain = fbm(x * 1.6, y * 1.6, 0, 4, 20), noise((x - .6 * y) * 9, (y + .6 * x) * 9, 0, 21)
+            pebble = smoothstep(.30, .55, noise(x * 5, y * 5, 0, 22)) * (1 - q)
+            hs.append(.55 * q * (1 - .35 * near[0][0]) + .22 * mid + .05 * grain + .12 * pebble)
+            c = mix(mul((.215, .195, .165), 1 + .45 * mid + .25 * grain), mul((.20, .185, .165), .55 + .8 * near[0][1]), q)
+            c = mix(c, (.045, .070, .022), .7 * smoothstep(.12, .45, fbm(x * .7, y * .7, 0, 4, 23)))
+            cs.append(mul(c, lerp(.42, 1, smoothstep(0, .16, abs(gap - .16) + (.1 if q < .01 else 0)))))
+            rs.append(.95)
+        heights.append(hs); colors.append(cs); roughs.append(rs)
+    return heights, colors, roughs
+
+
+def stone_rows(painted, across, strength):
+    """Joins painted cells to rows of bytes for three pictures: color, bumps (green points down the picture) and roughness."""
+    code = lambda x: int(255 * srgb((clamp(x),))[0] + .5)
+    color, bumps, shine = [], [], []
+    for first in range(0, len(painted), across):
+        line = painted[first:first + across]
+        high = len(line[0][0])
+        for j in range(high):
+            a, b, c = bytearray(), bytearray(), bytearray()
+            for h, tint, rough in line:
+                wide = len(h[0])
+                for i in range(wide):
+                    a += bytes(map(code, tint[j][i]))
+                    dx = h[j][min(i + 1, wide - 1)] - h[j][max(i - 1, 0)]; dy = h[min(j + 1, high - 1)][i] - h[max(j - 1, 0)][i]
+                    b += bytes(int(round(127.5 + 127.5 * v)) for v in unit((-dx * strength, -dy * strength, 1)))
+                    c += bytes((255, int(255 * rough[j][i]), 0))
+            color.append(bytes(a)); bumps.append(bytes(b)); shine.append(bytes(c))
+    return color, bumps, shine
+
+
+class Stones(Skin):
+    """Stones with six faces. Each face has its own painted picture, and its corners their own colors."""
+    def __init__(self):
+        super().__init__()
+        self.places = []
+
+    def stone(self, c, rng, tint=None, back=True):
+        """c: the lower four and the upper four corners."""
+        tint = tint or mul(STONES[rng.randrange(5)], rng.uniform(.66, 1.25))
+        ids = [self.point(p, tuple(clamp(a * b, 0, 1) for a, b in zip(tint, weather(p)))) for p in c]
+        middle = mul(tuple(map(sum, zip(*c))), 1 / 8)
+        for f in ((3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
+            if not back and f == (0, 1, 5, 4): continue
+            q = [c[i] for i in f]
+            wide, high = length(sub(q[1], q[0])), length(sub(q[3], q[0]))
+            k = pick(middle, rng, f == (4, 5, 6, 7))
+            part = clamp(wide / max(high, .01) / 2, .3, 1)
+            u0 = rng.choice((0, 1 - part)); m = .012
+            left, top = k % ACROSS, k // ACROSS
+            l, r, a, b = (left + lerp(m, 1 - m, u0)) / ACROSS, (left + lerp(m, 1 - m, u0 + part)) / ACROSS, (top + 2 * m) / DOWN, (top + 1 - 2 * m) / DOWN
+            self.face([ids[i] for i in f], 0)
+            self.places.append(((l, b), (r, b), (r, a), (l, a)))
+
+
+PAWS = [p[3] for p in FORE + HIND]
+
+
+def weather(p):
+    """What years, rain and a dragon do to the color of the wall at a place."""
+    x, y, z = p
+    wash = 1 + .26 * fbm(x * .8, y * .8, z * .8, 3, 61)
+    soot = max(exp(-((x - q[0]) ** 2 + (z - q[2]) ** 2 + .8 * (y - q[1]) ** 2) / .62) for q in PAWS) * clamp(.95 + .5 * noise(x * 3, y * 3, z * 3, 62))
+    damp = smoothstep(.4, -3.2, x) * clamp(.55 + .6 * fbm(x * .9, y * .9, z * .9, 3, 63)) + .45 * smoothstep(-1.0, -4.0, y)
+    c = mix((1, 1, 1), (.52, .66, .46), clamp(damp))
+    return mul(c, wash * (1 - .74 * clamp(soot)))
+
+
+def pick(p, rng, upper):
+    """The kind of painted face for a stone at p."""
+    near = min(length(sub(p, q)) for q in PAWS)
+    if near < 1.05 and rng.random() < .85: return rng.choice(KINDS["scratched" if rng.random() < .55 else "scorched"])
+    shade = smoothstep(1.2, -2.8, p[0])
+    if rng.random() < .08 + .62 * shade + (.12 if upper else 0): return rng.choice(KINDS["mossy"])
+    luck = rng.random()
+    return rng.choice(KINDS["scorched" if luck < .07 else "cracked" if luck < .27 else "streaked" if luck < .50 else "plain"])
 
 
 def wall_top(a):
@@ -994,42 +1174,68 @@ def ground(x, z):
     return 1.015 if r > 2.98 and -40 < a < 42 else .015
 
 
-def block(m, a0, a1, y0, y1, r0, r1, rng, shake=.012):
-    """One stone in a round wall: eight corners, each a little off. A bevel modifier rounds its edges."""
-    m.now = mul(STONES[rng.randrange(4)], rng.uniform(.75, 1.25))
-    gap = .011 / r1
+def block(m, a0, a1, y0, y1, r0, r1, rng, shake=.030):
+    """One stone in a round wall: eight corners, each a little off, some standing out and some worn back."""
+    gap, out = rng.uniform(.012, .024) / r1, rng.uniform(-.045, .035)
     c = []
-    for y in (y0 + .006, y1 - .006):
-        for a, r in ((a0 + gap, r0), (a1 - gap, r0), (a1 - gap, r1), (a0 + gap, r1)):
-            a += rng.uniform(-shake, shake) * .25 / r1; q = r + (rng.uniform(-shake, shake) * 1.3)
-            c.append(m.point((q * cos(a), y + rng.uniform(-shake, shake) * .30, q * sin(a))))
-    for f in ((3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)): m.face([c[i] for i in f], 0)
+    for y in (y0 + rng.uniform(.008, .020), y1 - rng.uniform(.008, .020)):
+        for a, r in ((a0 + gap, r0), (a1 - gap, r0), (a1 - gap, r1 + out), (a0 + gap, r1 + out)):
+            a += rng.uniform(-shake, shake) * .30 / r1; q = r + rng.uniform(-shake, shake) * .7
+            c.append((q * cos(a), y + rng.uniform(-shake, shake) * .30, q * sin(a)))
+    m.stone(c, rng, back=y1 > .01)
 
 
-def wall_ring(m, rng, y, course, n, keep=lambda deg: True, r0=TOWER - .5, r1=TOWER, first=0.0, last=tau):
-    shift = rng.uniform(.2, .8)
-    cuts = [first] + [first + (last - first) * (i + shift + rng.uniform(-.2, .2)) / n for i in range(n)] + [last]
-    if last - first > 6: cuts = cuts[1:-1] + [cuts[1] + tau]
-    for a0, a1 in zip(cuts, cuts[1:]):
-        if keep(((a0 + a1) / 2 * 180 / pi) % 360): block(m, a0, a1, y, y + course, r0, r1, rng, .02)
+def wall_ring(m, rng, y, course, n, keep=lambda deg: True, r0=TOWER - .5, r1=TOWER, first=0.0, last=tau, before=()):
+    """One course of stones of very different lengths. Returns its joints, so that the next course does not repeat them."""
+    best, room = None, -1
+    for _ in range(14):
+        wide = [rng.choice((rng.uniform(.5, .8), rng.uniform(.9, 1.2), rng.uniform(1.3, 1.75))) for _ in range(n)]
+        at, cuts = first + (rng.uniform(0, .2) if last - first > 6 else 0), []
+        for w in wide: cuts.append(at); at += w * (last - first) / sum(wide)
+        cuts.append(at)
+        inner = cuts[1:-1]
+        space = min((abs(a - b) for a in inner for b in before), default=1)
+        if space > room: best, room = cuts, space
+    for a0, a1 in zip(best, best[1:]):
+        if not keep(((a0 + a1) / 2 * 180 / pi) % 360): continue
+        if course > .42 and rng.random() < .22:       # two flat stones instead of a tall one
+            h = y + course * rng.uniform(.38, .62)
+            block(m, a0, a1, y, h, r0, r1, rng); block(m, a0, a1, h, y + course, r0, r1, rng)
+        else: block(m, a0, a1, y, y + course, r0, r1, rng)
+    return best[1:-1]
 
 
 def tower():
-    m, rng = Skin(), random.Random(31)
-    for row in range(5):                          # the top of the wall, with stones that have fallen out
-        lost = (.62, .34, .12, 0, 0)[row]
-        wall_ring(m, rng, -.40 * (row + 1), .40, 27, lambda deg: not (66 < deg < 128 and rng.random() < lost) and not (row == 0 and 60 < deg < 172 and rng.random() < .25))
-    for row in range(6):                          # the parapet
-        for r0, r1 in ((TOWER - .80, TOWER - .41), (TOWER - .40, TOWER + .03)):
-            wall_ring(m, rng, row * .334, .334, 24 if r1 < TOWER else 31, lambda deg: row * .334 + .1 <= wall_top(deg), r0, r1)
+    m, rng = Stones(), random.Random(31)
+    y, joints = 0, ()
+    for row, course in enumerate((.36, .48, .34, .50, .32)):      # the top of the wall, with stones that have fallen out
+        lost = (.62, .34, .14, .05, 0)[row]
+        y -= course
+        joints = wall_ring(m, rng, y, course, (27, 24, 28, 23, 27)[row], lambda deg: not (66 < deg < 128 and rng.random() < lost) and not (row == 0 and 60 < deg < 172 and rng.random() < .25), before=joints)
+    for r0, r1 in ((TOWER - .80, TOWER - .41), (TOWER - .40, TOWER + .03)):      # the parapet
+        joints = ()
+        for row in range(3): joints = wall_ring(m, rng, row * .334, .334, 17 if r1 < TOWER else (28, 24, 30)[row], lambda deg: row * .334 + .1 <= wall_top(deg), r0, r1, before=joints)
+    # Its teeth, each laid to its own width. Some have lost a stone at the top.
+    teeth = [(-160 + 180 / pi * .02, -135, 1)] + [(-135 + 32 * k, -119 + 32 * k, 3) for k in range(3)]
+    for a0, a1, high in teeth:
+        a0, a1 = a0 * pi / 180, a1 * pi / 180
+        for row in range(3, 3 + high):
+            for r0, r1 in ((TOWER - .80, TOWER - .41), (TOWER - .40, TOWER + .03)):
+                cut = lerp(a0, a1, rng.choice((.36, .5, .64)))
+                parts_ = [(a0, cut), (cut, a1)] if high == 3 and rng.random() < .75 else [(a0, a1)] if high == 3 else [(a0, cut), (cut, a1)]
+                for k, (b0, b1) in enumerate(parts_):
+                    if row == 5 and len(parts_) == 2 and k == int(a0 * 10) % 2 and rng.random() < .7: continue
+                    block(m, b0, b1, row * .334, row * .334 + .334, r0, r1, rng)
     x = -3.6                                       # flagstones
     while x < 3.5:
         w, z = rng.uniform(.6, .95), -3.7 + rng.uniform(0, .4)
         while z < 3.7:
             d = rng.uniform(.75, 1.35)
             if hypot(x + w / 2, z + d / 2) < TOWER - .42 and not (z > 2.3 and rng.random() < .3):
-                m.now = mul(STONES[rng.randrange(4)], rng.uniform(.7, 1.1))
-                m.join(box(w - .02, .12, d - .02), (x + w / 2, -.11 + rng.uniform(-.012, .012), z + d / 2), (rng.uniform(-.8, .8), 0, rng.uniform(-.8, .8)))
+                lift = [rng.uniform(-.016, .012) for _ in range(4)]
+                flat = ((x + .014, z + .014), (x + .014, z + d - .014), (x + w - .014, z + d - .014), (x + w - .014, z + .014))
+                flat = [(a * k, b * k) for a, b in flat for k in (min(1, (TOWER - .30) / hypot(a, b)),)]
+                m.stone([(a, -.13, b) for a, b in flat] + [(a, .006 + e, b) for (a, b), e in zip(flat, lift)], rng)
             z += d
         x += w
     return m
@@ -1037,26 +1243,47 @@ def tower():
 
 def wall_piece(seed):
     """An eighth of the wall, three courses high, for the rest of the tower."""
-    m, rng = Skin(), random.Random(seed)
-    for row in range(3): wall_ring(m, rng, row * .4, .4, 3, first=0, last=tau / 8)
+    m, rng = Stones(), random.Random(seed)
+    y, joints = 0, ()
+    for course in (.34, .50, .36): joints = wall_ring(m, rng, y, course, 3, first=0, last=tau / 8, before=joints); y += course
     return m
 
 
 def tower_heart():
-    m = Skin(); m.now = (.050, .046, .042)
-    m.join(lathe([(TOWER - .09, -8.5), (TOWER - .09, -1.25), (TOWER - .42, -1.15), (TOWER - .45, -.10), (0, -.10)], 36))
+    """The filling of the wall: rubble and mortar, set back behind the stones."""
+    m = Skin(); m.now = (.8, .8, .8)
+    profile = [(TOWER - .06, -8.5), (TOWER - .06, -2.0), (TOWER - .10, -1.30), (TOWER - .32, -.95), (TOWER - .46, -.12), (0, -.12)]
+    n, rows, far = 24, [], 0
+    for k, (r, y) in enumerate(profile):
+        if k: far += hypot(r - profile[k - 1][0], y - profile[k - 1][1])
+        rows.append([m.point((r * cos(tau * i / n), y, -r * sin(tau * i / n)), None, (i * 18 / n, -far * .72)) for i in range(n + 1)])
+    for a, b in zip(rows, rows[1:]):
+        for i in range(n):
+            q = (a[i], a[i + 1], b[i + 1], b[i])
+            m.face(q if b is not rows[-1] else q[:3], 0, True)
+    for k in range(40):                             # inside the parapet
+        a0, a1 = k * tau / 40, (k + 1) * tau / 40
+        top = min(wall_top(a0 * 180 / pi + 1), wall_top(a1 * 180 / pi - 1)) - .07
+        if top > 1.5: top = 1.76
+        if top < .1: continue
+        r0, r1 = TOWER - .74, TOWER - .05
+        c = [m.point((r * cos(a), y, r * sin(a)), None, (a * 2.6 + (.5 if r == r0 else 0), -y * .72 + (.4 if r == r0 else 0))) for y in (-.10, top) for a, r in ((a0, r0), (a1, r0), (a1, r1), (a0, r1))]
+        for f in ((3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)): m.face([c[i] for i in f], 0)
     return m
 
 
 def rubble(where, seed=5):
     """Fallen stones. where lists (x, y, z, size)."""
-    m, rng = Skin(), random.Random(seed)
+    m, rng = Stones(), random.Random(seed)
     for x, y, z, k in where:
-        m.now = mul(STONES[rng.randrange(4)], rng.uniform(.75, 1.3))
-        b = box(k * rng.uniform(.9, 1.5), k * rng.uniform(.6, .9), k * rng.uniform(.8, 1.1))
-        q = rng.random() * 50
-        b.bend(lambda x, y, z: (x + k * .10 * noise(x * 3 / k + q, y * 3 / k, z * 3 / k), y + k * .08 * noise(x * 3 / k, y * 3 / k + q, z * 3 / k), z + k * .10 * noise(x * 3 / k, y * 3 / k, z * 3 / k + q)))
-        m.join(b, (x, y, z), (rng.uniform(-14, 14), rng.uniform(0, 360), rng.uniform(-14, 14)))
+        w, h, d = k * rng.uniform(.9, 1.5), k * rng.uniform(.55, .9), k * rng.uniform(.8, 1.1)
+        turn = (rng.uniform(-14, 14), rng.uniform(0, 360), rng.uniform(-14, 14))
+        c = []
+        for b in (0, h):
+            for sx, sz in ((-1, -1), (-1, 1), (1, 1), (1, -1)):
+                p = tuple(v + k * rng.uniform(-.13, .13) for v in (sx * w / 2, b, sz * d / 2))
+                c.append(add(rotate(p, turn), (x, y, z)))
+        m.stone(c, rng)
     return m
 
 
@@ -1141,7 +1368,7 @@ def range_(radius, height, base, seed, deep=.55, na=112, nr=7, color=(.03, .05, 
     """One chain of mountains around the valley, seen from its middle."""
     m = Skin()
     rows = []
-    for j in range(nr + 1):
+    for j in range(nr):                             # the far foot is never seen
         t = j / nr
         r = radius * (1 + deep * (t - .6))
         crest = (t / .75 if t < .75 else .3)
@@ -1252,17 +1479,18 @@ def flame_strip(k):
             wide = .95 * (u + .015) ** .42 * (1 - u) ** .5 * 1.25
             middle = .22 * sin(u * 5 + k * 2) * u
             d = 1 - abs(v - middle) / max(wide, .02)
-            f = d + n * (.18 + .75 * u) - .10 - .42 * smoothstep(.55, 1, u)
+            wisp = fbm(fx * 2.6 + 1.5 * wx, fy * 5.2 + 1.3 * wy, 0, 3, 150 + k)
+            f = d + n * (.18 + .75 * u) + wisp * (.10 + .42 * u) - .10 - .42 * smoothstep(.55, 1, u)
             if k == 4:
                 a = smoothstep(0, 1.0, f) * rim * .62
                 lit = .5 + .5 * n
                 line += bytes((code(.030 + .05 * lit), code(.018 + .02 * lit), code(.014 + .010 * lit), int(255 * a)))
                 continue
             strands = 1 - abs(fbm(fx * 1.5 + 1.6 * wx, fy * 3.4 + 1.2 * wy, 0, 4, 120 + k)) * 2.4
-            heat = (.10 + .62 * smoothstep(.05, 1.0, f) + .34 * strands * smoothstep(.02, .35, f)) * (1.30, .97, .88, .58)[k] * (1 - .42 * u)
+            heat = (.10 + .62 * smoothstep(.05, 1.0, f) + .19 * strands * smoothstep(.02, .35, f) + .16 * wisp) * (1.30, .97, .88, .58)[k] * (1 - .42 * u) + (.55, .20, .16, 0)[k] * (1 - u) ** 4 * smoothstep(.1, .8, d)
             holes = smoothstep(-.35, .15, strands + .8 * d)
-            a = smoothstep(.03, .19, f) * lerp(1, holes, .75 if k else .2) * rim * (1, .94, .94, .86)[k]
-            line += bytes([code(c) for c in fire_ramp(clamp(heat))] + [int(255 * a)])
+            a = smoothstep(-.02, (.42, .50, .54, .66)[k], f) * lerp(1, holes, .85 if k else .2) * rim * (1, .94, .92, .84)[k]
+            line += bytes([code(c) & 252 for c in fire_ramp(clamp(heat))] + [int(255 * a)]) if a > .004 else bytes((120, 8, 0, 0))
         rows.append(bytes(line))
     return rows
 
@@ -1281,7 +1509,7 @@ def outlines(picture, steps=28):
     for k in range(STRIPS):
         rows, reach = picture[k * high:(k + 1) * high], []
         for i in range(steps):
-            inked = [j for j in range(high) if max(rows[j][int(i * FLAME_W / steps) * 4 + 3:int((i + 1) * FLAME_W / steps) * 4:4]) > 5]
+            inked = [j for j in range(high) if max(rows[j][int(i * FLAME_W / steps) * 4 + 3:int((i + 1) * FLAME_W / steps) * 4:4]) > 9]
             reach.append((2 * inked[0] / high - 1 - .02, 2 * (inked[-1] + 1) / high - 1 + .02) if inked else (-.02, .02))
         out.append(reach)
     return out
@@ -1311,7 +1539,7 @@ def tongue(m, shape, rng, kind, t0, reach, q, angle, spin, peel=0.0, fat=1.0, st
         for j in range(2): m.face((a[j], a[j + 1], b[j + 1], b[j]), 0, True)
 
 
-def fire_layers(picture, project, seed=3, most=6, cell=.004):
+def fire_layers(picture, project, seed=2, most=7, cell=.004):
     """The jet as sheets of painted flame, from the back to the front. `project` takes a point of the jet to the picture of the
     camera. A realistic picture follows a line of sight through no more than eight sheets, so a tongue joins only where
     fewer than `most` lie on every line through it."""
@@ -1335,10 +1563,10 @@ def fire_layers(picture, project, seed=3, most=6, cell=.004):
     for k in range(60): add_("Fire Middle", 1 + k % 2, u(.02, .66), u(.34, .52), u(.2, .7), 2.4 * k, u(-1.6, 1.6), u(-.1, .3), u(.48, .78), room=2)
     for k in range(60):                             # along the rims, so that the core stays in sight
         up = k % 3 != 2
-        add_("Fire Front", 1 + k % 3 if up else 3, u(.24, .70), u(.18, .34), u(.72, 1.0), (pi / 2 if up else -pi / 2) + u(-.6, .6), u(-.7, .7), u(.2, .9) if up else u(-.3, .1), u(.26, .46), room=1)
+        add_("Fire Front", 1 + k % 3 if up else 3, u(.24, .70), u(.18, .34), u(.72, 1.0), (pi / 2 if up else -pi / 2) + u(-.6, .6), u(-.7, .7), u(.2, .9) if up else u(-.3, .1), u(.26, .46), room=1, steps=10)
     n = 0
     for k in range(40):
-        if n < 10: n += add_("Fire Front", 1 + k % 3, .27 + .067 * (k % 10), u(.13, .24), u(.8, 1.1), pi / 2 + u(-.6, .6), u(-.5, .5), u(.7, 1.7), u(.20, .36), steps=10)
+        if n < 10: n += add_("Fire Front", 1 + k % 3, .27 + .067 * (k % 10), u(.13, .24), u(.8, 1.1), pi / 2 + u(-.6, .6), u(-.5, .5), u(.7, 1.7), u(.20, .36), steps=8)
     for k in range(80): add_("Fire Back", 3 if k % 4 else 2, u(.05, .62), u(.32, .55), u(.65, 1.0), 2.4 * k, u(-1.3, 1.3), u(-.1, .6), u(.55, .85))
     n = 0
     for k in range(40):

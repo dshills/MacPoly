@@ -77,6 +77,10 @@ def make_banner(): return [bytes(_TONE[int(clamp(c) * 4095)] for x in range(224)
 def make_flames(k): return flame_strip(k)
 
 
+def make_stones(k): return stone_paint(k)
+def make_mortar(): return mortar_paint()
+
+
 def slow():
     """Runs the slow jobs on several cores. EMBER_KEEP names a folder that keeps results between builds while working."""
     jobs = [(job, ()) for job in (make_hide, make_scutes, make_belly, make_spines, make_tiles, make_head, make_veins, make_banner)]
@@ -84,23 +88,28 @@ def slow():
     jobs += [(make_sky, ((k * 80, k * 80 + 80),)) for k in range(SKY_H // 80)]
     skies = len(jobs)
     jobs += [(make_flames, (k,)) for k in range(STRIPS)]
+    blazes = len(jobs)
+    jobs += [(make_stones, (k,)) for k in range(ACROSS * DOWN)] + [(make_mortar, ())]
     keep = os.environ.get("EMBER_KEEP")
     text = inspect.getsource(parts)
     out, waiting = {}, []
     for i, (job, args) in enumerate(jobs):
         # The sky depends only on the end of the parts file, the dragon only on its start.
         at, blaze = text.index("SUN_WAY = 0.0"), text.index("# ---- Fire breath")
-        source = text[at:] + f"{VIEW} {SUN} {SKY_W}" if job is make_sky else inspect.getsource(flame_strip) + inspect.getsource(fire_ramp) if job is make_flames else text[text.index("# ---- The broken tower"):blaze] if job is make_banner else text[:text.index("# ---- The broken tower")]
+        source = text[at:] + f"{VIEW} {SUN} {SKY_W}" if job is make_sky else inspect.getsource(flame_strip) + inspect.getsource(fire_ramp) if job is make_flames else text[text.index("# ---- The broken tower"):blaze] if job is make_banner else inspect.getsource(stone_paint) if job is make_stones else inspect.getsource(mortar_paint) if job is make_mortar else text[:text.index("# ---- The broken tower")]
         key = hashlib.sha256((source + inspect.getsource(job) + repr(args)).encode()).hexdigest()[:20]
         path = Path(keep) / f"{job.__name__}-{key}.pickle" if keep else None
         if path and path.exists(): out[i] = pickle.loads(path.read_bytes())
         else: waiting.append((i, job, args, path))
     if waiting:
-        with ProcessPoolExecutor(6, mp_context=get_context("fork")) as pool:
+        with ProcessPoolExecutor(int(os.environ.get("EMBER_WORKERS", 6)), mp_context=get_context("fork")) as pool:
             for (i, job, args, path), done in [(w, pool.submit(w[1], *w[2])) for w in waiting]:
                 out[i] = done.result()
                 if path: path.parent.mkdir(exist_ok=True, parents=True); path.write_bytes(pickle.dumps(out[i]))
-    return [out[i] for i in range(first)], [row for i in range(first, skies) for row in out[i]], [row for i in range(skies, len(jobs)) for row in out[i]]
+    return [out[i] for i in range(first)], [row for i in range(first, skies) for row in out[i]], [row for i in range(skies, blazes) for row in out[i]], [out[i] for i in range(blazes, len(jobs))]
+
+
+JPEG = {"Evening Sky": 90, "Wing Glow": 88, "Wing Gloss": 80, "Banner": 88, "Scale Color": 90, "Wing Veins": 86, "Old Stone": 74, "Old Stone Relief": 62, "Old Stone Shine": 60, "Old Mortar": 72, "Old Mortar Relief": 72}      # pictures that are saved small
 
 
 def start(s, temp, pictures):
@@ -109,6 +118,10 @@ def start(s, temp, pictures):
     for name, (width, height, rows) in pictures.items():
         path = temp / f"{name}.png"
         png(path, width, height, rows)
+        if name in JPEG:
+            small = path.with_suffix(".jpg")
+            subprocess.run(["/usr/bin/sips", "-s", "format", "jpeg", "-s", "formatOptions", str(JPEG[name]), str(path), "--out", str(small)], check=True, capture_output=True)
+            path = small
         calls.append(("image_add", {"name": name, "path": str(path)}))
     package = s._temp / "pictures.macpoly"
     requests = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26", "clientInfo": {"name": "MacPolyExamples", "version": "3.0"}}}]
@@ -144,8 +157,8 @@ def materials(s):
     m("Dragon Eye", (1, 1, 1), .10, emissive=[1.5, .52, .06], clearcoat=1, clearcoatRoughness=.02)
     m("Slit Pupil", (.002, .002, .002), .1, clearcoat=1, clearcoatRoughness=.02)
     m("Wing Skin", (1, 1, 1), 1, doubleSided=True, emissive=[.34, .34, .34])
-    m("Tower Stone", (1, 1, 1), .86)
-    m("Mortar", (.050, .046, .042), .95)
+    m("Tower Stone", (1, 1, 1), 1)
+    m("Mortar", (1, 1, 1), .95)
     m("Banner Cloth", (1, 1, 1), .82, doubleSided=True, emissive=[.34, .24, .20])
     m("Old Wood", (.075, .046, .028), .75)
     m("Black Iron", (.022, .021, .022), .45, .85)
@@ -165,6 +178,8 @@ def materials(s):
         texture("Evening Sky", "emissive", "Evening Sky", "clampToEdge"), texture("Wing Skin", "baseColor", "Wing Veins", "clampToEdge"),
         texture("Wing Skin", "metallicRoughness", "Wing Gloss", "clampToEdge"), texture("Banner Cloth", "baseColor", "Banner", "clampToEdge"),
         texture("Wing Skin", "emissive", "Wing Glow", "clampToEdge"), texture("Banner Cloth", "emissive", "Banner", "clampToEdge"),
+        texture("Tower Stone", "baseColor", "Old Stone", "clampToEdge"), texture("Tower Stone", "normal", "Old Stone Relief", "clampToEdge"), texture("Tower Stone", "metallicRoughness", "Old Stone Shine", "clampToEdge"),
+        texture("Mortar", "baseColor", "Old Mortar", "mirroredRepeat"), texture("Mortar", "normal", "Old Mortar Relief", "mirroredRepeat"),
         texture("Dragon Hide", "baseColor", "Scale Color"), texture("Dragon Hide", "normal", "Scale Bumps"), texture("Horn", "normal", "Horn Rings")])
 
 
@@ -204,9 +219,11 @@ def dragon(s, made, pictures):
 
 
 def ruin(s):
-    def worn(name): s.modifier(name, "bevel", width=.026, segments=2)
+    def worn(name, width=.030):
+        s.modifier(name, "bevel", width=width, segments=2)
+        s.modifier(name, "displace", strength=.030, noiseScale=5.5, octaves=3)
     put(s, "Broken Tower", tower(), "Tower Stone"); worn("Broken Tower")
-    s.mesh("Tower Heart", tower_heart(), "Mortar")
+    put(s, "Tower Heart", tower_heart(), "Mortar")
     # The rest of the wall shares two pieces.
     for k in (0, 1): put(s, f"Wall {k + 1}", wall_piece(k + 3), "Tower Stone", (0, -3.2, 0), (0, 180 * k, 0)); worn(f"Wall {k + 1}")
     n = 2
@@ -218,6 +235,9 @@ def ruin(s):
     rng = random.Random(8)
     fallen = [(rng.uniform(-1.9, 1.4), .02, rng.uniform(2.1, 3.0), rng.uniform(.14, .42)) for _ in range(16)] + [(-2.6, 0, 1.9, .55), (-3.0, 0, .9, .4), (.2, 0, 2.75, .5), (1.9, 0, 2.55, .46), (2.2, .0, 2.0, .3)]
     put(s, "Fallen Stones", rubble(fallen), "Tower Stone"); worn("Fallen Stones")
+    small = [(rng.uniform(-3, 2.2), .01, rng.uniform(1.9, 3.3), rng.uniform(.05, .13)) for _ in range(30)]
+    small = [q for q in small if hypot(q[0], q[2]) < 3.25]
+    put(s, "Loose Rubble", rubble(small, 9), "Tower Stone"); s.modifier("Loose Rubble", "bevel", width=.006, segments=1)
     # A pole leans out over the valley with what is left of the banner.
     a, b = (2.95, .12, 1.95), (5.45, 1.55, 3.0)
     s.mesh("Banner Pole", tube(curve([a, mix(a, b, .5), b], 5), [.055 - .004 * i for i in range(6)], 8), "Old Wood")
@@ -329,9 +349,14 @@ def flicker(s):
 
 def build(s):
     temp = Path(tempfile.mkdtemp(prefix="macpoly-ember-"))
-    made, sky, flames = slow()
+    made, sky, flames, stones = slow()
     height, color, bumps = made[4]
-    pictures = start(s, temp, {"Evening Sky": (SKY_W, SKY_H, sky), "Wing Veins": (512, 512, made[6][0]), "Wing Gloss": (256, 256, made[6][1]), "Wing Glow": (256, 256, made[6][2]), "Banner": (224, 448, made[7]), "Horn Rings": (128, 128, horn_bumps()),
+    faces, faces_relief, faces_shine = stone_rows(stones[:-1], ACROSS, 4.4)
+    filling, filling_relief, _ = stone_rows(stones[-1:], 1, 3.0)
+    wide, high = CELL_W * ACROSS, CELL_H * DOWN
+    pictures = start(s, temp, {"Old Stone": (wide, high, faces), "Old Stone Relief": (wide, high, faces_relief), "Old Stone Shine": (wide, high, faces_shine),
+                               "Old Mortar": (256, 256, filling), "Old Mortar Relief": (256, 256, filling_relief),
+                               "Evening Sky": (SKY_W, SKY_H, sky), "Wing Veins": (512, 512, made[6][0]), "Wing Gloss": (256, 256, made[6][1]), "Wing Glow": (256, 256, made[6][2]), "Banner": (224, 448, made[7]), "Horn Rings": (128, 128, horn_bumps()),
                                "Scale Height": (384, 384, height), "Scale Color": (384, 384, color), "Scale Bumps": (384, 384, bumps)})
     materials(s)
     dragon(s, made, pictures)
