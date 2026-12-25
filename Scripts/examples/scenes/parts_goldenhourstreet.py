@@ -295,6 +295,16 @@ def wall(w, h, openings, colour, seed=1, depth=7.0, reveal=.24, step=1.1, gable=
     return m
 
 
+def corner_stones(h, foot=0.0):
+    """Long and short stones up the corner of a house. The corner is at X = 0, the house lies toward +X and its wall is at Z = 0."""
+    m, y, k = Tinted(), foot, 0
+    while y < h - .2:
+        wide = .44 if k % 2 else .29
+        m.join(box(wide, .385, .12, .014, 1), (wide / 2 - .03, y, .025), slot=0)
+        y, k = y + .40, k + 1
+    return m
+
+
 def plaster_uv(w, seed):
     """Places the ten-metre plaster picture so that its damp foot meets the ground. Each house gets another part of it."""
     slide, turn = (10 - w) / 10 * ((seed * .37) % 1), seed % 2

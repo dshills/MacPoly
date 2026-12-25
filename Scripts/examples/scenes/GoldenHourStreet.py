@@ -190,6 +190,7 @@ def street(s):
             at, rot, name = (e * 2.985, ground(z), z), (-TILT, 180, 0) if (i + (e > 0)) % 2 else (TILT, 0, 0), f"Paving {side} {i + 1:02d}"
             if not i and e < 0: put(s, name, kerb_slabs(length=3.0).bend(lambda x, y, z_: (x, y + .083, z_)), "Wet Slabs", at, rot)
             else: s.instance("Paving Left 01", name, at, rot)
+    for e, side in ((-1, "Left"), (1, "Right")): s.instance("Paving Left 01", f"Paving {side} Behind", (e * 2.985, ground(10.9), 10.905), (-TILT, 180, 0), (1, 1, 3.81 / 3))
     s.mesh("Street Bed", box(7.4, .3, 62), "Wet Sand", (0, ground(-21) - .378, -21), (TILT, 0, 0))
     for i, (z, level, seed, lean) in enumerate(POOLS):
         put(s, f"Puddle {i + 1}", puddle(z, level, seed, lean), f"Rain Water {i + 1}", (0, ground(z) + level, z), (TILT, 0, 0), uv=lambda p, n: (p[0] / WATER + .5, p[2] / WATER + .5))
@@ -254,9 +255,20 @@ def build(s):
     far_house(s, "Uphill House 4", 1, -21.8, 8, 2, (.62, .36, .15), stone, 21, 3)
     far_house(s, "Uphill House 5", 1, -29.8, 8, 1, (.60, .28, .17), stone, 32, 3, height=2.8)
     far_house(s, "Uphill House 6", 1, -37.8, 9, 1, (.66, .50, .28), stone, 44, 3, height=2.8)
-    # Behind the camera, for a look around.
-    far_house(s, "Lower House 1", -1, 11.7, 9, 3, (.60, .40, .22), stone, 52)
-    far_house(s, "Lower House 2", 1, 10.8, 8, 3, (.58, .30, .14), stone, 61)
+    # Beside and behind the camera, for a look around. The sun throws their shadows away from the picture.
+    left = House(-1, 11.7, 9, 9, (.94, .63, .34), 13, "olive")
+    left.window(1.5, 1.5, "both"), left.door(4.4, "brown"), left.window(7.2, 1.84, "ajar")
+    left.window(1.5, 4.7, "open", glow=True), left.window(4.4, 4.75, "ajar"), left.window(7.2, 4.75, "both")
+    for u in (1.5, 4.4, 7.2): left.window(u, 7.1, "small")
+    left.make(s, stock, "Lower House 1")
+    right = House(1, 10.8, 8, 9, (.92, .52, .22), 16, "brown")
+    right.window(1.3, 1.5, "open"), right.door(3.9, "teal"), right.window(6.1, 1.77, "both", flip=True)
+    right.window(1.3, 4.7, "both", glow=True), right.window(3.9, 4.7, "open"), right.window(6.1, 4.7, "ajar")
+    for u in (1.3, 3.9, 6.1): right.window(u, 7.1, "small", flip=True)
+    right.make(s, stock, "Lower House 2")
+    for name, h in (("Corner Stones Left", left), ("Corner Stones Right", right)):
+        at, turn = h.world(h.w, 0, 0), (1 if h.side < 0 else -1)
+        stock.put("quoins", lambda: corner_stones(8.62, .1), "Pale Stone", name, at, h.yaw, (-turn, 1, 1))
 
     # ---- Balconies and flowers.
     put(s, "Balcony", iron_balcony(), ["Pale Stone", "Wrought Iron"], cafe.world(4.2, 4.33, 0), (0, cafe.yaw, 0))
@@ -278,10 +290,11 @@ def build(s):
     boxes(0, door, 1.7, 1.40), boxes(1, door, 7.2, 1.65), boxes(0, door, 7.2, 4.35), boxes(1, door, 1.7, 4.35), boxes(0, door, 5.1, 4.80, .6)
     boxes(0, ochre, 1.4, 1.45), boxes(2, ochre, 3.4, 1.55), boxes(0, ochre, 3.5, 4.45), boxes(1, ochre, 5.6, 4.45)
     boxes(1, pale, 3.6, 1.45), boxes(0, pale, 3.5, 4.15), boxes(0, pale, 5.5, 4.15)
+    boxes(1, left, 7.2, 1.79), boxes(0, left, 7.2, 4.70), boxes(0, left, 1.5, 4.65), boxes(0, right, 6.1, 1.72), boxes(2, right, 6.1, 4.65), boxes(1, right, 1.3, 1.45)
 
     # ---- Gutters.
-    for i, (h, u) in enumerate(((cafe, .25), (rose, 6.35), (door, 8.1), (ochre, .3), (pale, 6.5), (cream, .3))):
-        put(s, f"Gutter {i + 1}", Tinted().join(gutter(h.w, h.h - .5 - SLOPE * u, h.x(u))), "Copper", add(h.at, rotate((0, h.h - .06, .68), (0, h.yaw, 0))), (0, h.yaw, 0))
+    for i, (h, u) in enumerate(((cafe, .25), (rose, 6.35), (door, 8.1), (ochre, .3), (pale, 6.5), (cream, .3), (left, 8.4), (right, 7.44))):
+        put(s, f"Gutter {i + 1}", Tinted().join(gutter(h.w, h.h - (.5 if h not in (left, right) else .2) - SLOPE * u, h.x(u))), "Copper", add(h.at, rotate((0, h.h - .06, .68), (0, h.yaw, 0))), (0, h.yaw, 0))
 
     # ---- Cafe terrace.
     s_ = SLOPE * 4.2
