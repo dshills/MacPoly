@@ -316,11 +316,11 @@ extension Ruffle {
                 for calm in calms {
                     var d = Double(k - calm.k)
                     if !isOpen { d -= (d / Double(columns)).rounded() * Double(columns) }
-                    let aside = 1 - ease((abs(d) / max(1, d < 0 ? calm.left : calm.right) - 1) / 0.8)
+                    let aside = 1 - ease((abs(d) / max(1, d < 0 ? calm.left : calm.right) - 1) / 0.45)
                     guard aside > 0 else { continue }
                     let along = (t - calm.t) / calm.tall
                     column = max(column, aside)
-                    here = max(here, aside * max(1 - ease((abs(along) - 1) / 0.9), along > 0 ? 0.6 : 0))
+                    here = max(here, aside * max(1 - ease((abs(along) - 1) / 0.6), along > 0 ? 0.3 : 0))
                 }
                 return (here, column)
             }
@@ -424,21 +424,29 @@ extension Ruffle {
                 let whole = max(1, (along[spans] / wide).rounded())
                 return along.map { $0 / along[spans] * whole }
             }
+            let lowest = ClothPrint.zone - 0.012
+            /// A symbol on cloth that turns to the side, or flies almost flat, would look squashed from in front, so it is drawn a little wider or longer, as far as there is room.
+            func stretch(_ symbol: Symbol, _ k: Int, _ radius: Double) -> (across: Double, down: Double) {
+                let turn = abs(symbol.angle), over = laid(k, 0.75, isSmooth: true).0 - laid(k, 0.45, isSmooth: true).0, lean = max(0.1, simd_dot(over, ring.way) / max(1e-9, simd_length(over)))
+                let across = 1 + (min(1.35, 1 / max(0.1, cos(turn / 180 * .pi))) - 1) * (1 - ease((turn - 55) / 30)), wanted = max(1, min(1.35, 1 / lean)), down = max(1, min(wanted, (lowest - visible) / 2 / radius))
+                // Without room to get longer it gets narrower instead, and keeps its shape that way.
+                return (across * max(0.74, down / wanted), down)
+            }
             /// The column that is nearest to the angle of a symbol.
             func column(of symbol: Symbol) -> Int {
                 let wanted = symbol.angle / 180 * .pi * turnedLeft, all = isOpen ? columns - 1 : columns
                 return (0..<all).min { a, b in func far(_ k: Int) -> Double { let d = laid(k, ClothPrint.figures, isSmooth: true).1 - wanted; return abs(atan2(sin(d), cos(d))) }; return far(a) < far(b) }!
             }
-            let visible = layer == 0 ? 0.04 : max(0.04, (end - step - start) / long + 0.06 - (symbols.contains { $0.tier == layer + 1 } ? 0.4 * step / long : 0))
+            let visible = layer == 0 ? 0.015 : max(0.04, (end - step - start) / long + 0.06 - (symbols.contains { $0.tier == layer + 1 } ? 0.4 * step / long : 0))
             if print.hasFigures {
                 calms = symbols.filter { $0.tier == layer + 1 }.map { symbol in
-                    let k = column(of: symbol), middle = laid(k, ClothPrint.figures, isSmooth: true), far = max(0.2, scale(middle.1)), radius = min(0.066 * drop / long * symbol.size / far, max(0.01, (ClothPrint.zone - 0.03 - visible) / 2))
-                    let low = visible + radius, t = low + (ClothPrint.zone - 0.03 - radius - low) * symbol.height, here = laid(k, t, isSmooth: true), away = here.0 - ring.center, round = simd_length(away - ring.way * simd_dot(away, ring.way)), wide = radius * long * far / max(round, 1e-9)
+                    let k = column(of: symbol), middle = laid(k, ClothPrint.figures, isSmooth: true), far = max(0.2, scale(middle.1)), radius = min(0.066 * drop / long * symbol.size / far, max(0.01, (lowest - visible) / 2))
+                    let more = stretch(symbol, k, radius), tall = radius * more.down, low = visible + tall, t = low + (lowest - tall - low) * symbol.height, here = laid(k, t, isSmooth: true), away = here.0 - ring.center, round = simd_length(away - ring.way * simd_dot(away, ring.way)), wide = 0.85 * radius * more.across * long * far / max(round, 1e-9)
                     func reach(_ way: Int) -> Double {
                         for n in 1...max(1, columns / 4) { let d = laid(isOpen ? max(0, min(columns - 1, k + n * way)) : (k + n * way + columns) % columns, t, isSmooth: true).1 - here.1; if abs(atan2(sin(d), cos(d))) >= wide { return Double(n) } }
                         return Double(max(1, columns / 4))
                     }
-                    return Calm(k: k, t: t, left: reach(-1), right: reach(1), tall: radius)
+                    return Calm(k: k, t: t, left: reach(-1), right: reach(1), tall: tall)
                 }
             }
             let printed = print == .none ? pieces(long) : pieces(long * ClothPrint.shape, at: ClothPrint.zone)
@@ -447,20 +455,20 @@ extension Ruffle {
             if print.hasFigures {
                 let seen = visible
                 /// Puts one at the column that is nearest to an angle. `radius` is a share of the length of the layer, and `height` goes from 0 to 1 or, for the even ones, is a place on the layer.
-                func put(_ kind: Int, at k: Int, _ place: Double, isShare: Bool, radius wanted: Double) {
-                    let angle0 = spot(k, ClothPrint.figures).1, far = max(0.2, scale(angle0)), radius = min(wanted / far, max(0.01, (ClothPrint.zone - 0.03 - seen) / 2)), low = seen + radius, high = ClothPrint.zone - 0.03 - radius
+                func put(_ kind: Int, at k: Int, _ place: Double, isShare: Bool, radius wanted: Double, for symbol: Symbol? = nil) {
+                    let angle0 = spot(k, ClothPrint.figures).1, far = max(0.2, scale(angle0)), radius = min(wanted / far, max(0.01, (lowest - seen) / 2)), more = symbol.map { stretch($0, k, radius) } ?? (across: 1, down: 1), low = seen + radius * more.down, high = lowest - radius * more.down
                     let t = isShare ? low + (high - low) * place : max(low, min(high, place))
                     var k = k
                     if isOpen {
                         // It moves away from an open side until it fits.
-                        let room = radius * long * far * 1.1
+                        let room = radius * more.across * long * far * 1.1
                         func free(_ k: Int) -> Double { let p = spot(k, t).0; return min(simd_distance(p, spot(0, t).0), simd_distance(p, spot(spans, t).0)) }
                         if free(k) < room { k = (0...spans).filter { free($0) >= room }.min { abs($0 - k) < abs($1 - k) } ?? spans / 2 }
                     }
                     let (p, angle, _) = spot(k, t)
                     // It is drawn along the cloth, which may fly.
                     let side = ring.direction(angle + .pi / 2), slope = spot(k, min(1, t + radius * 0.7)).0 - spot(k, max(0, t - radius * 0.7)).0, flat = slope - side * simd_dot(slope, side), down = simd_length(flat) > 1e-9 ? simd_normalize(flat) : ring.way
-                    figures.append(Figure(middle: p, side: side, down: down, out: simd_normalize(simd_cross(side, down)), scale: radius * long * far / ClothPrint.radius, kind: kind))
+                    figures.append(Figure(middle: p, side: side, down: down, out: simd_normalize(simd_cross(side, down)), scale: SIMD2(more.across, more.down) * (radius * long * far / ClothPrint.radius), kind: kind))
                 }
                 if symbols.isEmpty {
                     // A group of folds shares one, on the front of a fold. The lowest layers stay plain.
@@ -473,7 +481,7 @@ extension Ruffle {
                     }
                 } else {
                     for symbol in symbols where symbol.tier == layer + 1 {
-                        put(Symbol.Kind.allCases.firstIndex(of: symbol.kind)!, at: column(of: symbol), symbol.height, isShare: true, radius: 0.066 * drop / long * symbol.size)
+                        put(Symbol.Kind.allCases.firstIndex(of: symbol.kind)!, at: column(of: symbol), symbol.height, isShare: true, radius: 0.066 * drop / long * symbol.size, for: symbol)
                     }
                 }
             }
