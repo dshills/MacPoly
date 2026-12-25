@@ -196,11 +196,13 @@ def halves(points, q):
 
 
 # ---- Fur -----------------------------------------------------------------
-TILE = .016          # how far one tile spreads its tufts to the side
-UNIT_AREA = 24e-6    # area of a tile whose hairs have the plain length
+UNIT_AREA = 10e-6    # area of a tile whose hairs have the plain length
+# The path tracer lets a triangle under half a square millimeter face straight up. Such hairs shine as pale flecks,
+# so no hair may be smaller than this (twice its area, in square meters).
+SMALLEST = 1.05e-6
 
 
-def tuft(rng, hairs, length_, width, spread, segments, bend, stray, gather=.35):
+def tuft(rng, hairs, length_, width, spread, segments, bend, stray, gather=.35, shortest=.68):
     """Hairs along +Y from the origin. UV: across the hair, and 0 at the root to 1 at the tip."""
     m = SkinMesh()
     lean = rng.uniform(0, tau)
@@ -208,7 +210,7 @@ def tuft(rng, hairs, length_, width, spread, segments, bend, stray, gather=.35):
     for h in range(hairs):
         a, r = rng.uniform(0, tau), spread * sqrt(rng.random())
         root = (cos(a) * r, 0, sin(a) * r)
-        l = length_ * rng.uniform(.68, 1.08)
+        l = length_ * lerp(shortest, 1.10, (h + rng.random()) / hairs)
         off = (rng.gauss(0, stray), 0, rng.gauss(0, stray))
         turn, shade = rng.uniform(0, tau), (h % 8 + .5) / 8
         rings = []
@@ -236,15 +238,17 @@ def tuft(rng, hairs, length_, width, spread, segments, bend, stray, gather=.35):
 
 
 def tile(m, p, hair, normal, size, white, black, slot, rng):
-    """One long thin triangle that faces along the hair, lying across it."""
+    """One small triangle that faces along the hair, lying across it. Its tufts begin in it, a little under the skin."""
     across = unit(cross(normal, hair))
     along = cross(hair, across)
-    turn = rng.uniform(-.35, .35)
+    turn = rng.uniform(-.5, .5)
     across = unit(add(across, mul(along, turn)))
     up = cross(hair, across)
-    h = 2 * UNIT_AREA * size / TILE
-    p = sub(p, mul(normal, .0015))
-    a, b, c = add(p, mul(across, -TILE / 2)), add(p, mul(across, TILE / 2)), add(p, mul(up, h))
+    if dot(up, normal) < 0: up = mul(up, -1)
+    w = 2.4 * sqrt(UNIT_AREA * size)
+    h = 2 * UNIT_AREA * size / w
+    p = sub(p, mul(normal, .0006 + .0020 * size))
+    a, b, c = add(p, mul(across, -w / 2)), add(p, mul(across, w / 2)), add(p, mul(up, h))
     if dot(cross(sub(b, a), sub(c, a)), hair) < 0: a, b = b, a
     white, black = (1.0 if v > .84 else min(7, int(v * 7 + rng.random())) / 7 for v in (white, black))
     m.add([a, b, c], [(0, 1, 2)], [[(white, black)] * 3], slot, False)
@@ -298,6 +302,19 @@ def grow(m, points, faces, field, look, count, rng, slots=(0, 1)):
         if taken >= count: break
 
 
+def smallest_hair(tuft_, scale):
+    """Twice the area of the smallest triangle of a tuft at this scale."""
+    return min(length(cross(sub(tuft_.points[f[1]], tuft_.points[f[0]]), sub(tuft_.points[f[2]], tuft_.points[f[0]]))) for f in tuft_.faces) * scale * scale
+
+
+def usual_gap(m, slot):
+    """How far the tiles of one kind usually stand from their neighbors."""
+    middles = [mul(add(add(*(m.points[i] for i in f[:2])), m.points[f[2]]), 1 / 3) for f, k in zip(m.faces, m.slots) if k == slot]
+    some = middles[::max(1, len(middles) // 150)]
+    gaps = sorted(min(length(sub(p, q)) for q in middles if q is not p) for p in some)
+    return gaps[len(gaps) // 2]
+
+
 def lay(flow, n, lift):
     """Comb a direction flat onto the surface, then raise it by `lift` degrees."""
     t = sub(flow, mul(n, dot(flow, n)))
@@ -337,13 +354,13 @@ def fur_graph(s, name, layers, orange, dark, white, black):
     steps = [{"do": "remove", "node": n} for n in ()]
     fields = []
     source, last = "Group Input", None
-    for k, (tiles, tufts, each, tiles_total) in enumerate(layers):
+    for k, (tiles, tufts, each, tiles_total, apart) in enumerate(layers):
         a, b, scatter, copies = f"Tiles {k + 1}", f"Tuft {k + 1}", f"Roots {k + 1}", f"Fur {k + 1}"
         steps += [{"do": "add", "kind": "separateGeometry", "name": a, "settings": {"domain": "face"}},
                   {"do": "add", "kind": "separateGeometry", "name": b, "settings": {"domain": "face"}},
                   {"do": "connect", "from": source, "fromSocket": "Geometry" if source == "Group Input" else "Rest", "to": a, "toSocket": "Geometry"},
                   {"do": "connect", "from": a, "fromSocket": "Rest", "to": b, "toSocket": "Geometry"},
-                  {"do": "add", "kind": "distributePointsOnFaces", "name": scatter, "settings": {"count": int(tiles_total * each), "seed": 11 + k, "minScale": .82, "maxScale": 1.15}},
+                  {"do": "add", "kind": "distributePointsOnFaces", "name": scatter, "settings": {"count": int(tiles_total * each), "seed": 11 + k, "minScale": .92, "maxScale": 1.10, "distanceMin": apart}},
                   {"do": "add", "kind": "instanceOnPoints", "name": copies, "settings": {"alignNormal": True}},
                   {"do": "connect", "from": a, "fromSocket": "Selected", "to": scatter, "toSocket": "Geometry"},
                   {"do": "connect", "from": scatter, "fromSocket": "Points", "to": copies, "toSocket": "Points"},
@@ -381,7 +398,7 @@ def paint_coat(path, points, faces, infos, coat, scale, strokes, seed=3, width=5
         a, b, c = points[f[0]], points[f[1]], points[f[2]]
         n = cross(sub(b, a), sub(c, a))
         axis = max(range(3), key=lambda i: abs(n[i]) * (1.0, .85, 1.0)[i])
-        where = region(mul(add(add(a, b), c), 1 / 3)) if region else 0       # parts that hide each other get views of their own
+        where = region(k, mul(add(add(a, b), c), 1 / 3)) if region else 0       # parts that hide each other get views of their own
         views.setdefault((axis, n[axis] > 0, where), []).append(k)
     boxes, x, y, tall = [], 3, 3, 0
     for (axis, sign, where), group in sorted(views.items(), key=lambda v: -len(v[1])):
@@ -457,6 +474,23 @@ def paint_coat(path, points, faces, infos, coat, scale, strokes, seed=3, width=5
     empty = coat(0, 0, .5)
     write_png(path, width, height, lambda x, y: srgb([clamp(v) for v in (image[y * width + x] or empty)]))
     return uvs
+
+
+def leather(size, seed=5):
+    """Fine bumps like the skin of a nose. In MacPoly green points down in such a picture."""
+    rng = random.Random(seed)
+    spots = [(rng.random() * size, rng.random() * size, rng.uniform(3.4, 5.6)) for _ in range(260)]
+    high = [[0.0] * size for _ in range(size)]
+    for x0, y0, r in spots:
+        for y in range(int(y0 - r), int(y0 + r) + 2):
+            for x in range(int(x0 - r), int(x0 + r) + 2):
+                d = hypot(x - x0, y - y0) / r
+                if d < 1: high[y % size][x % size] = max(high[y % size][x % size], sqrt(1 - d * d))
+    def normal(x, y):
+        gx = high[y][(x + 1) % size] - high[y][x - 1]
+        gy = high[(y + 1) % size][x] - high[y - 1][x]
+        return tuple(v * .5 + .5 for v in unit((-gx * .75, -gy * .75, 1)))
+    return normal
 
 
 # ---- The forest behind, already out of focus --------------------------------
