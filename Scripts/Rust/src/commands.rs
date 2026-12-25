@@ -2875,6 +2875,38 @@ impl FromJson for TexturesBakeLightResult {
     }
 }
 
+/// The fields of textures.bakePointLight.
+#[derive(Clone, Copy, Default)]
+pub struct TexturesBakePointLightFields<'a> {
+    pub ids: &'a [&'a str],
+    pub settings: Option<&'a dyn Fields>,
+}
+
+impl Fields for TexturesBakePointLightFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("ids", &self.ids);
+        out.optional("settings", &self.settings);
+    }
+}
+
+/// What textures.bakePointLight returns.
+#[derive(Clone, Debug)]
+pub struct TexturesBakePointLightResult {
+    pub ids: Vec<String>,
+    pub points: i64,
+    pub notes: Vec<String>,
+}
+
+impl FromJson for TexturesBakePointLightResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(TexturesBakePointLightResult {
+            ids: needed(json, "ids")?,
+            points: needed(json, "points")?,
+            notes: needed(json, "notes")?,
+        })
+    }
+}
+
 /// The fields of textures.removeLight.
 #[derive(Clone, Copy, Default)]
 pub struct TexturesRemoveLightFields<'a> {
@@ -3594,7 +3626,12 @@ impl Scene {
         self.command("textures.bakeLight", &fields)
     }
 
-    /// Takes baked light and its UV map away again.
+    /// Traces the light and shadow that fall on objects and keeps them in the points of their meshes, without an image or a second UV map. Shadows are only as fine as the points. The settings are samples and bounces.
+    pub fn textures_bake_point_light(&self, fields: TexturesBakePointLightFields) -> Result<TexturesBakePointLightResult> {
+        self.command("textures.bakePointLight", &fields)
+    }
+
+    /// Takes baked light away again, from images with their UV map and from points.
     pub fn textures_remove_light(&self, fields: TexturesRemoveLightFields) -> Result<()> {
         self.command("textures.removeLight", &fields).map(|_: Json| ())
     }
