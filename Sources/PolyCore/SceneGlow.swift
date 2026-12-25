@@ -126,7 +126,7 @@ public struct GlowGatherer: Sendable {
                 light = Self.blurred(light, small, rows, step, down: true)
             }
         }
-        return GlowPicture(light: light.map { $0 * (glow.intensity / max(glow.exposure, 1e-4)) }, small: small, rows: rows, width: width, height: height)
+        return GlowPicture(light: light.map { $0 * (glow.intensity / max(glow.exposure, 1e-4)) }, small: small, rows: rows, factor: factor, width: width, height: height)
     }
 
     /// One direction of a round, as the live view does it: nine samples, each between two pixels, so that none is skipped.
@@ -174,18 +174,19 @@ public struct GlowGatherer: Sendable {
 /// The finished glow of a picture, much smaller than the picture itself.
 public struct GlowPicture: Sendable {
     let light: [SIMD3<Float>]
-    let small, rows: Int
+    let small, rows, factor: Int
     public let width, height: Int
 
     /// Adds the glow to whole rows of the picture. How much of a pixel is covered stays as it is, since glow is light and covers nothing.
     public func add(to pixels: inout [SIMD4<Float>], from top: Int) {
         let count = pixels.count / width
-        let (light, small, rows, width, height) = (light, small, rows, width, height)
-        func place(_ i: Int, _ full: Int, _ part: Int) -> (Int, Int, Float) {
-            let at = (Float(i) + 0.5) / Float(full) * Float(part) - 0.5, whole = at.rounded(.down)
+        let (light, small, rows, width, size) = (light, small, rows, width, Float(factor))
+        // By the size of one reduced pixel, since an odd row or column at the end is not in the small picture.
+        func place(_ i: Int, _ part: Int) -> (Int, Int, Float) {
+            let at = (Float(i) + 0.5) / size - 0.5, whole = at.rounded(.down)
             return (min(max(Int(whole), 0), part - 1), min(max(Int(whole) + 1, 0), part - 1), at - whole)
         }
-        let columns = (0..<width).map { place($0, width, small) }, lines = (0..<count).map { place(top + $0, height, rows) }
+        let columns = (0..<width).map { place($0, small) }, lines = (0..<count).map { place(top + $0, rows) }
         pixels.withUnsafeMutableBufferPointer { buffer in
             guard count > 0 else { return }
             nonisolated(unsafe) let output = buffer.baseAddress!
