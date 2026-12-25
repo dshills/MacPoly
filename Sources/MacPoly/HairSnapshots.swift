@@ -145,6 +145,8 @@ extension InterfacePicture {
         try must(Array(bent.dropLast()) == Array(layers.dropLast()), "no other layer changes")
         state.hairShape.remove(editor: state)
         try must(state.snapshot.objects[hair]?.hair?.layers?.count == count, "Delete removes the chosen lock")
+        // Undo takes back what happened in one go, so it needs a moment, as it has with a person.
+        try await Task.sleep(for: .milliseconds(500))
         state.performUndo()
         try await Task.sleep(for: .milliseconds(500))
         try must(state.snapshot.objects[hair]?.hair?.layers == bent, "Undo brings it back")

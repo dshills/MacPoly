@@ -279,7 +279,7 @@ struct HairLayerGrowth {
     }
 
     private mutating func braid(_ guide: [SIMD3<Double>], _ layer: HairLayer) {
-        let curve = HairCurve(guide), around = max(1, layer.plaits), steps = Int(around * 22), wide = layer.width, turn = mesh.span.isFlipped ? -layer.twist : layer.twist
+        let curve = HairCurve(guide), around = max(1, layer.plaits), steps = Int(around * 19), wide = layer.width, turn = mesh.span.isFlipped ? -layer.twist : layer.twist
         func frame(_ t: Double) -> (SIMD3<Double>, SIMD3<Double>, SIMD3<Double>) {
             let at = curve.at(t), way = curve.way(t), (side, out) = HairLayerMesh.sides(at: at, way: way, turn: turn)
             return (at, side, out)
