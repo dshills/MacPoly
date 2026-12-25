@@ -63,9 +63,8 @@ final class QuickKernelTests: XCTestCase {
             return blocks(try tracer.cleanedPlanes(packet: packet, width: width, height: height, settings: settings, transparentBackground: false, isCancelled: { false }).beauty)
         }
         let quick = try whole(quick: true), full = try whole(quick: false)
-        var every: [Float] = []
-        let passes = PathTracerSettings(samplesPerPixel: samples, maxBounces: 6, enableDenoiser: false, enableAOVExport: true)
-        _ = try tracer.renderTiles(packet: packet, settings: passes, plan: PathTraceTilePlan(width: width, height: height, tileSize: 128, transparentBackground: false)) { every = self.blocks($0.beauty) }
+        tracer.asksEveryLamp = true
+        let every = try whole(quick: false)
         for (what, other) in [("the full kernel", full), ("every lamp asked", every)] {
             let mean = other.reduce(0, +) / Float(other.count), got = quick.reduce(0, +) / Float(quick.count)
             let apart = (zip(quick, other).reduce(0) { $0 + ($1.0 - $1.1) * ($1.0 - $1.1) } / Float(other.count)).squareRoot() / max(mean, 1e-4)
@@ -204,6 +203,17 @@ final class QuickKernelTests: XCTestCase {
             let most = zip(alike, varied).map { abs($0 - $1) }.max() ?? 0
             print("QUICK copies with \(name) change a block by up to \(most)")
             XCTAssertGreaterThan(most, 0.02, "\(name) shows")
+        }
+    }
+
+    /// Strong lamps over a wet floor. A few bright samples carry much of the light there, and the limit for them must not take it away.
+    func testStrongLampsOverAWetFloor() throws {
+        let lamps = (0..<10).map { i in bulb([Double(i % 5) * 0.9 - 1.6, 0.6 + Double(i / 5) * 1.6, Double(i % 3) - 1], 14) }
+        for metallic in [0.0, 1] {
+            let ball = MaterialResource(name: "Ball", baseColorFactor: [0.9, 0.3, 0.6, 1], metallicFactor: metallic, roughnessFactor: 0.2)
+            try check("wet floor, metal \(metallic)", room(ball, lamps: lamps) { doc in
+                for id in doc.materials.keys where doc.materials[id]!.name == "Wall" { doc.materials[id]!.roughnessFactor = 0.12 }
+            }, samples: 2048)
         }
     }
 

@@ -838,6 +838,13 @@ public final class MetalPathTracer: @unchecked Sendable {
         set { quickKernels.withLock { $0 = newValue } }
     }
     private let quickKernels = OSAllocatedUnfairLock(initialState: true)
+
+    /// Tests turn this on for a picture that leaves no lamp to chance after the first surface. Slower, and right without any luck.
+    var asksEveryLamp: Bool {
+        get { everyLamp.withLock { $0 } }
+        set { everyLamp.withLock { $0 = newValue } }
+    }
+    private let everyLamp = OSAllocatedUnfairLock(initialState: false)
     private let wavefrontPool = OSAllocatedUnfairLock<[WavefrontBuffers]>(uncheckedState: [])
 
     private func acquireWavefrontBuffers(work: Int) -> WavefrontBuffers? {
@@ -2274,7 +2281,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
         // Dispatch through the Wavefront Path Tracer (dedicated RTU intersect/shadow kernels + 64-bin
         // octahedral ray sorting) whenever scene features are covered and no audit/pass/volume is active.
-        if usesQuickKernels,
+        if usesQuickKernels, !asksEveryLamp,
            prepared.volumes == nil,
            !prepared.hasRealSize,
            !prepared.hasDrawn,
@@ -2329,6 +2336,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         var params = frameUniforms
         params.sampling.x = UInt32(max(1, sampleCount))
         params.sampling.y = UInt32(max(1, sampleStep))
+        params.sampling.z = asksEveryLamp ? 1 : 0
         encoder.setBytes(&params, length: MemoryLayout<PTFrameUniforms>.stride, index: 0)
         encoder.setAccelerationStructure(prepared.tlas, bufferIndex: 1)
         encoder.setBuffer(prepared.vertexBuffer, offset: 0, index: 2)

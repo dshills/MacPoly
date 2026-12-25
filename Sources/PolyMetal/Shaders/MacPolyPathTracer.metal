@@ -690,7 +690,7 @@ struct PTFrameUniforms {
     float4x4 nextViewProjMatrix;
     float4 film;       // x = exposure, y = film curve, or -1 where a view of its own replaces it, z = strength of light patterns under water, w = seconds
     float4 rayOriginOffset; // xyz = cameraPositionWorld - prepared.anchorWorld (for anchored viewport TLAS)
-    uint4 sampling;    // x = samples in one go, y = step between their numbers
+    uint4 sampling;    // x = samples in one go, y = step between their numbers, z = 1 asks every lamp at every step
 };
 
 // Edge-Avoiding À-Trous Wavelet Denoiser uniforms (32 bytes)
@@ -4997,7 +4997,7 @@ kernel void pathtrace_rows_kernel(
             // On indirect bounces (bounce >= 1), importance-sample a single light proportional to its
             // unshadowed irradiance estimate (Weighted Reservoir Sampling). 100% unbiased and cuts
             // indirect shadow rays by N×.
-            bool singleIndirect = (bounce >= 1u) && !clearView && (rounds > 1u) && (rounds <= 16u) && !kHasPasses && !kLightGroups;
+            bool singleIndirect = (bounce >= 1u) && !clearView && (rounds > 1u) && (rounds <= 16u) && params.sampling.z == 0u;
             uint chosenRound = 0u;
             float indirectLightWeight = 1.0f;
             if (singleIndirect) {
@@ -5664,7 +5664,7 @@ kernel void pathtrace_rows_kernel(
         // Budget an entry and exit before roulette on camera transmission.
         // Killing a pending transmitted light sample before applying the
         // nonlinear clamp would darken its expectation.
-        uint rouletteStart = (primaryLobe == 2u || clearStep) ? (calibrated ? 4u : 3u) : (calibrated ? 2u : 1u);
+        uint rouletteStart = calibrated ? ((primaryLobe == 2u || clearStep) ? 4u : 2u) : 3u; // Earlier, and the limit for bright samples takes light away
         if (bounce >= rouletteStart && (transmissionMask == 0u || indirectLimit == 0.0f)) {
             float peak = max(throughput.r, max(throughput.g, throughput.b)) * rouletteEta;
             if (kAimedSky) peak /= max(min(aimed, 1.0f), 1e-12f);
@@ -8280,7 +8280,7 @@ kernel void wf_shade(
         }
 
         if (validNext && all(isfinite(tpEta.rgb)) && max(tpEta.r, max(tpEta.g, tpEta.b)) > (kAimedSky ? 1e-5f * min(aimed, 1.0f) : 1e-5f)) {
-            uint rouletteStart = (primaryLobe == 2u || clearStep) ? (calibrated ? 4u : 3u) : (calibrated ? 2u : 1u);
+            uint rouletteStart = calibrated ? ((primaryLobe == 2u || clearStep) ? 4u : 2u) : 3u; // Earlier, and the limit for bright samples takes light away
             if (bounce >= rouletteStart && (transmissionMask == 0u || indirectLimit == 0.0f)) {
                 float peak = max(tpEta.r, max(tpEta.g, tpEta.b)) * tpEta.w;
                 if (kAimedSky) peak /= max(min(aimed, 1.0f), 1e-12f);

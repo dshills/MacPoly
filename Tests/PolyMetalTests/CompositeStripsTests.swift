@@ -65,10 +65,11 @@ final class CompositeStripsTests: XCTestCase {
             // Light groups come from tiles, and a mask is counted on its own. The picture beside them stays the same.
             (request.needs, request.masks) = (groups, [mask])
             let film = try films.film(request) { false }
-            // Light groups need the full kernel, and it rounds a little differently from the quick one of the normal picture.
+            // Light groups need the full kernel, and it rounds a little differently from the quick one of the normal picture. Nobody can see one step.
             let beside = try films.png(film, packet: packet, transparent: false, region: nil)
             for (what, other) in [("the quick kernels", normal), ("the full kernel", full)] {
                 let steps = try zip(pixels(beside), pixels(other)).map { abs(Int($0) - Int($1)) }
+                XCTAssertLessThanOrEqual(steps.max() ?? 0, 1, "\(name), extra layers against \(what)")
                 print("QUICK \(name), extra layers against \(what): most \(steps.max() ?? 0) of 255, \(steps.filter { $0 > 0 }.count) of \(steps.count) values")
             }
             XCTAssertEqual(beside, full, name + ", with extra layers")
