@@ -42,6 +42,9 @@ public extension DocumentSnapshot {
         let made = try body.make(name: "\(name) Rig")
         // The figure takes its bones along wherever it goes from here.
         var rig = made.skeleton.placed(by: spot).copy(id: skeletonID)
+        // Again, now that fingers and thumbs are there.
+        rig.rigAuthoring?.collections = []
+        try rig.addReadyGroups()
         rig.carrier = RigCarrier(objectID: objectID, inverse: try ChildOfInverse(targetWorld: spot.matrix))
 
         var commands: [DocumentCommand] = [], slots: [MaterialID?] = [], ownColors = Set<MaterialID>()
