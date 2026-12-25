@@ -21,6 +21,12 @@ public struct FootagePicture: Sendable {
         levels = all
     }
 
+    /// The largest of its copies that is not wider than this.
+    public func small(most: Int) -> (width: Int, height: Int, light: [Float]) {
+        let level = levels.first { max($0.width, $0.height) <= most } ?? levels[levels.count - 1]
+        return (level.width, level.height, level.light)
+    }
+
     private static func half(_ from: Level) -> Level {
         let w = from.width / 2, h = from.height / 2, fw = from.width, fh = from.height
         // A pixel of the small picture lies between four of the large one.
