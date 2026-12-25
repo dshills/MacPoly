@@ -72,6 +72,70 @@ final class StrapTests: XCTestCase {
         XCTAssertTrue(covered.isEmpty, "\(covered.count) of \(corset.points.count): \(covered.prefix(6))")
     }
 
+    /// A tube that hangs on a bone and does not move when it is hung there.
+    private func hang(_ name: String, on bone: String, at middle: V, radius: Double, tall: Double, _ scene: DocumentSnapshot) throws -> (scene: DocumentSnapshot, id: ObjectID) {
+        let count = 24, points = [-tall / 2, tall / 2].flatMap { y in (0..<count).map { i -> V in
+            let a = Double(i) / Double(count) * 2 * .pi
+            return middle + V(cos(a) * radius, y, -sin(a) * radius)
+        } }
+        let faces = (0..<count).flatMap { i -> [UInt32] in [i, (i + 1) % count, (i + 1) % count + count, i + count].map(UInt32.init) }
+        let tube = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: Array(repeating: 4, count: count), faceVertexIndices: faces).get().mesh
+        let rig = try XCTUnwrap(scene.skeletons.values.first), joint = try XCTUnwrap(rig.joints.first { $0.name == bone }, rig.joints.map(\.name).joined(separator: " ")), id = ObjectID()
+        let held = BoneAttachment(bone: .init(skeletonID: rig.id, jointID: joint.id, characterID: scene.character(of: rig.id)), offset: try .init(affine: joint.inverseBindMatrix))
+        let object = SceneObject(id: id, name: name, collectionID: scene.objects.values.first!.collectionID, kind: .mesh(.init(meshID: tube.meshID, materialSlots: [])), constraints: [.init(name: "Bone", kind: .attachToBone(held))])
+        return (try apply(.addObject(object: object, mesh: tube, meshName: name), scene), id)
+    }
+
+    func testACorsetLiesOverABlouseThatHangsOnABone() throws {
+        let (bare, id) = try figure(), body = try bare.strapSurface(of: id).body, chest = body.neck - body.up * body.trunk * 0.4
+        let plain = try bare.strapSurface(of: id), radius = 0.24 * plain.meter
+        let (scene, _) = try hang("Blouse", on: "Chest", at: V(0, chest.y, chest.z), radius: radius, tall: body.trunk * 0.9, bare)
+        XCTAssertEqual(try scene.strapSurface(of: id).layers.count, plain.layers.count + 1)
+        for height in [0.5, 0.6, 0.8] {
+            let corset = try StrapMesh(Strap.usual(.corset, .init(around: .waist, height: height)), on: scene.strapSurface(of: id))
+            let least = corset.points.map { simd_length(SIMD2($0.x, $0.z - chest.z)) }.min() ?? 0
+            XCTAssertGreaterThan(least, radius * 0.97, "at \(height)")
+        }
+        // What a hand holds and what hangs beside the body is no clothing.
+        for (bone, at) in [("Hand.L", body.arms[0][2]), ("Chest", chest + body.across * body.height * 0.4)] {
+            XCTAssertEqual(try hang("Thing", on: bone, at: at, radius: 0.05, tall: 0.4, bare).scene.strapSurface(of: id).layers.count, plain.layers.count, bone)
+        }
+    }
+
+    func testLeatherIgnoresLooseCloth() throws {
+        let (plain, id) = try figure(wearing: [Garment(.shirt), Garment(.boots)])
+        var dressed = plain
+        for place in Ruffle.Place.allCases { dressed = try apply(dressed.ruffleCommand(Ruffle(place), on: id).command, dressed) }
+        for set in StrapSet.allCases where set != .belt {
+            let made = try [plain, dressed].map { scene -> [[V]] in
+                let gear = try scene.strapSetCommand(set, on: id), after = try apply(gear.command, scene)
+                return try gear.objects.map { try mesh($0, after).vertices.map { SIMD3(pgVec3d: $0.position) } }
+            }
+            for (a, b) in zip(made[0], made[1]) {
+                XCTAssertEqual(a.count, b.count, "\(set)")
+                XCTAssertLessThan(zip(a, b).map { simd_distance($0, $1) }.max() ?? 0, 1e-6, "\(set)")
+            }
+        }
+    }
+
+    func testMaterialsHaveNamesOfTheirOwnAndStay() throws {
+        var (scene, id) = try figure(wearing: [Garment(.shirt)])
+        for set in StrapSet.allCases { scene = try apply(scene.strapSetCommand(set, on: id).command, scene) }
+        let names = scene.materials.values.map(\.name)
+        XCTAssertEqual(Set(names).count, names.count, "\(names.sorted())")
+        // The brown of all straps is one material, so that it can be changed at once.
+        let straps = scene.straps(on: id).filter { scene.objects[$0]?.strap?.form == .strap }
+        let brown = Set(straps.compactMap { scene.objects[$0]?.kind.meshData?.materialSlots.first ?? nil })
+        XCTAssertEqual(brown.count, 1)
+        let leather = try XCTUnwrap(brown.first), one = try XCTUnwrap(straps.first)
+        scene.materials[leather]?.baseColorFactor = [0.2, 0.1, 0.05, 1]
+        var wider = try XCTUnwrap(scene.objects[one]?.strap)
+        wider.width *= 1.2
+        let after = try apply(scene.strapCommand(wider, on: id, replacing: one).command, scene)
+        XCTAssertEqual(after.objects[one]?.kind.meshData?.materialSlots.first, leather)
+        XCTAssertEqual(after.materials.count, scene.materials.count)
+    }
+
     func testClothesPushAStrapOutward() throws {
         func girth(_ clothes: [Garment]) throws -> Double {
             let (scene, id) = try figure(wearing: clothes), spots = try scene.strapSurface(of: id).around(.init(around: .waist), part: .waist, width: 0.04, count: 40)

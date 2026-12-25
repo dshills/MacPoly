@@ -108,7 +108,7 @@ public struct Strap: Sendable, Hashable, Codable {
     public var detail: Double
 
     public init(_ form: Form = .strap, route: Route, width: Double = 0.04, thickness: Double = 0.004, edge: Double = 0.5, overlap: Double = 0.10, holes: Int = 4, isStitched: Bool = true,
-                eyelets: Int = 7, hasBow: Bool = true, panels: Int = 12, dip: Double = 0.03, fittings: [Fitting]? = nil, leather: SIMD3<Double> = [0.066, 0.031, 0.020], metal: SIMD3<Double> = [0.72, 0.47, 0.16],
+                eyelets: Int = 7, hasBow: Bool = true, panels: Int = 12, dip: Double = 0.03, fittings: [Fitting]? = nil, leather: SIMD3<Double> = [0.042, 0.020, 0.013], metal: SIMD3<Double> = [0.72, 0.47, 0.16],
                 thread: SIMD3<Double> = [0.42, 0.27, 0.13], detail: Double = 1) {
         (self.form, self.route, self.width, self.thickness, self.edge, self.overlap, self.holes, self.isStitched) = (form, route, width, thickness, edge, overlap, holes, isStitched)
         (self.eyelets, self.hasBow, self.leather, self.metal, self.thread, self.detail) = (eyelets, hasBow, leather, metal, thread, detail)

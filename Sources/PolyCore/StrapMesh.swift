@@ -257,7 +257,7 @@ struct StrapMesh {
         let w = width * piece.size, sides = detail < 0.75 ? 4 : detail < 1.5 ? 6 : 10, turns = detail < 0.75 ? 6 : detail < 1.5 ? 10 : 18
         switch piece.kind {
         case .buckle:
-            let hx = w * 0.40, hy = w * 0.64, r = w * 0.065, c = w * 0.12, z = r * 0.7
+            let hx = w * 0.46, hy = w * 0.64, r = w * 0.085, c = w * 0.07, z = r * 0.7
             bar([[hx, -hy + c, z], [hx, hy - c, z], [hx - c, hy, z], [-hx + c, hy, z], [-hx, hy - c, z], [-hx, -hy + c, z], [-hx + c, -hy, z], [hx - c, -hy, z]], r, f, .metal, sides: detail < 1.5 ? 4 : 8, closed: true)
             // The prong goes from one side over the other.
             bar([[-hx, 0, z + r * 0.6], [0, 0, z + r * 0.9], [hx + r * 0.8, 0, z + r * 0.9]], r * 0.62, f, .metal, sides: 4)
@@ -330,7 +330,7 @@ struct StrapMesh {
         }
         func ring(_ middle: V, _ size: SIMD2<Double>, _ r: Double, _ stuff: Stuff = .metal) { bar(Self.round(turns).map { middle + V($0.x * size.x, $0.y * size.y, 0) }, r, f, stuff, sides: 4, closed: true) }
         /// The hook that goes over the lower edge of the strap.
-        func hook() { ring([0, -w * 0.10, w * 0.05], [w * 0.13, w * 0.46], w * 0.035) }
+        func hook() { ring([0, -w * 0.12, w * 0.07], [w * 0.17, w * 0.46], w * 0.055) }
         switch kind {
         case .ring: ring([0, -w * 0.45, w * 0.06], [w * 0.52, w * 0.52], w * 0.07)
         case .pouch:
@@ -375,18 +375,25 @@ struct StrapMesh {
             hook()
             let g = Frame(origin: f.at([0, -w * 0.62, w * 0.30]), x: x, y: z, z: -y, pull: s.pull), round = Self.round(sides + 2)
             func part(_ from: Double, _ to: Double, _ r: Double, _ stuff: Stuff) { stack(round, [(from * w, SIMD2(repeating: r * w * 0.9)), ((from + 0.05) * w, SIMD2(repeating: r * w)), ((to - 0.05) * w, SIMD2(repeating: r * w)), (to * w, SIMD2(repeating: r * w * 0.9))], g, stuff, soft: true) }
-            part(0, 0.28, 0.25, .metal); part(0.26, 1.30, 0.22, .glass); part(1.28, 1.50, 0.25, .metal)
+            // A cap, clear glass, and what is left in it.
+            part(0, 0.24, 0.20, .metal); part(0.22, 0.62, 0.24, .dial); part(0.60, 1.50, 0.25, .glass)
         case .key:
             hook()
-            ring([0, -w * 0.82, w * 0.05], [w * 0.24, w * 0.24], w * 0.05)
-            bar([[0, -w * 1.05, w * 0.05], [0, -w * 2.55, w * 0.05]], w * 0.055, f, .metal, sides: sides)
-            for (k, far) in [(2.42, 0.34), (2.16, 0.26)] { bar([[0, -w * k, w * 0.05], [w * far, -w * k, w * 0.05]], w * 0.055, f, .metal, sides: 4) }
+            ring([0, -w * 0.82, w * 0.05], [w * 0.26, w * 0.26], w * 0.07)
+            bar([[0, -w * 1.05, w * 0.05], [0, -w * 2.55, w * 0.05]], w * 0.08, f, .metal, sides: sides)
+            for (k, far) in [(2.42, 0.34), (2.16, 0.26)] { bar([[0, -w * k, w * 0.05], [w * far, -w * k, w * 0.05]], w * 0.075, f, .metal, sides: 4) }
         default:
             hook()
             ring([0, -w * 0.70, w * 0.08], [w * 0.13, w * 0.13], w * 0.035)
             let g = f.moved([0, -w * 1.35, 0]), round = Self.round(turns + 2)
             stack(round, [(0, SIMD2(repeating: w * 0.44)), (w * 0.08, SIMD2(repeating: w * 0.54)), (w * 0.17, SIMD2(repeating: w * 0.52)), (w * 0.19, SIMD2(repeating: w * 0.43))], g, .metal, soft: true)
             face(round.map { add(g.at([$0.x * w * 0.42, $0.y * w * 0.42, w * 0.195]), f.pull) }, .dial, soft: false)
+            if !isLight {
+                for i in 0..<12 {
+                    let a = Double(i) / 6 * .pi, way = V(cos(a), sin(a), 0) * w
+                    bar([way * 0.33 + V(0, 0, w * 0.20), way * 0.385 + V(0, 0, w * 0.20)], w * 0.014, g, .edge, sides: 3)
+                }
+            }
             for (angle, far) in [(0.9, 0.30), (2.4, 0.22)] { bar([[0, 0, w * 0.21], [cos(angle) * w * far, sin(angle) * w * far, w * 0.21]], w * 0.022, g, .edge, sides: 3) }
         }
     }
@@ -426,8 +433,9 @@ struct StrapMesh {
         for side in [-1.0, 1] {
             cord(eyelet(count - 1, side), top, r)
             // Loops go out to the sides, ends hang down. x points along the lacing, which goes up.
-            bar([[0, 0, r], [size * 0.20, side * size * 0.40, r * 3], [size * 0.16, side * size * 0.85, r * 3], [-size * 0.06, side * size * 1.05, r * 2.5], [-size * 0.24, side * size * 0.75, r * 2], [-size * 0.12, side * size * 0.30, r * 1.5], [0, side * size * 0.05, r]], r, top, .thread, sides: sides)
-            bar([[0, 0, r], [-size * 0.35, side * size * 0.22, r * 2], [-size * 0.95, side * size * 0.36, r]], r, top, .thread, sides: sides)
+            let loop: [V] = [[0, 0, r], [size * 0.12, side * size * 0.32, r * 3], [-size * 0.06, side * size * 0.70, r * 3.5], [-size * 0.46, side * size * 0.80, r * 3], [-size * 0.58, side * size * 0.52, r * 2], [-size * 0.24, side * size * 0.16, r * 1.5], [0, side * size * 0.04, r]]
+            bar(loop, r, top, .thread, sides: sides)
+            bar([[0, 0, r], [-size * 0.45, side * size * 0.14, r * 2], [-size * 1.20, side * size * 0.30, r]], r, top, .thread, sides: sides)
         }
         stack(Self.plate([0.4, 0.4]), [(0, [r * 2.4, r * 2.4]), (r * 3, [r * 2.4, r * 2.4]), (r * 3.8, [r * 1.4, r * 1.4])], top, .thread, soft: true, bottom: false)
     }

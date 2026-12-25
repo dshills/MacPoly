@@ -73,9 +73,14 @@ extension StrapMesh {
         func high(_ a: Double) -> Double { let c = cos(a - ahead); return tall / 2 + dip * 0.35 * (c > 0 ? pow(sin(a - ahead), 2) * pow(c, 0.5) : 0) }
         // The outlines between the lowest and the highest point. Between two of them it is a straight line.
         let bottom = -tall / 2 - dip, top = tall / 2 + dip * 0.35, levels = 20, hulls = (0...levels).map { cut.hull(bottom + (top - bottom) * Double($0) / Double(levels)) }
+        // What swells between two cuts would come through a flat panel there.
+        func bulge(_ angle: Double, _ i: Int, _ share: Double) -> Double {
+            let near = share < 0.5 ? max(0, i - 1)...(i + 1) : i...min(levels, i + 2)
+            return near.map { cut.reach(hulls[$0], angle) }.max() ?? 0
+        }
         func skin(_ angle: Double, _ lift: Double) -> V {
             let at = min(Double(levels) - 1e-9, max(0, (lift - bottom) / (top - bottom) * Double(levels))), i = Int(at), share = at - Double(i)
-            return cut.place(lift, angle, cut.reach(hulls[i], angle) * (1 - share) + cut.reach(hulls[i + 1], angle) * share)
+            return cut.place(lift, angle, max(cut.reach(hulls[i], angle) * (1 - share) + cut.reach(hulls[i + 1], angle) * share, bulge(angle, i, share)))
         }
         // Rows from the inside of the lower edge over its piping to the inside of the upper edge: the share of the height, a step in meters and the way out.
         let hem = 0.007 * m

@@ -125,7 +125,12 @@ struct StrapSurface {
 
     func around(_ route: Strap.Route, part: Strap.Part, width: Double, count: Int) throws -> [Spot] {
         let sweep = route.sweep / 180 * .pi
-        return laid(try slicer(route, part: part), from: route.turn / 180 * .pi - (route.sweep >= 360 ? 0 : sweep / 2), sweep: sweep, width: width, count: count)
+        var made = laid(try slicer(route, part: part), from: route.turn / 180 * .pi - (route.sweep >= 360 ? 0 : sweep / 2), sweep: sweep, width: width, count: count)
+        if [.leftThigh, .rightThigh, .leftShin, .rightShin].contains(part) {
+            // Legs may touch. A little further in lies only the leg that the strap is on.
+            for i in made.indices { made[i].pull = pull(near: made[i].place - made[i].out * body.height * 0.014) }
+        }
+        return made
     }
 
     /// A strap through angles of a cut, pulled tight over everything between its edges.
