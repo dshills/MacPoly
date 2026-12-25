@@ -289,6 +289,55 @@ final class AnimeLookTests: XCTestCase {
         XCTAssertLessThan(mirrored, 175)
     }
 
+    /// A thin plate on a wall has a line of the same strength through a short lens and through a long one from farther away.
+    func testLinesAreTheSameThroughEveryLens() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let live = try OffscreenRenderer(device: device), size = 240
+        let part = drawn("Part", [0.8, 0.8, 0.8], .cloth) {
+            ($0.tones, $0.paper, $0.folds, $0.foldShade, $0.contact, $0.line, $0.innerLine) = (1, 0, 0, 0, 0, 3, 1)
+        }
+        let made = scene([(.cube(size: [6, 6, 0.1]), .identity, part), (.cube(size: [1, 1, 0.008]), Transform(translation: [0, 0, 0.054]), part)], sun: [0, 2, 6])
+        /// How much ink lies on the way across the plate.
+        func ink(_ away: Double, _ lens: Double) throws -> Int {
+            let shot = packet(made, from: [0, 0, away], to: .zero, lens: lens, aspect: 1)
+            let bytes = try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes
+            let row = (0..<size).map { Int(bytes[(size / 2 * size + $0) * 4]) }
+            return row.map { row[5] - $0 }.reduce(0) { $0 + max($1, 0) }
+        }
+        let short = try ink(3, 52), long = try ink(9, 156)
+        print("ANIME lens: ink \(short) with the short lens, \(long) with the long one")
+        XCTAssertGreaterThan(short, 100)
+        XCTAssertEqual(Double(long), Double(short), accuracy: Double(short) * 0.15)
+    }
+
+    /// The edges of a box wear off in both views, its faces and a round ball do not.
+    func testWornEdges() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let live = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device), size = 240
+        func both(_ mesh: MeshHandle, _ wear: Double) throws -> [[UInt8]] {
+            let part = drawn("Part", [0.3, 0.16, 0.1], .wood) {
+                ($0.tones, $0.paper, $0.folds, $0.line, $0.foldShade, $0.gradient, $0.rim, $0.receivedShadow, $0.bounce, $0.contact) = (2, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+                ($0.shadowEdge, $0.wear, $0.wearSize) = (-1, wear, 0.12)
+            }
+            let shot = packet(scene([(mesh, .identity, part)], sun: [2, 6, 4]), from: [3, 3, 5], to: .zero, lens: 90, aspect: 1)
+            return [try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes,
+                    try tracer.renderFrame(packet: shot, width: size, height: size, settings: .init(samplesPerPixel: 8, maxBounces: 2, enableDenoiser: false)).rgba8SRGBBytes]
+        }
+        let box = MeshHandle.cube(size: [1, 1, 1]), ball = MeshHandle.uvSphere(radius: 0.6, segments: 96, rings: 48)
+        let newBox = try both(box, 0), oldBox = try both(box, 1), newBall = try both(ball, 0), oldBall = try both(ball, 1)
+        for (view, k) in [("live", 0), ("final", 1)] {
+            func lighter(_ a: [UInt8], _ b: [UInt8]) -> Int { stride(from: 0, to: a.count, by: 4).filter { Int(b[$0]) > Int(a[$0]) + 20 }.count }
+            let edges = lighter(newBox[k], oldBox[k]), round = lighter(newBall[k], oldBall[k])
+            print("ANIME wear \(view): \(edges) of \(size * size) places are lighter on the box, \(round) on the ball")
+            XCTAssertGreaterThan(edges, size * size / 50, view)
+            XCTAssertLessThan(edges, size * size / 10, "\(view): the faces keep their color")
+            XCTAssertLessThan(round, edges / 5, "\(view): a ball has no edges")
+        }
+        let apart = zip(oldBox[0], oldBox[1]).filter { abs(Int($0) - Int($1)) > 20 }.count
+        print("ANIME wear: \(apart) of \(size * size * 4) values differ between the views")
+        XCTAssertLessThan(apart, size * size * 4 / 50)
+    }
+
     /// Glow makes a pane brighter than its paint, in both views alike.
     func testGlow() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }

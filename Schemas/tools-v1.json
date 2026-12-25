@@ -1803,6 +1803,7 @@
               "eyes",
               "hair",
               "leather",
+              "wood",
               "metal",
               "scenery",
               "stone",
@@ -1875,6 +1876,14 @@
           "tones" : {
             "description" : "1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.",
             "type" : "integer"
+          },
+          "wear" : {
+            "description" : "Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0.",
+            "type" : "number"
+          },
+          "wearSize" : {
+            "description" : "How wide the worn edge is, in meters. From 0.0001 to 10.0.",
+            "type" : "number"
           }
         },
         "required" : [

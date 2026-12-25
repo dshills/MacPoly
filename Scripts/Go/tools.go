@@ -734,7 +734,7 @@ type MaterialAnimeTool struct {
 	Materials []string `json:"materials,omitempty"`
 	// A quiet, uneven pigment as on paper. From 0.0 to 1.0.
 	Paper *float64 `json:"paper,omitempty"`
-	// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, metal, scenery, stone, flat.
+	// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, wood, metal, scenery, stone, flat.
 	Preset *string `json:"preset,omitempty"`
 	// How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.
 	ReceivedShadow *float64 `json:"receivedShadow,omitempty"`
@@ -764,6 +764,10 @@ type MaterialAnimeTool struct {
 	SpeckleSize *float64 `json:"speckleSize,omitempty"`
 	// 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
 	Tones *int `json:"tones,omitempty"`
+	// Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0.
+	Wear *float64 `json:"wear,omitempty"`
+	// How wide the worn edge is, in meters. From 0.0001 to 10.0.
+	WearSize *float64 `json:"wearSize,omitempty"`
 }
 
 // MaterialAnime: Draw materials as in a hand-drawn film: clean tones with a shadow color of their own, stepped shine, rim light and ink lines, the same in the working view and in final pictures. set starts from the present look, or from preset, and changes only what you pass. remove goes back to realistic light. inspect reports the values. The base color and its pictures stay as they are. Pass figures instead of materials to draw a whole character in one step.

@@ -94,7 +94,7 @@ struct AnimeLook {
     float frame;         // how firmly lines hold where something lies on this surface or hangs over it
     float glow;          // light beyond the painted color
     float innerTint;     // how far inner lines take the color of their surface
-    float speckle, speckleSize, lamps, bounce, contact, contactSize;
+    float speckle, speckleSize, lamps, bounce, contact, contactSize, wear, wearSize;
     float shadowEdge, accentEdge, softness, received, shineStrength, shineSize, rim, rimWidth, calm, paper, line, inner, folds, fade, gradient, foldShade, foldSize;
     float3 ink, center, extent;
 };
@@ -137,6 +137,8 @@ inline AnimeLook animeLook(uint index, device const uint2* tiles) {
     a.bounce = as_type<float>(r[18].y);
     a.contact = as_type<float>(r[19].x);
     a.contactSize = as_type<float>(r[19].y);
+    a.wear = as_type<float>(r[20].x);
+    a.wearSize = max(as_type<float>(r[20].y), 1e-5f);
     return a;
 }
 

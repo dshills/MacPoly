@@ -957,7 +957,7 @@ pub struct MaterialAnimeTool<'a> {
     pub materials: Option<&'a [&'a str]>,
     /// A quiet, uneven pigment as on paper. From 0.0 to 1.0.
     pub paper: Option<f64>,
-    /// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, metal, scenery, stone, flat.
+    /// Start from the settings for this kind of surface. face is skin that stays calm, without a shadow from the nose. flat shows the plain color without lines, for clouds, glow and painted highlights. One of: cloth, skin, face, eyes, hair, leather, wood, metal, scenery, stone, flat.
     pub preset: Option<&'a str>,
     /// How strongly the shadows of other shapes fall on this one. From 0.0 to 1.0.
     pub received_shadow: Option<f64>,
@@ -987,6 +987,10 @@ pub struct MaterialAnimeTool<'a> {
     pub speckle_size: Option<f64>,
     /// 1 shows the plain color, 2 adds a shadow tone, 3 adds a deeper accent.
     pub tones: Option<i64>,
+    /// Lighter, worn places along edges and ridges, found from the shape and broken up like brushwork. For leather, wood and painted things. 0 shows none. From 0.0 to 1.0.
+    pub wear: Option<f64>,
+    /// How wide the worn edge is, in meters. From 0.0001 to 10.0.
+    pub wear_size: Option<f64>,
 }
 impl Fields for MaterialAnimeTool<'_> {
     fn write(&self, out: &mut Writer) {
@@ -1029,6 +1033,8 @@ impl Fields for MaterialAnimeTool<'_> {
         out.optional("speckle", &self.speckle);
         out.optional("speckleSize", &self.speckle_size);
         out.optional("tones", &self.tones);
+        out.optional("wear", &self.wear);
+        out.optional("wearSize", &self.wear_size);
     }
 }
 
