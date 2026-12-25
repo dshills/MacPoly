@@ -289,14 +289,10 @@ public struct InspectorView: View {
                             .font(.caption.monospacedDigit())
                     }
                 case .inset(_, _, let thick, let depth, let each):
-                    HStack {
-                        Text("Thickness")
-                        Slider(value: Binding(
-                            get: { thick },
-                            set: { editorState.updateInsetPreview(thickness: $0, depth: depth) }
-                        ), in: 0.005...0.8)
-                        Text(editorState.snapshot.displayUnit.format(thick))
-                            .font(.caption.monospacedDigit())
+                    // The slider ends at the widest inset that fits. A typed value may go past it and is told so.
+                    let unit = editorState.snapshot.displayUnit, widest = editorState.insetWidest ?? max(0.8, thick)
+                    editFactor("Thickness (\(unit.symbol))", unit.fromMeters(thick), range: unit.fromMeters(widest / 200)...unit.fromMeters(widest)) {
+                        editorState.updateInsetPreview(thickness: unit.toMeters($0), depth: depth)
                     }
                     HStack {
                         Text("Depth")

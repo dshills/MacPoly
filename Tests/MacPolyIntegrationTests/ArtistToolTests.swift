@@ -573,7 +573,7 @@ final class ArtistToolTests: XCTestCase {
         // Subdividing rounds the creases of strong folds into crossing faces. It may refuse, never return a broken mesh.
         switch copy.applySubdivide(levels: 1, preserveBoundaries: true) {
         case .success(let result): XCTAssertTrue(result.mesh.validate().isValid)
-        case .failure(let error): XCTAssertTrue(error.localizedDescription.contains("Self-crossing"), "\(error)")
+        case .failure(let error): XCTAssertTrue(error.localizedDescription.contains("crosses itself"), "\(error)")
         }
         // Applying modifiers, painting and saving treat it like any mesh.
         let bend = ModifierSpec(kind: .simpleDeform(mode: .twist, axis: .y, angleDegrees: 20, factor: 0.2))

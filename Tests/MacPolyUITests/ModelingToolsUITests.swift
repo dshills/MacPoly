@@ -438,6 +438,11 @@ final class ModelingToolsUITests: XCTestCase {
         let each = element("macpoly.modal.inset.eachFace")
         XCTAssertTrue(each.waitForExistence(timeout: 5), "Inset must offer Each Face.")
         XCTAssertEqual("\(each.value ?? "")", "1", "A whole cube can only be inset face by face.")
+        // The slider ends at the widest inset that fits, so its far end still makes one.
+        let slider = app.sliders.matching(NSPredicate(format: "label BEGINSWITH 'Thickness'")).firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        slider.adjust(toNormalizedSliderPosition: 1)
+        XCTAssertFalse(element("macpoly.status.message").label.contains("wider than the face"))
         apply()
         waitForParts("3", 30, "Every face must have a border of four.")
         undo("Inset Faces")

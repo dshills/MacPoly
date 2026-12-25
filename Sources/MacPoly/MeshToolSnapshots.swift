@@ -14,6 +14,8 @@ extension InterfacePicture {
                 InterfacePicture("tool-push" + suffix, size: size, appearance: look) { try tool($0, .pushPull, .face, drag: 120) },
                 InterfacePicture("tool-round" + suffix, size: size, appearance: look) { try tool($0, .bevelVertices, .vertex, drag: 160, values: ["segments": 6]) },
                 InterfacePicture("inset-each" + suffix, size: size, appearance: look) { insetEach($0) },
+                InterfacePicture("inset-widest" + suffix, size: size, appearance: look) { insetOne($0, share: 1) },
+                InterfacePicture("inset-too-wide" + suffix, size: size, appearance: look) { insetOne($0, share: 1.5) },
                 InterfacePicture("bevel-modifier" + suffix, size: size, appearance: look) { try bevelModifier($0) },
                 InterfacePicture("bevel-corners" + suffix, size: size, appearance: look) { bevelCorners($0) },
                 InterfacePicture("tool-rip-side" + suffix, size: size, appearance: look) { try ripSide($0) },
@@ -49,6 +51,19 @@ extension InterfacePicture {
         state.updateSelection { var parts = MeshComponentSelection(); parts.faces = Set(mesh.faces.map(\.id)); $0.setComponents(parts, for: cube.id) }
         state.frameSelection()
         state.beginInsetPreview(initialThickness: 0.07, depth: -0.08)
+    }
+
+    /// One face of the cube, with a share of the widest inset that fits.
+    private static func insetOne(_ controller: StudioWindowController, share: Double) {
+        let state = controller.macPolyDocument.editorState
+        guard let cube = state.snapshot.objects.values.first(where: { $0.kind.meshData != nil }), let data = cube.kind.meshData, let mesh = state.snapshot.meshes[data.meshID],
+              let top = mesh.faces.max(by: { mesh.faceNormal(faceID: $0.id).y < mesh.faceNormal(faceID: $1.id).y }) else { return }
+        state.updateSelection { $0.selectedObjectIDs = [cube.id]; $0.activeObjectID = cube.id }
+        state.setInteractionMode(.edit)
+        state.setComponentDomain(.face)
+        state.updateSelection { var parts = MeshComponentSelection(); parts.faces = [top.id]; $0.setComponents(parts, for: cube.id) }
+        state.beginInsetPreview()
+        state.updateInsetPreview(thickness: (state.insetWidest ?? 0) * share, depth: 0.2)
     }
 
     private static func bevelModifier(_ controller: StudioWindowController) throws {

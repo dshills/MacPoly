@@ -384,9 +384,16 @@ extension AutomationAuthoring {
             }
         }
         if cancelled() { throw CancellationError() }
-        let mesh = try MeshHandle.buildFromRaw(id: id, positions: points, faceCornerCounts: counts, faceVertexIndices: indices,
-            cornerUVs: uvs.map { v in stride(from: 0, to: v.count, by: 2).map { SIMD2(v[$0], v[$0 + 1]) } },
-            faceMaterialSlots: slots).get().mesh
+        let mesh: MeshHandle
+        do {
+            mesh = try MeshHandle.buildFromRaw(id: id, positions: points, faceCornerCounts: counts, faceVertexIndices: indices,
+                cornerUVs: uvs.map { v in stride(from: 0, to: v.count, by: 2).map { SIMD2(v[$0], v[$0 + 1]) } },
+                faceMaterialSlots: slots).get().mesh
+        } catch let error as PolyCoreError {
+            guard case .geometryFailure(_, _, let diagnostics) = error,
+                  let words = RawMeshProblems.explain(diagnostics, positions: points, counts: counts, indices: indices) else { throw error }
+            throw AutomationError("\(a.op): \(words)")
+        }
         guard let colors else { return mesh }
         return try mesh.addingColorLayer(name: "Color", colors: stride(from: 0, to: colors.count, by: 4).map {
             SIMD4(colors[$0], colors[$0 + 1], colors[$0 + 2], colors[$0 + 3])
