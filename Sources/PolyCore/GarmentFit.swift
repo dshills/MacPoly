@@ -5,7 +5,9 @@ import simd
 struct FittingBody {
     typealias V = SIMD3<Double>
 
-    let points: [V], pulls: [VertexSkinInfluence], faces: [[Int]]
+    let points: [V], pulls: [VertexSkinInfluence]
+    /// The faces of the mesh, and what clothes are cut from: the same, with pairs of triangles made whole again.
+    let skin: [[Int]], faces: [[Int]]
     /// How far each face reaches from its first corner.
     private let sizes: [Double]
     let ids: [UInt64]
@@ -59,7 +61,9 @@ struct FittingBody {
         points = first.map { places[$0] }
         let pulls = first.map { known[$0] }
         self.pulls = pulls
-        faces = split.map { $0.map { into[$0] } }
+        let skin = split.map { $0.map { into[$0] } }
+        self.skin = skin
+        faces = Self.paired(skin, points, slots: mesh.faces.map(\.materialSlot))
         normals = Self.normals(points, faces)
         sizes = faces.map { [points] face in face.reduce(0) { max($0, simd_distance(points[$1], points[face[0]])) } }
         func share(_ set: Set<Int>) -> [Double] { pulls.map { pull in (0..<4).reduce(0) { set.contains(Int(pull.jointIndices[$1])) ? $0 + Double(pull.weights[$1]) : $0 } } }
@@ -80,6 +84,30 @@ struct FittingBody {
         trunk = simd_dot(neck, up) - crotch
         guard trunk > height * 0.05 else { throw PolyCoreError.invalidOperation("The character has no trunk to dress.") }
         guard height > 1e-9 else { throw PolyCoreError.invalidOperation("The character has no height.") }
+    }
+
+    /// Files hold triangles, where most figures were drawn with four-sided faces. Two that follow each other and share an edge are the halves of one.
+    /// Without this, every cut would cross the diagonals too, and cloth would bend in other places than the skin below it.
+    private static func paired(_ faces: [[Int]], _ points: [V], slots: [UInt32]) -> [[Int]] {
+        guard faces.allSatisfy({ $0.count == 3 }) else { return faces }
+        func normal(_ a: Int, _ b: Int, _ c: Int) -> V { simd_cross(points[b] - points[a], points[c] - points[a]).normalized() ?? .zero }
+        var result = [[Int]](), i = 0
+        while i < faces.count {
+            let one = faces[i]
+            i += 1
+            guard i < faces.count, slots[i] == slots[i - 1], let k = (0..<3).first(where: { k in
+                let two = faces[i]
+                return (0..<3).contains { two[$0] == one[(k + 1) % 3] && two[($0 + 1) % 3] == one[k] }
+            }), let far = faces[i].first(where: { !one.contains($0) }) else { result.append(one); continue }
+            var whole = one
+            whole.insert(far, at: k + 1)
+            // Not when it would fold over itself.
+            guard simd_dot(normal(whole[0], whole[1], whole[2]), normal(whole[0], whole[2], whole[3])) > 0.3,
+                  simd_dot(normal(whole[1], whole[2], whole[3]), normal(whole[1], whole[3], whole[0])) > 0.3 else { result.append(one); continue }
+            result.append(whole)
+            i += 1
+        }
+        return result
     }
 
     /// These points with all others of the mesh that are one with them.
@@ -666,6 +694,10 @@ private extension Double { var int32: Int32 { Int32(clamping: Int(self)) } }
 /// What clothes do to the body below them: which points it leaves out, and pieces of skin that end under the edge of the cloth.
 struct CoveredBody {
     var points = Set<UInt64>()
+    /// Points beside them on a figure of triangles. A long triangle with one covered corner has to go as well, or it would come out of a short sleeve when the arm moves.
+    var rim = Set<UInt64>()
+    /// Three of these stay in sight, and one covered point with two of these does not.
+    static let rimWeight: Float = 0.26
     /// By the piece that they go with. The slots are those of the body.
     var skin = [Int: FittedGarment]()
 
@@ -674,7 +706,7 @@ struct CoveredBody {
         let u = body.height, fields = pieces.map { $0.cut(body) }, all = body.points.indices
         let sides = fields.map { field in all.map { field(body.points[$0], body.arm[$0], body.leg[$0]) } }
         let side = all.map { i in sides.map { $0[i] }.min()! }
-        let long = body.faces.flatMap { f in f.indices.map { simd_distance(body.points[f[$0]], body.points[f[($0 + 1) % f.count]]) } }.sorted()
+        let long = body.skin.flatMap { f in f.indices.map { simd_distance(body.points[f[$0]], body.points[f[($0 + 1) % f.count]]) } }.sorted()
         // Small faces can simply go. A long one may reach from the knee to the ankle, and has to be cut.
         guard !long.isEmpty, long[long.count / 2] > u * 0.022 else {
             points = Set(all.filter { side[$0] < -u * 0.028 }.map { body.ids[$0] })
@@ -683,7 +715,9 @@ struct CoveredBody {
         let tuck = u * 0.012
         points = Set(all.filter { side[$0] < -tuck }.map { body.ids[$0] })
         // Hide Part leaves out a face once half of its corners are covered.
-        for (face, slot) in zip(body.faces, slots) where face.contains(where: { side[$0] > -tuck }) && 2 * face.count(where: { side[$0] < -tuck }) >= face.count {
+        let isTriangles = body.skin.allSatisfy { $0.count == 3 }
+        for (face, slot) in zip(body.skin, slots) where face.contains(where: { side[$0] > -tuck }) && (isTriangles ? 3 : 2) * face.count(where: { side[$0] < -tuck }) >= face.count {
+            if isTriangles { rim.formUnion(face.filter { side[$0] >= -tuck }.map { body.ids[$0] }) }
             let owner = sides.indices.min { a, b in face.map { sides[a][$0] }.min()! < face.map { sides[b][$0] }.min()! }!
             var part = skin[owner] ?? FittedGarment()
             part.faces.append(face.indices.map { part.points.count + $0 })

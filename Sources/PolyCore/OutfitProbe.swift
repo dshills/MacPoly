@@ -42,7 +42,7 @@ public struct OutfitProbe: Sendable {
         var skin = [[Int]]()
         for object in [wearer] + worn {
             guard let data = scene.objects[object]?.kind.meshData, let mesh = scene.meshes[data.meshID], let binding = data.skinBinding else { continue }
-            let world = scene.matrix(of: object, asSeenBy: rig), hidden = data.coveredPoints
+            let world = scene.matrix(of: object, asSeenBy: rig), hidden = data.covered
             var layer = Layer(id: object), place = [UInt64: Int]()
             for vertex in mesh.vertices {
                 guard let pull = binding.vertexWeights[vertex.id] else { continue }
@@ -56,7 +56,7 @@ public struct OutfitProbe: Sendable {
             for face in mesh.faces {
                 let ids = (0..<Int(face.cornerCount)).map { corners[Int(face.cornerStart) + $0].vertexID }
                 if layers.isEmpty { skin.append(ids.compactMap { place[$0] }) }
-                guard 2 * ids.count(where: hidden.contains) < ids.count || hidden.isEmpty else { continue }
+                guard hidden.isEmpty || ids.reduce(Float(0), { $0 + (hidden[$1] ?? 0) }) / Float(ids.count) < 0.5 else { continue }
                 layer.faces.append(ids.compactMap { place[$0] })
             }
             layers.append(layer)
@@ -123,13 +123,10 @@ public struct OutfitProbe: Sendable {
 extension MeshObjectData {
     static let coveredTitle = "Under Clothes"
 
-    /// The points that clothes leave out.
-    var coveredPoints: Set<UInt64> {
-        guard let group = coveredBy.flatMap({ modifier -> VertexGroup? in
-            guard case .group(let id)? = modifier.reach?.source else { return nil }
-            return vertexGroups.first { $0.id == id }
-        }) else { return [] }
-        return Set(group.weights.dictionary.filter { $0.value >= 0.5 }.keys)
+    /// The points that clothes leave out, by how much each counts. A face goes when its corners reach one half on average.
+    var covered: [UInt64: Float] {
+        guard case .group(let id)? = coveredBy?.reach?.source else { return [:] }
+        return vertexGroups.first { $0.id == id }?.weights.dictionary ?? [:]
     }
 
     /// The modifier that leaves them out.

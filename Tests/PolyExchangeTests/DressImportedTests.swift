@@ -12,9 +12,9 @@ final class DressImportedTests: XCTestCase {
     }
 
     /// The same figure twice: straight from MacPoly, and after a trip through a GLB file.
-    private func figures(_ build: CharacterBody.Build, _ detail: CharacterBody.Detail) throws -> (own: (scene: DocumentSnapshot, id: ObjectID), file: (scene: DocumentSnapshot, id: ObjectID)) {
+    private func figures(_ build: CharacterBody.Build, _ detail: CharacterBody.Detail, moves: [HumanMove] = []) throws -> (own: (scene: DocumentSnapshot, id: ObjectID), file: (scene: DocumentSnapshot, id: ObjectID)) {
         let empty = DocumentSnapshot.makeEmpty(name: "Hero"), id = ObjectID()
-        var own = try run(empty.characterCommand(CharacterBody(build, detail: detail), name: "Hero", objectID: id, moves: .init(moves: [])).command, empty)
+        var own = try run(empty.characterCommand(CharacterBody(build, detail: detail), name: "Hero", objectID: id, moves: .init(moves: moves)).command, empty)
         // Goals and helper bones do not fit in a GLB file without baking.
         for rig in own.skeletons.keys { own.skeletons[rig]?.ikConstraints = []; own.skeletons[rig]?.rigAuthoring = nil }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString), file = folder.appendingPathComponent("Hero.glb")
@@ -71,6 +71,47 @@ final class DressImportedTests: XCTestCase {
                         for vertex in mesh.vertices { kinds[SIMD3(pgVec3d: vertex.position), default: []].insert(covered.contains(vertex.id)) }
                         XCTAssertFalse(kinds.values.contains { $0.count > 1 }, title)
                     } catch { XCTFail("\(title): \(error)".prefix(300).description) }
+                }
+            }
+        }
+    }
+
+    /// Legs far apart and arms up, at the end of one second.
+    private func wideStance(_ scene: DocumentSnapshot) throws -> AnimationClip {
+        let rig = try XCTUnwrap(scene.skeletons.values.first), bones = try HumanBones(rig), rest = rig.restWorldMatrices()
+        func track(_ id: JointID, _ degrees: Double) throws -> AnimationTrack {
+            let bone = try XCTUnwrap(rig.joints.first { $0.id == id }), above = try XCTUnwrap(bone.parentJointID.flatMap { rest[$0] })
+            // Around the axis that points forward in the world, whatever way the bone itself lies.
+            let axis = simd_normalize(above.inverse.transformDirection(bones.forward)), turn = Quatd(axis: axis, angleDegrees: degrees)
+            let keys = [(0, bone.restLocalTransform.rotation), (24, turn * bone.restLocalTransform.rotation)].map { Keyframe(tick: TimeClock.frameToTicks(frame: $0.0, fps: 24), value: .quat($0.1)) }
+            return AnimationTrack(target: .jointRotation(rig.id, id), keyframes: keys)
+        }
+        return AnimationClip(name: "Wide Stance", fps: 24, startFrame: 0, endFrame: 24, tracks: [
+            try track(bones.left.thigh, 40), try track(bones.right.thigh, -40), try track(bones.left.upperArm, 60), try track(bones.right.upperArm, -60)])
+    }
+
+    /// Clothes stay outside a figure from a file while it moves, just as they do on one that was made here.
+    func testClothesCoverAnImportedFigureInMotion() throws {
+        for detail in [CharacterBody.Detail.lowPoly, .medium] {
+            for build in detail == .lowPoly ? CharacterBody.Build.allCases : [.hero] {
+                let (own, file) = try figures(build, detail, moves: [.idle, .walk, .run, .jump, .attack])
+                for pieces in [Garment.Kind.allCases.map { Garment($0) }, Outfit.everyday.pieces] {
+                    var shown = [Set<String>]()
+                    for (bare, id) in [file, own] {
+                        var scene = bare
+                        let wide = try wideStance(scene)
+                        scene.clips[wide.id] = wide
+                        scene = try run(scene.dressCommand(pieces, on: id).command, scene)
+                        XCTAssertGreaterThanOrEqual(MotionCheck.clips(of: try XCTUnwrap(scene.skeletons.values.first), in: scene).count, 6, "The moves came along.")
+                        let found = try OutfitCheck.findings(for: id, every: detail == .lowPoly ? 3 : 8, in: scene)
+                        for f in found { print("POKE", bare.name, detail, build, pieces.count, f.clip, f.under, "through", f.piece, f.bone, "frame \(f.frame)", String(format: "%.1f mm", f.depth * 1000), "\(f.count) of \(f.places)") }
+                        // The skin under the chin is bare on purpose, and a collar may touch it.
+                        shown.append(Set(found.filter { !($0.bone == "Neck" && $0.under == scene.objects[id]?.name) }.map { "\($0.clip): \($0.under) through \($0.piece)" }))
+                    }
+                    print("MOTION", detail, build, pieces.count, "from a file", shown[0].count, "own", shown[1].count)
+                    // Trousers that show a hair's breadth in the boots of our own small and stocky figures may do so here.
+                    XCTAssertEqual(shown[0].subtracting(shown[1]), [], "\(detail) \(build), \(pieces.count) pieces")
+                    XCTAssertFalse(shown[0].contains { $0.contains(": \(own.scene.objects[own.id]?.name ?? "") through") }, "No skin.")
                 }
             }
         }
