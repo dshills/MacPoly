@@ -153,7 +153,9 @@ public struct HairSwing: Sendable, Hashable, Codable {
         public var bone: JointID
         public var a: SIMD3<Double>, b: SIMD3<Double>
         public var radius: Double
-        public init(bone: JointID, a: SIMD3<Double>, b: SIMD3<Double>, radius: Double) { (self.bone, self.a, self.b, self.radius) = (bone, a, b, radius) }
+        /// An empty place that hair does not cross, such as the view of the face. Hair that rests in it moves freely.
+        public var isOpen: Bool
+        public init(bone: JointID, a: SIMD3<Double>, b: SIMD3<Double>, radius: Double, isOpen: Bool = false) { (self.bone, self.a, self.b, self.radius, self.isOpen) = (bone, a, b, radius, isOpen) }
     }
 
     /// Head, neck, trunk, shoulders and upper arms as simple round shapes, a little wider than the body, because a braid is thick itself.
@@ -176,7 +178,9 @@ public struct HairSwing: Sendable, Hashable, Codable {
             out.append(Obstacle(bone: body.chest, a: inner - body.up * size * 0.05, b: joint - body.up * size * 0.05, radius: size * 0.32))
             out.append(Obstacle(bone: side.upperArm, a: joint, b: at(side.forearm), radius: size * 0.28))
         }
-        guard !skin.isEmpty else { return out }
+        // Nothing swings across the face, seen from the front.
+        let face = Obstacle(bone: body.head, a: place.transformPoint([0, 0, 0.3]), b: place.transformPoint([0, 0, 1.6]), radius: size * 0.24, isOpen: true)
+        guard !skin.isEmpty else { return out + [face] }
         // Every point of the skin belongs to the shape it is nearest to. Arms stay as they are beyond the elbow.
         var far = [[Double]](repeating: [], count: out.count)
         for point in skin {
@@ -191,7 +195,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
             let sorted = far[k].sorted(), reach = sorted[Int(Double(sorted.count - 1) * 0.97)]
             out[k].radius = min(max(out[k].radius, reach), out[k].radius * 1.7)
         }
-        return out
+        return out + [face]
     }
 
     // MARK: Motion
@@ -214,7 +218,10 @@ public struct HairSwing: Sendable, Hashable, Codable {
         let undo = base.inverse, own = chain.points.map(undo.transformPoint), size = simd_length(chain.points[count] - chain.points[0])
         let unit = zip(chain.points, chain.points.dropFirst()).map { simd_distance($0, $1) }
         /// The nearest a piece of hair may come to an obstacle. Hair that rests closer than its shape may stay as close as that.
-        let near = obstacles.map { thing in (0..<count).map { min(thing.radius + chain.room, Self.gap(chain.points[$0], chain.points[$0 + 1], thing.a, thing.b).far * 0.999) } }
+        let near = obstacles.map { thing in
+            let rests = (0..<count).map { Self.gap(chain.points[$0], chain.points[$0 + 1], thing.a, thing.b).far * 0.999 }, wide = thing.radius + chain.room
+            return thing.isOpen && rests.contains { $0 < wide } ? rests.map { _ in 0 } : rests.map { min(wide, $0) }
+        }
         let shapes = obstacles.map { thing -> (SIMD3<Double>, SIMD3<Double>) in let back = (rest[thing.bone] ?? base).inverse; return (back.transformPoint(thing.a), back.transformPoint(thing.b)) }
 
         let last = frames.count - 1, isRound = loops && last > 0
