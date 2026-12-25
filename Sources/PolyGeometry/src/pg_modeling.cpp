@@ -741,11 +741,13 @@ PGStatus pg_mesh_apply_transform(
 // Both operations retain all original face corners, then append a quad for
 // each boundary edge. A cap vertex may have distinct colors on either side
 // of a seam, so sample the selected face's two loops, never the vertex.
-template<typename Boundary>
-static void finishRegionEdit(const PGMeshOpaque& src, PGMeshOpaque& dst,
-                             const std::vector<Boundary>& boundary) {
-    const size_t old = src.corners.size();
-    if (dst.corners.size() != old + 4 * boundary.size())
+//
+// `from` names the source corner of every new corner. The first `kept` ones are
+// original corners. Where several of those became one, `joined` has the others.
+using JoinedCorners = std::unordered_map<uint32_t, std::vector<uint32_t>>;
+static void finishRegionEdit(const PGMeshOpaque& src, PGMeshOpaque& dst, const std::vector<uint32_t>& from,
+                             size_t kept, const JoinedCorners& joined) {
+    if (dst.corners.size() != from.size() || kept > from.size())
         throw std::invalid_argument("Invalid region corner layout");
     // The face builder does not emit loose edges. Keep those edges, and
     // carry seam, sharp and crease marks to displaced copies on the cap.
@@ -754,11 +756,11 @@ static void finishRegionEdit(const PGMeshOpaque& src, PGMeshOpaque& dst,
         if (src.edgeCorners[i].empty()) dst.edges.push_back(edge);
     }
     if (dst.edgeIndex.size() != dst.edges.size()) dst.rebuildTopology();
-    for (uint32_t i = 0; i < src.corners.size(); ++i) {
-        const auto& from = src.corners[i];
+    for (size_t i = 0; i < kept; ++i) {
+        const auto& origin = src.corners[from[i]];
         const auto& to = dst.corners[i];
-        if (from.edgeID == to.edgeID) continue;
-        const auto& edge = src.edges[src.edgeIndex.at(from.edgeID)];
+        if (origin.edgeID == to.edgeID) continue;
+        const auto& edge = src.edges[src.edgeIndex.at(origin.edgeID)];
         if (edge.flags) dst.edges[dst.edgeIndex.at(to.edgeID)].flags = edge.flags;
     }
     if (!src.layers) return;
@@ -768,25 +770,44 @@ static void finishRegionEdit(const PGMeshOpaque& src, PGMeshOpaque& dst,
     for (auto& map : layers->uv.maps) {
         if (!map.data) continue; // active UV is stored on the corner records
         auto samples = std::make_shared<PGMapSample>();
-        samples->uv.reserve(dst.corners.size());
-        samples->uv.insert(samples->uv.end(), map.data->uv.begin(), map.data->uv.end());
-        samples->flags = map.data->flags;
-        samples->flags.resize(dst.corners.size(), PG_CORNER_NONE);
-        for (size_t i = old; i < dst.corners.size(); ++i) samples->uv.push_back(dst.corners[i].uv);
+        const auto& input = *map.data;
+        samples->uv.reserve(from.size());
+        for (size_t i = 0; i < kept; ++i) samples->uv.push_back(input.uv[from[i]]);
+        for (const auto& [i, others] : joined) {
+            PGVec2f sum = samples->uv[i];
+            for (uint32_t c : others) sum = {sum.x + input.uv[c].x, sum.y + input.uv[c].y};
+            const float share = 1.0f / static_cast<float>(others.size() + 1);
+            samples->uv[i] = {sum.x * share, sum.y * share};
+        }
+        if (!input.flags.empty()) {
+            samples->flags.reserve(from.size());
+            for (size_t i = 0; i < kept; ++i) samples->flags.push_back(input.flags[from[i]]);
+        }
+        samples->flags.resize(from.size(), PG_CORNER_NONE);
+        for (size_t i = kept; i < from.size(); ++i) samples->uv.push_back(dst.corners[i].uv);
         map.data = std::move(samples);
     }
     for (auto& map : layers->color.maps) {
         auto samples = std::make_shared<PGMapSample>();
-        samples->color.reserve(dst.corners.size());
+        samples->color.reserve(from.size());
         const auto& input = map.data->color;
-        samples->color.insert(samples->color.end(), input.begin(), input.end());
-        for (const auto& edge : boundary) {
-            auto a = input[edge.cornerIdx], b = input[src.cornerNext[edge.cornerIdx]];
-            samples->color.insert(samples->color.end(), {a, b, b, a});
-        }
+        for (uint32_t c : from) samples->color.push_back(input[c]);
         map.data = std::move(samples);
     }
     dst.layers = std::move(layers);
+}
+
+/// Every original corner stays, and every side of the border adds a quad.
+template<typename Boundary>
+static void finishRegionEdit(const PGMeshOpaque& src, PGMeshOpaque& dst, const std::vector<Boundary>& boundary) {
+    std::vector<uint32_t> from(src.corners.size());
+    std::iota(from.begin(), from.end(), 0u);
+    from.reserve(from.size() + 4 * boundary.size());
+    for (const auto& edge : boundary) {
+        const uint32_t a = edge.cornerIdx, b = src.cornerNext[a];
+        from.insert(from.end(), {a, b, b, a});
+    }
+    finishRegionEdit(src, dst, from, src.corners.size(), {});
 }
 
 PGStatus pg_mesh_extrude_region(
@@ -986,6 +1007,156 @@ template <typename Fits> static double largestThatFits(double high, Fits fits) {
     return best;
 }
 
+/// A border on its way inward. All sides move at the same speed. A side that gets used up vanishes: its two ends meet and go on
+/// as one corner between the sides that are left.
+class ShrinkingBorder {
+public:
+    enum class End { none, closed, cutInTwo };
+
+    /// `sides` are the inward directions of the sides, from corner i to corner i + 1.
+    ShrinkingBorder(const std::vector<PGVec3d>& corners, const std::vector<PGVec3d>& sides, const PGVec3d& normal, double tolerance)
+        : sides(sides), normal(normal), tolerance(tolerance), nodes(corners.size()), joined(corners.size()) {
+        const size_t n = corners.size();
+        for (size_t i = 0; i < n; ++i) {
+            joined[i] = i;
+            nodes[i] = {corners[i], {}, (i + n - 1) % n, i, (i + n - 1) % n, (i + 1) % n};
+        }
+        left = n;
+        for (size_t i = 0; i < n; ++i) if (!steer(i)) { end = End::closed; return; }
+    }
+
+    /// Moves on to `size`, unless the face closes or would be cut in two before that.
+    void advance(double size) {
+        while (end == End::none) {
+            double next = INFINITY;
+            size_t shortest = first;
+            each([&](size_t a) {
+                const double rate = dot(sub(nodes[a].speed, nodes[nodes[a].next].speed), along(a));
+                if (rate <= 1e-12) return;
+                const double time = now + std::max(span(a), 0.0) / rate;
+                if (time < next) { next = time; shortest = a; }
+            });
+            const double cut = firstCut(std::min(next, size));
+            if (cut < next && cut <= size) { move(cut); end = End::cutInTwo; return; }
+            if (!(next <= size)) {
+                if (!isFinite(size)) { end = End::closed; return; }
+                move(size);
+                joinShortSides();
+                return;
+            }
+            move(next);
+            if (!join(shortest)) return;
+            joinShortSides();
+        }
+    }
+
+    End how() const { return end; }
+    double reached() const { return now; }
+    /// The corner that corner i has become part of.
+    size_t root(size_t i) const { while (joined[i] != i) i = joined[i]; return i; }
+    const PGVec3d& place(size_t i) const { return nodes[root(i)].place; }
+    /// Whether any side vanished.
+    bool hasJoined() const { return left < nodes.size(); }
+    /// The corners that are left, in order, each with the side that starts there.
+    std::vector<std::pair<size_t, size_t>> corners() const {
+        std::vector<std::pair<size_t, size_t>> list;
+        each([&](size_t a) { list.emplace_back(a, nodes[a].after); });
+        return list;
+    }
+
+private:
+    struct Node {
+        PGVec3d place, speed;
+        size_t before, after; // sides
+        size_t prev, next;    // nodes
+    };
+    const std::vector<PGVec3d>& sides;
+    PGVec3d normal;
+    double tolerance, now = 0;
+    std::vector<Node> nodes;
+    std::vector<size_t> joined;
+    size_t first = 0, left = 0;
+    End end = End::none;
+
+    template <typename Body> void each(Body body) const {
+        size_t a = first;
+        for (size_t k = 0; k < left; ++k, a = nodes[a].next) body(a);
+    }
+    PGVec3d direction(size_t side) const { return cross(sides[side], normal); }
+    PGVec3d along(size_t a) const { return direction(nodes[a].after); }
+    double span(size_t a) const { return dot(sub(nodes[nodes[a].next].place, nodes[a].place), along(a)); }
+
+    /// Where a corner goes, from the two sides that meet there. False when they face each other.
+    bool steer(size_t a) {
+        const PGVec3d& n1 = sides[nodes[a].before];
+        PGVec3d way = add(n1, sides[nodes[a].after]);
+        const double size = length(way);
+        if (size < 1e-6) return false;
+        way = mul(way, 1.0 / size);
+        const double half = dot(way, n1);
+        if (half < 1e-4) return false;
+        nodes[a].speed = mul(way, 1.0 / half);
+        return true;
+    }
+
+    void move(double time) {
+        const double step = time - now;
+        each([&](size_t a) { nodes[a].place = add(nodes[a].place, mul(nodes[a].speed, step)); });
+        now = time;
+    }
+
+    /// The side after a node is used up, so the next node becomes part of this one.
+    bool join(size_t a) {
+        const size_t b = nodes[a].next;
+        if (left <= 3) { end = End::closed; return false; }
+        nodes[a].place = mul(add(nodes[a].place, nodes[b].place), 0.5);
+        nodes[a].after = nodes[b].after;
+        nodes[a].next = nodes[b].next;
+        nodes[nodes[a].next].prev = a;
+        joined[b] = a;
+        first = a;
+        --left;
+        if (!steer(a)) { end = End::closed; return false; }
+        return true;
+    }
+
+    void joinShortSides() {
+        size_t a = first;
+        for (size_t kept = 0; kept < left;) {
+            if (span(a) <= tolerance) {
+                if (!join(a)) return;
+                kept = 0;
+            } else {
+                a = nodes[a].next;
+                ++kept;
+            }
+        }
+    }
+
+    /// When a corner that points inward first meets a side it does not belong to, at most at `limit`.
+    double firstCut(double limit) const {
+        double found = INFINITY;
+        each([&](size_t v) {
+            const Node& corner = nodes[v];
+            if (dot(cross(direction(corner.before), direction(corner.after)), normal) >= -1e-9) return;
+            each([&](size_t a) {
+                const size_t b = nodes[a].next;
+                if (a == v || b == v) return;
+                const PGVec3d& inward = sides[nodes[a].after];
+                const double gap = dot(sub(corner.place, nodes[a].place), inward), rate = 1 - dot(corner.speed, inward);
+                if (rate <= 1e-12 || gap < -tolerance) return;
+                const double wait = std::max(gap, 0.0) / rate, time = now + wait;
+                if (time > limit || time >= found) return;
+                const PGVec3d way = direction(nodes[a].after), at = add(corner.place, mul(corner.speed, wait));
+                if (dot(sub(at, add(nodes[a].place, mul(nodes[a].speed, wait))), way) < -tolerance ||
+                    dot(sub(add(nodes[b].place, mul(nodes[b].speed, wait)), at), way) < -tolerance) return;
+                found = time;
+            });
+        });
+        return found;
+    }
+};
+
 /// One region for all faces, or a region for every face on its own. With `widest`, it makes no mesh and only finds the
 /// largest thickness that fits all regions. Depth has no say in that.
 static PGStatus insetRegions(
@@ -1031,6 +1202,7 @@ static PGStatus insetRegions(
             std::unordered_set<uint64_t> verts;
             std::vector<BoundEdge> loop;
             std::vector<PGVec3d> origPts, insetPts;
+            std::vector<size_t> joined; // the corner of the inner border that each corner became, by its first one
             PGVec3d normal;
         };
         std::vector<std::unordered_set<uint32_t>> selections;
@@ -1154,7 +1326,7 @@ static PGStatus insetRegions(
         size_t n = loop.size();
         std::vector<PGVec3d> origPts(n);
         std::vector<PGVec3d> insetPts(n);
-        std::vector<PGVec3d> inward(n); // how far each corner moves for a thickness of 1
+        std::vector<PGVec3d> sides(n); // the way inward from every side
         for (size_t i = 0; i < n; ++i) {
             origPts[i] = mesh->vertices[mesh->vertIndex.at(loop[i].v0)].position;
         }
@@ -1169,6 +1341,7 @@ static PGStatus insetRegions(
             // Left of CCW edge = cross(N, edgeDir) points inward
             PGVec3d n1 = normalize(cross(planeNormal, e1));
             PGVec3d n2 = normalize(cross(planeNormal, e2));
+            sides[i] = n2;
 
             PGVec3d bis = add(n1, n2);
             double bisLen = length(bis);
@@ -1184,48 +1357,89 @@ static PGStatus insetRegions(
                 db.flush(outDiagnostics);
                 return PG_ERR_COLLISION;
             }
-            inward[i] = mul(bis, 1.0 / cosHalf);
         }
 
-        auto place = [&](double size, double lift) {
-            for (size_t i = 0; i < n; ++i) insetPts[i] = add(add(origPts[i], mul(inward[i], size)), mul(planeNormal, lift));
+        std::unordered_map<uint64_t, size_t> borderIndex;
+        if (selFaces.size() > 1) for (size_t i = 0; i < n; ++i) borderIndex[loop[i].v0] = i;
+        const double smallest = mesh->tolerance * mesh->tolerance;
+        // The inner faces after the border moved over the plane. One that lost all but two corners is gone. The others still have to face the same way.
+        auto facesStand = [&](const ShrinkingBorder& border) {
+            std::vector<size_t> spots;
+            std::vector<PGVec3d> points;
+            for (uint32_t fi : selFaces) {
+                const auto& f = mesh->faces[fi];
+                spots.clear();
+                points.clear();
+                for (uint32_t k = 0; k < f.cornerCount; ++k) {
+                    const uint64_t vid = mesh->corners[f.cornerStart + k].vertexID;
+                    const uint32_t vi = mesh->vertIndex.at(vid);
+                    const auto it = borderIndex.find(vid);
+                    const size_t spot = it == borderIndex.end() ? n + vi : border.root(it->second);
+                    if (!spots.empty() && spots.back() == spot) continue;
+                    spots.push_back(spot);
+                    points.push_back(it == borderIndex.end() ? mesh->vertices[vi].position : border.place(it->second));
+                }
+                while (spots.size() > 1 && spots.back() == spots.front()) { spots.pop_back(); points.pop_back(); }
+                if (spots.size() < 3) continue;
+                std::sort(spots.begin(), spots.end());
+                if (std::adjacent_find(spots.begin(), spots.end()) != spots.end()) return false;
+                if (dot(computeNewellNormal(points), planeNormal) < 0.5 || computePolygonArea(points, planeNormal) <= smallest ||
+                    isPolygonSelfCrossing2D(points, planeNormal, mesh->tolerance)) return false;
+            }
+            return true;
         };
-        // No side may shrink to nothing or turn around, and the border may not cross itself.
-        auto stands = [&] {
-            for (size_t i = 0; i < n; ++i) {
-                size_t j = (i + 1) % n;
-                PGVec3d origDir = sub(origPts[j], origPts[i]);
-                PGVec3d newDir = sub(insetPts[j], insetPts[i]);
+        // Every side that is left keeps its direction, and neither the inner face nor the ring around it folds over.
+        auto stands = [&](const ShrinkingBorder& border) {
+            if (border.how() != ShrinkingBorder::End::none) return false;
+            const auto corners = border.corners();
+            std::vector<PGVec3d> points;
+            points.reserve(corners.size());
+            for (const auto& [corner, side] : corners) points.push_back(border.place(corner));
+            for (size_t i = 0; i < corners.size(); ++i) {
+                const size_t side = corners[i].second;
+                const PGVec3d origDir = sub(origPts[(side + 1) % n], origPts[side]), newDir = sub(points[(i + 1) % points.size()], points[i]);
                 if (length(newDir) <= mesh->tolerance || dot(origDir, newDir) <= mesh->tolerance * length(origDir)) return false;
             }
-            return dot(computeNewellNormal(insetPts), planeNormal) >= 0.5 &&
-                computePolygonArea(insetPts, planeNormal) > mesh->tolerance * mesh->tolerance &&
-                !isPolygonSelfCrossing2D(insetPts, planeNormal, mesh->tolerance);
-        };
-        if (widest) {
-            // Every side gets shorter at a steady rate, so the first one to vanish is known. Only a shape that bends inward can cross itself before that.
-            double high = INFINITY;
+            if (dot(computeNewellNormal(points), planeNormal) < 0.5 || computePolygonArea(points, planeNormal) <= smallest ||
+                isPolygonSelfCrossing2D(points, planeNormal, mesh->tolerance)) return false;
+            if (!border.hasJoined()) return true;
             for (size_t i = 0; i < n; ++i) {
                 const size_t j = (i + 1) % n;
-                const PGVec3d side = sub(origPts[j], origPts[i]);
-                const double size = length(side), rate = dot(sub(inward[i], inward[j]), side) / std::max(size, 1e-300);
-                if (rate > 1e-12) high = std::min(high, size / rate);
+                if (border.root(i) != border.root(j)) continue;
+                if (0.5 * dot(cross(sub(origPts[j], origPts[i]), sub(border.place(i), origPts[i])), planeNormal) <= smallest) return false;
             }
-            *widest = std::min(*widest, largestThatFits(high, [&](double size) { place(size, 0); return stands(); }));
+            return selFaces.size() == 1 || facesStand(border);
+        };
+        auto shrink = [&](double size) {
+            ShrinkingBorder border(origPts, sides, planeNormal, mesh->tolerance);
+            border.advance(size);
+            return border;
+        };
+        if (widest) {
+            *widest = std::min(*widest, largestThatFits(shrink(INFINITY).reached(), [&](double size) { return stands(shrink(size)); }));
             continue;
         }
-        place(thickness, depth);
-        if (!stands()) {
+        const ShrinkingBorder border = shrink(thickness);
+        if (!stands(border)) {
             double best = INFINITY;
             const bool known = insetRegions(mesh, faceIDs, faceCount, 1, 0, eachFace, nullptr, nullptr, nullptr, &best) == PG_OK && best > 0;
             char message[256] = "This face is too thin for an inset. Leave it out of the selection.";
-            if (known) std::snprintf(message, sizeof(message), "The inset is wider than the %s. The widest that fits is %.4g m.",
-                                     eachFace || faceCount == 1 ? "face" : "selected faces", best);
+            const bool alone = faceCount == 1;
+            const char* reason = border.how() == ShrinkingBorder::End::cutInTwo ? " at a narrow place, and would cut it in two"
+                : border.how() == ShrinkingBorder::End::closed ? ", whose sides would meet in the middle" : "";
+            if (known) std::snprintf(message, sizeof(message), "The inset is wider than %s%s. The widest that fits is %.4g m.",
+                                     alone ? "the face" : eachFace ? "one of the selected faces" : "the selected faces",
+                                     reason, best);
             db.add(PG_ERR_COLLISION, PG_DOMAIN_FACE, firstFace, thickness, known ? best : 0, message);
             db.flush(outDiagnostics);
             return PG_ERR_COLLISION;
         }
-        regions.push_back({std::move(selVerts), std::move(loop), std::move(origPts), std::move(insetPts), planeNormal});
+        std::vector<size_t> joined(n);
+        for (size_t i = 0; i < n; ++i) {
+            joined[i] = border.root(i);
+            insetPts[i] = add(border.place(i), mul(planeNormal, depth));
+        }
+        regions.push_back({std::move(selVerts), std::move(loop), std::move(origPts), std::move(insetPts), std::move(joined), planeNormal});
         }
         if (widest) return PG_OK;
 
@@ -1238,22 +1452,25 @@ static PGStatus insetRegions(
         std::vector<std::unordered_map<uint64_t, uint64_t>> insetVertMaps(regions.size());
         std::vector<BoundEdge> allLoops;
         for (size_t r = 0; r < regions.size(); ++r) {
-        const auto& [selVerts, loop, origPts, insetPts, planeNormal] = regions[r];
+        const auto& [selVerts, loop, origPts, insetPts, joined, planeNormal] = regions[r];
         auto& insetVertMap = insetVertMaps[r];
         std::unordered_set<uint64_t> bVertSet;
         allLoops.insert(allLoops.end(), loop.begin(), loop.end());
 
+        std::vector<uint64_t> made(loop.size(), 0); // by the first corner of each that joined
         for (size_t i = 0; i < loop.size(); ++i) {
             uint64_t origVID = loop[i].v0;
             bVertSet.insert(origVID);
-            uint32_t origVI = mesh->vertIndex.at(origVID);
-            uint64_t newVID = nextID++;
-            PGVertexRecord nv = mesh->vertices[origVI];
-            nv.id = newVID;
-            nv.position = insetPts[i];
-            newVerts.push_back(nv);
+            uint64_t& newVID = made[joined[i]];
+            if (!newVID) {
+                newVID = nextID++;
+                PGVertexRecord nv = mesh->vertices[mesh->vertIndex.at(origVID)];
+                nv.id = newVID;
+                nv.position = insetPts[i];
+                newVerts.push_back(nv);
+                remap.createdVertices.push_back(newVID);
+            }
             insetVertMap[origVID] = newVID;
-            remap.createdVertices.push_back(newVID);
             remap.vertexRemaps.push_back({origVID, newVID});
         }
         // Shift purely interior vertices by depth
@@ -1270,6 +1487,10 @@ static PGStatus insetRegions(
         std::vector<FaceSpec> newFaces;
         newFaces.reserve(mesh->faces.size() + allLoops.size());
 
+        std::vector<uint32_t> cornerFrom; // the source corner of every new one
+        cornerFrom.reserve(mesh->corners.size() + 4 * allLoops.size());
+        JoinedCorners joinedCorners;
+
         // Retain cap corner IDs, UVs, pins and authored layers.
         for (uint32_t fi = 0; fi < mesh->faces.size(); ++fi) {
             FaceSpec fs = faceToSpec(*mesh, fi, false);
@@ -1277,10 +1498,47 @@ static PGStatus insetRegions(
                 const auto& insetVertMap = insetVertMaps[regionOf[fi]];
                 for (auto& vid : fs.vertexIDs) vid = insetVertMap.at(vid);
                 for (auto& cf : fs.cornerFlags) cf &= ~static_cast<uint32_t>(PG_CORNER_HAS_SPLIT_NORMAL);
+                const uint32_t start = mesh->faces[fi].cornerStart, count = mesh->faces[fi].cornerCount;
+                // Corners that met become one. The last of them stays, because the side that is left starts there.
+                uint32_t sidesLeft = 0;
+                for (uint32_t k = 0; k < count; ++k) sidesLeft += fs.vertexIDs[k] != fs.vertexIDs[(k + 1) % count];
+                if (sidesLeft < 3) {
+                    remap.deletedFaces.push_back(fs.id);
+                    continue;
+                }
+                if (sidesLeft < count) {
+                    FaceSpec less;
+                    less.id = fs.id;
+                    less.materialSlot = fs.materialSlot;
+                    less.flags = fs.flags;
+                    for (uint32_t k = 0; k < count; ++k) {
+                        if (fs.vertexIDs[k] == fs.vertexIDs[(k + 1) % count]) continue;
+                        std::vector<uint32_t> others;
+                        PGVec2f uv = fs.uvs[k];
+                        for (uint32_t back = (k + count - 1) % count; fs.vertexIDs[back] == fs.vertexIDs[k]; back = (back + count - 1) % count) {
+                            others.push_back(start + back);
+                            uv = {uv.x + fs.uvs[back].x, uv.y + fs.uvs[back].y};
+                        }
+                        const float share = 1.0f / static_cast<float>(others.size() + 1);
+                        less.vertexIDs.push_back(fs.vertexIDs[k]);
+                        less.uvs.push_back({uv.x * share, uv.y * share});
+                        less.splitNormals.push_back(fs.splitNormals[k]);
+                        less.cornerFlags.push_back(fs.cornerFlags[k]);
+                        less.cornerIDs.push_back(fs.cornerIDs[k]);
+                        if (!others.empty()) joinedCorners[static_cast<uint32_t>(cornerFrom.size())] = std::move(others);
+                        cornerFrom.push_back(start + k);
+                    }
+                    fs = std::move(less);
+                } else {
+                    for (uint32_t k = 0; k < count; ++k) cornerFrom.push_back(start + k);
+                }
                 remap.selectedResult.push_back(fs.id);
+            } else {
+                for (uint32_t k = 0; k < mesh->faces[fi].cornerCount; ++k) cornerFrom.push_back(mesh->faces[fi].cornerStart + k);
             }
             newFaces.push_back(std::move(fs));
         }
+        const size_t keptCorners = cornerFrom.size();
 
         // A duplicated pair of edge UVs would collapse every rim quad.
         // Unroll a strip using the boundary length and the sloped rim width.
@@ -1288,6 +1546,7 @@ static PGStatus insetRegions(
         for (size_t r = 0; r < regions.size(); ++r) {
         const auto& loop = regions[r].loop;
         const auto& origPts = regions[r].origPts;
+        const auto& insetPts = regions[r].insetPts;
         const auto& insetVertMap = insetVertMaps[r];
         const size_t n = loop.size();
         double runningU = 0.0;
@@ -1304,9 +1563,21 @@ static PGStatus insetRegions(
             rim.id = nextID++;
             rim.materialSlot = origF.materialSlot;
             rim.flags = origF.flags;
-            rim.vertexIDs = {be.v0, be.v1, i1, i0};
-            rim.uvs = {{u0, 0.0f}, {u1, 0.0f}, {u1, vSpan}, {u0, vSpan}};
-            rim.cornerFlags = {PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE, PG_CORNER_NONE};
+            const uint32_t next = mesh->cornerNext[be.cornerIdx];
+            if (i0 == i1) {
+                // The side vanished on the way, so the ring has a triangle there, unrolled in its true shape.
+                const PGVec3d side = sub(origPts[(i + 1) % n], origPts[i]), way = sub(insetPts[i], origPts[i]);
+                const double size = length(side), at = dot(way, side) / size, height = std::sqrt(std::max(lengthSq(way) - at * at, 0.0));
+                rim.vertexIDs = {be.v0, be.v1, i1};
+                rim.uvs = {{u0, 0.0f}, {u1, 0.0f}, {static_cast<float>(u0 + at), static_cast<float>(height)}};
+                rim.cornerFlags.assign(3, PG_CORNER_NONE);
+                cornerFrom.insert(cornerFrom.end(), {be.cornerIdx, next, be.cornerIdx});
+            } else {
+                rim.vertexIDs = {be.v0, be.v1, i1, i0};
+                rim.uvs = {{u0, 0.0f}, {u1, 0.0f}, {u1, vSpan}, {u0, vSpan}};
+                rim.cornerFlags.assign(4, PG_CORNER_NONE);
+                cornerFrom.insert(cornerFrom.end(), {be.cornerIdx, next, next, be.cornerIdx});
+            }
             remap.createdFaces.push_back(rim.id);
             newFaces.push_back(std::move(rim));
         }
@@ -1314,7 +1585,7 @@ static PGStatus insetRegions(
 
         std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(
             mesh->uuid, nextID, newVerts, newFaces, &preservedEdges, false));
-        finishRegionEdit(*mesh, *candidate, allLoops);
+        finishRegionEdit(*mesh, *candidate, cornerFrom, keptCorners, joinedCorners);
         PGStatus st = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
         if (st == PG_OK) remap.flush(outRemap);
         return st;
