@@ -178,4 +178,36 @@ final class HandTests: XCTestCase {
             } } }
         }
     }
+
+    /// A hammer that was posed keeps its direction. The hand turns to it, and what moves goes on moving the same way.
+    func testTheHandTurnsAndTheThingKeepsItsDirection() throws {
+        for (tilt, keeps) in [(20.0, true), (-55, true), (75, false)] {
+            let (plain, id, clips) = try hero(moves: [.idle, .attack])
+            var (scene, handle) = try bar(plain, id, left: false)
+            // Lay the bar askew in the hand, turned around its middle.
+            var object = try XCTUnwrap(scene.objects[handle])
+            let k = try XCTUnwrap(object.constraints.firstIndex { $0.kind.attachment != nil })
+            guard case .attachToBone(var hold) = object.constraints[k].kind else { return XCTFail() }
+            hold.offset = try ChildOfInverse(affine: hold.offset.matrix * object.transform.matrix * Transform(translation: .zero, rotation: Quatd(axis: [0, 1, 0], angleDegrees: tilt)).matrix * object.transform.matrix.inverse)
+            object.constraints[k].kind = .attachToBone(hold)
+            scene.objects[handle] = object
+            func ways(_ scene: DocumentSnapshot) throws -> [SIMD3<Double>] {
+                try [(ClipID?.none, 0)].appending(clips.flatMap { clip in [0, 3, 7, 11].map { (clip, $0) } }).map { clip, frame in
+                    let shown = try BoneAttachmentMotion.Shown(scene, clipID: clip, tick: clip.flatMap { scene.clips[$0] }?.tick(atFrame: frame) ?? 0)
+                    return simd_normalize(try shown.world(handle).transformDirection([0, 0, 1]))
+                }
+            }
+            let before = try ways(scene), made = try HandPosing.command(for: .init(skeletonID: id, side: .right, gripID: handle), in: scene), after = try run(made.command, scene), now = try ways(after)
+            XCTAssertGreaterThanOrEqual(made.touching[.right] ?? 0, 4, "\(tilt)")
+            XCTAssertEqual(made.notes.count, 1, "\(tilt) \(made.notes)")
+            for (a, b) in zip(before, now) {
+                if keeps { XCTAssertLessThan(simd_distance(a, b), 1e-6, "\(tilt)") } else { XCTAssertGreaterThan(simd_distance(a, b), 0.2, "\(tilt)") }
+            }
+            // The arm itself is not touched.
+            let rig = try XCTUnwrap(after.skeletons[id]), hand = try HandPosing.hands(of: rig, .right)[0], link = BoneLink(skeletonID: id, jointID: hand.hand, characterID: after.character(of: id))
+            XCTAssertLessThan(simd_distance(try BoneAttachmentMotion.Shown(scene, clipID: clips[1], tick: 0).bone(link).transformPoint(.zero), try BoneAttachmentMotion.Shown(after, clipID: clips[1], tick: 0).bone(link).transformPoint(.zero)), 1e-9)
+        }
+    }
 }
+
+private extension Array { func appending(_ more: [Element]) -> [Element] { self + more } }

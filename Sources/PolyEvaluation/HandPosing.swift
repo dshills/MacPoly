@@ -137,7 +137,16 @@ public enum HandPosing {
             hold.offset = try ChildOfInverse(affine: move * hold.offset.matrix)
             var placement = BoneAttachmentChange.Placement(object)
             for i in placement.constraints.indices where placement.constraints[i].id == carried.constraint.id { placement.constraints[i].kind = .attachToBone(hold) }
-            return [.changeAttachments(BoneAttachmentChange(label: "Close Hand", placements: [placement], in: scene))]
+            let settled = DocumentCommand.changeAttachments(BoneAttachmentChange(label: "Close Hand", placements: [placement], in: scene))
+            // Whoever posed the thing chose its direction. So the hand turns to the thing, and the thing only slides into the palm.
+            let turn = SkinningEvaluator.extractRotation(move).inverse, degrees = turn.angularDistanceRadians(to: .identity) * 180 / .pi, name = scene.objects[grip]?.name ?? "the object", side = hand.isLeft ? "left" : "right"
+            guard degrees > 0.5 else { return [settled] }
+            guard degrees <= Self.widestTurn else {
+                notes.append("“\(name)” lay across the \(side) hand, so it turned by \(Int(degrees.rounded()))° to fit the palm. With wrist off it keeps its direction, and only the fingers move.")
+                return [settled]
+            }
+            if degrees > 3 { notes.append("The \(side) hand turned by \(Int(degrees.rounded()))° to lie on “\(name)”, which kept its direction.") }
+            return [settled] + turning(hand.hand, by: turn, rig, scene)
         }
         var commands = [DocumentCommand](), away = 0.0
         func pose(_ clip: ClipID?, _ tick: Int64, always: Bool) throws -> PoseChange? {
@@ -177,6 +186,28 @@ public enum HandPosing {
         }
         if away > hand.unit * 0.25 {
             notes.append("The \(hand.isLeft ? "left" : "right") arm is too short to lay its palm on “\(scene.objects[grip]?.name ?? "the object")” everywhere: up to \(Int((away * 100).rounded(.up))) cm are missing.")
+        }
+        return commands
+    }
+
+    /// A wrist can follow a thing that lies this far from the way a palm holds it, in degrees.
+    static let widestTurn = 50.0
+
+    /// Turns a bone by the same amount in the still pose and at each of its keys. The way between two keys turns along, so no motion changes.
+    private static func turning(_ bone: JointID, by turn: Quatd, _ rig: SkeletonResource, _ scene: DocumentSnapshot) -> [DocumentCommand] {
+        var commands = [DocumentCommand]()
+        if var local = rig.poseOverrides[bone] ?? rig.joints.first(where: { $0.id == bone })?.restLocalTransform {
+            local.rotation = (local.rotation * turn).normalized() ?? local.rotation
+            commands.append(.poseJoint(skeletonID: rig.id, jointID: bone, transform: local))
+        }
+        for clip in scene.clips.values.sorted(by: { $0.id < $1.id }) {
+            for track in clip.tracks where track.target == .jointRotation(rig.id, bone) {
+                for var key in track.keyframes {
+                    guard case .quat(let old) = key.value else { continue }
+                    key.value = .quat(((old * turn).normalized() ?? old))
+                    commands.append(.insertKeyframe(clipID: clip.id, target: track.target, keyframe: key, replaceExisting: true))
+                }
+            }
         }
         return commands
     }

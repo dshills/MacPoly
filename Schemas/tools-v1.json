@@ -10612,6 +10612,7 @@
               "chest",
               "waist",
               "hips",
+              "corset",
               "left_upper_arm",
               "right_upper_arm",
               "left_forearm",
@@ -10644,13 +10645,14 @@
             "type" : "boolean"
           },
           "set" : {
-            "description" : "A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps.",
+            "description" : "A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. bracers are wide cuffs with two straps each. boots has soles, lacing and four straps.",
             "enum" : [
               "corset",
               "shoulders",
               "belt",
               "thigh",
               "cuffs",
+              "bracers",
               "boots"
             ],
             "type" : "string"

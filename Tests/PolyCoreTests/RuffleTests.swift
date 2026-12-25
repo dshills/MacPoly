@@ -454,4 +454,31 @@ final class RuffleTests: XCTestCase {
             }
         }
     }
+
+    /// A strong bend splits the four-sided faces of a body. The skin below the bloomers then stays as it is at rest: nothing more goes, and little comes back.
+    func testBentSkinBelowBloomersStaysHidden() throws {
+        for build in CharacterBody.Build.allCases {
+            for detail in [CharacterBody.Detail.lowPoly, .medium] {
+                let id = ObjectID(), empty = DocumentSnapshot.makeEmpty()
+                let bare = try DocumentReducer.apply(command: empty.characterCommand(CharacterBody(build, detail: detail), name: "Hero", objectID: id, moves: .init(moves: [])).command, to: empty, selection: .init()).get().snapshot
+                let scene = try DocumentReducer.apply(command: bare.ruffleCommand(Ruffle(.waist), on: id).command, to: bare, selection: .init()).get().snapshot
+                let data = try XCTUnwrap(scene.objects[id]?.kind.meshData), mesh = try XCTUnwrap(scene.meshes[data.meshID]), corners = mesh.corners
+                let weights = try XCTUnwrap(data.vertexGroups.first { $0.name == MeshObjectData.bloomersTitle }).weights.dictionary
+                var hidden = 0, extra = 0, back = 0
+                for face in mesh.faces {
+                    let w = (0..<Int(face.cornerCount)).map { weights[corners[Int(face.cornerStart) + $0].vertexID] ?? 0 }, isGone = w.reduce(0, +) / Float(w.count) >= 0.5
+                    if isGone { hidden += w.count - 2 }
+                    guard w.count == 4 else { continue }
+                    for half in [[0, 1, 2], [0, 2, 3]] {
+                        let goes = half.map { w[$0] }.reduce(0, +) / 3 >= 0.5
+                        if goes, !isGone { extra += 1 }
+                        if !goes, isGone { back += 1 }
+                    }
+                }
+                XCTAssertGreaterThan(hidden, 0, "\(build) \(detail)")
+                XCTAssertEqual(extra, 0, "\(build) \(detail)")
+                XCTAssertLessThanOrEqual(back, detail == .lowPoly ? 0 : hidden / 12, "\(build) \(detail)")
+            }
+        }
+    }
 }

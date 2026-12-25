@@ -18,6 +18,10 @@ struct FittingBody {
     /// How much of each point follows an arm, a leg or the head.
     let arm: [Double], leg: [Double], head: [Double]
     private let armBones: Set<Int>, legBones: Set<Int>
+    /// The bones of each leg, left before right.
+    let legSides: [Set<Int>]
+    /// The head and everything that grows from it, such as the bones of long hair.
+    let headBones: Set<Int>
     /// Shoulder, elbow and wrist, then hip, knee and ankle, left before right.
     let arms: [[V]], legs: [[V]]
     let neck: V, up: V, forward: V, across: V
@@ -72,9 +76,11 @@ struct FittingBody {
         func share(_ set: Set<Int>) -> [Double] { pulls.map { pull in (0..<4).reduce(0) { set.contains(Int(pull.jointIndices[$1])) ? $0 + Double(pull.weights[$1]) : $0 } } }
         armBones = below([bones.left.upperArm, bones.right.upperArm])
         legBones = below([bones.left.thigh, bones.right.thigh])
+        legSides = [below([bones.left.thigh]), below([bones.right.thigh])]
         arm = share(armBones)
         leg = share(legBones)
-        head = share(below([bones.head]))
+        headBones = below([bones.head])
+        head = share(headBones)
         let tall = points.map { [up] in simd_dot($0, up) }
         height = (tall.max() ?? 1) - (tall.min() ?? 0)
         let side = simd_normalize(back.transformDirection(bones.side))
@@ -665,12 +671,20 @@ extension FittedGarment {
         slots = parts
     }
 
+    /// Whether opposite edges of a quad cross or nearly do, seen the way a mesh is checked. Its two triangles never can.
+    private static func crosses(_ p: [V]) -> Bool {
+        let n = simd_cross(p[2] - p[0], p[3] - p[1]), m = simd_abs(n), axis = m.x >= m.y && m.x >= m.z ? 0 : m.y >= m.z ? 1 : 2, u = (axis + 1) % 3, v = (axis + 2) % 3, least = 0.01 * m[axis]
+        func side(_ a: Int, _ b: Int, _ c: Int) -> Double { (p[b][u] - p[a][u]) * (p[c][v] - p[a][v]) - (p[b][v] - p[a][v]) * (p[c][u] - p[a][u]) }
+        func isClear(_ a: Int, _ b: Int, _ c: Int, _ d: Int) -> Bool { let one = side(a, b, c), two = side(a, b, d); return min(abs(one), abs(two)) > least && one * two > 0 }
+        return !(isClear(0, 1, 2, 3) || isClear(2, 3, 0, 1)) || !(isClear(1, 2, 3, 0) || isClear(3, 0, 1, 2))
+    }
+
     /// A four-sided face that folds over itself becomes two triangles.
     mutating func splitBentFaces() {
         var all = [[Int]](), parts = [UInt32]()
         for (face, slot) in zip(faces, slots) {
             func normal(_ a: Int, _ b: Int, _ c: Int) -> V { simd_cross(points[face[b]] - points[face[a]], points[face[c]] - points[face[a]]).normalized() ?? .zero }
-            guard face.count == 4, simd_dot(normal(0, 1, 2), normal(0, 2, 3)) < 0.3 || simd_dot(normal(1, 2, 3), normal(1, 3, 0)) < 0.3 else { all.append(face); parts.append(slot); continue }
+            guard face.count == 4, simd_dot(normal(0, 1, 2), normal(0, 2, 3)) < 0.3 || simd_dot(normal(1, 2, 3), normal(1, 3, 0)) < 0.3 || Self.crosses(face.map { points[$0] }) else { all.append(face); parts.append(slot); continue }
             let first = simd_dot(normal(0, 1, 2), normal(0, 2, 3)) >= simd_dot(normal(1, 2, 3), normal(1, 3, 0))
             all += (first ? [[0, 1, 2], [0, 2, 3]] : [[1, 2, 3], [1, 3, 0]]).map { $0.map { face[$0] } }
             parts += [slot, slot]
