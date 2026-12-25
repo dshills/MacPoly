@@ -91,7 +91,8 @@ actor QuickRenderWorker {
             backend = renderer
         }
         try Task.checkCancellation()
-        let scale = draft ? min(1, 800 / Double(max(settings.width, settings.height))) : 1
+        // The preview of a large picture is smaller, because the picture itself can take hours.
+        let scale = min(1, Double(draft ? 800 : key.settings.isLarge ? 2048 : RenderSettings.maxDimension) / Double(max(settings.width, settings.height)))
         return try backend.renderFrame(packet: packet,
             width: max(RenderSettings.minDimension, Int((Double(settings.width) * scale).rounded())),
             height: max(RenderSettings.minDimension, Int((Double(settings.height) * scale).rounded())),
@@ -169,7 +170,7 @@ final class QuickRenderSession {
                 result = data
                 let settings = request.key.settings
                 let quality = request.key.engine == .pathTracer ? "Realistic" : "Quick"
-                status = "\(settings.width) × \(settings.height), \(quality)"
+                status = settings.isLarge ? "Smaller preview, \(quality)" : "\(settings.width) × \(settings.height), \(quality)"
             } catch {
                 guard !Task.isCancelled else { return }
                 self.error = error.localizedDescription

@@ -2634,6 +2634,45 @@ impl Fields for RigAnimateTool<'_> {
     }
 }
 
+/// The settings of `Tools::motion_to_keys`.
+#[derive(Clone, Copy, Default)]
+pub struct MotionToKeysTool<'a> {
+    /// list says what moves the objects. preview works out the keys and changes nothing. apply does it in one undo step. One of: list, preview, apply.
+    pub action: &'a str,
+    /// Objects to free. A character includes its bones.
+    pub objects: &'a [&'a str],
+    /// What happens to constraints, goals and physics. Drivers are always removed. Default switch_off. One of: switch_off, remove.
+    pub afterwards: Option<&'a str>,
+    /// Animation name or ID. Default the active one. Without any animation, one is made.
+    pub clip: Option<&'a str>,
+    /// Last frame. Default the end of the animation.
+    pub end_frame: Option<i64>,
+    /// true sets a key on every frame and ignores toleranceMM.
+    pub every_frame: Option<bool>,
+    /// Also write keys into the other animations that would change. Default true.
+    pub other_clips: Option<bool>,
+    /// Only these kinds: rules are constraints and attachments, bones are goals and bone rules. Default all that list shows, except blinking, which becomes keys only when named here.
+    pub sources: Option<&'a [&'a str]>,
+    /// First frame. Default the start of the animation. Outside the frames only the objects' own keys play.
+    pub start_frame: Option<i64>,
+    /// How far anything may be from where it was, in mm. At least 0.01. Default 1. Larger means fewer keys.
+    pub tolerance_mm: Option<f64>,
+}
+impl Fields for MotionToKeysTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("action", &self.action);
+        out.field("objects", &self.objects);
+        out.optional("afterwards", &self.afterwards);
+        out.optional("clip", &self.clip);
+        out.optional("endFrame", &self.end_frame);
+        out.optional("everyFrame", &self.every_frame);
+        out.optional("otherClips", &self.other_clips);
+        out.optional("sources", &self.sources);
+        out.optional("startFrame", &self.start_frame);
+        out.optional("toleranceMM", &self.tolerance_mm);
+    }
+}
+
 /// The settings of `Tools::animation_curves`.
 #[derive(Clone, Copy, Default)]
 pub struct AnimationCurvesTool<'a> {
@@ -4023,6 +4062,84 @@ impl Fields for ObjectAttachToBoneTool<'_> {
         out.optional("frame", &self.frame);
         out.optional("object", &self.object);
         out.optional("place", &self.place);
+    }
+}
+
+/// The settings of `Tools::object_rule_set`.
+#[derive(Clone, Copy, Default)]
+pub struct ObjectRuleSetTool<'a> {
+    /// Name or ID of the object that the rule moves.
+    pub object: &'a str,
+    /// keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'.
+    pub bone: Option<&'a str>,
+    /// Animation name or ID for the pose to go by. Default the active one.
+    pub clip: Option<&'a str>,
+    /// Edit this rule instead of adding one. Settings that are left out stay. See constraint_list.
+    pub constraint_id: Option<&'a str>,
+    /// Whether the rule is on. Default true.
+    pub enabled: Option<bool>,
+    /// The pose to go by for the distance, for followMix and for the result. Default 0.
+    pub frame: Option<i64>,
+    /// stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch.
+    pub gap: Option<f64>,
+    /// moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there.
+    pub goes_on: Option<bool>,
+    /// stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default).
+    pub headroom: Option<f64>,
+    /// Strength from 0 to 1. Default 1. It can have keys.
+    pub influence: Option<f64>,
+    /// limitScale: largest scale \[x, y, z\].
+    pub largest: Option<Vector>,
+    /// stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it.
+    pub leans: Option<bool>,
+    /// keepDistance: meters between the two origins. Default the distance at 'frame'.
+    pub length: Option<f64>,
+    /// stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle when the goal of a foot rides. Switching the way of a foot fits 'gap' and 'level', so that it stays as high as it was.
+    pub level: Option<f64>,
+    /// followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.
+    pub members: Option<&'a Json>,
+    /// moveInStepWith: what the object does in answer.
+    pub result: Option<&'a Json>,
+    /// The kind of rule. Required for a new one. One of: keepDistance, stayOnSurface, matchObject, limitScale, followMix, moveInStepWith.
+    pub rule: Option<&'a str>,
+    /// keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default). One of: none, x, y, z.
+    pub slide: Option<&'a str>,
+    /// limitScale: smallest scale \[x, y, z\].
+    pub smallest: Option<Vector>,
+    /// moveInStepWith: the movement of the target that drives it.
+    pub source: Option<&'a Json>,
+    /// What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor.
+    pub target: Option<&'a str>,
+    /// keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps. One of: rod, rope, bumper, rest, neverThrough, ride.
+    pub way: Option<&'a str>,
+    /// stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot.
+    pub width: Option<f64>,
+}
+impl Fields for ObjectRuleSetTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("object", &self.object);
+        out.optional("bone", &self.bone);
+        out.optional("clip", &self.clip);
+        out.optional("constraintID", &self.constraint_id);
+        out.optional("enabled", &self.enabled);
+        out.optional("frame", &self.frame);
+        out.optional("gap", &self.gap);
+        out.optional("goesOn", &self.goes_on);
+        out.optional("headroom", &self.headroom);
+        out.optional("influence", &self.influence);
+        out.optional("largest", &self.largest);
+        out.optional("leans", &self.leans);
+        out.optional("length", &self.length);
+        out.optional("level", &self.level);
+        out.optional("members", &self.members);
+        out.optional("result", &self.result);
+        out.optional("rule", &self.rule);
+        out.optional("slide", &self.slide);
+        out.optional("smallest", &self.smallest);
+        out.optional("source", &self.source);
+        out.optional("target", &self.target);
+        out.optional("way", &self.way);
+        out.optional("width", &self.width);
     }
 }
 
@@ -5766,11 +5883,13 @@ pub struct RenderFrameTool<'a> {
     pub denoise: Option<bool>,
     /// Render engine: 'raster' (default, fast) or 'pathtracer' (realistic). One of: raster, pathtracer.
     pub engine: Option<&'a str>,
+    /// Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false).
+    pub estimate_only: Option<bool>,
     /// Focus distance in meters. Defaults to the camera's, then the project's.
     pub focus_distance: Option<f64>,
     /// Animation frame to render (default 0).
     pub frame: Option<i64>,
-    /// Render height in pixels (16-4096, default 512).
+    /// Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
     pub height: Option<i64>,
     /// Return the picture itself (default true).
     pub include_base64_image: Option<bool>,
@@ -5782,13 +5901,15 @@ pub struct RenderFrameTool<'a> {
     pub samples: Option<i64>,
     /// Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced.
     pub shading_mode: Option<&'a str>,
+    /// Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath. One of: HD, 4K, 8K, 16K.
+    pub size: Option<&'a str>,
     /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
     pub spp: Option<i64>,
     /// Transparent background (default false).
     pub transparent: Option<bool>,
     /// Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
     pub view_light: Option<&'a str>,
-    /// Render width in pixels (16-4096, default 512).
+    /// Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
     pub width: Option<i64>,
 }
 impl Fields for RenderFrameTool<'_> {
@@ -5800,6 +5921,7 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("clip", &self.clip);
         out.optional("denoise", &self.denoise);
         out.optional("engine", &self.engine);
+        out.optional("estimateOnly", &self.estimate_only);
         out.optional("focusDistance", &self.focus_distance);
         out.optional("frame", &self.frame);
         out.optional("height", &self.height);
@@ -5808,6 +5930,7 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("quality", &self.quality);
         out.optional("samples", &self.samples);
         out.optional("shadingMode", &self.shading_mode);
+        out.optional("size", &self.size);
         out.optional("spp", &self.spp);
         out.optional("transparent", &self.transparent);
         out.optional("viewLight", &self.view_light);
@@ -6416,6 +6539,8 @@ pub struct RigAddIkTool<'a> {
     pub target_object: Option<&'a str>,
     /// World-space IK target position \[x,y,z\].
     pub target_position: Option<Vector>,
+    /// With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false.
+    pub tilts_with_target: Option<bool>,
     /// IK blend weight in \[0, 1\] (default 1.0).
     pub weight: Option<f64>,
 }
@@ -6429,6 +6554,7 @@ impl Fields for RigAddIkTool<'_> {
         out.optional("polePosition", &self.pole_position);
         out.optional("targetObject", &self.target_object);
         out.optional("targetPosition", &self.target_position);
+        out.optional("tiltsWithTarget", &self.tilts_with_target);
         out.optional("weight", &self.weight);
     }
 }
@@ -12884,7 +13010,7 @@ pub struct ConstraintAddTool<'a> {
     pub radius: Option<f64>,
     /// Angular velocity in deg/s for orbitAround (default 45.0).
     pub speed_degrees_per_second: Option<f64>,
-    /// Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
+    /// Bone name or UUID. trackTo, orbitAround and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
     pub target_bone: Option<&'a str>,
     /// Target name or UUID, required for a new Child Of.
     pub target_object: Option<&'a str>,
@@ -13562,7 +13688,7 @@ impl Tools<'_> {
         self.0.tool("rig_pose_edit", &settings)
     }
 
-    /// Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object.
+    /// Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. Names in the app: dampedTrack is Aim At, copyRotation is Match Rotation, splineIK is Follow a Curve.
     pub fn rig_bone_relation(&self, settings: RigBoneRelationTool) -> Result<ToolReply> {
         self.0.tool("rig_bone_relation", &settings)
     }
@@ -13630,6 +13756,11 @@ impl Tools<'_> {
     /// Animate an armature with a whole list of poses in one undo step, such as an idle, a walk cycle, a run or an attack. Every key is a full pose measured from rest, so keys never add up. A key without moves stands at rest. Moves apply in order, and a turned bone takes its children along. The clip is added if the project has none by that name. In one that exists, the new keys replace those of the same bones between your first and last frame. In a walk, mark the foot flat in every key where it stands. For a cycle give loopFrame, and use mirrorOf for the opposite step. Example keys: \[{"frame":0,"moves":\[{"bone":"Thigh.L","axis":\[1,0,0\],"degrees":-25},{"bone":"Thigh.R","axis":\[1,0,0\],"degrees":25}\]},{"frame":12,"mirrorOf":0}\] with loopFrame 24.
     pub fn rig_animate(&self, settings: RigAnimateTool) -> Result<ToolReply> {
         self.0.tool("rig_animate", &settings)
+    }
+
+    /// Turn what moves objects and bones (constraints, attachments, drivers, goals, physics) into plain keys that look the same on every frame.
+    pub fn motion_to_keys(&self, settings: MotionToKeysTool) -> Result<ToolReply> {
+        self.0.tool("motion_to_keys", &settings)
     }
 
     /// List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit.
@@ -13765,6 +13896,11 @@ impl Tools<'_> {
     /// Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
     pub fn object_attach_to_bone(&self, settings: ObjectAttachToBoneTool) -> Result<ToolReply> {
         self.0.tool("object_attach_to_bone", &settings)
+    }
+
+    /// Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
+    pub fn object_rule_set(&self, settings: ObjectRuleSetTool) -> Result<ToolReply> {
+        self.0.tool("object_rule_set", &settings)
     }
 
     /// Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
@@ -15182,12 +15318,12 @@ impl Tools<'_> {
         self.0.tool("mesh_proportional_transform", &settings)
     }
 
-    /// Add an object constraint, or edit an existing Child Of by constraintID.
+    /// Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set.
     pub fn constraint_add(&self, settings: ConstraintAddTool) -> Result<ToolReply> {
         self.0.tool("constraint_add", &settings)
     }
 
-    /// List all active Object Constraints on an object.
+    /// List the constraints and rules of an object, with their settings.
     pub fn constraint_list(&self, settings: ConstraintListTool) -> Result<ToolReply> {
         self.0.tool("constraint_list", &settings)
     }

@@ -1098,7 +1098,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         chromaticAberration: Double = 0.0,
         colorLook: ColorGradeLook = .neutral,
         filmGrain: Double = 0.0,
-        findsBrightTiles: Bool = true
+        findsBrightTiles: Bool = true,
+        fineDither: Bool = false
     ) {
         let tiles = anamorphicGlare > 0 && findsBrightTiles ? brightTiles(of: linearSource, commandBuffer: commandBuffer) : nil
         let passDesc = MTLRenderPassDescriptor()
@@ -1127,6 +1128,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             sampleWeight: 1.0,
             flags: flags,
             pad0: (grainByte & 0xFF) | (tiles == nil ? 0 : ResolveUniforms.hasBrightTiles)
+                | (fineDither ? ResolveUniforms.fineDither : 0)
         )
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<ResolveUniforms>.stride, index: ShaderBufferIndex.resolveUniforms)
         encoder.setFragmentTexture(linearSource, index: 0)
@@ -1582,6 +1584,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = guide
         pass.colorAttachments[0].loadAction = .clear
+        // Without this, the last value starts at 1, and the empty background belongs to the first drawn material.
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         pass.colorAttachments[0].storeAction = .store
         pass.depthAttachment.texture = depth
         pass.depthAttachment.loadAction = .clear

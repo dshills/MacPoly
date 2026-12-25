@@ -85,7 +85,7 @@ enum BlendConstraintRules {
             // Rotation limits are per axis, not per side.
             let axes = (0..<3).reduce(0) { $0 | (box.flag >> ($1*2) & 3 == 0 ? 0 : 1 << $1) }
             return make(.limitRotation,"bRotLimitConstraint",box.values.merging(["flag":.i(axes|8),"euler_order":.i(2)]) { $1 })
-        case .orbitAround, .followCurve, .followPath, .attachToBone: return nil
+        case .orbitAround, .followCurve, .followPath, .attachToBone, .rule: return nil
         }
     }
 

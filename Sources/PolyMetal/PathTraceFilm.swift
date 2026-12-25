@@ -93,7 +93,7 @@ public struct FilmMatteManifest: Sendable {
 
 public extension PathTraceTile {
     func displayRGBA8(using configuration: FilmColorConfiguration?) -> [UInt8] {
-        configuration?.displayRGBA8(beauty, premultiplied: true) ?? rgba8
+        configuration?.displayRGBA8(beauty, premultiplied: true, dither: FineDither(width: width, left: x, top: y)) ?? rgba8
     }
 
     func film(layer: String = "ViewLayer", mattes: FilmMatteManifest? = nil) -> FilmTile {

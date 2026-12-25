@@ -652,7 +652,10 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
 
 public struct RenderSettings: Sendable, Hashable, Codable {
     public static let minDimension: Int = 16
+    /// The largest side of movies, image sequences and quick pictures.
     public static let maxDimension: Int = 4096
+    /// The largest side of a single realistic picture, which is rendered in tiles.
+    public static let maxLargeDimension: Int = 16384
 
     public var width: Int
     public var height: Int
@@ -704,12 +707,15 @@ public struct RenderSettings: Sendable, Hashable, Codable {
         Double(max(width, 1)) / Double(max(height, 1))
     }
 
+    /// Whether only a single realistic picture can have this size.
+    public var isLarge: Bool { max(width, height) > Self.maxDimension }
+
     public func validate() throws {
-        guard (Self.minDimension...Self.maxDimension).contains(width) else {
-            throw PolyCoreError.invalidOperation("Render width \(width) must be between \(Self.minDimension) and \(Self.maxDimension).")
+        guard (Self.minDimension...Self.maxLargeDimension).contains(width) else {
+            throw PolyCoreError.invalidOperation("Render width \(width) must be between \(Self.minDimension) and \(Self.maxLargeDimension).")
         }
-        guard (Self.minDimension...Self.maxDimension).contains(height) else {
-            throw PolyCoreError.invalidOperation("Render height \(height) must be between \(Self.minDimension) and \(Self.maxDimension).")
+        guard (Self.minDimension...Self.maxLargeDimension).contains(height) else {
+            throw PolyCoreError.invalidOperation("Render height \(height) must be between \(Self.minDimension) and \(Self.maxLargeDimension).")
         }
         guard samplesPerPixel == 1 || samplesPerPixel == 4 else {
             throw PolyCoreError.invalidOperation("Samples per pixel must be 1 or 4 (got \(samplesPerPixel)).")

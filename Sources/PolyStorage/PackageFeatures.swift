@@ -51,6 +51,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case paintLayers = "paint-layers.v1"
     case boneRelations = "bone-relations.v1"
     case movingPoles = "moving-poles.v1"
+    case tiltingFeet = "tilting-feet.v1"
+    case largePictures = "large-pictures.v1"
     case riggedSculpts = "rigged-sculpts.v1"
     case carriedRigs = "carried-rigs.v1"
     case ownClips = "own-clips.v1"
@@ -90,6 +92,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case colorLinks = "color-links.v1"
     case groomShape = "groom-shape.v1"
     case hairLayers = "hair-layers.v1"
+    case objectRules = "object-rules.v1"
     case viewLight = "view-light.v1"
     case haze = "haze.v1"
 
@@ -97,7 +100,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .cadLink, .haze, .viewLight, .projectPalette, .hairStyles, .outfits, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .largePictures: return "1.17.0"
+        case .objectRules, .tiltingFeet, .cadLink, .haze, .viewLight, .projectPalette, .hairStyles, .outfits, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .animeLook, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -134,6 +138,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .lightShaping: return "Keep the size, warmth, exposure, reach and group of each light, and the place of the sun in the sky."
         case .particles: return "Keep particle settings, force fields and the bonds of shattered pieces."
         case .hairStyles: return "Keep hairstyles adjustable."
+        case .objectRules: return "Keep rules between objects, such as distances, ground to stand on and movements that drive others."
         case .outfits: return "Keep clothes adjustable."
         case .importSources: return "Remember which file an object came from."
         case .importFigures: return "Remember how the bones, shape keys and moves of an imported character came in."
@@ -163,7 +168,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .shapedFog: return "Keep fog in the shape of a mesh."
         case .vertexGroups: return "Keep vertex groups, areas and visibility of modifiers, and modifiers such as waves, picture relief and build up."
         case .modelingTools: return "Keep smooth surfaces, bevel weights, and the profile, corner shape and rounded corners of bevel modifiers."
+        case .largePictures: return "Render pictures of more than 4,096 pixels a side."
         case .movingPoles: return "Aim elbows and knees at objects that move."
+        case .tiltingFeet: return "Tilt feet with the ground they stand on."
         case .carriedRigs: return "Take bones along when their figure is moved, turned or resized."
         case .ownClips: return "Keep every figure moving with its own clip."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
@@ -255,6 +262,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             try snapshot.validateBoneAttachments()
             features.append(.boneAttachments)
         }
+        if snapshot.usesObjectRules {
+            try snapshot.validateBoneAttachments()
+            features.append(.objectRules)
+        }
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
         if snapshot.objects.values.contains(where: { $0.gameAsset?.hasFittedHulls == true }) { features.append(.hollowCollision) }
         if snapshot.objects.values.contains(where: { $0.gameAsset?.collisions.contains(where: \.followsMesh) == true }) { features.append(.followingCollision) }
@@ -271,6 +282,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.objects.values.contains(where: { $0.surfaceWear?.recipe.weathers == true }) { features.append(.surfaceAging) }
         if try snapshot.validatePaintLayers() { features.append(.paintLayers) }
         try snapshot.validatePhysics()
+        if snapshot.renderSettings.isLarge { features.append(.largePictures) }
         if snapshot.usesPhysics { features.append(.physics) }
         if try snapshot.usesVertexGroups() { features.append(.vertexGroups) }
         try snapshot.validateEffects()
@@ -357,6 +369,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             features.append(.boneRelations)
         }
         if snapshot.skeletons.values.contains(where: { $0.ikConstraints.contains { $0.poleObjectID != nil } }) { features.append(.movingPoles) }
+        if snapshot.skeletons.values.contains(where: { $0.ikConstraints.contains { $0.flatTurn != nil } }) { features.append(.tiltingFeet) }
         if try snapshot.validateShapeKeyTools() { features.append(.shapeKeyTools) }
         if try snapshot.validateBlinking() { features.append(.blinking) }
         if snapshot.skeletons.values.contains(where: { $0.carrier != nil }) { features.append(.carriedRigs) }

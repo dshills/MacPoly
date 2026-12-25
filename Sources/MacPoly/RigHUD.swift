@@ -428,13 +428,13 @@ struct BoneConstraintPanel: View {
                 StudioCaption(bone.name)
                 Spacer()
                 Menu("Add") {
-                    Button("Damped Track") { add(.dampedTrack(target: .point(tip + [0, 0, 1]), axis: .posY)) }
+                    Button("Aim At") { add(.dampedTrack(target: .point(tip + [0, 0, 1]), axis: .posY)) }
                     Button("Limit Rotation") { add(.limitRotation(minDegrees: [-45, -45, -45], maxDegrees: [45, 45, 45])) }
-                    Button("Copy Rotation") {
+                    Button("Match Rotation") {
                         if let source = rig.joints.first(where: { $0.id != bone.id }) { add(.copyRotation(source: source.id, fromRest: true)) }
                     }.disabled(rig.joints.count < 2)
                     Button("Stretch To") { add(.stretchTo(target: .point(tip), keepVolume: true)) }
-                    Button(curves.isEmpty ? "Spline IK (Add a Curve First)" : "Spline IK") {
+                    Button(curves.isEmpty ? "Follow a Curve (Add a Curve First)" : "Follow a Curve") {
                         if let curve = curves.first {
                             let length = min(rig.chain(endingAt: bone.id, length: BoneRelation.maximumChain).count, BoneRelation.maximumChain)
                             add(.splineIK(curve: curve.id, chainLength: length, stretch: false, twistDegrees: 0))
@@ -497,11 +497,11 @@ private struct BoneConstraintRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Toggle(item.name, isOn: Binding(get: { item.enabled }, set: { var next = item; next.enabled = $0; save(next) }))
+                Toggle(item.shownName, isOn: Binding(get: { item.enabled }, set: { var next = item; next.enabled = $0; save(next) }))
                     .font(.system(size: 12, weight: .semibold)).help("Turn this constraint on or off")
                 Spacer()
                 Button(role: .destructive, action: remove) { Image(systemName: "trash") }.buttonStyle(.borderless)
-                    .help("Remove this constraint").accessibilityLabel("Remove \(item.name)")
+                    .help("Remove this constraint").accessibilityLabel("Remove \(item.shownName)")
             }
             switch item.kind {
             case .dampedTrack(let to, let axis):
@@ -545,7 +545,7 @@ private struct BoneConstraintRow: View {
                 Slider(value: Binding(get: { influence ?? item.influence }, set: { influence = $0; if !held { keep() } }), in: 0...1) { now in
                     held = now
                     if !now { keep() }
-                }.accessibilityLabel("Influence of \(item.name)")
+                }.accessibilityLabel("Influence of \(item.shownName)")
                 Text("\(Int(((influence ?? item.influence) * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary)
             }
         }

@@ -2228,7 +2228,7 @@
                 "if": { "required": ["targetBone"] },
                 "then": {
                   "properties": {
-                    "kind": { "enum": ["trackTo", "copyLocation", "copyRotation", "copyScale"] },
+                    "kind": { "enum": ["trackTo", "copyLocation", "copyRotation", "copyScale", "orbitAround", "keepDistance", "matchObject", "moveInStepWith"] },
                     "targetBone": {
                       "description": "The bone that this follows in place of targetObjectID.",
                       "type": "object",
@@ -2239,6 +2239,92 @@
                         "characterID": { "description": "The skinned object that shows the bone. Omitted for a bare skeleton.", "$ref": "#/$defs/uuid" }
                       }
                     }
+                  }
+                }
+              },
+              {
+                "description": "Keep a Distance: a rod keeps it exactly, a rope at most, a bumper at least.",
+                "if": { "required": ["kind"], "properties": { "kind": { "const": "keepDistance" } } },
+                "then": {
+                  "required": ["id", "name", "enabled", "influence", "way", "length"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" }, "name": { "type": "string" }, "enabled": { "type": "boolean" }, "influence": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "targetObjectID": { "$ref": "#/$defs/uuid" },
+                    "way": { "enum": ["rod", "rope", "bumper"] }, "length": { "type": "number", "minimum": 0, "maximum": 1000000 },
+                    "slide": { "description": "The only axis of its parent that the object slides along.", "enum": ["x", "y", "z"] }
+                  }
+                }
+              },
+              {
+                "description": "Stay on a Surface. Without a target it is a level floor.",
+                "if": { "required": ["kind"], "properties": { "kind": { "const": "stayOnSurface" } } },
+                "then": {
+                  "required": ["id", "name", "enabled", "influence", "way", "gap", "level", "leans", "width"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" }, "name": { "type": "string" }, "enabled": { "type": "boolean" }, "influence": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "targetObjectID": { "$ref": "#/$defs/uuid" },
+                    "way": { "enum": ["rest", "neverThrough", "ride"] }, "gap": { "type": "number", "minimum": -1000000, "maximum": 1000000 }, "level": { "type": "number", "minimum": -1000000, "maximum": 1000000 }, "leans": { "type": "boolean" },
+                    "width": { "description": "The slope is taken over this width.", "type": "number", "minimum": 0, "maximum": 1000000 },
+                    "headroom": { "description": "Surfaces higher than this above the object are passed by.", "type": "number", "minimum": 0, "maximum": 1000000 }
+                  }
+                }
+              },
+              {
+                "description": "Match Another Object: place, turn and size together.",
+                "if": { "required": ["kind"], "properties": { "kind": { "const": "matchObject" } } },
+                "then": {
+                  "required": ["id", "name", "enabled", "influence"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" }, "name": { "type": "string" }, "enabled": { "type": "boolean" }, "influence": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "targetObjectID": { "$ref": "#/$defs/uuid" }
+                  }
+                }
+              },
+              {
+                "description": "Limit Scale.",
+                "if": { "required": ["kind"], "properties": { "kind": { "const": "limitScale" } } },
+                "then": {
+                  "required": ["id", "name", "enabled", "influence"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" }, "name": { "type": "string" }, "enabled": { "type": "boolean" }, "influence": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "smallest": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000 } },
+                    "largest": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000 } }
+                  }
+                }
+              },
+              {
+                "description": "Follow a Mix of up to eight objects or bones.",
+                "if": { "required": ["kind"], "properties": { "kind": { "const": "followMix" } } },
+                "then": {
+                  "required": ["id", "name", "enabled", "influence", "members"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" }, "name": { "type": "string" }, "enabled": { "type": "boolean" }, "influence": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "members": {
+                      "type": "array", "maxItems": 8,
+                      "items": {
+                        "type": "object", "required": ["share", "offset"], "oneOf": [{ "required": ["objectID"] }, { "required": ["bone"] }],
+                        "properties": {
+                          "objectID": { "$ref": "#/$defs/uuid" },
+                          "bone": { "type": "object", "required": ["skeletonID", "jointID"], "properties": { "skeletonID": { "$ref": "#/$defs/uuid" }, "jointID": { "$ref": "#/$defs/uuid" }, "characterID": { "$ref": "#/$defs/uuid" } } },
+                          "share": { "type": "number", "minimum": 0, "maximum": 1000000 },
+                          "offset": { "description": "Affine matrix, in column-major order. While followed, these take the place of the parent.", "type": "array", "minItems": 16, "maxItems": 16, "items": { "type": "number" } }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "description": "Move in Step With: one movement drives another.",
+                "if": { "required": ["kind"], "properties": { "kind": { "const": "moveInStepWith" } } },
+                "then": {
+                  "required": ["id", "name", "enabled", "influence", "source", "result", "goesOn"],
+                  "properties": {
+                    "id": { "$ref": "#/$defs/uuid" }, "name": { "type": "string" }, "enabled": { "type": "boolean" }, "influence": { "type": "number", "minimum": 0, "maximum": 1 },
+                    "targetObjectID": { "$ref": "#/$defs/uuid" },
+                    "source": { "type": "object", "required": ["kind", "axis", "start", "end"], "properties": { "kind": { "enum": ["move", "turn", "size"] }, "axis": { "enum": ["x", "y", "z"] }, "start": { "type": "number", "minimum": -1000000, "maximum": 1000000 }, "end": { "type": "number", "minimum": -1000000, "maximum": 1000000 } } },
+                    "result": { "type": "object", "required": ["kind", "axis", "start", "end"], "properties": { "kind": { "enum": ["move", "turn", "size"] }, "axis": { "enum": ["x", "y", "z"] }, "start": { "type": "number", "minimum": -1000000, "maximum": 1000000 }, "end": { "type": "number", "minimum": -1000000, "maximum": 1000000 } } },
+                    "goesOn": { "description": "Goes on in proportion before the start and after the end.", "type": "boolean" }
                   }
                 }
               }

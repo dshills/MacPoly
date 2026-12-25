@@ -31,7 +31,8 @@
           "chainLength": { "type": "integer", "minimum": 1, "maximum": 32 },
           "maxIterations": { "type": "integer", "minimum": 1, "maximum": 64 },
           "weight": { "$ref": "#/$defs/unit" },
-          "poleObjectID": { "$ref": "#/$defs/id" }
+          "poleObjectID": { "$ref": "#/$defs/id" },
+          "flatTurn": { "type": "array", "minItems": 4, "maxItems": 4, "items": { "type": "number" } }
         }
       }
     },

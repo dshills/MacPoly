@@ -11,6 +11,15 @@ enum ParallelPNG {
         let rawCount: Int
     }
 
+    /// Much smaller files than the fastest level, for a few milliseconds a frame.
+    static let level: Int32 = 4
+
+    /// The PNG filter Sub: every byte becomes the difference to the pixel on its left.
+    static func subtractLeft(_ row: UnsafeMutablePointer<UInt8>, count: Int, channels: Int) {
+        var j = count - 1
+        while j >= channels { row[j] &-= row[j - channels]; j -= 1 }
+    }
+
     static func encode(_ rgba: [UInt8], width: Int, height: Int, alpha: Bool) -> Data? {
         // Use ImageIO for thumbnails and unusually large composites. Keep
         // each worker's temporary scanlines near 512 KiB for normal frames.
@@ -52,7 +61,7 @@ enum ParallelPNG {
         header.append(contentsOf: [8, alpha ? 6 : 2, 0, 0, 0])
         chunk("IHDR", header)
         chunk("sRGB", Data([0]))
-        // 32 KiB deflate window, fast compression, no dictionary. IDAT
+        // 32 KiB deflate window, no dictionary. IDAT
         // boundaries are independent of the contents of the zlib stream.
         chunk("IDAT", Data([0x78, 0x01]))
         var checksum: uLong = 1
@@ -74,7 +83,7 @@ enum ParallelPNG {
         for y in 0..<height {
             let input = source + y * width * 4
             let row = scan + y * stride
-            row[0] = y == 0 ? 0 : 2
+            row[0] = 1
             if channels == 4 {
                 (row + 1).initialize(from: input, count: width * 4)
             } else {
@@ -85,15 +94,11 @@ enum ParallelPNG {
                 }
             }
         }
-        // Filter Up backwards so the row above is still unfiltered. Start
-        // each band with None, requiring no access to another worker's rows.
-        for y in (1..<height).reversed() {
-            let row = scan + y * stride
-            let above = row - stride
-            for j in 1..<stride { row[j] &-= above[j] }
-        }
+        // Filter Sub, backwards so the pixel to the left is still unfiltered. No row needs another one. With the fine dither of
+        // finished pictures this makes smaller files than Up, because the dither repeats along the row.
+        for y in 0..<height { subtractLeft(scan + y * stride + 1, count: stride - 1, channels: channels) }
         var stream = z_stream()
-        guard deflateInit2_(&stream, Z_BEST_SPEED, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY,
+        guard deflateInit2_(&stream, level, Z_DEFLATED, -MAX_WBITS, 8, Z_DEFAULT_STRATEGY,
                             ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size)) == Z_OK else { return nil }
         defer { deflateEnd(&stream) }
         // Non-final streams end on a byte-aligned, nonterminal empty block.

@@ -887,7 +887,7 @@ class Tools:
         return self._run('rig_pose_edit', {"action": action, "skeleton": skeleton, "amount": amount, "axis": axis, "bones": bones, "clip": clip, "degrees": degrees, "factor": factor, "followChain": follow_chain, "frame": frame, "fromRest": from_rest, "offset": offset, "pose": pose})
 
     def rig_bone_relation(self, *, action: Literal["set", "remove", "list"], skeleton: str, aim_axis: Literal["-Z", "+Z", "+X", "-X", "+Y", "-Y"] | None = None, bone: str | None = None, chain_length: int | None = None, constraint: str | None = None, curve: str | None = None, enabled: bool | None = None, from_rest: bool | None = None, influence: float | None = None, keep_volume: bool | None = None, kind: Literal["dampedTrack", "limitRotation", "copyRotation", "stretchTo", "splineIK"] | None = None, max_degrees: Vector | None = None, min_degrees: Vector | None = None, name: str | None = None, stretch: bool | None = None, target_bone: str | None = None, target_object: str | None = None, target_position: Vector | None = None, twist_degrees: float | None = None) -> Any:
-        """Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object.
+        """Add, change, remove or list constraints that make bones follow curves, objects or other bones. splineIK lays a chain ending at the bone along a curve object. Names in the app: dampedTrack is Aim At, copyRotation is Match Rotation, splineIK is Follow a Curve.
 
         action: Operation
         skeleton: Armature name or UUID.
@@ -1121,6 +1121,22 @@ class Tools:
         smooth: Curve through the keys. Default true. False moves evenly from key to key.
         """
         return self._run('rig_animate', {"clip": clip, "keys": keys, "skeleton": skeleton, "fps": fps, "loopFrame": loop_frame, "smooth": smooth})
+
+    def motion_to_keys(self, *, action: Literal["list", "preview", "apply"], objects: Sequence[str], afterwards: Literal["switch_off", "remove"] | None = None, clip: str | None = None, end_frame: int | None = None, every_frame: bool | None = None, other_clips: bool | None = None, sources: Sequence[Literal["rules", "bones", "drivers", "blinking", "physics"]] | None = None, start_frame: int | None = None, tolerance_mm: float | None = None) -> Any:
+        """Turn what moves objects and bones (constraints, attachments, drivers, goals, physics) into plain keys that look the same on every frame.
+
+        action: list says what moves the objects. preview works out the keys and changes nothing. apply does it in one undo step.
+        objects: Objects to free. A character includes its bones.
+        afterwards: What happens to constraints, goals and physics. Drivers are always removed. Default switch_off.
+        clip: Animation name or ID. Default the active one. Without any animation, one is made.
+        end_frame: Last frame. Default the end of the animation.
+        every_frame: true sets a key on every frame and ignores toleranceMM.
+        other_clips: Also write keys into the other animations that would change. Default true.
+        sources: Only these kinds: rules are constraints and attachments, bones are goals and bone rules. Default all that list shows, except blinking, which becomes keys only when named here.
+        start_frame: First frame. Default the start of the animation. Outside the frames only the objects' own keys play.
+        tolerance_mm: How far anything may be from where it was, in mm. At least 0.01. Default 1. Larger means fewer keys.
+        """
+        return self._run('motion_to_keys', {"action": action, "objects": objects, "afterwards": afterwards, "clip": clip, "endFrame": end_frame, "everyFrame": every_frame, "otherClips": other_clips, "sources": sources, "startFrame": start_frame, "toleranceMM": tolerance_mm})
 
     def animation_curves(self, *, clip: str | None = None, keys: bool | None = None, object: str | None = None) -> Any:
         """List the animation curves of a clip: position, rotation, scale, bones, shape weights, light, camera, and property curves of materials, modifiers and more. Reports each curve's keys, handles, eases, modifiers and what follows the keys. Use the returned UUIDs with animation_edit.
@@ -1666,6 +1682,35 @@ class Tools:
         place: attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep.
         """
         return self._run('object_attach_to_bone', {"action": action, "bone": bone, "character": character, "clip": clip, "frame": frame, "object": object, "place": place})
+
+    def object_rule_set(self, *, object: str, bone: str | None = None, clip: str | None = None, constraint_id: str | None = None, enabled: bool | None = None, frame: int | None = None, gap: float | None = None, goes_on: bool | None = None, headroom: float | None = None, influence: float | None = None, largest: Vector | None = None, leans: bool | None = None, length: float | None = None, level: float | None = None, members: Sequence[Mapping[str, Any]] | None = None, result: Mapping[str, Any] | None = None, rule: Literal["keepDistance", "stayOnSurface", "matchObject", "limitScale", "followMix", "moveInStepWith"] | None = None, slide: Literal["none", "x", "y", "z"] | None = None, smallest: Vector | None = None, source: Mapping[str, Any] | None = None, target: str | None = None, way: Literal["rod", "rope", "bumper", "rest", "neverThrough", "ride"] | None = None, width: float | None = None) -> Any:
+        """Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
+
+        object: Name or ID of the object that the rule moves.
+        bone: keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'.
+        clip: Animation name or ID for the pose to go by. Default the active one.
+        constraint_id: Edit this rule instead of adding one. Settings that are left out stay. See constraint_list.
+        enabled: Whether the rule is on. Default true.
+        frame: The pose to go by for the distance, for followMix and for the result. Default 0.
+        gap: stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch.
+        goes_on: moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there.
+        headroom: stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default).
+        influence: Strength from 0 to 1. Default 1. It can have keys.
+        largest: limitScale: largest scale [x, y, z].
+        leans: stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it.
+        length: keepDistance: meters between the two origins. Default the distance at 'frame'.
+        level: stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0, or the height of the ankle when the goal of a foot rides. Switching the way of a foot fits 'gap' and 'level', so that it stays as high as it was.
+        members: followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.
+        result: moveInStepWith: what the object does in answer.
+        rule: The kind of rule. Required for a new one.
+        slide: keepDistance: the only axis of its parent it slides along, as a piston does. none lets it move freely (default).
+        smallest: limitScale: smallest scale [x, y, z].
+        source: moveInStepWith: the movement of the target that drives it.
+        target: What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor.
+        way: keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps.
+        width: stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot.
+        """
+        return self._run('object_rule_set', {"object": object, "bone": bone, "clip": clip, "constraintID": constraint_id, "enabled": enabled, "frame": frame, "gap": gap, "goesOn": goes_on, "headroom": headroom, "influence": influence, "largest": largest, "leans": leans, "length": length, "level": level, "members": members, "result": result, "rule": rule, "slide": slide, "smallest": smallest, "source": source, "target": target, "way": way, "width": width})
 
     def game_asset_set(self, *, objects: Sequence[str], collision: Sequence[Mapping[str, Any]] | None = None, hide_below: float | None = None, levels: Sequence[Mapping[str, Any]] | None = None, screen_pixels: int | None = None) -> Any:
         """Set up detail levels (LODs) and collision shapes (colliders) of mesh objects for a game engine such as Unreal, Unity or Godot. Changes only what you pass, for all named objects in one undo step. The scene looks the same. Replies with the triangles of every level.
@@ -2402,7 +2447,7 @@ class Tools:
         """
         return self._run('pose_evaluate', {"clip": clip, "frame": frame, "object": object})
 
-    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, spp: int | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
+    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, estimate_only: bool | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, size: Literal["HD", "4K", "8K", "16K"] | None = None, spp: int | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
         """Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
 
         aov_dir: Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
@@ -2412,20 +2457,22 @@ class Tools:
         clip: Clip name or UUID.
         denoise: Path tracer: remove noise (default true).
         engine: Render engine: 'raster' (default, fast) or 'pathtracer' (realistic).
+        estimate_only: Only tell the time and memory a picture above 4096 pixels needs. Ask before a large render (default false).
         focus_distance: Focus distance in meters. Defaults to the camera's, then the project's.
         frame: Animation frame to render (default 0).
-        height: Render height in pixels (16-4096, default 512).
+        height: Render height in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
         include_base64_image: Return the picture itself (default true).
         output_path: Optional file path to save the rendered PNG.
         quality: Path tracer quality for this picture. spp, bounces and denoise still win.
         samples: Raster samples: 1 or 4 (default 1).
         shading_mode: Shading mode (default sceneLit).
+        size: Size by name, instead of width and height. 8K and 16K need pathtracer and outputPath.
         spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
         transparent: Transparent background (default false).
         view_light: Light a scene that has no lights or sky of its own with one of the app's looks.
-        width: Render width in pixels (16-4096, default 512).
+        width: Render width in pixels (16-4096, default 512). Up to 16384 with pathtracer and outputPath.
         """
-        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "samples": samples, "shadingMode": shading_mode, "spp": spp, "transparent": transparent, "viewLight": view_light, "width": width})
+        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "estimateOnly": estimate_only, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "samples": samples, "shadingMode": shading_mode, "size": size, "spp": spp, "transparent": transparent, "viewLight": view_light, "width": width})
 
     def render_multiview_contact_sheet(self, *, clip: str | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, width: int | None = None) -> Any:
         """Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.
@@ -2681,7 +2728,7 @@ class Tools:
         """
         return self._run('rig_pose_joint', {"joint": joint, "skeleton": skeleton, "resetToRest": reset_to_rest, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
 
-    def rig_add_ik(self, *, end_effector_joint: str, skeleton: str, chain_length: int | None = None, max_iterations: int | None = None, name: str | None = None, pole_position: Vector | None = None, target_object: str | None = None, target_position: Vector | None = None, weight: float | None = None) -> Any:
+    def rig_add_ik(self, *, end_effector_joint: str, skeleton: str, chain_length: int | None = None, max_iterations: int | None = None, name: str | None = None, pole_position: Vector | None = None, target_object: str | None = None, target_position: Vector | None = None, tilts_with_target: bool | None = None, weight: float | None = None) -> Any:
         """Add or update an Inverse Kinematics (IK) constraint (2-bone analytic or multi-bone FABRIK) targeting a world position or scene object.
 
         end_effector_joint: End-effector joint name or UUID.
@@ -2692,9 +2739,10 @@ class Tools:
         pole_position: Optional pole vector target position [x,y,z] controlling elbow/knee bend plane.
         target_object: Optional scene object name or UUID to follow as IK target.
         target_position: World-space IK target position [x,y,z].
+        tilts_with_target: With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false.
         weight: IK blend weight in [0, 1] (default 1.0).
         """
-        return self._run('rig_add_ik', {"endEffectorJoint": end_effector_joint, "skeleton": skeleton, "chainLength": chain_length, "maxIterations": max_iterations, "name": name, "polePosition": pole_position, "targetObject": target_object, "targetPosition": target_position, "weight": weight})
+        return self._run('rig_add_ik', {"endEffectorJoint": end_effector_joint, "skeleton": skeleton, "chainLength": chain_length, "maxIterations": max_iterations, "name": name, "polePosition": pole_position, "targetObject": target_object, "targetPosition": target_position, "tiltsWithTarget": tilts_with_target, "weight": weight})
 
     def shape_key_add(self, *, name: str, object: str, inflate_amount: float | None = None, offset_delta: Vector | None = None, scale_delta: Any | None = None, taper_amount: float | None = None, vertex_deltas: Any | None = None, weight: float | None = None) -> Any:
         """Add a morph target / shape key to a mesh object using explicit vertexDeltas and/or ergonomic procedural morphs (inflateAmount, taperAmount, scaleDelta, offsetDelta).
@@ -5488,7 +5536,7 @@ class Tools:
         return self._run('mesh_proportional_transform', {"object": object, "center": center, "falloff": falloff, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation, "vertexIDs": vertex_i_ds})
 
     def constraint_add(self, *, kind: Literal["childOf", "trackTo", "copyLocation", "copyRotation", "copyScale", "limitLocation", "limitRotation", "orbitAround"], object: str, constraint_id: str | None = None, enabled: bool | None = None, frame: int | None = None, influence: float | None = None, inverse: Literal["set", "keep", "clear"] | None = None, max: Vector | None = None, min: Vector | None = None, offset: Vector | None = None, phase_degrees: float | None = None, radius: float | None = None, speed_degrees_per_second: float | None = None, target_bone: str | None = None, target_object: str | None = None, track_axis: Literal["-Z", "+Z", "+X", "-X", "+Y", "-Y"] | None = None, up_axis: Literal["x", "y", "z"] | None = None, use_x: bool | None = None, use_y: bool | None = None, use_z: bool | None = None) -> Any:
-        """Add an object constraint, or edit an existing Child Of by constraintID.
+        """Add an object constraint, or edit an existing Child Of by constraintID. Names in the app: trackTo is Aim At, copyLocation is Match Position, copyRotation is Match Rotation, copyScale is Match Scale, childOf is Carried By, limitLocation is Limit Position. For distances, ground and linked movements use object_rule_set.
 
         kind: Constraint kind.
         object: Constrained object name or UUID.
@@ -5503,7 +5551,7 @@ class Tools:
         phase_degrees: Initial orbit angle phase in degrees (default 0.0).
         radius: Orbit radius in meters for orbitAround (default 3.0).
         speed_degrees_per_second: Angular velocity in deg/s for orbitAround (default 45.0).
-        target_bone: Bone name or UUID. trackTo and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
+        target_bone: Bone name or UUID. trackTo, orbitAround and the copy kinds follow this bone of the character targetObject, instead of the object itself. To hold an object with a bone, use object_attach_to_bone.
         target_object: Target name or UUID, required for a new Child Of.
         track_axis: Aim axis for trackTo: -Z (default for cameras/lights), +Z, +X, -X, +Y, -Y.
         up_axis: Up axis for trackTo or orbit axis for orbitAround: x, y, z (default y).
@@ -5514,7 +5562,7 @@ class Tools:
         return self._run('constraint_add', {"kind": kind, "object": object, "constraintID": constraint_id, "enabled": enabled, "frame": frame, "influence": influence, "inverse": inverse, "max": max, "min": min, "offset": offset, "phaseDegrees": phase_degrees, "radius": radius, "speedDegreesPerSecond": speed_degrees_per_second, "targetBone": target_bone, "targetObject": target_object, "trackAxis": track_axis, "upAxis": up_axis, "useX": use_x, "useY": use_y, "useZ": use_z})
 
     def constraint_list(self, *, object: str) -> Any:
-        """List all active Object Constraints on an object.
+        """List the constraints and rules of an object, with their settings.
 
         object: Object name or UUID.
         """

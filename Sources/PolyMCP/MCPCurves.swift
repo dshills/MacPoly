@@ -336,7 +336,7 @@ extension MCPToolRegistry {
             text.baseline = path.curve.baselineCopy
             text.baselineLink = path.meshID
         }
-        let result = try await host.applyCommand(.reviseGeometry(objectID: object.id, source: .text(text)), label: "Follow Curve")
+        let result = try await host.applyCommand(.reviseGeometry(objectID: object.id, source: .text(text)), label: "Follow a Curve")
         return .json(.object([
             "objectID": .string(object.id.uuidString), "name": .string(object.name), "linked": .bool(text.baselineLink != nil),
             "vertexCount": .int(Int64(result.snapshot.meshes[id]?.vertexCount ?? 0)), "diagnostics": .array(result.diagnostics.map { .from($0) })

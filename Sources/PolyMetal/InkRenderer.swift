@@ -109,6 +109,11 @@ final class InkRenderer {
 
     static func bytesPerPixel(scale: Int) -> Int { scale * scale * 28 + 16 }
 
+    /// Rows above and below that a part of a picture needs, so that its lines and the soft shade between shapes fit the next part.
+    static func reach(packet: RenderPacket, scale: Int) -> Int {
+        InkUniforms.reach + 2 + (packet.materials.values.contains { ($0.anime?.contact ?? 0) > 0 } ? 160 / scale : 0)
+    }
+
     private func texture(_ old: (any MTLTexture)?, _ device: any MTLDevice, _ format: MTLPixelFormat, _ width: Int, _ height: Int,
                          _ usage: MTLTextureUsage, storage: MTLStorageMode = .private, _ name: String) throws -> any MTLTexture {
         if let old, old.width == width, old.height == height, old.pixelFormat == format { return old }

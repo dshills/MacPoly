@@ -59,7 +59,8 @@ enum MCPToolGuide {
     /// Tools that look or change, depending on their action. Stopping one's own bake leaves the project as it is.
     private static let lookingActions: [String: Set<String>] = [
         "scene_volume": ["inspect"], "volume_bake": ["status", "cancel"],
-        "object_physics": ["inspect"], "physics_joint": ["list"], "physics_scene": ["inspect"], "physics_simulate": ["status"]
+        "object_physics": ["inspect"], "physics_joint": ["list"], "physics_scene": ["inspect"], "physics_simulate": ["status"],
+        "motion_to_keys": ["list", "preview"]
     ]
 
     /// True when a call leaves the project as it is. It may still write a file. Unknown tools count as changing.
@@ -110,6 +111,8 @@ enum MCPToolGuide {
         "game_asset_palette": ["texture", "atlas", "swatch", "swatches", "recolor", "shared", "material", "colors"],
         "project_palette": ["palette", "colors", "theme", "season", "summer", "winter", "night", "look", "looks", "recolor", "swap", "scheme"],
         "scene_scatter_objects": ["trees", "tree", "grass", "rock", "ground", "forest"],
+        "object_rule_set": ["constraint", "foot", "feet", "ground", "floor", "piston", "rod", "rope", "bumper", "hinge", "latch", "lid", "driver", "driven", "stick", "terrain", "shrinkwrap", "limit", "between", "average", "gear", "wheel"],
+        "constraint_add": ["aim", "at", "copy", "location", "child", "orbit", "look", "track", "match", "place", "turn", "size", "follow"],
         "objects_join": ["meshes", "mesh", "merge", "combine", "weld", "single", "one", "attach", "together", "unite"],
         "material_relief": ["normal", "map", "bump", "bumps", "dents", "inverted", "inside", "out", "green", "directx", "opengl", "flip"],
         "image_add": ["texture", "picture", "import", "load", "swatches", "png", "jpeg"],
@@ -199,6 +202,8 @@ enum MCPToolGuide {
         case "object_duplicate": return with("Copying", "an object")
         case "object_delete": return with("Removing", "an object")
         case "object_rename", "object_reparent": return "Tidying the scene"
+        case "motion_to_keys": return "Turning motion into keys"
+        case "object_rule_set": return with("Setting a rule for", "an object")
         case "object_attach_to_bone":
             switch settings["action"]?.stringValue {
             case "list": return "Looking at the bones"

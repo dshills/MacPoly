@@ -51,6 +51,8 @@ struct StudioGuide: Equatable {
         var hasFaceSliders = false
         /// What a click on a bone will do, while a bone is chosen for an object.
         var boneFor: String?
+        /// Objects that wait for a click on what they should follow.
+        var followerNames: String?
         /// The selected object can be put on a bone of a character in the scene.
         var canAttach = false
         /// The selected object is on a bone: true while the bone holds it at this frame.
@@ -106,6 +108,8 @@ struct StudioGuide: Equatable {
             steps = [Step("Drag from the head to the tip of a lock. Undo takes the last one back"), Step("Done", key: "⎋")]
         } else if let isChosen = now.shapesLocks {
             steps = [Step("Drag a point to bend its lock")] + (isChosen ? [Step("Remove Lock", key: "⌫")] : []) + [Step("Done", key: "⎋")]
+        } else if let names = now.followerNames {
+            steps = [Step("Click what \(names) should follow"), Step("Cancel", key: "⎋")]
         } else if let names = now.boneFor {
             steps = [Step("Click the bone that should hold \(names)"), Step("Cancel", key: "⎋")]
         } else if let rig = now.rig {

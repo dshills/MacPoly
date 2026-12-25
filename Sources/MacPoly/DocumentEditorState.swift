@@ -443,6 +443,7 @@ public final class DocumentEditorState {
 
     // Sheets / overlays driven by document state
     var deletionReview: ObjectDeletion?
+    var motionKeys: MotionKeysRequest?
     var collectionMove: CollectionMove?
     var arrangeSelection: ArrangeSelection?
     var renameSelection: RenameSelection?
@@ -4710,6 +4711,7 @@ public final class DocumentEditorState {
         case let id where RigTool.commands.contains(id): rig.run(id, editor: self)
         case let id where ShapeKeyTool.commands.contains(id): shapes.run(id, editor: self)
         case let id where BoneAttachTool.commands.contains(id): boneAttach.run(id, editor: self)
+        case "object.motionToKeys": beginMotionKeys()
         case let id where CurveTool.commands.contains(id): curve.run(id, editor: self)
         case let id where CurveCommand(rawValue: id) != nil: curves.run(CurveCommand(rawValue: id)!, self)
         case "render.currentFrame": setWorkspace(.render)

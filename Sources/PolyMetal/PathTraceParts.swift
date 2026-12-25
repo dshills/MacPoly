@@ -50,7 +50,7 @@ public struct PathTraceParts: Sendable {
 public extension MetalPathTracer {
     /// The finished picture as sRGB bytes, with the tone, lens effects and grain of the project.
     func develop(_ parts: PathTraceParts, packet: RenderPacket) throws -> [UInt8] {
-        if let color = packet.filmColor { return color.displayRGBA8(parts.light, premultiplied: true) }
+        if let color = packet.filmColor { return color.displayRGBA8(parts.light, premultiplied: true, dither: FineDither(width: parts.width)) }
         func texture(_ format: MTLPixelFormat, _ usage: MTLTextureUsage) throws -> any MTLTexture {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: parts.width, height: parts.height, mipmapped: false)
             descriptor.usage = usage
