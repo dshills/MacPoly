@@ -460,6 +460,7 @@ extension MCPToolRegistry {
         // The light around the scene is no part of an asset, so leaving it out is no loss to ask about.
         result.environment.studioPreviewOverride = false
         result.environment.preset = .transparent
+        result.environment.sunSky = nil
         result.environment.exposureStops = 0
         guard engine == .godot else { return result }
         for (id, clip) in scene.clips where clip.terminalKeyFrame != nil {

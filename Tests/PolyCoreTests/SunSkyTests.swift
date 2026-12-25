@@ -72,6 +72,30 @@ final class SunSkyTests: XCTestCase {
         XCTAssertThrowsError(try run(moved, .updateEnvironment(next)))
     }
 
+    /// The app and the look tool both use this.
+    func testEveryLookPutsTheCalculatedSkyAway() {
+        for look in StudioLook.allCases {
+            var before = EnvironmentSettings()
+            before.preset = before.with(look).preset
+            before.sunSky = SunSky()
+            let after = before.with(look)
+            XCTAssertNil(after.sunSky, look.rawValue)
+            XCTAssertEqual(after.forRendering, after, look.rawValue)
+        }
+    }
+
+    func testALightMoodPutsTheCalculatedSkyAway() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        for mood in CinemaLightingMood.allCases {
+            scene.environment.sunSky = SunSky()
+            for command in CinemaAutoLightRig.buildRigCommands(for: scene, mood: mood).commands {
+                guard case .updateEnvironment(let next) = command else { continue }
+                XCTAssertNil(next.sunSky, mood.rawValue)
+                scene.environment.preset = next.preset
+            }
+        }
+    }
+
     /// Editing code keeps many copies of objects on background threads with small stacks.
     func testLightSettingsDoNotMakeEveryObjectLarger() {
         XCTAssertLessThanOrEqual(MemoryLayout<LightData>.size, MemoryLayout<MeshObjectData>.size)
