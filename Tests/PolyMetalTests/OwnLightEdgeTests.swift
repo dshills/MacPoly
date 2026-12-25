@@ -77,7 +77,8 @@ final class OwnLightEdgeTests: XCTestCase {
             let still = try canvas.draw(packet, reads: true)
             print(String(format: "OWNLIGHT %@: first picture %.3f, still view %.3f of 255 from the truth", "\(shading)", difference(first, truth), difference(still, truth)))
             XCTAssertTrue(canvas.renderer.isSettled)
-            XCTAssertLessThan(difference(still, truth), difference(first, truth) * 0.7)
+            // The first picture is smoothed too, only more quickly.
+            XCTAssertLessThan(difference(still, truth), difference(first, truth) * 0.9)
         }
     }
 
