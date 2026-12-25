@@ -39,8 +39,12 @@ public extension FootageSolution {
         var commands: [DocumentCommand] = [.addObject(object: object), .setTracking(try project(for: clip, tracks: tracks))], settings = scene.renderSettings
         if let active = settings.activeClipID.flatMap({ scene.clips[$0] }), !active.tracks.isEmpty {
             for track in moves { commands += track.keyframes.map { .insertKeyframe(clipID: active.id, target: track.target, keyframe: $0) } }
-            let end = active.nearestFrame(atTick: places.last!.tick)
-            if end > active.endFrame { commands.append(.updateClipRange(clipID: active.id, endFrame: end)) }
+            // The scene takes over the pace of the clip, so that each of its pictures is drawn once.
+            var action = active.action ?? .init()
+            action.frameRate = clip.rate
+            let start = Int(clip.rate.nearestIndex(at: active.startTick)), end = max(Int(clip.rate.nearestIndex(at: active.endTick)), firstFrame + poses.count - 1)
+            commands.append(.updateClipRange(clipID: active.id, fps: max(1, Int(clip.rate.value.rounded())), startFrame: min(start, end), endFrame: end, terminalKeyFrame: .some(nil)))
+            commands.append(.setAction(clipID: active.id, settings: action))
         } else {
             let made = AnimationClip(name: name, fps: max(1, Int(clip.rate.value.rounded())), startFrame: 0, endFrame: firstFrame + poses.count - 1, tracks: moves, action: .init(frameRate: clip.rate))
             commands.append(.createClip(clip: made))
