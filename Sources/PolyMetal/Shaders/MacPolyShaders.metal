@@ -5437,9 +5437,10 @@ kernel void post_bloom_blur_kernel(
     constexpr sampler between(coord::normalized, address::clamp_to_edge, filter::linear);
     float2 pixel = 1.0f / float2(float(bw), float(bh));
     float2 uv = (float2(gid) + 0.5f) * pixel;
-    float reach = max(length(pp.params1.zw), 1e-3f);
-    float2 step = pp.params1.zw / reach * pixel;
-    float fall = -0.5f / max(reach * reach * 12.917448f, 0.05f);
+    // A wide glow takes several rounds. The later ones reach farther, over a picture that the earlier ones made smooth.
+    float reach = max(length(pp.params1.zw), 1e-3f), apart = max(reach, 1.0f), narrow = min(reach, 1.0f);
+    float2 step = pp.params1.zw / reach * apart * pixel;
+    float fall = -0.5f / max(narrow * narrow * 12.917448f, 0.05f);
     float3 sum = bloomIn.sample(between, uv, level(0.0f)).rgb;
     float total = 1.0f;
     for (int k = 1; k < 8; k += 2) {
