@@ -15,10 +15,14 @@ enum AutomationRigging {
         "rig.matchIK": ["skeletonID", "ikID", "value"], "rig.removeIK": ["skeletonID", "ikID"],
         "rig.driveShape": ["skeletonID", "boneID", "id", "shapeKeyID", "rotation", "falloffDegrees", "value", "enabled"],
         "character.add": ["id", "skeletonID", "name", "build", "height", "head", "legs", "width", "detail", "faceStyle", "skin", "hair", "top", "bottom", "shoes", "eyes", "lips", "belt", "eyeWhites", "pupils", "brows", "mouth", "expressions", "blinks",
-                          "translation", "turnDegrees", "moves", "style", "speed", "fps"],
-        "character.hair": ["id", "skeletonID", "style", "finish", "length", "volume", "parting", "curl", "mess", "density", "seed", "color"],
+                          "translation", "turnDegrees", "moves", "style", "speed", "fps",
+                          "hands", "handSize", "fingerLength", "fingerThickness", "knuckles", "nailLength", "nails"],
+        "character.hands": ["skeletonID", "side", "pose", "toward", "amount", "curl", "spread", "thumb", "gripID", "wrist", "clipID", "frame"],
+        "character.hair": ["id", "skeletonID", "style", "finish", "length", "volume", "parting", "curl", "mess", "density", "seed", "color", "layers", "picture", "swing", "stiffness", "ribbonColor"],
         "character.blink": ["id", "enabled"], "character.face": ["id", "preset", "settings", "look", "amount", "reset"],
+        "character.ruffle": ["id", "skeletonID", "place", "settings"],
         "character.dress": ["skeletonID", "outfit", "pieces", "takeOff", "looseness", "length", "sleeves", "color", "trim", "triangles", "replace"],
+        "character.strap": ["skeletonID", "id", "strapSet", "strap", "remove"],
         "character.moves": ["skeletonID", "name", "moves", "style", "speed", "fps", "replace"], "character.gun": ["skeletonID", "ids", "gun", "moves", "style", "speed", "fps", "replace"],
         "motion.check": ["skeletonID", "clipID", "speed"],
         "object.attachToBone": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"], "object.pickUp": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"],
@@ -57,7 +61,7 @@ enum AutomationRigging {
         if let action = BoneAttachmentRequest.Action(rawValue: a.op) {
             guard let attachments = services.attachments else { throw AutomationError("\(a.op) is not available here.") }
             guard let ids = a.ids, !ids.isEmpty, ids.allSatisfy({ scene.objects[$0] != nil }) else { throw AutomationError("\(a.op): 'ids' must name existing objects.") }
-            guard a.place == nil || ["keep", "bone"].contains(a.place) else { throw AutomationError("\(a.op): 'place' must be keep or bone.") }
+            guard a.place == nil || ["keep", "bone", "hand"].contains(a.place) else { throw AutomationError("\(a.op): 'place' must be keep, bone or hand.") }
             guard a.clipID.map({ scene.clips[$0] != nil }) ?? true else { throw AutomationError("\(a.op): 'clipID' must name an animation.") }
             guard let frame = Int(exactly: a.frame ?? 0) else { throw AutomationError("\(a.op): 'frame' must be a whole number.") }
             if action == .attach || action == .pickUp {
@@ -65,7 +69,7 @@ enum AutomationRigging {
                     throw AutomationError("\(a.op): 'skeletonID' and 'boneID' must name a bone. rigs.list and rig.get list them.")
                 }
             }
-            let result = try attachments(.init(action: action, objectIDs: ids, skeletonID: a.skeletonID, jointID: a.boneID, movesOntoBone: a.place == "bone",
+            let result = try attachments(.init(action: action, objectIDs: ids, skeletonID: a.skeletonID, jointID: a.boneID, movesOntoBone: a.place == "bone", movesIntoHand: a.place == "hand",
                                                clipID: a.clipID, frame: frame), scene)
             var outcome = Outcome(command: result.command)
             outcome.output = ["notes": result.notes]
@@ -79,10 +83,13 @@ enum AutomationRigging {
             outcome.output = ["id": id.uuidString, "enabled": on]
             return outcome
         }
-        if a.op.hasSuffix("Weights") { return try AutomationWeights.perform(a, scene: scene) }
         if a.op == "character.face" { return try AutomationFace.perform(a, scene: scene) }
+        if a.op.hasSuffix("Weights") { return try AutomationWeights.perform(a, scene: scene) }
+        if a.op == "character.ruffle" { return try AutomationRuffle.perform(a, scene: scene, services: services) }
+        if a.op == "character.hands" { return try AutomationHands.perform(a, scene: scene, services: services) }
         if a.op == "character.dress" { return try AutomationOutfit.perform(a, scene: scene) }
-        if a.op == "character.hair" { return try AutomationHair.perform(a, scene: scene) }
+        if a.op == "character.strap" { return try AutomationStrap.perform(a, scene: scene) }
+        if a.op == "character.hair" { return try AutomationHair.perform(a, scene: scene, services: services) }
         if ["character.add", "character.moves", "character.gun", "motion.check", "motion.transfer"].contains(a.op) { return try AutomationCharacters.perform(a, scene: scene, services: services) }
 
         guard let id = a.skeletonID, var rig = scene.skeletons[id] else { throw AutomationError("\(a.op): 'skeletonID' must name an existing armature.") }

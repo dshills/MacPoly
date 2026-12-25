@@ -1,6 +1,7 @@
 import Foundation
 import os
 import PolyCore
+import PolyEvaluation
 import PolyStorage
 
 /// Runs the tools that agents use for one script, on the script's own copy of the project.
@@ -224,7 +225,7 @@ private actor ScriptToolHost: MCPDocumentHost {
     func applyCommand(_ command: DocumentCommand, label: String?) throws
         -> (snapshot: DocumentSnapshot, selection: SelectionState, diagnostics: [DiagnosticItem]) {
         // The copy needs no undo of its own. The project's history has the last word on size.
-        switch history.commit(command: command, policy: .allowWithoutUndo) {
+        switch history.commit(command: HairMotion.settling(command, in: history.committedSnapshot), policy: .allowWithoutUndo) {
         case .committed(_, _, let outcome): return (outcome.snapshot, outcome.selection, outcome.diagnostics)
         case .requiresConfirmation(let warning): throw PolyCoreError.invalidOperation(warning.message)
         case .failed(let error): throw error

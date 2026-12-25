@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 @testable import PolyCore
 import PolyEvaluation
+import simd
 
 final class AutomationAuthoringTests: XCTestCase {
     private typealias Command = [String: Any]
@@ -48,6 +49,27 @@ final class AutomationAuthoringTests: XCTestCase {
     private func quad(_ op: String, _ extra: Command = [:]) -> Command {
         ["op": op, "id": cube.uuidString, "positions": blob([Double]([0,0,0, 1,0,0, 1,1,0, 0,1,0])),
          "counts": blob([UInt32]([4])), "indices": blob([UInt32]([0,1,2,3]))].merging(extra) { $1 }
+    }
+
+    /// A skirt lies over the legs also when a script moves a foot, even if it added the skirt in the same step.
+    func testASkirtFollowsAFootThatAScriptMoves() throws {
+        let hero = ObjectID(), id = ObjectID()
+        func apply(_ commands: [Command], _ scene: DocumentSnapshot) throws -> DocumentSnapshot {
+            try DocumentReducer.apply(command: XCTUnwrap(plan(commands, scene).command), to: scene, selection: .init()).get().snapshot
+        }
+        let bare = try apply([["op": "character.add", "id": hero.uuidString, "skeletonID": SkeletonID().uuidString, "name": "Hero", "moves": ["walk"]]], scene), rig = try XCTUnwrap(bare.skeletons.values.first)
+        let goal = try XCTUnwrap(rig.ikConstraints.first { $0.name.contains("Foot") && $0.name.hasSuffix(".L") }?.targetObjectID.flatMap { bare.objects[$0] })
+        let to = goal.transform.translation + [0, 0.3, 0] + simd_normalize(try HumanBones(rig).forward) * 0.5
+        let skirt: Command = ["op": "character.ruffle", "id": id.uuidString, "skeletonID": rig.id.uuidString, "place": "waist", "settings": ["swing": 0.7]]
+        let move: Command = ["op": "object.transform", "id": goal.id.uuidString, "translation": [to.x, to.y, to.z]]
+        func cloth(_ scene: DocumentSnapshot) -> [JointID: Transform] {
+            let rig = scene.skeletons[rig.id]!, own = Set(rig.joints.filter { $0.name.hasPrefix("Cloth ") }.map(\.id))
+            XCTAssertFalse(own.isEmpty)
+            return rig.poseOverrides.filter { own.contains($0.key) }
+        }
+        let dressed = try apply([skirt], bare)
+        XCTAssertNotEqual(cloth(try apply([move], dressed)), cloth(dressed), "the skirt goes along")
+        XCTAssertFalse(cloth(try apply([skirt, move], bare)).isEmpty, "also in one step")
     }
 
     func testMeshBuffersRoundTripAndRejectHostileData() throws {
