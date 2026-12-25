@@ -43,8 +43,8 @@ final class EverydayCommandToolTests: XCTestCase {
         XCTAssertEqual(part["hiddenFaceCount"]?.doubleValue, 1)
         summary = await host.readHistorySummary()
         let steps = summary.undoCount
-        let message = await refusal(registry, "visibility_change", ["action": "hide", "object": "Cube"])
-        XCTAssertTrue(message.contains("object"), message)
+        let message = await refusal(registry, "visibility_change", ["action": "hide", "thing": "Cube"])
+        XCTAssertTrue(message.contains("thing"), message)
         summary = await host.readHistorySummary()
         XCTAssertEqual(summary.undoCount, steps)
     }

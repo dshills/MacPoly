@@ -76,7 +76,7 @@ public extension DocumentSnapshot {
                 fit.points += skin.points
                 fit.pulls += skin.pulls
                 fit.faces += skin.faces.map { $0.map { $0 + base } }
-                fit.slots += skin.slots.map { UInt32(2 + colors.firstIndex(of: $0)!) }
+                fit.slots += skin.slots.map { UInt32(piece.tints.count + colors.firstIndex(of: $0)!) }
             }
             fit.splitBentFaces()
             fits.append(fit)
@@ -90,15 +90,16 @@ public extension DocumentSnapshot {
             let before = old[piece.kind].flatMap { objects[$0] }, id = before?.id ?? ObjectID(), title = "\(figure.name) \(piece.kind.title)"
             let fit = fits[order], colors = colorSlots[order]
             let mesh = try fit.mesh(id: before?.kind.meshData?.meshID ?? MeshID(), smooth: body.faceCount > 4000)
-            var slots = before?.kind.meshData?.materialSlots ?? []
-            for (i, color) in [piece.color, piece.trim].enumerated() {
+            // Behind its own colors come those of the skin that is left, which are never changed here.
+            var slots = Array((before?.kind.meshData?.materialSlots ?? []).prefix(before?.garment?.tints.count ?? 2))
+            for (i, (part, color)) in piece.tints.enumerated() {
                 let tint = SIMD4(color.x, color.y, color.z, 1)
                 if slots.indices.contains(i), var known = slots[i].flatMap({ materials[$0] }), known.baseColorTexture == nil {
                     guard known.baseColorFactor != tint else { continue }
                     known.baseColorFactor = tint
                     commands.append(.updateMaterial(material: known))
                 } else {
-                    var new = MaterialResource(name: i == 0 ? title : "\(title) Trim", baseColorFactor: tint, metallicFactor: 0, roughnessFactor: 0.85)
+                    var new = MaterialResource(name: part.map { "\(title) \($0)" } ?? title, baseColorFactor: tint, metallicFactor: 0, roughnessFactor: 0.85)
                     if slots.indices.contains(i), let known = slots[i].flatMap({ materials[$0] }) {
                         // Only the picture gives way to the color. The look stays as somebody set it.
                         new.anime = known.anime
@@ -106,11 +107,11 @@ public extension DocumentSnapshot {
                     commands.append(.createMaterial(material: new))
                     // A color that came with the clothes, not one that somebody chose.
                     let usual = [Garment(piece.kind)] + Outfit.allCases.flatMap(\.pieces).filter { $0.kind == piece.kind }
-                    created.append((new.id, usual.contains { [$0.color, $0.trim][i] == color }))
+                    created.append((new.id, usual.contains { $0.tints.count > i && $0.tints[i].color == color }))
                     if slots.indices.contains(i) { slots[i] = new.id } else { slots.append(new.id) }
                 }
             }
-            slots = slots.prefix(2) + colors.map { data.materialSlots.indices.contains(Int($0)) ? data.materialSlots[Int($0)] : nil }
+            slots = slots.prefix(piece.tints.count) + colors.map { data.materialSlots.indices.contains(Int($0)) ? data.materialSlots[Int($0)] : nil }
             if before != nil {
                 commands.append(.replaceMesh(meshID: mesh.meshID, newMesh: mesh, label: "Fit Clothes"))
                 if slots != before?.kind.meshData?.materialSlots { for (i, slot) in slots.enumerated() { commands.append(.assignMaterial(objectID: id, slotIndex: i, materialID: slot)) } }

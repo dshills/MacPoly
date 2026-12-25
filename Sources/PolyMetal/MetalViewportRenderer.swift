@@ -418,8 +418,12 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     /// What the current shadow map shows, or nil when it must be drawn again.
     private var drawnShadow: ShadowScene?
+    private var shadowsDrawnAt = 0.0
+    private var awaitsShadows = false
     private var closeShadow: CloseShadow?
     private var drawnCloseShadow: ShadowScene?
+    private var cachedShadowSigKey: (UUID, Bool)?
+    private var cachedShadowSigValue: UInt64 = 0
     private(set) var shadowPassCount = 0
 
     /// Draws fewer pixels while the camera moves, if that is needed to keep up, and all of them when it stops.
@@ -520,6 +524,12 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             let catalog = try SharedShaders.raster(device: dev, bundle: bundle)
             let cache = try GPUResourceCache(device: dev, resourceBroker: resourceBroker)
             let encoder = try SceneRenderEncoder(device: dev, pipelines: catalog, cache: cache)
+            encoder.clearOrder.whenChanged { [weak self] in
+                Task { @MainActor in
+                    self?.stageRefiner?.reset()   // The pictures so far have the old order
+                    self?.requestRedraw()
+                }
+            }
 
             self.device = dev
             self.commandQueue = queue
@@ -874,6 +884,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                                                      inOwnLight: isLit && !usePathTracing)
         averagedPicture = refiner?.count
 
+        let ownShadows = keptShadows(packet, light: nil, at: drawTime)
+        var stageShadows: KeptShadows?
         var setup = encoder.buildLightingAndFrame(
             packet: packet,
             width: sceneW,
@@ -886,14 +898,14 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             jitterPixels: refiner.map { StageRefiner.shift($0.count) } ?? .zero,
             forRender: isShotPreview,
             highContrast: !isShotPreview && overlayContext.highContrast,
-            keptShadows: keptShadows(packet, light: nil)
+            keptShadows: ownShadows
         )
 
         let stageFrame = shown.flatMap { shown -> StageFrame? in
             let renderer = stageRenderer.flatMap { $0.cache === encoder.cache ? $0 : nil } ?? StageRenderer(cache: encoder.cache)
             stageRenderer = renderer
-            return renderer.prepare(shown, packet: packet, turn: refiner?.turn ?? 0, fewerSamples: fewerSamples,
-                                    keptShadows: keptShadows(packet, light: renderer.light(for: shown).toKey), setup: &setup)
+            stageShadows = keptShadows(packet, light: renderer.light(for: shown).toKey, at: drawTime)
+            return renderer.prepare(shown, packet: packet, turn: refiner?.turn ?? 0, fewerSamples: fewerSamples, keptShadows: stageShadows, setup: &setup)
         }
 
         var metrics = SceneRenderEncoder.PassMetrics()
@@ -940,6 +952,19 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
         if let ptResult = traced {
             resolvedLinearSource = ptResult.linearTexture
+            var glow = PostProcessSettings()
+            let look = packet.environment.postProcess
+            (glow.bloomEnabled, glow.bloomThreshold, glow.bloomIntensity, glow.bloomSpread) =
+                (look.bloomEnabled, look.bloomThreshold, look.bloomIntensity, look.bloomSpread)
+            // Finished pictures darken their corners a little less than this step does.
+            glow.vignetteIntensity = look.vignetteIntensity * 0.42 / 0.45
+            if look.bloomEnabled || look.vignetteIntensity > 1e-4, small != nil || ensurePostProcessTargets(width: drawableW, height: drawableH),
+               let pA = small?.postA ?? postHDRTextureA, let pB = small?.postB ?? postHDRTextureB,
+               let bA = small?.bloomA ?? postBloomHalfA, let bB = small?.bloomB ?? postBloomHalfB {
+                resolvedLinearSource = encoder.encodeHDRPostProcess(
+                    commandBuffer: cmdBuf, linearSource: resolvedLinearSource, depthSource: sceneDepth, postTargetA: pA, postTargetB: pB,
+                    bloomHalfA: bA, bloomHalfB: bB, packet: packet, effects: glow, glowByHeight: true)
+            }
             metrics.drawCalls = 1
             metrics.triangleCount = packet.stats.visibleTriangleCount
         } else if let settled = refiner?.finished {
@@ -949,7 +974,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             // 1. Directional Shadow Map
             // The first picture covers the whole scene from the light's side, so moving only the camera cannot change it.
             // The sharper ones are drawn again when the view has left them.
-            let shadowScene = ShadowScene(scene: packet.sceneIdentity, forRender: isShotPreview, light: stageFrame?.light.toKey,
+            let shadowScene = ShadowScene(scene: shadowCasterSignature(packet: packet, forRender: isShotPreview),
+                                          forRender: isShotPreview, light: stageFrame?.light.toKey,
                                           windows: setup.frame.shadowWindows)
             if setup.hasShadowLight, let shadowTex = ensureShadowMap(setup.frame),
                drawnShadow != shadowScene || drawing?.paintMaps != nil {
@@ -996,8 +1022,14 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 showsVolumes: volumesAreReady(packet, device: dev, traced: false),
                 volumePicture: averagedPicture,
                 volumeRest: restsVolumes ? volumeRest : nil,
-                closeShadow: closeShadow
+                closeShadow: closeShadow,
+                ordersGlassLater: true
             )
+            // 2.4 Sunbeams in the haze, under corners and glow like the haze itself
+            if diagnosticMode == .none, effectiveRasterMode == .sceneLit, stageFrame == nil, !xRay, setup.hasShadowLight {
+                encoder.encodeSunShafts(commandBuffer: cmdBuf, packet: packet, frame: setup.frame, lights: setup.lights, shadowMap: shadowMapTexture,
+                                        color: sceneColor, depth: sceneDepth)
+            }
             var drawnParts: (any MTLTexture)?
             if diagnosticMode == .none, effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview {
                 do { drawnParts = try prepareInk() } catch { encoder.cache.recordFailure("Ink lines cannot be drawn: \(error.localizedDescription)") }
@@ -1158,7 +1190,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             if timestamp == 0, accumulation?.isLost == true { return }
             Task { @MainActor [weak self] in self?.presented(submission, at: timestamp) }
         }
-        if let shadowUpdate { drawnShadow = shadowUpdate }
+        if let shadowUpdate {
+            drawnShadow = shadowUpdate
+            shadowsDrawnAt = drawTime
+        }
+        if let kept = stageFrame == nil ? ownShadows : stageShadows, kept.isBehind { drawShadowsLater() }
         if let closeUpdate { drawnCloseShadow = closeUpdate }
         // Uploads and a new shadow map say nothing about the next frame of the same move.
         // The bands of a traced frame have command buffers of their own, so its pass adds up the time.
@@ -1689,7 +1725,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     }
 
     private struct ShadowScene: Equatable {
-        let scene: UUID
+        let scene: UInt64
         let forRender: Bool
         /// The stage's key light, or nil for the project's own.
         let light: SIMD3<Float>?
@@ -1702,10 +1738,73 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    /// What the shadow pictures of this scene depend on, so that a new color or a brighter lamp does not draw them again.
+    private func shadowCasterSignature(packet: RenderPacket, forRender: Bool) -> UInt64 {
+        if let key = cachedShadowSigKey, key.0 == packet.sceneIdentity, key.1 == forRender { return cachedShadowSigValue }
+        cachedShadowSigKey = (packet.sceneIdentity, forRender)
+        cachedShadowSigValue = Self.shadowCasters(packet, forRender: forRender)
+        return cachedShadowSigValue
+    }
+
+    /// Only for scenes in which everything visible is solid. Glass, cutouts and see-through surfaces shade by color, metal, pictures and
+    /// painted transparency, and smoke by its content. Such a scene counts as new after every change.
+    nonisolated static func shadowCasters(_ packet: RenderPacket, forRender: Bool) -> UInt64 {
+        var h = Hasher()
+        func changesEveryTime() -> UInt64 {
+            var h = Hasher()
+            h.combine(packet.sceneIdentity)
+            return UInt64(bitPattern: Int64(h.finalize()))
+        }
+        /// False when something here is not plainly solid.
+        func add(_ instance: RenderInstance) -> Bool {
+            h.combine(instance.contentKey)
+            let m = instance.worldMatrix
+            for column in [m.columns.0, m.columns.1, m.columns.2, m.columns.3] { h.combine(column) }
+            for slot in instance.materialSlots {
+                guard let id = slot, let material = packet.materials[id] else { h.combine(0); continue }
+                guard case .opaque = material.alphaMode, material.transmissionFactor <= 0, material.shaderGraph == nil else { return false }
+                h.combine(material.doubleSided)
+            }
+            return true
+        }
+        guard packet.volumes.isEmpty, !packet.awaitsParticles else { return changesEveryTime() }
+        // The light's own space is fitted around the whole scene.
+        h.combine(packet.sceneBounds.min)
+        h.combine(packet.sceneBounds.max)
+        for instance in packet.instances where forRender ? instance.renderVisible : instance.viewportVisible {
+            guard add(instance) else { return changesEveryTime() }
+        }
+        for batch in packet.instanceBatches where forRender ? batch.prototype.renderVisible : batch.prototype.viewportVisible {
+            guard add(batch.prototype) else { return changesEveryTime() }
+            h.combine(batch.placements.count)
+            h.combine(batch.generation)
+        }
+        // The first lit sun throws the shadow, as in `buildLightingAndFrame`.
+        let suns = packet.lights.filter { light in
+            guard case .directional = light.kind else { return false }
+            return light.intensity > 0 && light.castsShadows && (forRender ? light.renderVisible : light.viewportVisible)
+        }
+        for sun in suns { h.combine(sun.worldDirection) }
+        h.combine(packet.lights.count)
+        return UInt64(bitPattern: Int64(h.finalize()))
+    }
+
     /// The sharper shadow pictures that already show this scene in this light.
-    private func keptShadows(_ packet: RenderPacket, light: SIMD3<Float>?) -> [SIMD4<Float>] {
-        guard let drawnShadow, drawnShadow.scene == packet.sceneIdentity, drawnShadow.forRender == isShotPreview, drawnShadow.light == light else { return [] }
-        return drawnShadow.windows
+    private func keptShadows(_ packet: RenderPacket, light: SIMD3<Float>?, at time: Double) -> KeptShadows? {
+        guard let drawnShadow, drawnShadow.scene == shadowCasterSignature(packet: packet, forRender: isShotPreview), drawnShadow.forRender == isShotPreview, drawnShadow.light == light else { return nil }
+        return KeptShadows(windows: drawnShadow.windows, waits: time - shadowsDrawnAt < KeptShadows.time)
+    }
+
+    /// Draws once more when the sharper shadow pictures may follow the view. One wait serves a whole move.
+    private func drawShadowsLater() {
+        guard !awaitsShadows else { return }
+        awaitsShadows = true
+        let left = shadowsDrawnAt + KeptShadows.time - CACurrentMediaTime()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(max(left, 0) + 0.002))
+            self?.awaitsShadows = false
+            self?.requestRedraw()
+        }
     }
 
     private func ensureShadowMap(_ frame: FrameUniforms) -> (any MTLTexture)? {

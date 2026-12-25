@@ -480,6 +480,7 @@ public enum LibraryService {
         .init("hairRoughness",\.material.hairRoughness),
         .init(optional:"realSize",\.material.realSize),
         .init(optional:"anime",\.material.anime),
+        .init(optional:"copyVariety",\.material.copyVariety),
         .init(optional:"colorLink",\.material.colorLink),
         .init("shaderGraph",\.material.shaderGraph),
         .paintLayers,

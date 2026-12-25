@@ -360,6 +360,18 @@ public struct PostProcessSettings: Sendable, Hashable, Codable {
         filmGrain = max(0.0, min(1.0, try c.decodeIfPresent(Double.self, forKey: .filmGrain) ?? 0.0))
     }
 
+    /// What every new project starts with: a gentle glow around what is brighter than white.
+    /// Darker corners cost too much in the scene's own light until they are drawn faster. A wide glow costs more than it shows.
+    public static let newScene = PostProcessSettings(bloomEnabled: true, bloomThreshold: 1.6, bloomIntensity: 0.12)
+
+    /// Whether corners, glow and edges are still those of a new project. Color and film looks do not count.
+    public var hasNewSceneLight: Bool {
+        let new = Self.newScene
+        return ssaoEnabled == new.ssaoEnabled && ssaoIntensity == new.ssaoIntensity && ssaoRadius == new.ssaoRadius && ssaoSurroundingsOnly == new.ssaoSurroundingsOnly
+            && bloomEnabled == new.bloomEnabled && bloomThreshold == new.bloomThreshold && bloomIntensity == new.bloomIntensity && bloomSpread == new.bloomSpread
+            && vignetteIntensity == new.vignetteIntensity
+    }
+
     public static let studioCinema = PostProcessSettings(
         ssaoEnabled: true,
         ssaoIntensity: 0.75,
@@ -473,6 +485,15 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     /// Northern lights as gentle as at night, so that their colors stay rich and the stars show. Skies chosen before this existed are
     /// about ten times as bright and stay so.
     public var softAurora: Bool
+    /// How clearly ripples draw lines of sunlight on what lies under water, from 0 to 1. New scenes start with 1.
+    /// Projects from before this existed have 0 and look as they did.
+    public var waterLight: Double
+    /// Final pictures get all the light of a sun in the sky, with less grain. New scenes have it. Projects from before lost
+    /// a part of that light and keep their look.
+    public var fullSkyLight: Bool
+    /// How clearly the sun draws beams in haze and fog, and things throw shadows into it, from 0 to 1. New scenes start with 1.
+    /// Projects from before this existed have 0 and look as they did.
+    public var sunShafts: Double
 
     public init(
         preset: EnvironmentPreset = .studio,
@@ -487,10 +508,16 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         postProcess: PostProcessSettings = PostProcessSettings(),
         atmosphere: AtmosphereSettings = AtmosphereSettings(),
         sunSky: SunSky? = nil,
-        softAurora: Bool = false
+        softAurora: Bool = false,
+        waterLight: Double = 0,
+        fullSkyLight: Bool = false,
+        sunShafts: Double = 0
     ) {
+        self.sunShafts = sunShafts
+        self.waterLight = waterLight
         self.sunSky = sunSky
         self.softAurora = softAurora
+        self.fullSkyLight = fullSkyLight
         self.preset = preset
         self.backgroundColor = backgroundColor
         self.exposureStops = exposureStops
@@ -507,7 +534,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case preset, backgroundColor, exposureStops, ambientIntensity, studioPreviewOverride
         case hdriImageID, hdriRotationDegrees, hdriBackgroundBlur, hdriVisibleInBackground
-        case postProcess, atmosphere, sunSky, softAurora
+        case postProcess, atmosphere, sunSky, softAurora, waterLight, fullSkyLight, sunShafts
     }
 
     public init(from decoder: any Decoder) throws {
@@ -525,6 +552,9 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         atmosphere = try c.decodeIfPresent(AtmosphereSettings.self, forKey: .atmosphere) ?? AtmosphereSettings()
         sunSky = try c.decodeIfPresent(SunSky.self, forKey: .sunSky)
         softAurora = try c.decodeIfPresent(Bool.self, forKey: .softAurora) ?? false
+        waterLight = try c.decodeIfPresent(Double.self, forKey: .waterLight) ?? 0
+        fullSkyLight = try c.decodeIfPresent(Bool.self, forKey: .fullSkyLight) ?? false
+        sunShafts = try c.decodeIfPresent(Double.self, forKey: .sunShafts) ?? 0
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -546,6 +576,9 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         }
         try c.encodeIfPresent(sunSky, forKey: .sunSky)
         if softAurora { try c.encode(true, forKey: .softAurora) }
+        if waterLight != 0 { try c.encode(waterLight, forKey: .waterLight) }
+        if fullSkyLight { try c.encode(true, forKey: .fullSkyLight) }
+        if sunShafts != 0 { try c.encode(sunShafts, forKey: .sunShafts) }
     }
 }
 
@@ -601,6 +634,8 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
     public var overridesCameraFStop: Bool
     /// Uses the focus distance above even when the camera has its own.
     public var overridesCameraFocusDistance: Bool
+    /// Whether the finished picture has the glow of the scene's look, when the scene has one.
+    public var sceneGlow: Bool
 
     public init(
         samplesPerPixel: Int = 32,
@@ -611,7 +646,8 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
         enableAOVExport: Bool = false,
         motionBlurShutter: Double = 0.0,
         overridesCameraFStop: Bool = false,
-        overridesCameraFocusDistance: Bool = false
+        overridesCameraFocusDistance: Bool = false,
+        sceneGlow: Bool = true
     ) {
         self.samplesPerPixel = max(1, min(4096, samplesPerPixel))
         self.maxBounces = max(1, min(16, maxBounces))
@@ -622,11 +658,12 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
         self.motionBlurShutter = max(0.0, min(1.0, motionBlurShutter))
         self.overridesCameraFStop = overridesCameraFStop
         self.overridesCameraFocusDistance = overridesCameraFocusDistance
+        self.sceneGlow = sceneGlow
     }
 
     private enum CodingKeys: String, CodingKey {
         case samplesPerPixel, maxBounces, enableDenoiser, apertureFStop, focusDistance, enableAOVExport, motionBlurShutter
-        case overridesCameraFStop, overridesCameraFocusDistance
+        case overridesCameraFStop, overridesCameraFocusDistance, sceneGlow
     }
 
     public init(from decoder: any Decoder) throws {
@@ -640,9 +677,10 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
         motionBlurShutter = max(0.0, min(1.0, try c.decodeIfPresent(Double.self, forKey: .motionBlurShutter) ?? 0.0))
         overridesCameraFStop = try c.decodeIfPresent(Bool.self, forKey: .overridesCameraFStop) ?? false
         overridesCameraFocusDistance = try c.decodeIfPresent(Bool.self, forKey: .overridesCameraFocusDistance) ?? false
+        sceneGlow = try c.decodeIfPresent(Bool.self, forKey: .sceneGlow) ?? true
     }
 
-    /// Leaves the overrides out unless they are set, so stored checkpoints and render keys stay valid.
+    /// Leaves the overrides and the glow out unless they were changed, so stored checkpoints and render keys stay valid.
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(samplesPerPixel, forKey: .samplesPerPixel)
@@ -654,6 +692,7 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
         try c.encode(motionBlurShutter, forKey: .motionBlurShutter)
         if overridesCameraFStop { try c.encode(true, forKey: .overridesCameraFStop) }
         if overridesCameraFocusDistance { try c.encode(true, forKey: .overridesCameraFocusDistance) }
+        if !sceneGlow { try c.encode(false, forKey: .sceneGlow) }
     }
 }
 
@@ -701,13 +740,13 @@ public struct RenderSettings: Sendable, Hashable, Codable {
     /// The app, the command line and MCP all start from the values saved in the project.
     /// A chosen f-stop or focus distance also wins over the camera's own.
     public func pathTracing(samples: Int? = nil, bounces: Int? = nil, denoise: Bool? = nil, fStop: Double? = nil,
-                            focusDistance: Double? = nil) -> PathTracerSettings {
+                            focusDistance: Double? = nil, glow: Bool? = nil) -> PathTracerSettings {
         let saved = realistic ?? PathTracerSettings()
         return PathTracerSettings(samplesPerPixel: samples ?? saved.samplesPerPixel, maxBounces: bounces ?? saved.maxBounces,
                                   enableDenoiser: denoise ?? saved.enableDenoiser, apertureFStop: fStop ?? saved.apertureFStop,
                                   focusDistance: focusDistance ?? saved.focusDistance, enableAOVExport: saved.enableAOVExport,
                                   motionBlurShutter: saved.motionBlurShutter, overridesCameraFStop: fStop != nil,
-                                  overridesCameraFocusDistance: focusDistance != nil)
+                                  overridesCameraFocusDistance: focusDistance != nil, sceneGlow: glow ?? saved.sceneGlow)
     }
 
     public var aspectRatio: Double {

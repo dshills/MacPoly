@@ -75,7 +75,7 @@ extension MCPToolRegistry {
                     "part": partSetting("\"top rim\" or \"vertical edges\""),
                     "edgeIDs": MCPSchemaBuilder.array(items: .object(["type": .string("integer")]), description: "Explicit edge IDs to bevel."),
                     "faceDirection": MCPSchemaBuilder.string("Select edges of faces matching direction (+X,-X,+Y,-Y,+Z,-Z) or 'all' for all edges."),
-                    "angleToleranceDegrees": MCPSchemaBuilder.number("Angle tolerance when using faceDirection (default 35)."),
+                    "angleToleranceDegrees": MCPSchemaBuilder.number("Tolerance for faceDirection (default 35)."),
                     "width": MCPSchemaBuilder.number("Bevel width in meters."),
                     "segments": MCPSchemaBuilder.integer("Number of bevel profile segments, 1 to 32 (default 1)."),
                     "profile": MCPSchemaBuilder.number("Shape of the curve: 0 hollow, 0.25 straight, 0.5 round, 1 square (default 0.5)."),

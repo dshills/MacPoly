@@ -615,10 +615,34 @@ public struct DocumentSnapshot: Sendable, Equatable {
     }
 
     /// The same scene with what every new project starts with. Tests and helpers that only need a container leave it out.
-    public func asNewScene() -> Self {
+    /// An imported scene keeps its lights exactly as they came.
+    public func asNewScene(imported: Bool = false) -> Self {
         var scene = self
         scene.realisticSurfaces = true
+        if scene.environment.postProcess == PostProcessSettings() { scene.environment.postProcess = .newScene }
+        scene.environment.waterLight = 1
+        scene.environment.fullSkyLight = true
+        scene.environment.sunShafts = 1
+        guard !imported else { return scene }
+        for (id, object) in scene.objects {
+            guard let light = object.kind.lightData else { continue }
+            let soft = scene.asNewLight(light)
+            scene.objects[id]?.kind = .light(soft)
+        }
         return scene
+    }
+
+    /// A light as people add it: large enough for soft shadows. A light that already has a shape stays, and so do lights
+    /// in projects from before realistic surfaces, which earlier versions of MacPoly may still open.
+    public func asNewLight(_ light: LightData) -> LightData {
+        guard realisticSurfaces, light.shaping == .standard else { return light }
+        var light = light
+        switch light.kind {
+        case .directional: light.shaping.sunAngleDegrees = LightShaping.newSunAngle
+        case .point, .spot: light.shaping.sourceRadius = LightShaping.newLampRadius
+        case .area: break
+        }
+        return light
     }
 
     /// Empty scene template with only a root collection.
@@ -1483,6 +1507,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 for setting in AnimeLook.settings { feedDouble(look[keyPath: setting.path]) }
                 for tint in AnimeLook.tints { for axis in 0..<3 { feedDouble(look[keyPath: tint.path][axis]) } }
             }
+            if let variety = mat.copyVariety {
+                feedTag("copy variety \(variety.shift)")
+                feedDouble(variety.tone)
+                feedDouble(variety.shine)
+            }
             if let size = mat.realSize {
                 feedTag("real size \(size.spread.rawValue) \(size.count) \(size.along) \(size.followsLength) \(size.covered)")
                 feedDouble(size.meters)
@@ -1590,6 +1619,9 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedBool(pp.fxaaEnabled); feedDouble(pp.vignetteIntensity)
         }
         if environment.softAurora { feedTag("soft-aurora.v1") }
+        if environment.waterLight != 0 { feedTag("water-light.v1"); feedDouble(environment.waterLight) }
+        if environment.fullSkyLight { feedTag("full-sky-light.v1") }
+        if environment.sunShafts != 0 { feedTag("sun-shafts.v1"); feedDouble(environment.sunShafts) }
         if environment.atmosphere != AtmosphereSettings() {
             let haze = environment.atmosphere
             feedTag("haze.v1")
@@ -1614,6 +1646,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedBool(realistic.enableDenoiser); feedBool(realistic.enableAOVExport)
             feedDouble(realistic.apertureFStop); feedDouble(realistic.focusDistance)
             feedDouble(realistic.motionBlurShutter)
+            if !realistic.sceneGlow { feedTag("no-scene-glow.v1") }
         }
         if let light = renderSettings.viewLight { feedTag("view-light.v1"); feedBool(light) }
 

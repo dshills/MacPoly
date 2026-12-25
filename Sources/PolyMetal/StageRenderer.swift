@@ -68,9 +68,9 @@ public struct StageFrame {
     let depthSampler: any MTLSamplerState
     var uniforms: StageUniforms
 
-    /// Darkens corners where shapes meet and lets bright reflections shine. A project's own effects win.
+    /// Darkens corners where shapes meet and lets bright reflections shine. Effects that somebody chose win.
     func effects(over own: PostProcessSettings) -> PostProcessSettings {
-        guard !own.ssaoEnabled, !own.bloomEnabled, own.vignetteIntensity <= 1e-4 else { return own }
+        guard own.hasNewSceneLight || (!own.ssaoEnabled && !own.bloomEnabled && own.vignetteIntensity <= 1e-4) else { return own }
         var effects = own
         effects.ssaoEnabled = true
         effects.ssaoSurroundingsOnly = false
@@ -79,6 +79,7 @@ public struct StageFrame {
         effects.bloomEnabled = true
         effects.bloomThreshold = 1.6
         effects.bloomIntensity = 0.12
+        effects.bloomSpread = 0
         return effects
     }
 
@@ -111,7 +112,7 @@ final class StageRenderer {
 
     /// Replaces the frame's lights with the stage's, and returns what the scene pass needs. Nil leaves the frame alone.
     func prepare(_ stage: ViewStage, packet: RenderPacket, turn: Float = 0, fewerSamples: Bool = false,
-                 keptShadows: [SIMD4<Float>] = [],
+                 keptShadows: KeptShadows? = nil,
                  setup: inout (frame: FrameUniforms, lights: [LightUniform], hasShadowLight: Bool)) -> StageFrame? {
         guard prepareShaders(), let pipeline, let depthSampler, let panorama = texture(for: stage) else { return nil }
         let light = light(for: stage)
@@ -133,6 +134,8 @@ final class StageRenderer {
         
         let softness = light.shadowSoftness / Float(space.width), depthRange = Float(space.depth)
         setup.frame.hdriParams = SIMD4(0, softness * depthRange, 0, light.ambient)
+        // The light of a stage already suits its sky.
+        setup.frame.envSkyColor.x = 1
         func wrapped(_ value: Double) -> Float { Float(value - (value / 10).rounded(.down) * 10) }
         let grid = light.ground * (stage.hasDarkGround(light) ? 2.4 : 0.45)
         var unshift = matrix_identity_float4x4

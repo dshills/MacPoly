@@ -18,6 +18,37 @@ extension MCPToolRegistry {
         "file": ["path", "outputPath"], "filename": ["path", "outputPath"], "filePath": ["path", "outputPath"], "output": ["outputPath"]
     ]
 
+    /// Names that mean exactly the same in MacPoly, so that an agent that learned one tool can speak to all others in the same words.
+    /// Units have to agree: "rotation" could be radians, so it is refused with a hint instead.
+    private static let sameSetting: [String: [String]] = [
+        "position": ["translation"], "location": ["translation", "position"], "translation": ["position"],
+        "object": ["objects"], "objects": ["object"], "objectID": ["object", "objects"], "objectId": ["object", "objects"], "objectName": ["object", "objects"], "objectIDs": ["objects"],
+        "material": ["materials"], "materials": ["material"], "materialID": ["material"], "materialName": ["material"],
+        "query": ["search"], "search": ["query"], "type": ["kind"], "character": ["skeleton"], "skeleton": ["character"],
+        "path": ["outputPath"], "file": ["path", "outputPath"], "filePath": ["path", "outputPath"], "outputPath": ["path"]
+    ]
+
+    /// The call in this tool's own words. A name is only changed when the tool doesn't have it, has the other one, and the value fits there.
+    static func inOwnWords(_ tool: String, _ settings: [String: JSONValue]) -> [String: JSONValue] {
+        guard let known = settingNames[tool], let described = MCPToolGuide.byName[tool]?.inputSchema["properties"]?.objectValue else { return settings }
+        var result = settings
+        for (name, value) in settings.sorted(by: { $0.key < $1.key }) where !known.contains(name) && !value.isNull {
+            guard let own = sameSetting[name]?.first(where: known.contains), result[own].map(\.isNull) ?? true else { continue }
+            let list = described[own]?["type"]?.stringValue == "array"
+            let fitting: JSONValue
+            switch (list, value.arrayValue) {
+            case (true, nil): fitting = .array([value])
+            case (false, let values?):
+                guard values.count == 1 else { continue }
+                fitting = values[0]
+            default: fitting = value
+            }
+            result[name] = nil
+            result[own] = fitting
+        }
+        return result
+    }
+
     static func checkSettings(of tool: String, in arguments: [String: JSONValue]) throws {
         guard let known = settingNames[tool] else { return }
         // Some clients send null for a setting they leave out.

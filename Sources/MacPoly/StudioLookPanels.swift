@@ -49,6 +49,10 @@ struct LightingPanel: View {
                 Toggle("Show the sky behind the scene", isOn: Binding(
                     get: { env.hdriVisibleInBackground }, set: { on in update { $0.hdriVisibleInBackground = on } }))
                     .font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
+                Toggle("Full sunlight from the sky", isOn: Binding(
+                    get: { env.fullSkyLight }, set: { on in update { $0.fullSkyLight = on } }))
+                    .font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
+                    .help("Realistic pictures get all the light of a sun in the sky, with less grain. Off keeps the darker look of older projects.")
             }
             Divider()
             VStack(alignment: .leading, spacing: 8) {
@@ -223,6 +227,9 @@ struct EffectsPanel: View {
                         if air.isActive {
                             slider("Thins with height", air.fogHeightFalloff, 0...1.5) { value in change { $0.atmosphere.fogHeightFalloff = value } }
                             slider("Starts at (m)", air.fogStartDistance, 0...10) { value in change { $0.atmosphere.fogStartDistance = value } }
+                            slider("Sunbeams", env.sunShafts, 0...1) { value in change { $0.sunShafts = value } }
+                                .help("The sun draws beams in the fog, and things throw shadows into it. Needs a sun that casts shadows.")
+                                .accessibilityIdentifier("macpoly.look.fog.sunbeams")
                         }
                     }
                 }

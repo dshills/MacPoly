@@ -2953,6 +2953,25 @@
           "type": "boolean",
           "default": false
         },
+        "waterLight": {
+          "description": "Strength of the lines of sunlight under water. Left out when it is 0, as in older projects. Anything else needs water-light.v1.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
+        "fullSkyLight": {
+          "description": "Final pictures get all the light of a sun in the sky. Left out in older projects, which keep their darker look. Needs full-sky-light.v1.",
+          "type": "boolean",
+          "default": false
+        },
+        "sunShafts": {
+          "description": "Strength of sunbeams in haze and fog. Left out when it is 0, as in older projects. Anything else needs sun-shafts.v1.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0
+        },
         "atmosphere": {
           "description": "Haze and fog of the air. Left out when it was never changed. A project whose haze can be seen needs haze.v1.",
           "type": "object",

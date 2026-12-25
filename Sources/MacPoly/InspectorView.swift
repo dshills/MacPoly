@@ -105,6 +105,7 @@ public struct InspectorView: View {
     }
 
     public var body: some View {
+        let _ = RefreshCount.add("inspector")
         VStack(spacing: 0) {
             StudioSegments(items: InspectorTab.allCases.map {
                 .init(value: $0, title: $0.rawValue, systemImage: $0.icon, help: "\($0.rawValue) settings", identifier: "macpoly.inspector.tab.\($0.rawValue.lowercased())")
@@ -827,7 +828,7 @@ public struct InspectorView: View {
     // MARK: - Modifier Stack (GEO-03)
 
     private func modifierStackSection(obj: SceneObject, meshData: MeshObjectData) -> some View {
-        let instance = editorState.currentPacket?.instances.first(where: { $0.objectID == obj.id })
+        let instance = editorState.scenePacket?.instances.first(where: { $0.objectID == obj.id })
         let failingID = instance?.firstFailingModifierID
 
         return StudioSection("Modifiers", systemImage: "square.stack.3d.down.right", count: meshData.modifiers.count, open: true) {
@@ -1010,7 +1011,7 @@ public struct InspectorView: View {
 
         case .bevel(let width, let segs, let filter, let angle, let shape):
             BevelModifierControls(unit: editorState.snapshot.displayUnit, width: width, segments: segs, filter: filter, angle: angle, shape: shape,
-                                  note: editorState.currentPacket?.diagnostics.first {
+                                  note: editorState.scenePacket?.diagnostics.first {
                                       $0.code == ModifierStackEvaluator.bevelNoteCode && $0.targetEntity == modifier.id.uuidString
                                   }?.message) { kind in
                 var copy = modifier
@@ -2403,6 +2404,20 @@ public struct InspectorView: View {
                     .accessibilityIdentifier("macpoly.inspector.env.softAurora")
                 }
 
+                if editorState.snapshot.materials.values.contains(where: \.isWater) {
+                    Toggle("Sunlight Patterns Under Water", isOn: Binding(
+                        get: { env.waterLight > 0 },
+                        set: { on in
+                            var copy = env
+                            copy.waterLight = on ? 1 : 0
+                            _ = editorState.commit(.updateEnvironment(copy))
+                        }
+                    ))
+                    .controlSize(.small)
+                    .help("Ripples draw bright lines on what lies below the water. They need a sun and move while the animation plays.")
+                    .accessibilityIdentifier("macpoly.inspector.env.waterLight")
+                }
+
                 HStack {
                     Text("Brightness")
                         .font(.caption)
@@ -2473,6 +2488,18 @@ public struct InspectorView: View {
                 .font(.caption)
                 .accessibilityLabel("Show HDRI Skybox")
                 .accessibilityIdentifier("macpoly.inspector.env.showSkybox")
+
+                Toggle("Full sunlight from the sky", isOn: Binding(
+                    get: { env.fullSkyLight },
+                    set: { v in
+                        var copy = env
+                        copy.fullSkyLight = v
+                        _ = editorState.commit(.updateEnvironment(copy))
+                    }
+                ))
+                .font(.caption)
+                .help("Realistic pictures get all the light of a sun in the sky, with less grain. Off keeps the darker look of older projects.")
+                .accessibilityIdentifier("macpoly.inspector.env.fullSkyLight")
 
                 HStack {
                     Text("Turn sky")
@@ -2545,7 +2572,7 @@ public struct InspectorView: View {
                             .font(.caption.monospacedDigit())
                     }
                     if editorState.selection.mode == .edit, let mesh = editorState.activeMeshHandle,
-                       let wm = editorState.currentPacket?.worldMatrices[obj.id] {
+                       let wm = editorState.scenePacket?.worldMatrices[obj.id] {
                         if let edgeID = editorState.selection.selectedEdgeIDs.first,
                            let len = MeasurementTools.edgeLength(mesh: mesh, edgeID: edgeID, worldMatrix: wm) {
                             Text("Edge #\(edgeID) Length: \(unit.format(len))")

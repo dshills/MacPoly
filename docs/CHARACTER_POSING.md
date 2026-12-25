@@ -108,6 +108,8 @@ A game has to move every bone of every figure in every frame. **Fewer Bones for 
 
 **Use Fewer Bones** is one undo step. The bones that stay move exactly as before. Where a bone lost the one above it, its keys are written anew.
 
+Drawn hair stays as light as you made it. A new color or another swing leaves its bones and weights alone, and after a change of its form the bones that are left follow the new form. Only braids and locks that are new bring bones of their own, and MacPoly tells you how many. To get all bones back, set the swing of the hair to 0 and then up again.
+
 Some bones always stay, and MacPoly says why: those that hold an object, belong to a goal or a bone constraint, drive something, have locked weights, or make up the body that ready moves and weapon grips look for. Without a clip there is nothing to compare, so add the moves first.
 
 ## Files

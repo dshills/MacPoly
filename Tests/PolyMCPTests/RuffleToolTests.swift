@@ -39,6 +39,8 @@ final class RuffleToolTests: XCTestCase {
         let placed = try await call("character_ruffle", #"{"character":"Hero","action":"change","ruffle":"Hero Skirt","symbols":["heart 1 -20 0.5 0.8","club 2"]}"#)
         XCTAssertEqual(placed["symbols"]?.arrayValue?.compactMap(\.stringValue), ["heart 1 -20 0.5 0.8", "club 2 0 0.5 1"])
         XCTAssertEqual(placed["print"]?.stringValue, "cardSuits")
+        let slim = try await call("character_ruffle", #"{"character":"Hero","action":"change","ruffle":"Hero Skirt","symbols":["heart 1 -20 0.5 0.8 0.7"]}"#)
+        XCTAssertEqual(slim["symbols"]?.arrayValue?.compactMap(\.stringValue), ["heart 1 -20 0.5 0.8 0.7"])
         let even = try await call("character_ruffle", #"{"character":"Hero","action":"change","ruffle":"Hero Skirt","symbols":[]}"#)
         XCTAssertEqual(even["symbols"]?.arrayValue?.count, 0)
         let listed = try await call("character_ruffle", #"{"character":"Hero","action":"list"}"#)

@@ -156,6 +156,32 @@ public final class GPUResourceCache: @unchecked Sendable {
     public let hdriSampler: any MTLSamplerState
     let volumeTextures = VolumeTextures()
 
+    private let facetLock = NSLock()
+    private var knownFacets: [String: [SIMD2<Float>]?] = [:]
+
+    /// For tests: how many shapes were measured.
+    var measuredFacets: Int { facetLock.withLock { knownFacets.count } }
+
+    /// The roundness of flat facets, measured once for each shape. A figure that moves keeps what its resting mesh has.
+    func drawnFacets(_ mesh: EvaluatedRenderMesh) -> [SIMD2<Float>]? {
+        let key = mesh.rest?.contentHashHex ?? mesh.renderCacheKey
+        if let known = facetLock.withLock({ knownFacets[key] }) { return known }
+        let made: [SIMD2<Float>]?
+        if let rest = mesh.rest, let shown = try? rest.triangulateDisplay().get().displayMesh, shown.vertexCount == mesh.displayMesh.vertexCount {
+            let size = rest.bounds.max - rest.bounds.min
+            made = withExtendedLifetime(shown) { DrawnFacets.bends(shown.vertices, shown.indices, reach: Float(size.max()) / 2) }
+        } else if mesh.rest != nil {
+            return DrawnFacets.bends(mesh)   // a sculpted figure has other corners than its resting mesh
+        } else {
+            made = DrawnFacets.bends(mesh)
+        }
+        facetLock.withLock {
+            if knownFacets.count >= 256 { knownFacets.removeAll() }
+            knownFacets[key] = .some(made)
+        }
+        return made
+    }
+
     private struct TextureCacheKey: Hashable, Sendable {
         let sha256: String
         let isSRGB: Bool
@@ -387,7 +413,7 @@ public final class GPUResourceCache: @unchecked Sendable {
                 positive += 1
             }
             if p.isSelected && !batch.prototype.isSelected { selected = p.localMatrix }
-            output[index] = GPUPlacement(p)
+            output[index] = GPUPlacement(p, of: batch.prototype.objectID)
         }
         // Preserve packet order within each winding group, including tie picks.
         if negative < count - 1 {

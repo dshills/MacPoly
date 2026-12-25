@@ -280,6 +280,9 @@ public struct EvaluatedRenderMesh: Sendable {
     }
     public let meshHandle: MeshHandle
     public let displayMesh: DisplayMeshHandle
+    /// The mesh before shape keys, bones or recorded motion moved it, when nothing else changed it. What does not depend on the pose can
+    /// be worked out once on this one.
+    public internal(set) var rest: MeshHandle?
     public let localBounds: BoundingBox3d
     public let triangleCount: Int
     public let vertexCount: Int

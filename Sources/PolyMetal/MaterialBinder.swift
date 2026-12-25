@@ -32,7 +32,7 @@ final class SurfaceBinding: @unchecked Sendable {
         self.material = material.id
         samplers = MapRole.allCases.map { cache.sampler(for: $0.binding(material)) }
         doubleSided = material.doubleSided
-        isBlend = material.alphaMode == .blend
+        isBlend = Self.fades(material)
         if case .mask = material.alphaMode { isCutout = true } else { isCutout = false }
         uniforms = Self.uniforms(material, layout: layout, roles: MapRole.allCases)
         isPlain = layout.closure.w <= 0 && layout.closure.x <= 0 && material.surfacePattern.shaderCode == 0 && material.clearcoatFactor <= 0
@@ -44,8 +44,16 @@ final class SurfaceBinding: @unchecked Sendable {
 
     func part(glassApart: Bool) -> SurfacePart { isBlend ? .blended : glassApart && isClear ? .clear : .solid }
 
+    /// Blended with what lies behind it. Honey or glass that is set to blend but covers fully is clear instead: light goes
+    /// through it, bends and takes on color. Many files from other programs mark their glass this way.
+    static func fades(_ material: MaterialResource) -> Bool {
+        guard case .blend = material.alphaMode else { return false }
+        return material.transmissionFactor <= 0.01 || material.metallicFactor >= 1 || material.baseColorFactor.w < 1 || material.baseColorTexture != nil
+            || material.shaderGraph != nil
+    }
+
     static func isClear(_ material: MaterialResource) -> Bool {
-        if case .blend = material.alphaMode { return false }
+        if fades(material) { return false }
         // A drawn surface keeps its tones and lets no light through.
         return material.anime == nil && material.transmissionFactor > 0.01 && material.metallicFactor < 1
     }
@@ -61,7 +69,7 @@ final class SurfaceBinding: @unchecked Sendable {
         if material.doubleSided {
             flags |= MaterialUniforms.flagDoubleSided
         }
-        if case .blend = material.alphaMode { flags |= 1 << 16 }
+        if fades(material) { flags |= 1 << 16 }
         if material.baseColorTexture != nil && layout.base.z == 0 && layout.base.w == .max {
             flags |= MaterialUniforms.flagHasMissingTexture
         }
@@ -151,6 +159,8 @@ final class MaterialBinder {
     var pipelines: Choice? { didSet { bound = nil } }
     /// The same for meshes with point colors.
     var painted: Choice?
+    /// The same for materials that give each copy a look of its own.
+    var varied: Choice?
 
     /// The stage's stand-in for objects without a material, and how many objects there are.
     var finish: (palette: StageFinish, count: Int)?
@@ -200,7 +210,8 @@ final class MaterialBinder {
 
     func bind(_ surface: SurfaceBinding) {
         guard surface !== current else { return }
-        if let pipelines = surface.layout.pointColor.x == .max && surface.layout.pointColor.z == 0 ? pipelines : painted ?? pipelines {
+        let ordinary = surface.layout.drawn.z == 0 ? pipelines : varied ?? pipelines
+        if let pipelines = surface.layout.pointColor.x == .max && surface.layout.pointColor.z == 0 ? ordinary : painted ?? ordinary {
             // Shadows also drop fully transparent parts of blended surfaces.
             let tested = surface.isCutout || (baseColorOnly && surface.isBlend)
             let wanted = tested ? pipelines.tested : surface.isPlain ? pipelines.plain : pipelines.opaque

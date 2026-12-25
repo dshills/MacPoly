@@ -285,24 +285,24 @@ extension MCPToolRegistry {
     static let scriptSchemas: [MCPToolSchema] = {
         typealias S = MCPSchemaBuilder
         let language: JSONValue = .object(["type": .string("string"), "enum": .array(ScriptLanguage.allCases.map { .string($0.rawValue) }),
-                                           "description": .string("py, ts, go, rs, cpp or c. Python needs no building, so it starts fastest.")])
+                                           "description": .string("py, ts, go, rs, cpp or c. Python starts fastest.")])
         return [
             MCPToolSchema(
                 name: "script_run",
-                description: "Run a script you wrote, for work with loops, math or many parts. Read script_guide first. The person sees the whole script and is asked first, so keep it short and clear. "
-                    + "It works on a copy without files or network, for up to two minutes, and is one undo step. An error changes nothing. "
-                    + "If the reply says asking, running or held, call script_wait.",
+                description: "Run a script you wrote, for loops, math or many parts. Read script_guide first. The person sees the whole script and is asked first, so keep it short and clear. "
+                    + "It works on a copy without files or network, for up to two minutes, in one undo step. An error changes nothing. "
+                    + "While the reply says asking, running or held, call script_wait.",
                 inputSchema: S.object(properties: [
                     "script": S.string("The whole text of the script."), "language": language,
-                    "label": S.string("What it does in a few words, for the person, such as Build a spiral staircase.")
+                    "label": S.string("A few words for the person, such as Build a spiral staircase.")
                 ], required: ["script", "language", "label"])),
             MCPToolSchema(
                 name: "script_wait",
-                description: "Wait for the script from script_run and get its result: changes, output and any error. Call it again while the reply says asking, running or held.",
+                description: "Get the result of script_run: changes, output and any error. Call it again while the reply says asking, running or held.",
                 inputSchema: S.object(properties: ["seconds": S.number("Longest wait (1-50, default 45).")])),
             MCPToolSchema(
                 name: "script_guide",
-                description: "Learn to write scripts for script_run: languages this Mac can run, whether the person allows scripts, and complete examples.",
+                description: "How to write for script_run: languages this Mac can run, whether the person allows scripts, and complete examples.",
                 inputSchema: S.object(properties: ["language": language]))
         ]
     }()

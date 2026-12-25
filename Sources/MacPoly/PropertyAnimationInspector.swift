@@ -132,7 +132,7 @@ private struct PropertyControls: View {
         expression = currentDriver?.expression ?? ""
         variables = currentDriver?.variables ?? [:]
         let rest = try? target.defaultValue(in: editor.snapshot, custom: animation.custom)
-        value = editor.currentPacket?.evaluatedPose.propertyValues[target] ?? rest ?? 0
+        value = editor.scenePacket?.evaluatedPose.propertyValues[target] ?? rest ?? 0
     }
 
     var body: some View {
@@ -141,7 +141,7 @@ private struct PropertyControls: View {
             Picker("Target", selection: Binding(get: { target }, set: { selected = $0 })) {
                 ForEach(options.filter { $0.id.channel != .jointAngle }) { option in Text(option.label).tag(option.id) }
             }
-            if let live = editor.currentPacket?.evaluatedPose.propertyValues[target] {
+            if let live = editor.scenePacket?.evaluatedPose.propertyValues[target] {
                 Text("Evaluated  \(live.formatted())").font(.caption).monospacedDigit()
             }
             TextField("Value", value: $value, format: .number)

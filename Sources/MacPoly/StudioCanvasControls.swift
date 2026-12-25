@@ -289,8 +289,8 @@ private struct ViewControls: View {
     let labels: Bool
 
     var body: some View {
-        let parallel = editor.editorCamera.isOrthographic
-        let shot = editor.editorCamera.activeSceneCameraID != nil
+        let parallel = editor.isParallelView
+        let shot = editor.viewedCameraID != nil
         VStack(spacing: 4) {
             AxisCompass(editor: editor, size: labels ? 92 : 68)
             let buttons = Group {
@@ -400,6 +400,7 @@ private struct AxisCompass: View {
     }
 
     var body: some View {
+        let _ = RefreshCount.add("compass")
         let view = basis
         let reach = size / 2 - 11
         let ends = Self.axes.map { axis in

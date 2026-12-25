@@ -10,7 +10,7 @@ extension MCPToolRegistry {
             "action": S.string("add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings.", enumValues: ["add", "change", "remove", "list"]),
             "place": S.string("For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists.", enumValues: Ruffle.Place.allCases.map(\.rawValue)),
             "ruffle": S.string("Name or UUID of the ruffle to change or remove."),
-            "style": S.string("Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds.", enumValues: RuffleStyle.allCases.map(\.rawValue)),
+            "style": S.string("Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds, coatTails has a split behind.", enumValues: RuffleStyle.allCases.map(\.rawValue)),
             "layers": S.integer("Tiers above each other, 1 to 8."),
             "print": S.string("A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks.", enumValues: ClothPrint.allCases.map(\.rawValue)),
             "edge": S.string("plain, a folded hem, or lace with holes.", enumValues: Ruffle.Edge.allCases.map(\.rawValue)),

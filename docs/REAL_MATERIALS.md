@@ -6,7 +6,9 @@ MacPoly comes with 103 materials: woods, stones, bricks, walls, metals, fabrics,
 
 Honey is almost clear in a thin thread and amber in a full jar. Any see-through material can do that. In **UV & Materials**, raise **Color depth**: it's the distance after which light has the material's color. Thin places are paler, and deep ones are darker. At 0 the surface is tinted once, however thick the object is.
 
-Scripts and agents set it as `tintDepth`.
+When you put honey, syrup or another material with a color depth from the library on an object, the depth is fitted to that object. A drop and a full jar then both have the color you saw in the library. Objects of very different size each get a material of their own. Change **Color depth** afterwards when you want true sizes, where a drop is paler than a jar.
+
+Scripts and agents set it as `tintDepth`. `asset_library` with `use` fits it too.
 
 ## Real size
 
@@ -44,6 +46,19 @@ To draw the library by hand:
 macpoly make-materials --output ~/Desktop/Materials --family Wood
 ```
 
+## Copies that differ
+
+Bricks, planks, crates and stones often share one shape and one material, and then a wall looks stamped. Open **Vary the Copies** in the Material tab and turn on *Make each copy a little different*. It starts with a gentle setting.
+
+- **Tone** makes copies lighter, darker, warmer or cooler.
+- **Shine** makes them smoother or rougher. Mirrors stay mirrors.
+- **Show another part of the pictures** moves pictures and patterns, so that no two planks have the same knot. It needs an opaque material whose pictures repeat.
+
+Each object and each scattered piece keeps its look when you move it, save it or play an animation. The working view and final pictures show the same. A wall that is a single mesh counts as one copy. Files for games and for Blender do not carry the differences: all copies look alike there, and MacPoly says so when you export.
+
 ## For agents and scripts
+
+`material_vary_copies` has the actions `set`, `remove` and `inspect`, with `materials`, `tone`, `shine` and `shift`.
+
 
 `material_real_size` has the actions `set`, `remove` and `inspect`. `set` starts from the present values and changes only what is passed: `meters`, `spread` (`repeat`, `scatter`, `boards` or `rows`) with `count` and `along`, `followsLength`, `turn`, and `movesWithShape` with `uvMeters` for shapes that bend.

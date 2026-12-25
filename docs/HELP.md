@@ -8,7 +8,7 @@ New here? **Help > MacPoly Help** starts with seven small steps for your first d
 
 ## 1. Getting Started
 
-A new project opens with something on the stage: a few simple shapes in warm light, or a single cube when the plain view is on. **File > New Empty Scene** starts with nothing.
+A new project opens with something on the stage: a few simple shapes in warm light, or a single cube when the plain view is on. **File > New Empty Scene** starts with nothing. New projects start with a wider sun, which gives soft shadows in Realistic, and a gentle glow around bright things. Change them in **Effects** and in the **Softness** of a light. Projects you already have keep their look.
 
 Opening a `.macpoly` project from Finder starts directly in that project. **File → Open Recent** lists recent projects, shows folders for identical filenames and marks unavailable files. Choosing an already open project selects its tab or window. **Clear Menu** removes the list and leaves the files intact.
 
@@ -39,7 +39,7 @@ Switching workspaces keeps your model, selection, and undo history intact:
 - **Shapes that combine:** Cut, join, repair, bend, repeat and rebuild shapes. See [Shape with modifiers](#shape-with-modifiers) and [Quad Remesh and Quad Draw](RETOPOLOGY.md).
 - **Characters:** Ready figures with moves, or your own with bones. See [Rig and pose a character](#rig-and-pose-a-character).
 - **Smoke, fire and fog:** They are in the **Add** panel. See [Smoke, fire and fog](VOLUMES.md).
-- **Realistic pictures:** **Realistic** in **Render** follows real light, with soft shadows, reflections and blur.
+- **Realistic pictures:** **Realistic** in **Render** follows real light, with soft shadows, reflections and blur. It shows the glow of the scene as the view does. Turn off **Scene glow** to leave it out. A glow without extra reach is as wide as in a view 1,080 pixels high.
 - **Many files at once:** **File > Deliver Asset Package** makes a folder with GLB, USDZ and OBJ. It never replaces a folder that is already there.
 - **AI agents:** Connect one in **Settings > Agents**, then watch it build, pause it or take over. See [Agents and MCP](MCP.md).
 
@@ -158,6 +158,8 @@ Add the **Curve** modifier to bend a mesh along a curve. To repeat it, add **Arr
 **Wear and Dirt** rubs edges bare and gathers dirt in corners, with presets for metal, wood, stone and plastic. Your original material stays untouched. See [Wear and dirt](WEAR_AND_DIRT.md). Dust, drips, fingerprints and wetness have one slider each.
 
 **Real Size** keeps a material true to life on every object: a brick stays as long as a brick. See [Real materials](REAL_MATERIALS.md).
+
+**Vary the Copies** gives bricks, planks and stones that share a material a slightly different tone and shine each, so a wall does not look stamped.
 
 ### Build shapes from nodes
 

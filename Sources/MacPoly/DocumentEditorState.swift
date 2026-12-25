@@ -179,6 +179,9 @@ public final class DocumentEditorState {
     public private(set) var snapshot: DocumentSnapshot
     public private(set) var selection: SelectionState
     public private(set) var currentPacket: RenderPacket?
+    /// The newest packet whose scene changed. Turning the view replaces `currentPacket` with every step, but not this one, so
+    /// the interface around the canvas reads its objects, face counts and problems here and is not laid out again for each step.
+    public private(set) var scenePacket: RenderPacket?
     @ObservationIgnored private var navigationSource: (request: HistoryRequest, frame: Int)?
     public private(set) var lastEvaluationStats: EvaluationStats = EvaluationStats()
     public private(set) var viewportDiagnostics: ViewportDiagnosticsSnapshot = ViewportDiagnosticsSnapshot()
@@ -271,7 +274,15 @@ public final class DocumentEditorState {
     var isPlacingAnchor = false
     public var hasCustomOrientation: Bool { customBasis != nil }
     public var pivotMode: PivotMode = .median
-    public var editorCamera: EditorCameraState
+    public var editorCamera: EditorCameraState {
+        didSet {
+            if viewedCameraID != editorCamera.activeSceneCameraID { viewedCameraID = editorCamera.activeSceneCameraID }
+            if isParallelView != editorCamera.isOrthographic { isParallelView = editorCamera.isOrthographic }
+        }
+    }
+    /// What the interface asks about the view. Apart from `editorCamera`, so that turning does not refresh everything that asks.
+    private(set) var viewedCameraID: ObjectID?
+    private(set) var isParallelView = false
     /// The camera that the shot view shows, while it follows the camera markers.
     @ObservationIgnored private var followedShotCamera: ObjectID?
     public var viewportAspectRatio: Double = 16.0 / 9.0
@@ -285,7 +296,7 @@ public final class DocumentEditorState {
             if oldValue != viewportDetailMode { reevaluateScene() }
         }
     }
-    public var isNavigatingAtReducedDetail: Bool { currentPacket?.quality == .interactive }
+    public var isNavigatingAtReducedDetail: Bool { scenePacket?.quality == .interactive }
     public var showLeftSidebar: Bool
     public var showInspector: Bool
     public var showTimeline: Bool
@@ -536,7 +547,10 @@ public final class DocumentEditorState {
         self.evaluator = SceneEvaluator(particles: .nearest)
         self.snapshot = initialSnapshot
         self.selection = initialSnapshot.defaultInitialSelection
-        self.editorCamera = EditorCameraState(persisted: preferences.lastEditorCamera)
+        let view = EditorCameraState(persisted: preferences.lastEditorCamera)
+        self.editorCamera = view
+        self.viewedCameraID = view.activeSceneCameraID
+        self.isParallelView = view.isOrthographic
         self.showLeftSidebar = preferences.showLeftSidebar
         self.showInspector = preferences.showInspector
         self.showTimeline = preferences.showTimeline
@@ -584,7 +598,7 @@ public final class DocumentEditorState {
     }
 
     public var usedReducedSubdivision: Bool {
-        currentPacket?.instances.contains(where: \.usedReducedViewportLevel) ?? false
+        scenePacket?.instances.contains(where: \.usedReducedViewportLevel) ?? false
     }
 
     public var activeObject: SceneObject? {
@@ -793,7 +807,7 @@ public final class DocumentEditorState {
            editorCamera.activeSceneCameraID == nil {
             let camera = editorCamera.cameraOverride(aspectRatio: viewportAspectRatio)
             navigationSource = source
-            publishScene(evaluator.reproject(packet, cameraOverride: camera), repairIssues: snapshot.repairIssues)
+            publishScene(evaluator.reproject(packet, cameraOverride: camera), repairIssues: snapshot.repairIssues, onlyTurned: true)
             return
         }
         if navigating, cameraView.isMoving, let packet = currentPacket, packet.documentRevision == snapshot.revision {
@@ -891,8 +905,10 @@ public final class DocumentEditorState {
         publishScene(packet, repairIssues: evalSnapshot.repairIssues)
     }
 
-    private func publishScene(_ packet: RenderPacket, repairIssues: [DiagnosticItem]) {
-        self.currentPacket = cameraView.framing(packet, in: self)
+    private func publishScene(_ packet: RenderPacket, repairIssues: [DiagnosticItem], onlyTurned: Bool = false) {
+        let framed = cameraView.framing(packet, in: self)
+        self.currentPacket = framed
+        if !onlyTurned || scenePacket == nil { self.scenePacket = framed }
         followLight()
         self.lastEvaluationStats = packet.stats
 
@@ -907,7 +923,7 @@ public final class DocumentEditorState {
                 suggestedAction: "Verify disk space and permissions for Application Support/MacPoly/Recovery."
             ))
         }
-        self.diagnostics = mergedDiags
+        if diagnostics != mergedDiags { self.diagnostics = mergedDiags }
         if !hasActivePreview {
             sessionReports.observeDiagnostics(mergedDiags, scene: history.committedSnapshot)
         }
@@ -2223,11 +2239,7 @@ public final class DocumentEditorState {
                 encodedBytes: data,
                 isMissingOrCorrupt: false
             )
-            if commit(.addImage(image: resource)) {
-                var nextEnv = snapshot.environment
-                nextEnv.hdriImageID = resource.id
-                nextEnv.hdriVisibleInBackground = true
-                _ = commit(.updateEnvironment(nextEnv))
+            if commit(snapshot.commandToUse(picture: resource)) {
                 statusBannerMessage = "Loaded HDRI '\(url.lastPathComponent)' (\(header.width)×\(header.height))."
             }
         } catch {

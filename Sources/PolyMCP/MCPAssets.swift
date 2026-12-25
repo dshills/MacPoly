@@ -10,7 +10,7 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         return [MCPToolSchema(
             name: "asset_library",
-            description: "Find and add models, materials, worlds, poses, geometry nodes and node groups from other projects, or offer parts of this one to them. Use list first. Each change is one undo step.",
+            description: "Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step.",
             inputSchema: S.object(properties: [
                 "action": S.string("list finds assets, use adds one here, mark offers something of this project, unmark takes that back.", enumValues: ["list", "use", "mark", "unmark"]),
                 "library": S.string("Project or folder on disk to look in. Leave it out for this project and the artist's own libraries."),
@@ -121,6 +121,10 @@ extension MCPToolRegistry {
                 let extract = try AssetExtract(target, from: source)
                 let placement = extract.root == nil ? matrix_identity_double4x4 : AssetPlacement.matrix(
                     bounds: SceneEvaluator().evaluate(snapshot: extract.snapshot, frame: 0).sceneBounds, point: point, normal: simd_normalize(normal))
+                var onto = onto
+                if target.kind == .material, let place = onto, source.materials[MaterialID(target.id)]?.tintDepth ?? 0 > 0 {
+                    onto = .init(objectID: place.objectID, index: place.index, depth: ColorDepthFit.depth(of: place.objectID, slot: place.index, in: snapshot))
+                }
                 return try AssetImport(target, from: source, path: entry.url.map { LibraryArchive.reference(to: $0, from: file) } ?? source.name,
                                        method: method, into: snapshot, placement: placement, slot: onto, skeleton: chosen)
             }.value

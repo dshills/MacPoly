@@ -87,8 +87,14 @@ public extension EnvironmentSettings {
 
     /// What the renderers read. A calculated sky stands in for the preset, the picture and their rotation.
     var forRendering: EnvironmentSettings {
-        guard let sunSky else { return self }
+        guard let sunSky else {
+            guard showsSoftAurora else { return self }
+            var next = self
+            next.ambientIntensity = nightGlow(1)
+            return next
+        }
         var next = self
+        next.ambientIntensity = nightGlow(sunSky.nightAmount)
         let height = sunSky.sunAngles.elevation
         // The live view takes its simple fill colors from a preset, so choose the closest one.
         next.preset = height > 10 ? .daylight : height > -4 ? .sunset : .imperialTwilight
@@ -96,9 +102,34 @@ public extension EnvironmentSettings {
         next.hdriRotationDegrees = 0
         return next
     }
+
+    /// How much more of a night sky's light matte surfaces get than mirrors do. In a deep night at the usual setting this is
+    /// four times as much, so that shapes and colors can be made out. 1 for every other sky.
+    var nightLift: Double {
+        let night = sunSky?.nightAmount ?? (showsSoftAurora ? 1 : 0)
+        guard night > 0, ambientIntensity > 0 else { return 1 }
+        return 1 + (min(4, max(1, 3.5 / ambientIntensity)) - 1) * night
+    }
+
+    /// Eyes that are used to the dark see more of the glow of a night sky, so it lights objects up to two and a half times as strongly.
+    /// It never gets brighter on them than the sky itself, a stronger setting stays, and the visible sky does not change.
+    private func nightGlow(_ night: Double) -> Double {
+        ambientIntensity + (max(ambientIntensity, min(1, ambientIntensity * 2.5)) - ambientIntensity) * night
+    }
 }
 
 public extension DocumentSnapshot {
+    /// Loads a sky picture and shows it, as one step. It has no earlier look to keep, so it gives all its sunlight in older projects too.
+    func commandToUse(picture: ImageResource) -> DocumentCommand {
+        var next = environment
+        next.hdriImageID = picture.id
+        next.hdriVisibleInBackground = true
+        next.fullSkyLight = true
+        // Like a painted sky, it takes the place of a calculated one, which would hide it.
+        next.sunSky = nil
+        return .batch(commands: [.addImage(image: picture), .updateEnvironment(next)], label: "Use Sky Picture")
+    }
+
     /// Shows this sky behind the scene. The first one takes over a sun light from the scene, or brings its own.
     func commandToUse(_ sky: SunSky) -> DocumentCommand {
         var sky = sky, next = environment, commands = [DocumentCommand]()

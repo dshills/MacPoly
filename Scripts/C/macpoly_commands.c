@@ -1053,6 +1053,7 @@ mp_character_dress_result mp_cmd_character_dress(mp_scene *scene, mp_character_d
     if (fields.looseness.set) mp_put_double(&w, "looseness", fields.looseness.value);
     if (fields.length.set) mp_put_double(&w, "length", fields.length.value);
     if (fields.sleeves.set) mp_put_double(&w, "sleeves", fields.sleeves.value);
+    mp_put_text(&w, "bootShape", fields.boot_shape, false);
     if (fields.color.set) mp_put_numbers(&w, "color", (double[]){fields.color.red, fields.color.green, fields.color.blue, fields.color.opacity}, 4);
     if (fields.trim.set) mp_put_numbers(&w, "trim", (double[]){fields.trim.red, fields.trim.green, fields.trim.blue, fields.trim.opacity}, 4);
     if (fields.triangles.set) mp_put_long(&w, "triangles", fields.triangles.value);
