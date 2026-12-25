@@ -234,8 +234,9 @@ extension Ruffle {
     /// How finely the cloth is made: corners in one fold, rows in the ruffled part, and whether hems and stitches are shaped.
     struct Detail {
         var sides: Int, rows: [Double], isFine: Bool
-        /// From fine to coarse. Low-poly bodies start at the fourth.
+        /// From fine to coarse. The fourth and fifth are for detailed bodies in games: they save rows before they save the points that keep a hem round.
         static let all = [Detail(sides: 12, rows: [0.24, 0.50, 0.76], isFine: true), Detail(sides: 8, rows: [0.24, 0.50, 0.76], isFine: true), Detail(sides: 6, rows: [0.35, 0.70], isFine: true),
+                          Detail(sides: 6, rows: [0.5], isFine: false), Detail(sides: 6, rows: [], isFine: false),
                           Detail(sides: 4, rows: [0.35, 0.70], isFine: false), Detail(sides: 4, rows: [0.5], isFine: false), Detail(sides: 3, rows: [], isFine: false)]
     }
 
@@ -248,7 +249,7 @@ extension Ruffle {
         }
         func ease(_ t: Double) -> Double { let t = max(0, min(1, t)); return t * t * (3 - 2 * t) }
         let puffs = place == .sleeves ? self.layers : 1, layers = place == .sleeves ? 1 : self.layers
-        let loose = 1 - evenness, isOpen = opening > 0.001, isFine = detail.isFine, sides = place == .sleeves && isFine && detail.sides >= 6 && gathers > 0.01 ? 20 : detail.sides, reach = (1 - opening) * 2 * .pi, from = facing + opening * .pi, isPuff = place == .sleeves
+        let loose = 1 - evenness, isOpen = opening > 0.001, isFine = detail.isFine, sides = place == .sleeves && isFine && gathers > 0.01 ? (detail.sides >= 12 ? 20 : detail.sides >= 8 ? 15 : 10) : detail.sides, reach = (1 - opening) * 2 * .pi, from = facing + opening * .pi, isPuff = place == .sleeves
         /// How far down a place is, when the front is shorter or the cloth ends in points.
         func scale(_ angle: Double) -> Double {
             let away = abs(atan2(sin(angle - facing), cos(angle - facing))) / .pi
@@ -404,7 +405,7 @@ extension Ruffle {
             var rows = [Row(t: 0)]
             if ripple > 0 { rows += [0.03, 0.1, 0.2, 0.32].map { Row(t: $0 * drop / long) }.filter { $0.t < 0.6 } }
             if smooth > 0.2 { rows.append(Row(t: smooth * 0.55)) }
-            rows += (isPuff ? Self.puffRows(puffs, isFine: isFine) : isOverskirt && isFine ? (max(lift, waves) > 0.05 ? (1..<16).map { Double($0) / 16 } : [0.12, 0.25, 0.38, 0.51, 0.64, 0.76, 0.88]) : detail.rows).map { Row(t: smooth + (1 - smooth) * $0) }
+            rows += (isPuff ? Self.puffRows(puffs, isFine: isFine, isLight: detail.sides < 8) : isOverskirt && isFine ? (max(lift, waves) > 0.05 ? (1..<16).map { Double($0) / 16 } : [0.12, 0.25, 0.38, 0.51, 0.64, 0.76, 0.88]) : detail.rows).map { Row(t: smooth + (1 - smooth) * $0) }
             if isStitched, isFine { rows += [Row(t: hem - 0.012), Row(t: hem, slot: 1, isDashed: true)] }
             // The trim begins at a line of its own, below the figures.
             if print.hasFigures { rows.append(Row(t: ClothPrint.zone)) }
@@ -586,8 +587,8 @@ extension Ruffle {
     }
 
     /// Lines around a sleeve, close together at the bands.
-    private static func puffRows(_ count: Int, isFine: Bool) -> [Double] {
-        let one = isFine ? (count > 2 ? [0.08, 0.3, 0.7, 0.92] : [0.05, 0.13, 0.25, 0.40, 0.55, 0.70, 0.83, 0.93]) : [0.2, 0.5, 0.8]
+    private static func puffRows(_ count: Int, isFine: Bool, isLight: Bool) -> [Double] {
+        let one = isFine ? (isLight ? [0.08, 0.28, 0.72, 0.92] : count > 2 ? [0.08, 0.3, 0.7, 0.92] : [0.05, 0.13, 0.25, 0.40, 0.55, 0.70, 0.83, 0.93]) : [0.2, 0.5, 0.8]
         return (0..<count).flatMap { n in ((n > 0 ? [0] : []) + one).map { pow((Double(n) + $0) / Double(count), count > 1 ? 1 / 1.25 : 1) } }
     }
 
@@ -819,7 +820,7 @@ public extension DocumentSnapshot {
         }
         let isOver = under.contains { objects[$0]?.ruffle?.place == ruffle.place }, isDetailed = mesh.faceCount > 4000
         var made = Ruffle.Cloth()
-        for detail in Ruffle.Detail.all.dropFirst(isDetailed ? 0 : 3) {
+        for detail in Ruffle.Detail.all.dropFirst(isDetailed ? 0 : 5) {
             made = try ruffle.fitted(to: body, bones: (hips, legs.map(number)), over: worn, isOver: isOver, detail: detail)
             if made.garment.triangleCount <= ruffle.triangles ?? .max { break }
         }
