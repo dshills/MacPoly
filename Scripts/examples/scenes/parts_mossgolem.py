@@ -247,20 +247,23 @@ def eye(side):
 
 
 def lid(side):
-    """A lid of stone that slides down over the eye: a slightly wider cap about the same middle. Built closed."""
-    out = BODY.eyes[side][1]; right = unit(cross((0, 1, 0), out)); up = cross(out, right); n = 10; m = Mesh(); edge = 36 * pi / 180; ball_ = BALL + .0028
-    rows = [[(u, tau * (i + k) / n) for i in range(n)] for u, k in ((edge, 0), (edge * .55, .5))]; top = m.point(mul(out, ball_))
-    ids = [[m.point(mul(add(mul(out, cos(u)), mul(add(mul(right, cos(a)), mul(up, sin(a))), sin(u))), ball_)) for u, a in r] for r in rows]; spots = [[(.5 + .5 * u / edge * cos(a), .5 - .5 * u / edge * sin(a)) for u, a in r] for r in rows]
-    def face(c, uv): LOOKS[id(m), len(m.faces)] = ("lid", uv); m.face(c, 0, True)
-    for i in range(n):
-        j = (i + 1) % n; (a, b), (p, q) = ids, spots
-        face((a[i], a[j], b[i]), (p[i], p[j], q[i])); face((a[j], b[j], b[i]), (p[j], q[j], q[i])); face((b[i], b[j], top), (q[i], q[j], (.5, .5)))
+    """A lid of stone that slides down over the eye, a slightly wider shell about the same middle. Like a real one it hangs between the two corners of the eye, so its edge stays calm on the way down. Built closed."""
+    out = BODY.eyes[side][1]; right = unit(cross((0, 1, 0), out)); up = cross(out, right); n, rows = 5, 3; m = Mesh(); edge = 36 * pi / 180; ball_ = BALL + .0028; ids, spots = [], []
+    for j in range(rows + 1):
+        for i in range(n + 1):
+            a, b = (2 * i / n - 1) * 38 * pi / 180, (2 * j / rows - 1) * edge; d = (sin(a), cos(a) * sin(b), cos(a) * cos(b)); far = acos(d[2]) / max(1e-9, sqrt(d[0] ** 2 + d[1] ** 2)) / edge
+            ids.append(m.point(mul(add(mul(right, d[0]), add(mul(up, d[1]), mul(out, d[2]))), ball_))); spots.append((clamp(.5 + .5 * d[0] * far), clamp(.5 - .5 * d[1] * far)))
+    for j in range(rows):
+        for i in range(n):
+            k = j * (n + 1) + i; q = (k, k + 1, k + n + 2, k + n + 1); LOOKS[id(m), len(m.faces)] = ("lid", tuple(spots[c] for c in q)); m.face(tuple(ids[c] for c in q), 0, True)
     return m
 
 
 def lids(where, open_):
-    """Turns both lids. 1: they rest out of sight in the stone above the eyes. 0: closed."""
-    for s, n in ((1, "L"), (-1, "R")): where[f"lid.{n}"] = (both(where["head"][0], spin(unit(cross((0, 1, 0), BODY.eyes[s][1])), -72 * open_)), where[f"eye.{n}"][1])
+    """Turns both lids. 1: they rest out of sight in the stone above the eyes. 0: closed. On the way the inner ends are a little higher, which looks gentle."""
+    for s, n in ((1, "L"), (-1, "R")):
+        out = BODY.eyes[s][1]; lift = spin(out, -5 * s * (1 - smoothstep(.86, 1, open_)))
+        where[f"lid.{n}"] = (both(where["head"][0], both(lift, spin(unit(cross((0, 1, 0), out)), -72 * open_))), where[f"eye.{n}"][1])
     return where
 
 
