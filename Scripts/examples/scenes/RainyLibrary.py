@@ -30,7 +30,7 @@ def build(s):
     def picture(name, path, small=True):
         s.tool("image_add", name=name, path=jpeg(path) if small else str(path))
     picture("Walnut Grain", wood_picture(folder / "walnut.png", (.270, .140, .066), (.080, .036, .017), 3, bumps=folder / "walnut-bumps.png"))
-    picture("Walnut Relief", folder / "walnut-bumps.png")
+    s.tool("image_add", name="Walnut Relief", path=jpeg(folder / "walnut-bumps.png", 55))
     picture("Floor Grain", wood_picture(folder / "floor.png", (.24, .125, .060), (.10, .045, .020), 8, 256, 512))
     picture("Book Spines", spine_picture(folder / "spines.png"))
     picture("Printed Page", page_picture(folder / "page.png"))

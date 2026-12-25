@@ -76,9 +76,10 @@ def materials(s):
     texture(s, "Forest Floor", "normal", "Ground Bumps", wrap="clampToEdge")
     for i, c in enumerate(((.115, .110, .105), (.070, .074, .080), (.150, .130, .105), (.040, .045, .052))): s.material(f"Pebble {i + 1}", c, .48)
     s.material("Shore Rock", (.105, .108, .112), .8, surfacePattern="venetianPlaster", patternScale=2.4)
-    s.material("Fir Bark", (.062, .042, .031), .95)
-    s.material("Fir Needles", (.020, .052, .033), .8, doubleSided=True)
-    s.material("Fir Tips", (.035, .077, .043), .8, doubleSided=True)
+    s.material("Fir Bark", (.62, .60, .60), .95)
+    s.tool("build_steps", label="Fir Spray", steps=[{"op": "material.add", "materialID": "Fir Sprays", "name": "Fir Sprays", "settings": {
+        "baseColor": [1, 1, 1, 1], "roughness": .72, "alphaMode": "mask", "alphaCutoff": .42, "doubleSided": True}}])
+    texture(s, "Fir Sprays", "baseColor", "Fir Spray", wrap="clampToEdge")
     s.material("Night Grass", (.045, .075, .028), .8, doubleSided=True)
     s.material("Dry Grass", (.155, .115, .050), .8, doubleSided=True)
     s.material("Canvas", white, .92, doubleSided=True, emissive=[1.0] * 3)
@@ -104,7 +105,14 @@ def materials(s):
     s.material("Kettle Enamel", (.016, .085, .105), .16, clearcoat=.8, clearcoatRoughness=.08)
     s.material("Worn Steel", (.42, .40, .38), .35, 1)
     s.material("Soot", (.010, .009, .009), .9)
-    s.material("Log Bark", (.105, .067, .042), .95)
+    s.material("Log Bark", white, .95)
+    for name in ("Fir Bark", "Log Bark"):
+        texture(s, name, "baseColor", "Bark")
+        texture(s, name, "normal", "Bark Bumps")
+    s.material("Sawn End", white, .88)
+    texture(s, "Sawn End", "baseColor", "End Grain", wrap="clampToEdge")
+    s.material("Split Face", white, .9)
+    texture(s, "Split Face", "baseColor", "Split Wood")
     s.material("Cut Wood", (.36, .22, .11), .8, surfacePattern="woodGrain", patternScale=5)
     s.material("Plaid Wool", white, .95, doubleSided=True)
     texture(s, "Plaid Wool", "baseColor", "Plaid")
@@ -121,9 +129,9 @@ def materials(s):
     s.material("Boot Sole", (.022, .018, .015), .85)
     s.material("Boot Lace", (.36, .25, .10), .9)
     s.material("Boot Lining", (.06, .042, .030), .95)
-    s.material("Canoe Cedar", (.150, .036, .012), .36, clearcoat=.5, clearcoatRoughness=.22)
+    s.material("Canoe Cedar", white, .46, clearcoat=.18, clearcoatRoughness=.38)
+    texture(s, "Canoe Cedar", "baseColor", "Canoe Planks", wrap="clampToEdge")
     s.material("Canoe Inside", (.34, .150, .056), .5)
-    s.material("Canoe Cedar Light", (.205, .058, .018), .36, clearcoat=.5, clearcoatRoughness=.22)
     s.material("Canoe Inside Light", (.40, .195, .078), .5)
     s.material("Canoe Ash", (.43, .27, .125), .42)
     s.material("Paddle Paint", (.42, .06, .018), .4)
@@ -141,10 +149,10 @@ def far(s, picture_of_ridge):
           8, rough=6.0, uv=star_uv, color=star_light)
     m, uv = ridge(picture_of_ridge)
     both(s, "Snowy Ridge", m, "Snowy Ridge", uv=uv)
-    grown(s, "Far Forest", far_forest(), ["Moonlit Distance"] * 5, [(1, 1, 560, 5.5, 15, False), (2, 2, 520, 4.5, 11.5, False), (3, 3, 420, 6.5, 18, False)], 4, rough=1.6, keep=0, uv=forest_uv)
-    m, color = mist(100, 7.0, .50, 5)
+    grown(s, "Far Forest", far_forest(), ["Moonlit Distance"] * 7, [(2, 2, 470, 5.5, 15, False), (3, 3, 430, 4.5, 11.5, False), (4, 4, 360, 6.5, 18, False), (5, 5, 2600, 2.6, 8.0, False)], 6, rough=1.6, keep=1, uv=forest_uv)
+    m, color = mist(lambda a: bank(a) - 6, 3.4, .60, 5)
     both(s, "Lake Mist", m, "Lake Mist", color=color)
-    m, color = mist(200, 22, .40, 9)
+    m, color = mist(200, 20, .36, 9)
     both(s, "Valley Mist", m, "Lake Mist", color=color)
 
 
@@ -170,7 +178,7 @@ def shoreline(s):
 
 
 def woods(s):
-    look = ["Fir Bark", "Fir Needles", "Fir Tips"]
+    look = ["Fir Bark", "Fir Sprays"]
     spots = [(5.6, -11.9, 10.5), (7.3, -10.6, 12.5), (3.9, -12.7, 7.4), (9.4, -11.6, 14.0), (6.6, -13.2, 9.0), (8.4, -8.6, 11.0), (2.35, -12.9, 4.6), (10.8, -9.4, 13.0), (11.5, -13, 12), (5.0, -10.9, 3.0), (9.9, -6.4, 9.0), (1.2, -12.55, 2.6)]
     rng = random.Random(31)
     for _ in range(26):                                                 # behind the camp, for a look around
@@ -180,8 +188,9 @@ def woods(s):
     for i in range(4):
         x, z, h = spots[i]
         place = on(x, z, -.05), (rng.uniform(-1.5, 1.5), rng.uniform(0, 360), rng.uniform(-1.5, 1.5)), h / 10
-        put(s, f"Fir {i + 1}", fir(40 + i, wide=(.17, .20, .155, .185)[i], boughs=(8, 7, 8, 9)[i]), look, place[0], place[1], (h / 10,) * 3)
-        fir_graph(s, f"Fir {i + 1}", tiers=(40, 34, 44, 36)[i])
+        tree, uv = fir(40 + i, wide=(.18, .21, .165, .195)[i], boughs=(8, 7, 8, 8)[i])
+        put(s, f"Fir {i + 1}", tree, look, place[0], place[1], (h / 10,) * 3, uv=uv)
+        fir_graph(s, f"Fir {i + 1}", tiers=(34, 29, 36, 31)[i])
         reflect(s, f"Fir {i + 1}", *place)
     for i, (x, z, h) in enumerate(spots[4:], 4):
         again(s, f"Fir {i % 4 + 1}", f"Fir {i + 1}", on(x, z, -.05), (rng.uniform(-2, 2), rng.uniform(0, 360), rng.uniform(-2, 2)), h / 10, z < -5)
@@ -217,7 +226,7 @@ def camp(s):
         a = turn * pi / 180
         return lx + along * cos(a) + out * sin(a), lz - along * sin(a) + out * cos(a)
     ly = ground(lx, lz) + .165
-    softened(s, "Log Seat", log_seat(), ["Log Bark", "Cut Wood"], (lx, ly, lz), (0, turn, 0), soft=dict(strength=.016, noiseScale=11, octaves=5))
+    softened(s, "Log Seat", log_seat(), ["Log Bark", "Sawn End"], (lx, ly, lz), (0, turn, 0), uv=log_uv, soft=dict(strength=.016, noiseScale=11, octaves=5))
     cloth = blanket()
     softened(s, "Plaid Blanket", cloth, "Plaid Wool", (*beside(.26, 0)[:1], ly, beside(.26, 0)[1]), (0, turn, 0), uv=lambda p, n, c, k: (p[0] * 3.4, atan2(p[2], p[1]) * .205 * 3.4 if p[1] > 0 else (1.6 * .205 + abs(p[1])) * 3.4 * (1 if p[2] > 0 else -1)), soft={})
     gx, gz = beside(-.60, .37)
@@ -226,16 +235,17 @@ def camp(s):
     softened(s, "Coffee Stone", rock(.17, 12, 14, .3, .55).set(smooth=True), "Fire Stone", on(mx, mz, .05), (0, 30, 0), soft=dict(strength=.008, noiseScale=16))
     both(s, "Enamel Mug", mug(), ["White Enamel", "Enamel Rim", "Coffee"], on(mx, mz, .128), (0, -30, 0), 1.15)
     wx, wz = 4.45, -6.55
-    both(s, "Firewood", firewood(), ["Log Bark", "Cut Wood"], on(wx, wz, 0), (0, -28, 0), 1.1)
+    pile, uv = firewood()
+    both(s, "Firewood", pile, ["Log Bark", "Sawn End", "Split Face"], on(wx, wz, 0), (0, -28, 0), 1.1, uv=uv)
     # Boots that dry by the fire.
     bx, bz = beside(-.02, .44)
     softened(s, "Boot 1", boot(), ["Boot Leather", "Boot Sole", "Boot Lace", "Boot Lining"], (bx, ground(bx, bz) - .004, bz), (0, 28, 0), 1.12, soft={})
     again(s, "Boot 1", "Boot 2", (bx + .19, ground(bx + .19, bz + .03) - .004, bz + .03), (0, 52, 0), (-1.12, 1.12, 1.12))
     # The canoe, half out of the water, and its paddle.
     cx, cz = -1.55, -6.45
-    hull_, fittings = canoe()
+    hull_, fittings, uv = canoe()
     place = (cx, .075, cz), (-2.4, 118, 4)
-    softened(s, "Cedar Canoe", hull_, ["Canoe Cedar", "Canoe Inside", "Canoe Ash", "Canoe Cedar Light", "Canoe Inside Light"], *place)
+    softened(s, "Cedar Canoe", hull_, ["Canoe Cedar", "Canoe Inside", "Canoe Ash", "Canoe Cedar", "Canoe Inside Light"], *place, uv=uv)
     both(s, "Canoe Seats and Paddle", fittings, ["Canoe Ash", "Canoe Inside Light", "Paddle Paint"], *place)
 
 
@@ -243,8 +253,8 @@ def fire(s):
     base = ground(FX, FZ)
     s.mesh("Fire Source", cylinder(.30, .12, 14), "Charred Wood", (FX, base + .09, FZ))
     s.tool("scene_volume", action="add", kind="fire", name="Campfire", position=[FX, base + .77, FZ], size=[.98, 1.44, .98], cells=33, startFrame=0, endFrame=35,
-           emitters=[{"object": "Fire Source", "smoke": .25, "heat": 11, "fuel": 34, "speed": .8}], obstacles=[],
-           buoyancy=7.2, swirl=2.0, turbulence=3.6, cooling=1.0, fade=1.9, burn=2.1, density=2, glow=42, temperature=1850, flameDetail=.65, color=[.30, .28, .27], seed=3)
+           emitters=[{"object": "Fire Source", "smoke": .25, "heat": 11, "fuel": 34, "speed": .6}], obstacles=[],
+           buoyancy=7.2, swirl=2.8, turbulence=4.6, cooling=1.0, fade=1.9, burn=2.1, density=2, glow=42, temperature=1850, flameDetail=.40, color=[.30, .28, .27], seed=3)
     s.tool("volume_bake", action="run", object="Campfire")
     # The baked fire has no mirror image, so the lake gets a painted one. It is below the water only.
     m, uv, color = flame_sheets()

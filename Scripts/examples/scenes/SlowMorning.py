@@ -14,7 +14,8 @@ def build(s):
     folder = s._temp
 
     # ---- Pictures -------------------------------------------------------
-    def picture(name, file): s.tool("image_add", name=name, path=str(folder / file))
+    def picture(name, file): s.tool("image_add", name=name, path=str(jpeg(folder / file, 86) if file in solid else folder / file))
+    solid = ("plate.png", "cup.png", "crema.png", "garden.png", "weave.png")
     tones(folder / "colors.png"); picture("Breakfast Colors", "colors.png")
     weave(folder); picture("Linen Weave", "weave.png"); picture("Linen Threads", "weave-bumps.png")
     stoneware(folder / "plate.png", 640, 3, (233, 224, 205), (150, 104, 66)); picture("Speckled Glaze", "plate.png")
@@ -23,42 +24,54 @@ def build(s):
     garden(folder / "garden.png"); picture("Garden Light", "garden.png")
     sheen(folder / "sheen.png"); picture("Window in Glass", "sheen.png")
     steam(folder / "steam.png"); picture("Steam", "steam.png")
+    coffee_ring(folder / "ring.png"); picture("Coffee Ring", "ring.png")
+    half = half_fig(1)
+    wood_maps(folder, "boards", TABLE); crust(folder); fig_skin(folder); fig_flesh(folder, half.ring); berry_skin(folder); petals(folder)
+    worn(folder / "plate-shine.png", 640, 5, .34, 130, 26); worn(folder / "cup-shine.png", 512, 6, .30, 50, 18)
+    for name, file, kinds in (("Table Boards", "boards", "cbs"), ("Baked Dough", "crust", "cbs"), ("Fig Skin", "figskin", "cbs"), ("Fig Threads", "figflesh", "cbs"),
+                              ("Berry Bloom", "berry", "cs"), ("Petal Veins", "petals", "cb"), ("Plate Wear", "plate", "s"), ("Cup Wear", "cup", "s")):
+        for k in kinds: picture(name + {"c": "", "b": " Relief", "s": " Shine"}[k], file + {"c": "", "b": "-bumps", "s": "-shine"}[k] + ".jpg")
 
     # ---- Materials ------------------------------------------------------
-    def mat(name, color=(1, 1, 1), rough=.5, metal=0.0, image=None, bumps=None, extra=None, **more):
-        s.material(name, color, rough, metal, **more)
+    def mat(name, color=(1, 1, 1), rough=.5, metal=0.0, image=None, bumps=None, shine=None, extra=None, **more):
+        """`shine` is a picture of the roughness."""
+        s.material(name, color, 1.0 if shine else rough, metal, **more)
         todo = []
         if extra: todo.append({"op": "material.set", "materialID": name, "settings": extra})
         if image: todo.append({"op": "material.texture", "materialID": name, "channel": "baseColor", "imageID": image})
         if bumps: todo.append({"op": "material.texture", "materialID": name, "channel": "normal", "imageID": bumps})
+        if shine: todo.append({"op": "material.texture", "materialID": name, "channel": "metallicRoughness", "imageID": shine})
         if todo: steps(*todo)
         return name
+    def painted(name, picture, color=(1, 1, 1), depth=1.0, **more):
+        return mat(name, color, image=picture, bumps=picture + " Relief", shine=picture + " Shine", extra={"normalScale": depth}, **more)
     C = "Breakfast Colors"
-    mat("Baked Crust", rough=.42, doubleSided=True, image=C, clearcoat=.30, clearcoatRoughness=.26)
-    mat("Fig Skin", rough=.48, image=C, clearcoat=.15, clearcoatRoughness=.35)
-    mat("Fig Flesh", rough=.24, image=C, clearcoat=.9, clearcoatRoughness=.10, subsurface=.15, subsurfaceColor=[1, .6, .5])
-    mat("Blueberry Skin", rough=.55, image=C)
-    mat("Petals", rough=.62, image=C, emissive=[.060, .056, .046], doubleSided=True)
-    mat("Yellow Petals", (.90, .67, .05), .42, emissive=[.10, .072, .005], doubleSided=True)
-    mat("Blue Petals", rough=.62, image=C, emissive=[.010, .014, .050], doubleSided=True)
+    painted("Baked Crust", "Baked Dough", depth=1.1, doubleSided=True)
+    painted("Fig Skin", "Fig Skin")
+    painted("Fig Flesh", "Fig Threads", depth=1.2, clearcoat=.22, clearcoatRoughness=.22, subsurface=.12, subsurfaceColor=[1, .75, .68])
+    mat("Blueberry Skin", image="Berry Bloom", shine="Berry Bloom Shine")
+    mat("Petals", rough=.62, image="Petal Veins", bumps="Petal Veins Relief", emissive=[.050, .048, .042], doubleSided=True)
     mat("Stems and Leaves", rough=.5, image=C, emissive=[.008, .014, .003], doubleSided=True)
     mat("Dry Grass", rough=.6, image=C, subsurface=.15, subsurfaceColor=[1, .95, .8])
-    mat("Beech Wood", rough=.55, image=C)
+    painted("Old Oak", "Table Boards", depth=1.15)
+    painted("Dark Handle", "Table Boards", (.50, .38, .32))
+    painted("Beech Wood", "Table Boards", depth=.8)
+    painted("Honeyed Wood", "Table Boards", (.66, .36, .12), .8, clearcoat=.7, clearcoatRoughness=.10)
+    mat("Table Dust", (.050, .036, .025), 1.0)
+    mat("Coffee Ring", rough=.45, image="Coffee Ring", extra={"alphaMode": "blend"})
     mat("Butter", rough=.36, image=C, emissive=[.10, .085, .035])
     mat("Linen", (.93, .93, .92), .88, image="Linen Weave", bumps="Linen Threads", doubleSided=True,
-        extra={"normalScale": .8, "sheenColor": [.10, .095, .085], "sheenRoughness": .6})
-    mat("Linen Stripe", (.17, .25, .36), .88, image="Linen Weave", bumps="Linen Threads", doubleSided=True, extra={"normalScale": .8})
-    mat("Speckled Stoneware", rough=.34, image="Speckled Glaze", clearcoat=.25, clearcoatRoughness=.18)
-    mat("Poured Glaze", rough=.32, image="Poured Glaze", clearcoat=.3, clearcoatRoughness=.12)
+        extra={"normalScale": 1.3, "sheenColor": [.10, .095, .085], "sheenRoughness": .6})
+    mat("Linen Stripe", (.17, .25, .36), .88, image="Linen Weave", bumps="Linen Threads", doubleSided=True, extra={"normalScale": 1.3})
+    mat("Speckled Stoneware", image="Speckled Glaze", shine="Plate Wear Shine", clearcoat=.12, clearcoatRoughness=.25)
+    mat("Poured Glaze", image="Poured Glaze", shine="Cup Wear Shine", clearcoat=.18, clearcoatRoughness=.18)
     mat("Coffee", rough=.22, image="Crema", clearcoat=.5, clearcoatRoughness=.06)
     glass = {"alphaMode": "blend"}
     mat("Clear Glass", (.97, .985, .98), .03, image="Window in Glass", transmission=1.0, ior=1.5, extra=glass)
     mat("Water", (.80, .93, .88, .24), .015, transmission=1.0, ior=1.33, extra=glass)
     mat("Water Surface", (.92, .98, .96, .50), .02, transmission=1.0, ior=1.33, extra=glass)
     mat("Honey", (.70, .35, .05, .90), .05, transmission=.96, ior=1.49, extra=glass)
-    mat("Honey Drip", (.70, .35, .05), .06, transmission=.6, ior=1.49)
     mat("Brushed Steel", (.72, .70, .66), .24, 1.0)
-    mat("Horn Handle", (.10, .055, .03), .3, clearcoat=.4, clearcoatRoughness=.2)
     mat("Painted Window", (.78, .70, .56), .5)
     mat("Sheer Curtain", (.98, .96, .91, .50), .9, doubleSided=True, emissive=[.050, .046, .038], extra={"alphaMode": "blend"})
     mat("Garden", (0, 0, 0), 1.0, emissive=[2.6, 2.5, 2.2])
@@ -71,30 +84,46 @@ def build(s):
         return name
 
     # ---- Table ----------------------------------------------------------
-    s.material("Old Oak", (.30, .19, .11), .6)
-    planks, x0, x1 = Sheet(), -7.0, 7.4
-    z, k = 4.1, 0
-    while z > -4.4:
-        w = rng.uniform(.92, 1.24)
-        lift, tip = rng.uniform(-.010, .006), rng.uniform(-.004, .004)
-        shift = rng.uniform(-.8, .8)
-        side = [(-.5, -.35), (-.5, -.034), (-.494, -.012), (-.476, 0), (-.30, .002), (0, 0), (.30, .002), (.476, 0), (.494, -.012), (.5, -.034), (.5, -.35)]
+    planks, dust, gaps, x0, x1, joint = Sheet(), Sheet(), [], -7.0, 7.4, -1.95
+    side = [(-.5, -.30), (-.5, -.075), (-.494, -.035), (-.480, -.012), (-.455, -.002), (-.25, .002), (0, .003)]
+    side += [(-a, h) for a, h in side[-2::-1]]
+    def plank(tile, left, right, z, w, k, start, flip=False, ends=(0, 0)):
+        """ends: 1 for a sawn, worn end that shows."""
+        drop, tip, n = -.0008 * rng.randrange(0, 12), rng.uniform(-.004, .004), 17
+        xs = [lerp(left, right, i / n) for i in range(n + 1)]
+        end = ((0, -.30), (.0, -.07), (.012, -.022), (.034, -.004))
+        falls = [0.0] * (n + 1)
+        if ends[0]: xs, falls = [left + x for x, _ in end] + xs[1:], [y for _, y in end] + falls[1:]
+        if ends[1]: xs, falls = xs[:-1] + [right - x for x, _ in end[::-1]], falls[:-1] + [y for _, y in end[::-1]]
         rows = []
-        for q, (a, h) in enumerate(side):
-            rows.append([(lerp(x0, x1, i / 9), h + lift + tip * a + (.006 * noise(i * 2.3, a * 3, k) if h > -.02 else 0),
-                          z - w / 2 - a * (w - .022) + (.010 * noise(i * 1.6, k, 5 + (a > 0)) if abs(a) > .4 else 0)) for i in range(10)])
-        planks.rows(rows, lambda i, j, p, w=w, z=z, shift=shift: ((p[0] + shift * 9) / 7.0, (z - p[2]) / 3.4 + shift * 3.7))
-        z -= w; k += 1
+        for a, h in side:
+            chip = .016 * max(0.0, noise(a * 9, k, 3)) if abs(a) > .47 else 0
+            rows.append([(x, min(h, 0) + min(0, f) + drop + tip * a + (.0035 * noise(x * .9, a * 3, k) - chip * max(0.0, noise(x * 2.7, k, a)) if h > -.2 else 0),
+                          z - w / 2 - a * (w - .024) + (.008 * noise(x * 1.3, k, 5 + (a > 0)) if abs(a) > .4 else 0)) for x, f in zip(xs, falls)])
+        planks.rows(rows, lambda i, j, p: board_uv(tile, p[0] - start, .5 - side[i][0] if flip else .5 + side[i][0]))
+    z = 4.1
+    for k, tile in enumerate((0, 1, 2, 3, 4, 0, 1, 2, 3)):
+        w = rng.uniform(.92, 1.20)
+        if z > 1.55 > z - w:
+            plank(4, x0, joint - .008, z, w, k, 1.3, ends=(0, 1))
+            plank(2, joint + .008, x1, z, w, k + 20, joint + .008, ends=(1, 0))
+        else: plank((tile + (3 if tile == 2 else 0)) % 5, x0, x1, z, w, k, rng.uniform(0, 7), k % 2 > 0)
+        z -= w; gaps.append(z)
+    for q, g in enumerate(gaps):  # years of dust, flour and crumbs between the boards
+        dust.rows([[(lerp(x0, x1, i / 60), -.040 + .016 * noise(i * .9, q, 1) + .010 * noise(i * 3.1, q), g + d) for i in range(61)] for d in (.03, -.03)], lambda i, j, p: (0, 0))
     put("Oak Table", planks, "Old Oak")
-    wood_nodes(s)
+    put("Dust in the Gaps", dust, "Table Dust")
+    mark = Sheet()
+    mark.rows([[(-.45, 0, -.45), (.45, 0, -.45)], [(-.45, 0, .45), (.45, 0, .45)]], lambda i, j, p: (j, i), flip=True)
+    put("Coffee Ring", mark, "Coffee Ring", (-2.12, .0055, .86), (0, 40, 0))
 
     # ---- Linen ----------------------------------------------------------
     cloth = linen_points()
     turn1, turn2, size2 = (-62, 24, 0), (-64, -46, 0), (-.96, .96, .96)
-    half = half_fig(1)
     fig1, fig2 = nestle(cloth, half, 2.06, 1.14, turn1), nestle(cloth, half, 1.66, 1.86, turn2, size2)
     fig3 = nestle(cloth, fig(), 2.50, .06, (4, 40, -7), sink=.03)
     put("Crumpled Linen", linen(cloth), ["Linen", "Linen Stripe"], smooth=1)
+    put("Loose Threads", loose_threads(cloth), "Linen")
     def on_cloth(x, z, r): return rest_height(cloth, x, z, r)
 
     # ---- Plate and croissant ----------------------------------------------
@@ -103,17 +132,20 @@ def build(s):
              (1.10, .200), (.96, .135), (.80, .088), (.62, .066), (.35, .060), (0, .060)]
     put("Stoneware Plate", turned(plate, 46, lambda i, j, p: (.5 + p[0] / 2.5, .5 + p[2] / 2.5), pot_wobble(.018, 2)), "Speckled Stoneware", (px, .030, pz), smooth=1)
     put("Croissant", croissant(), "Baked Crust", (px + .02, .082, pz + .02), (0, 176, 0), (1.10, 1.06, 1.06), smooth=2)
-    s.modifier("Croissant", "displace", strength=.011, noiseScale=20, octaves=5, seed=7)
+    s.modifier("Croissant", "displace", strength=.004, noiseScale=40, octaves=4, seed=7)
 
     crumbs = []
-    while len(crumbs) < 26:
-        a, r = rng.uniform(0, tau), rng.uniform(.62, 1.02)
+    while len(crumbs) < 62:
+        a, r = rng.uniform(0, tau), rng.uniform(.60, 1.04)
         x, z_ = r * cos(a), r * sin(a)
         if abs(x) > .86 and abs(z_) < .3: continue
-        crumbs.append((px + x, .030 + (.066 + .07 * smoothstep(.62, 1.02, r) + .01), pz + z_, rng.choice((.02, .03, .03, .045, .07))))
-    for _ in range(20):
-        x, z_ = rng.gauss(.7, .8), rng.gauss(1.75, .22)
-        if hypot(x - px, z_ - pz) > 1.27: crumbs.append((x, on_cloth(x, z_, .06), z_, rng.choice((.015, .02, .03, .05))))
+        n = len(crumbs)
+        crumbs.append((px + x, .030 + (.066 + .07 * smoothstep(.62, 1.02, r) + .008), pz + z_, rng.uniform(.10, .16) if n < 5 else rng.uniform(.035, .07) if n < 17 else rng.uniform(.010, .024)))
+    for n in range(58):
+        x, z_ = rng.gauss(.6, .85), rng.gauss(1.80, .20)
+        if hypot(x - px, z_ - pz) > 1.27: crumbs.append((x, on_cloth(x, z_, .06), z_, rng.uniform(.06, .09) if n < 3 else rng.uniform(.03, .05) if n < 11 else rng.uniform(.009, .022)))
+    for g in gaps[1:4]:
+        for _ in range(9): crumbs.append((rng.uniform(-2.4, 2.0), -.036, g + rng.uniform(-.006, .006), rng.uniform(.010, .022)))
     put("Crumbs", flakes(crumbs), "Baked Crust")
 
     # ---- Coffee -----------------------------------------------------------
@@ -150,10 +182,14 @@ def build(s):
         head += [(r, y), (r, y + .034), (r * .60, y + .040), (r * .60, y + .056)]
     head += [(.07, .43), (.038, .47), (.032, .60), (.030, 1.0), (.034, 1.30), (.046, 1.38), (.042, 1.43), (.02, 1.455), (0, 1.46)]
     lean = (0, 35, -19)
-    put("Honey Dipper", turned(head, 14, lambda i, j, p: tone("beech", .5 + .35 * noise(j * .7, p[1] * 1.5) - .3 * (i % 4 == 3 and i < 26) - .2 * smoothstep(.75, .4, p[1]))), "Beech Wood",
-        (hx - .13, hy + .20, hz + .10), lean)
+    def turned_wood(i, j, p):
+        if i > len(head) - 5: return board_uv(5, 1, .15 + 9 * hypot(p[0], p[2]))  # end grain: rings round the middle
+        return board_uv(5, 2 + p[1] + .3 * hypot(p[0], p[2]), .12 + .76 * abs(2 * j / 16 - 1))
+    dipper = turned(head, 16, turned_wood)
+    dipper.slots = [1 if max(dipper.points[i][1] for i in f) < .47 else 0 for f in dipper.faces]
+    put("Honey Dipper", dipper, ["Beech Wood", "Honeyed Wood"], (hx - .13, hy + .20, hz + .10), lean)
     run = curve([(.372, .990, 0), (.394, .955, .003), (.372, .905, .005), (.418, .80, .004), (.432, .62, 0), (.430, .47, -.006)], 5)
-    put("Honey Drip", pipe(run, lambda t: .015 + .010 * sin(t * 9) ** 2 + .028 * smoothstep(.80, .97, t), 9, lambda t, k: (t, k)), "Honey Drip", (hx, hy, hz), (0, -112, 0), smooth=1)
+    put("Honey Drip", pipe(run, lambda t: .010 + .006 * sin(t * 9) ** 2 + .019 * smoothstep(.80, .97, t), 9, lambda t, k: (t, k)), "Honey", (hx, hy, hz), (0, -112, 0), smooth=1)
 
     # ---- Butter -----------------------------------------------------------
     bx, bz = 1.02, -1.62
@@ -166,10 +202,14 @@ def build(s):
     put("Fig", fig(), "Fig Skin", fig3, (4, 40, -7), smooth=1)
     s.instance("Half Fig", "Second Half Fig", fig2, turn2, size2)
     berries = [(-.78, 1.52), (-.98, 1.62), (-.86, 1.72), (-.62, 1.66), (-1.16, 1.86), (-.40, 1.88), (-1.02, .98), (2.36, 1.42), (2.50, 1.30), (2.23, 1.66), (1.18, 1.86)]
-    put("Blueberry", blueberry(), "Blueberry Skin", smooth=1)
+    berry = blueberry()
+    put("Blueberry", berry, "Blueberry Skin", smooth=1)
     for k, (x, z_) in enumerate(berries):
-        size, turn = rng.uniform(.90, 1.22), (rng.uniform(-75, 75), rng.uniform(0, 360), rng.uniform(-40, 40))
-        at = (x, on_cloth(x, z_, .05) + .070 * size, z_)
+        big = rng.uniform(.80, 1.26)
+        size = (big * rng.uniform(.96, 1.06), big * rng.uniform(.88, 1.0), big)
+        turn = (rng.uniform(-70, 75), rng.uniform(0, 360), rng.uniform(-35, 35)) if k not in (3, 8) else (rng.uniform(150, 200), 0, 25)
+        low = min(rotate(tuple(a * b for a, b in zip(p, size)), turn)[1] for p in berry.points)
+        at = (x, on_cloth(x, z_, .05) - low - .003, z_)
         if k: s.instance("Blueberry", f"Blueberry {k + 1}", at, turn, size)
         else: s.place("Blueberry", at, turn, size)
 
@@ -204,7 +244,7 @@ def build(s):
     put("Garden", view, "Garden")
 
     # ---- Light and camera ------------------------------------------------------
-    s.tool("environment_set", preset="daylight", ambientIntensity=.17, exposureStops=0, hdriVisibleInBackground=False, backgroundColor=[.05, .06, .04], hdriRotationDegrees=0)
+    s.tool("environment_set", preset="studio", ambientIntensity=.23, exposureStops=0, hdriVisibleInBackground=False, backgroundColor=[.05, .06, .04], hdriRotationDegrees=0)
     s.tool("object_add_light", kind="directional", name="Morning Sun", position=list(mul(SUN, 20)), target=[0, 0, 0], intensity=11, color=[1, .73, .42], castsShadows=True)
     s.tool("add_area_light", name="Window Light", position=[1.5, 5.5, -9.5], target=[0, .4, 0], width=9, height=6, intensity=2.6, color=[1, .95, .84])
     eye, target = (.3, 4.3, 14.0), (.12, 1.17, 0)
@@ -214,39 +254,6 @@ def build(s):
     s.tool("camera_edit", action="set", camera="Breakfast Camera", blur=True, fStop=s.fstop, focusDistance=round(s.focus, 2))
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", colorLook="kodak2383", vignetteIntensity=.16, bloomEnabled=True, bloomIntensity=.12, bloomThreshold=1.6, ssaoEnabled=True, ssaoIntensity=.8, ssaoRadius=.25)
     s.bounces, s.spp = 10, 300
-
-
-def wood_nodes(s):
-    """Old oak: long fibers, wide growth bands, dark cracks and pale worn patches."""
-    s.tool("material_nodes_set", material="Old Oak", resolution=1024, nodes=[
-        {"id": "uv", "kind": "texCoord"},
-        {"id": "wide", "kind": "mapping", "settings": {"scale": [1.4, 9.8, 1]}},
-        {"id": "fine", "kind": "mapping", "settings": {"scale": [4, 80, 1]}},
-        {"id": "crackmap", "kind": "mapping", "settings": {"scale": [1.0, 16.6, 1]}},
-        {"id": "bands", "kind": "noiseTexture", "settings": {"scale": 2.2, "detail": 5, "distortion": 1.2}},
-        {"id": "fibers", "kind": "noiseTexture", "settings": {"scale": 2.4, "detail": 4, "roughness": .62}},
-        {"id": "cracks", "kind": "noiseTexture", "settings": {"type": "ridged", "scale": 2.0, "detail": 3, "distortion": .4}},
-        {"id": "worn", "kind": "noiseTexture", "settings": {"scale": 5, "detail": 4}},
-        {"id": "bandcolor", "kind": "colorRamp", "ramp": [{"position": .25, "color": [.070, .032, .014]}, {"position": .45, "color": [.15, .075, .034]}, {"position": .60, "color": [.25, .135, .063]}, {"position": .80, "color": [.36, .215, .110]}]},
-        {"id": "fibercolor", "kind": "colorRamp", "ramp": [{"position": .30, "color": [.62, .58, .54]}, {"position": .62, "color": [1, 1, 1]}]},
-        {"id": "crackcolor", "kind": "colorRamp", "ramp": [{"position": .86, "color": [1, 1, 1]}, {"position": .96, "color": [.16, .13, .11]}]},
-        {"id": "m1", "kind": "mixColor", "settings": {"mode": "multiply", "fac": .85}},
-        {"id": "m2", "kind": "mixColor", "settings": {"mode": "multiply", "fac": .9}},
-        {"id": "wornramp", "kind": "mapRange", "settings": {"fromMin": .50, "fromMax": .74, "toMin": 0, "toMax": .22}},
-        {"id": "m3", "kind": "mixColor", "settings": {"mode": "mix", "colorB": [.44, .34, .24, 1]}},
-        {"id": "gray", "kind": "colorToValue"},
-        {"id": "h1", "kind": "math", "settings": {"operation": "multiply"}},
-        {"id": "crackgray", "kind": "colorToValue"},
-        {"id": "bump", "kind": "bump", "settings": {"strength": .75, "distance": .0032}},
-        {"id": "out", "kind": "principledOutput", "settings": {"roughness": .56}}],
-        links=[{"from": a, "to": b} for a, b in (
-            ("uv.UV", "wide.Vector"), ("uv.UV", "fine.Vector"), ("uv.UV", "crackmap.Vector"), ("uv.UV", "worn.Vector"),
-            ("wide.Vector", "bands.Vector"), ("fine.Vector", "fibers.Vector"), ("crackmap.Vector", "cracks.Vector"),
-            ("bands.Fac", "bandcolor.Fac"), ("fibers.Fac", "fibercolor.Fac"), ("cracks.Fac", "crackcolor.Fac"),
-            ("bandcolor.Color", "m1.ColorA"), ("fibercolor.Color", "m1.ColorB"), ("m1.Color", "m2.ColorA"), ("crackcolor.Color", "m2.ColorB"),
-            ("worn.Fac", "wornramp.Value"), ("wornramp.Value", "m3.Fac"), ("m2.Color", "m3.ColorA"), ("m3.Color", "out.BaseColor"),
-            ("fibercolor.Color", "gray.Color"), ("crackcolor.Color", "crackgray.Color"), ("gray.Value", "h1.ValueA"), ("crackgray.Value", "h1.ValueB"),
-            ("h1.Value", "bump.Height"), ("bump.Normal", "out.Normal"))])
 
 
 def butter():
@@ -280,10 +287,10 @@ def knife(put):
         bend = .020 * sin(pi * t)
         rows.append([(t * 1.05, y + bend, z + .018 * smoothstep(.2, 1, t)) for y, z in ((.009, -half), (.011, -half * .4), (.010, half * .5), (.0055, half), (.0015, half * .5), (0, -half * .4), (.0015, -half))])
     blade.rows([[mix(rows[0][0], rows[0][3], .5)] * 7] + rows + [[mix(rows[-1][0], rows[-1][3], .5)] * 7], lambda i, j, p: (0, 0), True, flip=True)
-    grip = pipe([(-.92, .03, 0), (-.88, .03, 0), (-.7, .032, 0), (-.45, .03, 0), (-.2, .028, 0), (-.03, .022, 0), (.02, .018, 0)], lambda t: .050 - .018 * smoothstep(.25, .9, t) - .020 * smoothstep(.06, 0, t), 12, lambda t, k: (0, 0), squash=.62, up=(0, 1, 0))
+    grip = pipe([(-.92, .03, 0), (-.88, .03, 0), (-.7, .032, 0), (-.45, .03, 0), (-.2, .028, 0), (-.03, .022, 0), (.02, .018, 0)], lambda t: .050 - .018 * smoothstep(.25, .9, t) - .020 * smoothstep(.06, 0, t), 12, lambda t, k: board_uv(1, 1 + 1.05 * t, .12 + .55 * abs(2 * k - 1)), squash=.62, up=(0, 1, 0))
     at, turn = (-1.86, .012, 1.22), (0, 16, 0)
     put("Knife Blade", blade, "Brushed Steel", at, turn, smooth=1)
-    put("Knife Handle", grip, "Horn Handle", at, turn, smooth=1)
+    put("Knife Handle", grip, "Dark Handle", at, turn, smooth=1)
 
 
 WATER = .845
@@ -308,7 +315,7 @@ def flowers(s, put, steps, at):
     body.slots = [1 if all(body.points[i][1] > .84 for i in f) else 0 for f in body.faces]
     put("Water", body, ["Water", "Water Surface"], (x0, 0, z0), smooth=1)
 
-    kinds = {"daisy": (daisy(), "Daisy", "Petals"), "blue": (cornflower(), "Cornflower", "Blue Petals"), "yellow": (buttercup(), "Buttercup", "Yellow Petals"),
+    kinds = {"daisy": (daisy(), "Daisy", "Petals"), "blue": (cornflower(), "Cornflower", ["Petals", "Stems and Leaves"]), "yellow": (buttercup(), "Buttercup", "Petals"),
              "lace": (lace(), "Lace Flower", "Petals"), "oat": (oat(), "Wild Oat", "Dry Grass")}
     # Head place from the middle of the vase, the way it faces, and its size.
     heads = [("daisy", (-.22, 2.22, .42), (-.15, .62, .78), 1.12), ("daisy", (.42, 2.02, .34), (.35, .75, .6), 1.0), ("daisy", (-.72, 1.80, .30), (-.55, .55, .65), 1.0),

@@ -15,7 +15,7 @@ def stone(x, z):
     y = big - .07 * smoothstep(.80, .97, crack) - .012
     y = min(y, .006 + .25 * y)
     edge = hypot((x - .6) / 5.1, (z - .3) / 3.9) + .22 * fbm(x * .5, z * .5, 3, 4, 9)
-    y -= 1.7 * smoothstep(.72, 1.25, edge)
+    y -= 1.7 * smoothstep(.74, 1.04, edge)
     return lerp(y, 0.0, smoothstep(1.75, 1.05, r))
 
 
@@ -59,18 +59,21 @@ def build(s):
         rows.append(row)
     s.tool("image_add", name="Light Through Glass", path=png(temp / "Light Through Glass.png", size, size, rows))
     rows = []
-    for j in range(256):
-        v, row = 1 - j / 255, bytearray()
-        for i in range(256):
-            u = 2 * i / 255 - 1
-            vein = .5 + .5 * sin(46 * u / (.35 + .65 * v) + 3 * noise(u * 5, v * 3, 0, 4))
+    n = 384
+    for j in range(n):
+        v, row = 1 - j / (n - 1), bytearray()
+        for i in range(n):
+            u = 2 * i / (n - 1) - 1
+            # Veins spread like a fan from the foot. Fine ones fork off between them toward the rim.
+            fan = u / (.35 + .65 * v) * (1 + .10 * v * abs(u)) + .035 * noise(u * 4, v * 3, 0, 4)
+            vein = (.5 + .5 * sin(40 * fan)) ** 5 + .6 * (.5 + .5 * sin(97 * fan + 2)) ** 4 * smoothstep(.35, .8, v)
             deep = smoothstep(.15, 1, v) * .75 + .25 * abs(u) ** 3
             c = mix((.20, .022, .030), (.62, .185, .175), smoothstep(.12, .78, v))
             c = mix(c, (.80, .36, .32), .8 * smoothstep(.80, 1.0, v + .06 * abs(u) ** 3))
-            k = (1 - .10 * vein * smoothstep(.1, .5, v)) * (1 + .06 * noise(u * 9, v * 9, 0, 6))
+            k = (1 - .17 * vein * smoothstep(.1, .5, v) * smoothstep(1.02, .86, v)) * (1 + .06 * noise(u * 9, v * 9, 0, 6))
             row += bytes(srgb(x * k) for x in c)
         rows.append(row)
-    s.tool("image_add", name="Petal", path=png(temp / "Petal.png", 256, 256, rows))
+    s.tool("image_add", name="Petal", path=png(temp / "Petal.png", n, n, rows))
     rows = []
     for j in range(256):
         row = bytearray()
@@ -131,7 +134,7 @@ def build(s):
     s.material("Wet Stone", (.076, .086, .088), .56, clearcoat=0, clearcoatRoughness=.34, emissive=[1, 1, 1])
     s.material("Dark Rock", (.038, .048, .045), .76)
     s.material("Pond Bed", (.030, .060, .048), .9)
-    s.material("Water", (.13, .30, .235, .68), .03, transmission=1.0, ior=1.33)
+    s.material("Water", (.13, .30, .235, .90), .03, transmission=1.0, ior=1.33)
     s.material("Rose Petal", (1, 1, 1), .55)
     s.material("Rose Leaf", (.030, .085, .030), .42, doubleSided=True, clearcoat=.3, clearcoatRoughness=.3)
     s.material("Rose Stem", (.045, .095, .035), .5)
@@ -198,8 +201,9 @@ def build(s):
     def spread(n, power=1.5):
         """Grid lines from -1 to 1, closer together near the middle."""
         return [(abs(2 * i / n - 1) ** power) * (1 if 2 * i > n else -1) for i in range(n + 1)]
-    ground = Mapped(lambda p: ((p[0] - ox) / span, (p[2] - oz) / span))
-    ground.grid([[(.6 + 7 * a, 0, .8 + 6 * b) for a in spread(78, 1.35)] for b in spread(62, 1.35)], flip=True)
+    # The realistic view repeats pictures past their border, so all coordinates stay on the picture, whose rim is black.
+    ground = Mapped(lambda p: (clamp((p[0] - ox) / span), clamp((p[2] - oz) / span)))
+    ground.grid([[(.6 + 7 * a, 0, .8 + 6 * b) for a in spread(72, 1.35)] for b in spread(58, 1.35)], flip=True)
     ground.points = [(x, stone(x, z), z) for x, _, z in ground.points]
     s.mesh("Wet Stone", ground, "Wet Stone")
     s.modifier("Wet Stone", "subdivide", levels=2, viewportLevels=2)
@@ -211,7 +215,7 @@ def build(s):
     # It rises toward the back, so that the lit wall does not show between the bed and the water.
     bed.grid([[(6 * a, lerp(-.95, -.13, smoothstep(-5, -12.5, 1.25 * b - 5)), 1.25 * b - 5) for a in range(-4, 5)] for b in range(-10, 13)], flip=True)
     s.mesh("Pond Bed", bed, "Pond Bed")
-    sea = Mapped(lambda p: ((p[0] + 7) / 14, (p[2] + 7) / 14))
+    sea = Mapped(lambda p: (clamp((p[0] + 7) / 14), clamp((p[2] + 7) / 14)))
     sea.grid([[(.3 + 19 * a, 0, -1.5 + 14 * b) for a in spread(76, 1.6)] for b in spread(62, 1.6)], flip=True)
     sea.points = [(x, WATER + ripple(x, z) * (.35 + .65 * smoothstep(1.0, 2.6, hypot(x, z))), z) for x, _, z in sea.points]
     s.mesh("Rippling Water", sea, "Water")
@@ -223,8 +227,8 @@ def build(s):
     low = min(rotate(q, tilt)[1] for q in head.points)
     flower = (2.35, -low - .03, -.25)
     s.mesh("Rose", head, "Rose Petal", flower, tilt)
-    s.modifier("Rose", "subdivide", levels=1, viewportLevels=1)
-    s.modifier("Rose", "solidify", thickness=.010, solidifyOffset=0, createRim=True)
+    s.modifier("Rose", "subdivide", levels=1, viewportLevels=1, preserveBoundaries=False)
+    s.modifier("Rose", "solidify", thickness=.007, solidifyOffset=0, createRim=True)
     picture(s, "Petal", "Rose Petal", "baseColor")
     back = mul(rotate((0, 1, 0), tilt), -1)
     path = [add(flower, mul(back, k)) for k in (-.06, .10, .38)] + [(3.05, .16, -1.45), (3.75, .07, -1.95), (4.4, .05, -2.2), (5.0, .02, -2.5)]
@@ -247,8 +251,8 @@ def build(s):
         s.mesh(f"Loose Petal {i + 1}", loose_petal(20 + i, 1 - .12 * i), "Rose Petal",
                ((-1.95, .03, 1.05), (-.30, .03, 2.15), (-3.3, .02, .1), (2.6, .02, 2.2), (3.5, .02, 1.3))[i],
                ((4, 40, 6), (-3, 205, -5), (2, 120, 0), (5, 300, 4), (0, 75, 3))[i], (.86, .95, .8, .78, .7)[i])
-        s.modifier(f"Loose Petal {i + 1}", "subdivide", levels=1, viewportLevels=1)
-        s.modifier(f"Loose Petal {i + 1}", "solidify", thickness=.012, solidifyOffset=0, createRim=True)
+        s.modifier(f"Loose Petal {i + 1}", "subdivide", levels=1, viewportLevels=1, preserveBoundaries=False)
+        s.modifier(f"Loose Petal {i + 1}", "solidify", thickness=.009, solidifyOffset=0, createRim=True)
 
     # Dark rocks that stand in the water behind
     for i, (x, z, r, squash, turned_by) in enumerate(((-5.6, -5.4, 1.5, .42, 20), (6.4, -6.2, 1.9, .40, 130), (-1.6, -8.2, 1.3, .30, 70), (3.4, -4.6, .6, .5, 200), (-3.7, -3.4, .55, .45, 310))):
@@ -277,9 +281,9 @@ def build(s):
     for _ in range(3):
         mirror = [0 if min(i % n, i // n) == 0 or max(i % n, i // n) == n - 1 else
                   (mirror[i - 1] + mirror[i + 1] + mirror[i - n] + mirror[i + n] + mirror[i]) / 5 for i in range(n * n)]
-    rows = [bytes(srgb(mirror[j * n + i] * c * (.8 + .35 * sin(1.9 * j + noise(i * .12, j * .12, 0, 2) * 3))) for i in range(n) for c in (1, .36, .32)) for j in range(n)]
+    rows = [bytes(srgb(mirror[j * n + i] * c * (.92 + .10 * sin(1.1 * j + noise(i * .12, j * .12, 0, 2) * 4))) for i in range(n) for c in (1, .36, .32)) for j in range(n)]
     s.tool("image_add", name="Ribbon in Water", path=png(temp / "Ribbon in Water.png", n, n, rows))
-    look(s, "Rippling Water", emissive=[.13, .13, .13])
+    look(s, "Rippling Water", emissive=[.09, .09, .09])
     picture(s, "Ribbon in Water", "Water", "emissive")
     s.modifier("Silk Ribbon", "subdivide", levels=1, viewportLevels=1)
     s.modifier("Silk Ribbon", "solidify", thickness=.024, solidifyOffset=0, createRim=True)
@@ -301,6 +305,16 @@ def build(s):
     card("Softbox Left", (-6.5, 4.4, 4.0), (0, 1.8, 0), 3.6, 8, "Softbox")
     card("Softbox Right", (7.4, 4.6, 1.5), (0, 1.8, 0), 2.0, 8, "Softbox")
     card("Softbox Above", (0, 11, 1), (0, 1, 0), 10, 6, "Softbox")
+
+    # Black flags out of sight above keep hard sun off the front of the stone, the rose and the end of the ribbon.
+    # Corners are where their shadow falls: its edge hides in the shadow of the ribbon, and the bottle stays in the sun.
+    flags = Mesh()
+    for outline in ([(-7, -1.4), (-4.7, -1.4), (-3.8, -1.06), (-.78, .99), (.6, 1.7), (.95, 2.7), (3.1, 5.8), (-7, 5.8)],
+                    [(1.4, -1.4), (1.5, .3), (2.3, 1.5), (5.4, 5.8), (16, 5.8), (16, -1.4)]):
+        ring = [flags.point((x + SUN[0] / SUN[1] * 12.5, 12.5, z + SUN[2] / SUN[1] * 12.5)) for x, z in outline]
+        middle = flags.point((sum(flags.points[k][0] for k in ring) / len(ring), 12.5, sum(flags.points[k][2] for k in ring) / len(ring)))
+        for a, b in zip(ring, ring[1:] + ring[:1]): flags.face((a, b, middle))
+    s.mesh("Sun Flags", flags, "Black Flag")
 
     s.tool("environment_set", preset="studio", backgroundColor=[.004, .008, .007], exposureStops=0.0, ambientIntensity=.30,
            hdriVisibleInBackground=False, hdriRotationDegrees=0)

@@ -390,16 +390,16 @@ def soften(cells, size):
 
 
 # ---- Rose and silk -------------------------------------------------------
-def petal(m, turn, reach, long, lip, wide, seed, nu=8, nv=13, spiral=.05, mid=6.0, base=.05, start=.74):
+def petal(m, turn, reach, long, lip, wide, seed, nu=12, nv=12, spiral=.05, mid=6.0, base=.05, start=.74):
     """One petal round the Y axis: a cup of radius `reach` whose edge rolls out by `lip` degrees."""
     rng = random.Random(seed)
     phase, heart, tilt = rng.uniform(0, 9), rng.uniform(.03, .11), rng.uniform(-.08, .08)
     rows = []
     for j in range(nv + 1):
-        v, row = j / nv, []
+        v, row = 1 - (1 - j / nv) ** 1.4, []              # rows gather at the rim, where the petal curls
         for i in range(nu + 1):
             u = 2 * i / nu - 1
-            size = long * (1 - (.08 + .5 * min(reach, .48)) * abs(u) ** 3.2 + heart * exp(-(u / .30) ** 2) + tilt * u)
+            size = long * (1 - (.13 + .62 * min(reach, .48)) * abs(u) ** 2.7 + heart * exp(-(u / .30) ** 2) + tilt * u)
             s, r, y, steps = v * size, base, 0.0, 16
             flare = max(reach - base, .01) * 1.1
             for k in range(steps):
@@ -411,6 +411,7 @@ def petal(m, turn, reach, long, lip, wide, seed, nu=8, nv=13, spiral=.05, mid=6.
                 r += sin(a) * s / steps
                 y += cos(a) * s / steps
             ruffle = .034 * smoothstep(.5, 1, v) * (sin(3.4 * u + phase) + .4 * sin(8 * u + phase * 2)) * clamp(reach * 2.4)
+            ruffle += .013 * smoothstep(.80, 1, v) * sin(11 * u + phase * 3) * clamp(reach * 2.4)
             shape = (.34 + .66 * smoothstep(0, .55, v)) * (1 - .10 * smoothstep(.75, 1, v))
             angle = turn + u * wide * shape / max(reach, .07)
             r = max(.010, r + spiral * u + ruffle + .010 * noise(u * 2 + seed, v * 2, 0, seed))
@@ -434,15 +435,15 @@ def rose(count=34, seed=3):
 def loose_petal(seed, curl=1.0):
     m = Mapped()
     rng = random.Random(seed)
-    nu, nv, rows = 10, 12, []
+    nu, nv, rows = 12, 14, []
     a, b = rng.uniform(-.2, .2), rng.uniform(0, 6)
     for j in range(nv + 1):
         v, row = j / nv, []
         for i in range(nu + 1):
             u = 2 * i / nu - 1
-            half = .40 * sin(pi * min(1, (.10 + .90 * v) ** .75 * .62 + .02)) * (1 - .35 * smoothstep(.75, 1, v) ** 2)
+            half = .40 * sin(pi * min(1, (.10 + .90 * v) ** .75 * .62 + .02)) * (1 - .52 * smoothstep(.70, 1, v) ** 2)
             x = u * half * (1 + a * v)
-            z = (v - .5) * .92 * (1 - .13 * u * u * smoothstep(.4, 1, v))
+            z = (v - .5) * .92 * (1 - .24 * u * u * smoothstep(.4, 1, v))
             y = curl * (.36 * x * x / .16 * (.6 + .4 * v) * .5 + .24 * (v - .35) ** 2 * 1.6 + .10 * smoothstep(.75, 1, v) * (1 + .4 * sin(5 * u + b)))
             y += .012 * sin(9 * u + b) * smoothstep(.5, 1, v) + .006 * noise(u * 4, v * 4, seed, 2)
             row.append(m.put((x, y, z), (.5 + .49 * u, .99 - .98 * v)))
