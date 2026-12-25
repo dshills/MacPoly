@@ -62,11 +62,12 @@ enum DetailedBody {
 
     /// The smooth shape of a clothed person. Negative inside.
     struct Shape: Sendable {
-        let s: Size
+        let s: Size, face: FaceForm
         var fingerAxis: [(V, V, V, Double)] = [] // base, middle joint, tip, radius
         var thumb: (V, V, V, Double)
-        init(_ s: Size) {
+        init(_ s: Size, face: FaceForm = .init(.init())) {
             self.s = s
+            self.face = face
             let p = s.palm, x = s.wx, y = s.sy
             // Index at the front, little finger at the back.
             let lengths = [1.88, 2.06, 1.94, 1.52], spread = [0.86, 0.29, -0.28, -0.83], base = [1.58, 1.66, 1.58, 1.42]
@@ -91,7 +92,7 @@ enum DetailedBody {
             return d
         }
         func throat(_ p: V) -> Double {
-            let r = min(s.h * 0.0285 * s.bulk, s.hh * 0.22)
+            let r = min(s.h * 0.0285 * s.bulk, s.hh * 0.22) * (face.isAnime ? 0.80 : 1)
             var d = Limb(a: [0, s.neck - s.h * 0.03, -s.h * 0.008], b: [0, s.chin + s.hh * 0.22, s.hh * -0.02], ra: r * 1.12, rb: r).d(p)
             let q = V(abs(p.x), p.y, p.z)
             d = smin(d, Limb(a: [r * 0.22, s.neck - s.h * 0.018, r * 0.75], b: [r * 0.95, s.chin + s.hh * 0.18, -r * 0.45], ra: r * 0.20, rb: r * 0.22).d(q), r * 0.35)
@@ -152,6 +153,7 @@ enum DetailedBody {
         // The face, in head units: x and z in shares of the head's height, y from the chin (0) to the crown (1).
         func head(_ q: V) -> Double {
             let u = s.hh, p = V(abs(q.x) / u, (q.y - s.chin) / u, q.z / u)
+            if face.isAnime { return face.head(p) * u * 0.9 }
             var d = Egg(c: [0, 0.625, -0.045], r: [0.325, 0.372, 0.425]).d(p)                                         // skull
             d = smin(d, Egg(c: [0, 0.37, 0.09], r: [0.272, 0.31, 0.285]).d(p), 0.12)                                  // face
             d = smin(d, Limb(a: [0.205, 0.225, 0.0], b: [0.060, 0.070, 0.268], ra: 0.048, rb: 0.052).d(p), 0.12)        // jaw
@@ -172,6 +174,8 @@ enum DetailedBody {
         /// How far the hair stands off the head, in strands that are combed back from a parting.
         func hair(_ q: V) -> Double {
             let u = s.hh, p = V(q.x / u, (q.y - s.chin) / u, q.z / u)
+            // A smooth cap that locks of hair can stand on.
+            if face.isAnime { return u * 0.012 }
             let top = ease(0.62, 0.95, p.y), front = ease(0.05, 0.36, p.z), part = p.x - 0.10
             // Strands run front to back over the top and downward at the sides and the back.
             let across = mixd(atan2(p.x, -p.z + 0.02) * 1.15, part * 5.2 + 0.7 * sin(p.z * 5), top), flow = across * 7 + 1.4 * sin(p.y * 7 + across * 2) * (1 - top) + 1.1 * sin(p.z * 6) * top

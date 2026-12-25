@@ -103,22 +103,25 @@ public extension DocumentSnapshot {
             commands.append(.createMaterial(material: band))
             slots = [hair, band.id] + slots.dropFirst(2)
         }
-        if made.hasRoots {
-            let dark = SIMD4(style.color * ColorLink.roots, 1), link = hair.map { ColorLink($0, shade: ColorLink.roots) }
-            if var roots = own(2) {
-                // Roots that were given a color of their own keep it.
-                if roots.colorLink != nil, roots.colorLink != link {
-                    (roots.baseColorFactor, roots.colorLink) = (dark, link)
-                    commands.append(.updateMaterial(material: roots))
-                }
+        /// Shades of the hair have materials of their own that follow it. One that was given a color of its own keeps it.
+        func tone(_ slot: Int, _ name: String, _ shade: Double, roughness: Double = 0.85, ior: Double) {
+            let color = SIMD4(ColorLink.shaded(style.color, shade), 1), link = hair.map { ColorLink($0, shade: shade) }
+            if var own = own(slot) {
+                guard own.colorLink != nil, own.colorLink != link else { return }
+                (own.baseColorFactor, own.colorLink) = (color, link)
+                commands.append(.updateMaterial(material: own))
             } else {
-                // The live view lays a gray haze over rough surfaces, so roots are smooth and mirror almost nothing.
-                var roots = MaterialResource(name: "\(figure.name) Hair Roots", baseColorFactor: dark, metallicFactor: 0, roughnessFactor: 0.4, ior: 1.05)
-                roots.colorLink = link
-                commands.append(.createMaterial(material: roots))
-                slots = [hair, slots.count > 1 ? slots[1] : nil, roots.id]
+                var new = MaterialResource(name: "\(figure.name) \(name)", baseColorFactor: color, metallicFactor: 0, roughnessFactor: roughness, ior: ior)
+                new.colorLink = link
+                commands.append(.createMaterial(material: new))
+                slots += Array(repeating: nil, count: max(0, slot + 1 - slots.count))
+                slots[slot] = new.id
             }
         }
+        // Roots are matt, or lamps glint through the hair as white flecks. They hardly bend light, so they mirror almost nothing.
+        if made.hasRoots { tone(2, "Hair Roots", ColorLink.roots, ior: 1.05) }
+        if made.hasShine { tone(3, "Hair Shine", ColorLink.hairShine, ior: Self.hairShine) }
+        if made.hasShade { tone(4, "Hair Shade", ColorLink.hairShade, ior: Self.hairShine) }
         let weights = MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)
         if let before, let meshID = before.kind.meshData?.meshID {
             if grooms[id] != nil { commands.append(.setGroom(objectID: id, groom: nil)) }

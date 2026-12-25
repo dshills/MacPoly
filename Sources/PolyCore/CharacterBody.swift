@@ -17,6 +17,8 @@ public struct CharacterBody: Sendable, Equatable {
     /// 1 is an ordinary build. Bigger is broader and thicker.
     public var width: Double
     public var detail: Detail
+    /// Only a detailed body has a face that can be shaped.
+    public var face: FaceShape
     /// Linear colors.
     public var colors: [Part: SIMD3<Double>]
     /// Brows without a color of their own are a shade of the hair and follow it.
@@ -30,6 +32,9 @@ public struct CharacterBody: Sendable, Equatable {
         case brows
         /// The dark inside of the mouth.
         case mouth
+        /// Only the face of an anime figure has these. Lines are the folds of the lids.
+        case irisRims, glints, lashes, lines
+        static let natural: [Part] = [.skin, .hair, .top, .bottom, .shoes, .eyes, .lips, .belt, .eyeWhites, .pupils, .brows, .mouth]
         public static let lowPoly: [Part] = [.skin, .hair, .top, .bottom, .shoes, .eyes, .lips, .brows, .mouth]
     }
 
@@ -38,7 +43,7 @@ public struct CharacterBody: Sendable, Equatable {
         .eyeWhites: [0.76, 0.75, 0.72], .pupils: [0.006, 0.006, 0.007], .mouth: [0.045, 0.010, 0.010]
     ]
 
-    public init(_ build: Build = .hero, height: Double? = nil, head: Double? = nil, legs: Double? = nil, width: Double? = nil, detail: Detail = .lowPoly, colors: [Part: SIMD3<Double>] = [:]) {
+    public init(_ build: Build = .hero, height: Double? = nil, head: Double? = nil, legs: Double? = nil, width: Double? = nil, detail: Detail = .lowPoly, face: FaceShape = .init(), colors: [Part: SIMD3<Double>] = [:]) {
         let usual: (Double, Double, Double, Double)
         switch build {
         case .hero: usual = (1.5, 0.215, 0.455, 1)
@@ -52,11 +57,18 @@ public struct CharacterBody: Sendable, Equatable {
         self.legs = legs ?? usual.2
         self.width = width ?? usual.3
         self.detail = detail
+        self.face = face
         var all = Self.ordinaryColors
         if detail != .lowPoly { all[.eyes] = [0.10, 0.045, 0.02] }
+        let isAnime = face.style == .anime && detail != .lowPoly
+        if isAnime { all.merge([.skin: [0.93, 0.70, 0.57], .eyes: [0.10, 0.27, 0.68], .eyeWhites: [0.90, 0.88, 0.88], .pupils: [0.012, 0.022, 0.09], .hair: [0.80, 0.52, 0.20], .mouth: [0.20, 0.035, 0.035]]) { $1 } }
         all.merge(colors) { $1 }
         // Lips, brows and belt go with the skin, the hair and the shoes, unless they have a color of their own.
-        all[.lips] = colors[.lips] ?? all[.skin]! * [0.82, 0.60, 0.68]
+        all[.lips] = colors[.lips] ?? all[.skin]! * (isAnime ? [0.52, 0.22, 0.22] : [0.82, 0.60, 0.68])
+        all[.irisRims] = colors[.irisRims] ?? all[.eyes]! * 0.22
+        all[.lines] = colors[.lines] ?? all[.skin]! * [0.50, 0.26, 0.26]
+        all[.lashes] = colors[.lashes] ?? [0.030, 0.014, 0.016]
+        all[.glints] = colors[.glints] ?? .one
         all[.brows] = colors[.brows] ?? all[.hair]! * ColorLink.brows
         browsFollowHair = colors[.brows] == nil
         all[.belt] = colors[.belt] ?? all[.shoes]! * 0.55
@@ -72,6 +84,7 @@ public struct CharacterBody: Sendable, Equatable {
         guard (0.25...0.60).contains(legs) else { return "The legs take 0.25 to 0.60 of the height." }
         guard head + legs <= 0.78 else { return "Head and legs together take more than 0.78 of the height, which leaves no room for a chest." }
         guard (0.6...1.8).contains(width) else { return "The width goes from 0.6 to 1.8." }
+        if let problem = face.problem { return problem }
         guard colors.values.allSatisfy({ $0.isFinite && $0.min() >= 0 && $0.max() <= 1 }) else { return "Color values go from 0 to 1." }
         return nil
     }
@@ -234,7 +247,7 @@ public struct CharacterBody: Sendable, Equatable {
             face([sole[5], sole[2], sole[3], sole[4]], .shoes)
 
             // An eye, set into the face.
-            let ey = chin + hh * 0.40, eyeX = hw * 0.40, r = hh * 0.052, ez = hw * 0.985
+            let ey = chin + hh * FaceExpressions.simpleEye.y, eyeX = hw * 0.40, r = hh * 0.052, ez = hw * 0.985
             func oval(_ z: Double, _ size: Double) -> [Int] {
                 (0..<6).map { k in let t = Double(k) * .pi / 3 + .pi / 6; return add([sign * eyeX + r * size * cos(t), ey + r * 1.5 * size * sin(t), z - abs(r * size * cos(t)) * 0.12], only) }
             }
@@ -259,7 +272,7 @@ public struct CharacterBody: Sendable, Equatable {
         func onFace(_ x: Double, _ y: Double, _ off: Double) -> Int { add([x * hh, chin + y * hh, (front(x, y) + off) * hh], only) }
         let browStart = points.count
         for sign in [1.0, -1.0] {
-            let ends = [(0.088, 0.500, 0.011), (0.222, 0.505, 0.007)].map { x, y, half in
+            let ends = [(0.088, FaceExpressions.simpleBrow.inner, 0.011), (0.222, FaceExpressions.simpleBrow.outer, 0.007)].map { x, y, half in
                 [(-half, -0.02), (half, -0.02), (half, 0.012), (-half, 0.012)].map { onFace(sign * x, y + $0.0, $0.1) }
             }
             wall(ends[0], ends[1]) { _ in .brows }
@@ -291,7 +304,7 @@ public struct CharacterBody: Sendable, Equatable {
             weights[vertex.id] = VertexSkinInfluence(jointIndices: bones, weights: share)
         }
         return Made(mesh: mesh, skeleton: rig, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: weights), slots: slots,
-                    expressions: FaceExpression.allCases.map { ($0, Self.byVertex(form.shifts($0, points, region), mesh)) })
+                    expressions: FaceExpression.basic.map { ($0, Self.byVertex(form.shifts($0, points, region), mesh)) })
     }
 
     static func byVertex(_ shifts: [Int: SIMD3<Double>], _ mesh: MeshHandle) -> [UInt64: SIMD3<Double>] {

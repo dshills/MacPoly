@@ -34,6 +34,10 @@ public struct HairStyle: Sendable, Hashable, Codable {
     /// How many locks: 1 is as drawn.
     public var density: Double
     public var seed: UInt64
+    /// Hair drawn in layers of locks and braids along guides. Without them the cut and its settings decide.
+    public var layers: [HairLayer]?
+    /// The drawn style that the layers started from.
+    public var drawn: LayeredCut?
 
     public init(_ cut: Cut = .short, finish: Finish = .locks, length: Double = 1, volume: Double = 1, part: Double? = nil, curl: Double? = nil, mess: Double? = nil,
                 color: SIMD3<Double> = [0.13, 0.055, 0.03], density: Double = 1, seed: UInt64 = 1) {
@@ -57,6 +61,10 @@ public struct HairStyle: Sendable, Hashable, Codable {
         guard (0...1).contains(curl), (0...1).contains(mess) else { return "Curl and mess go from 0 to 1." }
         guard (0.3...4).contains(density) else { return "The density goes from 0.3 to 4, where 1 is usual." }
         guard color.isFinite, color.min() >= 0, color.max() <= 1 else { return "Color values go from 0 to 1." }
+        if let layers {
+            guard finish == .locks else { return "Drawn hair is made of locks. Choose another style for cards or strands." }
+            return Self.problem(of: layers)
+        }
         return nil
     }
 }
@@ -68,6 +76,7 @@ public struct HairHead: Sendable {
     private let radii: [Double]
     /// How low hair starts around the head, in degrees. Where hair is painted on the forehead, it starts at the edge of the paint.
     private let line: [Double]
+    private let paintLine: [Double]
     /// How far down a fringe goes: just above the brows when they are raised, or above the eyes of a head without brows.
     let brow: Double
     private static let turns = 48, tilts = 25
@@ -131,6 +140,7 @@ public struct HairHead: Sendable {
 
         let space = place
         var edge = (0..<Self.turns).map { HairGrowth.hairline(Double($0) / Double(Self.turns) * 2 * .pi) }
+        var under = edge
         for i in 0..<Self.turns where !marked.isEmpty {
             let turn = Double(i) / Double(Self.turns) * 2 * .pi, off = abs(atan2(sin(turn), cos(turn))) * 180 / .pi
             func isMarked(_ tilt: Double) -> Bool {
@@ -141,11 +151,19 @@ public struct HairHead: Sendable {
             // Down to the edge of the paint, but never over the eyes, and not below the jaw or the nape.
             let lowest = off < 62 ? -8.0 : off < 115 ? -40 : -58
             while edge[i] > lowest, isMarked(edge[i] - 1) { edge[i] -= 1 }
+            under[i] = edge[i]
+            while under[i] > -72, isMarked(under[i] - 1) { under[i] -= 1 }
         }
         line = edge
+        paintLine = under
     }
 
-    func hairline(_ turn: Double) -> Double {
+    func hairline(_ turn: Double) -> Double { Self.along(line, turn) }
+
+    /// Where the painted hair of the head ends, which can be lower than hair grows.
+    func paint(_ turn: Double) -> Double { Self.along(paintLine, turn) }
+
+    private static func along(_ line: [Double], _ turn: Double) -> Double {
         let at = turn / (2 * .pi), a = (at - at.rounded(.down)) * Double(Self.turns), i = Int(a) % Self.turns
         return line[i] + (line[(i + 1) % Self.turns] - line[i]) * (a - a.rounded(.down))
     }

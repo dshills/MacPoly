@@ -78,6 +78,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case outfits = "outfits.v1"
     case colorLinks = "color-links.v1"
     case groomShape = "groom-shape.v1"
+    case hairLayers = "hair-layers.v1"
 
     public var minimumReader: String {
         switch self {
@@ -87,7 +88,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
-        case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision: return "1.17.0"
+        case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision, .hairLayers: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
@@ -121,6 +122,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .hairStyles: return "Keep hairstyles adjustable."
         case .outfits: return "Keep clothes adjustable."
         case .groomShape: return "Curl, fray and braid groomed hair."
+        case .hairLayers: return "Keep hair drawn in layers of locks and braids, and its tones."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
         case .animeLook: return "Draw materials with clean tones and ink lines."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
@@ -230,6 +232,8 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if try snapshot.validateGameAssets() { features.append(.gameAssets) }
         if snapshot.objects.values.contains(where: { $0.gameAsset?.hasFittedHulls == true }) { features.append(.hollowCollision) }
         if snapshot.objects.values.contains(where: { $0.hair != nil }) { features.append(.hairStyles) }
+        // A tone lighter than its source came with drawn hair, and can outlast it.
+        if snapshot.objects.values.contains(where: { $0.hair?.layers != nil || $0.hair?.drawn != nil }) || snapshot.materials.values.contains(where: { ($0.colorLink?.shade ?? 0) > 1 }) { features.append(.hairLayers) }
         if snapshot.objects.values.contains(where: { $0.garment != nil }) { features.append(.outfits) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         if snapshot.objects.values.contains(where: { $0.surfaceWear?.recipe.weathers == true }) { features.append(.surfaceAging) }
