@@ -19,7 +19,7 @@ The pose holds in the still figure and in every animation that moves these finge
 ## Hold something
 
 1. Put the object in the hand. Agents use `object_attach_to_bone` with `place` `hand`.
-2. Choose the object under **Close Around** and click **Close**. The object settles into the palm of the hand that carries it. A second hand moves to it with its arm. Switch off **Bring the Palm to It** to move only the fingers.
+2. Choose the object under **Close Around** and click **Close**. The object slides into the palm of the hand that carries it and keeps its direction: the hand turns to it, in the still pose and in every animation. If it lies far across the hand, more than 50 degrees, the object turns instead, and MacPoly says by how much. A second hand moves to it with its arm. Switch off **Bring the Palm to It** to move only the fingers.
 
 Each finger bends until it touches the surface, and the thumb closes over it. Fingers stay on the object while it moves. For something held in both hands, choose **Both**. Gloves count as part of the finger.
 
