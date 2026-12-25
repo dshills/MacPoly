@@ -1059,7 +1059,7 @@ class Tools:
         self_collision: Keep the surface from passing through itself.
         shape: Collision shape. automatic uses a hull for moving bodies and the exact surface for obstacles. mesh is for obstacles only. gameAsset uses the collision shapes of the object's Game Asset settings.
         shear: Resistance to skewing, 0 to 1.
-        starts_asleep: Stay still until something touches it.
+        starts_asleep: Stay still until something touches it or a force is strong enough to move it.
         stretch: Resistance to stretching, 0 to 1.
         thickness: Gap in meters kept between the surface and anything it touches.
         velocity: Starting speed in world space, meters per second.
@@ -1182,7 +1182,7 @@ class Tools:
         action: Operation
         focus: World position that gets the smallest pieces. By default they are all about the same size.
         focus_strength: 0 is even, 1 puts most pieces at the focus. Default 0.7.
-        hold: Pieces stay together until something hits them. Default true.
+        hold: Pieces stay together until something hits them or a strong force breaks them apart. Default true.
         inside_material: Material name or UUID for the broken faces. By default a new one.
         mass: Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics. A heavier object does not break sooner, because its bonds grow along.
         object: Name or UUID. For run the mesh to break. For strength, mass, restore and select one of the pieces, or the hidden original.

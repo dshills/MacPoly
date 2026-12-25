@@ -79,7 +79,7 @@ private struct ShatterForm: View {
                     .controlSize(.small).help("Breaks along other lines").accessibilityIdentifier("macpoly.shatter.shuffle")
             }
             PhysicsToggle(title: "Hold Together Until Hit", value: settings.holds,
-                          help: "On, the pieces stay together until something hits them, or until they land. Off, they fall apart at once.",
+                          help: "On, the pieces stay together until something hits them, a strong force pushes them, or they land. Off, they fall apart at once.",
                           identifier: "macpoly.shatter.holds") { editor.effects.shatter.holds = $0 }
             PhysicsRow(quantity: .mass, value: Shatter.mass(of: object, in: editor.snapshot, settings: settings), placeholder: "From Size", identifier: "macpoly.shatter.mass") {
                 editor.effects.weigh($0, on: object.id)
@@ -162,7 +162,7 @@ private struct ShatteredPiece: View {
 
     var body: some View {
         let count = group.pieces.count, original = group.original.flatMap { editor.snapshot.objects[$0] }
-        StudioHint("One of \(count) pieces\(original.map { " of \($0.name)" } ?? ""). They hold together until something hits them hard enough.")
+        StudioHint("One of \(count) pieces\(original.map { " of \($0.name)" } ?? ""). They hold together until something hits or pushes them hard enough.")
         ShatterStrength(strength: group.strength) { value in
             if value != group.strength { editor.commit(.setShatterStrength(group: group.id, strength: value)) }
         }

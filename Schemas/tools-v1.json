@@ -5338,7 +5338,7 @@
             "type" : "number"
           },
           "startsAsleep" : {
-            "description" : "Stay still until something touches it.",
+            "description" : "Stay still until something touches it or a force is strong enough to move it.",
             "type" : "boolean"
           },
           "stretch" : {
@@ -5948,7 +5948,7 @@
             "type" : "number"
           },
           "hold" : {
-            "description" : "Pieces stay together until something hits them. Default true.",
+            "description" : "Pieces stay together until something hits them or a strong force breaks them apart. Default true.",
             "type" : "boolean"
           },
           "insideMaterial" : {

@@ -2101,7 +2101,7 @@ type ObjectPhysicsTool struct {
 	Shape *string `json:"shape,omitempty"`
 	// Resistance to skewing, 0 to 1.
 	Shear *float64 `json:"shear,omitempty"`
-	// Stay still until something touches it.
+	// Stay still until something touches it or a force is strong enough to move it.
 	StartsAsleep *bool `json:"startsAsleep,omitempty"`
 	// Resistance to stretching, 0 to 1.
 	Stretch *float64 `json:"stretch,omitempty"`
@@ -2329,7 +2329,7 @@ type ObjectShatterTool struct {
 	Focus *Vector `json:"focus,omitempty"`
 	// 0 is even, 1 puts most pieces at the focus. Default 0.7.
 	FocusStrength *float64 `json:"focusStrength,omitempty"`
-	// Pieces stay together until something hits them. Default true.
+	// Pieces stay together until something hits them or a strong force breaks them apart. Default true.
 	Hold *bool `json:"hold,omitempty"`
 	// Material name or UUID for the broken faces. By default a new one.
 	InsideMaterial *string `json:"insideMaterial,omitempty"`

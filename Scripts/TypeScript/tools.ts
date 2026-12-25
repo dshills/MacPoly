@@ -1464,7 +1464,7 @@ export interface ObjectPhysicsTool {
   readonly shape?: "automatic" | "box" | "sphere" | "capsule" | "cylinder" | "hull" | "mesh" | "gameAsset";
   /** Resistance to skewing, 0 to 1. */
   readonly shear?: number;
-  /** Stay still until something touches it. */
+  /** Stay still until something touches it or a force is strong enough to move it. */
   readonly startsAsleep?: boolean;
   /** Resistance to stretching, 0 to 1. */
   readonly stretch?: number;
@@ -1656,7 +1656,7 @@ export interface ObjectShatterTool {
   readonly focus?: Vector;
   /** 0 is even, 1 puts most pieces at the focus. Default 0.7. */
   readonly focusStrength?: number;
-  /** Pieces stay together until something hits them. Default true. */
+  /** Pieces stay together until something hits them or a strong force breaks them apart. Default true. */
   readonly hold?: boolean;
   /** Material name or UUID for the broken faces. By default a new one. */
   readonly insideMaterial?: string;
