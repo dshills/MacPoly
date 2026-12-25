@@ -256,13 +256,16 @@ public struct HairSwing: Sendable, Hashable, Codable {
 
         // Cloth gives way to a leg that comes toward it. What a leg already asks for at rest does not count.
         let stations = legs.map { leg -> [(place: SIMD3<Double>, radius: Double)] in let back = (rest[leg.bone] ?? base).inverse; return leg.stations.map { (back.transformPoint($0.place), $0.radius) } }
-        func asked(_ places: [[SIMD3<Double>]], from top: SIMD3<Double>, _ form: SIMD3<Double>, _ out: SIMD3<Double>, _ still: [[Double]]?) -> [[Double]] {
-            let side = simd_cross(form, out), wide = unit[0] * 0.24
+        func asked(_ places: [[SIMD3<Double>]], from top: SIMD3<Double>, _ form: SIMD3<Double>, _ out: SIMD3<Double>, _ still: [[Double]]?, isLower: Bool = false) -> [[Double]] {
+            let side = simd_cross(form, out), wide = size * 0.24
             return zip(legs.indices, places).map { k, places in
                 // It lies on the leg and never rises steeper. A leg that points past this piece of cloth lets it hang.
                 let along = simd_normalize((places.last ?? .zero) - (places.first ?? .zero) + form * 1e-9), aim = SIMD2(simd_dot(along, out), simd_dot(along, form)), most = atan2(aim.x, aim.y) + 0.1, share = min(1, simd_length(aim) * 1.25)
                 return places.enumerated().map { j, place in
-                    let way = place - top, x = simd_dot(way, out), y = simd_dot(way, form), z = abs(simd_dot(way, side)), r = stations[k][j].radius, far = hypot(x, y)
+                    let way = place - top
+                    // What a lower piece has left behind does not carry it.
+                    if isLower, simd_dot(way, along) <= 0 { return 0 }
+                    let x = simd_dot(way, out), y = simd_dot(way, form), z = abs(simd_dot(way, side)), r = stations[k][j].radius, far = hypot(x, y)
                     // The next pieces of cloth help to carry it, less and less to the sides.
                     let near = max(0, 1 - max(0, z - r - wide * 0.3) / (r + wide)), ease = near * near * (3 - 2 * near)
                     guard ease > 0, far > 1e-9 else { return 0 }
@@ -271,13 +274,15 @@ public struct HairSwing: Sendable, Hashable, Codable {
                 }
             }
         }
-        var still: [[Double]] = []
+        var still: [[[Double]]] = []
         if let lean = chain.lean, !legs.isEmpty {
-            let form = simd_normalize(chain.points[1] - chain.points[0]), out = simd_normalize(lean.out - form * simd_dot(lean.out, form))
-            still = asked(legs.map { $0.stations.map(\.place) }, from: chain.points[0], form, out, nil)
+            still = (0..<count).map { i in
+                let form = simd_normalize(chain.points[i + 1] - chain.points[i]), out = simd_normalize(lean.out - form * simd_dot(lean.out, form))
+                return asked(legs.map { $0.stations.map(\.place) }, from: chain.points[i], form, out, nil, isLower: i > 0)
+            }
         }
 
-        struct Pose { var goal: [SIMD3<Double>], turn: simd_quatd, ends: [(SIMD3<Double>, SIMD3<Double>)], push = 0.0 }
+        struct Pose { var goal: [SIMD3<Double>], turn: simd_quatd, ends: [(SIMD3<Double>, SIMD3<Double>)], legs = [[SIMD3<Double>]]() }
         func pose(_ frame: Int, _ t: Double, travel: SIMD3<Double>) -> Pose {
             func world(_ id: JointID) -> simd_double4x4 {
                 let a = frames[frame][id] ?? frames[frame][head] ?? base
@@ -287,10 +292,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
             let top = world(head)
             var pose = Pose(goal: own.map(top.transformPoint), turn: (Self.turning(top) * Self.turning(base).inverse).normalized,
                         ends: zip(obstacles, shapes).map { thing, ends in let m = world(thing.bone); return (m.transformPoint(ends.0), m.transformPoint(ends.1)) })
-            if let lean = chain.lean, !legs.isEmpty {
-                let form = simd_normalize(pose.goal[1] - pose.goal[0]), far = pose.turn.act(lean.out), out = simd_normalize(far - form * simd_dot(far, form))
-                pose.push = asked(zip(legs, stations).map { leg, own in let m = world(leg.bone); return own.map { m.transformPoint($0.place) } }, from: pose.goal[0], form, out, still).joined().max() ?? 0
-            }
+            if chain.lean != nil { pose.legs = zip(legs, stations).map { leg, own in let m = world(leg.bone); return own.map { m.transformPoint($0.place) } } }
             return pose
         }
         /// Keeps the length of each bone and stays out of the body.
@@ -312,7 +314,8 @@ public struct HairSwing: Sendable, Hashable, Codable {
                     // Cloth around a body leans in its own measure: away, to the sides, and a little toward the body.
                     let far = now.turn.act(lean.out), out = simd_normalize(far - form * simd_dot(far, form)), side = simd_cross(form, out), way = (p[i + 1] - p[i]) / unit[i]
                     let aside = SIMD2(atan2(simd_dot(way, out), simd_dot(way, form)), asin(max(-1, min(1, simd_dot(way, side)))))
-                    let held = SIMD2(max(now.push > 0 ? now.push : -lean.toward, min(max(lean.away, now.push), aside.x)), max(-lean.away, min(lean.away, aside.y)))
+                    let push = now.legs.isEmpty ? 0 : asked(now.legs, from: p[i], form, out, still[i], isLower: i > 0).joined().max() ?? 0
+                    let held = SIMD2(max(push > 0 ? push : -lean.toward, min(max(lean.away, push), aside.x)), max(-lean.away, min(lean.away, aside.y)))
                     if held != aside { p[i + 1] = p[i] + ((form * cos(held.x) + out * sin(held.x)) * cos(held.y) + side * sin(held.y)) * unit[i] }
                 }
                 for _ in 0..<12 {

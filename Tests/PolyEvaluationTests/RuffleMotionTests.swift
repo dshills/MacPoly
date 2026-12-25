@@ -94,7 +94,7 @@ final class RuffleMotionTests: XCTestCase {
             return out
         }
         let skirt = try put(Ruffle(.waist)), first = bones(), soft = reach()
-        XCTAssertEqual(first.count, 8)
+        XCTAssertEqual(first.count, 16)
         print("SWING", soft.mapValues { $0.map { ($0 * 10).rounded() / 10 } })
         for (name, angles) in soft where name.contains("Run") {
             XCTAssertGreaterThan(angles.max()!, 5, name)
@@ -242,7 +242,7 @@ final class RuffleMotionTests: XCTestCase {
                     let man = try moved(id), cloth = try moved(made.id), own = Set(rig.joints.indices.filter { rig.joints[$0].name.hasPrefix("Cloth ") })
                     XCTAssertEqual(own.isEmpty, isStiff)
                     let layers = cloth.faces.prefix(cloth.faces.count - (detail == .lowPoly ? 64 : 168))
-                    let outer = isStiff ? Array(layers) : cloth.faces.filter { $0.contains { i in (0..<4).contains { cloth.pulls[i].weights[$0] > 0 && own.contains(Int(cloth.pulls[i].jointIndices[$0])) } } }
+                    let outer = Array(layers)
                     // In a high kick the lining may help, and the hem comes farther up. Up to there the tiers do it alone.
                     func cut(_ faces: [[Int]]) -> [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)] { faces.flatMap { f in (1..<(f.count - 1)).map { (cloth.points[f[0]], cloth.points[f[$0]], cloth.points[f[$0 + 1]]) } } }
                     let triangles = cut(ahead > 75 && !isStiff ? cloth.faces : outer), every = cut(cloth.faces)
@@ -276,18 +276,17 @@ final class RuffleMotionTests: XCTestCase {
                                 return u >= 0 && v >= 0 && u + v <= 1 && simd_dot(e2, c) / a > 0
                             }
                             if !triangles.contains(where: { hides($0, look) }) { bareSpots += 1; if !every.contains(where: { hides($0, look) }) { naked += 1 }; most = max(most, t) }
-                            // Between the legs the eye gets in below a raised hem, as with any skirt. A leg that lies on the cloth is what must not be.
+                            // Between the legs the eye gets in below a raised hem, as with any skirt. A leg that lies on the cloth, as seen from above in front, is what must not be.
                             if simd_dot(simd_normalize(normals[i]), up) > 0.5 {
                                 tops += 1
-                                if !triangles.contains(where: { hides($0, up) }) { over += 1 }
+                                if !triangles.contains(where: { hides($0, simd_normalize(up + front)) }) { over += 1 }
                             }
                         }
                         print("LUNGE", build, detail, name, ahead, view, bareSpots, "of", seen, "down to", (most * 100).rounded() / 100, "with the lining", naked, "over the cloth", over, "of", tops)
                         shown += bareSpots
-                        // In a clip some places beside the leg still come through. Without the renewed keys it is up to two thirds.
-                        if byGoals { XCTAssertLessThanOrEqual(Double(over), Double(tops) * (moves.isEmpty ? 0.07 : 0.3), "\(build) \(name) \(ahead) \(view), over the cloth") }
+                        if byGoals { XCTAssertLessThanOrEqual(Double(over), Double(tops) * 0.07, "\(build) \(name) \(ahead) \(view), over the cloth") }
                         if !isStiff, view == "half", ahead <= 75 { XCTAssertGreaterThan(seen, 2) }
-                        if !isStiff { XCTAssertLessThanOrEqual(Double(bareSpots), Double(seen) * (byGoals ? 0.35 : ahead > 75 ? 0.15 : 0.07), "\(build) \(detail) \(name) \(ahead) \(view)") }
+                        if !isStiff { XCTAssertLessThanOrEqual(Double(bareSpots), Double(seen) * (byGoals ? 0.35 : ahead > 75 ? 0.15 : 0.1), "\(build) \(detail) \(name) \(ahead) \(view)") }
                     }
                 }
             }

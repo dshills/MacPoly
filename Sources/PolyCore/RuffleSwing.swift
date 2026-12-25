@@ -20,7 +20,8 @@ extension Ruffle {
             return (a - a.rounded(.down)) * count
         }
         let turns = points.map(turn), heights = points.map { simd_dot($0, up) }
-        var bones = [Int: JointNode]()
+        /// A long part has an upper and a lower bone, so that it lies on a thigh and falls past it. `ends` tells how high both begin and where the lower one ends.
+        var bones = [Int: [JointNode]](), ends = [Int: (top: Double, middle: Double, low: Double)]()
         let base = rig.restWorldMatrices()[rig.joints[hips].id] ?? matrix_identity_double4x4
         for k in 0..<directions {
             let mine = points.indices.filter { let away = abs(turns[$0] - Double(k)); return min(away, count - away) <= 0.5 }.sorted { heights[$0] > heights[$1] }
@@ -29,25 +30,46 @@ extension Ruffle {
             func mean(_ list: ArraySlice<Int>) -> SIMD3<Double> { list.reduce(.zero) { $0 + points[$1] } / Double(list.count) }
             let top = world.transformPoint(mean(mine.prefix(part))), end = world.transformPoint(mean(mine.suffix(part)))
             guard simd_distance(top, end) > body.height * 0.03 else { continue }
-            bones[k] = HairSwing.bone(names[k], id: known[names[k]] ?? JointID(), from: top, to: end, under: rig.joints[hips].id, base)
+            let isLong = simd_distance(top, end) > body.height * 0.2, bend = isLong ? (top + end) / 2 : end
+            let upper = HairSwing.bone(names[k], id: known[names[k]] ?? JointID(), from: top, to: bend, under: rig.joints[hips].id, base)
+            bones[k] = [upper]
+            if isLong {
+                let name = names[k] + " Low"
+                bones[k]!.append(HairSwing.bone(name, id: known[name] ?? JointID(), from: bend, to: end, under: upper.id, base * upper.restLocalTransform.matrix))
+            }
+            let into = world.inverse
+            ends[k] = (simd_dot(into.transformPoint(top), up), simd_dot(into.transformPoint(bend), up), simd_dot(into.transformPoint(end), up))
         }
-        let order = bones.keys.sorted(), places = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, rig.joints.count + $0) })
+        let order = bones.keys.sorted()
+        var places = [Int: Int](), count0 = rig.joints.count
+        for k in order { places[k] = count0; count0 += bones[k]!.count }
+        /// The seam stays with the hips. From there on the upper bone takes over, and around the bend the lower one.
+        func hung(_ k: Int, _ share: Double, at height: Double) -> [(Int, Double)] {
+            guard let at = places[k], let end = ends[k] else { return [] }
+            func ease(_ t: Double) -> Double { let t = max(0, min(1, t)); return t * t * (3 - 2 * t) }
+            let long = max(1e-9, end.top - end.low), held = 1 - ease((end.top - height) / (long * 0.12)), free = share * (1 - held)
+            guard bones[k]!.count > 1 else { return [(hips, share * held), (at, free)] }
+            let low = ease((end.middle - height) / (long * 0.36) + 0.5)
+            return [(hips, share * held), (at, free * (1 - low)), (at + 1, free * low)]
+        }
         guard !places.isEmpty else { return [] }
         for i in points.indices {
             var free = 0.0, parts = [(Int, Double)]()
             for k in 0..<4 where pulls[i].weights[k] > 0 { if Int(pulls[i].jointIndices[k]) == hips { free += Double(pulls[i].weights[k]) } else { parts.append((Int(pulls[i].jointIndices[k]), Double(pulls[i].weights[k]))) } }
             let k = Int(turns[i]) % directions, t = turns[i] - turns[i].rounded(.down), ease = t * t * (3 - 2 * t)
-            switch (places[k], places[(k + 1) % directions]) {
-            case (let a?, let b?): parts += [(a, free * (1 - ease)), (b, free * ease)]
-            case (let a?, nil), (nil, let a?): parts.append((a, free))
+            let next = (k + 1) % directions
+            switch (places[k], places[next]) {
+            case (.some, .some): parts += hung(k, free * (1 - ease), at: heights[i]) + hung(next, free * ease, at: heights[i])
+            case (.some, nil): parts += hung(k, free, at: heights[i])
+            case (nil, .some): parts += hung(next, free, at: heights[i])
             default:
                 // A gap wider than two directions belongs to the nearest bone.
                 let near = places.min { a, b in func far(_ j: Int) -> Double { let d = abs(turns[i] - Double(j)); return min(d, count - d) }; return (far(a.key), a.key) < (far(b.key), b.key) }
-                parts.append((near?.value ?? hips, free))
+                parts += near.map { hung($0.key, free, at: heights[i]) } ?? [(hips, free)]
             }
             pulls[i] = influence(parts)
         }
-        return order.compactMap { bones[$0] }
+        return order.flatMap { bones[$0]! }
     }
 
     /// The pulls of cloth that lies over other cloth: those of the places right below, so that both move as one. Nil when there is nothing below.
@@ -101,11 +123,12 @@ public extension DocumentSnapshot {
         return moving.compactMap { ruffle, swing in
             let own = ruffleBones(of: ruffle, on: rig).subtracting(taken)
             taken.formUnion(own)
-            let chains = rig.joints.filter { own.contains($0.id) }.compactMap { bone -> HairSwing.Chain? in
+            let chains = rig.joints.filter { own.contains($0.id) && $0.parentJointID.map(own.contains) != true }.compactMap { bone -> HairSwing.Chain? in
                 guard let world = worlds[bone.id], let parent = bone.parentJointID, worlds[parent] != nil else { return nil }
-                let start = world.transformPoint(.zero), end = world.transformPoint([0, bone.boneLength, 0]), away = (start + end) / 2 - middle, flat = away - body.up * simd_dot(away, body.up)
-                guard simd_length(flat) > 1e-9, simd_distance(start, end) > 1e-9 else { return nil }
-                var chain = HairSwing.Chain(bones: [bone], points: [start, end], marks: [0, 1], layer: HairLayer.ID(), guide: 0, isFlipped: false)
+                let low = rig.joints.first { own.contains($0.id) && $0.parentJointID == bone.id }, start = world.transformPoint(.zero), bend = world.transformPoint([0, bone.boneLength, 0])
+                let end = low.flatMap { low in worlds[low.id]?.transformPoint([0, low.boneLength, 0]) } ?? bend, away = (start + end) / 2 - middle, flat = away - body.up * simd_dot(away, body.up)
+                guard simd_length(flat) > 1e-9, simd_distance(start, bend) > 1e-9, simd_distance(start, end) > 1e-9 else { return nil }
+                var chain = HairSwing.Chain(bones: [bone] + (low.map { [$0] } ?? []), points: low == nil ? [start, end] : [start, bend, end], marks: low == nil ? [0, 1] : [0, 0.5, 1], layer: HairLayer.ID(), guide: 0, isFlipped: false)
                 chain.lean = Ruffle.lean(simd_normalize(flat), forward: body.forward)
                 return chain
             }
@@ -120,7 +143,7 @@ public extension DocumentSnapshot {
             guard let a = worlds[leg.thigh]?.transformPoint(.zero), let b = worlds[leg.shin]?.transformPoint(.zero), let number = rig.joints.firstIndex(where: { $0.id == leg.thigh }) else { return nil }
             return (leg.thigh, number, a, b)
         }
-        let marks = [0.3, 0.5, 0.7, 0.88]
+        let marks = [0.3, 0.5, 0.7, 0.88, 1]
         var far = legs.map { _ in marks.map { _ in [Double]() } }
         for id in [wearer] + garments(on: wearer) {
             guard let object = objects[id], object.viewportVisible, let data = object.kind.meshData, let skin = data.skinBinding, let mesh = meshes[data.meshID] else { continue }
@@ -135,7 +158,7 @@ public extension DocumentSnapshot {
             let long = simd_distance(leg.a, leg.b)
             return .init(bone: leg.bone, stations: zip(marks, far).map { mark, all in
                 let sorted = all.sorted(), radius = sorted.isEmpty ? long * 0.19 : sorted[Int(Double(sorted.count - 1) * 0.9)]
-                return .init(place: leg.a + (leg.b - leg.a) * mark, radius: min(radius, long * 0.4) + long * 0.03)
+                return .init(place: leg.a + (leg.b - leg.a) * mark, radius: min(radius, long * 0.4) * (mark == 1 ? 0.9 : 1) + long * 0.03)
             })
         }
     }
