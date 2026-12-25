@@ -868,6 +868,38 @@ def fire_logs():
     return m
 
 
+FLAME_W, FLAME_H, FLAME_TOP = .98, 1.30, 3.0
+
+
+def flame(x, y):
+    """Heat of the fire as the water shows it, 0 to 1. x runs from -1 to 1 and y from the logs up to 1."""
+    x += (.010 + .035 * y) * sin(y * 46 + 3 * noise(x * 2, y * 5, 0, 3)) + .20 * y * noise(y * 3.1, 1, 0, 8)      # ripples
+    lick = fbm(x * 2.6, y * 2.3, 0, 4, 12, .55)
+    reach = .80 * (1 - y) ** .62 * smoothstep(-.10, .10, y) + .10 * lick
+    body = smoothstep(0, .34, reach - abs(x)) * smoothstep(1.0, .55, y + .25 * abs(x) - .35 * lick)
+    tongues = ridged(x * 2.3 + .6 * lick, y * 1.5, 0, 4, 21, .55)
+    return clamp(body * (.42 + .95 * tongues - .38 * y))
+
+
+def flame_picture(path):
+    def pixel(i, j):
+        h = flame(2 * (i + .5) / 192 - 1, 1 - (j + .5) / 256)
+        return mul((1.0, .04 + .44 * h ** 1.4, .005 + .11 * h ** 2.8), h ** 1.15)
+    picture(path, 192, 256, pixel, 90)
+
+
+def flame_sheets():
+    """Two crossed sheets, so the flame has a body from every side. Their edges are clear."""
+    m, cols, rows = Mesh(), 14, 18
+    for across in (0, 1):
+        m.grid([[((2 * i / cols - 1) * FLAME_W / 2 * (1 - across), FLAME_H * j / rows, (2 * i / cols - 1) * FLAME_W / 2 * across) for i in range(cols + 1)] for j in range(rows + 1)])
+    def uv(p, n, c, slot): return .5 + (p[0] + p[2]) / FLAME_W, 1 - p[1] / FLAME_H
+    def color(p, n):
+        x, y = 2 * (p[0] + p[2]) / FLAME_W, p[1] / FLAME_H
+        return 1, 1, 1, 0 if abs(x) > .99 or y > .99 else clamp(1.25 * flame(x, y) ** .8)
+    return m, uv, color
+
+
 def tripod():
     """Slots: 0 wood, 1 rope, 2 iron."""
     m = Mesh()
@@ -1176,7 +1208,7 @@ def pictures(s):
     parts = {"Milky Way": (cut_("# ---- Images", "def dome("), paint_sky), "Ridge": (cut_("MOON = ", "def ridge("), paint_ridge),
              "Far Light": (inspect.getsource(light_picture), light_picture), "Camp Ground": (land_, paint_earth), "Ground Bumps": (inspect.getsource(grit) + inspect.getsource(_bump_row), paint_bumps),
              "Canvas": (inspect.getsource(canvas_picture), lambda p: canvas_picture(p, False)), "Canvas Glow": (inspect.getsource(canvas_picture), lambda p: canvas_picture(p, True)),
-             "Plaid": (inspect.getsource(plaid_picture), plaid_picture)}
+             "Plaid": (inspect.getsource(plaid_picture), plaid_picture), "Flame": (inspect.getsource(flame) + inspect.getsource(flame_picture), flame_picture)}
     folder = Path(tempfile.gettempdir()) / "macpoly-starlitcamp"
     folder.mkdir(exist_ok=True)
     places = {}

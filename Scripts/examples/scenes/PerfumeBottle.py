@@ -54,8 +54,8 @@ def build(s):
             fade = min(1, i / 40, j / 40, (size - 1 - i) / 40, (size - 1 - j) / 40)
             # Light that bounces about inside the bottle and leaks out round its foot
             x, z = ox + (i + .5) / size * span, oz + (j + .5) / size * span
-            leak = .55 * exp(-((x - .15) / 1.15) ** 2 - ((z + .35) / .85) ** 2)
-            for c, tint in zip(light_map, (1, .62, .24)): row.append(srgb((c[j * size + i] + leak * tint) / top * fade))
+            leak = .20 * exp(-((x - .15) / 1.15) ** 2 - ((z + .35) / .85) ** 2)
+            for c, tint in zip(light_map, (1, .56, .17)): row.append(srgb((c[j * size + i] + leak * tint) / top * fade))
         rows.append(row)
     s.tool("image_add", name="Light Through Glass", path=png(temp / "Light Through Glass.png", size, size, rows))
     rows = []
@@ -128,8 +128,8 @@ def build(s):
     s.material("Polished Gold", (.95, .70, .43), .07, 1.0)
     s.material("Ornament Gold", (.98, .72, .42), .22, 1.0, emissive=[.30, .17, .065])
     s.material("Dip Tube", (.86, .84, .78), .15, transmission=.3, ior=1.45, clearcoat=.6, clearcoatRoughness=.05)
-    s.material("Wet Stone", (.135, .150, .152), .52, clearcoat=.7, clearcoatRoughness=.30, emissive=[1, 1, 1])
-    s.material("Dark Rock", (.075, .092, .088), .72)
+    s.material("Wet Stone", (.076, .086, .088), .56, clearcoat=.30, clearcoatRoughness=.34, emissive=[1, 1, 1])
+    s.material("Dark Rock", (.038, .048, .045), .76)
     s.material("Pond Bed", (.030, .060, .048), .9)
     s.material("Water", (.13, .30, .235, .68), .03, transmission=1.0, ior=1.33)
     s.material("Rose Petal", (1, 1, 1), .55)
@@ -204,7 +204,7 @@ def build(s):
     s.mesh("Wet Stone", ground, "Wet Stone")
     s.modifier("Wet Stone", "subdivide", levels=2, viewportLevels=2)
     s.modifier("Wet Stone", "displace", strength=.016, noiseScale=5.5, octaves=5, seed=8)
-    k = .30
+    k = .33
     look(s, "Wet Stone", emissive=[k * top * 1.0, k * top * .80, k * top * .52])
     picture(s, "Light Through Glass", "Wet Stone", "emissive")
     bed = Mesh()
@@ -308,8 +308,8 @@ def build(s):
            fxaaEnabled=True, vignetteIntensity=.25, toneMapper="aces")
     s.tool("configure_atmosphere", fogColor=[.050, .108, .080], fogDensity=.26, fogStartDistance=28, fogHeightFalloff=1.0, fogMaxOpacity=.80)
     s.tool("object_add_light", kind="directional", name="Sun", position=list(mul(SUN, -20)), target=[0, 0, 0], color=[1, .86, .66], intensity=5.5, castsShadows=True)
-    light(s, "Rose Fill", (4, 7, 11), (.5, .5, 0), (9, 6), (1, .66, .60), 4, False)
-    light(s, "Soft Key", (-7.5, 8.5, 9), (.4, .3, .3), (7, 5), (1, .95, .89), 19)
+    light(s, "Rose Fill", (4, 7, 11), (.5, .5, 0), (9, 6), (1, .66, .60), 2.5, False)
+    light(s, "Soft Key", (-7.5, 8.5, 9), (.4, .3, .3), (7, 5), (1, .95, .89), 11)
 
     eye, target = (1.2, 8.6, 27.0), (.45, 2.28, 0)
     s.tool("object_add_camera", name="Hero Camera", position=list(eye), target=list(target), focalLengthMM=85, setActive=True)
