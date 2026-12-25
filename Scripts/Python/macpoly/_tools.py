@@ -14,6 +14,60 @@ class Tools:
     def __init__(self, run: Any):
         self._run = run
 
+    def cad_link_load(self, *, path: str) -> Any:
+        """Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
+
+        path: Local .cadlink file from MacCad.
+        """
+        return self._run('cad_link_load', {"path": path})
+
+    def cad_link_refresh(self, *, path: str) -> Any:
+        """Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work.
+
+        path: Local .cadlink file from MacCad.
+        """
+        return self._run('cad_link_refresh', {"path": path})
+
+    def cad_link_status(self) -> Any:
+        """Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters.
+
+        """
+        return self._run('cad_link_status', {})
+
+    def cad_link_finish(self, *, id: str, color: Vector | None = None, metallic: float | None = None, opacity: float | None = None, roughness: float | None = None) -> Any:
+        """Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged.
+
+        id: MacCad part UUID from cad_link_status.
+        color: sRGB [red, green, blue], each from 0 to 1.
+        metallic: Metallic factor from 0 to 1.
+        opacity: Opacity from 0 to 1.
+        roughness: Roughness from 0 to 1.
+        """
+        return self._run('cad_link_finish', {"id": id, "color": color, "metallic": metallic, "opacity": opacity, "roughness": roughness})
+
+    def cad_link_studio(self, *, view: Literal["hero", "square", "profile"] | None = None) -> Any:
+        """Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values.
+
+        view: Composition. Defaults to hero.
+        """
+        return self._run('cad_link_studio', {"view": view})
+
+    def cad_link_sculpt(self, *, id: str, amount_mm: float | None = None, controls_mm: Sequence[float] | None = None) -> Any:
+        """Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped.
+
+        id: MacCad part UUID from cad_link_status.
+        amount_mm: Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape.
+        controls_mm: Lower left, lower right, upper left, upper right in mm, each within ±limitMM.
+        """
+        return self._run('cad_link_sculpt', {"id": id, "amountMM": amount_mm, "controlsMM": controls_mm})
+
+    def cad_link_return(self, *, path: str) -> Any:
+        """Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged.
+
+        path: New local file ending in .cadreturn. Existing files are protected.
+        """
+        return self._run('cad_link_return', {"path": path})
+
     def geo_nodes_create_forest(self, *, object: str, count: int | None = None, coverage: float | None = None, density: float | None = None, distance_min: float | None = None, growth: bool | None = None, seed: int | None = None) -> Any:
         """Attach a seeded tree prototype with editable density and coverage fields.
 
@@ -682,12 +736,13 @@ class Tools:
         """
         return self._run('detail_bake', {"again": again, "cut": cut, "distance": distance, "maps": maps, "matchNames": match_names, "name": name, "occlusionSamples": occlusion_samples, "pack": pack, "padding": padding, "pairs": pairs, "size": size, "trim": trim})
 
-    def light_bake(self, *, objects: Sequence[str], again: bool | None = None, bounces: int | None = None, name: str | None = None, padding: int | None = None, remove: bool | None = None, samples: int | None = None, size: int | None = None, smooth: bool | None = None) -> Any:
-        """Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
+    def light_bake(self, *, objects: Sequence[str], again: bool | None = None, bounces: int | None = None, into: Literal["image", "points"] | None = None, name: str | None = None, padding: int | None = None, remove: bool | None = None, samples: int | None = None, size: int | None = None, smooth: bool | None = None) -> Any:
+        """Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. With into points, the light goes into the points of the meshes instead, which needs neither an image nor a UV map and suits small props with enough points. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map, or the light in the vertex colors. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step.
 
         objects: 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them.
         again: Trace light that these objects already have again with the same settings, such as after a model or a lamp changed. All objects of that bake are renewed. Takes no other settings (default false).
         bounces: How often light passes on from surface to surface, 0 to 16 (default 3).
+        into: Where the light goes (default image). Points take only samples and bounces.
         name: Name of the image and the UV map (default Light).
         padding: Pixels kept free around each piece (default 4).
         remove: Take baked light away from the objects instead (default false).
@@ -695,7 +750,7 @@ class Tools:
         size: Width of the image, 64 to 2048 (default 512). Light is soft, so small images are enough.
         smooth: Even out noise without crossing edges (default true).
         """
-        return self._run('light_bake', {"objects": objects, "again": again, "bounces": bounces, "name": name, "padding": padding, "remove": remove, "samples": samples, "size": size, "smooth": smooth})
+        return self._run('light_bake', {"objects": objects, "again": again, "bounces": bounces, "into": into, "name": name, "padding": padding, "remove": remove, "samples": samples, "size": size, "smooth": smooth})
 
     def scene_reference_picture(self, *, action: Literal["list", "add", "update", "calibrate", "duplicate", "remove"], depth: Literal["behind", "inScene"] | None = None, distance: float | None = None, facing: Literal["front", "back", "left", "right", "top", "bottom"] | None = None, flip_horizontal: bool | None = None, flip_vertical: bool | None = None, from_: Sequence[float] | None = None, height: float | None = None, locked: bool | None = None, name: str | None = None, only_straight_on: bool | None = None, opacity: float | None = None, path: str | None = None, picture: str | None = None, position: Vector | None = None, rotation_euler: Vector | None = None, to: Sequence[float] | None = None, visible: bool | None = None, width: float | None = None) -> Any:
         """List, add, change, scale, duplicate or remove pictures to model against. They show only in the editor viewport and never in renders, exports, print checks or scene bounds. Lengths are in meters. A picture faces local +Z.
@@ -1544,7 +1599,7 @@ class Tools:
         """
         return self._run('game_asset_check', {"clips": clips, "engine": engine, "format": format, "objects": objects})
 
-    def game_asset_export(self, *, engine: Literal["gltf", "unreal", "unity", "godot"], objects: Sequence[str], all_or_nothing: bool | None = None, allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, at_origin: bool | None = None, blinking: bool | None = None, clips: Sequence[str] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, frame: int | None = None, join_colors: bool | None = None, output_directory: str | None = None, output_path: str | None = None, overwrite: bool | None = None) -> Any:
+    def game_asset_export(self, *, engine: Literal["gltf", "unreal", "unity", "godot"], objects: Sequence[str], all_or_nothing: bool | None = None, allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, at_origin: bool | None = None, blinking: bool | None = None, clips: Sequence[str] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, frame: int | None = None, join_colors: bool | None = None, output_directory: str | None = None, output_path: str | None = None, overwrite: bool | None = None, unlit: bool | None = None) -> Any:
         """Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
 
         engine: The engine that will read the file. gltf keeps to the open glTF extensions.
@@ -1560,8 +1615,19 @@ class Tools:
         output_directory: Folder for one file per object. Made when it is not there.
         output_path: One file for all objects, ending in the format's own extension.
         overwrite: Replace files that are already there. Default false.
+        unlit: Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false.
         """
-        return self._run('game_asset_export', {"engine": engine, "objects": objects, "allOrNothing": all_or_nothing, "allowLoss": allow_loss, "atOrigin": at_origin, "blinking": blinking, "clips": clips, "format": format, "frame": frame, "joinColors": join_colors, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite})
+        return self._run('game_asset_export', {"engine": engine, "objects": objects, "allOrNothing": all_or_nothing, "allowLoss": allow_loss, "atOrigin": at_origin, "blinking": blinking, "clips": clips, "format": format, "frame": frame, "joinColors": join_colors, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite, "unlit": unlit})
+
+    def game_asset_far_picture(self, *, objects: Sequence[str], below: float | None = None, cards: int | None = None, from_above: bool | None = None) -> Any:
+        """Draw props from several sides onto a few flat cards that replace them far away (impostors, billboards). Suits trees, rocks, houses and other props that stay still. The cards become the last detail level and go into every game engine export that has detail levels. Their images hold color, outline, roughness, metal, bumps and glow but no light, so the game lights them. Run it again after the prop changes, and the same cards are drawn anew with the settings they had. Parts that are separate objects are not drawn, so join them first. Replies with triangles and image sizes. One undo step.
+
+        objects: Mesh objects, each drawn on its own.
+        below: Share of the screen height below which the cards are shown, above 0 and below 1. Default 0.1, or less when the level before needs it. Larger values make larger images.
+        cards: Upright cards, 1 to 3, each seen from both sides. Default 2. Use 1 for something flat and 3 for something round.
+        from_above: Add a card for a camera that looks down. Default false.
+        """
+        return self._run('game_asset_far_picture', {"objects": objects, "below": below, "cards": cards, "fromAbove": from_above})
 
     def game_asset_hollow(self, *, objects: Sequence[str], keep_others: bool | None = None, limit: int | None = None) -> Any:
         """Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step.
@@ -2240,7 +2306,7 @@ class Tools:
         """
         return self._run('pose_evaluate', {"clip": clip, "frame": frame, "object": object})
 
-    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, spp: int | None = None, transparent: bool | None = None, width: int | None = None) -> Any:
+    def render_frame(self, *, aov_dir: str | None = None, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit", "pathTraced"] | None = None, spp: int | None = None, transparent: bool | None = None, view_light: Literal["gallery", "galleryNight", "goldenHour", "goldenHourNight", "showroom", "showroomNight"] | None = None, width: int | None = None) -> Any:
         """Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at.
 
         aov_dir: Folder for path tracer passes (albedo.png, normal.png, depth.png, beauty-linear.tiff).
@@ -2260,9 +2326,10 @@ class Tools:
         shading_mode: Shading mode (default sceneLit).
         spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
         transparent: Transparent background (default false).
+        view_light: Light a scene that has no lights or sky of its own with one of the app's looks.
         width: Render width in pixels (16-4096, default 512).
         """
-        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "samples": samples, "shadingMode": shading_mode, "spp": spp, "transparent": transparent, "width": width})
+        return self._run('render_frame', {"aovDir": aov_dir, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "engine": engine, "focusDistance": focus_distance, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "quality": quality, "samples": samples, "shadingMode": shading_mode, "spp": spp, "transparent": transparent, "viewLight": view_light, "width": width})
 
     def render_multiview_contact_sheet(self, *, clip: str | None = None, frame: int | None = None, height: int | None = None, include_base64_image: bool | None = None, output_path: str | None = None, samples: int | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, width: int | None = None) -> Any:
         """Render one picture with four labeled views of the whole scene: front (+Z), right (+X), top (+Y) and perspective.

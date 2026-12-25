@@ -333,6 +333,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
     /// Nil preserves the original single scene and its semantic hash.
     public var sceneLayout: SceneLayout?
     public var libraryLinks: [LibraryLink]
+    public internal(set) var cadBinding: CADBinding?
     public var textBlocks: [TextBlock]
     public var referencePictures: [ReferencePicture]
     /// Colors that the whole project shares. At most one for now.
@@ -394,6 +395,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         collections: [CollectionID: CollectionNode],
         sceneLayout: SceneLayout? = nil,
         libraryLinks: [LibraryLink] = [],
+        cadBinding: CADBinding? = nil,
         textBlocks: [TextBlock] = [],
         referencePictures: [ReferencePicture] = [],
         assets: [AssetMark] = [],
@@ -438,6 +440,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         self.collections = collections
         self.sceneLayout = sceneLayout
         self.libraryLinks = libraryLinks
+        self.cadBinding = cadBinding
         self.textBlocks = textBlocks
         self.referencePictures = referencePictures
         self.assets = assets
@@ -997,6 +1000,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
             paintStacks[id]!.digest(into: &hasher)
         }
 
+        if let cadBinding {
+            feedTag("cad-link.v1")
+            feedString((try? cadBinding.encoded().base64EncodedString()) ?? "invalid")
+        }
         for link in libraryLinks.sorted(by:{ $0.id.uuidString < $1.id.uuidString }) {
             feedTag("asset-libraries.v1")
             feedString((try? link.encoded().base64EncodedString()) ?? "invalid")
@@ -1538,6 +1545,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedDouble(realistic.apertureFStop); feedDouble(realistic.focusDistance)
             feedDouble(realistic.motionBlurShutter)
         }
+        if let light = renderSettings.viewLight { feedTag("view-light.v1"); feedBool(light) }
 
         // Unknown optional JSON members sorted by key
         feedTag("unknownOptionalJSON")

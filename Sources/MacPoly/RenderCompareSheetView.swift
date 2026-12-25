@@ -35,12 +35,11 @@ public struct RenderCompareSheetView: View {
     private struct AngleTile: Identifiable {
         let id: String
         let title: String
-        let azimuthDeltaDeg: Double
-        let elevationDeg: Double
         let image: NSImage
         let rgbaBytes: [UInt8]
         let renderMs: Double
-        let camPosition: SIMD3<Double>
+        /// None for the view on screen, where nobody has to go.
+        let camPosition: SIMD3<Double>?
         let camTarget: SIMD3<Double>
     }
 
@@ -188,6 +187,10 @@ public struct RenderCompareSheetView: View {
                     .foregroundStyle(.secondary)
 
                 Spacer()
+
+                ViewLightToggle(editor: editorState)
+                    .onChange(of: editorState.viewLightInUse) { _, _ in triggerRenderForActiveMode(force: true) }
+                    .disabled(isRendering)
 
                 if mode == .splitWipe {
                     Button("Center") { splitRatio = 0.50 }
@@ -340,103 +343,68 @@ public struct RenderCompareSheetView: View {
         }
     }
 
-    @ViewBuilder
     private var lookboardSurface: some View {
-        let currentLook = editorState.snapshot.environment.postProcess.colorLook
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            ForEach(lookboardTiles) { tile in
-                let isCurrent = (currentLook == tile.look && editorState.snapshot.environment.postProcess.toneMapper == .agx)
-                ZStack(alignment: .bottomLeading) {
-                    Image(nsImage: tile.image)
-                        .resizable()
-                        .aspectRatio(16.0 / 9.0, contentMode: .fill)
-                        .clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(isCurrent ? Color.accentColor : Color.white.opacity(0.16), lineWidth: isCurrent ? 2.5 : 1)
-                        )
-
-                    HStack {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(tile.title)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.white)
-                            Text(tile.subtitle)
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.75))
-                        }
-                        Spacer()
-                        Button(isCurrent ? "In Use" : "Use Look") {
-                            var env = editorState.snapshot.environment
-                            env.postProcess.toneMapper = .agx
-                            env.postProcess.colorLook = tile.look
-                            _ = editorState.commit(.updateEnvironment(env))
-                            statusBanner = "The scene now uses \(tile.title)."
-                        }
-                        .buttonStyle(.studioPrimary)
-                        .disabled(isCurrent)
-                        .controlSize(.small)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .padding(8)
+        let post = editorState.snapshot.environment.postProcess
+        return pictureGrid(lookboardTiles) { tile in
+            let isCurrent = post.colorLook == tile.look && post.toneMapper == .agx
+            pictureTile(tile.image, isCurrent: isCurrent) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(tile.title).font(.caption.weight(.semibold))
+                    Text(tile.subtitle).font(.caption2).foregroundStyle(.secondary)
                 }
+                Spacer()
+                Button(isCurrent ? "In Use" : "Use Look") {
+                    var env = editorState.snapshot.environment
+                    env.postProcess.toneMapper = .agx
+                    env.postProcess.colorLook = tile.look
+                    _ = editorState.commit(.updateEnvironment(env))
+                    statusBanner = "The scene now uses \(tile.title)."
+                }
+                .disabled(isCurrent)
             }
         }
-        .padding(14)
     }
 
-    @ViewBuilder
     private var studioSheetSurface: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-            ForEach(angleTiles) { tile in
-                ZStack(alignment: .bottomLeading) {
-                    Image(nsImage: tile.image)
-                        .resizable()
-                        .aspectRatio(16.0 / 9.0, contentMode: .fill)
-                        .clipped()
-                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
-                        )
-
-                    HStack {
-                        Text("From \(tile.title)")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white)
-                        Spacer()
-                        Button("Go Here") {
-                            jumpViewportCamera(to: tile.camPosition, target: tile.camTarget, label: tile.title)
-                        }
-                        .buttonStyle(.studioPrimary)
-                        .controlSize(.small)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .padding(8)
+        pictureGrid(angleTiles) { tile in
+            pictureTile(tile.image, isCurrent: false) {
+                Text("From \(tile.title)").font(.caption.weight(.semibold))
+                Spacer()
+                if let eye = tile.camPosition {
+                    Button("Go Here") { jumpViewportCamera(to: eye, target: tile.camTarget, label: tile.title) }
                 }
             }
         }
-        .padding(14)
     }
 
-    // MARK: - Metadata Helpers
-
-    private static func time(_ milliseconds: Double) -> String {
-        milliseconds < 1000 ? String(format: "%.2f s", milliseconds / 1000) : String(format: "%.1f s", milliseconds / 1000)
+    private func pictureGrid<Tile: Identifiable>(_ tiles: [Tile], @ViewBuilder _ content: @escaping (Tile) -> some View) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(Self.tileSize.width), spacing: 16), count: 2), spacing: 10) {
+            ForEach(tiles) { content($0) }
+        }
+        .padding(.vertical, 12)
     }
 
-    private var modeSubtitle: String {
-        switch mode {
-        case .splitWipe: return "The quick picture beside the one with real light and shadow."
-        case .lookboard: return "The same view in four film looks."
-        case .studioSheet: return "The scene from four sides."
+    /// The words stand below the picture, so that they cover nothing of it.
+    private func pictureTile(_ image: NSImage, isCurrent: Bool, @ViewBuilder caption: () -> some View) -> some View {
+        VStack(spacing: 6) {
+            Image(nsImage: image)
+                .resizable()
+                .frame(width: Self.tileSize.width, height: Self.tileSize.height)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(isCurrent ? Color.accentColor : Color.white.opacity(0.16), lineWidth: isCurrent ? 2.5 : 1)
+                )
+            HStack { caption() }
+                .foregroundStyle(.white)
+                .buttonStyle(.studioPrimary)
+                .controlSize(.small)
+                .padding(.horizontal, 4)
+                .frame(height: 30)
         }
     }
+
+    private static let tileSize = CGSize(width: 384, height: 216)
 
     private var renderingStatusText: String {
         switch mode {
@@ -471,10 +439,11 @@ public struct RenderCompareSheetView: View {
     }
 
     private func runSplitWipe() {
-        guard let packet = editorState.currentPacket else {
+        guard editorState.currentPacket != nil else {
             errorMessage = "The scene is still loading. Try again in a moment."
             return
         }
+        let view = CompareView(editor: editorState)
         isRendering = true
         errorMessage = nil
         statusBanner = nil
@@ -484,6 +453,7 @@ public struct RenderCompareSheetView: View {
         Task {
             do {
                 let result = try await resetNotice.rendering {
+                    let packet = view.packet(SceneEvaluator(), aspect: Double(w) / Double(h))
                     var rastSettings = envRender
                     rastSettings.width = w
                     rastSettings.height = h
@@ -516,19 +486,33 @@ public struct RenderCompareSheetView: View {
         }
     }
 
+    private static func time(_ milliseconds: Double) -> String {
+        milliseconds < 1000 ? String(format: "%.2f s", milliseconds / 1000) : String(format: "%.1f s", milliseconds / 1000)
+    }
+
+    private var modeSubtitle: String {
+        switch mode {
+        case .splitWipe: "The quick picture beside the one with real light and shadow."
+        case .lookboard: "The same view in four film looks."
+        case .studioSheet: "The scene from four sides."
+        }
+    }
+
+    private nonisolated static let looks: [(String, String, ColorGradeLook)] = [
+        ("Kodak 2383", "Warm film print", .kodak2383), ("Fuji Velvia 50", "Vivid colors", .fujiVelvia),
+        ("Golden Hour", "Amber sunlight", .goldenHour), ("Moonlight Teal", "Cool night", .moonlightTeal)
+    ]
+    /// Beside the view on screen. `turn` goes around the scene from there.
+    private nonisolated static let angles: [(title: String, turn: Double, pitch: Double)] = [
+        ("the Left", -42 * .pi / 180, 0.24), ("the Right", 42 * .pi / 180, 0.24), ("Above", 18 * .pi / 180, 0.72)
+    ]
+
     private func runLookboard() {
-        let baseSnapshot = editorState.committedSnapshot
+        let view = CompareView(editor: editorState)
         let w = tileWidth, h = tileHeight, spp = samplesPerPixel
         isRendering = true
         errorMessage = nil
         statusBanner = nil
-
-        let specs: [(String, String, ColorGradeLook)] = [
-            ("Kodak 2383", "Warm film print", .kodak2383),
-            ("Fuji Velvia 50", "Vivid colors", .fujiVelvia),
-            ("Golden Hour", "Amber sunlight", .goldenHour),
-            ("Moonlight Teal", "Cool night", .moonlightTeal)
-        ]
 
         Task {
             do {
@@ -537,11 +521,11 @@ public struct RenderCompareSheetView: View {
                     let eval = SceneEvaluator()
                     let settings = PathTracerSettings(samplesPerPixel: spp, maxBounces: 6, enableDenoiser: true)
                     var outList: [(String, String, ColorGradeLook, Data, [UInt8], Double)] = []
-                    for (title, sub, look) in specs {
-                        var snap = baseSnapshot
-                        snap.environment.postProcess.toneMapper = .agx
-                        snap.environment.postProcess.colorLook = look
-                        let pkt = eval.evaluate(snapshot: snap)
+                    for (title, sub, look) in Self.looks {
+                        let pkt = view.packet(eval, aspect: Double(w) / Double(h)) { scene in
+                            scene.environment.postProcess.toneMapper = .agx
+                            scene.environment.postProcess.colorLook = look
+                        }
                         let out = try tracer.renderFrame(packet: pkt, width: w, height: h, settings: settings)
                         outList.append((title, sub, look, out.pngData, out.rgba8SRGBBytes, out.renderTimeMilliseconds))
                     }
@@ -569,6 +553,7 @@ public struct RenderCompareSheetView: View {
         let dist = max(0.5, simd_length(diff))
         let yaw = atan2(diff.x, diff.z)
         let pitch = asin(max(-0.98, min(0.98, diff.y / dist)))
+        editorState.editorCamera.activeSceneCameraID = nil
         editorState.editorCamera.target = target
         editorState.editorCamera.distance = dist
         editorState.editorCamera.yaw = yaw
@@ -578,23 +563,12 @@ public struct RenderCompareSheetView: View {
     }
 
     private func runStudioSheet() {
-        let snapshot = editorState.committedSnapshot
-        let target = editorState.editorCamera.target
-        let dist = max(1.5, editorState.editorCamera.distance)
-        let baseYaw = editorState.editorCamera.yaw
-        let basePitch = editorState.editorCamera.pitch
+        let view = CompareView(editor: editorState)
         let w = tileWidth, h = tileHeight, spp = samplesPerPixel
         let aspect = Double(w) / Double(h)
         isRendering = true
         errorMessage = nil
         statusBanner = nil
-
-        let angleSpecs: [(String, Double, Double)] = [
-            ("Here", 0.0, max(0.08, basePitch)),
-            ("the Left", -42.0 * .pi / 180.0, 0.24),
-            ("the Right", 42.0 * .pi / 180.0, 0.24),
-            ("Above", 18.0 * .pi / 180.0, 0.72)
-        ]
 
         Task {
             do {
@@ -602,23 +576,22 @@ public struct RenderCompareSheetView: View {
                     let evaluator = SceneEvaluator()
                     let tracer = try MetalPathTracer()
                     let settings = PathTracerSettings(samplesPerPixel: spp, maxBounces: 6, enableDenoiser: true)
-                    var outList: [(String, Double, Double, Data, [UInt8], Double, SIMD3<Double>, SIMD3<Double>)] = []
-                    for (title, yawDelta, pitch) in angleSpecs {
-                        let yaw = baseYaw + yawDelta
-                        let cosP = cos(pitch)
-                        let camPos = target + SIMD3<Double>(sin(yaw) * cosP * dist, sin(pitch) * dist, cos(yaw) * cosP * dist)
-                        let camOverride = CameraOverride.lookAt(eye: camPos, target: target, aspectRatio: aspect)
-                        let pkt = evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .full, cameraOverride: camOverride, aspectRatio: aspect)
+                    let here = try tracer.renderFrame(packet: view.packet(evaluator, aspect: aspect), width: w, height: h, settings: settings)
+                    var outList: [(String, Data, [UInt8], Double, SIMD3<Double>?, SIMD3<Double>)] =
+                        [("Here", here.pngData, here.rgba8SRGBBytes, here.renderTimeMilliseconds, nil, view.target)]
+                    for (title, turn, pitch) in Self.angles {
+                        let camPos = view.eye(turn: turn, pitch: pitch)
+                        let pkt = view.packet(evaluator, from: camPos, aspect: aspect)
                         let out = try tracer.renderFrame(packet: pkt, width: w, height: h, settings: settings)
-                        outList.append((title, yawDelta * 180.0 / .pi, pitch * 180.0 / .pi, out.pngData, out.rgba8SRGBBytes, out.renderTimeMilliseconds, camPos, target))
+                        outList.append((title, out.pngData, out.rgba8SRGBBytes, out.renderTimeMilliseconds, camPos, view.target))
                     }
                     return outList
                 }
 
                 await MainActor.run {
                     angleTiles = rawTiles.compactMap { item in
-                        guard let img = NSImage(data: item.3) else { return nil }
-                        return AngleTile(id: item.0, title: item.0, azimuthDeltaDeg: item.1, elevationDeg: item.2, image: img, rgbaBytes: item.4, renderMs: item.5, camPosition: item.6, camTarget: item.7)
+                        guard let img = NSImage(data: item.1) else { return nil }
+                        return AngleTile(id: item.0, title: item.0, image: img, rgbaBytes: item.2, renderMs: item.3, camPosition: item.4, camTarget: item.5)
                     }
                     isRendering = false
                 }
@@ -634,23 +607,28 @@ public struct RenderCompareSheetView: View {
 #if DEBUG
     private func stagePictures() {
         do {
-            let renderer = try OffscreenRenderer(), evaluator = SceneEvaluator(), base = editorState.snapshot
-            func quick(_ snapshot: DocumentSnapshot, _ width: Int, _ height: Int, _ mode: ShadingMode = .sceneLit) throws -> OffscreenRenderOutput {
-                var settings = snapshot.renderSettings
+            let renderer = try OffscreenRenderer(), evaluator = SceneEvaluator(), view = CompareView(editor: editorState)
+            func quick(_ width: Int, _ height: Int, _ mode: ShadingMode = .sceneLit, look: ColorGradeLook? = nil, from eye: SIMD3<Double>? = nil) throws -> OffscreenRenderOutput {
+                var settings = view.snapshot.renderSettings
                 (settings.width, settings.height, settings.samplesPerPixel) = (width, height, 4)
-                return try renderer.renderFrame(packet: evaluator.evaluate(snapshot: snapshot), settings: settings, shadingMode: mode)
+                let aspect = Double(width) / Double(height)
+                let packet = eye.map { view.packet(evaluator, from: $0, aspect: aspect) } ?? view.packet(evaluator, aspect: aspect) { scene in
+                    if let look { (scene.environment.postProcess.toneMapper, scene.environment.postProcess.colorLook) = (.agx, look) }
+                }
+                return try renderer.renderFrame(packet: packet, settings: settings, shadingMode: mode)
             }
-            let left = try quick(base, compareWidth, compareHeight, .solid), right = try quick(base, compareWidth, compareHeight)
+            let left = try quick(compareWidth, compareHeight, .solid), right = try quick(compareWidth, compareHeight)
             (rasterImage, pathTracedImage, pathTracedPNG) = (NSImage(data: left.pngData), NSImage(data: right.pngData), right.pngData)
             (rasterMs, pathTracedMs) = (12, 2400)
-            let tile = try quick(base, tileWidth, tileHeight)
-            guard let image = NSImage(data: tile.pngData) else { return }
-            lookboardTiles = [("Kodak 2383", "Warm film print", ColorGradeLook.kodak2383), ("Fuji Velvia 50", "Vivid colors", .fujiVelvia),
-                              ("Golden Hour", "Amber sunlight", .goldenHour), ("Moonlight Teal", "Cool night", .moonlightTeal)].map {
-                LookboardTile(id: $0.0, title: $0.0, subtitle: $0.1, look: $0.2, image: image, rgbaBytes: [], renderMs: 0)
+            lookboardTiles = try Self.looks.compactMap { title, subtitle, look in
+                NSImage(data: try quick(tileWidth, tileHeight, look: look).pngData).map {
+                    LookboardTile(id: title, title: title, subtitle: subtitle, look: look, image: $0, rgbaBytes: [], renderMs: 0)
+                }
             }
-            angleTiles = ["Here", "the Left", "the Right", "Above"].map {
-                AngleTile(id: $0, title: $0, azimuthDeltaDeg: 0, elevationDeg: 0, image: image, rgbaBytes: [], renderMs: 0, camPosition: .one, camTarget: .zero)
+            angleTiles = try ([("Here", nil)] + Self.angles.map { ($0.title, view.eye(turn: $0.turn, pitch: $0.pitch)) }).compactMap { (title: String, eye: SIMD3<Double>?) in
+                NSImage(data: try quick(tileWidth, tileHeight, from: eye).pngData).map {
+                    AngleTile(id: title, title: title, image: $0, rgbaBytes: [], renderMs: 0, camPosition: eye, camTarget: view.target)
+                }
             }
         } catch { errorMessage = error.localizedDescription }
     }

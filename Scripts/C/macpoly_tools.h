@@ -12,6 +12,83 @@
 #include "macpoly_private.h"
 
 typedef struct {
+    const char *path; /* Required. Local .cadlink file from MacCad. */
+} mp_tool_cad_link_load_settings;
+/* Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link. */
+static inline mp_tool_reply mp_tool_cad_link_load(mp_scene *scene, mp_tool_cad_link_load_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "path", settings.path);
+    return mp_tool(scene, "cad_link_load", mp_end(&w));
+}
+
+typedef struct {
+    const char *path; /* Required. Local .cadlink file from MacCad. */
+} mp_tool_cad_link_refresh_settings;
+/* Read a new snapshot of the same MacCad assembly, keeping local finishes and compatible sculpt work. */
+static inline mp_tool_reply mp_tool_cad_link_refresh(mp_scene *scene, mp_tool_cad_link_refresh_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "path", settings.path);
+    return mp_tool(scene, "cad_link_refresh", mp_end(&w));
+}
+
+/* Read the MacCad link, revision, parts, local finishes, motion count and permitted sculpt limits in millimeters. */
+static inline mp_tool_reply mp_tool_cad_link_status(mp_scene *scene) {
+    return mp_tool(scene, "cad_link_status", NULL);
+}
+
+typedef struct {
+    const char *id; /* Required. MacCad part UUID from cad_link_status. */
+    mp_vector color; /* sRGB [red, green, blue], each from 0 to 1. */
+    mp_number metallic; /* Metallic factor from 0 to 1. */
+    mp_number opacity; /* Opacity from 0 to 1. */
+    mp_number roughness; /* Roughness from 0 to 1. */
+} mp_tool_cad_link_finish_settings;
+/* Change a linked MacCad part's finish, including on fixed parts. Supply one or more values. Omitted values stay unchanged. */
+static inline mp_tool_reply mp_tool_cad_link_finish(mp_scene *scene, mp_tool_cad_link_finish_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "id", settings.id);
+    mp_set_vector(&w, "color", settings.color);
+    mp_set_number(&w, "metallic", settings.metallic);
+    mp_set_number(&w, "opacity", settings.opacity);
+    mp_set_number(&w, "roughness", settings.roughness);
+    return mp_tool(scene, "cad_link_finish", mp_end(&w));
+}
+
+typedef struct {
+    const char *view; /* Composition. Defaults to hero. One of: hero, square, profile. */
+} mp_tool_cad_link_studio_settings;
+/* Stage a linked product with a camera, area lights, tabletop and fine material detail. Undo as one edit. Does not change CAD return values. */
+static inline mp_tool_reply mp_tool_cad_link_studio(mp_scene *scene, mp_tool_cad_link_studio_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "view", settings.view);
+    return mp_tool(scene, "cad_link_studio", mp_end(&w));
+}
+
+typedef struct {
+    const char *id; /* Required. MacCad part UUID from cad_link_status. */
+    mp_number amount_mm; /* Signed millimeters along the specified axis, within ±limitMM. Zero restores the original shape. */
+    mp_doubles controls_mm; /* Lower left, lower right, upper left, upper right in mm, each within ±limitMM. */
+} mp_tool_cad_link_sculpt_settings;
+/* Set the absolute offset of the region authorized by MacCad. Supply either amountMM or four controlsMM on supported parts. Fixed parts cannot be reshaped. */
+static inline mp_tool_reply mp_tool_cad_link_sculpt(mp_scene *scene, mp_tool_cad_link_sculpt_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "id", settings.id);
+    mp_set_number(&w, "amountMM", settings.amount_mm);
+    mp_set_numbers(&w, "controlsMM", settings.controls_mm);
+    return mp_tool(scene, "cad_link_sculpt", mp_end(&w));
+}
+
+typedef struct {
+    const char *path; /* Required. New local file ending in .cadreturn. Existing files are protected. */
+} mp_tool_cad_link_return_settings;
+/* Write the local finish and sculpt edits for review in MacCad. Leaves the source and current document unchanged. */
+static inline mp_tool_reply mp_tool_cad_link_return(mp_scene *scene, mp_tool_cad_link_return_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "path", settings.path);
+    return mp_tool(scene, "cad_link_return", mp_end(&w));
+}
+
+typedef struct {
     const char *object; /* Required. Host mesh object name or UUID. */
     mp_integer count; /* Requested point count, 1 to 1000000. */
     mp_number coverage; /* Coverage threshold from 0 to 1. */
@@ -1156,6 +1233,7 @@ typedef struct {
     mp_texts objects; /* Required. 1 to 256 mesh objects that share the image. Everything else in the scene still casts shadows on them. */
     mp_flag again; /* Trace light that these objects already have again with the same settings, such as after a model or a lamp changed. All objects of that bake are renewed. Takes no other settings (default false). */
     mp_integer bounces; /* How often light passes on from surface to surface, 0 to 16 (default 3). */
+    const char *into; /* Where the light goes (default image). Points take only samples and bounces. One of: image, points. */
     const char *name; /* Name of the image and the UV map (default Light). */
     mp_integer padding; /* Pixels kept free around each piece (default 4). */
     mp_flag remove; /* Take baked light away from the objects instead (default false). */
@@ -1163,12 +1241,13 @@ typedef struct {
     mp_integer size; /* Width of the image, 64 to 2048 (default 512). Light is soft, so small images are enough. */
     mp_flag smooth; /* Even out noise without crossing edges (default true). */
 } mp_tool_light_bake_settings;
-/* Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step. */
+/* Trace the light and shadow of the scene once and draw them into one image with a second UV map, so that a low-poly game model looks lit at almost no cost. With into points, the light goes into the points of the meshes instead, which needs neither an image nor a UV map and suits small props with enough points. Lamps, sky, glowing surfaces and light that bounces all count. Colors and their UV map stay as they are, other objects keep their look, and GLB and FBX carry the second UV map, or the light in the vertex colors. Baking again replaces the earlier light. Renders in MacPoly go on using the real lamps. One undo step. */
 static inline mp_tool_reply mp_tool_light_bake(mp_scene *scene, mp_tool_light_bake_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_texts(&w, "objects", settings.objects);
     mp_set_flag(&w, "again", settings.again);
     mp_set_integer(&w, "bounces", settings.bounces);
+    mp_set_text(&w, "into", settings.into);
     mp_set_text(&w, "name", settings.name);
     mp_set_integer(&w, "padding", settings.padding);
     mp_set_flag(&w, "remove", settings.remove);
@@ -2698,6 +2777,7 @@ typedef struct {
     const char *output_directory; /* Folder for one file per object. Made when it is not there. */
     const char *output_path; /* One file for all objects, ending in the format's own extension. */
     mp_flag overwrite; /* Replace files that are already there. Default false. */
+    mp_flag unlit; /* Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false. */
 } mp_tool_game_asset_export_settings;
 /* Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object. */
 static inline mp_tool_reply mp_tool_game_asset_export(mp_scene *scene, mp_tool_game_asset_export_settings settings) {
@@ -2715,7 +2795,24 @@ static inline mp_tool_reply mp_tool_game_asset_export(mp_scene *scene, mp_tool_g
     mp_set_text(&w, "outputDirectory", settings.output_directory);
     mp_set_text(&w, "outputPath", settings.output_path);
     mp_set_flag(&w, "overwrite", settings.overwrite);
+    mp_set_flag(&w, "unlit", settings.unlit);
     return mp_tool(scene, "game_asset_export", mp_end(&w));
+}
+
+typedef struct {
+    mp_texts objects; /* Required. Mesh objects, each drawn on its own. */
+    mp_number below; /* Share of the screen height below which the cards are shown, above 0 and below 1. Default 0.1, or less when the level before needs it. Larger values make larger images. */
+    mp_integer cards; /* Upright cards, 1 to 3, each seen from both sides. Default 2. Use 1 for something flat and 3 for something round. */
+    mp_flag from_above; /* Add a card for a camera that looks down. Default false. */
+} mp_tool_game_asset_far_picture_settings;
+/* Draw props from several sides onto a few flat cards that replace them far away (impostors, billboards). Suits trees, rocks, houses and other props that stay still. The cards become the last detail level and go into every game engine export that has detail levels. Their images hold color, outline, roughness, metal, bumps and glow but no light, so the game lights them. Run it again after the prop changes, and the same cards are drawn anew with the settings they had. Parts that are separate objects are not drawn, so join them first. Replies with triangles and image sizes. One undo step. */
+static inline mp_tool_reply mp_tool_game_asset_far_picture(mp_scene *scene, mp_tool_game_asset_far_picture_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_number(&w, "below", settings.below);
+    mp_set_integer(&w, "cards", settings.cards);
+    mp_set_flag(&w, "fromAbove", settings.from_above);
+    return mp_tool(scene, "game_asset_far_picture", mp_end(&w));
 }
 
 typedef struct {
@@ -3899,6 +3996,7 @@ typedef struct {
     const char *shading_mode; /* Shading mode (default sceneLit). One of: wireframe, solid, materialPreview, sceneLit, pathTraced. */
     mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
     mp_flag transparent; /* Transparent background (default false). */
+    const char *view_light; /* Light a scene that has no lights or sky of its own with one of the app's looks. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight. */
     mp_integer width; /* Render width in pixels (16-4096, default 512). */
 } mp_tool_render_frame_settings;
 /* Render a picture of the scene, quickly (raster) or realistically (pathtracer), and return it with its details for you to look at. */
@@ -3921,6 +4019,7 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
     mp_set_text(&w, "shadingMode", settings.shading_mode);
     mp_set_integer(&w, "spp", settings.spp);
     mp_set_flag(&w, "transparent", settings.transparent);
+    mp_set_text(&w, "viewLight", settings.view_light);
     mp_set_integer(&w, "width", settings.width);
     return mp_tool(scene, "render_frame", mp_end(&w));
 }

@@ -68,6 +68,9 @@ public struct SunSky: Sendable, Hashable, Codable {
 }
 
 public extension EnvironmentSettings {
+    /// What to call a sky that hides the painted one. Nil while the painted sky shows.
+    var ownSkyTitle: String? { sunSky != nil ? "Sun and Sky" : hdriImageID != nil ? "Sky Picture" : nil }
+
     /// What the renderers read. A calculated sky stands in for the preset, the picture and their rotation.
     var forRendering: EnvironmentSettings {
         guard let sunSky else { return self }

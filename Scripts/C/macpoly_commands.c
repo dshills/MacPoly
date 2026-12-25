@@ -1363,6 +1363,20 @@ mp_textures_bake_light_result mp_cmd_textures_bake_light(mp_scene *scene, mp_tex
     return result;
 }
 
+mp_textures_bake_point_light_result mp_cmd_textures_bake_point_light(mp_scene *scene, mp_textures_bake_point_light_fields fields) {
+    mp_textures_bake_point_light_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_texts(&w, "ids", fields.ids, true);
+    mp_put_json(&w, "settings", fields.settings);
+    const mp_json *reply = mp_command(scene, "textures.bakePointLight", mp_end(&w));
+    if (!reply) return result;
+    result.ids = mp_take_texts(scene, mp_get(reply, "ids"));
+    result.points = (long)mp_value(mp_get(reply, "points"));
+    result.notes = mp_take_texts(scene, mp_get(reply, "notes"));
+    return result;
+}
+
 void mp_cmd_textures_remove_light(mp_scene *scene, mp_textures_remove_light_fields fields) {
     if (mp_failed(scene)) return;
     mp_writer w = mp_begin(scene);

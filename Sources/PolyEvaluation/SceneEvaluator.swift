@@ -1380,9 +1380,12 @@ public final class SceneEvaluator: Sendable {
         let stackKey = contentKey + ":limit=" + String(maxTriangles)
         let slot = scope + stackKey
         let lease = "stack:" + slot
-        if !reference { acquire(lease) }
-        defer { if !reference { release(lease) } }
-        let stackLookup = reference ? nil : lookupStackCache(key: slot)
+        // Many objects can share one result, such as hundreds of rock columns. Only the first has to wait for it to be made.
+        let ready = reference ? nil : lookupStackCache(key: slot)
+        let makes = !reference && ready == nil
+        if makes { acquire(lease) }
+        defer { if makes { release(lease) } }
+        let stackLookup = makes ? lookupStackCache(key: slot) : ready
         let stackResult: EvaluatedStackResult
         let evaluatedMeshHash: String
         let localBounds: BoundingBox3d
@@ -1629,14 +1632,12 @@ public final class SceneEvaluator: Sendable {
 
 
     private func lookupStackCache(key: String) -> (result: EvaluatedStackResult, evaluatedMeshHash: String, localBounds: BoundingBox3d)? {
-        let trace = Self.geometryTrace
-        let interval = trace.beginInterval("CacheLookup", id: trace.makeSignpostID())
-        defer { trace.endInterval("CacheLookup", interval) }
-        return state.withLock { s in
-            guard var entry = s.stackCache[key] else { return nil }
+        // No signposts here. A scene asks once per object, and writing them took longer than the lookup itself.
+        state.withLock { s in
+            guard let place = s.stackCache.index(forKey: key) else { return nil }
             s.accessClock &+= 1
-            entry.lastAccess = s.accessClock
-            s.stackCache[key] = entry
+            s.stackCache.values[place].lastAccess = s.accessClock
+            let entry = s.stackCache.values[place]
             return (entry.result, entry.evaluatedMeshHash, entry.localBounds)
         }
     }
@@ -1691,16 +1692,24 @@ public final class SceneEvaluator: Sendable {
         displayCacheHits: inout Int,
         diagnostics: inout [DiagnosticItem]
     ) -> (displayMesh: DisplayMeshHandle, triangleCount: Int)? {
-        let lease = "display:" + meshHash
-        if !reference { acquire(lease) }
-        defer { if !reference { release(lease) } }
-        let cached: DisplayCacheEntry? = reference ? nil : state.withLock { s in
-            guard var entry = s.displayCache[meshHash] else { return nil }
-            s.accessClock &+= 1
-            entry.lastAccess = s.accessClock
-            s.displayCache[meshHash] = entry
-            return entry
+        func ready() -> DisplayCacheEntry? {
+            state.withLock { s in
+                guard var entry = s.displayCache[meshHash] else { return nil }
+                s.accessClock &+= 1
+                entry.lastAccess = s.accessClock
+                s.displayCache[meshHash] = entry
+                return entry
+            }
         }
+        // As with stacks, only a missing result is worth waiting for.
+        let lease = "display:" + meshHash
+        var cached = reference ? nil : ready()
+        let makes = !reference && cached == nil
+        if makes {
+            acquire(lease)
+            cached = ready()
+        }
+        defer { if makes { release(lease) } }
         if let hit = cached {
             displayCacheHits += 1
             diagnostics.append(contentsOf: hit.diagnostics)
