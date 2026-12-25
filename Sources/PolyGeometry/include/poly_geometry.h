@@ -720,6 +720,10 @@ PGStatus pg_mesh_inset_individual(
     PGMeshRef* outMesh, PGRemapTable* outRemap, PGDiagnosticList* outDiagnostics
 );
 
+// The largest thickness that fits these faces, rounded down to three digits.
+// 0 if they cannot be inset at any thickness.
+double pg_mesh_widest_inset(PGMeshRef mesh, const uint64_t* faceIDs, size_t faceCount, bool eachFace);
+
 PGStatus pg_mesh_loop_cut(
     PGMeshRef mesh,
     uint64_t startEdgeID,

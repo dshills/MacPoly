@@ -70,9 +70,9 @@ struct GeometryGraphInspector: View {
                 Divider()
                 Button("Name, Range and Heading…") { edited = input.id }
                 Button("Stop Showing") { change(graph) { $0.removeInput(input.id) } }
-            } label: { Image(systemName: "ellipsis.circle") }
+            } label: { Image(systemName: "ellipsis.circle").accessibilityLabel("More for \(input.name)") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help("More for \(input.name)").accessibilityLabel("More for \(input.name)")
+            .help("More for \(input.name)")
             .accessibilityIdentifier("macpoly.inspector.geometryNodes.inputMenu.\(input.id)")
         }
         .popover(isPresented: Binding(get: { edited == input.id }, set: { if !$0 { edited = nil } })) {
@@ -219,9 +219,9 @@ struct GeometryInputForm: View {
                 .help("Leave it empty to show this setting \(inherited.map { "under “\($0)”, as in its group" } ?? "at the top").")
                 .accessibilityIdentifier("macpoly.geometryInput.heading")
             if !known.isEmpty {
-                Menu { ForEach(known, id: \.self) { title in Button(title) { heading = title } } } label: { Image(systemName: "chevron.down") }
+                Menu { ForEach(known, id: \.self) { title in Button(title) { heading = title } } } label: { Image(systemName: "chevron.down").accessibilityLabel("Headings in use") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .help("Use a heading that is already there").accessibilityLabel("Headings in use")
+                    .help("Use a heading that is already there")
             }
         }
     }

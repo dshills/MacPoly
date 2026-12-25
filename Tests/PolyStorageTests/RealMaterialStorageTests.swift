@@ -61,7 +61,7 @@ final class RealMaterialStorageTests: XCTestCase {
     func testALibraryIsDrawnTheSameEveryTimeAndOpens() throws {
         let root = try temp()
         XCTAssertThrowsError(try RealMaterialLibrary.project("Cheese"))
-        XCTAssertEqual(RealMaterialLibrary.families.count, 13)
+        XCTAssertEqual(RealMaterialLibrary.families.count, 14)
         let one = try RealMaterialLibrary.project("Ceramic", pixels: 128), two = try RealMaterialLibrary.project("Ceramic", pixels: 128)
         XCTAssertEqual(one.documentID, two.documentID)
         XCTAssertEqual(one.images.mapValues(\.sha256), two.images.mapValues(\.sha256))

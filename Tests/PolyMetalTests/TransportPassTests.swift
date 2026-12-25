@@ -332,7 +332,9 @@ final class TransportPassTests: XCTestCase {
         XCTAssertEqual(mean(edge.beauty).x, 0.4 * 2.25 * 0.5, accuracy: 0.04)
         let internalReflection = try window(renderer, distance: -1, reverse: true, ior: 1.5, exitCosine: 0.72)
         XCTAssertEqual(mean(internalReflection.beauty).z, 0, accuracy: 0.00001)
-        for dark in try [window(renderer, slab: true), window(renderer, offset: 1),
+        // Passing through clear glass uses up no bounces, so one is enough for both sides of a slab.
+        XCTAssertEqual(mean(try window(renderer, slab: true).beauty).x, 4 * 0.4 * 0.4, accuracy: 0.01)
+        for dark in try [window(renderer, offset: 1),
                          window(renderer, block: 1), window(renderer, linked: false),
                          window(renderer, range: 0.25), window(renderer, reverse: true),
                          window(renderer, calibrated: false)] {

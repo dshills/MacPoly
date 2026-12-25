@@ -73,6 +73,9 @@ public struct FBXImporter {
     private var materials = [MaterialKey: MaterialID]()
     private var images = [Int64: ImageID?]()
     private var imageHashes = [String: ImageID]()
+    /// Pictures in an engine's order that a picture in ours replaced.
+    private var unpacked = Set<ImageID>()
+    private var relief = ReliefTurner()
     private var imageBytes: UInt64 = 0
     private var names = UniqueNameAllocator()
     var clipNames = UniqueNameAllocator()
@@ -160,6 +163,9 @@ public struct FBXImporter {
         try addObjects(skipped)
         for armature in armatures { try addSkeletons(armature) }
         for motion in motions { try addClip(motion) }
+        relief.finish(snapshot.materials.values, in: &snapshot.images)
+        for name in relief.unreadable { note(ReliefTurner.unreadable(name)) }
+        for id in unpacked where !snapshot.materials.values.contains(where: { $0.allTextureBindings.contains { $0.imageID == id } }) { snapshot.images[id] = nil }
         reportOmissions()
         guard !snapshot.objects.isEmpty || !snapshot.skeletons.isEmpty else { throw ExchangeError.unsupportedFeature("The FBX file contains nothing MacPoly can open.") }
 
@@ -539,10 +545,16 @@ public struct FBXImporter {
 
     // MARK: - Materials
 
-    private enum Slot: Int, CaseIterable { case color, normal, emission }
+    private enum Slot: Int, CaseIterable { case color, normal, emission, surface, smoothSurface, occlusion }
 
     /// Matches the property names that common tools use for the three maps MacPoly reads.
     private static func slot(_ property: String) -> Slot? {
+        switch property {
+        case SurfacePacking.occlusionRoughnessMetal.property: return .surface
+        case SurfacePacking.metalOcclusionSmoothness.property: return .smoothSurface
+        case SurfacePacking.occlusionProperty: return .occlusion
+        default: break
+        }
         switch property.components(separatedBy: "|").last?.lowercased() ?? "" {
         case "diffusecolor", "tex_color_map", "base_color_map", "basecolor", "basecolor_map": return .color
         case "normalmap", "tex_normal_map", "norm_map", "normalcamera": return .normal
@@ -596,15 +608,33 @@ public struct FBXImporter {
                 result.baseColorTexture = binding
                 // FBX replaces the color with the texture. MacPoly multiplies them.
                 if !paired { result.baseColorFactor = SIMD4(1, 1, 1, opacity) }
-            case .normal: result.normalTexture = binding
+            case .normal: result.normalTexture = pointsUp(source, picture: image) ? relief.turned(binding, in: &snapshot.images) : binding
             case .emission:
                 result.emissiveTexture = binding
                 if result.emissiveFactor == .zero { result.emissiveFactor = .one }
+            case .surface, .smoothSurface:
+                guard let source = snapshot.images[image], let found = try Self.surfacePicture(source, slot == .surface ? .occlusionRoughnessMetal : .metalOcclusionSmoothness) else { continue }
+                var id = found.image.id
+                if id != image {
+                    // The engine's order gives way to ours, once for all materials that share the picture.
+                    if let known = imageHashes[found.image.sha256] { id = known } else { snapshot.images[id] = found.image; imageHashes[found.image.sha256] = id }
+                    unpacked.insert(image)
+                }
+                result.metallicRoughnessTexture = TextureBinding(imageID: id, wrapS: binding.wrapS, wrapT: binding.wrapT, uvLayerID: binding.uvLayerID)
+                if found.hasOcclusion { result.occlusionTexture = result.metallicRoughnessTexture }
+                (result.metallicFactor, result.roughnessFactor) = (1, 1)
+            case .occlusion: result.occlusionTexture = binding
             }
         }
         materials[key] = result.id
         snapshot.materials[result.id] = result
         return result.id
+    }
+
+    /// FBX has no rule for the green of a relief picture. Our own files say it, and the picture itself often shows it.
+    private func pointsUp(_ material: FBXDocument.Object, picture: ImageID) -> Bool {
+        if isOwn { return material.text(FBXScene.reliefNote) == "up" }
+        return snapshot.images[picture].flatMap(ReliefDirection.shown) != .down
     }
 
     private mutating func image(_ texture: FBXDocument.Object, material: String) throws -> ImageID? {

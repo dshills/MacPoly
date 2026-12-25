@@ -84,9 +84,9 @@ PGStatus pg_mesh_merge_faces(PGMeshRef mesh, const uint64_t* faceIDs, size_t fac
         };
         auto valid = [](double angle) { return angle >= 0 && angle <= kPi; };
         if (!mesh || !outMesh || !faceIDs || !faceCount || !valid(options.faceAngle) || !valid(options.shapeAngle))
-            return fail(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, "Select faces and supply valid angle limits");
+            return fail(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, 0, "Select faces, and use angles from 0 to 180 degrees.");
         if (mesh->readOnlyPreview)
-            return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, 0, "Cannot merge faces in a preview mesh");
+            return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, 0, "This shape can only be looked at. Repair it first, then edit it.");
         if (!mesh->validated.load()) {
             auto status = pg_mesh_validate(mesh, outDiagnostics);
             if (status != PG_OK) return status;
@@ -98,7 +98,7 @@ PGStatus pg_mesh_merge_faces(PGMeshRef mesh, const uint64_t* faceIDs, size_t fac
         for (size_t i = 0; i < faceCount; ++i) {
             const auto found = mesh->faceIndex.find(faceIDs[i]);
             if (found == mesh->faceIndex.end())
-                return fail(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, faceIDs[i], "Face ID not found");
+                return fail(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_FACE, faceIDs[i], "The selected face is not there any more. Select it again.");
             const auto f = found->second;
             if (!selected[f]) normals[f] = pg_mesh_face_normal(mesh, faceIDs[i]);
             selected[f] = true;
@@ -179,7 +179,7 @@ PGStatus pg_mesh_merge_faces(PGMeshRef mesh, const uint64_t* faceIDs, size_t fac
                 groups.root(mesh->cornerFace[uses[0]]) == groups.root(mesh->cornerFace[uses[1]]);
             if (interior && !removable[ei])
                 return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, edge.id,
-                            "Protected edge inside a joined region. Split the selection along the boundary");
+                            "A seam, crease or sharp edge runs through these faces. Select the faces on one side of it.");
             if (interior) remap.deletedEdges.push_back(edge.id);
             else dst->edges.push_back(edge);
             for (auto id : {edge.v0, edge.v1}) vertexUse[mesh->vertIndex.find(id)->second] |= interior ? 1 : 2;
@@ -218,19 +218,19 @@ PGStatus pg_mesh_merge_faces(PGMeshRef mesh, const uint64_t* faceIDs, size_t fac
                     if (twin != kInvalidIdx && groups.root(mesh->cornerFace[twin]) == fi) continue;
                     const uint64_t vertexID = mesh->corners[ci].vertexID;
                     if (!outgoing.emplace(vertexID, ci).second)
-                        return fail(PG_ERR_NON_MANIFOLD, PG_DOMAIN_VERTEX, vertexID, "Region boundary touches itself");
+                        return fail(PG_ERR_NON_MANIFOLD, PG_DOMAIN_VERTEX, vertexID, "The joined face would touch itself. Select fewer faces.");
                     first = std::min(first, vertexID);
                 }
             }
             if (outgoing.size() < 3 || (options.trianglesOnly && outgoing.size() != 4))
-                return fail(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, face.id, "No valid outer face boundary");
+                return fail(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, face.id, "The joined face would have no clear outline. Select fewer faces.");
             face.cornerCount = static_cast<uint32_t>(outgoing.size());
             uint64_t current = first;
             std::vector<PGVec3d> points;
             do {
                 auto entry = outgoing.find(current);
                 if (entry == outgoing.end())
-                    return fail(PG_ERR_NON_MANIFOLD, PG_DOMAIN_FACE, face.id, "Open region boundary");
+                    return fail(PG_ERR_NON_MANIFOLD, PG_DOMAIN_FACE, face.id, "The joined face would have no closed outline. Select fewer faces.");
                 const auto ci = entry->second;
                 append(ci);
                 points.push_back(mesh->vertices[mesh->cornerVert[ci]].position);
@@ -238,11 +238,11 @@ PGStatus pg_mesh_merge_faces(PGMeshRef mesh, const uint64_t* faceIDs, size_t fac
                 outgoing.erase(entry);
             } while (current != first);
             if (!outgoing.empty())
-                return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, face.id, "Cannot collapse a region containing holes");
+                return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, face.id, "The joined face would have a hole. Select fewer faces.");
             const PGVec3d normal = computeNewellNormal(points);
             for (uint32_t f : region) {
                 if (!(dot(normal, normals[f]) > 0))
-                    return fail(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, face.id, "Merged face would reverse a source face");
+                    return fail(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, face.id, "These faces bend too much to become one. Select flatter faces.");
             }
 
             // Match the reference material choice when a boundary is explicitly
@@ -287,7 +287,7 @@ PGStatus pg_mesh_dissolve_vertices(PGMeshRef mesh, const uint64_t* vertexIDs, si
         if (!mesh || !outMesh || !vertexIDs || !vertexCount || vertexCount > mesh->vertices.size())
             return fail(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_VERTEX, 0, "Select vertices to dissolve.");
         if (mesh->readOnlyPreview)
-            return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_VERTEX, 0, "Cannot edit a read-only mesh.");
+            return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_VERTEX, 0, "This shape can only be looked at. Repair it first, then edit it.");
         if (!mesh->validated.load()) {
             auto status = pg_mesh_validate(mesh, outDiagnostics);
             if (status != PG_OK) return status;
@@ -304,7 +304,7 @@ PGStatus pg_mesh_dissolve_vertices(PGMeshRef mesh, const uint64_t* vertexIDs, si
         for (size_t i = 0; i < vertexCount; ++i) {
             auto found = mesh->vertIndex.find(vertexIDs[i]);
             if (found == mesh->vertIndex.end() || selected[found->second])
-                return fail(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_VERTEX, vertexIDs[i], "Missing or repeated vertex.");
+                return fail(PG_ERR_INVALID_ARGUMENT, PG_DOMAIN_VERTEX, vertexIDs[i], "The selected vertex is not there any more. Select it again.");
             const uint32_t v = found->second;
             selected[v] = true;
             for (auto ci : mesh->vertexCorners[v]) {
@@ -339,22 +339,22 @@ PGStatus pg_mesh_dissolve_vertices(PGMeshRef mesh, const uint64_t* vertexIDs, si
             }
             const auto uses = mesh->edgeCorners[ei];
             if (uses.empty()) return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, e.id,
-                "Dissolve requires a surface or isolated vertices. Deselect wire edges.");
+                "A loose edge ends at this vertex. Leave it out of the selection.");
             if (e.flags != 0)
                 return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, e.id,
-                    "Dissolve would remove a seam, sharp edge or crease. Deselect its endpoints.");
+                    "A seam, sharp edge or crease ends here, and it would be lost. Leave its vertices out of the selection.");
             remap.deletedEdges.push_back(e.id);
             if (uses.size() == 1) continue;
             const uint32_t a = uses[0], b = uses[1], i = mesh->cornerFace[a], j = mesh->cornerFace[b];
             if (!sameCorner(*mesh, a, mesh->cornerNext[b], protection) ||
                 !sameCorner(*mesh, b, mesh->cornerNext[a], protection))
                 return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, e.id,
-                    "Dissolve would cross a UV, color or split normal boundary. Deselect its endpoints.");
+                    "The UVs, colors or shading change along an edge here. Leave its vertices out of the selection.");
             if ((selected[v] && mesh->vertexEdges[v].size() > 2) ||
                 (selected[w] && mesh->vertexEdges[w].size() > 2)) {
                 if (mesh->faces[i].materialSlot != mesh->faces[j].materialSlot || ((mesh->faces[i].flags ^ mesh->faces[j].flags) & PG_FACE_SMOOTH))
                     return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, e.id,
-                        "Dissolve would merge different materials or shading. Deselect the shared vertices.");
+                        "The faces here have different materials or shading. Leave the vertices between them out of the selection.");
                 groups.join(i, j);
             }
         }
@@ -393,23 +393,23 @@ PGStatus pg_mesh_dissolve_vertices(PGMeshRef mesh, const uint64_t* vertexIDs, si
                     if (twin != kInvalidIdx && groups.root(mesh->cornerFace[twin]) == fi) {
                         if (!selected[v] && !selected[mesh->cornerVert[twin]])
                             return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_EDGE, mesh->corners[ci].edgeID,
-                                "This selection encloses an unselected edge. Dissolve a smaller region.");
+                                "The selected vertices surround an edge that is not selected. Select fewer vertices.");
                         continue;
                     }
                     if (!outgoing.emplace(v, ci).second)
-                        return fail(PG_ERR_NON_MANIFOLD, PG_DOMAIN_FACE, face.id, "The resulting boundary touches itself.");
+                        return fail(PG_ERR_NON_MANIFOLD, PG_DOMAIN_FACE, face.id, "The joined face would touch itself. Select fewer vertices.");
                     if (!selected[v]) start = std::min(start, v);
                 }
             }
             if (start == kInvalidIdx) return fail(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, face.id,
-                "Dissolve must leave at least three vertices around each face.");
+                "A face needs at least three vertices. Select fewer.");
             uint32_t current = start;
             std::vector<PGVec3d> points;
             std::vector<uint64_t> chainEdges;
             do {
                 auto next = outgoing.find(current);
                 if (next == outgoing.end()) return fail(PG_ERR_NON_MANIFOLD, PG_DOMAIN_FACE, face.id,
-                    "The resulting boundary is open.");
+                    "The joined face would have no closed outline. Select fewer vertices.");
                 const auto ci = next->second;
                 outgoing.erase(next);
                 if (!selected[current]) {
@@ -433,18 +433,18 @@ PGStatus pg_mesh_dissolve_vertices(PGMeshRef mesh, const uint64_t* vertexIDs, si
                 current = end;
             } while (current != start);
             if (!outgoing.empty()) return fail(PG_ERR_UNSUPPORTED_OPERATION, PG_DOMAIN_FACE, face.id,
-                "Cannot dissolve a region containing holes.");
+                "The joined face would have a hole. Select fewer vertices.");
             if (points.size() < 3) return fail(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, face.id,
-                "Dissolve must leave at least three vertices around each face.");
+                "A face needs at least three vertices. Select fewer.");
             if (points.size() > 8192) return fail(PG_ERR_LIMIT_EXCEEDED, PG_DOMAIN_FACE, face.id,
-                "Dissolve would create a face larger than 8192 corners.");
+                "The joined face would have too many corners. Select fewer vertices.");
             const auto normal = computeNewellNormal(points);
             face.id = dst->allocID();
             face.cornerCount = uint32_t(points.size());
             for (auto f : region) {
                 const auto old = mesh->faces[f].id;
                 if (!(dot(normal, pg_mesh_face_normal(mesh, old)) > 0))
-                    return fail(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, old, "Dissolve would reverse a face.");
+                    return fail(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, old, "This would fold a face over. Select fewer vertices.");
                 remap.deletedFaces.push_back(old);
                 remap.faceRemaps.push_back({old, face.id});
             }

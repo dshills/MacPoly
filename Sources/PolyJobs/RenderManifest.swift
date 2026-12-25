@@ -295,6 +295,28 @@ public struct RenderSequenceManifest: Sendable, Codable, Equatable {
         feedInt64(Int64(startFrame))
         feedInt64(Int64(endFrame))
 
+        // The document hash leaves these out. Frames made before one of them changed must not be mixed with new ones.
+        func feedDouble(_ value: Double) {
+            feedInt64(Int64(bitPattern: (value == 0 ? 0 : value).bitPattern))
+        }
+        let environment = snapshot.environment, look = environment.postProcess, plain = PostProcessSettings()
+        if look.toneMapper != plain.toneMapper || look.colorLook != plain.colorLook || look.anamorphicGlare != plain.anamorphicGlare
+            || look.chromaticAberration != plain.chromaticAberration || look.filmGrain != plain.filmGrain {
+            feedString("look")
+            feedString(look.toneMapper.rawValue)
+            feedString(look.colorLook.rawValue)
+            feedDouble(look.anamorphicGlare)
+            feedDouble(look.chromaticAberration)
+            feedDouble(look.filmGrain)
+        }
+        if environment.hdriImageID != nil || environment.hdriVisibleInBackground {
+            feedString("sky")
+            feedString(environment.hdriImageID?.uuidString ?? "null")
+            feedDouble(environment.hdriRotationDegrees)
+            feedDouble(environment.hdriBackgroundBlur)
+            feedBool(environment.hdriVisibleInBackground)
+        }
+
         let digest = hasher.finalize()
         return digest.hexText
     }

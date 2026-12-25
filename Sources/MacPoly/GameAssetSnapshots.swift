@@ -23,7 +23,7 @@ extension InterfacePicture {
             .createMaterial(material: stone), .addObject(object: object, mesh: mesh)
         ], label: "Set Up Picture"))
         let made = try GameAssetRealization.hollowCollision(of: object.id, in: state.snapshot)
-        try change(state, .batch(commands: [.setGameAsset(objectID: object.id, spec: GameAssetSpec(collisions: made.shapes)), .selectObjects(ids: [object.id])], label: "Set Up Picture"))
+        try change(state, .batch(commands: [.setGameAsset(objectID: object.id, spec: GameAssetSpec(collisions: made.shapes, hullsFittedTo: made.mesh)), .selectObjects(ids: [object.id])], label: "Set Up Picture"))
         StudioSectionStore.defaults.set(true, forKey: "macpoly.section.open.macpoly.inspector.gameAsset")
         return object.id
     }
@@ -34,9 +34,23 @@ extension InterfacePicture {
         }
     }
 
-    private static func panel(_ name: String, light: Bool = false) -> InterfacePicture {
-        InterfacePicture("collision-panel-\(name)", size: NSSize(width: 1024, height: 700), appearance: light ? .light : .dark, settle: 1500) { controller in
+    /// The same gate with images far larger than a gate at the end of the road needs.
+    private static func dress(_ state: DocumentEditorState, _ id: ObjectID) throws {
+        func image(_ name: String, _ size: Int) throws -> PolyCore.ImageResource {
+            let pixels = Data(repeating: 160, count: size * size * 4)
+            return .init(name: name, format: .png, width: size, height: size, encodedBytes: try MeshHandle.encodeRGBA8ToPNG(rgba8: pixels, width: size, height: size).get())
+        }
+        try change(state, .batch(commands: [
+            .applyMaterialTexture(objectID: id, channel: .baseColor, image: try image("Sandstone Color", 2048)),
+            .applyMaterialTexture(objectID: id, channel: .normal, image: try image("Sandstone Relief", 1024)),
+            .setGameAsset(objectID: id, spec: GameAssetSpec(screenPixels: 120))
+        ], label: "Set Up Picture"))
+    }
+
+    private static func panel(_ name: String, light: Bool = false, textures: Bool = false) -> InterfacePicture {
+        InterfacePicture("\(textures ? "budget" : "collision")-panel-\(name)", size: NSSize(width: 1024, height: 700), appearance: light ? .light : .dark, settle: 1500) { controller in
             let state = controller.macPolyDocument.editorState, id = try gate(state)
+            if textures { try dress(state, id) }
             guard let object = state.snapshot.objects[id] else { return }
             let palette = state.preferences.appearance.palette(scheme: light ? .light : .dark)
             let host = NSHostingController(rootView: ScrollView { GameAssetSection(editor: state, object: object).padding(10) }
@@ -50,6 +64,7 @@ extension InterfacePicture {
         }
     }
 
-    static let collisions: [InterfacePicture] = [canvas("canvas"), canvas("canvas-light", .light), panel("dark"), panel("light", light: true)]
+    static let collisions: [InterfacePicture] = [canvas("canvas"), canvas("canvas-light", .light), panel("dark"), panel("light", light: true),
+                                                 panel("dark", textures: true), panel("light", light: true, textures: true)]
 }
 #endif

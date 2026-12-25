@@ -18,16 +18,16 @@ PGStatus pg_mesh_extrude_boundary_edges(
             return status;
         };
         if (!mesh || !outMesh || !edgeIDs || !count || count > mesh->edges.size())
-            return reject(PG_ERR_INVALID_ARGUMENT, "Select at least one distinct boundary edge.");
+            return reject(PG_ERR_INVALID_ARGUMENT, "Select at least one edge at an opening.");
         if (mesh->readOnlyPreview)
-            return reject(PG_ERR_UNSUPPORTED_OPERATION, "A preview mesh cannot be edited.");
+            return reject(PG_ERR_UNSUPPORTED_OPERATION, "This shape can only be looked at. Repair it first, then edit it.");
         if (!isFinite(delta) || lengthSq(delta) < 1e-24)
-            return reject(PG_ERR_INVALID_ARGUMENT, "Move the selected edges by a finite nonzero offset.");
+            return reject(PG_ERR_INVALID_ARGUMENT, "Move the edges by more than 0.");
 
         const size_t corners = mesh->corners.size() + 4*count;
         if (corners - 2*(mesh->faces.size()+count) > 5'000'000 ||
             (mesh->layers && !mesh->layers->withinBudget(corners)))
-            return reject(PG_ERR_LIMIT_EXCEEDED, "Reduce the selection to fit five million triangles and the layer memory limit.");
+            return reject(PG_ERR_LIMIT_EXCEEDED, "This makes too many triangles. Select fewer edges.");
         if (count > (UINT64_MAX-mesh->nextID)/10)
             return reject(PG_ERR_OVERFLOW, "Insufficient stable IDs for edge extrusion.");
 
@@ -39,19 +39,19 @@ PGStatus pg_mesh_extrude_boundary_edges(
         for (size_t k = 0; k < count; ++k) {
             auto found = mesh->edgeIndex.find(edgeIDs[k]);
             if (found == mesh->edgeIndex.end() || selected[found->second])
-                return reject(PG_ERR_INVALID_ARGUMENT, "Missing or repeated edge ID.", edgeIDs[k]);
+                return reject(PG_ERR_INVALID_ARGUMENT, "The selected edge is not there any more. Select it again.", edgeIDs[k]);
             const auto incident = mesh->edgeCorners[found->second];
             if (incident.size() != 1)
-                return reject(PG_ERR_UNSUPPORTED_OPERATION, "Extrude edges with exactly one incident face. Deselect interior edges.", edgeIDs[k]);
+                return reject(PG_ERR_UNSUPPORTED_OPERATION, "Only edges at an opening can be pulled out. Leave edges between two faces out of the selection.", edgeIDs[k]);
             const uint32_t a = mesh->cornerVert[incident[0]], b = mesh->cornerVert[mesh->cornerNext[incident[0]]];
             const auto span = sub(mesh->vertices[b].position,mesh->vertices[a].position);
             const auto area = cross(span,delta);
             if (!isFinite(area) || lengthSq(area) <= lengthSq(span)*mesh->tolerance*mesh->tolerance)
-                return reject(PG_ERR_DEGENERATE_GEOMETRY, "Move across the edge. A parallel offset collapses the side wall.", edgeIDs[k]);
+                return reject(PG_ERR_DEGENERATE_GEOMETRY, "This moves along the edge itself, so the new face would have no width. Move in another direction.", edgeIDs[k]);
             for (auto v : {a,b}) {
                 if (degree[v]++ == 0) ++points;
                 if (degree[v] > 2)
-                    return reject(PG_ERR_UNSUPPORTED_JUNCTION, "Choose boundary paths or loops without branches.", edgeIDs[k]);
+                    return reject(PG_ERR_UNSUPPORTED_JUNCTION, "The selected edges fork. Select edges in a single row.", edgeIDs[k]);
             }
             selected[found->second] = true;
         }
@@ -95,7 +95,7 @@ PGStatus pg_mesh_extrude_boundary_edges(
             const uint64_t original = v.id;
             v.id = out->allocID();
             v.position = add(v.position,delta);
-            if (!isFinite(v.position)) return reject(PG_ERR_NONFINITE, "Edge movement exceeds the coordinate range.");
+            if (!isFinite(v.position)) return reject(PG_ERR_NONFINITE, "This moves the edges too far away. Use a smaller value.");
             out->vertices.push_back(v);
             ends.emplace(i,Endpoint{v.id,edge(original,v.id,PG_EDGE_NONE)});
             remap.createdVertices.push_back(v.id);
