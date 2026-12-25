@@ -783,6 +783,7 @@ export interface CharacterHairResult {
 /** The fields of character.face. */
 export interface CharacterFaceFields {
   id: string;
+  preset?: "classic" | "fighter" | "gentle";
   settings?: object;
   look?: "calm" | "smirk" | "fierce";
   amount?: number;
@@ -2117,7 +2118,7 @@ export class Commands extends Session {
     return (await this.command("character.hair", fields)) as unknown as CharacterHairResult;
   }
 
-  /** Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, iris, highlight, browHeight, browTilt, browThickness, noseSize, noseLevel, mouthWidth, mouthLevel, lips. What is not named stays, unless reset is true. The amount of a look goes from 0 to 1. */
+  /** Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, iris, highlight, browHeight, browTilt, browThickness, noseSize, noseLevel, mouthWidth, mouthLevel, lips. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1. */
   async characterFace(fields: CharacterFaceFields): Promise<CharacterFaceResult> {
     return (await this.command("character.face", fields)) as unknown as CharacterFaceResult;
   }

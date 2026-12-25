@@ -4603,6 +4603,15 @@
             "description" : "-1 to 1, 0 is the plain style. A smaller or larger nose.",
             "type" : "number"
           },
+          "preset" : {
+            "description" : "A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further.",
+            "enum" : [
+              "classic",
+              "fighter",
+              "gentle"
+            ],
+            "type" : "string"
+          },
           "reset" : {
             "description" : "True starts from the plain style before the settings below are used. Default false: what is not named stays.",
             "type" : "boolean"

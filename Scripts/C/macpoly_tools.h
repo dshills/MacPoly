@@ -1571,6 +1571,7 @@ typedef struct {
     mp_number mouth_width; /* -1 to 1, 0 is the plain style. A smaller or wider mouth. */
     mp_number nose_level; /* -1 to 1, 0 is the plain style. The nose lower or higher. */
     mp_number nose_size; /* -1 to 1, 0 is the plain style. A smaller or larger nose. */
+    const char *preset; /* A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. One of: classic, fighter, gentle. */
     mp_flag reset; /* True starts from the plain style before the settings below are used. Default false: what is not named stays. */
     mp_number upper_lid; /* -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one. */
 } mp_tool_character_face_settings;
@@ -1601,6 +1602,7 @@ static inline mp_tool_reply mp_tool_character_face(mp_scene *scene, mp_tool_char
     mp_set_number(&w, "mouthWidth", settings.mouth_width);
     mp_set_number(&w, "noseLevel", settings.nose_level);
     mp_set_number(&w, "noseSize", settings.nose_size);
+    mp_set_text(&w, "preset", settings.preset);
     mp_set_flag(&w, "reset", settings.reset);
     mp_set_number(&w, "upperLid", settings.upper_lid);
     return mp_tool(scene, "character_face", mp_end(&w));

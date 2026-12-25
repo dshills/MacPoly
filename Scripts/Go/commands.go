@@ -1210,6 +1210,7 @@ func (s *Scene) CharacterHair(fields CharacterHairFields) (CharacterHairResult, 
 // CharacterFaceFields are the fields of character.face.
 type CharacterFaceFields struct {
 	ID       string   `json:"id"`
+	Preset   *string  `json:"preset,omitempty"` // classic, fighter, gentle
 	Settings any      `json:"settings,omitempty"`
 	Look     *string  `json:"look,omitempty"` // calm, smirk, fierce
 	Amount   *float64 `json:"amount,omitempty"`
@@ -1223,7 +1224,7 @@ type CharacterFaceResult struct {
 	Settings map[string]any `json:"settings"`
 }
 
-// CharacterFace: Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, iris, highlight, browHeight, browTilt, browThickness, noseSize, noseLevel, mouthWidth, mouthLevel, lips. What is not named stays, unless reset is true. The amount of a look goes from 0 to 1.
+// CharacterFace: Shapes the face of a character that was added with faceStyle anime, or gives it a look. Changes made by hand stay. Each setting goes from -1 to 1, and 0 is the plain style. The settings are faceLength, faceWidth, jaw, chin, cheeks, eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, iris, highlight, browHeight, browTilt, browThickness, noseSize, noseLevel, mouthWidth, mouthLevel, lips. A preset is a face to start from, and the settings change it further. What is not named stays, unless reset or a preset is given. The amount of a look goes from 0 to 1.
 func (s *Scene) CharacterFace(fields CharacterFaceFields) (CharacterFaceResult, error) {
 	var result CharacterFaceResult
 	err := s.Command("character.face", fields, &result)

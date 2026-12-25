@@ -2167,6 +2167,8 @@ pub struct CharacterFaceTool<'a> {
     pub nose_level: Option<f64>,
     /// -1 to 1, 0 is the plain style. A smaller or larger nose.
     pub nose_size: Option<f64>,
+    /// A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. One of: classic, fighter, gentle.
+    pub preset: Option<&'a str>,
     /// True starts from the plain style before the settings below are used. Default false: what is not named stays.
     pub reset: Option<bool>,
     /// -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
@@ -2198,6 +2200,7 @@ impl Fields for CharacterFaceTool<'_> {
         out.optional("mouthWidth", &self.mouth_width);
         out.optional("noseLevel", &self.nose_level);
         out.optional("noseSize", &self.nose_size);
+        out.optional("preset", &self.preset);
         out.optional("reset", &self.reset);
         out.optional("upperLid", &self.upper_lid);
     }

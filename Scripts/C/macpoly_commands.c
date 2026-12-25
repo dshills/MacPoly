@@ -892,6 +892,7 @@ mp_character_face_result mp_cmd_character_face(mp_scene *scene, mp_character_fac
     if (mp_failed(scene)) return result;
     mp_writer w = mp_begin(scene);
     mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "preset", fields.preset, false);
     mp_put_json(&w, "settings", fields.settings);
     mp_put_text(&w, "look", fields.look, false);
     if (fields.amount.set) mp_put_double(&w, "amount", fields.amount.value);

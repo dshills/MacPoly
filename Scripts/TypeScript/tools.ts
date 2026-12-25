@@ -1273,6 +1273,8 @@ export interface CharacterFaceTool {
   readonly noseLevel?: number;
   /** -1 to 1, 0 is the plain style. A smaller or larger nose. */
   readonly noseSize?: number;
+  /** A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. */
+  readonly preset?: "classic" | "fighter" | "gentle";
   /** True starts from the plain style before the settings below are used. Default false: what is not named stays. */
   readonly reset?: boolean;
   /** -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one. */
