@@ -2035,7 +2035,7 @@ export interface ObjectRuleSetTool {
   readonly enabled?: boolean;
   /** The pose to go by for the distance, for followMix and for the result. Default 0. */
   readonly frame?: number;
-  /** stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. */
+  /** stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch. */
   readonly gap?: number;
   /** moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there. */
   readonly goesOn?: boolean;
@@ -2045,7 +2045,7 @@ export interface ObjectRuleSetTool {
   readonly influence?: number;
   /** limitScale: largest scale [x, y, z]. */
   readonly largest?: Vector;
-  /** stayOnSurface: turn the object to the slope. The foot bone of a character does not tilt with it. Default false. */
+  /** stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it. */
   readonly leans?: boolean;
   /** keepDistance: meters between the two origins. Default the distance at 'frame'. */
   readonly length?: number;
@@ -2067,7 +2067,7 @@ export interface ObjectRuleSetTool {
   readonly target?: string;
   /** keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps. */
   readonly way?: "rod" | "rope" | "bumper" | "rest" | "neverThrough" | "ride";
-  /** stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1. */
+  /** stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot. */
   readonly width?: number;
 }
 
@@ -3425,6 +3425,8 @@ export interface RigAddIkTool {
   readonly targetObject?: string;
   /** World-space IK target position [x,y,z]. */
   readonly targetPosition?: Vector;
+  /** With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false. */
+  readonly tiltsWithTarget?: boolean;
   /** IK blend weight in [0, 1] (default 1.0). */
   readonly weight?: number;
 }
@@ -7778,7 +7780,7 @@ export class Tools {
     return this.session.tool("object_attach_to_bone", settings);
   }
 
-  /** Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground, but the foot bone does not tilt with the slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch). */
+  /** Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch). */
   objectRuleSet(settings: ObjectRuleSetTool): Promise<ToolReply> {
     return this.session.tool("object_rule_set", settings);
   }

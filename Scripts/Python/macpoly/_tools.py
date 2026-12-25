@@ -1422,7 +1422,7 @@ class Tools:
         return self._run('object_attach_to_bone', {"action": action, "bone": bone, "character": character, "clip": clip, "frame": frame, "object": object, "place": place})
 
     def object_rule_set(self, *, object: str, bone: str | None = None, clip: str | None = None, constraint_id: str | None = None, enabled: bool | None = None, frame: int | None = None, gap: float | None = None, goes_on: bool | None = None, headroom: float | None = None, influence: float | None = None, largest: Vector | None = None, leans: bool | None = None, length: float | None = None, level: float | None = None, members: Sequence[Mapping[str, Any]] | None = None, result: Mapping[str, Any] | None = None, rule: Literal["keepDistance", "stayOnSurface", "matchObject", "limitScale", "followMix", "moveInStepWith"] | None = None, slide: Literal["none", "x", "y", "z"] | None = None, smallest: Vector | None = None, source: Mapping[str, Any] | None = None, target: str | None = None, way: Literal["rod", "rope", "bumper", "rest", "neverThrough", "ride"] | None = None, width: float | None = None) -> Any:
-        """Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground, but the foot bone does not tilt with the slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
+        """Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch).
 
         object: Name or ID of the object that the rule moves.
         bone: keepDistance, matchObject and moveInStepWith: name or ID of a bone of the character 'target'.
@@ -1430,12 +1430,12 @@ class Tools:
         constraint_id: Edit this rule instead of adding one. Settings that are left out stay. See constraint_list.
         enabled: Whether the rule is on. Default true.
         frame: The pose to go by for the distance, for followMix and for the result. Default 0.
-        gap: stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot.
+        gap: stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch.
         goes_on: moveInStepWith: go on in proportion before the start and after the end. Default false, so it stops there.
         headroom: stayOnSurface: surfaces higher than this above the object are passed by, such as a roof. 0 or less always takes the highest surface (default).
         influence: Strength from 0 to 1. Default 1. It can have keys.
         largest: limitScale: largest scale [x, y, z].
-        leans: stayOnSurface: turn the object to the slope. The foot bone of a character does not tilt with it. Default false.
+        leans: stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it.
         length: keepDistance: meters between the two origins. Default the distance at 'frame'.
         level: stayOnSurface: height of the floor without a target. For ride, also the height that its ups and downs count from. Default 0.
         members: followMix: up to 8 things to follow together. They take the place of the parent, and the object stays where it is at 'frame'.
@@ -1446,7 +1446,7 @@ class Tools:
         source: moveInStepWith: the movement of the target that drives it.
         target: What it follows: name or ID of an object, or of a character when 'bone' is given. For stayOnSurface the ground; without one it is a level floor.
         way: keepDistance: rod keeps it exactly (default), rope at most, bumper at least. stayOnSurface: rest stands on it (default), neverThrough is free above it, ride keeps its own ups and downs, such as steps.
-        width: stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1.
+        width: stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot.
         """
         return self._run('object_rule_set', {"object": object, "bone": bone, "clip": clip, "constraintID": constraint_id, "enabled": enabled, "frame": frame, "gap": gap, "goesOn": goes_on, "headroom": headroom, "influence": influence, "largest": largest, "leans": leans, "length": length, "level": level, "members": members, "result": result, "rule": rule, "slide": slide, "smallest": smallest, "source": source, "target": target, "way": way, "width": width})
 
@@ -2443,7 +2443,7 @@ class Tools:
         """
         return self._run('rig_pose_joint', {"joint": joint, "skeleton": skeleton, "resetToRest": reset_to_rest, "rotationDegrees": rotation_degrees, "scale": scale, "translation": translation})
 
-    def rig_add_ik(self, *, end_effector_joint: str, skeleton: str, chain_length: int | None = None, max_iterations: int | None = None, name: str | None = None, pole_position: Vector | None = None, target_object: str | None = None, target_position: Vector | None = None, weight: float | None = None) -> Any:
+    def rig_add_ik(self, *, end_effector_joint: str, skeleton: str, chain_length: int | None = None, max_iterations: int | None = None, name: str | None = None, pole_position: Vector | None = None, target_object: str | None = None, target_position: Vector | None = None, tilts_with_target: bool | None = None, weight: float | None = None) -> Any:
         """Add or update an Inverse Kinematics (IK) constraint (2-bone analytic or multi-bone FABRIK) targeting a world position or scene object.
 
         end_effector_joint: End-effector joint name or UUID.
@@ -2454,9 +2454,10 @@ class Tools:
         pole_position: Optional pole vector target position [x,y,z] controlling elbow/knee bend plane.
         target_object: Optional scene object name or UUID to follow as IK target.
         target_position: World-space IK target position [x,y,z].
+        tilts_with_target: With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false.
         weight: IK blend weight in [0, 1] (default 1.0).
         """
-        return self._run('rig_add_ik', {"endEffectorJoint": end_effector_joint, "skeleton": skeleton, "chainLength": chain_length, "maxIterations": max_iterations, "name": name, "polePosition": pole_position, "targetObject": target_object, "targetPosition": target_position, "weight": weight})
+        return self._run('rig_add_ik', {"endEffectorJoint": end_effector_joint, "skeleton": skeleton, "chainLength": chain_length, "maxIterations": max_iterations, "name": name, "polePosition": pole_position, "targetObject": target_object, "targetPosition": target_position, "tiltsWithTarget": tilts_with_target, "weight": weight})
 
     def shape_key_add(self, *, name: str, object: str, inflate_amount: float | None = None, offset_delta: Vector | None = None, scale_delta: Any | None = None, taper_amount: float | None = None, vertex_deltas: Any | None = None, weight: float | None = None) -> Any:
         """Add a morph target / shape key to a mesh object using explicit vertexDeltas and/or ergonomic procedural morphs (inflateAmount, taperAmount, scaleDelta, offsetDelta).

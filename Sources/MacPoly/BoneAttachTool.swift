@@ -206,8 +206,15 @@ final class BoneAttachTool {
     private func finish(_ choice: ObjectRuleChoice, _ leader: ObjectRuleSetup.Leader?, _ owner: ObjectID, _ editor: DocumentEditorState) {
         guard editor.personMayEdit() else { return }
         do {
-            let rule = try ObjectRuleSetup.make(choice, for: owner, following: leader, in: editor.snapshot, at: Self.moment(editor))
-            guard editor.commit(.addConstraint(objectID: owner, constraint: rule)) else { return }
+            var rule = try ObjectRuleSetup.make(choice, for: owner, following: leader, in: editor.snapshot, at: Self.moment(editor)), legs = [DocumentCommand]()
+            if case .rule(.surface(let surface, let ground)) = rule.kind {
+                // The goal of a foot: its sole touches the ground and tilts with it.
+                let planted = try FootTilt.planting(surface, owner, in: editor.snapshot, at: Self.moment(editor))
+                rule.kind = .rule(.surface(planted.rule, on: ground))
+                legs = planted.legs.map { .setIKConstraint(skeletonID: $0.rig, constraint: $0.goal) }
+            }
+            let add = DocumentCommand.addConstraint(objectID: owner, constraint: rule)
+            guard editor.commit(legs.isEmpty ? add : .batch(commands: [add] + legs, label: "Add \(rule.shownName)")) else { return }
             newRule = rule.id
             if purpose != nil { cancel(editor: editor) }
         } catch { editor.statusBannerMessage = error.localizedDescription }

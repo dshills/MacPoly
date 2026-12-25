@@ -7152,7 +7152,7 @@
             "type" : "integer"
           },
           "gap" : {
-            "description" : "stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot.",
+            "description" : "stayOnSurface: meters between the underside of the object and the surface. 0 touches (default). Things without a mesh, such as empties, are measured from their pivot. For the goal of a foot, the default lets its sole touch.",
             "type" : "number"
           },
           "goesOn" : {
@@ -7177,7 +7177,7 @@
             "type" : "array"
           },
           "leans" : {
-            "description" : "stayOnSurface: turn the object to the slope. The foot bone of a character does not tilt with it. Default false.",
+            "description" : "stayOnSurface: turn the object to the slope. Default false, but true for the goal of a foot, which then tilts with it.",
             "type" : "boolean"
           },
           "length" : {
@@ -7328,7 +7328,7 @@
             "type" : "string"
           },
           "width" : {
-            "description" : "stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1.",
+            "description" : "stayOnSurface: how wide it stands in meters. The slope is taken over this width. Default 0.1, or the length of a foot.",
             "type" : "number"
           }
         },
@@ -7337,7 +7337,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground, but the foot bone does not tilt with the slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch)."
+      "summary" : "Add or edit a rule that moves an object without keys: keep a distance (rod, rope, piston), stay on a surface (as the goal of a leg, it makes the foot follow the height of the ground and its slope), match another object, limit size, follow a mix, or move along with another movement (a lid opens a latch)."
     },
     {
       "changes" : true,
@@ -12243,6 +12243,10 @@
             "maxItems" : 3,
             "minItems" : 3,
             "type" : "array"
+          },
+          "tiltsWithTarget" : {
+            "description" : "With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false.",
+            "type" : "boolean"
           },
           "weight" : {
             "description" : "IK blend weight in [0, 1] (default 1.0).",

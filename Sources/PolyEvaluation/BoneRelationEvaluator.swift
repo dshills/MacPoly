@@ -10,6 +10,7 @@ extension SkinningEvaluator {
     struct RelationInputs {
         let objects: [ObjectID: simd_double4x4]
         let curves: [ObjectID: CurveSource]
+        var pose = EvaluatedPose()
     }
 
     static func solveRelations(_ skeleton: SkeletonResource, jointByID: [JointID: JointNode], inputs: RelationInputs,
@@ -36,6 +37,8 @@ extension SkinningEvaluator {
         }
         var worlds = [JointID: simd_double4x4]()
         worlds.reserveCapacity(order.count)
+        // Feet that tilt with their goals. They turn when their own turn comes, because the leg above them can still change.
+        var feet = [JointID: (turn: Quatd, share: Double)]()
         for index in order {
             let bone = skeleton.joints[index]
             let parent = bone.parentJointID.flatMap { worlds[$0] } ?? matrix_identity_double4x4
@@ -48,9 +51,12 @@ extension SkinningEvaluator {
             }
             for item in reaches[bone.id] ?? [] {
                 refresh(buildIKChain(endEffectorID: item.endEffectorJointID, chainLength: item.chainLength, jointByID: jointByID))
+                let foot = wantedFoot(item, skeleton, jointByID: jointByID, pose: inputs.pose, objects: inputs.objects, locals: locals, worlds: worlds)
+                if let foot { feet[item.endEffectorJointID] = (foot, item.weight) }
                 try solveIK(item, skeleton: skeleton, jointByID: jointByID, objectWorldMatrices: inputs.objects,
                             localTransforms: &locals, worldByID: worlds)
             }
+            if let foot = feet[bone.id] { locals[bone.id]?.turn(to: foot.turn, below: parent, share: foot.share) }
             for item in splines[bone.id] ?? [] {
                 try solveSpline(item, skeleton: skeleton, parent: parent, inputs: inputs, locals: &locals)
             }

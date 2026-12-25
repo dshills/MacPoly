@@ -3163,6 +3163,7 @@ public enum PackageCodec {
             ]
             // Written only where it is used, so that other rigs keep their bytes.
             if let id = c.poleObjectID { item["poleObjectID"] = .string(id.uuidString) }
+            if let turn = c.flatTurn { item["flatTurn"] = .quat(turn) }
             ikValues.append(.object(item))
         }
 
@@ -3339,7 +3340,8 @@ public enum PackageCodec {
                     poleTargetPosition: poleTargetPosition,
                     weight: weight,
                     maxIterations: maxIterations,
-                    poleObjectID: try decodeNullableEntityID(cObj["poleObjectID"], key: "poleObjectID", member: member)
+                    poleObjectID: try decodeNullableEntityID(cObj["poleObjectID"], key: "poleObjectID", member: member),
+                    flatTurn: try decodeFlatTurn(cObj["flatTurn"], index: idx, member: member)
                 ))
             }
         }
@@ -3934,6 +3936,16 @@ public enum PackageCodec {
         }
         return ShaderNodeGraph(id: id, name: name, nodes: nodes, links: links,
                                maps: try obj["maps"].map { try MaterialNodeSchema.maps($0, member: member) })
+    }
+
+    /// The turn at which a foot stands flat. Anything that is not a rotation is damage.
+    private static func decodeFlatTurn(_ value: CanonicalJSONValue?, index: Int, member: String) throws -> Quatd? {
+        guard let value, !value.isNull else { return nil }
+        let turn = try value.asQuat(member: member, path: "$.ikConstraints[\(index)].flatTurn")
+        guard let unit = turn.normalized(), abs(Quatd.dot(turn, turn) - 1) < 1e-3 else {
+            throw StorageError.schemaValidationFailed(member: member, detail: "IK constraint \(index) has a 'flatTurn' that is not a rotation.")
+        }
+        return abs(Quatd.dot(turn, turn) - 1) < 1e-12 ? turn : unit
     }
 
     private static func decodeNullableEntityID<ID: EntityID>(

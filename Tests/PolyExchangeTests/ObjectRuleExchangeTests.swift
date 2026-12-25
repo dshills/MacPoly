@@ -85,6 +85,54 @@ final class ObjectRuleExchangeTests: XCTestCase {
         }
     }
 
+    /// The tilt of a foot is part of the finished motion: heel and toe are where the scene shows them, in both files, on a slope.
+    func testATiltingFootArrivesInGameFiles() throws {
+        var s = Stage()
+        let hip = JointID(), knee = JointID(), ankle = JointID()
+        var rig = SkeletonResource(name: "Leg Rig", joints: [
+            JointNode(id: hip, name: "Thigh", restLocalTransform: Transform(translation: [0, 0.9, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: 174)), boneLength: 0.4),
+            JointNode(id: knee, name: "Shin", parentJointID: hip, restLocalTransform: Transform(translation: [0, 0.4, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: 12)), boneLength: 0.4),
+            JointNode(id: ankle, name: "Foot", parentJointID: knee, restLocalTransform: Transform(translation: [0, 0.4, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: -100)), boneLength: 0.2)])
+        rig.recomputeInverseBindMatrices()
+        let home = rig.restWorldMatrices()[ankle]!.transformPoint(.zero), box = MeshHandle.cube(size: [0.1, 0.12, 0.26])
+        let shoe = try XCTUnwrap(box.deformed(to: box.vertices.map { home + SIMD3($0.position.x, $0.position.y - 0.04, $0.position.z + 0.07) }))
+        let weights = Dictionary(uniqueKeysWithValues: shoe.vertices.map { ($0.id, VertexSkinInfluence(jointIndices: [2, 0, 0, 0], weights: [1, 0, 0, 0])) })
+        let walker = s.add("Walker", .identity, shoe), slope = Transform(translation: [0, -0.2, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: 15) * Quatd(axis: [0, 0, 1], angleDegrees: 10))
+        s.doc.objects[walker]?.kind = .mesh(.init(meshID: shoe.meshID, materialSlots: [nil], skinBinding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: weights)))
+        let ground = s.add("Slope", slope, .cube(size: [6, 0.2, 6])), goal = s.add("Foot Goal", Transform(translation: home), .cube(size: [0.02, 0.02, 0.02]))
+        rig.ikConstraints = [IKConstraint(name: "Leg", endEffectorJointID: ankle, chainLength: 2, targetObjectID: goal, poleTargetPosition: [0, 0.5, 3])]
+        s.doc.skeletons[rig.id] = rig
+        s.move(.objectTranslation(goal), [(0, .vec3([-0.05, 0.1, -0.1])), (48, .vec3([0.05, 0.1, 0.15]))])
+        let planted = try FootTilt.planting(SurfaceRule(), goal, in: s.doc, at: .init(clipID: nil, frame: 0))
+        XCTAssertEqual(planted.legs.count, 1)
+        s.doc.objects[goal]?.constraints = [rule(.surface(planted.rule, on: ground))]
+        s.doc.skeletons[rig.id]?.ikConstraints = planted.legs.map(\.goal)
+
+        /// Heel and toe of the skin, as a file or the scene shows them.
+        func sole(_ doc: DocumentSnapshot, _ frame: Int) throws -> [SIMD3<Double>] {
+            let clip = try XCTUnwrap(doc.clips.values.first), packet = SceneEvaluator().evaluate(snapshot: doc, clipID: clip.id, frame: clip.startFrame + Int((Double(frame) * Double(clip.fps) / 24).rounded()))
+            XCTAssertFalse(packet.hasBlockingErrors, "\(packet.diagnostics.map(\.message))")
+            let instance = try XCTUnwrap(packet.instances.first { doc.objects[$0.objectID]?.kind.meshData?.skinBinding != nil }), mesh = try XCTUnwrap(packet.meshes[instance.contentKey]?.meshHandle)
+            let world = try XCTUnwrap(packet.worldMatrices[instance.objectID])
+            let points = withExtendedLifetime(mesh) { mesh.vertices.map { world.transformPoint(SIMD3($0.position.x, $0.position.y, $0.position.z)) } }
+            // The four corners of the sole are the ones nearest the slope.
+            return Array(points.sorted { above($0) < above($1) }.prefix(4))
+        }
+        func above(_ p: SIMD3<Double>) -> Double { slope.matrix.inverse.transformPoint(p).y - 0.1 }
+        let report = GLBExporter.preflightGLBExport(snapshot: s.doc)
+        XCTAssertFalse(report.isBlocked, "\(report.errors)")
+        let glb = try GLBImporter.importGLB(data: GLBExporter.exportGLB(snapshot: s.doc, options: .init(approvedLosses: report.requiredLossCodes)).0).snapshot
+        let fbx = try FBXImporter.importFBX(data: FBXExporter(s.doc, options: .init()).scene.encoded(), name: "Foot").snapshot
+        XCTAssertTrue(BlendSavePlan(s.doc).report.losses.contains { $0.contains("Foot tilts with the goal of Leg") })
+        for frame in stride(from: 0, through: 48, by: 8) {
+            for (kind, doc, limit) in [("Scene", s.doc, 1e-6), ("GLB", glb, 5e-4), ("FBX", fbx, 5e-4)] {
+                let corners = try sole(doc, frame)
+                for corner in corners { XCTAssertEqual(above(corner), 0, accuracy: limit, "\(kind), frame \(frame)") }
+                XCTAssertGreaterThan(corners.map(\.z).max()! - corners.map(\.z).min()!, 0.2, "Heel and toe, \(kind)")
+            }
+        }
+    }
+
     func testAPistonArrivesInGameFiles() throws {
         var s = Stage()
         let box = { MeshHandle.cube(size: [0.2, 0.2, 0.2]) }

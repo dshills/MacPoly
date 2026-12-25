@@ -2218,6 +2218,9 @@ public enum DocumentReducer {
                     guard skel.joints.contains(where: { $0.id == constraint.endEffectorJointID }) else {
                         throw PolyCoreError.invalidOperation("End effector joint not found.")
                     }
+                    guard constraint.flatTurn.map({ $0.normalized() != nil }) != false else {
+                        throw PolyCoreError.invalidOperation("The turn at which the foot stands flat is not a rotation.")
+                    }
                     if let idx = skel.ikConstraints.firstIndex(where: { $0.id == constraint.id }) {
                         skel.ikConstraints[idx] = constraint
                     } else {

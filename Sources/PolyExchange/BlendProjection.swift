@@ -346,6 +346,9 @@ struct BlendProjection {
                     ? "To animate with it in Blender, switch it on and delete the sampled keys of its bones. Bones can then twist differently."
                     : "Keep it off: the bone before \(rig.bones[i].name) does not point at that joint, so Blender's solver would miss the goal."
                 losses.insert("\(label): IK \(item.name) is saved switched off. Bones hold the solved pose. \(advice)")
+                if item.flatTurn != nil {
+                    losses.insert("\(label): \(rig.bones[i].name) tilts with the goal of \(item.name). Its keys hold the finished tilt, but in Blender it no longer follows the goal.")
+                }
             }
         }
     }

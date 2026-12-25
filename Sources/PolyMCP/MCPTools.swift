@@ -1021,7 +1021,8 @@ internal struct MCPToolRegistry: Sendable {
                     "targetObject": MCPSchemaBuilder.string("Optional scene object name or UUID to follow as IK target."),
                     "polePosition": MCPSchemaBuilder.vec3("Optional pole vector target position [x,y,z] controlling elbow/knee bend plane."),
                     "weight": MCPSchemaBuilder.number("IK blend weight in [0, 1] (default 1.0)."),
-                    "maxIterations": MCPSchemaBuilder.integer("Maximum FABRIK iterations for chains >= 3 (default 12).")
+                    "maxIterations": MCPSchemaBuilder.integer("Maximum FABRIK iterations for chains >= 3 (default 12)."),
+                    "tiltsWithTarget": MCPSchemaBuilder.boolean("With 'targetObject': the foot turns along with that object, so that heel and toes stay on a slope. It stands flat as the object is turned at the first frame, not counting the slope below it. Left out, an existing constraint keeps its setting. Default false.")
                 ],
                 required: ["skeleton", "endEffectorJoint"]
             )
@@ -8184,7 +8185,7 @@ internal struct MCPToolRegistry: Sendable {
         let constraintID = existing?.id ?? UUID()
         let constraintName = args["name"]?.stringValue ?? existing?.name ?? "IK_\(eeJoint.name)"
 
-        let constraint = IKConstraint(
+        var constraint = IKConstraint(
             id: constraintID,
             name: constraintName,
             endEffectorJointID: eeJoint.id,
@@ -8194,8 +8195,21 @@ internal struct MCPToolRegistry: Sendable {
             poleTargetPosition: polePos ?? existing?.poleTargetPosition,
             weight: max(0.0, min(1.0, weight)),
             maxIterations: maxIterations,
-            poleObjectID: polePos == nil ? existing?.poleObjectID : nil
+            poleObjectID: polePos == nil ? existing?.poleObjectID : nil,
+            flatTurn: targetObjectID == existing?.targetObjectID ? existing?.flatTurn : nil
         )
+        let tilts = args["tiltsWithTarget"].flatMap { $0.isNull ? nil : $0 }
+        if let tilts, tilts.boolValue == nil { throw MCPToolError(code: "INVALID_TILT", message: "tiltsWithTarget must be true or false.") }
+        if tilts?.boolValue == false { constraint.flatTurn = nil }
+        // A foot that tilted with another object goes on with the new one.
+        if tilts?.boolValue ?? (existing?.flatTurn != nil && targetObjectID != nil), constraint.flatTurn == nil {
+            do {
+                let clip = snapshot.renderSettings.activeClipID.flatMap { snapshot.clips[$0] }
+                constraint = try FootTilt.tilting(constraint, of: skeleton.id, in: snapshot, at: .init(clipID: clip?.id, frame: clip?.startFrame ?? 0))
+            } catch let error as PolyCoreError {
+                throw MCPToolError(code: "INVALID_TILT", message: error.localizedDescription, suggestedAction: "Give 'targetObject', or leave tiltsWithTarget out.")
+            }
+        }
 
         _ = try await host.applyCommand(
             .setIKConstraint(skeletonID: skeleton.id, constraint: constraint),
@@ -8213,6 +8227,7 @@ internal struct MCPToolRegistry: Sendable {
             "targetObjectID": constraint.targetObjectID.map { .string($0.uuidString) } ?? .null,
             "poleTargetPosition": constraint.poleTargetPosition.map { .from($0) } ?? .null,
             "poleObjectID": constraint.poleObjectID.map { .string($0.uuidString) } ?? .null,
+            "tiltsWithTarget": .bool(constraint.flatTurn != nil),
             "weight": .double(constraint.weight),
             "updatedExisting": .bool(existing != nil)
         ]))

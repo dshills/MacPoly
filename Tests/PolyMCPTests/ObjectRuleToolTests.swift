@@ -112,4 +112,55 @@ final class ObjectRuleToolTests: XCTestCase {
             XCTAssertTrue(MCPToolGuide.search(words).prefix(5).contains { $0.name == "object_rule_set" }, words)
         }
     }
+
+    /// The goal of a foot starts with its sole on the ground and tilts. Other goals and an explicit wish stay as they are.
+    func testAFootStartsToTilt() async throws {
+        var doc = DocumentSnapshot.makeEmpty()
+        let hip = JointID(), knee = JointID(), ankle = JointID()
+        var rig = SkeletonResource(name: "Leg Rig", joints: [
+            JointNode(id: hip, name: "Thigh", restLocalTransform: Transform(translation: [0, 1, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: 175)), boneLength: 0.45),
+            JointNode(id: knee, name: "Shin", parentJointID: hip, restLocalTransform: Transform(translation: [0, 0.45, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: 10)), boneLength: 0.45),
+            JointNode(id: ankle, name: "Foot", parentJointID: knee, restLocalTransform: Transform(translation: [0, 0.45, 0], rotation: Quatd(axis: [1, 0, 0], angleDegrees: -95)), boneLength: 0.2)])
+        rig.recomputeInverseBindMatrices()
+        let slab = MeshHandle.cube(size: [6, 0.2, 6])
+        let goal = SceneObject(name: "Foot Goal", collectionID: doc.rootCollectionID, transform: Transform(translation: [0, 0.15, 0]), kind: .empty)
+        let ground = SceneObject(name: "Slope", collectionID: doc.rootCollectionID, transform: Transform(rotation: Quatd(axis: [0, 0, 1], angleDegrees: 12)), kind: .mesh(.init(meshID: slab.meshID)))
+        doc.meshes = [slab.meshID: slab]
+        doc.skeletons = [rig.id: rig]
+        for object in [goal, ground] { doc.objects[object.id] = object; doc.objectOrder.append(object.id) }
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        let host = InMemoryMCPDocumentHost(initialSnapshot: doc), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let leg: [String: JSONValue] = ["skeleton": .string("Leg Rig"), "endEffectorJoint": .string("Foot"), "targetObject": .string("Foot Goal")]
+        func tilts() async -> Bool { await host.readSnapshot().skeletons[rig.id]?.ikConstraints.first?.flatTurn != nil }
+
+        let made = try await call(registry, "rig_add_ik", leg)
+        XCTAssertEqual(made["tiltsWithTarget"]?.boolValue, false)
+        let before = await host.readSnapshot()
+        let rule: [String: JSONValue] = ["object": .string("Foot Goal"), "rule": .string("stayOnSurface"), "target": .string("Slope")]
+        let stands = try await call(registry, rule)
+        XCTAssertEqual(stands["leans"]?.boolValue, true)
+        XCTAssertGreaterThan(try XCTUnwrap(stands["gap"]?.doubleValue), 0)
+        XCTAssertTrue("\(stands["notes"] ?? .null)".contains("tilts"), "\(stands)")
+        var on = await tilts()
+        XCTAssertTrue(on)
+        _ = try await host.undo()
+        let undone = await host.readSnapshot()
+        XCTAssertEqual(undone.semanticHash(), before.semanticHash(), "The rule and the tilt are one step.")
+
+        let level = try await call(registry, rule.merging(["leans": .bool(false)]) { $1 })
+        XCTAssertEqual(level["leans"]?.boolValue, false)
+        XCTAssertEqual(level["gap"]?.doubleValue, 0)
+        on = await tilts()
+        XCTAssertFalse(on)
+
+        _ = try await call(registry, "rig_add_ik", leg.merging(["tiltsWithTarget": .bool(true)]) { $1 })
+        on = await tilts()
+        XCTAssertTrue(on)
+        let kept = try await call(registry, "rig_add_ik", leg.merging(["weight": .double(0.5)]) { $1 })
+        XCTAssertEqual(kept["tiltsWithTarget"]?.boolValue, true, "Left out, it stays.")
+        let off = try await call(registry, "rig_add_ik", leg.merging(["tiltsWithTarget": .bool(false)]) { $1 })
+        XCTAssertEqual(off["tiltsWithTarget"]?.boolValue, false)
+        let refused = await registry.callTool(name: "rig_add_ik", arguments: ["skeleton": .string("Leg Rig"), "endEffectorJoint": .string("Foot"), "tiltsWithTarget": .bool(true)])
+        XCTAssertTrue(refused.isError)
+    }
 }
