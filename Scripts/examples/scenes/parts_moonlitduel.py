@@ -436,6 +436,11 @@ def pull(s):
     return (1 - abs(sin(pi * s))) ** 1.7 - .2
 
 
+def swell(s):
+    """The section of soft, full cloth: wide round folds with shallow valleys. From -.45 to .55."""
+    return (.5 + .5 * cos(tau * s)) ** 1.25 - .45
+
+
 def curve(keys):
     """A smooth line through (place, value) pairs."""
     def at(x):
@@ -581,7 +586,7 @@ from math import asin as asin_
 
 def hairline(a):
     """Height of the first hairs around the head: forehead, corner, sideburn, over the ear, down to the nape."""
-    return curve([(0, 1.748), (.42, 1.752), (.80, 1.738), (1.05, 1.700), (1.22, 1.650), (1.36, 1.645), (1.47, 1.676), (1.75, 1.690), (2.00, 1.655), (2.25, 1.600), (pi, 1.575)])(abs((a + pi) % tau - pi))
+    return curve([(0, 1.748), (.42, 1.752), (.80, 1.738), (1.05, 1.700), (1.22, 1.650), (1.36, 1.645), (1.47, 1.674), (1.62, 1.672), (1.78, 1.640), (1.95, 1.604), (2.25, 1.586), (pi, 1.575)])(abs((a + pi) % tau - pi))
 
 
 def shape_head(s, fig, look):
@@ -862,9 +867,9 @@ def robe(s, fig, look):
             for j in range(m):
                 a = tau * j / m
                 c = max(0, cos(a))
-                fold = .026 * bell(t - .50, .16) * pull(t * 11 + .55 * cos(a + ph) + .3 * sin(2 * a)) * (1.15 - .5 * c)
-                fold += .022 * smoothstep(.40, .05, t) * smoothstep(0, .06, t) * pull(a * 7 / tau + 1.1 * t + ph) + .016 * bell(t - .24, .11) * pull(t * 8 + .7 * sin(a + ph))
-                fold += .018 * smoothstep(.55, .75, t) * (1 - c) * pipe(t * 7.5 + .8 * sin(a))
+                fold = .022 * bell(t - .50, .17) * swell(t * 7 + .50 * cos(a + ph) + .2 * sin(2 * a)) * (1.15 - .5 * c)
+                fold += .017 * smoothstep(.40, .05, t) * smoothstep(0, .06, t) * swell(a * 4 / tau + 1.1 * t + ph) + .014 * bell(t - .24, .12) * swell(t * 6 + .6 * sin(a + ph))
+                fold += .016 * smoothstep(.55, .75, t) * (1 - c) * swell(t * 6 + .7 * sin(a))
                 q = add(p, add(mul(u, (r0 + fold) * cos(a) + sag * c ** 1.25), mul(v, (r0 + fold) * sin(a) * (1 - .55 * c * smoothstep(.4, .9, t)))))
                 hang = c * smoothstep(.45, .80, t)  # pipes that fall from the forearm to the lower edge
                 q = add(q, mul(v, .048 * hang * (pipe(t * 6.0 + ph) * (1 if sin(a) >= 0 else -.35) + .25 * sin(9 * t))))
@@ -1226,7 +1231,7 @@ def heavens(s, eye):
     rng = random.Random(4)
     # Lava plains as (x, y, width, height, depth), right and down positive. An arrangement of our own.
     plains = [(-.50, -.18, .30, .46, 1.0), (-.36, -.50, .27, .20, .95), (-.10, -.56, .16, .10, .55), (.22, -.44, .20, .17, 1.0), (.36, -.12, .21, .17, 1.0), (.56, .12, .17, .19, .85), (.42, .30, .10, .10, .75), (.76, -.26, .10, .13, .95), (-.42, .30, .22, .16, .75), (-.66, .30, .09, .08, .9), (-.12, -.02, .13, .09, .5), (.05, -.78, .34, .05, .45)]
-    rays = [(-.16, .66, .030, 1.15, 1.0, 17), (-.30, -.08, .024, .34, .75, 13), (-.58, -.16, .015, .22, .6, 11), (.47, .52, .016, .30, .45, 11), (.70, -.52, .014, .26, .5, 9), (-.62, -.52, .017, .10, .8, 7)]
+    rays = [(-.16, .66, .030, 1.15, 1.0, 17), (-.30, -.08, .024, .06, .22, 13), (-.58, -.16, .015, .22, .6, 11), (.47, .52, .016, .30, .45, 11), (.70, -.52, .014, .26, .5, 9), (-.62, -.52, .017, .10, .8, 7)]
     pits = []
     while len(pits) < 260:
         x, y = rng.uniform(-1, 1), rng.uniform(-1, 1)
@@ -1627,7 +1632,7 @@ def cloth_pictures(s):
         m1, m2, m3 = .5 + .5 * sin(a + b + .6), .5 + .5 * sin(2 * a - b + 2.2), .5 + .5 * sin(a - 2 * b + 4)
         return 1.0 * pull(3 * v + u + w1 * 1.6) * m1 ** 1.5 + .80 * pull(4 * v - 2 * u + w2 * 1.8) * m2 ** 1.6 + .60 * pull(5 * u + 2 * v + w1 * 2) * m3 ** 2
     tall = [[crease(x / C, y / C) for x in range(C)] for y in range(C)]
-    for _ in range(2): tall = [[(tall[y][x] * 2 + tall[y][x - 1] + tall[y][(x + 1) % C] + tall[y - 1][x] + tall[(y + 1) % C][x]) / 6 for x in range(C)] for y in range(C)]
+    for _ in range(9): tall = [[(tall[y][x] * 2 + tall[y][x - 1] + tall[y][(x + 1) % C] + tall[y - 1][x] + tall[(y + 1) % C][x]) / 6 for x in range(C)] for y in range(C)]
     def relief(x, y):  # green points down the picture
         n = unit((-(tall[y][(x + 1) % C] - tall[y][x - 1]) * 13, -(tall[(y + 1) % C][x] - tall[y - 1][x]) * 13, 1))
         inv = lambda c: c / 12.92 if c <= .04045 else ((c + .055) / 1.055) ** 2.4
