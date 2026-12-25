@@ -36,37 +36,47 @@ public extension DocumentSnapshot {
         func slots(_ endings: String...) -> Set<UInt32> {
             Set(data.materialSlots.indices.filter { i in data.materialSlots[i].flatMap { materials[$0]?.name.lowercased() }.map { name in endings.contains { name.hasSuffix($0) } } ?? false }.map(UInt32.init))
         }
-        let painted = slots("hair"), eyes = slots("eyes", "eye whites", "pupils")
+        let painted = slots("hair"), eyes = slots("eyes", "eye whites", "pupils"), brows = slots("brows"), up = axis(bones.up)
+        let raising = data.shapeKeys.filter { [.browInnerUp, .browOuterUpLeft, .browOuterUpRight].contains(FaceExpression(rawValue: $0.name)) }
         return try HairHead(mesh, isHead: { vertex in
             guard let pull = binding.vertexWeights[vertex] else { return false }
             return (0..<4).reduce(Float(0)) { head.contains(Int(pull.jointIndices[$1])) ? $0 + pull.weights[$1] : $0 } > 0.6
-        }, isPainted: { painted.contains($0) }, isEye: { eyes.contains($0) }, side: axis(bones.side), up: axis(bones.up), forward: axis(bones.forward))
+        }, isPainted: { painted.contains($0) }, isEye: { eyes.contains($0) }, isBrow: { brows.contains($0) },
+           rise: { vertex in raising.reduce(0) { $0 + max(0, simd_dot($1.vertexDeltas[vertex] ?? .zero, up)) } }, side: axis(bones.side), up: up, forward: axis(bones.forward))
     }
 
     /// Hair mirrors less light than most things, or dark hair would look gray.
     private static let hairShine = 1.2
 
-    /// Gives a figure hair, or changes the hair it has, in one undo step.
-    func hairCommand(_ style: HairStyle, on wearer: ObjectID, replacing old: ObjectID? = nil, objectID: ObjectID = ObjectID()) throws -> (command: DocumentCommand, objectID: ObjectID, triangles: Int) {
+    /// Gives a figure hair, or changes the hair it has, in one undo step. Its color follows the palette until another one is chosen.
+    func hairCommand(_ wanted: HairStyle, on wearer: ObjectID, replacing old: ObjectID? = nil, objectID: ObjectID = ObjectID()) throws -> (command: DocumentCommand, objectID: ObjectID, triangles: Int) {
         let head = try hairHead(of: wearer)
         guard let figure = objects[wearer], let body = figure.kind.meshData, let binding = body.skinBinding, let rig = skeletons[binding.skeletonID] else { throw PolyCoreError.objectNotFound(wearer) }
         let before = old.flatMap { objects[$0] }, id = old ?? objectID
         if let old, before?.hair == nil || before?.kind.meshData == nil { throw PolyCoreError.invalidOperation("“\(objects[old]?.name ?? "This object")” is not hair with settings.") }
+        // Hair that follows the palette has the color of the look that shows. Only a new choice of color changes what it follows.
+        let used = before?.kind.meshData?.materialSlots.first ?? nil, isChosen = before == nil || before?.hair?.color != wanted.color
+        let follows = isChosen ? hairSlot(for: wanted.color, on: wearer, now: used) : used.flatMap { palette?.slot(of: $0) }
+        var style = wanted
+        if let paint = follows.flatMap({ palette?.paint(slot: $0) }) { style.color = paint.color }
         let made = try style.make(on: head, meshID: before?.kind.meshData?.meshID ?? MeshID()), pulls = try Self.hairPulls(made, on: rig)
         var commands: [DocumentCommand] = [], slots = before?.kind.meshData?.materialSlots ?? []
         let tint = SIMD4(style.color.x, style.color.y, style.color.z, 1)
 
         // The painted scalp of a ready character has the color of its hair, and shaped locks share its material.
-        let painted = body.materialSlots.compactMap { $0.flatMap { materials[$0] } }.first { $0.name.lowercased().hasSuffix("hair") && $0.baseColorTexture == nil }
-        if var painted, painted.baseColorFactor != tint || painted.ior == 1.5 {
-            painted.baseColorFactor = tint
+        let painted = paintedHair(of: wearer)
+        func own(_ slot: Int) -> MaterialResource? { slots.indices.contains(slot) ? slots[slot].flatMap { materials[$0] } : nil }
+        let isCard = style.finish == .cards, current = own(0)
+        let sharesPainted = !isCard && painted != nil && (current == nil || current?.id == painted?.id || current?.baseColorTexture != nil)
+        // A scalp that follows the palette by itself keeps doing so, unless a new color was chosen or the hair has its material.
+        let tints = isChosen || sharesPainted || painted.flatMap { palette?.slot(of: $0.id) } == nil
+        if var painted, tints && painted.baseColorFactor != tint || painted.ior == 1.5 {
+            if tints { painted.baseColorFactor = tint }
             painted.ior = Self.hairShine
             commands.append(.updateMaterial(material: painted))
         }
-        func own(_ slot: Int) -> MaterialResource? { slots.indices.contains(slot) ? slots[slot].flatMap { materials[$0] } : nil }
-        let isCard = style.finish == .cards, current = own(0)
         var hair: MaterialID?
-        if !isCard, let painted, current == nil || current?.id == painted.id || current?.baseColorTexture != nil { hair = painted.id }
+        if sharesPainted { hair = painted?.id }
         else if var current, current.id != painted?.id, (current.baseColorTexture != nil) == isCard {
             if current.baseColorFactor != tint {
                 current.baseColorFactor = tint
@@ -94,15 +104,17 @@ public extension DocumentSnapshot {
             slots = [hair, band.id] + slots.dropFirst(2)
         }
         if made.hasRoots {
-            let dark = SIMD4(tint.x * 0.4, tint.y * 0.4, tint.z * 0.4, 1)
+            let dark = SIMD4(style.color * ColorLink.roots, 1), link = hair.map { ColorLink($0, shade: ColorLink.roots) }
             if var roots = own(2) {
-                if roots.baseColorFactor != dark {
-                    roots.baseColorFactor = dark
+                // Roots that were given a color of their own keep it.
+                if roots.colorLink != nil, roots.colorLink != link {
+                    (roots.baseColorFactor, roots.colorLink) = (dark, link)
                     commands.append(.updateMaterial(material: roots))
                 }
             } else {
                 // The live view lays a gray haze over rough surfaces, so roots are smooth and mirror almost nothing.
-                let roots = MaterialResource(name: "\(figure.name) Hair Roots", baseColorFactor: dark, metallicFactor: 0, roughnessFactor: 0.4, ior: 1.05)
+                var roots = MaterialResource(name: "\(figure.name) Hair Roots", baseColorFactor: dark, metallicFactor: 0, roughnessFactor: 0.4, ior: 1.05)
+                roots.colorLink = link
                 commands.append(.createMaterial(material: roots))
                 slots = [hair, slots.count > 1 ? slots[1] : nil, roots.id]
             }
@@ -124,7 +136,16 @@ public extension DocumentSnapshot {
         }
         commands += [.bindMeshToSkeleton(objectID: id, binding: weights), .setHairStyle(objectID: id, style)]
         if let groom = made.groom { commands.append(.setGroom(objectID: id, groom: groom)) }
-        return (.batch(commands: commands, label: before == nil ? "Add Hair" : "Edit Hair"), id, made.groom.map { $0.segmentCount * 6 } ?? made.triangles)
+        let label = before == nil ? "Add Hair" : "Edit Hair", triangles = made.groom.map { $0.segmentCount * 6 } ?? made.triangles
+        var shared = palette
+        for case let material? in Set([hair, isChosen ? painted?.id : nil]) where shared?.slot(of: material) != follows { shared?.link(material, to: follows) }
+        if let shared, shared != palette {
+            // One change from here to the finished hair, as for new figures.
+            var scene = try DocumentReducer.apply(command: .batch(commands: commands, label: ""), to: self, selection: .init()).get().snapshot
+            scene.revision = revision
+            return (.batch(commands: [.applyLibrary(LibraryTransition(before: self, after: try scene.applying(shared), label: label))], label: label), id, triangles)
+        }
+        return (.batch(commands: commands, label: label), id, triangles)
     }
 
     /// Hair follows the head. What hangs below the chin goes over to the chest, so that long hair lies on the back.

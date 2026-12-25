@@ -15,6 +15,8 @@ public struct ApprovedScript: Codable, Sendable, Identifiable, Equatable {
     public let agent: String
     public let allowed: Date
     public var lastRun: Date
+    /// The list the person saw. Nil for a yes from before MacPoly showed one, which no longer counts.
+    public let permissions: [ExtensionPermission]?
 }
 
 /// The scripts the person allowed, in MacPoly's own settings on this Mac. No project holds one, and no tool reads or changes them.
@@ -50,7 +52,11 @@ public final class ApprovedScripts {
     public func approval(for script: AgentScript, limits: ScriptLimits = .init()) -> ApprovedScript? {
         let id = Self.fingerprint(of: script, limits: limits)
         guard !ended.contains(id) else { return nil }
-        return all.first { $0.id == id && $0.language == script.language && $0.text.utf8.elementsEqual(script.text.utf8) }
+        return all.first {
+            $0.id == id && $0.language == script.language && $0.text.utf8.elementsEqual(script.text.utf8)
+                // A later version of MacPoly may find more in the same text.
+                && $0.permissions.map { Set($0).isSuperset(of: script.needs.permissions) } ?? false
+        }
     }
 
     /// Only the button under a script leads here.
@@ -58,7 +64,7 @@ public final class ApprovedScripts {
         let id = Self.fingerprint(of: script, limits: limits)
         ended.remove(id)
         all.removeAll { $0.id == id }
-        all.insert(ApprovedScript(id: id, label: script.label, language: script.language, text: script.text, agent: agent, allowed: now, lastRun: now), at: 0)
+        all.insert(ApprovedScript(id: id, label: script.label, language: script.language, text: script.text, agent: agent, allowed: now, lastRun: now, permissions: script.needs.permissions), at: 0)
         save()
     }
 

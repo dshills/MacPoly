@@ -107,6 +107,7 @@ enum PhysicsColliders {
                 if square, even(lengths.x, lengths.z), even(lengths.x, lengths.y) {
                     solids.append(.capsule(radius: radius * lengths.x, halfLine: line * lengths.y, center: center, basis: basis))
                 } else { solids.append(try stretched(radius, line, center, axes)) }
+            case .fittedHull(let corners): solids.append(try .hull(corners.map { center + axes * $0 }))
             case .convexHull(let id), .mesh(let id):
                 var cloud = points, faces = triangles
                 if let id {

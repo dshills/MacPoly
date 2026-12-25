@@ -26,7 +26,9 @@ enum PointColors {
     }
 }
 
-typealias SurfacePipelines = (opaque: any MTLRenderPipelineState, cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
+/// `plain` is a faster `opaque` for materials that `SurfaceBinding.isPlain` allows.
+typealias SurfacePipelines = (opaque: any MTLRenderPipelineState, plain: any MTLRenderPipelineState,
+                              cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
 
 /// The surface shaders compiled with point colors, made the first time a scene has some.
 final class PointColorPipelines: @unchecked Sendable {
@@ -62,7 +64,8 @@ final class PointColorPipelines: @unchecked Sendable {
             }
             return try library.device.makeRenderPipelineState(descriptor: descriptor)
         }
-        let ready: SurfacePipelines = (try pipeline(cutout: false), try pipeline(cutout: true), try pipeline(cutout: true, blended: true))
+        let opaque = try pipeline(cutout: false)
+        let ready: SurfacePipelines = (opaque, opaque, try pipeline(cutout: true), try pipeline(cutout: true, blended: true))
         made[stage] = ready
         return ready
     }

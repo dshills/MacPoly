@@ -20,7 +20,7 @@ struct LibraryItem {
     let origin: Origin
     var isMaterial: Bool { kind == .material }
     /// Goes onto something that is already there.
-    var needsMesh: Bool { [.material, .nodes, .pose].contains(kind) }
+    var needsMesh: Bool { [.material, .nodes, .group, .pose].contains(kind) }
     var isModel: Bool { kind == .object || kind == .collection }
 }
 
@@ -109,6 +109,7 @@ extension AssetTarget.Kind {
         case .world: "world"
         case .pose: "pose"
         case .nodes: "geometry nodes"
+        case .group: "group of nodes"
         }
     }
 
@@ -120,6 +121,7 @@ extension AssetTarget.Kind {
         case .world: "sun.horizon"
         case .pose: "figure.dance"
         case .nodes: "point.3.connected.trianglepath.dotted"
+        case .group: "rectangle.3.group"
         }
     }
 }
@@ -146,7 +148,7 @@ extension DocumentEditorState {
         Task {
             do {
                 guard !hasActivePreview else { throw LibraryError("Apply or cancel the open preview first.") }
-                guard ![.material, .nodes].contains(item.kind) || landing.mesh != nil else { throw LibraryError("Select an object first, or drag “\(item.title)” onto one.") }
+                guard ![.material, .nodes, .group].contains(item.kind) || landing.mesh != nil else { throw LibraryError("Select an object first, or drag “\(item.title)” onto one.") }
                 guard var asset = try await ready.value else {
                     guard case .nodes(let apply) = item.origin, let mesh = landing.mesh else { return false }
                     updateSelection { $0.selectSingleObject(mesh.objectID) }
@@ -178,7 +180,7 @@ extension DocumentEditorState {
                     }.value
                     guard snapshot.revision == document.revision, snapshot.documentID == document.documentID else { continue }
                     guard commit(result.command) else { return false }
-                    if let id = item.kind == .nodes ? landing.mesh?.objectID : result.objectID { updateSelection { $0.selectSingleObject(id) } }
+                    if let id = [.nodes, .group].contains(item.kind) ? landing.mesh?.objectID : result.objectID { updateSelection { $0.selectSingleObject(id) } }
                     statusBannerMessage = ([item.kind == .world ? "The scene has a new world." : "“\(item.title)” added."] + result.notes).joined(separator: " ")
                     return true
                 }
@@ -224,6 +226,7 @@ final class AssetDrag {
         case .material: return "Drop on “\(mesh ?? "")”" + (isAsset ? (landing.method == .link ? "  ·  linked" : "  ·  ⌘ links it") : "")
         case .pose: return "Drop to pose “\(mesh ?? "")”"
         case .nodes: return "Drop to give “\(mesh ?? "")” these nodes"
+        case .group: return "Drop to add “\(item.title)” to “\(mesh ?? "")”"
         case .object, .collection:
             let stand = landing.isUpright ? "Stands straight up" : "⌥ stands it straight up"
             return stand + (isAsset ? (landing.method == .link ? "  ·  linked" : "  ·  ⌘ links it") : "")
@@ -359,7 +362,7 @@ extension ViewportMTKView {
         let place = convert(sender.draggingLocation, from: nil)
         let keys = NSEvent.modifierFlags
         var result = switch drag.item.kind {
-        case .material, .nodes: dropTarget(at: place).map { AssetLanding(mesh: $0) }
+        case .material, .nodes, .group: dropTarget(at: place).map { AssetLanding(mesh: $0) }
         case .pose: dropTarget(at: place).flatMap { target in
             editorState.snapshot.objects[target.objectID]?.kind.meshData?.skinBinding.map { AssetLanding(mesh: target, skeleton: $0.skeletonID, place: place) }
         }

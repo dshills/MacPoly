@@ -213,7 +213,7 @@ struct ModifierChoice: Identifiable, Sendable {
                   picture: { try after(try PrimitiveKind.uvSphere().makeMesh(id: MeshID()), .hairStrands(count: 260, length: 0.4, rootRadius: 0.02, segments: 4, gravity: 0.2, curl: 0.1, seed: 42, keepBase: true)) }) { _, _ in
                 .hairStrands(count: 260, length: 0.45, rootRadius: 0.025, segments: 4, gravity: 0.28, curl: 0.12, seed: 42, keepBase: true)
             },
-            .init(id: "particles", title: "Particles", help: "Throw small pieces like a fountain", keywords: "emitter fountain sparks",
+            .init(id: "particles", title: "Particle Loop", help: "Throw small pieces in a ready-made loop that ignores forces and obstacles", keywords: "emitter fountain sparks",
                   picture: { try after(.cube(), .array(count: 3, offset: [0.4, 1.3, 0], rotationDegrees: [0, 25, 0], scale: [0.6, 0.6, 0.6])) }) { _, _ in
                 .particleEmitter(preset: .fountain, count: 160, speed: 3.2, spreadDegrees: 28, gravity: -9.8, particleSize: 0.09, lifetime: 2.4, seed: 101, keepBase: false)
             }

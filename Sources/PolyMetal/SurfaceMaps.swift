@@ -16,15 +16,18 @@ struct SurfaceMapUniforms: Sendable {
     var combined = empty
     var emission = empty
     var occlusion = empty
+    /// Baked light never has tiles. Its y holds the bits of what white in the image stands for.
+    var light = empty
+    /// Anisotropy, volume density, hair roughness, and the real size record.
     var closure = SIMD4<Float>.zero
     /// x: where the corner colors start.
     var pointColor = empty
 }
 
 enum MapRole: Int, CaseIterable {
-    case base, normal, combined, emission, occlusion
+    case base, normal, combined, emission, occlusion, light
 
-    var srgb: Bool { self == .base || self == .emission }
+    var srgb: Bool { self == .base || self == .emission || self == .light }
 
     func binding(_ material: MaterialResource) -> TextureBinding? {
         switch self {
@@ -33,6 +36,7 @@ enum MapRole: Int, CaseIterable {
         case .combined: material.metallicRoughnessTexture
         case .emission: material.emissiveTexture
         case .occlusion: material.occlusionTexture
+        case .light: material.bakedLight?.texture
         }
     }
 }
@@ -136,6 +140,8 @@ final class SurfaceMaps: @unchecked Sendable {
             layout.combined = try map(.combined)
             layout.emission = try map(.emission)
             layout.occlusion = try map(.occlusion)
+            layout.light = try map(.light)
+            layout.light.y = Float(mat.bakedLight?.strength ?? 0).bitPattern
             layout.closure = SIMD4(Float(mat.anisotropy), Float(mat.volumeDensity), Float(mat.hairRoughness), 0)
             records[id] = layout
         }
@@ -168,6 +174,7 @@ final class SurfaceMaps: @unchecked Sendable {
             layout.combined.x = try offset(mat.metallicRoughnessTexture)
             layout.emission.x = try offset(mat.emissiveTexture)
             layout.occlusion.x = try offset(mat.occlusionTexture)
+            layout.light.x = try offset(mat.bakedLight?.texture)
             if let size = mat.realSize {
                 let maps = [mat.baseColorTexture, mat.metallicRoughnessTexture, mat.normalTexture].compactMap { $0 }
                 if mat.alphaMode != .opaque || maps.isEmpty || maps.contains(where: { $0.udimTiles != nil }) {
