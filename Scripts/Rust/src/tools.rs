@@ -3489,7 +3489,7 @@ impl Fields for ObjectAttachToBoneTool<'_> {
 pub struct GameAssetSetTool<'a> {
     /// Mesh objects to set up alike.
     pub objects: &'a [&'a str],
-    /// Collision shapes, up to 64. Replaces the present shapes, and \[\] removes them. For an arch, a hut or a chair use game_asset_hollow.
+    /// Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and \[\] removes them. For an arch, a hut or a chair use game_asset_hollow.
     pub collision: Option<&'a Json>,
     /// Share of the screen height below which nothing is drawn. 0 never hides. Needs a level.
     pub hide_below: Option<f64>,
@@ -13124,7 +13124,7 @@ impl Tools<'_> {
         self.0.tool("game_asset_export", &settings)
     }
 
-    /// Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step.
+    /// Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step.
     pub fn game_asset_hollow(&self, settings: GameAssetHollowTool) -> Result<ToolReply> {
         self.0.tool("game_asset_hollow", &settings)
     }

@@ -7,6 +7,7 @@ struct GameAssetSection: View {
     let editor: DocumentEditorState
     let object: SceneObject
     @State private var busy = false
+    @State private var isOutdated = false
 
     private var spec: GameAssetSpec { object.gameAsset ?? GameAssetSpec() }
 
@@ -20,6 +21,7 @@ struct GameAssetSection: View {
     private func edit(_ change: (inout GameAssetSpec) -> Void) {
         var copy = spec
         change(&copy)
+        if !copy.hasFittedHulls { copy.hullsFittedTo = nil }
         if copy.levels.isEmpty { copy.cullCoverage = 0 }
         guard copy != spec else { return }
         _ = editor.commit(.setGameAsset(objectID: object.id, spec: copy.isEmpty ? nil : copy))
@@ -150,12 +152,22 @@ struct GameAssetSection: View {
                         if let id = shape.geometry.sourceObjectID {
                             Text(editor.snapshot.objects[id]?.name ?? "Missing").foregroundStyle(.secondary).lineLimit(1)
                         }
+                        if shape.followsMesh { Text("Follows the mesh").foregroundStyle(.secondary).lineLimit(1) }
                         Spacer()
+                        if shape.followsMesh {
+                            Button("Set by Hand") { fit(shape.id, follows: false) }
+                                .controlSize(.mini).help("Keep the present size and type your own")
+                        } else if canFollow(shape) {
+                            Button { fit(shape.id, follows: true) } label: { Image(systemName: "arrow.clockwise").font(.caption2) }
+                                .buttonStyle(.plain).foregroundStyle(.secondary)
+                                .help("Fit to the mesh, and follow it from now on")
+                                .accessibilityLabel("Fit \(shape.geometry.displayName) to the mesh")
+                        }
                         Button { edit { $0.collisions.remove(at: index) } } label: { Image(systemName: "trash").font(.caption2) }
                             .buttonStyle(.plain).foregroundStyle(.secondary)
                             .accessibilityLabel("Remove \(shape.geometry.displayName) collision")
                     }
-                    dimensions(index, shape)
+                    if !shape.followsMesh { dimensions(index, shape) }
                 }
             }
         }
@@ -167,17 +179,37 @@ struct GameAssetSection: View {
         let count = spec.collisions.filter(\.geometry.isFittedHull).count
         return HStack {
             Text("Openings Free")
-            Text(count == 1 ? "1 hull" : "\(count) hulls").foregroundStyle(.secondary).monospacedDigit()
+            if isOutdated {
+                Label("Out of date", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).lineLimit(1)
+                    .help("The mesh changed after these hulls were fitted")
+            } else {
+                Text(count == 1 ? "1 hull" : "\(count) hulls").foregroundStyle(.secondary).monospacedDigit()
+            }
             Spacer()
             Button { keepOpeningsFree() } label: { Image(systemName: "arrow.clockwise").font(.caption2) }
-                .buttonStyle(.plain).foregroundStyle(.secondary)
-                .help("Fit again after changing the mesh").accessibilityLabel("Fit the hulls again")
+                .buttonStyle(.plain).foregroundStyle(isOutdated ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                .help(isOutdated ? "Fit the hulls to the mesh as it is now" : "Fit the hulls again").accessibilityLabel("Fit the hulls again")
             Button { edit { $0.collisions.removeAll { $0.geometry.isFittedHull } } } label: { Image(systemName: "trash").font(.caption2) }
                 .buttonStyle(.plain).foregroundStyle(.secondary)
                 .accessibilityLabel("Remove the fitted hulls")
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.inspector.gameAsset.fittedHulls")
+        .task(id: Moment(object: object.id, revision: editor.snapshot.revision)) { await lookForChanges() }
+    }
+
+    private struct Moment: Hashable {
+        let object: ObjectID, revision: UInt64
+    }
+
+    /// Waits for a pause, because looking evaluates the mesh.
+    private func lookForChanges() async {
+        guard spec.hullsFittedTo != nil else { isOutdated = false; return }
+        try? await Task.sleep(for: .milliseconds(300))
+        guard !Task.isCancelled else { return }
+        let snapshot = editor.snapshot, owner = object.id
+        let found = await Task.detached(priority: .utility) { GameAssetRealization.hasOutdatedHulls(owner, in: snapshot) }.value
+        if !Task.isCancelled { isOutdated = found }
     }
 
     private func keepOpeningsFree() {
@@ -186,6 +218,7 @@ struct GameAssetSection: View {
             var spec = snapshot.objects[owner]?.gameAsset ?? GameAssetSpec()
             // Any shape around the whole object would close the openings again. A second fit leaves shapes added since.
             spec.collisions = (spec.hasFittedHulls ? spec.collisions.filter { !$0.geometry.isFittedHull } : []) + made.shapes
+            spec.hullsFittedTo = made.mesh
             return .setGameAsset(objectID: owner, spec: spec)
         }
     }
@@ -223,6 +256,27 @@ struct GameAssetSection: View {
                     set(copy)
                 }
             }
+        }
+    }
+
+    private func canFollow(_ shape: CollisionShape) -> Bool {
+        switch shape.geometry {
+        case .box, .sphere, .capsule: true
+        case .convexHull, .mesh, .fittedHull: false
+        }
+    }
+
+    /// Fits a shape to the mesh as it is now. Then it follows the mesh, or keeps that size for editing.
+    private func fit(_ id: UUID, follows: Bool) {
+        run { snapshot, owner in
+            guard var spec = snapshot.objects[owner]?.gameAsset, let index = spec.collisions.firstIndex(where: { $0.id == id }) else {
+                throw PolyCoreError.objectNotFound(owner)
+            }
+            let points = try GameAssetRealization.restPoints(of: owner, in: snapshot)
+            spec.collisions[index].followsMesh = true
+            spec.collisions[index] = spec.collisions[index].refitted(to: points)
+            spec.collisions[index].followsMesh = follows
+            return .setGameAsset(objectID: owner, spec: spec)
         }
     }
 

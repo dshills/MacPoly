@@ -2516,7 +2516,7 @@ static inline mp_tool_reply mp_tool_object_attach_to_bone(mp_scene *scene, mp_to
 
 typedef struct {
     mp_texts objects; /* Required. Mesh objects to set up alike. */
-    const char *collision; /* JSON. Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow. */
+    const char *collision; /* JSON. Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow. */
     mp_number hide_below; /* Share of the screen height below which nothing is drawn. 0 never hides. Needs a level. */
     const char *levels; /* JSON. LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{"triangles":0.5},{"triangles":0.25},{"triangles":0.125}]. */
 } mp_tool_game_asset_set_settings;
@@ -2585,7 +2585,7 @@ typedef struct {
     mp_flag keep_others; /* Keep boxes and other collision shapes that are already there, and replace only earlier fitted hulls. Default false replaces all. */
     mp_integer limit; /* Most hulls per object, 1 to 64. Default 16. Fewer are used when they are enough. */
 } mp_tool_game_asset_hollow_settings;
-/* Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. Run it again after changing the mesh. Replies with the number of hulls and how much of the free space they still block. One undo step. */
+/* Give hollow props collision that keeps their openings free, so that a character can walk through an arch, into a hut, or sit on a chair. Splits each mesh into a few convex hulls by itself. They go into every game engine export and into physics that uses Game Asset shapes. The hulls keep their form when the mesh changes. game_asset_check then says so, and running this again fits them anew. Replies with the number of hulls and how much of the free space they still block. One undo step. */
 static inline mp_tool_reply mp_tool_game_asset_hollow(mp_scene *scene, mp_tool_game_asset_hollow_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_texts(&w, "objects", settings.objects);

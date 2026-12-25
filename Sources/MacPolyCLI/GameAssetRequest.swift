@@ -69,7 +69,11 @@ struct GameAssetRequest: Sendable, Equatable {
             let points = try GameAssetRealization.restPoints(of: id, in: snapshot)
             spec.collisions = try fits.map { try .fitting($0, to: points) }
         }
-        if keepsOpenings { spec.collisions += try GameAssetRealization.hollowCollision(of: id, in: snapshot).shapes }
+        if keepsOpenings {
+            let made = try GameAssetRealization.hollowCollision(of: id, in: snapshot)
+            spec.collisions += made.shapes
+            spec.hullsFittedTo = made.mesh
+        }
         spec.collisions += try collisionObjects.map { .init(geometry: .convexHull(source: try Self.find($0, in: snapshot))) }
         let command = DocumentCommand.setGameAsset(objectID: id, spec: spec.isEmpty && cull == 0 ? nil : spec)
         let outcome = try DocumentReducer.apply(command: command, to: snapshot, selection: SelectionState()).get()

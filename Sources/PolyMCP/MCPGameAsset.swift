@@ -36,7 +36,7 @@ extension MCPToolRegistry {
                     "objects": names("Mesh objects to set up alike."),
                     "levels": S.array(items: level, description: "LOD1 onwards, most detailed first, up to 7. LOD0 is the object itself. Replaces the present levels, and [] removes them. A good start is [{\"triangles\":0.5},{\"triangles\":0.25},{\"triangles\":0.125}]."),
                     "hideBelow": S.number("Share of the screen height below which nothing is drawn. 0 never hides. Needs a level."),
-                    "collision": S.array(items: shape, description: "Collision shapes, up to 64. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.")
+                    "collision": S.array(items: shape, description: "Collision shapes, up to 64. A box, sphere or capsule without any sizes fits the mesh and follows it when the mesh changes later. With a size, center or turn it stays as given. Replaces the present shapes, and [] removes them. For an arch, a hut or a chair use game_asset_hollow.")
                 ], required: ["objects"])),
             MCPToolSchema(name: "game_asset_check",
                 description: "Check game assets before export: triangles of every detail level (LOD), collision shapes, what the chosen engine will not read, what the file format would lose, and with an engine or format how many materials joinColors would save. Changes and writes nothing.",
@@ -142,6 +142,8 @@ extension MCPToolRegistry {
             }
             if cloud == nil { cloud = try points() }
             var shape = try CollisionShape.fitting(fit, to: cloud!)
+            // Any number given by hand stays as it is.
+            shape.followsMesh = given.count == 1
             switch shape.geometry {
             case .box: if let size = given["size"]?.vec3Value { shape.geometry = .box(size: size) }
             case .sphere(let radius): shape.geometry = .sphere(radius: given["radius"]?.doubleValue ?? radius)
@@ -194,7 +196,7 @@ extension MCPToolRegistry {
         }
         reply["warnings"] = .array(Self.unique(warnings).map { .string($0) })
         reply["problems"] = .array(Self.unique(errors).map { .string($0) })
-        reply["ready"] = .bool(errors.isEmpty)
+        reply["ready"] = .bool(errors.isEmpty && !found.assets.contains { $0.objectValue?["outOfDate"] != nil })
         return .json(.object(reply))
     }
 
@@ -218,9 +220,12 @@ extension MCPToolRegistry {
                     if let levels = built?.levels, levels.indices.contains(index) { entry["triangles"] = triangles(levels[index].objectID) }
                     return .object(entry)
                 }),
-                "collision": .array(spec.collisions.map { Self.describe($0, in: scene) })
+                "collision": .array(spec.collisions.map { shape in
+                    Self.describe(built?.collisions.first { $0.shape.id == shape.id }?.shape ?? shape, in: scene)
+                })
             ]
             item["triangles"] = triangles(id)
+            if made.outdated.contains(id) { item["outOfDate"] = .array([.string("collision")]) }
             if spec.cullCoverage > 0 { item["hideBelow"] = .double(spec.cullCoverage) }
             return .object(item)
         }
@@ -237,6 +242,7 @@ extension MCPToolRegistry {
         case .fittedHull(let points): (item["shape"], item["corners"]) = (.string("hull"), .int(Int64(points.count)))
         case .mesh(let id): (item["shape"], item["object"]) = (.string("mesh"), id.flatMap { scene.objects[$0] }.map { .string($0.name) })
         }
+        if shape.followsMesh { item["followsMesh"] = .bool(true) }
         if shape.transform != .identity { item["center"] = .from(shape.transform.translation) }
         return .object(item)
     }
