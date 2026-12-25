@@ -482,12 +482,24 @@ public struct RenderCompareSheetView: View {
         }
     }
 
-    private static let looks: [(String, String, ColorGradeLook)] = [
+    private static func time(_ milliseconds: Double) -> String {
+        milliseconds < 1000 ? String(format: "%.2f s", milliseconds / 1000) : String(format: "%.1f s", milliseconds / 1000)
+    }
+
+    private var modeSubtitle: String {
+        switch mode {
+        case .splitWipe: "The quick picture beside the one with real light and shadow."
+        case .lookboard: "The same view in four film looks."
+        case .studioSheet: "The scene from four sides."
+        }
+    }
+
+    private nonisolated static let looks: [(String, String, ColorGradeLook)] = [
         ("Kodak 2383", "Warm film print", .kodak2383), ("Fuji Velvia 50", "Vivid colors", .fujiVelvia),
         ("Golden Hour", "Amber sunlight", .goldenHour), ("Moonlight Teal", "Cool night", .moonlightTeal)
     ]
     /// Beside the view on screen. `turn` goes around the scene from there.
-    private static let angles: [(title: String, turn: Double, pitch: Double)] = [
+    private nonisolated static let angles: [(title: String, turn: Double, pitch: Double)] = [
         ("the Left", -42 * .pi / 180, 0.24), ("the Right", 42 * .pi / 180, 0.24), ("Above", 18 * .pi / 180, 0.72)
     ]
 
