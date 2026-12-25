@@ -93,7 +93,7 @@ final class StudioPhotoDesk {
 
         let spp = samples
         let snapshot = editor.snapshot
-        let sky = Self.escaped(LightingPanel.skies.first { $0.preset == snapshot.environment.preset }?.title ?? "No Sky")
+        let sky = Self.escaped(snapshot.environment.ownSkyTitle ?? LightingPanel.skies.first { $0.preset == snapshot.environment.preset }?.title ?? "No Sky")
         isBusy = true
         status = "Building the web page…"
         Task {
