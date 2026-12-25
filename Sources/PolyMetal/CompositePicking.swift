@@ -28,7 +28,7 @@ extension FrameFilmRequest {
         let view = ViewportMetrics(boundsWidth: size.x, boundsHeight: size.y, drawableWidth: width, drawableHeight: height)
         guard case .hit(let hit) = PickService.pickObject(at: point * size, viewport: view, packet: packet, includeLocked: true) else { return nil }
         let depth = simd_dot(hit.worldPoint - packet.cameraPositionWorld, packet.activeCamera.forward)
-        return CompositeSpot(object: hit.objectID, material: Self.material(of: hit, in: snapshot), distance: max(0.001, depth))
+        return CompositeSpot(object: hit.objectID, material: Self.material(of: hit, in: snapshot, packet: packet), distance: max(0.001, depth))
     }
 
     /// How far the nearest of these objects is, or whatever lies in the middle of the picture. Looks focus there.
@@ -45,10 +45,18 @@ extension FrameFilmRequest {
         return spot(at: [0.5, 0.5], evaluator: evaluator).map { min(100_000, $0.distance) }
     }
 
-    private static func material(of hit: ObjectPickHit, in scene: DocumentSnapshot) -> MaterialID? {
+    private static func material(of hit: ObjectPickHit, in scene: DocumentSnapshot, packet: RenderPacket) -> MaterialID? {
+        // Particles and scattered copies may look like another object, and wear its materials.
+        if let copy = packet.batch(forPickID: hit.pickID)?.prototype, let mesh = packet.meshes[copy.contentKey]?.meshHandle {
+            return slot(of: hit, mesh: mesh, slots: copy.materialSlots).flatMap { packet.projectMaterial(of: $0, in: scene) }
+        }
         guard let data = scene.objects[hit.objectID]?.kind.meshData, let mesh = scene.meshes[data.meshID] else { return nil }
+        return slot(of: hit, mesh: mesh, slots: data.materialSlots)
+    }
+
+    private static func slot(of hit: ObjectPickHit, mesh: MeshHandle, slots: [MaterialID?]) -> MaterialID? {
         let slot = hit.faceID.flatMap { id in mesh.faces.first { $0.id == id } }.map { Int($0.materialSlot) } ?? 0
-        return data.materialSlots.indices.contains(slot) ? data.materialSlots[slot] : data.materialSlots.first ?? nil
+        return slots.indices.contains(slot) ? slots[slot] : slots.first ?? nil
     }
 }
 
