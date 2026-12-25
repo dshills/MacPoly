@@ -72,6 +72,20 @@ final class BoneNameExportTests: XCTestCase {
         XCTAssertEqual(packed.back.skeletons.values.first?.joints.map(\.name), bones)
     }
 
+    /// Only somebody who hid bones can wonder whether they are in the file.
+    func testHiddenBonesAreExportedAndSaidSo() throws {
+        var doc = DocumentSnapshot.makeEmpty(name: "Hero")
+        add("Hero", to: &doc, material: nil)
+        let id = try XCTUnwrap(doc.skeletons.keys.first), last = try XCTUnwrap(doc.skeletons[id]?.joints.last?.id), note = "hidden bone groups"
+        try doc.skeletons[id]?.addBoneGroup(name: "Arm", joints: [last])
+        for notes in [try fbx(doc).notes, try glb(doc).notes] { XCTAssertFalse(notes.contains { $0.contains(note) }, "\(notes)") }
+        doc.skeletons[id]?.rigAuthoring?.collections[0].isHidden = true
+        let file = try fbx(doc), packed = try glb(doc)
+        for notes in [file.notes, packed.notes] { XCTAssertEqual(notes.filter { $0.contains(note) && $0.contains("the hidden ones too") }.count, 1, "\(notes)") }
+        XCTAssertEqual(file.bones, bones)
+        XCTAssertEqual(packed.back.skeletons.values.first?.joints.map(\.name), bones)
+    }
+
     func testTwoCharactersKeepEqualNames() throws {
         var doc = DocumentSnapshot.makeEmpty(name: "Two")
         add("Hero", to: &doc)

@@ -616,8 +616,8 @@ extension InterfacePicture {
             try expect(state.snapshot.skeletons[rig.id]?.hiddenGroupCount == 1, "one group is hidden")
         }
         tool.choose(try bone("Shin.R", state).jointID, toggle: false, editor: state)
-        // Under the button that opens it.
-        show(.groups, state, light: light, at: size.width < 1100 ? NSPoint(x: 421, y: 222) : NSPoint(x: 630, y: 172), hangs: size.height)
+        // Beside the button that opens it.
+        show(.groups, state, light: light, at: size.width < 1100 ? NSPoint(x: 626, y: 80) : NSPoint(x: 836, y: 30), hangs: size.height)
     }
 
     private static func animate(_ state: DocumentEditorState) throws {
@@ -823,7 +823,11 @@ extension InterfacePicture {
     }
 
     static var boneGroups: [InterfacePicture] {
-        [false, true].flatMap { light in [false, true].flatMap { hides in [NSSize(width: 1280, height: 800), NSSize(width: 1024, height: 700)].map { size in
+        [InterfacePicture("bone-groups-golden", size: NSSize(width: 1280, height: 800), settle: 1500) { controller in
+            BeautifulView.shared.look = .goldenHour
+            controller.macPolyDocument.editorState.startBeautiful()
+            try await groups(controller, light: false, hides: false, size: NSSize(width: 1280, height: 800))
+        }] + [false, true].flatMap { light in [false, true].flatMap { hides in [NSSize(width: 1280, height: 800), NSSize(width: 1024, height: 700)].map { size in
             InterfacePicture("bone-groups" + (hides ? "-hidden" : "") + (size.width < 1100 ? "-small" : "") + (light ? "-light" : ""), size: size, appearance: light ? .light : .dark, settle: 1500) {
                 try await groups($0, light: light, hides: hides, size: size)
             }
