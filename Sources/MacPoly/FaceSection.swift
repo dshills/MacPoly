@@ -55,9 +55,15 @@ struct FaceSection: View {
 final class FaceShaping {
     /// The numbers that the sliders show while the face catches up.
     private(set) var draft: FaceShape?
+<<<<<<< HEAD
     private var isDragging = false
     private var isWorking = false
     private var isInDrag = false
+=======
+    @ObservationIgnored private var isDragging = false
+    @ObservationIgnored private var isWorking = false
+    @ObservationIgnored private var isInDrag = false
+>>>>>>> origin/claude/anime-faces
 
     func drag(_ moves: Bool, _ id: ObjectID, in editor: DocumentEditorState) {
         isDragging = moves

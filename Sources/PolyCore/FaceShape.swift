@@ -193,7 +193,7 @@ extension DetailedBody {
         }
 
         /// The outline at rest: height, half the width, front and back.
-        private static let outline: [(Double, Double, Double, Double)] = [(0, 0.038, 0.276, 0.180), (0.03, 0.071, 0.291, 0.115), (0.07, 0.116, 0.299, 0.050), (0.12, 0.164, 0.303, -0.010), (0.18, 0.209, 0.308, -0.060),
+        private static let outline: [(Double, Double, Double, Double)] = [(0, 0.038, 0.276, 0.188), (0.03, 0.071, 0.291, 0.132), (0.07, 0.116, 0.299, 0.068), (0.12, 0.164, 0.303, 0.005), (0.18, 0.209, 0.308, -0.060),
                                                                           (0.25, 0.243, 0.315, -0.100), (0.33, 0.266, 0.322, -0.140), (0.42, 0.279, 0.326, -0.160), (0.52, 0.288, 0.338, -0.180), (0.72, 0.270, 0.335, -0.180)]
         /// A smooth curve through one column of the outline.
         private static func along(_ y: Double, _ column: Int) -> Double {
