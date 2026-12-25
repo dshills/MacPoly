@@ -11,7 +11,8 @@ extension MCPToolRegistry {
             MCPToolSchema(name: "import_scene",
                 description: "Import one or more scene files of any supported kind (" + SceneImportPlan.extensions.map { "." + $0 }.joined(separator: ", ") + ") the way the app's import window does: " +
                     "characters, animation, moving points, cameras, lights and materials. All files join the scene in one undo step. An animated file sets the timeline when the scene had no animation. " +
-                    "Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers.",
+                    "Use action inspect first to see in plain words what comes in, what changes or stays behind, and which versions (USD variants) a file offers. " +
+                    "inspect also says when the scene has an earlier import of the file. With earlier set to replace, the changed file takes its place: shapes come from the file, while names, places, materials, modifiers, collision and motion stay as they are in the scene.",
                 inputSchema: S.object(properties: [
                     "paths": S.array(items: S.string("Path to a file on disk."), description: "Files to read, at most 64."),
                     "action": S.string("Default import. inspect reads the files and changes nothing.", enumValues: ["import", "inspect"]),
@@ -19,6 +20,9 @@ extension MCPToolRegistry {
                     "staticOnly": S.boolean("Leave out skeletons, shape keys and all motion (default false)."),
                     "alembicUnit": S.string("What one unit of an Alembic file is (default meters).", enumValues: LengthUnit.allCases.map(\.rawValue)),
                     "versions": .object(["type": .string("object"), "description": .string("Versions to use, by the id that inspect reports, such as {\"/Car{color}\": \"red\"}."), "additionalProperties": .object(["type": .string("string")])]),
+                    "earlier": S.string("What to do when a file was imported before: add another copy (default), or replace the earlier import. replace fails when there is none, and does not cover characters.", enumValues: ["add", "replace"]),
+                    "editedHere": S.string("With earlier replace, for shapes that were changed in the scene since the import: ask fails and names them (default), keep leaves them, replace takes the shape from the file.", enumValues: ImportReplacement.Edited.allCases.map(\.rawValue)),
+                    "addNew": S.boolean("With earlier replace, also add objects that only the file has now (default true)."),
                     "replaceScene": S.boolean("Replace the current document instead of adding to it (default false).")
                 ], required: ["paths"])),
             MCPToolSchema(name: "motion_cache",
@@ -53,6 +57,11 @@ extension MCPToolRegistry {
             settings.alembicUnit = unit
         }
         let choices = args["versions"]?.objectValue?.compactMapValues(\.stringValue) ?? [:], root = args["root"]?.stringValue.map(Self.location)
+        let earlier = args["earlier"]?.stringValue ?? "add", editedHere = args["editedHere"]?.stringValue ?? "ask"
+        guard ["add", "replace"].contains(earlier) else { throw MCPToolError(code: "INVALID_ARGUMENT", message: "Use add or replace for earlier.") }
+        guard let edited = ImportReplacement.Edited(rawValue: editedHere) else { throw MCPToolError(code: "INVALID_ARGUMENT", message: "Use ask, keep or replace for editedHere.") }
+        guard earlier == "add" || args["replaceScene"]?.boolValue != true else { throw MCPToolError(code: "INVALID_ARGUMENT", message: "Use either earlier replace or replaceScene.") }
+        let choice = SceneImportReplace(edited: edited, addsNew: args["addNew"]?.boolValue ?? true)
         let before = await host.readSnapshot()
         let rate = args["replaceScene"]?.boolValue == true ? nil : before.renderSettings.activeClipID.flatMap { before.clips[$0]?.fps }
         var results = [ExchangeImportResult](), files = [JSONValue](), offered = Set<String>()
@@ -65,6 +74,7 @@ extension MCPToolRegistry {
             files.append(.object([
                 "path": .string(url.path), "comesIn": .array(summary.contents.map { .string($0.text) }), "changesOrStaysBehind": .array(summary.changes.map { .string($0) }),
                 "size": summary.size.map { .string($0) } ?? .null, "animated": .bool(summary.isAnimated), "wantsRoot": .bool(summary.wantsFolder),
+                "earlierImport": action == "inspect" ? try result.replacement(in: before, choice).map(Self.earlierJSON) ?? .null : .null,
                 "versions": .array(result.variants.map { .object(["id": .string($0.id), "part": .string($0.part), "name": .string($0.name), "options": .array($0.options.map { .string($0) }), "selected": $0.selected.map { .string($0) } ?? .null]) })
             ]))
         }
@@ -78,15 +88,31 @@ extension MCPToolRegistry {
             try await host.replaceDocument(snapshot: scene, selection: scene.defaultInitialSelection, fileURL: nil)
             reply["objectCount"] = .int(Int64(scene.objects.count))
         } else {
-            let plan = try SceneImportPlan.add(results, to: before)
+            if earlier == "replace", edited == .ask {
+                let open = try results.compactMap { try $0.replacement(in: before, choice) }.flatMap { found in found.edited.compactMap { before.objects[$0]?.name } }
+                guard open.isEmpty else {
+                    throw MCPToolError(code: "NEEDS_DECISION", message: "Changed in the scene since the import: \(open.joined(separator: ", ")). Nothing was replaced. Set editedHere to keep or replace.")
+                }
+            }
+            let plan = try SceneImportPlan.add(results, to: before, replacing: earlier == "replace" ? results.map { _ in choice } : [])
             guard await host.readSnapshot().revision == before.revision else { throw MCPToolError(code: "DOCUMENT_CHANGED", message: "The document changed meanwhile. Nothing was added. Try again.") }
             let updated = try await host.applyCommand(plan.command, label: plan.command.undoLabel).snapshot
             reply["revision"] = .int(Int64(updated.revision))
             reply["addedObjects"] = .array(plan.objects.compactMap { updated.objects[$0].map { .string($0.name) } })
+            if !plan.replacements.isEmpty { reply["replaced"] = .array(plan.replacements.map(Self.earlierJSON)) }
             reply["activeClip"] = plan.clip.flatMap { updated.clips[$0] }.map { .string($0.name) } ?? .null
             reply["history"] = historySummaryJSON(await host.readHistorySummary())
         }
         return .json(.object(reply))
+    }
+
+    private static func earlierJSON(_ item: ImportReplacement) -> JSONValue {
+        func names(_ ids: [ObjectID]) -> JSONValue { .array(ids.compactMap { item.snapshot.objects[$0].map { .string($0.name) } }) }
+        return .object([
+            "sameFile": .bool(item.isSameFile), "summary": .array(item.lines.map { .string($0.text) }), "newShape": names(item.replaced), "moved": names(item.moved),
+            "changedHereToo": names(item.edited), "added": names(item.added), "noLongerInFile": names(item.missing),
+            "keptShape": .array(item.left.map { .object(["object": .string($0.name), "reason": .string("It " + $0.reason)]) })
+        ])
     }
 
     func handleMotionCache(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {

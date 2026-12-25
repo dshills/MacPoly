@@ -80,11 +80,18 @@ public extension DocumentSnapshot {
 
         // Shapes, one group for every pair of an old and a new mesh, so that copies which share one still share it.
         struct Pair: Hashable { let old, new: MeshID }
-        var groups = [Pair: [ObjectID]](), order = [Pair]()
+        var groups = [Pair: [ObjectID]](), order = [Pair](), hashes = [ObjectIdentifier: String]()
+        func hash(_ mesh: MeshHandle) -> String {
+            if let known = hashes[ObjectIdentifier(mesh)] { return known }
+            let value = mesh.importHash
+            hashes[ObjectIdentifier(mesh)] = value
+            return value
+        }
         for id in result.matched {
             guard let object = objects[id], let data = object.kind.meshData, let part = known.pairs[id].flatMap({ file.objects[$0] }), let next = part.kind.meshData,
                   let now = meshes[data.meshID], let new = file.meshes[next.meshID] else { continue }
-            guard new.contentHashHex != object.importSource?.mesh, new.contentHashHex != now.contentHashHex else { continue }
+            let latest = hash(new)
+            guard latest != object.importSource?.mesh, latest != hash(now) else { continue }
             if let reason = whyShapeStays(object, data, file, part, next, slots[id] ?? []) {
                 result.left.append(.init(id: id, name: object.name, reason: reason))
                 continue
@@ -97,7 +104,7 @@ public extension DocumentSnapshot {
         for pair in order {
             try Task.checkCancellation()
             guard let members = groups[pair], let now = meshes[pair.old], let new = file.meshes[pair.new] else { continue }
-            let touched = members.filter { objects[$0]?.importSource?.mesh != now.contentHashHex }
+            let touched = members.filter { objects[$0]?.importSource?.mesh != hash(now) }
             if !touched.isEmpty || sculpts[pair.old] != nil {
                 result.edited += members
                 if choice == .ask { result.isDecided = false }

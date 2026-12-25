@@ -40,6 +40,13 @@ public struct ImportSource: Codable, Hashable, Sendable {
     var leaf: String { part.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? part }
 }
 
+extension MeshHandle {
+    /// The same for the same shape, UVs and normals, whichever mesh of a scene it is. The usual hash also covers the mesh's own ID,
+    /// and a mesh gets a new one when it joins a scene.
+    var importHash: String { clone(withNewID: Self.importID).contentHashHex }
+    private static let importID = MeshID(rawValue: UUID(uuid: (0x6d, 0x70, 0x69, 0x6d, 0x70, 0x6f, 0x40, 0x01, 0x80, 0, 0, 0, 0, 0, 0, 1)))
+}
+
 public extension DocumentSnapshot {
     /// The scene of a file that was just read, with every object knowing where it came from.
     func rememberingImport(of url: URL) -> DocumentSnapshot {
@@ -58,7 +65,7 @@ public extension DocumentSnapshot {
             used[part, default: 0] += 1
             if let count = used[part], count > 1 { part += " (\(count))" }
             let data = object.kind.meshData
-            next.objects[id]?.importSource = ImportSource(file: file, place: place, part: part, mesh: data.flatMap { meshes[$0.meshID]?.contentHashHex },
+            next.objects[id]?.importSource = ImportSource(file: file, place: place, part: part, mesh: data.flatMap { meshes[$0.meshID]?.importHash },
                                                           materials: data?.materialSlots.map { $0.flatMap { materials[$0]?.name } ?? "" } ?? [], transform: object.transform)
         }
         return next
