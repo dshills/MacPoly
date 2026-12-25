@@ -56,7 +56,8 @@ struct HairGrowth {
 
     /// A fringe needs room to fall between its roots and the brows.
     private func forehead(_ turn: Double) -> Double {
-        let free = min(1, max(0, (cos(turn) - 0.55) / 0.25))
+        // Loose hair beside the face must not grow at the corner of the eye. It falls past the temple from above.
+        let isHanging = style.cut == .bob || style.cut == .long, free = min(1, max(0, isHanging ? (cos(turn) - 0.25) / 0.2 : (cos(turn) - 0.55) / 0.25))
         return free == 0 ? -90 : -90 + free * (90 + asin(min(0.9, max(-0.9, (head.brow + 0.10) / head.radius(HairHead.way(turn, 0.3))))) * 180 / .pi)
     }
 

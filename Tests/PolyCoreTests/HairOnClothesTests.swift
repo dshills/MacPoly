@@ -57,6 +57,20 @@ final class HairOnClothesTests: XCTestCase {
         }
     }
 
+    /// The roots beside a detailed face once grew at the corner of the eye.
+    func testLooseHairDoesNotGrowBesideTheEyes() throws {
+        for detail in [CharacterBody.Detail.lowPoly, .medium] {
+            let (scene, hero, _) = try figure(detail, HairStyle(.bob)), head = try scene.hairHead(of: hero)
+            for cut in [HairStyle.Cut.long, .bob] {
+                for finish in [HairStyle.Finish.locks, .cards, .strands] {
+                    var growth = HairGrowth(HairStyle(cut, finish: finish), on: head)
+                    let low = growth.locks().filter { lock in lock.part == .head && abs(atan2(lock.points[0].x, lock.points[0].z)) < 60 * .pi / 180 && lock.points[0].y < head.brow }
+                    XCTAssertTrue(low.isEmpty, "\(low.count) locks of \(cut) as \(finish) on \(detail) grow below the brows")
+                }
+            }
+        }
+    }
+
     func testLongHairLiesOnTheClothes() throws {
         for detail in [CharacterBody.Detail.lowPoly, .medium] {
             for cut in [HairStyle.Cut.long, .bob, .ponytail, .braid] {
