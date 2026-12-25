@@ -17,6 +17,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 #include <span>
@@ -592,6 +593,10 @@ bool isFacePlanar(const std::vector<PGVec3d>& pts, const PGVec3d& normal, double
 
 // Check if a polygon outline self-crosses in dominant-axis 2D projection
 bool isPolygonSelfCrossing2D(const std::vector<PGVec3d>& pts, const PGVec3d& normal, double tol);
+
+/// What the validator objects to in the shape of one face, or nothing.
+struct FaceFault { double value, limit; const char* message; };
+std::optional<FaceFault> findFaceFault(const std::vector<PGVec3d>& points, double tol, std::vector<std::array<uint32_t, 3>>& triangles);
 
 // Fast BVH over mesh triangles
 struct TriRef {

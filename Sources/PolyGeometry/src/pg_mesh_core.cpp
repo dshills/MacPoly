@@ -830,6 +830,22 @@ PGMeshOpaque* buildMeshFromSpecs(
     return m.release();
 }
 
+std::optional<FaceFault> findFaceFault(const std::vector<PGVec3d>& points, double tol, std::vector<std::array<uint32_t, 3>>& triangles) {
+    const double areaTol = tol * tol;
+    const PGVec3d normal = computeNewellNormal(points);
+    if (lengthSq(normal) < 0.5) return FaceFault{0.0, areaTol, "Face has zero area or degenerate normal"};
+    const double area = computePolygonArea(points, normal);
+    if (area < areaTol) return FaceFault{area, areaTol, "Face area below tolerance"};
+    if (isPolygonSelfCrossing2D(points, normal, tol)) return FaceFault{0.0, tol, "Self-crossing face outline"};
+    // Check triangulation produces non-degenerate triangles
+    triangulateFaceLocal(points, normal, triangles);
+    for (const auto& t : triangles) {
+        const double part = 0.5 * length(cross(sub(points[t[1]], points[t[0]]), sub(points[t[2]], points[t[0]])));
+        if (part < areaTol) return FaceFault{part, areaTol, "Face contains zero-area triangle"};
+    }
+    return std::nullopt;
+}
+
 PGStatus validateAndPublish(
     PGMeshOpaque* candidate,
     PGMeshRef* outMesh,
@@ -1195,7 +1211,6 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
 
         double diag = box.valid() ? length(sub(box.max, box.min)) : 0.0;
         double tol = std::max(1e-9, diag * 1e-10);
-        double areaTol = tol * tol;
 
         // 2. Check edges: unique IDs, valid distinct endpoints, length >= tol, no duplicate undirected edges
         // Group undirected edges by their lower vertex index. The common
@@ -1394,26 +1409,8 @@ PGStatus pg_mesh_validate(PGMeshRef mesh, PGDiagnosticList* outDiagnostics) {
             }
 
             if (faceGeoValid && fPts.size() == f.cornerCount) {
-                PGVec3d fn = computeNewellNormal(fPts);
-                if (lengthSq(fn) < 0.5) {
-                    recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, 0.0, areaTol, "Face has zero area or degenerate normal");
-                } else {
-                    double area = computePolygonArea(fPts, fn);
-                    if (area < areaTol) {
-                        recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, area, areaTol, "Face area below tolerance");
-                    } else if (isPolygonSelfCrossing2D(fPts, fn, tol)) {
-                        recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, 0.0, tol, "Self-crossing face outline");
-                    } else {
-                        // Check triangulation produces non-degenerate triangles
-                        triangulateFaceLocal(fPts, fn, localTris);
-                        for (const auto& t : localTris) {
-                            double tArea = 0.5 * length(cross(sub(fPts[t[1]], fPts[t[0]]), sub(fPts[t[2]], fPts[t[0]])));
-                            if (tArea < areaTol) {
-                                recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, tArea, areaTol, "Face contains zero-area triangle");
-                                break;
-                            }
-                        }
-                    }
+                if (const auto fault = findFaceFault(fPts, tol, localTris)) {
+                    recordErr(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, fault->value, fault->limit, fault->message);
                 }
             }
         }
