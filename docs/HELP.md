@@ -116,6 +116,8 @@ Under **More Options**, existing files are kept unless you choose to replace the
 
 Click **Export** and choose where the model is going: a game engine or the web, Apple devices, other 3D apps, Blender or a 3D printer. When the file type cannot hold something in the scene, the export window lists it with a box to tick. Exporting never changes your project.
 
+**Leaves, cloth and other thin shapes:** MacPoly shows both of their sides, in the live view and in final pictures. Game engines hide the back unless **Show both sides** is on in the material, so turn it on before you export.
+
 ### Bring in pictures and models
 
 Drop pictures, models or projects on the window, or use the **File** menu.

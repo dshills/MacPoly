@@ -381,4 +381,41 @@ final class RoughReflectionTests: XCTestCase {
                                             settings: PathTracerSettings(samplesPerPixel: 256, maxBounces: 4, enableDenoiser: false)).rgba8SRGBBytes, "evening-\(set)-traced")
         }
     }
+
+    /// Its setting for both sides is off, as it is for new materials.
+    @MainActor
+    func testAOneSidedLeafLooksAlikeFromBothSides() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Requires a ray-tracing Metal GPU.") }
+        let tracer = try MetalPathTracer(device: device), light = sky { d in d.y > 0 ? SIMD3(repeating: 0.6) : [0.1, 0.2, 0.6] }
+        for negative in [false, true] {
+            var doc = DocumentSnapshot.makeEmpty(name: "Leaf")
+            doc.images[light.id] = light
+            doc.environment.hdriImageID = light.id
+            doc.environment.hdriVisibleInBackground = true
+            doc.environment.ambientIntensity = 1
+            doc.environment.postProcess = PostProcessSettings()
+            var material = MaterialResource(name: "Leaf", baseColorFactor: [0.8, 0.5, 0.1, 1], roughnessFactor: 0.9)
+            material.metallicFactor = 0
+            material.doubleSided = false
+            let mesh = MeshHandle.plane(width: 1, depth: 1)
+            doc.materials[material.id] = material
+            doc.meshes[mesh.meshID] = mesh
+            let leaf = SceneObject(name: "Leaf", collectionID: doc.rootCollectionID, transform: Transform(translation: .zero, rotation: .identity, scale: [negative ? -1 : 1, 1, 1]),
+                                   kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
+            doc.objects[leaf.id] = leaf
+            doc.objectOrder.append(leaf.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(leaf.id)
+            for (side, height) in [("top", 3.0), ("bottom", -3.0)] {
+                let shot = SceneEvaluator().evaluate(snapshot: doc, quality: .full, cameraOverride:
+                    .lookAt(eye: [0, height, 3], target: .zero, projection: .perspective(focalLengthMM: 90), aspectRatio: 1))
+                let real = try trace(tracer, shot, samples: 256), seen = try live(shot, device, Self.tile, Self.tile), middle = (Self.tile / 2 * Self.tile + Self.tile / 2) * 4
+                func color(_ bytes: [UInt8]) -> [Int] {
+                    (0..<3).map { c in (-3...3).flatMap { y in (-3...3).map { x in Int(bytes[middle + (y * Self.tile + x) * 4 + c]) } }.reduce(0, +) / 49 }
+                }
+                let (a, b) = (color(seen), color(real))
+                print("ROUGH leaf \(side)\(negative ? ", mirrored" : ""): live \(a), traced \(b)")
+                for c in 0..<3 { XCTAssertLessThan(abs(a[c] - b[c]), 8, "\(side): live \(a), traced \(b)") }
+            }
+        }
+    }
 }

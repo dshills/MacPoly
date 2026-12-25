@@ -564,6 +564,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
     }
 
+    /// Final pictures always show both sides. For a closed shape that makes no difference, so its backs are left out.
+    private func showsBacks(_ surface: SurfaceBinding, _ mesh: GPUMeshBuffers, _ slot: UInt32) -> Bool {
+        surface.doubleSided || mesh.isOpen(slot)
+    }
+
     private enum BatchPass { case shaded, shadow, wire, pick, overlay }
 
     @discardableResult
@@ -625,7 +630,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     let surface = binder.surface(host, slot: range.materialSlot, hash: mesh.renderCacheKey)
                     if pass == .shaded && surface.part(glassApart: glassApart) != part { continue }
                     binder.bind(surface)
-                    encoder.setCullMode(exits ? .front : surface.doubleSided || xRay ? .none : .back)
+                    encoder.setCullMode(exits ? .front : xRay || showsBacks(surface, gpu, range.materialSlot) ? .none : .back)
                     encoder.drawIndexedPrimitives(type: .triangle, indexCount: range.indexCount, indexType: .uint32,
                                                   indexBuffer: indexBuffer,
                                                   indexBufferOffset: range.indexOffset * MemoryLayout<UInt32>.stride,
@@ -690,7 +695,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             for submesh in gpuMesh.submeshes where submesh.indexCount > 0 {
                 let surface = binder.surface(instance, slot: submesh.materialSlot, hash: mesh.hash)
                 binder.bind(surface)
-                encoder.setCullMode(surface.doubleSided ? .none : .back)
+                encoder.setCullMode(showsBacks(surface, gpuMesh, submesh.materialSlot) ? .none : .back)
 
                 encoder.drawIndexedPrimitives(
                     type: .triangle,
@@ -921,7 +926,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                     let surface = binder.surface(instance, slot: submesh.materialSlot, hash: mesh.hash)
                     if surface.part(glassApart: glass != nil) != part { continue }
                     if !studio { binder.bind(surface) }
-                    encoder.setCullMode(exits ? .front : (surface.doubleSided || xRay) ? .none : .back)
+                    encoder.setCullMode(exits ? .front : xRay || showsBacks(surface, gpuMesh, submesh.materialSlot) ? .none : .back)
 
                     encoder.drawIndexedPrimitives(
                         type: .triangle,
@@ -1526,7 +1531,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             for submesh in gpuMesh.submeshes where submesh.indexCount > 0 {
                 let surface = binder.surface(instance, slot: submesh.materialSlot, hash: mesh.hash)
                 binder.bind(surface)
-                encoder.setCullMode(surface.doubleSided ? .none : .back)
+                encoder.setCullMode(showsBacks(surface, gpuMesh, submesh.materialSlot) ? .none : .back)
 
                 encoder.drawIndexedPrimitives(
                     type: .triangle,
