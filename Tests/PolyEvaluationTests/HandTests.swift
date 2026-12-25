@@ -24,11 +24,13 @@ final class HandTests: XCTestCase {
         let handle = try MeshHandle.buildFromRaw(id: mesh, positions: points, faceCornerCounts: faces.map { UInt32($0.count) }, faceVertexIndices: faces.flatMap { $0.map { UInt32($0) } }, cornerUVs: nil, faceMaterialSlots: nil).get().mesh
         // Under the roots of the fingers, against the palm.
         let middle = hand.outward([1.75, -0.42 - radius / hand.unit, 0]), across = simd_normalize(hand.outward([1.75, 0, 1]) - hand.outward([1.75, 0, 0]))
-        let turn = Quatd(from: [0, 0, 1], to: across)
-        var after = try run(.addMesh(mesh: handle, object: SceneObject(id: object, name: "Bar", transform: Transform(translation: middle, rotation: turn), kind: .mesh(MeshObjectData(meshID: mesh)))), scene)
-        after = try run(try BoneAttachmentMotion.command(for: .init(action: .attach, objectIDs: [object], skeletonID: rig, jointID: hand.hand), in: after).command, after)
+        let axis = simd_cross([0, 0, 1], across), turn = simd_length(axis) < 1e-9 ? .identity : Quatd(axis: axis, angleRadians: acos(min(max(across.z, -1), 1)))
+        var after = try run(.addObject(object: SceneObject(id: object, name: "Bar", collectionID: scene.rootCollectionID, transform: Transform(translation: middle, rotation: turn), kind: .mesh(MeshObjectData(meshID: mesh))), mesh: handle), scene)
+        after = try run(try BoneAttachmentMotion.command(for: .init(action: .attach, objectIDs: [object], skeletonID: rig, jointID: hand.hand, movesOntoBone: false, frame: 0), in: after).command, after)
         return (after, object)
     }
+
+    private func shown(_ rig: SkeletonResource, _ bone: JointID) -> Transform { rig.poseOverrides[bone] ?? rig.joints.first { $0.id == bone }!.restLocalTransform }
 
     func testEveryFingerHasThreeBonesBelowTheOldHand() throws {
         let (scene, id, _) = try hero(), rig = try XCTUnwrap(scene.skeletons[id]), names = Set(rig.joints.map(\.name))
@@ -56,13 +58,13 @@ final class HandTests: XCTestCase {
         let made = try HandPosing.command(for: .init(skeletonID: id, side: .left, pose: .fist), in: scene), after = try run(made.command, scene), rig = try XCTUnwrap(after.skeletons[id])
         let left = try HandPosing.hands(of: rig, .left)[0], right = try HandPosing.hands(of: rig, .right)[0], fist = left.locals(HandPose.Ready.fist.pose, in: rig)
         for (bone, local) in fist {
-            XCTAssertEqual(abs(simd_dot(try XCTUnwrap(rig.joints.first { $0.id == bone }).localTransform.rotation.vector, local.rotation.vector)), 1, accuracy: 1e-9)
+            XCTAssertEqual(abs(simd_dot(shown(rig, bone).rotation.xyzw, local.rotation.xyzw)), 1, accuracy: 1e-9)
             for clip in clips {
                 let tracks = after.clips[clip]!.tracks.filter { $0.target == .jointRotation(id, bone) }
                 XCTAssertEqual(tracks.flatMap(\.keyframes).count, 1)
             }
         }
-        for bone in right.digits.joined() { XCTAssertEqual(rig.joints.first { $0.id == bone }?.localTransform, before.joints.first { $0.id == bone }?.localTransform, "the other hand stays") }
+        for bone in right.digits.joined() { XCTAssertEqual(shown(rig, bone), shown(before, bone), "the other hand stays") }
         // One key at one frame leaves the others.
         let opened = try run(try HandPosing.command(for: .init(skeletonID: id, side: .left, pose: .open, clipID: clips[0], frame: 12), in: after).command, after)
         XCTAssertEqual(opened.clips[clips[0]]!.tracks.first { $0.target == .jointRotation(id, left.digits[1][0]) }?.keyframes.count, 2)
