@@ -300,6 +300,7 @@ struct PGOverwriteAllocator : std::allocator<T> {
     }
 };
 
+using PGIndexBuffer = std::vector<uint32_t, PGOverwriteAllocator<uint32_t>>;
 using PGEdgeBuffer = std::vector<PGEdgeRecord, PGOverwriteAllocator<PGEdgeRecord>>;
 using PGFaceBuffer = std::vector<PGFaceRecord, PGOverwriteAllocator<PGFaceRecord>>;
 using PGCornerBuffer = std::vector<PGCornerRecord, PGOverwriteAllocator<PGCornerRecord>>;
@@ -451,9 +452,9 @@ struct PGMeshOpaque {
 
 struct PGDisplayMeshOpaque {
     std::vector<PGDisplayVertex, PGOverwriteAllocator<PGDisplayVertex>> vertices;
-    std::vector<uint32_t> indices;
+    PGIndexBuffer indices;
     std::vector<PGDisplaySubmesh> submeshes;
-    std::vector<uint32_t> wireIndices;
+    PGIndexBuffer wireIndices;
 };
 
 namespace pg {
