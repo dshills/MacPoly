@@ -468,6 +468,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    /// False during the first start after an update. A picture asked for then waits, so callers that can do without one ask first.
+    public static func canDrawNow(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice(), bundle: Bundle = .main) -> Bool {
+        device.map { SharedShaders.rasterIsReady(device: $0, bundle: bundle) } ?? false
+    }
+
     /// Sets the view up now. Waits for the shaders if they still compile, for callers that need a picture and cannot come back.
     public func finishGettingReady(bundle: Bundle = .main) {
         guard isGettingReady, let device else { return }
