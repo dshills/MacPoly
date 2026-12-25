@@ -62,6 +62,16 @@ static inline mp_tool_reply mp_tool_key_set(mp_scene *scene, mp_tool_key_set_set
 }
 
 typedef struct {
+    mp_texts objects; /* Mesh objects to look at. Without it, all of them. */
+} mp_tool_mesh_turn_right_side_out_settings;
+/* Turn parts that are inside out, closed or open only at a small end, so that lamps light them in final pictures and games draw them. Only those parts change, together with the object's detail levels, and the shape stays the same. Open surfaces such as cloth and leaves, the inner walls of hollow shapes, and rooms around the camera are left alone. One undo step. */
+static inline mp_tool_reply mp_tool_mesh_turn_right_side_out(mp_scene *scene, mp_tool_mesh_turn_right_side_out_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "objects", settings.objects);
+    return mp_tool(scene, "mesh_turn_right_side_out", mp_end(&w));
+}
+
+typedef struct {
     const char *skeleton; /* Required. Armature name or UUID. */
     const char *limits; /* JSON. MacPoly picks the bones that show the least until each group is small enough. */
     mp_flag preview; /* Only say what would happen. Default false. */

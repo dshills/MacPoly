@@ -54,6 +54,19 @@ final class InsideOutTests: XCTestCase {
         XCTAssertEqual(try mesh(box(3), box(2, inward: true), box(1)).insideOutParts, [])
     }
 
+    func testAWindowIsNotTheHollowOfItsRing() throws {
+        // A ring of square section, and a pane whose rim is sunk into it.
+        func square(_ half: Double, _ z: Double) -> [SIMD3<Double>] { [[-half, -half, z], [half, -half, z], [half, half, z], [-half, half, z]] }
+        let around = (0..<4).flatMap { i -> [[Int]] in
+            let j = (i + 1) % 4
+            return [[i, j, 4 + j, 4 + i], [8 + j, 8 + i, 12 + i, 12 + j], [4 + i, 4 + j, 12 + j, 12 + i], [j, i, 8 + i, 8 + j]]
+        }
+        let ring: Shape = (square(2, -0.5) + square(2, 0.5) + square(1, -0.5) + square(1, 0.5), around)
+        let pane: Shape = (square(1.5, -0.1) + square(1.5, 0.1), [[3, 2, 1, 0], [4, 5, 6, 7]] + (0..<4).map { [$0, ($0 + 1) % 4, 4 + ($0 + 1) % 4, 4 + $0] })
+        XCTAssertEqual(try mesh(ring, pane).insideOutParts, [])
+        try assertTurns(try mesh(ring, (pane.points, pane.faces.map { $0.reversed() })), faces: 6, volume: 12 + 1.8)
+    }
+
     func testOpenSurfacesHaveNoInside() throws {
         XCTAssertEqual(try mesh((box(1).points, [[0, 2, 3, 1]])).insideOutParts, [])
         let cup = box(1, inward: true)
@@ -130,7 +143,11 @@ final class InsideOutTests: XCTestCase {
         let made: [String: MeshHandle] = [
             "cube": .cube(), "ball": .uvSphere(), "cylinder": .cylinder(), "cone": .cone(), "ring": .torus(), "plane": .plane(),
             "rounded box": try ParametricMeshGenerators.roundedBox(id: MeshID(), width: 1, height: 1, depth: 1, bevelRadius: 0.1, segments: 3),
-            "gear": try ParametricMeshGenerators.mechanicalGear(id: MeshID())
+            "gear": try ParametricMeshGenerators.mechanicalGear(id: MeshID()),
+            "stairs": try ArchitecturalGenerators.spiralStaircase(),
+            "tree": try ArchitecturalGenerators.proceduralTree(),
+            "windmill": try MonumentalEngineeringGenerators.dutchWindmill(),
+            "fountain": try MonumentalEngineeringGenerators.crystalFountain()
         ]
         for (name, mesh) in made { XCTAssertEqual(mesh.insideOutParts, [], name) }
     }

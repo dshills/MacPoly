@@ -23,6 +23,8 @@ public:
     mp_tool_reply rig_pose_shape(mp_tool_rig_pose_shape_settings settings) const { auto reply = mp_tool_rig_pose_shape(raw, settings); check(raw); return reply; }
     /// Key a chosen set of values at once, such as position only, a whole pose or a face, and keep own sets in the project. One undo step.
     mp_tool_reply key_set(mp_tool_key_set_settings settings) const { auto reply = mp_tool_key_set(raw, settings); check(raw); return reply; }
+    /// Turn parts that are inside out, closed or open only at a small end, so that lamps light them in final pictures and games draw them. Only those parts change, together with the object's detail levels, and the shape stays the same. Open surfaces such as cloth and leaves, the inner walls of hollow shapes, and rooms around the camera are left alone. One undo step.
+    mp_tool_reply mesh_turn_right_side_out(mp_tool_mesh_turn_right_side_out_settings settings = {}) const { auto reply = mp_tool_mesh_turn_right_side_out(raw, settings); check(raw); return reply; }
     /// Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.
     mp_tool_reply rig_reduce_bones(mp_tool_rig_reduce_bones_settings settings) const { auto reply = mp_tool_rig_reduce_bones(raw, settings); check(raw); return reply; }
     /// Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.

@@ -4479,7 +4479,7 @@ internal struct MCPToolRegistry: Sendable {
         let slots: [MaterialID?] = try materialKeys.map { key in
             try args[key]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
         }
-        let built = try build(), mesh = try built.rightSideOut() ?? built
+        let mesh = try build().withPartsRightSideOut()
         let objID = ObjectID()
         let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? defaultName, in: snapshot)
         let resolvedLabel = label.replacingOccurrences(of: "{name}", with: uniqueName)

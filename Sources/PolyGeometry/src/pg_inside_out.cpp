@@ -195,8 +195,15 @@ struct Search {
         const double slack = 1e-6 * outer.size();
         if (outer.low.x > inner.low.x + slack || outer.low.y > inner.low.y + slack || outer.low.z > inner.low.z + slack ||
             outer.high.x < inner.high.x - slack || outer.high.y < inner.high.y - slack || outer.high.z < inner.high.z - slack) return false;
-        const size_t looks = std::min<size_t>(inner.count, 12);
-        size_t within = 0;
+        return 4 * within(outer, inner) >= 3 * looks(inner);
+    }
+
+    static size_t looks(const Shell& s) { return std::min<size_t>(s.count, 12); }
+
+    // How many of a dozen faces of `inner` have their middle in the space that `outer` encloses.
+    size_t within(const Shell& outer, const Shell& inner) {
+        const size_t looks = this->looks(inner);
+        size_t found = 0;
         for (size_t i = 0; i < looks; ++i) {
             const auto& f = mesh.faces[order[inner.first + i * inner.count / looks]];
             PGVec3d middle{0, 0, 0};
@@ -204,9 +211,9 @@ struct Search {
                 const PGVec3d& p = point(f.cornerStart + k);
                 middle = {middle.x + p.x, middle.y + p.y, middle.z + p.z};
             }
-            if (turns(outer, mul(middle, 1.0 / f.cornerCount)) > 1.5 * M_PI) ++within;
+            if (turns(outer, mul(middle, 1.0 / f.cornerCount)) > 1.5 * M_PI) ++found;
         }
-        return within * 4 >= looks * 3;
+        return found;
     }
 
     // All of `inner` lies in the space that `outer` encloses.
@@ -216,7 +223,8 @@ struct Search {
         if (outer.open || !(outer.low.x < inner.low.x && outer.low.y < inner.low.y && outer.low.z < inner.low.z &&
                                                    outer.high.x > inner.high.x && outer.high.y > inner.high.y && outer.high.z > inner.high.z)) return false;
         for (const PGVec3d& tip : inner.tips) if (turns(outer, tip) < 1.5 * M_PI) return false;
-        return true;
+        // A window that sits in its ring has every tip in the ring, but not its middle.
+        return within(outer, inner) == looks(inner);
     }
 };
 

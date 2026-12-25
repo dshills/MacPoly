@@ -52,6 +52,11 @@ extension MeshHandle {
         let faces = insideOutParts.flatMap(\.faceIDs)
         return faces.isEmpty ? nil : try flipNormals(faceIDs: faces).get().mesh
     }
+
+    /// For a shape MacPoly has just made. A preview that can't be edited stays as it is.
+    public func withPartsRightSideOut() throws -> MeshHandle {
+        isReadOnlyPreview ? self : try rightSideOut() ?? self
+    }
 }
 
 /// Looks for parts that are inside out in a scene, and turns them.
