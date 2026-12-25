@@ -6,7 +6,7 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         return [MCPToolSchema(
             name: "mesh_turn_right_side_out",
-            description: "Turn closed parts that are inside out, so that lamps light them in final pictures and games draw them. Only those parts change, together with the object's detail levels, "
+            description: "Turn parts that are inside out, closed or open only at a small end, so that lamps light them in final pictures and games draw them. Only those parts change, together with the object's detail levels, "
                 + "and the shape stays the same. Open surfaces such as cloth and leaves, the inner walls of hollow shapes, and rooms around the camera are left alone. One undo step.",
             inputSchema: S.object(properties: [
                 "objects": S.array(items: S.string("Object name or UUID."), description: "Mesh objects to look at. Without it, all of them.")

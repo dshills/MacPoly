@@ -62,6 +62,59 @@ final class InsideOutTests: XCTestCase {
         XCTAssertEqual(try mesh((box(1).points, [[0, 2, 3, 1]]), (box(1).points, [[0, 1, 3, 2]])).insideOutParts, [])
     }
 
+    /// Four sides around a line of rectangles, open at both ends or only at the first one.
+    private func rod(_ rings: [(x: Double, wide: Double, thick: Double)], tip: Bool, inward: Bool) -> Shape {
+        let points = rings.flatMap { r in [(-1.0, -1.0), (1, -1), (1, 1), (-1, 1)].map { SIMD3(r.x, $0.0 * r.wide / 2, $0.1 * r.thick / 2) } }
+        var faces = (0..<rings.count - 1).flatMap { r in (0..<4).map { k in [r * 4 + k, r * 4 + (k + 1) % 4, r * 4 + 4 + (k + 1) % 4, r * 4 + 4 + k] } }
+        if tip { let end = (rings.count - 1) * 4; faces.append([end, end + 1, end + 2, end + 3]) }
+        return (points, inward ? faces.map { $0.reversed() } : faces)
+    }
+
+    /// The case this was made for: a sword blade without a face where it goes into the hilt.
+    func testABladeWithAnOpenEndIsFound() throws {
+        let blade = [(x: 0.0, wide: 0.05, thick: 0.006), (0.7, 0.04, 0.005), (0.8, 0.004, 0.002)]
+        for tip in [true, false] {
+            XCTAssertEqual(try mesh(rod(blade, tip: tip, inward: false)).insideOutParts, [])
+            let wrong = try mesh(rod(blade, tip: tip, inward: true)), turned = try XCTUnwrap(try wrong.rightSideOut())
+            XCTAssertEqual(wrong.insideOutParts.map(\.faceIDs.count), [tip ? 9 : 8])
+            XCTAssertEqual(turned.insideOutParts, [])
+            XCTAssertTrue(turned.validate().isValid)
+        }
+        // Beside a hilt that is right, only the blade turns.
+        XCTAssertEqual(try mesh(box(0.1), rod(blade, tip: true, inward: true)).insideOutParts.map(\.faceIDs.count), [9])
+    }
+
+    func testTheLiningOfABottleIsRight() throws {
+        let outside = rod([(0, 0.2, 0.2), (0.5, 1, 1), (3, 1, 1)], tip: true, inward: false)
+        let inside = rod([(0, 0.18, 0.18), (0.5, 0.9, 0.9), (2.9, 0.9, 0.9)], tip: true, inward: true)
+        XCTAssertEqual(try mesh(inside).insideOutParts.count, 1)
+        XCTAssertEqual(try mesh(outside, inside).insideOutParts, [])
+        // The whole bottle the wrong way round turns with its lining.
+        func turn(_ shape: Shape) -> Shape { (shape.points, shape.faces.map { $0.reversed() }) }
+        XCTAssertEqual(try mesh(turn(outside), turn(inside)).insideOutParts.map(\.faceIDs.count), [18])
+        // A sleeve with a lining is open at both ends.
+        XCTAssertEqual(try mesh(rod([(0, 0.2, 0.2), (2, 0.2, 0.2)], tip: false, inward: false),
+                                rod([(0, 0.18, 0.18), (2, 0.18, 0.18)], tip: false, inward: true)).insideOutParts, [])
+    }
+
+    func testClothAndLeavesGetNoNote() throws {
+        // A wavy banner, a leaf bent to a gutter, half a ball and a wide, short sleeve, either way round.
+        func sheet(_ n: Int, _ place: (Double, Double) -> SIMD3<Double>) -> Shape {
+            let points = (0...n).flatMap { i in (0...n).map { place(Double(i) / Double(n), Double($0) / Double(n)) } }
+            return (points, (0..<n).flatMap { i in (0..<n).map { j in [i * (n + 1) + j, (i + 1) * (n + 1) + j, (i + 1) * (n + 1) + j + 1, i * (n + 1) + j + 1] } })
+        }
+        let shapes = [
+            sheet(12) { [$0, $1 * 2, 0.1 * sin($0 * 9) * cos($1 * 7)] },
+            sheet(12) { [$0 * 3, 0.2 * cos($1 * 5.5), 0.2 * sin($1 * 5.5)] },
+            sheet(12) { [($0 * 2 - 1), ($1 * 2 - 1), 1 - ($0 * 2 - 1) * ($0 * 2 - 1) * ($1 * 2 - 1) * ($1 * 2 - 1)] },
+            rod([(0, 1, 1), (0.6, 1.2, 1.2)], tip: false, inward: false)
+        ]
+        for (i, shape) in shapes.enumerated() {
+            XCTAssertEqual(try mesh(shape).insideOutParts, [], "\(i)")
+            XCTAssertEqual(try mesh((shape.points, shape.faces.map { $0.reversed() })).insideOutParts, [], "\(i) turned")
+        }
+    }
+
     /// Many scripts give each face points of its own to get hard edges.
     func testFacesWithPointsOfTheirOwnStillMakeABox() throws {
         func apart(_ shape: Shape) -> Shape { (shape.faces.flatMap { $0.map { shape.points[$0] } }, shape.faces.indices.map { f in (0..<4).map { f * 4 + $0 } }) }
