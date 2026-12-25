@@ -66,7 +66,7 @@ public struct CharacterBody: Sendable, Equatable {
         if isAnime { all.merge([.skin: [0.87, 0.57, 0.43], .eyes: [0.36, 0.78, 1.0], .eyeWhites: [0.90, 0.88, 0.88], .pupils: [0.012, 0.022, 0.09], .hair: [0.80, 0.52, 0.20], .mouth: [0.20, 0.035, 0.035]]) { $1 } }
         all.merge(colors) { $1 }
         // Lips, brows and belt go with the skin, the hair and the shoes, unless they have a color of their own.
-        all[.lips] = colors[.lips] ?? all[.skin]! * (isAnime ? [0.66, 0.26, 0.31] : [0.82, 0.60, 0.68])
+        all[.lips] = colors[.lips] ?? all[.skin]! * (isAnime ? [0.94, 0.70, 0.68] : [0.82, 0.60, 0.68])
         all[.irisRims] = colors[.irisRims] ?? all[.eyes]! * [0.02, 0.02, 0.09]
         all[.lines] = colors[.lines] ?? all[.skin]! * [0.92, 0.76, 0.70]
         all[.lashes] = colors[.lashes] ?? [0.022, 0.009, 0.008]

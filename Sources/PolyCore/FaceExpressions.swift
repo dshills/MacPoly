@@ -176,8 +176,9 @@ struct FaceExpressions {
         case .jawOpen: return region == .skin ? drawnJaw(q) : .zero
         case .mouthSmileLeft, .mouthSmileRight, .mouthFrownLeft, .mouthFrownRight:
             guard region == .skin, q.z > 0.08 else { return .zero }
-            let smiles = expression == .mouthSmileLeft || expression == .mouthSmileRight, own = ease(-0.004, 0.030, q.x * side)
-            let corner = bump(q.x * side - face.mouth.x - 0.004, q.y - face.mouth.y, 0.034, 0.036), cheek = bump(q.x * side - 0.125, q.y - (face.mouth.y + face.eye.y) / 2, 0.055, 0.050)
+            let smiles = expression == .mouthSmileLeft || expression == .mouthSmileRight, own = ease(-0.004, max(0.030, face.mouth.x * 0.8), q.x * side)
+            // The line bends in one curve from its middle to the corner.
+            let r = max(0, q.x * side / face.mouth.x), dy = (q.y - face.mouth.y) / 0.040, corner = pow(min(1, r), 1.8) * (1 - ease(1.05, 1.9, r)) * exp(-dy * dy), cheek = bump(q.x * side - 0.125, q.y - (face.mouth.y + face.eye.y) / 2, 0.055, 0.050)
             let way = smiles ? V(side * 0.016, 0.031, -0.008) * corner + V(0, 0.007, 0.005) * cheek : V(side * 0.004, -0.019, 0) * corner
             return way * own
         default:

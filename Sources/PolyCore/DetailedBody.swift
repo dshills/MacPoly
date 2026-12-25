@@ -64,6 +64,14 @@ extension CharacterBody {
         // The changes go by the places that the cage gave the points, so the friendly look comes last.
         let expressions = (shape.face.isAnime ? FaceExpression.allCases : FaceExpression.basic).map { ($0, form.shifts($0, figure.points, region)) }
         figure.points = form.resting(figure.points, region)
+        // Paint goes by the places before the face gets its length.
+        let measured = figure.points
+        if shape.face.isAnime {
+            for i in figure.points.indices where figure.points[i].y > lowest - u * 0.16 && abs(figure.points[i].x) < u * 0.45 {
+                let p = figure.points[i], q = shape.face.lengthened(SIMD3(p.x, p.y - shape.s.chin, p.z) / u) * u
+                figure.points[i] = [q.x, q.y + shape.s.chin, q.z]
+            }
+        }
 
         let slots = shape.face.isAnime ? Part.allCases : Part.natural, place = Dictionary(uniqueKeysWithValues: slots.enumerated().map { ($1, UInt32($0)) })
         var mesh = try MeshHandle.buildFromRaw(id: meshID, positions: figure.points, faceCornerCounts: figure.faces.map { UInt32($0.count) },
@@ -72,27 +80,28 @@ extension CharacterBody {
         if shape.face.isAnime {
             // Blush, soft shadows and the tones of the drawn parts. All of it is painted on the points, so anybody can paint over it.
             let f = shape.face, lipSlot = place[.lips]!, line = shape.s.chin + f.mouth.y * u, middle = SIMD2(f.eye.x + 0.020, f.eye.y - f.eye.low - 0.048)
-            let tones = figure.points.enumerated().map { i, p -> SIMD4<Float> in
+            let tones = measured.enumerated().map { i, p -> SIMD4<Float> in
                 if let tone = figure.tones[i] { return SIMD4(Float(tone.x), Float(tone.y), Float(tone.z), 1) }
                 guard i < skin, p.z > u * 0.1 else { return .one }
                 let q = SIMD2(abs(p.x) / u, (p.y - shape.s.chin) / u)
                 func spot(_ x: Double, _ y: Double, _ wide: Double, _ high: Double) -> Double { exp(-pow((q.x - x) / wide, 2) - pow((q.y - y) / high, 2)) }
-                let blush = spot(middle.x, middle.y, 0.085, 0.042)
+                let blush = spot(middle.x, middle.y, 0.100, 0.052)
                 // Beside the bridge of the nose, between lid and brow, and under the lower lip.
-                let shade = min(1, 0.40 * spot(0.040, f.eye.y + 0.020, 0.024, 0.050) + 0.45 * spot(f.eye.x + 0.012, f.eye.y + f.eye.high + 0.034, 0.090, 0.020) + 0.55 * spot(0, f.mouth.y - f.lipLow - 0.022, 0.034, 0.009))
+                let shade = min(1, 0.40 * spot(0.040, f.eye.y + 0.020, 0.024, 0.050) + 0.45 * spot(f.eye.x + 0.012, f.eye.y + f.eye.high + 0.034, 0.090, 0.020) + 0.55 * f.lipColor * spot(0, f.mouth.y - f.lipLow - 0.022, 0.034, 0.009))
                 guard blush + shade > 0.02 else { return .one }
-                return SIMD4(Float(1 - 0.08 * shade), Float((1 - 0.28 * blush) * (1 - 0.30 * shade)), Float((1 - 0.27 * blush) * (1 - 0.36 * shade)), 1)
+                return SIMD4(Float(1 - 0.08 * shade), Float((1 - 0.36 * f.blush * blush) * (1 - 0.30 * shade)), Float((1 - 0.35 * f.blush * blush) * (1 - 0.36 * shade)), 1)
             }
             let tone = Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), tones))
             var corners = [SIMD4<Float>](repeating: .one, count: mesh.corners.count)
-            let heights = Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), figure.points.map(\.y)))
+            let paint = Float(f.lipColor)
+            let heights = Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), measured.map(\.y)))
             for face in mesh.faces {
                 let own = Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)
                 if face.materialSlot == lipSlot {
                     // The upper lip turns away from the light.
                     for c in own {
                         let up = Float(DetailedBody.ease(-0.003, 0.001, ((heights[mesh.corners[c].vertexID] ?? line) - line) / u))
-                        corners[c] = SIMD4(1 - 0.34 * up, 1 - 0.58 * up, 1 - 0.50 * up, 1)
+                        corners[c] = SIMD4((1 - 0.22 * paint) * (1 - 0.34 * paint * up), (1 - 0.60 * paint) * (1 - 0.55 * paint * up), (1 - 0.50 * paint) * (1 - 0.48 * paint * up), 1)
                     }
                 } else { for c in own { corners[c] = tone[mesh.corners[c].vertexID] ?? .one } }
             }
