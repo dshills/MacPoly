@@ -463,6 +463,7 @@ public enum HDRILoader {
 
     private struct HDRICacheKey: Hashable, Sendable {
         let preset: EnvironmentPreset
+        let soft: Bool
         let width: Int
         let height: Int
     }
@@ -482,12 +483,13 @@ public enum HDRILoader {
     public static func generateProceduralHDRI(
         preset: EnvironmentPreset,
         width: Int = 256,
-        height: Int = 128
+        height: Int = 128,
+        softAurora: Bool = false
     ) -> HDRIImageBuffer {
         let w = max(16, min(width, maxDimension))
         let h = max(8, min(height, maxDimension))
         let effectivePreset: EnvironmentPreset = (preset == .transparent) ? .studio : preset
-        let cacheKey = HDRICacheKey(preset: effectivePreset, width: w, height: h)
+        let cacheKey = HDRICacheKey(preset: effectivePreset, soft: softAurora && effectivePreset == .auroraNight, width: w, height: h)
         if let cached = proceduralHDRICache.withLock({ state -> HDRIImageBuffer? in
             guard let hit = state.entries[cacheKey] else { return nil }
             if let idx = state.order.firstIndex(of: cacheKey), idx != state.order.count - 1 {
@@ -530,7 +532,7 @@ public enum HDRILoader {
                     let rowBase = py * w * 4
                     for px in 0..<w {
                         let dir = SIMD3<Float>(sinT * cosPhiRO[px], cosT, sinT * sinPhiRO[px])
-                        let rgb = evaluateProceduralDome(preset: effectivePreset, dir: dir)
+                        let rgb = evaluateProceduralDome(preset: effectivePreset, dir: dir, softAurora: softAurora)
                         let idx = rowBase + px * 4
                         let r = max(0.0, rgb.x)
                         let g = max(0.0, rgb.y)
@@ -620,11 +622,11 @@ public enum HDRILoader {
     }
 
     /// One direction of a built-in sky, without rotation.
-    static func dome(_ preset: EnvironmentPreset, _ direction: SIMD3<Float>) -> SIMD3<Float> {
-        simd_max(evaluateProceduralDome(preset: preset, dir: simd_normalize(direction)), .zero)
+    static func dome(_ preset: EnvironmentPreset, _ direction: SIMD3<Float>, softAurora: Bool = false) -> SIMD3<Float> {
+        simd_max(evaluateProceduralDome(preset: preset, dir: simd_normalize(direction), softAurora: softAurora), .zero)
     }
 
-    private static func evaluateProceduralDome(preset: EnvironmentPreset, dir: SIMD3<Float>) -> SIMD3<Float> {
+    private static func evaluateProceduralDome(preset: EnvironmentPreset, dir: SIMD3<Float>, softAurora: Bool) -> SIMD3<Float> {
         let y = dir.y
 
         switch preset {
@@ -830,6 +832,9 @@ public enum HDRILoader {
                 let horizon = SIMD3<Float>(0.012, 0.028, 0.058)
                 var col = simd_mix(horizon, zenith, SIMD3<Float>(repeating: smoothstep(0.0, 0.55, y)))
 
+                // Gentle curtains keep their colors in a finished picture. At full strength they turn nearly white.
+                let strength: Float = softAurora ? 0.1 : 1
+
                 // Primary Luminous Emerald-to-Violet Aurora Borealis Curtain Ribbon sweeping across northern horizon
                 let el1 = 0.095 + 0.055 * sin(az * 2.0 + 0.55) + 0.032 * cos(az * 5.0 - 0.75)
                 let dy1 = y - el1
@@ -841,7 +846,7 @@ public enum HDRILoader {
                     SIMD3<Float>(0.68, 0.14, 1.35),
                     SIMD3<Float>(repeating: smoothstep(0.04, 0.22, dy1))
                 )
-                col += altColor1 * (env1 * rays1 * 2.8)
+                col += altColor1 * (env1 * rays1 * 2.8 * strength)
 
                 // Secondary High-Altitude Electric Cyan-to-Magenta Aurora Ribbon
                 let el2 = 0.23 + 0.065 * cos(az * 3.0 - 1.15) + 0.035 * sin(az * 6.0 + 0.4)
@@ -853,7 +858,7 @@ public enum HDRILoader {
                     SIMD3<Float>(0.92, 0.15, 0.78),
                     SIMD3<Float>(repeating: smoothstep(0.03, 0.20, dy2))
                 )
-                col += altColor2 * (env2 * rays2 * 2.1)
+                col += altColor2 * (env2 * rays2 * 2.1 * strength)
 
                 // Soft Arctic Moonlight Aura + Crisp Lunar Disc
                 col += SIMD3<Float>(0.16, 0.24, 0.40) * pow(cosMoon, 10.0) * 0.45

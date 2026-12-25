@@ -114,7 +114,7 @@ public extension DocumentSnapshot {
         guard let rig = skeletons[id], let wearer = wearer(following: id) else { return [] }
         let moving = ruffles(on: wearer).compactMap { id in objects[id]?.ruffle?.moving.map { (id, $0) } }.sorted { objects[$0.0]!.ruffle!.over < objects[$1.0]!.ruffle!.over }
         guard !moving.isEmpty else { return [] }
-        let body = try HumanBones(rig), worlds = rig.restWorldMatrices()
+        let body = try HumanBones.found(in: rig), worlds = rig.restWorldMatrices()
         func at(_ id: JointID) -> SIMD3<Double> { worlds[id]?.transformPoint(.zero) ?? .zero }
         let middle = (at(body.left.thigh) + at(body.right.thigh)) / 2
         let thighs = thighs(of: wearer, on: rig, body, worlds)
@@ -167,7 +167,7 @@ public extension DocumentSnapshot {
     internal func layer(of id: ObjectID, on rig: SkeletonResource, world: simd_double4x4) -> [(point: SIMD3<Double>, pull: VertexSkinInfluence)] {
         guard let data = objects[id]?.kind.meshData, let mesh = meshes[data.meshID], let pulls = data.skinBinding?.vertexWeights else { return [] }
         let into = world.inverse * matrix(of: id, asSeenBy: rig), own = Set(rig.joints.indices.filter { rig.joints[$0].name.hasPrefix(HairSwing.clothName) })
-        let hips = (try? HumanBones(rig)).flatMap { body in rig.joints.firstIndex { $0.id == body.hips } }
+        let hips = (try? HumanBones.found(in: rig)).flatMap { body in rig.joints.firstIndex { $0.id == body.hips } }
         return mesh.vertices.compactMap { vertex in
             // The seam counts too, though it hangs on the hips alone. Without it, the belt of what lies over it would leave its place.
             guard let pull = pulls[vertex.id], (0..<4).contains(where: { pull.weights[$0] > 0 && own.contains(Int(pull.jointIndices[$0])) || pull.weights[$0] > 0.999 && Int(pull.jointIndices[$0]) == hips }) else { return nil }

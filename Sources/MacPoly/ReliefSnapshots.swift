@@ -25,6 +25,9 @@ extension InterfacePicture {
         _ = state.commit(.batch(commands: [.addImage(image: image), .createMaterial(material: material), .assignMaterial(objectID: stone, slotIndex: 0, materialID: material.id)], label: "Studs"))
         _ = state.commit(.selectObjects(ids: [stone]))
         if turned { _ = state.commit(try state.snapshot.turningRelief(of: material.id)) }
+        // The pine comes with the color brush in hand, which shows the paint panel.
+        state.setTexturePaintMode(false)
+        controller.chrome.surfaceTask = .materials
         try await Task.sleep(for: .seconds(1))
     }
 

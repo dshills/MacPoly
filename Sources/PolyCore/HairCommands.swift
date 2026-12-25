@@ -26,7 +26,7 @@ public extension DocumentSnapshot {
         guard let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else {
             throw PolyCoreError.invalidOperation("“\(object.name)” follows no armature. Hair needs a character with a Head bone.")
         }
-        let bones = try HumanBones(rig), world = matrix(of: id, asSeenBy: rig)
+        let bones = try HumanBones.found(in: rig), world = matrix(of: id, asSeenBy: rig)
         // Everything that hangs from the head bone counts as head, such as a jaw, but not hair or what hangs on it.
         var all = Set([bones.head])
         for _ in 0..<8 { for bone in rig.joints where !HairSwing.isHairBone(bone.name) { if let parent = bone.parentJointID, all.contains(parent) { all.insert(bone.id) } } }
@@ -38,10 +38,20 @@ public extension DocumentSnapshot {
         }
         let painted = slots("hair"), eyes = slots("eyes", "eye whites", "pupils"), brows = slots("brows"), up = axis(bones.up)
         let raising = data.shapeKeys.filter { [.browInnerUp, .browOuterUpLeft, .browOuterUpRight].contains(FaceExpression(rawValue: $0.name)) }
-        return try HairHead(mesh, isHead: { vertex in
+        func follows(_ bones: Set<Int>, _ vertex: UInt64) -> Bool {
             guard let pull = binding.vertexWeights[vertex] else { return false }
-            return (0..<4).reduce(Float(0)) { head.contains(Int(pull.jointIndices[$1])) ? $0 + pull.weights[$1] : $0 } > 0.6
-        }, isPainted: { painted.contains($0) }, isEye: { eyes.contains($0) }, isBrow: { brows.contains($0) },
+            return (0..<4).reduce(Float(0)) { bones.contains(Int(pull.jointIndices[$1])) ? $0 + pull.weights[$1] : $0 } > 0.6
+        }
+        // In files from other programs the neck often holds the jaw, and the head bone only the crown. Then the neck counts from the head bone up.
+        var upper = Set<UInt64>()
+        if let joint = rig.joints.first(where: { $0.id == bones.head }), let neck = joint.parentJointID.flatMap({ id in rig.joints.firstIndex { $0.id == id } }), let place = rig.restWorldMatrices()[bones.head] {
+            let start = simd_dot(back.transformPoint(place.transformPoint(.zero)), up), heights = mesh.vertices.map { (id: $0.id, up: simd_dot(SIMD3(pgVec3d: $0.position), up)) }
+            let own = heights.filter { follows(head, $0.id) }.map(\.up)
+            if let low = own.min(), let top = own.max(), top > start, low > start + (top - start) * 0.5 {
+                upper = Set(heights.filter { $0.up > start - (top - start) * 0.1 && follows(head.union([neck]), $0.id) }.map(\.id))
+            }
+        }
+        return try HairHead(mesh, isHead: { upper.contains($0) || follows(head, $0) }, isPainted: { painted.contains($0) }, isEye: { eyes.contains($0) }, isBrow: { brows.contains($0) },
            rise: { vertex in raising.reduce(0) { $0 + max(0, simd_dot($1.vertexDeltas[vertex] ?? .zero, up)) } }, side: axis(bones.side), up: up, forward: axis(bones.forward))
     }
 
@@ -214,7 +224,7 @@ public extension DocumentSnapshot {
 
     /// Locks with bones follow them along their guides. Other hair follows the head. What hangs below the chin goes over to the chest, so that long hair lies on the back.
     private static func hairPulls(_ made: HairStyle.Made, on rig: SkeletonResource, _ chains: [HairSwing.Chain], _ layers: [HairLayer]) throws -> [UInt64: VertexSkinInfluence] {
-        let bones = try HumanBones(rig), back = made.place.inverse
+        let bones = try HumanBones.found(in: rig), back = made.place.inverse
         guard let head = rig.joints.firstIndex(where: { $0.id == bones.head }), let chest = rig.joints.firstIndex(where: { $0.id == bones.chest }) else { throw PolyCoreError.invalidOperation("The armature has no head.") }
         var pulls = [UInt64: VertexSkinInfluence]()
         let numbers = Dictionary(uniqueKeysWithValues: rig.joints.enumerated().map { ($1.id, $0) })

@@ -100,7 +100,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + animeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + faceSchemas + moveTransferSchemas + poseKeySchemas + motionKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + objectRuleSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [ + handSchemas + ruffleSchemas + strapSchemas
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + reliefSchemas + animeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + faceSchemas + moveTransferSchemas + poseKeySchemas + motionKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + objectRuleSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + handSchemas + ruffleSchemas + strapSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -585,7 +585,8 @@ internal struct MCPToolRegistry: Sendable {
                 "ambientIntensity": MCPSchemaBuilder.number("Ambient/IBL intensity (>= 0)."),
                 "hdriRotationDegrees": MCPSchemaBuilder.number("HDRI dome azimuth rotation in degrees."),
                 "hdriBackgroundBlur": MCPSchemaBuilder.number("HDRI skybox blur factor in [0, 1]."),
-                "hdriVisibleInBackground": MCPSchemaBuilder.boolean("Display HDRI dome in the background.")
+                "hdriVisibleInBackground": MCPSchemaBuilder.boolean("Display HDRI dome in the background."),
+                "softAurora": MCPSchemaBuilder.boolean("Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much.")
             ])
         ),
 
@@ -5444,7 +5445,8 @@ internal struct MCPToolRegistry: Sendable {
                 "ambientIntensity": .double(snapshot.environment.ambientIntensity),
                 "hdriRotationDegrees": .double(snapshot.environment.hdriRotationDegrees),
                 "hdriBackgroundBlur": .double(snapshot.environment.hdriBackgroundBlur),
-                "hdriVisibleInBackground": .bool(snapshot.environment.hdriVisibleInBackground)
+                "hdriVisibleInBackground": .bool(snapshot.environment.hdriVisibleInBackground),
+                "softAurora": .bool(snapshot.environment.softAurora)
             ]),
             "renderSettings": .object([
                 "width": .int(Int64(snapshot.renderSettings.width)),
@@ -6687,6 +6689,9 @@ internal struct MCPToolRegistry: Sendable {
         if let vis = args["hdriVisibleInBackground"]?.boolValue {
             env.hdriVisibleInBackground = vis
         }
+        if let soft = args["softAurora"]?.boolValue {
+            env.softAurora = soft
+        }
 
         _ = try await host.applyCommand(snapshot.settingEnvironment(env), label: nil)
         return .json(.object([
@@ -6696,7 +6701,8 @@ internal struct MCPToolRegistry: Sendable {
             "ambientIntensity": .double(env.ambientIntensity),
             "hdriRotationDegrees": .double(env.hdriRotationDegrees),
             "hdriBackgroundBlur": .double(env.hdriBackgroundBlur),
-            "hdriVisibleInBackground": .bool(env.hdriVisibleInBackground)
+            "hdriVisibleInBackground": .bool(env.hdriVisibleInBackground),
+            "softAurora": .bool(env.softAurora)
         ]))
     }
 

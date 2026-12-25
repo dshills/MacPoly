@@ -17,6 +17,7 @@ public struct ViewStage: Sendable, Equatable {
         public var preset: EnvironmentPreset
         /// Degrees.
         public var rotation: Double
+        public var softAurora = false
     }
 
     public init(look: StageLook, isDark: Bool, grid: Float = 0.35) {
@@ -42,7 +43,7 @@ public struct ViewStage: Sendable, Equatable {
     static func sky(of environment: EnvironmentSettings) -> Sky? {
         guard environment.sunSky == nil, environment.hdriImageID == nil, environment.hdriVisibleInBackground, environment.preset.light != nil,
               environment.atmosphere.fogDensity <= 0 else { return nil }
-        return Sky(preset: environment.preset, rotation: environment.hdriRotationDegrees)
+        return Sky(preset: environment.preset, rotation: environment.hdriRotationDegrees, softAurora: environment.softAurora)
     }
 
     private static func isPlain(_ environment: EnvironmentSettings) -> Bool {

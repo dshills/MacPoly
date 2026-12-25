@@ -188,7 +188,7 @@ def build(s):
     s.mesh("SheetMusic", music(), ["SheetPaper", "InlayBlack"], (-.98, 0, .62), (0, 14, 0))
 
     night_sky(s, 13, (.8, .85, .95), 50, rough=.5)
-    s.tool("environment_set", preset="auroraNight", backgroundColor=[.005, .012, .028], exposureStops=0.0, ambientIntensity=.2, hdriRotationDegrees=22.0, hdriBackgroundBlur=0.0, hdriVisibleInBackground=True)
+    s.tool("environment_set", preset="auroraNight", softAurora=False, backgroundColor=[.005, .012, .028], exposureStops=0.0, ambientIntensity=.2, hdriRotationDegrees=22.0, hdriBackgroundBlur=0.0, hdriVisibleInBackground=True)
     s.tool("object_add_light", name="CandleWarmLight", kind="point", position=[-1.29, .74, .16], color=[1, .60, .24], intensity=5, range=6, castsShadows=True)
     light(s, "LuthierKeyLamp", (1.5, 2.1, 1.9), (-.05, .75, .2), (.7, .7), (1, .82, .58), 27)
     light(s, "AuroraWindowBounce", (-1.2, 2.0, -1.4), (0, .7, .3), (1.4, 1.2), (.22, .95, .70), 6)

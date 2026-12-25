@@ -1278,7 +1278,7 @@ export interface CharacterAddTool {
   readonly blinks?: boolean;
   /** Proportions to begin with. Default hero. */
   readonly build?: "hero" | "tall" | "small" | "stocky" | "realistic";
-  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly brows?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly glints?: string; readonly hair?: string; readonly irisRims?: string; readonly lashes?: string; readonly lines?: string; readonly lips?: string; readonly mouth?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
+  readonly colors?: { readonly belt?: string; readonly bottom?: string; readonly brows?: string; readonly eyeWhites?: string; readonly eyes?: string; readonly glints?: string; readonly hair?: string; readonly irisRims?: string; readonly lashes?: string; readonly lines?: string; readonly lips?: string; readonly mouth?: string; readonly nails?: string; readonly pupils?: string; readonly shoes?: string; readonly skin?: string; readonly top?: string; };
   /** lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. */
   readonly detail?: "lowPoly" | "medium" | "high" | "highest";
   /** Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
@@ -1287,6 +1287,7 @@ export interface CharacterAddTool {
   readonly faceStyle?: "natural" | "anime";
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
+  readonly hands?: { readonly fingerLength?: number; readonly fingerThickness?: number; readonly kind?: "full" | "simple"; readonly knuckles?: number; readonly nailLength?: number; readonly size?: number; };
   /** Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
   readonly head?: number;
   /** Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
@@ -1361,16 +1362,25 @@ export interface CharacterHairTool {
   readonly density?: number;
   /** Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. */
   readonly finish?: "locks" | "cards" | "strands";
+  /** Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides. */
+  readonly layers?: readonly ({ readonly name: string; readonly bend?: number; readonly bunch?: number; readonly curl?: number; readonly depth?: number; readonly guides?: readonly (readonly Vector[])[]; readonly kind?: "locks" | "braid"; readonly length?: number; readonly like?: string; readonly lines?: number; readonly locks?: number; readonly mess?: number; readonly mirrored?: boolean; readonly plaits?: number; readonly remove?: boolean; readonly rename?: string; readonly ribbon?: boolean; readonly seed?: number; readonly shine?: number; readonly split?: number; readonly spread?: number; readonly strays?: number; readonly taper?: number; readonly thickness?: number; readonly traced?: readonly (readonly (readonly number[])[])[]; readonly tuft?: number; readonly twist?: number; readonly width?: number; })[];
   /** 0.3 to 3, where 1 is usual for the style. */
   readonly length?: number;
   /** 0 tidy to 1 wild. */
   readonly mess?: number;
   /** Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left. */
   readonly part?: number;
+  readonly picture?: { readonly center: readonly [number, number]; readonly size: number; readonly lean?: number; readonly nod?: number; readonly turn?: number; };
+  /** For drawn styles: the color of the ribbons, such as #8c0f1e. */
+  readonly ribbonColor?: string;
   /** Another number lays the locks a little differently. */
   readonly seed?: number;
-  /** The cut. Default short. Another style brings its own curl, mess and part. */
-  readonly style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid";
+  /** For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35. */
+  readonly stiffness?: number;
+  /** The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters. */
+  readonly style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid" | "twin_braids" | "flowing" | "layered" | "high_ponytail";
+  /** For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7. */
+  readonly swing?: number;
   /** 0.3 to 2.5, where 1 is usual for the style. */
   readonly volume?: number;
 }
@@ -1380,20 +1390,20 @@ export interface CharacterDressTool {
   readonly character: string;
   /** Such as #6b3a1e. Default: the colors of the outfit, or of the project palette. */
   readonly color?: string;
-  /** 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat. */
+  /** 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm. */
   readonly length?: number;
   /** 0 close to the body to 1 wide. */
   readonly looseness?: number;
-  /** Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat. */
+  /** Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat. */
   readonly outfit?: "everyday" | "explorer" | "rider" | "winter";
   /** Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named. */
-  readonly pieces?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat")[];
+  readonly pieces?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat" | "gloves")[];
   /** True takes off everything that is not named here. Default false. */
   readonly replace?: boolean;
-  /** For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. */
+  /** For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands. */
   readonly sleeves?: number;
   /** Pieces to take off. */
-  readonly takeOff?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat")[];
+  readonly takeOff?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat" | "gloves")[];
   /** A limit for all clothes together. If it is too small, the reply names the smallest that works. */
   readonly triangles?: number;
   /** The color of collars, cuffs, soles and hat bands. */
@@ -2027,6 +2037,8 @@ export interface SkyEditTool {
   readonly longitude?: number;
   /** Turns north clockwise from -Z, in degrees. East is +X at 0. */
   readonly north?: number;
+  /** Stars, a full moon across from the sun, and blue moonlight at night. Comes on by itself when the sun goes from day to below -4 degrees. */
+  readonly stars?: boolean;
   /** Sun light that follows the sky. Without it, one is chosen or added the first time. null lets the light go. */
   readonly sunLight?: string | null;
   /** Time on clocks there, as HH:MM from 00:00 to 23:59. */
@@ -2385,8 +2397,8 @@ export interface ObjectAttachToBoneTool {
   readonly frame?: number;
   /** Name or ID of the object to attach. Required except for list. */
   readonly object?: string;
-  /** attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep. */
-  readonly place?: "keep" | "bone";
+  /** attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep. */
+  readonly place?: "keep" | "bone" | "hand";
 }
 
 export interface ObjectRuleSetTool {
@@ -2846,6 +2858,173 @@ export interface MeshBudgetTool {
   readonly protection?: number;
   /** Keep left and right alike when they are (default true). */
   readonly symmetric?: boolean;
+}
+
+export interface CharacterHandsTool {
+  /** Name or UUID of the character or its armature. */
+  readonly character: string;
+  /** How far to go toward it, 0 to 1. Default 0.5. */
+  readonly amount?: number;
+  /** Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers. */
+  readonly clip?: string;
+  /** On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0. */
+  readonly curl?: number;
+  /** With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip. */
+  readonly frame?: number;
+  /** Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves. */
+  readonly grip?: string;
+  /** The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. */
+  readonly pose?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  /** Which hand. Default both. With grip, a hand that is not near the object only takes the pose. */
+  readonly side?: "left" | "right" | "both";
+  /** -1 presses the fingers together, 1 fans them out. Default 0. */
+  readonly spread?: number;
+  /** -1 moves the thumb out to the side, 1 in over the palm. Default 0. */
+  readonly thumb?: number;
+  /** A second pose to blend with. */
+  readonly toward?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  /** With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers. */
+  readonly wrist?: boolean;
+}
+
+export interface CharacterRuffleTool {
+  /** add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings. */
+  readonly action: "add" | "change" | "remove" | "list";
+  /** Name or UUID of the character, its armature or something it wears. */
+  readonly character: string;
+  /** Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off. */
+  readonly bloomers?: boolean;
+  /** The cloth, such as #f0e6d2. */
+  readonly color?: string;
+  /** How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0. */
+  readonly depth?: number;
+  /** plain, a folded hem, or lace with holes. */
+  readonly edge?: "plain" | "folded" | "lace";
+  /** 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0. */
+  readonly evenness?: number;
+  /** Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0. */
+  readonly facing?: number;
+  /** 0 hangs straight down, 1 stands far out. 0.0 to 1.0. */
+  readonly flare?: number;
+  /** How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0. */
+  readonly fullness?: number;
+  /** Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0. */
+  readonly gathers?: number;
+  /** Tiers above each other, 1 to 8. */
+  readonly layers?: number;
+  /** How long it is, where 1 is usual for the place. 0.3 to 2.0. */
+  readonly length?: number;
+  /** Lets the hems fly up, as in a turn. 0.0 to 1.0. */
+  readonly lift?: number;
+  /** How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92. */
+  readonly opening?: number;
+  /** Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does. 0.0 to 9.0. */
+  readonly over?: number;
+  /** For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. */
+  readonly place?: "waist" | "neck" | "sleeves" | "wrists";
+  /** How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0. */
+  readonly points?: number;
+  /** A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks. */
+  readonly print?: "none" | "cardSuits" | "trim" | "dots" | "stripes" | "checks";
+  /** How much shorter it is in front than behind. 0.0 to 0.8. */
+  readonly rise?: number;
+  /** Name or UUID of the ruffle to change or remove. */
+  readonly ruffle?: string;
+  /** Another number gives other folds, 0 to 1000000. */
+  readonly seed?: number;
+  /** Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9. */
+  readonly slit?: number;
+  /** How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0. */
+  readonly spread?: number;
+  /** How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0. */
+  readonly start?: number;
+  /** For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0. */
+  readonly stiffness?: number;
+  /** A line of stitches above the edge. */
+  readonly stitches?: boolean;
+  /** Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds. */
+  readonly style?: "layeredSkirt" | "cardSkirt" | "overskirt" | "heavyCloth" | "collar" | "sleeves" | "cuffs";
+  /** For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0. */
+  readonly swing?: number;
+  /** How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */
+  readonly swirl?: number;
+  /** 0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together. 0.0 to 1.0. */
+  readonly symbolRows?: number;
+  /** How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4. */
+  readonly symbolSize?: number;
+  /** Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones. */
+  readonly symbols?: readonly string[];
+  /** How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8. */
+  readonly top?: number;
+  /** The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works. */
+  readonly triangles?: number;
+  /** Lace and stitches, such as #fff8e8. */
+  readonly trim?: string;
+  /** Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside. 0.0 to 1.0. */
+  readonly waves?: number;
+}
+
+export interface CharacterStrapTool {
+  /** Name or UUID of the character, its armature or something it wears. Dress it first. */
+  readonly character: string;
+  /** For a lacing: ends in a bow. */
+  readonly bow?: boolean;
+  /** For points: true goes back to the first point. */
+  readonly closed?: boolean;
+  /** 0.5 is light for games, 1 is usual, 2 is for close-ups. */
+  readonly detail?: number;
+  /** For a corset: how far its lower edge comes to a point in front, in meters. */
+  readonly dip?: number;
+  /** 0 square to 1 round. */
+  readonly edge?: number;
+  /** For a lacing: 2 to 40 pairs. */
+  readonly eyelets?: number;
+  /** Everything on the strap. This list takes the place of the old one. */
+  readonly fittings?: readonly ({ readonly kind: "buckle" | "loop" | "rivet" | "ring" | "pouch" | "vial" | "key" | "watch" | "tail"; readonly count?: number; readonly place?: number; readonly size?: number; readonly spacing?: number; })[];
+  /** Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot. */
+  readonly form?: "strap" | "lacing" | "corset" | "sole";
+  /** How far up the part: 0 at its lower end to 1 at its upper end. */
+  readonly height?: number;
+  /** 0 to 24. */
+  readonly holes?: number;
+  /** Degrees that it leans to the front, -60 to 60. */
+  readonly lean?: number;
+  /** Such as #6b4a2f. */
+  readonly leather?: string;
+  /** The color of buckles and hooks. */
+  readonly metal?: string;
+  /** Name of a new strap. */
+  readonly name?: string;
+  /** How far the end goes on beyond the buckle, in meters. */
+  readonly overlap?: number;
+  /** For a corset: 4 to 32. */
+  readonly panels?: number;
+  /** The part of the body it goes around, or up along with span. */
+  readonly part?: "neck" | "chest" | "waist" | "hips" | "left_upper_arm" | "right_upper_arm" | "left_forearm" | "right_forearm" | "left_shoulder" | "right_shoulder" | "left_foot" | "right_foot" | "left_thigh" | "right_thigh" | "left_shin" | "right_shin";
+  /** Instead of a part: places on the surface that it runs along, in the space of the character. */
+  readonly points?: readonly (readonly number[])[];
+  /** True takes off the named strap, or all of them when none is named. */
+  readonly remove?: boolean;
+  /** A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps. */
+  readonly set?: "corset" | "shoulders" | "belt" | "thigh" | "cuffs" | "boots";
+  /** 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach. */
+  readonly span?: number;
+  /** A line of stitches along both edges. */
+  readonly stitched?: boolean;
+  /** Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added. */
+  readonly strap?: string;
+  /** Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle. */
+  readonly sweep?: number;
+  /** Meters. For a lacing, of the cord. */
+  readonly thickness?: number;
+  /** The color of stitches and cords. */
+  readonly thread?: string;
+  /** Degrees that it leans to the side, -60 to 60. */
+  readonly tilt?: number;
+  /** Where it closes: degrees from the front of the body toward its left. 0 is the front. */
+  readonly turn?: number;
+  /** Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height. */
+  readonly width?: number;
 }
 
 export interface CollectionExportAllTool {
@@ -3383,6 +3562,8 @@ export interface EnvironmentSetTool {
   readonly hdriVisibleInBackground?: boolean;
   /** Environment lighting preset. */
   readonly preset?: "studio" | "daylight" | "keyFillRim" | "sunset" | "courtyard" | "auroraNight" | "cosmicNebula" | "marsDustSky" | "emeraldForest" | "alpineDawn" | "imperialTwilight" | "tropicalLagoon" | "cyberRainStorm" | "andeanCloudSea" | "goldenSaharaDunes" | "bioluminescentTwilight" | "sunlitCoralAtoll" | "snowyMountainPeak" | "enchantedBiolumForest" | "transparent";
+  /** Gentle northern lights with rich colors, for auroraNight. On when you choose that sky. False gives the bright ones of older projects, which light the scene about ten times as much. */
+  readonly softAurora?: boolean;
 }
 
 export interface ClipActionTool {
@@ -8362,6 +8543,21 @@ export class Tools {
   /** Bring a mesh down to a number of triangles, such as 800 for a game. Keeps outline, UV maps, materials, bone weights and shape keys. Says the smallest count when it cannot. */
   meshBudget(settings: MeshBudgetTool): Promise<ToolReply> {
     return this.session.tool("mesh_budget", settings);
+  }
+
+  /** Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step. */
+  characterHands(settings: CharacterHandsTool): Promise<ToolReply> {
+    return this.session.tool("character_hands", settings);
+  }
+
+  /** Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step. */
+  characterRuffle(settings: CharacterRuffleTool): Promise<ToolReply> {
+    return this.session.tool("character_ruffle", settings);
+  }
+
+  /** Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step. */
+  characterStrap(settings: CharacterStrapTool): Promise<ToolReply> {
+    return this.session.tool("character_strap", settings);
   }
 
   /** Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing. */

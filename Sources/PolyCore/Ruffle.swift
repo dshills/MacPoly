@@ -793,7 +793,7 @@ public extension DocumentSnapshot {
             throw PolyCoreError.invalidOperation("Choose a character with bones for the ruffles.")
         }
         let rig = known
-        let world = matrix(of: wearer, asSeenBy: rig), body = try FittingBody(mesh, binding: binding, rig: rig, world: world), human = try HumanBones(rig)
+        let world = matrix(of: wearer, asSeenBy: rig), body = try FittingBody(mesh, binding: binding, rig: rig, world: world), human = try HumanBones.found(in: rig)
         func number(_ id: JointID) -> Int { rig.joints.firstIndex { $0.id == id } ?? 0 }
         let legs = [human.left.thigh, human.right.thigh], hips = rig.joints[number(legs[0])].parentJointID.map(number) ?? 0
         var arms = Set([human.left.upperArm, human.right.upperArm].map(number))
@@ -903,7 +903,7 @@ public extension DocumentSnapshot {
             // With two skirts only what both of them cover goes, so that either can be taken off.
             let shared = others.contains { $0 != old && objects[$0]?.kind.meshData?.hasBloomers == true }
             let covered = shared ? made.covered.intersection(data.coveredPoints(under: MeshObjectData.bloomersTitle)) : made.covered
-            commands += hiding(covered, on: wearer, data, title: MeshObjectData.bloomersTitle)
+            commands += hiding(body.whole(covered), on: wearer, data, title: MeshObjectData.bloomersTitle)
         }
         let label = before == nil ? "Add \(ruffle.place.title)" : "Change \(ruffle.place.title)"
         guard after != rig || start.clips != clips else { return (.batch(commands: commands, label: label), id, made.garment.triangleCount) }
