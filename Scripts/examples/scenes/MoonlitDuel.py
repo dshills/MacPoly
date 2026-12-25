@@ -8,16 +8,20 @@ from math import asin
 CROSS = (.058, 1.553, -.080)  # where the blades meet
 EYE, AIM = (-.15, .80, 8.7), (.0, 1.42, 0)
 
-RED_TONES = dict(robe="Crimson Robe", hakama="Charcoal Hakama and Sandals", coat="Crimson Coat", streamer="Crimson Sash and Headband", mane="Crimson Windblown Tail", tie="Red Cord",
-    cloth=["Crimson Cloth", "Old Gold Brocade", "Bone Silk", "Black Sash"], trousers=["Charcoal Weave", "Charcoal Weave", "Charcoal Weave", "Bone Silk", "Straw"], coats=["Amber Lining", "Crimson Coat Cloth", "Old Gold Brocade"], ribbons=["Red Silk", "Black Sash"],
-    trail=1.0, sleeve=.150, wide=.050, stream=.20,
+RED_TONES = dict(man=1.0, flare=1.05, off=.034, head="Crimson Fighter Head", cap="Crimson Combed Hair", cross=1,
+    wisps=[(1.18, 1.690, .10, .5, .0014), (-1.18, 1.690, .10, .5, .0014), (1.36, 1.648, .08, .9, .0014), (-1.36, 1.648, .08, .9, .0014), (2.3, 1.600, .10, .6, .0014), (-2.3, 1.600, .10, .6, .0014), (.5, 1.755, .09, -.4, .0014)],
+    robe="Crimson Robe", hakama="Charcoal Hakama and Sandals", coat="Crimson Coat", streamer="Crimson Sash and Headband", mane="Crimson Windblown Tail", tie="Red Cord",
+    cloth=["Crimson Cloth", "Old Gold Brocade", "Bone Silk", "Black Sash", "Black Sash"], trousers=["Charcoal Weave", "Charcoal Weave", "Charcoal Weave", "Bone Silk", "Straw"], coats=["Amber Lining", "Crimson Coat Cloth", "Old Gold Brocade"], ribbons=["Red Silk", "Black Sash"],
+    trail=1.0, sleeve=.200, wide=.050, stream=.20,
     tails=[(pi * .40, pi * .80, 1.35, .10, .30, .4), (pi * .80, pi * 1.20, 1.62, .34, .16, 1.9), (pi * 1.20, pi * 1.60, 1.42, .16, .26, 3.3)],
-    seed=5, hair=((.012, .008, .008), (.085, .045, .030)), strands=23, tail=1.12, phase=2.9, rise=.13, blow=1.0)
-BLUE_TONES = dict(robe="Indigo Robe", hakama="Slate Hakama and Sandals", coat="Indigo Coat", streamer="Pale Scarf and Sash", mane="Indigo Windblown Tail", tie="Silver Cord",
-    cloth=["Indigo Cloth", "Silver Brocade", "Bone Silk", "Teal Sash"], trousers=["Slate Weave", "Slate Weave", "Slate Weave", "Bone Silk", "Straw"], coats=["Teal Lining", "Indigo Coat Cloth", "Silver Brocade"], ribbons=["Pale Silk", "Teal Sash"],
-    trail=.9, sleeve=.165, wide=.062, stream=.24,
+    seed=5, hair=((.012, .008, .008), (.085, .045, .030)), strands=19, tail=1.12, phase=2.9, rise=.13, blow=1.0)
+BLUE_TONES = dict(man=.12, head="Indigo Fighter Head", cap="Indigo Combed Hair", cross=-1,
+    wisps=[(1.12, 1.700, .19, 1.1, .0014), (-1.12, 1.700, .19, 1.1, .0014), (1.20, 1.675, .16, 1.0, .0014), (-1.20, 1.675, .16, 1.0, .0014), (1.36, 1.650, .12, .9, .0014), (-1.36, 1.650, .12, .9, .0014), (2.3, 1.600, .12, .6, .0014), (-2.3, 1.600, .12, .6, .0014), (-.35, 1.755, .12, -.2, .0014)],
+    robe="Indigo Robe", hakama="Slate Hakama and Sandals", coat="Indigo Coat", streamer="Pale Scarf and Sash", mane="Indigo Windblown Tail", tie="Silver Cord",
+    cloth=["Indigo Cloth", "Silver Brocade", "Bone Silk", "Teal Sash", "Teal Sash"], trousers=["Slate Weave", "Slate Weave", "Slate Weave", "Bone Silk", "Straw"], coats=["Teal Lining", "Indigo Coat Cloth", "Silver Brocade"], ribbons=["Pale Silk", "Teal Sash"],
+    trail=.9, sleeve=.215, wide=.062, stream=.24,
     tails=[(pi * .40, pi * .98, 1.22, .10, .26, 2.1), (pi * 1.02, pi * 1.60, 1.30, .28, .24, .7)],
-    seed=9, hair=((.010, .012, .018), (.050, .062, .085)), strands=23, tail=1.12, phase=.2, rise=-.06, blow=1.0)
+    seed=9, hair=((.010, .012, .018), (.050, .062, .085)), strands=19, tail=1.12, phase=.2, rise=-.06, blow=1.0)
 
 
 def cloth(s, name, color, rough=.8, sheen=None, **more):
@@ -61,10 +65,12 @@ def figures(temp):
     cloth(s, "Pale Silk", (.62, .70, .66), .55, (.2, .3, .3), emissive=[.05, .058, .046])
     cloth_pictures(s)
     dress(s, "Crimson Coat Cloth", "Falling Leaves Pattern"); dress(s, "Indigo Coat Cloth", "Silver Waves Pattern")
-    for name in ("Crimson Cloth", "Indigo Cloth", "Charcoal Weave", "Slate Weave", "Bone Silk", "Black Sash", "Teal Sash", "Old Gold Brocade", "Silver Brocade"): dress(s, name, repeat=None)
+    for name in ("Crimson Cloth", "Indigo Cloth", "Charcoal Weave", "Slate Weave", "Bone Silk", "Black Sash", "Teal Sash", "Old Gold Brocade", "Silver Brocade"): dress(s, name, tone={"Crimson Cloth": "Woven Diamonds", "Indigo Cloth": "Woven Diamonds", "Charcoal Weave": "Woven Stripes", "Slate Weave": "Woven Stripes"}.get(name), relief="Creased Cloth" if name in ("Crimson Cloth", "Indigo Cloth") else "Fine Weave", deep=1.0 if name in ("Crimson Cloth", "Indigo Cloth") else .35)
     s.material("Straw", (.36, .25, .11), .9, doubleSided=True)
     s.material("Hair Shine", (.055, .040, .036), .34, clearcoat=.3, clearcoatRoughness=.3, doubleSided=True)
     s.material("Hair", (.014, .011, .012), .38, clearcoat=.25, clearcoatRoughness=.35, doubleSided=True)
+    s.material("Combed Hair", (.034, .027, .027), .40, clearcoat=.2, clearcoatRoughness=.35, doubleSided=True)
+    s.tool("build_steps", label="Combed Hair", steps=[{"op": "material.texture", "materialID": "Combed Hair", "channel": "baseColor", "imageID": "Combed Strands"}])
     s.material("Red Cord", (.55, .02, .015), .6)
     s.material("Silver Cord", (.62, .66, .66), .5)
     s.material("Blade Steel", (.80, .85, .90), .34, .55, emissive=[.10, .135, .15])
@@ -77,16 +83,16 @@ def figures(temp):
     hip = lambda a, out=.03: lambda f: f.waist(a, .0, out)
     head = lambda x, y, z: lambda f: m_at(f.m[f.n["Head"]], f.world(x, y * f.w["height"] / 1.8, z))
     neck = lambda x, y, z: lambda f: m_at(f.m[f.n["Chest"]], f.world(x, y * f.w["height"] / 1.8, z))
-    RED_TONES["streams"] = [("Hips", hip(pi * 1.0), 1.15, .085, 1, .05, .10, 7.5, .3), ("Hips", hip(pi * 1.06), .92, .085, 1, .32, -.12, 8.5, 2.2), ("Head", head(0, 1.745, -.160), .66, .036, 0, .16, .14, 9, 1.1), ("Head", head(0, 1.74, -.160), .56, .036, 0, -.08, -.08, 9, 3.0)]
+    RED_TONES["streams"] = [("Hips", hip(pi * 1.0), 1.15, .085, 1, .05, .10, 7.5, .3), ("Hips", hip(pi * 1.06), .92, .085, 1, .32, -.12, 8.5, 2.2), ("Head", head(0, 1.745, -.150), .66, .036, 0, .16, .14, 9, 1.1), ("Head", head(0, 1.74, -.150), .56, .036, 0, -.08, -.08, 9, 3.0)]
     BLUE_TONES["streams"] = [("Hips", hip(pi * 1.0), .95, .08, 1, -.05, .12, 7.5, 1.3), ("Chest", neck(.03, 1.50, -.085), 1.45, .13, 0, .34, .12, 7.0, .2), ("Chest", neck(-.03, 1.49, -.085), 1.10, .12, 0, .10, -.10, 8.0, 2.4)]
 
     def band(g, f):
         y = 1.735
         rows = []
         for h, o in ((-.017, .0), (-.015, .005), (0, .007), (.015, .005), (.017, .0)):
-            rows.append([m_at(f.m[f.n["Head"]], f.world(sin(a) * (.1300 + o), (y + h + .012 * cos(a)) * f.w["height"] / 1.8, -.016 + cos(a) * (.150 + o))) for a in (tau * k / 20 for k in range(20))])
+            rows.append([m_at(f.m[f.n["Head"]], f.world(sin(a) * (.1175 + o), (y + h + .012 * cos(a)) * f.w["height"] / 1.8, -.016 + cos(a) * (.1385 + o))) for a in (tau * k / 20 for k in range(20))])
         g.sheet(rows, lambda i, j: f.b(("Head", 1)), 0, True)
-        ball(g, head(0, y, -.168)(f), (.022, .018, .016), f.b(("Head", 1)), 0)
+        ball(g, head(0, y, -.158)(f), (.022, .018, .016), f.b(("Head", 1)), 0)
     def wrap(g, f):
         for y, big, small, tilt, ph in ((1.475, .098, .040, 8, 0), (1.520, .086, .036, -7, 1.7)):
             rows = []
@@ -108,10 +114,13 @@ def figures(temp):
     for who, look in (("Red", RED_TONES), ("Blue", BLUE_TONES)):
         f = figs[who]
         body(s, f)
-        for slot, kind in ((2, look["cloth"][0]), (7, look["cloth"][3])): s.tool("material_assign", object=f.w["name"], material=kind, slot=slot)
-        s.tool("character_hair", character=f.w["name"] + " Rig", style="bun", finish="locks", color="#0d0b10", mess=.45, volume=.85)
-        skin = f.w["name"] + " Skin"
-        s.tool("build_steps", label=skin, steps=[{"op": "material.set", "materialID": skin, "settings": {"baseColor": [.47, .285, .210, 1] if who == "Red" else [.50, .335, .270, 1], "roughness": .58}}])
+        skin, tone = f.w["name"] + " Skin", (.44, .255, .180) if who == "Red" else (.52, .335, .262)
+        s.tool("build_steps", label=skin, steps=[{"op": "material.set", "materialID": skin, "settings": {"baseColor": [*tone, 1], "roughness": .52}}])
+        face_picture(s, look["head"] + " Paint", look["man"], tone, look["seed"])
+        s.material(look["head"] + " Skin", (1, 1, 1), .50)
+        dress(s, look["head"] + " Skin", look["head"] + " Paint")
+        s.material(look["head"] + " Neck", tone, .55, doubleSided=True)
+        shape_head(s, f, look); hair_cap(s, f, look)
         robe(s, f, look); hakama(s, f, look); tails(s, f, look); streamers(s, f, look); hair(s, f, look)
         grip = next(r["grip"] for r in replies if r["skeleton"].startswith(f.w["name"]))
         hand = f.m[f.n["Hand.R"]]
@@ -121,6 +130,15 @@ def figures(temp):
         # Angles that kit.rotate and the scene both use: X, then Y, then Z.
         ay = -asin(clamp(x[2], -1, 1))
         ax, az = atan2(y[2], z[2]), atan2(x[1], x[0])
+        wrist = {k: f.joint[f"Hand.{k}"] for k in "LR"}
+        first = f.w["name"].split()[0]
+        shape_hand(s, f, f"{first} Right Hand", "R", wrist["R"], at, y)
+        if who == "Red": shape_hand(s, f, f"{first} Left Hand", "L", wrist["L"], add(at, mul(y, -.112)), y)
+        else:
+            reach = sub(f.joint["Fingers.L"], wrist["L"])
+            e = unit(reach)
+            thumb = sub(f.joint["Thumb.L"], wrist["L"])
+            shape_hand(s, f, f"{first} Left Hand", "L", wrist["L"], f.joint["Fingers.L"], unit(sub(thumb, mul(e, dot(thumb, e)))), grip=False)
         name = "Crimson Fighter's Sword" if who == "Red" else "Indigo Fighter's Sword"
         kinds, turn = ["Blade Steel", "Tempered Edge", "Dark Iron and Gold" if who == "Red" else "Silver Fittings", "Black Grip Wrap" if who == "Red" else "Indigo Grip Wrap", "Ray Skin"], [k * 180 / pi for k in (ax, ay, az)]
         if who == "Red": put(s, name, sword(), kinds, at, turn, uv=lambda p: (p[0] * 20, p[1] * 20))
@@ -138,7 +156,6 @@ def figures(temp):
         files[f"images/{digest}.hdr"] = sky
         scene["resources"].setdefault("imageResources", []).append({"displayName": "Moonlit Sky", "extension": "hdr", "id": ident, "sha256": digest})
         scene["environment"].update(hdriImageID=ident, hdriVisibleInBackground=True, hdriBackgroundBlur=0, hdriRotationDegrees=0)
-        return share_body(out, scene, files)
     patch(out, finish)
     return out
 
@@ -174,7 +191,7 @@ def build(s):
         low.append(max(spots, key=lambda q: min((hypot(q[0] - a, q[1] - b) for a, b in low), default=1)))
     for i, (x, z) in enumerate(tall):
         k, at, rot = rng.uniform(.75, 1.15), (x, ground(x, z), z), (0, bend(x, z) + rng.uniform(-24, 24), 0)
-        if i < 2: put(s, f"Silver Grass {i + 1}", silver_grass(i + 1, 6 + i), ["Grass Blades", "Silver Plumes"], at, rot, (k, k, k))
+        if i < 2: put(s, f"Silver Grass {i + 1}", silver_grass(i + 1, 6), ["Grass Blades", "Silver Plumes"], at, rot, (k, k, k))
         else: s.instance(f"Silver Grass {1 + i % 2}", f"Silver Grass {i + 1}", at, rot, k)
     for i, (x, z) in enumerate(low):
         k, at, rot = rng.uniform(.9, 1.35), (x, ground(x, z), z), (0, bend(x, z) + rng.uniform(-35, 35), 0)
