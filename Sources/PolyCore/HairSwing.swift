@@ -378,22 +378,23 @@ public struct HairSwing: Sendable, Hashable, Codable {
                 return way
             }
             let steps = max(3, parts / 2), dt = 1 / (fps * Double(steps))
-            var here = carried(0, 0), goal = here.turn.act([0, 1, 0]), way = held(goal, goal, at: here.at, pose(0, 0, travel: .zero).ends), tip = here.at + way * long, v = SIMD3<Double>.zero, open = 0.0
+            var here = carried(0, 0), goal = here.turn.act([0, 1, 0]), way = held(goal, goal, at: here.at, pose(0, 0, travel: .zero).ends), tip = here.at + way * long, v = SIMD3<Double>.zero, open = 0.0, spread = goal
             func advance(_ frame: Int, _ t: Double, _ travel: SIMD3<Double>) {
                 var next = carried(frame, t)
                 next.at += travel
                 let old = tip, moved = (next.at - here.at) / dt, fast = min(1, simd_length(moved) / (max(size, 1e-9) * 7))
                 open += (fast * fast * (3 - 2 * fast) - open) * min(1, dt * 14)
                 goal = next.turn.act([0, 1, 0])
-                let aim = next.at + simd_normalize(goal + next.turn.act(chain.fans[k]) * (0.5 * open)) * long
+                spread = simd_normalize(goal + next.turn.act(chain.fans[k]) * (0.5 * open))
+                let aim = next.at + spread * long
                 v += ((aim - tip) * free * free - (v - moved * 0.8) * (free * 0.8) + weight - (next.turn * still.inverse).act(weight)) * dt
                 tip += v * dt
-                way = held(tip - next.at, goal, at: next.at, pose(frame, t, travel: travel).ends)
+                way = held(tip - next.at, spread, at: next.at, pose(frame, t, travel: travel).ends)
                 tip = next.at + way * long
                 v = (tip - old) / dt
                 here = next
             }
-            func shown(_ frame: Int) -> SIMD3<Double> { held(goal + (way - goal) * swing, goal, at: here.at, pose(frame, 0, travel: here.at - carried(frame, 0).at).ends) }
+            func shown(_ frame: Int) -> SIMD3<Double> { held(goal + (way - goal) * swing, simd_normalize(goal + (spread - goal) * swing), at: here.at, pose(frame, 0, travel: here.at - carried(frame, 0).at).ends) }
             var ways: [SIMD3<Double>] = []
             if isRound {
                 // A few rounds are enough for ends this short. What is left is led back like that of the braid.
