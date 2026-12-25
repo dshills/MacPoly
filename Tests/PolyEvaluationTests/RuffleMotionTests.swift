@@ -11,7 +11,7 @@ final class RuffleMotionTests: XCTestCase {
         func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
         try run(scene.characterCommand(CharacterBody(build, detail: detail), name: "Hero", objectID: id, moves: .init(moves: moves)).command)
         let made = try scene.ruffleCommand(ruffle, on: id)
-        try run(made.command)
+        try run(HairMotion.adding(to: made.command, of: XCTUnwrap(scene.skeletons.keys.first), in: scene))
         let rig = try XCTUnwrap(scene.skeletons.values.first), body = try HumanBones(rig), rest = rig.restWorldMatrices(), up = simd_normalize(body.up), front = simd_normalize(body.forward)
         let data = try XCTUnwrap(scene.objects[made.id]?.kind.meshData), mesh = try XCTUnwrap(scene.meshes[data.meshID]), pulls = try XCTUnwrap(data.skinBinding).vertexWeights, world = scene.matrix(of: made.id, asSeenBy: rig)
         let points = mesh.vertices.map { world.transformPoint(SIMD3(pgVec3d: $0.position)) }, bones = mesh.vertices.map { pulls[$0.id]! }, numbers = Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { ($1.id, $0) }), corners = mesh.corners
@@ -65,8 +65,68 @@ final class RuffleMotionTests: XCTestCase {
     /// The same looks find legs below a skirt that ends far too high.
     func testAShortSkirtIsNoticed() throws { try check(.hero, .lowPoly, Ruffle(.waist, length: 0.3), moves: [.run], every: 3, isTooShort: true) }
     func testAFlyingSkirtCoversEveryMove() throws {
-        let far = Ruffle(.waist, layers: 5, flare: 1, opening: 0.12, top: 0.46, lift: 1, swirl: 0.5)
+        let far = Ruffle(.waist, layers: 5, flare: 1, opening: 0.12, top: 0.46, lift: 1, swirl: 0.5).swinging(1, 0)
         for build in CharacterBody.Build.allCases { try check(build, .lowPoly, far, moves: moves, every: 3) }
         try check(.realistic, .medium, far, moves: moves, every: 8)
+    }
+
+    /// Skirts get bones that swing behind the hips in every move, with the front staying down. They keep them through changes and take them along when they go.
+    func testASkirtSwingsBehindTheHips() throws {
+        let id = ObjectID()
+        var scene = DocumentSnapshot.makeEmpty()
+        func run(_ command: DocumentCommand) throws { scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
+        try run(scene.characterCommand(CharacterBody(.hero, detail: .lowPoly), name: "Hero", objectID: id, moves: .init(moves: [.walk, .run, .jump])).command)
+        let bare = scene, rigID = try XCTUnwrap(scene.skeletons.keys.first)
+        func put(_ ruffle: Ruffle, _ old: ObjectID? = nil) throws -> ObjectID {
+            let made = try scene.ruffleCommand(ruffle, on: id, replacing: old)
+            try run(HairMotion.adding(to: made.command, of: rigID, in: scene))
+            return made.id
+        }
+        func bones() -> [JointNode] { scene.skeletons[rigID]!.joints.filter { $0.name.hasPrefix("Cloth ") } }
+        /// The greatest angle away from rest of each bone, clip by clip.
+        func reach() -> [String: [Double]] {
+            var out = [String: [Double]]()
+            for clip in scene.clips.values {
+                out[clip.name] = bones().map { bone in
+                    clip.tracks.filter { $0.target == .jointRotation(rigID, bone.id) }.flatMap(\.keyframes).map { key in if case .quat(let q) = key.value { q.angularDistanceRadians(to: bone.restLocalTransform.rotation) * 180 / .pi } else { 0 } }.max() ?? -1
+                }
+            }
+            return out
+        }
+        let skirt = try put(Ruffle(.waist)), first = bones(), soft = reach()
+        XCTAssertEqual(first.count, 8)
+        print("SWING", soft.mapValues { $0.map { ($0 * 10).rounded() / 10 } })
+        for (name, angles) in soft where name.contains("Run") {
+            XCTAssertGreaterThan(angles.max()!, 5, name)
+            XCTAssertLessThan(angles[0], 14, "\(name): the front stays down")
+        }
+        // Every loop ends as it begins.
+        for clip in scene.clips.values where clip.name.contains("Run") || clip.name.contains("Walk") {
+            for bone in first {
+                let keys = try XCTUnwrap(clip.tracks.first { $0.target == .jointRotation(rigID, bone.id) }).keyframes
+                XCTAssertEqual(keys.first?.value, keys.last?.value, "\(clip.name) \(bone.name)")
+            }
+        }
+        // Again the same is no change, and a stiffer skirt keeps its bones.
+        XCTAssertNil(try HairMotion.command(for: rigID, in: scene))
+        _ = try put(Ruffle(.waist).swinging(0.7, 1), skirt)
+        XCTAssertEqual(bones(), first)
+        let stiff = reach()
+        for (name, angles) in soft where name.contains("Run") { XCTAssertLessThan(stiff[name]!.max()!, angles.max()!, name) }
+        // A second piece has bones of its own, and the first keeps its skin when it goes.
+        let before = scene.objects[skirt], over = try put(Ruffle(.waist, layers: 1, length: 0.6, opening: 0.36))
+        XCTAssertGreaterThan(bones().count, first.count)
+        try run(scene.ruffleRemovalCommand(over))
+        XCTAssertEqual(bones(), first)
+        XCTAssertEqual(scene.objects[skirt], before)
+        // Without swing there are no bones, and nothing is left behind.
+        _ = try put(Ruffle(.waist).swinging(0, 0), skirt)
+        XCTAssertEqual(scene.skeletons, bare.skeletons)
+        XCTAssertEqual(scene.clips, bare.clips)
+        let last = try put(Ruffle(.waist).swinging(1, 0.35), skirt)
+        try run(scene.ruffleRemovalCommand(last))
+        XCTAssertEqual(scene.skeletons, bare.skeletons)
+        XCTAssertEqual(scene.clips, bare.clips)
+        XCTAssertNil(scene.objects[last])
     }
 }

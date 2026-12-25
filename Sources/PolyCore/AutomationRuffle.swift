@@ -27,7 +27,7 @@ extension Ruffle {
 
 /// The script command for ruffles.
 enum AutomationRuffle {
-    static func perform(_ a: AutomationRegistry.Action, scene: DocumentSnapshot) throws -> AutomationAuthoring.Outcome {
+    static func perform(_ a: AutomationRegistry.Action, scene: DocumentSnapshot, services: AutomationServices) throws -> AutomationAuthoring.Outcome {
         guard let id = a.id else { throw AutomationError("\(a.op): 'id' is required.") }
         guard let rig = a.skeletonID, let wearer = scene.wearer(following: rig) else { throw AutomationError("\(a.op): 'skeletonID' must name the armature of a character.") }
         let old = scene.objects[id]
@@ -39,7 +39,7 @@ enum AutomationRuffle {
         let ruffle = try Ruffle.changing(old?.ruffle ?? Ruffle(place), with: a.settings, context: a.op)
         do {
             let made = try scene.ruffleCommand(ruffle, on: wearer, id: id, replacing: old?.id)
-            return .init(output: ["id": made.id.uuidString, "triangles": made.triangles], command: made.command)
+            return .init(output: ["id": made.id.uuidString, "triangles": made.triangles], command: try services.swingHair?(made.command, rig, scene) ?? made.command)
         } catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)") }
     }
 }

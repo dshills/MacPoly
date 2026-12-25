@@ -1809,6 +1809,7 @@ typedef struct {
     mp_number length; /* How long it is, where 1 is usual for the place. 0.3 to 2.0. */
     mp_number lift; /* Lets the hems fly up, as in a turn. 0.0 to 1.0. */
     mp_number opening; /* How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92. */
+    mp_number over; /* Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does. 0.0 to 9.0. */
     const char *place; /* For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. One of: waist, neck, sleeves, wrists. */
     mp_number points; /* How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0. */
     const char *print; /* A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks. One of: none, cardSuits, trim, dots, stripes, checks. */
@@ -1818,7 +1819,9 @@ typedef struct {
     mp_number slit; /* Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9. */
     mp_number spread; /* How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0. */
     mp_number start; /* How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0. */
+    mp_number stiffness; /* For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0. */
     mp_flag stitches; /* A line of stitches above the edge. */
+    mp_number swing; /* For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. 0 is off. 0.0 to 1.0. */
     mp_number swirl; /* How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */
     mp_number top; /* How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8. */
     mp_integer triangles; /* The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works. */
@@ -1842,6 +1845,7 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
     mp_set_number(&w, "length", settings.length);
     mp_set_number(&w, "lift", settings.lift);
     mp_set_number(&w, "opening", settings.opening);
+    mp_set_number(&w, "over", settings.over);
     mp_set_text(&w, "place", settings.place);
     mp_set_number(&w, "points", settings.points);
     mp_set_text(&w, "print", settings.print);
@@ -1851,7 +1855,9 @@ static inline mp_tool_reply mp_tool_character_ruffle(mp_scene *scene, mp_tool_ch
     mp_set_number(&w, "slit", settings.slit);
     mp_set_number(&w, "spread", settings.spread);
     mp_set_number(&w, "start", settings.start);
+    mp_set_number(&w, "stiffness", settings.stiffness);
     mp_set_flag(&w, "stitches", settings.stitches);
+    mp_set_number(&w, "swing", settings.swing);
     mp_set_number(&w, "swirl", settings.swirl);
     mp_set_number(&w, "top", settings.top);
     mp_set_integer(&w, "triangles", settings.triangles);

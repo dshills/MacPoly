@@ -5400,6 +5400,10 @@
             "description" : "How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92.",
             "type" : "number"
           },
+          "over" : {
+            "description" : "Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does. 0.0 to 9.0.",
+            "type" : "number"
+          },
           "place" : {
             "description" : "For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists.",
             "enum" : [
@@ -5450,9 +5454,17 @@
             "description" : "How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0.",
             "type" : "number"
           },
+          "stiffness" : {
+            "description" : "For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0.",
+            "type" : "number"
+          },
           "stitches" : {
             "description" : "A line of stitches above the edge.",
             "type" : "boolean"
+          },
+          "swing" : {
+            "description" : "For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. 0 is off. 0.0 to 1.0.",
+            "type" : "number"
           },
           "swirl" : {
             "description" : "How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.",

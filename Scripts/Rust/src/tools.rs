@@ -2502,6 +2502,8 @@ pub struct CharacterRuffleTool<'a> {
     pub lift: Option<f64>,
     /// How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92.
     pub opening: Option<f64>,
+    /// Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does. 0.0 to 9.0.
+    pub over: Option<f64>,
     /// For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. One of: waist, neck, sleeves, wrists.
     pub place: Option<&'a str>,
     /// How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0.
@@ -2520,8 +2522,12 @@ pub struct CharacterRuffleTool<'a> {
     pub spread: Option<f64>,
     /// How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0.
     pub start: Option<f64>,
+    /// For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0.
+    pub stiffness: Option<f64>,
     /// A line of stitches above the edge.
     pub stitches: Option<bool>,
+    /// For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. 0 is off. 0.0 to 1.0.
+    pub swing: Option<f64>,
     /// How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
     pub swirl: Option<f64>,
     /// How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.
@@ -2549,6 +2555,7 @@ impl Fields for CharacterRuffleTool<'_> {
         out.optional("length", &self.length);
         out.optional("lift", &self.lift);
         out.optional("opening", &self.opening);
+        out.optional("over", &self.over);
         out.optional("place", &self.place);
         out.optional("points", &self.points);
         out.optional("print", &self.print);
@@ -2558,7 +2565,9 @@ impl Fields for CharacterRuffleTool<'_> {
         out.optional("slit", &self.slit);
         out.optional("spread", &self.spread);
         out.optional("start", &self.start);
+        out.optional("stiffness", &self.stiffness);
         out.optional("stitches", &self.stitches);
+        out.optional("swing", &self.swing);
         out.optional("swirl", &self.swirl);
         out.optional("top", &self.top);
         out.optional("triangles", &self.triangles);

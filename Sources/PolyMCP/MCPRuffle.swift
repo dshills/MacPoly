@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyEvaluation
 
 extension MCPToolRegistry {
     static let ruffleSchemas: [MCPToolSchema] = {
@@ -61,7 +62,7 @@ extension MCPToolRegistry {
             switch action {
             case "list": return .json(.object(["ruffles": .array(scene.ruffles(on: wearer).map { report($0, scene) })]))
             case "remove":
-                let id = try chosen(), command = DocumentCommand.batch(commands: [.deleteObjects(objectIDs: [id], keepChildren: true)], label: "Remove \(scene.objects[id]?.ruffle?.place.title ?? "Ruffle")")
+                let id = try chosen(), command = try scene.ruffleRemovalCommand(id)
                 let done = try await applyRigging(command, from: scene, label: command.undoLabel)
                 return .json(.object(["ruffles": .array(done.ruffles(on: wearer).map { report($0, done) })]))
             case "add", "change":
@@ -69,7 +70,7 @@ extension MCPToolRegistry {
                 guard let place = old.flatMap({ scene.objects[$0]?.ruffle?.place }) ?? args["place"]?.stringValue.flatMap(Ruffle.Place.init) else { throw refused("Name a place: \(Ruffle.Place.allCases.map(\.rawValue).joined(separator: ", ")).") }
                 if old != nil, let other = args["place"]?.stringValue, other != place.rawValue { throw refused("A ruffle stays where it is. Add one for another place.") }
                 let ruffle = try Ruffle.changing(old.flatMap { scene.objects[$0]?.ruffle } ?? Ruffle(place), json: JSONEncoder().encode(settings), context: "character_ruffle")
-                let made = try scene.ruffleCommand(ruffle, on: wearer, replacing: old), done = try await applyRigging(made.command, from: scene, label: made.command.undoLabel)
+                let made = try scene.ruffleCommand(ruffle, on: wearer, replacing: old), done = try await applyRigging(HairMotion.adding(to: made.command, of: rig, in: scene), from: scene, label: made.command.undoLabel)
                 return .json(report(made.id, done))
             default: throw refused("Use add, change, remove or list.")
             }

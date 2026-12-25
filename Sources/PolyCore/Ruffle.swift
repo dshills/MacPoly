@@ -50,6 +50,8 @@ public struct Ruffle: Sendable, Hashable, Codable {
     public var gathers: Double, waves: Double
     /// Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers it is the newer one.
     public var over = 0.0
+    /// How far a skirt swings behind the motion of the hips, from 0 to 1, and how springy it is.
+    public var swing = 0.0, stiffness = 0.35
     public var print: ClothPrint
     public var edge: Edge
     /// A line of stitches above the edge.
@@ -75,6 +77,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
         self.points = points
         (self.facing, self.spread, self.slit, self.top, self.start) = (facing, spread, slit, top, start)
         (self.lift, self.swirl, self.print) = (lift, swirl, print)
+        swing = place == .waist ? 0.7 : 0
         (self.gathers, self.waves) = (gathers ?? (place == .waist ? 0.5 : 0), waves)
         self.edge = edge ?? (place == .sleeves ? .plain : .lace)
         self.isStitched = isStitched ?? (place != .sleeves)
@@ -85,7 +88,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, over, print, edge, isStitched, color, trim, seed, triangles
+        case place, layers, length, fullness, depth, evenness, flare, rise, opening, points, facing, spread, slit, top, start, lift, swirl, gathers, waves, over, swing, stiffness, print, edge, isStitched, color, trim, seed, triangles
     }
     /// Settings that came later may be missing in a project. They are off there, so that its cloth stays as it was.
     public init(from decoder: Decoder) throws {
@@ -98,6 +101,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
                   print: try c.decodeIfPresent(ClothPrint.self, forKey: .print) ?? .none, edge: try c.decode(Edge.self, forKey: .edge), isStitched: try c.decode(Bool.self, forKey: .isStitched), color: try c.decode(SIMD3<Double>.self, forKey: .color),
                   trim: try c.decode(SIMD3<Double>.self, forKey: .trim), seed: try c.decode(UInt64.self, forKey: .seed), triangles: try c.decodeIfPresent(Int.self, forKey: .triangles))
         over = try c.decodeIfPresent(Double.self, forKey: .over) ?? 0
+        (swing, stiffness) = (try c.decodeIfPresent(Double.self, forKey: .swing) ?? 0, try c.decodeIfPresent(Double.self, forKey: .stiffness) ?? 0.35)
     }
 
     /// The settings that are numbers, with their limits, for scripts, agents and the panel alike.
@@ -119,7 +123,9 @@ public struct Ruffle: Sendable, Hashable, Codable {
         ("swirl", "Swirl", \.swirl, -1...1, "How far the hems lag behind in a turn. Positive goes to the left of the wearer."),
         ("gathers", "Gathers", \.gathers, 0...1, "Fine folds that run down from the seam of a skirt or overskirt. 0 leaves the cloth smooth there."),
         ("waves", "Waves", \.waves, 0...1, "Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside."),
-        ("over", "Lies Over", \.over, 0...9, "Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does.")
+        ("over", "Lies Over", \.over, 0...9, "Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does."),
+        ("swing", "Swing", \.swing, 0...1, "For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. 0 is off."),
+        ("stiffness", "Stiffness", \.stiffness, 0...1, "For skirts that swing: from loose and slow to springy and quick.")
     ]
 
     /// What has to change before it can be made, in words.
@@ -202,6 +208,8 @@ extension Ruffle {
 
     /// Cloth with marks for its picture: how far along and how far down each corner lies, in widths of the lace.
     struct Cloth { var garment = FittedGarment(), marks = [[SIMD2<Float>]](), shades = [[Float]]()
+        /// Where the points of the hidden lining begin.
+        var lining = Int.max
     }
 
     /// How finely the cloth is made: corners in one fold, rows in the ruffled part, and whether hems and stitches are shaped.
@@ -492,7 +500,9 @@ extension Ruffle {
             guard layers > 1 || !(opening > 0.001) else { return made }
             // A plain lining lies close under them and goes all the way with the legs. It alone keeps hips and upper thighs out of sight.
             let least = min(joint + (knee - joint) * 0.36, drop * (1 - rise) * 0.92), end = max(least, min(joint + (knee - joint) * 0.5, drop * (layers > 1 ? top : 1) * (1 - rise) * 0.92)), columns = detail.isFine ? 24 : 16, rows = detail.isFine ? 7 : 4, isTurned = simd_dot(simd_cross(ring.front, ring.side), ring.way) > 0
-            let start = joint - u * 0.13, first = made.garment.points.count, blank: SIMD2<Float> = [0, Float(ClothPrint.down(0.02, isTop: true))]
+            let start = joint - u * 0.13, first = made.garment.points.count
+            made.lining = first
+            let blank: SIMD2<Float> = [0, Float(ClothPrint.down(0.02, isTop: true))]
             guard end > start + u * 0.02 else { return made }
             for r in 0...rows {
                 let down = max(0, start) + (end - max(0, start)) * Double(r) / Double(rows), t = max(0, min(1, (down - joint + u * 0.055) / (u * 0.07)))
@@ -597,7 +607,7 @@ extension Ruffle {
         }
     }
 
-    private static func influence(_ shares: [(Int, Double)]) -> VertexSkinInfluence {
+    static func influence(_ shares: [(Int, Double)]) -> VertexSkinInfluence {
         var pull = DetailedBody.Pull()
         for (bone, share) in shares where share > 1e-6 { pull.add(.init(bones: [bone], shares: [share]), 1) }
         return pull.influence
@@ -622,6 +632,7 @@ public extension DocumentSnapshot {
             scene = try DocumentReducer.apply(command: next.command, to: scene, selection: .init()).get().snapshot
             commands.append(next.command)
         }
+        if scene.skeletons != skeletons { return (change(to: scene, label: made.command.undoLabel), made.id, made.triangles) }
         return (.batch(commands: commands, label: made.command.undoLabel), made.id, made.triangles)
     }
 
@@ -633,9 +644,10 @@ public extension DocumentSnapshot {
     }
 
     private func oneRuffleCommand(_ ruffle: Ruffle, on wearer: ObjectID, id new: ObjectID = ObjectID(), replacing old: ObjectID? = nil) throws -> (command: DocumentCommand, id: ObjectID, triangles: Int) {
-        guard let figure = objects[wearer], let data = figure.kind.meshData, let mesh = meshes[data.meshID], let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else {
+        guard let figure = objects[wearer], let data = figure.kind.meshData, let mesh = meshes[data.meshID], let binding = data.skinBinding, let known = skeletons[binding.skeletonID] else {
             throw PolyCoreError.invalidOperation("Choose a character with bones for the ruffles.")
         }
+        let rig = known
         let world = matrix(of: wearer, asSeenBy: rig), body = try FittingBody(mesh, binding: binding, rig: rig, world: world), human = try HumanBones(rig)
         func number(_ id: JointID) -> Int { rig.joints.firstIndex { $0.id == id } ?? 0 }
         let legs = [human.left.thigh, human.right.thigh], hips = rig.joints[number(legs[0])].parentJointID.map(number) ?? 0
@@ -701,9 +713,42 @@ public extension DocumentSnapshot {
         if before != nil { commands.append(.replaceMesh(meshID: cloth.meshID, newMesh: cloth, label: "Gather Cloth")) } else {
             commands.append(.addObject(object: SceneObject(id: id, name: title, collectionID: figure.collectionID, parentID: wearer, childOrder: objectOrder.count, kind: .mesh(.init(meshID: cloth.meshID, materialSlots: slots))), mesh: cloth, meshName: title))
         }
+        // Skirts that swing have bones of their own. A change keeps those it can.
+        let gone = old.map { ruffleBones(of: $0, on: rig) } ?? []
+        var start = self, after = rig
+        if ruffle.moving != nil || !gone.isEmpty {
+            let mine = rig.joints.filter { gone.contains($0.id) }, others = Set(rig.joints.filter { !gone.contains($0.id) }.map(\.name))
+            let number = mine.first.flatMap { $0.name.split(separator: " ").dropFirst().first.flatMap { Int($0) } } ?? (1...).first { n in !others.contains { $0.hasPrefix("\(HairSwing.clothName)\(n) ") } }!
+            let names = (1...Ruffle.directions).map { "\(HairSwing.clothName)\(number) \($0)" }
+            var fresh = [JointNode](), layers = [VertexSkinInfluence]()
+            // The bones that stay are not in the way of their own new places.
+            var bare = rig
+            bare.joints = rig.joints.filter { !gone.contains($0.id) }
+            let lining = min(made.lining, made.garment.points.count), top = bare.joints.firstIndex { $0.id == rig.joints[hips].id } ?? 0
+            if ruffle.moving != nil {
+                let before = Dictionary(uniqueKeysWithValues: bare.joints.enumerated().map { ($1.id, $0) })
+                func moved(_ pull: VertexSkinInfluence, _ way: (Int) -> Int) -> VertexSkinInfluence { var pull = pull; for k in 0..<4 { pull.jointIndices[k] = UInt16(way(Int(pull.jointIndices[k]))) }; return pull }
+                layers = made.garment.pulls.prefix(lining).map { moved($0) { rig.joints.indices.contains($0) ? before[rig.joints[$0].id] ?? top : top } }
+                fresh = Ruffle.hanging(Array(made.garment.points.prefix(lining)), &layers, on: body, world: world, rig: bare, hips: top, names: names, known: Dictionary(mine.map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a }))
+                start = try laying(fresh, insteadOf: gone.subtracting(fresh.map(\.id)), under: rig.joints[hips].id, for: id, on: rig)
+                after = start.skeletons[rig.id] ?? rig
+                let numbers = Dictionary(uniqueKeysWithValues: after.joints.enumerated().map { ($1.id, $0) }), order = bare.joints.map(\.id) + fresh.map(\.id)
+                for i in 0..<lining { made.garment.pulls[i] = moved(layers[i]) { numbers[order[$0]] ?? 0 } }
+                for i in lining..<made.garment.pulls.count { made.garment.pulls[i] = moved(made.garment.pulls[i]) { rig.joints.indices.contains($0) ? numbers[rig.joints[$0].id] ?? 0 : 0 } }
+            } else {
+                start = try laying([], insteadOf: gone, under: rig.joints[hips].id, for: id, on: rig)
+                after = start.skeletons[rig.id] ?? rig
+                let numbers = Dictionary(uniqueKeysWithValues: after.joints.enumerated().map { ($1.id, $0) })
+                for i in made.garment.pulls.indices { for k in 0..<4 { let j = Int(made.garment.pulls[i].jointIndices[k]); made.garment.pulls[i].jointIndices[k] = UInt16(rig.joints.indices.contains(j) ? numbers[rig.joints[j].id] ?? 0 : 0) } }
+            }
+        }
         let pulls = Dictionary(uniqueKeysWithValues: zip(cloth.vertices.map(\.id), made.garment.pulls))
         commands.append(.bindMeshToSkeleton(objectID: id, binding: MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: binding.useDualQuaternion)))
         commands.append(.setRuffle(objectID: id, ruffle))
-        return (.batch(commands: commands, label: before == nil ? "Add \(ruffle.place.title)" : "Change \(ruffle.place.title)"), id, made.garment.triangleCount)
+        let label = before == nil ? "Add \(ruffle.place.title)" : "Change \(ruffle.place.title)"
+        guard after != rig || start.clips != clips else { return (.batch(commands: commands, label: label), id, made.garment.triangleCount) }
+        // One change from here to the finished cloth, as for hair with bones.
+        let scene = try DocumentReducer.apply(command: .batch(commands: commands, label: label), to: start, selection: .init()).get().snapshot
+        return (change(to: scene, label: label), id, made.garment.triangleCount)
     }
 }

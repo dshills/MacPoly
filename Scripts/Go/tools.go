@@ -2149,6 +2149,8 @@ type CharacterRuffleTool struct {
 	Lift *float64 `json:"lift,omitempty"`
 	// How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92.
 	Opening *float64 `json:"opening,omitempty"`
+	// Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does. 0.0 to 9.0.
+	Over *float64 `json:"over,omitempty"`
 	// For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. One of: waist, neck, sleeves, wrists.
 	Place *string `json:"place,omitempty"`
 	// How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0.
@@ -2167,8 +2169,12 @@ type CharacterRuffleTool struct {
 	Spread *float64 `json:"spread,omitempty"`
 	// How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0.
 	Start *float64 `json:"start,omitempty"`
+	// For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0.
+	Stiffness *float64 `json:"stiffness,omitempty"`
 	// A line of stitches above the edge.
 	Stitches *bool `json:"stitches,omitempty"`
+	// For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. 0 is off. 0.0 to 1.0.
+	Swing *float64 `json:"swing,omitempty"`
 	// How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
 	Swirl *float64 `json:"swirl,omitempty"`
 	// How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.

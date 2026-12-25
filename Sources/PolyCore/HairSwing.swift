@@ -21,8 +21,16 @@ public struct HairSwing: Sendable, Hashable, Codable {
 
     // MARK: Bones
 
-    /// Whether a bone has the name of one that hair made.
-    public static func isHairBone(_ name: String) -> Bool { name.hasPrefix("Hair ") }
+    /// Whether a bone has the name of one that hair or a skirt made.
+    public static func isHairBone(_ name: String) -> Bool { name.hasPrefix("Hair ") || name.hasPrefix(clothName) }
+    static let clothName = "Cloth "
+
+    /// One bone that points along its own Y, as all bones do, and takes the shortest turn from its parent.
+    static func bone(_ name: String, id: JointID, from a: SIMD3<Double>, to b: SIMD3<Double>, under parent: JointID, _ base: simd_double4x4) -> JointNode {
+        let turn = turning(base), own = (arc(turn.act([0, 1, 0]), simd_normalize(b - a)) * turn).normalized
+        let rest = Transform(translation: base.inverse.transformPoint(a), rotation: Quatd((turn.inverse * own).normalized), scale: [1, 1, 1]), world = base * rest.matrix
+        return JointNode(id: id, name: name, parentJointID: parent, restLocalTransform: rest, inverseBindMatrix: world.inverse, boneLength: simd_distance(a, b) / max(simd_length(world.transformDirection([0, 1, 0])), 1e-9))
+    }
 
     /// The bones along one braid or lock.
     public struct Chain: Sendable, Hashable {
@@ -38,6 +46,15 @@ public struct HairSwing: Sendable, Hashable, Codable {
         public var isFlipped: Bool
         /// Half the thickness of the hair around its middle, in the space of the armature.
         public var room = 0.0
+        /// How far it may lean, for cloth that hangs around a body.
+        public var lean: Lean?
+
+        public struct Lean: Sendable, Hashable {
+            /// Away from the body at rest, in the space of the armature.
+            public var out: SIMD3<Double>
+            /// The greatest angles away from the body and to the sides, and toward the body.
+            public var away: Double, toward: Double
+        }
         /// The way in which each loose end leaves the others in the wind, in the space of its own bone.
         public var fans: [SIMD3<Double>] = []
         /// How many bones run along the braid or lock itself.
@@ -255,6 +272,13 @@ public struct HairSwing: Sendable, Hashable, Codable {
                 if along < Self.leastBend {
                     let aside = way - form * along, off = simd_length(aside) > 1e-9 ? simd_normalize(aside) : simd_normalize(simd_cross(form, abs(form.x) < 0.8 ? [1, 0, 0] : [0, 0, 1]))
                     p[i + 1] = p[i] + (form * Self.leastBend + off * (1 - Self.leastBend * Self.leastBend).squareRoot()) * unit[i]
+                }
+                if let lean = chain.lean {
+                    // Cloth around a body leans in its own measure: away, to the sides, and a little toward the body.
+                    let far = now.turn.act(lean.out), out = simd_normalize(far - form * simd_dot(far, form)), side = simd_cross(form, out), way = (p[i + 1] - p[i]) / unit[i]
+                    let aside = SIMD2(atan2(simd_dot(way, out), simd_dot(way, form)), asin(max(-1, min(1, simd_dot(way, side)))))
+                    let held = SIMD2(max(-lean.toward, min(lean.away, aside.x)), max(-lean.away, min(lean.away, aside.y)))
+                    if held != aside { p[i + 1] = p[i] + ((form * cos(held.x) + out * sin(held.x)) * cos(held.y) + side * sin(held.y)) * unit[i] }
                 }
                 for _ in 0..<12 {
                     var isFree = true
@@ -475,7 +499,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
         return (far, s, far > 1e-9 ? way / far : [0, 0, 1])
     }
 
-    private static func turning(_ m: simd_double4x4) -> simd_quatd {
+    static func turning(_ m: simd_double4x4) -> simd_quatd {
         func axis(_ c: SIMD4<Double>) -> SIMD3<Double> { simd_normalize(SIMD3(c.x, c.y, c.z)) }
         return simd_quatd(simd_double3x3(axis(m.columns.0), axis(m.columns.1), axis(m.columns.2))).normalized
     }
@@ -487,7 +511,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
     }
 
     /// The shortest turn from one direction to another.
-    private static func arc(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> simd_quatd {
+    static func arc(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> simd_quatd {
         let c = simd_dot(a, b)
         if c > 1 - 1e-14 { return simd_quatd(ix: 0, iy: 0, iz: 0, r: 1) }
         if c < -1 + 1e-9 { return simd_quatd(angle: .pi, axis: simd_normalize(simd_cross(a, abs(a.x) < 0.8 ? [1, 0, 0] : [0, 0, 1]))) }

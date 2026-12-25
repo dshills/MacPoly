@@ -1474,6 +1474,8 @@ export interface CharacterRuffleTool {
   readonly lift?: number;
   /** How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92. */
   readonly opening?: number;
+  /** Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does. 0.0 to 9.0. */
+  readonly over?: number;
   /** For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists. */
   readonly place?: "waist" | "neck" | "sleeves" | "wrists";
   /** How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0. */
@@ -1492,8 +1494,12 @@ export interface CharacterRuffleTool {
   readonly spread?: number;
   /** How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0. */
   readonly start?: number;
+  /** For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0. */
+  readonly stiffness?: number;
   /** A line of stitches above the edge. */
   readonly stitches?: boolean;
+  /** For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. 0 is off. 0.0 to 1.0. */
+  readonly swing?: number;
   /** How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */
   readonly swirl?: number;
   /** How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8. */

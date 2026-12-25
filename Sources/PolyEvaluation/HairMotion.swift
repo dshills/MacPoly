@@ -2,7 +2,7 @@ import Foundation
 import PolyCore
 import simd
 
-/// Writes the swing of drawn hair into the clips of a figure, as ordinary keys of its bones.
+/// Writes the swing of drawn hair and of skirts into the clips of a figure, as ordinary keys of its bones.
 public enum HairMotion {
     /// Lays the swing into all clips of a figure, or nil when nothing changes. Clips in which someone keyed the bones of the hair by hand stay as they are.
     public static func command(for skeleton: SkeletonID, in scene: DocumentSnapshot) throws -> DocumentCommand? {
@@ -22,8 +22,9 @@ public enum HairMotion {
                 return style
             }
         }
+        func skirts(_ scene: DocumentSnapshot) -> [HairSwing?] { scene.wearer(following: skeleton).map { scene.ruffles(on: $0).map { scene.objects[$0]?.ruffle?.moving } } ?? [] }
         // With the same hair, only new and changed clips need work.
-        let isSame = scene.skeletons[skeleton] == next.skeletons[skeleton] && hair(scene) == hair(next)
+        let isSame = scene.skeletons[skeleton] == next.skeletons[skeleton] && hair(scene) == hair(next) && skirts(scene) == skirts(next)
         var after = try swinging(skeleton, in: next) { !isSame || scene.clips[$0.id] != $0 }
         if !isSame, let rig = try next.settlingHair(on: skeleton, from: scene) { after.skeletons[skeleton] = rig }
         return after == next ? command : scene.change(to: after, label: command.undoLabel)
@@ -42,15 +43,16 @@ public enum HairMotion {
         }
         look(command)
         // Hair is an extra here. Where it cannot settle, the pose itself still goes ahead and gives its own message.
-        guard !posed.isEmpty, posed.contains(where: { id in scene.objects.values.contains { $0.hair?.moving != nil && $0.kind.meshData?.skinBinding?.skeletonID == id } }),
+        guard !posed.isEmpty, posed.contains(where: { id in scene.objects.values.contains { ($0.hair?.moving ?? $0.ruffle?.moving) != nil && $0.kind.meshData?.skinBinding?.skeletonID == id } }),
               case .success(let done) = DocumentReducer.apply(command: command, to: scene, selection: .init()) else { return command }
         let settled = Set(posed).sorted().compactMap { try? done.snapshot.settlingHair(on: $0, from: scene) }
         return settled.isEmpty ? command : .batch(commands: [command] + settled.map { .updateSkeleton(skeleton: $0) }, label: command.undoLabel)
     }
 
     private static func swinging(_ id: SkeletonID, in scene: DocumentSnapshot, _ isWanted: (AnimationClip) -> Bool) throws -> DocumentSnapshot {
-        guard let rig = scene.skeletons[id], let hanging = try scene.hangingHair(on: id) else { return scene }
-        let bones = hanging.bones, rest = rig.restWorldMatrices()
+        let parts = try scene.hangingParts(on: id)
+        guard let rig = scene.skeletons[id], !parts.isEmpty else { return scene }
+        let bones = parts.reduce(into: Set<JointID>()) { $0.formUnion($1.bones) }, rest = rig.restWorldMatrices()
         var after = scene
         // A clip that puts other clips together takes the hair from them.
         for clip in MotionCheck.clips(of: rig, in: scene) where clip.action?.layers.isEmpty ?? true && isWanted(clip) {
@@ -77,14 +79,16 @@ public enum HairMotion {
             }
             // A clip that only comes near its first pose gets a frame more there, so that is no round of these frames.
             let loops = motion.loops && motion.poses.count == frames.count
-            for chain in hanging.chains {
-                let moved = hanging.swing.motion(of: chain, head: hanging.head, frames: frames, fps: clip.preciseFPS, loops: loops, rest: rest, obstacles: hanging.obstacles)
-                guard moved.turns.count == frames.count else { continue }
-                for track in HairSwing.tracks(moved, of: chain, skeleton: id, clip: clip) {
-                    // A track that was there keeps its place and identity, so that the same swing again is no change.
-                    if let at = after.clips[clip.id]?.tracks.firstIndex(where: { $0.target == track.target }), let old = after.clips[clip.id]?.tracks[at] {
-                        after.clips[clip.id]?.tracks[at] = AnimationTrack(id: old.id, target: track.target, keyframes: track.keyframes, extrapolation: old.extrapolation).markedAsSwing()
-                    } else { after.clips[clip.id]?.tracks.append(track.markedAsSwing()) }
+            for hanging in parts {
+                for chain in hanging.chains {
+                    let moved = hanging.swing.motion(of: chain, head: hanging.head, frames: frames, fps: clip.preciseFPS, loops: loops, rest: rest, obstacles: hanging.obstacles)
+                    guard moved.turns.count == frames.count else { continue }
+                    for track in HairSwing.tracks(moved, of: chain, skeleton: id, clip: clip) {
+                        // A track that was there keeps its place and identity, so that the same swing again is no change.
+                        if let at = after.clips[clip.id]?.tracks.firstIndex(where: { $0.target == track.target }), let old = after.clips[clip.id]?.tracks[at] {
+                            after.clips[clip.id]?.tracks[at] = AnimationTrack(id: old.id, target: track.target, keyframes: track.keyframes, extrapolation: old.extrapolation).markedAsSwing()
+                        } else { after.clips[clip.id]?.tracks.append(track.markedAsSwing()) }
+                    }
                 }
             }
         }
@@ -97,39 +101,41 @@ public extension DocumentSnapshot {
     ///
     /// A strand that someone posed by hand stays: its pose is neither the form of the hair nor what settling gave it in `before`, the scene before this change.
     func settlingHair(on id: SkeletonID, from before: DocumentSnapshot? = nil) throws -> SkeletonResource? {
-        guard var rig = skeletons[id], let hanging = try hangingHair(on: id) else { return nil }
-        let old = rig, now = hairAtRest(rig, hanging)
+        guard var rig = skeletons[id], case let parts = try hangingParts(on: id), !parts.isEmpty else { return nil }
+        let old = rig, now = hairAtRest(rig, parts)
         var earlier: [JointID: Transform]?
         func isOurs(_ bones: [JointNode]) throws -> Bool {
             guard bones.contains(where: { rig.poseOverrides[$0.id] != nil }) else { return true }
             guard let before, let last = before.skeletons[id] else { return false }
-            if earlier == nil { earlier = try before.hangingHair(on: id).map { before.hairAtRest(last, $0) } ?? [:] }
+            if earlier == nil { earlier = try before.hairAtRest(last, before.hangingParts(on: id)) }
             return bones.allSatisfy { bone in
                 let a = rig.poseOverrides[bone.id] ?? bone.restLocalTransform, b = earlier?[bone.id] ?? bone.restLocalTransform
                 return a.rotation.angularDistanceRadians(to: b.rotation) < 1e-3 && simd_distance(a.translation, b.translation) < 1e-6 && simd_distance(a.scale, b.scale) < 1e-6
             }
         }
-        for chain in hanging.chains where try isOurs(chain.bones) {
+        for chain in parts.flatMap(\.chains) where try isOurs(chain.bones) {
             for bone in chain.bones { rig.poseOverrides[bone.id] = now[bone.id] }
         }
         return rig == old ? nil : rig
     }
 
     /// The pose of every hair bone that does not simply keep its form.
-    private func hairAtRest(_ rig: SkeletonResource, _ hanging: HangingHair) -> [JointID: Transform] {
+    private func hairAtRest(_ rig: SkeletonResource, _ parts: [HangingHair]) -> [JointID: Transform] {
         var still = self, bare = rig
-        for bone in hanging.bones { bare.poseOverrides[bone] = nil }
+        for bone in parts.flatMap(\.bones) { bare.poseOverrides[bone] = nil }
         still.skeletons[rig.id] = bare
         let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: still, clipID: nil, tick: 0).pose
         let objects = (try? AnimationEvaluator.evaluatedWorldMatrices(snapshot: still, pose: pose)) ?? [:]
         let worlds = SkinningEvaluator.evaluateSkeleton(bare, pose: pose, objectWorldMatrices: objects, curves: rigCurves, inOwnSpace: true).jointWorldMatrices, rest = bare.restWorldMatrices()
         var out: [JointID: Transform] = [:]
-        for chain in hanging.chains {
-            let turns = hanging.swing.motion(of: chain, head: hanging.head, frames: [worlds], fps: 30, loops: false, rest: rest, obstacles: hanging.obstacles).turns.first ?? []
-            for (bone, turn) in zip(chain.bones, turns) where turn.angularDistanceRadians(to: bone.restLocalTransform.rotation) > 1e-3 {
-                var place = bone.restLocalTransform
-                place.rotation = turn
-                out[bone.id] = place
+        for hanging in parts {
+            for chain in hanging.chains {
+                let turns = hanging.swing.motion(of: chain, head: hanging.head, frames: [worlds], fps: 30, loops: false, rest: rest, obstacles: hanging.obstacles).turns.first ?? []
+                for (bone, turn) in zip(chain.bones, turns) where turn.angularDistanceRadians(to: bone.restLocalTransform.rotation) > 1e-3 {
+                    var place = bone.restLocalTransform
+                    place.rotation = turn
+                    out[bone.id] = place
+                }
             }
         }
         return out

@@ -78,7 +78,7 @@ enum AutomationRigging {
         }
         if a.op == "character.face" { return try AutomationFace.perform(a, scene: scene) }
         if a.op.hasSuffix("Weights") { return try AutomationWeights.perform(a, scene: scene) }
-        if a.op == "character.ruffle" { return try AutomationRuffle.perform(a, scene: scene) }
+        if a.op == "character.ruffle" { return try AutomationRuffle.perform(a, scene: scene, services: services) }
         if a.op == "character.hands" { return try AutomationHands.perform(a, scene: scene, services: services) }
         if a.op == "character.dress" { return try AutomationOutfit.perform(a, scene: scene) }
         if a.op == "character.strap" { return try AutomationStrap.perform(a, scene: scene) }
