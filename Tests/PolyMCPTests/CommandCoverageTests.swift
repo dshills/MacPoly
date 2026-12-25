@@ -276,7 +276,8 @@ final class CommandCoverageTests: XCTestCase {
     /// Vertex groups add one, 41: `group_edit` makes them and sets their weights.
     /// Shape keys add three: `shape_key_edit` manages, mirrors, blends and removes them, which closes a gap, and `face_slider_edit` sets the sliders.
     /// Blinking adds one, 45: `face_slider_edit` sets it. A shared command will take it back to 44.
-    private let mayNeedATool = 45
+    /// Realistic surfaces add one, 46: `configure_post_process` turns them on and off, one setting for the whole scene.
+    private let mayNeedATool = 46
 
     func testEveryKindOfEditCanBeReached() {
         XCTAssertEqual(Edit(.selectObjects(ids: [])), .selectObjects)
