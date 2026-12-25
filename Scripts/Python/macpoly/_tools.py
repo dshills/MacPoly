@@ -14,6 +14,16 @@ class Tools:
     def __init__(self, run: Any):
         self._run = run
 
+    def rig_reduce_bones(self, *, skeleton: str, limits: Sequence[Mapping[str, Any]] | None = None, preview: bool | None = None, remove: Sequence[str] | None = None) -> Any:
+        """Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.
+
+        skeleton: Armature name or UUID.
+        limits: MacPoly picks the bones that show the least until each group is small enough.
+        preview: Only say what would happen. Default false.
+        remove: Exactly these bones go.
+        """
+        return self._run('rig_reduce_bones', {"skeleton": skeleton, "limits": limits, "preview": preview, "remove": remove})
+
     def cad_link_load(self, *, path: str) -> Any:
         """Add a MacCad Live Link assembly and its motion to this document. Use cad_link_refresh for an existing link.
 
@@ -953,7 +963,7 @@ class Tools:
         """
         return self._run('rig_set_weights', {"object": object, "weights": weights, "skeleton": skeleton})
 
-    def character_add(self, *, name: str, blinks: bool | None = None, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, expressions: bool | None = None, face_style: Literal["natural", "anime"] | None = None, fps: int | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
+    def character_add(self, *, name: str, blinks: bool | None = None, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, expressions: bool | None = None, face_style: Literal["natural", "anime"] | None = None, fps: int | None = None, hands: Mapping[str, Any] | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
         """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
 
         name: Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
@@ -973,7 +983,7 @@ class Tools:
         turn_degrees: Turn to the left, seen from above. Default 0, facing +Z.
         width: 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build.
         """
-        return self._run('character_add', {"name": name, "blinks": blinks, "build": build, "colors": colors, "detail": detail, "expressions": expressions, "faceStyle": face_style, "fps": fps, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
+        return self._run('character_add', {"name": name, "blinks": blinks, "build": build, "colors": colors, "detail": detail, "expressions": expressions, "faceStyle": face_style, "fps": fps, "hands": hands, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
 
     def character_moves(self, *, skeleton: str, fps: int | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, name: str | None = None, replace: bool | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None) -> Any:
         """Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.
@@ -1010,7 +1020,7 @@ class Tools:
         """
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
 
-    def character_hair(self, *, character: str, color: str | None = None, curl: float | None = None, density: float | None = None, finish: Literal["locks", "cards", "strands"] | None = None, length: float | None = None, mess: float | None = None, part: float | None = None, seed: int | None = None, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid"] | None = None, volume: float | None = None) -> Any:
+    def character_hair(self, *, character: str, color: str | None = None, curl: float | None = None, density: float | None = None, finish: Literal["locks", "cards", "strands"] | None = None, layers: Sequence[Mapping[str, Any]] | None = None, length: float | None = None, mess: float | None = None, over_eyes: float | None = None, part: float | None = None, picture: Mapping[str, Any] | None = None, ribbon_color: str | None = None, seed: int | None = None, stiffness: float | None = None, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid", "twin_braids", "flowing", "layered", "high_ponytail"] | None = None, swing: float | None = None, volume: float | None = None) -> Any:
         """Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.
 
         character: Name or UUID of the character, its armature or its hair.
@@ -1018,26 +1028,31 @@ class Tools:
         curl: 0 straight to 1 curly.
         density: 0.3 to 4, where 1 is usual. More locks need more triangles.
         finish: Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain.
+        layers: Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides.
         length: 0.3 to 3, where 1 is usual for the style.
         mess: 0 tidy to 1 wild.
+        over_eyes: For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3.
         part: Where the hair parts: -1 at the character's right, 0 in the middle, 1 at the left.
+        ribbon_color: For drawn styles: the color of the ribbons, such as #8c0f1e.
         seed: Another number lays the locks a little differently.
-        style: The cut. Default short. Another style brings its own curl, mess and part.
+        stiffness: For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.
+        style: The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters.
+        swing: For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7.
         volume: 0.3 to 2.5, where 1 is usual for the style.
         """
-        return self._run('character_hair', {"character": character, "color": color, "curl": curl, "density": density, "finish": finish, "length": length, "mess": mess, "part": part, "seed": seed, "style": style, "volume": volume})
+        return self._run('character_hair', {"character": character, "color": color, "curl": curl, "density": density, "finish": finish, "layers": layers, "length": length, "mess": mess, "overEyes": over_eyes, "part": part, "picture": picture, "ribbonColor": ribbon_color, "seed": seed, "stiffness": stiffness, "style": style, "swing": swing, "volume": volume})
 
-    def character_dress(self, *, character: str, color: str | None = None, length: float | None = None, looseness: float | None = None, outfit: Literal["everyday", "explorer", "rider", "winter"] | None = None, pieces: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat"]] | None = None, replace: bool | None = None, sleeves: float | None = None, take_off: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat"]] | None = None, triangles: int | None = None, trim: str | None = None) -> Any:
+    def character_dress(self, *, character: str, color: str | None = None, length: float | None = None, looseness: float | None = None, outfit: Literal["everyday", "explorer", "rider", "winter"] | None = None, pieces: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat", "gloves"]] | None = None, replace: bool | None = None, sleeves: float | None = None, take_off: Sequence[Literal["trousers", "shirt", "boots", "jacket", "hat", "gloves"]] | None = None, triangles: int | None = None, trim: str | None = None) -> Any:
         """Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
 
         character: Name or UUID of the character, its armature or a piece of its clothing.
         color: Such as #6b3a1e. Default: the colors of the outfit, or of the project palette.
-        length: 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat.
+        length: 0.3 to 1.2, where 1 is usual: the hem of a shirt or jacket, the legs of trousers, the height of boots, the brim of a hat, how far gloves reach up the arm.
         looseness: 0 close to the body to 1 wide.
-        outfit: Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: all five pieces. rider and winter: a jacket and boots, no hat.
+        outfit: Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat.
         pieces: Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named.
         replace: True takes off everything that is not named here. Default false.
-        sleeves: For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist.
+        sleeves: For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands.
         take_off: Pieces to take off.
         triangles: A limit for all clothes together. If it is too small, the reply names the smallest that works.
         trim: The color of collars, cuffs, soles and hat bands.
@@ -1666,7 +1681,7 @@ class Tools:
         """
         return self._run('asset_library', {"action": action, "asset": asset, "author": author, "catalog": catalog, "collection": collection, "group": group, "library": library, "material": material, "method": method, "nodes": nodes, "normal": normal, "object": object, "picture": picture, "pose": pose, "position": position, "search": search, "skeleton": skeleton, "slot": slot, "summary": summary, "tags": tags, "world": world})
 
-    def object_attach_to_bone(self, *, action: Literal["attach", "detach", "pick_up", "let_go", "list"], bone: str | None = None, character: str | None = None, clip: str | None = None, frame: int | None = None, object: str | None = None, place: Literal["keep", "bone"] | None = None) -> Any:
+    def object_attach_to_bone(self, *, action: Literal["attach", "detach", "pick_up", "let_go", "list"], bone: str | None = None, character: str | None = None, clip: str | None = None, frame: int | None = None, object: str | None = None, place: Literal["keep", "bone", "hand"] | None = None) -> Any:
         """Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
 
         action: attach holds it always, detach frees it for good, pick_up and let_go add keys at 'frame', list changes nothing. Each change is one undo step.
@@ -1675,7 +1690,7 @@ class Tools:
         clip: Animation name or ID. Default the active one. pick_up and let_go create one if there is none, and add a layer called Props to one made of strips.
         frame: pick_up and let_go: the frame it happens at. attach, detach and list: the pose to go by. Default 0.
         object: Name or ID of the object to attach. Required except for list.
-        place: attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone. Default keep.
+        place: attach and pick_up: keep leaves the object where it is, bone puts its origin on the bone's head with its Y axis along the bone, hand lays its handle into the closed hand with the blade up, whatever pose shows. For hand, the object's origin should be the middle of its handle. Default keep.
         """
         return self._run('object_attach_to_bone', {"action": action, "bone": bone, "character": character, "clip": clip, "frame": frame, "object": object, "place": place})
 
@@ -2002,6 +2017,103 @@ class Tools:
         symmetric: Keep left and right alike when they are (default true).
         """
         return self._run('mesh_budget', {"object": object, "triangles": triangles, "onlyTell": only_tell, "protect": protect, "protection": protection, "symmetric": symmetric})
+
+    def character_hands(self, *, character: str, amount: float | None = None, clip: str | None = None, curl: float | None = None, frame: int | None = None, grip: str | None = None, pose: Literal["rest", "relaxed", "open", "fist", "point", "hip", "hold"] | None = None, side: Literal["left", "right", "both"] | None = None, spread: float | None = None, thumb: float | None = None, toward: Literal["rest", "relaxed", "open", "fist", "point", "hip", "hold"] | None = None, wrist: bool | None = None) -> Any:
+        """Pose the fingers of a character, or close its hands around an object until every finger touches it. Needs a bone for every finger joint: characters from character_add with detail medium or more, and most imported ones. With grip the palm goes to the object first, so attaching the object to one hand and gripping it with side both is enough for a hold with two hands. One undo step.
+
+        character: Name or UUID of the character or its armature.
+        amount: How far to go toward it, 0 to 1. Default 0.5.
+        clip: Animation name or UUID. Without it the pose holds everywhere: in the still pose and in every clip that moves these fingers.
+        curl: On top of the pose: -1 opens the fingers, 1 closes them to a fist. Default 0.
+        frame: With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip.
+        grip: Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.
+        pose: The pose to begin with. hip is a hand resting on the hip, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip.
+        side: Which hand. Default both. With grip, a hand that is not near the object only takes the pose.
+        spread: -1 presses the fingers together, 1 fans them out. Default 0.
+        thumb: -1 moves the thumb out to the side, 1 in over the palm. Default 0.
+        toward: A second pose to blend with.
+        wrist: With grip: bring palm and object together first. What the hand carries settles into its palm. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. Default true. false moves only the fingers.
+        """
+        return self._run('character_hands', {"character": character, "amount": amount, "clip": clip, "curl": curl, "frame": frame, "grip": grip, "pose": pose, "side": side, "spread": spread, "thumb": thumb, "toward": toward, "wrist": wrist})
+
+    def character_ruffle(self, *, action: Literal["add", "change", "remove", "list"], character: str, bloomers: bool | None = None, color: str | None = None, depth: float | None = None, edge: Literal["plain", "folded", "lace"] | None = None, evenness: float | None = None, facing: float | None = None, flare: float | None = None, fullness: float | None = None, gathers: float | None = None, layers: int | None = None, length: float | None = None, lift: float | None = None, opening: float | None = None, over: float | None = None, place: Literal["waist", "neck", "sleeves", "wrists"] | None = None, points: float | None = None, print: Literal["none", "cardSuits", "trim", "dots", "stripes", "checks"] | None = None, rise: float | None = None, ruffle: str | None = None, seed: int | None = None, slit: float | None = None, spread: float | None = None, start: float | None = None, stiffness: float | None = None, stitches: bool | None = None, style: Literal["layeredSkirt", "cardSkirt", "overskirt", "heavyCloth", "collar", "sleeves", "cuffs"] | None = None, swing: float | None = None, swirl: float | None = None, symbol_rows: float | None = None, symbol_size: float | None = None, symbols: Sequence[str] | None = None, top: float | None = None, triangles: int | None = None, trim: str | None = None, waves: float | None = None) -> Any:
+        """Gather cloth into folds on a character: layered skirts, overskirts, collars, puffed sleeves and cuffs, with lace. It fits the body and its clothes and bends with it. Put clothes on first. One undo step.
+
+        action: add makes a new one. change needs ruffle, and without settings it fits it again. remove needs ruffle. list shows all with their settings.
+        character: Name or UUID of the character, its armature or something it wears.
+        bloomers: Short bloomers under a skirt. They keep hips and upper thighs covered in every pose. On unless turned off.
+        color: The cloth, such as #f0e6d2.
+        depth: How deep each fold is. Deeper folds are also wider and fewer. 0.0 to 1.0.
+        edge: plain, a folded hem, or lace with holes.
+        evenness: 0 lets folds differ in width, depth and height. 1 makes them all alike. 0.0 to 1.0.
+        facing: Which way the short or open side faces, in degrees. 0 is in front, positive goes to the left of the wearer. -180.0 to 180.0.
+        flare: 0 hangs straight down, 1 stands far out. 0.0 to 1.0.
+        fullness: How many times longer the cloth is than the edge it is gathered to. More gives more folds. 1.1 to 4.0.
+        gathers: Fine folds that run down from the seam of a skirt or overskirt, and into a puffed sleeve from both its seams. 0 leaves the cloth smooth there. 0.0 to 1.0.
+        layers: Tiers above each other, 1 to 8.
+        length: How long it is, where 1 is usual for the place. 0.3 to 2.0.
+        lift: Lets the hems fly up, as in a turn. 0.0 to 1.0.
+        opening: How much of the way around stays open in front, for an overskirt. Near the end only a ribbon is left, opposite to the open side. 0.0 to 0.92.
+        over: Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does. 0.0 to 9.0.
+        place: For add: a skirt at the waist, a collar at the neck, puffed sleeves on both upper arms, or cuffs at both wrists.
+        points: How far the cloth runs out into points at its open ends and behind. 0.0 to 1.0.
+        print: A picture on the cloth: card suits with gold trim, only the trim, dots, stripes or checks.
+        rise: How much shorter it is in front than behind. 0.0 to 0.8.
+        ruffle: Name or UUID of the ruffle to change or remove.
+        seed: Another number gives other folds, 0 to 1000000.
+        slit: Where a narrow opening begins on its way down, as a share of the length. Layers above it are closed. An opening from 0.3 on is open from the top. 0.0 to 0.9.
+        spread: How much of the way around the short part reaches. Small values make a slit. 0.15 to 1.0.
+        start: How far up it starts, in lengths of a cuff for cuffs. 0 is the usual place. Below 0 a collar sits lower, on the collar of the blouse. -0.5 to 3.0.
+        stiffness: For skirts that swing: from loose and slow to springy and quick. 0.0 to 1.0.
+        stitches: A line of stitches above the edge.
+        style: Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds.
+        swing: For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0.
+        swirl: How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
+        symbol_rows: 0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together. 0.0 to 1.0.
+        symbol_size: How large printed hearts, clubs and diamonds are. 1 is the usual size. 0.5 to 1.4.
+        symbols: Printed symbols with places of their own instead of the even ones, up to 60. Each is a text: heart, club, diamond or spade, then tier (1 is the uppermost), angle (0 in front, positive to the wearer's left, -180 to 180), height (0 to 1) and size (0.3 to 2), such as heart 1 -20 0.5 0.8. They always stay whole. An empty list brings back the even ones.
+        top: How much of the length the smooth top layer covers, when there are several layers. 0.15 to 0.8.
+        triangles: The most triangles it may have. 0 takes the limit away. If it is too small, the reply names the smallest that works.
+        trim: Lace and stitches, such as #fff8e8.
+        waves: Large, uneven waves in the hems of a skirt or overskirt, with edges that curl up and show the inside. 0.0 to 1.0.
+        """
+        return self._run('character_ruffle', {"action": action, "character": character, "bloomers": bloomers, "color": color, "depth": depth, "edge": edge, "evenness": evenness, "facing": facing, "flare": flare, "fullness": fullness, "gathers": gathers, "layers": layers, "length": length, "lift": lift, "opening": opening, "over": over, "place": place, "points": points, "print": print, "rise": rise, "ruffle": ruffle, "seed": seed, "slit": slit, "spread": spread, "start": start, "stiffness": stiffness, "stitches": stitches, "style": style, "swing": swing, "swirl": swirl, "symbolRows": symbol_rows, "symbolSize": symbol_size, "symbols": symbols, "top": top, "triangles": triangles, "trim": trim, "waves": waves})
+
+    def character_strap(self, *, character: str, bow: bool | None = None, closed: bool | None = None, detail: float | None = None, dip: float | None = None, edge: float | None = None, eyelets: int | None = None, fittings: Sequence[Mapping[str, Any]] | None = None, form: Literal["strap", "lacing", "corset", "sole"] | None = None, height: float | None = None, holes: int | None = None, lean: float | None = None, leather: str | None = None, metal: str | None = None, name: str | None = None, overlap: float | None = None, panels: int | None = None, part: Literal["neck", "chest", "waist", "hips", "left_upper_arm", "right_upper_arm", "left_forearm", "right_forearm", "left_shoulder", "right_shoulder", "left_foot", "right_foot", "left_thigh", "right_thigh", "left_shin", "right_shin"] | None = None, points: Sequence[Sequence[float]] | None = None, remove: bool | None = None, set: Literal["corset", "shoulders", "belt", "thigh", "cuffs", "boots"] | None = None, span: float | None = None, stitched: bool | None = None, strap: str | None = None, sweep: float | None = None, thickness: float | None = None, thread: str | None = None, tilt: float | None = None, turn: float | None = None, width: float | None = None) -> Any:
+        """Put belts, straps, cuffs, boot lacing, buckles and hanging pouches on a character, or change them. They lie on its clothes and move with it. One undo step.
+
+        character: Name or UUID of the character, its armature or something it wears. Dress it first.
+        bow: For a lacing: ends in a bow.
+        closed: For points: true goes back to the first point.
+        detail: 0.5 is light for games, 1 is usual, 2 is for close-ups.
+        dip: For a corset: how far its lower edge comes to a point in front, in meters.
+        edge: 0 square to 1 round.
+        eyelets: For a lacing: 2 to 40 pairs.
+        fittings: Everything on the strap. This list takes the place of the old one.
+        form: Default strap. lacing is a cord between two rows of eyelets, corset a bodice with boning, sole a thick sole with a heel for a boot.
+        height: How far up the part: 0 at its lower end to 1 at its upper end.
+        holes: 0 to 24.
+        lean: Degrees that it leans to the front, -60 to 60.
+        leather: Such as #6b4a2f.
+        metal: The color of buckles and hooks.
+        name: Name of a new strap.
+        overlap: How far the end goes on beyond the buckle, in meters.
+        panels: For a corset: 4 to 32.
+        part: The part of the body it goes around, or up along with span.
+        points: Instead of a part: places on the surface that it runs along, in the space of the character.
+        remove: True takes off the named strap, or all of them when none is named.
+        set: A ready set. corset is the bodice with three buckled straps. belt is a tool belt with a pouch, vial, key, watch and a long strap with a ring. boots has soles, lacing and four straps.
+        span: 0 goes around the part. More goes up along it, over this share of the part. A lacing needs it. Over a shoulder: how far down both ends reach.
+        stitched: A line of stitches along both edges.
+        strap: Name or UUID of a strap it wears, to change or remove that one. Without it, a new strap is added.
+        sweep: Degrees that it goes around: 360 closes, less leaves both ends open. turn is then its middle.
+        thickness: Meters. For a lacing, of the cord.
+        thread: The color of stitches and cords.
+        tilt: Degrees that it leans to the side, -60 to 60.
+        turn: Where it closes: degrees from the front of the body toward its left. 0 is the front.
+        width: Meters. For a lacing, from one row of eyelets to the other. For a corset or a sole, its height.
+        """
+        return self._run('character_strap', {"character": character, "bow": bow, "closed": closed, "detail": detail, "dip": dip, "edge": edge, "eyelets": eyelets, "fittings": fittings, "form": form, "height": height, "holes": holes, "lean": lean, "leather": leather, "metal": metal, "name": name, "overlap": overlap, "panels": panels, "part": part, "points": points, "remove": remove, "set": set, "span": span, "stitched": stitched, "strap": strap, "sweep": sweep, "thickness": thickness, "thread": thread, "tilt": tilt, "turn": turn, "width": width})
 
     def collection_export_all(self, *, recipe: Mapping[str, Any], allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, output_directory: str | None = None) -> Any:
         """Preflight a version 1 collection batch or publish all jobs to one fresh directory. Omit outputDirectory to review without writing.

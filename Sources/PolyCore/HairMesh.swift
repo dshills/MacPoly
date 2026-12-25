@@ -141,15 +141,20 @@ public extension HairStyle {
         public let hasBand: Bool
         /// Fine hair lets the dark roots show, in slot 2.
         public let hasRoots: Bool
+        /// Drawn hair has a band of light across its locks, in slot 3, and a darker tone, in slot 4.
+        public var hasShine = false, hasShade = false
         public let triangles: Int
         /// Fine hairs that grow from the mesh.
         public let groom: GroomResource?
         /// The lowest points of the head and the measure of it, to tell what follows the head and what the chest.
         let place: simd_double4x4
+        /// Where each vertex of drawn hair lies along its guide, or nil on the cap. Empty for other hair.
+        var places: [HairLayerMesh.Place?] = []
     }
 
     func make(on head: HairHead, meshID: MeshID = MeshID()) throws -> Made {
         if let problem { throw PolyCoreError.invalidOperation(problem) }
+        if let layers { return try drawn(layers, on: head, meshID: meshID) }
         var style = self
         if finish == .cards { style.density = min(4, density * 1.9) }
         var growth = HairGrowth(style, on: head), mesh = HairMesh()

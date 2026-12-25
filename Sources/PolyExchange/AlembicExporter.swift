@@ -17,7 +17,7 @@ struct AlembicExporter {
         snapshot = source
         clip = source.renderSettings.activeClipID.flatMap { source.clips[$0] }
         var wanted = selection ?? Set(source.objectOrder)
-        if expandSelection, let selection { for id in selection { wanted.formUnion(source.descendantObjectIDs(of: id)) } }
+        if expandSelection, let selection { wanted = source.exportScope(selection) }
         shown = source.objectOrder.filter { id in
             wanted.contains(id) && source.effectiveRenderVisible(objectID: id) && source.objects[id]?.name.hasPrefix(StudioStageBuilder.objectNamePrefix) == false
         }

@@ -30,9 +30,9 @@ final class CommandCoverageTests: XCTestCase {
         case updateEnvironment, setSequenceTimeline, updateRenderSettings, setActiveCamera, createClip, setAction, deleteClip, updateClipRange
         case insertKeyframe, deleteKeyframes, moveKeyframes, scaleKeyframes, updateKeyframeTangents, addConstraint, updateConstraint
         case removeConstraint, setGameAsset, setSurfaceWear, setObjectPhysics, setScenePhysics, setPhysicsResult, applyTrackEasing, setMotionKeys
-        case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, poseJoint, setIKConstraint
+        case setTrackExtrapolation, createSkeleton, updateSkeleton, deleteSkeleton, bindMeshToSkeleton, removeBones, poseJoint, setIKConstraint
         case removeIKConstraint, addShapeKey, setShapeKeyWeight, removeShapeKey, setGeometryGraph, setShaderGraph, setMaterialNodes, selectObjects
-        case setShapeKeys, setFaceControls, setBlinking, applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups, setHairStyle, setGarment, setFigure
+        case setShapeKeys, setFaceControls, setBlinking, applyLibrary, setPaintLayers, setMeshCaches, setAssets, editCurves, setMarkers, setVolume, setVolumeBake, setVertexGroups, setHairStyle, setGarment, setStrap, setFigure, setRuffle
         case setParticles, setForceField, shatter, setShatterStrength, setShatterMass
         case changeAttachments
         case requireRevision, batch
@@ -88,7 +88,9 @@ final class CommandCoverageTests: XCTestCase {
             case .setGroom: .setGroom
             case .setHairStyle: .setHairStyle
             case .setGarment: .setGarment
+            case .setStrap: .setStrap
             case .setFigure: .setFigure
+            case .setRuffle: .setRuffle
             case .reparentCollection: .reparentCollection
             case .renameCollection: .renameCollection
             case .setCollectionFlags: .setCollectionFlags
@@ -143,6 +145,7 @@ final class CommandCoverageTests: XCTestCase {
             case .updateSkeleton: .updateSkeleton
             case .deleteSkeleton: .deleteSkeleton
             case .bindMeshToSkeleton: .bindMeshToSkeleton
+            case .removeBones: .removeBones
             case .poseJoint: .poseJoint
             case .setIKConstraint: .setIKConstraint
             case .removeIKConstraint: .removeIKConstraint
@@ -190,7 +193,9 @@ final class CommandCoverageTests: XCTestCase {
             case .setGroom: .toolOnly("mesh_groom")
             case .setHairStyle: .shared("character.hair")
             case .setGarment: .shared("character.dress")
+            case .setStrap: .shared("character.strap")
             case .setFigure: .shared("character.face")
+            case .setRuffle: .shared("character.ruffle")
             case .reparentCollection: .shared("collection.set")
             case .renameCollection: .shared("collection.set")
             case .setCollectionFlags: .shared("collection.set")
@@ -247,6 +252,7 @@ final class CommandCoverageTests: XCTestCase {
             case .deleteSkeleton: .shared("rig.remove")
             case .removeIKConstraint: .shared("rig.removeIK")
             case .bindMeshToSkeleton: .shared("rig.setWeights")
+            case .removeBones: .shared("rig.reduceBones")
             case .poseJoint: .toolOnly("rig_pose_joint")
             case .setIKConstraint: .toolOnly("rig_add_ik")
             case .addShapeKey: .toolOnly("shape_key_add")

@@ -5,7 +5,7 @@ enum ConfinedTools {
     static let allowed = Set("""
         cad_link_finish cad_link_sculpt cad_link_status cad_link_studio
         add_area_light animation_clip animation_create_turntable animation_curves animation_edit animation_markers animation_strips bake_maps camera_create_dolly_zoom_clip camera_create_orbit_ring camera_edit camera_frame_subject
-        building_add character_add character_dress character_face character_gun character_hair character_moves clip_action clip_create configure_atmosphere configure_post_process constraint_add
+        building_add character_add character_dress character_face character_gun character_hair character_hands character_moves character_ruffle character_strap clip_action clip_create configure_atmosphere configure_post_process constraint_add
         constraint_add_follow_path constraint_list constraint_remove curve_draw curve_edit detail_bake environment_set face_slider_edit fcurve_apply_easing fcurve_set_extrapolation force_field
         game_asset_check game_asset_far_picture game_asset_hollow game_asset_palette game_asset_set game_asset_textures group_edit
         edge_set_values mesh_open mesh_paint_colors mesh_reshape mesh_simplify object_set_shape object_shatter project_palette surface_edit
@@ -48,7 +48,7 @@ enum ConfinedTools {
         object_transform object_wear objects_edit objects_join physics_joint physics_scene physics_simulate physics_simulate_cloth physics_simulate_rigid_bodies
         pose_evaluate render_frame render_multiview_contact_sheet render_pathtraced_contact_sheet rig_add_articulated_character
         rig_add_human rig_add_ik rig_animate rig_bind_automatic_weights rig_bone_relation rig_create_skeleton rig_extrude_bone rig_get_weights rig_paint_weights
-        rig_pose_edit rig_pose_joint rig_set_weights rig_shape_weights rig_weight_stroke rig_weight_tool scene_add_chess_set scene_align_and_distribute
+        rig_pose_edit rig_pose_joint rig_reduce_bones rig_set_weights rig_shape_weights rig_weight_stroke rig_weight_tool scene_add_chess_set scene_align_and_distribute
         scene_align_objects_row scene_align_to_grid scene_arrange scene_analyze_lighting_contrast scene_apply_studio_look scene_audit_materials
         scene_auto_compose_hero_shot scene_auto_light scene_auto_place_on_ground scene_batch_material_replace scene_batch_set_visibility
         scene_blender_parity_report scene_clone_object_grid scene_create_boulevard scene_create_canal_corridor

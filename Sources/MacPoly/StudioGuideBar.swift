@@ -26,6 +26,8 @@ struct StudioGuideBar: View {
             now.toolTakesValue = editor.meshToolField != nil
             now.toolHasChoices = !tool.parameters.isEmpty
         }
+        now.drawsLocks = editor.hairDraw.owns(editor)
+        now.shapesLocks = editor.hairShape.owns(editor) ? editor.hairShape.chosen != nil : nil
         now.sculptOutline = editor.sculptTool.owns(editor) ? editor.sculptTool.gesture?.result : nil
         now.knifePoints = editor.knife.owns(editor) ? editor.knife.pointCount : nil
         now.canAttach = editor.boneAttach.couldAttach(editor)

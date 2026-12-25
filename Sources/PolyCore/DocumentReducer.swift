@@ -249,7 +249,9 @@ public indirect enum DocumentCommand: Sendable {
     case setGameAsset(objectID: ObjectID, spec: GameAssetSpec?)
     /// Remember the settings that made the hair on this object. Nil keeps the mesh and forgets them.
     case setHairStyle(objectID: ObjectID, HairStyle?)
+    case setRuffle(objectID: ObjectID, Ruffle?)
     case setGarment(objectID: ObjectID, Garment?)
+    case setStrap(objectID: ObjectID, Strap?)
     case setFigure(objectID: ObjectID, FigureShape?)
     /// Put generated materials on an object and remember the originals, or restore them with nil.
     case setSurfaceWear(objectID: ObjectID, wear: SurfaceWear?, materials: [MaterialResource], images: [ImageResource])
@@ -285,6 +287,8 @@ public indirect enum DocumentCommand: Sendable {
     case updateSkeleton(skeleton: SkeletonResource)
     case deleteSkeleton(skeletonID: SkeletonID)
     case bindMeshToSkeleton(objectID: ObjectID, binding: MeshSkinBinding?)
+    /// Prepared by `BoneReducer`: fewer bones, with the weights and keys that go with them.
+    case removeBones(BoneRemoval)
     case setVertexGroups(objectID: ObjectID, groups: [VertexGroup], label: String = "Edit Vertex Groups")
     case poseJoint(skeletonID: SkeletonID, jointID: JointID, transform: Transform)
     case setIKConstraint(skeletonID: SkeletonID, constraint: IKConstraint)
@@ -395,7 +399,9 @@ public indirect enum DocumentCommand: Sendable {
         case .changeAttachments(let change): return change.label
         case .setGameAsset: return "Edit Game Asset"
         case .setHairStyle(_, let style): return style == nil ? "Keep Hair as Mesh" : "Edit Hair"
+        case .setRuffle(_, let ruffle): return ruffle == nil ? "Keep Ruffle as Mesh" : "Edit Ruffle"
         case .setGarment(_, let garment): return garment == nil ? "Keep Clothes as Mesh" : "Edit Clothes"
+        case .setStrap(_, let strap): return strap == nil ? "Keep Strap as Mesh" : "Edit Strap"
         case .setFigure(_, let figure): return figure == nil ? "Keep Figure as Mesh" : "Shape Face"
         case .setSurfaceWear(_, let wear, _, _): return wear == nil ? "Remove Wear and Dirt" : "Wear and Dirt"
         case .setObjectPhysics: return "Edit Physics"
@@ -416,6 +422,7 @@ public indirect enum DocumentCommand: Sendable {
         case .updateSkeleton: return "Update Armature"
         case .deleteSkeleton: return "Delete Armature"
         case .bindMeshToSkeleton: return "Bind Mesh to Armature"
+        case .removeBones: return "Use Fewer Bones"
         case .setVertexGroups(_, _, let label): return label
         case .poseJoint: return "Pose Joint"
         case .setIKConstraint: return "Set IK Constraint"
@@ -717,8 +724,10 @@ public enum DocumentReducer {
                         forceField: src.forceField,
                         hair: src.hair,
                         garment: src.garment,
+                        strap: src.strap,
                         importSource: src.importSource,
-                        figure: src.figure
+                        figure: src.figure,
+                        ruffle: src.ruffle
                     )
                     next.objects[newOID] = dupObj
                     // A copy that no longer fits the project starts without its bake.
@@ -2237,6 +2246,11 @@ public enum DocumentReducer {
                     next.objects[objectID] = obj
                     affectedObjectIDs = [objectID]
 
+                case .removeBones(let removal):
+                    for id in removal.objectIDs { try ensureUnlocked(id, in: next) }
+                    try removal.apply(to: &next)
+                    affectedObjectIDs = removal.objectIDs
+
                 case .setVertexGroups(let objectID, let groups, _):
                     try ensureUnlocked(objectID, in: next)
                     guard var data = next.objects[objectID]?.kind.meshData else { throw PolyCoreError.objectNotFound(objectID) }
@@ -2374,7 +2388,7 @@ public enum DocumentReducer {
                  .moveKeyframes, .scaleKeyframes, .updateKeyframeTangents, .addConstraint, .updateConstraint,
                  .removeConstraint, .changeAttachments, .setTrackExtrapolation, .applyTrackEasing, .setMotionKeys:
                 try editAnimation()
-            case .createSkeleton, .updateSkeleton, .deleteSkeleton, .bindMeshToSkeleton, .setVertexGroups, .poseJoint,
+            case .createSkeleton, .updateSkeleton, .deleteSkeleton, .bindMeshToSkeleton, .removeBones, .setVertexGroups, .poseJoint,
                  .setIKConstraint, .removeIKConstraint, .addShapeKey, .setShapeKeyWeight, .removeShapeKey,
                  .setShapeKeys, .setFaceControls, .setBlinking:
                 try editRig()
@@ -2391,11 +2405,25 @@ public enum DocumentReducer {
                 next.objects[objectID]?.hair = style
                 affectedObjectIDs = [objectID]
 
+            case .setRuffle(let objectID, let ruffle):
+                guard next.objects[objectID]?.kind.meshData != nil else { throw PolyCoreError.invalidOperation("A ruffle needs a mesh.") }
+                try ensureUnlocked(objectID, in: next)
+                if let problem = ruffle?.problem { throw PolyCoreError.invalidOperation(problem) }
+                next.objects[objectID]?.ruffle = ruffle
+                affectedObjectIDs = [objectID]
+
             case .setGarment(let objectID, let garment):
                 guard next.objects[objectID]?.kind.meshData != nil else { throw PolyCoreError.invalidOperation("Clothes need a mesh.") }
                 try ensureUnlocked(objectID, in: next)
                 if let problem = garment?.problem { throw PolyCoreError.invalidOperation(problem) }
                 next.objects[objectID]?.garment = garment
+                affectedObjectIDs = [objectID]
+
+            case .setStrap(let objectID, let strap):
+                guard next.objects[objectID]?.kind.meshData != nil else { throw PolyCoreError.invalidOperation("A strap needs a mesh.") }
+                try ensureUnlocked(objectID, in: next)
+                if let problem = strap?.problem { throw PolyCoreError.invalidOperation(problem) }
+                next.objects[objectID]?.strap = strap
                 affectedObjectIDs = [objectID]
 
             case .setFigure(let objectID, let figure):

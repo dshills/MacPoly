@@ -28,16 +28,16 @@ enum AutomationCharacters {
                 if a.moves == nil { settings.moves = gun.moves }
                 let made = try scene.gunCommand(GunRequest(gun, skeletonID: rigID, ids: ids, settings: settings), attach: attach)
                 return .init(output: ["gunID": made.gunID.uuidString, "boltID": made.pieces.bolt?.uuidString ?? "", "magazineID": made.pieces.magazine?.uuidString ?? "", "isNew": made.isNew,
-                                      "hidden": made.hidden.map(\.uuidString), "clips": made.moves.map(describe)], command: made.command)
+                                      "hidden": made.hidden.map(\.uuidString), "clips": made.moves.map(describe)], command: try services.swingHair?(made.command, rigID, scene) ?? made.command)
             }
             if a.op == "character.moves" {
                 guard scene.skeletons[rigID] != nil else { throw AutomationError("\(a.op): 'skeletonID' must name an existing armature.") }
                 let made = try scene.humanMovesCommand(settings, skeletonID: rigID, name: try a.name.map { try AutomationRegistry.name($0) })
-                return .init(output: try reply(["clips": made.moves.map(describe)], made.moves, rigID, scene), command: made.command)
+                return .init(output: try reply(["clips": made.moves.map(describe)], made.moves, rigID, scene), command: try services.swingHair?(made.command, rigID, scene) ?? made.command)
             }
             guard let id = a.id else { throw AutomationError("\(a.op): 'id' is missing.") }
             var colors = [CharacterBody.Part: SIMD3<Double>]()
-            for (part, value) in [(CharacterBody.Part.skin, a.skin), (.hair, a.hair), (.top, a.top), (.bottom, a.bottom), (.shoes, a.shoes), (.eyes, a.eyes), (.lips, a.lips), (.belt, a.belt), (.eyeWhites, a.eyeWhites), (.pupils, a.pupils), (.brows, a.brows), (.mouth, a.mouth)] {
+            for (part, value) in [(CharacterBody.Part.skin, a.skin), (.hair, a.hair), (.top, a.top), (.bottom, a.bottom), (.shoes, a.shoes), (.eyes, a.eyes), (.lips, a.lips), (.belt, a.belt), (.eyeWhites, a.eyeWhites), (.pupils, a.pupils), (.brows, a.brows), (.mouth, a.mouth), (.nails, a.nails)] {
                 guard let value else { continue }
                 guard value.count == 4 else { throw AutomationError("\(a.op): '\(part.rawValue)' needs four numbers from 0 to 1.") }
                 colors[part] = [value[0], value[1], value[2]]
@@ -45,8 +45,9 @@ enum AutomationCharacters {
             let place = a.translation ?? [0, 0, 0]
             guard place.count == 3 else { throw AutomationError("\(a.op): 'translation' needs three numbers.") }
             let style = try a.faceStyle.map { try choice(FaceShape.Style.self, $0, "faceStyle", a.op) } ?? .natural
+            let detail = try a.detail.map { try choice(CharacterBody.Detail.self, $0, "detail", a.op) } ?? (style == .anime ? .high : .lowPoly)
             let body = CharacterBody(try a.build.map { try choice(CharacterBody.Build.self, $0, "build", a.op) } ?? .hero, height: a.height, head: a.head, legs: a.legs, width: a.width,
-                                     detail: try a.detail.map { try choice(CharacterBody.Detail.self, $0, "detail", a.op) } ?? (style == .anime ? .high : .lowPoly), face: FaceShape(style), colors: colors)
+                                     detail: detail, face: FaceShape(style), hand: try AutomationHands.look(a, isDetailed: detail != .lowPoly), colors: colors)
             let name = freeName(try AutomationRegistry.name(a.name), among: scene.objects.values.lazy.map(\.name))
             let made = try scene.characterCommand(body, name: name, objectID: id, skeletonID: rigID, at: [place[0], place[1], place[2]], turn: a.turnDegrees ?? 0,
                                                   expressions: a.expressions ?? true, blinks: a.blinks ?? true, moves: settings)
