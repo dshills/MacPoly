@@ -2977,7 +2977,7 @@ export interface CompositeGraphTool {
   readonly samples?: number;
   /** For source: scene name or UUID. */
   readonly scene?: string;
-  /** Path tracer: show the glow of the scene's look. Default from the project, or true. */
+  /** Path tracer: the scene's glow. Default from the project, or true. */
   readonly sceneGlow?: boolean;
   readonly settings?: Json;
   /** Path tracer motion blur: how much of a frame the shutter is open, 0.1 to 1. 0 is off. Default from the project. */
@@ -3025,7 +3025,7 @@ export interface DeliverShotsTool {
   readonly resume?: boolean;
   /** Raster samples: 1 or 4. */
   readonly samples?: number;
-  /** Path tracer: show the glow of the scene's look, as the live view does. Default from the project, or true. */
+  /** Path tracer: the scene's glow, as in the live view. Default from the project, or true. */
   readonly sceneGlow?: boolean;
   /** For create. */
   readonly shots?: readonly ({ readonly end: number; readonly start: number; readonly camera?: string; readonly clip?: string; readonly cuts?: readonly ({ readonly camera: string; readonly frame: number; })[]; readonly drawing?: boolean; readonly image?: "png" | "exr"; readonly layer?: string; readonly movie?: "mp4H264" | "mp4HEVC" | "proRes422" | "proRes4444"; readonly name?: string; readonly passes?: boolean; readonly scene?: string; })[];
@@ -3343,7 +3343,7 @@ export interface ObjectAddLightTool {
   readonly height?: number;
   /** Spot: inner cone in degrees (default 20). */
   readonly innerConeDegrees?: number;
-  /** Strength, not watts: lux for directional (default 5), candela for point (default 50) and spot (default 80), and 18 by default for area. Hundreds burn out a small scene. */
+  /** Not watts: lux for directional (default 5), candela for point (50) and spot (80); area defaults to 18. Hundreds burn out a small scene. */
   readonly intensity?: number;
   /** Light kind. */
   readonly kind?: "directional" | "point" | "spot" | "area";
@@ -3562,7 +3562,7 @@ export interface ModifierAddTool {
   readonly object: string;
   /** Bevel: smallest angle in degrees (default 30). */
   readonly angleDegrees?: number;
-  /** Axis of mirror, simpleDeform, screw or shrinkwrap; without it shrinkwrap takes the nearest surface. curve and curveArray: object axis along the curve (default x). */
+  /** Axis of mirror, simpleDeform, screw or shrinkwrap (without it, the nearest surface). curve, curveArray: object axis along the curve (default x). */
   readonly axis?: "x" | "y" | "z";
   /** Try both projection directions (default true). */
   readonly bidirectional?: boolean;
@@ -3626,7 +3626,7 @@ export interface ModifierAddTool {
   readonly operation?: "union" | "difference" | "intersection";
   /** Subdivide: hold corner vertices on open boundaries. */
   readonly pinBoundaryCorners?: boolean;
-  /** Bevel: cut the corners where edges meet instead of the edges (default false). */
+  /** Bevel: cut corners instead of edges (default false). */
   readonly points?: boolean;
   /** Subdivide: keep open boundaries sharp (default true). */
   readonly preserveBoundaries?: boolean;
@@ -3650,7 +3650,7 @@ export interface ModifierAddTool {
   readonly segments?: number;
   /** Solidify: offset in [-1, 1] (default 0). */
   readonly solidifyOffset?: number;
-  /** curveArray: count spreads copies evenly, distance keeps them that far apart, fit fills the curve end to end. */
+  /** curveArray: count spreads copies evenly, distance keeps that distance, fit fills the curve. */
   readonly spacing?: "count" | "distance" | "fit";
   /** Spin (screw): steps, 3 to 128 (default 24). */
   readonly steps?: number;
@@ -3723,9 +3723,9 @@ export interface UVUnwrapAndPackTool {
 export interface MaterialCreateTool {
   /** Linear RGBA [r,g,b,a] or RGB [r,g,b]. */
   readonly baseColor?: readonly number[];
-  /** Clearcoat factor in [0, 1]. */
+  /** Clearcoat, 0 to 1. */
   readonly clearcoat?: number;
-  /** Clearcoat roughness in [0, 1]. */
+  /** Clearcoat roughness, 0 to 1. */
   readonly clearcoatRoughness?: number;
   /** Rainbow fire, as in a diamond, 0 to 1 (default 0). */
   readonly dispersion?: number;
@@ -3737,9 +3737,9 @@ export interface MaterialCreateTool {
   readonly ior?: number;
   /** Thin-film color shift, as on a soap bubble, 0 to 1 (default 0). */
   readonly iridescence?: number;
-  /** Thin-film thickness in nanometers [100..1200] (default 420.0). */
+  /** Film thickness in nanometers, 100 to 1200 (default 420). */
   readonly iridescenceThicknessNM?: number;
-  /** Metallic factor in [0, 1]. */
+  /** Metallic, 0 to 1. */
   readonly metallic?: number;
   /** Material name. */
   readonly name?: string;
@@ -3747,13 +3747,13 @@ export interface MaterialCreateTool {
   readonly patternScale?: number;
   /** Material preset. */
   readonly preset?: "brushedAluminum" | "clearcoatRed" | "frostedGlass" | "matteCeramic" | "warmOak" | "darkStone" | "gold" | "chrome";
-  /** Roughness factor in [0, 1]. */
+  /** Roughness, 0 to 1. */
   readonly roughness?: number;
   /** Light through skin, wax or leaves, 0 to 1 (default 0). */
   readonly subsurface?: number;
   /** Subsurface tint, linear [r,g,b] (default [1, 0.42, 0.22]). */
   readonly subsurfaceColor?: Vector;
-  /** Built-in surface pattern that needs no texture (default 'none'). */
+  /** Pattern that needs no texture (default none). */
   readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield";
   /** How far light travels in clear material until it has the base color, in scene units: thin honey is pale, deep honey dark. 0 tints the surface once (default 0). */
   readonly tintDepth?: number;
@@ -3773,23 +3773,23 @@ export interface MaterialAssignTool {
 export interface EnvironmentSetTool {
   /** Ambient/IBL intensity (>= 0). */
   readonly ambientIntensity?: number;
-  /** Linear RGB background color [r,g,b]. */
+  /** Background, linear [r,g,b]. */
   readonly backgroundColor?: Vector;
-  /** Exposure compensation in EV stops. */
+  /** Exposure in EV stops. */
   readonly exposureStops?: number;
-  /** Final pictures get all the light of a sun in the sky, with less grain. On in new scenes. Projects saved earlier have it off and look darker under sunny sky pictures. */
+  /** Final pictures get all the light of a sun in the sky. On in new scenes, off in older projects, which look darker under sunny skies. */
   readonly fullSkyLight?: boolean;
-  /** HDRI skybox blur factor in [0, 1]. */
+  /** HDRI blur, 0 to 1. */
   readonly hdriBackgroundBlur?: number;
-  /** HDRI dome azimuth rotation in degrees. */
+  /** HDRI turn in degrees. */
   readonly hdriRotationDegrees?: number;
-  /** Display HDRI dome in the background. */
+  /** Show the HDRI in the background. */
   readonly hdriVisibleInBackground?: boolean;
-  /** Environment lighting preset. */
+  /** Lighting preset. */
   readonly preset?: "studio" | "daylight" | "keyFillRim" | "sunset" | "courtyard" | "auroraNight" | "cosmicNebula" | "marsDustSky" | "emeraldForest" | "alpineDawn" | "imperialTwilight" | "tropicalLagoon" | "cyberRainStorm" | "andeanCloudSea" | "goldenSaharaDunes" | "bioluminescentTwilight" | "sunlitCoralAtoll" | "snowyMountainPeak" | "enchantedBiolumForest" | "transparent";
   /** Gentle northern lights for auroraNight (default there). False gives the bright ones of older projects, about ten times the light. */
   readonly softAurora?: boolean;
-  /** Lines of sunlight on what lies under water, 0 to 1. New scenes start with 1, older projects with 0. Needs a sun and a clear material with an IOR of about 1.33. */
+  /** Lines of sunlight under water, 0 to 1. New scenes have 1, older projects 0. Needs a sun and a clear material with an IOR near 1.33. */
   readonly waterLight?: number;
 }
 
@@ -3871,7 +3871,7 @@ export interface RenderFrameTool {
   readonly region?: readonly number[];
   /** For raster: 1 or 4 (default 1). */
   readonly samples?: number;
-  /** Path tracer: show the glow of the scene's look. Default from the project, or true. */
+  /** Path tracer: the scene's glow. Default from the project, or true. */
   readonly sceneGlow?: boolean;
   /** Default sceneLit. */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit" | "pathTraced";
@@ -3892,13 +3892,13 @@ export interface RenderFrameTool {
 export interface RenderMultiviewContactSheetTool {
   /** Clip name or UUID. */
   readonly clip?: string;
-  /** Animation frame to render (default 0). */
+  /** Default 0. */
   readonly frame?: number;
   /** Whole height in pixels (default 1024). */
   readonly height?: number;
   /** Return the picture itself (default true). */
   readonly includeBase64Image?: boolean;
-  /** Optional file path to save the contact sheet PNG. */
+  /** File path for the PNG. */
   readonly outputPath?: string;
   /** Samples per pixel: 1 or 4 (default 1). */
   readonly samples?: number;
@@ -3937,7 +3937,7 @@ export interface RenderMovieTool {
   readonly quality?: "draft" | "good" | "final";
   /** Samples per pixel: 1 or 4 (default 1). */
   readonly samples?: number;
-  /** Path tracer: show the glow of the scene's look, as the live view does. Default from the project, or true. */
+  /** Path tracer: the scene's glow, as in the live view. Default from the project, or true. */
   readonly sceneGlow?: boolean;
   /** Shading mode (default sceneLit). */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit";
@@ -3954,9 +3954,9 @@ export interface RenderMovieTool {
 export interface ExportGlbTool {
   /** Destination .glb file path. */
   readonly outputPath: string;
-  /** Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
+  /** Approved losses: lighting, optics, materials, animation, hierarchy or all. */
   readonly allowLoss?: readonly string[];
-  /** Write the automatic blinking of characters into the clips (default true). Use false when the game blinks the eyes itself. */
+  /** Write automatic blinking into the clips (default true). False when the game blinks the eyes itself. */
   readonly blinking?: boolean;
   /** Add rigid parents for compatible root motion in a single clip (default false). Returns changed node paths in motionPathChanges. */
   readonly motionPivots?: boolean;
@@ -3969,7 +3969,7 @@ export interface ExportGlbTool {
 export interface ExportObjTool {
   /** Destination .obj file path. */
   readonly outputPath: string;
-  /** Approved loss codes (lighting, optics, materials, animation, hierarchy, or all). */
+  /** Approved losses: lighting, optics, materials, animation, hierarchy or all. */
   readonly allowLoss?: readonly string[];
   /** false writes the named object alone. Default true. */
   readonly children?: boolean;
@@ -4759,7 +4759,7 @@ export interface CameraFrameSubjectTool {
   readonly azimuthDegrees?: number;
   /** Camera to change, by name or UUID. Without it a new one is made. */
   readonly camera?: string;
-  /** Distance as a multiple of the subject's size. Default: close enough to show all of it, at least 3.1. Smaller may cut parts off, which the reply then says. */
+  /** Distance in sizes of the subject. Default shows all of it, at least 3.1. Smaller may cut parts off, which the reply then says. */
   readonly distanceScale?: number;
   /** Angle above the ground in degrees (-60 to 85, default 24). */
   readonly elevationDegrees?: number;
@@ -8964,7 +8964,7 @@ export class Tools {
     return this.session.tool("mesh_inspect", settings);
   }
 
-  /** Add a non-destructive modifier (mirror, array, bevel, solidify, subdivide, simpleDeform, displace, shrinkwrap, transfer, lattice, weightedNormal, weld, boolean, remesh, decimate, smooth, wireframe, screw, curve, curveArray) to a mesh object. */
+  /** Add a non-destructive modifier to a mesh object. See kind. */
   modifierAdd(settings: ModifierAddTool): Promise<ToolReply> {
     return this.session.tool("modifier_add", settings);
   }
@@ -9049,7 +9049,7 @@ export class Tools {
     return this.session.tool("export_obj", settings);
   }
 
-  /** Export the scene (with PBR materials, embedded textures, cameras, lights, characters with skeletons, and animation timeSamples) to a 64-byte-aligned Apple Quick Look / RealityKit .usdz package. */
+  /** Export the scene with PBR materials, textures, cameras, lights, characters with skeletons and animation to a .usdz package for Apple Quick Look and RealityKit. */
   exportUsdz(settings: ExportUsdzTool): Promise<ToolReply> {
     return this.session.tool("export_usdz", settings);
   }
