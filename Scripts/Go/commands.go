@@ -1759,7 +1759,7 @@ type TexturesBakeResult struct {
 	Sets       []map[string]any `json:"sets"`
 }
 
-// TexturesBake: Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.
+// TexturesBake: Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}.
 func (s *Scene) TexturesBake(fields TexturesBakeFields) (TexturesBakeResult, error) {
 	var result TexturesBakeResult
 	err := s.Command("textures.bake", fields, &result)

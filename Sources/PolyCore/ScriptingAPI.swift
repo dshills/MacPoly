@@ -300,7 +300,7 @@ public enum ScriptingAPI {
               "collect:flag swatches:records looks:records look:text links:records fills:records remove:flag", returns: "notes:texts!"),
         .init("textures.combine", .materialEdit, "Gives several textured objects one material with one shared set of images and a new UV map, looking the same as before. Materials that cannot be one, such as with another clear coat, get a set of their own, also when they are on one object.",
               "ids:ids! name:text settings:settings", returns: "materialID:id! images:record! notes:texts! sets:records!"),
-        .init("textures.bake", .materialEdit, "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}.",
+        .init("textures.bake", .materialEdit, "Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}.",
               "pairs:records! maps:texts name:text settings:settings", returns: "materialID:id! images:record! notes:texts! sets:records!"),
         .init("textures.bakeLight", .materialEdit, "Traces the light and shadow that fall on objects and draws them into one image with a second UV map, as games want it. The colors stay as they are.",
               "ids:ids! name:text settings:settings", returns: "imageID:id! materialIDs:ids! width:integer! height:integer! notes:texts!"),

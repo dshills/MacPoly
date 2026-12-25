@@ -415,7 +415,7 @@ class Commands:
         return self.command('textures.combine', **{"ids": ids, "name": name, "settings": settings})
 
     def textures_bake(self, *, pairs: Sequence[Mapping[str, Any]], maps: Sequence[str] | None = None, name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:
-        """Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."""
+        """Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}."""
         return self.command('textures.bake', **{"pairs": pairs, "maps": maps, "name": name, "settings": settings})
 
     def textures_bake_light(self, *, ids: Sequence[str], name: str | None = None, settings: Mapping[str, Any] | None = None) -> dict:

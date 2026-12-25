@@ -64,8 +64,7 @@ public extension TextureSetMaker {
                 case .fine(let values):
                     let present = units[number].values[id] ?? []
                     guard !present.contains(values) else { continue }
-                    // Its faces can go to different sets only when they get a new map.
-                    if let first = present.first, !(splits && moves) { units[number].reasons[id] = "materials with a different \(Look.differences(first, values))" } else {
+                    if let first = present.first, !splits { units[number].reasons[id] = "materials with a different \(Look.differences(first, values))" } else {
                         units[number].values[id] = present + [values]
                     }
                 }
@@ -102,19 +101,25 @@ public extension TextureSetMaker {
     }
 
     /// Parts whose materials can become one, in the order of the first of each group. A mesh with several kinds of materials is cut into one part for each.
-    internal static func groups(_ parts: [TextureSetPart], _ coordinates: [[SIMD2<Float>]], images: [ImageID: ImageResource]) throws -> [[(part: TextureSetPart, uv: [SIMD2<Float>])]] {
+    /// - Parameters:
+    ///   - moves: Whether the meshes get a new UV map. Otherwise a cut part keeps the whole mesh and only looks at its own faces.
+    ///   - blends: For a part with one kind of material, whether its image will be see-through, when that does not depend on its material.
+    internal static func groups(_ parts: [TextureSetPart], _ coordinates: [[SIMD2<Float>]], moves: Bool = true, images: [ImageID: ImageResource],
+                                blends: (TextureSetPart) -> Bool? = { _ in nil }) throws -> [[(part: TextureSetPart, uv: [SIMD2<Float>])]] {
         var order = [[[Double]]](), groups = [[[Double]]: [(part: TextureSetPart, uv: [SIMD2<Float>])]](), looks = [MaterialID?: Look]()
         for (part, uv) in zip(parts, coordinates) {
             var kinds = [(values: [[Double]], slots: [Int])]()
             for slot in part.slots {
                 let key = part.look(slot), look = looks[key] ?? Look(part.materials[slot], images: images)
                 looks[key] = look
-                let values: [[Double]] = if case .fine(let found) = look { found } else { [] }
+                // What cannot be drawn was refused before, or does not matter because everything comes from a detailed model.
+                let values: [[Double]] = if case .fine(let found) = look { found } else { Look.plain }
                 if let i = kinds.firstIndex(where: { $0.values == values }) { kinds[i].slots.append(slot) } else { kinds.append((values, [slot])) }
             }
+            if kinds.count == 1, let blends = blends(part) { kinds[0].values[kinds[0].values.count - 1] = Look.transparency(blends) }
             for (number, kind) in kinds.enumerated() {
                 if groups[kind.values] == nil { order.append(kind.values) }
-                groups[kind.values, default: []].append(kinds.count == 1 ? (part, uv) : try TextureSetLayout.cut(part, uv: uv, slots: kind.slots, number: number, of: kinds.count))
+                groups[kind.values, default: []].append(kinds.count == 1 ? (part, uv) : try TextureSetLayout.cut(part, uv: uv, slots: kind.slots, number: number, of: kinds.count, moves: moves))
             }
         }
         return order.compactMap { groups[$0] }
@@ -135,8 +140,11 @@ public extension TextureSetMaker {
         }
 
         private static func traits(_ material: MaterialResource) -> [(name: String, value: [Double])] {
-            SurfaceLook.traits(material) + [("transparency", material.alphaMode == .blend ? [1] : [])]
+            SurfaceLook.traits(material) + [("transparency", transparency(material.alphaMode == .blend))]
         }
+
+        static func transparency(_ blends: Bool) -> [Double] { blends ? [1] : [] }
+        static var plain: [[Double]] { traits(MaterialResource(name: "")).map(\.value) }
 
         static func differences(_ a: [[Double]], _ b: [[Double]]) -> String { differences(among: [a, b]) }
 

@@ -36,6 +36,8 @@ Choose what to take from the detailed models: color, roughness, metal, glow, nor
 
 Faces that lie on each other in the UV map of a light model show the same part of the images. That is fine for mirrored halves that share a texture on purpose, and wrong for most other shapes, so a message counts such faces. **Separate and Draw Again** gives every face a place of its own in a new UV map and repeats the bake. Agents call `detail_bake` again with `pack` set to true. Its answer names the objects under `overlappingObjects`, and scripts find them under `overlapping`.
 
+Give the light model a material for each kind of surface, such as one for the metal of a lantern and a see-through one for its glass, and the bake makes a set of images for each. The glass set takes its clear coat, transmission and the like from the material of the light model. An object with a single material is as see-through as its detailed model. **Update** makes all sets of a bake again together.
+
 A bake remembers its models. When the light model gets another shape or UV map, or a detailed model changes or moves away from it, the panel says **Out of date**. **Update** draws everything again with the same models and settings. **Keep** leaves the images as they are and stops comparing. Moving both models together changes nothing, and neither does deleting the detailed one. A changed color of the detailed model is not noticed. Bakes from earlier versions are never marked, and **Combine** needs no mark, because it only rearranges images the objects already had.
 
 Agents see `textures` under `outOfDate` in `game_asset_check`, which then answers `ready: false`, and renew the bake by calling `detail_bake` with nothing but `again` and the name of the light model.
@@ -44,7 +46,6 @@ Agents see `textures` under `outOfDate` in `game_asset_check`, which then answer
 
 The panel lists every object that cannot join a set, with the reason, and **Leave Out** takes them out of the selection. Tools and scripts get the same list as an error before anything is drawn. These do not fit:
 
-* For **From Detail** with fewer than all maps, light models whose materials differ in clear coat, transparency and the like, among each other or on one object. A bake makes one set. Cut-out materials are fine, and different cutoffs are matched.
 * Materials with an HDR image.
 * Hair, objects with geometry nodes, and curves or text that are not a mesh yet.
 * Some of the objects that use one mesh. Choose all of them, or make the mesh unique. Copies with different materials are fine: each look gets a mesh of its own.

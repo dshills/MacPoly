@@ -1760,7 +1760,7 @@ typedef struct {
     mp_texts notes;
     const mp_json *sets;
 } mp_textures_bake_result;
-/* Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}. */
+/* Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}. */
 mp_textures_bake_result mp_cmd_textures_bake(mp_scene *scene, mp_textures_bake_fields fields);
 
 typedef struct {

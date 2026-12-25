@@ -1114,7 +1114,7 @@ typedef struct {
     mp_integer size; /* Width of every shared image, and its height unless trim makes it flatter, 64 to 4096 (default 2048). */
     mp_flag trim; /* Make the images flatter, such as 2048 by 256, when their lower part would stay empty. Detail stays the same (default true). Pass false for square images. */
 } mp_tool_detail_bake_settings;
-/* Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step. */
+/* Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Low-poly materials that cannot be one, such as the glass and the metal of a lantern, get a set of images each, listed in sets. Curvature and height become project images and never change the material. One undo step. */
 static inline mp_tool_reply mp_tool_detail_bake(mp_scene *scene, mp_tool_detail_bake_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "again", settings.again);

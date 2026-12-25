@@ -24,7 +24,7 @@ extension MCPToolRegistry {
                     "keepMaps": S.boolean("Keep the earlier UV maps beside the new one (default true)."),
                     "trim": trim, "cut": cut
                 ], required: ["objects"])),
-            MCPToolSchema(name: "detail_bake", description: "Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Curvature and height become project images and never change the material. One undo step.",
+            MCPToolSchema(name: "detail_bake", description: "Draw what detailed models show into one set of images for their low-poly copies: color, roughness, metal, glow, normal, occlusion, curvature and height, for one or many objects at once. Maps that are not baked keep the present look. Low-poly materials that cannot be one, such as the glass and the metal of a lantern, get a set of images each, listed in sets. Curvature and height become project images and never change the material. One undo step.",
                 inputSchema: S.object(properties: [
                     "pairs": S.array(items: S.object(properties: [
                         "low": S.string("Low-poly object name or UUID."),

@@ -7237,7 +7237,7 @@
           "type" : "records"
         }
       ],
-      "summary" : "Draws what detailed objects show into one set of images for their low-poly copies. Each pair is {low: id, high: [ids]}."
+      "summary" : "Draws what detailed objects show into one set of images for their low-poly copies. Low-poly materials that cannot be one, such as glass and metal, get a set each. Each pair is {low: id, high: [ids]}."
     },
     {
       "changes" : true,

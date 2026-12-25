@@ -68,9 +68,15 @@ public struct OldBake: Sendable, Identifiable {
                 found.append(OldBake(id: first, materialIDs: materials, isLight: true, objectIDs: old, reasons: reasons, again: .light(present.map(\.low.object), settings)))
             }
         }
-        for (id, material) in snapshot.materials where only != true {
-            guard let record = material.detailBake, case .detail(var settings) = record.recipe else { continue }
-            let present = record.parts.filter { shows($0.low.object, [id]) }
+        // The sets of one bake have the same record and are made again together.
+        var details = [BakeRecord: [MaterialID]]()
+        if only != true { for (id, material) in snapshot.materials { if let record = material.detailBake { details[record, default: []].append(id) } } }
+        for (record, materials) in details.mapValues({ $0.sorted() }) {
+            guard case .detail(var settings) = record.recipe else { continue }
+            let present = record.parts.filter { shows($0.low.object, Set(materials)) }
+            // The first set gives the bake its name.
+            guard let id = present.lazy.compactMap({ part in snapshot.objects[part.low.object]?.kind.meshData?.materialSlots.lazy.compactMap { $0 }.first { materials.contains($0) } }).first,
+                  let material = snapshot.materials[id] else { continue }
             var old = [ObjectID](), reasons = Set<Reason>()
             for part in present where asked?.contains(part.low.object) ?? true {
                 guard let now = marks.detail(part.low.object, high: part.high.map(\.object).filter { snapshot.objects[$0] != nil }, material: material) else { continue }
@@ -85,7 +91,7 @@ public struct OldBake: Sendable, Identifiable {
             // The material may have another name by now. With its own, it is updated instead of made twice.
             settings.name = material.name
             let whole = present.allSatisfy { $0.high.allSatisfy { snapshot.objects[$0.object]?.kind.meshData != nil } }
-            found.append(OldBake(id: id, materialIDs: [id], isLight: false, objectIDs: old, reasons: reasons,
+            found.append(OldBake(id: id, materialIDs: materials, isLight: false, objectIDs: old, reasons: reasons,
                                  again: whole ? .detail(present.map { DetailPair(low: $0.low.object, high: $0.high.map(\.object)) }, settings) : nil))
         }
         return found.sorted { ($0.isLight ? 1 : 0, $0.id) < ($1.isLight ? 1 : 0, $1.id) }

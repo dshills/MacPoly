@@ -38,6 +38,13 @@ struct TextureSetPart {
     /// What to read from the mesh: all of it at once, or one slot after the other when some faces belong elsewhere.
     var passes: [Int?] { piece == nil ? [nil] : slots.map { $0 } }
 
+    /// The faces of `mesh`, with the slots from before, that belong to this set. Faces of other sets can lie at the same place of the map.
+    func own(_ mesh: MeshHandle) throws -> MeshHandle {
+        guard piece != nil else { return mesh }
+        let wanted = Set(slots)
+        return try mesh.removing(faces: withExtendedLifetime(mesh) { mesh.faces.filter { !wanted.contains(Int($0.materialSlot)) }.map(\.id) })
+    }
+
     func look(_ slot: Int) -> MaterialID? { materials[slot]?.id }
 }
 
@@ -172,13 +179,18 @@ enum TextureSetLayout {
     // MARK: - Materials in different sets
 
     /// The faces of `slots` as a part of their own, with their share of `uv`.
-    static func cut(_ part: TextureSetPart, uv: [SIMD2<Float>], slots: [Int], number: Int, of count: Int) throws -> (part: TextureSetPart, uv: [SIMD2<Float>]) {
-        let wanted = Set(slots), whole = part.base
+    static func cut(_ part: TextureSetPart, uv: [SIMD2<Float>], slots: [Int], number: Int, of count: Int, moves: Bool) throws -> (part: TextureSetPart, uv: [SIMD2<Float>]) {
+        let wanted = Set(slots), whole = part.base, materials = part.materials.filter { wanted.contains($0.key) }
+        guard moves else {
+            return (TextureSetPart(ids: part.ids, name: part.name, meshID: part.meshID, base: whole, isCopy: part.isCopy, slots: slots, materials: materials,
+                                   layer: part.layer, world: part.world, drawn: part.drawn, placed: part.placed, newLayer: part.newLayer, share: part.share,
+                                   piece: .init(whole: whole, number: number, count: count)), uv)
+        }
         let mesh = try whole.removing(faces: withExtendedLifetime(whole) { whole.faces.filter { !wanted.contains(Int($0.materialSlot)) }.map(\.id) })
         var own = [SIMD2<Float>](repeating: .zero, count: mesh.cornerCount)
         try corners(of: mesh, in: whole) { own[$0] = uv[$1] }
         return (TextureSetPart(ids: part.ids, name: part.name, meshID: part.meshID, base: mesh, isCopy: part.isCopy, slots: slots,
-                               materials: part.materials.filter { wanted.contains($0.key) }, layer: part.layer, world: part.world, drawn: mesh, placed: mesh,
+                               materials: materials, layer: part.layer, world: part.world, drawn: mesh, placed: mesh,
                                newLayer: part.newLayer, share: part.share, piece: .init(whole: whole, number: number, count: count)), own)
     }
 
