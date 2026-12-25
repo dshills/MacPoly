@@ -149,6 +149,9 @@ def build(s):
     for side in (-1, 1):
         for level in range(6):
             n += 1
+            if level == 5:
+                row(f"Books {n}", (side * 1.01, LEVELS[level], front - .012), seed=10 + n - 5, height=.262)
+                continue
             row(f"Books {n}", (side * 1.01, LEVELS[level], front - .012), seed=10 + n, height=min(heights[level], .262) if level < 5 else .24, gap=GAPS.get((side, level)))
     for i in range(4):
         n += 1
@@ -196,8 +199,8 @@ def build(s):
     s.mesh("Seat Mattress", m, ["Striped Linen", "Blue Glaze"], (0, .440, -.310))
     s.mesh("Cat Cushion", nest(.70, .53, .085), ["Teal Velvet", "Brass"], (CAT[0], SEAT - .002, CAT[2] + .01))
     s.modifier("Cat Cushion", "subdivide", levels=1, viewportLevels=1)
-    for name, size, thick, cloth, at, rot, seed in (("Mustard Pillow", .40, .15, "Mustard Velvet", (-.475, SEAT - .012, -.505), (-17, 24, 3), 2),
-                                                    ("Plum Pillow", .31, .13, "Plum Velvet", (-.545, SEAT - .010, -.330), (-20, 52, -6), 5)):
+    for name, size, thick, cloth, at, rot, seed in (("Mustard Pillow", .38, .25, "Mustard Velvet", (-.475, SEAT - .012, -.505), (-17, 24, 3), 2),
+                                                    ("Plum Pillow", .30, .21, "Plum Velvet", (-.545, SEAT - .010, -.330), (-20, 52, -6), 5)):
         s.mesh(name, pillow(size, thick, seed), [cloth, cloth], at, rot)
         s.modifier(name, "subdivide", levels=1, viewportLevels=1)
 
@@ -264,7 +267,7 @@ def build(s):
     m.join(cylinder(.0386, .002, 36), (0, .074, 0), slot=1)
     s.mesh("Mug of Tea", m, ["Blue Glaze", "Tea"], cup)
     m = SkinMesh()
-    grid = [(.10 * (i / 4 - .5) , .26 * j / 8, .012 * sin(j * .8) * (i / 4)) for j in range(9) for i in range(5)]
+    grid = [(.085 * (i / 4 - .5) , .20 * j / 8, .012 * sin(j * .8) * (i / 4)) for j in range(9) for i in range(5)]
     faces = [(j * 5 + i, j * 5 + i + 1, j * 5 + i + 6, j * 5 + i + 5) for j in range(8) for i in range(4)]
     m.add(grid, faces, [[((k % 5) / 4, 1 - (k // 5) / 8) for k in f] for f in faces], 0)
     s.mesh("Steam", m, "Steam", (cup[0], cup[1] + .078, cup[2]), (0, -8, 0))
@@ -382,7 +385,9 @@ def build(s):
     s.tool("add_area_light", name="Lamp Light", position=list(add(SHADE, rotate((0, -.046, 0), (-36, 0, -12)))), target=[.12, .56, -.09], width=.15, height=.15, color=WARM, intensity=210, castsShadows=True)
     s.tool("add_area_light", name="Dusk Through the Window", position=[-.05, 1.30, WALL - .42], target=[-.10, .62, -.1], width=1.2, height=.9, color=[.28, .50, 1], intensity=3.4, castsShadows=True)
     s.tool("add_area_light", name="Room Glow", position=[-.9, 1.75, 2.0], target=[-.1, .7, -.3], width=1.4, height=1.0, color=[1, .66, .36], intensity=.75, castsShadows=False)
-    s.tool("object_add_light", name="Candle Light", kind="point", position=[STOOL[0] - .02, .71, STOOL[2]], color=[1, .50, .18], intensity=.7, range=3, castsShadows=False)
+    s.tool("object_add_light", name="Candle Light", kind="point", position=[STOOL[0] - .02, .70, STOOL[2] + .03], color=[1, .45, .13], intensity=1.6, range=3, castsShadows=False)
+    for i, (x, y) in enumerate(((-.60, 1.20), (0, 1.60), (.60, 1.20))):
+        s.tool("object_add_light", name=f"String Light Glow {i + 1}", kind="point", position=[x, y, WALL + .13], color=[1, .55, .20], intensity=.10, range=.9, castsShadows=False)
     s.tool("configure_post_process", preset="cinema", toneMapper="agx", bloomEnabled=True, bloomThreshold=1.1, bloomIntensity=.22, vignetteIntensity=.22, ssaoEnabled=True, ssaoRadius=.08, ssaoIntensity=.8)
     eye, aim = (-.02, 1.17, 2.24), (.0, .838, -.30)
     s.tool("object_add_camera", name="Window Seat Camera", position=list(eye), target=list(aim), focalLengthMM=41, setActive=True)
@@ -400,7 +405,7 @@ def build(s):
         for part in ("Cat Head", "Cat Face"):
             s.tool("keyframe_insert", object=part, channel="translation", frame=frame_, value=[head[0], head[1] + .0016 * full, head[2]], interpolation="cubicHermite")
     for i in range(17):
-        s.tool("keyframe_insert", object="Candle Light", channel="lightIntensity", frame=i * 6, value=.7 * (1 + (.16 * sin(i * 2.4) + .10 * sin(i * 5.1) if i % 16 else 0)), interpolation="cubicHermite")
+        s.tool("keyframe_insert", object="Candle Light", channel="lightIntensity", frame=i * 6, value=1.6 * (1 + (.16 * sin(i * 2.4) + .10 * sin(i * 5.1) if i % 16 else 0)), interpolation="cubicHermite")
     s.spp, s.bounces = 300, 6
     sizes = {}
     for tool, args in s.calls:

@@ -439,7 +439,7 @@ def cat_body_look(p, n):
     leg = smoothstep(.060, .030, length(sub(p, add(PAW, (.045, -.016, -.018)))))
     flow = add(d, (0, -.42 - .35 * smoothstep(.10, .04, y), .10 * n[2]))
     thigh = smoothstep(.075, .045, length(sub(p, (-.108, .080, .100))))
-    flow = mix(flow, (.42, -.75, .45), thigh * .8)
+    flow = mix(flow, (-.45, -.80, .30), thigh * .8)
     flow = mix(flow, (-1, -.05, .1), max(paw, leg))
     size = .74 + .30 * smoothstep(.10, .0, t) + .22 * smoothstep(.07, .025, y)
     size = lerp(size, .20, paw)
@@ -492,15 +492,16 @@ def cat_head_look(p, n):
     x, y, z = p
     a = abs(z)
     k = 1 if z > 0 else -1
-    if x < -.066 or length(sub(p, (.0650, -.0070, 0))) < .0074: return None
+    if x < -.066 or length(sub(p, (.0650, -.0070, 0))) < .0096: return None
     q = (x, y, a)
     _, _, _ = 0, 0, 0
     lid = min(length(sub(q, mix(u, v, i / 3))) for u, v in zip(LID, LID[1:]) for i in range(4))
     back = smoothstep(.040, .0, x)
     flow = add((-1, .32 * smoothstep(-.006, .01, y), 0), mul((0, -.35, k * .8), smoothstep(.012, -.012, y)))
     flow = mix(flow, (-.35, -1, k * .25), smoothstep(-.45, -.85, n[1]))
-    size = lerp(.085, .19, smoothstep(.050, .015, x))
-    size = lerp(size, .46, smoothstep(.010, -.030, x))
+    size = lerp(.085, .30, smoothstep(.050, .018, x) * smoothstep(-.012, .012, y))
+    size = max(size, lerp(.085, .19, smoothstep(.050, .015, x)))
+    size = lerp(size, .50, smoothstep(.010, -.030, x))
     ruff = smoothstep(.022, -.012, x) * smoothstep(.006, -.022, y)
     size = lerp(size, .82, ruff)
     size = lerp(size, .85, smoothstep(-.030, -.055, x))
@@ -526,7 +527,8 @@ def cat_head_look(p, n):
     dark *= 1 - max(muzzle, blaze)
     kind = 0 if size > .55 else 1
     lift = lerp(13, 26, back)
-    return lay(flow, n, lift), size, white, dark * .95, (1.0 if kind == 0 else lerp(4.6, 2.6, back)), kind
+    brow = smoothstep(.004, .016, y) * (1 - back)
+    return lay(flow, n, lift + 5 * brow), size, white, dark * .95, (1.0 if kind == 0 else lerp(4.6, 2.6, back) * (1 + .5 * brow)), kind
 
 
 EAR_TALL = .047
@@ -563,11 +565,12 @@ def cat_ear_look(side, inside):
         edge = min(length(sub(p, q)) for q in rim)
         if inside:
             near = min(rim, key=lambda q: length(sub(p, q)))
-            if edge > .010 and t > .3: return None
+            if (edge > .010 and t > .3) or edge < .0035 or t > .82: return None
             flow = add(mul(up, .8), mul(unit(sub(cat_ear_point(0, t, side), near)), .7))
-            size = lerp(.52, .16, smoothstep(.05, .75, t))
-            return lay(flow, n, 34), size, .95, 0, 1.5, 1
-        return lay(up, n, 14), lerp(.22, .12, t), 0, .55 * smoothstep(.45, .85, t), 2.6, 1
+            size = lerp(.34, .12, smoothstep(.05, .75, t))
+            return lay(flow, n, 24), size, .80, 0, 1.5, 1
+        if edge < .0022: return None
+        return lay(up, n, 10), lerp(.20, .10, t), 0, .55 * smoothstep(.45, .85, t), 2.6, 1
     return look
 
 
@@ -631,7 +634,7 @@ PINK = .00601          # the tile width that marks the inside of an ear
 COAT, COAT2, CREAM, RUST = (.80, .335, .085), (.66, .235, .050), (.92, .84, .72), (.250, .062, .012)
 
 
-def furred(s, name, surfaces, count, seed, at, rot, scale=1, each=(2.0, 2.0)):
+def furred(s, name, surfaces, count, seed, at, rot, scale=1, each=(2.0, 2.0), under=.0035):
     """surfaces: (points, faces, field, look, share of tiles, tile width)"""
     rng = random.Random(seed)
     m = SkinMesh()
@@ -642,7 +645,7 @@ def furred(s, name, surfaces, count, seed, at, rot, scale=1, each=(2.0, 2.0)):
         a, b, c = (m.points[i] for i in f)
         sizes[slot] += length(cross(sub(b, a), sub(c, a))) * .5 / UNIT_AREA
     tiles = [m.slots.count(k) for k in (0, 1)]
-    long_, short = tuft(rng, 9, .031, .00115, .0072, 2, .20, .085, .80), tuft(rng, 11, .030, .0032, .0125, 1, .16, .08, .95)
+    long_, short = tuft(rng, 9, .031, .00115, .0072, 2, .20, .085, .80), tuft(rng, 14, .032, .0024, .0205, 1, .12, .07, .98)
     m.add(long_.points, long_.faces, long_.uv, 2)
     m.add(short.points, short.faces, short.uv, 3)
     for points, faces, field, look, share, wide in surfaces:
@@ -650,7 +653,8 @@ def furred(s, name, surfaces, count, seed, at, rot, scale=1, each=(2.0, 2.0)):
         for p in points:
             info = look(p, gradient(field, p) if field else (0, 1, 0))
             colors.append((2, 0) if wide == PINK else (clamp(info[2]), clamp(info[3])) if info else (.6, 0))
-        m.add(points, faces, [[(lerp(.03, .86, colors[i][0]) if colors[i][0] <= 1 else .985, lerp(.97, .03, colors[i][1])) for i in f] for f in faces], 4)
+        skin = [sub(p, mul(gradient(field, p), under)) for p in points] if field else points
+        m.add(skin, faces, [[(lerp(.03, .86, colors[i][0]) if colors[i][0] <= 1 else .985, lerp(.97, .03, colors[i][1])) for i in f] for f in faces], 4)
     s.mesh(name, m, ["Cat Fur", "Cat Fur", "Cat Fur", "Cat Fur", "Cat Skin"], at, rot, scale)
     fur_graph(s, name, [(i, i + 2, each[i], sizes[i]) for i in (0, 1) if tiles[i]], COAT, COAT2, CREAM, RUST)
     print(f"  {name}: {tiles} tiles, {int(tiles[0] * each[0] * 81 + tiles[1] * each[1] * 33):,} triangles of fur")
@@ -689,7 +693,7 @@ def cat(s, folder, at, yaw=0.0, size=1.0):
         (a, b), (c, d) = cat_ear(side)
         parts += [(a, b, None, cat_ear_look(side, True), .04, PINK), (c, d, None, cat_ear_look(side, False), .05, .006)]
     q, rot = place(HEAD_AT), (HEAD_TURN[0], HEAD_TURN[1] + yaw, HEAD_TURN[2])
-    furred(s, "Cat Head", parts, 1850, 3, q, rot, HEAD_SIZE * size, (5.0, 6.1))
+    furred(s, "Cat Head", parts, 1850, 3, q, rot, HEAD_SIZE * size, (5.0, 6.1), .0024)
     s.mesh("Cat Face", cat_face_parts(), ["Closed Eyes", "Pink Nose", "Whiskers"], q, rot, HEAD_SIZE * size)
 
 
@@ -1002,18 +1006,19 @@ def knitted(place, across, rows, gauge, skip=None):
     return m
 
 
-def pillow(size, thick, seed, n=12):
-    """A square pillow that stands on its edge, face toward +Z, with a dent at the top and creases at the corners."""
+def pillow(size, thick, seed, n=14):
+    """A plump square pillow that stands on its edge, face toward +Z: full rounded sides, pointed corners and soft creases."""
     m = SkinMesh()
     def at(a, b, side):
-        corner = 1 - .135 * (a * b) ** 4
-        x, y = a * size / 2 * corner * (1 - .02 * (1 - b * b) * a * a), b * size / 2 * corner * (1 - .02 * (1 - a * a) * b * b)
-        full = ((1 - abs(a) ** 2.6) * (1 - abs(b) ** 2.6)) ** .52
-        ang, r = atan2(abs(b) + 1e-6, abs(a) + 1e-6), hypot(a, b)
-        crease = sin(ang * 17 + seed + (3 if side > 0 else 0)) * smoothstep(.55, 1.15, r) * .10 + .10 * noise(a * 2.3 + seed, b * 2.3, side * 2, seed)
-        chop = .30 * exp(-(a / .30) ** 2) * smoothstep(-.15, .9, b)
-        y -= .040 * size * exp(-(a / .34) ** 2) * smoothstep(.2, 1, b)
-        return (x, y + size / 2, side * (thick / 2) * full * (1 + crease - chop) )
+        tip = 1 + .085 * (a * b) ** 6
+        x = a * size / 2 * tip * (1 + .012 * (1 - b * b))
+        y = b * size / 2 * tip * (1 + .020 * (1 - a * a))
+        full = ((1 - a * a) * (1 - b * b)) ** .54
+        u, v = 1 - abs(a), 1 - abs(b)
+        r, turn = hypot(u, v), atan2(v, u + 1e-6)
+        crease = .24 * sin(turn * 8 + seed + (a > 0) * 2 + (b > 0) * 3) * exp(-(r / .60) ** 2) * smoothstep(.02, .20, r)
+        crease += .13 * noise(a * 1.9 + seed, b * 1.9, side * 2, seed)
+        return (x, y + size / 2, side * (thick / 2) * full * (1 + crease))
     for side in (1, -1):
         rows = [[at(2 * i / n - 1, 2 * j / n - 1, side) for i in range(n + 1)] for j in range(n + 1)]
         points = [p for r in rows for p in r]
@@ -1114,9 +1119,6 @@ def rain_picture(path, W=1120, H=824, seed=12):
                 lay_on(x, y, tint, inside * (.08 + .74 * rim * low + .10 * low))
                 lay_on(x, y, (1, 1, 1), inside * .85 * smoothstep(.34, .12, hypot(u + .32, (v + .38) * 1.2)))
     cool, warm = (.62, .78, 1.0), (1.0, .78, .48)
-    for y in range(H):                                       # breath on the glass, in the lower corners
-        for x in range(W):
-            lay_on(x, y, (.45, .60, .85), .10 * smoothstep(.72, 1.05, y / H + .30 * abs(x / W - .5) ** 1.5 + .06 * noise(x * .012, y * .012, 0, 3)))
     for _ in range(17):                                      # running drops
         x0, y0, l, r = rng.uniform(20, W - 20), rng.uniform(H * .35, H * .97), rng.uniform(90, 330), rng.uniform(5.4, 8.4)
         k = rng.random() * 99

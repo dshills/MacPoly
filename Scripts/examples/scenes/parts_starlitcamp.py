@@ -868,7 +868,7 @@ def fire_logs():
     return m
 
 
-FLAME_W, FLAME_H, FLAME_TOP = .98, 1.30, 3.0
+FLAME_W, FLAME_H, FLAME_TOP = .98, 1.30, 1.9
 
 
 def flame(x, y):
@@ -889,13 +889,13 @@ def flame_picture(path):
 
 
 def flame_sheets():
-    """Two crossed sheets, so the flame has a body from every side. Their edges are clear."""
+    """Two crossed sheets that hang down, so the flame has a body from every side. Their edges are clear."""
     m, cols, rows = Mesh(), 14, 18
     for across in (0, 1):
-        m.grid([[((2 * i / cols - 1) * FLAME_W / 2 * (1 - across), FLAME_H * j / rows, (2 * i / cols - 1) * FLAME_W / 2 * across) for i in range(cols + 1)] for j in range(rows + 1)])
-    def uv(p, n, c, slot): return .5 + (p[0] + p[2]) / FLAME_W, 1 - p[1] / FLAME_H
+        m.grid([[((2 * i / cols - 1) * FLAME_W / 2 * (1 - across), -FLAME_H * j / rows, (2 * i / cols - 1) * FLAME_W / 2 * across) for i in range(cols + 1)] for j in range(rows + 1)])
+    def uv(p, n, c, slot): return .5 + (p[0] + p[2]) / FLAME_W, 1 + p[1] / FLAME_H
     def color(p, n):
-        x, y = 2 * (p[0] + p[2]) / FLAME_W, p[1] / FLAME_H
+        x, y = 2 * (p[0] + p[2]) / FLAME_W, -p[1] / FLAME_H
         return 1, 1, 1, 0 if abs(x) > .99 or y > .99 else clamp(1.25 * flame(x, y) ** .8)
     return m, uv, color
 
@@ -979,7 +979,7 @@ def blanket(r=.205, wide=.74):
             row.append((p[0], max(p[1], -.165 + .012 * noise(x * 9, t * 9, 0, 3)), p[2]))
         rows.append(row)
     m.grid(rows)
-    return m
+    return flipped(m)
 
 
 def fringe(rows):

@@ -327,4 +327,4 @@ def build(s):
         w = unit(sub(target, p))
         for channel, value in (("translation", p), ("rotation", (asin(w[1]) * 180 / pi, atan2(-w[0], -w[2]) * 180 / pi, 0))):
             s.tool("keyframe_insert", object="Hero Camera", clip="Slow Drift", channel=channel, frame=f, value=list(value), interpolation="linear")
-    s.spp, s.bounces, s.denoise = 300, 14, True
+    s.spp, s.bounces, s.denoise = 600, 14, False

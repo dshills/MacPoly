@@ -246,7 +246,7 @@ def tile(m, p, hair, normal, size, white, black, slot, rng):
     p = sub(p, mul(normal, .0015))
     a, b, c = add(p, mul(across, -TILE / 2)), add(p, mul(across, TILE / 2)), add(p, mul(up, h))
     if dot(cross(sub(b, a), sub(c, a)), hair) < 0: a, b = b, a
-    white, black = (min(7, int(v * 7 + rng.random())) / 7 for v in (white, black))
+    white, black = (1.0 if v > .84 else min(7, int(v * 7 + rng.random())) / 7 for v in (white, black))
     m.add([a, b, c], [(0, 1, 2)], [[(white, black)] * 3], slot, False)
 
 

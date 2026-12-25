@@ -248,7 +248,7 @@ def fire(s):
     s.tool("volume_bake", action="run", object="Campfire")
     # The baked fire has no mirror image, so the lake gets a painted one. It is below the water only.
     m, uv, color = flame_sheets()
-    put(s, "Campfire Reflection", m, "Mirrored Flame", (FX, -base - .08, FZ), (0, -8.7, 0), (1, -1, 1), color=color, uv=uv)
+    put(s, "Campfire Reflection", m, "Mirrored Flame", (FX, -base - .08, FZ), (0, -8.7, 0), (1, 1, 1), color=color, uv=uv)
     s.tool("object_reparent", object="Campfire Reflection", parent=MIRROR)
 
 
@@ -269,7 +269,7 @@ def lights(s):
 def rims(s):
     """Cool moonlight along the edges of the tall firs, high enough to miss the tent, and firelight on the nearest trunk."""
     s.tool("object_add_light", name="Moonlight on Firs", kind="spot", position=[-5, 9, -15], target=[8, 7.5, -10.6], color=[.36, .60, 1], intensity=700, range=45, innerConeDegrees=18, outerConeDegrees=27, castsShadows=True)
-    s.tool("object_add_light", name="Firelight on Trunk", kind="point", position=[6.55, ground(6.55, -9.75) + .55, -9.75], color=[1, .42, .13], intensity=2.4, range=4, castsShadows=False)
+    s.tool("object_add_light", name="Firelight on Trunk", kind="spot", position=[3.5, 2.6, -6.5], target=[7.3, 1.5, -10.6], color=[1, .42, .13], intensity=55, range=12, innerConeDegrees=5, outerConeDegrees=14, castsShadows=False)
 
 
 def build(s):
@@ -295,6 +295,6 @@ def build(s):
         for name in ("Fire Light", "Fire Light Reflection"): s.tool("keyframe_insert", object=name, channel="lightIntensity", frame=f, value=v)
     for f in range(0, 36, 5):
         a = f * tau / 35
-        s.tool("keyframe_insert", object="Campfire Reflection", channel="scale", frame=f, value=[1 + .05 * sin(2 * a + 1), -(1 + .07 * sin(3 * a)), 1])
+        s.tool("keyframe_insert", object="Campfire Reflection", channel="scale", frame=f, value=[1 + .05 * sin(2 * a + 1), 1 + .07 * sin(3 * a), 1])
     s.frame, s.usdz_animation = 30, False
     s.spp, s.bounces = 256, 6
