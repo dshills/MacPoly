@@ -234,6 +234,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     public private(set) var isDeviceAvailable: Bool = false
     public private(set) var deviceFailureMessage: String?
+    /// True while the shaders compile on the side, usually once after an update. Nothing is drawn yet and nothing has failed.
+    public private(set) var isGettingReady = false
+    /// True from then until the first picture is on screen.
+    public private(set) var awaitsFirstPicture = false
+    public var onFirstPicture: (@MainActor () -> Void)?
 
     /// Number of progressive samples accumulated for the current viewport camera/scene in `.pathTraced` mode.
     public var pathTraceSampleCount: Int { pathTraceViewportState.completed }
@@ -272,6 +277,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         let isValid = frame.renderGeneration == renderGeneration
         displayedToken = isValid ? frame.token : nil
         displayedPacket = isValid ? frame.packet : nil
+        if isValid { stopAwaitingFirstPicture() }
         return isValid && frame.token == currentPickContextToken()
     }
 
@@ -443,15 +449,40 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     // MARK: - Initialization & Device Lifecycle (PLAT-01)
 
     public init(device: (any MTLDevice)? = MTLCreateSystemDefaultDevice(), bundle: Bundle = .main,
-                resourceBroker: ResourceBroker = .shared) {
+                resourceBroker: ResourceBroker = .shared, waitsForShaders: Bool = true) {
         self.resourceBroker = resourceBroker
         super.init()
-        configureWithDevice(device, bundle: bundle)
+        if !waitsForShaders, let device, !SharedShaders.rasterIsReady(device: device, bundle: bundle) { getReady(device, bundle: bundle) }
+        else { configureWithDevice(device, bundle: bundle) }
+    }
+
+    /// Lets the window appear while the shaders compile.
+    private func getReady(_ device: any MTLDevice, bundle: Bundle) {
+        self.device = device
+        (isGettingReady, awaitsFirstPicture) = (true, true)
+        nonisolated(unsafe) let device = device
+        DispatchQueue.global(qos: .userInitiated).async {
+            _ = try? SharedShaders.raster(device: device, bundle: bundle)
+            Task { @MainActor [weak self] in self?.finishGettingReady(bundle: bundle) }
+        }
+    }
+
+    /// Sets the view up now. Waits for the shaders if they still compile, for callers that need a picture and cannot come back.
+    public func finishGettingReady(bundle: Bundle = .main) {
+        guard isGettingReady, let device else { return }
+        if !configureWithDevice(device, bundle: bundle) { stopAwaitingFirstPicture() }
+    }
+
+    private func stopAwaitingFirstPicture() {
+        guard awaitsFirstPicture else { return }
+        awaitsFirstPicture = false
+        onFirstPicture?()
     }
 
     /// Initializes or recovers the Metal stack on a device. Never crashes if `device == nil` (`PLAT-01`).
     @discardableResult
     public func configureWithDevice(_ newDevice: (any MTLDevice)?, bundle: Bundle = .main) -> Bool {
+        isGettingReady = false
         releaseRenderTargets()
         invalidateRenderMode()
         viewportTable = nil
@@ -512,6 +543,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
     /// Handles runtime device loss or display GPU removal cleanly without resetting selection (`PLAT-01` / `T00`).
     public func handleDeviceLoss(reason: String = "Metal GPU device became unavailable.") {
+        isGettingReady = false
+        stopAwaitingFirstPicture()
         releaseRenderTargets()
         invalidateRenderMode()
         viewportTable = nil
@@ -610,6 +643,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public func treatCurrentFrameAsDisplayed() {
         displayedToken = currentPickContextToken()
         displayedPacket = currentPacket
+        stopAwaitingFirstPicture()
     }
 #endif
 
@@ -1404,6 +1438,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         height: Int,
         transparentBackground: Bool = false
     ) throws -> [UInt8] {
+        finishGettingReady()
         guard isDeviceAvailable,
               let queue = commandQueue,
               let encoder = sceneEncoder else {

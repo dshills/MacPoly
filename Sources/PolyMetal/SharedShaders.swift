@@ -44,7 +44,18 @@ public enum SharedShaders {
             state.raster[key] = slot
             return slot
         }
-        return try slot.value { try PipelineCatalog(device: device, bundle: bundle) }
+        return try slot.value {
+            #if DEBUG
+            // Lets a check see the first start after an update again and again.
+            if let wait = ProcessInfo.processInfo.environment["MACPOLY_SLOW_SHADERS"].flatMap(Double.init) { Thread.sleep(forTimeInterval: wait) }
+            #endif
+            return try PipelineCatalog(device: device, bundle: bundle)
+        }
+    }
+
+    /// Whether the shaders of the window are there now, without waiting for them.
+    static func rasterIsReady(device: any MTLDevice, bundle: Bundle) -> Bool {
+        state.withLockUnchecked { $0.raster["\(device.registryID):\(bundle.bundlePath)"]?.isReady == true }
     }
 
     static func tracer(device: any MTLDevice) throws -> TracerPipelines {
