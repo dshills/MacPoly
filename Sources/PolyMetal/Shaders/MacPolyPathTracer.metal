@@ -4626,6 +4626,8 @@ kernel void pathtrace_rows_kernel(
         float u1 = scatter.x, u2 = scatter.y;
 
         float3 nextDir;
+        // The part of the weight that comes only from aiming at bright parts of the sky. It says nothing about how much a path matters.
+        float aimed = 1.0f;
         float3 nextOrigin = shadowOrigin;
         clearStep = false;
 
@@ -4765,7 +4767,8 @@ kernel void pathtrace_rows_kernel(
                     }
                     if (kAimedSky && aim > 0.0f) {
                         float own = ptGlossPDF(dot(N, H), Ve.z, alpha);
-                        throughput *= own / max(aim * ptSkyDensity(skyAim, ptIntoSky(nextDir, hdriRot)) + (1.0f - aim) * own, 1e-12f);
+                        aimed = own / max(aim * ptSkyDensity(skyAim, ptIntoSky(nextDir, hdriRot)) + (1.0f - aim) * own, 1e-12f);
+                        throughput *= aimed;
                     }
                     float VdotH = max(dot(V, H), 0.0f);
                     float3 Fh = calibrated && iridFactor == 0.0f
@@ -4779,6 +4782,22 @@ kernel void pathtrace_rows_kernel(
                     float pSSS = sssFactor * 0.46f;
                     if (pSSS > 1e-3f && rngNextFloat(rng) < pSSS) {
                         // Scatter transmitted subsurface ray through opposite hemisphere into/out of translucent volume
+                        if (kAimedSky) {
+                            // Thin parts lit from behind face the bright parts with their other side.
+                            float aim = ptSkyShareMatte(skyAim, ptIntoSky(-N, hdriRot));
+                            float3 way;
+                            if (rngNextFloat(rng) < aim) {
+                                way = ptSkyDraw(skyAim, float2(u1, u2));
+                                float3 world = ptOutOfSky(way, hdriRot);
+                                Llocal = float3(dot(world, T), dot(world, B), -dot(world, N));
+                                if (Llocal.z <= 1e-5f) break;
+                            } else {
+                                way = ptIntoSky(T * Llocal.x + B * Llocal.y - N * Llocal.z, hdriRot);
+                            }
+                            float own = Llocal.z * kPTInvPi;
+                            aimed = own / max(aim * ptSkyDensity(skyAim, way) + (1.0f - aim) * own, 1e-12f);
+                            throughput *= aimed;
+                        }
                         nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y - N * Llocal.z, -Ng);
                         if (dot(Ng, nextDir) >= 0.0f) {
                             nextDir = ptSafeNormalize(nextDir - Ng * (0.05f + dot(Ng, nextDir)), -Ng);
@@ -4799,7 +4818,8 @@ kernel void pathtrace_rows_kernel(
                                 way = ptIntoSky(T * Llocal.x + B * Llocal.y + N * Llocal.z, hdriRot);
                             }
                             float own = Llocal.z * kPTInvPi;
-                            throughput *= own / max(aim * ptSkyDensity(skyAim, way) + (1.0f - aim) * own, 1e-12f);
+                            aimed = own / max(aim * ptSkyDensity(skyAim, way) + (1.0f - aim) * own, 1e-12f);
+                            throughput *= aimed;
                         } else if (calibrated && ambientIntensity > 0 && bounce < 2u) {
                             Llocal = ptSampleDiffuseEnvironment(Llocal, T, B, N, hdriTex, hdriSampler, hdriRot, rng, throughput);
                         }
@@ -4835,7 +4855,7 @@ kernel void pathtrace_rows_kernel(
         }
 
         // Guard against numerical instability
-        if (!all(isfinite(throughput)) || max(throughput.r, max(throughput.g, throughput.b)) <= 1e-5f) {
+        if (!all(isfinite(throughput)) || max(throughput.r, max(throughput.g, throughput.b)) <= (kAimedSky ? 1e-5f * min(aimed, 1.0f) : 1e-5f)) {
             break;
         }
 
@@ -4845,6 +4865,7 @@ kernel void pathtrace_rows_kernel(
         uint rouletteStart = calibrated ? (layers.lobe == 2u ? 4u : 2u) : 3u;
         if (bounce >= rouletteStart && (transmissionMask == 0u || indirectLimit == 0.0f)) {
             float peak = max(throughput.r, max(throughput.g, throughput.b)) * rouletteEta;
+            if (kAimedSky) peak /= max(min(aimed, 1.0f), 1e-12f);
             float pSurvive = clamp(calibrated ? sqrt(peak) : peak, 0.05f, 0.95f);
             if (rngNextFloat(rng) > pSurvive) {
                 break;
