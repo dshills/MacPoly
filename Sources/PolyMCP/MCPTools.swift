@@ -99,7 +99,7 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + hairSchemas + moveTransferSchemas + poseKeySchemas + motionKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
+    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + poseToolSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + characterSchemas + hairSchemas + moveTransferSchemas + poseKeySchemas + motionKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + gameAssetSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + triangleBudgetSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -4603,6 +4603,8 @@ internal struct MCPToolRegistry: Sendable {
             case "asset_library": return try await handleAssetLibrary(arguments)
             case "object_attach_to_bone": return try await handleBoneAttachment(arguments)
             case "motion_to_keys": return try await handleMotionKeys(arguments)
+            case "rig_pose_shape": return try await handlePoseShape(arguments)
+            case "key_set": return try await handleKeySet(arguments)
             case "scene_reference_picture": return try await handleReferencePicture(arguments)
             case "mesh_multires": return try await handleMultires(arguments)
             case "mesh_sculpt_stroke": return try await handleMeshSculptStroke(arguments)

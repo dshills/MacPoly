@@ -292,6 +292,8 @@ public struct DocumentSnapshot: Sendable, Equatable {
     public var referencePictures: [ReferencePicture]
     /// Colors that the whole project shares. At most one for now.
     public var palettes: [ProjectPalette] = []
+    /// What Insert Keyframe records when one of these sets is picked. Made by the artist.
+    public var keySets: [KeySet] = []
     /// What other projects can use from this one.
     public var assets: [AssetMark]
     public var drawing: DrawingProject?
@@ -839,6 +841,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
         for palette in palettes {
             feedTag("palettes.v1")
             if let data = try? LibraryCoding.data(palette) { hasher.update(data: data) }
+        }
+        for set in keySets {
+            feedTag("key-sets.v1")
+            if let data = try? LibraryCoding.data(set) { hasher.update(data: data) }
         }
         for mark in assets {
             feedTag("asset-marks.v1")

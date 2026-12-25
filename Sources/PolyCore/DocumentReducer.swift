@@ -2471,6 +2471,7 @@ public enum DocumentReducer {
             }
             if next.objects.values.contains(where: { $0.gameAsset != nil }) { try next.validateGameAssets() }
             next.pruneAssets()
+            next.pruneKeySets()
             next.separateGroupsOfNewObjects(since: snapshot)
             if next.usesPhysics {
                 next.prunePhysics()
@@ -2872,6 +2873,7 @@ public enum DocumentReducer {
             bytes += (before.referencePictures.count + after.referencePictures.count) * 256
         }
         if before.palettes != after.palettes { bytes += 8192 * (before.palettes.count + after.palettes.count) }
+        if before.keySets != after.keySets { bytes += (before.keySets + after.keySets).reduce(0) { $0 + 128 + $1.targets.count * 40 } }
         if before.assets != after.assets { bytes += (before.assets.count + after.assets.count) * 512 }
         if before.drawing != after.drawing {
             bytes += (try? before.drawing?.encoded().count) ?? 0

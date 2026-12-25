@@ -68,6 +68,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case geometryValues = "geometry-values.v1"
     case cameraOptics = "camera-optics.v1"
     case projectPalette = "project-palette.v1"
+    case keySets = "key-sets.v1"
     case hairStyles = "hair-styles.v1"
     case groomShape = "groom-shape.v1"
 
@@ -75,7 +76,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .projectPalette, .hairStyles, .groomShape, .realSize, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
+        case .projectPalette, .keySets, .hairStyles, .groomShape, .realSize, .surfaceAging, .cameraOptics, .meshCaches, .assetMarks, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog: return "1.17.0"
@@ -113,6 +114,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .groomShape: return "Curl, fray and braid groomed hair."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
+        case .keySets: return "Keep the key sets that were made in the project."
         case .projectPalette: return "Keep the palette of the project, its looks, and which materials and painted points follow it."
         case .cameraOptics: return "Keep the lens, focus, guides and backgrounds of each camera, and the Realistic settings."
         case .animationEditing: return "Evaluate eased keys, noise, stepped time, continued curves and camera markers."
@@ -245,6 +247,10 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if !snapshot.palettes.isEmpty {
             try ProjectPalette.validate(snapshot.palettes)
             features.append(.projectPalette)
+        }
+        if !snapshot.keySets.isEmpty {
+            try KeySet.validate(snapshot.keySets)
+            features.append(.keySets)
         }
         if let resource = snapshot.drawing {
             try resource.validate()

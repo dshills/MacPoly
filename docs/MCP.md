@@ -1,6 +1,6 @@
 # MacPoly Native MCP Server (`macpoly mcp`)
 
-**Module:** `PolyMCP` v3.7.0 (**398 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
+**Module:** `PolyMCP` v3.7.0 (**400 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
@@ -136,6 +136,8 @@ MCP clients automatically discover full JSON input schemas via `tools/list`. Too
 - **Cameras, Auto Studio Stage, Volumetric Atmosphere & cinema post-FX (V2.2–V2.9):** Create/position perspective and orthographic cameras, auto-frame any subject at exact azimuth/elevation/focal length with calibrated DoF `focusDistance` (**`camera_frame_subject`**), configure directional/point/spot/**physical rectangular softbox area lights (`add_area_light`)**, stage an entire scene in one atomic step with **Auto Studio Stage (`studio_stage_scene`: seamless cyclorama + 3-point softboxes + 50mm Hero Camera + Cinema Post-FX)**, select HDRI IBL environments, configure **Physically-Based Analytical Exponential Height Fog & Atmospheric Haze (`configure_atmosphere`: `clear`, `goldenMist`, `blueHourHaze`, `alpineFog`)** shared identically across Raster and Path Tracer, and control real-time SSAO, HDR Bloom, FXAA 3.11, Vignette, and Exposure EV (`configure_post_process`).
 - **Animation & 360° Turntables (V2.3):** Inspect/create animation clips, set/delete keyframes on transform tracks, evaluate posed frames deterministically, or generate a seamless looping 360° orbital camera or object spin clip in one step (**`animation_create_turntable`**).
 - **Motion into keys:** `motion_to_keys` turns constraints, bone attachments, drivers, goals and physics into plain keys that look the same on every frame. `preview` says how many keys and how far off, and changes nothing.
+- **Pose tools:** `rig_pose_shape` relaxes a keyed pose toward the keys around it, pushes it to exaggerate it, or carries it forward to later keys. `preview` says how many keys change.
+- **Key sets:** `key_set` keys position, rotation or scale only, a whole pose, a face, or only what has keys, and keeps own sets in the project.
 - **Objects on bones:** `object_attach_to_bone` puts a sword in a hand or a hat on a head, picks it up and lets it go at a frame, and lists who holds what. `constraint_add` with `targetBone` lets a light or camera look at a bone, or copies its place, turn or size.
 
 ### Visual Feedback Loop (Raster + Hardware Metal Ray-Traced Path Tracer)

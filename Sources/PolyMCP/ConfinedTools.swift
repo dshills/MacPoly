@@ -11,7 +11,7 @@ enum ConfinedTools {
         geo_group_create geo_group_edit geo_group_get geo_group_list geo_group_ungroup geo_group_use
         geo_nodes_apply_starter geo_nodes_catalog geo_nodes_clear geo_nodes_create_forest geo_nodes_create_noise_displace
         geo_nodes_create_scatter geo_nodes_edit_fields geo_nodes_edit_graph geo_nodes_get geo_nodes_key_input geo_nodes_realize
-        geo_nodes_set_inputs geo_nodes_share geo_nodes_spreadsheet geonodes_add_v95_preset image_add keyframe_insert material_assign material_create
+        geo_nodes_set_inputs geo_nodes_share geo_nodes_spreadsheet geonodes_add_v95_preset image_add key_set keyframe_insert material_assign material_create
         material_list_patterns material_nodes_apply_ready material_nodes_catalog material_nodes_edit material_nodes_get
         material_nodes_remove material_nodes_set material_nodes_update material_ray_portal material_real_size mesh_auto_repair mesh_bevel mesh_bisect
         mesh_boolean mesh_cut mesh_budget mesh_decimate mesh_extrude mesh_face_sets mesh_groom mesh_inset mesh_inspect mesh_loop_cut mesh_multires
@@ -47,7 +47,7 @@ enum ConfinedTools {
         object_transform object_wear objects_edit objects_join physics_joint physics_scene physics_simulate physics_simulate_cloth physics_simulate_rigid_bodies
         pose_evaluate render_frame render_multiview_contact_sheet render_pathtraced_contact_sheet rig_add_articulated_character
         rig_add_human rig_add_ik rig_animate rig_bind_automatic_weights rig_bone_relation rig_create_skeleton rig_extrude_bone rig_paint_weights
-        rig_pose_edit rig_pose_joint rig_shape_weights rig_weight_stroke rig_weight_tool scene_add_chess_set scene_align_and_distribute
+        rig_pose_edit rig_pose_joint rig_pose_shape rig_shape_weights rig_weight_stroke rig_weight_tool scene_add_chess_set scene_align_and_distribute
         scene_align_objects_row scene_align_to_grid scene_arrange scene_analyze_lighting_contrast scene_apply_studio_look scene_audit_materials
         scene_auto_compose_hero_shot scene_auto_light scene_auto_place_on_ground scene_batch_material_replace scene_batch_set_visibility
         scene_blender_parity_report scene_clone_object_grid scene_create_boulevard scene_create_canal_corridor

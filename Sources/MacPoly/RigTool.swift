@@ -30,6 +30,10 @@ final class RigTool {
     var chain = 0
     /// Where the blend and in-between sliders stand while they are held.
     private(set) var live: Double?
+    /// Which slider moves, because several share a panel.
+    private(set) var liveLabel: String?
+    /// What the bones held when Relax or Push began.
+    @ObservationIgnored var shapeStart = [TrackTarget: KeyframeValue]()
 
     let weights = WeightPainter()
     let human = HumanRigPlacer()
@@ -52,7 +56,7 @@ final class RigTool {
     var canPaste: Bool { Self.clipboard.copy != nil }
 
     static let commands: Set<String> = ["rig.pose", "rig.paintWeights", "rig.human", "rig.copyPose", "rig.pastePose",
-                                        "rig.pasteMirroredPose", "rig.resetPose", "animate.motionTrails"]
+                                        "rig.pasteMirroredPose", "rig.resetPose", "animate.motionTrails"].union(shapingCommands)
 
     func run(_ command: String, editor: DocumentEditorState) {
         switch command {
@@ -64,7 +68,7 @@ final class RigTool {
         case "rig.pasteMirroredPose": pastePose(mirrored: true, editor: editor)
         case "rig.resetPose": resetPose(editor: editor)
         case "animate.motionTrails": trails.isOn.toggle(); editor.onRequestViewportRedraw?()
-        default: break
+        default: runShaping(command, editor: editor)
         }
     }
 
@@ -365,7 +369,7 @@ final class RigTool {
         return simd_double3x3(columns: (m.columns.0.normalized() ?? [1, 0, 0], m.columns.1.normalized() ?? [0, 1, 0], m.columns.2.normalized() ?? [0, 0, 1]))
     }
 
-    private func evaluated(_ editor: DocumentEditorState) -> EvaluatedPose { editor.currentPacket?.evaluatedPose ?? EvaluatedPose() }
+    func evaluated(_ editor: DocumentEditorState) -> EvaluatedPose { editor.currentPacket?.evaluatedPose ?? EvaluatedPose() }
 
     /// The pose on screen, clip values included.
     func current(_ editor: DocumentEditorState) -> [JointID: Transform] {
@@ -431,7 +435,7 @@ final class RigTool {
     }
 
     /// Coming back to where the drag began must leave nothing behind, not the step before.
-    private func backToStart(_ label: String, _ editor: DocumentEditorState) {
+    func backToStart(_ label: String, _ editor: DocumentEditorState) {
         editor.history.cancelPreview()
         _ = editor.history.beginPreview(label: label)
     }
@@ -456,7 +460,7 @@ final class RigTool {
     // MARK: - Keys
 
     /// Where Auto Key stores this pose: the current clip, the strip being tweaked, or a new clip.
-    private func keyPlace(_ editor: DocumentEditorState, always: Bool = false) throws -> (target: PoseKeyTarget, create: DocumentCommand?)? {
+    func keyPlace(_ editor: DocumentEditorState, always: Bool = false) throws -> (target: PoseKeyTarget, create: DocumentCommand?)? {
         guard always || editor.autoKeyEnabled else { return nil }
         guard let clip = editor.activeClip else {
             let clip = AnimationClip(name: "Main", fps: 24, startFrame: 0, endFrame: 47, terminalKeyFrame: 48)
@@ -589,7 +593,7 @@ final class RigTool {
     }
 
     /// A slider that shows its effect while it is held. Letting go makes one undo step.
-    private func slide(_ amount: Double, label: String, editor: DocumentEditorState, _ body: ([JointID: Transform]) throws -> Void) {
+    func slide(_ amount: Double, label: String, editor: DocumentEditorState, _ body: ([JointID: Transform]) throws -> Void) {
         if live == nil {
             guard !editor.hasActivePreview else { editor.reportTransientError("Apply or cancel the active preview first."); return }
             liveStart = current(editor)
@@ -597,6 +601,7 @@ final class RigTool {
             guard editor.personMayEdit(), case .success = editor.history.beginPreview(label: label) else { return }
         }
         live = amount
+        liveLabel = label
         do {
             try body(liveStart ?? [:])
             editor.statusBannerMessage = nil
@@ -616,7 +621,7 @@ final class RigTool {
     }
 
     /// Everything that holds keys of the selected bones, or of all bones.
-    private func keyedTargets(_ rig: SkeletonResource) -> Set<TrackTarget> {
+    func keyedTargets(_ rig: SkeletonResource) -> Set<TrackTarget> {
         let chosen = bones.isEmpty ? Set(rig.joints.map(\.id)) : bones
         return Set(chosen.flatMap { [TrackTarget.jointRotation(rig.id, $0), .jointTranslation(rig.id, $0), .jointScale(rig.id, $0)] }
             + rig.ikConstraints.filter { chosen.contains($0.endEffectorJointID) }.flatMap { $0.objectIDs.map { .objectTranslation($0) } })

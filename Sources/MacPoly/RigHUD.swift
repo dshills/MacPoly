@@ -9,7 +9,7 @@ struct RigHUD: View {
     let room: CGFloat
     @Environment(\.studioColors) private var colors
     @State private var panel: Panel?
-    enum Panel: Identifiable { case library, between, constraints, trails, tools, moves; var id: Self { self } }
+    enum Panel: Identifiable { case library, between, shape, constraints, trails, tools, moves; var id: Self { self } }
 
     private var tool: RigTool { editor.rig }
 
@@ -124,6 +124,7 @@ struct RigHUD: View {
     @ViewBuilder private var panels: some View {
         opens("Poses", .library, "Saved poses, and blending toward them", id: "library")
         opens("In-Between", .between, "Set a pose between the keys on both sides", id: "inBetween")
+        opens("Relax or Push", .shape, "Settle the pose, make it stronger, or carry it forward to later keys", id: "shape")
         opens("Constraints", .constraints, "Rules that move a bone by themselves", id: "constraints")
         opens("Trails", .trails, "Show the path of the selection and nearby poses", id: "trails")
     }
@@ -254,6 +255,7 @@ struct RigPanel: View {
             switch kind {
             case .library: PoseLibraryPanel(editor: editor)
             case .between: InBetweenPanel(editor: editor)
+            case .shape: PoseShapingPanel(editor: editor)
             case .constraints: BoneConstraintPanel(editor: editor)
             case .trails: TrailPanel(editor: editor)
             case .tools: WeightToolPanel(editor: editor)

@@ -755,6 +755,18 @@ extension InterfacePicture {
     }
 
     /// A popover of the HUD in a window of its own.
+    /// Three poses of one bone, with the playhead on the middle one.
+    private static func keyedPose(_ state: DocumentEditorState) throws {
+        guard let rig = state.rig.rig(state), let bone = rig.joints.last else { throw CheckFailure(description: "No armature") }
+        let clip = AnimationClip(name: "Wave", endFrame: 36), rest = bone.restLocalTransform.rotation
+        let keys: [DocumentCommand] = [(0, 0.0), (12, 40), (24, 10)].map { frame, angle in
+            .insertKeyframe(clipID: clip.id, target: .jointRotation(rig.id, bone.id), keyframe: Keyframe(tick: clip.tick(atFrame: frame), value: .quat(rest * Quatd(axis: [1, 0, 0], angleDegrees: angle))),
+                            replaceExisting: true)
+        }
+        try expect(state.commit(.batch(commands: [.createClip(clip: clip)] + keys, label: "Key Pose")), "three poses")
+        state.currentFrame = 12
+    }
+
     private static func rigPanel(_ name: String, _ kind: RigHUD.Panel, light: Bool, _ prepare: @escaping @MainActor (DocumentEditorState) throws -> Void) -> InterfacePicture {
         InterfacePicture("rig-panel-\(name)" + (light ? "-light" : ""), size: NSSize(width: 1024, height: 740), appearance: light ? .light : .dark, settle: 1500) { controller in
             let (state, _) = try await rigged(controller)
@@ -847,6 +859,8 @@ extension InterfacePicture {
                 },
                 rigPanel("trails", .trails, light: light) { $0.rig.trails.isOn = true },
                 rigPanel("between", .between, light: light) { _ in },
+                rigPanel("shape", .shape, light: light, keyedPose),
+                rigPanel("shape-empty", .shape, light: light) { _ in },
                 rigPanel("tools", .tools, light: light) { $0.rig.startWeights(editor: $0) }
             ]
         }

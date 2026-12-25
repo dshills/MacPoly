@@ -224,7 +224,7 @@ public struct DocumentChangeSet: Sendable {
         for id in changes(old.images, new.images) { record(.image, id.rawValue, .contents, .externalInputs) }
         for id in changes(old.clips, new.clips) { record(.clip, id.rawValue, .animation, .time) }
         for id in changes(old.skeletons, new.skeletons) { record(.skeleton, id.rawValue, .rig, .bindings) }
-        if old.textBlocks != new.textBlocks || old.referencePictures != new.referencePictures || old.assets != new.assets || old.palettes != new.palettes {
+        if old.textBlocks != new.textBlocks || old.referencePictures != new.referencePictures || old.assets != new.assets || old.palettes != new.palettes || old.keySets != new.keySets {
             record(.document, documentID.rawValue, .metadata, .metadata)
         }
         if old.drawing != new.drawing {
