@@ -34,11 +34,13 @@ public struct HairLayer: Sendable, Hashable, Codable, Identifiable {
     public var mess = 0.3
     /// How tall the band of light is that runs across the locks. 0 leaves it out.
     public var shine = 0.5
-    /// How often the strands of a braid cross, the length of its loose end in shares of the head, and whether a ribbon ties it.
-    public var plaits = 7.0, tuft = 0.45, hasRibbon = true
+    /// How often the strands of a braid cross, the length of its loose end in shares of the head.
+    public var plaits = 7.0, tuft = 0.45
+    /// A ribbon ties the end of a braid, or the roots of locks that hang from one place, such as a ponytail.
+    public var hasRibbon = false
     public var seed: UInt64 = 1
 
     public init(_ name: String, kind: Kind = .locks, guides: [[SIMD3<Double>]]) {
-        (self.name, self.kind, self.guides) = (name, kind, guides)
+        (self.name, self.kind, self.guides, hasRibbon) = (name, kind, guides, kind == .braid)
     }
 }
