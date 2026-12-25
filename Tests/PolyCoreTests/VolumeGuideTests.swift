@@ -22,6 +22,6 @@ final class VolumeGuideTests: XCTestCase {
         for kind in SceneVolume.Kind.allCases {
             XCTAssertTrue(registry.paletteResults(query: "add \(kind.rawValue)", keymap: keymap).contains { $0.id == "volume.\(kind.rawValue)" })
         }
-        for name in ["bake", "clear"] { XCTAssertNotNil(registry.descriptor(for: "volume.\(name)")) }
+        for name in ["bake", "mesh", "fromMesh", "clear"] { XCTAssertNotNil(registry.descriptor(for: "volume.\(name)")) }
     }
 }

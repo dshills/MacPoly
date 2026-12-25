@@ -64,8 +64,8 @@ extension PackageCodec {
                   let digest = fields["digest"]?.stringValue, isValidSHA256Hex(digest) else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Malformed entry in the list of baked smoke.")
             }
-            guard object.volume?.needsBake == true, index.updateValue(digest, forKey: id) == nil else {
-                throw StorageError.schemaValidationFailed(member: member, detail: "Baked smoke is listed twice or has no smoke or fire on \(object.name).")
+            guard object.volume?.holdsCells == true, index.updateValue(digest, forKey: id) == nil else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Baked smoke is listed twice or has no smoke, fire or shaped fog on \(object.name).")
             }
         }
         return index
@@ -94,10 +94,11 @@ extension PackageCodec.DecodedScenePayload {
                 }
             }
             let name = objects[id].map { "‘\($0.name)’" } ?? "an object that is not in the scene"
+            let isFog = objects[id]?.volume?.kind == .fog
             problems.append(DiagnosticItem(
                 code: "STORAGE_VOLUME_DAMAGED", severity: .warning,
-                message: "The baked smoke or fire of \(name) could not be read, so it was left out. Everything else opened. Saving now drops this bake for good.",
-                targetEntity: id.uuidString, suggestedAction: detail + " Bake it again."))
+                message: isFog ? "The shape of the fog \(name) could not be read, so it was left out. Everything else opened." : "The baked smoke or fire of \(name) could not be read, so it was left out. Everything else opened. Saving now drops this bake for good.",
+                targetEntity: id.uuidString, suggestedAction: detail + (isFog ? " Make the fog from its mesh again." : " Bake it again.")))
         }
         return (bakes, problems)
     }

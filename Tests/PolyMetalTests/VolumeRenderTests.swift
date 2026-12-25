@@ -501,33 +501,48 @@ final class VolumeRenderTests: XCTestCase {
             }
             func depths(_ values: [Float]) -> [Double] { values.map { -log(max(1e-4, min(1, Double($0)))) } }
             let flames = try OffscreenRenderer().renderDiagnosticLinear(packet: try stage(.fire, glow: 10, wall: false).packet(), width: side, height: side, mode: .none)
-            let bright = Double(flames.map(\.x).max() ?? 0) * 0.3
-            XCTAssertGreaterThan(bright, 0)
+            // Tongues leave dim strips between them, and single spots are far brighter than the rest. So what counts as lit goes by the
+            // usual brightness of the flames, not by the brightest spot.
+            let columns = side / 4..<side * 3 / 4, body = side / 8..<side * 6 / 10, foot = side * 8 / 10
+            let usual = body.reduce(0.0) { sum, y in columns.reduce(sum) { $0 + Double(flames[y * side + $1].x) } } / Double(body.count * columns.count)
+            XCTAssertGreaterThan(usual, 0)
+            let ends = columns.map { x in (0..<side).last { Double(flames[$0 * side + x].x) > usual * 0.3 } }
+            for (x, end) in zip(columns, ends) where end == nil {
+                let best = (0..<side).max { flames[$0 * side + x].x < flames[$1 * side + x].x } ?? 0
+                print(String(format: "SLAB from %.3f, column %d has no flames, brightest %.3f in row %d, usual %.3f", low, x, flames[best * side + x].x, best, usual))
+            }
+            XCTAssertFalse(ends.contains(nil), "Columns without flames, from \(low)")
             // Smoke of a bake that is not a fire stays as it is, and shows what would be left below the flames.
-            var below: [Double] = []
+            var below: [Double] = [], count = 0.0
             for kind in [SceneVolume.Kind.smoke, .fire] {
                 // Flames too dark to see, in front of a bright wall.
                 let depth = depths(try picture(.raster, try stage(kind, glow: 1e-6, wall: true).packet(), side: side))
-                let body = depth[side * 3 / 10 * side + side / 2]
-                XCTAssertEqual(body, 3, accuracy: 0.15, "\(kind) above the foot, from \(low)")
-                var sum = 0.0, count = 0.0
-                for x in side / 4..<side * 3 / 4 {
-                    let end = try XCTUnwrap((0..<side).last { Double(flames[$0 * side + x].x) > bright })
-                    // Down to a cell above the source's own lower edge, where a picture has blurred it anyway.
-                    for y in end + 1..<max(end + 1, side * 8 / 10 - side / 16) { sum += depth[y * side + x] / body; count += 1 }
-                }
-                XCTAssertGreaterThan(count, Double(side), "Too little room below the flames to tell, from \(low)")
+                let full = depth[side * 3 / 10 * side + side / 2]
+                XCTAssertEqual(full, 3, accuracy: 0.15, "\(kind) above the foot, from \(low)")
+                var sum = 0.0
+                count = 0
+                // From below the flames of each column down to the lower edge of the source.
+                for (x, end) in zip(columns, ends) { for y in min(foot, (end ?? -1) + 1)..<foot { sum += depth[y * side + x] / full; count += 1 } }
                 below.append(sum / max(1, count))
             }
-            print(String(format: "SLAB from %.3f, smoke below the flames %.2f, and in a fire %.2f of the smoke above", low, below[0], below[1]))
+            XCTAssertGreaterThan(count, Double(side), "Too little room below the flames to tell, from \(low)")
+            print(String(format: "SLAB from %.3f, smoke below the flames %.2f, and in a fire %.2f of the smoke above, %.0f pixels", low, below[0], below[1], count))
             XCTAssertGreaterThan(below[0], 0.6, "from \(low)")
             XCTAssertLessThan(below[1], below[0] * 0.5, "from \(low)")
             packets.append(try stage(.fire, glow: 1e-6, wall: true).packet())
         }
         // Every engine shows the same smoke. Metal comes last, because a Mac without ray tracing hardware skips it.
-        let small = 16
+        // Tracers average over each whole pixel and raster looks through its middle, which differs at the steep edge of the smoke. So raster
+        // draws eight times as fine, and its pixels are averaged over the same areas.
+        let small = 16, fine = 8
+        let canvases = try packets.map { packet in
+            let pixels = try picture(.raster, packet, side: small * fine)
+            return (0..<small * small).map { i in
+                (0..<fine * fine).reduce(Float(0)) { $0 + pixels[(i / small * fine + $1 / fine) * small * fine + i % small * fine + $1 % fine] } / Float(fine * fine)
+            }
+        }
         for engine in [Engine.cpu, .metal] { for (i, packet) in packets.enumerated() {
-            let raster = try picture(.raster, packet, side: small), traced = try picture(engine, packet, side: small, samples: 64)
+            let raster = canvases[i], traced = try picture(engine, packet, side: small, samples: engine == .cpu ? 128 : 256)
             for row in small / 2..<small {
                 let range = row * small + small / 4..<row * small + small * 3 / 4
                 XCTAssertEqual(mean(Array(traced[range])).value, mean(Array(raster[range])).value, accuracy: 0.04, "\(engine) row \(row), source \(i)")
@@ -903,6 +918,43 @@ final class VolumeRenderTests: XCTestCase {
             let a = try picture(.raster, stage.packet()), b = try picture(.raster, stage.packet(tick: TimeClock.ticksPerSecond))
             XCTAssertEqual(a != b, moves)
         }
+    }
+
+    /// Fog in the shape of a mesh takes away light by its cells and by its own falloff together.
+    func testShapedFogMatchesBetweenEngines() throws {
+        let bake = try VolumeBake.synthetic(dimensions: [8, 8, 8]) { _, _ in (0.5, 0, 0) }
+        for (shape, share) in [(FogShape(edge: 0, isShaped: true), 1.0), (FogShape(falloff: .height, height: 1, edge: 0, isShaped: true), nil)] as [(FogShape, Double?)] {
+            var stage = Stage()
+            stage.width = 1.6
+            try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+            stage.volume(fog(2, shape: shape), bake: bake)
+            let side = 16
+            let expected = (0..<side * side).map { i -> Double in
+                let height = 1.8 - (Double(i / side) + 0.5) / Double(side) * 1.6
+                return exp(-2 * 0.5 * (share ?? exp(-height)))
+            }
+            for engine in Engine.allCases { check(engine, try picture(engine, stage.packet(), side: side), expected.reduce(0, +) / Double(expected.count), "\(shape.falloff)") }
+        }
+        // Noise and a soft edge each work on the shape, too, and neither may turn it back into a box.
+        for (index, shape) in [FogShape(edge: 0.6, isShaped: true), FogShape(edge: 0, noise: 1, noiseSize: 0.4, isShaped: true)].enumerated() {
+            var stage = Stage()
+            stage.width = 1.6
+            try stage.panel([4, 4], at: [0, 0, -1], color: 0, glow: 1)
+            stage.volume(fog(3, shape: shape), bake: bake)
+            let packet = stage.packet(), side = 16
+            let medium = try XCTUnwrap(EvaluatedVolume.drawn(in: packet, forRender: true).first?.medium)
+            XCTAssertEqual(medium.cells.w, 2, "shape \(index)")
+            let expected: [Double] = (0..<side * side).map { i in
+                let x = (Double(i % side) + 0.5) / Double(side) * 1.6 - 0.8, y = 0.8 - (Double(i / side) + 0.5) / Double(side) * 1.6
+                let sum = (0..<400).reduce(0.0) { $0 + Double(CPUVolumeTracer.fog(medium, SIMD3(Float(x / 2 + 0.5), Float(y / 2 + 0.5), (Float($1) + 0.5) / 400))) }
+                return exp(-3 * 0.5 * sum / 400)
+            }
+            for engine in Engine.allCases { check(engine, try picture(engine, packet, side: side), expected.reduce(0, +) / Double(expected.count), "shape \(index)") }
+        }
+        // Without its shape there is nothing to show.
+        var bare = Stage()
+        bare.volume(fog(2, shape: FogShape(isShaped: true)))
+        XCTAssertTrue(EvaluatedVolume.drawn(in: bare.packet(), forRender: true).isEmpty)
     }
 
     func testOnlyEightVolumesAreDrawnAndUnbakedSmokeIsNot() throws {
