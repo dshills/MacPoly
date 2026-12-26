@@ -120,6 +120,27 @@ def challenge(s, name="Hammer Alice", clip="Challenge", yaw=33, wind=0, hem=0):
     s.tool("animation_clip", clip=clip, activate=True)
 
 
+def stand(s, fit, *, clip="Hammer Stand", reuse_rig=False, yaw=1, lift=0, wind=0, hem=0):
+    """A new stance may reuse the held prop and arm constraints without changing older clips."""
+    shift = fit["balance"]
+    stance = alice.Stance(pelvis=(shift, -.034, .01), lean=3, yaw=yaw, fist=(.26, .92, -.02),
+                          right_pole=(.065, .92, -.48), free_wrist=(shift+.206, 1.118, .137),
+                          fingers=(-.94, .06, .05), palm=(-.2, -.43, -1),
+                          grip_curl=.13, grip_spread=-.16, grip_thumb=.25)
+    grip = list(fit["grip"])
+    grip[1] = bound(grip[1] + lift, 1.40, 1.59)
+
+    def secondary(t, seconds, walking):
+        # Keep the two layers together at the waist through the full breath.
+        # Let the outer hem, rather than the entire train, catch the gust.
+        gust = [m for m in drape.breeze(wind, .55*hem) if m["bone"] != "Train"]
+        gust += F.turns("Train", z=3*wind)
+        return drape.movement(t, seconds, walking) + gust
+
+    alice.stand(s, clip=clip, reuse_rig=reuse_rig, across=(grip, (shift+.015, 1.594, -.134)), feet=fit["feet"], tilt=fit["tilt"],
+                mallet=None if reuse_rig else hammer(), secondary=secondary, left_pole=(.59, 1.23, -.26), stance=stance)
+
+
 def build(s, file, out, report, movie, *, rig_only=False):
     fit = measurements(report)
     hair = (report["colors"]["hair"], "#643321", "#ffcf80")
@@ -132,12 +153,7 @@ def build(s, file, out, report, movie, *, rig_only=False):
                   make_train=costume.train, make_belt=costume.accessories, tailor=lambda part, m: style(part, m, fit["headScale"]))
     portrait.controls(s, "Hammer Alice Head")
     shift = fit["balance"]
-    stance = alice.Stance(pelvis=(shift, -.034, .01), lean=3, fist=(.26, .92, -.02),
-                          right_pole=(.065, .92, -.48), free_wrist=(shift+.206, 1.118, .137),
-                          fingers=(-.94, .06, .05), palm=(-.2, -.43, -1),
-                          grip_curl=.13, grip_spread=-.16, grip_thumb=.25)
-    alice.stand(s, across=(fit["grip"], (shift+.015, 1.594, -.134)), feet=fit["feet"], tilt=fit["tilt"],
-                mallet=hammer(), secondary=drape.movement, left_pole=(.59, 1.23, -.26), stance=stance)
+    stand(s, fit)
     alice.stride(s, reuse_rig=True, hand_drop=.125, planted=True, step=.208, secondary=drape.movement)
     # Leave the short walk focused. On the longer breathing loop the
     # expression changes once and returns to its starting values.

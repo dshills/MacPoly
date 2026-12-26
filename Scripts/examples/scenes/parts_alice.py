@@ -111,6 +111,7 @@ class Stance(NamedTuple):
     """World-space targets for the breathing loop, independent of her foot placement."""
     pelvis: tuple = (-.046, -.049, .01)
     lean: float = 5
+    yaw: float = 1
     fist: tuple = (.05, .92, .24)
     right_pole: tuple = (-.24, .38, -.24)
     free_wrist: tuple = (.151, .964 + F.LEG + F.ARM, .081)
@@ -123,9 +124,10 @@ class Stance(NamedTuple):
 
 def stand(s, name="Hammer Alice", clip="Hammer Stand", *, across=ACROSS,
           feet=(.195, -.181), tilt=-6, mallet=None, left_pole=(.90, 1.28, -.16), secondary=None,
-          stance=Stance()):
+          stance=Stance(), reuse_rig=False):
     """Balance the mallet on the nape, with the free elbow outside the silhouette."""
-    F.take_mallet(s, name, splashed=True, mesh=mallet)
+    if not reuse_rig:
+        F.take_mallet(s, name, splashed=True, mesh=mallet)
     grip, nape = across
     along = F.unit(F.sub(nape, grip))
     axis, angle, _ = F.turn_of((1, 0, 0), (0, -1, 0), F.unit(stance.fingers), F.unit(stance.palm))
@@ -138,7 +140,7 @@ def stand(s, name="Hammer Alice", clip="Hammer Stand", *, across=ACROSS,
         moves = [
             {"bone": "Hips", "offset": list(F.add(stance.pelvis, (.007 * settle, .003 * breath, 0)))},
             *F.turns("Hips", 0, 10, -8 + .7 * settle), *F.turns("Spine", 0, -6, 8 - .7 * settle),
-            *F.turns("Chest", -2 - breath, -5, stance.lean), *F.turns("Head", -2 + .8 * breath, 1, tilt),
+            *F.turns("Chest", -2 - breath, -5, stance.lean), *F.turns("Head", -2 + .8 * breath, stance.yaw, tilt),
             {"bone": "Foot.L", "offset": [feet[0], 0, -.086]},
             {"bone": "Foot.L", "flat": True, "axis": [0, 1, 0], "degrees": 20},
             {"bone": "Foot.R", "offset": [feet[1], 0, .135]},
@@ -149,7 +151,8 @@ def stand(s, name="Hammer Alice", clip="Hammer Stand", *, across=ACROSS,
         ]
         if secondary: moves += secondary(k/96, 4, False)
         keys.append({"frame": k, "moves": moves})
-    F.elbows(s, name, stance.right_pole, left_pole)
+    if not reuse_rig:
+        F.elbows(s, name, stance.right_pole, left_pole)
     s.tool("rig_animate", skeleton=f"{name} Rig", clip=clip, keys=keys, loopFrame=96)
     s.tool("character_hands", character=name, side="right", grip=f"{name} Mallet", clip=clip, wrist=False,
            curl=stance.grip_curl, spread=stance.grip_spread, thumb=stance.grip_thumb)

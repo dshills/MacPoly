@@ -72,6 +72,28 @@ class Fitting(unittest.TestCase):
             self.assertAlmostEqual(a[0]-b[0], .416/9)
         self.assertTrue(all(planted_step(i/16, .208)[1] > 0 for i in range(10,16)))
 
+    def test_repose_reuses_the_prop_and_arm_constraints(self):
+        fit = alice.measurements(sample())
+        original = list(fit["grip"])
+        clips = []
+        with patch.object(alice.F, "take_mallet") as prop, patch.object(alice.F, "elbows") as poles:
+            for lift in (-.04, .04):
+                scene = Mock()
+                alice.stand(scene, fit, clip="New stance", reuse_rig=True, yaw=29, lift=lift, wind=.7, hem=.5)
+                calls = scene.tool.call_args_list
+                self.assertEqual([c.args[0] for c in calls], ["rig_animate", "character_hands", "character_hands"])
+                self.assertTrue(all(c.kwargs["clip"] == "New stance" for c in calls))
+                self.assertEqual(calls[1].kwargs["grip"], "Hammer Alice Mallet")
+                self.assertEqual(calls[0].kwargs["loopFrame"], 96)
+                clips.append(calls[0].kwargs["keys"][0]["moves"])
+            prop.assert_not_called()
+            poles.assert_not_called()
+        self.assertEqual(fit["grip"], original)
+        for bone in ("Foot.L", "Foot.R", "Hand.L", "Hips", "Head", "Train Hem", "Hand.R"):
+            a, b = [[m for m in moves if m["bone"] == bone] for moves in clips]
+            self.assertTrue(a)
+            self.assertEqual(a == b, bone != "Hand.R", bone)
+
     def test_pose_keeps_the_original_clip(self):
         scene = Mock()
         alice.challenge(scene, clip="New pose", yaw=19)

@@ -13,6 +13,10 @@ from core import Scene
 from measure import measure
 
 
+def detect(file):
+    return json.loads(subprocess.check_output(["xcrun", "swift", str(HERE / "Detect.swift"), str(file)]))
+
+
 def build(s, file, out, report, height, movie):
     fit, size, sole = measure(report, height)
     colors = dict(report["colors"], eyes="#54784a", lips="#ad4540", belt="#713e29")
@@ -76,7 +80,7 @@ def main():
     out = args.output.resolve()
     if out.exists():
         parser.error("Choose a new output directory.")
-    report = json.loads(subprocess.check_output(["xcrun", "swift", str(HERE / "Detect.swift"), str(file)]))
+    report = detect(file)
     s = Scene("Alice" if args.alice else "Rowan")
     try:
         if args.alice:

@@ -173,3 +173,23 @@ is Alice Rig.macpoly, Measurements.json and Validation.json. This saves all
 the same character controls and clips and validates the document. The fast
 path skips the garden, render cameras, motion analysis, stills and movie.
 Use the regular build for a visual review or a gait check.
+
+## Put the same Alice in a different stance
+
+Use the staged project from `--alice` and another front view with the
+mallet at shoulder height. Reusing the original illustration works too.
+
+```sh
+python3 Scripts/ReferenceFigure/pose.py /tmp/Alice/Alice.macpoly /tmp/Defiant \
+  --stance-from /tmp/MyReferences/Stand.png --clip Defiant --lift-cm -4 \
+  --look 9 --smirk .43 --arch -.81 --wind -.65 --hem .65
+```
+
+Open `Stance.macpoly` in the new folder and choose **Defiant** on the
+timeline. The four-second breathing loop uses the picture for weight
+shift, feet, head tilt and grip. The same bones, clothing, face and
+held prop carry over. `--lift-cm` adjusts the gripping hand by up to
+five centimeters in either direction, within reach. The other hand
+stays at the belt. Use a new clip name for each variation you keep.
+The folder also includes a still and the motion check in Validation.json.
+Without `--stance-from` the script uses the forward-reaching Challenge pose.
