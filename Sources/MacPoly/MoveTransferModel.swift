@@ -187,7 +187,10 @@ final class MoveTransferModel {
             problem = "This move is already on this figure. Choose another figure."
             return
         }
-        let scene = scene, file = file, video = video, trim = trim, corrections = corrections, settings = settings
+        let scene = scene, file = file, video = video, trim = trim, corrections = corrections
+        var selected = self.settings
+        if source != .video { selected.footLock = .automatic }
+        let settings = selected
         isWorking = true
         task = Task {
             try? await Task.sleep(for: .milliseconds(120))

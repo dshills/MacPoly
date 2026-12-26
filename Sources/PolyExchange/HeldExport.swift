@@ -83,3 +83,24 @@ extension ExchangeConversionReport {
         return result
     }
 }
+
+// MARK: Character delivery
+
+public extension DocumentSnapshot {
+    /// Select any skinned part, including a skirt or a lock of hair. Collect
+    /// the whole rig, its children and bone attachments, leaving other rigs out.
+    func characterGLBSelection(_ selected: ObjectID) throws -> Set<ObjectID> {
+        guard let rig = objects[selected]?.kind.meshData?.skinBinding?.skeletonID,
+              skeletons[rig] != nil else {
+            throw PolyCoreError.invalidOperation("Select a character’s body or a part bound to its skeleton.")
+        }
+        let parts = Set(objects.values.filter { $0.kind.meshData?.skinBinding?.skeletonID == rig }.map(\.id))
+        let scope = exportScope(parts)
+        for id in scope {
+            if let other = objects[id]?.kind.meshData?.skinBinding?.skeletonID, other != rig {
+                throw PolyCoreError.invalidOperation("The character has a second rig in its hierarchy. Use Export GLB to review the selection.")
+            }
+        }
+        return scope
+    }
+}

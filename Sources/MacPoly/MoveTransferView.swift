@@ -228,8 +228,24 @@ struct MoveTransferView: View {
                     Text("On the Spot").tag(MotionTransferSettings.Travel.onTheSpot)
                     Text("Over the Ground").tag(MotionTransferSettings.Travel.overGround)
                 }
+                .disabled(model.source == .video && model.settings.plantsFeet && model.settings.footLock != .automatic)
                 .help("On the spot suits games that move the figure themselves").accessibilityIdentifier("macpoly.transfer.travel")
                 Toggle("Face Forward", isOn: $model.settings.facesForward).help("The move begins the way the figure faces").accessibilityIdentifier("macpoly.transfer.forward")
+            }
+            if model.source == .video && model.settings.plantsFeet {
+                GridRow {
+                    Text("Foot lock")
+                    Picker("Foot lock", selection: $model.settings.footLock) {
+                        Text("Auto").tag(MotionTransferSettings.FootLock.automatic)
+                        Text("Left").tag(MotionTransferSettings.FootLock.left)
+                        Text("Right").tag(MotionTransferSettings.FootLock.right)
+                        Text("Both").tag(MotionTransferSettings.FootLock.both)
+                    }
+                    .help("Lock a standing foot through the whole trim. Choose Auto for walking or jumping.")
+                    .accessibilityIdentifier("macpoly.transfer.footLock")
+                    Text(model.settings.footLock == .automatic ? "Follow steps" : "Entire trim")
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .pickerStyle(.segmented).labelsHidden()

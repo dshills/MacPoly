@@ -37,3 +37,15 @@ An agent can preview the match using `move_transfer` with the following settings
 ```
 
 Video tracking is experimental. Depth and foot positions are estimates. Expect to pose hands and faces separately. A successful detection can still give the wrong stride length or speed. For figures already in the same project, transfer the original clip directly with `{"from":"Alex","clip":"Alex Walk","to":"Morgan"}`.
+
+## Hold a stance while the upper body moves
+
+Trim a video to the part where one or both shoes stay flat in one place. Turn on **Plant the Feet** and choose **Foot lock → Left**, **Right** or **Both**. Left and right belong to the performer. For a kick with the left leg supporting the body, choose **Left**. The other leg can still rise. The selected shoe keeps one position and heading for the entire trim. The body can sway relative to the support foot. This overrides the Path control. Preview before bringing the move into the project.
+
+Use **Auto** for steps, turns on the toes and jumps. It follows changing contacts and allows the shoe to roll. Locking a foot through a long stride can distort the pose. Trim more tightly or use Auto. Turning off Plant the Feet also disables the lock.
+
+### Check ankle and toe drift
+
+Run `bash Scripts/Parity/foot_lock.sh <fresh-output-directory> <built-products-directory>` on an Apple silicon Mac. Set `BASELINE_PRODUCTS` to a prior build to compare binaries. Otherwise it compares Auto and Left in the same build. The synthetic take starts after video detection. Its 49 samples at 24 fps include 45 mm of sideways camera sway, 13° of yaw noise in each direction and a lifted right foot.
+
+In this take the maximum displacement from the first sample fell from 14.07 mm at the left ankle and 40.56 mm at the left toe to below 0.001 mm at both. The right ankle still rose 169.00 mm. An independent Blender 5.3.0 two-bone IK solve using the corrected take’s hip path and initial stance as inputs held both markers within 0.002 mm. The comparison measures contact stability on sampled poses, excluding landmark recognition, in-between frames and transfer speed.

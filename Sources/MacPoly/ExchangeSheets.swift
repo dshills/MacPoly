@@ -541,3 +541,40 @@ final class ExportProgress: NSObject {
         }, completion: completion)
     }
 }
+
+extension StudioWindowController {
+    @objc func exportCharacterAction(_ sender: Any?) {
+        guard window?.attachedSheet == nil else { return }
+        macPolyDocument.afterMaterialEdits { [weak self] in self?.exportActiveCharacter() }
+    }
+
+    private func exportActiveCharacter() {
+        guard !state.hasActivePreview, let body = state.activeObject else {
+            state.reportTransientError("Finish the current edit and select a rigged character.")
+            return
+        }
+        let scene = state.committedSnapshot
+        let ids: Set<ObjectID>
+        do { ids = try scene.characterGLBSelection(body.id) }
+        catch { state.reportTransientError(error.localizedDescription); return }
+        let clip = state.activeClip
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "glb") ?? .data]
+        panel.title = "Export Character for Blender or Games"
+        panel.message = "\(ids.count) objects · " + (clip?.name ?? "All clips") + " · GLB with skin weights and shapes"
+        panel.nameFieldStringValue = body.name.replacingOccurrences(of:"/", with:"-") + ".glb"
+        guard panel.runModal() == .OK, let destination = panel.url else { return }
+        let options = GLBExportOptions(selectedObjectIDs:ids, clipID:clip?.id)
+        ExportProgress("Export Character").run({ progress in
+            let report = GLBExporter.preflightGLBExport(snapshot:scene, options:options)
+            try await progress.approve([("Character",report)])
+            var approved = options
+            approved.approvedLosses = report.requiredLossCodes
+            try Task.checkCancellation()
+            let result = try GLBExporter.exportGLB(snapshot:scene, options:approved)
+            try Task.checkCancellation()
+            try result.data.write(to:destination, options:.atomic)
+            return "Exported \(destination.lastPathComponent)."
+        }) { [weak self] in self?.state.statusBannerMessage = $0 }
+    }
+}

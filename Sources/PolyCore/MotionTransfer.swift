@@ -59,6 +59,15 @@ public struct MotionTransferSettings: Sendable, Equatable {
         case overGround
         public var id: String { rawValue }
     }
+    /// A deliberate stance for an entire trimmed video. Automatic retains normal
+    /// toe roll and detects contacts separately for each foot.
+    public enum FootLock: String, Sendable, CaseIterable {
+        case automatic, left, right, both
+        fileprivate func holds(_ side: Int) -> Bool {
+            self == .both || (side == 0 ? self == .left : self == .right)
+        }
+    }
+    public var footLock: FootLock
     public var tempo: Tempo
     public var travel: Travel
     /// Turns the whole motion when it begins facing another way than the target does at rest.
@@ -67,7 +76,8 @@ public struct MotionTransferSettings: Sendable, Equatable {
     /// Frames per second of the new clip. Nil keeps those of the source, up to 60.
     public var fps: Int?
 
-    public init(tempo: Tempo = .natural, travel: Travel = .keep, facesForward: Bool = true, plantsFeet: Bool = true, fps: Int? = nil) {
+    public init(tempo: Tempo = .natural, travel: Travel = .keep, facesForward: Bool = true, plantsFeet: Bool = true, fps: Int? = nil, footLock: FootLock = .automatic) {
+        self.footLock = footLock
         self.tempo = tempo
         self.travel = travel
         self.facesForward = facesForward
@@ -508,7 +518,11 @@ private struct Work {
         if cancelled() { throw CancellationError() }
 
         // On a treadmill the ground goes by below the feet. Take that away, so that a standing foot stands.
-        let belt = treadmill(all, dt)
+        let lock = settings.plantsFeet ? settings.footLock : .automatic
+        guard lock == .automatic || (hasLegs && !motion.loops) else {
+            throw PolyCoreError.invalidOperation("To lock a foot, choose a recording with both legs and trim it to a single stance.")
+        }
+        let belt = lock == .automatic ? treadmill(all, dt) : .zero
         for f in all.indices {
             let way = belt * (Double(f - first) * dt)
             all[f].hips -= way
@@ -522,6 +536,9 @@ private struct Work {
         if hasLegs {
             for side in 0..<2 { stands.append(settings.plantsFeet ? standing(all.map { $0.soles[side] }, dt) : [Bool](repeating: false, count: total)) }
             if settings.plantsFeet, a.size == nil { land(&stands, all, dt) }
+            if lock != .automatic {
+                try anchor(lock, moments: &all, path: &hipway, contacts: &stands, fps: fps)
+            }
             if settings.plantsFeet { let up = rise(hipway, all, fps); for f in hipway.indices { hipway[f].y += up[f] } }
             for side in 0..<2 { goals.append(steps(side, all, hipway, stands[side], dt)) }
             let down = sink(hipway, all, goals, stands, fps)
@@ -539,7 +556,8 @@ private struct Work {
         // The way that stays in the clip.
         let whole = Double(last) * dt, net = MotionTransfer.flat(hipway[first + last] - hipway[first])
         var drift = V.zero
-        switch settings.travel {
+        // A fixed foot is a world constraint. Reapplying travel here would slide it.
+        switch lock == .automatic ? settings.travel : .overGround {
         case .keep: drift = belt
         case .overGround: break
         case .onTheSpot: drift = whole > 0 && simd_length(net) > leg * 0.3 ? net * (-1 / whole) : belt
@@ -800,6 +818,43 @@ private struct Work {
     }
 
     // MARK: Feet
+
+    /// Stabilize a fixed stance before solving the legs. Average only the
+    /// camera drift shared by the selected ankles. Hip sway relative to the
+    /// support foot and movement of the unselected leg remain in the take.
+    private func anchor(_ lock: MotionTransferSettings.FootLock, moments: inout [Moment],
+                        path: inout [V], contacts: inout [[Bool]], fps: Int) throws {
+        let sides = (0..<2).filter { lock.holds($0) }
+        var drift = [V](repeating: .zero, count: path.count)
+        for side in sides {
+            let legParts = side == 0 ? BodyPart.leftLeg : BodyPart.rightLeg
+            guard let foot = b.part[legParts[2]], let thigh = b.part[legParts[0]], driver[thigh] != nil else {
+                throw PolyCoreError.invalidOperation("Match the thigh and foot before locking this leg.")
+            }
+            let toe = b.part[side == 0 ? .leftToes : .rightToes]
+            let level = b.levels[side]
+            // Average directions, rather than angles that may cross ±180°.
+            var heading = V.zero
+            for m in moments {
+                heading += MotionTransfer.flat(((m.turns[foot] ?? .identity) * level).rotate(b.forward))
+            }
+            let yaw = MotionTransfer.arc(b.forward, heading.normalized() ?? b.forward)
+            let footTurn = yaw * level.inverse, toeTurn = yaw * b.toeLevels[side].inverse
+            let reference = moments[0].ankles[side]
+            for f in moments.indices {
+                drift[f] += MotionTransfer.flat(moments[f].ankles[side] - reference)
+                moments[f].turns[foot] = footTurn
+                if let toe { moments[f].turns[toe] = toeTurn }
+                contacts[side][f] = true
+            }
+        }
+        // Symmetric smoothing avoids delaying the hips behind the planted shoe.
+        let window = max(1, fps / 12)
+        for f in path.indices {
+            let range = max(0, f - window)...min(path.count - 1, f + window)
+            path[f] -= drift[range].reduce(V.zero, +) / Double(range.count * sides.count)
+        }
+    }
 
     /// Where an ankle of the target goes: as the source's leg points, and at one spot of the floor while the foot stands.
     private func steps(_ side: Int, _ all: [Moment], _ hipway: [V], _ stands: [Bool], _ dt: Double) -> [V] {
