@@ -288,6 +288,9 @@ Scripts/Performance/storybook.sh .build/DerivedData/Build/Products/Release .buil
 ```
 
 Each row times a fresh fitted character with the blouse, train and braids,
-then the shoulder carry with hair motion, then the fitted grip and mallet.
+then the shoulder carry with hair motion, the fitted grip and mallet, and
+the expression. The fit includes the Defiant face and its expression controls.
+The final column of stage timings measures applying Smirk at 48% to the
+cached pose, as in the picture sheet.
 The total excludes landmark detection, image rendering and mesh validation.
 Object and triangle counts help identify changes in the work being timed.
