@@ -35,6 +35,7 @@ struct ReadyAsset: Sendable {
     let bounds: BoundingBox3d
     /// The source is the open project with changes that may not be on disk.
     var isUnsaved = false
+    var skyOnly = false
 
     /// Reads and measures an item. `home` is the project whose window shows the Library.
     @MainActor
@@ -61,11 +62,15 @@ struct ReadyAsset: Sendable {
         case .asset(let entry), .downloaded(let entry):
             let use: AssetMethod
             if case .downloaded = item.origin, method == .link { use = .reuse } else { use = method }
+            let skyOnly: Bool
+            if case .downloaded = item.origin { skyOnly = entry.target.kind == .world } else { skyOnly = false }
             let isHome = entry.projectID == home.documentID
             return Task.detached(priority: .userInitiated) {
                 if isHome { return try measured(entry.target, home, url: entry.url, method: use, isUnsaved: true) }
                 guard let url = entry.url else { throw LibraryError("Save the project with “\(entry.name)” first.") }
-                return try measured(entry.target, LibraryArchive.read(url), url: url, method: use)
+                var ready = try measured(entry.target, LibraryArchive.read(url), url: url, method: use)
+                ready.skyOnly = skyOnly
+                return ready
             }
         }
     }
@@ -88,7 +93,7 @@ struct ReadyAsset: Sendable {
             slot = .init(objectID: place.objectID, index: place.index, depth: ColorDepthFit.depth(of: place.objectID, slot: place.index, in: document))
         }
         return try AssetImport(target, from: source, path: url.map { LibraryArchive.reference(to: $0, from: file) } ?? source.name,
-                               method: method, into: document, placement: placement, slot: slot)
+                               method: method, into: document, placement: placement, slot: slot, skyOnly: skyOnly)
     }
 }
 

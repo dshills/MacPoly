@@ -3,6 +3,10 @@ import PolyCore
 import PolyExchange
 import PolyStorage
 
+public enum OnlineAssetKind: String, Sendable, CaseIterable, Codable {
+    case model, material, environment, character, animation, pack
+}
+
 /// IDs are scoped to a provider. Revision identifies immutable source content.
 public struct OnlineAsset: Identifiable, Hashable, Sendable {
     public let id, name, category: String
@@ -14,9 +18,27 @@ public struct OnlineAsset: Identifiable, Hashable, Sendable {
     public let author, license: String
     public let licenseURL: URL
     public let revision: String
+    public let kind: OnlineAssetKind
+    /// Texture sizes in K. An empty list denotes a single fixed download.
+    public let resolutions: [Int]
+    public let resolutionBytes: [Int: Int64]
+    public let tileSize: [Double]
+    public let tags: [String]
+    public let pack: String?
+    /// Entries extracted from one download can share a transfer key.
+    public let transferKey: String?
+
+    public var defaultResolution: Int? { resolutions.contains(2) ? 2 : resolutions.min() }
+
+    public func byteCount(at resolution: Int?) -> Int64 {
+        guard let k = resolution ?? defaultResolution else { return bytes }
+        return resolutionBytes[k] ?? (k == defaultResolution ? bytes : 0)
+    }
 
     public init(id: String, name: String, category: String, dimensions: [Double], bytes: Int64,
-                thumbnail: URL?, source: URL, author: String, license: String, licenseURL: URL, revision: String) {
+                thumbnail: URL?, source: URL, author: String, license: String, licenseURL: URL, revision: String,
+                kind: OnlineAssetKind = .model, resolutions: [Int] = [], tileSize: [Double] = [], tags: [String] = [],
+                resolutionBytes: [Int: Int64] = [:], pack: String? = nil, transferKey: String? = nil) {
         self.id = id
         self.name = name
         self.category = category
@@ -28,6 +50,13 @@ public struct OnlineAsset: Identifiable, Hashable, Sendable {
         self.license = license
         self.licenseURL = licenseURL
         self.revision = revision
+        self.kind = kind
+        self.resolutions = resolutions
+        self.tileSize = tileSize
+        self.tags = tags
+        self.resolutionBytes = resolutionBytes
+        self.pack = pack
+        self.transferKey = transferKey
     }
 
     public var credit: String {
@@ -35,26 +64,45 @@ public struct OnlineAsset: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Providers own their catalog and transfer policy. They return a local scene in any
-/// supported exchange format. Only that download's directory is authorized for sidecars.
+/// Providers own their catalog and transfer policy. They return a local scene, a material
+/// map manifest or a Radiance environment. Only that download's directory is authorized for sidecars.
 public protocol OnlineAssetProvider: Sendable {
     var id: String { get }
     var name: String { get }
     var catalog: [OnlineAsset] { get }
+    func previewData(_ asset: OnlineAsset) -> Data?
     func download(_ asset: OnlineAsset, to folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL
+    func download(_ asset: OnlineAsset, resolution: Int?, to folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL
+    func downloadSize(_ asset: OnlineAsset, resolution: Int?) async throws -> Int64
+}
+
+public extension OnlineAssetProvider {
+    func previewData(_ asset: OnlineAsset) -> Data? { nil }
+
+    func download(_ asset: OnlineAsset, resolution: Int?, to folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
+        guard resolution == nil else { throw LibraryError("This provider has a single download size.") }
+        return try await download(asset, to: folder, progress: progress)
+    }
+
+    func downloadSize(_ asset: OnlineAsset, resolution: Int?) async throws -> Int64 {
+        asset.byteCount(at: resolution)
+    }
 }
 
 public enum OnlineAssets {
-    public static let providers: [any OnlineAssetProvider] = [SimReadyProvider()]
+    public static let providers: [any OnlineAssetProvider] = [SimReadyProvider(), PolyHavenProvider(), AmbientCGProvider(), KenneyProvider(), QuaterniusProvider()]
 
     public static func search(_ provider: any OnlineAssetProvider, query: String,
-                              category: String? = nil, maxSize: Double? = nil) -> [OnlineAsset] {
+                              category: String? = nil, maxSize: Double? = nil, kind: OnlineAssetKind? = nil) -> [OnlineAsset] {
         provider.catalog.filter { asset in
+            if let kind, asset.kind != kind { return false }
             if let category, asset.category != category { return false }
             if let maxSize {
                 guard asset.dimensions.count == 3, asset.dimensions.allSatisfy({ $0 > 0 && $0 <= maxSize }) else { return false }
             }
-            return "\(asset.name) \(asset.category) \(asset.id) \(asset.author)".hasWords(of: query)
+            guard !query.isEmpty else { return true }
+            let words = [asset.name, asset.category, asset.id, asset.author, asset.kind.rawValue, asset.pack ?? "", provider.name] + asset.tags
+            return words.joined(separator: " ").hasWords(of: query)
         }
     }
 }
@@ -75,8 +123,11 @@ public actor OnlineAssetStore {
         self.root = root
     }
 
-    private func directory(_ asset: OnlineAsset, from provider: any OnlineAssetProvider) -> URL {
-        let key = [provider.id, asset.id, asset.revision].map { "\($0.utf8.count):\($0)" }.joined()
+    private func directory(_ asset: OnlineAsset, from provider: any OnlineAssetProvider, resolution: Int?) -> URL {
+        var parts = [provider.id, asset.id, asset.revision]
+        if asset.kind == .material { parts.append("tile-v1") }
+        if let k = resolution ?? asset.defaultResolution { parts.append("\(k)k") }
+        let key = parts.map { "\($0.utf8.count):\($0)" }.joined()
         return root.appendingPathComponent(ImageResource.computeSHA256Hex(Data(key.utf8)), isDirectory: true)
     }
 
@@ -90,28 +141,33 @@ public actor OnlineAssetStore {
         return PreparedOnlineAsset(entry: entry, warnings: warnings)
     }
 
-    public func cached(_ asset: OnlineAsset, from provider: any OnlineAssetProvider) -> AssetEntry? {
-        cachedResult(asset, from: provider)?.entry
+    public func cached(_ asset: OnlineAsset, from provider: any OnlineAssetProvider, resolution: Int? = nil) -> AssetEntry? {
+        cachedResult(asset, from: provider, resolution: resolution)?.entry
     }
 
-    public func cachedResult(_ asset: OnlineAsset, from provider: any OnlineAssetProvider) -> PreparedOnlineAsset? {
-        try? existing(directory(asset, from: provider))
+    public func cachedResult(_ asset: OnlineAsset, from provider: any OnlineAssetProvider, resolution: Int? = nil) -> PreparedOnlineAsset? {
+        try? existing(directory(asset, from: provider, resolution: resolution))
     }
 
-    public func cachedEntries(from provider: any OnlineAssetProvider) -> [String: AssetEntry] {
+    public func cachedEntries(from provider: any OnlineAssetProvider, resolution: Int? = nil) -> [String: AssetEntry] {
         var results = [String: AssetEntry]()
         let available = Set((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [])
-        for asset in provider.catalog where available.contains(directory(asset, from: provider).lastPathComponent) {
-            results[asset.id] = cached(asset, from: provider)
+        guard !available.isEmpty else { return results }
+        for asset in provider.catalog where available.contains(directory(asset, from: provider, resolution: resolution).lastPathComponent) {
+            results[asset.id] = cached(asset, from: provider, resolution: resolution)
         }
         return results
     }
 
     public func prepare(_ asset: OnlineAsset, from provider: any OnlineAssetProvider,
-                        progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> PreparedOnlineAsset {
+                        resolution: Int? = nil, progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> PreparedOnlineAsset {
         try Task.checkCancellation()
         guard provider.catalog.contains(asset) else { throw LibraryError("Choose an asset from this provider’s catalog.") }
-        let destination = directory(asset, from: provider)
+        let resolution = resolution ?? asset.defaultResolution
+        if let resolution, !asset.resolutions.contains(resolution) {
+            throw LibraryError("Choose an available resolution for this asset.")
+        }
+        let destination = directory(asset, from: provider, resolution: resolution)
         guard preparing.insert(destination).inserted else { throw LibraryError("This asset is already downloading.") }
         defer { preparing.remove(destination) }
         let manager = FileManager.default
@@ -125,32 +181,45 @@ public actor OnlineAssetStore {
         let output = work.appendingPathComponent("Prepared", isDirectory: true)
         try manager.createDirectory(at: files, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         defer { try? manager.removeItem(at: work) }
-        let url = try await provider.download(asset, to: files) { progress(max(0, min(1, $0)) * 0.8) }
+        let url = try await provider.download(asset, resolution: resolution, to: files) { progress(max(0, min(1, $0)) * 0.8) }
         try Task.checkCancellation()
-        guard url.isFileURL, url.resolvingSymlinksInPath().path.hasPrefix(files.resolvingSymlinksInPath().path + "/"),
-              let format = ExchangeFormat(rawValue: url.pathExtension.lowercased()) else {
-            throw LibraryError("The provider did not return a supported local scene.")
+        guard url.isFileURL, url.resolvingSymlinksInPath().path.hasPrefix(files.resolvingSymlinksInPath().path + "/") else {
+            throw LibraryError("The provider returned a file outside the download folder.")
         }
-        let imported = try ExchangeRegistry.read(format, from: url, authorizedRoot: files)
-        var scene = imported.snapshot.rememberingImport(of: url)
-        guard scene.objectOrder.contains(where: { id in
-            guard scene.effectiveRenderVisible(objectID: id), let mesh = scene.objects[id]?.kind.meshData?.meshID else { return false }
-            return (scene.meshes[mesh]?.faceCount ?? 0) > 0
-        }) else { throw LibraryError("This asset contains no visible mesh that MacPoly can use.") }
-        for id in scene.objectOrder { scene.objects[id]?.importSource?.credit = asset.credit }
-        try Self.addDetailLevels(to: &scene)
-        let target = try Self.markModel(in: &scene, name: asset.name)
-        let choices = imported.variants.compactMap { variant in
-            variant.selected.map { "\(variant.id)=\($0)" }
+        var scene: DocumentSnapshot
+        let target: AssetTarget
+        var warnings = [String]()
+        var summary = asset.credit
+        switch asset.kind {
+        case .material:
+            (scene, target) = try OnlineSurfaces.material(at: url, in: files, name: asset.name)
+        case .environment:
+            (scene, target) = try OnlineSurfaces.environment(at: url, in: files, name: asset.name)
+        case .model, .character, .animation, .pack:
+            guard let format = ExchangeFormat(rawValue: url.pathExtension.lowercased()) else {
+                throw LibraryError("The provider did not return a supported local scene.")
+            }
+            let imported = try ExchangeRegistry.read(format, from: url, authorizedRoot: files)
+            scene = imported.snapshot.rememberingImport(of: url)
+            guard scene.objectOrder.contains(where: { id in
+                guard scene.effectiveRenderVisible(objectID: id), let mesh = scene.objects[id]?.kind.meshData?.meshID else { return false }
+                return (scene.meshes[mesh]?.faceCount ?? 0) > 0
+            }) else { throw LibraryError("This asset contains no visible mesh that MacPoly can use.") }
+            for id in scene.objectOrder { scene.objects[id]?.importSource?.credit = asset.credit }
+            try Self.addDetailLevels(to: &scene)
+            target = try Self.markModel(in: &scene, name: asset.name)
+            let choices = imported.variants.compactMap { variant in
+                variant.selected.map { "\(variant.id)=\($0)" }
+            }
+            if !choices.isEmpty { summary += " USD variants " + choices.joined(separator: ", ") }
+            warnings = imported.report.warnings.map(\.message)
         }
-        let summary = choices.isEmpty ? asset.credit : asset.credit + " USD variants " + choices.joined(separator: ", ")
         scene.assets = [AssetMark(target: target, catalog: "\(provider.name)/\(asset.category)",
-                                  tags: [provider.name, asset.id], author: asset.author, summary: summary).tidied()]
+                                  tags: [provider.name, asset.id, asset.kind.rawValue], author: asset.author, summary: summary).tidied()]
         progress(0.9)
         try Task.checkCancellation()
         try manager.createDirectory(at: output, withIntermediateDirectories: false)
         try PackageWriter().publishImport(scene, to: output.appendingPathComponent("Model.macpoly"))
-        let warnings = imported.report.warnings.map(\.message)
         try JSONEncoder().encode(warnings).write(to: output.appendingPathComponent("warnings.json"))
         try Task.checkCancellation()
         do {

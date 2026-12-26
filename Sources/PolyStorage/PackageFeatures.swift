@@ -72,6 +72,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case blenderWave = "blender-wave.v1"
     case materialNodes = "material-nodes.v1"
     case realSize = "real-size.v1"
+    case rectangularTiles = "rectangular-tiles.v1"
     case tintDepth = "tint-depth.v1"
     case softEdges = "soft-edges.v1"
     case animeLook = "anime-look.v1"
@@ -132,7 +133,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .animals, .largePictures, .eightWeights, .gameSets: return "1.17.0"
+        case .animals, .largePictures, .eightWeights, .gameSets, .rectangularTiles: return "1.17.0"
         case .grading, .compositeFilter, .gaussianBlur, .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .sunShafts, .fullSkyLight, .weather, .viewLight, .bounceLimit, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .bootShapes, .shirtShapes, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .softEdges, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
@@ -198,6 +199,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .softEdges: return "Let hard edges catch light as if they were rounded."
         case .animeLook: return "Draw materials with clean tones and ink lines."
         case .variedCopies: return "Give copies that share a material slightly different looks."
+        case .rectangularTiles: return "Keep rectangular material pictures at their original proportions."
         case .realSize: return "Lay material pictures over objects at their true size in meters."
         case .keySets: return "Keep the key sets that were made in the project."
         case .colorLinks: return "Keep which materials are a shade of another one, such as brows of the hair."
@@ -531,6 +533,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }) { features.append(.blenderVoronoi) }
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.needsMaterialNodes == true }) { features.append(.materialNodes) }
         if snapshot.materials.values.contains(where: { $0.realSize != nil }) { features.append(.realSize) }
+        if snapshot.materials.values.contains(where: { $0.realSize?.heightToWidth != nil }) { features.append(.rectangularTiles) }
         if snapshot.materials.values.contains(where: { $0.tintDepth != 0 }) { features.append(.tintDepth) }
         if snapshot.materials.values.contains(where: { $0.softEdges != 0 }) { features.append(.softEdges) }
         if snapshot.materials.values.contains(where: { $0.anime != nil }) { features.append(.animeLook) }

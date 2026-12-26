@@ -325,6 +325,23 @@ Use `asset_library` with `onlineSearch` to discover registered providers and mod
 {"action":"onlineSearch","provider":"simready","search":"crate","category":"Storage","maxSize":0.7,"limit":10}
 ```
 
+The default provider is `simready`. Select `polyhaven` for models, materials or environments, or `ambientcg` for surface materials. The `tileSizeMeters` array gives the physical width and height for measured materials. Use the returned provider IDs for other catalogs. Filter by `assetType` or `resolutionK`. The recommended resolution is usually 2K. A null byte count means the transfer list is fetched on demand. Unknown sizes reserve 256 MiB of the batch budget. A cached size is independent of other resolutions.
+
+Select `kenney` or `quaternius` and use a name from `packs` to filter by kit. Use an animation with a target `skeleton` name or ID to retarget just the motion. Omit the target to add its mannequin and clip together.
+
+```json
+{"action":"onlineSearch","provider":"quaternius","assetType":"animation","pack":"Universal Animation Library 1"}
+{"action":"onlineUse","provider":"quaternius","asset":"ual1/Walk_Loop","skeleton":"My Armature","download":true}
+```
+
+Apply one material to an unlocked mesh (optional zero-based `slot`) or set an HDR environment with a single `onlineUse`. For example, the following calls explicitly allow downloads.
+
+```json
+{"action":"onlineSearch","provider":"polyhaven","assetType":"material","search":"concrete","resolutionK":1}
+{"action":"onlineUse","provider":"polyhaven","asset":"concrete_floor_01","object":"Cube","resolutionK":1,"download":true}
+{"action":"onlineUse","provider":"polyhaven","asset":"sunset_jhbcentral","resolutionK":2,"download":true}
+```
+
 Use the returned `nextOffset` as `offset` for more results. Add `"downloadedOnly":true` to restrict results to this Mac.
 
 Use `onlineUse` with a returned asset ID to add a model at a world point in metres. Its base rests on the point and its up axis follows the optional surface normal. Omit `download` to use the cache only. Set it to true to fetch missing models after reviewing size and license. For example, these placements make one undoable edit.

@@ -3849,10 +3849,12 @@ type AssetLibraryPlacements struct {
 
 // AssetLibraryTool holds the settings of Tools.AssetLibrary.
 type AssetLibraryTool struct {
-	// list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded models. One of: list, use, mark, unmark, onlineSearch, onlineUse.
+	// list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets. One of: list, use, mark, unmark, onlineSearch, onlineUse.
 	Action string `json:"action"`
 	// use: name or ID from list. onlineUse: exact asset ID from onlineSearch.
 	Asset *string `json:"asset,omitempty"`
+	// onlineSearch: filter by the asset type reported by the catalog. One of: model, material, environment, character, animation, pack.
+	AssetType *string `json:"assetType,omitempty"`
 	// mark: who made it.
 	Author *string `json:"author,omitempty"`
 	// list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs.
@@ -3861,7 +3863,7 @@ type AssetLibraryTool struct {
 	Category *string `json:"category,omitempty"`
 	// mark and unmark: name or ID of a collection.
 	Collection *string `json:"collection,omitempty"`
-	// onlineUse: allow downloading missing models after checking size and license. Default false.
+	// onlineUse: allow downloading missing assets after checking size and license. Default false.
 	Download *bool `json:"download,omitempty"`
 	// onlineSearch: list only models already on this Mac.
 	DownloadedOnly *bool `json:"downloadedOnly,omitempty"`
@@ -3881,10 +3883,12 @@ type AssetLibraryTool struct {
 	Nodes *string `json:"nodes,omitempty"`
 	// use or onlineUse: direction the surface there faces. Default is up.
 	Normal *Vector `json:"normal,omitempty"`
-	// use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.
+	// use or onlineUse: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.
 	Object *string `json:"object,omitempty"`
 	// onlineSearch: skip this many matches, default 0.
 	Offset *int `json:"offset,omitempty"`
+	// onlineSearch: exact game pack name from the packs list.
+	Pack *string `json:"pack,omitempty"`
 	// mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
 	Picture *bool `json:"picture,omitempty"`
 	// onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets.
@@ -3895,11 +3899,13 @@ type AssetLibraryTool struct {
 	Position *Vector `json:"position,omitempty"`
 	// Provider ID. Defaults to the first provider. onlineSearch lists all providers.
 	Provider *string `json:"provider,omitempty"`
+	// Online texture resolution in K. Omit to use the recommended size. Only applies to assets with resolution choices.
+	ResolutionK *int `json:"resolutionK,omitempty"`
 	// list or onlineSearch: match all words.
 	Search *string `json:"search,omitempty"`
-	// use: armature that gets a pose, by name or ID. Otherwise the one that moves object.
+	// onlineUse: retarget an animation to this armature. use: armature that gets a pose, by name or ID. Otherwise the one that moves object.
 	Skeleton *string `json:"skeleton,omitempty"`
-	// use: material slot of the object, from 0. Default 0.
+	// use or onlineUse: material slot of the object, from 0. Default 0.
 	Slot *int `json:"slot,omitempty"`
 	// mark: a short description.
 	Summary *string `json:"summary,omitempty"`
@@ -3909,7 +3915,7 @@ type AssetLibraryTool struct {
 	World *bool `json:"world,omitempty"`
 }
 
-// AssetLibrary: Find real materials (oak, brick, marble, rust, leather, snow, car paint) and project assets, or search and place SimReady models with onlineSearch and onlineUse. One undo step per edit.
+// AssetLibrary: Find materials and project assets. Use onlineSearch and onlineUse for models, materials and HDR environments from providers such as SimReady and Poly Haven. Each edit is undoable.
 func (t Tools) AssetLibrary(settings AssetLibraryTool) (*ToolReply, error) {
 	return t.scene.Tool("asset_library", settings)
 }

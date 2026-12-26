@@ -203,6 +203,7 @@ private struct RayPrototype: Sendable {
 
 private struct RayInstance: Sendable {
     let inverse: simd_float3x3
+    let scale: Point
     let translation: Point
     let mesh: Int
     let slots: [MaterialID?]
@@ -217,6 +218,7 @@ struct CPURayScene: Sendable {
     private let prototypes: [RayPrototype]
     private let instances: [RayInstance]
     private let hierarchy: RayHierarchy
+    private let repeating: [MaterialID: RealSize]
     private let lease: ResourceLease
     var prototypeCount: Int { prototypes.count }
     var instanceCount: Int { instances.count }
@@ -224,6 +226,12 @@ struct CPURayScene: Sendable {
     /// - Parameter layers: UV maps to keep for `uv(of:layer:)`.
     init(packet: RenderPacket, layers: Set<UInt32> = [], isCancelled: @Sendable () -> Bool = { false }) throws {
         guard !isCancelled() else { throw CancellationError() }
+        repeating = packet.materials.compactMapValues { material in
+            guard let size = material.realSize, size.spread == .repeat, material.alphaMode == .opaque,
+                  material.baseColorTexture?.udimTiles == nil, material.metallicRoughnessTexture?.udimTiles == nil,
+                  material.normalTexture?.udimTiles == nil else { return nil }
+            return size
+        }
         let hosts = packet.instances.map { ($0, Optional<[RenderPlacement]>.none) }
             + packet.instanceBatches.map { ($0.prototype, Optional($0.placements)) }
         var hashes = Set<String>()
@@ -260,7 +268,8 @@ struct CPURayScene: Sendable {
                 guard basis.determinant.isFinite, basis.determinant != 0, finitePoint(translation) else {
                     throw PolyCoreError.invalidOperation("Singular CPU render placement for '\(host.name)'.")
                 }
-                instances.append(RayInstance(inverse: basis.inverse, translation: translation, mesh: meshIndex,
+                let scale = Point(simd_length(basis.columns.0), simd_length(basis.columns.1), simd_length(basis.columns.2))
+                instances.append(RayInstance(inverse: basis.inverse, scale: scale, translation: translation, mesh: meshIndex,
                     slots: host.materialSlots, pickID: placement?.pickID ?? host.pickID, tint: placement?.color ?? .one,
                     copy: CopyLooks.number(host.objectID, piece: placement?.stableID)))
                 boxes.append(bounds.transformed(basis, translation))
@@ -280,6 +289,30 @@ struct CPURayScene: Sendable {
         guard let layer, layer != mesh.ordinaryLayer else { return hit.uv }
         guard let values = mesh.layers[layer] else { return nil }
         return values[Int(hit.corners.x)] * hit.weights.x + values[Int(hit.corners.y)] * hit.weights.y + values[Int(hit.corners.z)] * hit.weights.z
+    }
+
+    /// The processor uses the dominant side of the same projection used by
+    /// realSurface in Metal. Distances here include the instance's scale.
+    private func repeatUV(_ size: RealSize, uv: SIMD2<Float>, position: Point, normal: Point,
+                          instance: RayInstance) -> SIMD2<Float> {
+        var q: SIMD2<Float>
+        if let width = size.unwrapped {
+            q = uv * Float(width)
+        } else {
+            let n = simd_abs(normal / instance.scale)
+            let side = n.x > max(n.y, n.z) ? 0 : n.y > n.z ? 1 : 2
+            let a = side == 0 ? 2 : 0, b = side == 1 ? 2 : 1
+            let p = position * instance.scale
+            q = SIMD2(p[a], side == 1 ? p[b] : -p[b])
+            if size.followsLength, let bounds = prototypes[instance.mesh].hierarchy.bounds {
+                let extent = (bounds.hi - bounds.lo) * instance.scale
+                if extent[a] > extent[b] * 1.05 { q = SIMD2(q.y, -q.x) }
+            }
+            q += Float(side) * SIMD2<Float>(3.17, 7.31)
+        }
+        let turn = Float(size.turn * .pi / 180)
+        let rotated = SIMD2(q.x * cos(turn) + q.y * sin(turn), q.y * cos(turn) - q.x * sin(turn))
+        return rotated / SIMD2(Float(size.meters), Float(size.meters * (size.heightToWidth ?? 1)))
     }
 
     func intersect(origin: SIMD3<Float>, direction: SIMD3<Float>, near: Float, far: Float) -> CPURayHit? {
@@ -316,8 +349,12 @@ struct CPURayScene: Sendable {
                 let n = w * point(a.normal) + u * point(b.normal) + v * point(c.normal)
                 let face = simd_length_squared(n) > 1e-14 ? n : simd_cross(ab, ac)
                 let normal = simd_normalize(instance.inverse.transpose * face)
-                let uv = w * SIMD2(a.uv.x, a.uv.y) + u * SIMD2(b.uv.x, b.uv.y) + v * SIMD2(c.uv.x, c.uv.y)
+                var uv = w * SIMD2(a.uv.x, a.uv.y) + u * SIMD2(b.uv.x, b.uv.y) + v * SIMD2(c.uv.x, c.uv.y)
                 let slot = Int(mesh.slots[triangle])
+                let material = slot < instance.slots.count ? instance.slots[slot] : nil
+                if !repeating.isEmpty, let material, let size = repeating[material] {
+                    uv = repeatUV(size, uv: uv, position: p + ab * u + ac * v, normal: face, instance: instance)
+                }
                 best = d
                 var tint = instance.tint
                 if let colors = mesh.colors {
@@ -325,7 +362,7 @@ struct CPURayScene: Sendable {
                 }
                 let geometric = simd_normalize(instance.inverse.transpose * simd_cross(ab, ac))
                 result = CPURayHit(distance: d, normal: normal, geometric: geometric, uv: uv,
-                    materialID: slot < instance.slots.count ? instance.slots[slot] : nil,
+                    materialID: material,
                     pickID: instance.pickID, tint: tint, mesh: instance.mesh,
                     corners: SIMD3(indices[offset], indices[offset + 1], indices[offset + 2]), weights: Point(w, u, v), copy: instance.copy)
             }

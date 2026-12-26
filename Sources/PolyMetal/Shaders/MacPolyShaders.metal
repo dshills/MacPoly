@@ -440,7 +440,7 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
 // sides, instead of along its UV map. The record sits in the tile table and
 // closure.w holds its index plus one, so ordinary materials never come here.
 struct RealSize {
-    float meters;
+    float meters, height;
     uint way, count, along, flags;   // way: 0 tile, 1 blend, 2 lanes, 3 courses
     float3 extent;
     float unwrapped, turn;
@@ -454,7 +454,7 @@ struct RealSurface {
     float3 across;   // across brushed lines and threads, where shine spreads widest
 };
 
-constant uint kRealGrain = 1u, kRealUnwrapped = 2u, kRealCovered = 4u;
+constant uint kRealGrain = 1u, kRealUnwrapped = 2u, kRealCovered = 4u, kRealPackedAO = 8u;
 
 inline RealSize realSize(float4 closure, device const uint2* tiles) {
     device const uint2* r = tiles + (uint(closure.w) - 1u);
@@ -467,6 +467,7 @@ inline RealSize realSize(float4 closure, device const uint2* tiles) {
     s.extent = float3(as_type<float>(r[1].x), as_type<float>(r[1].y), as_type<float>(r[2].x));
     s.unwrapped = as_type<float>(r[2].y);
     s.turn = as_type<float>(r[3].x);
+    s.height = as_type<float>(r[3].y);
     return s;
 }
 
@@ -518,7 +519,7 @@ inline int realPlaces(RealSize s, float2 p, thread float2* places, thread float*
         float along = p.y + float(realHash(int2(int(lane), 71)).y) / 4294967295.0f;
         float board = floor(along);
         uint3 h = realHash(int2(int(lane), int(board) + 4099));
-        joint = min(along - board, board + 1.0f - along) * s.meters;
+        joint = min(along - board, board + 1.0f - along) * s.height;
         places[0] = float2((p.x * float(s.count) - lane + float(h.x % s.count)) / float(s.count),
                            along + float(h.y) / 4294967295.0f);
     } else if (s.way == 3u) {
@@ -594,14 +595,15 @@ inline RealSurface realSurface(RealSize s, SurfaceMapUniforms maps,
         float2 places[3];
         float weights[3];
         float joint;
-        int number = realPlaces(s, q / s.meters, places, weights, joint);
+        float2 tileSize = float2(s.meters, s.height);
+        int number = realPlaces(s, q / tileSize, places, weights, joint);
         if (pick >= 0.0f && number > 1) {
             int chosen = pick < weights[0] ? 0 : pick < weights[0] + weights[1] ? 1 : 2;
             places[0] = places[chosen];
             weights[0] = 1.0f;
             number = 1;
         }
-        float2 gx = dx / s.meters, gy = dy / s.meters;
+        float2 gx = dx / tileSize, gy = dy / tileSize;
         float2 lean = float2(0.0f);
         for (int i = 0; i < number; ++i) {
             float w = weights[i] * share;
@@ -4675,7 +4677,8 @@ fragment float4 pbr_fragment_instanced(
     // Only a shade picture shades. The red of a gloss picture means nothing by itself, and final pictures leave it out too.
     float occlusionRaw = 1.0f;
     if ((mat.flags & kMatFlagOcclusionTex) != 0u) {
-        occlusionRaw = sampleSurfaceMap(occlusionTex, occlusionSampler, in.occlusionUV, maps.occlusion, tiles).r;
+        occlusionRaw = sized && (realSize(maps.closure, tiles).flags & kRealPackedAO) != 0u
+            ? real.packed.r : sampleSurfaceMap(occlusionTex, occlusionSampler, in.occlusionUV, maps.occlusion, tiles).r;
     }
     float metallic = saturate(mat.pbrParams.x * mrSample.b);
     float roughness = saturate(mat.pbrParams.y * mrSample.g);

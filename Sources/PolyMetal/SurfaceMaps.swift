@@ -319,7 +319,8 @@ final class SurfaceMaps: @unchecked Sendable {
                 } else {
                     sized = true
                     layout.closure.w = Float(tiles.count + 1)
-                    tiles += size.record(extent: mesh.localBounds.max - mesh.localBounds.min)
+                    let packedAO = mat.occlusionTexture != nil && mat.occlusionTexture == mat.metallicRoughnessTexture
+                    tiles += size.record(extent: mesh.localBounds.max - mesh.localBounds.min, packedOcclusion: packedAO)
                 }
             }
             layouts[key] = layout

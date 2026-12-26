@@ -703,6 +703,7 @@ public enum PackageCodec {
                 "count": .int64(Int64(size.count)), "along": .int64(Int64(size.along)),
                 "followsLength": .bool(size.followsLength), "turn": .double(size.turn),
             ]
+            if let ratio = size.heightToWidth { fields["heightToWidth"] = .double(ratio) }
             if let unwrapped = size.unwrapped { fields["unwrapped"] = .double(unwrapped) }
             if size.covered { fields["covered"] = .bool(true) }
             obj["realSize"] = .object(fields)
@@ -1098,10 +1099,12 @@ public enum PackageCodec {
                   let follows = fields["followsLength"]?.boolValue, let turn = fields["turn"]?.doubleValue,
                   fields["unwrapped"] == nil || fields["unwrapped"]?.doubleValue != nil,
                   fields["covered"] == nil || fields["covered"]?.boolValue != nil,
-                  fields.count == 6 + (fields["unwrapped"] == nil ? 0 : 1) + (fields["covered"] == nil ? 0 : 1) else {
+                  fields["heightToWidth"] == nil || fields["heightToWidth"]?.doubleValue != nil,
+                  fields.count == 6 + ["unwrapped", "covered", "heightToWidth"].filter({ fields[$0] != nil }).count else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'realSize'.")
             }
-            material.realSize = RealSize(meters: meters, spread: spread, count: Int(count), along: Int(along),
+            material.realSize = RealSize(meters: meters, heightToWidth: fields["heightToWidth"]?.doubleValue,
+                                         spread: spread, count: Int(count), along: Int(along),
                                          followsLength: follows, turn: turn, unwrapped: fields["unwrapped"]?.doubleValue,
                                          covered: fields["covered"]?.boolValue ?? false)
         }

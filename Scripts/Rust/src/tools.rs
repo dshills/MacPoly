@@ -4509,10 +4509,12 @@ impl Fields for MotionCacheTool<'_> {
 /// The settings of `Tools::asset_library`.
 #[derive(Clone, Copy, Default)]
 pub struct AssetLibraryTool<'a> {
-    /// list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded models. One of: list, use, mark, unmark, onlineSearch, onlineUse.
+    /// list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets. One of: list, use, mark, unmark, onlineSearch, onlineUse.
     pub action: &'a str,
     /// use: name or ID from list. onlineUse: exact asset ID from onlineSearch.
     pub asset: Option<&'a str>,
+    /// onlineSearch: filter by the asset type reported by the catalog. One of: model, material, environment, character, animation, pack.
+    pub asset_type: Option<&'a str>,
     /// mark: who made it.
     pub author: Option<&'a str>,
     /// list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs.
@@ -4521,7 +4523,7 @@ pub struct AssetLibraryTool<'a> {
     pub category: Option<&'a str>,
     /// mark and unmark: name or ID of a collection.
     pub collection: Option<&'a str>,
-    /// onlineUse: allow downloading missing models after checking size and license. Default false.
+    /// onlineUse: allow downloading missing assets after checking size and license. Default false.
     pub download: Option<bool>,
     /// onlineSearch: list only models already on this Mac.
     pub downloaded_only: Option<bool>,
@@ -4541,10 +4543,12 @@ pub struct AssetLibraryTool<'a> {
     pub nodes: Option<&'a str>,
     /// use or onlineUse: direction the surface there faces. Default is up.
     pub normal: Option<Vector>,
-    /// use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.
+    /// use or onlineUse: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.
     pub object: Option<&'a str>,
     /// onlineSearch: skip this many matches, default 0.
     pub offset: Option<i64>,
+    /// onlineSearch: exact game pack name from the packs list.
+    pub pack: Option<&'a str>,
     /// mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
     pub picture: Option<bool>,
     /// onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets.
@@ -4555,11 +4559,13 @@ pub struct AssetLibraryTool<'a> {
     pub position: Option<Vector>,
     /// Provider ID. Defaults to the first provider. onlineSearch lists all providers.
     pub provider: Option<&'a str>,
+    /// Online texture resolution in K. Omit to use the recommended size. Only applies to assets with resolution choices.
+    pub resolution_k: Option<i64>,
     /// list or onlineSearch: match all words.
     pub search: Option<&'a str>,
-    /// use: armature that gets a pose, by name or ID. Otherwise the one that moves object.
+    /// onlineUse: retarget an animation to this armature. use: armature that gets a pose, by name or ID. Otherwise the one that moves object.
     pub skeleton: Option<&'a str>,
-    /// use: material slot of the object, from 0. Default 0.
+    /// use or onlineUse: material slot of the object, from 0. Default 0.
     pub slot: Option<i64>,
     /// mark: a short description.
     pub summary: Option<&'a str>,
@@ -4572,6 +4578,7 @@ impl Fields for AssetLibraryTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("action", &self.action);
         out.optional("asset", &self.asset);
+        out.optional("assetType", &self.asset_type);
         out.optional("author", &self.author);
         out.optional("catalog", &self.catalog);
         out.optional("category", &self.category);
@@ -4588,11 +4595,13 @@ impl Fields for AssetLibraryTool<'_> {
         out.optional("normal", &self.normal);
         out.optional("object", &self.object);
         out.optional("offset", &self.offset);
+        out.optional("pack", &self.pack);
         out.optional("picture", &self.picture);
         out.optional("placements", &self.placements);
         out.optional("pose", &self.pose);
         out.optional("position", &self.position);
         out.optional("provider", &self.provider);
+        out.optional("resolutionK", &self.resolution_k);
         out.optional("search", &self.search);
         out.optional("skeleton", &self.skeleton);
         out.optional("slot", &self.slot);
@@ -15179,7 +15188,7 @@ impl Tools<'_> {
         self.0.tool("motion_cache", &settings)
     }
 
-    /// Find real materials (oak, brick, marble, rust, leather, snow, car paint) and project assets, or search and place SimReady models with onlineSearch and onlineUse. One undo step per edit.
+    /// Find materials and project assets. Use onlineSearch and onlineUse for models, materials and HDR environments from providers such as SimReady and Poly Haven. Each edit is undoable.
     pub fn asset_library(&self, settings: AssetLibraryTool) -> Result<ToolReply> {
         self.0.tool("asset_library", &settings)
     }

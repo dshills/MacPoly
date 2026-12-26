@@ -51,9 +51,39 @@ An object brings its children, meshes, materials, pictures, rig, modifiers, node
 
 Marks are stored in the project as `asset-marks.v1`, which needs reader 1.17.0. Groups of nodes in the library are stored as `geometry-group-assets.v1`, so versions that do not know them refuse the project instead of losing them. Projects without assets and without linked single assets are written as before. The list of libraries is in `~/Library/Application Support/MacPoly/AssetLibraries.json`.
 
+## Online assets
+
+Open **Library > Online**. Search all providers together or choose one. Filter by type, category, longest side in metres or texture resolution. **Auto** prefers 2K where available. Choosing a specific resolution shows assets offered at that size. **Downloaded** reflects the chosen size. A different resolution gets a separate cache entry. Switching between sizes leaves earlier downloads intact.
+
+Click a picture to download. Click it again to use the downloaded asset or drag it into the scene. Models stand on the drop point. A material applies to the selection or to a mesh you drop it onto. **Set Environment** lights the scene with the downloaded panorama. Each action is undoable and the project stores its own copy. Opening the page can load previews, but searching the bundled catalog and using downloaded assets work offline.
+
+### Poly Haven
+
+[Poly Haven](https://polyhaven.com/) provides CC0 models, materials and photographic environments. This catalog snapshot lists 522 models, 878 materials and 1,087 environments. Browse up to 4K. The information button requests the exact transfer size from the [Poly Haven API](https://polyhaven.com/our-api). The download plan is checked against the catalog revision, with a 256 MiB limit. If a resolution is too large or unavailable, try a smaller one. If the source revision has changed, the catalog must be refreshed.
+
+Models use glTF with local dependencies. Materials use the available color, OpenGL normal and packed or individual surface maps. Environments retain Radiance HDR lighting data. MacPoly identifies the provider in the Library. These [CC0 assets](https://polyhaven.com/license) require no credit in your work.
+
+Regenerate the catalog with `python3 Scripts/polyhaven_catalog.py`. Run the opt-in `OnlineAssetToolTests.testLivePolyHaven` with `MACPOLY_LIVE_PROVIDERS=1` to check all three types against the service.
+
+### ambientCG materials
+
+Choose **ambientCG** under **Provider**. The [v3 catalog](https://docs.ambientcg.com/api/v3/assets/) includes 2,072 [CC0](https://docs.ambientcg.com/license/) materials with downloadable color maps. Pick **1K**, **2K** or **4K** before downloading to choose a texture size. The button shows the published archive size. Changing the resolution does not modify materials already applied to a scene.
+
+MacPoly reads the color and OpenGL normal maps and packs available roughness, metallic and ambient occlusion channels. It checks archive size, member paths, expansion limits and ZIP checksums. For the 527 materials with published dimensions, a tile repeats at its real size. For unmeasured materials, use the object's UVs or set the physical width in the material inspector. The same sizing rules apply to Poly Haven materials. See [Real materials](REAL_MATERIALS.md).
+
+Run `python3 Scripts/ambientcg_catalog.py` to refresh the bundled metadata. Use `MACPOLY_LIVE_PROVIDERS=1` to exercise `OnlineAssetToolTests.testLiveAmbientMaterials` with three sample archives.
+
+## Kenney and Quaternius
+
+Choose **Kenney** for 858 models in 14 kits, including 24 skinned characters. Choose **Quaternius** for two mannequins and 86 individual animation entries. Select a **Pack** to narrow the grid. **Install Pack** prepares every remaining item in the pack, including those hidden by the current search. The size shown is an upper bound for the transfer. Converted entries use additional disk space. Cancel any time, then use **Install Pack** again to resume.
+
+Download a motion, then choose **Add Figure** to bring in the clip and its mannequin together. To use the motion on a character already in the scene, choose the character's armature from **Apply**. Check the retargeted pose and contacts on the timeline. Proportions and bone matching affect the result. Both operations support Undo.
+
+See [Game assets](GAME_PROVIDERS.md) for licenses, pinned download mirrors, previews and checksums.
+
 ## NVIDIA SimReady
 
-Open **Library > SimReady**. The catalog ships with 88 models across 14 categories. Search by name, category, author or ID. Use **Longest side** to fit the model to a space. Dimensions are width × height × depth in metres. **Downloaded** shows just the models already available on this Mac.
+Choose **SimReady** in **Library > Online**. The catalog ships with 88 models across 14 categories. Search by name, category, author or ID. Use **Longest side** to fit the model to a space. Dimensions are width × height × depth in metres. **Downloaded** shows just the models already available on this Mac.
 
 The list works offline. Opening the page loads visible previews from Hugging Face. A model transfers only when you click its picture or **Download**. The size on the button covers source layers and images. MacPoly checks the file list and each download, reads the scene and saves a verified native project locally. Canceling before publication leaves no partial library item. **Details** explains any import limitations.
 
@@ -65,9 +95,9 @@ NVIDIA licenses this selection under [CC BY 4.0](https://creativecommons.org/lic
 
 ### Adding a provider
 
-Implement `OnlineAssetProvider` in PolyJobs. Give it a stable ID, a display name and a local catalog of immutable `OnlineAsset` records. Each ID must be unique in its catalog. Supply dimensions in metres, transfer bytes, an optional HTTPS thumbnail, attribution, license and a revision. Change the revision whenever the source content changes. Register the provider in `OnlineAssets.providers`. The Library then shows an **Online** page with a provider picker.
+Implement `OnlineAssetProvider` in PolyJobs. Give it a stable ID, a display name and a local catalog of immutable `OnlineAsset` records. Each ID must be unique in its catalog. Supply dimensions in metres, transfer bytes, an optional HTTPS thumbnail, attribution, license and a revision. Change the revision whenever the source content changes. Register the provider in `OnlineAssets.providers`. Use a unique provider ID. The Library and scripting tools share the registry.
 
-The provider owns network policy, authorization, manifest and file verification. Write only inside the supplied empty directory, support cancellation, report progress from zero to one and return the local entry scene in a supported exchange format. The shared store handles import, grouping, credits, verification and publication. Its cache key includes provider ID, asset ID and revision. No provider URL is taken from a scene.
+The provider owns network policy, authorization, manifest and file verification. Write only inside the supplied empty directory, support cancellation, report progress from zero to one and return the local entry scene, an OnlineMaterialMaps manifest with local filenames, or a Radiance HDR file. List available resolutions in K and implement the resolution-aware download method when there are multiple options. For unknown transfer sizes, return zero bytes in the catalog, implement downloadSize and enforce a 256 MiB limit per asset. The shared store handles import, grouping, credits, verification and publication. Its cache key includes provider ID, asset ID and revision. No provider URL is taken from a scene.
 
 For NVIDIA, review the IDs and pinned revision in `Sources/PolyJobs/SimReadyCatalog.swift`, then run `python3 Scripts/simready_catalog.py` on macOS. The generator checks authorship, license, dimensions, file plan and thumbnails. Run `OnlineAssetTests` and `SimReadyProviderTests` in PolyJobsTests. Set `MACPOLY_SIMREADY_LIVE=storage_crate_plasticBlack_a01,warehouse_computer_keyboard_a01,warehouse_box_cube_a07` to also exercise real transfers into a disposable cache. The default suite works offline.
 

@@ -10,9 +10,9 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         return [MCPToolSchema(
             name: "asset_library",
-            description: "Find real materials (oak, brick, marble, rust, leather, snow, car paint) and project assets, or search and place SimReady models with onlineSearch and onlineUse. One undo step per edit.",
+            description: "Find materials and project assets. Use onlineSearch and onlineUse for models, materials and HDR environments from providers such as SimReady and Poly Haven. Each edit is undoable.",
             inputSchema: S.object(properties: [
-                "action": S.string("list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded models.", enumValues: ["list", "use", "mark", "unmark", "onlineSearch", "onlineUse"]),
+                "action": S.string("list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets.", enumValues: ["list", "use", "mark", "unmark", "onlineSearch", "onlineUse"]),
                 "library": S.string("Project or folder on disk to look in. Leave it out for this project and the artist's own libraries."),
                 "search": S.string("list or onlineSearch: match all words."),
                 "catalog": S.string("list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs."),
@@ -20,14 +20,14 @@ extension MCPToolRegistry {
                 "method": S.string("use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse.", enumValues: AssetMethod.allCases.map(\.rawValue)),
                 "position": S.vec3("use or onlineUse: point in world meters that a model stands on. Default is the middle of the ground."),
                 "normal": S.vec3("use or onlineUse: direction the surface there faces. Default is up."),
-                "object": S.string("use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object."),
-                "slot": S.integer("use: material slot of the object, from 0. Default 0."),
+                "object": S.string("use or onlineUse: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object."),
+                "slot": S.integer("use or onlineUse: material slot of the object, from 0. Default 0."),
                 "collection": S.string("mark and unmark: name or ID of a collection."),
                 "material": S.string("mark and unmark: name or ID of a material."),
                 "pose": S.string("mark and unmark: name or ID of a saved pose of an armature."),
                 "nodes": S.string("mark and unmark: object whose geometry nodes are meant."),
                 "group": S.string("mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it."),
-                "skeleton": S.string("use: armature that gets a pose, by name or ID. Otherwise the one that moves object."),
+                "skeleton": S.string("onlineUse: retarget an animation to this armature. use: armature that gets a pose, by name or ID. Otherwise the one that moves object."),
                 "world": S.boolean("mark and unmark: true for the sky, light and finish of the scene."),
                 "tags": S.array(items: S.string("Tag"), description: "mark: words to find it by."),
                 "author": S.string("mark: who made it."),
@@ -44,7 +44,7 @@ extension MCPToolRegistry {
         }
         let action = try requireString("action", in: args)
         if action == "onlineSearch" || action == "onlineUse" {
-            return try await online.run(action, settings: args, host: host)
+            return try await online.run(action, settings: args, host: host, registry: self)
         }
         if let extra = args.keys.sorted().first(where: { MCPOnlineAssets.settings[$0] != nil && args[$0] != .null }) {
             throw fail("'\(extra)' belongs to the online library.", "Use onlineSearch or onlineUse.")
@@ -203,7 +203,7 @@ extension MCPToolRegistry {
                                                "next": .string("Save the project. Other projects can use the asset from then on.")]
             if let trouble { result["notes"] = .array([.string("The asset is kept, but its picture could not be drawn: \(trouble) Use mark with picture true to try again.")]) }
             return .json(.object(result))
-        default: throw fail("There is no such action.", "Use list, use, mark or unmark for local assets, or onlineSearch and onlineUse for provider models.")
+        default: throw fail("There is no such action.", "Use list, use, mark or unmark for local assets, or onlineSearch and onlineUse for provider assets.")
         }
     }
 

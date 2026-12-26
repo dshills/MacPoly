@@ -7,6 +7,54 @@ import PolyEvaluation
 @testable import PolyMetal
 
 final class CPUPathTracerTests: XCTestCase {
+    func testEmbeddedPanoramaIsUsedForCameraRays() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        for id in scene.objectOrder where scene.objects[id]?.kind.cameraData == nil { scene.objects[id]?.renderVisible = false }
+        let pixels = (0..<32).flatMap { _ in [2, 0.25, 0, 1] as [Float] }
+        let data = try HDRILoader.encodeRadianceHDR(width: 8, height: 4, float32RGBA: pixels)
+        let sky = PolyCore.ImageResource(name: "Sky", format: .hdr, width: 8, height: 4, encodedBytes: data)
+        scene.images[sky.id] = sky
+        scene.environment.hdriImageID = sky.id
+        scene.environment.backgroundColor = .zero
+        for visible in [true, false] {
+            scene.environment.hdriVisibleInBackground = visible
+            let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full)
+            let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false)
+            var pixel: SIMD4<Float>?
+            try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: .init(width: 8, height: 8, transparentBackground: false)) {
+                pixel = $0.beauty.first
+            }
+            let color = try XCTUnwrap(pixel)
+            XCTAssertEqual(color.x, visible ? 2 : 0, accuracy: 0.025)
+            XCTAssertEqual(color.y, visible ? 0.25 : 0, accuracy: 0.025)
+        }
+    }
+
+    func testRealSizeUsesBothDistancesOnScaledInstances() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let image = try finishImage(roughness: 90, metal: 124)
+        scene.images[image.id] = image
+        var material = painted(image)
+        let size = RealSize(meters: 0.5, heightToWidth: 2)
+        material.realSize = size
+        let record = size.record(extent: .one)
+        XCTAssertEqual(Float(bitPattern: record[0].x), 0.5)
+        XCTAssertEqual(Float(bitPattern: record[3].y), 1)
+        let floor = MeshHandle.plane(width: 8, depth: 8)
+        let ground = SceneObject(name: "Floor", collectionID: scene.rootCollectionID,
+                                 transform: Transform(translation: [0, 5, 0], scale: [2, 1, 3]),
+                                 kind: .mesh(MeshObjectData(meshID: floor.meshID, materialSlots: [material.id])))
+        scene = try DocumentReducer.apply(command: .batch(commands: [.createMaterial(material: material), .addObject(object: ground, mesh: floor)],
+                                                           label: "Tiles"), to: scene, selection: SelectionState()).get().snapshot
+        let rays = try CPURayScene(packet: SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full))
+        func sample(_ x: Float, _ z: Float) throws -> SIMD2<Float> {
+            try XCTUnwrap(rays.intersect(origin: [x, 8, z], direction: [0, -1, 0], near: 0, far: 4)).uv
+        }
+        let offset = try sample(0.55, 1.1) - sample(0.05, 0.1)
+        XCTAssertEqual(offset.x, 1, accuracy: 0.0001)
+        XCTAssertEqual(offset.y, 1, accuracy: 0.0001)
+    }
+
     func testPortableCropDeterminismAndAOVs() throws {
         let packet = SceneEvaluator().evaluate(snapshot:.makeDefault(),quality:.full)
         let config = PathTracerSettings(samplesPerPixel:3,maxBounces:3,enableDenoiser:true,enableAOVExport:true)
