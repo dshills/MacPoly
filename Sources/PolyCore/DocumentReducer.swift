@@ -2772,11 +2772,11 @@ public enum DocumentReducer {
             guard tol.isFinite && tol >= 0.0 else {
                 throw PolyCoreError.invalidOperation("Mirror weld tolerance must be finite and non-negative.")
             }
-        case .array(let count, let offset, let rot, let scale):
+        case .array(let count, let offset, let rot, let scale, let relative):
             guard (1...MeshBudget.arrayCopies).contains(count) else {
                 throw PolyCoreError.invalidOperation("Array modifier count must be between 1 and \(MeshBudget.arrayCopies).")
             }
-            guard offset.isFinite, rot.isFinite, scale.isFinite,
+            guard offset.isFinite, relative?.isFinite != false, rot.isFinite, scale.isFinite,
                   abs(scale.x) >= Transform.minScaleMagnitude,
                   abs(scale.y) >= Transform.minScaleMagnitude,
                   abs(scale.z) >= Transform.minScaleMagnitude

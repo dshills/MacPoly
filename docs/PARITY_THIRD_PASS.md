@@ -1,0 +1,9 @@
+# Blender comparison, third pass
+
+The comparison build of Blender is 5.3.0 (02f0899d78e3). These checks measure individual workflows. A reference match on a fixture does not establish application-wide parity.
+
+## 1. Relative array spacing
+
+In the Array modifier, set all three fixed offsets to zero, enable **Relative spacing**, and set X to 1.2. Each step now leaves a gap equal to 20% of the width of the input, even when the mesh or an earlier modifier changes. Fixed and relative offsets add together. The automation and MCP option is `relativeOffset` with three factors. Supplying that option makes the default fixed step zero. Saving a relative array requires `relative-arrays.v1`.
+
+Run `MACPOLY_DERIVED_DATA=.build/DerivedData bash Scripts/Parity/relative_array.sh <new-directory> Debug`. This imports a row, negative spacing, stairs with a fixed rise and a two-axis grid, then exports them and measures evaluated local-space geometry in Blender both at original size and after enlarging the base meshes by 50%. Before, all five relative modifiers were dropped and 4 of the 35 blocks remained. After, all 35 remained and all 560 positions matched the Blender originals to five decimal places over the two sizes. Blender may report a library-file warning for a scene-only export. Native tests separately evaluate negative spacing and stacked bounds.

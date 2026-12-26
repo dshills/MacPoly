@@ -193,7 +193,8 @@ public enum SimpleDeformMode: String, CaseIterable, Codable, Sendable, Hashable 
 
 public enum ModifierKind: Sendable, Hashable, Codable {
     case mirror(axis: Axis3D, weldCenter: Bool, weldTolerance: Double, bisect: Bool)
-    case array(count: Int, offset: SIMD3<Double>, rotationDegrees: SIMD3<Double>, scale: SIMD3<Double>)
+    /// Relative spacing is in multiples of the input mesh's local dimensions.
+    case array(count: Int, offset: SIMD3<Double>, rotationDegrees: SIMD3<Double>, scale: SIMD3<Double>, relativeOffset: SIMD3<Double>? = nil)
     case bevel(width: Double, segments: Int, filter: BevelFilter, angleDegrees: Double, shape: BevelShape = BevelShape())
     case solidify(thickness: Double, offset: Double, createRim: Bool)
     case subdivide(levels: Int, viewportLevels: Int?, preserveBoundaries: Bool, pinBoundaryCorners: Bool = false)

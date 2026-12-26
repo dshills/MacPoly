@@ -27,6 +27,26 @@ final class ModifierLimitTests: XCTestCase {
 
     private func ball() throws -> MeshHandle { try PrimitiveKind.uvSphere().makeMesh(id: MeshID()) }
 
+    func testRelativeArrayUsesEachInputExtentAndAddsTheFixedStep() throws {
+        for width in [2.0, 3.0] {
+            let cube = MeshHandle.cube(size: [width, 1, 0.5])
+            let (scene, id) = try world(cube) { data, _ in
+                data.modifiers = [
+                    .init(kind: .array(count: 2, offset: [0.25,0,0], rotationDegrees: .zero,
+                                       scale: .one, relativeOffset: [1,0,0])),
+                    .init(kind: .array(count: 3, offset: .zero, rotationDegrees: .zero,
+                                       scale: .one, relativeOffset: [-1,1.25,0]))
+                ]
+            }
+            let result = try shown(scene, id)
+            XCTAssertEqual(result.vertexCount, 48)
+            let box = result.bounds
+            XCTAssertEqual(box.max.x - box.min.x, 3 * (width * 2 + 0.25), accuracy: 1e-8)
+            XCTAssertEqual(box.max.y - box.min.y, 3.5, accuracy: 1e-8)
+            XCTAssertEqual(box.min.x, -width / 2 - 2 * (width * 2 + 0.25), accuracy: 1e-8)
+        }
+    }
+
     func testBoneAndMaskLimitTheTwist() throws {
         let twist = ModifierKind.simpleDeform(mode: .twist, axis: .y, angleDegrees: 90, factor: 0)
         let ball = try ball(), upper = points(ball).map { Float($0.y > 0.1 ? 1 : 0) }

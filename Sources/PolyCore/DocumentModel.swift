@@ -1353,8 +1353,9 @@ public struct DocumentSnapshot: Sendable, Equatable {
                     switch mod.kind {
                     case .mirror(let axis, let weld, let tol, let bisect):
                         feedTag("mirror"); feedString(axis.rawValue); feedBool(weld); feedDouble(tol); feedBool(bisect)
-                    case .array(let count, let off, let rot, let scl):
+                    case .array(let count, let off, let rot, let scl, let relative):
                         feedTag("array"); feedInt64(Int64(count)); feedVec3(off); feedVec3(rot); feedVec3(scl)
+                        if let relative { feedTag("relative"); feedVec3(relative) }
                     case .bevel(let width, let segs, let filter, let angle, let shape):
                         feedTag("bevel"); feedDouble(width); feedInt64(Int64(segs)); feedString(filter.rawValue); feedDouble(angle)
                         if shape != .earlier { feedTag("bevel-shape"); feedBool(shape.points); feedDouble(shape.profile); feedString(shape.corner.rawValue) }

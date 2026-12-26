@@ -17,9 +17,11 @@ enum AutomationModifiers {
         case .mirror(let axis, let weld, let tolerance, let bisect):
             return ("mirror", ["axis": .text(axis.rawValue), "weldCenter": .flag(weld), "weldTolerance": .number(tolerance),
                                "bisect": .flag(bisect)])
-        case .array(let count, let offset, let rotation, let scale):
-            return ("array", ["count": .number(Double(count)), "offset": .vector(offset),
-                              "rotationDegrees": .vector(rotation), "scale": .vector(scale)])
+        case .array(let count, let offset, let rotation, let scale, let relative):
+            var values: [String: AutomationValue] = ["count": .number(Double(count)), "offset": .vector(offset),
+                                                     "rotationDegrees": .vector(rotation), "scale": .vector(scale)]
+            if let relative { values["relativeOffset"] = .vector(relative) }
+            return ("array", values)
         case .bevel(let width, let segments, let filter, let angle, let shape):
             return ("bevel", ["width": .number(width), "segments": .number(Double(segments)),
                               "filter": .text(filter.rawValue), "angleDegrees": .number(angle), "points": .flag(shape.points),
@@ -105,9 +107,10 @@ enum AutomationModifiers {
             kind = .mirror(axis: try s.choice("axis", .x), weldCenter: try s.flag("weldCenter", true),
                            weldTolerance: try s.number("weldTolerance", 0.001, in: 0...1e6), bisect: try s.flag("bisect", true))
         case "array":
+            let relative = settings["relativeOffset"] == nil ? nil : try s.vector3("relativeOffset", .zero)
             kind = .array(count: try s.integer("count", 3, in: 1...MeshBudget.arrayCopies),
-                          offset: try s.vector3("offset", SIMD3(2.5, 0, 0)),
-                          rotationDegrees: try s.vector3("rotationDegrees", .zero), scale: try s.vector3("scale", SIMD3(1, 1, 1)))
+                          offset: try s.vector3("offset", relative == nil ? SIMD3(2.5, 0, 0) : .zero),
+                          rotationDegrees: try s.vector3("rotationDegrees", .zero), scale: try s.vector3("scale", SIMD3(1, 1, 1)), relativeOffset: relative)
         case "bevel":
             kind = .bevel(width: try s.number("width", 0.05, in: 0...1e6), segments: try s.integer("segments", 2, in: BevelShape.segmentRange),
                           filter: try s.choice("filter", .angle), angleDegrees: try s.number("angleDegrees", 30, in: 0...180),

@@ -269,8 +269,9 @@ public struct ModifierStackEvaluator: Sendable {
                 feedDouble(weldTolerance)
                 feedBool(bisect)
 
-            case .array(let count, let offset, let rotationDegrees, let scale):
+            case .array(let count, let offset, let rotationDegrees, let scale, let relative):
                 feedTag("array")
+                if let relative { feedTag("relative"); feedVec3(relative) }
                 feedInt64(Int64(count))
                 feedVec3(offset)
                 feedVec3(rotationDegrees)
@@ -867,7 +868,12 @@ public struct ModifierStackEvaluator: Sendable {
                 return .failure(makeErrorDiagnostic(modifier: modifier, error: err))
             }
 
-        case .array(let count, let offset, let rotationDegrees, let scale):
+        case .array(let count, let constant, let rotationDegrees, let scale, let relative):
+            var offset = constant
+            if let relative {
+                let box = mesh.bounds
+                if box.isValid { offset += relative * (box.max - box.min) }
+            }
             guard count >= 1 else {
                 return .failure(makeDiagnostic(
                     modifier: modifier,

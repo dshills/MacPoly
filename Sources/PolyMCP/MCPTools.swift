@@ -477,7 +477,8 @@ internal struct MCPToolRegistry: Sendable {
                     "curveOffset": MCPSchemaBuilder.number("curve, curveArray: meters before the start (default 0)."),
                     "rollDegrees": MCPSchemaBuilder.number("curve, curveArray: turn around the curve (default 0)."),
                     "stretch": MCPSchemaBuilder.boolean("curve: scale the mesh to the whole length of the curve (default false)."),
-                    "offset": MCPSchemaBuilder.vec3("Array: step per copy [dx,dy,dz]."),
+                    "offset": MCPSchemaBuilder.vec3("Array: fixed step per copy [dx,dy,dz]."),
+                    "relativeOffset": MCPSchemaBuilder.vec3("Array: add multiples of the mesh dimensions. Fixed step defaults to zero when supplied."),
                     "rotationDegrees": MCPSchemaBuilder.vec3("Array: turn per copy [rx,ry,rz]."),
                     "scale": MCPSchemaBuilder.vec3("Array: scale per copy [sx,sy,sz]."),
                     "width": MCPSchemaBuilder.number("Bevel: meters (default 0.05)."),
@@ -6355,10 +6356,11 @@ internal struct MCPToolRegistry: Sendable {
             modKind = .mirror(axis: axis, weldCenter: weldCenter, weldTolerance: weldTolerance, bisect: bisect)
         case "array":
             let count = args["count"]?.intValue ?? 3
-            let offset = args["offset"]?.vec3Value ?? SIMD3<Double>(2.5, 0, 0)
+            let relative = args["relativeOffset"]?.vec3Value
+            let offset = args["offset"]?.vec3Value ?? (relative == nil ? SIMD3<Double>(2.5, 0, 0) : .zero)
             let rotDeg = args["rotationDegrees"]?.vec3Value ?? .zero
             let scale = args["scale"]?.vec3Value ?? SIMD3<Double>(1, 1, 1)
-            modKind = .array(count: count, offset: offset, rotationDegrees: rotDeg, scale: scale)
+            modKind = .array(count: count, offset: offset, rotationDegrees: rotDeg, scale: scale, relativeOffset: relative)
         case "bevel":
             let width = args["width"]?.doubleValue ?? 0.05
             let segments = max(1, args["segments"]?.intValue ?? 2)

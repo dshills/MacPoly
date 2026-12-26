@@ -226,13 +226,18 @@ extension BlendRecord {
         case "ArrayModifierData":
             let count = try int("count")
             guard mode == 0 || mode == 3, (1...1000).contains(count), try int("fit_type") == 0,
-                  try int("offset_type") == 1, try int("flags") == 0, try zeroUV("uv_offset"),
+                  try (1...3).contains(int("offset_type")), try int("flags") == 0, try zeroUV("uv_offset"),
                   try pointer("start_cap") == 0, try pointer("end_cap") == 0, try pointer("curve_ob") == 0,
                   try pointer("offset_ob") == 0 else { return nil }
-            let p = try field("offset",size:12)
-            let offset = try SIMD3(archive.float(p),archive.float(p+8),-archive.float(p+4))
-            guard (0..<3).allSatisfy({ abs(offset[$0]) <= 1e7 }) else { return nil }
-            return .array(count:count,offset:offset,rotationDegrees:.zero,scale:SIMD3(repeating:1))
+            let flags = try int("offset_type")
+            func step(_ key: String) throws -> SIMD3<Double> {
+                let v = try vector(key)
+                return [v.x,v.z,-v.y]
+            }
+            let offset = flags & 1 != 0 ? try step("offset") : .zero
+            let relative = flags & 2 != 0 ? try step("scale") : nil
+            guard (0..<3).allSatisfy({ abs(offset[$0]) <= 1e7 && abs(relative?[$0] ?? 0) <= 1e7 }) else { return nil }
+            return .array(count:count,offset:offset,rotationDegrees:.zero,scale:SIMD3(repeating:1),relativeOffset:relative)
         default: return nil
         }
     }

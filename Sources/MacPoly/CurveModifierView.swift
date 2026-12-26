@@ -151,7 +151,7 @@ struct ArrayArrangementPicker: View {
         Picker("Arrange", selection: Binding(get: { followsCurve }, set: { curve in
             guard curve != followsCurve else { return }
             switch kind {
-            case .array(let count, _, _, _):
+            case .array(let count, _, _, _, _):
                 update(.surface(.curveArray(.init(target: firstCurve, count: min(count, CurveArraySettings.maxCopies)))))
             case .surface(.curveArray(let settings)):
                 update(.array(count: settings.count, offset: SIMD3(2.5, 0, 0), rotationDegrees: .zero, scale: .one))

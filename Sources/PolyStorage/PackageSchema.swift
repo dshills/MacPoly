@@ -2984,7 +2984,8 @@ public enum PackageCodec {
             obj["weldCenter"] = .bool(weldCenter)
             obj["weldTolerance"] = .double(weldTolerance)
             obj["bisect"] = .bool(bisect)
-        case .array(let count, let offset, let rotationDegrees, let scale):
+        case .array(let count, let offset, let rotationDegrees, let scale, let relative):
+            if let relative { obj["relativeOffset"] = .vec3(relative) }
             obj["type"] = .string("array")
             obj["count"] = .int64(Int64(count))
             obj["offset"] = .vec3(offset)
@@ -3129,7 +3130,8 @@ public enum PackageCodec {
             } else {
                 scale = SIMD3<Double>(1, 1, 1)
             }
-            kind = .array(count: count, offset: offset, rotationDegrees: rotDeg, scale: scale)
+            let relative = try obj["relativeOffset"]?.asVec3(member: member, path: "modifier.relativeOffset")
+            kind = .array(count: count, offset: offset, rotationDegrees: rotDeg, scale: scale, relativeOffset: relative)
         case "bevel":
             guard let width = obj["width"]?.doubleValue, width > 0,
                   let segs = obj["segments"]?.intValue, BevelShape.segmentRange.contains(segs),

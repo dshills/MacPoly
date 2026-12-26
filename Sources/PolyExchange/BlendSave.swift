@@ -83,7 +83,7 @@ extension BlendLimits {
                 guard (0...6).contains(levels), (0...6).contains(viewport ?? levels) else { return nil }
                 factor = 1 << (max(levels, viewport ?? levels)*2)
             case .mirror: factor = 2
-            case .array(let count,_,_,_): factor = count
+            case .array(let count,_,_,_,_): factor = count
             default: continue
             }
             guard factor > 0, result <= evaluatedCorners/factor else { return nil }
@@ -287,9 +287,9 @@ struct BlendSavePlan {
                         losses.insert("Catmull–Clark stays live. Crease, UV, boundary and limit-surface evaluation can differ.")
                     case .mirror(_,_,let tolerance,false) where (0...1).contains(tolerance):
                         losses.insert("Mirror stays live. Merge tolerances and vertex ordering can differ.")
-                    case .array(let count,let offset,let rotation,let scale) where
+                    case .array(let count,let offset,let rotation,let scale,let relative) where
                             (1...1000).contains(count) && rotation == .zero && scale == SIMD3(repeating: 1) &&
-                            (0..<3).allSatisfy({ abs(offset[$0]) <= 1e7 }):
+                            (0..<3).allSatisfy({ abs(offset[$0]) <= 1e7 && abs(relative?[$0] ?? 0) <= 1e7 }):
                         break
                     case .surface(.curve), .surface(.curveArray):
                         errors.insert("Apply Curve and curve Array modifiers first. Their result can be saved, the live link to the curve cannot.")

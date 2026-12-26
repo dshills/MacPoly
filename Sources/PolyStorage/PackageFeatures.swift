@@ -38,6 +38,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case materialPrograms = "material-programs.v2"
     case surfaceLayers = "surface-layers.v1"
     case geometrySockets = "geometry-sockets.v1"
+    case relativeArrays = "relative-arrays.v1"
     case instanceAxes = "instance-axes.v1"
     case realizationFields = "realization-fields.v1"
     case geometryFields = "geometry-fields.v2"
@@ -130,7 +131,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .vertexGroups, .shapedFog, .firelight: return "1.17.0"
         case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision, .followingCollision, .screenSize, .farPictures, .pointLight: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
-        case .instanceAxes, .realizationFields: return "1.17.0"
+        case .relativeArrays, .instanceAxes, .realizationFields: return "1.17.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
         case .edgeCreases, .childOf, .gameAssets, .geometrySockets: return "1.12.0"
@@ -261,6 +262,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .rayPortal: return "Preserve ray origins, directions and transmission tint."
         case .materialPrograms: return "Preserve typed material groups, surface closures and continuous opacity."
         case .surfaceLayers: return "Preserve corner layers, texture map identities and UDIM tile assignments."
+        case .relativeArrays: return "Space array copies by the dimensions of the input mesh."
         case .instanceAxes: return "Scale and rotate shared copies around a pivot using fields."
         case .realizationFields: return "Choose the copies and nesting levels to realize using fields."
         case .geometrySockets: return "Preserve Poisson disk spacing and nested realization depth."
@@ -294,7 +296,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             }) == true { return true }
             return data.modifiers.contains { modifier in
                 switch modifier.kind {
-                case .array(let count, _, _, _): return count > 256
+                case .array(let count, _, _, _, _): return count > 256
                 case .subdivide(let levels, let preview, _, let pin):
                     return pin || levels > 3 || (preview ?? 0) > 3
                 default: return false
@@ -532,6 +534,12 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if typedGraph { features.append(.geometryFields) }
         if usesGeometrySockets { features.append(.geometrySockets) }
+        if snapshot.objects.values.contains(where: { object in
+            object.kind.meshData?.modifiers.contains {
+                if case .array(_, _, _, _, .some) = $0.kind { return true }
+                return false
+            } == true
+        }) { features.append(.relativeArrays) }
         if usesInstanceAxes { features.append(.instanceAxes) }
         if usesRealizationFields { features.append(.realizationFields) }
         if readsScene { features.append(.geometryScene) }

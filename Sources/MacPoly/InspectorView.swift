@@ -980,7 +980,7 @@ public struct InspectorView: View {
                 .controlSize(.mini)
             }
 
-        case .array(let count, let offset, let rot, let scl):
+        case .array(let count, let offset, let rot, let scl, let relative):
             ArrayArrangementPicker(kind: modifier.kind, firstCurve: editorState.followableCurves(for: obj.id).first?.id) { kind in
                 var copy = modifier
                 copy.kind = kind
@@ -990,26 +990,17 @@ public struct InspectorView: View {
                 get: { count },
                 set: { c in
                     var copy = modifier
-                    copy.kind = .array(count: c, offset: offset, rotationDegrees: rot, scale: scl)
+                    copy.kind = .array(count: c, offset: offset, rotationDegrees: rot, scale: scl, relativeOffset: relative)
                     editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
                 }
             ), in: 1...MeshBudget.arrayCopies)
             .shared("array.count")
             .font(.caption)
-            HStack {
-                Text("Offset X")
-                    .font(.caption2)
-                SharedSlider(value: Binding(
-                    get: { offset.x },
-                    set: { nx in
-                        var copy = modifier
-                        copy.kind = .array(count: count, offset: SIMD3<Double>(nx, offset.y, offset.z), rotationDegrees: rot, scale: scl)
-                        editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
-                    }
-                ), in: -10...10).shared("array.offset.0")
-                Text(String(format: "%.2f", offset.x)).font(.caption2.monospacedDigit())
+            ArraySpacingControls(offset: offset, relative: relative) { constant, factor in
+                var copy = modifier
+                copy.kind = .array(count: count, offset: constant, rotationDegrees: rot, scale: scl, relativeOffset: factor)
+                editorState.sharing.change(.updateModifier(objectID: obj.id, modifier: copy), in: editorState)
             }
-
         case .bevel(let width, let segs, let filter, let angle, let shape):
             BevelModifierControls(unit: editorState.snapshot.displayUnit, width: width, segments: segs, filter: filter, angle: angle, shape: shape,
                                   note: editorState.scenePacket?.diagnostics.first {
@@ -2599,6 +2590,40 @@ public struct InspectorView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+            }
+        }
+    }
+}
+
+private struct ArraySpacingControls: View {
+    let offset: SIMD3<Double>
+    let relative: SIMD3<Double>?
+    let change: (SIMD3<Double>, SIMD3<Double>?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Fixed offset").font(.caption)
+            axes(offset, factor: false)
+            Toggle("Relative spacing", isOn: Binding(
+                get: { relative != nil },
+                set: { change(offset, $0 ? [1,0,0] : nil) }
+            )).help("Add multiples of the mesh width, height and depth. Set fixed offset to zero to use relative spacing alone.")
+            if let relative { axes(relative, factor: true) }
+        }.controlSize(.small)
+    }
+
+    private func axes(_ vector: SIMD3<Double>, factor: Bool) -> some View {
+        HStack {
+            ForEach(0..<3, id: \.self) { axis in
+                Text(["X","Y","Z"][axis]).foregroundStyle(.secondary)
+                TextField("", value: Binding(get: { vector[axis] }, set: { value in
+                    guard value.isFinite else { return }
+                    var edited = vector
+                    edited[axis] = value
+                    change(factor ? offset : edited, factor ? edited : relative)
+                }), format: .number.precision(.fractionLength(0...5)))
+                .shared((factor ? "array.relativeOffset." : "array.offset.") + String(axis))
+                .accessibilityLabel((factor ? "Relative " : "Offset ") + ["X","Y","Z"][axis])
             }
         }
     }

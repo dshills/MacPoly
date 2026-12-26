@@ -216,10 +216,12 @@ final class BlendWriter {
                 try block("DATA","MirrorModifierData",linkAt(i),["modifier":try base(5),
                     "flag":.i(bit | 64 | (weld ? 0 : 128)), "tolerance":.f(tolerance),
                     "bisect_threshold":.f(0.001), "use_correct_order_on_merge":.i(1)])
-            case .array(let count,let offset,_,_):
+            case .array(let count,let offset,_,_,let relative):
+                let factor = relative ?? SIMD3(1,0,0)
+                let mode = relative == nil ? 1 : (offset == .zero ? 2 : 3)
                 try block("DATA","ArrayModifierData",linkAt(i),["modifier":try base(12),
-                    "offset":.floats([offset.x,-offset.z,offset.y]), "scale":.floats([1,0,0]),
-                    "merge_dist":.f(0.01), "offset_type":.i(1), "count":.i(count)])
+                    "offset":.floats([offset.x,-offset.z,offset.y]), "scale":.floats([factor.x,-factor.z,factor.y]),
+                    "merge_dist":.f(0.01), "offset_type":.i(mode), "count":.i(count)])
             default:
                 throw ExchangeError.unsupportedFeature("Apply unsupported modifiers before saving.")
             }

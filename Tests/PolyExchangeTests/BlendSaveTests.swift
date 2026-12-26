@@ -142,6 +142,8 @@ final class BlendSaveTests: XCTestCase {
         var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
         data.modifiers = [
             .init(name:"Repeat",kind:.array(count:3,offset:[1,-2,3],rotationDegrees:.zero,scale:[1,1,1])),
+            .init(name:"Relative",kind:.array(count:2,offset:.zero,rotationDegrees:.zero,scale:.one,relativeOffset:[1,-2,0.25])),
+            .init(name:"Mixed",kind:.array(count:2,offset:[-1,0,3],rotationDegrees:.zero,scale:.one,relativeOffset:[0,1,-0.5])),
             .init(name:"Reflect",kind:.mirror(axis:.z,weldCenter:true,weldTolerance:0.125,bisect:false)),
             .init(name:"Refine",kind:.subdivide(levels:2,viewportLevels:1,preserveBoundaries:true)),
             .init(name:"Optional",enabled:false,kind:.subdivide(levels:1,viewportLevels:2,preserveBoundaries:true))

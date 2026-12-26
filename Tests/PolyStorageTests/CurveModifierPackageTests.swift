@@ -36,6 +36,17 @@ final class CurveModifierPackageTests: XCTestCase {
         XCTAssertEqual(opened.semanticHash(), made.0.semanticHash())
     }
 
+    func testRelativeArrayRequiresSpacingSupport() throws {
+        let made = try scene { _ in [
+            .array(count: 4, offset: [0,0,0.25], rotationDegrees: .zero, scale: .one, relativeOffset: [-1.5,0,1])
+        ] }
+        let (url, manifest) = try write(made.0)
+        XCTAssertTrue(manifest.requiredFeatures.contains("relative-arrays.v1"))
+        let reopened = try PackageReader().read(at: url).snapshot
+        XCTAssertFalse(reopened.isReadOnly)
+        XCTAssertEqual(reopened.semanticHash(), made.0.semanticHash())
+    }
+
     func testStraightArraysKeepTheirStoredFormAndReader() throws {
         let made = try scene { _ in [.array(count: 3, offset: [2.5, 0, 0], rotationDegrees: .zero, scale: .one)] }
         let (url, manifest) = try write(made.0)
