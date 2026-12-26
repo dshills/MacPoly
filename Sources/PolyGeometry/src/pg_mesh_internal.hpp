@@ -432,9 +432,16 @@ struct PGMeshOpaque {
     std::shared_ptr<const PGReplicaPlan> replicaPlan; // atomic_load / atomic_store
 
     std::vector<PGVertexRecord> vertices;
-    PGEdgeBuffer edges;
+    // Snapshots that move points or paint face sets share only the immutable
+    // edge and corner records. A normal clone always owns its own records.
+    struct SurfaceRecords {
+        PGEdgeBuffer edges;
+        PGCornerBuffer corners;
+    };
+    const std::shared_ptr<SurfaceRecords> records;
+    PGEdgeBuffer& edges;
+    PGCornerBuffer& corners;
     PGFaceBuffer faces;
-    PGCornerBuffer corners;
     std::shared_ptr<const PGMeshLayers> layers;
 
     // Shared immutable derived topology (zero-allocation clone for vertex/UV/flag edits!)
@@ -460,8 +467,10 @@ struct PGMeshOpaque {
     PGMeshOpaque()
         : PGMeshOpaque(std::make_shared<PGMeshDerivedTopology>()) {}
 
-    explicit PGMeshOpaque(std::shared_ptr<PGMeshDerivedTopology> topo)
-        : sharedTopo(std::move(topo)),
+    explicit PGMeshOpaque(std::shared_ptr<PGMeshDerivedTopology> topo,
+                          std::shared_ptr<SurfaceRecords> surface = std::make_shared<SurfaceRecords>())
+        : records(std::move(surface)), edges(records->edges), corners(records->corners),
+          sharedTopo(std::move(topo)),
           vertIndex(sharedTopo->vertIndex),
           edgeIndex(sharedTopo->edgeIndex),
           faceIndex(sharedTopo->faceIndex),
@@ -474,6 +483,11 @@ struct PGMeshOpaque {
           edgeCorners(sharedTopo->edgeCorners),
           vertexCorners(sharedTopo->vertexCorners),
           vertexEdges(sharedTopo->vertexEdges) {}
+
+    // Only for paths that never write edges or corners. UV, normal and
+    // connectivity edits must continue to use pg_mesh_clone or a new mesh.
+    std::unique_ptr<PGMeshOpaque> copyForVertexEdit(std::vector<PGVertexRecord> points) const;
+    void copyVertexStateTo(PGMeshOpaque& out, std::vector<PGVertexRecord> points) const;
 
     PGMeshOpaque(const PGMeshOpaque&) = delete;
     PGMeshOpaque& operator=(const PGMeshOpaque&) = delete;

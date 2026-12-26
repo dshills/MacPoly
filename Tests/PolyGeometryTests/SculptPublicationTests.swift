@@ -76,6 +76,10 @@ final class SculptPublicationTests: XCTestCase {
                                              0.5, 0.2, 0.8, true, false, PGVec3d(x: 0, y: -1, z: 0), false, nil), PG_OK)
         let after = try XCTUnwrap(pg_sculpt_session_snapshot(session))
         defer { pg_mesh_release(after) }
+        XCTAssertEqual(pg_mesh_edges(plane), pg_mesh_edges(after))
+        XCTAssertEqual(pg_mesh_corners(before), pg_mesh_corners(after))
+        XCTAssertNotEqual(pg_mesh_vertices(before), pg_mesh_vertices(after))
+        XCTAssertNotEqual(pg_mesh_faces(before), pg_mesh_faces(after))
         var output: PGMeshRef?
         XCTAssertEqual(pg_sculpt_session_finish(session, &output, nil), PG_OK)
         let finished = try XCTUnwrap(output)

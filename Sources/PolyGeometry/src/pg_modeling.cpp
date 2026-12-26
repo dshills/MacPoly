@@ -467,13 +467,12 @@ PGStatus pg_mesh_transform_vertices(
 
         // Fast topology-preserving path when no polygon warped (zero-rebuild shared topology clone!)
         if (!anyWarped) {
-            PGMeshRef candidate = pg_mesh_clone(mesh);
-            candidate->vertices = std::move(newVerts);
+            auto candidate = mesh->copyForVertexEdit(std::move(newVerts));
             candidate->cachedBounds.min = box.min;
             candidate->cachedBounds.max = box.max;
             candidate->cachedBounds.valid = box.valid();
             candidate->tolerance = lenTol;
-            *outMesh = candidate;
+            *outMesh = candidate.release();
             RemapBuilder rb;
             rb.flush(outRemap);
             return PG_OK;
@@ -2086,7 +2085,7 @@ bool clearlyConvex(const std::vector<PGVec3d>& pts, const PGVec3d& normal, doubl
 }
 
 // The predicates of pg_mesh_validate that depend on positions, for faces of any size.
-bool validDeformation(const PGMeshOpaque& mesh) {
+bool validDeformation(const PGMeshOpaque& mesh, const uint32_t* moved, size_t movedCount) {
     if (mesh.cornerVert.size() != mesh.corners.size() || mesh.edgeCorners.size() != mesh.edges.size()) return false;
     const double tol = mesh.tolerance, areaTol = tol * tol;
     if (!std::isfinite(areaTol)) return false;
@@ -2103,16 +2102,16 @@ bool validDeformation(const PGMeshOpaque& mesh) {
         runGeometryRanges(uint32_t(count), 8192, range);
         return valid.load();
     };
-    if (!each(mesh.vertices.size(), [&] { return [&](uint32_t i) {
+    auto vertex = [&](uint32_t i) {
         return isFinite(mesh.vertices[i].position) && isFinite(mesh.vertices[i].mask);
-    }; })) return false;
-    if (!each(mesh.edges.size(), [&] { return [&](uint32_t i) {
+    };
+    auto edge = [&](uint32_t i) {
         const auto& e = mesh.edges[i];
         const auto a = mesh.vertIndex.find(e.v0), b = mesh.vertIndex.find(e.v1);
         return a != mesh.vertIndex.end() && b != mesh.vertIndex.end() &&
             !(dist(mesh.vertices[a->second].position, mesh.vertices[b->second].position) < tol);
-    }; })) return false;
-    return each(mesh.faces.size(), [&] { return [&, pts = std::vector<PGVec3d>(), cut = std::vector<std::array<uint32_t, 3>>()](uint32_t at) mutable {
+    };
+    auto face = [&] { return [&, pts = std::vector<PGVec3d>(), cut = std::vector<std::array<uint32_t, 3>>()](uint32_t at) mutable {
         const auto& f = mesh.faces[at];
         pts.resize(f.cornerCount);
         for (size_t i = 0; i < f.cornerCount; ++i) pts[i] = mesh.vertices[mesh.cornerVert[f.cornerStart + i]].position;
@@ -2124,7 +2123,27 @@ bool validDeformation(const PGMeshOpaque& mesh) {
         for (const auto& t : cut)
             if (0.5 * length(cross(sub(pts[t[1]], pts[t[0]]), sub(pts[t[2]], pts[t[0]]))) < areaTol) return false;
         return true;
-    }; });
+    }; };
+
+    // A certified source and the same tolerance prove every untouched element.
+    // Each changed vertex owns all its incident edges, including loose edges,
+    // and its corner list visits every incident polygon.
+    if (moved && mesh.vertexEdges.size() == mesh.vertices.size() &&
+        mesh.vertexCorners.size() == mesh.vertices.size() && mesh.cornerFace.size() == mesh.corners.size()) {
+        auto checkFace = face();
+        for (size_t j = 0; j < movedCount; ++j) {
+            const uint32_t i = moved[j];
+            if (!vertex(i)) return false;
+            for (uint32_t e : mesh.vertexEdges[i]) if (!edge(e)) return false;
+            for (uint32_t c : mesh.vertexCorners[i]) {
+                const auto fi = mesh.cornerFace[c];
+                if (fi >= mesh.faces.size() || !checkFace(fi)) return false;
+            }
+        }
+        return true;
+    }
+    return each(mesh.vertices.size(), [&] { return vertex; }) &&
+           each(mesh.edges.size(), [&] { return edge; }) && each(mesh.faces.size(), face);
 }
 
 } // namespace
@@ -2140,13 +2159,23 @@ static PGStatus deformPositions(PGMeshRef mesh, const PGVec3d* positions, size_t
         return status;
     }
     try {
-        std::unique_ptr<PGMeshOpaque> candidate(pg_mesh_clone(mesh));
-        if (!candidate) return PG_ERR_OUT_OF_MEMORY;
-        for (size_t i = 0; i < count; ++i) candidate->vertices[i].position = positions[i];
-        candidate->refreshBounds();
+        auto candidate = mesh->copyForVertexEdit(mesh->vertices);
+        // Track a bounded set of edits while copying positions. A broad pose
+        // goes straight to the parallel full check, without an allocation.
+        std::array<uint32_t, 128> moved;
+        size_t edits = 0;
+        AABB3d bounds;
+        for (size_t i = 0; i < count; ++i) {
+            auto& p = candidate->vertices[i].position;
+            if (edits < moved.size() && std::memcmp(&p, &positions[i], sizeof(p))) moved[edits++] = uint32_t(i);
+            p = positions[i];
+            if (isFinite(p)) bounds.expand(p);
+        }
+        candidate->setBounds(bounds);
+        const bool sparse = edits < moved.size() && mesh->tolerance == candidate->tolerance;
         candidate->folded = false;
         candidate->steadyCuts = true;
-        if (validDeformation(*candidate)) candidate->validated.store(true);
+        if (validDeformation(*candidate, sparse ? moved.data() : nullptr, edits)) candidate->validated.store(true);
         else if (!keepFolds || validateLevel(candidate.get(), nullptr) != PG_OK) return PG_ERR_DEGENERATE_GEOMETRY;
         candidate->lineEnd = mesh->lineEnd;
         *outMesh = candidate.release();
@@ -2192,7 +2221,8 @@ PGStatus pg_mesh_replace_positions_and_normals(
         (cornerNormals && cornerCount != mesh->corners.size()))
         return mesh && mesh->readOnlyPreview ? PG_ERR_UNSUPPORTED_OPERATION : PG_ERR_INVALID_ARGUMENT;
     try {
-        std::unique_ptr<PGMeshOpaque> candidate(pg_mesh_clone(mesh));
+        auto candidate = cornerNormals ? std::unique_ptr<PGMeshOpaque>(pg_mesh_clone(mesh))
+                                       : mesh->copyForVertexEdit(mesh->vertices);
         if (!candidate) return PG_ERR_OUT_OF_MEMORY;
         for (size_t i = 0; i < count; ++i) candidate->vertices[i].position = positions[i];
         if (cornerNormals) {

@@ -940,25 +940,34 @@ void pg_mesh_release(PGMeshRef mesh) {
     }
 }
 
+void PGMeshOpaque::copyVertexStateTo(PGMeshOpaque& out, std::vector<PGVertexRecord> points) const {
+    std::memcpy(out.uuid, uuid, sizeof(uuid));
+    out.nextID = nextID;
+    out.readOnlyPreview = readOnlyPreview;
+    out.vertices = std::move(points);
+    out.faces = faces;
+    out.layers = layers;
+    out.cachedBounds = cachedBounds;
+    out.tolerance = tolerance;
+    out.folded = folded;
+    out.steadyCuts = steadyCuts;
+}
+
+std::unique_ptr<PGMeshOpaque> PGMeshOpaque::copyForVertexEdit(std::vector<PGVertexRecord> points) const {
+    auto copy = std::make_unique<PGMeshOpaque>(sharedTopo, records);
+    copyVertexStateTo(*copy, std::move(points));
+    return copy;
+}
+
 PGMeshRef pg_mesh_clone(PGMeshRef mesh) {
     PGTraceSpan trace("Mesh.clone");
     if (!mesh) return nullptr;
     try {
-        // Share immutable derived topology (vertIndex/edgeIndex/cornerVert/cornerTwin/adjacency)
-        // with zero hash-map allocations — ~40x faster on 50k+ triangle interactive edits & sculpting!
+        // The general clone can be edited. Only its derived topology is immutable.
         auto c = std::make_unique<PGMeshOpaque>(mesh->sharedTopo);
-        std::memcpy(c->uuid, mesh->uuid, 16);
-        c->nextID = mesh->nextID;
-        c->readOnlyPreview = mesh->readOnlyPreview;
-        c->vertices = mesh->vertices;
+        mesh->copyVertexStateTo(*c, mesh->vertices);
         c->edges = mesh->edges;
-        c->faces = mesh->faces;
         c->corners = mesh->corners;
-        c->layers = mesh->layers;
-        c->cachedBounds = mesh->cachedBounds;
-        c->tolerance = mesh->tolerance;
-        c->folded = mesh->folded;
-        c->steadyCuts = mesh->steadyCuts;
         return c.release();
     } catch (...) {
         return nullptr;
@@ -1933,15 +1942,7 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
         fPts.reserve(8);
 
         // 2. Compute per-corner smooth/sharp/split normals
-        std::vector<uint8_t> vertNeedsPerCornerBFS(vertCount, 0);
-        for (const auto& e : mesh->edges) {
-            if (e.flags & PG_EDGE_SHARP) {
-                auto it0 = mesh->vertIndex.find(e.v0);
-                auto it1 = mesh->vertIndex.find(e.v1);
-                if (it0 != mesh->vertIndex.end()) vertNeedsPerCornerBFS[it0->second] = 1;
-                if (it1 != mesh->vertIndex.end()) vertNeedsPerCornerBFS[it1->second] = 1;
-            }
-        }
+        bool hasSmooth = false;
         bool packedTriangles = uint64_t(faceCount) * 3 == cornerCount;
         bool singleSlot = true;
         bool orderedFaces = true;
@@ -1950,6 +1951,7 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
         uint64_t nextCorner = 0;
         for (uint32_t fi = 0; fi < faceCount; ++fi) {
             const auto& f = mesh->faces[fi];
+            if (f.flags & PG_FACE_SMOOTH) hasSmooth = true;
             if (fi && mesh->faces[fi - 1].cornerStart > f.cornerStart) orderedFaces = false;
             if (f.cornerCount != 3 || f.cornerStart != fi * 3) packedTriangles = false;
             if (f.cornerStart != nextCorner) tiled = false;
@@ -1957,9 +1959,19 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
             if (f.materialSlot != mesh->faces[0].materialSlot) singleSlot = false;
         }
         if (nextCorner != cornerCount) tiled = false;
+        // Flat faces and authored split normals never read smooth accumulators.
+        std::vector<uint8_t> vertNeedsPerCornerBFS(hasSmooth ? vertCount : 0, 0);
+        if (hasSmooth) for (const auto& e : mesh->edges) {
+            if (e.flags & PG_EDGE_SHARP) {
+                auto it0 = mesh->vertIndex.find(e.v0);
+                auto it1 = mesh->vertIndex.find(e.v1);
+                if (it0 != mesh->vertIndex.end()) vertNeedsPerCornerBFS[it0->second] = 1;
+                if (it1 != mesh->vertIndex.end()) vertNeedsPerCornerBFS[it1->second] = 1;
+            }
+        }
         // Adjacency is built in corner order. Gather each vertex's incident
         // normals in the same order as the face loop, without shared writes.
-        std::vector<PGVec3d, PGOverwriteAllocator<PGVec3d>> smoothVertNormals(vertCount);
+        std::vector<PGVec3d, PGOverwriteAllocator<PGVec3d>> smoothVertNormals(hasSmooth ? vertCount : 0);
         auto smoothRange = [&](uint32_t start, uint32_t end) {
             std::vector<uint32_t> sorted;
             for (uint32_t vi = start; vi < end; ++vi) {
@@ -1989,7 +2001,7 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
                 smoothVertNormals[vi] = lengthSq(n) > 0.5 ? n : PGVec3d{0, 1, 0};
             }
         };
-        runGeometryRanges(vertCount, 4096, smoothRange);
+        if (hasSmooth) runGeometryRanges(vertCount, 4096, smoothRange);
 
         // Resolve each normal directly at its only consumer. Every worker
         // reads the same completed face and smooth-vertex accumulations.

@@ -41,6 +41,76 @@ final class TriangleDeformationTests: XCTestCase {
         XCTAssertEqual(pg_mesh_bounds(original).max.z, 0)
     }
 
+    func testPositionEditSharesOnlyReadOnlyRecords() throws {
+        let normals = Array(repeating: PGVec3f(x: 0, y: 0, z: 1), count: 4)
+        var source: PGMeshRef?
+        XCTAssertEqual(pg_mesh_build_from_raw(nil, square, 4, [4], 1, [0, 1, 2, 3], 4,
+                                               nil, normals, nil, false, &source, nil), PG_OK)
+        let original = try XCTUnwrap(source)
+        defer { pg_mesh_release(original) }
+        var positions = square
+        positions[0].x = 0.25
+        var moved: PGMeshRef?
+        XCTAssertEqual(pg_mesh_deform_positions(original, positions, 4, &moved), PG_OK)
+        let pose = try XCTUnwrap(moved)
+        defer { pg_mesh_release(pose) }
+        XCTAssertEqual(pg_mesh_edges(original), pg_mesh_edges(pose))
+        XCTAssertEqual(pg_mesh_corners(original), pg_mesh_corners(pose))
+        XCTAssertNotEqual(pg_mesh_vertices(original), pg_mesh_vertices(pose))
+        XCTAssertEqual(pg_mesh_vertices(original)[0].position.x, 0)
+        XCTAssertEqual(pg_mesh_vertices(pose)[0].position.x, 0.25)
+
+        let copy = try XCTUnwrap(pg_mesh_clone(pose))
+        defer { pg_mesh_release(copy) }
+        XCTAssertNotEqual(pg_mesh_edges(pose), pg_mesh_edges(copy))
+        XCTAssertNotEqual(pg_mesh_corners(pose), pg_mesh_corners(copy))
+
+        var edited: PGMeshRef?
+        let turned = Array(repeating: PGVec3f(x: 1, y: 0, z: 0), count: 4)
+        XCTAssertEqual(pg_mesh_replace_positions_and_normals(pose, positions, 4, turned, 4, &edited, nil), PG_OK)
+        let shaded = try XCTUnwrap(edited)
+        defer { pg_mesh_release(shaded) }
+        XCTAssertEqual(pg_mesh_corners(shaded)[0].splitNormal.x, 1)
+        XCTAssertEqual(pg_mesh_corners(pose)[0].splitNormal.z, 1)
+        XCTAssertEqual(pg_mesh_corners(original)[0].splitNormal.z, 1)
+    }
+
+    func testLocalizedAndDensePosesStillRejectBrokenGeometry() throws {
+        let original = try mesh(quad: true)
+        defer { pg_mesh_release(original) }
+        var edge = square, crossing = square, nonfinite = square
+        edge[0] = edge[1]
+        crossing.swapAt(1, 2)
+        nonfinite[2].x = .nan
+        for positions in [edge, crossing, nonfinite] {
+            var output: PGMeshRef?
+            XCTAssertEqual(pg_mesh_deform_positions(original, positions, positions.count, &output), PG_ERR_DEGENERATE_GEOMETRY)
+            XCTAssertNil(output)
+        }
+
+        // The tiny edge is untouched. Moving a distant point increases the
+        // tolerance, so the previous validation no longer proves that edge.
+        var tiny = square
+        tiny[1].x = 1e-5
+        var raw: PGMeshRef?
+        XCTAssertEqual(pg_mesh_replace_positions(original, tiny, 4, &raw, nil), PG_OK)
+        let base = try XCTUnwrap(raw)
+        defer { pg_mesh_release(base) }
+        tiny[3].y = 1e6
+        var output: PGMeshRef?
+        XCTAssertEqual(pg_mesh_deform_positions(base, tiny, 4, &output), PG_ERR_DEGENERATE_GEOMETRY)
+        XCTAssertNil(output)
+
+        let plane = try XCTUnwrap(pg_mesh_create_plane(nil, 4, 4, 16, 16))
+        defer { pg_mesh_release(plane) }
+        var points = UnsafeBufferPointer(start: pg_mesh_vertices(plane), count: pg_mesh_vertex_count(plane)).map {
+            PGVec3d(x: $0.position.x + 2, y: $0.position.y, z: $0.position.z)
+        }
+        points[points.count - 1].y = .nan
+        XCTAssertEqual(pg_mesh_deform_positions(plane, points, points.count, &output), PG_ERR_DEGENERATE_GEOMETRY)
+        XCTAssertNil(output)
+    }
+
     func testRejectedDeformationsReportSameElementsAsFullValidation() throws {
         for quad in [false, true] {
             let source = try mesh(quad: quad)

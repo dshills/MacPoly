@@ -569,10 +569,7 @@ static PGStatus beginSculpt(PGMeshRef mesh, PGSculptSessionRef* outSession, PGDi
         pg_mesh_retain(mesh);
         sess->original = mesh;
         sess->level = multires;
-        sess->working = pg_mesh_clone(mesh);
-        if (!sess->working) {
-            return PG_ERR_OUT_OF_MEMORY;
-        }
+        sess->working = mesh->copyForVertexEdit(mesh->vertices).release();
 
         size_t nv = sess->working->vertices.size();
         sess->vertNeighbors.resize(nv);
@@ -837,7 +834,11 @@ PGStatus pg_sculpt_session_stroke(
 
 PGMeshRef pg_sculpt_session_snapshot(PGSculptSessionRef session) {
     if (!session || !session->working) return nullptr;
-    return pg_mesh_clone(session->working);
+    try {
+        return session->working->copyForVertexEdit(session->working->vertices).release();
+    } catch (...) {
+        return nullptr;
+    }
 }
 
 PGStatus pg_sculpt_session_finish(PGSculptSessionRef session, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics) {
