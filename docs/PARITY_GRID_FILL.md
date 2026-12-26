@@ -2,10 +2,12 @@
 
 In Edit mode, switch to Edge selection and select one closed boundary on each mesh to fill. Choose **Mesh → Grid Fill…** or search the command palette for **Grid Fill**. The new quads become the face selection. Undo restores the original mesh and selected edges on all participating objects in one step.
 
-- **Span** sets the column count. On a boundary of N edges the grid has N/2 − Span rows. For example, Span 2 on a 12-edge rim gives 2 × 4 quads. Zero fits the strongest pairs of opposite corners and favors balanced dimensions when turns are equal.
+- **Span** sets the column count. On a boundary of N edges the grid has N/2 − Span rows. Type a span or use the stepper to see the dimensions and quad count before filling. With several openings, the count covers all selected rims. For example, Span 2 on a 12-edge rim gives 2 × 4 quads. Zero fits the strongest pairs of opposite corners and favors balanced dimensions when turns are equal.
 - **Offset** rotates the four corners by a signed number of edges. With explicit span, the starting point is the vertex with the lowest stable ID. Automatic span starts at a detected corner. Input selection order has no effect. Positive offsets run against the new face winding.
-- **Simple Interpolation** blends rows and columns between opposite boundary points. This is the default and the closest match to Blender's simple option in the cases below.
-- **Smooth Boundary Blend** uses a Coons patch, subtracting the bilinear corner surface from the two rail interpolants. This changes interior placement while fixing the boundary.
+- **Simple Interpolation** blends rows and columns between opposite boundary points. This is the default.
+- **Smooth Boundary Blend** follows the curvature of the opening. Try this for a saddle, flared end or rounded fairing. A local frame in each column carries the side profiles across the gap while the rim stays fixed. Where the column and its tangent are nearly parallel, Grid Fill falls back to a corner-corrected blend of the boundary curves.
+
+For a 16-edge opening, try Span 4 for a 4 × 4 patch or Span 3 for 3 × 5. Use Offset to turn the grid if a column bends too sharply. If a cell would flip, the edit stops with the rim intact. Try a different span or choose Simple Interpolation.
 
 ## Limits and data handling
 
@@ -25,12 +27,33 @@ mkdir -p .build/parity
 cmp Fixtures/Parity/grid-fill.json .build/parity/grid-reference.json
 ```
 
-Run `PolyCoreTests/GridFillTests` with the project's test scheme. The fixture generator selects the inner rim of an annulus or the top of a tube and makes the first rim vertex active. Blender 5.3.0 and 5.3.1 produced byte-identical references. Native tests compare ordered quad indices and winding, topology counts, interior positions, remap results and repeatability. All 11 cases matched the reference connectivity.
+Run `PolyCoreTests/GridFillTests` with the project's test scheme. The fixture generator selects the inner rim of an annulus or the top of a tube and makes the first rim vertex active. Blender 5.3.0 generated the 15 references. Native tests compare ordered quad indices and winding, topology counts, interior positions, remap results and repeatability. All 15 cases match the reference connectivity. Every interior vertex must be within 0.000001 model units of the reference.
 
-| Interpolation | Cases | Largest vertex deviation in model units |
-| --- | ---: | ---: |
-| Simple, including rectangular holes, offset rings and a wavy tube | 9 | 0.00000007336 |
-| Smooth, unit-radius 12-edge ring | 1 | 0.032693 |
-| Smooth, unit-radius 16-edge ring | 1 | 0.044896 |
+| Interpolation | Cases | Largest vertex deviation before | Largest vertex deviation now |
+| --- | ---: | ---: | ---: |
+| Simple, including rectangular holes, offset rings and a wavy tube | 9 | 7.34 × 10⁻⁸ | 7.34 × 10⁻⁸ |
+| Smooth, unit-radius 12-edge ring | 1 | 0.032693 | 5.83 × 10⁻⁸ |
+| Smooth, unit-radius 16-edge ring | 1 | 0.044896 | 8.39 × 10⁻⁸ |
+| Smooth, wavy tube, signed offset, lifted corner and elliptical rim | 4 | 0.089385 | 3.13 × 10⁻⁷ |
 
-The smooth results are approximate. Tests bound deviations for those two fixtures only. They also cover automatic corner fitting, extreme signed offsets, invalid selections, scratch budget refusal, native mesh codec round-trip, named layers and multi-object undo and redo.
+These are bounds on the samples above. MacPoly uses stable IDs to orient its starting corner. Blender can enumerate an equivalent grid from the opposite corner on other rims. Native tests also cover a rotated and rescaled opening, rejection of a folded grid followed by a successful simple fill, automatic corner fitting, extreme signed offsets, invalid selections, scratch budget refusal, native mesh codec round-trip, named layers and multi-object undo and redo.
+
+## Denser saddles
+
+Use a Release build of PolyCore and PolyGeometry. Set `PRODUCTS` to its products folder. The benchmark writes the actual native coordinates and faces to a separate JSON file.
+
+```sh
+"$BLENDER" -b -t 1 --factory-startup --disable-autoexec --python-exit-code 1 \
+  --python Scripts/Parity/grid_fill.py -- --bench .build/parity/saddles.json
+xcrun swiftc -O -parse-as-library -I "$PRODUCTS" -I Sources/PolyGeometry/include \
+  Scripts/Parity/grid_fill.swift -L "$PRODUCTS" -lPolyCore -lPolyGeometry -lc++ -lz \
+  -o .build/parity/grid-probe
+.build/parity/grid-probe .build/parity/saddles.json .build/parity/native-grid.json
+```
+
+Each run warms up once and times 31 fills. Compare geometric errors using the same file on both builds. The Apple silicon measurements below use the median of five runs. The native call includes validation and remapping. Blender times the Python Edit mode operator. Both exclude input creation and file I/O. These numbers describe the individual operations, with different calling overheads.
+
+| Saddle | Maximum deviation before → now | Native before → now | Blender 5.3.0 |
+| --- | --- | --- | --- |
+| wave64-0, 256 quads | 0.340772 → 2.96 × 10⁻⁷ | 178 → 174 µs | 307 µs |
+| wave128-0, 1,024 quads | 0.351012 → 4.71 × 10⁻⁷ | 638 → 672 µs | 553 µs |

@@ -5,6 +5,30 @@
 namespace {
 using namespace pg;
 
+// A cross section joins two vertices on opposite sides of the opening.
+// Keep the tangent oblique to the chord so a skewed rim stays skewed.
+// The normal scale is the side of a square of equal section area.
+struct Section {
+    PGVec3d origin, across, along, normal;
+
+    // Use the dual basis for the two boundary sections. The columns are
+    // not generally orthogonal, so a transpose alone would shear the grid.
+    Section inverse() const {
+        const auto a = cross(along,normal);
+        const double d = 1.0 / dot(across,a);
+        return {origin, mul(a,d), mul(cross(normal,across),d), mul(cross(across,along),d)};
+    }
+
+    PGVec3d project(PGVec3d point) const {
+        const auto p = sub(point,origin);
+        return {dot(p,across),dot(p,along),dot(p,normal)};
+    }
+
+    PGVec3d place(PGVec3d p) const {
+        return add(origin,add(mul(across,p.x),add(mul(along,p.y),mul(normal,p.z))));
+    }
+};
+
 // A boundary corner supplies its UV and color independently of any
 // discontinuity across the other incident edges.
 struct Sample {
@@ -134,6 +158,44 @@ PGStatus pg_mesh_grid_fill(PGMeshRef mesh, const uint64_t* ids, size_t count, ui
         const uint32_t shift = (int64_t(anchor) - int64_t(offset)%n + n)%n;
         auto rimCorner = [&](uint32_t i) { return rim[(i+shift)%n]; };
         auto point = [&](uint32_t i) { return points[(i+shift)%n]; };
+        // Transport both side profiles along the rim. Average normalized
+        // edge directions first across the grid, then along it, so a long
+        // edge cannot dominate the tangent at the opposite end of a chord.
+        auto direction = [&](uint32_t x) {
+            const auto top = normalize(sub(point(h+x+1),point(h+x)));
+            const auto bottom = normalize(sub(point(n-x-1),point(n-x)));
+            return normalize(add(top,bottom));
+        };
+        std::vector<Section> sections;
+        std::vector<std::array<PGVec3d,2>> profiles;
+        if (!simple && w>1 && h>1) {
+            sections.reserve(w+1);
+            auto previous = direction(0);
+            for (uint32_t x=0; x<=w; ++x) {
+                const auto current = x<w ? direction(x) : previous;
+                const auto tangent = normalize(add(previous,current));
+                previous = current;
+                const auto at = point(h+x), chord = sub(point(n-x),at);
+                const auto up = cross(normalize(chord),tangent);
+                const double sine = length(up);
+                // A singular section has no well-defined roll. Use the
+                // corner-corrected blend for the entire opening in that case.
+                if (sine < 1e-4 || lengthSq(current) < 0.5) {
+                    sections.clear();
+                    break;
+                }
+                const double size = length(chord);
+                sections.push_back({at,chord,mul(tangent,size),mul(up,size/std::sqrt(sine))});
+            }
+            if (!sections.empty()) {
+                const auto left = sections.front().inverse();
+                const auto right = sections.back().inverse();
+                profiles.reserve(h-1);
+                for (uint32_t y=1; y<h; ++y) {
+                    profiles.push_back({left.project(point(h-y)),right.project(point(half+y))});
+                }
+            }
+        }
         const auto& donor = mesh->faces[mesh->cornerFace[rimCorner(0)]];
         auto dst = std::make_unique<PGMeshOpaque>();
         std::copy_n(mesh->uuid,16,dst->uuid);
@@ -163,15 +225,22 @@ PGStatus pg_mesh_grid_fill(PGMeshRef mesh, const uint64_t* ids, size_t count, ui
             const double horizontal = b/(a+b);
             s.corners = {rimCorner(h-y),rimCorner(half+y),rimCorner(h+x),rimCorner(n-x)};
             s.weights = {(1-u)*horizontal,u*horizontal,(1-v)*(1-horizontal),v*(1-horizontal)};
-            const auto row = lerp(point(h-y),point(half+y),u);
-            const auto column = lerp(point(h+x),point(n-x),v);
-            auto position = lerp(column,row,horizontal);
-            if (!simple) {
-                // Coons patch: blend both boundary curves and remove the
-                // bilinear corner surface counted by both interpolants.
-                const auto top = lerp(point(h),point(half),u);
-                const auto bottom = lerp(point(0),point(half+h),u);
-                position = sub(add(row,column),lerp(top,bottom,v));
+            PGVec3d position;
+            if (!sections.empty()) {
+                const auto& profile = profiles[y-1];
+                position = sections[x].place(lerp(profile[0],profile[1],u));
+            } else {
+                const auto row = lerp(point(h-y),point(half+y),u);
+                const auto column = lerp(point(h+x),point(n-x),v);
+                if (simple) {
+                    position = lerp(column,row,horizontal);
+                } else {
+                    // Singular frame fallback. Subtract the bilinear corner
+                    // surface counted twice by the rail interpolants.
+                    const auto top = lerp(point(h),point(half),u);
+                    const auto bottom = lerp(point(0),point(half+h),u);
+                    position = sub(add(row,column),lerp(top,bottom,v));
+                }
             }
             const float mask = s.value([&](auto i){ return mesh->vertices[mesh->cornerVert[i]].mask; });
             vertices[index] = uint32_t(dst->vertices.size());
@@ -191,7 +260,7 @@ PGStatus pg_mesh_grid_fill(PGMeshRef mesh, const uint64_t* ids, size_t count, ui
             const std::array<uint32_t,4> quad = {i,i+1,i+1+pitch,i+pitch};
             auto pos = [&](int k){ return dst->vertices[vertices[quad[k]]].position; };
             if (dot(cross(sub(pos(2),pos(0)),sub(pos(3),pos(1))),normal) <= 0)
-                return fail(PG_ERR_DEGENERATE_GEOMETRY,"The grid would fold over itself. Change Columns or Turn, or turn off following the curve around it.");
+                return fail(PG_ERR_DEGENERATE_GEOMETRY,"The grid would fold over itself. Try a different span or offset, or choose Simple Interpolation.");
             const auto faceID = dst->allocID();
             dst->faces.push_back({faceID,uint32_t(dst->corners.size()),4,donor.materialSlot,donor.flags});
             remap.createdFaces.push_back(faceID);

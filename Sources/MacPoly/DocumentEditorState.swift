@@ -3019,34 +3019,22 @@ public final class DocumentEditorState {
             reportTransientError("Select an even boundary loop in Edge mode.")
             return
         }
-        let alert = NSAlert()
-        alert.messageText = "Grid Fill"
-        alert.informativeText = "Select one even boundary on each mesh. Span sets the number of columns (0 fits the corners). Offset rotates the grid by this many edges."
-        func row(_ title: String) -> (NSStackView, NSTextField) {
-            let field = NSTextField(string: "0")
-            field.setAccessibilityLabel(title)
-            field.widthAnchor.constraint(equalToConstant: 90).isActive = true
-            return (NSStackView(views: [NSTextField(labelWithString: title),field]),field)
-        }
-        let (spanRow,spanField) = row("Span")
-        let (offsetRow,offsetField) = row("Offset")
-        let method = NSPopUpButton()
-        method.addItems(withTitles: ["Simple Interpolation", "Smooth Boundary Blend"])
-        method.setAccessibilityLabel("Grid interpolation")
-        let controls = NSStackView(views:[spanRow,offsetRow,method])
-        controls.orientation = .vertical
-        controls.alignment = .leading
-        controls.frame = NSRect(x:0,y:0,width:300,height:100)
-        alert.accessoryView = controls
-        alert.window.initialFirstResponder = spanField
-        alert.addButton(withTitle:"Fill")
-        alert.addButton(withTitle:"Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        guard let span = UInt32(spanField.stringValue), let offset = Int32(offsetField.stringValue) else {
-            reportTransientError("Enter a nonnegative whole span and a signed integer offset.")
+        let rims = selection.selectedObjectIDs.map { selection.components(for:$0).edges.count }.filter { $0 > 0 }
+        guard !rims.isEmpty, rims.allSatisfy({ (4...8192).contains($0) && $0.isMultiple(of:2) }) else {
+            reportTransientError("Select one even loop of 4–8192 edges on each mesh.")
             return
         }
-        applyMeshOperation(.gridFill(span:span,offset:offset,simple:method.indexOfSelectedItem == 0),label:"Grid Fill")
+        let alert = NSAlert()
+        alert.messageText = "Grid Fill"
+        alert.informativeText = "Span sets the columns. Choose 0 to fit the corners. Offset turns the grid by edges. Choose Smooth Boundary Blend to follow a curved rim."
+        let options = GridFillOptions(rims:rims,fill:alert.addButton(withTitle:"Fill"))
+        alert.addButton(withTitle:"Cancel")
+        alert.accessoryView = options.view
+        alert.window.initialFirstResponder = options.span
+        guard alert.runModal() == .alertFirstButtonReturn,
+              let span = UInt32(options.span.stringValue),
+              let offset = Int32(options.offset.stringValue) else { return }
+        applyMeshOperation(.gridFill(span:span,offset:offset,simple:options.method.indexOfSelectedItem == 0),label:"Grid Fill")
     }
 
     /// Turns parts that are inside out, with the objects' levels of detail, as one undo step.
@@ -5107,6 +5095,87 @@ public final class DocumentEditorState {
             }
         } catch {
             reportTransientError("The robot could not be added: \(error.localizedDescription)")
+        }
+    }
+}
+
+/// Show the resulting grid size as the artist changes the column count.
+/// The mesh operation still validates the loops and cell orientation.
+@MainActor
+private final class GridFillOptions: NSObject, NSTextFieldDelegate {
+    let view = NSStackView()
+    let span = NSTextField(string:"0")
+    let offset = NSTextField(string:"0")
+    let method = NSPopUpButton()
+    private let stepper = NSStepper()
+    private let hint = NSTextField(labelWithString:"")
+    private let rims: [Int]
+    private let fill: NSButton
+
+    init(rims: [Int], fill: NSButton) {
+        self.rims = rims
+        self.fill = fill
+        super.init()
+        stepper.minValue = 0
+        stepper.maxValue = Double((rims.min() ?? 4)/2 - 1)
+        stepper.valueWraps = false
+        stepper.setAccessibilityLabel("Grid columns")
+        stepper.target = self
+        stepper.action = #selector(changeSpan)
+        view.orientation = .vertical
+        view.alignment = .leading
+        for (title,field) in [("Span",span),("Offset",offset)] {
+            field.setAccessibilityLabel(title)
+            field.delegate = self
+            field.widthAnchor.constraint(equalToConstant:90).isActive = true
+            let label = NSTextField(labelWithString:title)
+            label.widthAnchor.constraint(equalToConstant:55).isActive = true
+            let row = NSStackView(views:[label,field])
+            if field === span { row.addArrangedSubview(stepper) }
+            view.addArrangedSubview(row)
+        }
+        method.addItems(withTitles:["Simple Interpolation","Smooth Boundary Blend"])
+        method.setAccessibilityLabel("Grid interpolation")
+        method.item(at:0)?.toolTip = "Blend straight rows and columns between opposite edges."
+        method.item(at:1)?.toolTip = "Carry the rim’s curves across the grid."
+        view.addArrangedSubview(method)
+        hint.font = .monospacedDigitSystemFont(ofSize:NSFont.smallSystemFontSize,weight:.medium)
+        view.addArrangedSubview(hint)
+        updateHint()
+        view.frame = NSRect(x:0,y:0,width:300,height:view.fittingSize.height)
+    }
+
+    @objc private func changeSpan() {
+        span.stringValue = String(stepper.integerValue)
+        updateHint()
+    }
+
+    func controlTextDidChange(_ notification: Notification) { updateHint() }
+
+    private func updateHint() {
+        fill.isEnabled = false
+        hint.textColor = .systemRed
+        let limit = Int(stepper.maxValue)
+        guard let columns = UInt32(span.stringValue).map(Int.init), columns <= limit else {
+            hint.stringValue = "Choose a span from 0 to \(limit)."
+            return
+        }
+        stepper.integerValue = columns
+        guard Int32(offset.stringValue) != nil else {
+            hint.stringValue = "Enter a whole number for Offset."
+            return
+        }
+        fill.isEnabled = true
+        hint.textColor = .secondaryLabelColor
+        if columns == 0 {
+            let selection = rims.count == 1 ? "\(rims[0]) edges" : "\(rims.count) openings"
+            hint.stringValue = "\(selection)  ·  Automatic  ·  Span 0–\(limit)"
+        } else if rims.count == 1 {
+            let rows = rims[0]/2 - columns
+            hint.stringValue = "\(columns) × \(rows)  ·  \(columns * rows) quads"
+        } else {
+            let count = rims.reduce(0) { $0 + columns * ($1/2 - columns) }
+            hint.stringValue = "\(rims.count) openings  ·  \(count) quads"
         }
     }
 }

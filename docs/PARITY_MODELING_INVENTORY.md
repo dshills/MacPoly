@@ -42,7 +42,7 @@ The latest follow-up adds five more candidate routes on this sample.
 
 | Action | Measured scope |
 | --- | --- |
-| [Grid Fill](PARITY_GRID_FILL.md) | Simple mode matched sampled rims. Smooth interpolation uses a different surface. |
+| [Grid Fill](PARITY_GRID_FILL.md) | Simple and smooth match 15 sampled Blender rims within 0.000001 model units, with matching quads and winding. |
 | [Dissolve Vertices](PARITY_VERTEX_DISSOLVE.md) | Default tested fans and chains. Protected attribute boundaries can block a merge. |
 | [Extrude Individual Faces](PARITY_INDIVIDUAL_EXTRUDE.md) | Local face normals with separate sidewalls. Adjacent faces can produce overlapping walls. |
 | [Rotate Edges](PARITY_EDGE_ROUTE.md) | Disjoint pairs. A reference rotation producing a zero-area face is rejected. |

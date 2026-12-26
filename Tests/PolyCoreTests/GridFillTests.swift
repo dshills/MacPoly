@@ -40,7 +40,7 @@ final class GridFillTests: XCTestCase {
 
     func testBlenderRimsSpanOffsetInterpolationAndWinding() throws {
         let rows = try cases()
-        XCTAssertEqual(rows.count,11)
+        XCTAssertEqual(rows.count,15)
         for row in rows {
             let (base,edges) = try rim(row)
             let result = try base.gridFill(edgeIDs:edges.reversed(),span:row.span,offset:row.offset,simple:row.simple)
@@ -63,13 +63,35 @@ final class GridFillTests: XCTestCase {
                 let p = vertex.position
                 maxError = max(maxError, simd_distance(SIMD3(p.x,p.y,p.z),expected))
             }
-            // The smooth option uses a Coons patch. Measure its deviation
-            // separately from the simple weighted-linear parity requirement.
-            XCTAssertLessThan(maxError,row.simple ? 1e-6 : 0.05,row.label)
+            XCTAssertLessThan(maxError,1e-6,row.label)
             print("Grid fill \(row.label), maximum vertex deviation \(maxError)")
             let replay = try base.gridFill(edgeIDs:edges,span:row.span,
                 offset:row.offset+Int32(edges.count),simple:row.simple)
             XCTAssertEqual(mesh,replay.mesh)
+        }
+    }
+
+    func testSmoothFillMovesWithTheOpeningAndKeepsTheRimFixed() throws {
+        let sample = try XCTUnwrap(cases().first { $0.label == "ellipse-smooth" })
+        let rotation = simd_quatd(angle:1.03,axis:simd_normalize(SIMD3<Double>(3,2,5)))
+        func move(_ point: SIMD3<Double>) -> SIMD3<Double> {
+            rotation.act(point * 0.23) + SIMD3(14,-21,30)
+        }
+        let moved = Oracle(label:sample.label,span:sample.span,offset:sample.offset,
+                           simple:false,tube:true,contour:sample.contour.map(move),added:[],quads:[])
+        let (base,edges) = try rim(moved)
+        let grid = try base.gridFill(edgeIDs:edges,span:moved.span,simple:false).mesh
+        XCTAssertTrue(grid.validate().isValid)
+        XCTAssertEqual(grid.vertexCount,base.vertexCount+sample.added.count)
+        for (result,expected) in zip(grid.vertices.prefix(base.vertexCount),base.vertices) {
+            XCTAssertEqual(result.id,expected.id)
+            XCTAssertEqual(result.position.x,expected.position.x)
+            XCTAssertEqual(result.position.y,expected.position.y)
+            XCTAssertEqual(result.position.z,expected.position.z)
+        }
+        for (vertex,expected) in zip(grid.vertices.dropFirst(base.vertexCount),sample.added) {
+            let p = vertex.position
+            XCTAssertLessThan(simd_distance(SIMD3(p.x,p.y,p.z),move(expected)),1e-6)
         }
     }
 
@@ -128,6 +150,21 @@ final class GridFillTests: XCTestCase {
         XCTAssertEqual(try history.redo().get(),"Grid Fill")
         XCTAssertEqual(history.committedSnapshot,after)
         XCTAssertEqual(history.currentSelection,result.selection)
+    }
+
+    func testFoldedSmoothGridLeavesTheRimAvailableForSimpleFill() throws {
+        var contour = try XCTUnwrap(cases().first { $0.label == "sixteen-smooth" }).contour
+        contour[2] *= 0.8
+        contour[2].z = 0.1
+        let row = Oracle(label:"dent",span:6,offset:0,simple:false,tube:true,
+                         contour:contour,added:[],quads:[])
+        let (mesh,edges) = try rim(row)
+        let original = try mesh.encodeMPMesh().get()
+        XCTAssertThrowsError(try mesh.gridFill(edgeIDs:edges,span:row.span,simple:false))
+        XCTAssertEqual(try mesh.encodeMPMesh().get(),original)
+        let simple = try mesh.gridFill(edgeIDs:edges,span:row.span,simple:true)
+        XCTAssertTrue(simple.mesh.validate().isValid)
+        XCTAssertEqual(simple.mesh.faceCount,mesh.faceCount+12)
     }
 
     func testAutomaticCornersAndOffsetExtremes() throws {
