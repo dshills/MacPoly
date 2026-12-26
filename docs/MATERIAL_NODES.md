@@ -14,6 +14,16 @@ You can also start from a ready material and change it. Each is an ordinary set 
 
 Every change is one undo step. An input of the Surface node without a connection stays a plain value and makes no image.
 
+## Match waves from Blender
+
+Choose **Ripple Enamel** in **Ready Materials** or pass `rippleEnamel` to `material_nodes_apply_ready`. The graph uses the same wave to place raised rings, mix gold with teal enamel and vary metallic reflectance. Move the Mapping node’s offset to change the center or adjust Scale for more rings.
+
+In a **Wave** node, choose **Spacing → Blender** and set **Distortion** to zero. Match the source vector coordinates, Scale and Phase Offset. Use Smooth for Sine, Saw for Sawtooth and Triangle for Triangle. In Rings mode, the Diagonal option measures the full 3D radius like Blender’s Spherical direction. X, Y and Z measure around the chosen axis. For rings centered on the UV map, connect Texture Coordinates → UV through Mapping with Move set to (−0.5, −0.5, 0).
+
+Blender spacing measures from the vector origin, changes wave frequency and starts the smooth profile at its low point. Nonzero Distortion still uses MacPoly noise. The live material baker supplies ordinary color and surface maps to Metal. Standalone Metal source export is unavailable for Blender spacing. Saved graphs default to MacPoly spacing. Only graphs using Blender spacing request `blender-wave.v1` and reader 1.17.0.
+
+Run `bash Scripts/Parity/waves.sh <new-directory> <build-products>` to compare 24 undistorted textures with Blender 5.3 Cycles. The test snaps the unlit shader to the centers of a 128 × 128 grid with offset (−0.5, −0.5, 0.17), Scale 3.7 and Phase −0.41. It compares the baked grayscale PNG channel against an sRGB8 encoding of Blender’s linear OpenEXR values. Across 393,216 texels, the mean absolute difference went from 77.49 levels with the original spacing to zero with Blender spacing. All original sheets retained their exact pixels. These figures describe this sampling grid and quantization only.
+
 ## Nodes
 
 ### Inputs

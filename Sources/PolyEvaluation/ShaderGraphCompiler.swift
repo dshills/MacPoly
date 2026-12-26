@@ -511,7 +511,7 @@ private extension ShaderNode {
         let added: Set<String> = switch kind {
         case .noiseTexture: ["type", "roughness", "lacunarity", "distortion"]
         case .voronoiTexture: ["feature", "metric", "randomness", "smoothness"]
-        case .waveTexture: ["type", "direction", "profile", "detail", "phase"]
+        case .waveTexture: ["type", "spacing", "direction", "profile", "detail", "phase"]
         case .colorRamp: ["interpolation"]
         default: []
         }

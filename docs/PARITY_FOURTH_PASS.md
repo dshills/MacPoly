@@ -15,3 +15,7 @@ Use **Edit → Mesh Selection → Checker Deselect** on a connected region. Skip
 ## 3. Place, rotate and scale on points
 
 The **Twisting Blades** preset on Instance on Points uses XYZ rotation in degrees and a separate scale factor for each axis. The [point transform probe](PARITY_GEOMETRY_SOCKETS.md#compare-point-transforms) took 0.454 ms previously, 0.343 ms with a single node and 0.397 ms in Blender. All 1,024 matrices per evaluation matched the expected transforms within 0.0002. These are median graph evaluation times without drawing. For nested geometry the fields apply to the whole incoming prototype.
+
+## 4. Wave spacing and Ripple Enamel
+
+Use **Ready Materials → Ripple Enamel** or set a Wave node’s Spacing to Blender. At zero distortion the [24-case material check](MATERIAL_NODES.md#match-waves-from-blender) found mean absolute error of 77.49 out of 255 with native spacing and 0 with Blender spacing. The comparison uses the centers of 393,216 8-bit grayscale texels, covering bands and rings on four axes with three wave profiles. Existing spacing remains the default. Distortion still uses MacPoly noise. Blender spacing requires the baked map for Metal.

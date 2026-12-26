@@ -273,6 +273,8 @@ public extension ShaderNodeKind {
                     .number("smoothness", "Softness", 0.5, 0...1).when("feature", "smooth")]
         case .waveTexture:
             return [.choice("type", "Type", "bands", [("bands", "Bands"), ("rings", "Rings")]),
+                    .choice("spacing", "Spacing", "native", [("native", "MacPoly"), ("blender", "Blender")],
+                            help: "Blender uses the vector origin for rings and a different scale and starting phase. Set Distortion to 0 for a clean match."),
                     .choice("direction", "Direction", "diagonal", [("x", "X"), ("y", "Y"), ("z", "Z"), ("diagonal", "Diagonal")]),
                     .choice("profile", "Profile", "sine", [("sine", "Smooth"), ("saw", "Saw"), ("triangle", "Triangle")]),
                     scale(6), .number("distortion", "Distortion", 2, 0...50, socket: "Distortion"),

@@ -91,6 +91,39 @@ final class MaterialNodeBakeTests: XCTestCase {
         }
     }
 
+    func testBlenderWaveSpacingMatchesCycles() throws {
+        // First texel of the independent 128² Cycles sheets in Scripts/Parity/waves_blender.py.
+        let cases: [(String, String, String, Float)] = [
+            ("bands", "x", "sine", 0.08128461), ("bands", "diagonal", "triangle", 0.1862278),
+            ("bands", "z", "saw", 0.93691683), ("rings", "x", "triangle", 0.22198868),
+            ("rings", "z", "sine", 0.33833021), ("rings", "diagonal", "saw", 0.43671036)
+        ]
+        for (kind, direction, profile, expected) in cases {
+            let wave = node(.waveTexture, ["spacing": .string("blender"), "type": .string(kind), "direction": .string(direction),
+                                          "profile": .string(profile), "scale": .float(3.7), "phase": .float(-0.41), "distortion": .float(0)])
+            let uv = node(.texCoord)
+            let graph = ShaderNodeGraph(name: "Wave", nodes: [uv, wave], links: [wire(uv, "UV", wave, "Vector")])
+            let program = try MaterialNodeProgram(graph, roots: [.output(wave.id)])
+            let register = try XCTUnwrap(program.roots[.output(wave.id)]).register
+            program.withFrame { frame in
+                frame.count = 1
+                frame[NodeInput.uv][0] = [-0.49609375, -0.49609375, 0.17, 1]
+                program.run(frame)
+                XCTAssertEqual(frame[register][0].x, expected, accuracy: 0.000005, "Wave \(kind) \(direction) \(profile)")
+            }
+        }
+    }
+
+    func testBlenderSpacingUsesTheBakedMapAndNeverTheOlderMetalWave() throws {
+        let wave = node(.waveTexture, ["spacing": .string("blender"), "distortion": .float(0)])
+        let surface = node(.principledOutput)
+        let graph = ShaderNodeGraph(name: "New spacing", nodes: [wave, surface], links: [wire(wave, "Color", surface, "BaseColor")])
+        XCTAssertThrowsError(try ShaderGraphCompiler.compileToMSL(graph: graph).get())
+        let baked = try ShaderGraphCompiler.bakeProceduralMaps(graph: graph, width: 16, height: 16).get()
+        XCTAssertTrue(baked.compiledMSL.isEmpty)
+        XCTAssertFalse(baked.baseColorPNG.isEmpty)
+    }
+
     func testMathVectorAndColorResults() throws {
         func math(_ op: String, _ a: Double, _ b: Double = 0, _ c: Double = 0) throws -> Float {
             try result(node(.math, ["operation": .string(op), "valueA": .float(a), "valueB": .float(b), "valueC": .float(c)])).x
@@ -357,7 +390,7 @@ final class MaterialNodeBakeTests: XCTestCase {
     /// Prints speeds and draws the ready materials in one picture, lit from the upper left, when NODE_SHEET names a file.
     func testSheetOfReadyMaterials() throws {
         guard let file = ProcessInfo.processInfo.environment["NODE_SHEET"] else { throw XCTSkip("Only for looking.") }
-        let size = 256, columns = 4, rows = 3, light = simd_normalize(SIMD3<Double>(-0.5, -0.6, 0.65))
+        let size = 256, columns = 4, rows = (MaterialNodeStarter.allCases.count + 3) / 4, light = simd_normalize(SIMD3<Double>(-0.5, -0.6, 0.65))
         var sheet = [UInt8](repeating: 255, count: columns * rows * size * size * 4)
         let round = ProcessInfo.processInfo.environment["NODE_BALL"] != nil, ball = try frontOfABall()
         for (k, starter) in MaterialNodeStarter.allCases.enumerated() {

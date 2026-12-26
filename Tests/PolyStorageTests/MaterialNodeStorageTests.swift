@@ -69,6 +69,20 @@ final class MaterialNodeStorageTests: XCTestCase {
         }
     }
 
+    func testOnlyBlenderWavesNeedTheNewReader() throws {
+        var scene = DocumentSnapshot.makeDefault(), material = MaterialResource(name: "Wave")
+        for style in ["native", "blender"] {
+            var wave = ShaderNodeKind.waveTexture.fresh()
+            wave.parameters["spacing"] = .string(style)
+            material.shaderGraph = ShaderNodeGraph(nodes: [wave])
+            scene.materials[material.id] = material
+            let (manifest, reopened) = try write(scene)
+            XCTAssertEqual(manifest.requiredFeatures.contains("blender-wave.v1"), style == "blender")
+            XCTAssertEqual(reopened.materials[material.id]?.shaderGraph, material.shaderGraph)
+            XCTAssertFalse(reopened.isReadOnly)
+        }
+    }
+
     func testDamagedNodesAreRefusedWithAReason() throws {
         let (scene, id, picture, _) = try live()
         let material = try XCTUnwrap(scene.materials[id])

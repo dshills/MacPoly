@@ -424,35 +424,44 @@ private final class NodeProgramBuilder {
             enum Direction: String { case x, y, z, diagonal }
             enum Profile: String { case sine, saw, triangle }
             let rings = node.setting("type").stringValue == "rings", direction = choice(node, "direction", Direction.diagonal)
+            let blender = node.setting("spacing").stringValue == "blender"
             let profile = choice(node, "profile", Profile.sine), detail = max(1, min(8, node.setting("detail").intValue ?? 3)), middle = middle(node)
             let out = combine([vector(node, spot, .shape), number(node, spot, "Scale"), number(node, spot, "Distortion"), number(node, spot, "Phase")]) { x, out in
                 let p = xyz(x[0]), scale = x[1].x
-                let turbulence = Pattern.clouds(p * (scale * 0.5), detail: detail)
+                // Blender biases the scaled coordinate slightly off exact cell boundaries.
+                // Keep the earlier multiply order and origin for saved MacPoly materials.
+                let point = blender ? (p * scale + 0.000001) * 0.999999 : p
                 var phase: Float
                 if rings {
-                    let q = p - middle
+                    let q = blender ? point : point - middle
                     let radius = switch direction {
                     case .x: simd_length(SIMD2(q.y, q.z))
                     case .y: simd_length(SIMD2(q.x, q.z))
                     case .z: simd_length(SIMD2(q.x, q.y))
                     case .diagonal: simd_length(q)
                     }
-                    phase = radius * scale * 2 * Float.pi
+                    phase = blender ? radius * 20 : radius * scale * 2 * Float.pi
                 } else {
-                    switch direction {
-                    case .x: phase = p.x * scale * 2 * Float.pi
-                    case .y: phase = p.y * scale * 2 * Float.pi
-                    case .z: phase = p.z * scale * 2 * Float.pi
-                    case .diagonal: phase = (p.x + p.y + p.z) * scale * Float.pi
+                    let coordinate = switch direction {
+                    case .x: point.x
+                    case .y: point.y
+                    case .z: point.z
+                    case .diagonal: point.x + point.y + point.z
                     }
+                    if blender { phase = coordinate * (direction == .diagonal ? 10 : 20) }
+                    else { phase = direction == .diagonal ? coordinate * scale * Float.pi : coordinate * scale * 2 * Float.pi }
                 }
-                phase += x[2].x * turbulence * (2 * Float.pi)
+                if x[2].x != 0 {
+                    let turbulence = Pattern.clouds(p * (scale * 0.5), detail: detail)
+                    phase += x[2].x * turbulence * (2 * Float.pi)
+                }
                 if x[3].x != 0 { phase += x[3].x }
+                let pi = blender ? Float(Double.pi) : Float.pi
                 let f: Float
                 switch profile {
-                case .sine: f = 0.5 + 0.5 * sinf(phase)
-                case .saw: f = Pattern.fract(phase / (2 * Float.pi))
-                case .triangle: f = 1 - abs(2 * Pattern.fract(phase / (2 * Float.pi)) - 1)
+                case .sine: f = 0.5 + 0.5 * sinf(blender ? phase - pi / 2 : phase)
+                case .saw: f = Pattern.fract(phase / (2 * pi))
+                case .triangle: f = 1 - abs(2 * Pattern.fract(phase / (2 * pi)) - 1)
                 }
                 out[0] = Lane(f, f, f, 1)
             }

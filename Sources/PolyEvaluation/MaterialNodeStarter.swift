@@ -5,7 +5,7 @@ import simd
 /// Finished materials to start from. Each is an ordinary graph that can be changed in every detail.
 /// Patterns that suit any shape leave Vector free, so they can follow an object.
 public enum MaterialNodeStarter: String, CaseIterable, Sendable, Identifiable {
-    case marble, oak, bricks, tiles, concrete, rust, hammeredCopper, leather, fabric, lava, ice, camouflage
+    case marble, oak, bricks, tiles, concrete, rust, hammeredCopper, leather, fabric, lava, ice, camouflage, rippleEnamel
 
     public var id: String { rawValue }
 
@@ -23,6 +23,7 @@ public enum MaterialNodeStarter: String, CaseIterable, Sendable, Identifiable {
         case .lava: "Lava"
         case .ice: "Cracked Ice"
         case .camouflage: "Camouflage"
+        case .rippleEnamel: "Ripple Enamel"
         }
     }
 
@@ -40,6 +41,7 @@ public enum MaterialNodeStarter: String, CaseIterable, Sendable, Identifiable {
         case .lava: "Dark crust over glowing cracks."
         case .ice: "Pale blue ice with white fractures."
         case .camouflage: "Flat patches in four forest colors."
+        case .rippleEnamel: "Raised gold rings on polished teal enamel."
         }
     }
 
@@ -138,6 +140,18 @@ public enum MaterialNodeStarter: String, CaseIterable, Sendable, Identifiable {
             g.wire(cracks, "Distance", lines, "Value"); g.wire(frost, "Fac", body, "Fac"); g.wire(body, "Color", color, "ColorA")
             g.wire(lines, "Value", color, "ColorB"); g.wire(frost, "Fac", finish, "Value"); g.wire(lines, "Value", bumps, "Height")
             g.wire(color, "Color", surface, "BaseColor"); g.wire(finish, "Value", surface, "Roughness"); g.wire(bumps, "Normal", surface, "Normal")
+        case .rippleEnamel:
+            let uv = g.add(.texCoord, 0, 0)
+            let center = g.add(.mapping, 1, 0, ["location": .vec3([-0.5, -0.5, 0])])
+            let rings = g.add(.waveTexture, 2, 0, ["spacing": .string("blender"), "type": .string("rings"),
+                                                     "direction": .string("z"), "scale": .float(3.4), "distortion": .float(0)])
+            let color = g.ramp(3, 0, [(0, [0.005, 0.023, 0.044]), (0.62, [0.008, 0.21, 0.24]),
+                                      (0.91, [0.009, 0.11, 0.13]), (0.94, [0.8, 0.35, 0.06]), (1, [1, 0.73, 0.28])])
+            let metal = g.range(3, 1, 0.91, 0.96, 0.1, 0.93)
+            let relief = g.bump(3, 2, 0.002), surface = g.surface(4, ["roughness": .float(0.23)])
+            g.wire(uv, "UV", center, "Vector"); g.wire(center, "Vector", rings, "Vector")
+            g.wire(rings, "Fac", color, "Fac"); g.wire(rings, "Fac", metal, "Value"); g.wire(rings, "Fac", relief, "Height")
+            g.wire(color, "Color", surface, "BaseColor"); g.wire(metal, "Value", surface, "Metallic"); g.wire(relief, "Normal", surface, "Normal")
         case .camouflage:
             let patches = g.add(.noiseTexture, 0, 0, ["scale": .float(4.5), "detail": .int(3), "distortion": .float(0.8)])
             let color = g.ramp(1, 0, [(0, [0.02, 0.025, 0.015]), (0.4, [0.07, 0.1, 0.035]), (0.5, [0.17, 0.12, 0.06]), (0.6, [0.32, 0.29, 0.17])], blend: "constant")
