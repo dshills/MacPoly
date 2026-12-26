@@ -62,12 +62,7 @@ extension DocumentEditorState {
     /// Where a figure can stand without touching anything: in the middle, else in a row to both sides, else anywhere near.
     func freePlace(height: Double, long: Double? = nil) -> SIMD3<Double> {
         let taken = currentPacket?.instances.filter(\.viewportVisible).map(\.worldBounds) ?? []
-        func room(_ x: Double) -> BoundingBox3d { .init(min: [x - height * 0.35, 0, long.map { -$0 / 2 } ?? height * -0.25], max: [x + height * 0.35, height, long.map { $0 / 2 } ?? height * 0.25]) }
-        for step in 0...30 { for side in step == 0 ? [1.0] : [1, -1] {
-            let x = Double(step) * side * height * 0.2
-            if RestingPlace.offset(for: room(x), among: taken) == .zero { return [x, 0, 0] }
-        } }
-        return RestingPlace.offset(for: room(0), among: taken)
+        return NewFigure.freePlace(height: height, long: long, among: taken, in: snapshot)
     }
 }
 

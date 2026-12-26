@@ -1053,7 +1053,7 @@ class Tools:
         moves: Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
         speed: Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
         style: How the moves feel. Default natural.
-        translation: Where the soles stand, in meters. Default [0, 0, 0].
+        translation: Where the soles stand, in meters. Omit to find open floor space near the origin. Pass [0, 0, 0] to force the origin.
         turn_degrees: Turn to the left, seen from above. Default 0, facing +Z.
         width: 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build.
         """
@@ -1118,7 +1118,7 @@ class Tools:
         tail: Length of the tail, 0.05 to 1. As a share of the shoulder height. Default from the animal.
         tail_angle: How far the tail points down, -80 to 85. In degrees. Default from the animal.
         tail_width: 0.3 is thin, 1 ordinary, 3 very bushy. Default from the animal.
-        translation: Where it stands, in meters. Default [0, 0, 0].
+        translation: Where it stands, in meters. Omit to find open floor space near the origin. Pass [0, 0, 0] to force the origin.
         turn_degrees: Turn to the left, seen from above. Default 0, facing +Z.
         width: 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the animal.
         """

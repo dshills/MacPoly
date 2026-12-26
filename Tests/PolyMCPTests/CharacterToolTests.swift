@@ -19,6 +19,42 @@ final class CharacterToolTests: XCTestCase {
         return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
     }
 
+    func testAutomaticPlacementKeepsTheStarterCubeAndHonorsExplicitCoordinates() async throws {
+        try await call("scene_new", #"{"template":"default"}"#)
+        let before = await host.readSnapshot()
+        let cube = try XCTUnwrap(before.objects.values.first { $0.name == "Cube" })
+        let hero = try await call("character_add", #"{"name":"Hero","moves":["idle"]}"#)
+        let place = try XCTUnwrap(hero["translation"]?.vec3Value)
+        XCTAssertGreaterThan(abs(place.x), 1)
+        XCTAssertEqual(place.y, 0)
+        let pet = try await call("animal_add", #"{"name":"Scout","animal":"dog","moves":["idle"],"turnDegrees":90}"#)
+        let petPlace = try XCTUnwrap(pet["translation"]?.vec3Value)
+        // In the default camera the two additions stand on opposite sides,
+        // at the same depth. A pet behind the cube is clear in 3D but invisible.
+        XCTAssertLessThan(petPlace.x * place.x, 0)
+        XCTAssertEqual(4 * petPlace.x + 6 * petPlace.z, 0, accuracy: 1e-8)
+        XCTAssertGreaterThan(abs(petPlace.x), 1)
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.objects[cube.id], cube)
+        XCTAssertEqual(after.objects.values.first { $0.name == "Hero" }?.transform.translation, place)
+        XCTAssertEqual(after.objects.values.first { $0.name == "Scout" }?.transform.translation, petPlace)
+        for _ in 0..<2 { _ = try await host.undo() }
+        let undone = await host.readSnapshot()
+        XCTAssertEqual(undone.semanticHash(), before.semanticHash())
+        let exact = try await call("character_add", #"{"name":"Exact","translation":[0,0,0],"moves":[]}"#)
+        XCTAssertEqual(exact["translation"]?.vec3Value, .zero)
+    }
+
+    func testAutomaticPlacementIgnoresHiddenMeshesAndFloors() {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = scene.defaultInitialSelection.activeObjectID!
+        scene.objects[id]?.viewportVisible = false
+        XCTAssertEqual(MCPToolRegistry.figurePlace(in: scene, height: 1.5, turn: 0), .zero)
+        scene.objects[id]?.viewportVisible = true
+        scene.objects[id]?.transform.translation.y = -1
+        XCTAssertEqual(MCPToolRegistry.figurePlace(in: scene, height: 1.5, turn: 0), .zero)
+    }
+
     func testOneCallMakesACharacterThatMovesWell() async throws {
         let made = try await call("character_add", ##"{"name":"Mossy","build":"small","colors":{"top":"#3f7d4e"},"translation":[1,0,2],"turnDegrees":90,"style":"bouncy"}"##)
         XCTAssertEqual(made["skeleton"]?.stringValue, "Mossy Rig")

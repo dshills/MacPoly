@@ -36,7 +36,7 @@ extension MCPToolRegistry {
                     "colors": S.object(properties: Dictionary(uniqueKeysWithValues: colors)),
                     "expressions": S.boolean("Gives the face shape keys with the names of ARKit: \(FaceExpression.basic.map(\.rawValue).joined(separator: ", ")). Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true."),
                     "blinks": S.boolean("Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true."),
-                    "translation": S.vec3("Where the soles stand, in meters. Default [0, 0, 0]."), "turnDegrees": S.number("Turn to the left, seen from above. Default 0, facing +Z."),
+                    "translation": S.vec3("Where the soles stand, in meters. Omit to find open floor space near the origin. Pass [0, 0, 0] to force the origin."), "turnDegrees": S.number("Turn to the left, seen from above. Default 0, facing +Z."),
                     "moves": moves, "style": style, "speed": speed, "fps": fps
                 ], required: ["name"])),
             MCPToolSchema(
@@ -165,6 +165,17 @@ extension MCPToolRegistry {
                      knuckles: given["knuckles"]?.doubleValue ?? 1, nails: given["nailLength"]?.doubleValue ?? 1)
     }
 
+    /// Use the meshes at rest. Evaluating every modifier and clip just to add
+    /// a figure would make placement depend on playback and scene complexity.
+    static func figurePlace(in scene: DocumentSnapshot, height: Double, long: Double? = nil, turn: Double) -> SIMD3<Double> {
+        let taken = scene.objects.values.compactMap { object -> BoundingBox3d? in
+            guard let data = object.kind.meshData, let mesh = scene.meshes[data.meshID],
+                  scene.effectiveViewportVisible(objectID: object.id) else { return nil }
+            return mesh.bounds.transformed(by: scene.worldMatrix(objectID: object.id))
+        }
+        return NewFigure.freePlace(height: height, long: long, turn: turn, among: taken, in: scene)
+    }
+
     private func characterAdd(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
         let name = makeUniqueName(base: try requireString("name", in: args), in: snapshot), build = try Self.choice(CharacterBody.Build.self, args["build"], "build") ?? .hero
         var colors = [CharacterBody.Part: SIMD3<Double>]()
@@ -182,7 +193,9 @@ extension MCPToolRegistry {
         let objectID = ObjectID()
         let hair = args["hair"]?.stringValue == "none" ? nil : try Self.choice(LayeredCut.self, args["hair"], "hair") ?? NewFigure.usualHair
         if args["hair"]?.stringValue.map({ $0 != "none" }) ?? false, face.style != .anime { throw Self.refused("Drawn hair goes with faceStyle anime. Give this figure hair with character_hair.") }
-        let made = try NewFigure.add(body, name: name, objectID: objectID, at: args["translation"]?.vec3Value ?? .zero, turn: args["turnDegrees"]?.doubleValue ?? 0,
+        let turn = args["turnDegrees"]?.doubleValue ?? 0
+        let place = args["translation"]?.vec3Value ?? Self.figurePlace(in: snapshot, height: body.height, turn: turn)
+        let made = try NewFigure.add(body, name: name, objectID: objectID, at: place, turn: turn,
                                      expressions: args["expressions"]?.boolValue ?? true, blinks: args["blinks"]?.boolValue ?? true,
                                      moves: try Self.moveSettings(args), hair: hair, to: snapshot)
         let done = try await applyRigging(made.command, from: snapshot, label: "Add \(name)")
@@ -191,7 +204,7 @@ extension MCPToolRegistry {
             "object": .string(done.objects[objectID]?.name ?? name), "objectID": .string(objectID.uuidString),
             "skeleton": .string(done.skeletons[made.skeletonID]?.name ?? ""), "skeletonID": .string(made.skeletonID.uuidString),
             "hair": made.hairID.flatMap { done.objects[$0]?.name }.map { .string($0) } ?? .null,
-            "height": .double(body.height), "triangles": .int(Int64(mesh.map { $0.cornerCount - 2 * $0.faceCount } ?? 0)),
+            "translation": .from(place), "height": .double(body.height), "triangles": .int(Int64(mesh.map { $0.cornerCount - 2 * $0.faceCount } ?? 0)),
             "expressions": .array((done.objects[objectID]?.kind.meshData?.shapeKeys ?? []).map { .string($0.name) }),
             "bones": .array((done.skeletons[made.skeletonID]?.joints ?? []).map { .string($0.name) }), "clips": .array(made.moves.map(Self.describe)),
             "grip": try Self.grip(made.moves, made.skeletonID, in: done) ?? .null, "bowGrip": try Self.grip(made.moves, made.skeletonID, isBow: true, in: done) ?? .null,

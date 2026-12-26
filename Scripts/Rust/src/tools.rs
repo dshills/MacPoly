@@ -2424,7 +2424,7 @@ pub struct CharacterAddTool<'a> {
     pub speed: Option<f64>,
     /// How the moves feel. Default natural. One of: natural, bouncy, heavy.
     pub style: Option<&'a str>,
-    /// Where the soles stand, in meters. Default \[0, 0, 0\].
+    /// Where the soles stand, in meters. Omit to find open floor space near the origin. Pass \[0, 0, 0\] to force the origin.
     pub translation: Option<Vector>,
     /// Turn to the left, seen from above. Default 0, facing +Z.
     pub turn_degrees: Option<f64>,
@@ -2580,7 +2580,7 @@ pub struct AnimalAddTool<'a> {
     pub tail_angle: Option<f64>,
     /// 0.3 is thin, 1 ordinary, 3 very bushy. Default from the animal.
     pub tail_width: Option<f64>,
-    /// Where it stands, in meters. Default \[0, 0, 0\].
+    /// Where it stands, in meters. Omit to find open floor space near the origin. Pass \[0, 0, 0\] to force the origin.
     pub translation: Option<Vector>,
     /// Turn to the left, seen from above. Default 0, facing +Z.
     pub turn_degrees: Option<f64>,

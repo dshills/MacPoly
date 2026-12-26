@@ -1406,7 +1406,7 @@ export interface CharacterAddTool {
   readonly speed?: number;
   /** How the moves feel. Default natural. */
   readonly style?: "natural" | "bouncy" | "heavy";
-  /** Where the soles stand, in meters. Default [0, 0, 0]. */
+  /** Where the soles stand, in meters. Omit to find open floor space near the origin. Pass [0, 0, 0] to force the origin. */
   readonly translation?: Vector;
   /** Turn to the left, seen from above. Default 0, facing +Z. */
   readonly turnDegrees?: number;
@@ -1501,7 +1501,7 @@ export interface AnimalAddTool {
   readonly tailAngle?: number;
   /** 0.3 is thin, 1 ordinary, 3 very bushy. Default from the animal. */
   readonly tailWidth?: number;
-  /** Where it stands, in meters. Default [0, 0, 0]. */
+  /** Where it stands, in meters. Omit to find open floor space near the origin. Pass [0, 0, 0] to force the origin. */
   readonly translation?: Vector;
   /** Turn to the left, seen from above. Default 0, facing +Z. */
   readonly turnDegrees?: number;

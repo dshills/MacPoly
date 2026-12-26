@@ -5228,7 +5228,7 @@
             "type" : "string"
           },
           "translation" : {
-            "description" : "Where the soles stand, in meters. Default [0, 0, 0].",
+            "description" : "Where the soles stand, in meters. Omit to find open floor space near the origin. Pass [0, 0, 0] to force the origin.",
             "items" : {
               "type" : "number"
             },
@@ -5567,7 +5567,7 @@
             "type" : "number"
           },
           "translation" : {
-            "description" : "Where it stands, in meters. Default [0, 0, 0].",
+            "description" : "Where it stands, in meters. Omit to find open floor space near the origin. Pass [0, 0, 0] to force the origin.",
             "items" : {
               "type" : "number"
             },

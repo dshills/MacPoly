@@ -33,7 +33,7 @@ extension MCPToolRegistry {
                     + "Feet stay where they step. The reply gives the speed in meters per second at which the game has to move the animal in each clip. It faces +Z and stands on the floor.",
                 inputSchema: S.object(properties: shape.merging([
                     "name": S.string("Name of the animal. The armature is called '<name> Rig' and the clips '<name> Walk' and so on."),
-                    "translation": S.vec3("Where it stands, in meters. Default [0, 0, 0]."), "turnDegrees": S.number("Turn to the left, seen from above. Default 0, facing +Z."),
+                    "translation": S.vec3("Where it stands, in meters. Omit to find open floor space near the origin. Pass [0, 0, 0] to force the origin."), "turnDegrees": S.number("Turn to the left, seen from above. Default 0, facing +Z."),
                     "moves": moves, "speed": speed, "fps": fps
                 ]) { $1 }, required: ["name"])),
             MCPToolSchema(
@@ -118,12 +118,14 @@ extension MCPToolRegistry {
 
     private func animalAdd(_ args: [String: JSONValue], _ moves: AnimalMoveSettings, _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
         let name = makeUniqueName(base: try requireString("name", in: args), in: snapshot), body = try Self.body(args, from: nil), objectID = ObjectID(), skeletonID = SkeletonID()
-        let made = try snapshot.animalCommand(body, name: name, objectID: objectID, skeletonID: skeletonID, at: args["translation"]?.vec3Value ?? .zero, turn: args["turnDegrees"]?.doubleValue ?? 0, moves: moves)
+        let turn = args["turnDegrees"]?.doubleValue ?? 0
+        let place = args["translation"]?.vec3Value ?? Self.figurePlace(in: snapshot, height: body.height, long: body.height * (body.shape.length + body.shape.head + 0.7), turn: turn)
+        let made = try snapshot.animalCommand(body, name: name, objectID: objectID, skeletonID: skeletonID, at: place, turn: turn, moves: moves)
         let done = try await applyRigging(made.command, from: snapshot, label: "Add \(name)")
         let mesh = done.objects[objectID]?.kind.meshData.flatMap { done.meshes[$0.meshID] }, rig = done.skeletons[skeletonID]
         return .json(.object([
             "object": .string(done.objects[objectID]?.name ?? name), "objectID": .string(objectID.uuidString), "skeleton": .string(rig?.name ?? ""), "skeletonID": .string(skeletonID.uuidString),
-            "height": .double(body.height), "triangles": .int(Int64(mesh.map { $0.cornerCount - 2 * $0.faceCount } ?? 0)), "bones": .array((rig?.joints ?? []).map { .string($0.name) }), "clips": .array(made.moves.map(Self.describe)),
+            "translation": .from(place), "height": .double(body.height), "triangles": .int(Int64(mesh.map { $0.cornerCount - 2 * $0.faceCount } ?? 0)), "bones": .array((rig?.joints ?? []).map { .string($0.name) }), "clips": .array(made.moves.map(Self.describe)),
             "next": .string("Look at it with render_frame. Change the pace with animal_moves and replace, and write the file for your engine with game_asset_export.")
         ]))
     }

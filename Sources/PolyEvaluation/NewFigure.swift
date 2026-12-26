@@ -1,10 +1,46 @@
 import Foundation
 import PolyCore
+import simd
 
 /// Adds a figure that looks good at once: a drawn one comes with hair that swings in its moves.
 public enum NewFigure {
     /// The hair of a new drawn figure, unless somebody chooses another.
     public static let usualHair = LayeredCut.layered
+
+    /// Try the center and then alternate sides of the row. Keep the rest pose
+    /// clear of the starter cube and leave floors available for standing on.
+    public static func freePlace(height: Double, long: Double? = nil, turn: Double = 0,
+                                 among taken: [BoundingBox3d], in scene: DocumentSnapshot) -> SIMD3<Double> {
+        let obstacles = taken.filter { $0.isValid && $0.max.y > 0.05 && $0.min.y < height }
+        guard !obstacles.isEmpty else { return .zero }
+        let halfWidth = height * (long == nil ? 0.54 : 0.35), halfDepth = (long ?? height * 0.5) / 2
+        let angle = turn * .pi / 180, c = abs(cos(angle)), s = abs(sin(angle))
+        let x = c * halfWidth + s * halfDepth, z = s * halfWidth + c * halfDepth
+        let room = BoundingBox3d(min: [-x, 0, -z], max: [x, height, z])
+        guard obstacles.contains(where: { -x < $0.max.x && x > $0.min.x && -z < $0.max.z && z > $0.min.z }) else { return .zero }
+
+        // Separate silhouettes along the horizontal camera axis. A row along
+        // world X alone can put a small animal completely behind the cube.
+        var right = SIMD3<Double>(1, 0, 0)
+        if let camera = scene.renderSettings.activeCameraID {
+            let axis = scene.worldMatrix(objectID: camera).columns.0
+            let horizontal = SIMD3(axis.x, 0, axis.z)
+            if simd_length_squared(horizontal) > 1e-8 { right = simd_normalize(horizontal) }
+        }
+        let half = simd_dot(room.extents, simd_abs(right)) / 2
+        let spans = obstacles.map { box -> ClosedRange<Double> in
+            let mid = simd_dot(box.center, right)
+            let radius = simd_dot(box.extents, simd_abs(right)) / 2 + half
+            return (mid - radius)...(mid + radius)
+        }
+        for step in 1...30 {
+            for side in [1.0, -1] {
+                let offset = Double(step) * side * height * 0.2
+                if !spans.contains(where: { $0.contains(offset) }) { return offset * right }
+            }
+        }
+        return RestingPlace.offset(for: room, among: obstacles)
+    }
 
     public struct Made: Sendable {
         public let command: DocumentCommand
