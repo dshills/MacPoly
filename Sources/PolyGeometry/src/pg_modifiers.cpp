@@ -1538,7 +1538,10 @@ static PGStatus subdivideMesh(
         return *outMesh ? PG_OK : PG_ERR_OUT_OF_MEMORY;
     }
     try {
-        if (!mesh->validated.load() && !mesh->folded) {
+        // A pose (including its disjoint copies) needs stable cuts across frames.
+        // Only multires refinement may also read a raw, folded sculpt level.
+        const bool acceptsFoldedInput = mesh->folded && (sculptLevel || mesh->steadyCuts);
+        if (!mesh->validated.load() && !acceptsFoldedInput) {
             PGTraceSpan trace("Subdivide.validate.input");
             const auto status = pg_mesh_validate(mesh, outDiagnostics);
             if (status != PG_OK) return status;

@@ -98,6 +98,25 @@ final class SculptFoldTests: XCTestCase {
         XCTAssertNoThrow(try commit(.replaceMesh(meshID: id, newMesh: sculpt.surface.clone(withNewID: id), label: "Copy"), to: history))
     }
 
+    func testSubdivisionDistinguishesSculptFromPoseAtTheSamePositions() throws {
+        let rest = try MultiresSculpt(cage: cage, levels: 4)
+        let sculpt = try stroke(rest, .twist, dabs: 20)
+        let pose = try XCTUnwrap(rest.activeMesh.deformedKeepingFolds(to: positions(sculpt.activeMesh)))
+        XCTAssertTrue(pose.hasFolds)
+        // Choosing to retain folds in the result does not authorize a raw sculpt as input.
+        XCTAssertThrowsError(try sculpt.activeMesh.applySubdivide(levels: 1, preserveBoundaries: true, keepsFolds: true).get()) { error in
+            guard case PolyCoreError.geometryFailure(.degenerateGeometry, _, let diagnostics) = error else {
+                return XCTFail("Expected the folded face to fail validation, got \(error)")
+            }
+            XCTAssertFalse(diagnostics.isEmpty)
+        }
+        let smooth = try pose.applySubdivide(levels: 1, preserveBoundaries: true).get().mesh
+        XCTAssertTrue(smooth.validate().isValid)
+        let moving = try pose.applySubdivide(levels: 1, preserveBoundaries: true, keepsFolds: true).get().mesh
+        XCTAssertEqual(moving.faceCount, 4 * pose.faceCount)
+        XCTAssertEqual(positions(moving), positions(smooth))
+    }
+
     func testAFoldedStrokeIsOneUndoStep() throws {
         var scene = DocumentSnapshot.makeDefault()
         let mesh = try XCTUnwrap(scene.meshes.values.first)
