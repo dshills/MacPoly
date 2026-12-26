@@ -83,7 +83,7 @@ struct CPUVolumeTracer: Sendable {
         return a + (b - a) * f.z
     }
 
-    private static func smoothstep(_ low: Float, _ high: Float, _ x: Float) -> Float {
+    static func smoothstep(_ low: Float, _ high: Float, _ x: Float) -> Float {
         let t = min(1, max(0, (x - low) / (high - low)))
         return t * t * (3 - 2 * t)
     }
@@ -135,17 +135,33 @@ struct CPUVolumeTracer: Sendable {
     }
 
     /// Gas thins out in front of open sides, as in `smokeRim`.
-    private static func rim(_ v: VolumeMedium, _ q: SIMD3<Float>) -> Float {
-        guard v.mask.w != 0 else { return 1 }
+    static func rim(_ v: VolumeMedium, _ q: SIMD3<Float>) -> Float {
+        let foot = v.foot.w > 0 ? Self.foot(v, q) : 1
+        guard v.mask.w != 0 else { return foot }
         let wide = simd_max(v.fog.xyz, SIMD3(repeating: 1e-6)), room = simd_min(q, 1 - q)
-        if all(room .>= wide + v.fog.w) { return 1 }
+        if all(room .>= wide + v.fog.w) { return foot }
         let bump = v.fog.w * noise(q * 5, 7)
         var share: Float = 1
         for axis in 0..<3 {
             if v.mask.w & (1 << UInt32(axis * 2)) != 0 { share *= smoothstep(0, wide[axis], q[axis] - bump) }
             if v.mask.w & (2 << UInt32(axis * 2)) != 0 { share *= smoothstep(0, wide[axis], 1 - q[axis] - bump) }
         }
-        return share * share
+        return share * share * foot
+    }
+
+    private static func footHeight(_ v: VolumeMedium, _ q: SIMD3<Float>) -> Float { (q.y - v.foot.y) * v.noiseScale.y * 6.6 / (v.foot.w * 1.3) }
+
+    /// The round foot of a small flame, as in `smokeFoot`.
+    private static func foot(_ v: VolumeMedium, _ q: SIMD3<Float>) -> Float {
+        let t = max(0, footHeight(v, q) + 0.05), away = simd_length(SIMD2(q.x - v.foot.x, q.z - v.foot.z) * SIMD2(v.noiseScale.x, v.noiseScale.z))
+        let wide = 1.25 * v.foot.w * (t < 1 ? (t * (2 - t)).squareRoot() : 1 + 3 * (t - 1) * (t - 1))
+        return 1 - smoothstep(0.65, 1.2, away / max(wide, 0.01))
+    }
+
+    /// The tongues at a place in the box, which are even at a small foot.
+    static func gaps(_ v: VolumeMedium, _ q: SIMD3<Float>) -> SIMD2<Float> {
+        let gap = tongues(q * v.noiseScale.xyz + v.noiseShift.xyz)
+        return v.foot.w > 0 ? gap * (1 - SIMD2(0.6, 0.8) * (1 - smoothstep(0.3, 1.3, footHeight(v, q)))) : gap
     }
 
     private func sample(_ volume: Volume, _ q: SIMD3<Float>, _ smooth: Bool) -> SIMD4<Float> {
@@ -183,7 +199,7 @@ struct CPUVolumeTracer: Sendable {
     }
 
     /// Bent and turned away from the sides of the box, as in `smokeTongues`.
-    private static func tongues(_ place: SIMD3<Float>) -> SIMD2<Float> {
+    static func tongues(_ place: SIMD3<Float>) -> SIMD2<Float> {
         var p = place
         let bend = 2.0985 * p.y
         p.x += 0.35 * sin(bend + p.z)
@@ -193,14 +209,13 @@ struct CPUVolumeTracer: Sendable {
         return SIMD2(smoothstep(0.25, 0.75, 0.5 + 0.4743 * (wave(a) + fine)), smoothstep(0.25, 0.75, 0.5 + 0.9 * fine))
     }
 
-    private func glow(_ volume: Volume, _ q: SIMD3<Float>, _ smooth: Bool) -> SIMD4<Float> {
+    private func glow(_ volume: Volume, _ q: SIMD3<Float>, _ smooth: Bool, lit: Float = 0) -> SIMD4<Float> {
         let cells = simd_max(sample(volume, q, smooth), .zero), v = volume.medium
         guard cells.z > 0 else { return .zero }
         var flame = cells.z * Self.rim(v, q), warm = min(cells.y / max(cells.z, 1e-4), 1)
         guard flame > 0 else { return .zero }
         if v.noiseScale.w > 0 {
-            let p = q * v.noiseScale.xyz + v.noiseShift.xyz
-            let gap = Self.tongues(p), drop = v.noiseScale.w * (0.105 + 0.595 * gap.y) / v.noiseScale.y
+            let gap = Self.gaps(v, q), drop = v.noiseScale.w * (0.105 + 0.595 * gap.y) / v.noiseScale.y
             warm *= 1 - v.noiseScale.w * Self.smoothstep(0, 0.2, q.y) * gap.x
             func below(_ drop: Float) -> Float {
                 func read(_ cells: Cells) -> Float { Self.line(smooth ? cells.sharp : cells.plain, volume.size, q - SIMD3(0, drop, 0)).z }
@@ -212,7 +227,10 @@ struct CPUVolumeTracer: Sendable {
             warm *= 0.6 + 0.4 * below(2.5 * drop)
         }
         let fade = v.cool.xyz * (1 / (0.45 + 0.55 * warm) - 1)
-        return SIMD4(v.hot.xyz * SIMD3(exp(-fade.x), exp(-fade.y), exp(-fade.z)), v.noiseShift.w) * flame
+        var seen = v.hot.xyz * SIMD3(exp(-fade.x), exp(-fade.y), exp(-fade.z))
+        // More light for what is around than the picture shows, in the color of the hottest part.
+        if lit > 0, v.around.w > 0 { seen += (v.around.xyz * exp(-fade.x) - seen) * lit }
+        return SIMD4(seen, v.noiseShift.w) * flame
     }
 
     // MARK: - Rays
@@ -245,8 +263,13 @@ struct CPUVolumeTracer: Sendable {
         return exp(-depth)
     }
 
+    /// Mirrors and clear glass show flames as they are. Rough surfaces are lit by them.
+    static func away(_ roughness: Float) -> Float { smoothstep(0.15, 0.45, roughness) }
+
     /// Chooses where a ray scatters, in proportion to the light removed there, and adds up the glow on its way.
-    func travel(smooth: Bool, origin: SIMD3<Float>, direction: SIMD3<Float>, limit: Float, random: inout UInt32) -> Hit {
+    /// `away` is the share of light that falls on something else than the eye. `own` is the smoke that turned a ray from the camera, which
+    /// sees the flames beside it as they are drawn, or -1.
+    func travel(smooth: Bool, origin: SIMD3<Float>, direction: SIMD3<Float>, limit: Float, random: inout UInt32, away: Float = 0, own: Int = -1) -> Hit {
         var hit = Hit()
         var events = SIMD8<Float>(repeating: .infinity)
         for (i, volume) in volumes.enumerated() {
@@ -272,7 +295,7 @@ struct CPUVolumeTracer: Sendable {
             for s in 0..<steps where through > 1e-4 {
                 let q = span.start + span.step * (span.from + (Float(s) + offset) * size)
                 let removed = density(volume, q, smooth), passes = exp(-removed * size)
-                let flame = glow(volume, q, smooth), taken = flame.w * size, left = exp(-taken)
+                let flame = glow(volume, q, smooth, lit: own < 0 || own == i ? away : 1), taken = flame.w * size, left = exp(-taken)
                 hit.glow += flame.xyz * (through * (removed * size > 1e-4 ? (1 - passes) / removed : size) * veil * (taken > 1e-4 ? (1 - left) / taken : 1))
                 veil *= left
                 through *= passes

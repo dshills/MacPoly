@@ -18,7 +18,7 @@ extension MCPToolRegistry {
         ], required: ["object"])
         return [
             MCPToolSchema(name: "scene_volume",
-                description: "Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.",
+                description: "Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature, flameDetail and firelight never need a new bake. A new fire lights its surroundings by itself, so it needs no lamp.",
                 inputSchema: S.object(properties: [
                     "action": S.string("Operation", enumValues: ["add", "update", "remove", "inspect"]),
                     "object": S.string("Volume object name or UUID. Required for update and remove."),
@@ -36,6 +36,7 @@ extension MCPToolRegistry {
                     "glow": S.number("Brightness of flames. 0 is dark."),
                     "temperature": S.number("Color of the hottest flames in kelvin, 500 to 20000."),
                     "flameDetail": S.number("Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation."),
+                    "firelight": S.number("Fire: how strongly the flames light what is around them, 0 to 3. New fires have 1, which looks natural. The flames themselves look the same at any value. At 0 only Realistic rendering lights the surroundings, and faintly."),
                     "emitters": S.array(items: .object(["anyOf": .array([.object(["type": .string("string")]), emitter])]),
                                         description: "Smoke and fire: up to 16 mesh objects that give off gas, as names or as objects with settings. Replaces the present list. A listed object keeps the settings you leave out."),
                     "obstacles": S.array(items: .object(["anyOf": .array([.object(["type": .string("string")]), S.object(properties: [
@@ -172,7 +173,7 @@ extension MCPToolRegistry {
                     "objectID": .string(id.uuidString), "name": .string(object.name), "kind": .string(volume.kind.rawValue), "size": vector(volume.size),
                     "position": vector(object.transform.translation), "density": .double(volume.look.density), "color": vector(volume.look.color),
                     "anisotropy": .double(volume.look.anisotropy), "glow": .double(volume.look.glow), "temperature": .double(volume.look.temperature)]
-                if volume.kind == .fire { entry["flameDetail"] = .double(volume.look.flameDetail) }
+                if volume.kind == .fire { (entry["flameDetail"], entry["firelight"]) = (.double(volume.look.flameDetail), .double(volume.look.firelight)) }
                 if let fog = volume.fog {
                     entry.merge(["falloff": .string(fog.falloff.rawValue), "height": .double(fog.height), "edge": .double(fog.edge), "noise": .double(fog.noise),
                                  "noiseSize": .double(fog.noiseSize), "drift": vector(fog.drift), "seed": .int(Int64(fog.seed))]) { $1 }

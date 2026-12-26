@@ -36,6 +36,53 @@ public enum SurfaceWearBaker {
         public let texelSize: Double
     }
 
+    /// What one object needed before, for a caller that bakes the same shapes again under other materials.
+    /// Everything but the materials must be the same as the last time.
+    final class Kept: @unchecked Sendable {
+        /// `object` is nil for a shape that nothing but its mesh decides. All its copies then share one result.
+        struct Place: Hashable { let object: ObjectID?, mesh: ObjectIdentifier }
+        struct Pictures: Hashable { let place: Place, slot: Int, recipe: SurfaceWear.Recipe }
+        struct Painted { let color, finish: ImageResource, worn, dirty, covered: Int, texelSize: Double }
+        private let lock = NSLock()
+        // Holding on to the mesh keeps its identity from being given to another one.
+        private var targets = [Place: (base: MeshHandle, target: Target)]()
+        private var unwraps = [Place: (base: MeshHandle, command: DocumentCommand)]()
+        private var painted = [Pictures: Painted]()
+
+        static func base(_ id: ObjectID, in snapshot: DocumentSnapshot) -> MeshHandle? {
+            (snapshot.objects[id]?.kind.meshData).flatMap { snapshot.meshes[$0.meshID] }
+        }
+
+        static func place(_ id: ObjectID, _ base: MeshHandle, in snapshot: DocumentSnapshot) -> Place {
+            let data = snapshot.objects[id]?.kind.meshData
+            let isPlain = data.map { $0.modifiers.allSatisfy { !$0.enabled } && $0.geometryGraph == nil && snapshot.sculpts[$0.meshID] == nil } ?? false
+            return Place(object: isPlain ? nil : id, mesh: ObjectIdentifier(base))
+        }
+
+        func target(for id: ObjectID, in snapshot: DocumentSnapshot, _ make: () throws -> Target) throws -> Target {
+            guard let base = Self.base(id, in: snapshot) else { return try make() }
+            let place = Self.place(id, base, in: snapshot)
+            if let known = lock.withLock({ targets[place]?.target }) { return known }
+            let made = try make()
+            lock.withLock { targets[place] = (base, made) }
+            return made
+        }
+
+        func unwrap(_ id: ObjectID, in snapshot: DocumentSnapshot, _ make: () throws -> DocumentCommand) throws -> DocumentCommand {
+            guard let base = Self.base(id, in: snapshot) else { return try make() }
+            let place = Self.place(id, base, in: snapshot)
+            if let known = lock.withLock({ unwraps[place]?.command }) { return known }
+            let made = try make()
+            lock.withLock { unwraps[place] = (base, made) }
+            return made
+        }
+
+        subscript(_ pictures: Pictures) -> Painted? {
+            get { lock.withLock { painted[pictures] } }
+            set { lock.withLock { painted[pictures] = newValue } }
+        }
+    }
+
     // MARK: - Surface
 
     /// The full-detail shape at rest, in the object's own space. Poses and shape keys never move wear around.
@@ -192,6 +239,12 @@ public enum SurfaceWearBaker {
         }
     }
 
+    /// Longest side of the shape in its own space.
+    static func size(of id: ObjectID, in snapshot: DocumentSnapshot, evaluator: SceneEvaluator, kept: Kept) throws -> Double {
+        let bounds = try kept.target(for: id, in: snapshot) { try target(for: id, in: snapshot, evaluator: evaluator) }.mesh.bounds
+        return simd_reduce_max(bounds.max - bounds.min)
+    }
+
     // MARK: - Unwrapping
 
     static func unwrapObstacle(_ id: ObjectID, in snapshot: DocumentSnapshot) -> String? {
@@ -297,36 +350,49 @@ public enum SurfaceWearBaker {
     ///   - progress: From 0 to 1, on the calling thread.
     public static func bake(objects ids: [ObjectID], recipe: SurfaceWear.Recipe, in snapshot: DocumentSnapshot, unwrap: Bool = false,
                             evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden), progress: (Double) -> Void = { _ in }) throws -> Result {
+        try bake(objects: ids, recipe: recipe, in: snapshot, unwrap: unwrap, evaluator: evaluator, kept: nil, progress: progress)
+    }
+
+    static func bake(objects ids: [ObjectID], recipe: SurfaceWear.Recipe, in snapshot: DocumentSnapshot, unwrap: Bool,
+                     evaluator: SceneEvaluator, kept: Kept?, progress: (Double) -> Void = { _ in }) throws -> Result {
         try recipe.validate()
         var seen = Set<ObjectID>()
         let ids = ids.filter { seen.insert($0).inserted }
         guard !ids.isEmpty, ids.count <= 256 else { throw PolyCoreError.invalidOperation("Choose 1 to 256 mesh objects.") }
         var working = snapshot, commands = [DocumentCommand](), notes = [String]()
         var images = 0, worn = 0, dirty = 0, covered = 0, texelSize = 0.0
-        func run(_ command: DocumentCommand) throws {
-            working = try DocumentReducer.apply(command: command, to: working, selection: SelectionState()).get().snapshot
+        /// Nobody reads the scene after the last object, and the caller applies the command anyway.
+        func run(_ command: DocumentCommand, isLast: Bool = false) throws {
+            if !isLast || kept == nil {
+                working = try DocumentReducer.apply(command: command, to: working, selection: SelectionState()).get().snapshot
+            }
             commands.append(command)
+        }
+        func target(for id: ObjectID) throws -> Target {
+            let make = { try self.target(for: id, in: working, evaluator: evaluator) }
+            return try kept?.target(for: id, in: working, make) ?? make()
         }
         for (index, id) in ids.enumerated() {
             try Task.checkCancellation()
             guard let object = working.objects[id] else { throw PolyCoreError.objectNotFound(id) }
             if working.effectiveLocked(objectID: id) { throw PolyCoreError.objectLocked(id) }
-            var target = try target(for: id, in: working, evaluator: evaluator)
-            if let problem = target.problem {
+            var found = try target(for: id)
+            if let problem = found.problem {
                 guard unwrap else {
                     let hint = unwrapObstacle(id, in: working) ?? "Unwrap it first, or allow unwrapping."
                     throw PolyCoreError.invalidOperation("‘\(object.name)’: \(problem) \(hint)")
                 }
-                try run(self.unwrap(id, in: working, resolution: recipe.resolution))
-                target = try self.target(for: id, in: working, evaluator: evaluator)
-                if target.problem != nil { throw PolyCoreError.invalidOperation("‘\(object.name)’ could not be unwrapped with its modifiers. Apply them first.") }
+                let make = { try self.unwrap(id, in: working, resolution: recipe.resolution) }
+                try run(kept?.unwrap(id, in: working, make) ?? make())
+                found = try target(for: id)
+                if found.problem != nil { throw PolyCoreError.invalidOperation("‘\(object.name)’ could not be unwrapped with its modifiers. Apply them first.") }
             }
-            let part = try bakeOne(id, target: target, recipe: recipe, in: working) {
+            let part = try bakeOne(id, target: found, recipe: recipe, in: working, kept: kept) {
                 progress((Double(index) + $0) / Double(ids.count))
             }
-            try run(part.command)
+            try run(part.command, isLast: index == ids.count - 1)
             let prefix = ids.count > 1 ? "\(object.name): " : ""
-            notes += (target.notes + part.notes).map { prefix + $0 }
+            notes += (found.notes + part.notes).map { prefix + $0 }
             images += part.images
             worn += part.worn
             dirty += part.dirty
@@ -351,7 +417,7 @@ public enum SurfaceWearBaker {
         var texelSize = 0.0
     }
 
-    private static func bakeOne(_ id: ObjectID, target: Target, recipe: SurfaceWear.Recipe, in snapshot: DocumentSnapshot,
+    private static func bakeOne(_ id: ObjectID, target: Target, recipe: SurfaceWear.Recipe, in snapshot: DocumentSnapshot, kept: Kept?,
                                 progress: (Double) -> Void) throws -> Part {
         guard let object = snapshot.objects[id], let data = object.kind.meshData, let layer = target.layer else {
             throw PolyCoreError.invalidOperation("Select a mesh object first.")
@@ -362,7 +428,7 @@ public enum SurfaceWearBaker {
         defer { lease.release() }
         // Prepare every material first, so that a refusal costs no time.
         let sources = try target.slots.map { slot in
-            (slot, try SurfaceSource(original(id, slot, in: snapshot), images: snapshot.images, mesh: mesh, size: size))
+            (slot, try SurfaceSource(original(id, slot, in: snapshot), images: snapshot.images, mesh: mesh, size: size, soaks: recipe.wetness ?? 0 > 0))
         }
         var settings = SurfaceWearSampler.Settings()
         settings.edgeWidth = recipe.edges?.width ?? 0
@@ -370,6 +436,8 @@ public enum SurfaceWearBaker {
         settings.dirtWidth = recipe.dirt?.width ?? 0
         settings.dirtBreakup = recipe.dirt?.breakup ?? 0
         settings.seed = recipe.seed
+        // Light dirt under a broken pattern looks the same with half the rays.
+        if kept != nil { settings.dirtSamples = 32 }
         settings.dust = recipe.dust ?? 0
         settings.drips = recipe.drips ?? 0
         settings.fingerprints = recipe.fingerprints ?? 0
@@ -381,7 +449,18 @@ public enum SurfaceWearBaker {
             settings.size = max(extent.x, extent.y, extent.z, 1e-9)
             settings.fingertip = 0.017 / stand.scale
         }
-        let sampler = try SurfaceWearSampler(mesh: mesh.settingRenderUVLayer(layer), settings: settings)
+        /// Pictures that lie over a real size say nothing about the material below, unless water soaks into it.
+        func pictures(_ slot: Int, _ source: SurfaceSource) -> Kept.Pictures? {
+            guard kept != nil, source.isCovered, recipe.wetness ?? 0 <= 0, let base = Kept.base(id, in: snapshot) else { return nil }
+            return .init(place: Kept.place(id, base, in: snapshot), slot: slot, recipe: recipe)
+        }
+        var opened: SurfaceWearSampler?
+        func openSampler() throws -> SurfaceWearSampler {
+            if let opened { return opened }
+            let made = try SurfaceWearSampler(mesh: mesh.settingRenderUVLayer(layer), settings: settings)
+            opened = made
+            return made
+        }
         let texels = UnsafeMutableBufferPointer<PGWearTexel>.allocate(capacity: size * band)
         defer { texels.deallocate() }
 
@@ -390,28 +469,47 @@ public enum SurfaceWearBaker {
         var materials = [MaterialResource](), images = [ImageResource](), slots = [SurfaceWear.Slot]()
         var worn = 0, dirty = 0, covered = 0, texelSize = 0.0, notes = [String]()
         for (step, (slot, source)) in sources.enumerated() {
-            let layout = sampler.layout(slot: slot)
-            if layout.mapArea > 0 { texelSize = max(texelSize, (layout.surfaceArea / layout.mapArea).squareRoot() / Double(size)) }
-            var canvas = SurfaceCanvas(size: size)
-            for start in stride(from: 0, to: size, by: band) {
-                try Task.checkCancellation()
-                let rows = start..<min(size, start + band)
-                covered += try sampler.read(slot: slot, size: size, rows: rows, into: texels).covered
-                let part = canvas.paint(rows: rows, texels: UnsafeBufferPointer(texels), source: source, recipe: recipe)
-                worn += part.worn
-                dirty += part.dirty
-                progress((Double(step) + 0.95 * Double(rows.upperBound) / Double(size)) / Double(sources.count))
-            }
-            try Task.checkCancellation()
-            canvas.finish(padding: max(4, size / 64))
             let name = "Worn \(source.material.name.isEmpty ? "Material" : String(source.material.name.prefix(80))) (\(String(object.name.prefix(80))))"
-            func image(_ pixels: [UInt8], _ suffix: String, srgb: Bool, alpha: Bool) throws -> ImageResource {
-                let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: size, height: size, isSRGB: srgb, preserveAlpha: alpha).get()
-                return ImageResource(name: "\(name) \(suffix).png", format: .png, width: size, height: size, encodedBytes: png)
+            let key = pictures(slot, source), made: Kept.Painted
+            if let known = key.flatMap({ kept?[$0] }) {
+                made = known
+            } else {
+                let sampler = try openSampler(), layout = sampler.layout(slot: slot)
+                let texelSize = layout.mapArea > 0 ? (layout.surfaceArea / layout.mapArea).squareRoot() / Double(size) : 0
+                var canvas = SurfaceCanvas(size: size), worn = 0, dirty = 0, covered = 0
+                for start in stride(from: 0, to: size, by: band) {
+                    try Task.checkCancellation()
+                    let rows = start..<min(size, start + band)
+                    covered += try sampler.read(slot: slot, size: size, rows: rows, into: texels).covered
+                    let part = canvas.paint(rows: rows, texels: UnsafeBufferPointer(texels), source: source, recipe: recipe)
+                    worn += part.worn
+                    dirty += part.dirty
+                    progress((Double(step) + 0.95 * Double(rows.upperBound) / Double(size)) / Double(sources.count))
+                }
+                try Task.checkCancellation()
+                canvas.finish(padding: max(4, size / 64))
+                func image(_ pixels: [UInt8], _ suffix: String, srgb: Bool, alpha: Bool) throws -> ImageResource {
+                    let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: size, height: size, isSRGB: srgb, preserveAlpha: alpha).get()
+                    return ImageResource(name: "\(name) \(suffix).png", format: .png, width: size, height: size, encodedBytes: png)
+                }
+                made = Kept.Painted(color: try image(canvas.color, "color", srgb: true, alpha: source.isCovered || !source.material.alphaMode.isOpaque),
+                                    finish: try image(canvas.finish, "metal and roughness", srgb: false, alpha: false),
+                                    worn: worn, dirty: dirty, covered: covered, texelSize: texelSize)
+                if let key { kept?[key] = made }
             }
-            let color = try image(canvas.color, "color", srgb: true, alpha: source.isCovered || !source.material.alphaMode.isOpaque)
-            let finish = try image(canvas.finish, "metal and roughness", srgb: false, alpha: false)
+            var color = made.color, finish = made.finish
+            if snapshot.images[color.id] != nil {
+                // Another copy of the shape shows them. Each has its own entries, and equal contents take up memory only once.
+                func again(_ image: ImageResource) -> ImageResource {
+                    ImageResource(name: image.name, sha256: image.sha256, format: image.format, width: image.width, height: image.height, encodedBytes: image.encodedBytes)
+                }
+                (color, finish) = (again(color), again(finish))
+            }
             images += [color, finish]
+            worn += made.worn
+            dirty += made.dirty
+            covered += made.covered
+            texelSize = max(texelSize, made.texelSize)
             // Keep the identity while nobody else shows it, so animation and selections stay attached.
             let previous = old?.slots.first { $0.index == slot }?.worn
             let wornID = previous.flatMap { snapshot.objectsUsingMaterial($0) == [id] ? $0 : nil } ?? MaterialID()
@@ -681,7 +779,8 @@ struct SurfaceSource: Sendable {
         return original
     }
 
-    init(_ original: MaterialResource?, images: [ImageID: ImageResource], mesh: MeshHandle, size: Int, purpose: String = "add wear") throws {
+    /// - Parameter soaks: Water lies on it, which needs to know how rough the surface below is.
+    init(_ original: MaterialResource?, images: [ImageID: ImageResource], mesh: MeshHandle, size: Int, purpose: String = "add wear", soaks: Bool = true) throws {
         var material = try Self.check(original, images: images, purpose: purpose)
         var decoded = [String: MaterialMap](), bytes = 0
         func map(_ id: ImageID, srgb: Bool) throws -> MaterialMap {
@@ -715,9 +814,11 @@ struct SurfaceSource: Sendable {
                 }
                 return sum / Double(max(1, small.bytes.count / 4)) / 255
             }
-            let finish = mean(material.metallicRoughnessTexture, srgb: false)
-            average.roughness = material.roughnessFactor * finish.y
-            average.metalness = material.metallicFactor * finish.z
+            if soaks {
+                let finish = mean(material.metallicRoughnessTexture, srgb: false)
+                average.roughness = material.roughnessFactor * finish.y
+                average.metalness = material.metallicFactor * finish.z
+            }
             if material.emissiveTexture != nil || material.occlusionTexture != nil {
                 notes.append("The glow and shading pictures of ‘\(material.name)’ are left out while it is worn.")
             }

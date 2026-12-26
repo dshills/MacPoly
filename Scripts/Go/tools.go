@@ -740,6 +740,25 @@ func (t Tools) ObjectWear(settings ObjectWearTool) (*ToolReply, error) {
 	return t.scene.Tool("object_wear", settings)
 }
 
+// MakeRealisticTool holds the settings of Tools.MakeRealistic.
+type MakeRealisticTool struct {
+	// Parts to leave out: grain in the color, relief, uneven shine, light inside skin and leaves, or worn edges, which up to 24 shapes get. Default none.
+	LeaveOut []string `json:"leaveOut,omitempty"`
+	// Objects to improve. Leave it out for the whole scene. Materials shared with other objects are copied first.
+	Objects []string `json:"objects,omitempty"`
+	// Only report what would change. Default false.
+	Preview *bool `json:"preview,omitempty"`
+	// One surface for everything, instead of what the names say. One of: oak-natural, oak-planks-worn, walnut, pine-knotty, cherry, maple, mahogany, ebony, teak-deck, barn-wood, bark-oak, bark-pine, bark-birch, leaf-green, leaf-autumn, fallen-leaves, moss, grass-short, soil, mud-cracked, sand-beach, sand-rippled, snow, marble-white, marble-black, marble-green, granite-gray, terrazzo, travertine, limestone, sandstone, slate, granite-rough, cobblestone, pebbles, gravel, brick-red, brick-old, brick-whitewashed, tile-subway, tile-zellige, tile-terracotta, plaster-smooth, plaster-venetian, plaster-old, stucco, concrete-smooth, concrete-rough, asphalt, paint-wall, paint-peeling, paint-rusted, car-paint-red, car-paint-blue, lacquer-black, steel-brushed, steel-galvanized, chrome, iron-cast, iron-rusty, aluminum-blasted, titanium, gold-polished, silver-worn, brass-satin, copper-hammered, copper-verdigris, linen, denim, tweed, burlap, silk, wool-knit, velvet, suede, leather-brown, leather-black, leather-old, porcelain, celadon, stoneware, plastic-gloss, plastic-textured, rubber, carbon-fiber, glass-clear, glass-frosted, glass-reeded, glass-bottle, water-calm, water-sea, ice, honey, honey-creamy, syrup, caramel, wax, skin-light, skin-tan, skin-dark, paper, cardboard, cork.
+	Surface *string `json:"surface,omitempty"`
+	// Optional weather for the whole scene. Leave out to keep the existing weather. One of: rain, snow.
+	Weather *string `json:"weather,omitempty"`
+}
+
+// MakeRealistic: Make it look realistic. For the whole scene, preserve existing lighting, add soft light when needed, shade corners and prepare a denoised render. Give plain materials the surface of what they are made of, in one undo step: grain, relief, uneven shine, light inside skin and leaves, and worn edges on wood, metal and stone. Shapes and colors stay recognizable. Names of materials and objects decide the surface, so name things for what they are, such as Oak Door or Copper Pot. Materials that already have pictures, nodes, a pattern or glow are left alone. preview changes nothing and reports what would happen.
+func (t Tools) MakeRealistic(settings MakeRealisticTool) (*ToolReply, error) {
+	return t.scene.Tool("make_realistic", settings)
+}
+
 // MaterialRealSizeTool holds the settings of Tools.MaterialRealSize.
 type MaterialRealSizeTool struct {
 	// Operation One of: set, remove, inspect.
@@ -1341,6 +1360,7 @@ type ObjectsEditMaterialSettings struct {
 	Roughness              *float64  `json:"roughness,omitempty"`
 	SheenColor             []float64 `json:"sheenColor,omitempty"`
 	SheenRoughness         *float64  `json:"sheenRoughness,omitempty"`
+	SoftEdges              *float64  `json:"softEdges,omitempty"`
 	Subsurface             *float64  `json:"subsurface,omitempty"`
 	SubsurfaceColor        []float64 `json:"subsurfaceColor,omitempty"`
 	// One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield, patinaCopper, japaneseSeigaiha, sandstoneCarving, crystalWaterCaustics, neonRainStreaks, brushedTitaniumHex, muranoSwirlGlass, renaissanceFresco, gildedArtNouveau, auroraPlasmaCore, incaPolygonalStone, wovenAndeanTextile, egyptianHieroglyphs, desertSandRipples, cherryBlossomPetals, shojiPaperLattice, frostedSnowSparkle, stainedTudorTimber, damaskRoyalSilk, galaxyNebulaCrystal, basaltHexColumns, solarGoldLeaf, bioluminescentMycelium, persianCarpetWeave, glacierBlueIce, tibetanMandalaGold, bioluminescentJellyfish, wroughtIronScrollwork.
@@ -2949,6 +2969,27 @@ func (t Tools) ObjectShatter(settings ObjectShatterTool) (*ToolReply, error) {
 	return t.scene.Tool("object_shatter", settings)
 }
 
+// WeatherTool holds the settings of Tools.Weather.
+type WeatherTool struct {
+	// rain, snow, or storm for heavy rain in strong wind. stop brings back fair weather. inspect only reports it. One of: rain, snow, storm, stop, inspect.
+	Kind string `json:"kind"`
+	// How much falls: light, medium, heavy, or a number from 0 to 1. The default is medium.
+	Amount any `json:"amount,omitempty"`
+	// How large the scene is built. 1 is real size, 0.1 a model a tenth as large. Chosen from the scene when left out.
+	SceneScale *float64 `json:"sceneScale,omitempty"`
+	// Darker, shinier ground with puddles wherever rain gets to. On for rain. No material is changed.
+	WetGround *bool `json:"wetGround,omitempty"`
+	// How strong the wind is: none, light, fresh, strong, or meters per second from 0 to 40. The default is light.
+	Wind any `json:"wind,omitempty"`
+	// Where the wind blows to, as the camera sees it, or degrees clockwise from -Z seen from above, 0 to 360. The default is right.
+	WindDirection any `json:"windDirection,omitempty"`
+}
+
+// Weather: Make it rain or snow over the whole scene, in the live view, pictures and movies. Only kind is needed. It stays outside of roofs and windows, follows the camera, and rain leaves the street wet and shiny. Call it again to change the weather, or with stop to end it. Nothing has to be simulated.
+func (t Tools) Weather(settings WeatherTool) (*ToolReply, error) {
+	return t.scene.Tool("weather", settings)
+}
+
 // LightEditTool holds the settings of Tools.LightEdit.
 type LightEditTool struct {
 	// set changes the light. inspect only reports it. One of: set, inspect.
@@ -3102,6 +3143,8 @@ type SceneVolumeTool struct {
 	Fade *float64 `json:"fade,omitempty"`
 	// Fog: the same everywhere, or thinner higher up. One of: uniform, height.
 	Falloff *string `json:"falloff,omitempty"`
+	// Fire: how strongly the flames light what is around them, 0 to 3. New fires have 1, which looks natural. The flames themselves look the same at any value. At 0 only Realistic rendering lights the surroundings, and faintly.
+	Firelight *float64 `json:"firelight,omitempty"`
 	// add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size.
 	Fit *bool `json:"fit,omitempty"`
 	// Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation.
@@ -3144,7 +3187,7 @@ type SceneVolumeTool struct {
 	Weight *float64 `json:"weight,omitempty"`
 }
 
-// SceneVolume: Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
+// SceneVolume: Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature, flameDetail and firelight never need a new bake. A new fire lights its surroundings by itself, so it needs no lamp.
 func (t Tools) SceneVolume(settings SceneVolumeTool) (*ToolReply, error) {
 	return t.scene.Tool("scene_volume", settings)
 }
@@ -5313,6 +5356,8 @@ type MaterialCreateTool struct {
 	Preset *string `json:"preset,omitempty"`
 	// Roughness, 0 to 1.
 	Roughness *float64 `json:"roughness,omitempty"`
+	// How wide hard edges look rounded, in scene units, without more triangles: 0.004 for a sword, 0.012 for a crate. texture_set bakes it into the normal map (default 0).
+	SoftEdges *float64 `json:"softEdges,omitempty"`
 	// Light through skin, wax or leaves, 0 to 1 (default 0).
 	Subsurface *float64 `json:"subsurface,omitempty"`
 	// Linear [r,g,b] (default [1, 0.42, 0.22]).

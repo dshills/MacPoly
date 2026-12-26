@@ -99,6 +99,45 @@ inline float2 mapUV(uint4 binding, uint vid, float2 fallback, device const float
     return binding.x < 0xfffffffeu ? coordinates[binding.x + vid] : fallback;
 }
 
+// MARK: Soft edges
+// Rounds hard edges in the light and leaves the shape alone. Near an edge the surface turns toward its neighbor, and at the edge both
+// sides have turned half way, so they meet without a step. HardEdges.soften does the same for baked normal maps.
+struct SoftEdge { float3 from, to, first, last; float reach; };
+
+inline float3 softUnfold(uint packed) {
+    float2 p = float2(as_type<int2>(uint2(packed << 16u, packed)) >> 16) / 32767.0f;
+    float3 n = float3(p, 1.0f - abs(p.x) - abs(p.y));
+    if (n.z < 0.0f) n.xy = (1.0f - abs(n.yx)) * select(float2(-1.0f), float2(1.0f), n.xy >= 0.0f);
+    return normalize(n);
+}
+
+inline SoftEdge softEdge(uint start, device const uint2* tiles) {
+    device const uint2* r = tiles + start;
+    return { as_type<float3>(uint3(r[0], r[1].x)), as_type<float3>(uint3(r[1].y, r[2])), softUnfold(r[3].x), softUnfold(r[3].y), as_type<float>(r[4].x) };
+}
+
+// `n` and the result are in the world, `at` and the edges in the space of the mesh. `pixel` is the size of a pixel on the surface in
+// meters. A rounding narrower than that gets as wide as a pixel and as much weaker, so that it never sparkles.
+inline float3 softEdges(float3 n, float3 at, float3 scale, float3x3 normals, uint start, uint count, float width, float pixel,
+                        device const uint2* tiles) {
+    float3 turn = float3(0.0f);
+    const float least = min(scale.x, min(scale.y, scale.z));
+    for (uint i = 0u; i < min(count, 24u); ++i) {
+        SoftEdge e = softEdge(start + i * 5u, tiles);
+        // The middle of a small facet stays flat.
+        float radius = min(width, 0.25f * e.reach * least), wide = max(max(radius, 0.75f * pixel), 1e-9f);
+        float3 along = (e.to - e.from) * scale, away = (at - e.from) * scale;
+        float t = saturate(dot(away, along) / max(dot(along, along), 1e-20f));
+        float near = 1.0f - length(away - along * t) / wide;
+        if (near <= 0.0f) continue;
+        float3 other = normalize(normals * mix(e.first, e.last, t));
+        // A blade keeps some of its bite: the sharper an edge, the less of it turns. Two pieces of one long edge count once.
+        float weight = 1.0f + 0.6f * min(dot(n, other), 0.0f);
+        turn += other * max(0.0f, near * weight * radius / wide - dot(turn, other));
+    }
+    return normalize(n + turn);
+}
+
 inline float wrapAxis(float at, uint way, float size) {
     if (way == 0u) return at;
     if (way == 2u) { at -= 2.0f * floor(at * 0.5f); at = at > 1.0f ? 2.0f - at : at; }
@@ -3782,6 +3821,39 @@ inline float3 ptSampleDiffuseEnvironment(float3 initial, float3 T, float3 B, flo
 
 /// The sky has parts far brighter than the rest, and `skyAim` tells where they are. See SkyAim.swift.
 constant bool kAimedSky [[function_constant(3)]];
+constant bool kWetGround [[function_constant(12)]]; // rain makes the ground wet
+
+// See WeatherPass.swift.
+struct WeatherCover { float4 shear, range, look; };
+
+inline float wetNoise(float2 p, uint period) {
+    float2 whole = floor(p), f = p - whole;
+    f = f * f * (3.0f - 2.0f * f);
+    float corner[4];
+    for (uint k = 0u; k < 4u; ++k) {
+        uint2 at = uint2(int2(whole) + int2(k & 1u, k >> 1u)) & (period - 1u);
+        uint h = (at.x * 0x8da6b343u) ^ (at.y * 0xd8163841u);
+        h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
+        h = (h ^ (h >> 12u)) * 0x297a2d39u;
+        corner[k] = float((h ^ (h >> 15u)) >> 8u) * (1.0f / 16777216.0f);
+    }
+    return mix(mix(corner[0], corner[1], f.x), mix(corner[2], corner[3], f.x), f.y);
+}
+
+// Makes a surface look wet: darker, shinier, and with puddles where it is level. The material stays as it is.
+inline void wetSurface(constant WeatherCover& c, float open, float3 p, float3 smoothN, thread float3& N, thread float3& color, thread float& roughness,
+                       float metallic) {
+    const float up = smoothstep(0.3f, 0.8f, smoothN.y);
+    const float wet = c.look.x * up * open;
+    if (wet <= 0.0f) return;
+    float2 place = p.xz / c.look.w + c.look.yz;
+    float patches = 0.65f * wetNoise(place * 0.5f, 256u) + 0.35f * wetNoise(place * 2.0f, 1024u);
+    float puddle = open * smoothstep(0.97f, 0.995f, smoothN.y) * smoothstep(0.76f - 0.34f * c.look.x, 0.86f - 0.34f * c.look.x, patches);
+    color *= mix(1.0f, 0.5f, wet * (1.0f - metallic) * saturate(1.5f * roughness));
+    roughness = mix(roughness, min(roughness, 0.34f - 0.16f * patches), wet);
+    roughness = mix(roughness, min(roughness, 0.06f), puddle);
+    N = normalize(mix(N, smoothN, 0.92f * puddle));
+}
 
 // The first place in a running sum that reaches u.
 inline uint ptSkyFind(device const float* sums, uint count, float u) {
@@ -4197,6 +4269,7 @@ kernel void pathtrace_rows_kernel(
     device const PTShaderWord* shaderCode [[buffer(14)]],
     device const float2* coordinates [[buffer(9)]],
     device const float* skyAim [[buffer(16), function_constant(kAimedSky)]],
+    constant WeatherCover& weatherCover [[buffer(17), function_constant(kWetGround)]],
     device const uint2* tiles [[buffer(10)]],
     texture2d_array<float, access::sample> occlusionArray [[texture(12)]],
     constant PTFrameUniforms& params [[buffer(0)]],
@@ -4423,6 +4496,9 @@ kernel void pathtrace_rows_kernel(
     uint smokeState = pcgHash(rng ^ 0x5b0c3a71u);
     // Smoke in front of the first surface waits until that surface is recorded, because passes describe surfaces.
     int smokeIndex = -1;
+    // How much of the light that flames send along this path falls on a surface, and whose smoke the path met first.
+    float smokeAwayShare = 0.0f;
+    int smokeOwn = -1;
     float smokeDistance = 0.0f;
     float3 smokePlace = float3(0.0f), smokeWay = float3(0.0f), smokeWeight = float3(0.0f);
 #endif
@@ -4514,7 +4590,8 @@ kernel void pathtrace_rows_kernel(
             if (bounce == 0u && smokes.info.w != 0u) {
                 event = smokeTravel(smokes, smoothDensities, smoothHeats, true, rayOrigin, rayDir, clearDistance, smokeState);
             } else {
-                event = smokeTravel(smokes, smokeDensities, smokeHeats, false, rayOrigin, rayDir, clearDistance, smokeState);
+                event = smokeTravel(smokes, smokeDensities, smokeHeats, false, rayOrigin, rayDir, clearDistance, smokeState,
+                                    smokeAwayShare, smokeOwn);
             }
             if (any(event.glow > 0.0f)) {
                 float3 value = throughput * event.glow;
@@ -4644,6 +4721,7 @@ kernel void pathtrace_rows_kernel(
             rayDir = smokeTurn(smokeWay, smokes.volumes[smokeIndex].hot.w, turn); \
             rayOrigin = smokePlace; \
             starWay = float3(0.0f); \
+            smokeOwn = smokeIndex; \
             smokeIndex = -1; \
             clearStep = false; \
             ++bounce; \
@@ -4735,6 +4813,12 @@ kernel void pathtrace_rows_kernel(
             inst.normalMatrixCol2.xyz
         );
         float3 smoothN = ptSafeNormalize(normalMat * localN, geomN);
+        const float2 header = mat.maps.drawn.w != 0u ? coordinates[mat.maps.drawn.w - 1u] : float2(0.0f);
+        const uint2 soft = mat.maps.drawn.w != 0u ? uint2(coordinates[as_type<uint>(header.x) + i0]) : uint2(0u);
+        if (soft.y != 0u) {
+            smoothN = softEdges(smoothN, localPos, float3(length(inst.modelMatrix[0].xyz), length(inst.modelMatrix[1].xyz), length(inst.modelMatrix[2].xyz)),
+                                normalMat, soft.x, soft.y, header.y, 0.0f, tiles);
+        }
 
         bool frontFace = (dot(rayDir, geomN) < 0.0f);
         float3 Ng = frontFace ? geomN : -geomN;
@@ -4874,6 +4958,21 @@ kernel void pathtrace_rows_kernel(
                 float3 metricPos = localPos * objScale + own.slide * (kCopySlide / max(ptPatternScale, 0.01f));
                 emissive += ptApplyProceduralSurfacePattern(ptPatternCode, ptPatternScale, metricPos, baseColor, roughness);
                 N = ptApplyProceduralSurfaceBump(ptPatternCode, ptPatternScale, metricPos, inst.modelMatrix, N, Ng, V);
+            }
+        }
+
+        if (kWetGround && transmission < 0.5f && mat.maps.drawn.x == 0u) {
+            // Rain gets here if nothing stands in its way. A little chance in the direction gives a roof a soft edge.
+            if (smoothN.y > 0.3f && Ng.y > 0.0f) {
+                float2 sway = float2(rngNextFloat(rng), rngNextFloat(rng)) - 0.5f;
+                ray above;
+                above.origin = worldP + Ng * max(1e-3f, hit.distance * 1e-4f);
+                above.direction = normalize(float3(weatherCover.shear.x + 0.07f * sway.x, 1.0f, weatherCover.shear.y + 0.07f * sway.y));
+                above.min_distance = max(nearRay, 0.02f * weatherCover.look.w);
+                above.max_distance = 1e5f;
+                const float open = shadowInter.intersect(above, tlas, 0xFFu).type == intersection_type::none ? 1.0f : 0.0f;
+                wetSurface(weatherCover, open, worldP, smoothN, N, baseColor, roughness, metallic);
+                if (dot(N, V) < 1e-4f) N = Ng;
             }
         }
 
@@ -5504,6 +5603,9 @@ kernel void pathtrace_rows_kernel(
             // 1. Clearcoat GGX VNDF reflection lobe
             if (kHasEnvEffects) starWay = ptStarWay(starWay, clearcoatRoughness, reflect(-V, N));
             matte = max(matte, smoothstep(0.3f, 0.7f, clearcoatRoughness));
+#if MACPOLY_VOLUMES
+            smokeAwayShare = max(smokeAwayShare, smokeAway(clearcoatRoughness));
+#endif
             float alphaCC = max(clearcoatRoughness * clearcoatRoughness, 0.0025f);
             float3 Hlocal = sampleGGXVNDF(Ve, alphaCC, u1, u2);
             float3 H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
@@ -5524,6 +5626,9 @@ kernel void pathtrace_rows_kernel(
 
             if (kHasExtendedBSDF && transmission > 1e-3f && uBase < transmission) {
                 // 2. Dielectric glass refraction / reflection + V3.1 Hero-Wavelength Spectral Dispersion ("Diamond Fire")
+#if MACPOLY_VOLUMES
+                smokeAwayShare = max(smokeAwayShare, smokeAway(roughness));
+#endif
                 if (bounce == 0u) { primaryLobe = 1u; if (kHasPasses) layers.lobe = 1u; }
                 float dispersion = saturate(mat.dispersion);
                 float effectiveIOR = ior;
@@ -5619,6 +5724,9 @@ kernel void pathtrace_rows_kernel(
                 float pSpec = (metallic > 0.99f && !fibrous) ? 1.0f : clamp(specW / max(specW + diffW, 1e-5f), 0.08f, 0.95f);
 
                 if (uOpaque < pSpec) {
+#if MACPOLY_VOLUMES
+                    smokeAwayShare = max(smokeAwayShare, smokeAway(roughness));
+#endif
                     if (bounce == 0u) { primaryLobe = 1u; if (kHasPasses) layers.lobe = 1u; }
                     if (roughness > 0.25f) clearView = false;
                     // GGX VNDF microfacet specular reflection
@@ -5654,6 +5762,9 @@ kernel void pathtrace_rows_kernel(
                     starWay = float3(0.0f);
                     matte = 1.0f;
                     clearView = false;
+#if MACPOLY_VOLUMES
+                    smokeAwayShare = 1.0f;
+#endif
                     // Cosine-weighted Lambertian diffuse + grazing sheen + V4.1 Monte Carlo Volumetric SSS Transmission
                     float3 Llocal = sampleCosineHemisphere(u1, u2);
                     float pSSS = sssFactor * 0.46f;

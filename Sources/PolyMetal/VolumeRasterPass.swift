@@ -286,8 +286,10 @@ final class VolumeRasterPass: @unchecked Sendable {
     /// Lamps that shine through everything, one bit each. The first directional light says so itself. A canvas that brings
     /// lights of its own has none of them.
     private static func clear(_ lights: [LightUniform], packet: RenderPacket, frame: FrameUniforms, forRender: Bool) -> UInt32 {
+        // Lamps of a fire come last. They have no shadow map, and the smoke around them dims them.
+        let lamps = lights.prefix(Int(frame.lightCount)).filter { $0.spotParams.z >= 0 }
         let own = packet.lights.filter { (forRender ? $0.renderVisible : $0.viewportVisible) && $0.intensity > 0 }.prefix(lights.count)
-        guard own.count == Int(frame.lightCount), zip(own, lights).allSatisfy({ light, uniform in
+        guard own.count == lamps.count, zip(own, lamps).allSatisfy({ light, uniform in
             SIMD3<Float>(light.worldDirection) == uniform.directionAndRange.xyz && Float(light.intensity) == uniform.colorAndIntensity.w
         }) else { return 0 }
         return own.enumerated().reduce(0) { mask, light in

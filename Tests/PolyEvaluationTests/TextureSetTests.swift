@@ -77,7 +77,7 @@ final class TextureSetTests: XCTestCase {
     private struct Seen { var values = [SurfaceLook.Value](), normals = [SIMD3<Double>]() }
 
     /// What an object shows at the middle and near the corners of its triangles, read the way a renderer reads it.
-    private func look(_ doc: DocumentSnapshot, _ id: ObjectID) throws -> Seen {
+    private func look(_ doc: DocumentSnapshot, _ id: ObjectID, at places: [(Double, Double)] = [(0.34, 0.33), (0.6, 0.2), (0.2, 0.6), (0.2, 0.2)]) throws -> Seen {
         let object = try XCTUnwrap(doc.objects[id]), data = try XCTUnwrap(object.kind.meshData), mesh = try XCTUnwrap(doc.meshes[data.meshID])
         let shape = try SurfaceShape(mesh), library = SurfaceImages(doc.images), display = try mesh.triangulateDisplay().get().displayMesh
         var looks = [Int: SurfaceLook](), seen = Seen(), registers = [MaterialIR.Register]()
@@ -90,7 +90,7 @@ final class TextureSetTests: XCTestCase {
             // Triangles come sorted by material slot, which changes. The order of the corners stays.
             let index = Array(display.indices)
             for t in stride(from: 0, to: index.count, by: 3).sorted(by: { index[$0..<($0 + 3)].lexicographicallyPrecedes(index[$1..<($1 + 3)]) }) {
-                for w in [(0.34, 0.33), (0.6, 0.2), (0.2, 0.6), (0.2, 0.2)] {
+                for w in places {
                     var texel = PGWearTexel()
                     texel.corner = (index[t], index[t + 1], index[t + 2])
                     texel.weight = (Float(w.0), Float(w.1), Float(1 - w.0 - w.1))
@@ -147,6 +147,35 @@ final class TextureSetTests: XCTestCase {
                                  at: Transform(translation: [Double(i) * 3, 0, 0], rotation: turn, scale: SIMD3(repeating: 1 + Double(i % 3) * 0.5))))
         }
         return (scene, ids)
+    }
+
+    /// Soft edges end up in the normal map with the same directions that the live view shows, on stretched boxes too.
+    func testSoftEdgesAreBakedAsTheyLook() throws {
+        for scale: SIMD3<Double> in [.one, [2, 0.5, 1]] {
+            var scene = Scene(), wood = MaterialResource(name: "Wood", baseColorFactor: [0.5, 0.3, 0.2, 1], roughnessFactor: 0.5)
+            wood.softEdges = 0.03
+            let turn = Quatd(axis: simd_normalize([1, 2, 3]), angleRadians: 0.7)
+            let id = scene.add("Crate", try fresh(cube()), [wood], at: Transform(rotation: turn, scale: scale))
+            let after = try apply(TextureSetMaker.combine([id], settings: settings(1024), in: scene.doc).command, scene.doc)
+            // Along the edges of each triangle, where the rounding is.
+            var places = [(Double, Double)]()
+            for away in [0.004, 0.012, 0.02, 0.03] {
+                for t in stride(from: 0.02, to: 0.98, by: 0.06) {
+                    let a = (1 - away) * t, b = (1 - away) * (1 - t)
+                    places += [(away, a), (a, away), (a, b)]
+                }
+            }
+            let live = try look(scene.doc, id, at: places).normals, baked = try look(after, id, at: places).normals
+            var plain = scene.doc
+            plain.materials[wood.id]?.softEdges = 0
+            let flat = try look(plain, id, at: places).normals
+            func gap(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double { acos(min(max(simd_dot(a, b), -1), 1)) * 180 / .pi }
+            let turned = live.indices.filter { gap(live[$0], flat[$0]) > 5 }, gaps = turned.map { gap(live[$0], baked[$0]) }.sorted()
+            XCTAssertGreaterThan(turned.count, 100)
+            print("SOFT EDGES in the map, scale \(scale): \(turned.count) places turn, the map is off by \(gaps[gaps.count / 2]) degrees in the middle, \(gaps[gaps.count * 95 / 100]) at 95 percent, \(gaps.last!) at most")
+            XCTAssertLessThan(gaps[gaps.count / 2], 2)
+            XCTAssertLessThan(gaps[gaps.count * 95 / 100], 8)
+        }
     }
 
     func testTenPropsShareOneMaterialAndLookTheSame() throws {

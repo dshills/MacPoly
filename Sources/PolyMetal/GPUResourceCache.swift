@@ -155,6 +155,20 @@ public final class GPUResourceCache: @unchecked Sendable {
     public let defaultLinearSampler: any MTLSamplerState
     public let hdriSampler: any MTLSamplerState
     let volumeTextures = VolumeTextures()
+    private let edgeLock = NSLock()
+    private var knownEdges: [String: HardEdges?] = [:]
+
+    /// The hard edges of a mesh, kept while materials change. Meshes that move in every frame push the others out now and then.
+    func hardEdges(_ mesh: EvaluatedRenderMesh) -> HardEdges? {
+        let key = mesh.renderCacheKey
+        if let known = edgeLock.withLock({ knownEdges[key] }) { return known }
+        let made = HardEdges(mesh)
+        edgeLock.withLock {
+            if knownEdges.count >= 256 { knownEdges.removeAll() }
+            knownEdges[key] = .some(made)
+        }
+        return made
+    }
 
     private let facetLock = NSLock()
     private var knownFacets: [String: [SIMD2<Float>]?] = [:]

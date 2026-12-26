@@ -815,6 +815,12 @@ public enum GLBExporter {
             informationalNotes.append("Baked light is the second UV map, and its image is in \(bakedLightExtension). Engines without that extension need the image set by hand.")
         }
         if let note = snapshot.pointLightNote(scopeIDs, unlit: options.unlit) { informationalNotes.append(note) }
+        let softened = checkedMaterialIDs.filter { (source.materials[$0]?.softEdges ?? 0) > 0 }
+        if !softened.isEmpty {
+            losses.append(ExchangeLossItem(code: .materials,
+                message: "Soft edges stay in MacPoly. Make a texture set with a normal map first, and the file carries them in it.",
+                affectedEntities: softened.compactMap { source.materials[$0]?.name }.sorted()))
+        }
         let drawn = checkedMaterialIDs.filter { source.materials[$0]?.anime != nil }
         if !drawn.isEmpty {
             losses.append(ExchangeLossItem(code: .materials,

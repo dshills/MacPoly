@@ -30,12 +30,12 @@ final class AutomationVolumeTests: XCTestCase {
         let history = try run([
             fire(),
             ["op": "volume.emitter", "id": id.uuidString, "sourceID": cube.uuidString, "settings": ["fuel": 3, "endFrame": 20]],
-            ["op": "volume.set", "id": id.uuidString, "settings": ["flameDetail": 0, "openSides": ["top"], "seed": 7, "endFrame": 47]]
+            ["op": "volume.set", "id": id.uuidString, "settings": ["flameDetail": 0, "firelight": 2, "openSides": ["top"], "seed": 7, "endFrame": 47]]
         ])
         let object = try XCTUnwrap(history.currentSnapshot.objects[id]), volume = try XCTUnwrap(object.volume), gas = try XCTUnwrap(volume.simulation)
         XCTAssertEqual(object.name, "Campfire")
         XCTAssertEqual(object.transform.translation, [0, 2, 0], "It stands on the ground.")
-        XCTAssertEqual([volume.look.glow, volume.look.flameDetail, volume.look.temperature], [12, 0, VolumeLook(for: .fire).temperature])
+        XCTAssertEqual([volume.look.glow, volume.look.flameDetail, volume.look.firelight, volume.look.temperature], [12, 0, 2, VolumeLook(for: .fire).temperature])
         XCTAssertEqual(gas.openSides, [.top])
         XCTAssertEqual([gas.seed, UInt32(gas.endFrame)], [7, 47])
         XCTAssertEqual(gas.emitters.map(\.objectID), [cube])
@@ -94,6 +94,8 @@ final class AutomationVolumeTests: XCTestCase {
         assertRefused(set(["glow": -1]), "glow from 0", on: both)
         assertRefused(set(["flameDetail": 2]), "flame detail from 0 to 1", on: both)
         assertRefused(set(["flameDetail": 0.5], id: fog), "Only fire", on: both)
+        assertRefused(set(["firelight": 4]), "firelight from 0 to 3", on: both)
+        assertRefused(set(["firelight": 1], id: fog), "Only fire", on: both)
         assertRefused(set(["swirl": 1], id: fog), "Fog has no 'swirl'", on: both)
         assertRefused(set(["noise": 1]), "Only fog has 'noise'", on: both)
         assertRefused(set(["cells": 64, "detail": "fine"]), "not both", on: both)

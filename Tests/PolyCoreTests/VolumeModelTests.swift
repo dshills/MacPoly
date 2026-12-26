@@ -280,4 +280,24 @@ final class VolumeModelTests: XCTestCase {
             XCTAssertNotNil(look.problem, "\(wrong)")
         }
     }
+
+    /// New fire lights its surroundings. Fire from an older file does not, because it would look different.
+    func testOnlyNewFireHasFirelight() throws {
+        XCTAssertEqual(SceneVolume.Kind.allCases.map { VolumeLook(for: $0).firelight }, [0, 1, 0])
+        var look = VolumeLook(for: .fire)
+        let data = try JSONEncoder().encode(look)
+        XCTAssertEqual(try JSONDecoder().decode(VolumeLook.self, from: data), look)
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertNotNil(fields.removeValue(forKey: "firelight"))
+        let old = try JSONDecoder().decode(VolumeLook.self, from: JSONSerialization.data(withJSONObject: fields))
+        XCTAssertEqual(old.firelight, 0)
+        let again = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
+        XCTAssertEqual(Set(again.keys), Set(fields.keys), "Saving it adds nothing.")
+        for wrong in [-0.1, 3.1, .nan] {
+            look.firelight = wrong
+            XCTAssertNotNil(look.problem, "\(wrong)")
+        }
+        XCTAssertEqual(SceneVolume(kind: .smoke).changed(to: .fire).look.firelight, 1)
+        XCTAssertEqual(SceneVolume(kind: .fire).changed(to: .smoke).look.firelight, 0)
+    }
 }

@@ -14,6 +14,8 @@ enum VolumeShaderSource {
         float4x4 toBox;
         float4 color, hot, cool, cells, fog, noiseScale, noiseShift;
         uint4 mask;
+        float4 around;
+        float4 foot;
     };
     struct SmokeSet { uint4 info; SmokeVolume volumes[8]; };
     typedef array<texture3d<float>, 16> SmokeMaps;
@@ -91,18 +93,31 @@ enum VolumeShaderSource {
         return sum;
     }
 
+    // How high above the foot of a small flame, where 1 is its widest place.
+    inline float smokeFootHeight(constant SmokeVolume& v, float3 q) {
+        return (q.y - v.foot.y) * v.noiseScale.y * 6.6f / (v.foot.w * 1.3f);
+    }
+
+    // A small flame is narrow at the bottom, widest a little above, and free further up. See `VolumeFoot`.
+    inline float smokeFoot(constant SmokeVolume& v, float3 q) {
+        float t = max(0.0f, smokeFootHeight(v, q) + 0.05f), away = length((q.xz - v.foot.xz) * v.noiseScale.xz);
+        float wide = 1.25f * v.foot.w * (t < 1.0f ? sqrt(t * (2.0f - t)) : 1.0f + 3.0f * (t - 1.0f) * (t - 1.0f));
+        return 1.0f - smoothstep(0.65f, 1.2f, away / max(wide, 0.01f));
+    }
+
     // Gas that leaves the box is gone at once. It thins out in front of open sides, sooner in some places than in others, so that no wall
     // shows where there is none.
     inline float smokeRim(constant SmokeVolume& v, float3 q) {
-        if (v.mask.w == 0u) return 1.0f;
+        float foot = v.foot.w > 0.0f ? smokeFoot(v, q) : 1.0f;
+        if (v.mask.w == 0u) return foot;
         float3 wide = max(v.fog.xyz, 1e-6f), room = min(q, 1.0f - q);
-        if (all(room >= wide + v.fog.w)) return 1.0f;
+        if (all(room >= wide + v.fog.w)) return foot;
         float bump = v.fog.w * smokeNoise(q * 5.0f, 7u);
         float3 low = smoothstep(0.0f, wide, q - bump), high = smoothstep(0.0f, wide, 1.0f - q - bump);
         low = select(float3(1.0f), low, (uint3(v.mask.w) & uint3(1u, 4u, 16u)) != 0u);
         high = select(float3(1.0f), high, (uint3(v.mask.w) & uint3(2u, 8u, 32u)) != 0u);
         float share = low.x * low.y * low.z * high.x * high.y * high.z;
-        return share * share;
+        return share * share * foot;
     }
 
     // Light removed per metre at a place in the box.
@@ -155,7 +170,9 @@ enum VolumeShaderSource {
     }
 
     // Light given off per metre, and in w how much of the light of flames behind it a flame takes away per metre.
-    inline float4 smokeGlow(constant SmokeVolume& v, uint index, float3 q, SmokeMaps heat, bool smooth_) {
+    // `lit` is the share that falls on other things, from 0 to 1. A picture cannot show how bright flames really are, so what they light gets
+    // more than what they are drawn with, in the color of their hottest part.
+    inline float4 smokeGlow(constant SmokeVolume& v, uint index, float3 q, SmokeMaps heat, bool smooth_, float lit = 0.0f) {
         float2 now = smokeCells(heat[index * 2u], q, smooth_);
         if (v.cool.w > 0.0f) now = mix(now, smokeCells(heat[index * 2u + 1u], q, smooth_), v.cool.w);
         // Cells hold their temperature times their flames, so that cold gas beside a flame does not cool it, however the cells are read.
@@ -168,6 +185,8 @@ enum VolumeShaderSource {
         if (v.noiseScale.w > 0.0f) {
             float3 p = q * v.noiseScale.xyz + v.noiseShift.xyz;
             float2 gap = smokeTongues(p);
+            // At a small foot they are even, or their ends would look like a comb.
+            if (v.foot.w > 0.0f) gap *= 1.0f - float2(0.6f, 0.8f) * (1.0f - smoothstep(0.3f, 1.3f, smokeFootHeight(v, q)));
             // They grow out of a foot that is hot all through.
             warm *= 1.0f - v.noiseScale.w * smoothstep(0.0f, 0.2f, q.y) * gap.x;
             // A flame burns only where there is one a little below it, and between tongues further below. That frays the lower edge, which
@@ -186,7 +205,9 @@ enum VolumeShaderSource {
         }
         warm = 0.45f + 0.55f * warm;
         // Wien's law: light fades steeply with temperature, and blue and green faster than red.
-        return float4(v.hot.rgb * exp(-v.cool.rgb * (1.0f / warm - 1.0f)), v.noiseShift.w) * now.y;
+        float3 seen = v.hot.rgb * exp(-v.cool.rgb * (1.0f / warm - 1.0f));
+        if (lit > 0.0f && v.around.w > 0.0f) seen = mix(seen, v.around.rgb * exp(-v.cool.r * (1.0f / warm - 1.0f)), lit);
+        return float4(seen, v.noiseShift.w) * now.y;
     }
 
     // The share of a flame's light that gets past the flame in front of it, on average over a step. `veil` goes on to the next.
@@ -234,13 +255,25 @@ enum VolumeShaderSource {
         return exp(-depth);
     }
 
+    // Mirrors and clear glass show flames as they are. Rough surfaces are lit by them.
+    inline float smokeAway(float roughness) { return smoothstep(0.15f, 0.45f, roughness); }
+
+    // The roughness whose highlight is as wide as this one's and that of flames together. `flames` is the square of their size as seen from
+    // the surface. The half vector turns by half as much as the light, so a quarter of that counts.
+    inline float smokeLobe(float roughness, float flames) {
+        float a = max(roughness * roughness, 0.002f);
+        return pow(min(a * a + 0.25f * flames, 1.0f), 0.25f);
+    }
+
     struct SmokeHit { float distance; int index; float3 glow; };
 
     // Chooses where a ray scatters, in proportion to the light removed there, and adds up the glow on its way. The volumes
     // are independent, so the nearest of their events is the event of all of them together.
+    // `away` is the share of light that falls on something else than the eye. `own` is the smoke that turned a ray from the camera, which
+    // sees the flames beside it as they are drawn, or -1.
     // With `smooth_` the maps have to be the sharpened ones.
     inline SmokeHit smokeTravel(constant SmokeSet& set, SmokeMaps density, SmokeMaps heat, bool smooth_, float3 origin, float3 direction,
-                                float limit, thread uint& random) {
+                                float limit, thread uint& random, float away = 0.0f, int own = -1) {
         SmokeHit hit;
         hit.distance = INFINITY;
         hit.index = -1;
@@ -279,7 +312,7 @@ enum VolumeShaderSource {
                 float3 q = span.start + span.step * (span.from + (float(s) + offset) * size);
                 float removed = smokeDensity(set.volumes[i], i, q, density, smooth_), passes = exp(-removed * size);
                 float share = removed * size > 1e-4f ? (1.0f - passes) / removed : size;
-                float4 flame = smokeGlow(set.volumes[i], i, q, heat, smooth_);
+                float4 flame = smokeGlow(set.volumes[i], i, q, heat, smooth_, own < 0 || own == int(i) ? away : 1.0f);
                 hit.glow += flame.rgb * (through * share * smokeVeil(flame.w * size, veil));
                 through *= passes;
             }
@@ -450,7 +483,8 @@ enum VolumeShaderSource {
             float area = max(light.spotParams.x, 1e-3f) * max(light.spotParams.y, 1e-3f);
             power *= max(cosine, 0.0f) * area / (square + 0.25f * area);
         } else {
-            power /= square;
+            // Flames are wide, so their light does not grow without end near the middle. For lamps w is 0.
+            power /= light.spotParams.z < -0.5f ? square + light.spotParams.w : square;
             if (kind == 2u) {
                 power *= light.spotParams.x > light.spotParams.y + 1e-5f ? smoothstep(light.spotParams.y, light.spotParams.x, cosine)
                                                                           : (cosine >= light.spotParams.y ? 1.0f : 0.0f);
@@ -577,7 +611,8 @@ enum VolumeShaderSource {
                         }
                         float along = dot(direction, toLight);
                         for (uint i = 0u; i < min(set.info.x, 8u); ++i) {
-                            if (removed[i] > 0.0f && (set.volumes[i].mask.x & (1u << l)) != 0u)
+                            // The smoke of a fire shows its flames already. A lamp inside it would only make a bright spot.
+                            if (removed[i] > 0.0f && (set.volumes[i].mask.x & (1u << l)) != 0u && lights[l].spotParams.z != -float(i + 1u))
                                 source += set.volumes[i].color.rgb * arrives * removed[i] * (smokePhase(set.volumes[i].hot.w, along) + again[i]);
                         }
                     }

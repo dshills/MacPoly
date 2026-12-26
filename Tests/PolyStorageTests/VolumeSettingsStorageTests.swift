@@ -16,17 +16,35 @@ final class VolumeSettingsStorageTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let url = root.appendingPathComponent("Fire.macpoly")
         let manifest = try PackageWriter().write(snapshot: doc, to: url).manifest
-        XCTAssertEqual(manifest.requiredFeatures, ["scene-volumes.v1"])
-        XCTAssertEqual(manifest.minimumReaderVersion, "1.16.0")
+        XCTAssertEqual(Set(manifest.requiredFeatures), ["scene-volumes.v1", "firelight.v1"])
+        XCTAssertEqual(manifest.minimumReaderVersion, "1.17.0")
         let opened = try PackageReader().read(at: url).snapshot
         XCTAssertFalse(opened.isReadOnly)
         XCTAssertEqual(opened.objects[id]?.volume, volume)
         XCTAssertEqual(opened.semanticHash(), doc.semanticHash())
     }
 
+    /// A fire without firelight, as every fire from an older project, keeps its bytes. So the versions that could open it still can.
+    func testFireWithoutItsLightIsSavedAsBefore() throws {
+        var doc = DocumentSnapshot.makeEmpty()
+        var volume = SceneVolume(kind: .fire)
+        volume.look.firelight = 0
+        let fire = SceneObject(name: "Fire", collectionID: doc.rootCollectionID, kind: .empty, volume: volume)
+        doc.objects[fire.id] = fire
+        doc.objectOrder.append(fire.id)
+        doc.collections[doc.rootCollectionID]!.objectIDs.append(fire.id)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let manifest = try PackageWriter().write(snapshot: doc, to: url).manifest
+        XCTAssertEqual(manifest.requiredFeatures, ["scene-volumes.v1"])
+        XCTAssertEqual(manifest.minimumReaderVersion, "1.16.0")
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(fire), as: UTF8.self).contains("firelight"))
+        XCTAssertEqual(try PackageReader().read(at: url).snapshot.objects[fire.id]?.volume, volume)
+    }
+
     /// Objects write their properties by hand, once for the clipboard and libraries and once for packages, so a forgotten one would vanish without a word.
     func testEverySettingSurvivesBothWaysOfSaving() throws {
-        var look = VolumeLook(density: 7.5, color: [0.1, 0.2, 0.3], anisotropy: -0.4, glow: 21, temperature: 3_100, flameDetail: 0.15)
+        var look = VolumeLook(density: 7.5, color: [0.1, 0.2, 0.3], anisotropy: -0.4, glow: 21, temperature: 3_100, flameDetail: 0.15, firelight: 2.5)
         var emitter = GasEmitter(objectID: ObjectID(), isEnabled: false, smoke: 1.5, heat: 2.5, fuel: 3.5, speed: 4.5, inheritsMotion: 0.25, startFrame: 3, endFrame: 9)
         emitter.name = "Pot"
         var obstacle = GasObstacle(objectID: ObjectID(), isEnabled: false)

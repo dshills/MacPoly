@@ -952,6 +952,10 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
         if let ptResult = traced {
             resolvedLinearSource = ptResult.linearTexture
+            do {
+                resolvedLinearSource = try encoder.weather.draw(over: resolvedLinearSource, part: InkPart(resolvedLinearSource), packet: packet,
+                                                                encoder: encoder, commandBuffer: cmdBuf, forRender: isShotPreview)
+            } catch { encoder.cache.recordFailure("Weather cannot be drawn: \(error.localizedDescription)") }
             var glow = PostProcessSettings()
             let look = packet.environment.postProcess
             (glow.bloomEnabled, glow.bloomThreshold, glow.bloomIntensity, glow.bloomSpread) =
@@ -963,7 +967,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                let bA = small?.bloomA ?? postBloomHalfA, let bB = small?.bloomB ?? postBloomHalfB {
                 resolvedLinearSource = encoder.encodeHDRPostProcess(
                     commandBuffer: cmdBuf, linearSource: resolvedLinearSource, depthSource: sceneDepth, postTargetA: pA, postTargetB: pB,
-                    bloomHalfA: bA, bloomHalfB: bB, packet: packet, effects: glow, glowByHeight: true)
+                    bloomHalfA: bA, bloomHalfB: bB, packet: packet, effects: glow)
             }
             metrics.drawCalls = 1
             metrics.triangleCount = packet.stats.visibleTriangleCount
@@ -1694,9 +1698,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         fullDesc.usage = [.shaderRead, .shaderWrite]
         fullDesc.storageMode = .private
 
-        let halfW = max(width / 2, 1)
-        let halfH = max(height / 2, 1)
-        let halfDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: halfW, height: halfH, mipmapped: false)
+        let glow = SceneGlow.viewSize(width: width, height: height)
+        let halfDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: glow.width, height: glow.height, mipmapped: false)
         halfDesc.usage = [.shaderRead, .shaderWrite]
         halfDesc.storageMode = .private
 

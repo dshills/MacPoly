@@ -30,6 +30,8 @@ final class TracingKernel: @unchecked Sendable {
         static let audit = Needs(rawValue: 1 << 10)
         /// Parts of the sky are far brighter than the rest.
         static let aimedSky = Needs(rawValue: 1 << 11)
+        /// Rain makes the ground wet.
+        static let wetGround = Needs(rawValue: 1 << 12)
     }
 
     let plain: any MTLComputePipelineState
@@ -64,7 +66,7 @@ final class TracingKernel: @unchecked Sendable {
         var extendedBSDF = needs.contains(.extendedBSDF)
         var envEffects = needs.contains(.envEffects)
         var audit = needs.contains(.audit)
-        var aimedSky = needs.contains(.aimedSky)
+        var aimedSky = needs.contains(.aimedSky), wetGround = needs.contains(.wetGround)
         let constants = MTLFunctionConstantValues()
         constants.setConstantValue(&settlingTies, type: .bool, index: 0)
         constants.setConstantValue(&shapedLights, type: .bool, index: 1)
@@ -78,6 +80,7 @@ final class TracingKernel: @unchecked Sendable {
         constants.setConstantValue(&envEffects, type: .bool, index: 9)
         constants.setConstantValue(&audit, type: .bool, index: 10)
         constants.setConstantValue(&patterns, type: .bool, index: 20)
+        constants.setConstantValue(&wetGround, type: .bool, index: 12)
         guard let function = try? library.makeFunction(name: "pathtrace_rows_kernel", constantValues: constants) else {
             throw PolyMetalError.shaderFunctionNotFound("pathtrace_rows_kernel")
         }

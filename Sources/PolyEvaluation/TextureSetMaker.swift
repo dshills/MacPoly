@@ -300,7 +300,10 @@ public enum TextureSetMaker {
             material.anisotropy = model.anisotropy
             material.volumeDensity = model.volumeDensity
             material.hairRoughness = model.hairRoughness
+            material.softEdges = model.softEdges
         }
+        // The normal map holds them now.
+        if made.images["normal"] != nil { material.softEdges = 0 }
         material.shaderGraph = nil
         // A bake writes its own afterwards.
         material.detailBake = nil

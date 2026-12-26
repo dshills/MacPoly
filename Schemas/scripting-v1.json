@@ -10527,6 +10527,11 @@
       "type" : "number"
     },
     {
+      "name" : "softEdges",
+      "required" : false,
+      "type" : "number"
+    },
+    {
       "name" : "dispersion",
       "required" : false,
       "type" : "number"
@@ -13633,6 +13638,11 @@
     },
     {
       "name" : "flameDetail",
+      "required" : false,
+      "type" : "number"
+    },
+    {
+      "name" : "firelight",
       "required" : false,
       "type" : "number"
     },

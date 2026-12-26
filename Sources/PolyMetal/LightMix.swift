@@ -209,6 +209,7 @@ extension MetalPathTracer {
         var pixels = try denoise && halves.count == 2
             ? FilmDenoiser(device: device).denoise(halves[0], halves[1], width: width, height: height) : picture.mixed(mixes)
         let glow = sceneGlow ? SceneGlow(packet.environment.postProcess, exposureStops: packet.environment.exposureStops) : nil
+        try drawWeather(on: &pixels, part: InkPart(left: 0, top: 0, width: width, height: height, fullWidth: width, fullHeight: height), packet: packet, forRender: true)
         glow?.add(to: &pixels, width: width, height: height)
         var linear = try texture(pixels, .rgba32Float, "MacPoly.LightMix")
         let output = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .shared,

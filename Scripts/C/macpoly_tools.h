@@ -706,6 +706,24 @@ static inline mp_tool_reply mp_tool_object_wear(mp_scene *scene, mp_tool_object_
 }
 
 typedef struct {
+    mp_texts leave_out; /* Parts to leave out: grain in the color, relief, uneven shine, light inside skin and leaves, or worn edges, which up to 24 shapes get. Default none. */
+    mp_texts objects; /* Objects to improve. Leave it out for the whole scene. Materials shared with other objects are copied first. */
+    mp_flag preview; /* Only report what would change. Default false. */
+    const char *surface; /* One surface for everything, instead of what the names say. One of: oak-natural, oak-planks-worn, walnut, pine-knotty, cherry, maple, mahogany, ebony, teak-deck, barn-wood, bark-oak, bark-pine, bark-birch, leaf-green, leaf-autumn, fallen-leaves, moss, grass-short, soil, mud-cracked, sand-beach, sand-rippled, snow, marble-white, marble-black, marble-green, granite-gray, terrazzo, travertine, limestone, sandstone, slate, granite-rough, cobblestone, pebbles, gravel, brick-red, brick-old, brick-whitewashed, tile-subway, tile-zellige, tile-terracotta, plaster-smooth, plaster-venetian, plaster-old, stucco, concrete-smooth, concrete-rough, asphalt, paint-wall, paint-peeling, paint-rusted, car-paint-red, car-paint-blue, lacquer-black, steel-brushed, steel-galvanized, chrome, iron-cast, iron-rusty, aluminum-blasted, titanium, gold-polished, silver-worn, brass-satin, copper-hammered, copper-verdigris, linen, denim, tweed, burlap, silk, wool-knit, velvet, suede, leather-brown, leather-black, leather-old, porcelain, celadon, stoneware, plastic-gloss, plastic-textured, rubber, carbon-fiber, glass-clear, glass-frosted, glass-reeded, glass-bottle, water-calm, water-sea, ice, honey, honey-creamy, syrup, caramel, wax, skin-light, skin-tan, skin-dark, paper, cardboard, cork. */
+    const char *weather; /* Optional weather for the whole scene. Leave out to keep the existing weather. One of: rain, snow. */
+} mp_tool_make_realistic_settings;
+/* Make it look realistic. For the whole scene, preserve existing lighting, add soft light when needed, shade corners and prepare a denoised render. Give plain materials the surface of what they are made of, in one undo step: grain, relief, uneven shine, light inside skin and leaves, and worn edges on wood, metal and stone. Shapes and colors stay recognizable. Names of materials and objects decide the surface, so name things for what they are, such as Oak Door or Copper Pot. Materials that already have pictures, nodes, a pattern or glow are left alone. preview changes nothing and reports what would happen. */
+static inline mp_tool_reply mp_tool_make_realistic(mp_scene *scene, mp_tool_make_realistic_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "leaveOut", settings.leave_out);
+    mp_set_texts(&w, "objects", settings.objects);
+    mp_set_flag(&w, "preview", settings.preview);
+    mp_set_text(&w, "surface", settings.surface);
+    mp_set_text(&w, "weather", settings.weather);
+    return mp_tool(scene, "make_realistic", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. Operation One of: set, remove, inspect. */
     const char *material; /* Required. Material name or UUID. */
     mp_integer along; /* Bricks in one row of the picture, for rows, 1 to 4000. */
@@ -2530,6 +2548,26 @@ static inline mp_tool_reply mp_tool_object_shatter(mp_scene *scene, mp_tool_obje
 }
 
 typedef struct {
+    const char *kind; /* Required. rain, snow, or storm for heavy rain in strong wind. stop brings back fair weather. inspect only reports it. One of: rain, snow, storm, stop, inspect. */
+    const char *amount; /* JSON. How much falls: light, medium, heavy, or a number from 0 to 1. The default is medium. */
+    mp_number scene_scale; /* How large the scene is built. 1 is real size, 0.1 a model a tenth as large. Chosen from the scene when left out. */
+    mp_flag wet_ground; /* Darker, shinier ground with puddles wherever rain gets to. On for rain. No material is changed. */
+    const char *wind; /* JSON. How strong the wind is: none, light, fresh, strong, or meters per second from 0 to 40. The default is light. */
+    const char *wind_direction; /* JSON. Where the wind blows to, as the camera sees it, or degrees clockwise from -Z seen from above, 0 to 360. The default is right. */
+} mp_tool_weather_settings;
+/* Make it rain or snow over the whole scene, in the live view, pictures and movies. Only kind is needed. It stays outside of roofs and windows, follows the camera, and rain leaves the street wet and shiny. Call it again to change the weather, or with stop to end it. Nothing has to be simulated. */
+static inline mp_tool_reply mp_tool_weather(mp_scene *scene, mp_tool_weather_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "kind", settings.kind);
+    mp_set_json(&w, "amount", settings.amount);
+    mp_set_number(&w, "sceneScale", settings.scene_scale);
+    mp_set_flag(&w, "wetGround", settings.wet_ground);
+    mp_set_json(&w, "wind", settings.wind);
+    mp_set_json(&w, "windDirection", settings.wind_direction);
+    return mp_tool(scene, "weather", mp_end(&w));
+}
+
+typedef struct {
     const char *action; /* Required. set changes the light. inspect only reports it. One of: set, inspect. */
     const char *light; /* Required. Light name or UUID. */
     mp_flag casts_shadows; /* Whether objects block this light. */
@@ -2651,6 +2689,7 @@ typedef struct {
     mp_integer end_frame; /* Last baked frame. Default 119. At most 2000 frames. */
     mp_number fade; /* Share of smoke that disappears per second. */
     const char *falloff; /* Fog: the same everywhere, or thinner higher up. One of: uniform, height. */
+    mp_number firelight; /* Fire: how strongly the flames light what is around them, 0 to 3. New fires have 1, which looks natural. The flames themselves look the same at any value. At 0 only Realistic rendering lights the surroundings, and faintly. */
     mp_flag fit; /* add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size. */
     mp_number flame_detail; /* Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation. */
     mp_number glow; /* Brightness of flames. 0 is dark. */
@@ -2672,7 +2711,7 @@ typedef struct {
     mp_number turbulence; /* Strength of random pushes, meters per second squared. */
     mp_number weight; /* How fast smoke of density 1 pulls itself down, meters per second squared. */
 } mp_tool_scene_volume_settings;
-/* Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake. */
+/* Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature, flameDetail and firelight never need a new bake. A new fire lights its surroundings by itself, so it needs no lamp. */
 static inline mp_tool_reply mp_tool_scene_volume(mp_scene *scene, mp_tool_scene_volume_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -2690,6 +2729,7 @@ static inline mp_tool_reply mp_tool_scene_volume(mp_scene *scene, mp_tool_scene_
     mp_set_integer(&w, "endFrame", settings.end_frame);
     mp_set_number(&w, "fade", settings.fade);
     mp_set_text(&w, "falloff", settings.falloff);
+    mp_set_number(&w, "firelight", settings.firelight);
     mp_set_flag(&w, "fit", settings.fit);
     mp_set_number(&w, "flameDetail", settings.flame_detail);
     mp_set_number(&w, "glow", settings.glow);
@@ -4575,6 +4615,7 @@ typedef struct {
     mp_number pattern_scale; /* Pattern frequency, 0.05 to 100 (default 2.5). */
     const char *preset; /* Material preset. One of: brushedAluminum, clearcoatRed, frostedGlass, matteCeramic, warmOak, darkStone, gold, chrome. */
     mp_number roughness; /* Roughness, 0 to 1. */
+    mp_number soft_edges; /* How wide hard edges look rounded, in scene units, without more triangles: 0.004 for a sword, 0.012 for a crate. texture_set bakes it into the normal map (default 0). */
     mp_number subsurface; /* Light through skin, wax or leaves, 0 to 1 (default 0). */
     mp_vector subsurface_color; /* Linear [r,g,b] (default [1, 0.42, 0.22]). */
     const char *surface_pattern; /* Pattern that needs no texture (default none). One of: none, marble, woodGrain, checker, brushedMetal, terrazzo, brick, carbonWeave, waterRipples, hammeredMetal, hexMosaic, stainedGlass, damascusSteel, circuitTrace, scales, herringbone, goldFiligree, crackedIce, knittedFabric, cobblestone, moroccanZellige, obsidianLava, aztecCarving, bioluminescentCircuit, artDecoChevron, holographicPrism, crackedEarth, wovenRattan, emeraldMoss, celticKnot, motherOfPearl, porcelainKintsugi, bioluminescentRunes, terracottaRoofTile, bioluminescentCoral, venetianPlaster, starryOpal, quiltedLeather, stainedOakPlanks, cloisonneEnamel, celestialStarfield. */
@@ -4598,6 +4639,7 @@ static inline mp_tool_reply mp_tool_material_create(mp_scene *scene, mp_tool_mat
     mp_set_number(&w, "patternScale", settings.pattern_scale);
     mp_set_text(&w, "preset", settings.preset);
     mp_set_number(&w, "roughness", settings.roughness);
+    mp_set_number(&w, "softEdges", settings.soft_edges);
     mp_set_number(&w, "subsurface", settings.subsurface);
     mp_set_vector(&w, "subsurfaceColor", settings.subsurface_color);
     mp_set_text(&w, "surfacePattern", settings.surface_pattern);

@@ -106,7 +106,24 @@ internal struct MCPToolRegistry: Sendable {
         return MCPToolSchema(name: tool.name, description: tool.description, inputSchema: .object(schema))
     }
 
-    private static let listedSchemas: [MCPToolSchema] = sessionSchemas + poseToolSchemas + fewerBonesSchemas + cadLinkSchemas + scriptSchemas + MCPToolGuide.schemas + buildStepSchemas + geometryFieldSchemas + geometryGraphSchemas + geometryGroupSchemas + buildingSchemas + groomingSchemas + curveSchemas + wearSchemas + realSizeSchemas + copyVarietySchemas + reliefSchemas + animeSchemas + materialNodeSchemas + paintSchemas + sculptSchemas + knifeSchemas + everydaySchemas + sharingSchemas + uvEditingSchemas + textureSetSchemas + referencePictureSchemas + riggingSchemas + exactWeightSchemas + characterSchemas + hairSchemas + outfitSchemas + faceSchemas + moveTransferSchemas + poseKeySchemas + motionKeySchemas + animationSchemas + addImageSchemas + physicsSchemas + effectSchemas + lightSchemas + lightMixSchemas + volumeSchemas + volumeConvertSchemas + cameraSchemas + shapeKeySchemas + colorPaintSchemas + sceneFileSchemas + assetSchemas + boneAttachmentSchemas + objectRuleSchemas + gameAssetSchemas + farPictureSchemas + hollowCollisionSchemas + assetPaletteSchemas + projectPaletteSchemas + meshToolSchemas + modifierAreaSchemas + compositingSchemas + deliverySchemas + triangleBudgetSchemas + handSchemas + ruffleSchemas + strapSchemas + meshPointSchemas + [
+    private static let groupedSchemas: [MCPToolSchema] = [
+        sessionSchemas, poseToolSchemas, fewerBonesSchemas, cadLinkSchemas, scriptSchemas,
+        MCPToolGuide.schemas, buildStepSchemas, geometryFieldSchemas, geometryGraphSchemas, geometryGroupSchemas,
+        buildingSchemas, groomingSchemas, curveSchemas, wearSchemas, realisticSchemas,
+        realSizeSchemas, copyVarietySchemas, reliefSchemas, animeSchemas, materialNodeSchemas,
+        paintSchemas, sculptSchemas, knifeSchemas, everydaySchemas, sharingSchemas,
+        uvEditingSchemas, textureSetSchemas, referencePictureSchemas, riggingSchemas, exactWeightSchemas,
+        characterSchemas, hairSchemas, outfitSchemas, faceSchemas, moveTransferSchemas,
+        poseKeySchemas, motionKeySchemas, animationSchemas, addImageSchemas, physicsSchemas,
+        effectSchemas, weatherSchemas, lightSchemas, lightMixSchemas, volumeSchemas,
+        volumeConvertSchemas, cameraSchemas, shapeKeySchemas, colorPaintSchemas, sceneFileSchemas,
+        assetSchemas, boneAttachmentSchemas, objectRuleSchemas, gameAssetSchemas, farPictureSchemas,
+        hollowCollisionSchemas, assetPaletteSchemas, projectPaletteSchemas, meshToolSchemas, modifierAreaSchemas,
+        compositingSchemas, deliverySchemas, triangleBudgetSchemas, handSchemas, ruffleSchemas,
+        strapSchemas, meshPointSchemas,
+    ].flatMap { $0 }
+
+    private static let listedSchemas: [MCPToolSchema] = groupedSchemas + [
         automationSchema, collectionExportSchema,
         // 1-9: Document & History
         MCPToolSchema(
@@ -546,6 +563,7 @@ internal struct MCPToolRegistry: Sendable {
                 "transmission": MCPSchemaBuilder.number("Light through glass, 0 to 1."),
                 "ior": MCPSchemaBuilder.number("Index of refraction (default 1.5)."),
                 "tintDepth": MCPSchemaBuilder.number("How far light travels in clear material to get the base color, in scene units: thin honey pale, deep honey dark. 0 tints only the surface (default)."),
+                "softEdges": MCPSchemaBuilder.number("How wide hard edges look rounded, in scene units, without more triangles: 0.004 for a sword, 0.012 for a crate. texture_set bakes it into the normal map (default 0)."),
                 "dispersion": MCPSchemaBuilder.number("Rainbow fire, as in a diamond, 0 to 1 (default 0)."),
                 "iridescence": MCPSchemaBuilder.number("Thin-film color shift, as on a soap bubble, 0 to 1 (default 0)."),
                 "iridescenceThicknessNM": MCPSchemaBuilder.number("Film thickness in nanometers, 100 to 1200 (default 420)."),
@@ -4608,6 +4626,7 @@ internal struct MCPToolRegistry: Sendable {
             case "curve_draw": return try await handleCurveDraw(arguments)
             case "curve_edit": return try await handleCurveEdit(arguments)
             case "object_wear": return try await handleWear(arguments)
+            case "make_realistic": return try await handleMakeRealistic(arguments)
             case "material_relief": return try await handleRelief(arguments)
             case "material_anime": return try await handleAnimeLook(arguments)
             case "material_real_size": return try await handleRealSize(arguments)
@@ -4735,6 +4754,7 @@ internal struct MCPToolRegistry: Sendable {
             // V2.0 Deterministic Physics Simulation, USDZ Import & Deliver Asset Package
             case "light_edit": return try await handleLightEdit(arguments)
             case "sky_edit": return try await handleSkyEdit(arguments)
+            case "weather": return try await handleWeather(arguments)
             case "light_mix": return try await handleLightMix(arguments)
             case "object_particles": return try await handleObjectParticles(arguments)
             case "force_field": return try await handleForceField(arguments)
@@ -5360,6 +5380,7 @@ internal struct MCPToolRegistry: Sendable {
                 "transmission": .double(mat.transmissionFactor),
                 "ior": .double(mat.ior),
                 "tintDepth": .double(mat.tintDepth),
+                "softEdges": .double(mat.softEdges),
                 "dispersion": .double(mat.dispersion),
                 "iridescence": .double(mat.iridescenceFactor),
                 "iridescenceThicknessNM": .double(mat.iridescenceThicknessNM),
@@ -6583,6 +6604,9 @@ internal struct MCPToolRegistry: Sendable {
         if let depth = args["tintDepth"]?.doubleValue {
             mat.tintDepth = min(max(depth, 0.0), 1e6)
         }
+        if let width = args["softEdges"]?.doubleValue {
+            mat.softEdges = min(max(width, 0.0), 1e6)
+        }
         if let disp = args["dispersion"]?.doubleValue {
             mat.dispersion = min(max(disp, 0.0), 1.0)
         }
@@ -6631,6 +6655,7 @@ internal struct MCPToolRegistry: Sendable {
             "transmission": .double(mat.transmissionFactor),
             "ior": .double(mat.ior),
             "tintDepth": .double(mat.tintDepth),
+            "softEdges": .double(mat.softEdges),
             "dispersion": .double(mat.dispersion),
             "iridescence": .double(mat.iridescenceFactor),
             "iridescenceThicknessNM": .double(mat.iridescenceThicknessNM),

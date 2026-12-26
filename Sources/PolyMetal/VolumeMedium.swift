@@ -24,9 +24,13 @@ struct VolumeMedium {
     /// x: lights that reach it, one bit each. y: seed of the noise. w: open sides of a bake, one bit
     /// each for left, right, bottom, top, back and front.
     var mask: SIMD4<UInt32>
+    /// rgb: light that the hottest flames throw on what is around them, per metre. w: 0 when that is the light they are drawn with.
+    var around: SIMD4<Float>
+    /// xyz: where a small flame begins in the box. w: how wide it is there to each side, in tongues. 0 for everything else.
+    var foot: SIMD4<Float>
 
     static let empty = VolumeMedium(toBox: matrix_identity_float4x4, color: .zero, hot: .zero, cool: .zero, cells: .one, fog: .zero,
-                                    noiseScale: .zero, noiseShift: .zero, mask: .zero)
+                                    noiseScale: .zero, noiseShift: .zero, mask: .zero, around: .zero, foot: .zero)
 }
 
 /// The volumes of one picture. The layout matches `SmokeSet` in `VolumeShaderSource`.
@@ -107,6 +111,7 @@ extension EvaluatedVolume {
             if look.glow > 0 {
                 let glow = Float(look.glow)
                 medium.hot = SIMD4(Self.fireColor(kelvin: look.temperature) * glow, medium.hot.w)
+                if volume.lightsSurroundings { medium.around = SIMD4(medium.hot.xyz * Float(look.firelight * FireLight.strength), 1) }
                 medium.cool = SIMD4(Self.fireFade(kelvin: look.temperature), medium.cool.w)
                 // Tongues belong to the box: a 44th of it wide, and nearly seven times as tall. They rise as fast as hot gas in a flame
                 // of this height, but never so fast that they jump from frame to frame. Before and after the bake they stand still.
@@ -115,6 +120,7 @@ extension EvaluatedVolume {
                 let moved = abs(frame) > 1e-9 ? seconds * held / frame * min(1.2, 0.4 * (9.81 / size.y).squareRoot()) * scale.y : 0
                 medium.noiseScale = SIMD4(SIMD3<Float>(scale), Float(look.flameDetail))
                 if look.flameDetail > 0 { medium.cells = SIMD4(simd_max(medium.cells.xyz, SIMD3<Float>(scale * 2)), 0) }
+                if look.flameDetail > 0 { medium.foot = VolumeFoot.of(bake).packed(tongues: SIMD2(Float(scale.x), Float(scale.z))) }
                 medium.noiseShift = SIMD4(0, moved.isFinite ? -Float(moved - (moved / 1024).rounded(.down) * 1024) : 0, 0, 10)
             }
         }

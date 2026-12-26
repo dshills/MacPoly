@@ -267,15 +267,16 @@ struct SurfaceLook: Sendable {
     private let shape: SurfaceShape
     private let pattern: ProceduralSurfacePattern
     private let stretch: SIMD3<Double>
+    private let soft: HardEdges?
 
-    var hasBumps: Bool { bumps != nil || pattern != .none }
+    var hasBumps: Bool { bumps != nil || pattern != .none || soft != nil }
     var hasOcclusion: Bool { shade != nil }
     var glows: Bool { program != nil || pattern != .none || material.emissiveFactor.max() > 0 }
 
     /// Whether the look depends only on the images on one map, so that equal places in it look equal.
     static func followsOneMap(_ material: MaterialResource?, layer: UInt32) -> Bool {
         guard let material else { return true }
-        if material.surfacePattern != .none { return false }
+        if material.surfacePattern != .none || material.softEdges > 0 { return false }
         if let graph = material.shaderGraph, graph.maps == nil { return false }
         return material.allTextureBindings.allSatisfy { $0.uvLayerID == nil || $0.uvLayerID == layer }
     }
@@ -328,6 +329,7 @@ struct SurfaceLook: Sendable {
         }
         shade = try material.occlusionTexture.map { try bound($0, srgb: false) }
         light = try material.emissiveTexture.map { try bound($0, srgb: true) }
+        soft = material.softEdges > 0 ? try HardEdges(shape.mesh, displayMesh: shape.mesh.triangulateDisplay().get().displayMesh) : nil
         self.shape = shape
         self.notes = notes
         self.material = material
@@ -396,11 +398,12 @@ struct SurfaceLook: Sendable {
     func normal(_ p: SurfacePoint) -> SIMD3<Double> {
         let normal = shape.normal(p)
         guard hasBumps else { return normal }
-        let flat = surfaceUnit(normal / stretch, or: normal)
+        var flat = surfaceUnit(normal / stretch, or: normal)
+        if let soft { flat = soft.soften(flat, at: p.mix(shape.positions), corner: p.corner.0, width: material.softEdges, scale: stretch) }
         var bumped = flat
         if let bumps {
             let c = bumps.sample(p), scale = material.normalScale
-            bumped = SurfaceFrame(normal: normal, tangent: p.mix(bumpTangents), stretch: stretch)
+            bumped = SurfaceFrame(normal: soft == nil ? normal : surfaceUnit(flat * stretch, or: normal), tangent: p.mix(bumpTangents), stretch: stretch)
                 .object(SIMD3((c.x * 2 - 1) * scale, (c.y * 2 - 1) * scale, c.z * 2 - 1))
         }
         if pattern != .none {

@@ -85,6 +85,7 @@ enum BlendSurface {
         if mat.copyVariety?.isVisible == true { lose("the small differences between copies stay in MacPoly. In the file they all look alike.") }
         if mat.volumeDensity > 0 { lose("volume density stays in MacPoly.") }
         if mat.tintDepth > 0 && mat.transmissionFactor > 0 { lose("the depth of the color stays in MacPoly. Blender tints the surface instead.") }
+        if mat.softEdges > 0 { lose("soft edges stay in MacPoly. Turn the material into images first to keep them in a normal map.") }
         if mat.hairRoughness > 0 { lose("hair roughness stays in MacPoly.") }
         if mat.dispersion > 0 { lose("dispersion strength transfers as a number. Its spread differs in Blender.") }
         if mat.iridescenceFactor > 0 && mat.iridescenceFactor < 1 {

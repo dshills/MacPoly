@@ -31,6 +31,7 @@ public enum SharedShaders {
         var film: [UInt64: Slot<FilmPipelines>] = [:]
         var volumes: [UInt64: Slot<VolumePipelines>] = [:]
         var volumeTracer: [UInt64: Slot<TracingKernel>] = [:]
+        var weather: [UInt64: Slot<WeatherPipelines>] = [:]
         /// Compiled on the side for a live view, one entry for each device and kind.
         var asked: Set<String> = []
         var waiting: [String: [@Sendable (String?) -> Void]] = [:]
@@ -89,6 +90,17 @@ public enum SharedShaders {
             return slot
         }
         return try slot.value { try VolumePipelines(device: device) }
+    }
+
+    /// Only pictures with rain or snow ask for it.
+    static func weather(device: any MTLDevice) throws -> WeatherPipelines {
+        let slot = state.withLockUnchecked { state in
+            if let slot = state.weather[device.registryID] { return slot }
+            let slot = Slot<WeatherPipelines>()
+            state.weather[device.registryID] = slot
+            return slot
+        }
+        return try slot.value { try WeatherPipelines(device: device) }
     }
 
     static func volumeTracer(device: any MTLDevice) throws -> TracingKernel {

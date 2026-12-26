@@ -939,6 +939,30 @@ impl Fields for ObjectWearTool<'_> {
     }
 }
 
+/// The settings of `Tools::make_realistic`.
+#[derive(Clone, Copy, Default)]
+pub struct MakeRealisticTool<'a> {
+    /// Parts to leave out: grain in the color, relief, uneven shine, light inside skin and leaves, or worn edges, which up to 24 shapes get. Default none.
+    pub leave_out: Option<&'a [&'a str]>,
+    /// Objects to improve. Leave it out for the whole scene. Materials shared with other objects are copied first.
+    pub objects: Option<&'a [&'a str]>,
+    /// Only report what would change. Default false.
+    pub preview: Option<bool>,
+    /// One surface for everything, instead of what the names say. One of: oak-natural, oak-planks-worn, walnut, pine-knotty, cherry, maple, mahogany, ebony, teak-deck, barn-wood, bark-oak, bark-pine, bark-birch, leaf-green, leaf-autumn, fallen-leaves, moss, grass-short, soil, mud-cracked, sand-beach, sand-rippled, snow, marble-white, marble-black, marble-green, granite-gray, terrazzo, travertine, limestone, sandstone, slate, granite-rough, cobblestone, pebbles, gravel, brick-red, brick-old, brick-whitewashed, tile-subway, tile-zellige, tile-terracotta, plaster-smooth, plaster-venetian, plaster-old, stucco, concrete-smooth, concrete-rough, asphalt, paint-wall, paint-peeling, paint-rusted, car-paint-red, car-paint-blue, lacquer-black, steel-brushed, steel-galvanized, chrome, iron-cast, iron-rusty, aluminum-blasted, titanium, gold-polished, silver-worn, brass-satin, copper-hammered, copper-verdigris, linen, denim, tweed, burlap, silk, wool-knit, velvet, suede, leather-brown, leather-black, leather-old, porcelain, celadon, stoneware, plastic-gloss, plastic-textured, rubber, carbon-fiber, glass-clear, glass-frosted, glass-reeded, glass-bottle, water-calm, water-sea, ice, honey, honey-creamy, syrup, caramel, wax, skin-light, skin-tan, skin-dark, paper, cardboard, cork.
+    pub surface: Option<&'a str>,
+    /// Optional weather for the whole scene. Leave out to keep the existing weather. One of: rain, snow.
+    pub weather: Option<&'a str>,
+}
+impl Fields for MakeRealisticTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("leaveOut", &self.leave_out);
+        out.optional("objects", &self.objects);
+        out.optional("preview", &self.preview);
+        out.optional("surface", &self.surface);
+        out.optional("weather", &self.weather);
+    }
+}
+
 /// The settings of `Tools::material_real_size`.
 #[derive(Clone, Copy, Default)]
 pub struct MaterialRealSizeTool<'a> {
@@ -3488,6 +3512,33 @@ impl Fields for ObjectShatterTool<'_> {
     }
 }
 
+/// The settings of `Tools::weather`.
+#[derive(Clone, Copy, Default)]
+pub struct WeatherTool<'a> {
+    /// rain, snow, or storm for heavy rain in strong wind. stop brings back fair weather. inspect only reports it. One of: rain, snow, storm, stop, inspect.
+    pub kind: &'a str,
+    /// How much falls: light, medium, heavy, or a number from 0 to 1. The default is medium.
+    pub amount: Option<&'a Json>,
+    /// How large the scene is built. 1 is real size, 0.1 a model a tenth as large. Chosen from the scene when left out.
+    pub scene_scale: Option<f64>,
+    /// Darker, shinier ground with puddles wherever rain gets to. On for rain. No material is changed.
+    pub wet_ground: Option<bool>,
+    /// How strong the wind is: none, light, fresh, strong, or meters per second from 0 to 40. The default is light.
+    pub wind: Option<&'a Json>,
+    /// Where the wind blows to, as the camera sees it, or degrees clockwise from -Z seen from above, 0 to 360. The default is right.
+    pub wind_direction: Option<&'a Json>,
+}
+impl Fields for WeatherTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("kind", &self.kind);
+        out.optional("amount", &self.amount);
+        out.optional("sceneScale", &self.scene_scale);
+        out.optional("wetGround", &self.wet_ground);
+        out.optional("wind", &self.wind);
+        out.optional("windDirection", &self.wind_direction);
+    }
+}
+
 /// The settings of `Tools::light_edit`.
 #[derive(Clone, Copy, Default)]
 pub struct LightEditTool<'a> {
@@ -3671,6 +3722,8 @@ pub struct SceneVolumeTool<'a> {
     pub fade: Option<f64>,
     /// Fog: the same everywhere, or thinner higher up. One of: uniform, height.
     pub falloff: Option<&'a str>,
+    /// Fire: how strongly the flames light what is around them, 0 to 3. New fires have 1, which looks natural. The flames themselves look the same at any value. At 0 only Realistic rendering lights the surroundings, and faintly.
+    pub firelight: Option<f64>,
     /// add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size.
     pub fit: Option<bool>,
     /// Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation.
@@ -3729,6 +3782,7 @@ impl Fields for SceneVolumeTool<'_> {
         out.optional("endFrame", &self.end_frame);
         out.optional("fade", &self.fade);
         out.optional("falloff", &self.falloff);
+        out.optional("firelight", &self.firelight);
         out.optional("fit", &self.fit);
         out.optional("flameDetail", &self.flame_detail);
         out.optional("glow", &self.glow);
@@ -6357,6 +6411,8 @@ pub struct MaterialCreateTool<'a> {
     pub preset: Option<&'a str>,
     /// Roughness, 0 to 1.
     pub roughness: Option<f64>,
+    /// How wide hard edges look rounded, in scene units, without more triangles: 0.004 for a sword, 0.012 for a crate. texture_set bakes it into the normal map (default 0).
+    pub soft_edges: Option<f64>,
     /// Light through skin, wax or leaves, 0 to 1 (default 0).
     pub subsurface: Option<f64>,
     /// Linear \[r,g,b\] (default \[1, 0.42, 0.22\]).
@@ -6384,6 +6440,7 @@ impl Fields for MaterialCreateTool<'_> {
         out.optional("patternScale", &self.pattern_scale);
         out.optional("preset", &self.preset);
         out.optional("roughness", &self.roughness);
+        out.optional("softEdges", &self.soft_edges);
         out.optional("subsurface", &self.subsurface);
         out.optional("subsurfaceColor", &self.subsurface_color);
         out.optional("surfacePattern", &self.surface_pattern);
@@ -14275,6 +14332,11 @@ impl Tools<'_> {
         self.0.tool("object_wear", &settings)
     }
 
+    /// Make it look realistic. For the whole scene, preserve existing lighting, add soft light when needed, shade corners and prepare a denoised render. Give plain materials the surface of what they are made of, in one undo step: grain, relief, uneven shine, light inside skin and leaves, and worn edges on wood, metal and stone. Shapes and colors stay recognizable. Names of materials and objects decide the surface, so name things for what they are, such as Oak Door or Copper Pot. Materials that already have pictures, nodes, a pattern or glow are left alone. preview changes nothing and reports what would happen.
+    pub fn make_realistic(&self, settings: MakeRealisticTool) -> Result<ToolReply> {
+        self.0.tool("make_realistic", &settings)
+    }
+
     /// Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures.
     pub fn material_real_size(&self, settings: MaterialRealSizeTool) -> Result<ToolReply> {
         self.0.tool("material_real_size", &settings)
@@ -14580,6 +14642,11 @@ impl Tools<'_> {
         self.0.tool("object_shatter", &settings)
     }
 
+    /// Make it rain or snow over the whole scene, in the live view, pictures and movies. Only kind is needed. It stays outside of roofs and windows, follows the camera, and rain leaves the street wet and shiny. Call it again to change the weather, or with stop to end it. Nothing has to be simulated.
+    pub fn weather(&self, settings: WeatherTool) -> Result<ToolReply> {
+        self.0.tool("weather", &settings)
+    }
+
     /// Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes.
     pub fn light_edit(&self, settings: LightEditTool) -> Result<ToolReply> {
         self.0.tool("light_edit", &settings)
@@ -14595,7 +14662,7 @@ impl Tools<'_> {
         self.0.tool("light_mix", &settings)
     }
 
-    /// Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake.
+    /// Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature, flameDetail and firelight never need a new bake. A new fire lights its surroundings by itself, so it needs no lamp.
     pub fn scene_volume(&self, settings: SceneVolumeTool) -> Result<ToolReply> {
         self.0.tool("scene_volume", &settings)
     }

@@ -596,6 +596,8 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
     /// How far light travels through a clear material until it has the base color, in scene units. Thin places stay pale
     /// and deep ones get dark, as in honey. Zero tints the surface once, however thick the object is.
     public var tintDepth: Double = 0
+    /// How wide hard edges look rounded, in scene units. Only the light on them changes, never the shape. Zero leaves them sharp.
+    public var softEdges: Double = 0
     /// V3.1 Spectral optical dispersion strength in [0, 1] (Cauchy prism / diamond fire in Path Tracer 2.0).
     public var dispersion: Double
     /// V3.4 Physical thin-film iridescence factor in [0, 1] (anodized titanium, soap bubbles, pearl).
@@ -703,7 +705,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         case id, name, baseColorFactor, metallicFactor, roughnessFactor
         case normalScale, occlusionStrength, emissiveFactor, doubleSided, alphaMode
         case baseColorTexture, metallicRoughnessTexture, normalTexture, occlusionTexture, emissiveTexture, bakedLight, detailBake
-        case clearcoatFactor, clearcoatRoughness, sheenColor, sheenRoughness, transmissionFactor, ior, tintDepth, dispersion
+        case clearcoatFactor, clearcoatRoughness, sheenColor, sheenRoughness, transmissionFactor, ior, tintDepth, softEdges, dispersion
         case iridescenceFactor, iridescenceThicknessNM, surfacePattern, patternScale
         case subsurfaceFactor, subsurfaceColor, shaderGraph, anisotropy, volumeDensity, hairRoughness, realSize, anime, copyVariety, colorLink
     }
@@ -734,6 +736,7 @@ public struct MaterialResource: Sendable, Hashable, Codable, Identifiable {
         transmissionFactor = try c.decodeIfPresent(Double.self, forKey: .transmissionFactor) ?? 0.0
         ior = try c.decodeIfPresent(Double.self, forKey: .ior) ?? 1.5
         tintDepth = try c.decodeIfPresent(Double.self, forKey: .tintDepth) ?? 0
+        softEdges = try c.decodeIfPresent(Double.self, forKey: .softEdges) ?? 0
         dispersion = try c.decodeIfPresent(Double.self, forKey: .dispersion) ?? 0.0
         iridescenceFactor = try c.decodeIfPresent(Double.self, forKey: .iridescenceFactor) ?? 0.0
         iridescenceThicknessNM = try c.decodeIfPresent(Double.self, forKey: .iridescenceThicknessNM) ?? 420.0

@@ -53,6 +53,10 @@ extension SceneVolume {
             guard v.kind == .fire else { throw VolumeRefusal("Only fire has 'flameDetail'.") }
             v.look.flameDetail = detail
         }
+        if let light = try s.number("firelight") {
+            guard v.kind == .fire else { throw VolumeRefusal("Only fire has 'firelight'.") }
+            v.look.firelight = light
+        }
         if let stray = (v.kind == .fog ? Self.gasOnly : Self.fogOnly).first(where: s.has) {
             throw VolumeRefusal(v.kind == .fog ? "Fog has no '\(stray)'. Use smoke or fire." : "Only fog has '\(stray)'.")
         }

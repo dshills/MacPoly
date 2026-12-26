@@ -2048,7 +2048,8 @@
             "anisotropy": { "type": "number", "minimum": -0.95, "maximum": 0.95 },
             "glow": { "type": "number", "minimum": 0, "maximum": 10000 },
             "temperature": { "description": "Kelvin.", "type": "number", "minimum": 500, "maximum": 20000 },
-            "flameDetail": { "description": "Fine tongues that are added to flames when they are drawn. Older projects have none stored and use 0.55.", "type": "number", "minimum": 0, "maximum": 1 }
+            "flameDetail": { "description": "Fine tongues that are added to flames when they are drawn. Older projects have none stored and use 0.55.", "type": "number", "minimum": 0, "maximum": 1 },
+            "firelight": { "description": "Fire only. How strongly flames light what is around them. Requires the firelight.v1 package feature. Left out at 0, and in older projects.", "type": "number", "minimum": 0, "maximum": 3 }
           }
         },
         "simulation": { "$ref": "#/$defs/gasSettings" },
@@ -2971,6 +2972,19 @@
           "minimum": 0,
           "maximum": 1,
           "default": 0
+        },
+        "weather": {
+          "description": "Rain or snow over the whole scene. Left out in fair weather. Needs weather.v1.",
+          "type": "object",
+          "required": ["kind", "amount", "windSpeed", "windDirection", "wetness", "scale"],
+          "properties": {
+            "kind": { "type": "string", "enum": ["rain", "snow"] },
+            "amount": { "description": "0 is a few drops, 1 a downpour.", "type": "number", "minimum": 0, "maximum": 1 },
+            "windSpeed": { "description": "Meters per second.", "type": "number", "minimum": 0, "maximum": 40 },
+            "windDirection": { "description": "Where the wind blows to, in degrees clockwise from -Z seen from above.", "type": "number", "minimum": 0, "maximum": 360 },
+            "wetness": { "description": "How wet surfaces under the open sky look. Materials stay as they are.", "type": "number", "minimum": 0, "maximum": 1 },
+            "scale": { "description": "1 in a scene of real size, less in a miniature.", "type": "number", "minimum": 0.001, "maximum": 1000 }
+          }
         },
         "atmosphere": {
           "description": "Haze and fog of the air. Left out when it was never changed. A project whose haze can be seen needs haze.v1.",

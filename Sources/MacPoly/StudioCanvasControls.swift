@@ -456,8 +456,8 @@ private struct LookBar: View {
         HStack(spacing: 2) {
             panel(.lighting, "Lighting", "sun.max", "Sky, brightness and lights", "macpoly.toolbar.skyQuickButton")
             panel(.materials, "Materials", "paintpalette", "Put a material on the selected object", "macpoly.toolbar.quickMatButton")
-            panel(.effects, "Effects", "sparkles", "Color, glow, fog and film looks", "macpoly.toolbar.postFXButton",
-                  isOn: env.postProcess.isActive || env.atmosphere.isActive)
+            panel(.effects, "Effects", "sparkles", "Color, glow, weather, fog and film looks", "macpoly.toolbar.postFXButton",
+                  isOn: env.postProcess.isActive || env.atmosphere.isActive || env.weather != nil)
             panel(.lens, "Lens", "camera.aperture", "Lens, angle and quick views", "macpoly.toolbar.lensRigButton", isOn: editor.isTurntableActive)
             StudioHairlineDivider(length: 18).padding(.horizontal, 4)
             panel(.photo, "Picture", "camera.shutter.button", "Take a finished picture of this view", "macpoly.toolbar.beautySnapButton")

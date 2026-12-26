@@ -530,6 +530,19 @@ export interface ObjectWearTool {
   readonly wornRoughness?: number;
 }
 
+export interface MakeRealisticTool {
+  /** Parts to leave out: grain in the color, relief, uneven shine, light inside skin and leaves, or worn edges, which up to 24 shapes get. Default none. */
+  readonly leaveOut?: readonly ("grain" | "relief" | "shine" | "inside" | "edges")[];
+  /** Objects to improve. Leave it out for the whole scene. Materials shared with other objects are copied first. */
+  readonly objects?: readonly string[];
+  /** Only report what would change. Default false. */
+  readonly preview?: boolean;
+  /** One surface for everything, instead of what the names say. */
+  readonly surface?: "oak-natural" | "oak-planks-worn" | "walnut" | "pine-knotty" | "cherry" | "maple" | "mahogany" | "ebony" | "teak-deck" | "barn-wood" | "bark-oak" | "bark-pine" | "bark-birch" | "leaf-green" | "leaf-autumn" | "fallen-leaves" | "moss" | "grass-short" | "soil" | "mud-cracked" | "sand-beach" | "sand-rippled" | "snow" | "marble-white" | "marble-black" | "marble-green" | "granite-gray" | "terrazzo" | "travertine" | "limestone" | "sandstone" | "slate" | "granite-rough" | "cobblestone" | "pebbles" | "gravel" | "brick-red" | "brick-old" | "brick-whitewashed" | "tile-subway" | "tile-zellige" | "tile-terracotta" | "plaster-smooth" | "plaster-venetian" | "plaster-old" | "stucco" | "concrete-smooth" | "concrete-rough" | "asphalt" | "paint-wall" | "paint-peeling" | "paint-rusted" | "car-paint-red" | "car-paint-blue" | "lacquer-black" | "steel-brushed" | "steel-galvanized" | "chrome" | "iron-cast" | "iron-rusty" | "aluminum-blasted" | "titanium" | "gold-polished" | "silver-worn" | "brass-satin" | "copper-hammered" | "copper-verdigris" | "linen" | "denim" | "tweed" | "burlap" | "silk" | "wool-knit" | "velvet" | "suede" | "leather-brown" | "leather-black" | "leather-old" | "porcelain" | "celadon" | "stoneware" | "plastic-gloss" | "plastic-textured" | "rubber" | "carbon-fiber" | "glass-clear" | "glass-frosted" | "glass-reeded" | "glass-bottle" | "water-calm" | "water-sea" | "ice" | "honey" | "honey-creamy" | "syrup" | "caramel" | "wax" | "skin-light" | "skin-tan" | "skin-dark" | "paper" | "cardboard" | "cork";
+  /** Optional weather for the whole scene. Leave out to keep the existing weather. */
+  readonly weather?: "rain" | "snow";
+}
+
 export interface MaterialRealSizeTool {
   /** Operation */
   readonly action: "set" | "remove" | "inspect";
@@ -953,7 +966,7 @@ export interface ObjectsEditTool {
   /** Lock them against changes. */
   readonly locked?: boolean;
   /** Material of one slot. A material changes on every object that uses it. */
-  readonly material?: { readonly settings?: { readonly alphaCutoff?: number; readonly alphaMode?: "opaque" | "mask" | "blend"; readonly baseColor?: readonly number[]; readonly clearcoat?: number; readonly clearcoatRoughness?: number; readonly dispersion?: number; readonly doubleSided?: boolean; readonly emissive?: readonly number[]; readonly ior?: number; readonly iridescence?: number; readonly iridescenceThicknessNM?: number; readonly metallic?: number; readonly normalScale?: number; readonly occlusionStrength?: number; readonly patternScale?: number; readonly roughness?: number; readonly sheenColor?: readonly number[]; readonly sheenRoughness?: number; readonly subsurface?: number; readonly subsurfaceColor?: readonly number[]; readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield" | "patinaCopper" | "japaneseSeigaiha" | "sandstoneCarving" | "crystalWaterCaustics" | "neonRainStreaks" | "brushedTitaniumHex" | "muranoSwirlGlass" | "renaissanceFresco" | "gildedArtNouveau" | "auroraPlasmaCore" | "incaPolygonalStone" | "wovenAndeanTextile" | "egyptianHieroglyphs" | "desertSandRipples" | "cherryBlossomPetals" | "shojiPaperLattice" | "frostedSnowSparkle" | "stainedTudorTimber" | "damaskRoyalSilk" | "galaxyNebulaCrystal" | "basaltHexColumns" | "solarGoldLeaf" | "bioluminescentMycelium" | "persianCarpetWeave" | "glacierBlueIce" | "tibetanMandalaGold" | "bioluminescentJellyfish" | "wroughtIronScrollwork"; readonly tintDepth?: number; readonly transmission?: number; }; readonly slot?: number; readonly use?: string; };
+  readonly material?: { readonly settings?: { readonly alphaCutoff?: number; readonly alphaMode?: "opaque" | "mask" | "blend"; readonly baseColor?: readonly number[]; readonly clearcoat?: number; readonly clearcoatRoughness?: number; readonly dispersion?: number; readonly doubleSided?: boolean; readonly emissive?: readonly number[]; readonly ior?: number; readonly iridescence?: number; readonly iridescenceThicknessNM?: number; readonly metallic?: number; readonly normalScale?: number; readonly occlusionStrength?: number; readonly patternScale?: number; readonly roughness?: number; readonly sheenColor?: readonly number[]; readonly sheenRoughness?: number; readonly softEdges?: number; readonly subsurface?: number; readonly subsurfaceColor?: readonly number[]; readonly surfacePattern?: "none" | "marble" | "woodGrain" | "checker" | "brushedMetal" | "terrazzo" | "brick" | "carbonWeave" | "waterRipples" | "hammeredMetal" | "hexMosaic" | "stainedGlass" | "damascusSteel" | "circuitTrace" | "scales" | "herringbone" | "goldFiligree" | "crackedIce" | "knittedFabric" | "cobblestone" | "moroccanZellige" | "obsidianLava" | "aztecCarving" | "bioluminescentCircuit" | "artDecoChevron" | "holographicPrism" | "crackedEarth" | "wovenRattan" | "emeraldMoss" | "celticKnot" | "motherOfPearl" | "porcelainKintsugi" | "bioluminescentRunes" | "terracottaRoofTile" | "bioluminescentCoral" | "venetianPlaster" | "starryOpal" | "quiltedLeather" | "stainedOakPlanks" | "cloisonneEnamel" | "celestialStarfield" | "patinaCopper" | "japaneseSeigaiha" | "sandstoneCarving" | "crystalWaterCaustics" | "neonRainStreaks" | "brushedTitaniumHex" | "muranoSwirlGlass" | "renaissanceFresco" | "gildedArtNouveau" | "auroraPlasmaCore" | "incaPolygonalStone" | "wovenAndeanTextile" | "egyptianHieroglyphs" | "desertSandRipples" | "cherryBlossomPetals" | "shojiPaperLattice" | "frostedSnowSparkle" | "stainedTudorTimber" | "damaskRoyalSilk" | "galaxyNebulaCrystal" | "basaltHexColumns" | "solarGoldLeaf" | "bioluminescentMycelium" | "persianCarpetWeave" | "glacierBlueIce" | "tibetanMandalaGold" | "bioluminescentJellyfish" | "wroughtIronScrollwork"; readonly tintDepth?: number; readonly transmission?: number; }; readonly slot?: number; readonly use?: string; };
   /** One modifier that they already have. */
   readonly modifier?: { readonly kind: string; readonly enabled?: boolean; readonly index?: number; readonly settings?: Json; };
   /** Objects to change. Default: the selection. */
@@ -2045,6 +2058,21 @@ export interface ObjectShatterTool {
   readonly strength?: number;
 }
 
+export interface WeatherTool {
+  /** rain, snow, or storm for heavy rain in strong wind. stop brings back fair weather. inspect only reports it. */
+  readonly kind: "rain" | "snow" | "storm" | "stop" | "inspect";
+  /** How much falls: light, medium, heavy, or a number from 0 to 1. The default is medium. */
+  readonly amount?: unknown;
+  /** How large the scene is built. 1 is real size, 0.1 a model a tenth as large. Chosen from the scene when left out. */
+  readonly sceneScale?: number;
+  /** Darker, shinier ground with puddles wherever rain gets to. On for rain. No material is changed. */
+  readonly wetGround?: boolean;
+  /** How strong the wind is: none, light, fresh, strong, or meters per second from 0 to 40. The default is light. */
+  readonly wind?: unknown;
+  /** Where the wind blows to, as the camera sees it, or degrees clockwise from -Z seen from above, 0 to 360. The default is right. */
+  readonly windDirection?: unknown;
+}
+
 export interface LightEditTool {
   /** set changes the light. inspect only reports it. */
   readonly action: "set" | "inspect";
@@ -2167,6 +2195,8 @@ export interface SceneVolumeTool {
   readonly fade?: number;
   /** Fog: the same everywhere, or thinner higher up. */
   readonly falloff?: "uniform" | "height";
+  /** Fire: how strongly the flames light what is around them, 0 to 3. New fires have 1, which looks natural. The flames themselves look the same at any value. At 0 only Realistic rendering lights the surroundings, and faintly. */
+  readonly firelight?: number;
   /** add: true places and sizes the box as Add does in the app. Smoke and fire fit around the emitters, or get a small source that pictures do not show when you name none. Fog fills the scene. Leave out position and size. */
   readonly fit?: boolean;
   /** Fire: fine tongues of flame that are added when it is drawn, 0 to 1. Default 0.55. They are not part of the simulation. 0 shows only the simulation. */
@@ -3767,6 +3797,8 @@ export interface MaterialCreateTool {
   readonly preset?: "brushedAluminum" | "clearcoatRed" | "frostedGlass" | "matteCeramic" | "warmOak" | "darkStone" | "gold" | "chrome";
   /** Roughness, 0 to 1. */
   readonly roughness?: number;
+  /** How wide hard edges look rounded, in scene units, without more triangles: 0.004 for a sword, 0.012 for a crate. texture_set bakes it into the normal map (default 0). */
+  readonly softEdges?: number;
   /** Light through skin, wax or leaves, 0 to 1 (default 0). */
   readonly subsurface?: number;
   /** Linear [r,g,b] (default [1, 0.42, 0.22]). */
@@ -8369,6 +8401,11 @@ export class Tools {
     return this.session.tool("object_wear", settings);
   }
 
+  /** Make it look realistic. For the whole scene, preserve existing lighting, add soft light when needed, shade corners and prepare a denoised render. Give plain materials the surface of what they are made of, in one undo step: grain, relief, uneven shine, light inside skin and leaves, and worn edges on wood, metal and stone. Shapes and colors stay recognizable. Names of materials and objects decide the surface, so name things for what they are, such as Oak Door or Copper Pot. Materials that already have pictures, nodes, a pattern or glow are left alone. preview changes nothing and reports what would happen. */
+  makeRealistic(settings: MakeRealisticTool = {}): Promise<ToolReply> {
+    return this.session.tool("make_realistic", settings);
+  }
+
   /** Say how large a material's pictures are in the real world, so that wood grain, bricks or weave keep their true size on every object. set starts from the present values and changes only what you pass. remove lets the pictures follow the UV map again. inspect reports the values. The materials that come with MacPoly already have their real size. Works for opaque materials with ordinary pictures. */
   materialRealSize(settings: MaterialRealSizeTool): Promise<ToolReply> {
     return this.session.tool("material_real_size", settings);
@@ -8674,6 +8711,11 @@ export class Tools {
     return this.session.tool("object_shatter", settings);
   }
 
+  /** Make it rain or snow over the whole scene, in the live view, pictures and movies. Only kind is needed. It stays outside of roofs and windows, follows the camera, and rain leaves the street wet and shiny. Call it again to change the weather, or with stop to end it. Nothing has to be simulated. */
+  weather(settings: WeatherTool): Promise<ToolReply> {
+    return this.session.tool("weather", settings);
+  }
+
   /** Shape one light, or inspect it: soft or hard shadows, warm or cool color, brightness, and which objects it falls on. Only what you pass changes. */
   lightEdit(settings: LightEditTool): Promise<ToolReply> {
     return this.session.tool("light_edit", settings);
@@ -8689,7 +8731,7 @@ export class Tools {
     return this.session.tool("light_mix", settings);
   }
 
-  /** Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature and flameDetail never need a new bake. */
+  /** Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature, flameDetail and firelight never need a new bake. A new fire lights its surroundings by itself, so it needs no lamp. */
   sceneVolume(settings: SceneVolumeTool): Promise<ToolReply> {
     return this.session.tool("scene_volume", settings);
   }

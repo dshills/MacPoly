@@ -38,6 +38,14 @@ final class ToolGuideTests: XCTestCase {
         }
     }
 
+    func testRealismUsesTheSceneToolAndCanBePreviewed() {
+        for words in ["make it look realistic", "photorealism", "can you make this look real", "lifelike"] {
+            XCTAssertEqual(MCPToolGuide.search(words).first?.name, "make_realistic", words)
+        }
+        XCTAssertTrue(MCPToolGuide.onlyLooks("make_realistic", ["preview": .bool(true)]))
+        XCTAssertFalse(MCPToolGuide.onlyLooks("make_realistic"))
+    }
+
     func testPlainWordsFindTheTool() {
         for (words, tool) in [("spiral staircase", "object_add_spiral_staircase"), ("round the edges", "mesh_bevel"), ("make a hole", "mesh_boolean"),
                               ("fog", "configure_atmosphere"), ("cloth", "physics_simulate_cloth"), ("sunset sky", "environment_set"),
@@ -51,7 +59,8 @@ final class ToolGuideTests: XCTestCase {
     func testGameWordsFindTheToolFirst() {
         for (words, tool) in [("level of detail for games", "game_asset_set"), ("collision for unreal", "game_asset_set"), ("impostor cards for distant trees", "game_asset_far_picture"), ("check game ready", "game_asset_check"),
                               ("export fbx", "game_asset_export"), ("palette texture atlas", "game_asset_palette"), ("import a picture", "image_add"), ("low poly character", "character_add"), ("feet sliding", "motion_check"), ("put bones in a standing person", "rig_add_human"),
-                              ("idle walk animation cycle", "character_moves"), ("animate with whole poses", "rig_animate"), ("retarget animation to another skeleton", "move_transfer"), ("mocap bvh onto my character", "move_transfer"), ("copy a move from a video", "move_transfer"), ("style theme", "scene_palette_harmonize")] {
+                              ("idle walk animation cycle", "character_moves"), ("animate with whole poses", "rig_animate"), ("retarget animation to another skeleton", "move_transfer"), ("mocap bvh onto my character", "move_transfer"), ("copy a move from a video", "move_transfer"), ("style theme", "scene_palette_harmonize"),
+                              ("make it rain", "weather"), ("snow", "weather"), ("storm", "weather"), ("weather", "weather"), ("wet street", "weather"), ("stop the rain", "weather")] {
             XCTAssertEqual(MCPToolGuide.search(words).first?.name, tool, "\(words): \(MCPToolGuide.search(words).prefix(4).map(\.name))")
         }
     }
@@ -60,15 +69,15 @@ final class ToolGuideTests: XCTestCase {
     /// Every new feature adds a sentence here, and the words a person would use to `sayings` in MCPToolGuide.
     func testWhatPeopleSayFindsTheTool() {
         for (sentence, tool) in [
-            ("make it more realistic", "asset_library"),
-            ("make this look real", "asset_library"),
-            ("can you make it look more photorealistic", "render_frame"),
+            ("make it more realistic", "make_realistic"),
+            ("make this look real", "make_realistic"),
+            ("can you make it look more photorealistic", "make_realistic"),
             ("wood texture", "asset_library"),
             ("real wood", "asset_library"),
             ("put real materials on the house", "asset_library"),
             ("make her wave", "character_hands"),
             ("make it rain", "environment_set"),
-            ("what's the weather like, make it stormy", "environment_set"),
+            ("what's the weather like, make it stormy", "weather"),
             ("make the car red and shiny", "material_create"),
             ("paint it red", "material_create"),
             ("make a girl with long hair and a blue dress", "character_add"),
@@ -91,7 +100,7 @@ final class ToolGuideTests: XCTestCase {
             ("let me see it from the other side", "camera_frame_subject"),
             ("zoom in on her face", "camera_frame_subject"),
             ("blur the background", "camera_edit"),
-            ("make it snow", "object_add_particle_emitter"),
+            ("make it snow", "weather"),
             ("add some fog", "configure_atmosphere"),
             ("make it look old and rusty", "asset_library"),
             ("make the floor marble", "asset_library"),

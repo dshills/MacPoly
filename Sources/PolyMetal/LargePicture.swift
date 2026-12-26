@@ -314,7 +314,17 @@ extension MetalPathTracer {
                               recovery: recovery, isCancelled: isCancelled, output: consume)
         // Glow comes from the whole picture, so its rows wait until the last one is traced.
         let develop = try lens.glow.map { try GlowRows($0, plan: plan, isCancelled: isCancelled, output: { try lens.append($0, $1) }) }
-        let finished: ([SIMD4<Float>]) throws -> Void = { if let develop { try develop.append($0) } else { try lens.append($0) } }
+        var done = 0
+        let finished: ([SIMD4<Float>]) throws -> Void = { rows in
+            var rows = rows
+            let count = rows.count / plan.width
+            try recovery.run(cancelled: isCancelled) {
+                try self.drawWeather(on: &rows, part: InkPart(left: 0, top: done, width: plan.width, height: count, fullWidth: plan.width, fullHeight: plan.height),
+                                     packet: packet, forRender: forRender)
+            }
+            done += count
+            if let develop { try develop.append(rows) } else { try lens.append(rows) }
+        }
         var strips: FilmStrips?
         func clean(_ scale: FilmScale) throws -> FilmStrips {
             try FilmStrips(denoiser: FilmDenoiser(device: device, recovery: recovery, simulatedFailure: simulatedFailure),

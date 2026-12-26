@@ -10,6 +10,17 @@ When you put honey, syrup or another material with a color depth from the librar
 
 Scripts and agents set it as `tintDepth`. `asset_library` with `use` fits it too.
 
+## Soft edges
+
+Real things have no perfectly sharp edges. In **UV & Materials**, raise **Soft edges**, and hard edges catch the light as if they were a little rounded, in the working view and in final pictures. No triangles are added, so the outline of the object stays sharp.
+
+About 12 mm suits a wooden crate and 4 mm a sword. The width is measured in the real world. Small faces get a narrower rounding by themselves, so their middle stays flat. Edges in a groove and edges that bend by less than 30 degrees stay as they are, and separate objects that touch do not blend into each other.
+
+For a game, make a [texture set](TEXTURE_SETS.md). The soft edges are then in its normal map, and the setting goes back to 0.
+
+Facets that meet at less than 60 degrees get a narrower line, and none below 30, so a low-poly barrel keeps its facets.
+Scripts and agents set it as `softEdges`, in meters.
+
 ## Real size
 
 Each material knows how large it is. A brick is as long as a real brick, on a doll's house and on a tower, and stretching an object does not stretch its pattern. No UV map is needed.

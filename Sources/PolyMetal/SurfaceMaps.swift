@@ -29,6 +29,7 @@ struct SurfaceMapUniforms: Sendable {
     /// z: how copies differ, see `CopyLooks.settings`, or zero. w: free.
     /// `pointColor` has no free part left: x corner colors, y tint depth, z baked light, w roundness of flat facets. Palettes keep
     /// their rows in the tile table and take no part of either. Write down here what a new effect takes.
+    /// z: zero, or one more than where the hard edges of each corner start. w: the bits of how wide they look rounded.
     var drawn = SIMD4<UInt32>(0, .max, 0, 0)
 
     static func depth(_ material: MaterialResource) -> UInt32 { Float(max(material.tintDepth, 0)).bitPattern }
@@ -90,6 +91,8 @@ final class SurfaceMaps: @unchecked Sendable {
     let hasInk: Bool
     /// Whether some material gives each copy a look of its own.
     let hasVariedCopies: Bool
+    /// Whether some hard edges catch light as if they were rounded.
+    let hasSoftEdges: Bool
     /// Marked edges that get an ink line: corners, two for each edge, and which of them belong to a material on a mesh.
     let markedEdges: (any MTLBuffer)?
     let marks: [SurfaceKey: Range<Int>]
@@ -136,7 +139,7 @@ final class SurfaceMaps: @unchecked Sendable {
             }
             if case .blend = mat.alphaMode { blend = true }
             if SurfaceBinding.isClear(mat) { clear = true }
-            if mat.alphaMode != .opaque || mat.normalTexture != nil || mat.surfacePattern.shaderCode != 0 || mat.anime != nil {
+            if mat.alphaMode != .opaque || mat.normalTexture != nil || mat.surfacePattern.shaderCode != 0 || mat.anime != nil || mat.softEdges > 0 {
                 studio = false
             }
             func map(_ role: MapRole) throws -> SIMD4<UInt32> {
@@ -276,6 +279,26 @@ final class SurfaceMaps: @unchecked Sendable {
             }
         }
         for key in layouts.keys { layouts[key]?.drawn.y = pens[key.hash] ?? .max }
+        var softStarts = [String: UInt32](), softMeshes = Set<String>()
+        for (key, mesh) in used {
+            guard let width = resolved[key.material]?.softEdges, width > 0 else { continue }
+            if softMeshes.insert(key.hash).inserted, let edges = cache.hardEdges(mesh) {
+                let first = tiles.count
+                // The first record must fit the exact whole numbers of a Float.
+                if first + edges.edges.count * 5 < 1 << 24, packed.count + edges.near.count < Int(UInt32.max) - 2 {
+                    softStarts[key.hash] = UInt32(packed.count) + 1
+                    packed += edges.near.map { SIMD2(Float(first + $0.lowerBound * 5), Float($0.count)) }
+                    tiles += Self.records(edges)
+                }
+            }
+            // drawn.z belongs to copy variation. Keep the per-material width and
+            // the per-mesh span together behind a one-based header in drawn.w.
+            if let start = softStarts[key.hash], packed.count < Int(UInt32.max) - 1 {
+                layouts[key]?.drawn.w = UInt32(packed.count) + 1
+                packed.append(SIMD2(Float(bitPattern: start - 1), Float(width)))
+            }
+        }
+        hasSoftEdges = !softStarts.isEmpty
         self.marks = marks
         markedEdges = try cache.makeMapBuffer(marked, label: "MacPoly.MarkedEdges")
         self.pointColors = pointColors
@@ -384,6 +407,26 @@ final class SurfaceMaps: @unchecked Sendable {
             }
         }
         return low.x <= high.x ? (SIMD3<Double>(low), SIMD3<Double>(high)) : (mesh.localBounds.min, mesh.localBounds.max)
+    }
+
+    /// Five entries for each edge: both ends, the direction of the neighbor at both ends, and how far the face reaches.
+    private static func records(_ soft: HardEdges) -> [SIMD2<UInt32>] {
+        func fold(_ n: SIMD3<Float>) -> UInt32 {
+            let p = n / max(abs(n.x) + abs(n.y) + abs(n.z), 1e-9)
+            let q = p.z >= 0 ? SIMD2(p.x, p.y) : SIMD2((1 - abs(p.y)) * (p.x >= 0 ? 1 : -1), (1 - abs(p.x)) * (p.y >= 0 ? 1 : -1))
+            func half(_ v: Float) -> UInt32 { UInt32(UInt16(bitPattern: Int16((min(max(v, -1), 1) * 32767).rounded()))) }
+            return half(q.x) | half(q.y) << 16
+        }
+        var records = [SIMD2<UInt32>]()
+        records.reserveCapacity(soft.edges.count * 5)
+        for e in soft.edges {
+            records.append(SIMD2(e.from.x.bitPattern, e.from.y.bitPattern))
+            records.append(SIMD2(e.from.z.bitPattern, e.to.x.bitPattern))
+            records.append(SIMD2(e.to.y.bitPattern, e.to.z.bitPattern))
+            records.append(SIMD2(fold(e.first), fold(e.last)))
+            records.append(SIMD2(e.reach.bitPattern, 0))
+        }
+        return records
     }
 
     /// Whether every corner looks the same way within 12 degrees, as on a floor of worn tiles. Such a thing has no form for a bright edge

@@ -89,7 +89,7 @@ struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion, light;
     float4 closure;
     uint4 pointColor; // x = offset of the corner colors, two entries each; z = one more than that of baked light, or 0; w = offset of the roundness of flat facets
-    uint4 drawn;      // x = one more than the index of an anime record, or 0; y = offset of the painted line weights; z = how copies differ, or 0; w = free
+    uint4 drawn;      // x = one more than the index of an anime record, or 0; y = offset of the painted line weights; z = copy variation; w = one-based soft edge header
 };
 
 inline float4 pointColorAt(uint4 binding, uint vid, device const float2* coordinates) {
@@ -99,6 +99,45 @@ inline float4 pointColorAt(uint4 binding, uint vid, device const float2* coordin
 
 inline float2 mapUV(uint4 binding, uint vid, float2 fallback, device const float2* coordinates) {
     return binding.x < 0xfffffffeu ? coordinates[binding.x + vid] : fallback;
+}
+
+// MARK: Soft edges
+// Rounds hard edges in the light and leaves the shape alone. Near an edge the surface turns toward its neighbor, and at the edge both
+// sides have turned half way, so they meet without a step. HardEdges.soften does the same for baked normal maps.
+struct SoftEdge { float3 from, to, first, last; float reach; };
+
+inline float3 softUnfold(uint packed) {
+    float2 p = float2(as_type<int2>(uint2(packed << 16u, packed)) >> 16) / 32767.0f;
+    float3 n = float3(p, 1.0f - abs(p.x) - abs(p.y));
+    if (n.z < 0.0f) n.xy = (1.0f - abs(n.yx)) * select(float2(-1.0f), float2(1.0f), n.xy >= 0.0f);
+    return normalize(n);
+}
+
+inline SoftEdge softEdge(uint start, device const uint2* tiles) {
+    device const uint2* r = tiles + start;
+    return { as_type<float3>(uint3(r[0], r[1].x)), as_type<float3>(uint3(r[1].y, r[2])), softUnfold(r[3].x), softUnfold(r[3].y), as_type<float>(r[4].x) };
+}
+
+// `n` and the result are in the world, `at` and the edges in the space of the mesh. `pixel` is the size of a pixel on the surface in
+// meters. A rounding narrower than that gets as wide as a pixel and as much weaker, so that it never sparkles.
+inline float3 softEdges(float3 n, float3 at, float3 scale, float3x3 normals, uint start, uint count, float width, float pixel,
+                        device const uint2* tiles) {
+    float3 turn = float3(0.0f);
+    const float least = min(scale.x, min(scale.y, scale.z));
+    for (uint i = 0u; i < min(count, 24u); ++i) {
+        SoftEdge e = softEdge(start + i * 5u, tiles);
+        // The middle of a small facet stays flat.
+        float radius = min(width, 0.25f * e.reach * least), wide = max(max(radius, 0.75f * pixel), 1e-9f);
+        float3 along = (e.to - e.from) * scale, away = (at - e.from) * scale;
+        float t = saturate(dot(away, along) / max(dot(along, along), 1e-20f));
+        float near = 1.0f - length(away - along * t) / wide;
+        if (near <= 0.0f) continue;
+        float3 other = normalize(normals * mix(e.first, e.last, t));
+        // A blade keeps some of its bite: the sharper an edge, the less of it turns. Two pieces of one long edge count once.
+        float weight = 1.0f + 0.6f * min(dot(n, other), 0.0f);
+        turn += other * max(0.0f, near * weight * radius / wide - dot(turn, other));
+    }
+    return normalize(n + turn);
 }
 
 inline float4 sampleSurfaceMap(texture2d_array<float> image, sampler state, float2 uv,
@@ -1012,10 +1051,60 @@ inline float interleavedGradientNoise(float2 pos) {
 // True only for the stage. Decided when the pipeline is built, so that other views do not carry the stage's code.
 constant bool kStage [[function_constant(1)]];
 constant bool kPointColors [[function_constant(2)]]; // colors painted on points and faces
+constant bool kSoftEdges [[function_constant(14)]]; // the scene has materials with soft edges. Others pay nothing for them.
+constant bool kSoftens = is_function_constant_defined(kSoftEdges) && kSoftEdges;
 constant bool kAnime [[function_constant(8)]]; // the scene has surfaces with the anime look. Others pay nothing for it.
 constant bool kDrawnSurface = is_function_constant_defined(kAnime) && kAnime;
 constant bool kUnderWater [[function_constant(12)]]; // the scene has water that gathers sunlight. Others pay nothing for it.
 constant bool kRippled = is_function_constant_defined(kUnderWater) && kUnderWater;
+constant bool kRainedOn [[function_constant(13)]]; // rain makes the ground wet. Dry scenes pay nothing for it.
+constant bool kWetGround = is_function_constant_defined(kRainedOn) && kRainedOn;
+
+// Where rain gets to. See WeatherPass.swift. The picture holds the depth of what falling rain meets first.
+struct WeatherCover { float4 shear, range, look; };
+
+inline float wetNoise(float2 p, uint period) {
+    float2 whole = floor(p), f = p - whole;
+    f = f * f * (3.0f - 2.0f * f);
+    float corner[4];
+    for (uint k = 0u; k < 4u; ++k) {
+        uint2 at = uint2(int2(whole) + int2(k & 1u, k >> 1u)) & (period - 1u);
+        uint h = (at.x * 0x8da6b343u) ^ (at.y * 0xd8163841u);
+        h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
+        h = (h ^ (h >> 12u)) * 0x297a2d39u;
+        corner[k] = float((h ^ (h >> 15u)) >> 8u) * (1.0f / 16777216.0f);
+    }
+    return mix(mix(corner[0], corner[1], f.x), mix(corner[2], corner[3], f.x), f.y);
+}
+
+// How much rain gets to a place, from 0 below a roof to 1. The edge is soft, because the wind carries some drops in.
+inline float weatherOpen(constant WeatherCover& c, depth2d<float> cover, float3 p) {
+    constexpr sampler reach(coord::normalized, address::clamp_to_edge, filter::linear, compare_func::less_equal);
+    float2 uv = (p.xz - c.shear.xy * p.y - c.shear.zw) * c.range.z * 0.5f + 0.5f;
+    if (!all(uv > 0.0f) || !all(uv < 1.0f)) return 1.0f;
+    const float depth = (c.range.x - p.y) * c.range.y - c.range.w, wide = 0.045f * c.look.w * c.range.z;
+    float open = 0.0f;
+    for (uint k = 0u; k < 8u; ++k) {
+        float turn = 2.39996f * float(k);
+        open += 0.125f * cover.sample_compare(reach, uv + float2(cos(turn), sin(turn)) * (wide * sqrt((float(k) + 0.5f) * 0.125f)), depth, level(0));
+    }
+    return open;
+}
+
+// Makes a surface look wet: darker, shinier, and with puddles where it is level. The material stays as it is.
+inline void wetSurface(constant WeatherCover& c, float open, float3 p, float3 smoothN, thread float3& N, thread float3& color, thread float& roughness,
+                       float metallic) {
+    const float up = smoothstep(0.3f, 0.8f, smoothN.y);
+    const float wet = c.look.x * up * open;
+    if (wet <= 0.0f) return;
+    float2 place = p.xz / c.look.w + c.look.yz;
+    float patches = 0.65f * wetNoise(place * 0.5f, 256u) + 0.35f * wetNoise(place * 2.0f, 1024u);
+    float puddle = open * smoothstep(0.97f, 0.995f, smoothN.y) * smoothstep(0.76f - 0.34f * c.look.x, 0.86f - 0.34f * c.look.x, patches);
+    color *= mix(1.0f, 0.5f, wet * (1.0f - metallic) * saturate(1.5f * roughness));
+    roughness = mix(roughness, min(roughness, 0.34f - 0.16f * patches), wet);
+    roughness = mix(roughness, min(roughness, 0.06f), puddle);
+    N = normalize(mix(N, smoothN, 0.92f * puddle));
+}
 
 // Where a place lies in the first shadow picture, and its depth there. The light is parallel, so there is no perspective.
 inline float3 shadowPlace(constant FrameUniforms& frame, float3 place) {
@@ -3528,6 +3617,7 @@ struct MeshVaryings {
     uint vertexIDLo [[flat]];
     uint faceIDLo [[flat]];
     uint instanceIndex [[flat]];
+    uint3 softEdges [[flat, function_constant(kSoftens)]];
     float4 pointColor [[function_constant(kPointColors)]];
     float3 pointLight [[function_constant(kPointColors)]];
     float facetBend [[function_constant(kDrawnSurface)]];   // how round a form of flat facets is here
@@ -3563,6 +3653,13 @@ vertex MeshVaryings mesh_vertex_instanced(
         length(inst.modelMatrix[2].xyz)
     );
     MeshVaryings out;
+    if (kSoftens) {
+        out.softEdges = uint3(0u);
+        if (maps.drawn.w != 0u) {
+            float2 header = coordinates[maps.drawn.w - 1u];
+            out.softEdges = uint3(uint2(coordinates[as_type<uint>(header.x) + vid]), as_type<uint>(header.y));
+        }
+    }
     out.instanceIndex = iid;
     out.position = clipPos;
     out.worldPos = worldPos4.xyz;
@@ -4046,6 +4143,8 @@ fragment float4 pbr_fragment_instanced(
 #endif
     constant CloseShadow& closeShadow [[buffer(19), function_constant(kDrawnSurface)]],
     depth2d<float> closeShadowTex [[texture(18), function_constant(kDrawnSurface)]],
+    constant WeatherCover& weatherCover [[buffer(20), function_constant(kWetGround)]],
+    depth2d<float> weatherCoverTex [[texture(19), function_constant(kWetGround)]],
     sampler baseColorSampler [[sampler(0)]],
     sampler metallicRoughnessSampler [[sampler(1)]],
     sampler normalSampler [[sampler(2)]],
@@ -4162,6 +4261,19 @@ fragment float4 pbr_fragment_instanced(
             B = cross(geomN, T) * (dot(cross(geomN, T), rawB) < 0.0f ? -1.0f : 1.0f);
         }
     }
+    const float3 flatN = geomN;
+    bool softened = false;
+    if (kSoftens && in.softEdges.y != 0u) {
+        float3x3 model = extractModel3x3(inst);
+        float3 scale = max(float3(length(model[0]), length(model[1]), length(model[2])), 1e-9f);
+        geomN = softEdges(geomN, in.localPos / scale, scale, extractNormalMatrix(inst),
+                          in.softEdges.x, in.softEdges.y, as_type<float>(in.softEdges.z),
+                          0.5f * (length(dfdx(in.worldPos)) + length(dfdy(in.worldPos))), tiles);
+        softened = dot(geomN, flatN) < 0.99999f;
+        // Light from the whole width of the rounding that one pixel covers, so that a thin edge glints and does not burn.
+        float3 nx = dfdx(geomN), ny = dfdy(geomN);
+        if (softened) roughness = sqrt(sqrt(saturate(roughness * roughness * roughness * roughness + min(0.5f * (dot(nx, nx) + dot(ny, ny)), 0.18f))));
+    }
     float3 N = geomN;
     if (sized) {
         N = realNormal(real, geomN, mat.pbrParams.z);
@@ -4172,8 +4284,12 @@ fragment float4 pbr_fragment_instanced(
         nTS.xy *= mat.pbrParams.z;
         N = safeNormalize(T * nTS.x + B * nTS.y + geomN * nTS.z, geomN);
     }
+    // Lacquer lies over the relief of the material and rounds the edges with it.
+    float3 coatN = geomN;
+    geomN = flatN;
     if (!isFrontFacing) {
         N = -N;
+        coatN = -coatN;
         geomN = -geomN;
     }
     if (procPatternCode != 0u) {
@@ -4209,7 +4325,9 @@ fragment float4 pbr_fragment_instanced(
     // 5b. Drawn as in a hand-drawn film
     if (kDrawnSurface && maps.drawn.x != 0u) {
         const AnimeLook look = animeLook(maps.drawn.x, tiles);
-        const uint count = min(frame.lightCount, kMaxLights);
+        uint count = min(frame.lightCount, kMaxLights);
+        // Lamps of a fire come last. The path tracers draw no firelight on drawn surfaces either, and one fire is several lamps.
+        while (count > 0u && lights[count - 1u].spotParams.z < -0.5f) --count;
         const int key = animeKey(lights, count);
         float3x3 model = extractModel3x3(inst);
         float3 scale = max(float3(length(model[0]), length(model[1]), length(model[2])), 1e-9f);
@@ -4245,6 +4363,13 @@ fragment float4 pbr_fragment_instanced(
         return float4(color * shown, shown);
     }
 
+    // 5c. Rain on the ground
+    if (kWetGround && geomN.y > 0.3f) {
+        float3 color = baseColor.rgb;
+        wetSurface(weatherCover, weatherOpen(weatherCover, weatherCoverTex, in.worldPos), in.worldPos, geomN, N, color, roughness, metallic);
+        baseColor.rgb = color;
+    }
+
     // 6. Physically-Based GGX Metallic-Roughness + Extended PBR 2.0 (Clearcoat, Charlie Sheen, Transmission/IOR)
     float NdotV = max(dot(N, V), 1e-4f);
     float clearcoatFactor = kPlainSurface ? 0.0f : saturate(mat.clearcoatTransmissionParams.x);
@@ -4270,7 +4395,7 @@ fragment float4 pbr_fragment_instanced(
         F0 = mix(F0, clamp(iridF0, float3(0.02f), float3(1.0f)), iridFactor);
     }
     float clampedRoughness = max(roughness, 0.04f);
-    float NdotV_cc = max(dot(geomN, V), 1e-4f);
+    float NdotV_cc = max(dot(coatN, V), 1e-4f);
     float3 Lo = float3(0.0f);
 
     // Baked light takes the place of every lamp and the sky, as it does in a game. Glass has none.
@@ -4306,6 +4431,10 @@ fragment float4 pbr_fragment_instanced(
             float3 L = float3(0.0f, 1.0f, 0.0f);
             float attenuation = 1.0f;
             float shadowFactor = 1.0f;
+#if MACPOLY_VOLUMES
+            const bool fire = light.spotParams.z < -0.5f;
+            float flames = 0.0f;
+#endif
 
             if (kind == 0u) {
                 // Directional light (intensity in lux)
@@ -4365,6 +4494,16 @@ fragment float4 pbr_fragment_instanced(
                 float dist = sqrt(distSq);
                 L = toLight / dist;
                 attenuation = 1.0f / distSq;
+#if MACPOLY_VOLUMES
+                // Light of flames, which are wide.
+                if (fire) {
+                    attenuation = 1.0f / (distSq + light.spotParams.w);
+                    flames = light.spotParams.w * attenuation;
+                    // Among the flames, light also comes from those in front of a surface that faces away from their middle. The 2 fits
+                    // rays through the flames of a campfire, on its logs and on the ground.
+                    L = safeNormalize(toLight + geomN * (2.0f * light.spotParams.w * attenuation * sqrt(light.spotParams.w)), geomN);
+                }
+#endif
 
                 float range = light.directionAndRange.w;
                 if (range > 0.0f) {
@@ -4406,9 +4545,14 @@ fragment float4 pbr_fragment_instanced(
                 float NdotH = max(dot(N, H), 0.0f);
                 float HdotV = max(dot(H, V), 0.0f);
 
+#if MACPOLY_VOLUMES
+                const float lobe = fire ? smokeLobe(clampedRoughness, flames) : clampedRoughness;
+#else
+                const float lobe = clampedRoughness;
+#endif
                 float D = !kPlainSurface && maps.closure.x > 0.0f
-                    ? surfaceDistribution(N, T, B, H, clampedRoughness, maps.closure.x)
-                    : distributionGGX(NdotH, clampedRoughness);
+                    ? surfaceDistribution(N, T, B, H, lobe, maps.closure.x)
+                    : distributionGGX(NdotH, lobe);
                 float G = geometrySmith(NdotV, NdotL, clampedRoughness);
                 float3 F = film ? fresnelSchlick(HdotV, F0) : surfaceFresnel(HdotV, baseColor.rgb, metallic, ior);
 
@@ -4417,6 +4561,10 @@ fragment float4 pbr_fragment_instanced(
 
                 float3 diffuse = (kD * baseColor.rgb) / kPI;
                 float3 specular = (D * G * F) / max(4.0f * NdotV * NdotL, 1e-5f);
+#if MACPOLY_VOLUMES
+                // Smooth surfaces show flames as they are drawn, as in the path tracers.
+                if (fire) specular *= mix(light.directionAndRange.x, 1.0f, smokeAway(roughness));
+#endif
                 float3 brdf = diffuse + specular;
 
                 // Charlie velvet sheen lobe
@@ -4430,12 +4578,19 @@ fragment float4 pbr_fragment_instanced(
 
                 // GGX clearcoat specular lobe (IOR 1.5, Fresnel attenuation of base layer)
                 if (clearcoatFactor > 1e-5f) {
-                    float NdotL_cc = max(dot(geomN, L), 0.0f);
-                    float NdotH_cc = max(dot(geomN, H), 0.0f);
+                    float NdotL_cc = max(dot(coatN, L), 0.0f);
+                    float NdotH_cc = max(dot(coatN, H), 0.0f);
                     float Fc = fresnelSchlick(HdotV, float3(0.04f)).r * clearcoatFactor;
+#if MACPOLY_VOLUMES
+                    float Dc = distributionGGX(NdotH_cc, fire ? smokeLobe(clearcoatRoughness, flames) : clearcoatRoughness);
+#else
                     float Dc = distributionGGX(NdotH_cc, clearcoatRoughness);
+#endif
                     float Gc = geometrySmith(NdotV_cc, max(NdotL_cc, 1e-4f), clearcoatRoughness);
                     float ccSpec = (Dc * Gc * Fc) / max(4.0f * NdotV_cc * max(NdotL_cc, 1e-4f), 1e-5f);
+#if MACPOLY_VOLUMES
+                    if (fire) ccSpec *= mix(light.directionAndRange.x, 1.0f, smokeAway(clearcoatRoughness));
+#endif
                     directContrib = directContrib * (1.0f - Fc) + float3(ccSpec) * NdotL_cc;
                 }
             }
@@ -4517,8 +4672,8 @@ fragment float4 pbr_fragment_instanced(
             float3 coat = facetFit(NdotV_cc, clearcoatRoughness);
             float coatShare = fresnelSchlick(coat.x, float3(0.04f)).r / (1.0f + coat.y) * clearcoatFactor;
             float coatShade = fresnelSchlick(NdotV_cc, float3(0.04f)).r * clearcoatFactor;
-            float3 Rcc = reflect(-V, geomN);
-            float3 envSpecCC = skyReflection(hdriTex, skyLightTex, hdriSampler, skyLean(Rcc, geomN, NdotV_cc, clearcoatRoughness), clearcoatRoughness, rotRad);
+            float3 Rcc = reflect(-V, coatN);
+            float3 envSpecCC = skyReflection(hdriTex, skyLightTex, hdriSampler, skyLean(Rcc, coatN, NdotV_cc, clearcoatRoughness), clearcoatRoughness, rotRad);
             iblBase = iblBase * (1.0f - coatShade) + envSpecCC * (coatShare * ambientIntensity * ao * mix(1.0f, night, smoothstep(0.3f, 0.7f, clearcoatRoughness)));
         }
 
@@ -5165,6 +5320,8 @@ inline float lampLight(float3 place, float3 N, float2 pixel, constant FrameUnifo
             float inner = light.spotParams.x, outer = light.spotParams.y, along = dot(-L, axis);
             part *= inner > outer + 1e-5f ? smoothstep(outer, inner, along) : (along >= outer ? 1.0f : 0.0f);
         }
+        // Light of flames, which are wide. They mark themselves with a number below zero.
+        if (light.spotParams.z < -0.5f) part = 1.0f / (squared + light.spotParams.w);
         float range = light.directionAndRange.w;
         if (range > 0.0f) {
             float r = away / range, window = saturate(1.0f - r * r * r * r);
@@ -5828,17 +5985,17 @@ kernel void post_bloom_extract_kernel(
     texture2d<float, access::read> hdrIn [[texture(0)]],
     texture2d<float, access::write> bloomOut [[texture(1)]]
 ) {
-    uint bw = max(pp.width / 2u, 1u);
-    uint bh = max(pp.height / 2u, 1u);
-    if (gid.x >= bw || gid.y >= bh) {
+    if (gid.x >= bloomOut.get_width() || gid.y >= bloomOut.get_height()) {
         return;
     }
 
-    uint2 base = gid * 2u;
+    // The glow works at half the size, and at full size in a small picture.
+    uint every = bloomOut.get_width() < pp.width ? 2u : 1u;
+    uint2 base = gid * every;
     float3 c0 = hdrIn.read(min(base + uint2(0u, 0u), uint2(pp.width - 1u, pp.height - 1u))).rgb;
-    float3 c1 = hdrIn.read(min(base + uint2(1u, 0u), uint2(pp.width - 1u, pp.height - 1u))).rgb;
-    float3 c2 = hdrIn.read(min(base + uint2(0u, 1u), uint2(pp.width - 1u, pp.height - 1u))).rgb;
-    float3 c3 = hdrIn.read(min(base + uint2(1u, 1u), uint2(pp.width - 1u, pp.height - 1u))).rgb;
+    float3 c1 = hdrIn.read(min(base + uint2(1u, 0u) * (every - 1u), uint2(pp.width - 1u, pp.height - 1u))).rgb;
+    float3 c2 = hdrIn.read(min(base + uint2(0u, 1u) * (every - 1u), uint2(pp.width - 1u, pp.height - 1u))).rgb;
+    float3 c3 = hdrIn.read(min(base + uint2(1u, 1u) * (every - 1u), uint2(pp.width - 1u, pp.height - 1u))).rgb;
 
     float3 avg = max((c0 + c1 + c2 + c3) * 0.25f, float3(0.0f)) * pp.params1.y;
     float luma = dot(avg, float3(0.2126f, 0.7152f, 0.0722f));
@@ -5858,8 +6015,8 @@ kernel void post_bloom_blur_kernel(
     texture2d<float, access::sample> bloomIn [[texture(0)]],
     texture2d<float, access::write> bloomOut [[texture(1)]]
 ) {
-    uint bw = max(pp.width / 2u, 1u);
-    uint bh = max(pp.height / 2u, 1u);
+    uint bw = bloomIn.get_width();
+    uint bh = bloomIn.get_height();
     if (gid.x >= bw || gid.y >= bh) {
         return;
     }
@@ -5904,7 +6061,9 @@ kernel void post_bloom_composite_kernel(
     float3 color = base.rgb;
 
     if ((pp.flags & kPostFlagBloom) != 0u && pp.params0.w > 1e-4f) {
-        float3 bloom = bloomTex.sample(linearSampler, uv, level(0.0f)).rgb;
+        // An odd row or column at the end is not in the glow, which must not stretch over it.
+        float2 glowing = float2(float(bloomTex.get_width()), float(bloomTex.get_height())) * (bloomTex.get_width() < pp.width ? 2.0f : 1.0f);
+        float3 bloom = bloomTex.sample(linearSampler, (float2(gid) + 0.5f) / glowing, level(0.0f)).rgb;
         float invExposure = 1.0f / max(pp.params1.y, 1e-4f);
         color += bloom * (pp.params0.w * invExposure);
     }

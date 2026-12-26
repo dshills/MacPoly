@@ -420,10 +420,9 @@ public final class OffscreenRenderer: @unchecked Sendable {
         if allowPost && (pp.ssaoEnabled || pp.bloomEnabled || pp.vignetteIntensity > 1e-4) {
             let postA = try makeTexture(pixelFormat: .rgba16Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.Offscreen.PostA")
             let postB = try makeTexture(pixelFormat: .rgba16Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.Offscreen.PostB")
-            let halfW = max(width / 2, 1)
-            let halfH = max(height / 2, 1)
-            let bloomA = try makeTexture(pixelFormat: .rgba16Float, width: halfW, height: halfH, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.Offscreen.BloomA")
-            let bloomB = try makeTexture(pixelFormat: .rgba16Float, width: halfW, height: halfH, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.Offscreen.BloomB")
+            let glow = SceneGlow.viewSize(width: width, height: height)
+            let bloomA = try makeTexture(pixelFormat: .rgba16Float, width: glow.width, height: glow.height, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.Offscreen.BloomA")
+            let bloomB = try makeTexture(pixelFormat: .rgba16Float, width: glow.width, height: glow.height, usage: [.shaderRead, .shaderWrite], storage: .private, label: "MacPoly.Offscreen.BloomB")
             finalLinearSource = sceneEncoder.encodeHDRPostProcess(
                 commandBuffer: commands.buffer,
                 linearSource: resolveSource,

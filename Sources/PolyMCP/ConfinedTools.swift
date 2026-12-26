@@ -14,7 +14,7 @@ enum ConfinedTools {
         geo_nodes_create_scatter geo_nodes_edit_fields geo_nodes_edit_graph geo_nodes_get geo_nodes_key_input geo_nodes_realize
         geo_nodes_set_inputs geo_nodes_share geo_nodes_spreadsheet geonodes_add_v95_preset image_add key_set keyframe_insert light_bake light_edit light_mix material_assign material_create
         material_list_patterns material_nodes_apply_ready material_nodes_catalog material_nodes_edit material_nodes_get
-        material_anime material_nodes_remove material_nodes_set material_nodes_update material_ray_portal material_real_size material_relief material_vary_copies mesh_auto_repair mesh_bevel mesh_bisect
+        material_anime material_nodes_remove material_nodes_set material_nodes_update material_ray_portal material_real_size make_realistic material_relief material_vary_copies mesh_auto_repair mesh_bevel mesh_bisect
         mesh_boolean mesh_budget mesh_cut mesh_decimate mesh_extrude mesh_face_sets mesh_groom mesh_inset mesh_inspect mesh_loop_cut mesh_multires mesh_points
         mesh_poke_faces mesh_proportional_transform mesh_quad_remesh mesh_sculpt_filter mesh_sculpt_mask mesh_sculpt_stroke
         mesh_sculpt_trim mesh_select_faces mesh_shrink_fatten mesh_smooth_vertices mesh_subdivide_faces mesh_symmetrize mesh_to_sphere
@@ -61,7 +61,7 @@ enum ConfinedTools {
         scene_randomize_transforms scene_reference_picture scene_rename_objects_batch scene_replace_object_materials scene_scatter_circle
         scene_scatter_objects scene_set_all_lights_intensity_scale scene_shader_aovs scene_summary_stats scene_v7_grand_showcase_audit
         scene_v8_milestone_report scene_validate scene_volume selection_region selection_transform sculpt_radial_mandala shader_nodes_create_preset shader_nodes_inspect_msl shape_key_add
-        shape_key_edit shape_key_set_weight sky_edit studio_stage_scene texture_set uv_edit uv_project uv_smart_unwrap uv_unwrap_and_pack visibility_change volume_bake volume_convert
+        shape_key_edit shape_key_set_weight sky_edit studio_stage_scene texture_set uv_edit uv_project uv_smart_unwrap uv_unwrap_and_pack visibility_change volume_bake volume_convert weather
         """.split(whereSeparator: \.isWhitespace).map(String.init))
 
     /// These always read or write a file. `asset_library` looks in the artist's other projects, even when it names none,

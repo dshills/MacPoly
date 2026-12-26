@@ -132,8 +132,8 @@ final class VolumeRenderTests: XCTestCase {
     }
 
     func testLayoutsMatchTheShaders() {
-        XCTAssertEqual(MemoryLayout<VolumeMedium>.stride, 192)
-        XCTAssertEqual(MemoryLayout<VolumeSet>.stride, 16 + 8 * 192)
+        XCTAssertEqual(MemoryLayout<VolumeMedium>.stride, 224)
+        XCTAssertEqual(MemoryLayout<VolumeSet>.stride, 16 + 8 * 224)
         XCTAssertEqual(MemoryLayout<VolumeLightMap>.stride, 96)
     }
 

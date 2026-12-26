@@ -39,7 +39,7 @@ Switching workspaces keeps your model, selection, and undo history intact:
 - **Shapes that combine:** Cut, join, repair, bend, repeat and rebuild shapes. See [Shape with modifiers](#shape-with-modifiers) and [Quad Remesh and Quad Draw](RETOPOLOGY.md).
 - **Characters:** Ready figures with moves, or your own with bones. See [Rig and pose a character](#rig-and-pose-a-character).
 - **Smoke, fire and fog:** They are in the **Add** panel. See [Smoke, fire and fog](VOLUMES.md).
-- **Realistic pictures:** **Realistic** in **Render** follows real light, with soft shadows, reflections and blur. It shows the glow of the scene as the view does. Turn off **Scene glow** to leave it out. A glow without extra reach is as wide as in a view 1,080 pixels high.
+- **Realistic pictures:** **Realistic** in **Render** follows real light, with soft shadows, reflections and blur. It shows the glow of the scene as the view does. Turn off **Scene glow** to leave it out. The glow goes by the height of the picture, in the view, in **Quick** and in **Realistic**, so a small picture shows the same look as a large one.
 - **Many files at once:** **File > Deliver Asset Package** makes a folder with GLB, USDZ and OBJ. It never replaces a folder that is already there.
 - **AI agents:** Connect one in **Settings > Agents**, then watch it build, pause it or take over. See [Agents and MCP](MCP.md).
 
@@ -152,6 +152,16 @@ Add the **Curve** modifier to bend a mesh along a curve. To repeat it, add **Arr
 ### Shape with modifiers
 
 **Add** in the Modifiers section shows every modifier as a picture of what it does. Use **Where** on its card to limit it to a selection, a painted area, a height, or the surroundings of another object. See [Modifiers and groups](MODIFIERS.md).
+
+### Make it realistic
+
+Try **Materials → Make the Scene Realistic** with nothing selected. The preview starts with small textures and refines them as you look around. Use **Keep** to save the whole treatment as one undo step or **Cancel** to discard it. Select individual objects first to leave scene lighting and render settings alone.
+
+A whole-scene preview keeps the camera, existing lamps and custom render settings. A bare studio gets a broad key light sized for the subject. Contact shading affects the surroundings and the first Realistic render starts at 64 samples with eight bounces and noise reduction. Polished surfaces catch sharper reflections. Already textured or glowing materials keep their appearance.
+
+Use **Weather** to try rain or snow. Wind, intensity and wetness are editable. Shelter keeps covered ground dry. Stop the weather to return to clear skies.
+
+Choose **Make the Scene Realistic** at the top of **Materials**, or select shapes first and improve only those. Plain materials get grain, relief and uneven shine, skin and leaves let light in, and wood, metal and stone get worn edges. Your shapes and colors stay. MacPoly reads the names, so call things what they are, such as Oak Door or Copper Pot. Where a name says nothing, color, shine and shape make the guess. A question mark shows it, and you can pick something else right there. The canvas shows a first sketch at once. Fine detail follows, then worn edges, starting with what is largest in view. You can look around meanwhile. **Stop** leaves out the edges that are not done yet. Then choose **Keep** or **Cancel**. Under **What It Added**, switch off any part you don't want, such as the worn edges. One undo takes everything back.
 
 ### Add wear and dirt
 
@@ -286,6 +296,7 @@ Select a shape, choose **Add → Smoke** or **Fire**, then press **Bake**. MacPo
 - **The box:** Drag the dots to resize it. A new size needs a new bake. In Wireframe a bake shows only its box.
 - **The look:** Density, color and glow change at once and need no new bake.
 - **Flame Detail:** Adds fine tongues of flame when the fire is drawn. At 0 you see only the simulation.
+- **Lights Its Surroundings:** Flames light the ground and the objects around them. **Firelight** sets how strongly. While you work, this light casts no shadows, and a very large, thick or wild fire can light its surroundings up to about a third less than in a Realistic picture. The undersides of things near a fire also look darker, because this light does not bounce back from the ground. Shiny things show a soft glow of the fire while you work, and its mirror image in a Realistic picture. Surfaces with a drawn look keep their own light.
 - **Brightness:** The Ray Traced view shows thick white smoke darker than a finished picture, because it follows light through fewer bounces. Use a finished picture to judge it.
 
 ### Find objects in a large scene

@@ -360,6 +360,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         var lightShapes: (any MTLBuffer)?
         /// Nil without visible smoke, fire or fog. The unchanged kernel then runs.
         var volumes: VolumeBinding?
+        /// Where rain makes the ground wet. Nil in dry scenes. The unchanged kernel then runs.
+        var wetGround: WeatherCoverUniforms?
 
         init(
             tlas: any MTLAccelerationStructure,
@@ -1188,12 +1190,24 @@ public final class MetalPathTracer: @unchecked Sendable {
                     }
                 }
             }
+            // Rain and snow come after the filter, which would take them for noise, and before the glow, so that they shine in front of a lamp.
+            // Mixing lights starts from the light alone.
+            if packet.environment.weather != nil, tile?.linesInColor != false, tile?.plan.transport.panoramic != true, tile?.plan.transport.eye ?? .mono == .mono {
+                let part = tile.map { InkPart(left: $0.left, top: $0.top, width: width, height: height, fullWidth: $0.plan.width, fullHeight: $0.plan.height) }
+                    ?? InkPart(finalLinearBeauty)
+                let isRaw = finalLinearBeauty === accumBeauty, clean = finalLinearBeauty
+                finalLinearBeauty = try post { try drawWeather(over: clean, part: part, packet: packet, commands: $0, forRender: forRender) }
+                if tile != nil, settings.enableAOVExport {
+                    tileColor = isRaw ? finalLinearBeauty : try post { try drawWeather(over: accumBeauty, part: part, packet: packet, commands: $0, forRender: forRender) }
+                }
+            }
             plainBeauty = finalLinearBeauty
             if let glow { finalLinearBeauty = try glowing(finalLinearBeauty, glow) }
             if prepared.maps.hasInk, tile?.plan.transport.panoramic != true, tile?.plan.transport.eye ?? .mono == .mono {
                 let part = tile.map { InkPart(left: $0.left, top: $0.top, width: width, height: height, fullWidth: $0.plan.width, fullHeight: $0.plan.height) }
                     ?? InkPart(finalLinearBeauty)
-                let isRaw = finalLinearBeauty === accumBeauty
+                let lit = tileColor
+                let isRaw = finalLinearBeauty === lit
                 let source = finalLinearBeauty
                 finalLinearBeauty = try post { try drawInk(InkRenderer(), over: source, part: part, packet: packet, commands: $0) }
                 if glow != nil, settings.enableAOVExport, let plain = plainBeauty {
@@ -1201,7 +1215,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 }
                 // The color among the extra outputs of a tile is the traced light, with the same lines.
                 if let tile, tile.linesInColor, settings.enableAOVExport {
-                    tileColor = isRaw ? finalLinearBeauty : try post { try drawInk(InkRenderer(), over: accumBeauty, part: part, packet: packet, commands: $0) }
+                    tileColor = isRaw ? finalLinearBeauty : try post { try drawInk(InkRenderer(), over: lit, part: part, packet: packet, commands: $0) }
                 }
             }
             let linear = finalLinearBeauty
@@ -1690,7 +1704,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                 if packed.maps.closure.x > 0 || packed.maps.closure.y > 0 || packed.maps.closure.z > 0 {
                     hasExtendedBSDF = true
                 }
-                if packed.maps.closure.w > 0 { hasRealSize = true }
+                if packed.maps.closure.w > 0 || packed.maps.drawn.w != 0 { hasRealSize = true }
                 if packed.maps.drawn.x != 0 { hasDrawn = true }
                 flatMaterials.append(packed)
                 materialIndexByID[key] = newIdx
@@ -1939,6 +1953,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         if !packet.volumes.isEmpty {
             scene.volumes = VolumeBinding(packet: packet, forRender: forRender, cache: resourceCache) { lightMasks[$0] ?? everyLight }
         }
+        if let weather = packet.environment.weather, weather.isValid, weather.wetness > 0 { scene.wetGround = WeatherPass.place(weather, packet).uniforms }
         return scene
     }
 
@@ -2292,7 +2307,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         // Dispatch through the Wavefront Path Tracer (dedicated RTU intersect/shadow kernels + 64-bin
         // octahedral ray sorting) whenever scene features are covered and no audit/pass/volume is active.
         if usesQuickKernels, !asksEveryLamp,
-           prepared.volumes == nil,
+           prepared.volumes == nil, prepared.wetGround == nil,
            !prepared.hasRealSize,
            !prepared.hasDrawn,
            audit == nil,
@@ -2331,6 +2346,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             return
         }
 
+        if prepared.wetGround != nil { needs.insert(.wetGround) }
         let pipeline = try rows.pipeline(for: needs)
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
             throw PolyMetalError.commandExecutionFailed("Could not create a path trace sample encoder.")
@@ -2356,6 +2372,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         encoder.setBuffer(prepared.materialBuffer, offset: 0, index: 6)
         encoder.setBuffer(prepared.lightBuffer, offset: 0, index: 7)
         if let sky = prepared.skyAim { encoder.setBuffer(sky.buffer, offset: 0, index: 16) }
+        if var wet = prepared.wetGround { encoder.setBytes(&wet, length: MemoryLayout<WeatherCoverUniforms>.stride, index: 17) }
         encoder.setBuffer(prepared.lightShapes ?? dummyPasses.buffer, offset: 0, index: 15)
         encoder.setBuffer(passes?.program ?? dummyPasses.buffer, offset: 0, index: 14)
         encoder.setBuffer((passes ?? dummyPasses).buffer, offset: 0, index: 25)

@@ -65,6 +65,7 @@ enum MCPToolGuide {
 
     /// True when a call leaves the project as it is. It may still write a file. Unknown tools count as changing.
     static func onlyLooks(_ tool: String, _ settings: [String: JSONValue] = [:]) -> Bool {
+        if tool == "make_realistic", settings["preview"]?.boolValue == true { return true }
         if let action = settings["action"]?.stringValue, lookingActions[tool]?.contains(action) == true { return true }
         return looks.contains(tool) || ["render_", "export_", "scene_export_"].contains { tool.hasPrefix($0) }
     }
@@ -95,7 +96,9 @@ enum MCPToolGuide {
     /// What people call these tools when neither the name nor the description says it that way.
     private static let nicknames: [String: Set<String>] = [
         "composite_graph": ["look", "looks", "cinema", "cinematic", "noir", "dreamy", "crisp", "glow", "grade", "grading", "finish", "filter", "style", "mood", "vignette", "shot", "film"],
+        "make_realistic": ["look", "looks", "surfaces", "surface", "details"],
         "scene_open": ["example", "examples", "sample", "demo", "library", "project", "file", "load"],
+        "weather": ["rain", "raining", "rainy", "snow", "snowing", "snowfall", "snowflakes", "storm", "stormy", "thunderstorm", "blizzard", "downpour", "drizzle", "shower", "wet", "street", "ground", "winter", "sunny", "fair"],
         "rig_animate": ["idle", "walk", "run", "jump", "attack", "wave", "cycle", "loop", "animation", "animate", "character", "keyframes", "poses"],
         "character_add": ["character", "person", "detailed", "realistic", "fingers", "face", "body", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
         "scene_inspect_material_usage": ["materials", "material", "list", "ids", "id", "colors", "used"],
@@ -138,6 +141,8 @@ enum MCPToolGuide {
     /// What people say when they want something done, in their words, with the tools that do it. These count like the name of a tool.
     /// Every new feature adds the words a person would use here, and one sentence to ToolGuideTests.
     static let sayings: [String: Set<String>] = [
+        "make_realistic": ["realistic", "real", "realism", "photorealism", "photorealistic", "photoreal", "lifelike", "believable", "realistically", "natural", "pbr"],
+        "weather": ["weather", "storm", "stormy", "rain", "raining", "rainfall", "drizzle", "downpour", "snow", "snowing", "snowfall", "flurries", "precipitation"],
         "object_transform": ["bigger", "smaller", "larger", "taller", "higher", "lower", "wider", "narrower", "thinner", "thicker", "size", "resize", "left", "right", "up", "down", "closer", "apart", "turn", "rotate", "upside", "tall", "wide", "move"],
         "object_delete": ["rid", "remove", "erase", "delete", "gone", "away"],
         "material_anime": ["cartoon", "anime", "drawn", "comic", "ghibli", "toon", "cel"],
@@ -153,15 +158,15 @@ enum MCPToolGuide {
         "render_frame": ["picture", "photo", "image", "render", "quality", "final", "photorealistic", "poster", "wallpaper", "grainy", "noisy", "show", "see"],
         "camera_frame_subject": ["zoom", "closer", "closeup", "above", "below", "behind", "angle", "view", "side", "see", "shoot", "camera", "frame"],
         "camera_edit": ["blur", "blurry", "background", "lens", "focus"],
-        "asset_library": ["real", "realistic", "photorealistic", "lifelike", "believable", "fake", "plastic", "texture", "textures", "materials", "wood", "wooden", "oak", "walnut", "pine", "planks", "stone", "brick", "bricks",
+        "asset_library": ["fake", "plastic", "texture", "textures", "materials", "wood", "wooden", "oak", "walnut", "pine", "planks", "stone", "brick", "bricks",
                           "marble", "concrete", "plaster", "tiles", "metal", "steel", "copper", "gold", "golden", "rust", "rusty", "leather", "linen", "wool", "velvet", "fabric", "water", "sea", "ice", "sand", "soil", "grass", "moss",
                           "bark", "glass", "wax", "skin", "paper", "shiny", "shinier", "worn", "weathered", "dirty", "old"],
         "material_create": ["red", "blue", "green", "yellow", "orange", "purple", "pink", "black", "white", "brown", "gray", "gold", "golden", "silver", "paint", "shiny", "shinier", "matte", "glow", "glowing", "transparent", "color", "mirror", "reflect", "reflective", "chrome"],
         "material_assign": ["paint", "color"],
-        "environment_set": ["weather", "storm", "stormy", "rain", "rainy", "day", "daytime", "night", "nighttime", "sunny", "morning", "evening", "sunset", "sunrise", "bright", "brighter", "dark", "darker", "mood", "beach"],
+        "environment_set": ["rainy", "day", "daytime", "night", "nighttime", "sunny", "morning", "evening", "sunset", "sunrise", "bright", "brighter", "dark", "darker", "mood", "beach"],
         "sky_edit": ["day", "daytime", "night", "nighttime", "stars", "moon", "moonlight", "sun", "sunny", "sunset", "sunrise", "noon", "morning", "evening", "dusk", "dawn"],
         "light_edit": ["bright", "brighter", "dark", "darker", "dim", "dimmer", "warm", "warmer", "cooler", "softer", "shadow", "shadows"],
-        "object_particles": ["rain", "snow", "sparks", "dust", "confetti", "leaves"], "object_add_particle_emitter": ["snow", "snowing", "sparks", "fireflies", "embers"],
+        "object_particles": ["sparks", "dust", "confetti", "leaves"], "object_add_particle_emitter": ["sparks", "fireflies", "embers"],
         "scene_volume": ["smoke", "fire", "flames", "breathe", "steam", "mist"],
         "object_physics": ["fall", "falls", "falling", "bounce", "bouncing", "topple", "collapse", "drop", "crash", "throw", "collide"],
         "object_shatter": ["break", "broken", "smash", "pieces", "explode"],
@@ -274,14 +279,14 @@ enum MCPToolGuide {
         ("Work with the person", ["session_"]), ("Find and run tools", ["tools_", "build_", "script_", "automation_", "action_adjust"]),
         ("Project: open, save, go back", ["scene_new", "scene_open", "scene_save", "scene_undo", "scene_redo", "scene_history", "history_", "scene_diff"]),
         ("Look at the scene, count and check", ["scene_inspect", "scene_summary_stats", "scene_health_audit", "scene_validate", "scene_audit", "scene_analyze", "scene_blender", "scene_v7", "scene_v8", "scene_print", "scene_purge"]),
-        ("Lamps, sun, sky and weather", ["object_add_light", "add_area_light", "light_", "scene_auto_light", "scene_set_all_lights", "scene_create_rim", "sky_", "environment_", "configure_atmosphere", "scene_volume", "volume_"]),
+        ("Lamps, sun, sky and weather", ["object_add_light", "add_area_light", "light_", "scene_auto_light", "scene_set_all_lights", "scene_create_rim", "sky_", "weather", "environment_", "configure_atmosphere", "scene_volume", "volume_"]),
         ("Camera and views", ["object_add_camera", "camera_", "scene_focus", "scene_auto_compose", "scene_reference"]),
         ("Rain, snow, sparks, falling, cloth, wind, breaking", ["object_add_particle_emitter", "object_particles", "force_", "object_physics", "physics_", "object_shatter"]),
         ("Hair and fur", ["character_hair", "object_add_hair_fur", "mesh_groom"]),
         ("People and animals: bodies, faces, clothes, hands, ready moves", ["character_", "rig_add_human", "rig_add_articulated", "face_", "shape_"]),
         ("Bones, poses and any other move", ["rig_", "pose_", "move_", "motion_", "object_attach_to_bone", "bake_"]),
         ("Motion of things over time", ["animation_", "clip_", "key_", "keyframe_", "fcurve_", "constraint_", "object_rule_set"]),
-        ("Surfaces: real materials, colors, patterns, painting, wear", ["asset_library", "material_", "shader_", "texture_", "image_", "surface_", "object_paint", "object_wear", "mesh_paint", "project_palette", "scene_palette", "scene_batch_material", "scene_replace", "detail_", "uv_"]),
+        ("Surfaces: real materials, colors, patterns, painting, wear", ["make_realistic", "asset_library", "material_", "shader_", "texture_", "image_", "surface_", "object_paint", "object_wear", "mesh_paint", "project_palette", "scene_palette", "scene_batch_material", "scene_replace", "detail_", "uv_"]),
         ("Pictures, movies and looks of the finished picture", ["render_", "composite_", "compositor_", "configure_post", "scene_apply_studio_look", "deliver_shots", "scene_compare", "scene_shader"]),
         ("Matching sets of game pieces from one sentence", ["game_set_"]),
         ("Files for games, web, phone, printing and other programs", ["export_", "scene_export", "game_", "deliver_", "collection_export"]),
@@ -376,6 +381,7 @@ enum MCPToolGuide {
         let kind = settings["kind"]?.stringValue
         func with(_ verb: String, _ fallback: String) -> String { "\(verb) \(object ?? name ?? fallback)" }
         switch tool {
+        case "make_realistic": return settings["preview"]?.boolValue == true ? "Previewing realism changes" : "Making the scene look realistic"
         case "object_add_primitive": return "Adding \(name ?? kind.map { "a \($0)" } ?? "a shape")"
         case "object_add_light", "add_area_light": return "Adding \(name ?? "a light")"
         case "object_add_camera", "camera_frame_subject": return "Setting up the camera"
@@ -426,6 +432,14 @@ enum MCPToolGuide {
         case "material_assign": return with("Coloring", "an object")
         case "modifier_add": return with("Shaping", "an object")
         case "environment_set", "configure_atmosphere": return "Setting the light and sky"
+        case "weather":
+            switch settings["kind"]?.stringValue {
+            case "rain": return "Making it rain"
+            case "snow": return "Making it snow"
+            case "storm": return "Starting a storm"
+            case "stop": return "Clearing the weather"
+            default: return "Looking over the scene"
+            }
         case "scene_volume", "volume_bake":
             let target = object.map { String($0.prefix(80)) } ?? kind ?? "smoke"
             switch settings["action"]?.stringValue {

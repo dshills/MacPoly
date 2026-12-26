@@ -107,6 +107,7 @@ struct SurfacePanelView: View {
                 } label: { Image(systemName: "ellipsis").accessibilityLabel("Material Actions") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }
+            RealisticSection(editor: editorState)
             if materials.isEmpty {
                 StudioHint("There are no materials yet. Choose New to make one.")
             }

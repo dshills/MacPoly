@@ -852,6 +852,7 @@ MATERIAL_SETTINGS = {
     'transmission': 'transmission',
     'ior': 'ior',
     'tint_depth': 'tintDepth',
+    'soft_edges': 'softEdges',
     'dispersion': 'dispersion',
     'iridescence': 'iridescence',
     'iridescence_thickness_nm': 'iridescenceThicknessNM',

@@ -7,7 +7,8 @@ import simd
 /// steps on the graphics processor. Large pictures arrive in rows and only leave a small picture of their bright areas behind.
 public struct SceneGlow: Sendable, Equatable {
     /// How wide the glow without extra reach is, as a part of the picture's height. The live view of 1,080 rows shows it this wide.
-    public static let narrow: Float = 6.76 / 1080
+    /// That is a round of step 1 at half the size, with the little softness of making the picture smaller and larger again.
+    public static let narrow: Float = 6.8336 / 1080
     /// How wide one round of blur with step 1 is, in pixels of the blurred picture.
     public static let round: Float = 3.38
 
@@ -28,7 +29,10 @@ public struct SceneGlow: Sendable, Equatable {
         // Making the picture smaller and larger again softens it too.
         let wanted = max(full * full - (scale > 1 ? 0.25 : 0), 0.01).squareRoot()
         // A round of a smaller step loses less at its ends, so it is a little wider for its step.
-        guard wanted > round else { return [wanted / (3.594 - 0.214 * pow(wanted / round, 4))] }
+        guard wanted > round * 1.001 else {
+            let step = wanted / (3.594 - 0.214 * pow(wanted / round, 4))
+            return [abs(step - 1) < 0.002 ? 1 : step]
+        }
         // Wider ones double the step, which smooths far without more samples, and stop where the glow has the width that was asked for.
         var steps: [Float] = [1], next: Float = 2, sum: Float = 1
         while round * sum.squareRoot() < wanted, steps.count < 9 {
@@ -36,13 +40,28 @@ public struct SceneGlow: Sendable, Equatable {
             sum += next * next
             next *= 2
         }
-        let fit = wanted / (round * sum.squareRoot())
-        return steps.map { max($0 * fit, 1) }
+        // The first rounds stay at 1, so that no pixel is skipped, and the wider ones make up for it. Together they are as wide as was asked for.
+        let whole = (wanted / round) * (wanted / round)
+        var held = 0
+        while true {
+            let rest = steps[held...].reduce(Float(0)) { $0 + $1 * $1 }, fit = (max(whole - Float(held), 0) / rest).squareRoot()
+            let small = steps.count { $0 * fit < 1 }
+            guard small > held, small < steps.count else { return steps.enumerated().map { $0.offset < held ? 1 : $0.element * fit } }
+            held = small
+        }
+    }
+
+    /// The longest side of a picture whose glow is worked out at full size.
+    static let small = 1024
+
+    /// How large the glow of a live view or a Quick picture is worked out.
+    public static func viewSize(width: Int, height: Int) -> (width: Int, height: Int) {
+        max(width, height) > small ? (max(width / 2, 1), max(height / 2, 1)) : (width, height)
     }
 
     /// Half the size, or less where that would still be large. In a small picture the narrow glow is thinner than two pixels, so it stays whole.
     static func factor(width: Int, height: Int) -> Int {
-        guard max(width, height) > 1024 else { return 1 }
+        guard max(width, height) > small else { return 1 }
         var factor = 2
         while max(width, height) / factor > 2048 { factor *= 2 }
         return factor

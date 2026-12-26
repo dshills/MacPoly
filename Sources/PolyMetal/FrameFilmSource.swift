@@ -284,6 +284,16 @@ public final class SceneFilmSource: FrameFilmSource, FilmResolving, @unchecked S
                 }
             }, cancelled: cancelled)
         }
+        // One moment for the whole shutter, because drops have streaks of their own.
+        if packet.environment.weather != nil {
+            var rainy = planes.beauty
+            try tracer.drawWeather(on: &rainy, part: InkPart(left: 0, top: 0, width: request.width, height: request.height, fullWidth: request.width, fullHeight: request.height),
+                                   packet: packet, forRender: true)
+            for y in area.y..<(area.y + area.height) {
+                let row = (y * request.width + area.x)..<(y * request.width + area.x + area.width)
+                planes.beauty.replaceSubrange(row, with: rainy[row])
+            }
+        }
         glow?.add(to: &planes.beauty, width: request.width, height: request.height)
         try tracer.drawLines(on: &planes, moments: moments(of: request, packet))
         return planes

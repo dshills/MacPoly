@@ -176,6 +176,8 @@ struct EffectsPanel: View {
                             .help("Film-like contrast, glow and soft shadows, without changing the sky")
                     }
                     Divider()
+                    WeatherControls(editor: editor)
+                    Divider()
                     VStack(alignment: .leading, spacing: 8) {
                         StudioCaption("Color")
                         row("Contrast style") {

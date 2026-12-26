@@ -75,6 +75,15 @@ struct VolumeSection: View {
                 .help("The heat that gives the flames their color. 1,500 K is a red ember, 1,900 K a candle and 6,000 K nearly white.")
             row(.init(name: "Flame detail", range: 0...1), \.look.flameDetail, "flameDetail", title: "Flame Detail", slider: 0...1)
                 .help("Fine tongues of flame, added when the fire is drawn. They are not part of the simulation. At 0 you see only the simulation.")
+            PhysicsToggle(title: "Lights Its Surroundings", value: volume.look.firelight > 0,
+                          help: "The flames light the ground and the objects around them, and flicker with the fire. This light casts no shadows in the quick views. Realistic rendering always follows the light of the flames, with shadows.",
+                          identifier: "macpoly.volume.lightsSurroundings") { on in
+                editor.editVolume(id) { $0.look.firelight = on ? 1 : 0 }
+            }
+            if volume.look.firelight > 0 {
+                row(.init(name: "Firelight", range: 0...3), \.look.firelight, "firelight")
+                    .help("How strongly the flames light what is around them. At 1 it is as bright as the flames look. Glow changes it, too.")
+            }
             StudioHint("Added when drawing, not part of the simulation. 0 shows only the simulation.")
         }
         row(.init(name: "Light direction", range: -0.95...0.95), \.look.anisotropy, "anisotropy", title: "Light Through", slider: -0.95...0.95)
@@ -85,7 +94,9 @@ struct VolumeSection: View {
     @ViewBuilder private var lights: some View {
         let kinds = editor.snapshot.objects.values.compactMap(\.kind.lightData).filter { $0.intensity > 0 }
         let hasSun = kinds.contains { if case .directional = $0.kind { $0.castsShadows } else { false } }
-        if !kinds.isEmpty {
+        // Other fires count as lights, too. This one lights its surroundings, but not its own smoke.
+        let hasFire = editor.snapshot.objects.contains { $0.key != id && $0.value.volume.map { $0.kind == .fire && $0.look.glow > 0 && $0.look.firelight > 0 } == true }
+        if !kinds.isEmpty || hasFire {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "light.beacon.max").font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 18)
                 StudioHint(hasSun ? "The sun draws light shafts. Other lights brighten the \(name) without shafts. Realistic rendering draws shafts for every light."
@@ -406,8 +417,8 @@ private struct VolumeSourceControls: View {
     }
 
     @ViewBuilder private func emitter(_ index: Int) -> some View {
-        amount("Smoke", index, \.smoke, 0...1_000, slider: 0...10, "How much smoke it gives off every second")
-        amount("Heat", index, \.heat, 0...1_000, slider: 0...10, "Hot gas rises. More heat rises faster.")
+        amount("Smoke", index, \.smoke, 0...1_000, slider: 0...3, "How much smoke it gives off every second")
+        amount("Heat", index, \.heat, 0...1_000, slider: 0...3, "Hot gas rises. More heat rises faster.")
         if volume.kind == .fire { amount("Fuel", index, \.fuel, 0...1_000, slider: 0...20, "What burns. More fuel makes taller flames.") }
         amount("Push", index, \.speed, -100...100, unit: "m/s", "Blows away from the surface. Below 0 it sucks in.")
         PhysicsRow(quantity: .percent("Follows motion"), value: value(index)?.inheritsMotion, title: "Follows Motion", slider: 0...1,
@@ -498,7 +509,7 @@ private struct GasControls: View {
         PhysicsMore(identifier: "macpoly.volume.more", isOpen: showsMore) {
             row("Cooling", \.cooling, 0...100, slider: 0...5, "How soon it loses its heat and stops rising")
             row("Weight", \.weight, -1_000...1_000, unit: "m/s²", "How strongly thick smoke sinks")
-            if volume.kind == .fire { row("Burn", \.burn, 0...100, slider: 0...10, "How fast fuel burns. Slow burning makes taller flames.") }
+            if volume.kind == .fire { row("Burn", \.burn, 0...100, slider: 0...3, "How fast fuel burns. Slow burning makes taller flames.") }
             PhysicsRow(quantity: .init(name: "Cells", range: 8...Double(VolumeDetail.largestCells(for: volume.size)), isWhole: true),
                        value: Double(settings.cells), title: "Cells", identifier: "macpoly.volume.cells") { new in change { $0.cells = Int(new) } }
                 .help("Cells along the longest side of the box")

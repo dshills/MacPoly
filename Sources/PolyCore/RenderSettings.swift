@@ -494,6 +494,8 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     /// How clearly the sun draws beams in haze and fog, and things throw shadows into it, from 0 to 1. New scenes start with 1.
     /// Projects from before this existed have 0 and look as they did.
     public var sunShafts: Double
+    /// Rain or snow. Nil in fair weather.
+    public var weather: WeatherSettings?
 
     public init(
         preset: EnvironmentPreset = .studio,
@@ -511,9 +513,11 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         softAurora: Bool = false,
         waterLight: Double = 0,
         fullSkyLight: Bool = false,
-        sunShafts: Double = 0
+        sunShafts: Double = 0,
+        weather: WeatherSettings? = nil
     ) {
         self.sunShafts = sunShafts
+        self.weather = weather
         self.waterLight = waterLight
         self.sunSky = sunSky
         self.softAurora = softAurora
@@ -534,7 +538,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case preset, backgroundColor, exposureStops, ambientIntensity, studioPreviewOverride
         case hdriImageID, hdriRotationDegrees, hdriBackgroundBlur, hdriVisibleInBackground
-        case postProcess, atmosphere, sunSky, softAurora, waterLight, fullSkyLight, sunShafts
+        case postProcess, atmosphere, sunSky, softAurora, waterLight, fullSkyLight, sunShafts, weather
     }
 
     public init(from decoder: any Decoder) throws {
@@ -555,6 +559,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         waterLight = try c.decodeIfPresent(Double.self, forKey: .waterLight) ?? 0
         fullSkyLight = try c.decodeIfPresent(Bool.self, forKey: .fullSkyLight) ?? false
         sunShafts = try c.decodeIfPresent(Double.self, forKey: .sunShafts) ?? 0
+        weather = try c.decodeIfPresent(WeatherSettings.self, forKey: .weather)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -579,6 +584,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         if waterLight != 0 { try c.encode(waterLight, forKey: .waterLight) }
         if fullSkyLight { try c.encode(true, forKey: .fullSkyLight) }
         if sunShafts != 0 { try c.encode(sunShafts, forKey: .sunShafts) }
+        try c.encodeIfPresent(weather, forKey: .weather)
     }
 }
 

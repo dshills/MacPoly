@@ -1,6 +1,7 @@
 import Foundation
 import Metal
 import os
+import PolyCore
 import simd
 
 /// Decides how much detail the scene gets while the view moves. A view that keeps up is drawn in full.
@@ -126,9 +127,9 @@ final class MotionTargets {
     var height: Int { color.height }
 
     init?(width: Int, height: Int, cache: GPUResourceCache, reusing old: MotionTargets?) {
-        func texture(_ format: MTLPixelFormat, _ usage: MTLTextureUsage, half: Bool = false, _ name: String) -> (any MTLTexture)? {
-            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
-                pixelFormat: format, width: half ? max(width / 2, 1) : width, height: half ? max(height / 2, 1) : height, mipmapped: false)
+        func texture(_ format: MTLPixelFormat, _ usage: MTLTextureUsage, glow: Bool = false, _ name: String) -> (any MTLTexture)? {
+            let size: (width: Int, height: Int) = glow ? SceneGlow.viewSize(width: width, height: height) : (width, height)
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: size.width, height: size.height, mipmapped: false)
             descriptor.usage = usage
             descriptor.storageMode = .private
             let texture = cache.makeResidentTexture(descriptor)
@@ -140,8 +141,8 @@ final class MotionTargets {
               let depth = texture(.depth32Float, [.renderTarget, .shaderRead], "Depth"),
               let postA = texture(.rgba16Float, [.shaderRead, .shaderWrite], "PostA"),
               let postB = texture(.rgba16Float, [.shaderRead, .shaderWrite], "PostB"),
-              let bloomA = texture(.rgba16Float, [.shaderRead, .shaderWrite], half: true, "BloomA"),
-              let bloomB = texture(.rgba16Float, [.shaderRead, .shaderWrite], half: true, "BloomB") else { return nil }
+              let bloomA = texture(.rgba16Float, [.shaderRead, .shaderWrite], glow: true, "BloomA"),
+              let bloomB = texture(.rgba16Float, [.shaderRead, .shaderWrite], glow: true, "BloomB") else { return nil }
         self.cache = cache
         (pipeline, depthState) = shaders
         (self.color, self.depth, self.postA, self.postB, self.bloomA, self.bloomB) = (color, depth, postA, postB, bloomA, bloomB)

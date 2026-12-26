@@ -565,6 +565,7 @@ typedef struct {
     mp_number transmission; /* optional */
     mp_number ior; /* optional */
     mp_number tint_depth; /* optional */
+    mp_number soft_edges; /* optional */
     mp_number dispersion; /* optional */
     mp_number iridescence; /* optional */
     mp_number iridescence_thickness_nm; /* optional */

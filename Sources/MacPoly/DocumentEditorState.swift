@@ -394,6 +394,7 @@ public final class DocumentEditorState {
     private var mapBake: Task<TileBakeBatch, any Error>?
     private var bakeSerial: UInt64 = 0
     let wear = SurfaceWearSession()
+    let realistic = RealisticSession()
     let textureSets = TextureSetSession()
     let lightBakes = LightBakeSession()
     @ObservationIgnored private var showedPaint = false

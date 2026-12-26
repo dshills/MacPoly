@@ -129,7 +129,9 @@ final class StageRenderer {
         setup.frame.shadowParams.x = (fewerSamples ? 3 : 2) + turn
         setup.hasShadowLight = true
         setup.lights = [LightUniform(direction: travel, color: light.keyColor, intensity: light.keyIntensity, castsShadows: true)]
-        setup.frame.lightCount = 1
+        // The stage has no lamps of the scene, but flames that are part of the picture shine on it.
+        FireLight.add(to: &setup.lights, packet: packet, forRender: false)
+        setup.frame.lightCount = UInt32(setup.lights.count)
         while setup.lights.count < ShaderConstants.maxLights { setup.lights.append(LightUniform()) }
         
         let softness = light.shadowSoftness / Float(space.width), depthRange = Float(space.depth)

@@ -35,6 +35,19 @@ final class RealMaterialStorageTests: XCTestCase {
         }
     }
 
+    func testSoftEdgesSurviveSavingAndOnlyTheyNeedTheNewReader() throws {
+        let root = try temp(), url = root.appending(path: "Soft.macpoly"), plain = root.appending(path: "Plain.macpoly")
+        var scene = DocumentSnapshot.makeDefault()
+        XCTAssertFalse(try PackageWriter().write(snapshot: scene, to: plain).manifest.requiredFeatures.contains("soft-edges.v1"))
+        let id = try XCTUnwrap(scene.materials.keys.first), before = scene.semanticHash()
+        scene.materials[id]?.softEdges = 0.004
+        XCTAssertNotEqual(scene.semanticHash(), before)
+        XCTAssertTrue(try PackageWriter().write(snapshot: scene, to: url).manifest.requiredFeatures.contains("soft-edges.v1"))
+        let back = try PackageReader().read(at: url).snapshot
+        XCTAssertEqual(back.materials[id]?.softEdges, 0.004)
+        XCTAssertEqual(back.semanticHash(), scene.semanticHash())
+    }
+
     func testImpossibleSizesAreRefused() throws {
         for size in [RealSize(meters: 0), RealSize(meters: .nan), RealSize(meters: 1, count: 0), RealSize(meters: 1, turn: 400),
                      RealSize(meters: 1, unwrapped: -1), RealSize(meters: 1, spread: .rows, count: 3), RealSize(meters: 1, along: 5000)] {

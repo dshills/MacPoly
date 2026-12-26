@@ -128,7 +128,7 @@ final class VolumeTextures: Sendable {
     /// The cells as they are drawn. `smokeGlow` lets flames begin at uneven heights above their source. Smoke that stayed below them would
     /// show the shape of the source as a gray slab, so it thins out over the same heights. Only smoke that burns with nothing burning
     /// below it does, and the bake itself keeps all of it.
-    private static func shown(of bake: VolumeBake, frame: Int, foot: Int) throws -> [UInt32] {
+    static func shown(of bake: VolumeBake, frame: Int, foot: Int) throws -> [UInt32] {
         let stored = try cells(of: bake, frame: frame)
         guard foot > 0 else { return stored }
         let row = Int(bake.dimensions.x), rows = Int(bake.dimensions.y)

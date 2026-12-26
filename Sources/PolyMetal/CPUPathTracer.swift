@@ -577,9 +577,11 @@ private struct CPUIntegrator: Sendable {
         // Smoke in front of the first surface waits until that surface is recorded, because passes describe surfaces.
         var waiting: (hit: CPUVolumeTracer.Hit, place: RGB, way: RGB, weight: RGB)?
         var smokeRandom = volumes == nil ? 0 : rng.state ^ 0x5b0c3a71
+        // How much of the light that flames send along this path falls on a surface, and whose smoke the path met first.
+        var away: Float = 0, own = -1
         func travel(until distance: Float) {
             guard let volumes, waiting == nil else { return }
-            let hit = volumes.travel(smooth: bounce == 0, origin: o, direction: d, limit: distance, random: &smokeRandom)
+            let hit = volumes.travel(smooth: bounce == 0, origin: o, direction: d, limit: distance, random: &smokeRandom, away: away, own: own)
             let glow = throughput * hit.glow
             if bounce == 0 { result.emission += glow } else { result.recordIndirect(limited(glow), from: firstLobe) }
             if hit.index >= 0 { waiting = (hit, o + d*hit.distance, d, throughput) }
@@ -588,6 +590,7 @@ private struct CPUIntegrator: Sendable {
         func scatter() -> Bool {
             guard let volumes, let event = waiting else { return true }
             waiting = nil
+            own = event.hit.index
             throughput = event.weight * volumes.color(event.hit.index)
             if indirectLimit > 0 && bounce >= 2 {
                 survival = min(survival,sqrt(max(0,throughput.max()*rouletteEta*survival)))
@@ -871,7 +874,9 @@ private struct CPUIntegrator: Sendable {
             // at a dielectric interface independently of the sampled normal.
             let decision = calibrated ? rng.pair() : .zero
             clearStep = false
+            func light(_ share: Float) { if volumes != nil { away = max(away, share) } }
             if calibrated && decision.x < m.glass {
+                light(CPUVolumeTracer.away(rough))
                 // The sampled lobe probability cancels its BSDF weight.
                 // A total internal reflection never crosses an interface.
                 let eta = inside ? m.eta : 1/m.eta
@@ -905,6 +910,7 @@ private struct CPUIntegrator: Sendable {
                 clearStep = bounce + 1 < 16 && (inside || simd_dot(d,ng) < 0)
             } else if calibrated ? decision.x < m.glass + (1-m.glass)*pr : rng.unit() < pr {
                 throughput *= m.surroundings
+                light(CPUVolumeTracer.away(rough))
                 if calibrated {
                     let h = rng.visibleNormal(view: -d, normal: n, roughness: rough)
                     let vh = min(1,max(0,simd_dot(-d,h)))
@@ -928,6 +934,7 @@ private struct CPUIntegrator: Sendable {
                 if bounce == 0 { firstLobe = .transmission }
             } else {
                 throughput *= m.surroundings
+                light(1)
                 d = rng.hemisphere(n)
                 // A diffuse bounce has a broad PDF. Broaden subsequent
                 // narrow lobes to suppress high-variance indirect caustics.

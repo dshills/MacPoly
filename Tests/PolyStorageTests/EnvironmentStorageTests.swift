@@ -46,6 +46,22 @@ final class EnvironmentStorageTests: XCTestCase {
         XCTAssertEqual(reopened.environment, scene.environment)
     }
 
+    /// Older versions would lose the weather without a word, so they may not open such a project.
+    func testWeatherIsThereAfterReopening() throws {
+        for weather in [WeatherSettings(kind: .rain), WeatherSettings(kind: .snow, amount: 1, windSpeed: 40, windDirection: 360, wetness: 0.5, scale: 0.01)] {
+            var scene = DocumentSnapshot.makeDefault()
+            scene.environment.weather = weather
+            let (manifest, reopened, _) = try write(scene)
+            XCTAssertEqual(reopened.environment.weather, weather)
+            XCTAssertEqual(reopened.semanticHash(), scene.semanticHash())
+            XCTAssertTrue(manifest.requiredFeatures.contains("weather.v1"))
+        }
+        let (manifest, reopened, json) = try write(DocumentSnapshot.makeDefault())
+        XCTAssertFalse(json.contains("weather"))
+        XCTAssertFalse(manifest.requiredFeatures.contains("weather.v1"))
+        XCTAssertNil(reopened.environment.weather)
+    }
+
     /// Calculated night skies from before the stars stay dark, and earlier versions may still open them.
     func testOnlyNewNightsHaveStars() throws {
         var scene = DocumentSnapshot.makeDefault()
@@ -153,6 +169,7 @@ final class EnvironmentStorageTests: XCTestCase {
             "hdriRotationDegrees": { $0.hdriRotationDegrees = 40 }, "hdriBackgroundBlur": { $0.hdriBackgroundBlur = 0.6 },
             "hdriVisibleInBackground": { $0.hdriVisibleInBackground = true }, "postProcess": { $0.postProcess.fxaaEnabled = true },
             "atmosphere": { $0.atmosphere = .alpineFog }, "waterLight": { $0.waterLight = 0.5 }, "sunShafts": { $0.sunShafts = 0.5 }, "softAurora": { $0.softAurora = true }, "fullSkyLight": { $0.fullSkyLight = true },
+            "weather": { $0.weather = WeatherSettings(kind: .snow, amount: 0.3, windSpeed: 5, windDirection: 200, scale: 0.5) },
             "sunSky": { $0.sunSky = SunSky(placement: .angles(elevation: 12, azimuth: 250), northDegrees: 30, haze: 0.6) }
         ]
         let look: [String: (inout EnvironmentSettings) -> Void] = [

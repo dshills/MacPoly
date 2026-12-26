@@ -24,6 +24,8 @@ final class VolumeStorageTests: XCTestCase {
         for (id, kind) in zip(ids, [SceneVolume.Kind.smoke, .fire, .fog]) {
             doc = try run(doc, .addObject(object: SceneObject(id: id, name: ["Plume", "Blaze", "Mist"][ids.firstIndex(of: id)!], collectionID: doc.rootCollectionID, kind: .empty)))
             var volume = SceneVolume(kind: kind)
+            // As in projects from before fire lit its surroundings. `VolumeSettingsStorageTests` covers new fires.
+            volume.look.firelight = 0
             volume.simulation?.emitters = [GasEmitter(objectID: coal, for: kind)]
             doc = try run(doc, .setVolume(objectID: id, volume))
         }

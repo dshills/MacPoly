@@ -155,6 +155,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         var batches: [OverlayBatch: any MTLBuffer] = [:]
     }
     let volumes: VolumeRasterPass
+    let weather = WeatherPass()
     private let overlayBuffers = OSAllocatedUnfairLock(initialState: OverlayBuffers())
 
     func discardOverlays() {
@@ -360,6 +361,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 ))
             }
         }
+
+        if diagnosticMode == .none, shadingMode != .wireframe { FireLight.add(to: &gpuLights, packet: packet, forRender: forRender) }
 
         let lightCount = UInt32(gpuLights.count)
         while gpuLights.count < ShaderConstants.maxLights {
@@ -671,7 +674,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     }
 
     /// Draws everything that stops light, or with `clear` everything that takes only some of it.
-    private func drawCasters(_ encoder: any MTLRenderCommandEncoder, packet: RenderPacket, frame: FrameUniforms, clear: Bool, windowed: Bool,
+    private func drawCasters(_ encoder: any MTLRenderCommandEncoder, packet: RenderPacket, frame: FrameUniforms, clear: Bool, windowed: Bool, bothSides: Bool = false,
                              forRender: Bool, table: ViewportDrawTable?, binder: MaterialBinder, meshes: inout [String: PassMesh]) -> Bool {
         var complete = true, frame = frame
         Self.bindOrdinary(encoder)
@@ -702,7 +705,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 let surface = binder.surface(instance, slot: submesh.materialSlot, hash: mesh.hash)
                 guard surface.letsLight == clear else { continue }
                 binder.bind(surface)
-                encoder.setCullMode(clear || showsBacks(surface, gpuMesh, submesh.materialSlot) ? .none : .back)
+                encoder.setCullMode(bothSides || clear || showsBacks(surface, gpuMesh, submesh.materialSlot) ? .none : .back)
 
                 encoder.drawIndexedPrimitives(
                     type: .triangle,
@@ -714,6 +717,31 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             }
         }
         drawBatches(.shadow, encoder, packet: packet, table: table, forRender: forRender, clearShadow: clear, binder: binder)
+        return complete
+    }
+
+    /// The depth of everything seen along `frame.lightViewProjMatrix`. With `clear` it holds glass, water and thin leaves too.
+    func encodeDepth(commandBuffer: any MTLCommandBuffer, packet: RenderPacket, frame: FrameUniforms, texture: any MTLTexture, clear: Bool, windowed: Bool,
+                     forRender: Bool, table: ViewportDrawTable?) -> Bool {
+        let table = table?.packetIdentity == packet.packetIdentity ? table : nil
+        guard let maps = table?.paintMaps ?? cache.maps(packet) else { return false }
+        let pass = MTLRenderPassDescriptor()
+        pass.depthAttachment.texture = texture
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.storeAction = .store
+        pass.depthAttachment.clearDepth = 1
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
+        defer { encoder.endEncoding() }
+        encoder.label = "MacPoly.Depth"
+        encoder.setRenderPipelineState(pipelines.shadowPipeline)
+        encoder.setDepthStencilState(pipelines.depthLessWrite)
+        let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache)
+        binder.pipelines = (pipelines.shadowOpaquePipeline, pipelines.shadowOpaquePipeline, pipelines.shadowPipeline)
+        var meshes: [String: PassMesh] = [:], complete = true
+        for part in clear ? [false, true] : [false] {
+            complete = drawCasters(encoder, packet: packet, frame: frame, clear: part, windowed: windowed, bothSides: true, forRender: forRender, table: table,
+                                   binder: binder, meshes: &meshes) && complete
+        }
         return complete
     }
 
@@ -761,6 +789,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         var metrics = PassMetrics()
         // Callers that split the work over several command buffers prepare the volumes and draw them on their own.
         let smoke = !showsVolumes ? nil : volumes ?? self.volumes.prepare(commandBuffer: commandBuffer, packet: packet, frame: frameUniforms, lights: lights, forRender: forRender, shadingMode: shadingMode)
+        // Rain and snow need the light of the finished scene, so views that only show shapes go without.
+        let showsWeather = packet.environment.weather != nil && !xRay && frameUniforms.diagnosticMode == 0
+            && (shadingMode == .sceneLit || shadingMode == .materialPreview || shadingMode == .pathTraced)
+        let falling = !showsWeather ? nil : weather.prepare(packet, encoder: self, commandBuffer: commandBuffer, frame: frameUniforms, forRender: forRender, table: table)
 
         let passDesc = MTLRenderPassDescriptor()
         passDesc.colorAttachments[0].texture = colorTarget
@@ -875,14 +907,20 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             ? smoke?.pipelines.surfaces ?? (opaque: pipelines.pbrOpaquePipeline, plain: pipelines.pbrPlainPipeline,
                                               cutout: pipelines.pbrCutoutPipeline, blended: pipelines.pbrXRayPipeline)
             : smoke?.pipelines.stage ?? pipelines.stagePipelines
+        // The same for soft edges, plain materials included.
+        let soft = maps.hasSoftEdges && !studio
+        if soft, let softer = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, soft: true) {
+            surface = softer
+        }
         // Only scenes with the anime look use shaders that know it. Materials without extras keep their fast ones.
-        if maps.hasInk, let drawn = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: true) {
+        if maps.hasInk, let drawn = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: true, soft: soft) {
             surface = (drawn.opaque, surface.plain, drawn.cutout, drawn.blended)
         }
-        // The same for sunlight under water. If that fails, the light falls evenly.
+        // The same for sunlight under water and for ground wet with rain. If that fails, the light falls evenly and the ground stays dry.
         let rippled = !studio && frame.waterLight.w > 0
-        if rippled, let wet = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: maps.hasInk, rippled: true) {
-            surface = wet
+        let wet = !studio && falling?.isWet == true
+        if rippled || wet, let made = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: maps.hasInk, soft: soft, rippled: rippled, wet: wet) {
+            surface = made
         }
         // And for copies that differ. If that fails, they look alike.
         let varied = studio || !maps.hasVariedCopies ? nil
@@ -901,6 +939,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             var close = closeShadow?.area.uniforms(light: frame.lightViewProjMatrix) ?? CloseShadowUniforms()
             encoder.setFragmentBytes(&close, length: MemoryLayout<CloseShadowUniforms>.stride, index: 19)
             encoder.setFragmentTexture(closeShadow?.texture ?? fallbackShadowTexture, index: 18)
+            if wet, let falling { falling.bindCover(to: encoder) }
             encoder.setFragmentSamplerState(cache.hdriSampler, index: ShaderTextureIndex.hdriEnv)
             lights.withUnsafeBytes { raw in
                 if let base = raw.baseAddress {
@@ -917,7 +956,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // Compiled the first time a scene has painted points. If that fails, the shapes appear without their colors.
         let showsPointLight = frame.flags & FrameUniforms.flagBakedLight != 0 && !maps.pointLights.isEmpty
         let painted = studio || maps.pointColors.isEmpty && !showsPointLight ? nil
-            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, drawn: maps.hasInk, varied: maps.hasVariedCopies, rippled: rippled)
+            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, drawn: maps.hasInk, soft: soft, varied: maps.hasVariedCopies, rippled: rippled, wet: wet)
         if !xRay && !studio {
             binder.pipelines = (surface.opaque, surface.plain, surface.cutout)
             binder.varied = varied.map { ($0.opaque, $0.plain, $0.cutout) }
@@ -929,7 +968,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // Glass and water wait until everything they may show is drawn.
         let glass = maps.hasClear && !xRay && !studio && frame.diagnosticMode == 0
             && (shadingMode == .sceneLit || shadingMode == .materialPreview || shadingMode == .pathTraced)
-            ? LiveGlass.Pass(smoke?.pipelines.glass ?? pipelines.glass, like: colorTarget, stage: stage != nil, colors: painted != nil, varied: maps.hasVariedCopies, rippled: rippled) : nil
+            ? LiveGlass.Pass(smoke?.pipelines.glass ?? pipelines.glass, like: colorTarget, stage: stage != nil, colors: painted != nil, soft: soft, varied: maps.hasVariedCopies, rippled: rippled) : nil
         var meshes: [String: PassMesh] = [:]
         func draw(_ list: [RenderInstance], _ part: SurfacePart, exits: Bool = false, batches: Bool = true) {
             var cursor = 0
@@ -985,6 +1024,21 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             metrics.triangleCount += extra.triangleCount
         }
         draw(visibleInstances, .solid)
+        if let falling {
+            // Before glass, so that it can be seen through a window.
+            encoder.endEncoding()
+            weather.draw(falling, over: colorTarget, depth: depthTarget, packet: packet, frame: frame, lights: lights, sky: hdriTex, sampler: cache.hdriSampler,
+                         height: colorTarget.height, depthState: pipelines.depthLessEqualNoWrite, commandBuffer: commandBuffer)
+            passDesc.colorAttachments[0].loadAction = .load
+            passDesc.depthAttachment.loadAction = .load
+            guard let next = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else { return metrics }
+            next.label = "MacPoly.MainSceneHDR"
+            encoder = next
+            encoder.setDepthStencilState(pipelines.depthLessWrite)
+            let before = (binder.pipelines, binder.painted)
+            binder = bindScene()
+            (binder.pipelines, binder.painted) = before
+        }
         if let glass {
             var frosted = !packet.instanceBatches.isEmpty
             let clear = visibleInstances.filter { instance in
@@ -2482,7 +2536,6 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         turn: Float = 0,
         scale: Float = 1,
         fewerSamples: Bool = false,
-        glowByHeight: Bool = false,
         drawnParts: (any MTLTexture)? = nil,
         lighting: SoftShadeScene? = nil
     ) -> any MTLTexture {
@@ -2526,9 +2579,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
         let tg = MTLSize(width: 8, height: 8, depth: 1)
         let fullGrid = MTLSize(width: width, height: height, depth: 1)
-        let halfW = max(width / 2, 1)
-        let halfH = max(height / 2, 1)
-        let halfGrid = MTLSize(width: halfW, height: halfH, depth: 1)
+        let halfGrid = MTLSize(width: bloomHalfA.width, height: bloomHalfA.height, depth: 1)
 
         var currentHDR: any MTLTexture = linearSource
 
@@ -2581,18 +2632,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 enc.dispatchThreads(halfGrid, threadsPerThreadgroup: tg)
                 enc.endEncoding()
             }
-            // Each round blurs from A to B and back. One round of step 1 is the narrow glow. Wider ones double the step, which
-            // smooths far without more samples, and stop where the glow has the width that was asked for.
-            let wanted = Float(pp.bloomSpread) * Float(height) / 4, one: Float = 3.38
-            var steps = [scale]
-            if wanted > one * scale {
-                var next: Float = 2, sum: Float = 1
-                while one * scale * sum.squareRoot() < wanted, steps.count < 9 { steps.append(scale * next); sum += next * next; next *= 2 }
-                let fit = wanted / (one * scale * sum.squareRoot())
-                steps = steps.map { max($0 * fit, scale) }
-            }
-            // A traced view goes by the height alone, like every finished Realistic picture.
-            if glowByHeight { steps = SceneGlow.steps(spread: Float(pp.bloomSpread), height: height, scale: 2) }
+            // Each round blurs from A to B and back. How wide they are goes by the height of the picture, as in finished Realistic pictures.
+            let steps = SceneGlow.steps(spread: Float(pp.bloomSpread), height: height, scale: bloomHalfA.width < width ? 2 : 1)
             for step in steps {
                 for (label, way, from, to) in [("MacPoly.Post.BloomBlurH", SIMD2<Float>(step, 0), bloomHalfA, bloomHalfB), ("MacPoly.Post.BloomBlurV", SIMD2<Float>(0, step), bloomHalfB, bloomHalfA)] {
                     uniforms.params1.z = way.x

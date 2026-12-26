@@ -2349,6 +2349,7 @@ static const char *surface(mp_scene *scene, mp_material_settings settings) {
     if (settings.transmission.set) mp_put_double(&w, "transmission", settings.transmission.value);
     if (settings.ior.set) mp_put_double(&w, "ior", settings.ior.value);
     if (settings.tint_depth.set) mp_put_double(&w, "tintDepth", settings.tint_depth.value);
+    if (settings.soft_edges.set) mp_put_double(&w, "softEdges", settings.soft_edges.value);
     if (settings.dispersion.set) mp_put_double(&w, "dispersion", settings.dispersion.value);
     if (settings.iridescence.set) mp_put_double(&w, "iridescence", settings.iridescence.value);
     if (settings.iridescence_thickness_nm.set) mp_put_double(&w, "iridescenceThicknessNM", settings.iridescence_thickness_nm.value);

@@ -45,9 +45,68 @@ public struct RealMaterial: Sendable, Identifiable {
         return (made.material, made.images)
     }
 
+    /// The same surface without a color of its own, to lie under any color. Multiply that color by `gain`, and it keeps its
+    /// average brightness although the grain in the picture only darkens.
+    /// `roughness` is the average of the picture of the shine.
+    public func colorless(pixels wanted: Int? = nil, quality: Double = 92) throws
+        -> (material: MaterialResource, images: [ImageResource], gain: Double, roughness: Double) {
+        var gain = 1.0, roughness = 0.0
+        let made = try draw(pixels: wanted, quality: quality) { color, packed in
+            gain = Self.removeColor(&color, spread: family == "Stone" ? 0.08 : 0.15)
+            var sum = 0
+            for i in stride(from: 1, to: packed.count, by: 4) { sum += Int(packed[i]) }
+            roughness = Double(sum) / Double(max(packed.count / 4, 1)) / 255
+        }
+        return (made.material, made.images, gain, roughness)
+    }
+
+    /// Leaves only light and dark, with the brightest places at white. `spread` is how far from the average the grain may go
+    /// on the whole, as a share of it. More would be a pattern of its own and no longer the color that somebody chose.
+    static func removeColor(_ pixels: inout [UInt8], spread: Double) -> Double {
+        let linear = (0..<256).map { value -> Double in
+            let v = Double(value) / 255
+            return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+        }
+        let count = pixels.count / 4
+        guard count > 0 else { return 1 }
+        var light = [Double](repeating: 0, count: count), steps = [Int](repeating: 0, count: 1024), total = 0.0, squares = 0.0
+        for i in 0..<count {
+            let value = 0.2126 * linear[Int(pixels[i * 4])] + 0.7152 * linear[Int(pixels[i * 4 + 1])] + 0.0722 * linear[Int(pixels[i * 4 + 2])]
+            light[i] = value
+            total += value
+            squares += value * value
+        }
+        let mean = max(total / Double(count), 1e-4), varies = max(squares / Double(count) - mean * mean, 0).squareRoot() / mean
+        let calm = varies > spread ? spread / varies : 1
+        for i in 0..<count {
+            // Around 0.5 on average, so that bright spots have room.
+            light[i] = min(max(0.5 * (1 + (light[i] / mean - 1) * calm), 0.01), 1)
+            steps[min(Int(light[i] * 1023), 1023)] += 1
+        }
+        // A few glints must not decide how dark everything else gets.
+        var above = 0, top = 1023
+        while top > 0, above + steps[top] <= count / 50 { above += steps[top]; top -= 1 }
+        let white = max(Double(top + 1) / 1024, 0.001)
+        var sum = 0.0
+        // Asked for every point, so the curve is worked out once.
+        let shown = (0...16_384).map { step -> UInt8 in
+            let value = Double(step) / 16_384
+            let shown = value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1 / 2.4) - 0.055
+            return UInt8(min(max(shown * 255 + 0.5, 0), 255))
+        }
+        for i in 0..<count {
+            let value = min(light[i] / white, 1)
+            sum += value
+            let byte = shown[Int(value * 16_384 + 0.5)]
+            (pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2]) = (byte, byte, byte)
+        }
+        return Double(count) / max(sum, Double(count) * 0.05)
+    }
+
     /// `picture` also draws the material on a ball that many pixels wide, for the library.
     /// `sketch` keeps small copies that are at most that wide.
-    func draw(pixels wanted: Int?, quality: Double, picture: Int? = nil, sketch: Int? = nil) throws -> (material: MaterialResource, images: [ImageResource], picture: ImageResource?) {
+    func draw(pixels wanted: Int?, quality: Double, picture: Int? = nil, sketch: Int? = nil,
+              recolor: ((inout [UInt8], [UInt8]) -> Void)? = nil) throws -> (material: MaterialResource, images: [ImageResource], picture: ImageResource?) {
         let index = try (0..<pg_synth_count()).first { index in
             var info = PGSynthInfo()
             guard pg_synth_info(index, &info) == PG_OK, let name = info.name else { return false }
@@ -66,8 +125,9 @@ public struct RealMaterial: Sendable, Identifiable {
             return ImageResource(id: ImageID(Self.identity("image:\(id):\(part)")), name: "\(name) \(part)", format: .jpeg,
                           width: n, height: n, encodedBytes: try Self.jpeg(pixels, size: n, quality: quality))
         }
+        recolor?(&color, packed)
         // Shine changes slowly beside color and relief. Half the width looks the same and saves a fifth of the library.
-        let images = try [image("Color", color, n), image("Surface", Self.halved(packed, size: n), n / 2), image("Relief", normal, n)]
+        let images = try [image(recolor == nil ? "Color" : "Grain", color, n), image("Surface", Self.halved(packed, size: n), n / 2), image("Relief", normal, n)]
         func binding(_ i: Int) -> TextureBinding { TextureBinding(imageID: images[i].id) }
         var material = MaterialResource(id: materialID, name: name, baseColorFactor: .one, metallicFactor: 1, roughnessFactor: 1,
                                         baseColorTexture: binding(0), metallicRoughnessTexture: binding(1), normalTexture: binding(2))

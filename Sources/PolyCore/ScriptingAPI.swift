@@ -467,7 +467,7 @@ public enum ScriptingAPI {
 
     static let materialSettings = Field.list("""
         baseColor:color metallic:number roughness:number normalScale:number occlusionStrength:number emissive:vector3 doubleSided:flag \
-        clearcoat:number clearcoatRoughness:number sheenColor:vector3 sheenRoughness:number transmission:number ior:number tintDepth:number dispersion:number \
+        clearcoat:number clearcoatRoughness:number sheenColor:vector3 sheenRoughness:number transmission:number ior:number tintDepth:number softEdges:number dispersion:number \
         iridescence:number iridescenceThicknessNM:number surfacePattern:\(choice(ProceduralSurfacePattern.self)) patternScale:number \
         subsurface:number subsurfaceColor:vector3 alphaMode:opaque|mask|blend alphaCutoff:number
         """)
@@ -486,7 +486,7 @@ public enum ScriptingAPI {
 
     /// For volume.add and volume.set. The last row is for fog, the three before it are for smoke and fire.
     static let volumeSettings = Field.list("""
-        size:vector3 density:number color:vector3 anisotropy:number glow:number temperature:number flameDetail:number seed:integer \
+        size:vector3 density:number color:vector3 anisotropy:number glow:number temperature:number flameDetail:number firelight:number seed:integer \
         detail:\(choice(VolumeDetail.self)) cells:integer startFrame:integer endFrame:integer \
         buoyancy:number weight:number swirl:number turbulence:number fade:number cooling:number burn:number \
         openSides:texts \

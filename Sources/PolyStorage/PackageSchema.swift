@@ -574,7 +574,7 @@ public enum PackageCodec {
         "normalScale", "occlusionStrength", "emissiveFactor", "doubleSided",
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
-        "transmissionFactor", "ior", "tintDepth", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
+        "transmissionFactor", "ior", "tintDepth", "softEdges", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
         "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize", "anime", "copyVariety", "colorLink", "bakedLightStrength", "bakedLightRecord", "detailBake"
     ]
 
@@ -667,6 +667,7 @@ public enum PackageCodec {
             obj["ior"] = .double(material.ior)
         }
         if material.tintDepth != 0 { obj["tintDepth"] = .double(material.tintDepth) }
+        if material.softEdges != 0 { obj["softEdges"] = .double(material.softEdges) }
         if abs(material.dispersion - 0.0) > 1e-12 {
             obj["dispersion"] = .double(material.dispersion)
         }
@@ -1068,6 +1069,8 @@ public enum PackageCodec {
         )
         material.tintDepth = try factor("tintDepth")
         guard material.tintDepth >= 0 else { throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'tintDepth'.") }
+        material.softEdges = try factor("softEdges")
+        guard material.softEdges >= 0 else { throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'softEdges'.") }
         if let raw = dict["colorLink"], !raw.isNull {
             guard let fields = raw.objectValue, fields.count == 2, let source = fields["material"]?.stringValue.flatMap(UUID.init(uuidString:)), let shade = fields["shade"]?.doubleValue else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'colorLink'.")
@@ -1532,7 +1535,7 @@ public enum PackageCodec {
         "preset", "backgroundColor", "ambientIntensity",
         "exposureStops", "studioPreviewOverride",
         "hdriImageID", "hdriRotationDegrees", "hdriBackgroundBlur", "hdriVisibleInBackground",
-        "postProcess", "atmosphere", "sunSky", "softAurora", "waterLight", "sunShafts", "fullSkyLight"
+        "postProcess", "atmosphere", "sunSky", "softAurora", "waterLight", "sunShafts", "fullSkyLight", "weather"
     ]
 
     public static func encodeScene(
@@ -1777,6 +1780,7 @@ public enum PackageCodec {
         if snapshot.environment.waterLight != 0 { envObj["waterLight"] = .double(snapshot.environment.waterLight) }
         if snapshot.environment.fullSkyLight { envObj["fullSkyLight"] = .bool(true) }
         if snapshot.environment.sunShafts != 0 { envObj["sunShafts"] = .double(snapshot.environment.sunShafts) }
+        if let weather = snapshot.environment.weather { envObj["weather"] = encodeWeather(weather) }
         try mergeUnknownKeys(prefix: "scene.environment:", from: snapshot.unknownOptionalJSON, into: &envObj, limits: limits)
 
         // Resource index sorted deterministically by ID / (sha256, id)
@@ -2598,7 +2602,8 @@ public enum PackageCodec {
             softAurora: softAurora,
             waterLight: waterLight,
             fullSkyLight: fullSkyLight,
-            sunShafts: sunShafts
+            sunShafts: sunShafts,
+            weather: try decodeWeather(envObj["weather"], member: member)
         )
 
         // Resources index

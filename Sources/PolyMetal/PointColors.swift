@@ -45,30 +45,32 @@ enum PointColors {
 typealias SurfacePipelines = (opaque: any MTLRenderPipelineState, plain: any MTLRenderPipelineState,
                               cutout: any MTLRenderPipelineState, blended: any MTLRenderPipelineState)
 
-/// The surface shaders compiled with point colors, the anime look, copies that differ, light under water, or several of these, made the first time a scene has some.
+/// The surface shaders compiled with point colors, the anime look, copies that differ, light under water, wet ground, or several of these, made the first time a scene has some.
 final class PointColorPipelines: @unchecked Sendable {
     private let library: any MTLLibrary
     private let lock = NSLock()
-    private struct Kind: Hashable { let stage, colors, drawn, varied, rippled: Bool }
+    private struct Kind: Hashable { let stage, colors, drawn, soft, varied, rippled, wet: Bool }
     private var made: [Kind: SurfacePipelines] = [:]
 
     init(library: any MTLLibrary) { self.library = library }
 
-    func pipelines(stage: Bool, colors: Bool = true, drawn: Bool = false, varied: Bool = false, rippled: Bool = false) throws -> SurfacePipelines {
+    func pipelines(stage: Bool, colors: Bool = true, drawn: Bool = false, soft: Bool = false, varied: Bool = false, rippled: Bool = false, wet: Bool = false) throws -> SurfacePipelines {
         lock.lock()
         defer { lock.unlock() }
-        let kind = Kind(stage: stage, colors: colors, drawn: drawn, varied: varied, rippled: rippled)
+        let kind = Kind(stage: stage, colors: colors, drawn: drawn, soft: soft, varied: varied, rippled: rippled, wet: wet)
         if let ready = made[kind] { return ready }
         func pipeline(cutout: Bool, blended: Bool = false, plain: Bool = false) throws -> PendingPipeline {
             let constants = MTLFunctionConstantValues()
-            var cutout = cutout, stage = stage, colors = colors, drawn = drawn && !plain, varied = varied, rippled = rippled, plain = plain
+            var cutout = cutout, stage = stage, colors = colors, drawn = drawn && !plain, soft = soft, varied = varied, rippled = rippled, plain = plain, wet = wet
             constants.setConstantValue(&cutout, type: .bool, index: 0)
             constants.setConstantValue(&stage, type: .bool, index: 1)
             constants.setConstantValue(&colors, type: .bool, index: 2)
             constants.setConstantValue(&plain, type: .bool, index: 4)
             constants.setConstantValue(&drawn, type: .bool, index: 8)
             constants.setConstantValue(&varied, type: .bool, index: 11)
+            constants.setConstantValue(&soft, type: .bool, index: 14)
             constants.setConstantValue(&rippled, type: .bool, index: 12)
+            constants.setConstantValue(&wet, type: .bool, index: 13)
             let descriptor = MTLRenderPipelineDescriptor()
             descriptor.label = drawn ? "MacPoly.PBR.Anime" : varied && !colors ? "MacPoly.PBR.VariedCopies" : "MacPoly.PBR.PointColors"
             descriptor.vertexFunction = try library.makeFunction(name: "mesh_vertex_instanced", constantValues: constants)
@@ -86,8 +88,8 @@ final class PointColorPipelines: @unchecked Sendable {
             return PendingPipeline(library.device, descriptor)
         }
         let started = (try pipeline(cutout: false), try pipeline(cutout: true), try pipeline(cutout: true, blended: true))
-        // Everything in a scene with water takes this path, so plain materials keep their faster shader there.
-        let simple = rippled && !colors ? try pipeline(cutout: false, plain: true) : nil
+        // Everything in a scene with water or soft edges or wet ground takes this path, so plain materials keep their faster shader there.
+        let simple = ((soft || rippled || wet)) && !colors ? try pipeline(cutout: false, plain: true) : nil
         let opaque = try started.0.value()
         let ready: SurfacePipelines = (opaque, try simple?.value() ?? opaque, try started.1.value(), try started.2.value())
         made[kind] = ready

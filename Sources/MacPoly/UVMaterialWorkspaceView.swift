@@ -1430,6 +1430,13 @@ public struct AdvancedPBRMaterialSectionView: View {
 
     public var body: some View {
             VStack(alignment: .leading, spacing: 7) {
+                StudioSlider(title: "Soft edges", value: material.softEdges, range: 0...max(0.05, material.softEdges), dragging: { shared.drag($0) },
+                             format: { $0 == 0 ? "Off" : String(format: $0 < 0.01 ? "%.1f mm" : "%.0f mm", $0 * 1000) }) { v in
+                    var copy = material; copy.softEdges = v; onUpdate(copy)
+                }
+                .accessibilityIdentifier("macpoly.material.advanced.softEdges")
+                .shared("softEdges")
+                .help("Hard edges catch the light as if they were a little rounded. The shape and its triangles stay as they are.")
                 pbrSlider("Clear coat", value: material.clearcoatFactor, range: 0...1, id: "clearcoat", path: "clearcoatFactor") { v in
                     var copy = material; copy.clearcoatFactor = v; onUpdate(copy)
                 }

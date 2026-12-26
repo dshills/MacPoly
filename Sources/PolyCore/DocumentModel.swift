@@ -1498,6 +1498,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedTag("tint depth")
                 feedDouble(mat.tintDepth)
             }
+            if mat.softEdges != 0 {
+                feedTag("soft edges")
+                feedDouble(mat.softEdges)
+            }
             if let link = mat.colorLink {
                 feedTag("color link \(link.material.uuidString)")
                 feedDouble(link.shade)
@@ -1622,6 +1626,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         if environment.waterLight != 0 { feedTag("water-light.v1"); feedDouble(environment.waterLight) }
         if environment.fullSkyLight { feedTag("full-sky-light.v1") }
         if environment.sunShafts != 0 { feedTag("sun-shafts.v1"); feedDouble(environment.sunShafts) }
+        if let weather = environment.weather { feedTag("weather.v1"); feedString(weather.fingerprint) }
         if environment.atmosphere != AtmosphereSettings() {
             let haze = environment.atmosphere
             feedTag("haze.v1")

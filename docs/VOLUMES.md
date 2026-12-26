@@ -55,6 +55,29 @@ On an M4 Pro a bake of 96 × 96 × 96 cells and 120 frames took 30 seconds in a 
 
 A mesh smaller than a cell still counts as one cell. Two walls closer than a cell leave no room for gas between them.
 
+## The foot of small flames
+
+Fine tongues are about as wide as the flame of a candle, so they would end it below in a row of stripes. `VolumeFoot` measures where the flames of a bake begin. When they come from one place less than 2.4 tongues wide to each side, they get a round foot: narrow at the bottom, widest a little above, and free further up. A tongue is a 44th of the longest side of the box wide.
+
+The foot is made when a picture is drawn. So flames of candle size in older projects look closed at the bottom now, without a new bake. Wider fires, several flames in one box, sources that move about, and flames with a `flameDetail` of 0 stay as they were.
+
+## Firelight
+
+With `firelight` above 0, flames light what is around them in the quick views, in Golden Hour and in finished pictures of both engines. The flames keep their looks at any value. Nothing is stored for it: for the quick views, `FireLight` in `Sources/PolyMetal` adds up the light of the frame on screen.
+
+- The flames are cut into three layers of equal light, and each becomes a soft lamp in the middle of its light. Place and strength follow from the bake, so the lamps move and flicker with it. Between two baked frames they are blended.
+- What the flames and their smoke hide of their own light is taken off. Real flames are far brighter than a picture can show. So at 1 they throw eight times the light that they are drawn with (`FireLight.strength`), in the color of their hottest part. `glow` changes both. A campfire 1 m tall gives about 1.6 candela.
+- Among the flames, light also reaches surfaces that face away from the middle of a lamp, such as the front of a log that leans into a fire. How much follows rays through the flames of a campfire.
+- A frame takes about 10 ms to add up, once. The canvas does that for the frame it shows and prepares the rest of the bake in the background. The results stay in memory, never in the project.
+- A picture has room for 16 lamps. Those of the scene go first. When fires share what is left, each gets fewer, at least one, and the last ones in the outliner get none. The choice never changes from frame to frame.
+- The lamps cast no shadows, so the light also goes through walls. The smoke of the same fire does not see them, because it would show a bright spot.
+- On smooth surfaces such as metal and varnish, a highlight of these lamps is as wide as the flames. Up to a roughness of 0.15 it has only the light that the flames are drawn with, and from 0.45 on all of it, as in Realistic rendering. So a polished pot shows a soft glow where Realistic shows a mirrored flame. At roughnesses around 0.3 the middle of that glow is a quarter to a third darker than in Realistic. The sun and other lamps keep their highlights.
+- Realistic rendering leaves them out. Its rays meet the flames themselves, which gives soft shadows. Rays that a rough surface sends out find the stronger light. Rays from the camera, and those from mirrors and clear glass, find the flames as they are drawn. At 0 all rays do.
+- Large, thick or wild fires light their surroundings too little in the quick views, because the lamps count the light that smoke scatters on only roughly. Around a flame 0.9 m tall the ground is 5 to 11 percent too dark, around one twice as large 12 to 24, and 27 at the worst spot found. Around a very wild campfire it is 21 to 35.
+- Undersides near a fire are darker than in Realistic, because no light comes back from the ground. On the logs of a campfire at night, wood that faces up gains as much light as in Realistic. For wood that faces down that holds on average only: spots close to the flames are too bright, and most of the rest is too dark.
+
+A new fire has 1. A fire from an older project has none, and looks as before.
+
 ## Format
 
 All numbers are little-endian.

@@ -65,15 +65,19 @@ public struct VolumeLook: Codable, Hashable, Sendable {
     public var temperature: Double
     /// Fine tongues that are added to flames when they are drawn, from 0 to 1. 0 shows only what was solved.
     public var flameDetail: Double
+    /// How strongly flames light what is around them, where 1 looks natural. Real flames are far brighter than a picture can show, so this is
+    /// more than what they are drawn with. At 0 the quick views leave their surroundings alone, and Realistic rendering uses the light as drawn.
+    public var firelight: Double
 
     public init(density: Double = 6, color: SIMD3<Double> = [0.8, 0.8, 0.8], anisotropy: Double = 0.2, glow: Double = 0, temperature: Double = 1_900,
-                flameDetail: Double = 0.55) {
+                flameDetail: Double = 0.55, firelight: Double = 0) {
         self.density = density
         self.color = color
         self.anisotropy = anisotropy
         self.glow = glow
         self.temperature = temperature
         self.flameDetail = flameDetail
+        self.firelight = firelight
     }
 
     public init(from decoder: any Decoder) throws {
@@ -83,12 +87,28 @@ public struct VolumeLook: Codable, Hashable, Sendable {
                   temperature: try c.decode(Double.self, forKey: .temperature))
         // Added later, so a file may not have it.
         flameDetail = try c.decodeIfPresent(Double.self, forKey: .flameDetail) ?? flameDetail
+        // Fire from before it stays as it was drawn then.
+        firelight = try c.decodeIfPresent(Double.self, forKey: .firelight) ?? 0
+    }
+
+    private enum CodingKeys: String, CodingKey { case density, color, anisotropy, glow, temperature, flameDetail, firelight }
+
+    /// Volumes without firelight keep the bytes they always had, so that older versions still open them.
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(density, forKey: .density)
+        try c.encode(color, forKey: .color)
+        try c.encode(anisotropy, forKey: .anisotropy)
+        try c.encode(glow, forKey: .glow)
+        try c.encode(temperature, forKey: .temperature)
+        try c.encode(flameDetail, forKey: .flameDetail)
+        if firelight != 0 { try c.encode(firelight, forKey: .firelight) }
     }
 
     public init(for kind: SceneVolume.Kind) {
         switch kind {
         case .smoke: self.init()
-        case .fire: self.init(density: 4, color: [0.35, 0.35, 0.35], glow: 30, temperature: 2_200)
+        case .fire: self.init(density: 4, color: [0.35, 0.35, 0.35], glow: 30, temperature: 2_200, firelight: 1)
         case .fog: self.init(density: 0.15, color: [0.95, 0.95, 0.95], anisotropy: 0.4)
         }
     }
@@ -101,6 +121,7 @@ public struct VolumeLook: Codable, Hashable, Sendable {
             return "Choose a glow from 0 to 10,000 and a temperature from 500 to 20,000 kelvin."
         }
         guard (0...1).contains(flameDetail) else { return "Choose a flame detail from 0 to 1." }
+        guard (0...3).contains(firelight) else { return "Choose a firelight from 0 to 3." }
         return nil
     }
 }
