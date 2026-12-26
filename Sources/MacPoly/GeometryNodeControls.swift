@@ -169,7 +169,7 @@ struct GeometryNodeSettings: View {
         case (.resampleCurve, "count"), (.curveToPoints, "count"): return mode == "count"
         case (.storeValue, "value"), (.storeOnPoints, "value"), (.storeOnCurve, "value"): return node.fields?.outputs["value"] == nil
         case (.storeValue, "pointColors"): return node.setting("on") != .string("instance")
-        case (.resampleCurve, "length"), (.curveToPoints, "length"): return mode == "length"
+        case (.resampleCurve, "length"), (.curveToPoints, "length"): return mode == "length" || mode == "blenderLength"
         default: return true
         }
     }

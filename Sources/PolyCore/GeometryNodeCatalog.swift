@@ -148,10 +148,10 @@ public extension GeometryNodeKind {
         case .curveLine: "Makes a straight curve between two points."
         case .curveCircle: "Makes a round closed curve."
         case .objectCurve: "Brings in a curve object. Leave the object empty to use this object's own curve."
-        case .resampleCurve: "Spaces curve points evenly, by count or by length."
+        case .resampleCurve: "Make a polyline using the evaluated vertices or evenly spaced samples."
         case .trimCurve: "Keeps the part of a curve between two places."
         case .setCurveRadius: "Sets the thickness of a curve in meters."
-        case .curveToPoints: "Places points along a curve, ready for copies."
+        case .curveToPoints: "Place copies along a curve or directly on its evaluated vertices."
         case .curveToMesh: "Sweeps a round tube or a profile curve along a curve."
         case .meshEdgesToCurve: "Turns connected edges into curves."
         case .objectInfo: "Brings in another object's finished geometry."
@@ -261,8 +261,10 @@ public extension GeometryNodeKind {
         case .objectCurve: return [P("object", "Curve", .string(""), reference: .curve), Self.space("the curve")]
         case .resampleCurve:
             return [P("mode", "Space By", .string("count"), choices: [
-                        .init(value: "count", label: "Count"), .init(value: "length", label: "Length")]),
-                    P("count", "Points", .int(16), 2...4096), P("length", "Length", .float(0.25), 1e-4...1e6, help: "The nearest spacing that puts a point at both ends.")]
+                        .init(value: "count", label: "Count"), .init(value: "length", label: "Length"),
+                        .init(value: "blenderLength", label: "Blender Length"), .init(value: "evaluated", label: "Evaluated")],
+                      help: "Evaluated keeps each vertex at display resolution. Blender Length counts whole intervals and adds one point, even on loops."),
+                    P("count", "Points", .int(16), 2...4096), P("length", "Length", .float(0.25), 1e-4...1e6, help: "Length rounds to the nearest fit. Blender Length uses the evaluated segments and rounds down.")]
         case .trimCurve:
             return [P("mode", "Measure", .string("factor"), choices: [
                         .init(value: "factor", label: "Part of the Whole"), .init(value: "length", label: "Meters")]),
@@ -270,8 +272,10 @@ public extension GeometryNodeKind {
         case .setCurveRadius: return [P("radius", "Thickness", .float(0.05), size)]
         case .curveToPoints:
             return [P("mode", "Space By", .string("count"), choices: [
-                        .init(value: "count", label: "Count"), .init(value: "length", label: "Length")]),
-                    P("count", "Points", .int(16), 1...1_000_000), P("length", "Length", .float(0.5), 1e-4...1e6, help: "The nearest spacing that puts a point at both ends."),
+                        .init(value: "count", label: "Count"), .init(value: "length", label: "Length"),
+                        .init(value: "blenderLength", label: "Blender Length"), .init(value: "evaluated", label: "Evaluated")],
+                      help: "Evaluated keeps each vertex at display resolution. Blender Length counts whole intervals and adds one point, even on loops."),
+                    P("count", "Points", .int(16), 1...1_000_000), P("length", "Length", .float(0.5), 1e-4...1e6, help: "Length rounds to the nearest fit. Blender Length uses the evaluated segments and rounds down."),
                     P("upright", "Keep Upright", .bool(true),
                       help: "Copies stand straight up and face along the curve. Turn this off to lean with the curve.")]
         case .curveToMesh:

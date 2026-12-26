@@ -33,11 +33,66 @@ struct GeometryCurveSet: Sendable {
         return try Self([source])
     }
 
-    func resampled(count: Int?, length: Double) throws -> Self {
+    // The display polyline includes the closing vertex. Emit that vertex once.
+    // Blender counts whole intervals plus one even on closed splines. Match its
+    // single-precision chord sums near integer spacing thresholds.
+    private static func samples<T>(_ vertices: [T], position: (T) -> SIMD3<Double>, cyclic: Bool,
+                                   spacing: Double?, limit: Int, emit: (Int, T, T, Double, Double) -> Void) throws -> Int {
+        guard vertices.count >= 2 else { throw PolyCoreError.invalidOperation("A curve needs two points.") }
+        var distances: [Float] = [0]
+        distances.reserveCapacity(vertices.count)
+        for i in 1..<vertices.count {
+            if i & 4095 == 0 { try Task.checkCancellation() }
+            let span = simd_distance(SIMD3<Float>(position(vertices[i])), SIMD3<Float>(position(vertices[i - 1])))
+            let next = distances[i - 1] + span
+            guard next.isFinite, next > distances[i - 1] else {
+                throw PolyCoreError.invalidOperation("Two curve samples coincide at this precision. Separate the points or reduce resolution.")
+            }
+            distances.append(next)
+        }
+        let total = distances.last!
+        let count = spacing.map { (total / Float($0)).rounded(.down) + 1 } ?? Float(vertices.count - (cyclic ? 1 : 0))
+        guard count >= 1, count <= Float(limit) else {
+            throw PolyCoreError.geometryFailure(status: .limitExceeded,
+                message: "Too many curve samples. Lower resolution or increase Length.", diagnostics: [])
+        }
+        let n = Int(count)
+        let step = total / Float(cyclic ? n : max(1, n - 1))
+        var high = 1
+        for j in 0..<n {
+            if j & 4095 == 0 { try Task.checkCancellation() }
+            if spacing == nil {
+                emit(j, vertices[j], vertices[j], 0, Double(distances[j] / total))
+            } else {
+                let distance = !cyclic && j > 0 && j == n - 1 ? total : min(total, Float(j) * step)
+                while high < distances.count - 1 && distances[high] < distance { high += 1 }
+                let t = (distance - distances[high - 1]) / (distances[high] - distances[high - 1])
+                emit(j, vertices[high - 1], vertices[high], Double(t), Double(distance / total))
+            }
+        }
+        return n
+    }
+
+    func resampled(count: Int?, length: Double, mode: String = "count") throws -> Self {
         var total = 0
         return try Self(splines.map { spline in
             try Task.checkCancellation()
             let closed = spline.closed
+            if mode == "evaluated" || mode == "blenderLength" {
+                var points = [CurvePoint]()
+                total += try Self.samples(spline.evaluatedVertices(), position: { $0.position }, cyclic: closed,
+                                          spacing: mode == "evaluated" ? nil : length,
+                                          limit: min(4096, Self.pointLimit - total)) { _, a, b, t, _ in
+                    points.append(CurvePoint(a.position + (b.position - a.position) * t,
+                                             radius: a.radius + (b.radius - a.radius) * t,
+                                             tilt: a.tilt + (b.tilt - a.tilt) * t))
+                }
+                guard points.count >= (closed ? 3 : 2) else {
+                    throw PolyCoreError.invalidOperation("Use a shorter Length. A polyline needs two points, or three for a loop.")
+                }
+                return CurveSource(points: points, cyclic: closed, bevelRadius: 1,
+                                   profileSides: spline.profileSides, capEnds: spline.capEnds)
+            }
             let measured = try count == nil ? spline.measuredLength() : 0
             let ideal = count.map(Double.init) ?? (measured / length).rounded() + (closed ? 0 : 1)
             let least = closed ? 3 : 2
@@ -118,11 +173,44 @@ struct GeometryCurveSet: Sendable {
         })
     }
 
-    func points(count: Int?, length: Double, upright: Bool, namespace: UInt64, budget: inout Int) throws -> [EvaluatedPointInstance] {
+    func points(count: Int?, length: Double, mode: String = "count", upright: Bool, namespace: UInt64, budget: inout Int) throws -> [EvaluatedPointInstance] {
         var result: [EvaluatedPointInstance] = []
         for (i, spline) in splines.enumerated() {
-            let path = try CurvePath(spline)
             let parent = RenderPlacement.child(UInt64(i), of: namespace)
+            func append(_ j: Int, _ position: SIMD3<Double>, _ tangent: SIMD3<Double>, _ normal: SIMD3<Double>, _ parameter: Double) {
+                var point: EvaluatedPointInstance
+                let turn: simd_quatd
+                if upright {
+                    // Local X runs along the curve on the ground. A vertical stretch keeps the frame's side direction.
+                    var along = SIMD3(tangent.x, 0, tangent.z)
+                    if simd_length(along) < 1e-6 { along = SIMD3(normal.x, 0, normal.z) }
+                    let angle = atan2(-along.z, along.x)
+                    turn = simd_quatd(angle: angle, axis: SIMD3(0, 1, 0))
+                    point = .init(position: position, normal: SIMD3(0, 1, 0), rotationY: angle, scale: 1)
+                } else {
+                    turn = simd_quatd(simd_double3x3(tangent, normal, simd_cross(tangent, normal)))
+                    point = .init(position: position, normal: normal, rotationY: 0, scale: 1)
+                }
+                point.curve = .init(turn: Quatd(x: turn.imag.x, y: turn.imag.y, z: turn.imag.z, w: turn.real),
+                                    tangent: tangent, parameter: parameter)
+                point.stableID = RenderPlacement.child(UInt64(j), of: parent)
+                result.append(point)
+            }
+            if mode == "evaluated" || mode == "blenderLength" {
+                let frames = try spline.frames()
+                let n = try Self.samples(frames, position: { $0.position }, cyclic: spline.closed,
+                                         spacing: mode == "evaluated" ? nil : length,
+                                         limit: min(budget, GeometryInstanceSet.limit)) { j, a, b, t, fraction in
+                    if t == 0 { append(j, a.position, a.tangent, a.normal, fraction); return }
+                    let left = simd_quatd(simd_double3x3(a.tangent, a.normal, a.binormal))
+                    let right = simd_quatd(simd_double3x3(b.tangent, b.normal, b.binormal))
+                    let turn = simd_slerp(left, right, t)
+                    append(j, a.position + (b.position - a.position) * t, turn.act([1, 0, 0]), turn.act([0, 1, 0]), fraction)
+                }
+                budget -= n
+                continue
+            }
+            let path = try CurvePath(spline)
             let ideal = count.map(Double.init) ?? max(path.closed ? 1 : 0, (path.length / length).rounded()) + (path.closed ? 0 : 1)
             guard ideal <= Double(min(budget, GeometryInstanceSet.limit)) else {
                 throw PolyCoreError.geometryFailure(status: .limitExceeded,
@@ -135,23 +223,7 @@ struct GeometryCurveSet: Sendable {
                 if j & 4095 == 0 { try Task.checkCancellation() }
                 let distance = Double(j) * step
                 let frame = path.frame(at: distance)
-                var point: EvaluatedPointInstance
-                let turn: simd_quatd
-                if upright {
-                    // Local X runs along the curve on the ground. A vertical stretch keeps the frame's side direction.
-                    var along = SIMD3(frame.tangent.x, 0, frame.tangent.z)
-                    if simd_length(along) < 1e-6 { along = SIMD3(frame.normal.x, 0, frame.normal.z) }
-                    let angle = atan2(-along.z, along.x)
-                    turn = simd_quatd(angle: angle, axis: SIMD3(0, 1, 0))
-                    point = .init(position: frame.position, normal: SIMD3(0, 1, 0), rotationY: angle, scale: 1)
-                } else {
-                    turn = simd_quatd(simd_double3x3(frame.tangent, frame.normal, frame.binormal))
-                    point = .init(position: frame.position, normal: frame.normal, rotationY: 0, scale: 1)
-                }
-                point.curve = .init(turn: Quatd(x: turn.imag.x, y: turn.imag.y, z: turn.imag.z, w: turn.real),
-                                    tangent: frame.tangent, parameter: min(1, distance / path.length))
-                point.stableID = RenderPlacement.child(UInt64(j), of: parent)
-                result.append(point)
+                append(j, frame.position, frame.tangent, frame.normal, min(1, distance / path.length))
             }
         }
         return result

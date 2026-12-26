@@ -117,6 +117,47 @@ final class GeometryCurveNodeTests: XCTestCase {
         XCTAssertEqual(posts.map(\.position.x), [0, 2.5, 5])
     }
 
+    func testDisplaySamplingKeepsHandlesAndAvoidsDuplicatingTheSeam() throws {
+        let arc = CurveSource(points: [CurvePoint([0,0,0], outgoing:[0,2,0], radius:2, tilt:0.3),
+                                       CurvePoint([3,0,0], incoming:[1,0,0], tilt:0.7)],
+                              basis:.bezier, resolution:4, bevelRadius:0.2)
+        let frames = try arc.frames()
+        let sampled = try GeometryCurveSet([arc]).resampled(count:nil,length:1,mode:"evaluated")
+        XCTAssertEqual(sampled.splines[0].points.map(\.position),frames.map(\.position))
+        XCTAssertEqual(sampled.splines[0].points.map(\.radius),frames.map(\.radius))
+        XCTAssertEqual(sampled.splines[0].points[2].tilt,0.5,accuracy:1e-8)
+        let circle = try GeometryCurveSet([CurveSource.circle()])
+        var budget = 96
+        let points = try circle.points(count:nil,length:1,mode:"evaluated",upright:false,namespace:4,budget:&budget)
+        XCTAssertEqual(points.count,96)
+        XCTAssertEqual(budget,0)
+        XCTAssertNotEqual(points.first?.position,points.last?.position)
+        XCTAssertEqual(Set(points.map(\.stableID)).count,96)
+        XCTAssertThrowsError(try circle.points(count:nil,length:1,mode:"evaluated",upright:false,namespace:4,budget:&budget))
+        XCTAssertThrowsError(try circle.resampled(count:nil,length:18,mode:"blenderLength"))
+        XCTAssertThrowsError(try circle.resampled(count:nil,length:0.0001,mode:"blenderLength"))
+    }
+
+    func testBlenderLengthCountsWholeIntervalsOnOpenAndClosedPaths() throws {
+        func points(_ mode: String, _ spacing: Double) throws -> [Double] {
+            let result = try run([("Line", .curveLine, line, nil),
+                                 ("Spots", .curveToPoints, ["mode": .string(mode), "length": .float(spacing)], nil),
+                                 ("Cube", .primitiveCube, [:], nil), ("Copies", .instanceOnPoints, [:], nil)],
+                                ["Line.Curve > Spots.Curve", "Spots.Points > Copies.Points",
+                                 "Cube.Geometry > Copies.Instance", "Copies.Geometry > Out.Geometry"])
+            return result.instanceSets.flatMap { $0.placements.map { Double($0.localMatrix.columns.3.z) } }
+        }
+        XCTAssertEqual(try points("length", 1.5).count,4)
+        XCTAssertEqual(try points("blenderLength", 1.5),[0,2,4])
+        XCTAssertEqual(try points("blenderLength", 5),[0])
+        XCTAssertEqual(try points("evaluated", 1.5),[0,4])
+        let loop = CurveSource(points:[CurvePoint([0,0,0]),CurvePoint([3,0,0]),
+                                       CurvePoint([3,2,0]),CurvePoint([0,2,0])],cyclic:true)
+        let path = try GeometryCurveSet([loop])
+        XCTAssertEqual(try path.resampled(count:nil,length:1).splines[0].points.count,10)
+        XCTAssertEqual(try path.resampled(count:nil,length:1,mode:"blenderLength").splines[0].points.count,11)
+    }
+
     func testThicknessFollowsAFieldAlongTheCurve() throws {
         let taper = GeometryNodeKind.setCurveRadius.fieldStarters[0].program
         let cone = try run([("Line", .curveLine, line, nil), ("Even", .resampleCurve, ["count": .int(5)], nil), ("Thick", .setCurveRadius, [:], taper),

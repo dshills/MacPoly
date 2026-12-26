@@ -17,3 +17,9 @@ The motion script above now tests 0.375, 1.375 and 1.5 passes forward and 1.625 
 ## 3. Linked Flat Faces
 
 In Edit mode use **Edit → Mesh Selection → Linked Flat Faces** and preview how many faces the angle limit reaches. A gradual bend can stay selected across several small folds. A sharp ridge stops the search. The [folded panels](PARITY_LINKED_FLAT.md) matched 12 of 12 selections in Blender versus 4 of 12 using Select Linked. At 5° on a 128 × 128 panel the old tool selected 16,384 faces in 0.392 ms. The new optimized query selected 6,144 in 0.481 ms and Blender selected those same faces in 0.503 ms. The older tool measures connectivity alone.
+
+## 4. Curve spacing and corners
+
+Use **Evaluated** on Curve to Points to place an instance on every evaluated vertex. Use **Blender Length** on either that node or Resample Curve for Blender’s interval count. Existing graphs keep their previous settings. The [curve benchmark](PARITY_GEOMETRY_SOCKETS.md#compare-curve-sampling) matched 20 of 20 cases, up from 4, over 4,224 placements. The checks cover counts and positions on polylines, excluding orientation, custom attributes and differences in spline tessellation.
+
+The median time for 1,024 direct placements dropped from 0.888 ms using Count to 0.381 ms using Evaluated. Blender took 0.224 ms. These optimized timings exclude drawing. The integrated Debug build also passed the position checks.

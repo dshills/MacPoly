@@ -140,3 +140,23 @@ Run `bash Scripts/Parity/point_transforms.sh <new-directory> <release-products>`
 | Blender 5.3.0 with both inputs on Instance on Points | 0.397 ms | 0.0001221 |
 
 Six interleaved blocks each measured eleven updates after one warm-up. MacPoly order alternated. The local run linked the optimized geometry evaluator before and after the change. The script repeats both workflows on the supplied build. Timings cover the MacPoly graph evaluator and Blender’s single-threaded dependency graph update. They exclude rendering and matrix verification.
+
+## Keep source corners or match Blender spacing
+
+Choose **Space By** on **Curve to Points** or **Resample Curve**. The new modes measure a polyline through the evaluated vertices at display resolution.
+
+- **Evaluated** keeps those vertices. Use this for fence posts at bends or to retain the exact corners of a polyline. On a Bézier or NURBS path the curve resolution affects the number of vertices. A closed loop uses its first vertex only once.
+- **Blender Length** fits one point plus the number of complete intervals along each spline, using local meters. A 5.8 m open line at 1 m gives six points spaced 1.16 m apart. A 10 m closed loop at 1 m gives eleven points. On open splines a single sample sits at the start.
+- The original **Count** and **Length** still use MacPoly’s existing spacing. For the closest fit to a requested interval choose Length.
+
+**Curve to Points** keeps MacPoly’s orientation convention and **Keep Upright** control. **Resample Curve** interpolates tilt and thickness onto a new polyline. To place copies on its vertices, follow it with **Curve to Points → Evaluated**. A resampled polyline needs at least two points, or three for a loop. If the length is too large, lower it or use Curve to Points directly. The existing limits apply, including 4,096 points per resampled spline. Extremely short or coincident segments at single precision can require a lower resolution.
+
+The serialized values of the `mode` parameter are `evaluated` and `blenderLength`. Saving either requires `curve-sampling.v1` and reader 1.17.0. Earlier graphs retain their existing reader requirements.
+
+### Compare curve sampling
+
+Run `BASELINE_PRODUCTS=<prior-release-products> bash Scripts/Parity/curve_spacing.sh <new-directory> <current-release-products>` on Apple silicon. Omitting BASELINE_PRODUCTS replays prior settings in the current build. The reference uses Blender 5.3.0 Geometry Nodes on five poly splines. Each is measured directly and through Resample Curve in both modes. For the old workflow the test uses nearest-fit Length or Count equal to the original number of vertices. After resampling it gives the original Curve to Points the intended count.
+
+Four of 20 earlier results matched. All 20 now match over 4,224 placements, within 0.000001 m on small splines and 0.0001 m on the 1,024-point zigzag extending beyond 1 km. This checks positions and counts. It excludes orientation, custom attributes, Blender's optional Keep Last Segment, and differences in spline tessellation between applications.
+
+Direct placement at 1,024 evaluated vertices took 0.381 ms versus 0.888 ms with Count and 0.224 ms in Blender. The Blender and MacPoly evaluations place shared cubes. Eleven updates follow one warm-up. Medians exclude graph construction, verification and drawing. The local Swift test used the existing Release libraries and optimized updated curve units, and the Blender test measured a single-threaded dependency update.

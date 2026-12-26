@@ -41,6 +41,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case relativeArrays = "relative-arrays.v1"
     case instanceAxes = "instance-axes.v1"
     case instanceSpace = "instance-space.v1"
+    case curveSampling = "curve-sampling.v1"
     case pointTransforms = "point-transforms.v1"
     case realizationFields = "realization-fields.v1"
     case geometryFields = "geometry-fields.v2"
@@ -137,7 +138,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .vertexGroups, .shapedFog, .firelight: return "1.17.0"
         case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision, .followingCollision, .screenSize, .farPictures, .pointLight: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
-        case .blenderVoronoi, .blenderWave, .relativeArrays, .pointTransforms, .instanceSpace, .instanceAxes, .realizationFields: return "1.17.0"
+        case .blenderVoronoi, .blenderWave, .relativeArrays, .curveSampling, .pointTransforms, .instanceSpace, .instanceAxes, .realizationFields: return "1.17.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
         case .edgeCreases, .childOf, .gameAssets, .geometrySockets: return "1.12.0"
@@ -275,6 +276,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .relativeArrays: return "Space array copies by the dimensions of the input mesh."
         case .instanceAxes: return "Scale and rotate shared copies around a pivot using fields."
         case .instanceSpace: return "Choose local or object space separately for each copy."
+        case .curveSampling: return "Keep evaluated vertices and Blender spacing on curves."
         case .pointTransforms: return "Rotate and stretch copies directly on their source points."
         case .realizationFields: return "Choose the copies and nesting levels to realize using fields."
         case .geometrySockets: return "Preserve Poisson disk spacing and nested realization depth."
@@ -532,7 +534,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.materials.values.contains(where: { $0.copyVariety != nil }) { features.append(.variedCopies) }
         if snapshot.materials.values.contains(where: { $0.colorLink != nil }) { features.append(.colorLinks) }
         var usesRealizationFields = false, usesInstanceAxes = false, usesInstanceSpace = false
-        var usesPointTransforms = false
+        var usesPointTransforms = false, usesCurveSampling = false
         var typedGraph = false, usesGeometrySockets = false, readsScene = false, usesGroups = false, storesValues = false
         // Groups of the library can need a newer version even when no object uses them.
         let library = snapshot.nodeGroups.isEmpty ? [] : [GeometryNodeGraph(formatVersion: 2, groups: snapshot.nodeGroups)]
@@ -550,6 +552,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
                 if graph.allNodes.contains(where: { node in
                     [.translateInstances, .rotateInstances, .scaleInstances].contains(node.kind) && node.fields?.outputs["local"] != nil
                 }) { usesInstanceSpace = true }
+                if graph.allNodes.contains(where: { node in
+                    guard node.kind == .resampleCurve || node.kind == .curveToPoints else { return false }
+                    let mode = node.parameters["mode"]
+                    return mode == .string("evaluated") || mode == .string("blenderLength")
+                }) { usesCurveSampling = true }
                 if graph.allNodes.contains(where: { node in
                     node.kind == .instanceOnPoints && (node.fields?.outputs["rotation"] != nil || node.fields?.outputs["axes"] != nil)
                 }) { usesPointTransforms = true }
@@ -573,6 +580,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }) { features.append(.relativeArrays) }
         if usesInstanceAxes { features.append(.instanceAxes) }
         if usesInstanceSpace { features.append(.instanceSpace) }
+        if usesCurveSampling { features.append(.curveSampling) }
         if usesPointTransforms { features.append(.pointTransforms) }
         if usesRealizationFields { features.append(.realizationFields) }
         if readsScene { features.append(.geometryScene) }

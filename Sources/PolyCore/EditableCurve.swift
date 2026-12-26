@@ -228,8 +228,7 @@ public struct CurveSource: Codable, Sendable, Hashable {
         throw PolyCoreError.invalidOperation("A curve segment collapsed or reversed. Check handles and resolution.")
     }
 
-    /// Nil when two neighbouring samples coincide or point in opposite directions.
-    private func frames(_ samplesPerSegment: Int?, evenCorners: Bool) throws -> [Frame]? {
+    private func displayParameters(_ samplesPerSegment: Int?) -> [Double] {
         let intervals = segmentCount * max(1, samplesPerSegment ?? (basis == .poly ? 1 : resolution))
         var parameters = [trimStart]
         for i in 1..<intervals {
@@ -237,6 +236,23 @@ public struct CurveSource: Codable, Sendable, Hashable {
             if t > trimStart && t < trimEnd { parameters.append(t) }
         }
         parameters.append(trimEnd)
+        return parameters
+    }
+
+    /// Vertices at display resolution with taper baked into their absolute radii.
+    /// Like frames(), this list includes the closing point of a cyclic spline.
+    public func evaluatedVertices() throws -> [CurvePoint] {
+        try validate()
+        return displayParameters(nil).map { t in
+            let sample = value(at: t)
+            let radius = bevelRadius * sample.radius * (taperStart * (1 - t) + taperEnd * t)
+            return CurvePoint(sample.position, radius: radius, tilt: sample.tilt)
+        }
+    }
+
+    /// Nil when two neighbouring samples coincide or point in opposite directions.
+    private func frames(_ samplesPerSegment: Int?, evenCorners: Bool) throws -> [Frame]? {
+        let parameters = displayParameters(samplesPerSegment)
         var raw: [Frame] = []
         var twists: [Double] = []
         for t in parameters {

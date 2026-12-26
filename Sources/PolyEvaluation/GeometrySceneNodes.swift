@@ -122,13 +122,13 @@ struct GeometrySceneNodes {
             let matrix = try scene.placement(source.world, relative: relative, single: true)
             return Output(curve: try GeometryCurveSet([source.source.transformed(by: matrix)]))
         case .resampleCurve:
-            return Output(curve: try curve().resampled(count: text("mode") == "count" ? whole("count") : nil, length: number("length")))
+            return Output(curve: try curve().resampled(count: text("mode") == "count" ? whole("count") : nil, length: number("length"), mode: text("mode")))
         case .trimCurve:
             return Output(curve: try curve().trimmed(start: number("start"), end: number("end"), meters: text("mode") == "length"))
         case .setCurveRadius:
             return Output(curve: try curve().settingRadius(number("radius"), fields: node.fields, node: node) { try fields($0, rows: $1) })
         case .curveToPoints:
-            return Output(points: try curve().points(count: text("mode") == "count" ? whole("count") : nil, length: number("length"),
+            return Output(points: try curve().points(count: text("mode") == "count" ? whole("count") : nil, length: number("length"), mode: text("mode"),
                                                      upright: flag("upright"), namespace: namespace, budget: &pointBudget))
         case .curveToMesh:
             let options = GeometryCurveSet.Sweep(sides: whole("sides"), capEnds: flag("capEnds"), scaleProfile: flag("scaleProfile"),

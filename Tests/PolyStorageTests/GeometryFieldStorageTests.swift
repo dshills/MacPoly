@@ -107,6 +107,26 @@ extension GeometryFieldStorageTests {
 }
 
 extension GeometryFieldStorageTests {
+    func testCurveSamplingReaderAndRoundTrip() throws {
+        let scene = DocumentSnapshot.makeDefault()
+        let object = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        for kind in [GeometryNodeKind.resampleCurve, .curveToPoints] {
+            for mode in ["length", "blenderLength", "evaluated"] {
+                let history = TransactionHistory(initialSnapshot: scene)
+                var graph = GeometryStarter.vine.graph(path: .line)
+                let index = try XCTUnwrap(graph.nodes.firstIndex { $0.kind == kind })
+                graph.nodes[index].parameters["mode"] = .string(mode)
+                XCTAssertTrue(history.commit(command: .setGeometryGraph(objectID: object.id, graph: graph)).isCommitted)
+                let saved = try PackageWriter().write(snapshot: history.currentSnapshot, to: url)
+                XCTAssertEqual(saved.manifest.requiredFeatures.contains("curve-sampling.v1"),mode != "length")
+                let read = try PackageReader().read(at: url)
+                XCTAssertEqual(read.snapshot.objects[object.id]?.kind.meshData?.geometryGraph,graph)
+            }
+        }
+    }
+
     func testPointTransformMarkerAndRoundTrip() throws {
         let scene = DocumentSnapshot.makeDefault()
         let object = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
