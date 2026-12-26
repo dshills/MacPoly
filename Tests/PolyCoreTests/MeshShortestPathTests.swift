@@ -335,3 +335,82 @@ final class CheckerDeselectTests: XCTestCase {
         XCTAssertEqual(selection, previous)
     }
 }
+
+final class LinkedFlatFaceTests: XCTestCase {
+    private func fan() throws -> MeshHandle {
+        var row = [SIMD3<Double>.zero]
+        for degree in [0.0, 6, 12, 18, 65, 65] {
+            let angle = degree * .pi / 180
+            row.append(row.last! + SIMD3(cos(angle), 0, sin(angle)))
+        }
+        var indices = [UInt32]()
+        for i in UInt32(0)..<6 { indices += [i, i+1, i+8, i+7] }
+        return try MeshHandle.buildFromRaw(positions: row + row.map { $0 + [0,1,0] },
+            faceCornerCounts: Array(repeating: 4, count: 6), faceVertexIndices: indices).get().mesh
+    }
+
+    func testLocalBendAndMultipleSeeds() throws {
+        let mesh = try fan(), f = mesh.faces.map(\.id)
+        XCTAssertEqual(try mesh.linkedFlatFaces(from: [f[0]], angleDegrees: 10), Set(f[0..<4]))
+        XCTAssertEqual(try mesh.linkedFlatFaces(from: [f[4]], angleDegrees: 5), Set(f[4..<6]))
+        XCTAssertEqual(try mesh.linkedFlatFaces(from: [f[3], f[4]], angleDegrees: 10), Set(f))
+        XCTAssertEqual(try mesh.linkedFlatFaces(from: [f[4]], angleDegrees: 0), [f[4]])
+    }
+
+    func testRightAnglesAndBoundary() throws {
+        let cube = MeshHandle.cube(), f = cube.faces.map(\.id)
+        XCTAssertEqual(try cube.linkedFlatFaces(from: [f[0]], angleDegrees: 89), [f[0]])
+        XCTAssertEqual(try cube.linkedFlatFaces(from: [f[0]], angleDegrees: 90), Set(f))
+        let mesh = try MeshHandle.buildFromRaw(positions: [[0,0,0],[1,0,0],[0,1,0],[-1,0,0],[0,-1,0],[0,0,0]],
+            faceCornerCounts: [3,3], faceVertexIndices: [0,1,2,5,3,4]).get().mesh
+        let first = mesh.faces[0].id
+        XCTAssertEqual(try mesh.linkedFlatFaces(from: [first], angleDegrees: 180), [first])
+    }
+
+    func testHiddenFaceStopsFlood() throws {
+        let mesh = try fan(), f = mesh.faces.map(\.id)
+        var flags = mesh.faceSetValues
+        flags[2] |= UInt32(PG_FACE_SCULPT_HIDDEN.rawValue)
+        let hidden = try mesh.settingFaceSetValues(flags)
+        XCTAssertEqual(try hidden.linkedFlatFaces(from: [f[0]], angleDegrees: 180), [f[0], f[1]])
+        XCTAssertThrowsError(try hidden.linkedFlatFaces(from: [f[2]]))
+    }
+
+    func testAngleInputAndMemoryLimit() throws {
+        let mesh = try fan(), seed: Set<UInt64> = [mesh.faces[0].id]
+        for angle in [Double.nan, .infinity, -1, 181] {
+            XCTAssertThrowsError(try mesh.linkedFlatFaces(from: seed, angleDegrees: angle))
+        }
+        XCTAssertThrowsError(try mesh.linkedFlatFaces(from: []))
+        XCTAssertThrowsError(try mesh.linkedFlatFaces(from: [UInt64.max]))
+        let small = ResourceBroker(limits: .init(cpuScratchBytes: 1))
+        XCTAssertThrowsError(try mesh.linkedFlatFaces(from: seed, broker: small))
+        XCTAssertEqual(small.snapshot.activeLeases, 0)
+    }
+
+    func testAtomicSelectionAndRetainedActiveFace() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let a = try fan(), b = MeshHandle.cube()
+        let objects = [a,b].map {
+            SceneObject(name: "Sample", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: $0.meshID)))
+        }
+        scene.meshes = [a.meshID: a, b.meshID: b]
+        scene.objects = Dictionary(uniqueKeysWithValues: objects.map { ($0.id,$0) })
+        scene.objectOrder = objects.map(\.id)
+        let first = a.faces[2].id, other = objects[1].id
+        var state = SelectionState(mode: .edit, domain: .face, selectedObjectIDs: scene.objectOrder,
+                                   activeObjectID: objects[0].id, selectedFaceIDs: [first], activeElementID: first)
+        var group = MeshComponentSelection()
+        group.faces = [.max]
+        state.setComponents(group, for: other)
+        let original = state
+        XCTAssertThrowsError(try state.selectLinkedFlatFaces(in: scene, angleDegrees: 10))
+        XCTAssertEqual(state, original)
+        group.faces = [b.faces[2].id]
+        state.setComponents(group, for: other)
+        try state.selectLinkedFlatFaces(in: scene, angleDegrees: 10)
+        XCTAssertEqual(state.selectedFaceIDs.count, 4)
+        XCTAssertEqual(state.activeElementID, first)
+        XCTAssertEqual(state.components(for: other).faces, group.faces)
+    }
+}

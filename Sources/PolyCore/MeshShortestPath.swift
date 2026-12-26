@@ -478,3 +478,118 @@ public extension SelectionState {
         self = next
     }
 }
+
+public extension MeshHandle {
+    /// Grow across visible, manifold edges, testing the bend at each crossing.
+    /// Seams and sharp marks do not change the geometric face normals.
+    func linkedFlatFaces(from seeds: Set<UInt64>, angleDegrees: Double = 5,
+                         broker: ResourceBroker = .shared) throws -> Set<UInt64> {
+        guard !seeds.isEmpty, (0...180).contains(angleDegrees) else {
+            throw PolyCoreError.invalidOperation("Select faces and enter an angle from 0 to 180 degrees.")
+        }
+        guard faceCount <= Int(Int32.max) else { throw PolyCoreError.invalidOperation("Reduce the face count.") }
+        let dense = nextElementID <= UInt64(cornerCount * 4) ? Int(nextElementID) : 0
+        let scratch = (dense == 0 ? edgeCount * 96 : dense * 8) + faceCount * 112
+        let lease = try broker.acquire(.init(cpuScratchBytes: scratch))
+        defer { lease.release() }
+        let polygons = faces, loops = corners, points = vertices
+        // Sparse IDs can be large following repeated edits. Bound the table by
+        // current topology and use a dictionary on those cages.
+        typealias Pair = SIMD2<Int32>
+        let empty = Pair(repeating: -1)
+        var table = Array(repeating: empty, count: dense)
+        var sparse = [UInt64:Pair]()
+        var queued = Array(repeating: false, count: polygons.count)
+        var queue = [Int]()
+        let hidden = UInt32(PG_FACE_SCULPT_HIDDEN.rawValue)
+        for (i,f) in polygons.enumerated() {
+            if queue.count < seeds.count, f.flags & hidden == 0, seeds.contains(f.id) {
+                queue.append(i)
+                queued[i] = true
+            }
+            for j in Int(f.cornerStart)..<Int(f.cornerStart + f.cornerCount) {
+                let edge = loops[j].edgeID
+                var pair = edge < UInt64(dense) ? table[Int(edge)] : sparse[edge] ?? empty
+                if pair.x == -1 { pair.x = Int32(i) }
+                else if pair.y == -1 { pair.y = Int32(i) }
+                else { pair.y = -2 } // Non-manifold
+                if edge < UInt64(dense) { table[Int(edge)] = pair }
+                else { sparse[edge] = pair }
+            }
+        }
+        guard queue.count == seeds.count else {
+            throw PolyCoreError.invalidOperation("Select visible faces of the current mesh.")
+        }
+        if angleDegrees == 0 { return seeds }
+        let first = points.first?.id ?? 0
+        let packed = points.enumerated().allSatisfy { $1.id &- first == UInt64($0) }
+        func vertex(_ corner: Int) -> SIMD3<Double> {
+            let id = loops[corner].vertexID
+            let index = packed ? Int(id - first) : Int(pg_mesh_vertex_index(rawRef, id))
+            let v = points[index].position
+            return [v.x, v.y, v.z]
+        }
+        var normals = Array(repeating: SIMD3<Float>.zero, count: polygons.count)
+        func normal(_ index: Int) -> SIMD3<Float> {
+            if normals[index] != .zero { return normals[index] }
+            let f = polygons[index]
+            let start = Int(f.cornerStart)
+            let origin = vertex(start)
+            var previous = vertex(start + 1) - origin, area = SIMD3<Double>.zero
+            for j in (start + 2)..<(start + Int(f.cornerCount)) {
+                let current = vertex(j) - origin
+                area += simd_cross(previous, current)
+                previous = current
+            }
+            let length = simd_length(area)
+            guard length > 0, length.isFinite else { return .zero }
+            normals[index] = SIMD3<Float>(area / length)
+            return normals[index]
+        }
+        // Blender compares with the cosine of the user angle stored in radians as a float.
+        let limit = cos(Float(angleDegrees * .pi / 180))
+        var cursor = 0
+        while cursor < queue.count {
+            let i = queue[cursor], f = polygons[i], a = normal(i)
+            cursor += 1
+            if a == .zero { continue }
+            for j in Int(f.cornerStart)..<Int(f.cornerStart + f.cornerCount) {
+                let edge = loops[j].edgeID
+                let pair = edge < UInt64(dense) ? table[Int(edge)] : sparse[edge] ?? empty
+                guard pair.y >= 0 else { continue }
+                let other = Int(pair.x == Int32(i) ? pair.y : pair.x)
+                guard !queued[other], polygons[other].flags & hidden == 0 else { continue }
+                let b = normal(other)
+                if b != .zero && simd_dot(a, b) > limit {
+                    queued[other] = true
+                    queue.append(other)
+                }
+            }
+        }
+        var result = Set<UInt64>(minimumCapacity: queue.count)
+        for index in queue { result.insert(polygons[index].id) }
+        return result
+    }
+}
+
+public extension SelectionState {
+    mutating func selectLinkedFlatFaces(in scene: DocumentSnapshot, angleDegrees: Double = 5) throws {
+        guard mode == .edit, domain == .face, componentCount(in: .face) > 0 else {
+            throw PolyCoreError.invalidOperation("Select faces in Edit mode.")
+        }
+        var next = self
+        for object in selectedObjectIDs {
+            var group = components(for: object)
+            guard !group.faces.isEmpty else { continue }
+            guard let id = scene.objects[object]?.kind.meshData?.meshID, let mesh = scene.meshes[id],
+                  scene.geometrySources[id] == nil, !scene.effectiveLocked(objectID: object),
+                  scene.effectiveViewportVisible(objectID: object) else {
+                throw PolyCoreError.invalidOperation("Select visible, unlocked mesh objects.")
+            }
+            group.faces = try mesh.linkedFlatFaces(from: group.faces, angleDegrees: angleDegrees)
+            group.active = group.active.flatMap { group.faces.contains($0) ? $0 : nil } ?? group.faces.min()
+            next.setComponents(group, for: object)
+        }
+        self = next
+    }
+}

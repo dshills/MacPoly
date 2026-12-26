@@ -267,3 +267,71 @@ struct CheckerDeselectSheet: View {
         }
     }
 }
+
+struct LinkedFlatSheet: View {
+    let editor: DocumentEditorState
+    let request: VertexPathRequest
+    @State private var angle = 5.0
+    @State private var preview: SelectionState?
+    @State private var measured: Double?
+    @State private var issue: String?
+    @Environment(\.dismiss) private var dismiss
+
+    private var stale: Bool {
+        !editor.history.accepts(request.stamp) || editor.selection != request.selection || editor.hasActivePreview
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Linked Flat Faces").font(.title2.bold())
+            Text("Grow across adjoining faces. Each bend is measured from the previous face. Hidden faces stop the selection.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text("Angle limit")
+                Slider(value: $angle, in: 0...180, step: 0.1).accessibilityLabel("Angle limit in degrees")
+                Text("\(angle, specifier: "%.1f")°").monospacedDigit().frame(width: 58, alignment: .trailing)
+                Stepper("Angle limit", value: $angle, in: 0...180, step: 0.1).labelsHidden()
+            }
+            HStack {
+                ForEach([1, 5, 15, 30, 60, 90], id: \.self) { preset in
+                    Button("\(preset)°") { angle = Double(preset) }
+                }
+            }
+            if stale { Text("Selection changed. Reopen Linked Flat Faces.").foregroundStyle(.red) }
+            else if let issue { Text(issue).foregroundStyle(.red) }
+            else if let preview, measured == angle {
+                Text("\(request.selection.componentCount(in: .face)) faces → \(preview.componentCount(in: .face)) selected")
+                    .monospacedDigit()
+            } else { ProgressView().controlSize(.small) }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Select") {
+                    guard !stale, measured == angle, let preview else { return }
+                    editor.updateSelection { $0 = preview }
+                    dismiss()
+                }.keyboardShortcut(.defaultAction).disabled(stale || measured != angle || preview == nil)
+            }
+        }
+        .padding(20).frame(width: 430)
+        .task(id: angle) {
+            preview = nil
+            issue = nil
+            guard !stale else { return }
+            let input = request.selection, scene = editor.committedSnapshot, limit = angle
+            do {
+                try await Task.sleep(for: .milliseconds(120))
+                let output = try await Task.detached(priority: .userInitiated) {
+                    var result = input
+                    try result.selectLinkedFlatFaces(in: scene, angleDegrees: limit)
+                    return result
+                }.value
+                guard !Task.isCancelled, !stale else { return }
+                preview = output
+                measured = limit
+            } catch {
+                if !Task.isCancelled { issue = error.localizedDescription }
+            }
+        }
+    }
+}

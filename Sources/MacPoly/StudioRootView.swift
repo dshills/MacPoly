@@ -75,6 +75,9 @@ public struct StudioRootView: View {
         .sheet(item: $editorState.vertexPathRequest) { request in
             VertexPathSheet(editor: editorState, request: request)
         }
+        .sheet(item: $editorState.linkedFlatRequest) { request in
+            LinkedFlatSheet(editor: editorState, request: request)
+        }
         .sheet(item: $editorState.checkerRequest) { request in
             CheckerDeselectSheet(editor: editorState, request: request)
         }

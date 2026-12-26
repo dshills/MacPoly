@@ -13,3 +13,7 @@ Run `python3 Scripts/Parity/blend_motion.py --products <built-products> --output
 On an untrimmed Replace strip, set Repeat to a fractional value and use Hold. The last traversal stops at the strip end, preserving weighted handles and the normalized trajectory of linear quaternion channels. The imported keys stay editable. Reverse motion with stepped jumps and discontinuous loop boundaries still require baking.
 
 The motion script above now tests 0.375, 1.375 and 1.5 passes forward and 1.625 in reverse. The previous reader blocked all four. Across 3,088 world transforms the highest position error was below 3.51 µm on import and 3.63 µm on return to Blender. The full script checked 38 comparisons and six expected refusals.
+
+## 3. Linked Flat Faces
+
+In Edit mode use **Edit → Mesh Selection → Linked Flat Faces** and preview how many faces the angle limit reaches. A gradual bend can stay selected across several small folds. A sharp ridge stops the search. The [folded panels](PARITY_LINKED_FLAT.md) matched 12 of 12 selections in Blender versus 4 of 12 using Select Linked. At 5° on a 128 × 128 panel the old tool selected 16,384 faces in 0.392 ms. The new optimized query selected 6,144 in 0.481 ms and Blender selected those same faces in 0.503 ms. The older tool measures connectivity alone.
