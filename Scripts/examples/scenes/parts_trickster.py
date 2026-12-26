@@ -117,7 +117,7 @@ def fabric(m, style):
     return m
 
 
-def train():
+def train(pose="stand"):
     """Open-front tailcoat with alternating velvet panels and two rows of gold piping."""
     m = F.Paint()
     def at(t, u):
@@ -126,7 +126,18 @@ def train():
         low = .22 + .27 * (1 - edge) + .12 * sin(3 * a + .3)
         wave = .038 * sin(11 * a - 3 * t) + .012 * sin(19 * a + t)
         r = .135 + .235 * F.smoothstep(0, .68, t) + t * wave
-        return r * sin(a) - .105 * t, F.lerp(1.119, low, t), r * cos(a) - .15 * t
+        x, y, z = r * sin(a) - .105 * t, F.lerp(1.119, low, t), r * cos(a) - .15 * t
+        if pose == "leap":
+            # Lift the train in the slipstream. Keep its weight at the tips.
+            billow = t ** 1.38
+            y += billow * (.31 + .08 * sin(5 * a + 2 * t))
+            z -= billow * (.245 + .07 * cos(4 * a))
+            x -= .145 * billow
+        if pose == "seated":
+            # Let the near side fall clear of the seat.
+            x -= .340 * F.smoothstep(.0, .40, t)
+            z += .16 * F.smoothstep(.0, .50, t)
+        return x, y, z
     rows = [[at(i / 45, j / 150) for j in range(151)] for i in range(46)]
     F.cloth_grid(m, rows, closed=False, lining=PLUM, thick=.004,
                  color=lambda t, u, p: F.mix(WINE, BERRY, F.smoothstep(-.4, .2, cos(16 * tau * u - 3 * t))))
@@ -139,12 +150,21 @@ def train():
     return m
 
 
-def skirts():
+def skirts(pose="stand"):
     m = F.Paint()
     for i, (depth, radius, hue) in enumerate(((.269, .232, LACE), (.230, .258, ROSE), (.179, .266, BERRY))):
         def at(t, a):
             r = F.lerp(.124, radius, t ** .74) + .022 * t * sin(15 * a + i)
-            return r * sin(a), 1.105 - t * (depth + .014 * cos(9 * a)), r * cos(a) * .96
+            # Tuck fine scallops into the larger pleats and carry the hem up over bent legs.
+            pleat = 15 * a + i + .76*sin(4 * a + t)
+            r += .008 * t * F.pleat(2 * pleat)
+            y = 1.105 - t * (depth + .016 * cos(9 * a) + .008 * sin(pleat))
+            if pose != "stand":
+                front = F.smoothstep(-.08, .91, cos(a - (.33 if pose == "leap" else 0)))
+                knee = F.smoothstep(.54, .93, cos(a - .60))
+                y += t * t * (.084 * front + .026) + .145 * t * knee
+                r += t * (.05 * front + .02)
+            return r * sin(a), y, r * cos(a) * .96
         rows = [[at(j / 16, tau * k / 196) for k in range(196)] for j in range(17)]
         F.cloth_grid(m, rows, lining=PLUM, thick=.003, color=lambda t, u, p: F.mix(INK, hue, .68 + .32 * cos(tau * u * 15 + i)))
         m.now = GOLD if i == 2 else LACE
@@ -152,9 +172,13 @@ def skirts():
     return m
 
 
-def tail():
+def tail(pose="stand"):
     path = F.curve([(0, 1.03, -.15), (.11, .83, -.35), (.33, .74, -.34), (.49, .84, -.24),
                     (.46, 1.055, -.16), (.326, 1.102, -.15), (.282, 1.031, -.12)], 126)
+    if pose != "stand":
+        path = F.curve([(0, 1.03, -.15), (.08, 1.17, -.39), (.083, 1.215, -.61),
+                        (.022, 1.376, -.745), (-.022, 1.59, -.643), (-.005, 1.60, -.472),
+                        (.06, 1.52, -.429)], 126)
     radius = [.043 + .056 * F.smoothstep(0, .45, i / 126) - .094 * F.smoothstep(.81, 1, i / 126) for i in range(127)]
     m = F.Paint()
     m.join(F.tube(path, radius, 44), slot=F.HAIR)
@@ -167,8 +191,8 @@ def tail():
 def leggings(side, upper):
     """Diamond-patterned silk, with a pair of brass-fastened leather straps."""
     m = F.Paint()
-    profile = ([(.454, .064), (.524, .064), (.58, .067), (.72, .082), (.815, .090), (.886, .093), (.937, .093)]
-               if upper else [(.238, .053), (.314, .064), (.387, .072), (.45, .066), (.502, .060), (.566, .063), (.60, .067)])
+    profile = ([(.459, .001), (.468, .037), (.487, .054), (.524, .064), (.58, .067), (.72, .082), (.815, .090), (.886, .093), (.937, .093)]
+               if upper else [(.238, .053), (.314, .064), (.387, .072), (.45, .066), (.502, .064), (.55, .060), (.577, .044), (.594, .001)])
     pos = lambda a, y, r: (side * .075 + r * sin(a), y, .003 + r * 1.04 * cos(a))
     rows = [[pos(tau * j / 84, y, r) for j in range(84)] for y, r in F.curve(profile, 66)]
     def diamond(t, u, p):
@@ -208,15 +232,15 @@ def chains():
     return m
 
 
-def figure(s):
+def figure(s, pose="stand"):
     materials(s)
     body(s)
     dress(s, "Face", face(), "Head", "Head")
     dress(s, "Bob", bob(), "Head", "Hair")
     dress(s, "Ears", ears(), "Head", "Hair")
-    dress(s, "Velvet tail", tail(), "Hips")
-    dress(s, "Coattails", train(), "Hips")
-    dress(s, "Petticoats", skirts(), "Hips")
+    dress(s, "Velvet tail", tail(pose), "Hips")
+    dress(s, "Coattails", train(pose), "Hips")
+    dress(s, "Petticoats", skirts(pose), "Hips")
     dress(s, "Lantern", chains(), "Hips")
     top = fabric(F.blouse(), "Blouse")
     top.now = INK
@@ -231,7 +255,11 @@ def figure(s):
     dress(s, "Silk blouse", top, "Chest", "Blouse")
     dress(s, "Bodice", fabric(F.corset(), "Corset"), "Spine", "Corset")
     for side, q in ((-1, "R"), (1, "L")):
-        dress(s, f"Bell sleeve {q}", fabric(F.sleeve(side), "Sleeve"), f"Upper Arm.{q}", "Sleeve")
+        # Gather the frill above the elbow so the forearm can point independently.
+        bell = fabric(F.sleeve(side), "Sleeve")
+        bell.points = [(x - side * .137 * F.smoothstep(.19, .51, abs(x)), y, z)
+                       for x, y, z in bell.points]
+        dress(s, f"Bell sleeve {q}", bell, f"Upper Arm.{q}", "Sleeve")
         dress(s, f"Cuff {q}", fabric(F.bracer(side), "Cuff"), f"Forearm.{q}", "Bracer")
         dress(s, f"Garter {q}", leggings(side, True), f"Thigh.{q}")
         dress(s, f"Stocking {q}", leggings(side, False), f"Shin.{q}")
@@ -245,8 +273,49 @@ def figure(s):
         s.tool("material_anime", materials=[f"{NAME} {part}"], action="set", preset="leather", shineStrength=.35)
 
 
-def cards(s):
+CLIPS = {"stand": CLIP, "leap": "The Vanishing Trick", "seated": "Queen of Hearts"}
+CARD_OFFSET = {"stand": (0, 0, 0), "leap": (.175, .18, .02), "seated": (.035, -.16, .13)}
+
+
+def action(s, pose):
+    """The apex of a jump and a resting pose, with independent arm and foot targets."""
+    if pose == "leap":
+        hips, torso, head = ((-.006, .148, 0), (-4, 42, -20)), (-11, -8, 5), (-12, -40, 23)
+        feet = [("L", (.036, .782, .121), 58, 37), ("R", (-.227, .214, -.16), 50, -20)]
+        wrists = [("R", -1, (-.377, 1.370, .288), (-.74, -.33, .55), (.42, .23, .8)),
+                  ("L", 1, (.414, 1.695, .192), (.13, .91, .09), (-1, .12, .06))]
+        poles = ((-.80, 1.16, -.06), (.88, .79, -.24))
+    else:
+        hips, torso, head = ((-.058, -.063, .0), (2, 54, -7)), (12, -15, -11), (-23, -39, 18)
+        feet = [("L", (.047, .552, .118), 50, 49), ("R", (.325, .028, .467), 13, 25)]
+        wrists = [("R", -1, (-.026, 1.333, .249), (.50, .85, -.18), (.25, .07, -.9)),
+                  ("L", 1, (.288, 1.343, .291), (.02, .91, .22), (-1, .10, .17))]
+        poles = ((-.33, .67, .68), (.51, .87, -.01))
+    moves = [{"bone": "Hips", "offset": list(hips[0])}, *F.turns("Hips", *hips[1]),
+             *F.turns("Chest", *torso), *F.turns("Head", *head)]
+    for q, offset, pitch, yaw in feet:
+        axis, angle, _ = F.turn_of((0, 0, 1), (0, 1, 0),
+                                   F.rotate((0, 0, 1), (pitch, yaw, 0)), F.rotate((0, 1, 0), (pitch, yaw, 0)))
+        moves += [{"bone": "Foot." + q, "offset": list(offset)},
+                  {"bone": "Foot." + q, "flat": True, "axis": list(axis), "degrees": angle}]
+    for q, side, goal, aim, palm in wrists:
+        axis, angle, _ = F.turn_of((side, 0, 0), (0, -1, 0), F.unit(aim), F.unit(palm))
+        moves += [{"bone": "Hand." + q, "offset": list(F.sub(goal, (-side * F.WRIST[0], F.WRIST[1], 0)))},
+                  {"bone": "Hand." + q, "flat": True, "axis": list(axis), "degrees": angle}]
+    # The far knee must turn out of the camera plane as the foot tucks back.
+    s.tool("rig_add_ik", skeleton=f"{NAME} Rig", endEffectorJoint="Foot.L",
+           targetPosition=[.0773865, .08575, 0], polePosition=[1.8, 1.30 if pose == "seated" else 1.45, .72])
+    F.elbows(s, NAME, *poles)
+    clip = CLIPS[pose]
+    s.tool("rig_animate", skeleton=f"{NAME} Rig", clip=clip, keys=[{"frame": 0, "moves": moves}])
+    s.tool("character_hands", character=NAME, side="right", pose="open" if pose == "leap" else "relaxed",
+           spread=.7 if pose == "leap" else -.15, curl=.09 if pose == "leap" else .30, clip=clip, wrist=False)
+    s.tool("character_hands", character=NAME, side="left", pose="point", spread=.14, clip=clip, wrist=False)
+
+
+def cards(s, pose="stand"):
     """A pair of independently editable, floating cards and a curl of light."""
+    shift = CARD_OFFSET[pose]
     s.material("Midnight ink", INK, .5)
     s.material("Starfire", LILAC, .3, emissive=[3.4, .59, 3.85])
     s.material("Heartlight", ROSE, .35, emissive=[1.8, .28, 1.31])
@@ -261,7 +330,7 @@ def cards(s):
         grin = [(t * .033, -.031 + .019 * t * t, .005) for t in (i / 12 - 1 for i in range(25))]
         m.join(F.tube(grin, [.0007 + .004 * sin(pi * i / 24) for i in range(25)], 8), slot=1)
         s.mesh("The Joker" if side == 1 else "The Knave", m, ["Midnight ink", "Starfire", "Heartlight"],
-               (.289 + side * .051, 1.697 + side * .009, .202 + side * .011), (0, -10, -22 * side))
+               F.add(shift, (.289 + side * .051, 1.697 + side * .009, .202 + side * .011)), (0, -10, -22 * side))
     m = F.Mesh()
     rng = Random(92)
     for i in range(3):
@@ -270,8 +339,8 @@ def cards(s):
         m.join(F.tube(line, [.0003 + .0007 * sin(i * pi / 52) for i in range(53)], 7))
     for _ in range(52):
         m.join(F.sphere(rng.uniform(.0005, .0027), 8, 6), (rng.uniform(.14, .449), rng.uniform(1.65, 1.855), rng.uniform(.156, .235)))
-    s.mesh("Sleight of hand", m, "Starfire")
-    s.tool("object_add_light", name="Card light", kind="point", position=[.253, 1.635, .268],
+    s.mesh("Sleight of hand", m, "Starfire", shift)
+    s.tool("object_add_light", name="Card light", kind="point", position=list(F.add(shift, (.253, 1.635, .268))),
            intensity=.08, color=[.86, .16, 1], castsShadows=False)
 
 
@@ -302,17 +371,53 @@ def stand(s):
         s.tool("character_hands", character=NAME, side=side, pose=pose, clip=CLIP, wrist=False)
 
 
-def build(s, quick=False):
+def seat(s):
+    """Rose marble parapet, with gilt inset hearts in the facing stones."""
+    m = F.Paint()
+    stone = list(F.SURFACES).index("Anime Stone")
+    for i in range(7):
+        left = -.945
+        widths = (.1585, .317, .317, .1585) if i % 2 else (.317,) * 3
+        for j, width in enumerate(widths):
+            m.now = F.mix(F.rgb("#926174"), F.rgb("#f4c4ac"), .43 + .22 * sin(i * 3.7 + j))
+            m.join(F.box(width - .003, .109, .52, .006), (left + width / 2, i * .112, -.21), slot=stone)
+            left += width
+    for y, w, h, d, color in ((.78, 1.04, .036, .56, "#ba7888"), (.816, 1.08, .046, .61, "#edbaae"),
+                             (.862, 1.066, .016, .60, "#d89989")):
+        m.now = F.rgb(color)
+        m.join(F.box(w, h, d, .009), (-.445, y, -.21), slot=stone)
+    for x in (-.785, -.471, -.157):
+        line = [(x + .051 * u, .726 + .046 * v, .051) for u, v in F.heart_line]
+        m.now = PLUM
+        m.join(F.tube(line, .006, 8, closed=True), slot=F.CLOTH)
+        m.now = GOLD
+        m.join(F.tube([(a, b, c + .004) for a, b, c in line], .0029, 8, closed=True), slot=F.GOLD)
+    F.piece(s, "Queen’s Seat", m)
+
+
+def build(s, quick=False, pose="stand"):
+    if pose not in CLIPS:
+        raise ValueError("Choose stand, leap or seated for Sable.")
     s.tool("scene_new", template="empty")
-    figure(s)
-    stand(s)
-    cards(s)
+    figure(s, pose)
+    if pose == "stand":
+        stand(s)
+    else:
+        action(s, pose)
+    if pose == "seated":
+        seat(s)
+    cards(s, pose)
     garden.materials(s)
-    dusk.stage(s, quick)
-    dusk.light(s)
-    s.camera = s.tool("object_add_camera", name="Cardsharp", position=[-.36, .80, 4.4],
-                      target=[0, .92, 0], focalLengthMM=102, setActive=True)
-    s.tool("object_add_camera", name="Smile", position=[-.13, 1.62, 1.30],
-           target=[.112, 1.60, 0], focalLengthMM=54, setActive=False)
-    s.tool("animation_clip", clip=CLIP, activate=True)
-    s.width, s.height = 1600, 2400
+    wide = pose != "stand"
+    dusk.stage(s, quick, wide=wide)
+    dusk.light(s, wide=wide)
+    target, lens = {"stand": ([0, .92, 0], 102), "seated": ([-.06, .92, 0], 91),
+                    "leap": ([-.102, 1.072, 0], 86)}[pose]
+    s.camera = s.tool("object_add_camera", name="Cardsharp", position=[-.36, .95 if wide else .80, 4.4],
+                      target=target, focalLengthMM=lens, setActive=True)
+    # Keep the shoulders, facial expression and the cards framed in each of the three poses.
+    x, y = {"stand": (.112, 1.60), "leap": (.255, 1.765), "seated": (.162, 1.493)}[pose]
+    s.tool("object_add_camera", name="Smile", position=[x - .242, y + .02, 1.30],
+           target=[x, y, 0], focalLengthMM=54, setActive=False)
+    s.tool("animation_clip", clip=CLIPS[pose], activate=True)
+    s.width, s.height = (1800, 2250) if wide else (1600, 2400)

@@ -8,6 +8,8 @@ Set `MACPOLY_BIN` to the path of your MacPoly CLI. If unset, the script uses the
 python3 Scripts/examples/wonderland.py alice .build/wonderland/garden --width 1600 --draft --samples 4
 python3 Scripts/examples/wonderland.py alice .build/wonderland/swing --pose windup --width 1680 --draft --samples 4
 python3 Scripts/examples/wonderland.py trickster .build/wonderland/sable --width 1560 --draft --samples 4
+python3 Scripts/examples/wonderland.py trickster .build/wonderland/seat --pose seated --width 1600 --draft --samples 4
+python3 Scripts/examples/wonderland.py trickster .build/wonderland/jump --pose leap --width 1600 --draft --samples 4
 python3 Scripts/examples/wonderland.py cheshire .build/wonderland/cat --width 1960
 ```
 
@@ -30,6 +32,8 @@ The standing and walking clips share a relaxed smile. High Guard has a firmer mo
 ## Sable, the cardsharp
 
 Open **Sable.macpoly**. The **Cardsharp** camera frames her standing pose at dusk. Switch to **Smile** for the violet bob, ear hoops and cards. Play **A Royal Flush** for a subtle breathing loop. The gloves, striped tail, boots, lantern and coat follow the rig. The two floating cards, **The Joker** and **The Knave**, and the light trail **Sleight of hand** remain separate scene objects. Select each one to move it or change its material.
+
+Use **SableSeated** or **SableLeap** for a single posed frame. The raised knee, wrists and tail have separate targets for each pose. The coat and petticoat are shaped for the stance. The seat in the seated project is a separate object. Both pictures use a wider 4∶5 composition.
 
 ## The Cheshire Cat
 

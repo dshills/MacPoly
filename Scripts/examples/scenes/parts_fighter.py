@@ -674,12 +674,12 @@ def blouse():
         sag = .0045 * sin(a * 7 + y * 55 + 2 * sin(a * 2)) * smoothstep(1.20, 1.23, y) * smoothstep(1.31, 1.28, y) * smoothstep(.4, .7, abs(a))
         edge = 1.158 + .014 * exp(-((abs(a) - .50) / .30) ** 2) - .010 * exp(-(a / .16) ** 2)
         tuck = smoothstep(edge + .010, edge - .002, y)
-        return torso(a, y, lerp(.008 + full + .0040 * strong(a, y) * pleat(q_(a, y)) * plain + sag + .0030 * (1 - plain), .001, tuck))
+        return torso(a, y, lerp(.008 + full + .0054 * strong(a, y) * pleat(q_(a, y)) * plain + sag + .0030 * (1 - plain), .001, tuck))
     turn = [tau * k / n - pi for k in range(n)]
     def color(t, u, p):
         a, y = u * tau - pi, p[1]
         plain = smoothstep(.075, .105, abs(a))
-        c = mix(CREAM, SHADE, .22 * strong(a, y) * (.5 - .5 * pleat(q_(a, y))) * plain)
+        c = mix(CREAM, SHADE, .45 * strong(a, y) * (.5 - .5 * pleat(q_(a, y))) * plain)
         c = mix(c, CREASE, .85 * valley(q_(a, y), .05) * strong(a, y) * plain)
         return mix(c, CREASE, .8 * exp(-((abs(a) - .088) / .010) ** 2))
     cloth_grid(m, [[at(a, y) for a in turn] for y in ys], color=color)
@@ -735,7 +735,9 @@ def sleeve(s):
     def color(t, u, p):
         a, x = tau * u, abs(p[0])
         q = wave(a, x)
-        c = mix(CREAM, CREASE, .35 * valley(q, .03) * smoothstep(.35, .75, near(x)))
+        # Gather shadows widen as they meet each narrow cuff.
+        c = mix(CREAM, SHADE, .40 * (.50 - .50 * pleat(q)) * (.55 + .45 * near(x)))
+        c = mix(c, CREASE, .42 * valley(q, .04) * smoothstep(.35, .75, near(x)))
         return mix(c, CREASE, .7 * (t > .985))
     cloth_grid(m, rows, color=color, lining=LINING, thick=.0018, axis=lambda p: (p[0], Y, 0))
     lace(m, rows[-1], lambda p: (s, 0, 0), .017, lambda p: (p[0], Y, 0))
@@ -882,9 +884,10 @@ def tier(y0, y1, folds, wave, phase, rise, flare):
         uneven = .014 * sin(2 * a + 2 * phase) + .010 * sin(5 * a + phase)
         y = lerp(y0, y1 + rise * front + uneven - .070 * (1 - cos(a)) / 2 * smoothstep(0, 1, t), t)
         q = turn(a)
-        w = pleat(q) + .35 * sin(1.63 * q + 2 * phase) * sin(a / 2) ** 2
+        # Diagonal gathers ease into broad folds; the weave curls again at the hem.
+        w = pleat(q) + .18 * pleat(2 * q + 3 * t) + .30 * sin(2 * q + 2 * phase) * sin(a / 2) ** 2
         full = smoothstep(.03, 1, t) ** 1.2
-        big = 1 + .30 * sin(2 * a + phase) + .22 * sin(q / 2 + phase)       # no two folds are alike
+        big = 1 + .30 * sin(2 * a + phase) + .22 * sin(5 * a + phase)  # repeat smoothly over the back seam
         r = hull(y) - .012 * (1 - smoothstep(0, .3, t)) + flare * t ** 1.6 + wave * full * big * w + .003 * pleat(3 * q) * smoothstep(.25, .0, t) + lift
         # Towards the hem the cloth swings back under itself, so that every fold is a loop whose inner side shows.
         y += .50 * wave * full ** 3 * sin(q) + .34 * wave * full ** 4 * big * cos(q + .7)
@@ -906,7 +909,11 @@ def skirt(layer):
             q = at.turn(u * tau - pi)
             line = valley(q, .030) * smoothstep(.02, .10, t) * (1 - .55 * smoothstep(.35, .9, t))
             small = valley(3 * q, .06) * smoothstep(.34, .10, t)                       # short gathers under the seam
-            return mix(CREAM, CREASE, clamp(max(.95 * line, .75 * small)))
+            # Occlusion under the next tier tapers across each outer fold.
+            pocket = (.5 - .5 * pleat(q)) * (.22 + .42 * smoothstep(.24, .95, t))
+            under = (.32 if k == 3 else .60) * smoothstep(.71, .08, t)
+            ground = mix(CREAM, SHADE, clamp(pocket + under))
+            return mix(ground, CREASE, clamp(max(.80 * line, .67 * small)))
         cloth_grid(m, rows, color=color, lining=rgb("#c4aab0"), thick=.0022)
         edge = [at(tau * j / 900 - pi, 1) for j in range(900)]
         lace(m, edge, lambda p: (p[0] * .35, -.3, p[2] * .35), .022, lambda p: (0, p[1], 0))
@@ -977,7 +984,7 @@ def overskirt(loose=False):
     ink = rgb("#26040c")
     def color(t, u, p):
         q = turn(lerp(.60, tau - .60, u * (n + 1) / n))
-        c = mix(RED, ink, clamp(max(.9 * valley(q, .035) * smoothstep(.0, .08, t) * (1 - .5 * t), .7 * valley(3 * q, .06) * smoothstep(.3, .08, t))))
+        c = mix(mix(RED, WINE, .42 * (.5 - .5 * pleat(q))), ink, clamp(max(.9 * valley(q, .035) * smoothstep(.0, .08, t) * (1 - .5 * t), .7 * valley(3 * q, .06) * smoothstep(.3, .08, t))))
         return c
     cloth_grid(m, rows, False, color=color, lining=WINE, thick=.003)
     for v, size in ((-1, .0040), (-2, .0014)):

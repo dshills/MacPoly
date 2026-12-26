@@ -13,7 +13,8 @@ def main():
     parser.add_argument("character", choices=["alice", "cheshire", "trickster"])
     parser.add_argument("folder", type=Path)
     parser.add_argument("--morning", action="store_true", help="Use Alice’s original garden in daylight")
-    parser.add_argument("--pose", choices=["stand", "walk", "windup"], default="stand", help="Alice's pose")
+    parser.add_argument("--pose", choices=["stand", "walk", "windup", "leap", "seated"], default="stand",
+                        help="Alice can walk or wind up. The trickster can sit or leap.")
     parser.add_argument("--hair", choices=HAIR_COLORS, default="honey", help="Alice's hair color")
     parser.add_argument("--width", type=int, default=1440)
     parser.add_argument("--draft", action="store_true", help="Fewer details and one sample")
@@ -21,15 +22,19 @@ def main():
     args = parser.parse_args()
     if not 320 <= args.width <= 3000:
         parser.error("Choose a width from 320 to 3000 pixels.")
-    if args.character != "alice" and (args.morning or args.pose != "stand" or args.hair != "honey"):
-        parser.error("--morning, --pose and --hair are for Alice only.")
+    if args.character != "alice" and (args.morning or args.hair != "honey"):
+        parser.error("--morning and --hair are for Alice only.")
+    if args.pose in ("walk", "windup") and args.character != "alice":
+        parser.error("Choose alice for walk or windup.")
+    if args.pose in ("seated", "leap") and args.character != "trickster":
+        parser.error("Choose trickster for seated or leap.")
     root = args.folder.resolve()
     root.mkdir(parents=True, exist_ok=True)
     alice = args.character == "alice"
     if args.morning and args.pose == "windup":
         parser.error("The wide wind-up stance uses the twilight court.")
     name = {"alice": "HammerWindUp" if args.pose == "windup" else "QueenGarden",
-            "trickster": "Sable", "cheshire": "CheshireCat"}[args.character]
+            "trickster": {"leap": "SableLeap", "seated": "SableSeated"}.get(args.pose, "Sable"), "cheshire": "CheshireCat"}[args.character]
     project, picture = root / f"{name}.macpoly", root / f"{name}.png"
     if project.exists() or picture.exists():
         parser.error(f"Choose another folder to keep the existing {name} files.")
@@ -41,7 +46,7 @@ def main():
         elif alice:
             QueenGarden.build(s, pose=args.pose, hair=args.hair, quick=args.draft, morning=args.morning)
         elif args.character == "trickster":
-            parts_trickster.build(s, quick=args.draft)
+            parts_trickster.build(s, quick=args.draft, pose=args.pose)
         else:
             CheshireCat.build(s)
         clip = s.calls[-1][1]["clip"]

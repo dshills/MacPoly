@@ -120,23 +120,25 @@ def stand(s, name="Hammer Alice", clip="Hammer Stand"):
     keys = []
     for k in range(0, 96, 12):
         breath = sin(tau * k / 96)
+        # The pelvis settles just after the shoulders. Both heels stay grounded.
+        settle = sin(tau * k / 96 - .54)
         moves = [
-            {"bone": "Hips", "offset": [-.024, -.047 + .003 * breath, .010]},
-            *F.turns("Hips", 0, 6, -6), *F.turns("Spine", 0, -4, 6),
-            *F.turns("Chest", -2 - breath, -3, 4), *F.turns("Head", -6 + .8 * breath, 17, -7),
-            {"bone": "Foot.L", "offset": [.198, 0, -.058]},
+            {"bone": "Hips", "offset": [-.046 + .007 * settle, -.049 + .003 * breath, .01]},
+            *F.turns("Hips", 0, 10, -8 + .7 * settle), *F.turns("Spine", 0, -6, 8 - .7 * settle),
+            *F.turns("Chest", -2 - breath, -5, 5), *F.turns("Head", -11 + .8 * breath, 3, -11),
+            {"bone": "Foot.L", "offset": [.156, 0, -.086]},
             {"bone": "Foot.L", "flat": True, "axis": [0, 1, 0], "degrees": 20},
-            {"bone": "Foot.R", "offset": [-.195, 0, .105]},
+            {"bone": "Foot.R", "offset": [-.152, 0, .135]},
             {"bone": "Foot.R", "flat": True, "axis": [0, 1, 0], "degrees": -6},
             *F.grab(F.add(grip, (0, .003 * breath, 0)), along, (.05, .92, .24)),
-            {"bone": "Hand.L", "offset": list(F.sub((.172, .960 + F.LEG + F.ARM, .078), wrist))},
+            {"bone": "Hand.L", "offset": list(F.sub((.151 + .007 * settle, .964 + F.LEG + F.ARM, .081), wrist))},
             {"bone": "Hand.L", "flat": True, "axis": list(axis), "degrees": angle},
         ]
         keys.append({"frame": k, "moves": moves})
     F.elbows(s, name, (-.24, .38, -.24), (.90, 1.28, -.16))
     s.tool("rig_animate", skeleton=f"{name} Rig", clip=clip, keys=keys, loopFrame=96)
     s.tool("character_hands", character=name, side="right", grip=f"{name} Mallet", clip=clip, wrist=False)
-    s.tool("character_hands", character=name, side="left", pose="hip", clip=clip, wrist=False)
+    s.tool("character_hands", character=name, side="left", pose="hip", spread=.15, curl=.06, clip=clip, wrist=False)
 
 
 # The handle on her right shoulder: the middle of her hand in front of the chest, then the point where it rests.
