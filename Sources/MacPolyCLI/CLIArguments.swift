@@ -24,6 +24,16 @@ internal enum CLIRenderFormat: String, Sendable, Equatable {
         self != .png
     }
 
+    init(_ format: MovieOutputFormat) {
+        switch format {
+        case .pngSequence: self = .png
+        case .mp4H264: self = .mp4
+        case .mp4HEVC: self = .hevc
+        case .proRes422: self = .prores
+        case .proRes4444: self = .prores4444
+        }
+    }
+
     var movieOutputFormat: MovieOutputFormat {
         switch self {
         case .png: return .pngSequence
@@ -569,7 +579,7 @@ internal enum CLIArgumentParser {
         var singleFrame: Int?
         var frameRange: (start: Int, end: Int)?
         var outputPath: String?
-        var format: CLIRenderFormat = .png
+        var askedFormat: CLIRenderFormat?
         var size: PictureSize?
         var estimateOnly = false
         var cameraQuery: String?
@@ -650,7 +660,7 @@ internal enum CLIArgumentParser {
                             jsonRequested: jsonHint
                         )
                     }
-                    format = parsed
+                    askedFormat = parsed
 
                 case "--camera":
                     cameraQuery = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
@@ -978,6 +988,18 @@ internal enum CLIArgumentParser {
             )
         }
 
+        // Without --format, the name of the file says what it is.
+        let format: CLIRenderFormat
+        do {
+            format = try MovieOutputFormat.chosen(askedFormat?.movieOutputFormat, for: outputPath).map(CLIRenderFormat.init) ?? .png
+        } catch {
+            throw CLIUsageError(command: .render, code: "cli.format_mismatch", message: error.message, suggestedAction: error.suggestion, jsonRequested: json || jsonHint)
+        }
+        if case .range = frameSelection, format == .png, (outputPath as NSString).pathExtension.lowercased() == "png" {
+            throw CLIUsageError(command: .render, code: "cli.sequence_needs_folder", message: "'--range' makes one PNG for each frame, and they do not fit in one .png file.",
+                                suggestedAction: "Give '--output' the name of a folder, or end it in .mp4 or .mov for a movie.", jsonRequested: json || jsonHint)
+        }
+
         if (pathTracerShutter ?? 0) > 0, let reason = engine.motionBlurRefusal {
             throw CLIUsageError(
                 command: .render,
@@ -1004,8 +1026,8 @@ internal enum CLIArgumentParser {
                 throw CLIUsageError(
                     command: .render,
                     code: "cli.mutually_exclusive_flags",
-                    message: "Option '--resume' is not supported with movie format '--format \(format.rawValue)'.",
-                    suggestedAction: "Remove '--resume' for movie exports or use '--format png' for resumable PNG sequences.",
+                    message: "'--resume' does not work for a movie (\(format.movieOutputFormat.displayName)).",
+                    suggestedAction: "Leave out '--resume', or give '--output' a folder name for a PNG sequence that can be resumed.",
                     jsonRequested: json || jsonHint
                 )
             }
@@ -1013,8 +1035,8 @@ internal enum CLIArgumentParser {
                 throw CLIUsageError(
                     command: .render,
                     code: "cli.movie_requires_range",
-                    message: "Movie format '--format \(format.rawValue)' requires '--range <start:end>'.",
-                    suggestedAction: "Pass '--range <start:end>' with '--format \(format.rawValue)' and '--output <movie.\(format.movieOutputFormat.fileExtension)>'.",
+                    message: "A movie (\(format.movieOutputFormat.displayName)) requires '--range <start:end>'.",
+                    suggestedAction: "Pass '--range <start:end>' for a movie, or end '--output' in .png for a single picture.",
                     jsonRequested: json || jsonHint
                 )
             }
@@ -1307,7 +1329,8 @@ internal enum CLIArgumentParser {
               --range <start:end>       Render inclusive frame range to PNG directory or movie file.
               --output <path>           Output PNG file (--frame), PNG directory, or movie file (.mp4/.mov).
               --engine <engine>         Render engine: raster (default) or pathtracer.
-              --format <fmt>            Output format: png (default), mp4, hevc, prores, prores4444.
+              --format <fmt>            png, mp4, hevc, prores or prores4444. Without it the ending of --output decides:
+                                        .mp4 is H.264, .mov is ProRes 422, .png and folders are PNG.
               --camera <name|uuid>      Shot camera by unique name or UUID (default: active camera).
               --size <name>             HD, 4K (3840x2160), 8K (7680x4320) or 16K (15360x8640).
               --width <W>               Output width in pixels (16...4096, or 16384 for --frame with pathtracer).

@@ -127,6 +127,24 @@
     },
     {
       "changes" : true,
+      "name" : "mesh_turn_right_side_out",
+      "settings" : {
+        "properties" : {
+          "objects" : {
+            "description" : "Mesh objects to look at. Without it, all of them.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Turn parts that are inside out, closed or open only at a small end, so that lamps light them in final pictures and games draw them. Only those parts change, together with the object's detail levels, and the shape stays the same. Open surfaces such as cloth and leaves, the inner walls of hollow shapes, and rooms around the camera are left alone. One undo step."
+    },
+    {
+      "changes" : true,
       "name" : "rig_reduce_bones",
       "settings" : {
         "properties" : {
@@ -14888,7 +14906,7 @@
             "type" : "number"
           },
           "format" : {
-            "description" : "Output movie format (default mp4H264).",
+            "description" : "Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422.",
             "enum" : [
               "mp4H264",
               "mp4HEVC",

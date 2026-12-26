@@ -1128,6 +1128,9 @@ public final class SceneEvaluator: Sendable {
             batches: instanceBatches, snapshot: snapshot, reference: reference)
         diagnostics.append(contentsOf: surfaceNotes)
         if surfaceNotes.contains(where: { $0.severity == .error }) { hasBlockingErrors = true }
+        // The live view goes on drawing while a large mesh is looked at. A final picture waits for the answer.
+        diagnostics += InsideOutCheck.findings(for: snapshot.objectOrder, in: snapshot, waits: quality == .full)
+            .filter { quality == .full ? snapshot.effectiveRenderVisible(objectID: $0.objectID) : snapshot.effectiveViewportVisible(objectID: $0.objectID) }.map(\.diagnostic)
 
         var packet = RenderPacket(
             documentID: snapshot.documentID,

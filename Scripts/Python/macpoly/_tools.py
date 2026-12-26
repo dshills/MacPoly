@@ -43,6 +43,13 @@ class Tools:
         """
         return self._run('key_set', {"action": action, "bones": bones, "clip": clip, "frame": frame, "name": name, "objects": objects, "set": set, "skeleton": skeleton})
 
+    def mesh_turn_right_side_out(self, *, objects: Sequence[str] | None = None) -> Any:
+        """Turn parts that are inside out, closed or open only at a small end, so that lamps light them in final pictures and games draw them. Only those parts change, together with the object's detail levels, and the shape stays the same. Open surfaces such as cloth and leaves, the inner walls of hollow shapes, and rooms around the camera are left alone. One undo step.
+
+        objects: Mesh objects to look at. Without it, all of them.
+        """
+        return self._run('mesh_turn_right_side_out', {"objects": objects})
+
     def rig_reduce_bones(self, *, skeleton: str, limits: Sequence[Mapping[str, Any]] | None = None, preview: bool | None = None, remove: Sequence[str] | None = None) -> Any:
         """Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.
 
@@ -2882,7 +2889,7 @@ class Tools:
         end_frame: End frame inclusive (defaults to clip endFrame or 23).
         engine: Render engine (default raster).
         focus_distance: Focus distance in meters. Defaults to the camera's own, then the project's.
-        format: Output movie format (default mp4H264).
+        format: Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422.
         height: Movie height in pixels (default 360, even for H.264/HEVC).
         overwrite: Overwrite existing output file (default true).
         quality: Path tracer quality. spp, bounces and denoise still win.

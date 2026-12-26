@@ -36,7 +36,7 @@ final class PlainMeshMessageTests: XCTestCase {
     func testTheSmallestFaceSetsTheWidestInset() throws {
         let mesh = try shape([[0, 0, 0], [4, 0, 0], [4, 4, 0], [0, 4, 0], [5, 0, 0], [5, 4, 0]], [[0, 1, 2, 3], [1, 4, 5, 2]]), faces = mesh.faces.map(\.id)
         XCTAssertEqual(try XCTUnwrap(mesh.widestInset(faceIDs: faces, individual: true)), 0.5, accuracy: 0.002)
-        XCTAssertEqual(try XCTUnwrap(mesh.widestInset(faceIDs: faces, individual: false)), 1, accuracy: 0.002, "The short side is used up first.")
+        XCTAssertEqual(try XCTUnwrap(mesh.widestInset(faceIDs: faces, individual: false)), 1.99, accuracy: 1e-9, "Together they are 5 by 4, and the short side may vanish on the way. Three digits, rounded down so that the number works.")
         XCTAssertNil(mesh.widestInset(faceIDs: [], individual: true))
     }
 

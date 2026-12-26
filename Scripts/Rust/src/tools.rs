@@ -75,6 +75,18 @@ impl Fields for KeySetTool<'_> {
     }
 }
 
+/// The settings of `Tools::mesh_turn_right_side_out`.
+#[derive(Clone, Copy, Default)]
+pub struct MeshTurnRightSideOutTool<'a> {
+    /// Mesh objects to look at. Without it, all of them.
+    pub objects: Option<&'a [&'a str]>,
+}
+impl Fields for MeshTurnRightSideOutTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("objects", &self.objects);
+    }
+}
+
 /// The settings of `Tools::rig_reduce_bones`.
 #[derive(Clone, Copy, Default)]
 pub struct RigReduceBonesTool<'a> {
@@ -6986,7 +6998,7 @@ pub struct RenderMovieTool<'a> {
     pub engine: Option<&'a str>,
     /// Focus distance in meters. Defaults to the camera's own, then the project's.
     pub focus_distance: Option<f64>,
-    /// Output movie format (default mp4H264). One of: mp4H264, mp4HEVC, proRes422, proRes4444.
+    /// Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422. One of: mp4H264, mp4HEVC, proRes422, proRes4444.
     pub format: Option<&'a str>,
     /// Movie height in pixels (default 360, even for H.264/HEVC).
     pub height: Option<i64>,
@@ -14434,6 +14446,11 @@ impl Tools<'_> {
     /// Key a chosen set of values at once, such as position only, a whole pose or a face, and keep own sets in the project. One undo step.
     pub fn key_set(&self, settings: KeySetTool) -> Result<ToolReply> {
         self.0.tool("key_set", &settings)
+    }
+
+    /// Turn parts that are inside out, closed or open only at a small end, so that lamps light them in final pictures and games draw them. Only those parts change, together with the object's detail levels, and the shape stays the same. Open surfaces such as cloth and leaves, the inner walls of hollow shapes, and rooms around the camera are left alone. One undo step.
+    pub fn mesh_turn_right_side_out(&self, settings: MeshTurnRightSideOutTool) -> Result<ToolReply> {
+        self.0.tool("mesh_turn_right_side_out", &settings)
     }
 
     /// Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.

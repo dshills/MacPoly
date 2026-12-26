@@ -62,6 +62,16 @@ static inline mp_tool_reply mp_tool_key_set(mp_scene *scene, mp_tool_key_set_set
 }
 
 typedef struct {
+    mp_texts objects; /* Mesh objects to look at. Without it, all of them. */
+} mp_tool_mesh_turn_right_side_out_settings;
+/* Turn parts that are inside out, closed or open only at a small end, so that lamps light them in final pictures and games draw them. Only those parts change, together with the object's detail levels, and the shape stays the same. Open surfaces such as cloth and leaves, the inner walls of hollow shapes, and rooms around the camera are left alone. One undo step. */
+static inline mp_tool_reply mp_tool_mesh_turn_right_side_out(mp_scene *scene, mp_tool_mesh_turn_right_side_out_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "objects", settings.objects);
+    return mp_tool(scene, "mesh_turn_right_side_out", mp_end(&w));
+}
+
+typedef struct {
     const char *skeleton; /* Required. Armature name or UUID. */
     const char *limits; /* JSON. MacPoly picks the bones that show the least until each group is small enough. */
     mp_flag preview; /* Only say what would happen. Default false. */
@@ -5032,7 +5042,7 @@ typedef struct {
     mp_integer end_frame; /* End frame inclusive (defaults to clip endFrame or 23). */
     const char *engine; /* Render engine (default raster). One of: raster, pathtracer. */
     mp_number focus_distance; /* Focus distance in meters. Defaults to the camera's own, then the project's. */
-    const char *format; /* Output movie format (default mp4H264). One of: mp4H264, mp4HEVC, proRes422, proRes4444. */
+    const char *format; /* Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422. One of: mp4H264, mp4HEVC, proRes422, proRes4444. */
     mp_integer height; /* Movie height in pixels (default 360, even for H.264/HEVC). */
     mp_flag overwrite; /* Overwrite existing output file (default true). */
     const char *quality; /* Path tracer quality. spp, bounces and denoise still win. One of: draft, good, final. */

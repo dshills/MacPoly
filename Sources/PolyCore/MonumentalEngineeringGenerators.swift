@@ -166,7 +166,7 @@ public enum MonumentalEngineeringGenerators {
                     }
                 }
             }
-            return mesh
+            return try mesh.withPartsRightSideOut()
         }
     }
 

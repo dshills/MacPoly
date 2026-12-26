@@ -33,6 +33,10 @@ struct SequenceOptions: Equatable, Sendable {
         guard let out = values["--output"], ["h264","prores"].contains(values["--format"] ?? "h264") else {
             throw invalid
         }
+        if ["mp4","mov","m4v","wav"].contains((out as NSString).pathExtension.lowercased()) {
+            throw CLIUsageError(command:.render,code:"cli.sequence_needs_folder",message:"This makes a folder with a movie and its sound, not a single file.",
+                suggestedAction:"Give '--output' the name of a new folder.",jsonRequested:args.contains("--json"))
+        }
         source = URL(fileURLWithPath:path)
         directory = URL(fileURLWithPath:out,isDirectory:true)
         format = values["--format"] == "prores" ? .proRes422 : .mp4H264

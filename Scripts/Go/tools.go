@@ -59,6 +59,17 @@ func (t Tools) KeySet(settings KeySetTool) (*ToolReply, error) {
 	return t.scene.Tool("key_set", settings)
 }
 
+// MeshTurnRightSideOutTool holds the settings of Tools.MeshTurnRightSideOut.
+type MeshTurnRightSideOutTool struct {
+	// Mesh objects to look at. Without it, all of them.
+	Objects []string `json:"objects,omitempty"`
+}
+
+// MeshTurnRightSideOut: Turn parts that are inside out, closed or open only at a small end, so that lamps light them in final pictures and games draw them. Only those parts change, together with the object's detail levels, and the shape stays the same. Open surfaces such as cloth and leaves, the inner walls of hollow shapes, and rooms around the camera are left alone. One undo step.
+func (t Tools) MeshTurnRightSideOut(settings MeshTurnRightSideOutTool) (*ToolReply, error) {
+	return t.scene.Tool("mesh_turn_right_side_out", settings)
+}
+
 // RigReduceBonesLimits is one part of RigReduceBonesLimits.
 type RigReduceBonesLimits struct {
 	// How many of them may stay, from 0.
@@ -6055,7 +6066,7 @@ type RenderMovieTool struct {
 	Engine *string `json:"engine,omitempty"`
 	// Focus distance in meters. Defaults to the camera's own, then the project's.
 	FocusDistance *float64 `json:"focusDistance,omitempty"`
-	// Output movie format (default mp4H264). One of: mp4H264, mp4HEVC, proRes422, proRes4444.
+	// Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422. One of: mp4H264, mp4HEVC, proRes422, proRes4444.
 	Format *string `json:"format,omitempty"`
 	// Movie height in pixels (default 360, even for H.264/HEVC).
 	Height *int `json:"height,omitempty"`

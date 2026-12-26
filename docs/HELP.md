@@ -581,10 +581,12 @@ macpoly export Windmill.macpoly --format glb --output Windmill.glb --allow-loss 
 macpoly export Windmill.macpoly --format usdz --output Windmill.usdz --allow-loss lighting
 macpoly render Windmill.macpoly --clip Turn --frame 12 --engine pathtracer --spp 64 --output Turn-0012.png
 macpoly render Windmill.macpoly --clip Turn --range 0:47 --output Frames --resume
+macpoly render Windmill.macpoly --clip Turn --range 0:47 --output Turn.mp4
 macpoly mcp --live
 ```
 
 - Use `--json` for machine-readable UTF-8 stdout (`Schemas/cli-result.schema.json`); progress streams to stderr.
+- The file name decides the format: `.png`, `.mp4` (H.264) or `.mov` (ProRes 422), and a folder gets one PNG per frame. `--format` picks another one, such as `hevc` or `prores4444`, and has to fit the ending.
 - `--resume` and `--overwrite` are mutually exclusive; existing outputs are never overwritten unless `--overwrite` is passed.
 - Exit codes: `0` success, `2` usage, `3` invalid input, `4` unsupported / unapproved loss, `5` I/O or collision, `6` Metal/render failure, `130` interrupted.
 

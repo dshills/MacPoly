@@ -138,6 +138,7 @@ enum MCPToolGuide {
         "game_asset_hollow": ["collision", "collider", "arch", "door", "doorway", "chair", "hut", "walk", "through", "hollow", "opening", "convex", "decomposition"],
         "game_asset_textures": ["texture", "image", "size", "resolution", "shrink", "downscale", "smaller", "memory", "budget", "optimize", "big"],
         "game_asset_far_picture": ["impostor", "imposter", "billboard", "card", "cards", "distance", "distant", "tree", "foliage", "background"],
+        "mesh_turn_right_side_out": ["inside", "outside", "inverted", "flipped", "normals", "dark", "black", "unlit", "backfaces", "winding"],
         "game_asset_check": ["ready", "budget", "triangles", "validate", "unreal", "unity", "godot"],
         "game_asset_export": ["fbx", "gltf", "unreal", "unity", "godot", "engine"],
         "scene_palette_harmonize": ["style", "theme", "colors", "mood"],
@@ -505,6 +506,7 @@ enum MCPToolGuide {
         case "game_set_looks": return "Drawing three looks for a game set"
         case "game_set_build": return "Building a game set"
         case "game_set_check": return "Checking what fits the set"
+        case "mesh_turn_right_side_out": return "Turning parts right side out"
         case "character_add": return "Bringing \(name ?? "a character") to life"
         case "animal_add": return "Bringing \(name ?? "an animal") to life"
         case "animal_shape": return "Shaping \(settings["skeleton"]?.stringValue ?? "an animal")"

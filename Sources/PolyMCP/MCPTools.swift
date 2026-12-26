@@ -107,7 +107,7 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private static let groupedSchemas: [MCPToolSchema] = [
-        sessionSchemas, poseToolSchemas, fewerBonesSchemas, cadLinkSchemas, scriptSchemas,
+        sessionSchemas, poseToolSchemas, insideOutSchemas, fewerBonesSchemas, cadLinkSchemas, scriptSchemas,
         MCPToolGuide.schemas, buildStepSchemas, geometryFieldSchemas, geometryGraphSchemas, geometryGroupSchemas,
         buildingSchemas, groomingSchemas, curveSchemas, wearSchemas, realisticSchemas,
         realSizeSchemas, copyVarietySchemas, reliefSchemas, animeSchemas, materialNodeSchemas,
@@ -723,7 +723,7 @@ internal struct MCPToolRegistry: Sendable {
                     "width": MCPSchemaBuilder.integer("Movie width in pixels (default 640, even for H.264/HEVC/ProRes422)."),
                     "height": MCPSchemaBuilder.integer("Movie height in pixels (default 360, even for H.264/HEVC)."),
                     "samples": MCPSchemaBuilder.integer("Samples per pixel: 1 or 4 (default 1)."),
-                    "format": MCPSchemaBuilder.string("Output movie format (default mp4H264).", enumValues: ["mp4H264", "mp4HEVC", "proRes422", "proRes4444"]),
+                    "format": MCPSchemaBuilder.string("Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422.", enumValues: ["mp4H264", "mp4HEVC", "proRes422", "proRes4444"]),
                     "camera": MCPSchemaBuilder.string("Optional camera object name or UUID."),
                     "shadingMode": MCPSchemaBuilder.string("Default sceneLit.", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit"]),
                     "outputPath": MCPSchemaBuilder.string("Destination movie file path (.mp4 or .mov)."),
@@ -4508,7 +4508,7 @@ internal struct MCPToolRegistry: Sendable {
         let slots: [MaterialID?] = try materialKeys.map { key in
             try args[key]?.stringValue.map { try resolveMaterial($0, in: snapshot).id }
         }
-        let mesh = try build()
+        let mesh = try build().withPartsRightSideOut()
         let objID = ObjectID()
         let uniqueName = makeUniqueName(base: args["name"]?.stringValue ?? defaultName, in: snapshot)
         let resolvedLabel = label.replacingOccurrences(of: "{name}", with: uniqueName)
@@ -4569,6 +4569,7 @@ internal struct MCPToolRegistry: Sendable {
         let arguments = Self.inOwnWords(name, given)
         do {
             try Self.checkSettings(of: name, in: arguments)
+            try checkRenderedFile(name, arguments)
             switch name {
             // Document & History
             case "collection_export_all": return try await exportCollections(arguments)
@@ -4772,6 +4773,7 @@ internal struct MCPToolRegistry: Sendable {
             case "game_asset_textures": return try await handleGameAssetTextures(arguments)
             case "game_asset_far_picture": return try await handleFarPicture(arguments)
             case "game_asset_hollow": return try await handleHollowCollision(arguments)
+            case "mesh_turn_right_side_out": return try await handleTurnRightSideOut(arguments)
             case "project_palette": return try await handleProjectPalette(arguments)
             case "game_asset_palette": return try await handleAssetPalette(arguments)
             case "game_asset_check": return try await handleGameAssetCheck(arguments)
@@ -7063,6 +7065,8 @@ internal struct MCPToolRegistry: Sendable {
                 meta["outputPath"] = .string(savedPath)
             }
             if region != nil, let note = glowRegionNote(snapshot, ptSettings) { meta["note"] = .string(note) }
+            let turned = Self.insideOutNotes(for: snapshot.objectOrder.filter(snapshot.effectiveRenderVisible), in: snapshot)
+            if !turned.isEmpty { meta["warnings"] = .array(turned.map { .string($0) }) }
 
             var extra: [MCPContent] = []
             if includeBase64 {
@@ -7177,6 +7181,23 @@ internal struct MCPToolRegistry: Sendable {
 
     private static let maxMovieFrames = 100_000
 
+    /// Tools that write one PNG to outputPath.
+    private static let pictureTools: Set<String> = ["render_frame", "render_multiview_contact_sheet", "render_pathtraced_contact_sheet",
+                                                    "scene_export_lookboard_contact_sheet", "bake_maps", "compositor_apply_graph"]
+
+    /// Refuses a name that promises another kind of file, before any time goes into rendering.
+    private func checkRenderedFile(_ tool: String, _ args: [String: JSONValue]) throws {
+        guard let format: MovieOutputFormat = tool == "render_turntable_mp4" ? .mp4H264 : Self.pictureTools.contains(tool) ? .pngSequence : nil,
+              let path = args["outputPath"]?.stringValue else { return }
+        _ = try fileFormat(nil, for: resolvePathURL(path), among: [format])
+    }
+
+    private func fileFormat(_ asked: MovieOutputFormat?, for url: URL, among allowed: [MovieOutputFormat]) throws -> MovieOutputFormat? {
+        do { return try MovieOutputFormat.chosen(asked, for: url.path, among: allowed) } catch {
+            throw MCPToolError(code: "FORMAT_MISMATCH", message: error.message, suggestedAction: error.suggestion)
+        }
+    }
+
     private func handleRenderMovie(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
         let outPath = try requireString("outputPath", in: args)
@@ -7186,10 +7207,14 @@ internal struct MCPToolRegistry: Sendable {
         let height = args["height"]?.intValue ?? 360
         let samples = args["samples"]?.intValue ?? 1
         let shadingMode = try parseShadingMode(args["shadingMode"]?.stringValue)
-        let formatStr = args["format"]?.stringValue ?? "mp4H264"
-        guard let format = MovieOutputFormat(rawValue: formatStr), format != .pngSequence else {
-            throw MCPToolError(code: "INVALID_MOVIE_FORMAT", message: "Unsupported movie format '\(formatStr)'.", suggestedAction: "Use mp4H264, mp4HEVC, proRes422, or proRes4444.")
+        let movies = MovieOutputFormat.allCases.filter { $0 != .pngSequence }
+        let asked = try args["format"]?.stringValue.map { name in
+            guard let format = MovieOutputFormat(rawValue: name), movies.contains(format) else {
+                throw MCPToolError(code: "INVALID_MOVIE_FORMAT", message: "Unsupported movie format '\(name)'.", suggestedAction: "Use mp4H264, mp4HEVC, proRes422, or proRes4444.")
+            }
+            return format
         }
+        let format = try fileFormat(asked, for: outURL, among: movies) ?? .mp4H264
 
         let clip: AnimationClip?
         if let clipStr = args["clip"]?.stringValue {

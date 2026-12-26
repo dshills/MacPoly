@@ -34,6 +34,7 @@ struct GameAssetSection: View {
             StudioSection("Game Asset", systemImage: "gamecontroller", count: spec.levels.count + spec.collisions.count,
                           identifier: "macpoly.inspector.gameAsset") {
                 VStack(alignment: .leading, spacing: 10) {
+                    if isInsideOut { insideOut }
                     levels
                     if !budget.images.isEmpty {
                         Divider()
@@ -47,6 +48,23 @@ struct GameAssetSection: View {
                 .task(id: Moment(object: object.id, revision: editor.snapshot.revision)) { await measureTextures() }
             }
         }
+    }
+
+    // MARK: - Inside out
+
+    private var family: [ObjectID] { [object.id] + InsideOutCheck.levels(of: object.id, in: editor.snapshot) }
+    private var isInsideOut: Bool { !InsideOutCheck.findings(for: family, in: editor.snapshot, waits: false).isEmpty }
+
+    private var insideOut: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Inside out", systemImage: "exclamationmark.triangle.fill").fontWeight(.semibold).foregroundStyle(.orange)
+            Text("Games don't draw the parts that face the wrong way.").font(.caption2).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Turn Right Side Out") { editor.turnRightSideOut([object.id]) }
+                .controlSize(.small)
+                .accessibilityIdentifier("macpoly.inspector.gameAsset.turnRightSideOut")
+        }
+        .font(.caption)
     }
 
     // MARK: - Detail levels

@@ -320,10 +320,10 @@ public enum ArchitecturalGenerators {
             let fArr = built.mesh.faces
             let sIDs = smoothFaceIndices.compactMap { $0 < fArr.count ? fArr[$0].id : nil }
             if !sIDs.isEmpty, case .success(let sm) = built.mesh.setFaceAttributes(faceIDs: sIDs, smooth: true) {
-                return sm.mesh
+                return try sm.mesh.withPartsRightSideOut()
             }
         }
-        return built.mesh
+        return try built.mesh.withPartsRightSideOut()
     }
 
     /// Generates a deterministic branching 3D courtyard tree (tapered trunk + primary/secondary limbs + sculpted canopy clusters) resting on Y = 0.
@@ -489,7 +489,7 @@ public enum ArchitecturalGenerators {
         ).get()
         if !built.mesh.isReadOnlyPreview {
             let allIDs = built.mesh.faces.map(\.id)
-            return (try? built.mesh.setFaceAttributes(faceIDs: allIDs, smooth: true).get().mesh) ?? built.mesh
+            return try ((try? built.mesh.setFaceAttributes(faceIDs: allIDs, smooth: true).get().mesh) ?? built.mesh).withPartsRightSideOut()
         }
         return built.mesh
     }
