@@ -5,3 +5,5 @@ MacPoly.xcodeproj/project.xcworkspace/xcuserdata/
 *.xcresult
 *.log
 __pycache__/
+/output/web/
+/output/MacPoly-Studio-Guide.zip
