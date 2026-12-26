@@ -100,6 +100,15 @@ class WonderlandTests(unittest.TestCase):
             self.assertTrue(any(h.get("grip") == "Hammer Alice Mallet" for h in holds))
         self.assertIn("Hammer Alice Sole L", meshes)
         self.assertIn("Hammer Alice Skirt 4", meshes)
+        self.assertTrue({"Palace", "Stair to the Palace", "Rose Urns", "Gilt Rosettes"}.issubset(meshes))
+        cameras = {a["camera"]: a for t, a in scene.calls if t == "camera_edit"}
+        self.assertTrue(cameras["Mirror"]["blur"])
+        self.assertLess(cameras["Mirror"]["focusDistance"], cameras["Porch"]["focusDistance"])
+        wash = [a["materials"] for t, a in scene.calls if t == "material_anime" and a.get("illustrated")]
+        self.assertEqual(len(wash), 1)
+        self.assertIn("Anime Face", wash[0])
+        self.assertIn("Anime Hair", wash[0])
+        self.assertNotIn("Anime Glint", wash[0])
 
 
     def test_sable_has_rigged_costume_and_editable_cards(self):

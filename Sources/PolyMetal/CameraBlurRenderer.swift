@@ -3,9 +3,8 @@ import PolyCore
 import PolyEvaluation
 import simd
 
-/// Blurs the finished viewport frame as the camera's lens would. A gather over the depth buffer is quick enough
-/// for editing; Realistic renders trace the lens itself.
-@MainActor
+/// The viewport owns a renderer on its main actor. Raster exports each own a separate instance
+/// so their scratch textures never overlap. Realistic pictures already trace the lens.
 final class CameraBlurRenderer {
     /// How the blur grows with distance, in pixels.
     struct Lens: Equatable {
@@ -144,7 +143,9 @@ final class CameraBlurRenderer {
             float sampleBlur = blur(sampleDepth, lens);
             // Something behind must not spread over what is sharp in front of it.
             if (sampleDepth > centerDepth) sampleBlur = min(sampleBlur, centerBlur * 2);
-            float weight = smoothstep(radius - 1, radius + 1, sampleBlur);
+            // The soft disc boundary can overlap the center even at zero radius. Keep focused
+            // strokes pixel-sharp, and ramp the weight in as the footprint becomes visible.
+            float weight = smoothstep(radius - 1, radius + 1, sampleBlur) * smoothstep(0.25, 0.75, sampleBlur);
             // What is sharp stays out of the coarse copies, or it would glow around its edge.
             float detail = log2(max(min(gap, sampleBlur * 0.5), 1.0));
             sum += mix(sum / total, pow(color.sample(smooth, uv, level(detail)).rgb, float3(2.2)), weight);

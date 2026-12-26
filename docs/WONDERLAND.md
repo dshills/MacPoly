@@ -40,3 +40,28 @@ Use **SableSeated** or **SableLeap** for a single posed frame. The raised knee, 
 Open **CheshireCat.macpoly** and play **A little mischief**. The head tilts and the curled tail sways over 72 frames. The terminal key returns to the initial pose, so the clip loops without a jump.
 
 For lower polygon counts and collision checks, see [Game Sets](GAME_SETS.md).
+
+## Illustrated shading
+
+Alice and Sable use **Illustrated shading** in the Shadow group of Anime Look. For an existing drawn material, set `illustrated` to true with `material_anime`. Leave out `preset` to retain the current palette and line settings. Set it to false to restore the original cel shading. Older projects open with their previous look.
+
+The dusk cameras use **Focus** to soften the distant towers and keep the eyes clear. This also works in ordinary opaque, scene-lit raster exports. Transparent pictures, custom film processing and composite graphs skip the raster approximation. Realistic pictures use the traced lens. For an entirely sharp view, switch off blur on the selected camera with `camera_edit`.
+
+## Matched camera checks
+
+The table records a local M4 Pro Debug run. Each row uses the same standing clip at frame 0 with four raster samples. For each camera, discard the first render and take the median of three subsequent `render_frame` times. Other builds were running during this study. Treat the times as approximate. They exclude opening the project, generating geometry and saving the scene.
+
+| Change | Mirror, 1120 × 1160 | Porch, 1600 × 2400 |
+| --- | ---: | ---: |
+| Previous courtyard | 415 ms | 523 ms |
+| Portrait geometry | 414 ms | 549 ms |
+| Tapered fringe | 442 ms | 633 ms |
+| Illustrated materials | 401 ms | 521 ms |
+| Stance and tailoring | 486 ms | 614 ms |
+| Palace, roses and camera focus | 452 ms | 609 ms |
+
+- Generating the head fell from 1.501 s to 0.508 s over three trials. Hair construction fell from 92.86 ms to 67.20 ms over ten alternating trials, adding 80 triangles.
+- In the fixed sphere test the number of distinct red levels along a 72-pixel shadow increased from 7 to 37 in raster and from 5 to 31 in tracing. The focus chart preserved foreground edge contrast at 226 and reduced far contrast from 221 to 23.
+- The third skirt tier took 100.8 ms to generate, up from 89.7 ms. The largest mismatch between the endpoints of a skirt profile fell from 23.23 mm to zero across four layers. This measures the shape at the join, not the width of a hole.
+
+Run `python3 -m unittest discover -s Scripts/Parity -p 'wonderland*check.py'` for the character checks. The Metal checks are in `AnimeLookTests` and `CameraFocusTests`.

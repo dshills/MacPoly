@@ -1,3 +1,5 @@
+import Metal
+import PolyGeometry
 import PolyCore
 import PolyEvaluation
 @testable import PolyMetal
@@ -74,6 +76,56 @@ final class CameraFocusTests: XCTestCase {
             XCTAssertEqual(p.x / p.w, -1, accuracy: 1e-12)
             XCTAssertEqual(p.y / p.w, -1, accuracy: 1e-12)
         }
+    }
+
+    /// Two test charts have the same size in the image but sit at 1.5 and 6 meters.
+    /// Focus should soften the distant seam without blurring the one at the focal plane.
+    func testQuickRasterCameraFocusPreservesForegroundAndTransparentExports() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = try OffscreenRenderer(device: device), size = 192
+        var doc = DocumentSnapshot.makeEmpty(name: "Focus charts")
+        func add(_ object: SceneObject) {
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+        }
+        let camera = SceneObject(name: "Camera", collectionID: doc.rootCollectionID, kind: .camera(CameraData()))
+        add(camera)
+        doc.renderSettings.activeCameraID = camera.id
+        for (center, distance) in [(-0.25, 1.5), (0.25, 6.0)] {
+            for direction in [-1.0, 1.0] {
+                let material = MaterialResource(name: "Chart", baseColorFactor: [0, 0, 0, 1],
+                                                emissiveFactor: direction < 0 ? .zero : .one)
+                let mesh = MeshHandle.cube(size: [0.09 * distance, 0.18 * distance, 0.004])
+                let offset = SIMD3((center + direction * 0.045) * distance, 0, -distance - 0.002)
+                doc.meshes[mesh.meshID] = mesh
+                doc.materials[material.id] = material
+                add(SceneObject(name: "Chart", collectionID: doc.rootCollectionID, transform: Transform(translation: offset),
+                                kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id]))))
+            }
+        }
+        func draw(_ focus: CameraFocus?, transparent: Bool = false) throws -> [UInt8] {
+            let lens = CameraData(projection: .perspective(focalLengthMM: 50), optics: CameraOptics(sensorWidthMM: 50, focus: focus))
+            doc.objects[camera.id]?.kind = .camera(lens)
+            let packet = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full, aspectRatio: 1)
+            return try renderer.renderRGBA8SRGB(packet: packet, width: size, height: size,
+                                                samplesPerPixel: 4, transparentBackground: transparent)
+        }
+        func contrast(_ image: [UInt8], _ x: Int) -> Int {
+            let i = (size / 2 * size + x) * 4
+            return Int(image[i]) - Int(image[i - 4])
+        }
+        var focus = CameraFocus(distance: 1.5, fStop: 0.5)
+        let sharp = try draw(nil), blurred = try draw(focus)
+        for center in [48, 144] {
+            print("Raster focus chart at x=\(center), edge contrast \(contrast(sharp, center)) to \(contrast(blurred, center))")
+            XCTAssertGreaterThan(contrast(sharp, center), 110)
+        }
+        XCTAssertEqual(contrast(blurred, 48), contrast(sharp, 48), accuracy: 5)
+        XCTAssertLessThan(contrast(blurred, 144), contrast(sharp, 144) / 2)
+        XCTAssertEqual(try draw(nil, transparent: true), try draw(focus, transparent: true))
+        focus.isEnabled = false
+        XCTAssertEqual(try draw(focus), sharp)
     }
 
     func testCameraFocusMatchesTheSameRenderSettingsAndCanBeOverridden() throws {

@@ -17,5 +17,8 @@ def build(s, pose="stand", hair="honey", quick=False, morning=False):
                       target=[0, 1.0, 0] if morning else [0,.92,0], focalLengthMM=55 if morning else 102, setActive=True)
     s.tool("object_add_camera", name="Mirror", position=[-.38, 1.65, 1.16],
            target=[0, 1.59, 0], focalLengthMM=71, setActive=False)
+    if not morning:
+        dusk.focus(s,s.camera)
+        dusk.focus(s,"Mirror",portrait=True)
     s.tool("animation_clip", clip=clip, activate=True)
     s.width, s.height = (1500, 2048) if morning else (1400, 2100)

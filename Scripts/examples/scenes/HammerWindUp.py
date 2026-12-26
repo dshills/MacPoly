@@ -59,5 +59,6 @@ def build(s, quick=False, hair="honey"):
     dusk.light(s, wide=True)
     s.camera = s.tool("object_add_camera", name="High Guard", position=[-.68, .76, 4.34],
                       target=[0, .94, 0], focalLengthMM=79, setActive=True)
+    dusk.focus(s,s.camera)
     s.tool("animation_clip", clip=CLIP, activate=True)
     s.width, s.height = 1680, 1880

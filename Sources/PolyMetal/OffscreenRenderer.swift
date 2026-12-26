@@ -246,7 +246,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
         let commands = try RasterCommands(queue: commandQueue)
         let scene = try encodeLinearScene(commands, packet: packet, width: width, height: height, samplesPerPixel: samplesPerPixel,
                                           transparentBackground: transparentBackground, shadingMode: shadingMode, forRender: forRender)
-        return try encodeDisplay(commands, scene: scene, packet: packet, shadingMode: shadingMode, forRender: forRender)
+        return try encodeDisplay(commands, scene: scene, packet: packet, shadingMode: shadingMode, forRender: forRender, cameraFocus: true)
     }
 
     /// The picture in linear light, before screen effects, exposure and tone mapping.
@@ -403,7 +403,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
     }
 
     /// Screen effects, then either the project's film view or exposure and tone mapping.
-    func encodeDisplay(_ commands: RasterCommands, scene: LinearScene, packet: RenderPacket, shadingMode: ShadingMode, forRender: Bool) throws -> [UInt8] {
+    func encodeDisplay(_ commands: RasterCommands, scene: LinearScene, packet: RenderPacket, shadingMode: ShadingMode,
+                       forRender: Bool, cameraFocus: Bool = false) throws -> [UInt8] {
         let resolveSource = scene.color
         let depthTex = scene.depth
         let effectiveTransparent = scene.isTransparent
@@ -504,6 +505,13 @@ public final class OffscreenRenderer: @unchecked Sendable {
                 filmGrain: allowPost ? pp.filmGrain : 0.0,
                 fineDither: true
             )
+        }
+
+        // The lens gathers display colors with the original camera depth. Composite films can
+        // move the image away from its depth, and transparent exports need coverage-aware blur.
+        if cameraFocus, shadingMode == .sceneLit, !effectiveTransparent,
+           let lens = CameraBlurRenderer.Lens(packet.activeCamera, width: width, height: height) {
+            CameraBlurRenderer(cache: cache).encode(lens, commandBuffer: commands.buffer, color: outTex, depth: depthTex)
         }
 
         try commands.finish("Unknown GPU execution error")

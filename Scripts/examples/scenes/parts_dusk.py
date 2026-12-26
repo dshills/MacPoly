@@ -1,6 +1,6 @@
 """The Queen's courtyard at the last light of day. All geometry is editable."""
 import random
-from math import sin, cos, pi, tau, atan2, degrees
+from math import sin, cos, pi, tau, atan2, degrees, sqrt
 from scenes import parts_alicestage as garden
 from scenes.parts_fighter import Paint, put, rgb, mix, mul, add, rotate, lathe, sphere, box, tube, torus, fbm, noise, smoothstep, watch
 
@@ -36,41 +36,92 @@ def court(quick):
     return m
 
 
+def sunset():
+    """Dense along the horizon so the cloud edges hold up in portraits."""
+    sky = Paint()
+    peach, lilac, violet, light = map(rgb, ("#ffbe9e", "#a47a99", "#494674", "#ffd2a4"))
+    rows = []
+    for i in range(170):
+        y = -3 + 32 * (i / 169) ** 1.3
+        row = []
+        for j in range(221):
+            a = (j/220 - .5) * 1.32
+            x = 38 * sin(a)
+            horizon = smoothstep(1.6, 12, y)
+            c = mix(peach, lilac, horizon)
+            c = mix(c, violet, smoothstep(6, 18, y))
+            cloud = fbm(x*.49, y*.86 + .19*x, 29, 6)
+            crest = smoothstep(.02, .34, cloud)
+            c = mix(c, mix(rgb("#e49891"), light, smoothstep(.16,.36,cloud)), crest*.84)
+            c = mix(c, violet, .26 * smoothstep(.01,-.4,cloud))
+            sky.now = c
+            row.append(sky.point((x,y,-38*cos(a))))
+        rows.append(row)
+    for a,b in zip(rows,rows[1:]):
+        for i in range(len(a)-1):
+            sky.face((a[i],a[i+1],b[i+1],b[i]),0,True)
+    return sky
+
+
 def spires():
+    """Three terraces with varied rooflines, brass finials and amber lancet windows."""
+    from scenes.parts_wonder import heart_shape
     rnd = random.Random(9)
     m = Paint()
-    m.now = rgb("#584659")
-    m.join(box(15,.7,7),(0,-.32,-10))
-    for depth in range(3):
-        z = -19 + 4 * depth
-        wall = rgb(("#998295", "#746579", "#5a5266")[depth])
-        for k in range(32):
-            x = rnd.uniform(-6, 6)
-            h = rnd.uniform(.49, .84) + 1.75 * max(0, 1-abs(x-2.15)*.68) * (1-depth*.36)
-            r = rnd.uniform(.075,.23)
-            depth_z = z+rnd.uniform(-.45,.45)
-            m.now = mul(wall, rnd.uniform(.84,1.19))
-            m.join(lathe([(r,0),(r,h-.1),(r*1.16,h-.08),(r*1.16,h),(r*1.35,h),(r*.12,h+2.4*r),(0,h+3.5*r)],9),
-                   (x,0,depth_z))
-            m.now = rgb("#ffd496")
-            for i in range(3):
-                a = (i-1)*.7
-                m.join(box(.036,.12,.04), (x+r*sin(a),h-.26,depth_z+r*cos(a)))
-    return m
+    fog, brass, glass = map(rgb, ("#e4a697", "#db9775", "#ffdfad"))
+    for depth, (z, tone) in enumerate(((-20, "#755d80"), (-15, "#524263"), (-11, "#43374f"))):
+        wall = rgb(tone)
+        for k in range(26):
+            x = -6 + (k + rnd.random()) * .47
+            h = rnd.uniform(.6,1.4) + (2.5 - depth) * max(0, 1-abs(x-2.1)*.65)
+            if depth==0:
+                h += 1.4 * max(0,1-abs(x+2.25)*.7)
+            r = rnd.uniform(.11, .28)
+            p = (x,0,z+rnd.uniform(-.65,.65))
+            stone = mul(wall, rnd.uniform(.91,1.25))
+            m.now = stone
+            m.join(lathe([(r,0),(r,h-.16),(r*1.20,h-.10),(r*1.14,h-.07),(r*1.14,h)],10),p)
+            m.now = mul(stone,.58)
+            m.join(lathe([(r*1.38,h),(r*1.15,h+.22*r),(.34*r,h+1.71*r),(.06*r,h+3.4*r)],10),p)
+            m.now = brass
+            m.join(lathe([(.03*r,h+3.3*r),(.11*r,h+3.5*r),(0,h+4.2*r)],6),p)
+            for i in range(-1,2):
+                a = i*.75
+                m.now = mix(glass,brass,rnd.random())
+                m.join(lathe([(.026,h-.32),(.026,h-.21),(0,h-.16)],5),
+                       add(p,(r*sin(a),0,r*cos(a))))
+    # The front gate faces the end of the bridge.
+    m.now = rgb("#5e4866")
+    m.join(box(1.44,2.94,.72), (2.02,0,-14.3))
+    m.now = rgb("#412e53")
+    m.join(box(.64,.94,.10), (2.02,1.91,-13.9))
+    m.now = glass
+    m.join(heart_shape(.45,slot=0),(2.02,2.49,-13.83))
+    for j in range(11):
+        m.now = rgb("#6c536c")
+        m.join(box(.084,.15,.19),(1.37+j*.13,2.94,-13.98))
+    return m.paint(lambda p,c: mix(c,fog,.13+.52*smoothstep(2.8,.12,p[1])+.16*smoothstep(-12,-20,p[2])))
 
 
 def ramp():
-    """A winding stair between the parapet and the distant towers."""
+    """Open arcade, winding over the valley, with a lit stone parapet."""
     m = Paint()
-    for i in range(120):
-        t = i/120
-        x = 1.28 + .54*sin(t*8) + .48*t
-        y = .13 + t*1.98
-        z = -2.4 - t*15
-        m.now = mix(rgb("#594658"), rgb("#948091"), t)
-        m.join(box(1.06,y,.19), (x,0,z))
-        m.now = mix(rgb("#dbb097"), rgb("#9a879b"), t)
-        m.join(box(1.09,.025,.19), (x,y,z))
+    for i in range(132):
+        t = i / 131
+        x = 1.18 + .84*t + .55*sin(t*4*pi)*sin(t*pi)
+        y = .08 + t*1.97
+        z = -2.1 - t*11.85
+        m.now = mix(rgb("#543750"), rgb("#92667b"), t)
+        m.join(box(.72,.19,.125),(x,y-.19,z))
+        if i%11==0:
+            for side in (-1,1):
+                m.join(lathe([(.12,0),(.078,y*.83),(.17,y)],8),(x+side*.22,0,z))
+        m.now = mix(rgb("#d7947b"),rgb("#efb797"),t)
+        m.join(box(.74,.024,.12),(x,y,z))
+        for side in (-1,1):
+            m.join(box(.037,.068,.12),(x+side*.35,y,z))
+            if i%8==0:
+                m.join(box(.052,.12,.052),(x+side*.35,y,z))
     return m
 
 
@@ -93,14 +144,86 @@ def roses(quick, extra=0):
                 if i%13 == 4 and branch < 2:
                     garden.rose(buds,add(p,(-side*.043,0,.075)),(-side*.48,.2,1),rnd.uniform(.033,.071),1,rnd)
             stems.join(tube(path,.009,7))
-    buds.paint(lambda p,c: (c[0]*.76,c[1]*.22,c[2]*.38))
-    leaves.paint(lambda p,c: mul(c,.54))
+    # Short clusters interrupt the regular spacing of the climbing roses.
+    for side in (-1,1):
+        for i in range(14):
+            y = rnd.uniform(.03,2.03)
+            x = side * (.65 + extra + rnd.uniform(-.05,.09))
+            if side == 1:
+                x += .18*smoothstep(1.18,1.48,y)
+            size = rnd.uniform(.013,.039)
+            garden.rose(buds, (x,y,-.13),(-side*.35,.35,1),size,1,rnd)
+        for x,z in ((.81,-1.48),(1.13,-3.22)):
+            for i in range(12):
+                a = i * 2.4
+                r = .17*sqrt(i/12)
+                q = side*x+r*sin(a),1.02-.52*r+rnd.uniform(-.03,.03),z+r*cos(a)
+                for j in range(3):
+                    garden.leaf(leaves,add(q,(.04*sin(j*2),-.036,.04*cos(j*2))),(.2,1,.6),.11,rgb("#486036"),rnd)
+                garden.rose(buds,q,(sin(a),.6,cos(a)),rnd.uniform(.035,.059),1,rnd)
+    # Curl the tips toward the sunset and keep a deep garnet core.
+    def velvet(p,c):
+        t = smoothstep(.034,.49,c[0])
+        return mix(rgb("#430e24"),mix(rgb("#ca1641"),rgb("#fd7261"),t**4),t)
+    buds.paint(velvet)
+    leaves.paint(lambda p,c: mul(c,.72))
     return stems,leaves,buds
+
+
+def inlays():
+    """Four-pointed gilded stone set into the junctions of the marble squares."""
+    m = Paint()
+    for i in range(-4,5):
+        for j in range(-10,4):
+            x,z = i*.42,j*.42
+            center = m.point((x,.002,z))
+            ring = []
+            for k in range(8):
+                r = .012 if k%2 else .042
+                a = k*pi/4
+                m.now = rgb("#77432b" if k%2 else "#ce975c")
+                ring.append(m.point((x+r*cos(a),.0004,z+r*sin(a))))
+            for k in range(8):
+                m.face((center,ring[k],ring[k-1]),0,False)
+    return m
+
+
+def urns():
+    """Turned stone vases on stepped pedestals, with a narrow brass lip."""
+    m = Paint()
+    for side in (-1,1):
+        for x,z in ((.81,-1.48),(1.13,-3.22)):
+            pos = side*x, 0, z
+            m.now = rgb("#b18781")
+            m.join(box(.21,.54,.21,.012),pos)
+            for h, w in ((0,.29),(.067,.25),(.53,.24),(.566,.29)):
+                m.now = rgb("#dbb399")
+                m.join(box(w,.042,w,.007), (side*x,h,z))
+            m.now = rgb("#c69d8e")
+            m.join(lathe([(.093,.61),(.098,.637),(.048,.66),(.037,.713),(.12,.756),(.16,.84),(.143,.92),(.16,.943)],24),pos)
+            m.now = rgb("#d19858")
+            for r,h in ((.155,.93),(.052,.72),(.086,.65)):
+                m.join(torus(r,.009,28,6),(side*x,h,z))
+    return m
+
+
+def focus(s, camera, portrait=False):
+    """Leave the face and braid in focus while the lanterns and distant palace soften."""
+    s.tool("camera_edit",action="set",camera=camera,blur=True,
+           focusDistance=1.19 if portrait else 4.34,fStop=9 if portrait else 5.6)
 
 
 def rail():
     m = Paint(rgb("#997c76"))
+    # Cross rail framing the path to the palace.
     for side in (-1,1):
+        for y,d,h in ((.03,.21,.082),(.53,.24,.058),(.59,.27,.045)):
+            m.now = rgb("#b88c81" if y < .59 else "#ecc4a6")
+            m.join(box(2.35,h,d,.012), (side*1.65,y,-2.24))
+        for i in range(17):
+            m.now = rgb("#d8ac9b" if i%2 else "#c69e92")
+            m.join(lathe([(.058,.10),(.063,.15),(.038,.19),(.051,.24),(.032,.40),(.06,.50),(.056,.53)],10),
+                   (side*(.54+.14*i),0,-2.24))
         x=side*1.17
         for y,w,d in ((.04,.26,.08),(.49,.18,.06),(.55,.24,.06)):
             m.join(box(w,d,5.5,.01), (x,y,-3.5))
@@ -142,12 +265,9 @@ def stage(s,quick=False,wide=False):
     place("Stair to the Palace",ramp(),"Far")
     place("Balustrade",rail(),"Marble")
     place("Floating Hearts",cards(),"Far")
-    sky = garden.sky()
-    def evening(p,c):
-        f = smoothstep(0,12,p[1])
-        w = fbm(p[0]*.36,p[1]*.58+.14*p[0],2,5)
-        return mix(mix(rgb("#ffbc85"),rgb("#645784"),f),rgb("#ffaf9d"),smoothstep(.10,.54,w)*.78)
-    place("Apricot Clouds",sky.paint(evening),"Far")
+    place("Apricot Clouds",sunset(),"Far")
+    place("Gilt Rosettes",inlays(),"Metal",rot=(0,TURN+13,0))
+    place("Rose Urns",urns(),"Marble")
     for m,name,look in zip(roses(quick,.12 if wide else 0),("Bramble","Rose Leaves","Crimson Roses"),("Wood","Leaf","Rose")):
         place(name,m,look)
     place("Petals",garden.petals().paint(lambda p,c: rgb("#b22139")),"Rose")

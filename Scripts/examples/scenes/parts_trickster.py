@@ -424,5 +424,8 @@ def build(s, quick=False, pose="stand"):
     x, y = {"stand": (.112, 1.60), "leap": (.255, 1.765), "seated": (.162, 1.493)}[pose]
     s.tool("object_add_camera", name="Smile", position=[x - .242, y + .02, 1.30],
            target=[x, y, 0], focalLengthMM=54, setActive=False)
+    dusk.focus(s,s.camera)
+    if not wide:
+        dusk.focus(s,"Smile",portrait=True)
     s.tool("animation_clip", clip=CLIPS[pose], activate=True)
     s.width, s.height = (1800, 2250) if wide else (1600, 2400)
