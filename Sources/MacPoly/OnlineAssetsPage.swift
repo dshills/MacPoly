@@ -226,7 +226,7 @@ private struct OnlineModelTile: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(asset.name).font(.headline)
             Text("\(asset.category)  ·  \(dimensions)").foregroundStyle(.secondary)
-            Text(asset.credit).textSelection(.enabled).font(.callout)
+            Text(entry?.summary ?? asset.credit).textSelection(.enabled).font(.callout)
             if !notes.isEmpty {
                 Label("Import Notes", systemImage: "exclamationmark.triangle").font(.headline)
                 ScrollView {

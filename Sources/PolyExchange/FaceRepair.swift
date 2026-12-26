@@ -49,7 +49,19 @@ struct FaceRepair {
     /// Whether an outline can stay one face: no edges cross and no corner is flat enough to leave an empty triangle.
     private static func simple(_ p: [SIMD3<Double>], normal: SIMD3<Double>, smallest: Double) -> Bool {
         guard let n = normal.normalized(), p.count <= 64 else { return false }
-        func side(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>) -> Double { simd_dot(simd_cross(b - a, c - a), n) }
+        // The kernel tests crossings in the dominant-axis projection. A warped
+        // quad can be simple in its tangent plane and cross in that projection.
+        // Match projectFace's fallback if dropping the axis collapses an edge.
+        let axis = abs(n.x) >= max(abs(n.y), abs(n.z)) ? 0 : abs(n.y) >= abs(n.z) ? 1 : 2
+        let u = (axis + 1) % 3, v = (axis + 2) % 3
+        let collapsed = p.indices.contains { i in
+            let a = p[i], b = p[(i + 1) % p.count]
+            return a[u] == b[u] && a[v] == b[v]
+        }
+        func side(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>) -> Double {
+            let cross = simd_cross(b - a, c - a)
+            return collapsed ? simd_dot(cross, n) : cross[axis]
+        }
         for i in p.indices {
             let a = p[i], b = p[(i + 1) % p.count]
             if abs(side(a, b, p[(i + 2) % p.count])) <= smallest * 2 { return false }

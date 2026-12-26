@@ -71,7 +71,7 @@ public actor OnlineAssetStore {
     private let root: URL
     private var preparing = Set<URL>()
 
-    public init(root: URL = URL.cachesDirectory.appending(path: "MacPoly/OnlineAssets/v1")) {
+    public init(root: URL = URL.cachesDirectory.appending(path: "MacPoly/OnlineAssets/v2")) {
         self.root = root
     }
 
@@ -138,9 +138,14 @@ public actor OnlineAssetStore {
             return (scene.meshes[mesh]?.faceCount ?? 0) > 0
         }) else { throw LibraryError("This asset contains no visible mesh that MacPoly can use.") }
         for id in scene.objectOrder { scene.objects[id]?.importSource?.credit = asset.credit }
+        try Self.addDetailLevels(to: &scene)
         let target = try Self.markModel(in: &scene, name: asset.name)
+        let choices = imported.variants.compactMap { variant in
+            variant.selected.map { "\(variant.id)=\($0)" }
+        }
+        let summary = choices.isEmpty ? asset.credit : asset.credit + " USD variants " + choices.joined(separator: ", ")
         scene.assets = [AssetMark(target: target, catalog: "\(provider.name)/\(asset.category)",
-                                  tags: [provider.name, asset.id], author: asset.author, summary: asset.credit).tidied()]
+                                  tags: [provider.name, asset.id], author: asset.author, summary: summary).tidied()]
         progress(0.9)
         try Task.checkCancellation()
         try manager.createDirectory(at: output, withIntermediateDirectories: false)
@@ -160,6 +165,26 @@ public actor OnlineAssetStore {
         progress(1)
         return result
     }
+
+    /// Author editable reductions, leaving the render mesh and the original import hash intact.
+    /// MacPoly realizes these with its boundary-preserving quadric simplifier on game export.
+    static func addDetailLevels(to scene: inout DocumentSnapshot) throws {
+        for id in scene.objectOrder {
+            try Task.checkCancellation()
+            guard let object = scene.objects[id], scene.effectiveRenderVisible(objectID: id),
+                  object.gameAsset == nil, let data = object.kind.meshData,
+                  data.skinBinding == nil, data.shapeKeys.isEmpty, data.modifiers.isEmpty,
+                  let mesh = scene.meshes[data.meshID], mesh.cornerCount - 2 * mesh.faceCount >= 2_000,
+                  mesh.activeUVLayerID == mesh.renderUVLayerID, mesh.uvLayers.count <= 1,
+                  mesh.colorLayers.isEmpty || (!data.materialSlots.isEmpty && data.materialSlots.allSatisfy({
+                      $0.flatMap { scene.materials[$0]?.baseColorTexture } != nil
+                  })) else { continue }
+            let spec = GameAssetSpec(levels: GameAssetSpec.generatedLevels(ratios: [0.5, 0.25]))
+            try spec.validate(owner: id, in: scene)
+            scene.objects[id]?.gameAsset = spec
+        }
+    }
+
 
     private static func markModel(in scene: inout DocumentSnapshot, name: String) throws -> AssetTarget {
         let tops = scene.objectOrder.filter { scene.objects[$0]?.parentID == nil }

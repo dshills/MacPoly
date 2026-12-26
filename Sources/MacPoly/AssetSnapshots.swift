@@ -366,6 +366,8 @@ extension InterfacePicture {
         // The same model from a temporary download must survive cache cleanup even in Link mode.
         guard case .asset(let copy) = try item(.object(shop.stool)).origin else { throw CheckFailure(description: "No stool") }
         let downloaded = LibraryItem(title: copy.name, kind: copy.target.kind, origin: .downloaded(copy))
+        // Built-in materials stay in the shelf when this test library is removed.
+        let otherEntries = Set(AssetShelf.shared.entries.filter { $0.projectID != copy.projectID }.map(\.id))
         let beforeDownload = state.snapshot.semanticHash()
         let local = try await drop(downloaded, on: SIMD3(box.max.x + 1.5, 0, box.max.z + 1.5))
         try check(state.snapshot.libraryLinks.isEmpty && abs(state.evaluatedBounds([local]).min.y) < 0.02, "the downloaded model stands without a cache link")
@@ -382,7 +384,7 @@ extension InterfacePicture {
         try check(again.editorState.snapshot.semanticHash() == saved.semanticHash(), "it opens without the library as it was saved")
         try check(again.editorState.snapshot.objects.count == start.objects.count + 3 && paint(again.editorState.snapshot) == "Red Paint", "with everything that was dropped")
         await AssetShelf.shared.refresh().value
-        try check(AssetShelf.shared.entries.isEmpty, "the deleted library is no longer listed")
+        try check(Set(AssetShelf.shared.entries.map(\.id)) == otherEntries, "only the deleted library disappeared")
         print("ASSET CHECKS PASSED")
     }
 }

@@ -373,6 +373,115 @@ final class USDFilesTests: XCTestCase {
         XCTAssertThrowsError(try USDImporter.importUSD(data: Data("#usda 1.0\ndef \"A\" ( clips = { dictionary a = { string templateAssetPath = \"/x.#.usd\" } } ) { }\n".utf8)))
     }
 
+    func testConnectedPreviewAndTextureTransformsBakePerFaceBeforeFlippingV() throws {
+        let text = """
+        #usda 1.0
+        def Mesh "Label" {
+            int[] faceVertexCounts = [3, 3]
+            int[] faceVertexIndices = [0,1,2, 0,2,3]
+            point3f[] points = [(0,0,0), (1,0,0), (1,1,0), (0,1,0)]
+            texCoord2f[] primvars:st = [(0,0), (1,0), (1,1), (0,1)] ( interpolation = "vertex" )
+            rel material:binding = </Paint>
+            def GeomSubset "Plain" {
+                int[] indices = [1]
+                rel material:binding = </Paper>
+            }
+        }
+        def Material "Paper" {
+            def Shader "Plain" {
+                token info:id = "UsdPreviewSurface"
+            }
+        }
+        def Material "Paint" {
+            token outputs:surface.connect = </Paint/Chosen.outputs:surface>
+            def Shader "Unused" {
+                token info:id = "UsdPreviewSurface"
+            }
+            def Shader "Chosen" {
+                token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </Paint/T.outputs:rgb>
+                float inputs:metallic.connect = </Paint/T.outputs:b>
+                float inputs:roughness.connect = </Paint/T.outputs:g>
+            }
+            def Shader "T" {
+                token info:id = "UsdUVTexture"
+                asset inputs:file = @image.png@
+                float2 inputs:st.connect = </Paint/Mapping.outputs:result>
+            }
+            def Shader "Mapping" {
+                token info:id = "UsdTransform2d"
+                float2 inputs:in.connect = </Paint/UV.outputs:result>
+                float2 inputs:scale = (2,3)
+                float inputs:rotation = 90
+                float2 inputs:translation = (0.25,0.5)
+            }
+            def Shader "UV" {
+                token info:id = "UsdPrimvarReader_float2"
+                string inputs:varname = "st"
+            }
+        }
+        """
+        let image = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
+        let archive = USDZArchiveWriter.buildArchive(entries: [(name: "scene.usda", data: Data(text.utf8)), (name: "image.png", data: image)])
+        let result = try USDImporter.importUSDZ(data: archive)
+        XCTAssertEqual(result.warnings, [])
+        let paint = try XCTUnwrap(result.snapshot.materials.values.first { $0.name == "Paint" })
+        XCTAssertNotNil(paint.baseColorTexture)
+        XCTAssertEqual(paint.metallicRoughnessTexture?.imageID, paint.baseColorTexture?.imageID)
+        let mesh = try XCTUnwrap(result.snapshot.meshes.values.first)
+        let uv = try XCTUnwrap(mesh.uvCoordinates(layerID: XCTUnwrap(mesh.uvLayers.first).id))
+        let expected: [SIMD2<Float>] = [[0.25,0.5], [0.25,-1.5], [-2.75,-1.5], [0,1], [1,0], [0,0]]
+        XCTAssertEqual(uv.count, expected.count)
+        for (a, b) in zip(uv, expected) { XCTAssertLessThan(simd_distance(a, b), 1e-5) }
+    }
+
+    func testWarpedQuadThatCrossesInTheKernelProjectionStillImports() throws {
+        // The last edge crosses the second only when projected down Z.
+        let text = """
+        #usda 1.0
+        def Mesh "Flap" {
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0,1,2,3]
+            point3f[] points = [(0,0,0), (4,0,0), (3,2,0), (4,2,1)]
+            texCoord2f[] primvars:st = [(0,0), (1,0), (1,1), (0,1)]
+        }
+        """
+        let result = try USDImporter.importUSD(data: Data(text.utf8))
+        let mesh = try XCTUnwrap(result.snapshot.meshes.values.first)
+        XCTAssertEqual(mesh.faceCount, 2)
+        XCTAssertEqual(mesh.vertexCount, 4)
+        let uv = try XCTUnwrap(mesh.uvCoordinates(layerID: XCTUnwrap(mesh.uvLayers.first).id))
+        XCTAssertEqual(uv.count, 6)
+        XCTAssertEqual(Set(uv), [[0,0], [1,0], [1,1], [0,1]])
+    }
+
+    func testSingleChannelRoughnessAndConstantMetallic() throws {
+        let text = """
+        #usda 1.0
+        def Material "Bottle" {
+            def Shader "Surface" {
+                token info:id = "UsdPreviewSurface"
+                float inputs:roughness.connect = </Bottle/Image.outputs:r>
+                float inputs:metallic = 0.6
+            }
+            def Shader "Image" {
+                token info:id = "UsdUVTexture"
+                asset inputs:file = @rough.png@
+                float4 inputs:scale = (0.4,1,1,1)
+            }
+        }
+        """
+        let image = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data([42,14,17,255]), width: 1, height: 1, isSRGB: false).get()
+        let archive = USDZArchiveWriter.buildArchive(entries: [(name: "scene.usda", data: Data(text.utf8)), (name: "rough.png", data: image)])
+        let result = try USDImporter.importUSDZ(data: archive)
+        XCTAssertEqual(result.warnings, [])
+        let surface = try XCTUnwrap(result.snapshot.materials.values.first)
+        XCTAssertEqual(surface.roughnessFactor, 0.4, accuracy: 1e-6)
+        XCTAssertEqual(surface.metallicFactor, 0.6, accuracy: 1e-6)
+        let converted = try XCTUnwrap(surface.metallicRoughnessTexture.flatMap { result.snapshot.images[$0.imageID] })
+        XCTAssertEqual(ColorService.decodeRGBA8(data: converted.encodedBytes, isSRGB: false)?.bytes, [42,42,255,255])
+    }
+
     func testMissingImageIsNamedAndTheRestOpens() throws {
         let text = Self.triangle + """
         def Material "Paint" {

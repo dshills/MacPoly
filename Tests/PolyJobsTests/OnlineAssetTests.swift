@@ -1,6 +1,7 @@
 import Foundation
 import PolyCore
 import PolyExchange
+import PolyEvaluation
 import PolyStorage
 import XCTest
 @testable import PolyJobs
@@ -74,6 +75,37 @@ final class OnlineAssetTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: cache.path).count, 3)
     }
 
+    func testDetailLevelsKeepOriginalAndExportReducedMeshes() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let mesh = MeshHandle.uvSphere(segments: 64, rings: 32)
+        let sphere = SceneObject(name: "Sphere", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID)))
+        let small = MeshHandle.cube()
+        let cube = SceneObject(name: "Small", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: small.meshID)))
+        for (object, geometry) in [(sphere, mesh), (cube, small)] {
+            scene = try DocumentReducer.apply(command: .addObject(object: object, mesh: geometry), to: scene, selection: .init()).get().snapshot
+        }
+        try OnlineAssetStore.addDetailLevels(to: &scene)
+        XCTAssertNil(scene.objects[cube.id]?.gameAsset)
+        XCTAssertEqual(scene.objects[sphere.id]?.gameAsset?.levels.count, 2)
+        let realized = GameAssetRealization(scene, owners: [sphere.id])
+        XCTAssertTrue(realized.errors.isEmpty, "\(realized.errors)")
+        let levels = try XCTUnwrap(realized.assets[sphere.id]?.levels)
+        XCTAssertEqual(levels.count, 2)
+        var triangles = mesh.cornerCount - 2 * mesh.faceCount
+        for level in levels {
+            let id = try XCTUnwrap(realized.snapshot.objects[level.objectID]?.kind.meshData?.meshID)
+            let geometry = try XCTUnwrap(realized.snapshot.meshes[id])
+            let reduced = geometry.cornerCount - 2 * geometry.faceCount
+            XCTAssertGreaterThan(reduced, 0)
+            XCTAssertLessThan(reduced, triangles)
+            triangles = reduced
+        }
+        let glb = try GLBExporter.exportGLB(snapshot: scene, options: .init(approvedLosses: Set(ExchangeLossCode.allCases)))
+        XCTAssertNotNil(glb.data.range(of: Data("MSFT_lod".utf8)))
+        XCTAssertEqual(scene.meshes[mesh.meshID]?.contentHashHex, mesh.contentHashHex)
+    }
+
+
     func testSimReadyIntegration() async throws {
         let env = ProcessInfo.processInfo.environment
         let selection = env["MACPOLY_SIMREADY_LIVE"] ?? ""
@@ -93,7 +125,10 @@ final class OnlineAssetTests: XCTestCase {
             XCTAssertTrue(scene.objects.values.contains { $0.importSource?.credit == asset.credit })
             print("SimReady \(asset.id), meshes \(scene.meshes.count), images \(scene.images.count), warnings \(prepared.warnings)")
             if id == "storage_crate_plasticBlack_a01" {
+                XCTAssertTrue(prepared.entry.summary.contains("/RootNode{PhysX}=Disabled"))
                 XCTAssertEqual(scene.images.count, 3)
+                XCTAssertTrue(scene.objects.values.contains { $0.gameAsset?.levels.count == 2 })
+                XCTAssertFalse(prepared.warnings.contains { $0.contains("Texture offsets") })
             }
         }
     }
