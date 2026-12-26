@@ -13,6 +13,30 @@ final class HairMotionTests: XCTestCase {
 
     private func clip(_ name: String, _ scene: DocumentSnapshot) throws -> AnimationClip { try XCTUnwrap(scene.clips.values.first { $0.name == name }) }
 
+    func testSecondaryMotionRecognizesTravelingLoopsFromSolvedFrames() {
+        let root = JointNode(name: "Root"), tip = JointNode(name: "Tip", parentJointID: root.id)
+        let rig = SkeletonResource(joints: [root, tip])
+        var clip = AnimationClip(name: "Step", endFrame: 24)
+        let frames = (0...24).map { i -> [JointID: simd_double4x4] in
+            let t = Double(i) / 24
+            var base = matrix_identity_double4x4
+            base.columns.3.x = t
+            var top = base
+            top.columns.3.y = 1 + 0.1 * sin(2 * .pi * t)
+            return [root.id: base, tip.id: top]
+        }
+        XCTAssertTrue(SkeletonMotion.isCompleteCycle(clip, rig: rig, frames: frames))
+        var landing = frames
+        landing[23] = frames[24]
+        XCTAssertFalse(SkeletonMotion.isCompleteCycle(clip, rig: rig, frames: landing), "A landing at rest does not repeat")
+        clip.endFrame = 23
+        clip.terminalKeyFrame = 24
+        XCTAssertTrue(SkeletonMotion.isCompleteCycle(clip, rig: rig, frames: landing))
+        clip.endFrame = 0
+        clip.terminalKeyFrame = 1
+        XCTAssertFalse(SkeletonMotion.isCompleteCycle(clip, rig: rig, frames: Array(frames.prefix(2))))
+    }
+
     func testBraidsSwingInARunAndTheLoopCloses() throws {
         let (start, id, rig) = try hero([.run, .idle]), made = try start.drawnHairCommand(.twinBraids, on: id), began = Date()
         let command = try HairMotion.adding(to: made.command, of: rig, in: start), took = Date().timeIntervalSince(began), scene = try run(command, start)

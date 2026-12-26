@@ -1,6 +1,7 @@
 import Foundation
 import PolyCore
 import simd
+import Synchronization
 
 /// Writes the swing of drawn hair and of skirts into the clips of a figure, as ordinary keys of its bones.
 public enum HairMotion {
@@ -104,27 +105,30 @@ public enum HairMotion {
             guard let own = still.clips[clip.id], !own.tracks.isEmpty else { continue }
             // A clip can also be one single pose, in which everything hangs still.
             let last = max(clip.startFrame, clip.terminalKeyFrame.map { max($0, clip.endFrame) } ?? clip.endFrame)
-            let frames = try (clip.startFrame...last).map { frame in
+            let range = clip.startFrame...last
+            guard range.count <= SkeletonMotion.mostSamples else {
+                throw PolyCoreError.invalidOperation("“\(clip.name)” has \(range.count) frames. Choose a part with at most \(SkeletonMotion.mostSamples).")
+            }
+            let frames = try range.map { frame in
                 let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: still, clipID: clip.id, tick: clip.tick(atFrame: frame)).pose
                 let objects = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: still, pose: pose)
                 return SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: objects, curves: still.rigCurves, inOwnSpace: true).jointWorldMatrices
             }
-            // A clip that only comes near its first pose gets a frame more there, so that is no round of these frames.
-            let motion = frames.count > 1 ? try SkeletonMotion(own, of: id, in: still) : nil
-            let loops = motion.map { $0.loops && $0.poses.count == frames.count } ?? false
+            let loops = SkeletonMotion.isCompleteCycle(own, rig: rig, frames: frames)
+            let tracks = parts.mapChains(frames: frames.count) { hanging, chain -> [AnimationTrack] in
+                let moved = hanging.swing.motion(of: chain, head: hanging.head, frames: frames, fps: clip.preciseFPS, loops: loops, rest: rest, obstacles: hanging.obstacles, legs: hanging.legs)
+                guard moved.turns.count == frames.count else { return [] }
+                return HairSwing.tracks(moved, of: chain, skeleton: id, clip: clip)
+            }
             var laid = Set<TrackTarget>(), swung = Set<JointID>()
-            for hanging in parts {
-                for chain in hanging.chains {
-                    let moved = hanging.swing.motion(of: chain, head: hanging.head, frames: frames, fps: clip.preciseFPS, loops: loops, rest: rest, obstacles: hanging.obstacles, legs: hanging.legs)
-                    guard moved.turns.count == frames.count else { continue }
-                    swung.formUnion(chain.bones.map(\.id))
-                    for track in HairSwing.tracks(moved, of: chain, skeleton: id, clip: clip) {
-                        // A track that was there keeps its place and identity, so that the same swing again is no change.
-                        if let at = after.clips[clip.id]?.tracks.firstIndex(where: { $0.target == track.target }), let old = after.clips[clip.id]?.tracks[at] {
-                            after.clips[clip.id]?.tracks[at] = AnimationTrack(id: old.id, target: track.target, keyframes: track.keyframes, extrapolation: old.extrapolation).markedAsSwing()
-                        } else { after.clips[clip.id]?.tracks.append(track.markedAsSwing()) }
-                        laid.insert(track.target)
-                    }
+            for (chain, made) in tracks where !made.isEmpty {
+                swung.formUnion(chain.bones.map(\.id))
+                for track in made {
+                    // A track that was there keeps its place and identity, so that the same swing again is no change.
+                    if let at = after.clips[clip.id]?.tracks.firstIndex(where: { $0.target == track.target }), let old = after.clips[clip.id]?.tracks[at] {
+                        after.clips[clip.id]?.tracks[at] = AnimationTrack(id: old.id, target: track.target, keyframes: track.keyframes, extrapolation: old.extrapolation).markedAsSwing()
+                    } else { after.clips[clip.id]?.tracks.append(track.markedAsSwing()) }
+                    laid.insert(track.target)
                 }
             }
             // Bones that lost the one above them had keys for their place too. Now they sit at its tip again.
@@ -170,17 +174,37 @@ public extension DocumentSnapshot {
         let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: still, clipID: nil, tick: 0).pose
         let objects = (try? AnimationEvaluator.evaluatedWorldMatrices(snapshot: still, pose: pose)) ?? [:]
         let worlds = SkinningEvaluator.evaluateSkeleton(bare, pose: pose, objectWorldMatrices: objects, curves: rigCurves, inOwnSpace: true).jointWorldMatrices, rest = bare.restWorldMatrices()
+        let settled = parts.mapChains(frames: 1) { hanging, chain in
+            hanging.swing.motion(of: chain, head: hanging.head, frames: [worlds], fps: 30, loops: false, rest: rest, obstacles: hanging.obstacles, legs: hanging.legs).turns.first ?? []
+        }
         var out: [JointID: Transform] = [:]
-        for hanging in parts {
-            for chain in hanging.chains {
-                let turns = hanging.swing.motion(of: chain, head: hanging.head, frames: [worlds], fps: 30, loops: false, rest: rest, obstacles: hanging.obstacles, legs: hanging.legs).turns.first ?? []
-                for (bone, turn) in zip(chain.bones, turns) where turn.angularDistanceRadians(to: bone.restLocalTransform.rotation) > 1e-3 {
-                    var place = bone.restLocalTransform
-                    place.rotation = turn
-                    out[bone.id] = place
-                }
+        for (chain, turns) in settled {
+            for (bone, turn) in zip(chain.bones, turns) where turn.angularDistanceRadians(to: bone.restLocalTransform.rotation) > 1e-3 {
+                var place = bone.restLocalTransform
+                place.rotation = turn
+                out[bone.id] = place
             }
         }
         return out
+    }
+}
+
+private extension Array where Element == HangingHair {
+    /// A strand or skirt panel only reads the body. Keep its time steps serial
+    /// but solve independent chains together, then publish in original rig order.
+    func mapChains<T: Sendable>(frames: Int, _ solve: @Sendable (HangingHair, HairSwing.Chain) -> T) -> [(HairSwing.Chain, T)] {
+        let jobs = flatMap { part in part.chains.map { (part, $0) } }
+        // Longer clips hold more positions and rotations per worker.
+        let workers = Swift.min(jobs.count, 8, SkeletonMotion.mostSamples / frames)
+        guard workers > 1 else { return jobs.map { ($0.1, solve($0.0, $0.1)) } }
+        let results = Mutex([T?](repeating: nil, count: jobs.count))
+        DispatchQueue.concurrentPerform(iterations: workers) { worker in
+            for i in stride(from: worker, to: jobs.count, by: workers) {
+                let value = solve(jobs[i].0, jobs[i].1)
+                results.withLock { $0[i] = value }
+            }
+        }
+        // concurrentPerform has joined every worker and each slot was written exactly once.
+        return results.withLock { values in jobs.indices.map { (jobs[$0].1, values[$0]!) } }
     }
 }

@@ -51,6 +51,10 @@ final class NewFigureTests: XCTestCase {
             let track = try XCTUnwrap(walk.tracks.first { $0.target == .jointRotation(rig.id, bone.id) })
             XCTAssertGreaterThan(track.keyframes.count, 1)
         }
+        let chains = try scene.hangingParts(on: rig.id).flatMap(\.chains)
+        let expected = chains.flatMap { $0.bones.map { TrackTarget.jointRotation(rig.id, $0.id) } }
+        XCTAssertEqual(walk.tracks.filter(\.isSwing).map(\.target), expected, "Parallel solves must publish in rig order")
+        XCTAssertNil(try HairMotion.command(for: rig.id, in: scene), "Re-solving both hair and cloth preserves every key")
         XCTAssertEqual(made.command.undoLabel, "Add Mia")
     }
 

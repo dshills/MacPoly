@@ -47,6 +47,15 @@ public extension SkeletonMotion {
         }
     }
 
+    /// For secondary motion we already have every solved frame, including
+    /// the terminal key. A traveling cycle also repeats after its displacement.
+    internal static func isCompleteCycle(_ clip: AnimationClip, rig: SkeletonResource, frames: [[JointID: simd_double4x4]]) -> Bool {
+        guard frames.count > 2 else { return false }
+        if let end = clip.terminalKeyFrame, end > clip.endFrame { return true }
+        let samples = frames.map { pose($0, of: rig) }
+        return SkeletonMotion(name: clip.name, skeleton: rig, rate: clip.preciseFPS, poses: samples, loops: false).endsAsItBegins
+    }
+
     private var root: Int { skeleton.joints.firstIndex { $0.id == BodyParts(skeleton)[.hips] } ?? skeleton.joints.firstIndex { $0.parentJointID == nil } ?? 0 }
     private var height: Double {
         let first = poses.first?.places ?? []
