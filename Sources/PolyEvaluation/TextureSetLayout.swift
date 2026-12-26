@@ -140,13 +140,13 @@ enum TextureSetLayout {
     }
 
     /// Adds the shared map to every part. `shares` allows equal pieces to lie on top of each other.
-    static func arrange(_ parts: [TextureSetPart], _ coordinates: [[SIMD2<Float>]], settings: TextureSetSettings, shares: Bool) throws -> Arranged {
+    static func arrange(_ parts: [TextureSetPart], _ coordinates: [[SIMD2<Float>]], settings: TextureSetSettings, shares: Bool, enough: Double? = nil) throws -> Arranged {
         var shares = shares && parts.allSatisfy { part in
             part.slots.allSatisfy { SurfaceLook.followsOneMap(part.materials[$0], layer: part.layer) }
         }
         var split = Set<Int>()
         while true {
-            let (packed, height, cuts) = try fit(parts, coordinates, settings: settings, shares: shares, split: split)
+            let (packed, height, cuts) = try fit(parts, coordinates, settings: settings, shares: shares, split: split, enough: enough)
             var made = [TextureSetPart]()
             for (index, part) in parts.enumerated() {
                 var part = part
@@ -390,9 +390,9 @@ enum TextureSetLayout {
 
     /// Packs the pieces, with cuts and into a flatter image when that leaves less of it empty.
     private static func fit(_ parts: [TextureSetPart], _ coordinates: [[SIMD2<Float>]], settings: TextureSetSettings, shares: Bool,
-                            split: Set<Int>) throws -> (coordinates: [[SIMD2<Float>]], height: Double, cuts: Int) {
+                            split: Set<Int>, enough: Double?) throws -> (coordinates: [[SIMD2<Float>]], height: Double, cuts: Int) {
         let square = try pack(parts, coordinates, settings: settings, shares: shares, split: split)
-        let whole = try trim(parts, coordinates, square: square, settings: settings, shares: shares, split: split)
+        let whole = try trim(parts, coordinates, square: square, settings: settings, shares: shares, split: split, enough: enough)
         guard settings.splits, let cuts = TextureSetCuts(parts, packed: square, gap: Double(settings.padding) / Double(settings.size),
                                                               turns: settings.rotation == .any) else {
             return (whole.coordinates, whole.height, 0)
@@ -400,7 +400,7 @@ enum TextureSetLayout {
         let loose: (coordinates: [[SIMD2<Float>]], height: Double)
         do {
             let again = try pack(parts, cuts.coordinates, settings: settings, shares: shares, split: split)
-            loose = try trim(parts, cuts.coordinates, square: again, settings: settings, shares: shares, split: split)
+            loose = try trim(parts, cuts.coordinates, square: again, settings: settings, shares: shares, split: split, enough: enough)
         } catch is PolyCoreError { return (whole.coordinates, whole.height, 0) }
         guard area(parts, loose.coordinates) / loose.height >= area(parts, whole.coordinates) / whole.height * 1.25 else {
             return (whole.coordinates, whole.height, 0)
@@ -411,7 +411,7 @@ enum TextureSetLayout {
     /// Makes the image flatter for as long as every piece keeps its size. A single long piece can be as wide as the image,
     /// and then the others leave most of a square empty.
     private static func trim(_ parts: [TextureSetPart], _ coordinates: [[SIMD2<Float>]], square: [[SIMD2<Float>]], settings: TextureSetSettings,
-                             shares: Bool, split: Set<Int>) throws -> (coordinates: [[SIMD2<Float>]], height: Double) {
+                             shares: Bool, split: Set<Int>, enough: Double?) throws -> (coordinates: [[SIMD2<Float>]], height: Double) {
         var best = (coordinates: square, height: 1.0)
         guard settings.trims else { return best }
         let full = area(parts, square)
@@ -422,10 +422,58 @@ enum TextureSetLayout {
             let flatter: [[SIMD2<Float>]]
             do { flatter = try pack(parts, coordinates, settings: settings, shares: shares, split: split, height: height) } catch is PolyCoreError { break }
             // Up to 3% less detail along each side is not visible, and half of the memory is worth it.
-            guard area(parts, flatter) >= full * 0.97 * 0.97 else { break }
+            // Neither is detail that the pictures never had.
+            let left = area(parts, flatter)
+            guard left >= full * 0.97 * 0.97 || enough.map({ left * Double(settings.size * settings.size) >= $0 }) == true else { break }
             best = (flatter, height)
         }
         return best
+    }
+
+    /// The smallest images that hold as many points as the pictures these parts show now. `settings.size` is the most.
+    /// Nil when nobody can say how many points a surface needs, such as for wood grain that is worked out on the spot.
+    static func fitted(_ parts: [TextureSetPart], _ coordinates: [[SIMD2<Float>]], settings: TextureSetSettings, shares: Bool,
+                       images: [ImageID: ImageResource]) throws -> (layout: Arranged, size: Int)? {
+        var shown = 0.0
+        for part in parts {
+            guard let own = points(part, images: images) else { return nil }
+            shown += own
+        }
+        // A tenth less is not visible.
+        let enough = shown * 0.9
+        var size = max(TextureSetSettings.sizes.lowerBound, 256)
+        // A deeply tiled UV map may request far more texels than any atlas can hold.
+        while size < settings.size && (size < settings.padding * 8 || Double(size * size) < enough) { size *= 2 }
+        while size < settings.size {
+            try Task.checkCancellation()
+            var smaller = settings
+            smaller.size = size
+            // The gaps between many small pieces can be too much for a small image.
+            if let layout = try? arrange(parts, coordinates, settings: smaller, shares: shares, enough: enough), placed(layout) >= enough { return (layout, size) }
+            size *= 2
+        }
+        return (try arrange(parts, coordinates, settings: settings, shares: shares, enough: enough), settings.size)
+    }
+
+    /// Image points that show a surface.
+    private static func placed(_ layout: Arranged) -> Double {
+        area(layout.parts, layout.parts.map { $0.drawn.uvCoordinates(layerID: $0.newLayer) ?? [] }) * Double(layout.size * layout.size)
+    }
+
+    /// Image points that a part shows now, counted again wherever a picture repeats.
+    private static func points(_ part: TextureSetPart, images: [ImageID: ImageResource]) -> Double? {
+        var total = 0.0
+        for slot in part.slots {
+            guard let material = part.materials[slot] else { continue }
+            guard material.shaderGraph == nil, material.surfacePattern == .none, material.realSize == nil else { return nil }
+            var most = 0.0
+            for texture in [material.baseColorTexture, material.normalTexture, material.metallicRoughnessTexture, material.occlusionTexture, material.emissiveTexture].compactMap({ $0 }) {
+                guard texture.udimTiles?.isEmpty ?? true, let image = images[texture.imageID], let uv = part.base.uvCoordinates(layerID: texture.uvLayerID ?? part.layer) else { return nil }
+                most = max(most, area([part], [uv], slot: slot) * Double(image.width * image.height))
+            }
+            total += most
+        }
+        return total
     }
 
     /// Square meters of all faces, each part once.
@@ -453,11 +501,11 @@ enum TextureSetLayout {
         }
     }
 
-    private static func area(_ parts: [TextureSetPart], _ coordinates: [[SIMD2<Float>]]) -> Double {
+    private static func area(_ parts: [TextureSetPart], _ coordinates: [[SIMD2<Float>]], slot: Int? = nil) -> Double {
         var total = 0.0
         for (part, uv) in zip(parts, coordinates) {
             withExtendedLifetime(part.base) {
-                for face in part.base.faces {
+                for face in part.base.faces where slot == nil || Int(face.materialSlot) == slot {
                     let first = Int(face.cornerStart), count = Int(face.cornerCount)
                     var twice = 0.0
                     for i in 0..<count {

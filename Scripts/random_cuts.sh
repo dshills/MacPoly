@@ -1,6 +1,7 @@
 #!/bin/zsh
 # Joins, cuts and intersects many random shapes and lists every broken result.
 # usage: Scripts/random_cuts.sh [first seed] [count] [smallest cases to write out]
+#        Scripts/random_cuts.sh plane [first seed] [count]: straight cuts along a plane
 set -euo pipefail
 here=${0:A}
 cd "${here:h}/.."
@@ -15,5 +16,5 @@ fi
 
 mkdir -p $out
 print -l $geometry/src/**/*.cpp $geometry/src/**/*.c | xargs -P 4 -n 1 $here --compile
-${DRY:+echo} swiftc -O -swift-version 5 -I $geometry/include Tests/PolyGeometryTests/RandomCuts.swift Scripts/RandomCuts/main.swift $out/*.o(N) -lc++ -o $out/random-cuts
+${DRY:+echo} swiftc -O -swift-version 5 -I $geometry/include Tests/PolyGeometryTests/RandomCuts.swift Tests/PolyGeometryTests/RandomPlaneCuts.swift Scripts/RandomCuts/main.swift $out/*.o(N) -lc++ -o $out/random-cuts
 exec ${DRY:+echo} $out/random-cuts "$@"

@@ -332,7 +332,7 @@ enum ParticleRunState: Equatable {
     var title: String {
         switch self {
         case .waiting: "Ready to play"
-        case .solving: "Solving particles…"
+        case .solving: "Getting the particles ready…"
         case .stopped: "Stopped"
         case .ready: "Up to date"
         case .failed: "Particles could not be solved"

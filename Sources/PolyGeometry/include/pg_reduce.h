@@ -14,6 +14,12 @@ typedef struct PGReduceOptions {
     const float* shares;
     const double* poses;   // null, or for each pose one matrix per bone, by columns, from the mesh at rest to the pose
     uint32_t poseCount, boneCount; // nothing may turn inside out in these poses
+    // For levels of detail. All are zero for a plain budget.
+    double drift;       // every place of the source stays this close to the new surface, as a share of the size of the mesh
+    double volume;      // the share of its volume that each part keeps, if it is not tiny
+    double tiny;        // parts smaller than this share of the size of the mesh cannot be seen
+    bool settles;       // stops early sooner than break a part; small parts are kept whole or left out
+    bool bordersGive;   // open borders need not stay where they are
 } PGReduceOptions;
 
 typedef struct PGReduceReport {

@@ -45,6 +45,31 @@ case "time":
         }
     }
     exit(0)
+case "plane":
+    let numbers = CommandLine.arguments.compactMap { UInt64($0) }, first = numbers.first ?? 1, count = numbers.dropFirst().first ?? 1000
+    guard count > 0, first <= UInt64.max - max(count, 4) else {
+        print("Choose a positive count and a representable seed range.")
+        exit(2)
+    }
+    let lock = NSLock(), began = Date()
+    var broken: [(RandomPlaneCuts.Case, [RandomCuts.Fault])] = [], slowest = (time: 0.0, seed: first)
+    DispatchQueue.concurrentPerform(iterations: 4) { t in
+        for seed in stride(from: first + UInt64(t), to: first + count, by: 4) {
+            let start = Date(), c = RandomPlaneCuts.make(seed), faults = RandomPlaneCuts.check(c), time = Date().timeIntervalSince(start)
+            lock.withLock {
+                if time > slowest.time { slowest = (time, seed) }
+                if !faults.isEmpty { broken.append((c, faults)) }
+            }
+        }
+    }
+    broken.sort { $0.0.seed < $1.0.seed }
+    let refused = broken.filter { $0.1.allSatisfy { $0.rule == .refused } }.count
+    print("planes, seeds \(first) to \(first + count - 1), \(String(format: "%.1f", Date().timeIntervalSince(began))) s, slowest seed \(slowest.seed) \(String(format: "%.2f", slowest.time)) s")
+    print("cases with a fault: \(broken.count)\n  a broken mesh handed out as a good one: \(broken.count - refused)\n  only refused: \(refused)")
+    for f in RandomPlaneCuts.Family.allCases { print("  \(f.rawValue): " + RandomPlaneCuts.Body.allCases.map { b in "\(b.rawValue) \(broken.filter { $0.0.family == f && $0.0.body == b }.count)" }.joined(separator: ", ")) }
+    for rule in RandomCuts.Rule.allCases { print("  \(rule.rawValue): " + RandomPlaneCuts.operations.map { op in "\(op) \(broken.filter { $0.1.contains(.init(operation: op, rule: rule)) }.count)" }.joined(separator: ", ")) }
+    for (c, faults) in broken.prefix(40) { print("seed \(c.seed), \(c)\n  \(faults.map(\.description).joined(separator: "\n  "))") }
+    exit(0)
 default: break
 }
 let arguments = CommandLine.arguments.dropFirst().compactMap { UInt64($0) }

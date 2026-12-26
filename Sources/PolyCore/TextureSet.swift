@@ -13,6 +13,8 @@ public struct TextureSetSettings: Sendable, Equatable {
     public var name = "Texture Set"
     /// Width of the shared images, and their height when `trims` is off.
     public var size = 2048
+    /// Take smaller images than `size` when they hold as much as the pictures that go in.
+    public var fitsPictures = false
     /// Image points kept free between pieces.
     public var padding = 8
     public var detail = Detail.even
@@ -227,6 +229,22 @@ public struct DetailBakeSettings: Sendable, Hashable {
 
 /// What a texture set or a detail bake made. Nothing changes until `command` is committed.
 public struct TextureSetResult: Sendable {
+    /// Some pictures together. The file grows with their bytes, and the memory of a game with their points.
+    public struct Pictures: Sendable, Equatable {
+        public var count = 0, points = 0, bytes = 0
+
+        public init(_ images: some Sequence<ImageResource>) {
+            for image in images { count += 1; points += image.width * image.height; bytes += image.encodedBytes.count }
+        }
+
+        var words: String {
+            let locale = Locale(identifier: "en_US_POSIX")
+            func short(_ value: Double) -> String { value.formatted(.number.precision(.significantDigits(1...2)).locale(locale)) }
+            let size = bytes < 1_000_000 ? "\(short(max(1, Double(bytes) / 1000))) KB" : "\(short(Double(bytes) / 1_000_000)) MB"
+            return "\(count) with \(points < 1_000_000 ? points.formatted(.number.locale(Locale(identifier: "en_US"))) : short(Double(points) / 1_000_000) + " million") points, \(size)"
+        }
+    }
+
     /// One material with its images.
     public struct Made: Sendable, Equatable {
         public let materialID: MaterialID
@@ -265,6 +283,13 @@ public struct TextureSetResult: Sendable {
     public let notes: [String]
     /// Objects with faces that lie on others in their UV map, and so show the same part of the images. Only a detail bake looks for them.
     public var overlapping = [ObjectID]()
+    /// The pictures that these objects showed before, and the new ones. Only for a plain texture set.
+    public var before: Pictures?, after: Pictures?
+
+    /// Both in one sentence.
+    public static func note(_ before: Pictures, _ after: Pictures) -> String? {
+        before.count > 0 && after.count > 0 ? "Pictures before: \(before.words). Now: \(after.words)." : nil
+    }
 
     public init(command: DocumentCommand, sets: [Made], materialsBefore: Int, missed: Double, notes: [String]) {
         precondition(!sets.isEmpty)

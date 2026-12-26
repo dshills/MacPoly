@@ -228,7 +228,7 @@ struct ViewportContainerView: View {
                 .accessibilityIdentifier("macpoly.viewport.proportionalBadge")
         }
         if case .solving(let done) = editorState.effects.state(in: editorState.snapshot) {
-            notice("Solving particles, \(ParticleRunState.percent(done))", "sparkles", help: "Click to stop. Particles, on the right, goes on with it.") {
+            notice("Getting the particles ready, \(ParticleRunState.percent(done))", "sparkles", help: "Click to stop. Particles, on the right, goes on with it.") {
                 editorState.effects.stopParticles()
             }
             .accessibilityIdentifier("macpoly.viewport.particlesBadge")

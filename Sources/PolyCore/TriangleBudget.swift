@@ -69,14 +69,39 @@ extension MeshHandle {
         let problem: String?
     }
 
+    /// What a level of detail may lose. The smaller it is on screen, the further its surface may move.
+    struct LevelRules {
+        let drift: Double, tiny: Double, volume = 0.5, keepsBorders: Bool
+
+        init(screenCoverage: Double, keepsBorders: Bool) {
+            // On a screen 1080 pixels high: the surface moves 6 pixels at most, and parts under 2 pixels cannot be seen.
+            let pixels = 1080 * max(0.01, min(1, screenCoverage))
+            drift = 6 / pixels
+            tiny = 2 / pixels
+            self.keepsBorders = keepsBorders
+        }
+    }
+
+    /// A simpler mesh for a level of detail. All maps come along. It has more triangles than asked for when with fewer its parts would fall apart.
+    public func detailLevel(ratio: Double, screenCoverage: Double, keepsBorders: Bool = true) throws -> (mesh: MeshHandle, asked: Int, reached: Int) {
+        guard ratio.isFinite, ratio > 0, ratio <= 1, screenCoverage.isFinite, (0...1).contains(screenCoverage) else {
+            throw PolyCoreError.invalidOperation("Choose a reduction ratio above zero up to one, and screen coverage between zero and one.")
+        }
+        let before = corners.count - 2 * faceCount, asked = max(4, Int((Double(before) * ratio).rounded()))
+        let made = reduce(to: asked, symmetric: false, level: LevelRules(screenCoverage: screenCoverage, keepsBorders: keepsBorders))
+        guard let mesh = made.mesh else { throw PolyCoreError.invalidOperation(made.problem ?? "The mesh could not be reduced.") }
+        return (mesh, asked, Int(made.report.after))
+    }
+
     /// `bones` has four bones and shares for each vertex, `poses` one matrix for each bone in each pose.
     func reduce(to triangles: Int, symmetric: Bool, keep: [Float]? = nil, bones: (joints: [UInt16], shares: [Float])? = nil,
-                poses: [Double] = [], poseCount: Int = 0, boneCount: Int = 0) -> Reduction {
+                poses: [Double] = [], poseCount: Int = 0, boneCount: Int = 0, level: LevelRules? = nil) -> Reduction {
         var report = PGReduceReport(), out = PGToolResult()
         defer { pg_tool_result_free(&out) }
         func run(_ keep: UnsafePointer<Float>?, _ joints: UnsafePointer<UInt16>?, _ shares: UnsafePointer<Float>?, _ poses: UnsafePointer<Double>?) -> PGStatus {
             pg_mesh_reduce(rawRef, PGReduceOptions(triangles: UInt32(clamping: triangles), symmetric: symmetric, keep: keep, bones: joints, shares: shares,
-                                                   poses: poses, poseCount: UInt32(poseCount), boneCount: UInt32(boneCount)), &report, &out)
+                                                   poses: poses, poseCount: UInt32(poseCount), boneCount: UInt32(boneCount), drift: level?.drift ?? 0,
+                                                   volume: level?.volume ?? 0, tiny: level?.tiny ?? 0, settles: level != nil, bordersGive: level?.keepsBorders == false), &report, &out)
         }
         let status = withExtendedLifetime(self) {
             (keep ?? []).withUnsafeBufferPointer { k in (bones?.joints ?? []).withUnsafeBufferPointer { b in

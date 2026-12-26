@@ -975,7 +975,11 @@ void extractMeshCSGTris(
 // C API: pg_mesh_bisect
 // ============================================================================
 
-PGStatus pg_mesh_bisect(
+namespace {
+bool isClosed(const PGMeshOpaque& mesh);
+}
+
+static PGStatus bisectAtTolerance(
     PGMeshRef mesh,
     PGVec3d planeOrigin,
     PGVec3d planeNormal,
@@ -983,7 +987,8 @@ PGStatus pg_mesh_bisect(
     bool clearOuter,
     bool fillCap,
     PGMeshRef* outMesh,
-    PGDiagnosticList* outDiagnostics
+    PGDiagnosticList* outDiagnostics,
+    bool retry
 ) {
     if (outMesh) *outMesh = nullptr;
     if (!checkBooleanEditable(mesh, "mesh", outDiagnostics)) return PG_ERR_INVALID_ARGUMENT;
@@ -1012,7 +1017,7 @@ PGStatus pg_mesh_bisect(
         double diag = mesh->cachedBounds.valid
             ? length(sub(mesh->cachedBounds.max, mesh->cachedBounds.min))
             : 1.0;
-        double planeEps = std::max(1e-7, diag * 1e-8);
+        double planeEps = std::max(1e-7, diag * 1e-8) * (retry ? 10 : 1);
 
         // Classify vertices relative to plane
         size_t nv = mesh->vertices.size();
@@ -1342,6 +1347,20 @@ PGStatus pg_mesh_bisect(
         std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(
             mesh->uuid, nextID, outVerts, outFaces, nullptr, true
         ));
+        // A near-coplanar cut can leave a sliver that cap triangulation discards.
+        // Retry only a leaking cap on a closed source. Open sheets remain valid inputs.
+        if (fillCap && clearInner != clearOuter && !candidate->faces.empty() &&
+            !isClosed(*candidate) && isClosed(*mesh)) {
+            if (!retry) {
+                return bisectAtTolerance(mesh, planeOrigin, planeNormal, clearInner, clearOuter,
+                                         fillCap, outMesh, outDiagnostics, true);
+            }
+            DiagBuilder db;
+            db.add(PG_ERR_NON_MANIFOLD, PG_DOMAIN_FACE, 0,
+                   "The cap would leave a hole. Move or tilt the cutting plane slightly.");
+            db.flush(outDiagnostics);
+            return PG_ERR_NON_MANIFOLD;
+        }
         sources.carry(*candidate);
         return validateAndPublish(candidate.release(), outMesh, outDiagnostics);
     } catch (const std::exception& e) {
@@ -1349,6 +1368,20 @@ PGStatus pg_mesh_bisect(
     } catch (...) {
         return handleUnknownException(outDiagnostics);
     }
+}
+
+PGStatus pg_mesh_bisect(
+    PGMeshRef mesh,
+    PGVec3d planeOrigin,
+    PGVec3d planeNormal,
+    bool clearInner,
+    bool clearOuter,
+    bool fillCap,
+    PGMeshRef* outMesh,
+    PGDiagnosticList* outDiagnostics
+) {
+    return bisectAtTolerance(mesh, planeOrigin, planeNormal, clearInner, clearOuter,
+                             fillCap, outMesh, outDiagnostics, false);
 }
 
 // ============================================================================

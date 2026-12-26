@@ -21,7 +21,7 @@ public enum TextureSetMaker {
 
         let all = try TextureSetLayout.pieces(found, settings: settings, in: snapshot, notes: &notes)
         let cut = try groups(found, all, images: snapshot.images), groups = cut.map { $0.map(\.part) }, names = names(groups, settings.name, in: snapshot)
-        let sets = try arrange(cut, names, settings: settings, notes: &notes) { progress(0.2 * $0) }
+        let sets = try arrange(cut, names, settings: settings, images: snapshot.images, notes: &notes) { progress(0.2 * $0) }
 
         let library = SurfaceImages(snapshot.images)
         var drawn = [DrawnSet]()
@@ -38,24 +38,30 @@ public enum TextureSetMaker {
             }
             drawn.append(try finish(&canvas, layout: set.layout, targets: targets, settings: set.settings, maps: [], moves: true, label: "Make Texture Set", in: snapshot))
         }
-        let result = try put(drawn, keepsMaps: settings.keepsMaps, label: "Make Texture Set", notes: notes, in: snapshot)
+        let result = try put(drawn, keepsMaps: settings.keepsMaps, label: "Make Texture Set", notes: notes, weighs: true, in: snapshot)
         progress(1)
         return result
     }
 
     /// Packs every group into images of its own, all about equally sharp, and puts meshes that went into several groups together again.
-    private static func arrange(_ cut: [[(part: TextureSetPart, uv: [SIMD2<Float>])]], _ names: [String], settings: TextureSetSettings, notes: inout [String],
+    private static func arrange(_ cut: [[(part: TextureSetPart, uv: [SIMD2<Float>])]], _ names: [String], settings: TextureSetSettings, images: [ImageID: ImageResource], notes: inout [String],
                                 progress: (Double) -> Void) throws -> [(settings: TextureSetSettings, layout: TextureSetLayout.Arranged)] {
         var sets = [(settings: TextureSetSettings, pieces: [[SIMD2<Float>]], layout: TextureSetLayout.Arranged)]()
         for (i, name) in names.enumerated() {
             var own = settings
             own.name = name
             let parts = cut[i].map(\.part), pieces = cut[i].map(\.uv)
-            sets.append((own, pieces, try TextureSetLayout.arrange(parts, pieces, settings: own, shares: own.sharesPlaces)))
+            if own.fitsPictures, let (layout, size) = try TextureSetLayout.fitted(parts, pieces, settings: own, shares: own.sharesPlaces, images: images) {
+                own.size = size
+                sets.append((own, pieces, layout))
+            } else {
+                own.fitsPictures = false
+                sets.append((own, pieces, try TextureSetLayout.arrange(parts, pieces, settings: own, shares: own.sharesPlaces)))
+            }
             progress(Double(sets.count) / Double(names.count))
         }
         // The fullest set decides how sharp everything is. The others do not need images of the same size for that.
-        if settings.detail == .even, let least = sets.map(\.layout.density).min(), least > 0 {
+        if settings.detail == .even, !sets.contains(where: \.settings.fitsPictures), let least = sets.map(\.layout.density).min(), least > 0 {
             for (i, set) in sets.enumerated() {
                 var size = set.settings.size
                 while size / 2 >= max(TextureSetSettings.sizes.lowerBound, settings.padding * 8),
@@ -150,7 +156,7 @@ public enum TextureSetMaker {
             return (settings: own, layout: TextureSetLayout.Arranged(parts: group.map(\.part), height: 1, cuts: 0, density: 0, size: settings.size))
         }
         if settings.packs {
-            sets = try arrange(cut, names, settings: set, notes: &notes) { progress(0.1 * $0) }
+            sets = try arrange(cut, names, settings: set, images: snapshot.images, notes: &notes) { progress(0.1 * $0) }
             for part in sets.flatMap(\.layout.parts) {
                 working.meshes[part.meshID] = part.drawn
                 for id in part.ids {
@@ -366,7 +372,7 @@ public enum TextureSetMaker {
     }
 
     /// Everything as one undo step.
-    private static func put(_ sets: [DrawnSet], keepsMaps: Bool, label: String, notes: [String], in snapshot: DocumentSnapshot,
+    private static func put(_ sets: [DrawnSet], keepsMaps: Bool, label: String, notes: [String], weighs: Bool = false, in snapshot: DocumentSnapshot,
                             then: (DocumentSnapshot) throws -> [DocumentCommand] = { _ in [] }) throws -> TextureSetResult {
         // A mesh can go to one set and its copy to another, so copies are made while the mesh is still the old one.
         // Old materials may name a map that goes away, so they leave first.
@@ -387,8 +393,20 @@ public enum TextureSetMaker {
             notes.append("Objects with the same mesh but another look got meshes of their own, because each look needs its own place in the images.")
         }
         let drawn = sets.reduce(0) { $0 + $1.drawn }, missed = sets.reduce(0) { $0 + $1.missed }
-        return TextureSetResult(command: command, sets: sets.map(\.made), materialsBefore: Set(sets.flatMap(\.used)).count,
-                                missed: Double(missed) / Double(max(1, missed + drawn)), notes: notes)
+        var old: TextureSetResult.Pictures?, new: TextureSetResult.Pictures?
+        if weighs {
+            let shown = Set(sets.flatMap(\.used).compactMap { $0.flatMap { snapshot.materials[$0] } }.flatMap { material in
+                [material.baseColorTexture, material.normalTexture, material.metallicRoughnessTexture, material.occlusionTexture, material.emissiveTexture].compactMap { $0?.imageID }
+            })
+            let before = TextureSetResult.Pictures(shown.compactMap { snapshot.images[$0] })
+            let now = TextureSetResult.Pictures(Set(sets.flatMap(\.made.images.values)).compactMap { after.images[$0] })
+            (old, new) = (before, now)
+            if let note = TextureSetResult.note(before, now) { notes.append(note) }
+        }
+        var result = TextureSetResult(command: command, sets: sets.map(\.made), materialsBefore: Set(sets.flatMap(\.used)).count,
+                                      missed: Double(missed) / Double(max(1, missed + drawn)), notes: notes)
+        (result.before, result.after) = (old, new)
+        return result
     }
 }
 

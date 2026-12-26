@@ -20,6 +20,8 @@ import tempfile
 import time
 import uuid
 
+import motion
+
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = ROOT / "Examples"
 DRAFTS = ROOT / ".build/examples"
@@ -99,6 +101,7 @@ class Scene:
         self.camera = None
         self.width, self.height = 2560, 1600
         self.usdz_animation = True  # False exports one pose, for motion that USDZ cannot hold (IK, particles)
+        self.light_motion = False  # True keeps only the keys and digits of a simulation that anybody could see
         self.spp, self.bounces = 320, 8
         # MacPoly's own denoiser also removes fine surface patterns, so pictures use more samples instead.
         self.denoise = False
@@ -268,6 +271,7 @@ class Scene:
         """Save and export without a picture. Drafts skip the export, so run this before a final."""
         package, usdz = self._temp / f"{self.name}.macpoly", self._temp / f"{self.name}.usdz"
         self._run(self.calls + self._outputs(package, usdz), 900, "check")
+        if self.light_motion: motion.lighten(package)
         check = subprocess.run([BINARY, "validate", str(package)], capture_output=True, text=True)
         if check.returncode:
             raise RuntimeError(f"{self.name}: {check.stdout}{check.stderr}")
@@ -292,6 +296,7 @@ class Scene:
                 print(f"{self.name}: the graphics chip reset, trying again", flush=True)
                 for partial in self._temp.glob(f"{self.name}.*"):
                     shutil.rmtree(partial) if partial.is_dir() else partial.unlink()
+        if self.light_motion: motion.lighten(package)
         check = subprocess.run([BINARY, "validate", str(package)], capture_output=True, text=True)
         if check.returncode:
             raise RuntimeError(f"{self.name}: {check.stdout}{check.stderr}")

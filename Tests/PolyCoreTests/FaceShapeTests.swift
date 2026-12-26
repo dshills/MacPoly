@@ -14,6 +14,26 @@ final class FaceShapeTests: XCTestCase {
         return withExtendedLifetime(mesh) { Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, SIMD3(pgVec3d: $0.position)) }) }
     }
 
+    func testDefinitionShapesTheProfileWithoutMovingTheSkull() {
+        // Sample the existing face field at the cheekbone and just below it.
+        let plain = DetailedBody.FaceForm(FaceShape(.anime))
+        let carved = DetailedBody.FaceForm(FaceShape(.anime, [.definition: 1]))
+        func depth(_ form: DetailedBody.FaceForm, _ x: Double, _ y: Double) -> Double {
+            var low = 0.14, high = 0.50
+            for _ in 0..<30 {
+                let z = (low + high) / 2
+                if form.head([x, y, z]) < 0 { low = z } else { high = z }
+            }
+            return low
+        }
+        XCTAssertGreaterThan(depth(carved, 0.173, 0.329), depth(plain, 0.173, 0.329) + 0.002)
+        XCTAssertLessThan(depth(carved, 0.194, 0.221), depth(plain, 0.194, 0.221) - 0.002)
+        for y in [0.22, 0.33, 0.42] {
+            XCTAssertEqual(plain.outlineWidth(at: y), carved.outlineWidth(at: y))
+            XCTAssertEqual(plain.head([0.15, y, -0.1]), carved.head([0.15, y, -0.1]))
+        }
+    }
+
     func testEverySettingMakesAWholeFaceWithTheSamePoints() throws {
         let count = try CharacterBody(.hero, detail: .medium, face: .init(.anime)).make(name: "A").mesh.vertexCount
         // A whole group at its ends is harder than one setting, and much quicker than all of them one by one.

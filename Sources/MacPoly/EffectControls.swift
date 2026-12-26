@@ -136,14 +136,14 @@ struct ParticleRunCard: View {
         EffectCard(symbol: state.symbol, tint: tint, title: state.title, detail: state.detail, isAlert: isAlert, identifier: "macpoly.particles.status") {
             switch state {
             case .solving(let done):
-                ProgressView(value: done).frame(minWidth: 80).accessibilityLabel("Solving particles").accessibilityIdentifier("macpoly.particles.progress")
+                ProgressView(value: done).frame(minWidth: 80).accessibilityLabel("Getting the particles ready").accessibilityIdentifier("macpoly.particles.progress")
                 Text(ParticleRunState.percent(done)).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(.secondary).frame(width: 34, alignment: .trailing)
                 Button("Cancel") { editor.effects.stopParticles() }
-                    .help("Stops solving. What is ready stays, and so do the settings.")
+                    .help("Stops here. What is ready stays, and so do the settings.")
                     .accessibilityIdentifier("macpoly.particles.cancel")
             case .stopped:
                 Button { editor.effects.resumeParticles() } label: { Label("Go On", systemImage: "arrow.clockwise") }
-                    .buttonStyle(.studioPrimary).help("Solves the rest").accessibilityIdentifier("macpoly.particles.resume")
+                    .buttonStyle(.studioPrimary).help("Gets the rest ready").accessibilityIdentifier("macpoly.particles.resume")
             case .failed(let failure):
                 if let id = failure.objectID, let object = editor.snapshot.objects[id], editor.selection.selectedObjectIDs != [id] {
                     Button { editor.selectForPhysics(id) } label: { Text("Select \(object.name)").lineLimit(1).truncationMode(.middle) }

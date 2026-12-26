@@ -170,7 +170,10 @@ struct TextureSetSection: View {
                 StudioHint("The materials differ in \(plan.differences), so this makes \(sets) sets in one step.")
                     .accessibilityIdentifier("macpoly.materials.textureSet.sets")
             }
-            sizes(set.size) { set.size = $0 }
+            sizes(set.fitsPictures ? 0 : set.size, automatic: true) { size in
+                set.fitsPictures = size == 0
+                set.size = size == 0 ? TextureSetSettings().size : size
+            }
             StudioSegments(items: [
                 .init(value: TextureSetSettings.Detail.even, title: "Even Detail", systemImage: nil, help: "Every surface is equally sharp"),
                 .init(value: .asBefore, title: "Detail as Before", systemImage: nil, help: "Objects with larger images stay sharper than the others")
@@ -376,12 +379,13 @@ struct TextureSetSection: View {
             .accessibilityIdentifier("macpoly.materials.textureSet.trim")
     }
 
-    private func sizes(_ size: Int, change: @escaping (Int) -> Void) -> some View {
+    private func sizes(_ size: Int, automatic: Bool = false, change: @escaping (Int) -> Void) -> some View {
         Picker("Image size", selection: Binding(get: { size }, set: change)) {
+            if automatic { Text("As Needed").tag(0) }
             ForEach(Self.sizes, id: \.self) { Text("\(String($0)) px").tag($0) }
         }
         .controlSize(.small)
-        .help("Width of all shared images. They are never higher than this.")
+        .help(automatic ? "Width of all shared images. As Needed takes the smallest ones that hold as much as the present images, at most 2048." : "Width of all shared images. They are never higher than this.")
         .accessibilityIdentifier("macpoly.materials.textureSet.size")
     }
 

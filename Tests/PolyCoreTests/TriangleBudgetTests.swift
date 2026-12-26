@@ -54,6 +54,30 @@ final class TriangleBudgetTests: XCTestCase {
         try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
     }
 
+    /// The signed volume of every closed piece. It is negative when the faces look inwards.
+    private func volumes(_ mesh: MeshHandle) throws -> [Double] {
+        let corners = Array(mesh.corners), place = Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, SIMD3<Double>(pgVec3d: $0.position)) })
+        var up = Dictionary(uniqueKeysWithValues: place.keys.map { ($0, $0) }), sides = [Set<UInt64>: Int]()
+        func root(_ v: UInt64) -> UInt64 {
+            var v = v
+            while up[v]! != v { v = up[v]! }
+            return v
+        }
+        let rings = mesh.faces.map { face in (0..<Int(face.cornerCount)).map { corners[Int(face.cornerStart) + $0].vertexID } }
+        for ring in rings { for (i, v) in ring.enumerated() {
+            let next = ring[(i + 1) % ring.count]
+            sides[[v, next], default: 0] += 1
+            up[root(v)] = root(next)
+        } }
+        let open = Set(sides.filter { $0.value != 2 }.flatMap(\.key).map(root))
+        var sums = [UInt64: Double]()
+        for ring in rings {
+            let part = root(ring[0]), middle = place[part]!, p = ring.map { place[$0]! - middle }
+            for i in 1..<ring.count - 1 { sums[part, default: 0] += simd_dot(p[0], simd_cross(p[i], p[i + 1])) / 6 }
+        }
+        return sums.filter { !open.contains($0.key) }.map(\.value)
+    }
+
     private func area(_ mesh: MeshHandle, slot: UInt32) -> Double {
         let corners = Array(mesh.corners), place = Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, SIMD3<Double>(pgVec3d: $0.position)) })
         return mesh.faces.filter { $0.materialSlot == slot }.reduce(0) { sum, face in
@@ -102,6 +126,82 @@ final class TriangleBudgetTests: XCTestCase {
         XCTAssertEqual(made.notes, [], "no line had to give way for them")
         XCTAssertEqual(made.mesh.vertexCount, 8)
         XCTAssertEqual(area(made.mesh, slot: 0) + area(made.mesh, slot: 1), 24, accuracy: 1e-4)
+    }
+
+    /// A tube that winds upwards, closed at both ends.
+    private func spring() throws -> MeshHandle {
+        let around = 4, steps = 40
+        var points = [SIMD3<Double>](), counts = [Int](), index = [UInt32]()
+        for i in 0...steps {
+            let turn = Double(i) / 8 * 2 * .pi, out = SIMD3(cos(turn), 0, sin(turn))
+            for k in 0..<around {
+                let a = Double(k) / Double(around) * 2 * .pi
+                points.append(out * (0.4 + 0.05 * cos(a)) + [0, Double(i) / 8 * 0.25 + 0.05 * sin(a), 0])
+            }
+        }
+        for i in 0..<steps { for k in 0..<around {
+            let a = UInt32(i * around + k), b = UInt32(i * around + (k + 1) % around), n = UInt32(around)
+            counts.append(4)
+            index += [a, a + n, b + n, b]
+        } }
+        counts += [around, around]
+        index += (0..<UInt32(around)).map { $0 } + (0..<UInt32(around)).reversed().map { UInt32(steps * around) + $0 }
+        let made = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: counts.map { UInt32($0) }, faceVertexIndices: index).get().mesh
+        return try XCTUnwrap(volumes(made).first) > 0 ? made : made.flipNormals().get().mesh
+    }
+
+    func testALevelOfDetailKeepsItsPartsWhole() throws {
+        let spring = try spring(), full = try XCTUnwrap(volumes(spring).first)
+        for (ratio, coverage) in [(0.5, 0.35), (0.25, 0.15), (0.05, 0.1)] {
+            let level = try spring.detailLevel(ratio: ratio, screenCoverage: coverage)
+            XCTAssertEqual(level.reached, level.mesh.corners.count - 2 * level.mesh.faceCount)
+            let left = try volumes(level.mesh)
+            XCTAssertEqual(left.count, 1)
+            // Neither pressed flat nor with a web between the coils.
+            XCTAssertGreaterThan(left[0], full * 0.4)
+            XCTAssertLessThan(left[0], full * 1.2)
+        }
+        let box = try box(), level = try box.detailLevel(ratio: 0.1, screenCoverage: 0.3)
+        XCTAssertLessThanOrEqual(level.reached, level.asked)
+        XCTAssertEqual(level.mesh.uvLayers.map(\.name), box.uvLayers.map(\.name))
+    }
+
+    /// Boards side by side are one surface, so none of them may go, however small they are.
+    func testALevelOfDetailLeavesNoHoleInAWallOfPlanks() throws {
+        var points = [SIMD3<Double>](), index = [UInt32]()
+        func add(_ low: SIMD3<Double>, _ high: SIMD3<Double>) {
+            let first = UInt32(points.count)
+            for i in 0..<8 { points.append([i & 1 == 0 ? low.x : high.x, i & 2 == 0 ? low.y : high.y, i & 4 == 0 ? low.z : high.z]) }
+            index += [0, 2, 3, 1, 4, 5, 7, 6, 0, 1, 5, 4, 2, 6, 7, 3, 0, 4, 6, 2, 1, 3, 7, 5].map { first + $0 }
+        }
+        add([0, -0.2, 0], [4, 0, 4])
+        for i in 0..<20 { add([Double(i) * 0.2, 0.01, 0], [Double(i) * 0.2 + 0.199, 1.5, 0.1]) }
+        let wall = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: Array(repeating: 4, count: index.count / 4), faceVertexIndices: index).get().mesh
+        XCTAssertFalse(try volumes(wall).contains { $0 < 0 })
+        let level = try wall.detailLevel(ratio: 0.1, screenCoverage: 0.1)
+        XCTAssertGreaterThan(level.reached, level.asked)
+        XCTAssertEqual(try volumes(level.mesh).count, 21)
+    }
+
+    /// The parts of these two turned inside out before.
+    func testLevelsOfThePirateCoveStayTheRightWayOut() throws {
+        let folder = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Examples/PirateCoveGameSet.macpoly/meshes")
+        for name in ["82e6169d-9716-41a2-98c2-118ae7197484", "42bc4b93-e558-447a-8392-12e877424a17"] {
+            let mesh = try MeshHandle.decodeMPMesh(data: Data(contentsOf: folder.appending(path: name + ".mpmesh"))).get().mesh
+            XCTAssertFalse(try volumes(mesh).contains { $0 < 0 })
+            for (ratio, coverage) in [(0.5, 0.25), (0.22, 0.1)] {
+                let level = try mesh.detailLevel(ratio: ratio, screenCoverage: coverage)
+                XCTAssertFalse(try volumes(level.mesh).contains { $0 < 0 }, "\(name) at \(ratio)")
+                XCTAssertLessThan(level.reached, mesh.corners.count - 2 * mesh.faceCount)
+                // No large surface goes missing, such as a panel of the tower's roof.
+                let full = try volumes(mesh).max()!, left = try volumes(level.mesh).max()!
+                XCTAssertGreaterThan(left, full * 0.4, "\(name) at \(ratio)")
+            }
+            // A plain budget keeps them the right way out too.
+            let budget = mesh.reduce(to: (mesh.corners.count - 2 * mesh.faceCount) / 2, symmetric: false)
+            XCTAssertFalse(try volumes(XCTUnwrap(budget.mesh)).contains { $0 < 0 })
+        }
     }
 
     func testShapeKeysGroupsAndUndoKeepWorking() throws {

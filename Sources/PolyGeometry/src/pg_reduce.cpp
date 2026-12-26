@@ -8,6 +8,7 @@
 // bending, texture and evenness. Positions are scaled to a bounding diagonal of 1.
 using namespace pg;
 
+#include <memory>
 namespace {
 
 constexpr uint32_t kNone = UINT32_MAX;
@@ -77,6 +78,7 @@ struct Reducer {
         uint16_t lines[2] = {0, 0}; // marked edges, all of them and without UV seams
         bool alive = true, moved = false, border = false;
         std::vector<uint32_t> triangles;
+        std::vector<PGVec3d> gone; // places of the source that are not on a point any more
         std::vector<std::pair<uint32_t, double>> from;
         std::vector<std::pair<uint32_t, double>> bones;
         bool locked() const { return keep >= 0.999f; }
@@ -313,7 +315,7 @@ struct Reducer {
             const auto& pair = sides.at(key);
             const uint32_t a = uint32_t(key.a), b = uint32_t(key.b);
             const auto along = sub(verts[b].p, verts[a].p);
-            const double strength = mark.kinds & kBorder ? 4 : mark.kinds & (kMaterial | kSharp) ? 1.5 : 0.5;
+            const double strength = mark.kinds & kBorder ? (options.bordersGive ? 0.5 : 4) : mark.kinds & (kMaterial | kSharp) ? 1.5 : 0.5;
             for (uint32_t t : pair) {
                 if (t == kNone) continue;
                 const auto side = normalize(cross(along, normalOf(tris[t])));
@@ -584,6 +586,7 @@ struct Reducer {
             const uint32_t r = tris[t].region, lost = uint32_t(std::count_if(shared.begin(), shared.end(), [&](uint32_t o) { return tris[o].region == r; }));
             if (regionCount[r] < lost + 2) return false;
         }
+        if (!keepsVolume(u, v, p) || (drift > 0 && !staysNear(u, v, p))) return false;
         double thinnest = -1; // of the triangles around, once it is needed
         for (int end = 0; end < 2; ++end) {
             const uint32_t from = end ? v : u, other = end ? u : v;
@@ -619,6 +622,106 @@ struct Reducer {
         if (crease <= paid) return true;
         unpaid = std::max(unpaid, crease);
         return false;
+    }
+
+    // MARK: Nearness
+
+    static double awaySquared(const PGVec3d& p, const PGVec3d& a, const PGVec3d& b, const PGVec3d& c) {
+        const auto ab = sub(b, a), ac = sub(c, a), ap = sub(p, a);
+        const double d1 = dot(ab, ap), d2 = dot(ac, ap);
+        const auto at = [&](double v, double w) { return lengthSq(sub(ap, add(mul(ab, v), mul(ac, w)))); };
+        if (d1 <= 0 && d2 <= 0) return at(0, 0);
+        const auto bp = sub(p, b), cp = sub(p, c);
+        const double d3 = dot(ab, bp), d4 = dot(ac, bp), d5 = dot(ab, cp), d6 = dot(ac, cp);
+        if (d3 >= 0 && d4 <= d3) return at(1, 0);
+        if (d6 >= 0 && d5 <= d6) return at(0, 1);
+        const double vc = d1 * d4 - d3 * d2, vb = d5 * d2 - d1 * d6, va = d3 * d6 - d5 * d4;
+        if (vc <= 0 && d1 >= 0 && d3 <= 0) return at(d1 / (d1 - d3), 0);
+        if (vb <= 0 && d2 >= 0 && d6 <= 0) return at(0, d2 / (d2 - d6));
+        if (va <= 0 && d4 >= d3 && d5 >= d6) { const double w = (d4 - d3) / ((d4 - d3) + (d5 - d6)); return at(1 - w, w); }
+        const double sum = va + vb + vc;
+        return sum > 0 ? at(vb / sum, vc / sum) : std::min({at(0, 0), at(1, 0), at(0, 1)});
+    }
+
+    // Whether every place that the source had here stays close to the new surface. A cut corner is far away, however small its faces are.
+    bool staysNear(uint32_t u, uint32_t v, const PGVec3d& p) {
+        ring.clear();
+        for (int end = 0; end < 2; ++end) for (uint32_t i : verts[end ? v : u].triangles) {
+            const auto& t = tris[i];
+            if (!t.alive || t.slot(end ? u : v) >= 0) continue;
+            const int k = t.slot(end ? v : u);
+            ring.push_back({verts[t.v[(k + 1) % 3]].p, verts[t.v[(k + 2) % 3]].p});
+        }
+        const double most = drift * drift * kNear[care[tris[shared[0]].part]] * kNear[care[tris[shared[0]].part]];
+        const auto near = [&](const PGVec3d& place) {
+            if (lengthSq(sub(place, p)) <= most) return true;
+            return std::any_of(ring.begin(), ring.end(), [&](const auto& e) { return awaySquared(place, p, e[0], e[1]) <= most; });
+        };
+        for (uint32_t w : {u, v}) if (!near(verts[w].p) || !std::all_of(verts[w].gone.begin(), verts[w].gone.end(), near)) return false;
+        return true;
+    }
+    std::vector<std::array<PGVec3d, 2>> ring;
+
+    // MARK: Volume
+
+    // A closed part must not be pressed flat or through itself, even when every single step turns its triangles only a little.
+    // The volume now, and the least it may have. Zero where there is nothing to guard, such as for an open sheet.
+    std::vector<double> volume, volumeAtFirst, volumeLeast, areaAtFirst;
+    std::vector<PGVec3d> partMiddle;
+    int twofold = 1; // 2 while the same happens on the other side of a mirrored shape
+
+    double volumeOf(const Triangle& t, const PGVec3d& a, const PGVec3d& b, const PGVec3d& c) const {
+        const auto& m = partMiddle[t.part];
+        return dot(sub(a, m), cross(sub(b, m), sub(c, m))) / 6;
+    }
+
+    void readVolumes() {
+        const size_t count = partCount.size();
+        volume.assign(count, 0);
+        volumeAtFirst.assign(count, 0);
+        partMiddle.assign(count, {0, 0, 0});
+        std::vector<double> area(count, 0), weight(count, 0);
+        std::vector<bool> open(count, false);
+        for (const auto& t : tris) for (uint32_t v : t.v) if (verts[v].border) open[t.part] = true;
+        // An opening is measured from its own middle, so that closing it with a flat lid would add nothing.
+        for (const auto& t : tris) for (uint32_t v : t.v) if (!open[t.part] || verts[v].border) {
+            partMiddle[t.part] = add(partMiddle[t.part], verts[v].p);
+            ++weight[t.part];
+        }
+        for (size_t i = 0; i < count; ++i) if (weight[i] > 0) partMiddle[i] = mul(partMiddle[i], 1 / weight[i]);
+        for (const auto& t : tris) {
+            const auto &a = verts[t.v[0]].p, &b = verts[t.v[1]].p, &c = verts[t.v[2]].p;
+            volume[t.part] += volumeOf(t, a, b, c);
+            area[t.part] += 0.5 * length(cross(sub(b, a), sub(c, a)));
+        }
+        areaAtFirst = area;
+        volumeLeast.assign(count, 0.1);
+        care.resize(count, 0);
+        if (options.settles) for (size_t i = 0; i < count; ++i) volumeLeast[i] = std::max(std::clamp(options.volume, 0.1, 0.9), kFull[care[i]]);
+        for (size_t i = 0; i < count; ++i)
+            if (std::abs(volume[i]) > (open[i] ? 0.02 : 1e-6) * std::pow(area[i], 1.5)) volumeAtFirst[i] = volume[i];
+    }
+
+    double volumeChange(uint32_t u, uint32_t v, const PGVec3d& p) const {
+        double change = 0;
+        for (int end = 0; end < 2; ++end) for (uint32_t i : verts[end ? v : u].triangles) {
+            const auto& t = tris[i];
+            if (!t.alive || (end && t.slot(u) >= 0)) continue; // those between the two count once
+            std::array<PGVec3d, 3> at = {verts[t.v[0]].p, verts[t.v[1]].p, verts[t.v[2]].p};
+            change -= volumeOf(t, at[0], at[1], at[2]);
+            for (int k = 0; k < 3; ++k) if (t.v[k] == u || t.v[k] == v) at[k] = p;
+            change += volumeOf(t, at[0], at[1], at[2]);
+        }
+        return change;
+    }
+
+    bool keepsVolume(uint32_t u, uint32_t v, const PGVec3d& p) const {
+        const uint32_t part = tris[shared[0]].part;
+        const double first = volumeAtFirst[part];
+        if (first == 0) return true;
+        const double now = volume[part] / first, next = now + twofold * volumeChange(u, v, p) / first;
+        if (options.settles && next > 1.15 && next > now) return false; // no webs between the coils of a spring
+        return next >= now || next >= (options.settles || stage < 2 ? volumeLeast[part] : 0.02);
     }
 
     static constexpr size_t kSources = 96; // enough that what is left out does not show
@@ -658,6 +761,7 @@ struct Reducer {
 
     void join(uint32_t u, uint32_t v, PGVec3d p) { // after `fits`
         auto &a = verts[u], &b = verts[v];
+        volume[tris[shared[0]].part] += volumeChange(u, v, p);
         const double t = shareOf(a.p, b.p, p);
         std::vector<std::array<uint32_t, 3>> merged; // corner at u, corner at v, the new one
         for (uint32_t i : shared) {
@@ -692,6 +796,11 @@ struct Reducer {
 
         blend(a.from, b.from, t, 24);
         blend(a.bones, b.bones, t, 8);
+        if (options.settles) {
+            for (const auto& place : {a.p, b.p}) if (dist(place, p) > 0) a.gone.push_back(place);
+            a.gone.insert(a.gone.end(), b.gone.begin(), b.gone.end());
+            b.gone.clear();
+        }
         a.moved = a.moved || t > 0;
         a.p = p;
         a.q += b.q;
@@ -762,6 +871,8 @@ struct Reducer {
         }
         if (!connected(mu, mv)) return false;
         const auto image = reflected(entry.p);
+        struct Reset { int& times; ~Reset() { times = 1; } } reset{twofold};
+        twofold = tris[verts[u].triangles[0]].part == tris[verts[mu].triangles[0]].part ? 2 : 1;
         if (!fits(u, v, entry.p)) return false;
         twin = {u, v, entry.p};
         const bool both = fits(mu, mv, image);
@@ -777,7 +888,79 @@ struct Reducer {
         return true;
     }
 
+    double drift = 0;
+
+    // How carefully each part is treated, from 0 to 4. It grows where a look at the result shows damage.
+    std::vector<uint8_t> care;
+    static constexpr double kNear[] = {1, 0.6, 0.35, 0.2, 0.08}, kFull[] = {0, 0.6, 0.75, 0.88, 0.97};
+
     bool run(size_t target) {
+        readVolumes();
+        drift = options.drift;
+        if (!options.settles) return joinAll(target) || leaveOutParts(target);
+        // Whole small parts go before the large ones suffer: a part is a good simple shape, or it is gone.
+        drift = options.drift * 0.4;
+        if (joinAll(target)) return true;
+        thinOut(target);
+        drift = options.drift;
+        joinAll(target);
+        return true;
+    }
+
+    // Leaves out what nobody can see, then every second one of many small parts that are alike.
+    void thinOut(size_t target) {
+        const size_t count = partCount.size();
+        std::vector<PGVec3d> low(count, {1e9, 1e9, 1e9}), high(count, {-1e9, -1e9, -1e9});
+        for (const auto& t : tris) if (t.alive) for (uint32_t v : t.v) {
+            const auto& p = verts[v].p;
+            auto &a = low[t.part], &b = high[t.part];
+            a = {std::min(a.x, p.x), std::min(a.y, p.y), std::min(a.z, p.z)};
+            b = {std::max(b.x, p.x), std::max(b.y, p.y), std::max(b.z, p.z)};
+        }
+        const double largest = *std::max_element(areaAtFirst.begin(), areaAtFirst.end());
+        std::vector<bool> gone(count, false);
+        const auto drop = [&](uint32_t i) {
+            gone[i] = true;
+            live -= partCount[i];
+            partCount[i] = 0;
+            ++report.partsLeftOut;
+        };
+        std::vector<uint32_t> order(count);
+        std::iota(order.begin(), order.end(), 0);
+        std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return areaAtFirst[a] != areaAtFirst[b] ? areaAtFirst[a] < areaAtFirst[b] : a < b; });
+        for (uint32_t i : order) if (live > target && !care[i] && areaAtFirst[i] < largest && dist(low[i], high[i]) < options.tiny) drop(i);
+        for (size_t from = 0; from < count && live > target;) {
+            size_t to = from + 1;
+            while (to < count && areaAtFirst[order[to]] < areaAtFirst[order[from]] * 1.25) ++to;
+            std::vector<uint32_t> alike;
+            for (size_t k = from; k < to; ++k) if (!gone[order[k]] && !care[order[k]] && areaAtFirst[order[k]] < 0.05 * largest) alike.push_back(order[k]);
+            if (alike.size() >= 8) {
+                std::sort(alike.begin(), alike.end());
+                // The half that stays is spread evenly: each next one is the farthest from those chosen before.
+                std::vector<bool> stays(alike.size(), false);
+                if (alike.size() > 2000) for (size_t k = 0; k < alike.size(); k += 2) stays[k] = true;
+                else {
+                    std::vector<double> away(alike.size(), std::numeric_limits<double>::infinity());
+                    size_t next = 0;
+                    for (size_t chosen = 0; chosen < (alike.size() + 1) / 2; ++chosen) {
+                        stays[next] = true;
+                        const auto at = add(low[alike[next]], high[alike[next]]);
+                        size_t best = next;
+                        for (size_t k = 0; k < alike.size(); ++k) {
+                            away[k] = stays[k] ? -1 : std::min(away[k], lengthSq(sub(add(low[alike[k]], high[alike[k]]), at)));
+                            if (away[k] > away[best]) best = k;
+                        }
+                        next = best;
+                    }
+                }
+                for (size_t k = 0; k < alike.size(); ++k) if (!stays[k]) drop(alike[k]);
+            }
+            from = to;
+        }
+        for (auto& t : tris) if (gone[t.part]) t.alive = false;
+    }
+
+    bool joinAll(size_t target) {
         for (stage = 0; stage < 3; ++stage) {
             for (int round = 0; round < 12 && live > target; ++round) {
                 const size_t before = live;
@@ -818,7 +1001,7 @@ struct Reducer {
             }
             if (live <= target) return true;
         }
-        return leaveOutParts(target);
+        return false;
     }
 
     // The last way: small pieces go, the smallest first.
@@ -842,6 +1025,85 @@ struct Reducer {
         }
         for (auto& t : tris) if (gone[t.part]) t.alive = false;
         return live <= target;
+    }
+
+    // MARK: Looking
+
+    // What an eye sees of the mesh from 14 sides, in pixels at the size the level is made for: how far away, and which part.
+    struct Look { std::vector<float> depth; std::vector<uint32_t> part; };
+    static constexpr int kSides = 14;
+    mutable bool lost = false; // a part that was left out has opened a hole
+
+    int lookSize() const { return int(std::clamp(4 / options.tiny, 64.0, 320.0)); }
+
+    Look look() const {
+        const int n = lookSize();
+        Look made{std::vector<float>(size_t(kSides) * n * n, -1e9f), std::vector<uint32_t>(size_t(kSides) * n * n, kNone)};
+        const auto box = src.cachedBounds;
+        const auto center = mul(sub(mul(add(box.min, box.max), 0.5), middle), scale);
+        for (int side = 0; side < kSides; ++side) {
+            PGVec3d to{0, 0, 0};
+            if (side < 6) (side / 2 == 0 ? to.x : side / 2 == 1 ? to.y : to.z) = side % 2 ? -1 : 1;
+            else to = mul({(side - 6) & 1 ? 1.0 : -1.0, (side - 6) & 2 ? 1.0 : -1.0, (side - 6) & 4 ? 1.0 : -1.0}, 1 / std::sqrt(3.0));
+            const PGVec3d other = std::abs(to.y) > 0.9 ? PGVec3d{1, 0, 0} : PGVec3d{0, 1, 0};
+            auto right = cross(other, to);
+            right = mul(right, 1 / length(right));
+            const auto up = cross(to, right);
+            float* depth = made.depth.data() + size_t(side) * n * n;
+            uint32_t* part = made.part.data() + size_t(side) * n * n;
+            for (const auto& t : tris) if (t.alive) {
+                double x[3], y[3], z[3];
+                for (int k = 0; k < 3; ++k) {
+                    const auto p = sub(verts[t.v[k]].p, center);
+                    x[k] = (dot(p, right) + 0.5) * n, y[k] = (dot(p, up) + 0.5) * n, z[k] = dot(p, to);
+                }
+                const double whole = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+                if (whole <= 1e-12) continue; // seen from behind
+                const int x0 = std::max(0, int(std::min({x[0], x[1], x[2]}) - 0.5)), x1 = std::min(n - 1, int(std::max({x[0], x[1], x[2]})));
+                const int y0 = std::max(0, int(std::min({y[0], y[1], y[2]}) - 0.5)), y1 = std::min(n - 1, int(std::max({y[0], y[1], y[2]})));
+                for (int j = y0; j <= y1; ++j) for (int i = x0; i <= x1; ++i) {
+                    const double px = i + 0.5 - x[0], py = j + 0.5 - y[0];
+                    const double b = (px * (y[2] - y[0]) - (x[2] - x[0]) * py) / whole, c = ((x[1] - x[0]) * py - px * (y[1] - y[0])) / whole;
+                    if (b < 0 || c < 0 || b + c > 1) continue;
+                    const float d = float(z[0] + b * (z[1] - z[0]) + c * (z[2] - z[0]));
+                    if (d > depth[j * n + i]) depth[j * n + i] = d, part[j * n + i] = t.part;
+                }
+            }
+        }
+        return made;
+    }
+
+    // Compares with the look of the source, and marks the parts whose surface opened. The share of the picture that is wrong.
+    double damage(const Look& before, std::vector<uint8_t>& next) const {
+        const int n = lookSize();
+        const auto now = look();
+        const float deep = float(10.0 / n);
+        std::vector<uint32_t> bad(partCount.size(), 0), seen(partCount.size(), 0);
+        size_t wrong = 0, all = 0;
+        const auto missing = [&](const Look& a, const Look& b, size_t at) { // nothing of `b` is near what `a` shows here
+            for (int j = -1; j <= 1; ++j) for (int i = -1; i <= 1; ++i) if (std::abs(b.depth[at + j * n + i] - a.depth[at]) <= deep) return false;
+            return true;
+        };
+        // An edge may move a little, but a surface must not open. Rods and boards with gaps are all edge.
+        constexpr int R = 3;
+        const auto inside = [&](size_t at) {
+            int off = 0; // narrow gaps between planks do not make an edge
+            for (int j = -R; j <= R; j += R) for (int i = -R; i <= R; i += R) off += std::abs(before.depth[at + j * n + i] - before.depth[at]) > deep;
+            return off <= 2;
+        };
+        for (int side = 0; side < kSides; ++side) for (int j = R; j < n - R; ++j) for (int i = R; i < n - R; ++i) {
+            const size_t at = size_t(side) * n * n + j * n + i;
+            const uint32_t was = before.part[at], is = now.part[at];
+            if (was != kNone && inside(at)) {
+                ++all, ++seen[was];
+                if ((is == kNone || now.depth[at] < before.depth[at]) && missing(before, now, at)) ++wrong, ++bad[was];
+            }
+        }
+        next = care;
+        lost = false;
+        for (size_t i = 0; i < bad.size(); ++i) lost = lost || bad[i] >= (partCount[i] ? std::max(6.0, 0.15 * seen[i]) : 2);
+        for (size_t i = 0; i < bad.size(); ++i) if (bad[i] >= (partCount[i] ? 6 : 2) && bad[i] > 0.03 * seen[i] && next[i] < 4) ++next[i];
+        return all ? double(wrong) / double(all) : 0;
     }
 
     // MARK: Writing
@@ -939,14 +1201,28 @@ PGStatus pg_mesh_reduce(PGMeshRef mesh, PGReduceOptions options, PGReduceReport*
         auto& r = report ? *report : unused;
         r = {};
         if (options.triangles < 4) refuseTool(PG_DOMAIN_FACE, 0, "Ask for at least 4 triangles.", PG_ERR_INVALID_ARGUMENT);
-        Reducer work(*mesh, options, r);
-        work.read();
-        r.before = uint32_t(work.live);
-        for (const auto& t : work.tris) r.kept += work.verts[t.v[0]].locked() && work.verts[t.v[1]].locked() && work.verts[t.v[2]].locked();
-        const bool reached = work.live <= options.triangles || work.run(options.triangles);
-        r.after = uint32_t(work.live);
-        if (!reached) refuseTool(PG_DOMAIN_FACE, 0, "The smallest this mesh can get is " + std::to_string(work.live) + " triangles.", PG_ERR_LIMIT_EXCEEDED, double(options.triangles), double(work.live));
-        work.write(out);
+        auto work = std::make_unique<Reducer>(*mesh, options, r);
+        work->read();
+        r.before = uint32_t(work->live);
+        for (const auto& t : work->tris) r.kept += work->verts[t.v[0]].locked() && work->verts[t.v[1]].locked() && work->verts[t.v[2]].locked();
+        bool reached = work->live <= options.triangles;
+        if (!reached && options.settles && options.tiny > 0) {
+            // Look at the result as a player would, and treat the parts with holes more carefully.
+            const Reducer source = *work;
+            const auto before = source.look();
+            for (int pass = 0; ; ++pass) {
+                reached = work->run(options.triangles);
+                std::vector<uint8_t> next;
+                const double wrong = work->damage(before, next);
+                if ((wrong <= 0.005 && !work->lost) || pass == 7 || next == work->care) break;
+                r.partsLeftOut = 0;
+                work = std::make_unique<Reducer>(source);
+                work->care = next;
+            }
+        } else if (!reached) reached = work->run(options.triangles);
+        r.after = uint32_t(work->live);
+        if (!reached) refuseTool(PG_DOMAIN_FACE, 0, "The smallest this mesh can get is " + std::to_string(work->live) + " triangles.", PG_ERR_LIMIT_EXCEEDED, double(options.triangles), double(work->live));
+        work->write(out);
         return PG_OK;
     });
 }

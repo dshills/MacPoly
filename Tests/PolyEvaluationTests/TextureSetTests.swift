@@ -253,6 +253,32 @@ final class TextureSetTests: XCTestCase {
     }
 
     /// The box around a ring is nearly empty. Its parts lie close together.
+    func testImagesAreNoLargerThanThePicturesThatGoIn() throws {
+        var scene = Scene(), ids = [ObjectID]()
+        for i in 0..<5 {
+            let picture = try image("Board \(i)", 512, srgb: true) { x, y in (x / 32 + y / 32 + i) % 2 == 0 ? [200, 120, 60, 255] : [40, 60, 90, 255] }
+            var material = MaterialResource(name: "Board \(i)")
+            material.baseColorTexture = TextureBinding(imageID: picture.id)
+            ids.append(scene.add("Board \(i)", try plane(), [material], images: [picture], at: Transform(translation: [Double(i) * 2, 0, 0])))
+        }
+        let full = try TextureSetMaker.combine(ids, settings: settings(2048), in: scene.doc)
+        let fitted = try TextureSetMaker.combine(ids, settings: settings(2048) { $0.fitsPictures = true }, in: scene.doc)
+        XCTAssertEqual(full.width, 2048)
+        XCTAssertLessThanOrEqual(fitted.width * fitted.height, 2048 * 1024)
+        XCTAssertGreaterThanOrEqual(Double(fitted.width * fitted.height) * fitted.coverage, 5 * 512 * 512 * 0.88)
+        let before = try XCTUnwrap(fitted.before), after = try XCTUnwrap(fitted.after)
+        XCTAssertEqual([before.count, before.points], [5, 5 * 512 * 512])
+        XCTAssertLessThan(after.bytes, try XCTUnwrap(full.after).bytes)
+        XCTAssertTrue(fitted.notes.contains { $0.hasPrefix("Pictures before: 5 with 1.3 million points") }, "\(fitted.notes)")
+        let made = try apply(fitted.command, scene.doc)
+        for id in ids { XCTAssertLessThan(difference(try look(scene.doc, id), try look(made, id), within: 0.1), 0.02) }
+        // Nobody knows how many points a pattern needs.
+        var wood = MaterialResource(name: "Wood")
+        wood.surfacePattern = .woodGrain
+        let plank = scene.add("Plank", try plane(), [wood])
+        XCTAssertEqual(try TextureSetMaker.combine([plank], settings: settings(1024) { $0.fitsPictures = true }, in: scene.doc).width, 1024)
+    }
+
     func testRingsAreCutOpenOnlyWhenThatHelps() throws {
         func ring(_ inner: Float) throws -> MeshHandle {
             let n = 48, turn = { (i: Int, r: Float) in SIMD2(cos(Float(i) / Float(n) * 2 * .pi), sin(Float(i) / Float(n) * 2 * .pi)) * r }

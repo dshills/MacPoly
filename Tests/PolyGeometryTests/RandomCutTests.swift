@@ -3,6 +3,18 @@ import XCTest
 
 /// A few seconds of random cuts. `Scripts/random_cuts.sh 1 100000` runs as many as you like.
 final class RandomCutTests: XCTestCase {
+    func testCappedCutsDoNotPublishOpenMeshes() throws {
+        for seed in [56, 75] as [UInt64] {
+            let example = RandomPlaneCuts.make(seed)
+            let source = try XCTUnwrap(RandomPlaneCuts.body(example))
+            defer { pg_mesh_release(source) }
+            XCTAssertEqual(RandomCuts.measure(source).open, 0)
+            let faults = RandomPlaneCuts.check(example)
+            // The drilled sliver may be refused. Both sides of the nearly flush join must be recovered.
+            XCTAssertTrue(faults.allSatisfy { seed == 56 && $0.rule == .refused && $0.operation == "below" }, "seed \(seed) \(faults)")
+        }
+    }
+
     func testTheSameSeedGivesTheSameCase() {
         for seed in 1...200 as ClosedRange<UInt64> { XCTAssertEqual(RandomCuts.make(seed), RandomCuts.make(seed)) }
     }
