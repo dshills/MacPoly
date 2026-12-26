@@ -10,6 +10,14 @@ public enum HairMotion {
         return after == scene ? nil : scene.change(to: after, label: "Swing Hair")
     }
 
+    /// The new rig has no user keys or earlier pose. Settle all hanging parts
+    /// together without replaying the entire figure command.
+    static func onNewFigure(_ id: SkeletonID, in scene: DocumentSnapshot) throws -> DocumentSnapshot {
+        var result = try swinging(id, in: scene) { _ in true }
+        if let rig = try scene.settlingHair(on: id) { result.skeletons[id] = rig }
+        return result
+    }
+
     /// A change of a figure's hair or clips, with the swing that follows from it, as one undo step.
     public static func adding(to command: DocumentCommand, of skeleton: SkeletonID, in scene: DocumentSnapshot) throws -> DocumentCommand {
         guard scene.skeletons[skeleton] != nil else { return command }

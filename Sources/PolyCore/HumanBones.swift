@@ -118,9 +118,28 @@ public struct BodyMeasure: Sendable, Equatable {
         let held = Set(([l.hand] + l.fingers.map(\.0)).compactMap { index[$0] }), along = (wrist - elbow).normalized() ?? body.side
         let feet = Set([l.foot, l.toes].compactMap { $0.flatMap { index[$0] } }), hands = index[l.hand]
         let trunk = Set([body.hips, body.spine, body.chest, l.thigh, body.right.thigh].compactMap { $0.flatMap { index[$0] } })
+        let centre = place(body.hips)
+        let shoulderWidth = abs(simd_dot(shoulder - centre, body.side))
         for object in scene?.objects.values.sorted(by: { $0.id < $1.id }) ?? [] {
-            guard object.hair == nil, object.garment == nil, object.strap == nil, object.ruffle == nil, let data = object.kind.meshData, let skin = data.skinBinding, skin.skeletonID == rig.id, let mesh = scene?.meshes[data.meshID] else { continue }
+            guard object.hair == nil, object.garment == nil, object.strap == nil, let data = object.kind.meshData, let skin = data.skinBinding, skin.skeletonID == rig.id, let mesh = scene?.meshes[data.meshID] else { continue }
             let world = scene?.matrix(of: object.id, asSeenBy: rig) ?? matrix_identity_double4x4
+            if let cloth = object.ruffle {
+                guard cloth.place == .waist else { continue }
+                // The fingers hang below the wrist. Only measure the portion
+                // they can reach so a wide hem does not force a T-pose.
+                var edge = 0.0
+                for vertex in mesh.vertices {
+                    let p = world.transformPoint(SIMD3(pgVec3d: vertex.position))
+                    let drop = simd_dot(shoulder - p, body.up)
+                    if drop >= arm*0.45 && drop <= arm*1.22 {
+                        edge = max(edge, abs(simd_dot(p - centre, body.side)))
+                    }
+                }
+                if edge > 0 {
+                    clearance = max(clearance, min(arm*0.55, edge - shoulderWidth + arm*0.08))
+                }
+                continue
+            }
             for vertex in mesh.vertices {
                 guard let pull = skin.vertexWeights[vertex.id] else { continue }
                 let strongest = (0..<4).max { pull.weights[$0] < pull.weights[$1] } ?? 0, owner = Int(pull.jointIndices[strongest])
@@ -140,6 +159,6 @@ public struct BodyMeasure: Sendable, Equatable {
         }
         // The widest part of the body between the elbow and the fingertips of a hanging arm.
         let wide = sides.filter { $0.height < shoulder.y - arm * 0.45 && $0.height > shoulder.y - arm * 1.25 }.map(\.width).max() ?? 0
-        clearance = max(clearance, wide + hand * 0.8 - abs(simd_dot(shoulder - place(body.hips), body.side)))
+        clearance = max(clearance, wide + hand * 0.8 - shoulderWidth)
     }
 }

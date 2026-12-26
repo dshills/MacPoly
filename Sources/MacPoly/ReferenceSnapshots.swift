@@ -154,6 +154,7 @@ extension InterfacePicture {
                 let change = ContinuousClock.now
                 session.look.hair = .twinBraids
                 session.look.bareLegs = true
+                session.look.skirt = .cardSkirt
                 for _ in 0..<600 {
                     if session.error != nil || session.showing == session.look { break }
                     try await Task.sleep(for: .milliseconds(100))
@@ -172,6 +173,7 @@ extension InterfacePicture {
                 editor.stopPlayback()
                 try check(editor.snapshot.skeletons.count == before.skeletons.count+1, "Missing figure.")
                 try check(editor.snapshot.referencePictures.count == before.referencePictures.count+1, "Missing source image.")
+                try check(editor.snapshot.objects.values.contains { $0.ruffle?.print == .cardSuits }, "Missing card skirt.")
                 try check(editor.snapshot.clips.count >= 5, "Moves missing.")
                 try await Task.sleep(for: .milliseconds(500))
                 editor.performUndo()

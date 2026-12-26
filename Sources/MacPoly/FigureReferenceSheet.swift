@@ -35,6 +35,7 @@ final class FigureReferenceSession: Identifiable {
         var style = FaceShape.Style.anime
         var hair = LayeredCut.layered
         var bareLegs = false
+        var skirt: NewFigure.Skirt?
         var colors = [CharacterBody.Part: SIMD3<Double>]()
     }
     let source: Source
@@ -96,7 +97,7 @@ final class FigureReferenceSession: Identifiable {
                 try Task.checkCancellation()
                 let scene = DocumentSnapshot.makeEmpty(name: "Preview")
                 let made = try NewFigure.add(body, name: "Preview", expressions: false, blinks: false,
-                                             moves: .init(moves: selection.style == .anime ? [] : [.idle]), hair: selection.hair, to: scene)
+                                             moves: .init(moves: selection.style == .anime ? [] : [.idle]), hair: selection.hair, skirt: selection.skirt, to: scene)
                 return try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot
             }, aspect: 0.64), side: 760)
             guard !Task.isCancelled, selection == look else { return }
@@ -113,7 +114,7 @@ final class FigureReferenceSession: Identifiable {
         building = true
         defer { building = false }
         let scene = editor.committedSnapshot, label = editor.uniqueObjectName(title), id = ObjectID()
-        let body = body(fit), place = editor.freePlace(height: look.height), hair = look.hair
+        let body = body(fit), place = editor.freePlace(height: look.height), hair = look.hair, skirt = look.skirt
         let first = scene.clips.isEmpty
         do {
             var picture: DocumentCommand?
@@ -126,7 +127,7 @@ final class FigureReferenceSession: Identifiable {
                 picture = try ReferencePicture.add([(reference, image)], in: scene)
             }
             let made = try await Task.detached(priority: .userInitiated) {
-                try NewFigure.add(body, name: label, objectID: id, at: place, hair: hair, to: scene)
+                try NewFigure.add(body, name: label, objectID: id, at: place, hair: hair, skirt: skirt, to: scene)
             }.value
             guard !Task.isCancelled, editor.figureReference === self, editor.personMayEdit() else { return }
             let commands: [DocumentCommand] = [.requireRevision(documentID: scene.documentID, revision: scene.revision),
@@ -232,6 +233,11 @@ struct FigureReferenceSheet: View {
                     .accessibilityLabel("Head size")
                 Text(session.look.head.formatted(.percent.precision(.fractionLength(1)))).monospacedDigit()
             }
+            Picker("Skirt", selection: $session.look.skirt) {
+                Text("None").tag(NewFigure.Skirt?.none)
+                Text("Tiered").tag(NewFigure.Skirt?.some(.layeredSkirt))
+                Text("Cards").tag(NewFigure.Skirt?.some(.cardSkirt))
+            }.pickerStyle(.segmented)
             Toggle("Bare legs", isOn: $session.look.bareLegs)
             Divider()
             HStack {
@@ -243,7 +249,7 @@ struct FigureReferenceSheet: View {
                 ForEach([CharacterBody.Part.skin, .hair, .top, .bottom, .shoes], id: \.self) { part in
                     VStack {
                         ColorPicker(part.title, selection: swatch(part), supportsOpacity: false).labelsHidden()
-                        Text(part.title).font(.caption).foregroundStyle(.secondary)
+                        Text(part == .bottom && session.look.skirt != nil ? "Skirt" : part.title).font(.caption).foregroundStyle(.secondary)
                     }.frame(width: 41)
                 }
             }

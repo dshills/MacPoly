@@ -19,6 +19,18 @@ final class CharacterToolTests: XCTestCase {
         return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
     }
 
+    func testSkirtCanBeAddedInTheSameUndoStepWithoutHair() async throws {
+        let before = await host.readSnapshot()
+        try await call("character_add", #"{"name":"Mia","skirt":"wrong"}"#, fails: true)
+        try await call("character_add", #"{"name":"Mia","detail":"medium","skirt":"layeredSkirt","moves":[]}"#)
+        let dressed = await host.readSnapshot()
+        XCTAssertEqual(dressed.objects.values.filter { $0.ruffle?.place == .waist }.count, 1)
+        XCTAssertFalse(dressed.objects.values.contains { $0.hair != nil })
+        _ = try await host.undo()
+        let after = await host.readSnapshot()
+        XCTAssertEqual(before.semanticHash(), after.semanticHash())
+    }
+
     func testMissingPictureCannotSilentlyCreateAnUnfittedFigure() async throws {
         let before = await host.readSnapshot()
         for key in ["Missing", "/tmp/illustration.png", UUID().uuidString] {

@@ -9,7 +9,9 @@ hips, knees and ankles need to be visible. A photo or a Veyra illustration
 works. Detection and preview run on this Mac.
 
 Compare the original and the 3D preview. Adjust head size, height, face,
-hair and colors. Choose **Add Character** when ready. The figure includes
+hair and colors. Try **Twin braids**, **Cards** and **Bare legs** for the
+storybook look. **Skirt** changes the silhouette and the bottom swatch dyes
+the cloth. Its bones follow the hips with editable keys. Choose **Add Character** when ready. The figure includes
 editable bones, expressions and five moves. Use **Pose Bones** to change the
 stance. Undo removes the entire addition in one step. For a new picture,
 turn off **Keep reference in project** to leave the source out of the file.

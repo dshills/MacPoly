@@ -7,6 +7,17 @@ public enum NewFigure {
     /// The hair of a new drawn figure, unless somebody chooses another.
     public static let usualHair = LayeredCut.layered
 
+    public enum Skirt: String, Sendable, CaseIterable {
+        case layeredSkirt, cardSkirt
+
+        func fitted(to body: CharacterBody) -> Ruffle {
+            var cloth = (self == .cardSkirt ? RuffleStyle.cardSkirt : .layeredSkirt).ruffle
+            cloth.swing = 0.55
+            if let color = body.colors[.bottom] { cloth.color = color }
+            return cloth
+        }
+    }
+
     /// Try the center and then alternate sides of the row. Keep the rest pose
     /// clear of the starter cube and leave floors available for standing on.
     public static func freePlace(height: Double, long: Double? = nil, turn: Double = 0,
@@ -51,16 +62,40 @@ public enum NewFigure {
 
     /// One undo step. Without `hair`, or with a natural face, the figure has its painted hair only.
     public static func add(_ body: CharacterBody, name: String, objectID: ObjectID = ObjectID(), at place: SIMD3<Double> = .zero, turn: Double = 0, expressions: Bool = true, blinks: Bool = true,
-                           moves: HumanMoveSettings = .init(), hair: LayeredCut? = usualHair, to scene: DocumentSnapshot) throws -> Made {
-        let made = try scene.characterCommand(body, name: name, objectID: objectID, at: place, turn: turn, expressions: expressions, blinks: blinks, moves: moves)
-        guard let hair, body.face.style == .anime else { return Made(command: made.command, skeletonID: made.skeletonID, moves: made.moves, hairID: nil) }
+                           moves: HumanMoveSettings = .init(), hair: LayeredCut? = usualHair, skirt: Skirt? = nil, to scene: DocumentSnapshot) throws -> Made {
+        let made = try scene.characterCommand(body, name: name, objectID: objectID, at: place, turn: turn, expressions: expressions, blinks: blinks, moves: skirt == nil ? moves : .init(moves: []))
+        let drawn = body.face.style == .anime ? hair : nil
+        guard drawn != nil || skirt != nil else { return Made(command: made.command, skeletonID: made.skeletonID, moves: made.moves, hairID: nil) }
         func next(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot {
             var next = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
             next.revision = scene.revision
             return next
         }
-        let bald = try next(made.command, scene), locks = try bald.drawnHairCommand(hair, on: objectID)
-        let done = try next(HairMotion.adding(to: locks.command, of: made.skeletonID, in: bald), bald)
-        return Made(command: scene.change(to: done, label: "Add \(name)"), skeletonID: made.skeletonID, moves: made.moves, hairID: locks.objectID)
+        var dressed = try next(made.command, scene)
+        var hairID: ObjectID?
+        if let drawn {
+            let locks = try dressed.drawnHairCommand(drawn, on: objectID)
+            hairID = locks.objectID
+            dressed = try next(locks.command, dressed)
+        }
+        var clips = made.moves
+        if let skirt {
+            let gathered = try dressed.ruffleCommand(skirt.fitted(to: body), on: objectID)
+            dressed = try next(gathered.command, dressed)
+            // Measure the dressed figure before solving the hands in the
+            // resting pose and in the clips that start from it.
+            if let rig = dressed.skeletons[made.skeletonID] {
+                let bones = try HumanBones(rig)
+                let stance = try bones.stance(size: BodyMeasure(bones, in: dressed))
+                dressed.skeletons[rig.id] = rig.applying(stance)
+            }
+            if !moves.moves.isEmpty {
+                let animated = try dressed.humanMovesCommand(moves, skeletonID: made.skeletonID, name: name)
+                dressed = try next(animated.command, dressed)
+                clips = animated.moves
+            }
+        }
+        let done = try HairMotion.onNewFigure(made.skeletonID, in: dressed)
+        return Made(command: scene.change(to: done, label: "Add \(name)"), skeletonID: made.skeletonID, moves: clips, hairID: hairID)
     }
 }

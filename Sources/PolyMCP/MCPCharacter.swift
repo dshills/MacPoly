@@ -24,6 +24,7 @@ extension MCPToolRegistry {
                     "picture": S.string("Existing reference picture name or UUID. One front-facing person, head to boots. Creates a fitted starter rig with a preset wardrobe. Defaults to medium detail and anime. Explicit proportions and colors override the estimates."),
                     "build": S.string("Proportions to begin with. Default hero.", enumValues: CharacterBody.Build.allCases.map(\.rawValue)),
                     "detail": S.string("lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.", enumValues: CharacterBody.Detail.allCases.map(\.rawValue)),
+                    "skirt": S.string("Add a skirt with editable swing in every move. Uses the bottom swatch. Adjust later with character_ruffle.", enumValues: NewFigure.Skirt.allCases.map(\.rawValue)),
                     "bareLegs": S.boolean("Shape exposed knees and calves between shorts and ankle shoes. Requires medium or higher detail. Default false."),
                     "faceStyle": S.string("natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural.", enumValues: FaceShape.Style.allCases.map(\.rawValue)),
                     "hair": S.string("Hair that an anime figure starts with. Change it later with character_hair. Default \(NewFigure.usualHair.rawValue); none leaves it out.", enumValues: LayeredCut.allCases.map(\.rawValue) + ["none"]),
@@ -204,6 +205,7 @@ extension MCPToolRegistry {
             guard let bare = value.boolValue else { throw Self.refused("Give bareLegs as true or false.") }
             body.bareLegs = bare
         }
+        let skirt = try Self.choice(NewFigure.Skirt.self, args["skirt"], "skirt")
         let objectID = ObjectID()
         let hair = args["hair"]?.stringValue == "none" ? nil : try Self.choice(LayeredCut.self, args["hair"], "hair") ?? NewFigure.usualHair
         if args["hair"]?.stringValue.map({ $0 != "none" }) ?? false, face.style != .anime { throw Self.refused("Drawn hair goes with faceStyle anime. Give this figure hair with character_hair.") }
@@ -211,7 +213,7 @@ extension MCPToolRegistry {
         let place = args["translation"]?.vec3Value ?? Self.figurePlace(in: snapshot, height: body.height, turn: turn)
         let made = try NewFigure.add(body, name: name, objectID: objectID, at: place, turn: turn,
                                      expressions: args["expressions"]?.boolValue ?? true, blinks: args["blinks"]?.boolValue ?? true,
-                                     moves: try Self.moveSettings(args), hair: hair, to: snapshot)
+                                     moves: try Self.moveSettings(args), hair: hair, skirt: skirt, to: snapshot)
         let done = try await applyRigging(made.command, from: snapshot, label: "Add \(name)")
         let mesh = done.objects[objectID]?.kind.meshData.flatMap { done.meshes[$0.meshID] }
         var reply: [String: JSONValue] = [
