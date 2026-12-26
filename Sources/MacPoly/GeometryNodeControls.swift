@@ -160,6 +160,9 @@ struct GeometryNodeSettings: View {
     private func applies(_ key: String) -> Bool {
         let mode = node.setting("mode").stringValue
         switch (node.kind, key) {
+        case (.translateInstances, "translation"): return node.fields?.outputs["translation"] == nil
+        case (.translateInstances, "local"), (.rotateInstances, "local"), (.scaleInstances, "local"):
+            return node.fields?.outputs["local"] == nil
         case (.scaleInstances, "scale"): return node.fields?.outputs["scale"] == nil && node.fields?.outputs["axes"] == nil
         case (.rotateInstances, "rotation"): return node.fields?.outputs["rotation"] == nil
         case (.scaleInstances, "pivot"), (.rotateInstances, "pivot"): return node.fields?.outputs["pivot"] == nil
@@ -173,7 +176,7 @@ struct GeometryNodeSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            if node.kind == .rotateInstances, node.parameters["local"] == .bool(false),
+            if node.kind == .rotateInstances, node.fields?.outputs["local"] == nil, node.parameters["local"] == .bool(false),
                node.parameters["pivot"] == nil, node.fields?.outputs["pivot"] == nil {
                 Button("Use Object Origin as Pivot") { change("pivot", .vec3(.zero), false) }
                     .help("This older node turns each copy in place. Set a pivot to orbit around one point.")

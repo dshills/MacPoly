@@ -190,6 +190,11 @@ extension GeometryGraphMCPTests {
             let text = try XCTUnwrap(result.content.first?.jsonValue.objectValue?["text"]?.stringValue)
             return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
         }
+        let translations = try await call("geo_nodes_catalog", ["search": "translate"])
+        let move = try XCTUnwrap(translations["nodes"]?.arrayValue?.first { $0["kind"]?.stringValue == "translateInstances" })
+        XCTAssertNotNil(move["fields"]?["local"])
+        let alternating = try XCTUnwrap(move["fieldStarters"]?.arrayValue?.first { $0["title"]?.stringValue == "Alternate Local Space" })
+        XCTAssertNotNil(alternating["programJSON"]?.stringValue)
         let pivots = try await call("geo_nodes_catalog", ["search": "pivot"])
         for (kind, title) in [("scaleInstances", "Stepped Heights"), ("rotateInstances", "Fan at the Base")] {
             let info = try XCTUnwrap(pivots["nodes"]?.arrayValue?.first { $0["kind"]?.stringValue == kind })

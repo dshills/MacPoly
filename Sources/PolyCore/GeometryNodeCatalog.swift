@@ -160,7 +160,7 @@ public extension GeometryNodeKind {
         case .deleteGeometry: "Removes the selected parts."
         case .separateGeometry: "Splits geometry into the selected parts and the rest."
         case .switchGeometry: "Chooses between two results."
-        case .translateInstances: "Moves each copy."
+        case .translateInstances: "Move copies along their own axes or the object’s axes."
         case .rotateInstances: "Turn each copy around a local or shared pivot."
         case .scaleInstances: "Scale copies along individual axes around a local or shared pivot."
         case .boundingBox: "Makes the smallest box around the geometry."
@@ -186,9 +186,9 @@ public extension GeometryNodeKind {
         case .setCurveRadius: ["selection": .bool, "radius": .float]
         case .storeValue, .storeOnPoints, .storeOnCurve: ["selection": .bool, "value": .float]
         case .realizeInstances: ["selection": .bool, "depth": .int]
-        case .translateInstances: ["selection": .bool, "translation": .vec3]
-        case .rotateInstances: ["selection": .bool, "rotation": .vec3, "pivot": .vec3]
-        case .scaleInstances: ["selection": .bool, "scale": .float, "axes": .vec3, "pivot": .vec3]
+        case .translateInstances: ["selection": .bool, "translation": .vec3, "local": .bool]
+        case .rotateInstances: ["selection": .bool, "rotation": .vec3, "pivot": .vec3, "local": .bool]
+        case .scaleInstances: ["selection": .bool, "scale": .float, "axes": .vec3, "pivot": .vec3, "local": .bool]
         default: [:]
         }
     }
@@ -296,7 +296,7 @@ public extension GeometryNodeKind {
         case .switchGeometry: return [P("switch", "Use Second Input", .bool(false))]
         case .translateInstances:
             return [P("translation", "Move", .vec3(.zero), far),
-                    P("local", "Along Its Own Axes", .bool(true), help: "Turn this off to move along the object's axes.")]
+                    P("local", "Local Space", .bool(true), help: "Use each copy’s rotation and scale. Turn off for the host object’s axes.")]
         case .rotateInstances:
             return [P("rotation", "Turn", .vec3(.zero), far),
                     P("pivot", "Pivot", .vec3(.zero), far, help: "The point that stays still as the copy turns."),

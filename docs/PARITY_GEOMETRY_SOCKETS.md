@@ -100,3 +100,23 @@ The matched probe places 1,024 shared unit cubes on a line. The height starts at
 | Blender 5.3.0, one Scale Instances node with fields | 0.461 |
 
 The comparison used optimized Swift builds before and after, alternating order for four runs. Values are medians of the four run medians, with one warm-up and eleven measured evaluations per run. The supplied script can run both workflows in a single new build. Timing covers graph evaluation in MacPoly and a single-threaded dependency graph update after a data tag in Blender. Scene construction, checks and rendering are outside the interval. The measured 3.37× gain is specific to this graph.
+
+## Alternate local and object space
+
+On **Translate Instances**, **Rotate Instances** or **Scale Instances**, choose **Alternate Local Space** from the field presets. Set **Local Every** to 2 to use each copy’s own axes for copies 0, 2, 4 and so on. The other copies follow the object’s axes. A higher interval picks fewer local copies. Try moving a row of tilted copies up by one meter to see the two directions. The length of a local move follows the copy’s scale.
+
+The boolean `local` output overrides the Local Space switch. It works with the existing selection, vector and pivot fields. Local rotation and scale use the copy’s pivot. Object-space rows use the host pivot, defaulting to the host origin. The older in-place rotation behavior only applies when both the pivot and space field are absent. The index counts flattened placements across all incoming sets, including unselected rows. Remove the field to restore the stored switch. Only graphs with the new output need the `instance-space.v1` reader feature.
+
+Search `geo_nodes_catalog` for `translate`, `rotate` or `scale` to get the preset’s `programJSON`. With `geo_nodes_edit_fields` set socket `step` to change the interval.
+
+### Compare mixed translations
+
+Run `bash Scripts/Parity/instance_space.sh <new-directory> <release-products>`. The graph tilts 1,024 shared cubes by 30 degrees, doubles their height and moves them 0.625 m along alternating local and object axes. Both probes check the height axis and center coordinates to 0.001 after each evaluation. The old workflow needs two complementary selection masks on two Translate Instances nodes. The new one uses one space field. Neither graph realizes the copies.
+
+| Workflow | Median evaluation |
+|---|---:|
+| MacPoly with two masks | 0.743 ms |
+| MacPoly with a space field | 0.547 ms |
+| Blender 5.3.0 with a space field | 0.523 ms |
+
+These are medians over six interleaved blocks of eleven timed evaluations each, after one warm-up per block, alternating MacPoly run order. The comparison used optimized Swift libraries before and after the change. The script reruns both graph variants on the supplied build. Blender used one thread and a dependency graph update. MacPoly timed the graph evaluator. Both exclude placement checks, display and drawing.

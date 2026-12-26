@@ -25,6 +25,14 @@ public extension GeometryNodeKind {
             N("chosen", .lessThan, inputs: ["a": "chance", "b": "share"])
         ], ["selection": "chosen"])
         let seeded = S(id: "seed", name: "Seed", value: .int(1))
+        func alternateSpace() -> GeometryFieldStarter {
+            make("Alternate Local Space", [S(id: "step", name: "Local Every", value: .int(2))], [
+                N("index", .index), N("one", .constant, value: .int(1)),
+                N("period", .maximum, inputs: ["a": "one", "b": "step"]),
+                N("remainder", .modulo, inputs: ["a": "index", "b": "period"]),
+                N("local", .lessThan, inputs: ["a": "remainder", "b": "one"])
+            ], ["local": "local"])
+        }
         switch self {
         case .deleteGeometry, .separateGeometry, .meshEdgesToCurve, .flipFaces, .shadeSmooth: return [above, share]
         case .setPosition:
@@ -84,7 +92,7 @@ public extension GeometryNodeKind {
                 N("index", .index), N("zero", .constant, value: .float(0)),
                 N("sweep", .multiply, inputs: ["a": "index", "b": "angle"]),
                 N("fan", .combine, inputs: ["x": "zero", "y": "zero", "z": "sweep"])
-            ], ["rotation": "fan", "pivot": "pivot"])]
+            ], ["rotation": "fan", "pivot": "pivot"]), alternateSpace()]
         case .scaleInstances:
             return [make("Random Size", [S(id: "low", name: "Smallest", value: .float(0.6)), S(id: "high", name: "Largest", value: .float(1.4)), seeded,
                                          S(id: "zero", name: "Zero", value: .float(0)), S(id: "one", name: "One", value: .float(1))], [
@@ -101,12 +109,12 @@ public extension GeometryNodeKind {
                 N("extra", .multiply, inputs: ["a": "step", "b": "rise"]),
                 N("height", .add, inputs: ["a": "extra", "b": "one"]),
                 N("axes", .combine, inputs: ["x": "one", "y": "height", "z": "one"])
-            ], ["axes": "axes", "pivot": "pivot"])]
+            ], ["axes": "axes", "pivot": "pivot"]), alternateSpace()]
         case .translateInstances:
             return [make("Random Lift", [S(id: "most", name: "Highest", value: .float(0.5)), S(id: "zero", name: "Zero", value: .float(0)), seeded], [
                 N("chance", .random, inputs: ["seed": "seed"]), N("lift", .multiply, inputs: ["a": "chance", "b": "most"]),
                 N("translation", .combine, inputs: ["x": "zero", "y": "lift", "z": "zero"])
-            ], ["translation": "translation"]), share]
+            ], ["translation": "translation"]), alternateSpace(), share]
         case .instanceOnPoints: return [Self.keepClear(of: nil), above, share]
         case .distributePointsOnFaces: return [.init(title: "Seeded Scatter", program: .scatter())]
         default: return []

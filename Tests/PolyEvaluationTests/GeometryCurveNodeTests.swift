@@ -247,6 +247,36 @@ final class GeometryCurveNodeTests: XCTestCase {
         }
     }
 
+    func testSpaceFieldOverridesTheNodeSwitchPerCopy() throws {
+        let nodes: [(String, GeometryNodeKind, [String: NodeValue], GeometryFieldProgram?)] = [
+            ("Line", .curveLine, ["start": .vec3([1, 0, 0]), "end": .vec3([3, 0, 0])], nil),
+            ("Spots", .curveToPoints, ["count": .int(3)], nil),
+            ("Shape", .primitiveCube, ["size": .float(0.2)], nil),
+            ("Copies", .instanceOnPoints, ["alignNormal": .bool(false)], nil),
+            ("Lean", .rotateInstances, ["rotation": .vec3([0, 0, 90])], nil),
+            ("Stretch", .scaleInstances, ["scale": .vec3([1, 2, 1])], nil)
+        ]
+        let links = ["Line.Curve > Spots.Curve", "Spots.Points > Copies.Points", "Shape.Geometry > Copies.Instance",
+                     "Copies.Geometry > Lean.Geometry", "Lean.Geometry > Stretch.Geometry",
+                     "Stretch.Geometry > Change.Geometry", "Change.Geometry > Out.Geometry"]
+        func apply(_ kind: GeometryNodeKind, _ key: String, _ amount: SIMD3<Double>) throws -> [simd_double4x4] {
+            let alternate = try XCTUnwrap(kind.fieldStarters.first { $0.title == "Alternate Local Space" })
+            let result = try run(nodes + [("Change", kind, ["local": .bool(false), key: .vec3(amount)], alternate.program)], links)
+            XCTAssertEqual(result.mesh.faceCount, 0)
+            return result.instanceSets.flatMap { $0.placements.map { $0.localMatrix.placementMatrix } }
+        }
+        // Y points left at twice its original length on the first and last copies.
+        let moved = try apply(.translateInstances, "translation", [0, 1, 0])
+        for (m, x) in zip(moved, [-1.0, 2, 1]) { XCTAssertEqual(m.columns.3.x, x, accuracy: 1e-5) }
+        for (m, y) in zip(moved, [0.0, 1, 0]) { XCTAssertEqual(m.columns.3.y, y, accuracy: 1e-5) }
+        // Only the middle copy orbits the object origin and scales about that point.
+        let rotated = try apply(.rotateInstances, "rotation", [0, 0, 90])
+        for (m, x) in zip(rotated, [1.0, 0, 3]) { XCTAssertEqual(m.columns.3.x, x, accuracy: 1e-5) }
+        XCTAssertEqual(rotated[1].columns.3.y, 2, accuracy: 1e-5)
+        let scaled = try apply(.scaleInstances, "scale", [3, 1, 1])
+        XCTAssertEqual(scaled.map(\.columns.3.x), [1, 6, 3])
+    }
+
     func testCopiesMoveTurnAndScaleOneByOne() throws {
         let nodes: [(String, GeometryNodeKind, [String: NodeValue], GeometryFieldProgram?)] = [
             ("Line", .curveLine, ["start": .vec3([-1, 0, 0]), "end": .vec3([1, 0, 0])], nil), ("Spots", .curveToPoints, ["count": .int(3)], nil),

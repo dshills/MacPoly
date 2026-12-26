@@ -114,9 +114,14 @@ extension GeometryFieldStorageTests {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")
         defer { try? FileManager.default.removeItem(at: url) }
         let stepped = try XCTUnwrap(GeometryNodeKind.scaleInstances.fieldStarters.first { $0.title == "Stepped Heights" })
-        for enabled in [true, false] {
+        let alternate = try XCTUnwrap(GeometryNodeKind.translateInstances.fieldStarters.first { $0.title == "Alternate Local Space" })
+        for node in [
+            GeometryNode(name: "Rise", kind: .scaleInstances, fields: stepped.program),
+            GeometryNode(name: "Move", kind: .translateInstances, fields: alternate.program),
+            GeometryNode(name: "Move", kind: .translateInstances, parameters: ["local": .bool(false)]),
+            GeometryNode(name: "Rise", kind: .scaleInstances)
+        ] {
             var graph = GeometryNodeGraph.makeForestPreset()
-            let node = GeometryNode(name: "Rise", kind: .scaleInstances, fields: enabled ? stepped.program : nil)
             let output = try XCTUnwrap(graph.nodes.first { $0.kind == .groupOutput })
             let index = try XCTUnwrap(graph.links.firstIndex { $0.toNodeID == output.id })
             let old = graph.links.remove(at: index)
@@ -125,7 +130,8 @@ extension GeometryFieldStorageTests {
             graph.links.append(.init(fromNodeID: node.id, fromSocket: "Geometry", toNodeID: output.id, toSocket: "Geometry"))
             XCTAssertTrue(history.commit(command: .setGeometryGraph(objectID: object.id, graph: graph)).isCommitted)
             let saved = try PackageWriter().write(snapshot: history.currentSnapshot, to: url)
-            XCTAssertEqual(saved.manifest.requiredFeatures.contains("instance-axes.v1"), enabled)
+            XCTAssertEqual(saved.manifest.requiredFeatures.contains("instance-axes.v1"), node.fields == stepped.program)
+            XCTAssertEqual(saved.manifest.requiredFeatures.contains("instance-space.v1"), node.fields == alternate.program)
             let read = try PackageReader().read(at: url)
             XCTAssertEqual(read.snapshot.objects[object.id]?.kind.meshData?.geometryGraph, graph)
         }

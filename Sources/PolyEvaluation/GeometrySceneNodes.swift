@@ -346,13 +346,15 @@ struct GeometrySceneNodes {
         let centers = result?.vectors("pivot")
         let pivot = node.parameters["pivot"]?.vec3Value
         let fallback = node.setting(key).vec3Value ?? (key == "scale" ? .one : .zero)
-        let local = node.setting("local").boolValue ?? true
+        let localField = result?.booleans("local")
+        let localDefault = node.setting("local").boolValue ?? true
         var row = 0
         return try sets.map { set in
             var copy = try GeometryInstanceSet(prototype: set.prototype, placements: set.placements.map { p in
                 defer { row += 1 }
                 if row & 16383 == 0 { try Task.checkCancellation() }
                 guard chosen?[row] != false else { return p }
+                let local = localField?[row] ?? localDefault
                 let amount = factors.map { (vectors?[row] ?? .one) * $0[row] } ?? vectors?[row] ?? fallback
                 let old = p.localMatrix.placementMatrix
                 let new: simd_double4x4
@@ -377,7 +379,7 @@ struct GeometrySceneNodes {
                         change.columns.3 = SIMD4(center, 1) - change * SIMD4(center, 0)
                     }
                     var transformed = local ? old * change : change * old
-                    if !local, node.kind == .rotateInstances, centers == nil, pivot == nil {
+                    if !local, localField == nil, node.kind == .rotateInstances, centers == nil, pivot == nil {
                         transformed.columns.3 = old.columns.3
                     }
                     new = transformed

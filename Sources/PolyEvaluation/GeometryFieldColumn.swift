@@ -163,8 +163,10 @@ public struct GeometryFieldResult: Sendable {
         return columns[column]?[index]
     }
 
-    public var selection: [Bool]? {
-        switch columns["selection"] {
+    public var selection: [Bool]? { booleans("selection") }
+
+    func booleans(_ name: String) -> [Bool]? {
+        switch columns[name] {
         case .bools(let x): x
         case .uniform(.bool(let x)): Array(repeating: x, count: ids.count)
         default: nil
