@@ -1,6 +1,6 @@
 """Offline fitting tests. No generator, hardware acceleration or photo required."""
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from pathlib import Path
 
 from fit import measure
@@ -63,6 +63,18 @@ class Fitting(unittest.TestCase):
         self.assertEqual(calls[0].kwargs["skeleton"], "Hammer Alice Rig")
         self.assertTrue(all(call.kwargs["clip"] == "New pose" for call in calls))
         self.assertEqual(calls[1].kwargs["grip"], "Hammer Alice Mallet")
+
+    def test_rig_only_keeps_controls_without_staging(self):
+        scene = Mock()
+        with patch.object(alice.alice, "materials"), patch.object(alice.alice, "fighter"), \
+             patch.object(alice.alice, "stand"), patch.object(alice.alice, "stride"), \
+             patch.object(alice, "hammer"), patch.object(alice.garden, "materials") as stage:
+            alice.build(scene, Path("input.png"), Path("dest"), sample(), False, rig_only=True)
+            stage.assert_not_called()
+        calls = scene.tool.call_args_list
+        self.assertEqual(calls[-2].kwargs["path"], "dest/Alice Rig.macpoly")
+        self.assertEqual(calls[-1].args[0], "scene_validate")
+        self.assertFalse(any(call.args[0].startswith("render_") for call in calls))
 
     def test_incompatible_pose_stops_before_scene_new(self):
         ref = sample()

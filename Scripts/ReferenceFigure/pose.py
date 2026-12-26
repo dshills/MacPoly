@@ -12,7 +12,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--look", type=float, default=19, help="Head turn relative to chest in degrees (0 to 55)")
+    parser.add_argument("--wind", type=float, default=0, help="Sweep braids and clothes left (-1) or right (+1)")
     args = parser.parse_args()
+    if not 0 <= args.look <= 55 or not -1 <= args.wind <= 1:
+        parser.error("Use --look from 0 to 55 and --wind from -1 to 1.")
     source = args.source.resolve(strict=True)
     out = args.output.resolve()
     if source in out.parents:
@@ -21,7 +25,7 @@ def main():
     s = Scene("Challenge")
     try:
         s.tool("scene_open", path=str(source))
-        challenge(s, clip="Challenge variation", yaw=19)
+        challenge(s, clip="Challenge variation", yaw=args.look, wind=args.wind)
         s.tool("object_add_camera", name="Challenge view", position=[.52,.84,4.35],
                target=[0,1,0], focalLengthMM=97, setActive=True)
         s.tool("scene_reference_picture", action="list")

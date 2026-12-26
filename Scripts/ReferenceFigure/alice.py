@@ -2,6 +2,7 @@
 from math import atan2, degrees, sin, cos, tau
 from random import Random
 
+import drape
 from measure import measure
 from scenes import parts_alice as alice, parts_fighter as F, parts_alicestage as garden, parts_dusk as dusk
 
@@ -57,7 +58,8 @@ def style(part, m, head_scale):
             return x*k, 1.396+(y-1.396)*k, (z+.008)*k-.008
         m.points = [adjust(*point) for point in m.points]
     elif part.startswith("Braid"):
-        m.points = [(x, 1.415+(y-1.415)*.77, z+.016*F.smoothstep(1.35, 1.21, y)) for x, y, z in m.points]
+        # Keep the loose ends above the waistband even when the hips rise.
+        m.points = [(x, 1.415+(y-1.415)*.69, z+.016*F.smoothstep(1.35, 1.21, y)) for x, y, z in m.points]
     elif part.startswith("Sleeve"):
         m.points = [(x, 1.283+(y-1.283)*.85, z*.85) for x, y, z in m.points]
     elif part == "Overskirt":
@@ -85,7 +87,7 @@ def hammer():
     return m
 
 
-def challenge(s, name="Hammer Alice", clip="Challenge", yaw=33):
+def challenge(s, name="Hammer Alice", clip="Challenge", yaw=33, wind=0):
     # The right hand carries the hammer. Aim the free hand past the camera.
     wrist = (-F.WRIST[0], F.WRIST[1], 0)
     axis, angle, _ = F.turn_of((1, 0, 0), (0, -1, 0), F.unit((.36, .21, .92)), (0, 1, 0))
@@ -101,13 +103,14 @@ def challenge(s, name="Hammer Alice", clip="Challenge", yaw=33):
         {"bone": "Hand.L", "offset": list(F.sub((.31, 1.33, .51), wrist))},
         {"bone": "Hand.L", "flat": True, "axis": list(axis), "degrees": angle}
     ]
+    moves += drape.breeze(wind)
     s.tool("rig_animate", skeleton=name+" Rig", clip=clip, keys=[dict(frame=0, moves=moves)])
     s.tool("character_hands", character=name, side="right", grip=name+" Mallet", clip=clip, wrist=False)
     s.tool("character_hands", character=name, side="left", pose="relaxed", spread=.48, curl=-.12, clip=clip)
     s.tool("animation_clip", clip=clip, activate=True)
 
 
-def build(s, file, out, report, movie):
+def build(s, file, out, report, movie, *, rig_only=False):
     fit = measurements(report)
     hair = (report["colors"]["hair"], "#643321", "#ffcf80")
     h = F.TALL/fit["size"]
@@ -115,13 +118,16 @@ def build(s, file, out, report, movie):
     s.tool("scene_reference_picture", action="add", name="Alice illustration", path=str(file),
            height=h, position=[-1.6, (fit["sole"]-.5)*h, -.3], facing="front", locked=True)
     alice.materials(s, hair)
-    alice.fighter(s, hair=hair, determined=True, tailor=lambda part, m: style(part, m, fit["headScale"]))
+    alice.fighter(s, hair=hair, determined=True, bind_piece=drape.bind, tailor=lambda part, m: style(part, m, fit["headScale"]))
     alice.stand(s, across=(fit["grip"], alice.ACROSS[1]), feet=fit["feet"], tilt=fit["tilt"],
-                mallet=hammer(), left_pole=(.53, 1.02, -.46))
-    alice.stride(s, reuse_rig=True, hand_drop=.125, planted=True, step=.208)
+                mallet=hammer(), secondary=drape.movement, left_pole=(.53, 1.02, -.46))
+    alice.stride(s, reuse_rig=True, hand_drop=.125, planted=True, step=.208, secondary=drape.movement)
     challenge(s)
     s.tool("animation_clip", clip="Hammer Stand", activate=True)
     s.tool("scene_save", path=str(out/"Alice Rig.macpoly"))
+    if rig_only:
+        s.tool("scene_validate")
+        return fit
     garden.materials(s)
     dusk.stage(s, quick=True, wide=True)
     dusk.light(s, wide=True)

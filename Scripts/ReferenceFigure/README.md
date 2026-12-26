@@ -56,3 +56,33 @@ poses. A foreshortened view or shadows on the hair can still skew a fit.
 * --movie also renders a short walk, and run and jump for Rowan. Look at
   Validation.json for the scene check and export information. Check the
   output visually before relying on grip contact or foot placement.
+
+## Adjusting the braids and dress
+
+New Alice documents include six extra bones. In **Pose Bones**, turn
+**Plait.L** or **Plait.R** at the shoulder, then adjust the loose ends
+with **Tassel.L** or **Tassel.R**. **Petticoat** moves the four lace
+layers together. **Train** moves the long burgundy fabric separately.
+
+The stand and walk clips carry ordinary editable rotation keys. A damped
+response to the rhythm of the step gives the longer pieces a delay.
+The roots blend into the head or torso and the waist stays with the hips.
+This movement is authored for these clips. There is no collision solver
+to keep cloth clear of the legs for every possible pose.
+
+For a quick comparison, change the head angle and sweep the costume to
+the left in a new copy. The head angle is relative to the chest.
+
+```sh
+python3 Scripts/ReferenceFigure/pose.py /tmp/Alice/Alice.macpoly /tmp/Breeze --look 32 --wind -0.8
+python3 -B -m unittest discover -s Scripts/ReferenceFigure
+```
+
+Wind is a pose control from -1 to 1. Leave it at zero on earlier rigs
+that predate the six new bones.
+
+For an edit-first workflow, add `--rig-only` to `fit.py --alice`. The result
+is Alice Rig.macpoly, Measurements.json and Validation.json. This saves all
+the same character controls and clips and validates the document. The fast
+path skips the garden, render cameras, motion analysis, stills and movie.
+Use the regular build for a visual review or a gait check.

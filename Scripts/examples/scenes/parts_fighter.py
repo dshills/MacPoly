@@ -1485,7 +1485,7 @@ def fitted(part, m, bent=False):
 
 def fighter(s, name="Hammer Alice", moves=("idle",), swinging=False, two_hands=False, body=None, places=None,
             braid_path=lambda line: line, fit_skirt=lambda m, tier: m, hair_colors=(BLOND, HONEY, PALE),
-            tailor=None, determined=False):
+            tailor=None, determined=False, bind_piece=None):
     """Add her, facing +Z with her feet on the ground at the origin. A body with hands of its own comes with the points of its head, waist and chest."""
     s.tool("character_add", name=name, moves=list(moves), blinks=False, expressions=False, **BODY, **(body or {}))
     head_points, waist_points, chest_points = places or (BODY_HEAD, BODY_WAIST, ())
@@ -1520,6 +1520,7 @@ def fighter(s, name="Hammer Alice", moves=("idle",), swinging=False, two_hands=F
         fitted(part, m, bent=two_hands)
         if not bone.startswith(("Shin", "Foot")): m.points = [(x, y + LEG, z) for x, y, z in m.points]
         piece(s, n(part), m, sure=part == "Head", bend=.9 if part.startswith(("Sleeve", "Braid")) else .3)
+        if bind_piece and bind_piece(s, name, part): continue
         if swinging and part.startswith(("Skirt", "Overskirt")):
             wear(s, name, n(part))
             swing(s, name, n(part), .90, .44, follow=.62, wide=.30)

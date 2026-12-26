@@ -59,9 +59,13 @@ def main():
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--height", type=float, help="Courier height in meters (default 1.72)")
-    parser.add_argument("--movie", action="store_true")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--movie", action="store_true")
+    output.add_argument("--rig-only", action="store_true", help="With --alice, save only the editable rig and skip staging and rendering.")
     parser.add_argument("--alice", action="store_true", help="Use the costumed Alice rig with its fixed height and mallet.")
     args = parser.parse_args()
+    if args.rig_only and not args.alice:
+        parser.error("--rig-only requires --alice.")
     if args.height is not None and args.alice:
         parser.error("Alice has a fitted costume with a fixed height.")
     if args.height is None:
@@ -77,7 +81,7 @@ def main():
     try:
         if args.alice:
             import alice
-            fit = alice.build(s, file, out, report, args.movie)
+            fit = alice.build(s, file, out, report, args.movie, rig_only=args.rig_only)
         else:
             fit = build(s, file, out, report, args.height, args.movie)
         out.mkdir(parents=True, exist_ok=False)

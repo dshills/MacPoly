@@ -106,7 +106,7 @@ def gloves(s, name="Hammer Alice"):
 
 
 def stand(s, name="Hammer Alice", clip="Hammer Stand", *, across=ACROSS,
-          feet=(.195, -.181), tilt=-6, mallet=None, left_pole=(.90, 1.28, -.16)):
+          feet=(.195, -.181), tilt=-6, mallet=None, left_pole=(.90, 1.28, -.16), secondary=None):
     """Balance the mallet on the nape, with the free elbow outside the silhouette."""
     F.take_mallet(s, name, splashed=True, mesh=mallet)
     grip, nape = across
@@ -130,6 +130,7 @@ def stand(s, name="Hammer Alice", clip="Hammer Stand", *, across=ACROSS,
             {"bone": "Hand.L", "offset": list(F.sub((.151 + .007 * settle, .964 + F.LEG + F.ARM, .081), wrist))},
             {"bone": "Hand.L", "flat": True, "axis": list(axis), "degrees": angle},
         ]
+        if secondary: moves += secondary(k/96, 4, False)
         keys.append({"frame": k, "moves": moves})
     F.elbows(s, name, (-.24, .38, -.24), left_pole)
     s.tool("rig_animate", skeleton=f"{name} Rig", clip=clip, keys=keys, loopFrame=96)
@@ -152,7 +153,7 @@ def planted_step(u, step):
             lift * (24 - 34*F.smoothstep(.24, .85, t)))
 
 
-def stride(s, name="Hammer Alice", clip="Hammer Walk", long=32, across=SHOULDER, step=.25, reuse_rig=False, hand_drop=0, planted=False):
+def stride(s, name="Hammer Alice", clip="Hammer Walk", long=32, across=SHOULDER, step=.25, reuse_rig=False, hand_drop=0, planted=False, secondary=None):
     """She walks on the spot with the hammer on her right shoulder, one hand on the handle, and the left arm swings."""
     if not reuse_rig: F.take_mallet(s, name, splashed=True)
     grip, rest = across
@@ -174,6 +175,7 @@ def stride(s, name="Hammer Alice", clip="Hammer Walk", long=32, across=SHOULDER,
         swing = -.17 * twist                            # the free arm goes against its leg
         axis, angle, _ = F.turn_of((1, 0, 0), (0, -1, 0), F.unit((.10, -1, .12 + swing)), (-1, 0, 0))
         moves += [{"bone": "Hand.L", "offset": list(F.sub((.300 + sway, .905 + F.LEG + F.ARM - hand_drop + .5 * abs(swing) * .3, .045 + swing), (-F.WRIST[0], F.WRIST[1], 0)))}, {"bone": "Hand.L", "flat": True, "axis": list(axis), "degrees": angle}]
+        if secondary: moves += secondary(t, long/24, True)
         keys.append({"frame": k * long // count, "moves": moves})
     if not reuse_rig: F.elbows(s, name, (-.42, 1.02, -.12), (.42, 1.15, -.60))
     s.tool("rig_animate", skeleton=f"{name} Rig", clip=clip, keys=keys, loopFrame=long)
