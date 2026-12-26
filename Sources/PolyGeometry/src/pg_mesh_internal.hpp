@@ -842,11 +842,12 @@ inline PGStatus handleStdException(const std::exception& e, PGDiagnosticList* ou
 // Workers process disjoint ranges. Never unwind through libdispatch. Once
 // all workers have joined, propagate the first failing slice to the C API.
 template <size_t slices = 16, class Function>
-void runGeometryRanges(uint32_t count, uint32_t threshold, Function& function) {
+void runGeometryRanges(uint32_t count, uint32_t threshold, Function&& function) {
 #if defined(__APPLE__)
     if (count >= threshold) {
+        using Fn = std::remove_reference_t<Function>;
         struct Context {
-            Function& work;
+            Fn& work;
             uint32_t count;
             std::array<std::exception_ptr, slices> errors;
         } context{function, count, {}};

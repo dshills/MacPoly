@@ -1891,6 +1891,34 @@ final class PolyExchangeTests: XCTestCase {
         var be = value.bigEndian
         withUnsafeBytes(of: &be) { data.append(contentsOf: $0) }
     }
+
+    func testOBJBareFaceBeforeNamedOrDefaultMaterialStaysUnassigned() throws {
+        for matName in ["Copper", "Default"] {
+            let obj = """
+            o Mixed
+            v 0 0 0
+            v 1 0 0
+            v 0 1 0
+            v 1 1 0
+            f 1 2 3
+            usemtl \(matName)
+            f 2 4 3
+            """
+            let imported = try OBJExchange.importOBJ(data: Data(obj.utf8), name: "Mixed")
+            let snap = imported.snapshot
+            let object = try XCTUnwrap(snap.objects.values.first)
+            guard case .mesh(let meshData) = object.kind else { return XCTFail("Expected mesh object") }
+            let mesh = try XCTUnwrap(snap.meshes[meshData.meshID])
+            XCTAssertEqual(mesh.faceCount, 2)
+            let slot0 = Int(mesh.faces[0].materialSlot)
+            let slot1 = Int(mesh.faces[1].materialSlot)
+            XCTAssertNotEqual(slot0, slot1, "Bare face must not share material slot with 'usemtl \(matName)'")
+            XCTAssertNil(meshData.materialSlots[slot0], "First bare face must stay unassigned before 'usemtl \(matName)'")
+            let namedMatID = try XCTUnwrap(meshData.materialSlots[slot1])
+            XCTAssertEqual(snap.materials[namedMatID]?.name, matName)
+            XCTAssertEqual(snap.materials.count, 1, "Bare face must not synthesize a spurious material resource")
+        }
+    }
 }
 
 private func readUInt32LE(_ data: Data, at offset: Int) -> UInt32 {

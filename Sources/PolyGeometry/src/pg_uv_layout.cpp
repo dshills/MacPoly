@@ -177,11 +177,16 @@ PGStatus pg_uv_layout_create(PGMeshRef mesh, PGUVLayoutRef* outLayout, PGDiagnos
         }
         layout->pointFlags.assign(layout->points.size(), 0);
         for (uint32_t c = 0; c < corners; ++c) {
+            const uint32_t p = layout->cornerPoints[c];
+            if (p == kInvalidIdx) continue;
             if (!layout->cornerJoined[c]) {
-                layout->pointFlags[layout->cornerPoints[c]] |= PG_UV_POINT_BORDER;
-                layout->pointFlags[layout->cornerPoints[mesh->cornerNext[c]]] |= PG_UV_POINT_BORDER;
+                layout->pointFlags[p] |= PG_UV_POINT_BORDER;
+                const uint32_t nextC = mesh->cornerNext[c];
+                if (nextC != kInvalidIdx && layout->cornerPoints[nextC] != kInvalidIdx) {
+                    layout->pointFlags[layout->cornerPoints[nextC]] |= PG_UV_POINT_BORDER;
+                }
             }
-            if (mesh->corners[c].flags & PG_CORNER_UV_PINNED) layout->pointFlags[layout->cornerPoints[c]] |= PG_UV_POINT_PINNED;
+            if (mesh->corners[c].flags & PG_CORNER_UV_PINNED) layout->pointFlags[p] |= PG_UV_POINT_PINNED;
         }
         *outLayout = layout.release();
         return PG_OK;
@@ -246,7 +251,9 @@ PGStatus pg_uv_layout_stretch(PGUVLayoutRef layout, const PGVec2f* points, bool 
                 const double det = 2 * rest; // rest[0] is the origin and rest[1] lies on the first axis.
                 const Vec2d du = (b - a) / t.rest[1].x;
                 const Vec2d dv = ((c - a) - du * t.rest[2].x) / t.rest[2].y;
-                const double sum = 0.5 * std::hypot(du.x + dv.y, du.y - dv.x), difference = 0.5 * std::hypot(du.x - dv.y, du.y + dv.x);
+                const double sx = du.x + dv.y, sy = du.y - dv.x;
+                const double dx = du.x - dv.y, dy = du.y + dv.x;
+                const double sum = 0.5 * std::sqrt(sx * sx + sy * sy), difference = 0.5 * std::sqrt(dx * dx + dy * dy);
                 const double large = sum + difference, small = std::max(0.0, sum - difference);
                 faceAngle[t.face] += t.area * (uv * det <= 0 || large <= 1e-15 ? 1.0 : 1.0 - small / large);
             }
@@ -279,7 +286,7 @@ struct PGUVSolverOpaque {
     std::vector<uint32_t> anchorPoints, anchorParts; // One entry for each anchor and part it holds
     std::vector<size_t> rowStart;        // Sparse rows between free points
     std::vector<uint32_t> column;
-    std::vector<double> value, diagonal;
+    std::vector<double> value, diagonal, invDiagonal;
     std::vector<Vec2d> rhs, r, z, p, q;
 };
 
@@ -397,12 +404,15 @@ PGStatus pg_uv_solver_create(PGUVLayoutRef layout, const PGVec2f* points, const 
             const size_t count = static_cast<size_t>(std::unique(pieces.begin(), pieces.end()) - pieces.begin());
             const PGStatus status = pg_uv_solver_create(layout, points, hold.data(), fitScale, outSolver, outDiagnostics);
             if (status != PG_OK) return status;
+            if (outDiagnostics && outDiagnostics->items) pg_diagnostic_list_free(outDiagnostics);
             db.add(PG_ERR_SINGULAR_SOLVE, PG_DOMAIN_FACE, first, count == 1
                 ? "Left a collapsed piece as it is, at face " + std::to_string(first + 1) + " of the mesh. Unfold it first."
                 : "Left " + std::to_string(count) + " collapsed pieces as they are, the first at face " + std::to_string(first + 1) + " of the mesh. Unfold them first.");
             db.flush(outDiagnostics);
             return PG_OK;
         }
+        s->invDiagonal.resize(rows);
+        for (size_t i = 0; i < rows; ++i) s->invDiagonal[i] = 1.0 / s->diagonal[i];
         for (auto* v : {&s->rhs, &s->r, &s->z, &s->p, &s->q}) v->resize(rows);
         *outSolver = s.release();
         return PG_OK;
@@ -462,34 +472,82 @@ PGStatus pg_uv_solver_step(PGUVSolverRef s, uint32_t rounds, uint32_t innerRound
     const size_t rows = s->free.size();
     double moved = 0;
     auto multiply = [&](const std::vector<Vec2d>& in, std::vector<Vec2d>& out) {
-        for (size_t i = 0; i < rows; ++i) {
-            Vec2d sum = in[i] * s->diagonal[i];
-            for (size_t k = s->rowStart[i]; k < s->rowStart[i + 1]; ++k) {
-                sum.x += s->value[k] * in[s->column[k]].x;
-                sum.y += s->value[k] * in[s->column[k]].y;
+        const Vec2d* inPtr = in.data();
+        Vec2d* outPtr = out.data();
+        const double* diagPtr = s->diagonal.data();
+        const size_t* rowPtr = s->rowStart.data();
+        const uint32_t* colPtr = s->column.data();
+        const double* valPtr = s->value.data();
+        auto range = [&](uint32_t begin, uint32_t end) {
+            for (uint32_t i = begin; i < end; ++i) {
+                double sx = inPtr[i].x * diagPtr[i];
+                double sy = inPtr[i].y * diagPtr[i];
+                const size_t kEnd = rowPtr[i + 1];
+                for (size_t k = rowPtr[i]; k < kEnd; ++k) {
+                    const double v = valPtr[k];
+                    const Vec2d& iv = inPtr[colPtr[k]];
+                    sx += v * iv.x;
+                    sy += v * iv.y;
+                }
+                outPtr[i] = {sx, sy};
             }
-            out[i] = sum;
-        }
+        };
+        if (rows >= 131072) runGeometryRanges(static_cast<uint32_t>(rows), 4096, range);
+        else range(0, static_cast<uint32_t>(rows));
     };
     try {
         std::vector<double> along(s->parts.size()), size(s->parts.size());
         std::vector<Vec2d> turns(s->triangles.size());
+        const double* invDiag = s->invDiagonal.data();
+        const bool singlePart = s->parts.size() == 1;
         for (uint32_t round = 0; round < rounds; ++round) {
             if (keepGoing && !keepGoing(context)) return PG_ERR_CANCELLED;
             // Best turn for every triangle.
             std::fill(along.begin(), along.end(), 0.0);
             std::fill(size.begin(), size.end(), 0.0);
-            for (size_t i = 0; i < s->triangles.size(); ++i) {
-                const auto& t = layout.triangles[s->triangles[i]];
-                double c = 0, sn = 0, m = 0;
-                for (int k = 0; k < 3; ++k) {
-                    const Vec2d x = t.rest[(k + 1) % 3] - t.rest[k], u = s->now[t.p[(k + 1) % 3]] - s->now[t.p[k]];
-                    c += t.w[k] * x.dot(u); sn += t.w[k] * x.cross(u); m += t.w[k] * x.lengthSq();
+            if (singlePart && s->triangles.size() >= 262144) {
+                const uint32_t nt = static_cast<uint32_t>(s->triangles.size());
+                const uint32_t chunks = std::min<uint32_t>(16, (nt + 4095) / 4096);
+                std::vector<double> chunkAlong(chunks, 0.0), chunkSize(chunks, 0.0);
+                runGeometryRanges(chunks, 1, [&](uint32_t cb, uint32_t ce) {
+                    for (uint32_t ci = cb; ci < ce; ++ci) {
+                        const uint32_t b = static_cast<uint32_t>((uint64_t(ci) * nt) / chunks);
+                        const uint32_t e = static_cast<uint32_t>((uint64_t(ci + 1) * nt) / chunks);
+                        double la = 0, ls = 0;
+                        for (uint32_t i = b; i < e; ++i) {
+                            const auto& t = layout.triangles[s->triangles[i]];
+                            double c = 0, sn = 0, m = 0;
+                            for (int k = 0; k < 3; ++k) {
+                                const int k1 = k == 2 ? 0 : k + 1;
+                                const Vec2d x = t.rest[k1] - t.rest[k], u = s->now[t.p[k1]] - s->now[t.p[k]];
+                                c += t.w[k] * (x.x * u.x + x.y * u.y);
+                                sn += t.w[k] * (x.x * u.y - x.y * u.x);
+                                m += t.w[k] * (x.x * x.x + x.y * x.y);
+                            }
+                            const double h = std::sqrt(c * c + sn * sn);
+                            turns[i] = h > 1e-30 ? Vec2d(c / h, sn / h) : Vec2d(1, 0);
+                            la += h; ls += m;
+                        }
+                        chunkAlong[ci] = la; chunkSize[ci] = ls;
+                    }
+                });
+                for (uint32_t ci = 0; ci < chunks; ++ci) { along[0] += chunkAlong[ci]; size[0] += chunkSize[ci]; }
+            } else {
+                for (size_t i = 0; i < s->triangles.size(); ++i) {
+                    const auto& t = layout.triangles[s->triangles[i]];
+                    double c = 0, sn = 0, m = 0;
+                    for (int k = 0; k < 3; ++k) {
+                        const int k1 = k == 2 ? 0 : k + 1;
+                        const Vec2d x = t.rest[k1] - t.rest[k], u = s->now[t.p[k1]] - s->now[t.p[k]];
+                        c += t.w[k] * (x.x * u.x + x.y * u.y);
+                        sn += t.w[k] * (x.x * u.y - x.y * u.x);
+                        m += t.w[k] * (x.x * x.x + x.y * x.y);
+                    }
+                    const double h = std::sqrt(c * c + sn * sn);
+                    turns[i] = h > 1e-30 ? Vec2d(c / h, sn / h) : Vec2d(1, 0);
+                    along[s->triPart[i]] += h;
+                    size[s->triPart[i]] += m;
                 }
-                const double h = std::hypot(c, sn);
-                turns[i] = h > 1e-30 ? Vec2d(c / h, sn / h) : Vec2d(1, 0);
-                along[s->triPart[i]] += h;
-                size[s->triPart[i]] += m;
             }
             for (size_t i = 0; i < s->parts.size(); ++i) {
                 if (s->parts[i].fit && size[i] > 0 && along[i] > 0) s->parts[i].scale = along[i] / size[i];
@@ -513,9 +571,12 @@ PGStatus pg_uv_solver_step(PGUVSolverRef s, uint32_t rounds, uint32_t innerRound
             multiply(x, s->q);
             Vec2d rz, first;
             for (size_t i = 0; i < rows; ++i) {
-                s->r[i] = s->rhs[i] - s->q[i];
-                s->p[i] = s->r[i] / s->diagonal[i];
-                rz.x += s->r[i].x * s->p[i].x; rz.y += s->r[i].y * s->p[i].y;
+                const double rx = s->rhs[i].x - s->q[i].x, ry = s->rhs[i].y - s->q[i].y;
+                s->r[i] = {rx, ry};
+                const double id = invDiag[i];
+                const double px = rx * id, py = ry * id;
+                s->p[i] = {px, py};
+                rz.x += rx * px; rz.y += ry * py;
             }
             first = rz;
             for (uint32_t inner = 0; inner < innerRounds; ++inner) {
@@ -526,13 +587,17 @@ PGStatus pg_uv_solver_step(PGUVSolverRef s, uint32_t rounds, uint32_t innerRound
                 Vec2d next;
                 for (size_t i = 0; i < rows; ++i) {
                     x[i].x += alpha.x * s->p[i].x; x[i].y += alpha.y * s->p[i].y;
-                    s->r[i].x -= alpha.x * s->q[i].x; s->r[i].y -= alpha.y * s->q[i].y;
-                    next.x += s->r[i].x * s->r[i].x / s->diagonal[i]; next.y += s->r[i].y * s->r[i].y / s->diagonal[i];
+                    const double rx = s->r[i].x - alpha.x * s->q[i].x;
+                    const double ry = s->r[i].y - alpha.y * s->q[i].y;
+                    s->r[i] = {rx, ry};
+                    const double id = invDiag[i];
+                    next.x += rx * rx * id; next.y += ry * ry * id;
                 }
                 if (next.x <= 1e-12 * first.x && next.y <= 1e-12 * first.y) break;
                 const Vec2d beta(rz.x > 1e-300 ? next.x / rz.x : 0, rz.y > 1e-300 ? next.y / rz.y : 0);
                 for (size_t i = 0; i < rows; ++i) {
-                    s->p[i] = {s->r[i].x / s->diagonal[i] + beta.x * s->p[i].x, s->r[i].y / s->diagonal[i] + beta.y * s->p[i].y};
+                    const double id = invDiag[i];
+                    s->p[i] = {s->r[i].x * id + beta.x * s->p[i].x, s->r[i].y * id + beta.y * s->p[i].y};
                 }
                 rz = next;
             }
@@ -586,32 +651,285 @@ void pg_uv_solver_read(PGUVSolverRef s, bool guard, PGVec2f* points) {
 PGStatus pg_uv_layout_relax_brush(PGUVLayoutRef layout, PGVec2f* points, const uint8_t* fixedPoints, PGVec2f center, float radius, float strength) {
     if (!layout || !points || !isFinite(center) || !(radius > 0) || !std::isfinite(radius) || !(strength >= 0)) return PG_ERR_INVALID_ARGUMENT;
     try {
+        needTriangles(*layout);
         const size_t n = layout->points.size();
-        std::vector<uint8_t> movable(n, 0);
+        const float invR2 = 1.0f / (radius * radius);
+        const float clampedStr = std::min(1.f, strength);
         std::vector<std::pair<uint32_t, float>> touched;
         for (uint32_t i = 0; i < n; ++i) {
             if (fixedPoints && fixedPoints[i]) continue;
             const float dx = points[i].x - center.x, dy = points[i].y - center.y;
-            const float d = (dx * dx + dy * dy) / (radius * radius);
-            if (d >= 1) continue;
-            movable[i] = 1;
-            touched.push_back({i, std::min(1.f, strength) * (1 - d) * (1 - d)});
+            const float d = (dx * dx + dy * dy) * invR2;
+            if (d >= 1.0f) continue;
+            if (layout->pointTriangles[i].empty()) continue;
+            const float oneMinusD = 1.0f - d;
+            touched.push_back({i, clampedStr * oneMinusD * oneMinusD});
         }
         if (touched.empty()) return PG_OK;
-        PGUVSolverRef solver = nullptr;
-        const PGStatus made = pg_uv_solver_create(layout, points, movable.data(), false, &solver, nullptr);
-        if (made == PG_ERR_INVALID_ARGUMENT || made == PG_ERR_SINGULAR_SOLVE) return PG_OK; // Nothing with a shape under the brush.
-        if (made != PG_OK) return made;
-        std::unique_ptr<PGUVSolverOpaque> owner(solver);
-        const PGStatus status = pg_uv_solver_step(solver, 3, 16, nullptr, nullptr, nullptr);
-        if (status != PG_OK) return status;
-        for (const auto& [p, amount] : touched) {
-            if (solver->row[p] < 0) continue;
-            solver->now[p] = Vec2d(points[p].x, points[p].y) * (1.0 - amount) + solver->now[p] * amount;
+
+        // Compact local solver over only touched points + adjacent triangles (avoids O(N) full-mesh arrays per dab).
+        const size_t rows = touched.size();
+        std::unordered_map<uint32_t, int32_t> localRow;
+        localRow.reserve(rows * 2);
+        for (size_t r = 0; r < rows; ++r) {
+            const uint32_t p = touched[r].first;
+            if (!isFinite(points[p])) return PG_ERR_NONFINITE;
+            localRow.emplace(p, static_cast<int32_t>(r));
         }
-        std::vector<PGVec2f> result(n);
-        pg_uv_solver_read(solver, true, result.data());
-        for (const auto& [p, amount] : touched) points[p] = result[p];
+
+        std::vector<uint32_t> tris;
+        tris.reserve(rows * 6);
+        for (const auto& [p, _] : touched) {
+            for (uint32_t ti : layout->pointTriangles[p]) tris.push_back(ti);
+        }
+        std::sort(tris.begin(), tris.end());
+        tris.erase(std::unique(tris.begin(), tris.end()), tris.end());
+
+        // Validate anchor points in touched triangles and build sparse local system
+        DisjointSet sets(rows);
+        std::vector<double> diag(rows, 0.0);
+        std::vector<std::pair<uint64_t, double>> entries;
+        entries.reserve(tris.size() * 6);
+        std::vector<std::array<int32_t, 3>> triRows(tris.size());
+        for (size_t idx = 0; idx < tris.size(); ++idx) {
+            const auto& t = layout->triangles[tris[idx]];
+            for (int k = 0; k < 3; ++k) {
+                const uint32_t gp = t.p[k];
+                if (!isFinite(points[gp])) return PG_ERR_NONFINITE;
+                auto it = localRow.find(gp);
+                triRows[idx][k] = (it == localRow.end()) ? -1 : it->second;
+            }
+            for (int k = 0; k < 3; ++k) {
+                const int32_t a = triRows[idx][k], b = triRows[idx][(k + 1) % 3];
+                if (a >= 0) diag[a] += t.w[k];
+                if (b >= 0) diag[b] += t.w[k];
+                if (a >= 0 && b >= 0) {
+                    sets.join(a, b);
+                    entries.push_back({(static_cast<uint64_t>(a) << 32) | static_cast<uint32_t>(b), t.w[k]});
+                    entries.push_back({(static_cast<uint64_t>(b) << 32) | static_cast<uint32_t>(a), t.w[k]});
+                }
+            }
+        }
+
+        // Partition into connected components and compute per-part scale / anchors
+        std::vector<int32_t> partOf(rows, -1);
+        std::vector<uint32_t> rowPart(rows);
+        size_t numParts = 0;
+        for (uint32_t r = 0; r < rows; ++r) {
+            const uint32_t root = sets.find(r);
+            if (partOf[root] < 0) partOf[root] = static_cast<int32_t>(numParts++);
+            rowPart[r] = static_cast<uint32_t>(partOf[root]);
+        }
+        std::vector<double> uvArea(numParts, 0.0), restArea(numParts, 0.0), partScale(numParts, 1.0);
+        std::vector<size_t> partAnchors(numParts, 0), partCounts(numParts, 0);
+        std::vector<Vec2d> partCenter(numParts);
+        std::vector<uint32_t> triPart(tris.size(), 0);
+        for (size_t idx = 0; idx < tris.size(); ++idx) {
+            const auto& t = layout->triangles[tris[idx]];
+            uint32_t prt = 0;
+            for (int k = 0; k < 3; ++k) if (triRows[idx][k] >= 0) prt = rowPart[triRows[idx][k]];
+            for (int k = 0; k < 3; ++k) if (triRows[idx][k] < 0) ++partAnchors[prt];
+            triPart[idx] = prt;
+            const Vec2d p0(points[t.p[0]].x, points[t.p[0]].y);
+            const Vec2d p1(points[t.p[1]].x, points[t.p[1]].y);
+            const Vec2d p2(points[t.p[2]].x, points[t.p[2]].y);
+            uvArea[prt] += 0.5 * std::abs(twice(p0, p1, p2));
+            restArea[prt] += t.area;
+        }
+        for (size_t r = 0; r < rows; ++r) {
+            const uint32_t gp = touched[r].first;
+            partCenter[rowPart[r]] = partCenter[rowPart[r]] + Vec2d(points[gp].x, points[gp].y);
+            ++partCounts[rowPart[r]];
+        }
+        std::vector<uint8_t> collapsed(numParts, 0);
+        size_t collapsedCount = 0;
+        for (size_t prt = 0; prt < numParts; ++prt) {
+            partCenter[prt] = partCenter[prt] / static_cast<double>(partCounts[prt]);
+            partScale[prt] = std::sqrt(uvArea[prt] / restArea[prt]);
+            if (!(uvArea[prt] > 1e-14) || !std::isfinite(partScale[prt])) { collapsed[prt] = 1; ++collapsedCount; }
+        }
+        if (collapsedCount == numParts) return PG_OK;
+        // Fallback to full solver if only a subset of parts are collapsed (rare edge case)
+        if (collapsedCount > 0) {
+            std::vector<uint8_t> movable(n, 0);
+            for (const auto& [p, _] : touched) movable[p] = 1;
+            PGUVSolverRef solver = nullptr;
+            const PGStatus made = pg_uv_solver_create(layout, points, movable.data(), false, &solver, nullptr);
+            if (made == PG_ERR_INVALID_ARGUMENT || made == PG_ERR_SINGULAR_SOLVE) return PG_OK;
+            if (made != PG_OK) return made;
+            std::unique_ptr<PGUVSolverOpaque> owner(solver);
+            const PGStatus status = pg_uv_solver_step(solver, 3, 16, nullptr, nullptr, nullptr);
+            if (status != PG_OK) return status;
+            for (const auto& [p, amount] : touched) {
+                if (solver->row[p] < 0) continue;
+                solver->now[p] = Vec2d(points[p].x, points[p].y) * (1.0 - amount) + solver->now[p] * amount;
+            }
+            std::vector<PGVec2f> result(n);
+            pg_uv_solver_read(solver, true, result.data());
+            for (const auto& [p, amount] : touched) points[p] = result[p];
+            return PG_OK;
+        }
+
+        std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        std::vector<size_t> rowStart(rows + 1, 0);
+        std::vector<uint32_t> column;
+        std::vector<double> value;
+        column.reserve(entries.size());
+        value.reserve(entries.size());
+        for (size_t i = 0; i < entries.size();) {
+            double sum = 0;
+            const uint64_t key = entries[i].first;
+            for (; i < entries.size() && entries[i].first == key; ++i) sum += entries[i].second;
+            column.push_back(static_cast<uint32_t>(key));
+            value.push_back(-sum);
+            rowStart[(key >> 32) + 1] = column.size();
+        }
+        for (size_t i = 1; i <= rows; ++i) rowStart[i] = std::max(rowStart[i], rowStart[i - 1]);
+        std::vector<double> invDiag(rows);
+        for (size_t i = 0; i < rows; ++i) invDiag[i] = 1.0 / diag[i];
+
+        std::vector<Vec2d> now(rows), rhs(rows), rVec(rows), pVec(rows), qVec(rows), xVec(rows);
+        for (size_t i = 0; i < rows; ++i) now[i] = {points[touched[i].first].x, points[touched[i].first].y};
+
+        auto posOf = [&](size_t triIdx, int k) -> Vec2d {
+            const int32_t r = triRows[triIdx][k];
+            if (r >= 0) return now[r];
+            const uint32_t gp = layout->triangles[tris[triIdx]].p[k];
+            return {points[gp].x, points[gp].y};
+        };
+        auto multiply = [&](const std::vector<Vec2d>& in, std::vector<Vec2d>& out) {
+            for (size_t i = 0; i < rows; ++i) {
+                double sx = in[i].x * diag[i], sy = in[i].y * diag[i];
+                for (size_t k = rowStart[i]; k < rowStart[i + 1]; ++k) {
+                    sx += value[k] * in[column[k]].x;
+                    sy += value[k] * in[column[k]].y;
+                }
+                out[i] = {sx, sy};
+            }
+        };
+
+        std::vector<Vec2d> turns(tris.size());
+        for (uint32_t round = 0; round < 3; ++round) {
+            for (size_t idx = 0; idx < tris.size(); ++idx) {
+                const auto& t = layout->triangles[tris[idx]];
+                const Vec2d u0 = posOf(idx, 0), u1 = posOf(idx, 1), u2 = posOf(idx, 2);
+                const Vec2d up[3] = {u0, u1, u2};
+                double c = 0, sn = 0;
+                for (int k = 0; k < 3; ++k) {
+                    const int k1 = k == 2 ? 0 : k + 1;
+                    const Vec2d x = t.rest[k1] - t.rest[k], u = up[k1] - up[k];
+                    c += t.w[k] * (x.x * u.x + x.y * u.y);
+                    sn += t.w[k] * (x.x * u.y - x.y * u.x);
+                }
+                const double h = std::sqrt(c * c + sn * sn);
+                turns[idx] = h > 1e-30 ? Vec2d(c / h, sn / h) : Vec2d(1, 0);
+            }
+            std::fill(rhs.begin(), rhs.end(), Vec2d());
+            for (size_t idx = 0; idx < tris.size(); ++idx) {
+                const auto& t = layout->triangles[tris[idx]];
+                const double scale = partScale[triPart[idx]];
+                for (int k = 0; k < 3; ++k) {
+                    const int k1 = k == 2 ? 0 : k + 1;
+                    const int32_t a = triRows[idx][k], b = triRows[idx][k1];
+                    const Vec2d x = t.rest[k1] - t.rest[k];
+                    const Vec2d d = Vec2d(x.x * turns[idx].x - x.y * turns[idx].y, x.x * turns[idx].y + x.y * turns[idx].x) * (scale * t.w[k]);
+                    if (a >= 0) {
+                        rhs[a] = rhs[a] - d;
+                        if (b < 0) {
+                            const auto& pb = points[t.p[k1]];
+                            rhs[a] = rhs[a] + Vec2d(pb.x, pb.y) * t.w[k];
+                        }
+                    }
+                    if (b >= 0) {
+                        rhs[b] = rhs[b] + d;
+                        if (a < 0) {
+                            const auto& pa = points[t.p[k]];
+                            rhs[b] = rhs[b] + Vec2d(pa.x, pa.y) * t.w[k];
+                        }
+                    }
+                }
+            }
+            xVec = now;
+            multiply(xVec, qVec);
+            Vec2d rz, first;
+            for (size_t i = 0; i < rows; ++i) {
+                const double rx = rhs[i].x - qVec[i].x, ry = rhs[i].y - qVec[i].y;
+                rVec[i] = {rx, ry};
+                const double id = invDiag[i];
+                pVec[i] = {rx * id, ry * id};
+                rz.x += rx * pVec[i].x; rz.y += ry * pVec[i].y;
+            }
+            first = rz;
+            for (uint32_t inner = 0; inner < 16; ++inner) {
+                multiply(pVec, qVec);
+                Vec2d pq;
+                for (size_t i = 0; i < rows; ++i) { pq.x += pVec[i].x * qVec[i].x; pq.y += pVec[i].y * qVec[i].y; }
+                const Vec2d alpha(pq.x > 1e-300 ? rz.x / pq.x : 0, pq.y > 1e-300 ? rz.y / pq.y : 0);
+                Vec2d next;
+                for (size_t i = 0; i < rows; ++i) {
+                    xVec[i].x += alpha.x * pVec[i].x; xVec[i].y += alpha.y * pVec[i].y;
+                    const double rx = rVec[i].x - alpha.x * qVec[i].x;
+                    const double ry = rVec[i].y - alpha.y * qVec[i].y;
+                    rVec[i] = {rx, ry};
+                    const double id = invDiag[i];
+                    next.x += rx * rx * id; next.y += ry * ry * id;
+                }
+                if (next.x <= 1e-12 * first.x && next.y <= 1e-12 * first.y) break;
+                const Vec2d beta(rz.x > 1e-300 ? next.x / rz.x : 0, rz.y > 1e-300 ? next.y / rz.y : 0);
+                for (size_t i = 0; i < rows; ++i) {
+                    const double id = invDiag[i];
+                    pVec[i] = {rVec[i].x * id + beta.x * pVec[i].x, rVec[i].y * id + beta.y * pVec[i].y};
+                }
+                rz = next;
+            }
+            std::vector<Vec2d> drift(numParts);
+            for (size_t i = 0; i < rows; ++i) drift[rowPart[i]] = drift[rowPart[i]] + xVec[i];
+            for (size_t prt = 0; prt < numParts; ++prt) {
+                drift[prt] = partAnchors[prt] ? Vec2d() : partCenter[prt] - drift[prt] / static_cast<double>(partCounts[prt]);
+            }
+            double moved = 0;
+            for (size_t i = 0; i < rows; ++i) {
+                const Vec2d place = xVec[i] + drift[rowPart[i]];
+                if (!std::isfinite(place.x) || !std::isfinite(place.y)) return PG_ERR_SINGULAR_SOLVE;
+                moved = std::max(moved, (place - now[i]).lengthSq());
+                now[i] = place;
+            }
+            if (std::sqrt(moved) < 1e-7) break;
+        }
+
+        // Blend by brush falloff and run local fold-guard only over touched triangles.
+        std::vector<PGVec2f> startLocal(rows), outLocal(rows);
+        for (size_t i = 0; i < rows; ++i) {
+            const uint32_t gp = touched[i].first;
+            const float amount = touched[i].second;
+            startLocal[i] = points[gp];
+            const Vec2d blended = Vec2d(points[gp].x, points[gp].y) * (1.0 - amount) + now[i] * amount;
+            outLocal[i] = {static_cast<float>(blended.x), static_cast<float>(blended.y)};
+        }
+        auto facingLocal = [&](size_t idx, bool useStart) {
+            const auto& t = layout->triangles[tris[idx]];
+            auto getP = [&](int k) -> Vec2d {
+                const int32_t r = triRows[idx][k];
+                const PGVec2f v = (r >= 0) ? (useStart ? startLocal[r] : outLocal[r]) : points[t.p[k]];
+                return {v.x, v.y};
+            };
+            return twice(getP(0), getP(1), getP(2)) * t.rest[2].y;
+        };
+        std::vector<uint8_t> halvings(rows, 0);
+        for (bool folded = true; folded;) {
+            folded = false;
+            for (size_t idx = 0; idx < tris.size(); ++idx) {
+                if (facingLocal(idx, false) > 0 || facingLocal(idx, true) <= 0) continue;
+                for (int k = 0; k < 3; ++k) {
+                    const int32_t r = triRows[idx][k];
+                    if (r < 0 || halvings[r] > 8) continue;
+                    folded = true;
+                    if (++halvings[r] > 8) { outLocal[r] = startLocal[r]; continue; }
+                    outLocal[r] = {0.5f * (outLocal[r].x + startLocal[r].x), 0.5f * (outLocal[r].y + startLocal[r].y)};
+                }
+            }
+        }
+        for (size_t i = 0; i < rows; ++i) points[touched[i].first] = outLocal[i];
         return PG_OK;
     } catch (...) { return PG_ERR_OUT_OF_MEMORY; }
 }

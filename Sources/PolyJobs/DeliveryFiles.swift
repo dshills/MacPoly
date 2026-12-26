@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import os
 import PolyStorage
 import PolyCore
 import PolyEvaluation
@@ -185,16 +186,37 @@ public enum AssetDelivery {
             _ = try PackageWriter().write(snapshot: snapshot, to: project)
             manifest["macpoly"] = project.lastPathComponent
         }
+        // Pre-warm the shared SceneEvaluator once, then run independent GLB/USDZ/OBJ exports concurrently.
+        _ = evaluator.evaluate(snapshot: snapshot, frame: 0, quality: .full, aspectRatio: 16.0 / 9.0)
         try advance(.glb)
-        try write(GLBExporter.exportGLB(snapshot: snapshot, options: .init(
-            approvedLosses: approved.glb.requiredLossCodes, evaluator: evaluator)).data, stem + ".glb", "glb")
+        let exportResults = OSAllocatedUnfairLock(initialState: [Result<Data, any Error>?](repeating: nil, count: 3))
+        DispatchQueue.concurrentPerform(iterations: 3) { idx in
+            let res: Result<Data, any Error>
+            switch idx {
+            case 0:
+                res = Result {
+                    try GLBExporter.exportGLB(snapshot: snapshot, options: .init(
+                        approvedLosses: approved.glb.requiredLossCodes, evaluator: evaluator)).data
+                }
+            case 1:
+                res = Result {
+                    try USDExporter.exportUSDZ(snapshot: snapshot, options: .init(
+                        includeAnimation: true, approvedLosses: approved.usdz.requiredLossCodes, evaluator: evaluator)).0
+                }
+            default:
+                res = Result {
+                    try OBJExchange.exportOBJ(snapshot: snapshot, options: .init(
+                        approvedLosses: approved.obj.requiredLossCodes, evaluator: evaluator)).data
+                }
+            }
+            exportResults.withLock { $0[idx] = res }
+        }
+        let finishedExports = exportResults.withLock { $0 }
+        try write(try finishedExports[0]!.get(), stem + ".glb", "glb")
         try advance(.usdz)
-        try write(USDExporter.exportUSDZ(snapshot: snapshot, options: .init(
-            includeAnimation: true, approvedLosses: approved.usdz.requiredLossCodes, evaluator: evaluator)).0,
-                  stem + ".usdz", "usdz")
+        try write(try finishedExports[1]!.get(), stem + ".usdz", "usdz")
         try advance(.obj)
-        try write(OBJExchange.exportOBJ(snapshot: snapshot, options: .init(
-            approvedLosses: approved.obj.requiredLossCodes, evaluator: evaluator)).data, stem + ".obj", "obj")
+        try write(try finishedExports[2]!.get(), stem + ".obj", "obj")
         if let spp = showcaseSamples {
             try advance(.beauty)
             let width = 1200, height = 750

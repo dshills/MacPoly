@@ -116,15 +116,62 @@ final class WavefrontPipelines: @unchecked Sendable {
             return nil
         }
         self.library = library
-        do {
-            initStrip = try library.device.makeComputePipelineState(function: fInit)
-            prepTies = try library.device.makeComputePipelineState(function: fPrepTies)
-            prepNext = try library.device.makeComputePipelineState(function: fPrepNext)
-            scatter = try library.device.makeComputePipelineState(function: fScatter)
-            accumulate = try library.device.makeComputePipelineState(function: fAccum)
-        } catch {
-            throw PolyMetalError.pipelineCreationFailed("Wavefront compute pipeline: \(error.localizedDescription)")
+        let dev = library.device
+        let pInit = PendingComputePipeline(dev, fInit, label: "Wavefront wf_init_strip")
+        let pPrepTies = PendingComputePipeline(dev, fPrepTies, label: "Wavefront wf_prep_ties")
+        let pPrepNext = PendingComputePipeline(dev, fPrepNext, label: "Wavefront wf_prep_next")
+        let pScatter = PendingComputePipeline(dev, fScatter, label: "Wavefront wf_scatter")
+        let pAccum = PendingComputePipeline(dev, fAccum, label: "Wavefront wf_accumulate")
+        initStrip = try pInit.value()
+        prepTies = try pPrepTies.value()
+        prepNext = try pPrepNext.value()
+        scatter = try pScatter.value()
+        accumulate = try pAccum.value()
+    }
+
+    /// Compiles all uncached specialized wavefront kernels for `needs` concurrently.
+    func specialized(for needs: TracingKernel.Needs) throws -> (
+        bounce0: any MTLComputePipelineState,
+        intersect: any MTLComputePipelineState,
+        settleTies: (any MTLComputePipelineState)?,
+        shade: any MTLComputePipelineState,
+        shadow: any MTLComputePipelineState
+    ) {
+        let kB0 = needs.intersection([.settlingTies, .shapedLights, .patterns, .alphaShadow, .extendedBSDF, .envEffects, .aimedSky])
+        let kInt = needs.intersection([.settlingTies, .alphaShadow])
+        let kTie = needs.intersection([.alphaShadow])
+        let kShade = needs.intersection([.shapedLights, .patterns, .extendedBSDF, .envEffects, .aimedSky])
+        let kShad = needs.intersection([.settlingTies, .alphaShadow, .patterns])
+        let needTie = needs.contains(.settlingTies)
+
+        func start(_ name: String, _ key: TracingKernel.Needs, _ cache: OSAllocatedUnfairLock<[TracingKernel.Needs: any MTLComputePipelineState]>) throws -> ((any MTLComputePipelineState)?, PendingComputePipeline?) {
+            if let known = cache.withLockUnchecked({ $0[key] }) { return (known, nil) }
+            let constants = Self.functionConstants(for: key)
+            guard let fn = try? library.makeFunction(name: name, constantValues: constants) else {
+                throw PolyMetalError.shaderFunctionNotFound(name)
+            }
+            return (nil, PendingComputePipeline(library.device, fn, label: "Wavefront \(name)"))
         }
+
+        let rB0 = try start("wf_bounce0", kB0, bounce0Cache)
+        let rInt = try start("wf_intersect", kInt, intersectCache)
+        let rTie = needTie ? try start("wf_settle_ties", kTie, settleTiesCache) : (nil, nil)
+        let rShade = try start("wf_shade", kShade, shadeCache)
+        let rShad = try start("wf_shadow", kShad, shadowCache)
+
+        func finish(_ res: ((any MTLComputePipelineState)?, PendingComputePipeline?), _ key: TracingKernel.Needs, _ cache: OSAllocatedUnfairLock<[TracingKernel.Needs: any MTLComputePipelineState]>) throws -> any MTLComputePipelineState {
+            if let existing = res.0 { return existing }
+            let made = try res.1!.value()
+            cache.withLockUnchecked { if $0[key] == nil { $0[key] = made } }
+            return made
+        }
+
+        let b0 = try finish(rB0, kB0, bounce0Cache)
+        let inter = try finish(rInt, kInt, intersectCache)
+        let tie = needTie ? try finish(rTie, kTie, settleTiesCache) : nil
+        let sh = try finish(rShade, kShade, shadeCache)
+        let shd = try finish(rShad, kShad, shadowCache)
+        return (b0, inter, tie, sh, shd)
     }
 
     func bounce0(for needs: TracingKernel.Needs) throws -> any MTLComputePipelineState {

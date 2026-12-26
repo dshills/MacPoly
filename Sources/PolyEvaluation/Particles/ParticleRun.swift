@@ -76,17 +76,21 @@ final class ParticleRun: @unchecked Sendable {
         while stepper!.state.frame < frame {
             guard keepGoing() else { throw CancellationError() }
             let before = stepper!.state.stuckCount, (step, stuck) = try stepper!.step(keepGoing: keepGoing)
-            let table = shelf.withLock { shelf in
+            let (table, grewStuck): ([StuckParticle], Bool) = shelf.withLock { shelf in
                 // A frame that is solved again finds its own entries.
-                if before == shelf.stuck.count { shelf.stuck += stuck }
-                return shelf.stuck
+                let grew = before == shelf.stuck.count
+                if grew { shelf.stuck += stuck }
+                return (shelf.stuck, grew)
             }
             stepper!.prune(table)
             let state = stepper!.state, index = state.frame
             shelf.withLock { shelf in
                 var step = step
                 step.stuck = state.stuck
-                if shelf.steps[index] == nil { shelf.steps[index] = step; shelf.bytes += step.bytes + stuck.count * MemoryLayout<StuckParticle>.stride }
+                if shelf.steps[index] == nil {
+                    shelf.steps[index] = step
+                    shelf.bytes += step.bytes + (grewStuck ? stuck.count * MemoryLayout<StuckParticle>.stride : 0)
+                }
                 if state.dropped > 0 { shelf.dropped[index] = state.dropped }
                 if index % Self.checkpointEvery == 0, shelf.checkpoints[index] == nil { shelf.checkpoints[index] = state; shelf.bytes += state.bytes }
             }

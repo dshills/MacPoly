@@ -1384,7 +1384,7 @@ public struct ModifierStackEvaluator: Sendable {
         }
         do {
             var strutMesh = try MeshHandle.buildFromRaw(
-                id: MeshID(),
+                id: mesh.meshID,
                 positions: positions,
                 faceCornerCounts: faceCounts,
                 faceVertexIndices: faceIndices,
@@ -1486,7 +1486,7 @@ public struct ModifierStackEvaluator: Sendable {
             if !faceCounts.isEmpty {
                 do {
                     var swept = try MeshHandle.buildFromRaw(
-                        id: MeshID(),
+                        id: mesh.meshID,
                         positions: positions,
                         faceCornerCounts: faceCounts,
                         faceVertexIndices: faceIndices,

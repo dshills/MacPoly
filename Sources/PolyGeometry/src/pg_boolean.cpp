@@ -325,7 +325,9 @@ struct SpatialVertexPool {
         : weldEps(eps), cellSize(eps * 4.0) {}
 
     uint32_t addOrFind(const PGVec3d& p, float mask = 0.0f) {
-        const auto cell = [&](double x) { return static_cast<int64_t>(std::floor(x / cellSize)); };
+        const auto cell = [&](double x) {
+            return static_cast<int64_t>(std::clamp(std::floor(x / cellSize), -0x1p62, 0x1p62));
+        };
         double epsSq = weldEps * weldEps;
 
         uint32_t bestIdx = kInvalidIdx;

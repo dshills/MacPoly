@@ -370,7 +370,8 @@ public final class MacPolyDocument: NSDocument {
         alert.addButton(withTitle: "Close Without Saving").hasDestructiveAction = true
         switch ask(alert) {
         case .alertFirstButtonReturn:
-            afterClosingSave = { [self] isSaved in
+            afterClosingSave = { [weak self] isSaved in
+                guard let self else { return }
                 guard isSaved else { return refuseToClose(delegate, selector, contextInfo) }
                 // Something new arrived during the save, such as the end of the bake or another one.
                 let left = editorState.volumes.loss(in: editorState.committedSnapshot)
@@ -635,6 +636,7 @@ public final class MacPolyDocument: NSDocument {
         markDirty: Bool
     ) {
         editorState.closeEvaluation()
+        steps.removeAllActions()
         let freshState = DocumentEditorState(initialSnapshot: snapshot)
         freshState.wasMigratedFromVersion = wasMigratedFrom
         freshState.startBeautiful()

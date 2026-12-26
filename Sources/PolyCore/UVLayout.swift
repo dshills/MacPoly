@@ -38,7 +38,15 @@ public final class UVLayout: @unchecked Sendable {
         ref = made
         let points = pg_uv_layout_point_count(made), corners = mesh.cornerCount
         func copy<T>(_ pointer: UnsafePointer<T>?, _ count: Int) -> [T] { Array(UnsafeBufferPointer(start: pointer, count: pointer == nil ? 0 : count)) }
-        self.points = copy(pg_uv_layout_points(made), points).map { SIMD2($0.x, $0.y) }
+        if let rawPts = pg_uv_layout_points(made), points > 0 {
+            self.points = [SIMD2<Float>](unsafeUninitializedCapacity: points) { buf, initialized in
+                precondition(MemoryLayout<SIMD2<Float>>.stride == MemoryLayout<PGVec2f>.stride)
+                memcpy(buf.baseAddress!, rawPts, points * MemoryLayout<PGVec2f>.stride)
+                initialized = points
+            }
+        } else {
+            self.points = []
+        }
         flags = copy(pg_uv_layout_point_flags(made), points)
         let cornerPoints = copy(pg_uv_layout_corner_points(made), corners)
         self.cornerPoints = cornerPoints
@@ -237,20 +245,31 @@ public final class UVLayout: @unchecked Sendable {
 
     /// Per face. Area is log2 of the image detail against the average, angle runs from 0, kept, to 1, collapsed.
     public func stretch(_ kind: UVStretch, points moved: [SIMD2<Float>]? = nil) -> [Float] {
-        let source = (moved ?? points).map { PGVec2f(x: $0.x, y: $0.y) }
+        let input = moved ?? points
         var values = [Float](repeating: 0, count: facePieces.count)
-        guard source.count == points.count, !source.isEmpty else { return values }
-        _ = pg_uv_layout_stretch(ref, source, kind == .angle, &values)
+        guard input.count == points.count, !input.isEmpty else { return values }
+        input.withUnsafeBufferPointer { buf in
+            buf.withMemoryRebound(to: PGVec2f.self) { rebound in
+                _ = pg_uv_layout_stretch(ref, rebound.baseAddress, kind == .angle, &values)
+            }
+        }
         return values
     }
 
     /// Eases the points under a round brush. `kept` points stay.
     public func relaxing(_ source: [SIMD2<Float>], at center: SIMD2<Float>, radius: Float, strength: Float, kept: [Bool]) -> [SIMD2<Float>] {
         guard source.count == points.count, kept.count == points.count else { return source }
-        var values = source.map { PGVec2f(x: $0.x, y: $0.y) }
-        let fixed = kept.map { UInt8($0 ? 1 : 0) }
-        guard pg_uv_layout_relax_brush(ref, &values, fixed, PGVec2f(x: center.x, y: center.y), radius, strength) == PG_OK else { return source }
-        return values.map { SIMD2($0.x, $0.y) }
+        var result = source
+        let ok = result.withUnsafeMutableBufferPointer { buf in
+            buf.withMemoryRebound(to: PGVec2f.self) { rebound in
+                kept.withUnsafeBufferPointer { keptBuf in
+                    keptBuf.withMemoryRebound(to: UInt8.self) { fixed in
+                        pg_uv_layout_relax_brush(ref, rebound.baseAddress, fixed.baseAddress, PGVec2f(x: center.x, y: center.y), radius, strength) == PG_OK
+                    }
+                }
+            }
+        }
+        return ok ? result : source
     }
 }
 
@@ -271,8 +290,16 @@ public final class UVSolver: @unchecked Sendable {
         var made: PGUVSolverRef?
         var list = PGDiagnosticList()
         defer { pg_diagnostic_list_free(&list) }
-        let source = (points ?? layout.points).map { PGVec2f(x: $0.x, y: $0.y) }
-        let status = pg_uv_solver_create(layout.ref, source, movable.map { UInt8($0 ? 1 : 0) }, scales, &made, &list)
+        let input = points ?? layout.points
+        let status = input.withUnsafeBufferPointer { buf in
+            buf.withMemoryRebound(to: PGVec2f.self) { rebound in
+                movable.withUnsafeBufferPointer { movBuf in
+                    movBuf.withMemoryRebound(to: UInt8.self) { movPtr in
+                        pg_uv_solver_create(layout.ref, rebound.baseAddress, movPtr.baseAddress, scales, &made, &list)
+                    }
+                }
+            }
+        }
         guard status == PG_OK, let made else {
             throw makeGeometryError(status, diagnostics: extractDiagnostics(list), fallback: "The UV points could not be relaxed")
         }
@@ -286,7 +313,11 @@ public final class UVSolver: @unchecked Sendable {
     /// Moves anchors.
     public func move(_ anchors: [UInt32], to places: [SIMD2<Float>]) throws {
         guard anchors.count == places.count else { throw PolyCoreError.invalidOperation("Give one place for each pin.") }
-        let status = pg_uv_solver_move(ref, anchors, places.map { PGVec2f(x: $0.x, y: $0.y) }, anchors.count)
+        let status = places.withUnsafeBufferPointer { buf in
+            buf.withMemoryRebound(to: PGVec2f.self) { rebound in
+                pg_uv_solver_move(ref, anchors, rebound.baseAddress, anchors.count)
+            }
+        }
         guard status == PG_OK else { throw makeGeometryError(status, diagnostics: [], fallback: "The pins could not be moved") }
     }
 
@@ -302,9 +333,13 @@ public final class UVSolver: @unchecked Sendable {
 
     /// With `guarded`, no face that faced the right way at the start comes out folded.
     public func points(guarded: Bool) -> [SIMD2<Float>] {
-        var values = [PGVec2f](repeating: PGVec2f(), count: layout.points.count)
-        pg_uv_solver_read(ref, guarded, &values)
-        return values.map { SIMD2($0.x, $0.y) }
+        let count = layout.points.count
+        return [SIMD2<Float>](unsafeUninitializedCapacity: count) { buf, initialized in
+            buf.withMemoryRebound(to: PGVec2f.self) { rebound in
+                pg_uv_solver_read(ref, guarded, rebound.baseAddress)
+            }
+            initialized = count
+        }
     }
 }
 
@@ -324,7 +359,11 @@ public extension MeshHandle {
         var result: PGMeshRef?
         var list = PGDiagnosticList()
         defer { pg_diagnostic_list_free(&list) }
-        let status = pg_uv_set_coordinates(rawRef, coordinates.map { PGVec2f(x: $0.x, y: $0.y) }, coordinates.count, &result, &list)
+        let status = coordinates.withUnsafeBufferPointer { buf in
+            buf.withMemoryRebound(to: PGVec2f.self) { rebound in
+                pg_uv_set_coordinates(rawRef, rebound.baseAddress, coordinates.count, &result, &list)
+            }
+        }
         guard status == PG_OK, let result else {
             throw makeGeometryError(status, diagnostics: extractDiagnostics(list), fallback: "The UV map could not be changed")
         }

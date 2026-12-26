@@ -635,13 +635,13 @@ private enum RecoveryIO {
             guard UInt64(readBack.count) == entry.bytes && PackageCodec.sha256Hex(readBack) == entry.sha256 else {
                 throw StorageError.inventoryMismatch(member: entry.path, detail: "Staged recovery member failed verification.")
             }
-            try fileSystem.fsync(at: fileURL)
+            try fileSystem.fsyncBarrier(at: fileURL)
+        }
+        try fileSystem.fsyncBarrier(at: stagedMetaURL)
+        for sub in createdSubdirs.sorted() {
+            try fileSystem.fsyncBarrier(at: stagingURL.appendingPathComponent(sub, isDirectory: true))
         }
         try fileSystem.fsync(at: stagedManifestURL)
-        try fileSystem.fsync(at: stagedMetaURL)
-        for sub in createdSubdirs.sorted() {
-            try fileSystem.fsync(at: stagingURL.appendingPathComponent(sub, isDirectory: true))
-        }
         try fileSystem.fsync(at: stagingURL)
 
         // 5. Atomic publish into checkpoint-<seq>-<ms>
@@ -687,11 +687,24 @@ private enum RecoveryIO {
         var verifiedKept = 0
         var removedAny = false
         for cp in checkpoints {
-            if verifiedKept < RecoveryManager.maxRetainedCheckpointsPerDocument {
-                if (try? verifyCheckpoint(at: cp.url, baseDirectory: baseDirectory, fileSystem: fileSystem, limits: limits)) != nil {
+            do {
+                _ = try verifyCheckpoint(at: cp.url, baseDirectory: baseDirectory, fileSystem: fileSystem, limits: limits)
+                if verifiedKept < RecoveryManager.maxRetainedCheckpointsPerDocument {
                     verifiedKept += 1
                     continue
                 }
+            } catch let err as StorageError {
+                switch err {
+                case .malformedJSON, .inventoryMismatch, .corruptMesh, .missingRequiredMember,
+                     .recoveryFailed, .schemaValidationFailed, .invalidUTF8, .duplicateJSONKey,
+                     .structuralCorruption, .invalidImageHeader, .symlinkRejected:
+                    break // Definitively corrupt checkpoint: safe to remove.
+                default:
+                    // Preserve checkpoints that belong to newer/unsupported versions or fail due to transient I/O/budget errors.
+                    continue
+                }
+            } catch {
+                continue
             }
             try? fileSystem.removeItem(at: cp.url)
             removedAny = true
@@ -1036,17 +1049,21 @@ private enum RecoveryIO {
 
         var referencedBlobs = Set<String>()
         let docsDir = baseDirectory.appendingPathComponent("documents", isDirectory: true)
-        if fileSystem.itemExists(at: docsDir),
-           let docDirs = try? fileSystem.contentsOfDirectory(at: docsDir) {
+        if fileSystem.itemExists(at: docsDir) {
+            let docDirs = try fileSystem.contentsOfDirectory(at: docsDir)
             for docURL in docDirs {
-                guard let cpDirs = try? fileSystem.contentsOfDirectory(at: docURL) else { continue }
+                guard let attrs = try? fileSystem.attributes(at: docURL), attrs.isDirectory, !attrs.isSymlink else { continue }
+                let cpDirs = try fileSystem.contentsOfDirectory(at: docURL)
                 for cpURL in cpDirs {
+                    guard parseCheckpointSequence(fromDirectoryName: cpURL.lastPathComponent) != nil else { continue }
                     let metaURL = cpURL.appendingPathComponent(metaFilename, isDirectory: false)
-                    if let data = try? fileSystem.readData(at: metaURL),
-                       let meta = try? decodeMetadata(from: data, limits: limits) {
-                        for ref in meta.blobRefs {
-                            referencedBlobs.insert(ref.blobFileName)
-                        }
+                    guard fileSystem.itemExists(at: metaURL) else { continue }
+                    // If a checkpoint's metadata cannot be read or decoded (e.g., newer schema or transient I/O error),
+                    // abort blob GC so we never delete blobs still referenced by that checkpoint.
+                    let data = try fileSystem.readData(at: metaURL)
+                    let meta = try decodeMetadata(from: data, limits: limits)
+                    for ref in meta.blobRefs {
+                        referencedBlobs.insert(ref.blobFileName)
                     }
                 }
             }

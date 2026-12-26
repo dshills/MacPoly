@@ -52,6 +52,10 @@ public final class RoundedMeshes: @unchecked Sendable {
 
     public init() {}
 
+    public func clear() {
+        lock.withLock { known.removeAll() }
+    }
+
     public func mesh(_ mesh: MeshHandle, slots: Set<UInt32>, marked: Set<UInt32> = []) -> MeshHandle {
         let key = Key(mesh: mesh.contentHashHex, slots: slots, marked: marked)
         if let found = lock.withLock({ known[key] }) { return found ?? mesh }

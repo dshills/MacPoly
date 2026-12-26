@@ -753,6 +753,9 @@ public final class DocumentEditorState {
     }
 
     public func closeEvaluation() {
+        stopTurntable()
+        previewJob?.cancel()
+        previewJob = nil
         detailRecovery?.cancel()
         detailRecovery = nil
         playbackTask?.cancel()
@@ -2190,7 +2193,7 @@ public final class DocumentEditorState {
                     let dt = min(max(now - lastTime, 0.0), 0.1)
                     lastTime = now
                     self.editorCamera.yaw += dt * radiansPerSecond
-                    self.reevaluateScene()
+                    self.reevaluateNavigation(lastPresentation: nil)
                     try? await Task.sleep(nanoseconds: 16_000_000)
                 }
             }
@@ -3544,15 +3547,18 @@ public final class DocumentEditorState {
     }
 
     public func updateBrushCursor(worldPoint: SIMD3<Double>?, worldNormal: SIMD3<Double>?) {
+        let next: BrushCursorOverlayState?
         if let pt = worldPoint, let n = worldNormal {
-            activeBrushCursor = BrushCursorOverlayState(
+            next = BrushCursorOverlayState(
                 worldPosition: pt,
                 worldNormal: n,
                 radiusMeters: sculptSettings.radiusMeters
             )
         } else {
-            activeBrushCursor = nil
+            next = nil
         }
+        guard activeBrushCursor != next else { return }
+        activeBrushCursor = next
         onRequestViewportRedraw?()
     }
 

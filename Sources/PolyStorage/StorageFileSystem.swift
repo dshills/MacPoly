@@ -54,6 +54,7 @@ public protocol StorageFileSystem: Sendable {
     func attributes(at url: URL) throws -> FileAttributes
     func fileIdentity(at url: URL) throws -> FileIdentity
     func fsync(at url: URL) throws
+    func fsyncBarrier(at url: URL) throws
     func isSymlink(at url: URL) throws -> Bool
     func contentsOfDirectory(at url: URL) throws -> [URL]
     func availableSpaceBytes(at url: URL) throws -> UInt64
@@ -66,6 +67,10 @@ public extension StorageFileSystem {
     func publishNewPackage(at destinationURL: URL, from stagingURL: URL) throws {
         throw StorageError.ioError(operation: "publishNewPackage", path: destinationURL.path,
                                    underlying: "File system does not support exclusive publication.")
+    }
+
+    func fsyncBarrier(at url: URL) throws {
+        try fsync(at: url)
     }
 }
 
@@ -220,6 +225,30 @@ public final class LocalFileSystem: StorageFileSystem {
                     path: url.path,
                     underlying: String(cString: strerror(fcntlErr))
                 )
+            }
+        }
+    }
+
+    /// Orders staged writes to APFS without forcing a full NVMe cache flush per member;
+    /// callers follow with `fsync` (`F_FULLFSYNC`) on the manifest and staging directory before atomic publish.
+    public func fsyncBarrier(at url: URL) throws {
+        let fd = Darwin.open(url.path, O_RDONLY)
+        if fd < 0 {
+            let errCode = errno
+            if errCode == ENOENT { throw StorageError.fileNotFound(path: url.path) }
+            if errCode == EACCES || errCode == EPERM { throw StorageError.permissionDenied(path: url.path) }
+            throw StorageError.ioError(operation: "fsyncBarrier(open)", path: url.path, underlying: String(cString: strerror(errCode)))
+        }
+        defer { Darwin.close(fd) }
+        if Darwin.fcntl(fd, F_BARRIERFSYNC) != 0 {
+            let fcntlErr = errno
+            if fcntlErr == ENOTSUP || fcntlErr == EINVAL || fcntlErr == ENOTTY {
+                if Darwin.fsync(fd) != 0 {
+                    let syncErr = errno
+                    throw StorageError.ioError(operation: "fsync", path: url.path, underlying: String(cString: strerror(syncErr)))
+                }
+            } else {
+                throw StorageError.ioError(operation: "F_BARRIERFSYNC", path: url.path, underlying: String(cString: strerror(fcntlErr)))
             }
         }
     }

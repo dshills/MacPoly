@@ -1727,6 +1727,67 @@ final class PolyStorageTests: XCTestCase {
         manObj["inventory"] = .array(newEntries)
         try CanonicalJSONEncoder.encode(.object(manObj)).write(to: manifestURL)
     }
+
+    func testRecoveryPrunePreservesFutureReaderAndUnknownFeatureCheckpointsAndBlobs() async throws {
+        for scenario in ["futureReader", "unknownFeature"] {
+            let baseDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("macpoly-prune-\(scenario)-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: baseDir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: baseDir) }
+
+            let fs = LocalFileSystem()
+            let manager = RecoveryManager(baseDirectory: baseDir, fileSystem: fs, limits: .default)
+            let doc1 = DocumentSnapshot.makeDefault(name: "Base")
+            let cp1 = try await manager.writeCheckpoint(for: doc1, isUntitled: false)
+
+            // Sequence 2 adds a unique image blob not referenced by sequence 1.
+            var doc2 = doc1
+            doc2.revision += 1
+            let uniquePNG = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+                                  0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+                                  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+                                  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89])
+            let img = ImageResource(name: "FutureTex.png", format: .png, width: 1, height: 1, encodedBytes: uniquePNG)
+            doc2.images[img.id] = img
+            let cp2 = try await manager.writeCheckpoint(for: doc2, isUntitled: false)
+            XCTAssertEqual(cp2.blobCount, 1)
+
+            let blobsDir = baseDir.appendingPathComponent("blobs", isDirectory: true)
+            let blobsBefore = try fs.contentsOfDirectory(at: blobsDir)
+            XCTAssertEqual(blobsBefore.count, 1, "Expected one unique blob for sequence 2 (\(scenario))")
+
+            // Mutate sequence 2's manifest to simulate a valid checkpoint written by a newer MacPoly version.
+            let manifestURL = cp2.checkpointURL.appendingPathComponent("manifest.json")
+            var manObj = try CanonicalJSONParser.parseObject(data: Data(contentsOf: manifestURL), memberName: "manifest.json")
+            if scenario == "futureReader" {
+                manObj["minimumReaderVersion"] = CanonicalJSONValue.string("99.0.0")
+            } else {
+                manObj["requiredFeatures"] = CanonicalJSONValue.array([CanonicalJSONValue.string("future.feature.v99")])
+            }
+            try CanonicalJSONEncoder.encode(.object(manObj)).write(to: manifestURL)
+
+            // Discovery falls back to sequence 1 and opening it succeeds.
+            let discovered = try await manager.discoverRecoverableDocuments()
+            let info = try XCTUnwrap(discovered.first)
+            XCTAssertEqual(info.checkpointSequence, 1)
+            XCTAssertTrue(info.fellBackFromCorruptCheckpoint)
+            let opened = try await manager.openRecoveredCopy(from: info)
+            XCTAssertEqual(opened.snapshot.revision, doc1.revision)
+
+            // Writing sequences 3 and 4 triggers pruning and blob GC across > maxRetainedCheckpointsPerDocument.
+            var doc3 = doc1
+            doc3.revision += 2
+            _ = try await manager.writeCheckpoint(for: doc3, isUntitled: false)
+            var doc4 = doc1
+            doc4.revision += 3
+            _ = try await manager.writeCheckpoint(for: doc4, isUntitled: false)
+
+            XCTAssertTrue(fs.itemExists(at: cp2.checkpointURL), "Pruning must preserve \(scenario) sequence 2 checkpoint")
+            XCTAssertFalse(fs.itemExists(at: cp1.checkpointURL), "Older readable sequence 1 checkpoint should prune once 3 and 4 exist")
+            let blobsAfter = try fs.contentsOfDirectory(at: blobsDir)
+            XCTAssertEqual(blobsAfter.count, 1, "Pruning must preserve unique blob of \(scenario) sequence 2 checkpoint")
+        }
+    }
 }
 
 /// Runs a hook before each file write, so a test can pause or fail one exact step.

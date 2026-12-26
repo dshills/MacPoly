@@ -290,40 +290,83 @@ public struct MeshSkinBinding: Sendable, Hashable, Codable {
                 b = cp
             } else {
                 let up = SIMD3<Double>(mat.columns.1.x, mat.columns.1.y, mat.columns.1.z)
-                b = a + simd_normalize(up) * joint.boneLength
+                let upLenSq = simd_length_squared(up)
+                let unitUp = (upLenSq > 1e-12 && upLenSq.isFinite) ? (up / upLenSq.squareRoot()) : SIMD3<Double>(0, 1, 0)
+                b = a + unitUp * joint.boneLength
             }
             boneSegments.append((idx, a, b))
         }
 
-        var weightsMap: [UInt64: VertexSkinInfluence] = [:]
-        weightsMap.reserveCapacity(mesh.vertexCount)
         let verts = mesh.vertices
-        for i in 0..<verts.count {
-            let v = verts[i]
-            let wp4 = meshWorldMatrix * SIMD4<Double>(v.position.x, v.position.y, v.position.z, 1.0)
-            let p = SIMD3<Double>(wp4.x, wp4.y, wp4.z)
+        let vertCount = verts.count
+        var results = [VertexSkinInfluence](repeating: VertexSkinInfluence(jointIndices: .zero, weights: .zero), count: vertCount)
+        let segs = boneSegments
+        let m = meshWorldMatrix
 
-            var scored: [(idx: Int, score: Double)] = []
-            scored.reserveCapacity(boneSegments.count)
-            for seg in boneSegments {
-                let ab = seg.b - seg.a
-                let lenSq = simd_length_squared(ab)
-                let t = lenSq > 1e-12 ? max(0.0, min(1.0, simd_dot(p - seg.a, ab) / lenSq)) : 0.0
-                let closest = seg.a + ab * t
-                let d = simd_length(p - closest)
-                // Smooth inverse-distance power envelope
-                let score = 1.0 / pow(max(d, 0.02), 3.0)
-                scored.append((seg.idx, score))
+        results.withUnsafeMutableBufferPointer { outBuf in
+            let outPtr = outBuf.baseAddress!
+            let computeRange: (Int, Int) -> Void = { start, end in
+                for i in start..<end {
+                    let pos = verts[i].position
+                    let wp4 = m * SIMD4<Double>(pos.x, pos.y, pos.z, 1.0)
+                    let p = SIMD3<Double>(wp4.x, wp4.y, wp4.z)
+
+                    // Maintain top-4 bones inline without per-vertex array allocation or sort.
+                    var idx0 = 0, idx1 = 0, idx2 = 0, idx3 = 0
+                    var s0 = -1.0, s1 = -1.0, s2 = -1.0, s3 = -1.0
+                    var count = 0
+                    for seg in segs {
+                        let ab = seg.b - seg.a
+                        let lenSq = simd_length_squared(ab)
+                        let t = lenSq > 1e-12 ? max(0.0, min(1.0, simd_dot(p - seg.a, ab) / lenSq)) : 0.0
+                        let closest = seg.a + ab * t
+                        let d = simd_length(p - closest)
+                        let clamped = d.isFinite ? max(d, 0.02) : 1e6
+                        let score = 1.0 / (clamped * clamped * clamped)
+                        if score > s3 || (score == s3 && seg.idx < idx3) {
+                            count = min(count + 1, 4)
+                            if score > s0 || (score == s0 && seg.idx < idx0) {
+                                s3 = s2; idx3 = idx2
+                                s2 = s1; idx2 = idx1
+                                s1 = s0; idx1 = idx0
+                                s0 = score; idx0 = seg.idx
+                            } else if score > s1 || (score == s1 && seg.idx < idx1) {
+                                s3 = s2; idx3 = idx2
+                                s2 = s1; idx2 = idx1
+                                s1 = score; idx1 = seg.idx
+                            } else if score > s2 || (score == s2 && seg.idx < idx2) {
+                                s3 = s2; idx3 = idx2
+                                s2 = score; idx2 = seg.idx
+                            } else {
+                                s3 = score; idx3 = seg.idx
+                            }
+                        }
+                    }
+                    var jIdx = SIMD4<UInt16>(0, 0, 0, 0)
+                    var jW = SIMD4<Float>(0, 0, 0, 0)
+                    if count > 0 { jIdx[0] = UInt16(idx0); jW[0] = Float(s0) }
+                    if count > 1 { jIdx[1] = UInt16(idx1); jW[1] = Float(s1) }
+                    if count > 2 { jIdx[2] = UInt16(idx2); jW[2] = Float(s2) }
+                    if count > 3 { jIdx[3] = UInt16(idx3); jW[3] = Float(s3) }
+                    outPtr[i] = VertexSkinInfluence(jointIndices: jIdx, weights: jW)
+                }
             }
-            scored.sort { $0.score == $1.score ? $0.idx < $1.idx : $0.score > $1.score }
-            var jIdx = SIMD4<UInt16>(0, 0, 0, 0)
-            var jW = SIMD4<Float>(0, 0, 0, 0)
-            let topN = min(4, scored.count)
-            for k in 0..<topN {
-                jIdx[k] = UInt16(scored[k].idx)
-                jW[k] = Float(scored[k].score)
+            if vertCount >= 4096 {
+                let chunks = min(16, (vertCount + 2047) / 2048)
+                DispatchQueue.concurrentPerform(iterations: chunks) { c in
+                    let start = c * vertCount / chunks
+                    let end = (c + 1) * vertCount / chunks
+                    computeRange(start, end)
+                }
+            } else {
+                computeRange(0, vertCount)
             }
-            weightsMap[v.id] = VertexSkinInfluence(jointIndices: jIdx, weights: jW)
+        }
+
+        var weightsMap: [UInt64: VertexSkinInfluence] = [:]
+        weightsMap.reserveCapacity(vertCount)
+        for i in 0..<vertCount {
+            weightsMap[verts[i].id] = results[i]
         }
         return MeshSkinBinding(skeletonID: skeleton.id, vertexWeights: weightsMap, useDualQuaternion: useDualQuaternion)
     }
@@ -355,18 +398,38 @@ public struct MeshSkinBinding: Sendable, Hashable, Codable {
         let clampedJoint = jointIndex
         let targetU16 = UInt16(clampedJoint)
         let rad = max(1e-4, radiusMeters)
+        let radSq = rad * rad
         let str = max(0.0, min(1.0, strength))
-        let verts = Array(mesh.vertices)
+        let verts = mesh.vertices
+        let vertCount = verts.count
 
-        // Snapshot current weights for `jointIndex` for smooth mode
-        var prevWeightByID: [UInt64: Float] = [:]
-        var worldPosByID: [UInt64: SIMD3<Double>] = [:]
-        worldPosByID.reserveCapacity(verts.count)
-        prevWeightByID.reserveCapacity(verts.count)
-        for v in verts {
+        // For smooth mode, gather only vertices within rad * 1.65 into a 3D spatial hash grid
+        // (O(affected) instead of O(affected * N)), and avoid per-dab full-mesh dictionary allocations.
+        struct GridCell: Hashable { let x: Int32, y: Int32, z: Int32 }
+        struct NearbyVertex { let id: UInt64; let wp: SIMD3<Double>; let oldW: Float; let distSq: Double }
+        let nbRad = rad * 0.65
+        let nbRadSq = nbRad * nbRad
+        let invCell = 1.0 / max(nbRad, 1e-6)
+        let gatherRad = (mode == .smooth) ? (rad + nbRad) : rad
+        let gatherRadSq = gatherRad * gatherRad
+
+        var nearby: [NearbyVertex] = []
+        var smoothGrid: [GridCell: [Int]] = [:]
+        for i in 0..<vertCount {
+            let v = verts[i]
             let p4 = worldMatrix * SIMD4<Double>(v.position.x, v.position.y, v.position.z, 1.0)
-            worldPosByID[v.id] = SIMD3<Double>(p4.x, p4.y, p4.z)
-            prevWeightByID[v.id] = weight(forVertexID: v.id, jointIndex: clampedJoint)
+            let wp = SIMD3<Double>(p4.x, p4.y, p4.z)
+            let dSq = simd_length_squared(wp - centerWorld)
+            guard dSq <= gatherRadSq else { continue }
+            let oldW = weight(forVertexID: v.id, jointIndex: clampedJoint)
+            let idx = nearby.count
+            nearby.append(NearbyVertex(id: v.id, wp: wp, oldW: oldW, distSq: dSq))
+            if mode == .smooth {
+                let cx = Int32(clamping: Int64(floor(wp.x * invCell)))
+                let cy = Int32(clamping: Int64(floor(wp.y * invCell)))
+                let cz = Int32(clamping: Int64(floor(wp.z * invCell)))
+                smoothGrid[GridCell(x: cx, y: cy, z: cz), default: []].append(idx)
+            }
         }
 
         var updated = self
@@ -374,10 +437,9 @@ public struct MeshSkinBinding: Sendable, Hashable, Codable {
         var sumW: Double = 0.0
         var maxW: Double = 0.0
 
-        for v in verts {
-            guard let wp = worldPosByID[v.id] else { continue }
-            let d = simd_length(wp - centerWorld)
-            guard d <= rad else { continue }
+        for entry in nearby {
+            guard entry.distSq <= radSq else { continue }
+            let d = entry.distSq.squareRoot()
             let u = d / rad
             let u2 = u * u
             let u3 = u2 * u
@@ -385,7 +447,7 @@ public struct MeshSkinBinding: Sendable, Hashable, Codable {
             let alpha = Float(str) * falloff
             guard alpha > 1e-6 else { continue }
 
-            let oldW = prevWeightByID[v.id] ?? 0.0
+            let oldW = entry.oldW
             let newTargetW: Float
             switch mode {
             case .add:
@@ -395,22 +457,32 @@ public struct MeshSkinBinding: Sendable, Hashable, Codable {
             case .set:
                 newTargetW = min(1.0, max(0.0, oldW + (Float(str) - oldW) * falloff))
             case .smooth:
-                // Local neighborhood average within 0.65 * radius
                 var nbSum: Float = 0.0
                 var nbCount: Float = 0.0
-                let nbRad = rad * 0.65
-                for other in verts {
-                    guard let owp = worldPosByID[other.id] else { continue }
-                    if simd_length(owp - wp) <= nbRad {
-                        nbSum += prevWeightByID[other.id] ?? 0.0
-                        nbCount += 1.0
+                let wp = entry.wp
+                let cx = Int32(clamping: Int64(floor(wp.x * invCell)))
+                let cy = Int32(clamping: Int64(floor(wp.y * invCell)))
+                let cz = Int32(clamping: Int64(floor(wp.z * invCell)))
+                for dx: Int32 in -1...1 {
+                    for dy: Int32 in -1...1 {
+                        for dz: Int32 in -1...1 {
+                            guard let bucket = smoothGrid[GridCell(x: cx &+ dx, y: cy &+ dy, z: cz &+ dz)] else { continue }
+                            for ni in bucket {
+                                let other = nearby[ni]
+                                if simd_length_squared(other.wp - wp) <= nbRadSq {
+                                    nbSum += other.oldW
+                                    nbCount += 1.0
+                                }
+                            }
+                        }
                     }
                 }
                 let avgW = nbCount > 0 ? (nbSum / nbCount) : oldW
                 newTargetW = min(1.0, max(0.0, oldW + (avgW - oldW) * alpha))
             }
 
-            let original = vertexWeights[v.id]
+            let original = vertexWeights[entry.id]
+            let v = (id: entry.id, ())
             var scores = (try? original?.scores(jointCount: jointCount)) ?? [:]
             if !scores.contains(where: { $0.key != targetU16 && !lockedIndices.contains($0.key) }),
                let other = (0..<jointCount).first(where: { $0 != jointIndex && !lockedIndices.contains(UInt16($0)) }) {

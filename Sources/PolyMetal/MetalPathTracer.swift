@@ -350,6 +350,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         let hasRealSize: Bool
         let hasDrawn: Bool
         let hasExtendedBSDF: Bool
+        let hasRefractiveOrPortal: Bool
         let hdriTexture: any MTLTexture
         /// Nil when no part of the sky stands out. The kernel then leaves it to chance.
         var skyAim: SkyAim?
@@ -381,6 +382,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             hasRealSize: Bool,
             hasDrawn: Bool,
             hasExtendedBSDF: Bool,
+            hasRefractiveOrPortal: Bool,
             hdriTexture: any MTLTexture,
             maps: SurfaceMaps,
             baseColorSampler: any MTLSamplerState,
@@ -402,6 +404,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             self.hasRealSize = hasRealSize
             self.hasDrawn = hasDrawn
             self.hasExtendedBSDF = hasExtendedBSDF
+            self.hasRefractiveOrPortal = hasRefractiveOrPortal
             self.hdriTexture = hdriTexture
             self.maps = maps
             self.baseColorSampler = baseColorSampler
@@ -610,7 +613,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime - start) * 1000
         // All tiles are cleaned by one brightness and distance, so that they fit together.
         let cleaner = try settings.enableDenoiser && settings.samplesPerPixel > 1 ? withoutActuallyEscaping(isCancelled) { isCancelled in
-            try (filter: FilmDenoiser(device: device, recovery: recovery, simulatedFailure: simulatedFailure),
+            try (filter: FilmDenoiser(device: device, queue: commandQueue, recovery: recovery, simulatedFailure: simulatedFailure),
                  scale: filmScale(packet: packet, prepared: prepared, settings: settings, plan: plan,
                                   nextCameraViewProjMatrix: nextCameraViewProjMatrix, recovery: recovery, isCancelled: isCancelled))
         } : nil
@@ -775,7 +778,7 @@ public final class MetalPathTracer: @unchecked Sendable {
     }
 
     /// Reusable GPU-private SoA scratch buffers for one in-flight Wavefront Path Tracing command buffer.
-    private final class WavefrontBuffers: @unchecked Sendable {
+    final class WavefrontBuffers: @unchecked Sendable {
         let maxPaths: Int
         let maxShadowRays: Int
         let ctrl: any MTLBuffer
@@ -1064,13 +1067,30 @@ public final class MetalPathTracer: @unchecked Sendable {
                             sampleCount: batchEnd - sampleIdx
                         )
                     } else {
-                        for s in sampleIdx..<batchEnd {
-                            number(&frameUniforms, s)
-                            try encodePathTraceSample(
-                                commandBuffer: cmdBuf, prepared: prepared, frameUniforms: frameUniforms,
-                                accumBeauty: accumBeauty, aovAlbedo: aovAlbedo, aovNormal: aovNormal,
-                                aovDepth: aovDepth, rowRange: row..<end, passes: passes, audit: audit
-                            )
+                        let sharedWfBufs = (batchEnd - sampleIdx > 1 && usesQuickKernels && !asksEveryLamp
+                            && prepared.volumes == nil && prepared.wetGround == nil && !prepared.hasRealSize && !prepared.hasDrawn
+                            && audit == nil && passes == nil && pipelines.wavefront != nil)
+                            ? acquireWavefrontBuffers(work: width * (end - row)) : nil
+                        var releaseOnError = false
+                        do {
+                            for s in sampleIdx..<batchEnd {
+                                number(&frameUniforms, s)
+                                try encodePathTraceSample(
+                                    commandBuffer: cmdBuf, prepared: prepared, frameUniforms: frameUniforms,
+                                    accumBeauty: accumBeauty, aovAlbedo: aovAlbedo, aovNormal: aovNormal,
+                                    aovDepth: aovDepth, rowRange: row..<end, passes: passes, audit: audit,
+                                    sharedWavefrontBuffers: sharedWfBufs
+                                )
+                            }
+                        } catch {
+                            releaseOnError = true
+                            if let sharedWfBufs { releaseWavefrontBuffers(sharedWfBufs) }
+                            throw error
+                        }
+                        if !releaseOnError, let sharedWfBufs {
+                            cmdBuf.addCompletedHandler { [weak self] _ in
+                                self?.releaseWavefrontBuffers(sharedWfBufs)
+                            }
                         }
                     }
                     try flight.submit(cmdBuf, cancelled: isCancelled)
@@ -1388,27 +1408,47 @@ public final class MetalPathTracer: @unchecked Sendable {
         state.tracesSmoke = prepared.volumes != nil
         let hasBands = submitBand != nil || prepared.volumes != nil
         let band = hasBands ? state.rowsPerBand(width: width, height: height) : height
-        for row in stride(from: 0, to: height, by: band) {
-            var target = commandBuffer
-            if submitBand != nil {
-                guard let own = commandBuffer.commandQueue.makeCommandBuffer() else {
-                    throw PolyMetalError.commandExecutionFailed("Failed to create a command buffer for a band.")
+        // Reuse ONE WavefrontBuffers across all sequential bands of this frame (same serial queue),
+        // eliminating up to 48x 50-100 MB GPU buffer allocations per frame.
+        let sharedWfBufs: WavefrontBuffers? = (usesQuickKernels && !asksEveryLamp
+            && prepared.volumes == nil && prepared.wetGround == nil
+            && !prepared.hasRealSize && !prepared.hasDrawn
+            && pipelines.wavefront != nil)
+            ? acquireWavefrontBuffers(work: width * min(height, band)) : nil
+        var releasedSharedOnError = false
+        do {
+            for row in stride(from: 0, to: height, by: band) {
+                var target = commandBuffer
+                if submitBand != nil {
+                    guard let own = commandBuffer.commandQueue.makeCommandBuffer() else {
+                        throw PolyMetalError.commandExecutionFailed("Failed to create a command buffer for a band.")
+                    }
+                    own.label = "MacPoly.ViewportBand"
+                    target = own
                 }
-                own.label = "MacPoly.ViewportBand"
-                target = own
+                try encodePathTraceSample(
+                    commandBuffer: target,
+                    prepared: prepared,
+                    frameUniforms: frameUniforms,
+                    accumBeauty: accumBeauty,
+                    aovAlbedo: aovAlbedo,
+                    aovNormal: aovNormal,
+                    aovDepth: aovDepth,
+                    rowRange: hasBands ? row..<min(height, row + band) : nil,
+                    interactive: true,
+                    sharedWavefrontBuffers: sharedWfBufs
+                )
+                if target !== commandBuffer { submitBand?(target) }
             }
-            try encodePathTraceSample(
-                commandBuffer: target,
-                prepared: prepared,
-                frameUniforms: frameUniforms,
-                accumBeauty: accumBeauty,
-                aovAlbedo: aovAlbedo,
-                aovNormal: aovNormal,
-                aovDepth: aovDepth,
-                rowRange: hasBands ? row..<min(height, row + band) : nil,
-                interactive: true
-            )
-            if target !== commandBuffer { submitBand?(target) }
+        } catch {
+            releasedSharedOnError = true
+            if let sharedWfBufs { releaseWavefrontBuffers(sharedWfBufs) }
+            throw error
+        }
+        if !releasedSharedOnError, let sharedWfBufs {
+            commandBuffer.addCompletedHandler { [weak self] _ in
+                self?.releaseWavefrontBuffers(sharedWfBufs)
+            }
         }
 
         // While orbiting, resolve the two local passes first. The wider pass
@@ -1657,8 +1697,12 @@ public final class MetalPathTracer: @unchecked Sendable {
         let descriptors = instDescBuffer.contents().bindMemory(to: MTLAccelerationStructureInstanceDescriptor.self,
                                                                capacity: capacity)
         var instanceCount = 0
+        struct PTMaterialKey: Hashable {
+            let surface: SurfaceKey
+            let isOpen: Bool
+        }
         var flatMaterials: [PTMaterial] = []
-        var materialIndexByID: [SurfaceKey: UInt32] = [:]
+        var materialIndexByID: [PTMaterialKey: UInt32] = [:]
         var defaultMaterialIndex: UInt32? = nil
         // Bit 0 requires UV opacity tests. Bit 1 requests legacy glass shadow tint.
         var hasAnyAlphaMask: UInt32 = 0
@@ -1666,6 +1710,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         var hasRealSize = false
         var hasDrawn = maps.hasInk
         var hasExtendedBSDF = false
+        var hasRefractiveOrPortal = false
 
         let portals = try packet.materials.compactMapValues { try $0.shaderGraph?.program?.rayPortal() }
         func materialIndex(for instance: RenderInstance, slot: UInt32, mesh: CachedBLASEntry) -> UInt32 {
@@ -1673,7 +1718,9 @@ public final class MetalPathTracer: @unchecked Sendable {
             if slotIdx >= 0 && slotIdx < instance.materialSlots.count,
                let matID = instance.materialSlots[slotIdx],
                let mat = maps.materials[matID] {
-                let key = SurfaceKey(hash: packet.meshes[instance.contentKey]?.renderCacheKey ?? "", material: matID)
+                let surfaceKey = SurfaceKey(hash: packet.meshes[instance.contentKey]?.renderCacheKey ?? "", material: matID)
+                let open = mesh.isOpen(slot)
+                let key = PTMaterialKey(surface: surfaceKey, isOpen: open)
                 if let existing = materialIndexByID[key] {
                     return existing
                 }
@@ -1688,6 +1735,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                     || mat.iridescenceFactor > 1e-4 || mat.subsurfaceFactor > 1e-3 || mat.dispersion > 1e-4 {
                     hasExtendedBSDF = true
                 }
+                if mat.transmissionFactor > 1e-3 { hasRefractiveOrPortal = true }
                 var packed = Self.packMaterial(
                     mat,
                     baseColorTexIndex: mat.baseColorTexture == nil ? -1 : 0,
@@ -1695,9 +1743,10 @@ public final class MetalPathTracer: @unchecked Sendable {
                     metallicRoughnessTexIndex: mat.metallicRoughnessTexture == nil ? -1 : 0,
                     emissiveTexIndex: mat.emissiveTexture == nil || mat.realSize?.covered == true ? -1 : 0
                 )
-                if mesh.isOpen(slot) { packed.materialFlags |= PTMaterial.flagOpen }
+                if open { packed.materialFlags |= PTMaterial.flagOpen }
                 if let portal = portals[matID] {
                     hasExtendedBSDF = true
+                    hasRefractiveOrPortal = true
                     // Portal materials never enter PBR evaluation. Reuse the
                     // unused fields of that record to preserve the same GPU ABI.
                     // Transform hit * scale + offset into camera-relative space.
@@ -1709,10 +1758,11 @@ public final class MetalPathTracer: @unchecked Sendable {
                     packed.sheenParams = SIMD4(SIMD3<Float>(portal.unitDirection),0)
                     packed.subsurfaceColorAndFactor = SIMD4(SIMD3<Float>(portal.tint),0)
                 }
-                packed.maps = maps.layouts[key] ?? maps.plainLayout(hash: key.hash)
+                packed.maps = maps.layouts[surfaceKey] ?? maps.plainLayout(hash: surfaceKey.hash)
                 if packed.maps.closure.x > 0 || packed.maps.closure.y > 0 || packed.maps.closure.z > 0 {
                     hasExtendedBSDF = true
                 }
+                if packed.maps.closure.y > 0 { hasRefractiveOrPortal = true }
                 if packed.maps.closure.w > 0 || packed.maps.drawn.w != 0 { hasRealSize = true }
                 if packed.maps.drawn.x != 0 { hasDrawn = true }
                 flatMaterials.append(packed)
@@ -1720,7 +1770,8 @@ public final class MetalPathTracer: @unchecked Sendable {
                 return newIdx
             }
             if let hash = packet.meshes[instance.contentKey]?.renderCacheKey, maps.pointColors[hash] != nil {
-                let key = SurfaceKey(hash: hash, material: SurfaceBinding.defaultMaterial.id)
+                let surfaceKey = SurfaceKey(hash: hash, material: SurfaceBinding.defaultMaterial.id)
+                let key = PTMaterialKey(surface: surfaceKey, isOpen: false)
                 if let existing = materialIndexByID[key] { return existing }
                 var packed = Self.packMaterial(MaterialResource(name: "Default"))
                 packed.maps = maps.plainLayout(hash: hash)
@@ -1952,6 +2003,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             hasRealSize: hasRealSize,
             hasDrawn: hasDrawn,
             hasExtendedBSDF: hasExtendedBSDF,
+            hasRefractiveOrPortal: hasRefractiveOrPortal,
             hdriTexture: hdriTex,
             maps: maps,
             baseColorSampler: baseColorSampler,
@@ -2295,7 +2347,8 @@ public final class MetalPathTracer: @unchecked Sendable {
         aovDepth: any MTLTexture,
         rowRange: Range<Int>? = nil, passes: PTTransportPasses? = nil,
         audit: PrimaryVisibilityAudit? = nil, verifySamples: Int = 0, interactive: Bool = false, counting: FirstHitCounts? = nil,
-        sampleCount: Int = 1, sampleStep: Int = 1
+        sampleCount: Int = 1, sampleStep: Int = 1,
+        sharedWavefrontBuffers: WavefrontBuffers? = nil
     ) throws {
         let rows = try prepared.volumes == nil ? pipelines.rows : SharedShaders.volumeTracer(device: device)
         var needs: TracingKernel.Needs = prepared.hasOverlaps ? .settlingTies : []
@@ -2327,7 +2380,8 @@ public final class MetalPathTracer: @unchecked Sendable {
            passes == nil,
            verifySamples == 0,
            let wfPipes = pipelines.wavefront,
-           let wfBufs = acquireWavefrontBuffers(work: Int(frameUniforms.width) * (rowRange?.count ?? Int(frameUniforms.height)) * max(1, sampleCount)) {
+           let wfBufs = sharedWavefrontBuffers ?? acquireWavefrontBuffers(work: Int(frameUniforms.width) * (rowRange?.count ?? Int(frameUniforms.height)) * max(1, sampleCount)) {
+            let ownsBuffers = (sharedWavefrontBuffers == nil)
             var releasedOnError = false
             do {
                 try encodeWavefrontSample(
@@ -2346,11 +2400,13 @@ public final class MetalPathTracer: @unchecked Sendable {
                     sampleStep: sampleStep
                 )
             } catch {
-                releasedOnError = true
-                releaseWavefrontBuffers(wfBufs)
+                if ownsBuffers {
+                    releasedOnError = true
+                    releaseWavefrontBuffers(wfBufs)
+                }
                 throw error
             }
-            if !releasedOnError {
+            if ownsBuffers && !releasedOnError {
                 commandBuffer.addCompletedHandler { [weak self] _ in
                     self?.releaseWavefrontBuffers(wfBufs)
                 }
@@ -2477,11 +2533,12 @@ public final class MetalPathTracer: @unchecked Sendable {
         sampleCount: Int,
         sampleStep: Int
     ) throws {
-        let bounce0PSO = try wfPipes.bounce0(for: needs)
-        let intersectPSO = try wfPipes.intersect(for: needs)
-        let settleTiesPSO: (any MTLComputePipelineState)? = needs.contains(.settlingTies) ? try wfPipes.settleTies(for: needs) : nil
-        let shadePSO = try wfPipes.shade(for: needs)
-        let shadowPSO = try wfPipes.shadow(for: needs)
+        let spec = try wfPipes.specialized(for: needs)
+        let bounce0PSO = spec.bounce0
+        let intersectPSO = spec.intersect
+        let settleTiesPSO = spec.settleTies
+        let shadePSO = spec.shade
+        let shadowPSO = spec.shadow
 
         guard let encoder = commandBuffer.makeComputeCommandEncoder() else {
             throw PolyMetalError.commandExecutionFailed("Could not create a wavefront path trace encoder.")
@@ -2502,15 +2559,18 @@ public final class MetalPathTracer: @unchecked Sendable {
         let isCalibrated = frameUniforms.passInfo.w != 0
         // The most shadow rays that a path can add in one step: two for each light it looks at. A full queue would lose light.
         let perPath = 2 * max(prepared.lightShapes == nil ? 1 : 4, min(ShaderConstants.maxLights, Int(prepared.lightCount)))
-        let maxRowsPerStrip = max(1, min(wfBufs.maxPaths, wfBufs.maxShadowRays / perPath) / max(1, width * batch))
+        let maxPathsPerStrip = max(1, min(wfBufs.maxPaths, wfBufs.maxShadowRays / perPath))
+        // Split sample batch into sub-batches if a single row * batch would overflow shadowQueue or path pool.
+        let subBatchCap = max(1, min(batch, maxPathsPerStrip / max(1, width)))
+        let maxRowsPerStrip = max(1, maxPathsPerStrip / max(1, width * subBatchCap))
 
         let maxBounces = max(1, min(16, Int(frameUniforms.maxBounces)))
-        let maxIterations = needs.contains(.extendedBSDF)
+        let maxIterations = prepared.hasRefractiveOrPortal
             ? max(maxBounces, isCalibrated ? 16 : maxBounces) + 2
             : maxBounces
 
         var params = frameUniforms
-        params.sampling.x = UInt32(batch)
+        params.sampling.x = UInt32(subBatchCap)
         params.sampling.y = UInt32(step)
 
         // Bind invariant scene & wavefront buffers once across all sub-strips
@@ -2571,82 +2631,92 @@ public final class MetalPathTracer: @unchecked Sendable {
         let tgRaygen = MTLSize(width: 8, height: 4, depth: 1)
         let tgAccum = MTLSize(width: 16, height: 8, depth: 1)
 
-        var rowOffset = 0
-        while rowOffset < totalRows {
-            let stripRows = min(maxRowsPerStrip, totalRows - rowOffset)
-            var wfUniforms = WFChunkUniforms(
-                stripRowStart: UInt32(totalStartRow + rowOffset),
-                stripRowCount: UInt32(stripRows),
-                batchCount: UInt32(batch),
-                batchStep: UInt32(step),
-                maxPaths: UInt32(wfBufs.maxPaths),
-                maxShadowRays: UInt32(wfBufs.maxShadowRays),
-                bounceIndex: 0
-            )
-            encoder.setBytes(&wfUniforms, length: MemoryLayout<WFChunkUniforms>.stride, index: 8)
-
-            // 0. Clear control counters & bin histogram (only needed if bounces >= 1 will run)
-            if maxIterations > 1 {
-                encoder.setComputePipelineState(wfPipes.initStrip)
-                encoder.dispatchThreadgroups(oneTG, threadsPerThreadgroup: tg64)
+        var batchOffset = 0
+        while batchOffset < batch {
+            let curBatch = min(subBatchCap, batch - batchOffset)
+            if batchOffset > 0 || curBatch != subBatchCap {
+                params.sampleIndex = frameUniforms.sampleIndex + UInt32(batchOffset * step)
+                params.sampling.x = UInt32(curBatch)
+                encoder.setBytes(&params, length: MemoryLayout<PTFrameUniforms>.stride, index: 0)
             }
+            var rowOffset = 0
+            while rowOffset < totalRows {
+                let stripRows = min(maxRowsPerStrip, totalRows - rowOffset)
+                var wfUniforms = WFChunkUniforms(
+                    stripRowStart: UInt32(totalStartRow + rowOffset),
+                    stripRowCount: UInt32(stripRows),
+                    batchCount: UInt32(curBatch),
+                    batchStep: UInt32(step),
+                    maxPaths: UInt32(wfBufs.maxPaths),
+                    maxShadowRays: UInt32(wfBufs.maxShadowRays),
+                    bounceIndex: 0
+                )
+                encoder.setBytes(&wfUniforms, length: MemoryLayout<WFChunkUniforms>.stride, index: 8)
 
-            // 1. Fused Bounce 0 (raygen + coherent primary intersect + inline bounce-0 shadows + BSDF + bounce-1 compaction)
-            encoder.setBuffer(wfBufs.pathThroughput, offset: 0, index: 24)
-            encoder.setComputePipelineState(bounce0PSO)
-            let rgGroups = MTLSize(width: (width + 7) / 8, height: (stripRows + 3) / 4, depth: batch)
-            encoder.dispatchThreadgroups(rgGroups, threadsPerThreadgroup: tgRaygen)
+                // 0. Clear control counters & bin histogram (only needed if bounces >= 1 will run)
+                if maxIterations > 1 {
+                    encoder.setComputePipelineState(wfPipes.initStrip)
+                    encoder.dispatchThreadgroups(oneTG, threadsPerThreadgroup: tg64)
+                }
 
-            // 2. Indirect wavefront bounce loop for bounces 1 ..< maxIterations (zero CPU sync)
-            if maxIterations > 1 {
-                // Prepare 64-bin octahedral prefix sum + bounce-1 indirect args, then sort bounce-1 rays into raysA/queueA
-                encoder.setComputePipelineState(wfPipes.prepNext)
-                encoder.dispatchThreadgroups(oneTG, threadsPerThreadgroup: tg64)
+                // 1. Fused Bounce 0 (raygen + coherent primary intersect + inline bounce-0 shadows + BSDF + bounce-1 compaction)
+                encoder.setBuffer(wfBufs.pathThroughput, offset: 0, index: 24)
+                encoder.setComputePipelineState(bounce0PSO)
+                let rgGroups = MTLSize(width: (width + 7) / 8, height: (stripRows + 3) / 4, depth: curBatch)
+                encoder.dispatchThreadgroups(rgGroups, threadsPerThreadgroup: tgRaygen)
 
-                encoder.setComputePipelineState(wfPipes.scatter)
-                encoder.dispatchThreadgroups(indirectBuffer: wfBufs.ctrl, indirectBufferOffset: 52, threadsPerThreadgroup: tg128)
-
-                for iter in 1..<maxIterations {
-                    // 2a. Ultra-lean RTU intersection on sorted 24B rays (ZERO intersection_query!)
-                    encoder.setComputePipelineState(intersectPSO)
-                    encoder.dispatchThreadgroups(indirectBuffer: wfBufs.ctrl, indirectBufferOffset: 16, threadsPerThreadgroup: tg128)
-
-                    // 2a'. Rare indirect coplanar-tie resolution (<0.1% of rays)
-                    if let settleTiesPSO {
-                        encoder.setComputePipelineState(wfPipes.prepTies)
-                        encoder.dispatchThreadgroups(oneTG, threadsPerThreadgroup: tg64)
-                        encoder.setComputePipelineState(settleTiesPSO)
-                        encoder.dispatchThreadgroups(indirectBuffer: wfBufs.ctrl, indirectBufferOffset: 856, threadsPerThreadgroup: tg64)
-                    }
-
-                    // 2b. Bounce >= 1 shading + NEE shadow emission + BSDF + octant histogram
-                    encoder.setBuffer(wfBufs.pathThroughput, offset: 0, index: 24)
-                    encoder.setComputePipelineState(shadePSO)
-                    encoder.dispatchThreadgroups(indirectBuffer: wfBufs.ctrl, indirectBufferOffset: 28, threadsPerThreadgroup: tg128)
-
-                    // 2c. Prepare shadow indirect args + 64-bin octahedral prefix sum + next-bounce indirect args
+                // 2. Indirect wavefront bounce loop for bounces 1 ..< maxIterations (zero CPU sync)
+                if maxIterations > 1 {
+                    // Prepare 64-bin octahedral prefix sum + bounce-1 indirect args, then sort bounce-1 rays into raysA/queueA
                     encoder.setComputePipelineState(wfPipes.prepNext)
                     encoder.dispatchThreadgroups(oneTG, threadsPerThreadgroup: tg64)
 
-                    // 2d. Low-register RTU shadow ray pass (non-atomic on 99% of indirect bounces!)
-                    encoder.setBuffer(wfBufs.pathRadiance, offset: 0, index: 24)
-                    encoder.setComputePipelineState(shadowPSO)
-                    encoder.dispatchThreadgroups(indirectBuffer: wfBufs.ctrl, indirectBufferOffset: 40, threadsPerThreadgroup: tg128)
+                    encoder.setComputePipelineState(wfPipes.scatter)
+                    encoder.dispatchThreadgroups(indirectBuffer: wfBufs.ctrl, indirectBufferOffset: 52, threadsPerThreadgroup: tg128)
 
-                    // 2e. 64-bin octahedral directional ray sorting into raysA/queueA for next bounce
-                    if iter + 1 < maxIterations {
-                        encoder.setComputePipelineState(wfPipes.scatter)
-                        encoder.dispatchThreadgroups(indirectBuffer: wfBufs.ctrl, indirectBufferOffset: 52, threadsPerThreadgroup: tg128)
+                    for iter in 1..<maxIterations {
+                        // 2a. Ultra-lean RTU intersection on sorted 24B rays (ZERO intersection_query!)
+                        encoder.setComputePipelineState(intersectPSO)
+                        encoder.dispatchThreadgroups(indirectBuffer: wfBufs.ctrl, indirectBufferOffset: 16, threadsPerThreadgroup: tg128)
+
+                        // 2a'. Rare indirect coplanar-tie resolution (<0.1% of rays)
+                        if let settleTiesPSO {
+                            encoder.setComputePipelineState(wfPipes.prepTies)
+                            encoder.dispatchThreadgroups(oneTG, threadsPerThreadgroup: tg64)
+                            encoder.setComputePipelineState(settleTiesPSO)
+                            encoder.dispatchThreadgroups(indirectBuffer: wfBufs.ctrl, indirectBufferOffset: 856, threadsPerThreadgroup: tg64)
+                        }
+
+                        // 2b. Bounce >= 1 shading + NEE shadow emission + BSDF + octant histogram
+                        encoder.setBuffer(wfBufs.pathThroughput, offset: 0, index: 24)
+                        encoder.setComputePipelineState(shadePSO)
+                        encoder.dispatchThreadgroups(indirectBuffer: wfBufs.ctrl, indirectBufferOffset: 28, threadsPerThreadgroup: tg128)
+
+                        // 2c. Prepare shadow indirect args + 64-bin octahedral prefix sum + next-bounce indirect args
+                        encoder.setComputePipelineState(wfPipes.prepNext)
+                        encoder.dispatchThreadgroups(oneTG, threadsPerThreadgroup: tg64)
+
+                        // 2d. Low-register RTU shadow ray pass (non-atomic on 99% of indirect bounces!)
+                        encoder.setBuffer(wfBufs.pathRadiance, offset: 0, index: 24)
+                        encoder.setComputePipelineState(shadowPSO)
+                        encoder.dispatchThreadgroups(indirectBuffer: wfBufs.ctrl, indirectBufferOffset: 40, threadsPerThreadgroup: tg128)
+
+                        // 2e. 64-bin octahedral directional ray sorting into raysA/queueA for next bounce
+                        if iter + 1 < maxIterations {
+                            encoder.setComputePipelineState(wfPipes.scatter)
+                            encoder.dispatchThreadgroups(indirectBuffer: wfBufs.ctrl, indirectBufferOffset: 52, threadsPerThreadgroup: tg128)
+                        }
                     }
                 }
+
+                // 3. Accumulate all batch samples per pixel once
+                encoder.setBuffer(wfBufs.pathThroughput, offset: 0, index: 24)
+                encoder.setComputePipelineState(wfPipes.accumulate)
+                encoder.dispatchThreads(MTLSize(width: width, height: stripRows, depth: 1), threadsPerThreadgroup: tgAccum)
+
+                rowOffset += stripRows
             }
-
-            // 3. Accumulate all batch samples per pixel once
-            encoder.setBuffer(wfBufs.pathThroughput, offset: 0, index: 24)
-            encoder.setComputePipelineState(wfPipes.accumulate)
-            encoder.dispatchThreads(MTLSize(width: width, height: stripRows, depth: 1), threadsPerThreadgroup: tgAccum)
-
-            rowOffset += stripRows
+            batchOffset += curBatch
         }
 
         encoder.endEncoding()

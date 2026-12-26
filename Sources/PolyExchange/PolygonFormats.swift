@@ -13,7 +13,11 @@ extension Data {
 /// on bytes to avoid materializing millions of substrings for large ASCII files.
 struct PolygonCursor {
     let data: Data
-    var offset = 0
+    var offset: Int
+    init(data: Data, offset: Int = 0) {
+        self.data = data.startIndex == 0 ? data : Data(data)
+        self.offset = offset
+    }
     var remaining: Int { data.count - offset }
     mutating func read<T: FixedWidthInteger>(_ type: T.Type) throws -> T {
         try ProfileMesh.check(remaining >= MemoryLayout<T>.size, "Truncated binary data.")
@@ -133,8 +137,9 @@ extension ProfileMesh {
             try cursor.expect("endfacet")
             result.counts.append(3)
         }
-        if cursor.remaining > 0 { _ = try cursor.token(line: true) }
-        try check(data.suffix(cursor.remaining).allSatisfy { $0 <= 32 })
+        while cursor.remaining > 0 && cursor.data[cursor.offset] != 10 { cursor.offset += 1 }
+        if cursor.remaining > 0 { cursor.offset += 1 }
+        try check(cursor.data.suffix(cursor.remaining).allSatisfy { $0 <= 32 })
         return result
     }
 
@@ -152,12 +157,16 @@ extension ProfileMesh {
         end_header
 
         """.utf8)
+        bytes.reserveCapacity(bytes.count + points.count * 12 + counts.count + indices.count * 4)
         for point in points {
             for j in 0..<3 { bytes.appendLE(Float(point[j]).bitPattern) }
         }
-        for i in stride(from: 0, to: indices.count, by: 3) {
-            bytes.append(3)
-            for j in 0..<3 { bytes.appendLE(indices[i+j]) }
+        var cursor = 0
+        for count in counts {
+            let n = Int(count)
+            bytes.append(UInt8(truncatingIfNeeded: n))
+            for j in 0..<n { bytes.appendLE(indices[cursor + j]) }
+            cursor += n
         }
         return bytes
     }
