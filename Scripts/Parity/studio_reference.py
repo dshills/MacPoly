@@ -18,9 +18,10 @@ def frame(entry):
 
 
 def main():
-    folder, engine, count, seed = sys.argv[sys.argv.index("--") + 1:]
+    folder, engine, count, seed, *fixture = sys.argv[sys.argv.index("--") + 1:]
     folder = Path(folder).resolve()
-    scene_data = json.loads((folder / "Solstice.json").read_text())
+    scene_path = Path(fixture[0]) if fixture else folder / "Solstice.json"
+    scene_data = json.loads(scene_path.read_text())
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.render.engine = {"cycles": "CYCLES", "eevee": "BLENDER_EEVEE"}[engine]
@@ -29,6 +30,11 @@ def main():
     scene.render.film_transparent = False
     world = scene.world = bpy.data.worlds.new("Unlit sky")
     world.color = (0, 0, 0)
+    # New worlds in Blender 5.3 also have an active grey Background node.
+    # world.color alone leaves a 0.05 RGB light in an otherwise black studio.
+    for node in world.node_tree.nodes:
+        if node.type == "BACKGROUND":
+            node.inputs["Strength"].default_value = 0
     scene.view_settings.view_transform = "AgX"
     scene.display_settings.display_device = "sRGB"
     scene.view_settings.exposure = 0
@@ -104,7 +110,7 @@ def main():
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_depth = "8"
     bpy.data.images["Render Result"].save_render(str(stem.with_suffix(".png")), scene=scene)
-    summary = dict(device=devices, version=bpy.app.version_string, engine=engine, width=800, height=560,
+    summary = dict(fixture=scene_path.name, device=devices, version=bpy.app.version_string, engine=engine, width=800, height=560,
                    triangles=triangles, samples=int(count), seed=int(seed), seconds=elapsed)
     stem.with_suffix(".json").write_text(json.dumps(summary, indent=2))
     print(summary)

@@ -104,24 +104,29 @@ struct RaySampler {
     let stratified: Bool
     var dimension: UInt32
 
-    // Use a different scrambled 2D net for every pair of random variates.
-    // Permuting the low eight bits with odd products and invertible shifts
-    // preserves every stratum once per 256-sample block. Re-key each new
-    // block and jitter inside each cell with the ordinary path generator.
+    // Mirror Metal ptSamplePair. Reversing the low byte makes the original
+    // high bits independent of the low ones under odd products and XOR.
+    // Thus each aligned 2^k run still covers a full Sobol net for k <= 8.
+    private static func reversedByte(_ value: UInt32) -> UInt32 {
+        var v = ((value & 0x55) << 1) | ((value & 0xaa) >> 1)
+        v = ((v & 0x33) << 2) | ((v & 0xcc) >> 2)
+        return ((v & 0x0f) << 4) | ((v & 0xf0) >> 4)
+    }
+
     mutating func pair() -> SIMD2<Float> {
         let jitter = SIMD2(unit(),unit())
         guard stratified else { return jitter }
         dimension = dimension &* 747796405 &+ 2891336453
         let key = Self.mix(dimension)
-        var index = (sampleIndex ^ key) & 255
-        index = (index &* ((key >> 8) | 1)) & 255
-        index ^= index >> 5
-        index = (index &* ((key >> 16) | 1)) & 255
-        index ^= index >> 3
-        index = (index &* ((key >> 24) | 1)) & 255
+        var index = Self.reversedByte(sampleIndex) ^ key
+        index &*= (key >> 8) | 1
+        index ^= key >> 16
+        index &*= (key >> 24) | 1
+        index = Self.reversedByte(index)
         let shift = Self.mix(dimension ^ 0x633c1ce9)
         let net = CalibratedGloss.sobol(index, bits:8, u:shift >> 24, v:(shift >> 16) & 255)
-        return (net + jitter)/256
+        // Avoid rounding into the next stratum when a jitter is almost one.
+        return (net + simd_min(jitter, SIMD2(repeating: 65535.0 / 65536.0)))/256
     }
 
     var state: UInt32

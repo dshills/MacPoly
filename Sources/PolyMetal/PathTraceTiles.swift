@@ -123,6 +123,9 @@ public extension PathTraceTilePlan {
                        sourceIdentity ?? packet.packetIdentity.uuidString,
                        String(packet.evaluatedTick), packet.clipID?.uuidString ?? ""]
             hash.update(data: try encoder.encode(key))
+            if calibrated || packet.calibratedLighting || packet.realisticSurfaces {
+                hash.update(data: Data("nested-sobol.v1".utf8))
+            }
             hash.update(data: try encoder.encode(self))
             hash.update(data: try encoder.encode(settings))
             for id in packet.materials.keys.sorted() {

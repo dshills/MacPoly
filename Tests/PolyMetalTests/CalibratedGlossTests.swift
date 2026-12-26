@@ -46,6 +46,27 @@ final class CalibratedGlossTests: XCTestCase {
         }
     }
 
+    func testCalibratedLightAndScatterSamplesFillProgressiveStrata() {
+        for start in [0, 256, 16_777_216 - 256] {
+            var samples = (start..<(start + 256)).map { RaySampler(-17, 29, $0, stratified: true) }
+            for _ in 0..<4 {
+                let points = samples.indices.map { samples[$0].pair() }
+                XCTAssertTrue(points.allSatisfy { (0..<1).contains($0.x) && (0..<1).contains($0.y) })
+                for k in 1...8 {
+                    let count = 1 << k
+                    for offset in stride(from: 0, to: 256, by: count) {
+                        let run = points[offset..<(offset + count)]
+                        for columns in [1, 1 << (k / 2), count] {
+                            let rows = count / columns
+                            let cells = run.map { Int($0.x * Float(columns)) + columns * Int($0.y * Float(rows)) }
+                            XCTAssertEqual(Set(cells).count, count)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     func testAbsoluteFilmSamplesRemainStratifiedAcrossTilesAndRestarts() {
         for start in [0, 256, 16_777_216 - 256] {
             var rows = Set<Int>(), columns = Set<Int>(), cells = Set<Int>()

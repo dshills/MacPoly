@@ -397,6 +397,25 @@ done
 "$py" Scripts/Parity/studio_compare.py "$o/eevee-64-421.exr" "$o/Raster.exr"
 ```
 
+### Progressive lighting comparison
+
+Use a fresh output directory and an existing build of the CLI and libraries. For a before/after measurement, copy the previous CLI before rebuilding, then pass the copy as the last argument. Omit that argument to compare just the current build with Cycles.
+
+```sh
+MACPOLY_DERIVED_DATA=.build/DD bash Scripts/Parity/studio_pair.sh .build/pair Debug /path/to/previous/macpoly
+```
+
+Each scene has one saved MacPoly package. The script rebuilds its evaluated triangles, normals, materials, camera and area lights in Blender using a private profile and disabled auto-execution. The reference explicitly disables the default 0.05 RGB Background node that remains active on Blender 5.3 even when the world color is black. Generate fresh references before comparing any earlier build. The older Q21 results below used the previous reference setup.
+
+The calibrated CPU and Metal samplers now preserve a complete set of Sobol strata for each aligned power-of-two interval through 256 samples. This also applies to realistic surfaces. The change invalidates older tile checkpoints for those modes. Non-stratified sampling is unchanged.
+
+| 800 × 560 studio | Triangles | Linear relative RMSE before → after | AgX SSIM before → after |
+|---|---:|---:|---:|
+| Swatches | 33,584 | 11.31% → 5.86% | 0.806 → 0.855 |
+| Solstice | 24,836 | 11.45% → 10.23% | 0.806 → 0.840 |
+
+The Metal measurements use 32 samples per pixel, eight bounces, an indirect clamp of 10 and no denoising. Both builds use the same 512-sample Cycles reference per scene with seed 11. Set `SPP` and `REFERENCE_SPP` to vary those budgets. The output includes EXRs, AgX PNGs, comparison JSON and render timings. MacPoly writes additional passes. The sample budgets, output work and stochastic reference error preclude claims about relative speed at converged quality.
+
 ### Q21 · Diagnostic results
 
 The studio comparison rebuilds 24,836 evaluated triangles, split normals, camera, materials, three rectangular emitters and black world in Blender 5.3.0. The independent reader unassociates linear RGB, checks transport reconstruction when present, and applies the same OCIO AgX display transform. SSIM uses channel averages over valid 11 × 11 Gaussian windows. Display errors are the maximum absolute channel difference at each pixel on a 0–255 scale. All opacity values match on this opaque shot. The three regions in the script were selected during development.

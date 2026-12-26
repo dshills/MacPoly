@@ -54,6 +54,8 @@ def main():
     arg = argparse.ArgumentParser()
     arg.add_argument("reference", type=Path)
     arg.add_argument("candidate", type=Path)
+    arg.add_argument("--scene", choices=("Solstice", "Swatches"), default="Solstice")
+    arg.add_argument("--preview", type=Path, help="Save the candidate with the same AgX display transform")
     arg.add_argument("--config", type=Path, default=Path("/Applications/Blender.app/Contents/Resources/5.3/datafiles/colormanagement/config.ocio"))
     args = arg.parse_args()
     ref, alpha = read(args.reference)
@@ -71,7 +73,7 @@ def main():
                    relativeRMSE=float(np.sqrt(error/energy)),
                    alphaMax=float(abs(alpha-other).max()), silhouetteDisagreement=float(np.mean((alpha>0.5)!=(other>0.5))),
                    meanReferenceRGB=ref.mean(axis=(0,1)).tolist(), meanCandidateRGB=test.mean(axis=(0,1)).tolist())
-    if ref.shape[:2] == (560, 800):
+    if args.scene == "Solstice" and ref.shape[:2] == (560, 800):
         # Diagnostic regions in the Solstice camera, in pixels. Reuse unchanged across engines.
         regions = {"cap": (315, 115, 475, 203), "glass": (290, 204, 512, 425), "shadow": (540, 392, 729, 519)}
         summary["regionRMSE"] = {}
@@ -81,6 +83,17 @@ def main():
             summary["regionRMSE"][name] = float(np.sqrt(np.sum((a-b)**2)/max(1e-8, np.sum(a*a))))
     for frame in (ref,test):
         processor.applyRGB(frame.reshape(-1,3))
+    if args.preview:
+        import OpenImageIO as oiio
+        h, w = test.shape[:2]
+        dest = oiio.ImageOutput.create(str(args.preview))
+        if not dest or not dest.open(str(args.preview), oiio.ImageSpec(w, h, 3, oiio.UINT8)):
+            raise RuntimeError(f"Could not open {args.preview}")
+        try:
+            if not dest.write_image(np.rint(test.clip(0, 1) * 255).astype(np.uint8)):
+                raise RuntimeError(dest.geterror())
+        finally:
+            dest.close()
     summary["displaySSIM"] = display_ssim(ref, test)
     diff = np.max(abs(ref-test),axis=2)*255
     summary.update(displayMean=float(diff.mean()), displayP95=float(np.percentile(diff,95)),

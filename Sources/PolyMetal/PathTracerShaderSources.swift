@@ -891,12 +891,14 @@ inline float2 ptSamplePair(thread uint& rng, thread uint& dimension, uint sequen
     uint key = pcgHash(dimension);
     uint shift = pcgHash(dimension ^ 0x633c1ce9u);
     dimension = dimension * 747796405u + 2891336453u;
-    uint index = (sequence ^ key) & 255u;
-    index = (index * ((key >> 8u) | 1u)) & 255u;
-    index ^= index >> 5u;
-    index = (index * ((key >> 16u) | 1u)) & 255u;
-    index ^= index >> 3u;
-    index = (index * ((key >> 24u) | 1u)) & 255u;
+    // Scramble the reversed byte so an aligned 2^k prefix still fills
+    // every Sobol stratum at 2, 4, ... 128 samples, not only at 256.
+    // Odd multiplies and XOR preserve the shared prefix after reversal.
+    uint index = (reverse_bits(sequence) >> 24u) ^ key;
+    index *= (key >> 8u) | 1u;
+    index ^= key >> 16u;
+    index *= (key >> 24u) | 1u;
+    index = reverse_bits(index) >> 24u;
     uint2 cell = uint2(shift >> 24u, (shift >> 16u) & 255u);
     uint2 direction(128u);
     for (uint i = 0u; i < 8u; ++i) {
@@ -905,7 +907,7 @@ inline float2 ptSamplePair(thread uint& rng, thread uint& dimension, uint sequen
         direction.y ^= direction.y >> 1u;
         index >>= 1u;
     }
-    return (float2(cell) + float2(u,v)) / 256.0f;
+    return (float2(cell) + min(float2(u,v), float2(65535.0f / 65536.0f))) / 256.0f;
 }
 
 // Cranley-Patterson rotated R2 quasirandom 2D sequence for low-discrepancy subpixel stratification

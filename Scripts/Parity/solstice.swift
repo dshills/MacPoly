@@ -161,6 +161,46 @@ struct Solstice {
         panel("Top",[0,4.6,-1.7],[1.85,2.5],209,[1,0.827,0.61])
     }
 
+    /// Matte glaze, brushed metal and a partly metallic blue enamel on three rostrums.
+    mutating func swatches() throws {
+        scene = DocumentSnapshot.makeEmpty(name: "Swatches")
+        let gold = finish("Brushed brass",[0.955,0.54,0.125],1,0.35)
+        let stone = finish("Pumice",[0.402,0.312,0.206],0,0.65)
+        let enamel = finish("Lapis",[0.013,0.155,0.31],0.56,0.38)
+        let teal = finish("Juniper",[0.012,0.155,0.143],0,0.26)
+        let blush = finish("Coral",[0.473,0.108,0.072],0,0.53)
+        let plaster = finish("Powder",[0.823,0.674,0.505],0,0.62)
+        let chalk = finish("Chalk",[0.846,0.699,0.47],0,0.43)
+        box("Table",[25,0.1,12],stone,[0,-0.05,0])
+        box("Backdrop",[17,8,0.1],teal,[0,3,-2.4])
+        box("Screen",[5,7,0.25],plaster,[1.87,2.75,-2.02],edge:0.04,angles:[0,0,-18])
+        box("Screen edge",[0.03,7,0.26],gold,[-0.59,3.03,-1.9],edge:0.006,angles:[0,0,-18])
+        box("Wing",[1.93,6,0.16],blush,[-3,2,-1.57],edge:0.05)
+        let list: [(String,Double,Double,Double,Double,MaterialID,MaterialID)] = [
+          ("Amber",-1.36,0.39,0.46,0.6,gold,teal),
+          ("Ocean",-0.10,-0.45,1,0.75,enamel,plaster),
+          ("Coral",1.42,0.04,0.26,0.67,blush,teal)]
+        for (name,x,z,h,r,mat,base) in list {
+            disc(name+" foot",r*0.85,h,base,[x,h/2,z])
+            disc(name+" lip",r*0.865,0.022,gold,[x,h-0.054,z])
+            disc(name+" pad",r*0.76,0.026,chalk,[x,h+0.013,z])
+            try shape(name+" sample",[r,r,r],mat,[x,h+0.026+r,z],rings:50)
+        }
+        let eye = V(1.14,2.87,9.31), target = V(0,1.2,0)
+        let cam = add("Object study",.camera(.init(projection:.perspective(focalLengthMM:66))),at:.zero,
+                      transform:CameraMath.cameraWorldTransform(eye:eye,target:target))
+        scene.renderSettings = .init(width:1600,height:1120,activeCameraID:cam)
+        scene.environment = .init(backgroundColor:.zero,exposureStops:0,ambientIntensity:0)
+        scene.calibratedLighting = true
+        func panel(_ name:String,_ position:V,_ dimensions:SIMD2<Double>,_ watts:Double,_ color:V) {
+            add(name,.light(.init(kind:.area(width:dimensions.x,height:dimensions.y),color:color,intensity:watts)),
+                at:.zero,transform:CameraMath.cameraWorldTransform(eye:position,target:target))
+        }
+        panel("Window",[-3.2,4.85,3.4],[1.6,2.9],525,[1,0.897,0.781])
+        panel("Cool strip",[3.95,2.25,1.26],[0.54,3.3],132,[0.71,0.91,1])
+        panel("Top",[0,4.7,-1.47],[1.86,2.1],200,[1,0.827,0.61])
+    }
+
     /// A holdout for transmission through curved interfaces and a backlit dial.
     mutating func transit() throws {
         scene = DocumentSnapshot.makeEmpty(name: "Transit")
@@ -376,8 +416,9 @@ struct Solstice {
         switch mode {
         case "room": name = "Dayroom"; try studio.dayroom()
         case "studio": name = "Solstice"; try studio.studio()
+        case "swatches": name = "Swatches"; try studio.swatches()
         case "transit": name = "Transit"; try studio.transit()
-        default: throw Failure("Select studio, room or transit")
+        default: throw Failure("Select studio, swatches, room or transit")
         }
         let file = folder.appendingPathComponent(name + ".macpoly")
         studio.scene.filmColor = try FilmColorConfiguration.load(from:folder.appendingPathComponent("agx.json"))
