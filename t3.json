@@ -1,0 +1,14 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "defaultThreadEnvMode": "worktree",
+  "scripts": [
+    { "name": "Check workspace", "command": "git status --short --branch && git rev-parse HEAD && xcodebuild -version", "icon": "configure" },
+    { "name": "CPU tests", "command": "Scripts/check.sh unit", "icon": "test" },
+    { "name": "Exchange tests", "command": "Scripts/check.sh exchange", "icon": "test" },
+    { "name": "Recovery tests", "command": "Scripts/check.sh recovery", "icon": "test" },
+    { "name": "Metal tests", "command": "Scripts/check.sh metal", "icon": "test" },
+    { "name": "UI tests", "command": "Scripts/check.sh ui", "icon": "test" },
+    { "name": "Documentation checks", "command": "Scripts/check.sh docs", "icon": "lint" },
+    { "name": "Integration checks", "command": "Scripts/check.sh all", "icon": "test" }
+  ]
+}
