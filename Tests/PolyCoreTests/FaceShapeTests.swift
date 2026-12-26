@@ -30,6 +30,29 @@ final class FaceShapeTests: XCTestCase {
         XCTAssertNotNil(CharacterBody(.hero, detail: .lowPoly, face: .init(.anime)).problem)
     }
 
+    func testAtelierLengthensBothLegSegmentsAndKeepsTheFaceEditable() throws {
+        let face = FaceShape.Preset.atelier.face
+        let original = CharacterBody(.realistic, height: 1.72, head: 0.139, legs: 0.557, width: 0.818,
+                                     detail: .medium, face: FaceShape.Preset.defiant.face)
+        let taller = CharacterBody(.realistic, height: original.height, head: 0.124, legs: 0.60, width: original.width,
+                                   detail: .medium, face: face)
+        let old = try original.make(name: "Original"), new = try taller.make(name: "Atelier")
+        XCTAssertEqual(old.mesh.vertexCount, new.mesh.vertexCount)
+        for name in ["Shin.L", "Foot.L", "Shin.R", "Foot.R"] {
+            let a = try XCTUnwrap(old.skeleton.joints.first { $0.name == name })
+            let b = try XCTUnwrap(new.skeleton.joints.first { $0.name == name })
+            let difference = simd_length(b.restLocalTransform.translation) - simd_length(a.restLocalTransform.translation)
+            XCTAssertEqual(difference, 0.037, accuracy: 0.001)
+        }
+        let (base, id) = try figure()
+        let rest = try apply(base.faceCommand(face, on: id), base)
+        let smile = try apply(rest.faceLookCommand(.smirk, amount: 0.32, on: id), rest)
+        XCTAssertEqual(smile.faceExpression(of: id)?.amount, 0.32)
+        let reset = try apply(smile.faceLookCommand(.calm, on: id), smile)
+        XCTAssertEqual(reset.objects[id]?.figure?.face, face)
+        XCTAssertEqual(try points(rest, id), try points(reset, id))
+    }
+
     func testDefiantCanChangeExpressionAndReturnToItsOriginalFeatures() throws {
         let (base, id) = try figure()
         let face = FaceShape.Preset.defiant.face

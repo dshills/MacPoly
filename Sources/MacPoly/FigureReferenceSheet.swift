@@ -45,6 +45,7 @@ final class FigureReferenceSession: Identifiable {
         var step = 3
         var height = FigureReference.defaultHeight
         var head = 0.135
+        var legs = 0.5
         var preset: FaceShape.Preset? = .classic
         var face: FaceShape { preset?.face ?? FaceShape(.natural) }
         var expression = FaceLook.calm
@@ -102,11 +103,13 @@ final class FigureReferenceSession: Identifiable {
             return
         }
         beforeAlice = look
-        // Keep the artist's measurements, complexion and arm marks.
+        // Try the illustrated proportions without losing the original fit.
         var next = look
-        next.preset = .defiant
+        next.head = 0.124
+        next.legs = 0.60
+        next.preset = .atelier
         next.expression = .smirk
-        next.intensity = 0.48
+        next.intensity = 0.32
         next.hair = .ribbonBraids
         next.skirt = .storybook
         next.bareLegs = true
@@ -159,12 +162,13 @@ final class FigureReferenceSession: Identifiable {
             illustration = NSImage(data: image.encodedBytes)
             look.colors = result.colors
             look.head = result.head
+            look.legs = result.legs
             fit = result
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 
     private func body(_ fit: FigureReference) -> CharacterBody {
-        var body = CharacterBody(.realistic, height: look.height, head: look.head, legs: fit.legs,
+        var body = CharacterBody(.realistic, height: look.height, head: look.head, legs: look.legs,
                                  width: fit.width, detail: .medium, face: look.face, colors: look.colors)
         body.bareLegs = look.bareLegs
         return body
@@ -702,9 +706,16 @@ struct FigureReferenceSheet: View {
             }
             HStack {
                 Text("Head")
-                Slider(value: $session.look.head, in: 0.10...min(0.23, 0.779-(session.fit?.legs ?? 0.5)))
+                Slider(value: $session.look.head, in: 0.10...min(0.23, 0.779 - session.look.legs))
                     .accessibilityLabel("Head size")
                 Text(session.look.head.formatted(.percent.precision(.fractionLength(1)))).monospacedDigit()
+            }
+            HStack {
+                Text("Legs")
+                Slider(value: $session.look.legs, in: 0.25...min(0.60, 0.779 - session.look.head))
+                    .accessibilityLabel("Leg length")
+                    .help("Height from the floor to the hip as a share of total height")
+                Text(session.look.legs.formatted(.percent.precision(.fractionLength(1)))).monospacedDigit()
             }
             // Apply this default only to a new picker choice. Restoring
             // a previous look must preserve the user's Bare legs override.

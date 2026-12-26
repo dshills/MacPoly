@@ -122,8 +122,16 @@ extension CharacterBody {
                 let socket = DetailedBody.ease(1, 2.1, f.lash) * spot(f.eye.x, lid + 0.013, 0.110, 0.046)
                 let bridge = DetailedBody.ease(0.5, 1, f.noseShade) * (
                     spot(0.036, f.noseY + 0.034, 0.025, 0.064) + spot(0, f.noseY - 0.020, 0.040, 0.015))
-                guard blush + shade + socket + bridge > 0.02 else { return .one }
-                let depth = min(1.0, 0.76 * socket + 0.52 * bridge)
+                // Carry stronger blush across the cheekbones and into the
+                // outer socket. Keep the bridge and lower lid distinct even
+                // when the front of the face is lit evenly.
+                let contour = DetailedBody.ease(0.68, 1, f.blush) * (
+                    0.86 * spot(f.eye.x + 0.038, f.eye.y - 0.026, 0.118, 0.048) +
+                    0.61 * spot(0.213, f.eye.y + 0.066, 0.082, 0.096) +
+                    0.64 * spot(0.036, f.noseY + 0.029, 0.036, 0.081) +
+                    0.68 * spot(0, f.noseY - 0.021, 0.045, 0.023))
+                guard blush + shade + socket + bridge + contour > 0.02 else { return .one }
+                let depth = min(1.0 + 0.3 * min(1, contour), 0.76 * socket + 0.52 * bridge + contour)
                 return SIMD4(Float((1 - 0.08 * shade) * (1 - 0.36 * depth)),
                              Float((1 - 0.36 * f.blush * blush) * (1 - 0.30 * shade) * (1 - 0.60 * depth)),
                              Float((1 - 0.35 * f.blush * blush) * (1 - 0.36 * shade) * (1 - 0.51 * depth)), 1)

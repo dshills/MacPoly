@@ -165,10 +165,10 @@ extension InterfacePicture {
                     session.toggleAlice()
                     try await settle()
                     print("FIGURE Alice", change.duration(to: .now))
-                    try check(session.look.carries && session.look.head == original.head &&
-                              session.look.colors[.skin] == original.colors[.skin], "Alice changed the measurements or complexion.")
+                    try check(session.look.carries && session.look.head == 0.124 && session.look.legs == 0.60 &&
+                              session.look.colors[.skin] == original.colors[.skin], "Missing Alice proportions or changed complexion.")
                     try check(editor.snapshot.revision == before.revision, "Trying Alice edited the document.")
-                    try check(session.look.preset == .defiant && session.look.expression == .smirk, "Missing Alice face.")
+                    try check(session.look.preset == .atelier && session.look.expression == .smirk, "Missing Alice face.")
                     if name == "figure-alice-walk" {
                         session.look.pose = .walk
                         session.look.step = 7
@@ -252,7 +252,8 @@ extension InterfacePicture {
                     print("FIGURE Alice inserted", add.duration(to: .now))
                     try check(editor.figureReference == nil, session.error ?? "Alice insert failed.")
                     let result = editor.snapshot
-                    let figure = result.objects.values.first { $0.figure?.face == FaceShape.Preset.defiant.face }
+                    let figure = result.objects.values.first { $0.figure?.face == FaceShape.Preset.atelier.face }
+                    try check(figure?.figure?.head == 0.124 && figure?.figure?.legs == 0.60, "Inserted proportions differed from preview.")
                     let sliders = figure?.kind.meshData?.faceControls
                     try check(sliders?.first { $0.name == "Fierce" }?.value.y == 0.8, "Inserted expression differed from preview.")
                     try check(sliders?.first { $0.name == "Smirk" }?.value == .zero, "The old expression was still active.")

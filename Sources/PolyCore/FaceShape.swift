@@ -81,7 +81,7 @@ public struct FaceShape: Sendable, Hashable, Codable {
 
     /// Faces to start from. Each is only a set of the settings, so everything can be changed afterwards.
     public enum Preset: String, Sendable, CaseIterable, Codable, Identifiable {
-        case classic, fighter, gentle, resolute, defiant
+        case classic, fighter, gentle, resolute, defiant, atelier
         public var id: String { rawValue }
         public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
         public var help: String {
@@ -90,6 +90,7 @@ public struct FaceShape: Sendable, Hashable, Codable {
             case .fighter: "Bold lids that swing outward, strong brows and a confident look"
             case .gentle: "Open, soft eyes, thin brows and a slim jaw"
             case .resolute: "Focused eyes, defined brows and a full red lip"
+            case .atelier: "Sculpted cheekbones, low brows, a shaded bridge and shaped red lips"
             case .defiant: "Low angled brows, narrow eyes and a wide red lip"
             }
         }
@@ -103,6 +104,13 @@ public struct FaceShape: Sendable, Hashable, Codable {
                                    .lashes: 0.45, .lashTips: 0.58, .iris: 0.35, .highlight: 0.25, .browTilt: 0.36,
                                    .browArch: 0.42, .browThickness: 0.03, .browHeight: 0.1, .noseSize: -0.2, .noseLevel: -0.2,
                                    .noseShade: 0.1, .mouthWidth: 0.05, .mouthLevel: -0.25, .lips: 0.76, .lipColor: 0.95])
+            case .atelier:
+                FaceShape(.anime, [.faceLength: 0.35, .faceWidth: -0.32, .jaw: 0.11, .cheeks: -0.08, .chin: 0.02, .blush: 0.72,
+                                   .eyeTilt: 0.20, .eyeWidth: -1, .eyeHeight: -0.49, .eyeLevel: -0.38, .eyeSpacing: -0.43,
+                                   .upperLid: 0.55, .lashes: 0.70, .lashTips: 0.76, .lowerLashes: 0.74, .iris: -0.66, .highlight: -0.44,
+                                   .browTilt: 0.92, .browArch: -0.4, .browThickness: 0.96, .browHeight: -0.70,
+                                   .noseSize: 0.93, .noseLevel: -0.19, .noseShade: 1,
+                                   .mouthWidth: 0.85, .mouthLevel: -0.46, .lips: 0.77, .lipColor: 1])
             case .defiant:
                 FaceShape(.anime, [.faceLength: 0.62, .faceWidth: -0.23, .jaw: -0.16, .cheeks: -0.21, .chin: 0.28, .blush: 0.21,
                                    .eyeTilt: 0.35, .eyeWidth: -0.68, .eyeHeight: -0.25, .eyeLevel: -0.35, .eyeSpacing: -0.23,
@@ -343,8 +351,9 @@ extension DetailedBody {
         }
         // Without shading it is one short stroke that runs back from the tip.
         let bare = 1 - ease(0.05, 0.35, f.noseShade)
-        mark(.lines, 0.0022, tone: [0.30, 0.25, 0.23]) { t in
-            let x = mixd(mixd(-0.007, 0.001, bare), mixd(0.021, 0.015, bare), t) * big, y = tip - 0.019 + mixd(0.012 * pow(t, 3), 0.015 * t, bare), half = 0.0017 * lens(t)
+        let definition = ease(0.9, 1, f.noseShade)
+        mark(.lines, 0.0022 + 0.0008 * definition, tone: [0.30, 0.25, 0.23]) { t in
+            let x = mixd(mixd(-0.007, 0.001, bare), mixd(0.021, 0.015, bare), t) * big, y = tip - 0.019 + mixd(0.012 * pow(t, 3), 0.015 * t, bare), half = (0.0017 + definition * 0.0015) * lens(t)
             return (SIMD2(x, y - half), SIMD2(x, y + half))
         }
         // Muting the eye highlights should also soften the white marks on

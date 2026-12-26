@@ -38,11 +38,16 @@ class AtelierTests(TestCase):
             self.assertEqual(fit["picture"], "Atelier")
             self.assertTrue(fit["matchPose"])
             self.assertTrue(fit["mallet"])
-            self.assertEqual(fit["facePreset"], "defiant")
+            self.assertEqual(fit["facePreset"], "atelier")
             expression, = [c.kwargs for c in calls if c.args[0] == "character_face"]
-            self.assertEqual(expression, dict(character="Alice", look="smirk", amount=.48))
+            self.assertEqual(expression, dict(character="Alice", look="smirk", amount=.32))
             self.assertFalse(any(c.args[0] in ("character_moves", "character_hair") for c in calls))
             self.assertEqual("armMarks" in fit, marked)
+            if marked:
+                self.assertEqual((fit["head"], fit["legs"]), (.124, .60))
+            else:
+                self.assertNotIn("head", fit)
+                self.assertNotIn("legs", fit)
             self.assertEqual(fit["skirt"], "storybook")
             names = [c.args[0] for c in calls]
             self.assertEqual(names.count("render_movie"), int(marked))
@@ -59,7 +64,7 @@ class AtelierTests(TestCase):
         checks = [{"semanticHash": str(i), "isValid": True} for i in range(2)]
         replies = []
         for check in checks:
-            replies.extend([{}, check, {"ok": True}, dict(preset="defiant", look="smirk", amount=.48)])
+            replies.extend([{}, check, {"ok": True}, dict(preset="atelier", look="smirk", amount=.32)])
             for bone in ["Hand.R", "Hand.R", None, None, None]:
                 replies.append({"attached": [{"object": "Alice Mallet", "bone": bone}]})
         with patch.object(atelier, "Scene") as factory, patch.object(atelier.shutil, "rmtree"):
@@ -75,7 +80,7 @@ class AtelierTests(TestCase):
             replies[3]["amount"] = 1
             with self.assertRaisesRegex(RuntimeError, "lost the face"):
                 atelier.review(self.art, self.out, checks)
-            replies[3]["amount"] = .48
+            replies[3]["amount"] = .32
             atelier.review(self.art, self.out, checks)
         result = json.loads((self.out / "Resume.json").read_text())
         self.assertEqual(result["Alice"]["mallet"]["Carry Walk"], ["Hand.R"])

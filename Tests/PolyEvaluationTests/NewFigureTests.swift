@@ -211,9 +211,18 @@ final class NewFigureTests: XCTestCase {
     }
 
     func testFreeFingersClearTheMovingTrainWithoutChangingStillPoses() throws {
+        try checkFreeFingers(CharacterBody(.realistic, height: 1.72, head: 0.139, legs: 0.557, width: 0.818,
+                                           detail: .medium, face: FaceShape.Preset.defiant.face))
+    }
+
+    func testAtelierLegsKeepTheGlovedGripAndClearTheMovingTrain() throws {
+        try checkFreeFingers(CharacterBody(.realistic, height: 1.72, head: 0.124, legs: 0.60, width: 0.8176034496533231,
+                                           detail: .medium, face: FaceShape.Preset.atelier.face))
+    }
+
+    private func checkFreeFingers(_ original: CharacterBody) throws {
         let start = DocumentSnapshot.makeEmpty(), id = ObjectID()
-        var body = CharacterBody(.realistic, height: 1.72, head: 0.139, legs: 0.557, width: 0.818,
-                                 detail: .medium, face: FaceShape.Preset.defiant.face)
+        var body = original
         body.bareLegs = true
         let made = try NewFigure.add(body, name: "Ada", objectID: id, expressions: false, blinks: false,
                                      moves: .init(moves: [.carryWalk]), hair: nil, skirt: .storybook, mallet: true, to: start)

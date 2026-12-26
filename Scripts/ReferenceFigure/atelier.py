@@ -23,13 +23,13 @@ def build(scene, source, out, marks=False, movie=False):
     scene.tool("scene_new", template="empty")
     scene.tool("scene_reference_picture", action="add", name="Atelier", path=str(source), height=2.1,
                position=[-1.7, .84, -.25], locked=True)
-    settings = {"armMarks": ATELIER_MARKS} if marks else {}
+    settings = {"armMarks": ATELIER_MARKS, "head": .124, "legs": .60} if marks else {}
     scene.tool("character_add", name="Alice", picture="Atelier", matchPose=True,
                mallet=True, pictureHands={"left": "hip", "right": "hold"}, moves=["idle", "walk"],
-               facePreset="defiant", hair="ribbonBraids", skirt="storybook", bareLegs=True,
+               facePreset="atelier", hair="ribbonBraids", skirt="storybook", bareLegs=True,
                colors={"shoes": "#512c22", "lips": "#a51a2e", "eyes": "#88b9d0", "hair": "#cc894b",
                        "skin": "#ecb08d", "top": "#70182b", "bottom": "#f2cfad"}, **settings)
-    scene.tool("character_face", character="Alice", look="smirk", amount=.48)
+    scene.tool("character_face", character="Alice", look="smirk", amount=.32)
     scene.tool("character_hands", character="Alice", side="left", pose="hip", clip="Alice Shoulder Carry")
     scene.tool("animation_clip", clip="Alice Shoulder Carry", activate=True)
     dusk.light(scene, wide=True)
@@ -95,7 +95,7 @@ def review(source, out, checks):
             if not saved["validation"]["isValid"] or saved["validation"]["semanticHash"] != checks[i]["semanticHash"]:
                 raise RuntimeError(f"Reopening {title} changed the scene. See Resume.json.")
             face = saved["face"]
-            if (face.get("preset"), face.get("look"), face.get("amount")) != ("defiant", "smirk", .48):
+            if (face.get("preset"), face.get("look"), face.get("amount")) != ("atelier", "smirk", .32):
                 raise RuntimeError(f"Reopening {title} lost the face or expression. See Resume.json.")
             expected = {clip: ["Hand.R"] if "Carry" in clip else [] for clip in clips}
             if not saved["motion"]["ok"] or saved["mallet"] != expected:
@@ -103,7 +103,7 @@ def review(source, out, checks):
         views = [
             ("Garden", out / "Stand.png", "Shoulder Carry · Garden camera"),
             ("Art", source, "Original illustration"),
-            ("Face", out / "Portrait.png", "Defiant · Smirk at 48%"),
+            ("Face", out / "Portrait.png", "Atelier · Smirk at 32%"),
             ("Rig", out / "Studio.png", "The editable rig before adding scenery"),
             ("Step", out / "Walk.png", "Carry Walk · Frame 7"),
         ]

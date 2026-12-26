@@ -8,15 +8,18 @@ Pick one upright, full-length person facing forward. Both eyes, shoulders,
 hips, knees and ankles need to be visible. A photo or a Veyra illustration
 works. Detection and preview run on this Mac.
 
-To preview a complete costume, click **Try Alice**. This keeps the source
-measurements, skin tone and arm marks. It applies the Defiant face with a 48%
-smirk, ribbon braids, a cream and burgundy dress, boots and a separate mallet. Switch
+To preview a complete costume, click **Try Alice**. It keeps the source
+shoulder width, skin tone and arm marks. The illustrated proportions set the
+head to 12.4% of total height and the hip to 60%. It applies the Atelier face
+with a 32% smirk, ribbon braids, a cream and burgundy dress, boots and a separate mallet. Switch
 between **Carry** and **Walk** to check the grip. Turn off **Mallet** to
 preview the ordinary stance and walk. **Restore my look** returns to all
 the settings you had before trying Alice.
 
-Compare the original and the 3D preview. Adjust head size, height, face,
-hair and colors. Choose **Compare faces** to see the original beside a close-up of the
+Compare the original and the 3D preview. Drag **Legs** to raise or lower
+the hip without changing overall height. **Head** changes the head size.
+The sliders leave enough space for the torso. The front hem rises slightly
+on long-legged Storybook figures. Adjust the face, hair and colors. Choose **Compare faces** to see the original beside a close-up of the
 actual 3D head. Try **Face → Anime · Defiant** for narrower eyes and
 lower brows. In this close-up, every anime preset offers **Calm**,
 **Smirk** and **Fierce**. Drag **Strength** to blend the expression while
@@ -91,6 +94,8 @@ Agents can set `mallet: true` on `character_add` to create a prop with the
 figure in one undo step. It requires individual fingers and defaults to
 medium detail. The reply includes `malletID`. Select the prop to edit its
 shape and five finishes, or choose either carry clip to pose the arm.
+With full gloves, MacPoly adjusts the finger bends against the mallet
+surface before writing the carry keys. Fingerless gloves use the standard grip.
 The following script adds lighting, a courtyard and a left hand on the hip.
 
 With `MACPOLY_BIN` pointing to your local build, try this from the repository root.
@@ -100,8 +105,8 @@ python3 Scripts/ReferenceFigure/atelier.py Atelier.png Study --atelier-marks --m
 ```
 
 Use a new output folder. **--atelier-marks** applies four hand-placed
-elbow and wrist positions specific to the original Atelier illustration.
-Omit it for another standing figure so MacPoly estimates its arm positions.
+elbow and wrist positions and the head and leg proportions from Try Alice.
+Omit it for another standing figure so MacPoly estimates its proportions and arms.
 The drawing supplies proportions and the Picture Pose. This recipe supplies
 Alice’s outfit, palette, face preset, hair, mallet and courtyard. It needs
 a clear view of both arms. It does not reconstruct unseen parts of the image.
@@ -148,10 +153,11 @@ Open **Art** to slide between the original PNG and the 3D pose.
 ### Fit the figure from an agent
 
 For agents, add a reference with `scene_reference_picture` and give
-`character_add` its `picture` ID and `matchPose: true`. Set `facePreset: "defiant"` to
+`character_add` its `picture` ID and `matchPose: true`. Set `facePreset: "atelier"` to
 start with that face in the same undo step. Presets imply anime and need
-at least medium detail. To match Try Alice, call `character_face` after insertion
-with the character name, `look: "smirk"` and `amount: 0.48`.
+at least medium detail. To match Try Alice, specify `head: 0.124` and
+`legs: 0.60`, then call `character_face` after insertion with the character
+name, `look: "smirk"` and `amount: 0.32`.
 Call `character_face` with only `character` to inspect the saved settings,
 preset and base expression without editing. A customized face may have no
 matching preset. Mixed sliders have no single look or amount. A clip can

@@ -17,7 +17,11 @@ public enum NewFigure {
                 cloth.fullness = 2.35
                 cloth.flare = 0.22
                 cloth.lift = 0.10
-                cloth.length = 0.76
+                // A skirt measured from the floor grows with longer legs.
+                // Raise its front as the hips move up, keeping the back drape.
+                let long = min(1, max(0, (body.legs - 0.55) / 0.05))
+                cloth.length = 0.76 - 0.075 * long
+                cloth.rise += 0.15 * long
                 cloth.top = 0.67
                 cloth.symbolSize = 1.1
             }
