@@ -1204,8 +1204,7 @@ def bracer(s):
 
 
 # ---- The mallet ------------------------------------------------------------------------------------------
-SPLASHED = False  # splashes of red paint on the barrel, in place of the hearts
-def mallet():
+def mallet(*, splashed=False):
     """Its handle runs up along Y with the origin where the hand holds it. The barrel is pale tan and speckled like an egg, with painted hearts."""
     m = Paint(rgb("#8a5a38"))
     grip = [(0, -.20), (.0165, -.20), (.0165, .98), (0, .98)]
@@ -1245,14 +1244,14 @@ def mallet():
         h = Paint(RED); h.join(heart_shape(.150, .006), slot=LEATHER)
         m.join(h, (s * (L + .009), H - .004, 0), (0, 90 * s, 0))
     skin = lambda a, x, lift: (x, H + (bulge(x) + lift) * cos(a), (bulge(x) + lift) * sin(a))
-    for i in range(0 if SPLASHED else 16):  # hearts painted round the barrel, in two rows
+    for i in range(0 if splashed else 16):  # hearts painted round the barrel, in two rows
         x, a, r = (-.082, .082)[i % 2], tau * (i + .5) / 16, .030
         way = [tau * k / 40 for k in range(40)]
         part = Paint(); patch(part, (a, x), [(r * sin(w) ** 3 / bulge(x), r * (13 * cos(w) - 5 * cos(2 * w) - 2 * cos(3 * w) - cos(4 * w)) / 16) for w in way], RED, skin, .0014, 2, HAIR)
         p = part.points[-1]
         if dot(part.normal(part.faces[0]), (0, p[1] - H, p[2])) < 0: part.faces = [f[::-1] for f in part.faces]
         m.join(part)
-    for i in range(34 if SPLASHED else 0):  # splashes of the paint for the roses, each with drops around it
+    for i in range(34 if splashed else 0):  # splashes of the paint for the roses, each with drops around it
         x, a, r = rng.uniform(-L + .07, L - .07), rng.uniform(0, tau), rng.uniform(.007, .021)
         c = (rgb("#a51c2c"), rgb("#8c1626"), rgb("#b52a33"))[i % 3]
         spots = [(x, a, r, 1)] + [(x + r * q * cos(b), a + r * q * sin(b) / bulge(x), r * rng.uniform(.10, .26), 0) for q, b in ((rng.uniform(1.5, 2.8), rng.uniform(0, tau)) for _ in range(6))]
@@ -1268,7 +1267,7 @@ def mallet():
         x, a, r = rng.uniform(-L + .05, L - .05), rng.uniform(0, tau), .0016 + .0092 * rng.random() ** 4
         part = Paint()
         wob = [r * (1 + .16 * sin(tau * k / 14 * 2 + i) + .10 * sin(tau * k / 14 * 3 + 2 * i)) for k in range(14)]
-        c = (rgb("#a03a34"), rgb("#b0714a"), rgb("#8c2430"))[i % 3] if SPLASHED else (rgb("#c08a5c"), rgb("#a8744c"), rgb("#cf9f70"))[i % 3]
+        c = (rgb("#a03a34"), rgb("#b0714a"), rgb("#8c2430"))[i % 3] if splashed else (rgb("#c08a5c"), rgb("#a8744c"), rgb("#cf9f70"))[i % 3]
         patch(part, (a, x), [(wob[k] * cos(tau * k / 14) / bulge(x), wob[k] * sin(tau * k / 14)) for k in range(14)], c, skin, .0009, 1, HAIR)
         p = part.points[-1]
         if dot(part.normal(part.faces[0]), (0, p[1] - H, p[2])) < 0: part.faces = [f[::-1] for f in part.faces]
@@ -1468,8 +1467,8 @@ def elbows(s, name, right, left):
         s.tool("rig_add_ik", skeleton=f"{name} Rig", endEffectorJoint=f"Hand.{q}", targetObject=f"Hand IK.{q} Goal", polePosition=list(at))
 
 
-def take_mallet(s, name):
-    piece(s, f"{name} Mallet", mallet(), KNUCKLES, (90, 0, 0))
+def take_mallet(s, name, *, splashed=False):
+    piece(s, f"{name} Mallet", mallet(splashed=splashed), KNUCKLES, (90, 0, 0))
     hold(s, name, "Hand.R", f"{name} Mallet")
 
 
@@ -1494,9 +1493,9 @@ def stand(s, name="Hammer Alice", clip="Hammer Stand", long=96, across=None):
     s.tool("rig_animate", skeleton=f"{name} Rig", clip=clip, keys=keys, loopFrame=long)
 
 
-def wind_up(s, name="Hammer Alice", clip="Hammer Wind Up"):
+def wind_up(s, name="Hammer Alice", clip="Hammer Wind Up", *, splashed=False):
     """Low and wide, turned away from the blow to come, with both hands on the raised mallet. Needs two_hands."""
-    take_mallet(s, name)
+    take_mallet(s, name, splashed=splashed)
     d = unit((.36, .76, -.54))                                  # from the lower hand up to the barrel
     right = (-.175, 1.405 + LEG + ARM - .16, .250)
     left = sub(right, mul(d, .125))

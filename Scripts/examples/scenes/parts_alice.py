@@ -25,17 +25,20 @@ HANDS = dict(kind="full")
 KIND = {"Anime Skin": "skin", "Anime Cloth": "cloth", "Anime Hair": "hair", "Anime Eye": "flat", "Anime Glint": "flat", "Anime Metal": "metal", "Anime Leather": "leather", "Anime Face": "face", "Anime Stone": "scenery", "Anime Glow": "flat"}
 BODY_KIND = dict(skin="skin", top="cloth", bottom="skin", shoes="leather", hair="hair", belt="leather")
 # The handle rests behind her neck, below the hair: the middle of her hand, then a point at the nape.
-ACROSS = ((-.315, 1.350 + F.LEG, .020), (.02, 1.338 + F.LEG, -.125))
+ACROSS = ((-.318, 1.292 + F.LEG, .012), (.02, 1.352 + F.LEG, -.109))
 # One skin from face to hands, with only a soft shadow under the chin, and hair as one pale mass.
 CALM = dict(face=dict(line=.5, rim=0, bounce=0, paper=0, gradient=.4, receivedShadow=.35, shadowColor=[.93, .76, .71]),
             skin=dict(rim=0, bounce=0, paper=0, gradient=.4, receivedShadow=.5, shadowColor=[.93, .76, .71]),
-            hair=dict(line=.34, innerLine=.12, innerTint=1, inkColor=[.28, .14, .07],
+            cloth=dict(line=.62, innerLine=.33, rim=.10, bounce=.23, gradient=.70, softness=.13,
+                       receivedShadow=.57, shadowColor=[.78, .59, .52], inkColor=[.22, .11, .08]),
+            leather=dict(line=.61, innerLine=.28, rim=.12, bounce=.16, shineStrength=.35, inkColor=[.14, .07, .05]),
+            hair=dict(line=.33, innerLine=.04, innerTint=1, inkColor=[.39, .21, .12],
                       accentColor=[.80, .62, .42], shadowColor=[.86, .70, .50],
-                      contact=.10, shineStrength=.3, receivedShadow=.27, speckle=0, paper=0))
+                      contact=.025, rim=.10, bounce=.15, softness=.19, shineStrength=.21, receivedShadow=.14, speckle=0, paper=0))
 
 
 HAIR_COLORS = {
-    "honey": ("#ecc163", "#b67c3d", "#fff0c8"),
+    "honey": ("#e3aa65", "#ab673f", "#ffe4b8"),
     "copper": ("#ca5937", "#863628", "#ffb577"),
     "walnut": ("#714036", "#412532", "#bf7750"),
     "midnight": ("#413455", "#261d3c", "#8471a5"),
@@ -71,8 +74,13 @@ def longer(m, tier, by=(.095, .060, .025, 0)):
     m.points = out; return m
 
 
-def inward(line, by=.052):
+def inward(line, by=.016):
     """The end of her left braid falls toward the middle, so that it doesn't hide the hand on her hip."""
+    if line is F.BEHIND:
+        # Drape both plaits over the blouse, keeping them clear of the hammer behind the neck.
+        line = [(.068, 1.415, -.040), (.090, 1.385, .015), (.114, 1.345, .076),
+                (.126, 1.285, .126), (.135, 1.205, .145), (.142, 1.120, .142),
+                (.156, 1.035, .135), (.177, .980, .140)]
     top, low = line[0][1], line[-1][1]
     return [(x - by * F.smoothstep(.35, .95, (top - y) / (top - low)), y, z) for x, y, z in line]
 
@@ -94,7 +102,30 @@ def gloves(s, name="Hammer Alice"):
 
 
 def stand(s, name="Hammer Alice", clip="Hammer Stand"):
-    F.stand(s, name, clip, across=ACROSS)
+    """Balance the mallet on the nape, with the free elbow outside the silhouette."""
+    F.take_mallet(s, name, splashed=True)
+    grip, nape = ACROSS
+    along = F.unit(F.sub(nape, grip))
+    axis, angle, _ = F.turn_of((1, 0, 0), (0, -1, 0), F.unit((-.60, -.26, .68)), F.unit((-.86, .06, -.50)))
+    wrist = (-F.WRIST[0], F.WRIST[1], 0)
+    keys = []
+    for k in range(0, 96, 12):
+        breath = sin(tau * k / 96)
+        moves = [
+            {"bone": "Hips", "offset": [-.024, -.047 + .003 * breath, .010]},
+            *F.turns("Hips", 0, 6, -6), *F.turns("Spine", 0, -4, 6),
+            *F.turns("Chest", -2 - breath, -3, 4), *F.turns("Head", -6 + .8 * breath, 17, -7),
+            {"bone": "Foot.L", "offset": [.198, 0, -.058]},
+            {"bone": "Foot.L", "flat": True, "axis": [0, 1, 0], "degrees": 20},
+            {"bone": "Foot.R", "offset": [-.195, 0, .105]},
+            {"bone": "Foot.R", "flat": True, "axis": [0, 1, 0], "degrees": -6},
+            *F.grab(F.add(grip, (0, .003 * breath, 0)), along, (.05, .92, .24)),
+            {"bone": "Hand.L", "offset": list(F.sub((.172, .960 + F.LEG + F.ARM, .078), wrist))},
+            {"bone": "Hand.L", "flat": True, "axis": list(axis), "degrees": angle},
+        ]
+        keys.append({"frame": k, "moves": moves})
+    F.elbows(s, name, (-.24, .38, -.24), (.90, 1.28, -.16))
+    s.tool("rig_animate", skeleton=f"{name} Rig", clip=clip, keys=keys, loopFrame=96)
     s.tool("character_hands", character=name, side="right", grip=f"{name} Mallet", clip=clip, wrist=False)
     s.tool("character_hands", character=name, side="left", pose="hip", clip=clip, wrist=False)
 
@@ -105,7 +136,7 @@ SHOULDER = ((-.215, 1.185 + F.LEG, .250), (-.150, 1.350 + F.LEG, -.040))
 
 def stride(s, name="Hammer Alice", clip="Hammer Walk", long=32, across=SHOULDER, step=.25, reuse_rig=False):
     """She walks on the spot with the hammer on her right shoulder, one hand on the handle, and the left arm swings."""
-    if not reuse_rig: F.take_mallet(s, name)
+    if not reuse_rig: F.take_mallet(s, name, splashed=True)
     grip, rest = across
     d, keys, count = F.unit(F.sub(rest, grip)), [], 16
     for k in range(count):
@@ -132,5 +163,5 @@ def stride(s, name="Hammer Alice", clip="Hammer Walk", long=32, across=SHOULDER,
 
 
 def wind_up(s, name="Hammer Alice", clip="Hammer Wind Up"):
-    F.wind_up(s, name, clip)
+    F.wind_up(s, name, clip, splashed=True)
     for side in ("right", "left"): s.tool("character_hands", character=name, side=side, grip=f"{name} Mallet", clip=clip, wrist=False)

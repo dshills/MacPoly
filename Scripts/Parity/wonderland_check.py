@@ -8,7 +8,7 @@ import unittest
 root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / "Scripts/examples"))
 from core import Scene
-from scenes import CheshireCat, QueenGarden
+from scenes import CheshireCat, QueenGarden, parts_trickster, HammerWindUp
 
 
 class WonderlandTests(unittest.TestCase):
@@ -23,6 +23,15 @@ class WonderlandTests(unittest.TestCase):
         self.assertTrue(scene.calls[-1][1]["activate"])
         self.assertIn(scene.camera, [args["name"] for t, args in scene.calls if t == "object_add_camera"])
         return scene, meshes
+
+    def test_high_guard_has_both_hands_on_the_same_grip(self):
+        scene, meshes = self.build(HammerWindUp, quick=True)
+        self.assertIn("Checker Court", meshes)
+        self.assertIn("Hammer Alice Mallet", meshes)
+        self.assertEqual(scene.calls[-1][1]["clip"], "Hammer Wind Up")
+        grips = [args["side"] for tool, args in scene.calls if tool == "character_hands"
+                 and args.get("grip") == "Hammer Alice Mallet" and args.get("clip") == "Hammer Wind Up"]
+        self.assertCountEqual(grips, ["left", "right"])
 
     def test_cat_loop(self):
         scene, meshes = self.build(CheshireCat)
@@ -48,6 +57,20 @@ class WonderlandTests(unittest.TestCase):
         self.assertIn("Hammer Alice Sole L", meshes)
         self.assertIn("Hammer Alice Skirt 4", meshes)
 
+
+    def test_sable_has_rigged_costume_and_editable_cards(self):
+        scene, meshes = self.build(parts_trickster, quick=True)
+        attached = {a["object"]: a["bone"] for t, a in scene.calls if t == "object_attach_to_bone"}
+        for label, bone in [("Bob", "Head"), ("Ears", "Head"), ("Coattails", "Hips"),
+                            ("Velvet tail", "Hips"), ("Cuff L", "Forearm.L"), ("Heel R", "Foot.R")]:
+            self.assertIn("Sable " + label, meshes)
+            self.assertEqual(attached["Sable " + label], bone)
+        self.assertEqual(scene.calls[-1][1]["clip"], "A Royal Flush")
+        hands = {a["side"]: a["pose"] for t, a in scene.calls
+                 if t == "character_hands" and a.get("clip") == "A Royal Flush"}
+        self.assertEqual(hands, {"left": "point", "right": "hip"})
+        self.assertTrue({"The Joker", "The Knave", "Sleight of hand"}.issubset(meshes))
+        self.assertEqual(3 * scene.width, 2 * scene.height)
 
 if __name__ == "__main__":
     unittest.main()
