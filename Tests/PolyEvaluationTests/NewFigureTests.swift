@@ -242,7 +242,8 @@ final class NewFigureTests: XCTestCase {
         }
 
         // Evaluate the keyed clip, including IK and cloth motion, on both passes by the hip.
-        let skin = try XCTUnwrap(scene.objects[id]?.kind.meshData?.skinBinding)
+        let glove = try XCTUnwrap(scene.objects.values.first { $0.garment?.kind == .gloves })
+        let skin = try XCTUnwrap(glove.kind.meshData?.skinBinding)
         let hand = Set([human.left.hand] + human.left.fingers.map(\.0))
         let ids = Set(skin.vertexWeights.compactMap { vertex, pull -> UInt64? in
             var total = 0.0
@@ -258,11 +259,11 @@ final class NewFigureTests: XCTestCase {
             XCTAssertFalse(packet.hasBlockingErrors)
             let skirt = try XCTUnwrap(packet.instances.first { $0.objectID == train })
             let surface = try XCTUnwrap(packet.meshes[skirt.contentKey]).meshHandle.makeSurfaceIndex(targetToSource: skirt.worldMatrix).get()
-            let actor = try XCTUnwrap(packet.instances.first { $0.objectID == id })
-            let fingers = try XCTUnwrap(packet.meshes[actor.contentKey]).meshHandle.vertices.filter { ids.contains($0.id) }
+            let visible = try XCTUnwrap(packet.instances.first { $0.objectID == glove.id })
+            let fingers = try XCTUnwrap(packet.meshes[visible.contentKey]).meshHandle.vertices.filter { ids.contains($0.id) }
             XCTAssertFalse(fingers.isEmpty)
             let touches = fingers.contains { vertex in
-                let point = actor.worldMatrix.transformPoint(SIMD3(pgVec3d: vertex.position))
+                let point = visible.worldMatrix.transformPoint(SIMD3(pgVec3d: vertex.position))
                 return surface.nearest(to: point, maxDistance: 0.005) != nil
             }
             XCTAssertFalse(touches, "Hand within 5 mm of train at frame \(frame)")
@@ -286,9 +287,15 @@ final class NewFigureTests: XCTestCase {
         XCTAssertEqual(layers.count, 4)
         XCTAssertEqual(layers.first { $0.place == .waist && $0.over > 0 }?.color, accent)
         XCTAssertEqual(layers.filter { $0.color == cream }.count, 3)
-        XCTAssertEqual(scene.wardrobe(on: id).first { $0.kind == .boots }?.bootShape, .heeled)
+        let boots = try XCTUnwrap(scene.wardrobe(on: id).first { $0.kind == .boots })
+        XCTAssertEqual(boots.bootShape, .heeled)
+        XCTAssertLessThan(boots.length, 0.7)
+        let skirt = try XCTUnwrap(layers.first { $0.place == .waist && $0.over == 0 })
+        XCTAssertLessThan(skirt.length, 0.8)
+        XCTAssertEqual(skirt.layers, 3)
+        XCTAssertEqual(skirt.print, .cardSuits)
         XCTAssertEqual(scene.wardrobe(on: id).first { $0.kind == .shirt }?.shirtShape, .blouse)
-        XCTAssertTrue(scene.wardrobe(on: id).contains { $0.kind == .gloves })
+        XCTAssertEqual(scene.wardrobe(on: id).first { $0.kind == .gloves }?.sleeves, 1)
         for set in [StrapSet.corset, .belt, .boots] { XCTAssertFalse(scene.straps(of: set, on: id).isEmpty) }
         let clip = try XCTUnwrap(made.moves.first.flatMap { scene.clips[$0.clipID] })
         let bones = try XCTUnwrap(scene.skeletons[made.skeletonID]).joints

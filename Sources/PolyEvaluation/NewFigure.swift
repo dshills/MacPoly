@@ -13,10 +13,13 @@ public enum NewFigure {
         func fitted(to body: CharacterBody) -> Ruffle {
             var cloth = (self == .layeredSkirt ? RuffleStyle.layeredSkirt : .cardSkirt).ruffle
             if self == .storybook {
-                cloth.fullness = 2.5
-                cloth.flare = 0.24
-                cloth.lift = 0.12
-                cloth.length = 0.94
+                cloth.layers = 3
+                cloth.fullness = 2.35
+                cloth.flare = 0.22
+                cloth.lift = 0.10
+                cloth.length = 0.76
+                cloth.top = 0.67
+                cloth.symbolSize = 1.1
             }
             cloth.swing = 0.55
             if let color = body.colors[.bottom] { cloth.color = color }
@@ -43,8 +46,8 @@ public enum NewFigure {
         let trim = SIMD3(0.36, 0.18, 0.07), leather = body.colors[.shoes] ?? [0.09, 0.027, 0.02]
         let fabric = Skirt.storybook.fitted(to: body)
         let pieces = [storybookBlouse(dressColor: fabric.color),
-                      Garment(.boots, looseness: 0.14, color: leather, trim: trim, boot: .heeled),
-                      Garment(.gloves, looseness: 0.14, sleeves: 0.24, color: leather, trim: trim)]
+                      Garment(.boots, looseness: 0.14, length: 0.56, color: leather, trim: trim, boot: .heeled),
+                      Garment(.gloves, looseness: 0.14, length: 1.15, sleeves: 1, color: leather, trim: trim)]
         try apply(dressed.dressCommand(pieces, on: id).command)
         var collar = RuffleStyle.collar.ruffle, sleeves = RuffleStyle.sleeves.ruffle
         collar.color = fabric.color

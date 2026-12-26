@@ -33,8 +33,12 @@ faces** for small areas such as eyes and lips. Sampling updates the live
 Choose **Full figure** to return to arm handles and clothing colors.
 For a complete costume, try **Ribbon braids** and
 **Outfit → Storybook dress**. This fits a buttoned blouse, collar, puff sleeves, bodice,
-belt and hanging accessories, layered skirt and train, fingerless gloves
-and heeled lace-up boots. It turns on **Bare legs**, which you can change.
+belt and hanging accessories, three printed tiers under a long train,
+full leather gloves and short heeled boots. The new lacing and buckles fit
+the height of the boots. It turns on **Bare legs**, which you can change.
+Choose **Walk** and scrub past the hip to check how the swinging hand
+clears the train. MacPoly measures the waist layers when it makes a walk.
+Existing clips keep their keys.
 After adding her, the **Temple Curls** layer controls the loose locks beside
 the face. Select **Crown Bow** to adjust the width, thickness, twist and
 tail length. **Fold** softens the loops and changes how the tails fall.
@@ -184,7 +188,9 @@ adding the rig and undoing the import. With a clear view of both arms,
 include `figure-match,figure-match-check` for pose fitting and undo.
 Use `figure-match-hands,figure-match-hands-check` for hand posing.
 Use `figure-match-storybook,figure-match-storybook-check` for the full
-costume, recoloring, hand posing, walking and undo.
+costume, recoloring, hand posing, walking and undo. To inspect **Try Alice**,
+use `figure-alice,figure-alice-face,figure-alice-walk,figure-alice-check`.
+These show the carry, portrait and stride and check insertion and undo.
 
 To compare a starter with a separately built costume, put the native
 `figure-picture.png` snapshot in a `UI` subfolder of the starter directory
