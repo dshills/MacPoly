@@ -53,6 +53,8 @@ Branches with "kit", "pictures", "lab" or "probe" in their name only helped with
 - Scenes with sunbeams gain nothing from the faster renderer yet. The ruined chapel took 64 seconds, about 10 percent longer than with the older method.
 - Ruined chapel: tiny black dots on the right wall and a thin white line at its foot. Both are older than this version.
 - No library example uses sunbeams or stars yet.
+- The final picture of the crystal dungeon is still to come from claude/project-thread-6aps7l. Until then its present picture stays.
+- An agent's first figure stands inside the starter cube, unless the agent begins with an empty scene.
 
 ## Good to know when work goes on
 
