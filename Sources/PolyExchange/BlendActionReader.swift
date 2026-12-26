@@ -10,6 +10,7 @@ private struct StripTime {
     let sourceStart: Double
     let sourceEnd: Double
     let reverse: Bool
+    let cycles: Int
 
     init(_ strip: BlendRecord) throws {
         start = try strip.float("start")
@@ -20,21 +21,26 @@ private struct StripTime {
         reverse = flags & 2048 != 0
         // Selection, active state, sync length and reverse are orthogonal
         // to blending. Reject mute, animated time/influence and auto blend.
+        let count = try strip.float("repeat")
+        guard (1...100_000).contains(count), let whole = Int(exactly: count) else {
+            throw ExchangeError.invalidInput("Bake fractional or excessive strip repeats before conversion.")
+        }
+        cycles = whole
         let supported = 1 | 2 | 512 | 2048
         try BlendLimits.check(try flags & ~supported == 0 && strip.short("type") == 0 &&
             strip.short("blendmode") == 0 && strip.short("extendmode") == 0 &&
-            strip.float("repeat") == 1 && strip.float("blendin") == 0 && strip.float("blendout") == 0 &&
+            strip.float("blendin") == 0 && strip.float("blendout") == 0 &&
             strip.nested("fcurves").pointer("first") == 0 && strip.nested("modifiers").pointer("first") == 0 &&
             strip.nested("strips").pointer("first") == 0,
-            "Use a single Replace strip with Hold extrapolation. Bake repeats, blending and animated strip settings.")
-        let length = (sourceEnd - sourceStart) * scale
+            "Use a single Replace strip with Hold extrapolation. Bake blending and animated strip settings.")
+        let length = (sourceEnd - sourceStart) * scale * Double(cycles)
         let end = try strip.float("end")
         try BlendLimits.check(start.isFinite && end.isFinite && scale > 0 && length > 0 &&
                               abs(end - start - length) <= max(0.00001, Double(Float(end).ulp) * 2),
                               "Invalid or trimmed NLA timing.")
     }
 
-    func remap(_ curve: BlendCurve) throws -> BlendCurve {
+    func remap(_ curve: BlendCurve, keysLeft: inout Int) throws -> BlendCurve {
         guard let first = curve.keys.first, let last = curve.keys.last,
               first.frame >= sourceStart, last.frame <= sourceEnd else {
             throw ExchangeError.unsupportedFeature("Bake trimmed NLA actions before conversion.")
@@ -57,8 +63,45 @@ private struct StripTime {
             key.right = handle(reverse ? k.left : k.right)
             result.keys.append(key)
         }
+        if cycles > 1 && result.keys.count > 1 {
+            try BlendLimits.check(first.frame == sourceStart && last.frame == sourceEnd && first.value == last.value,
+                                  "For repeated motion, match the first and last values at both action bounds or bake the strip.")
+            try result.repeatCycle(cycles, keysLeft:&keysLeft)
+        }
         try result.validate()
         return result
+    }
+}
+
+extension BlendCurve {
+    /// The caller charged the original keys while reading the channel. Share
+    /// each join key, keeping the incoming handle and replacing its exit.
+    mutating func repeatCycle(_ count: Int, keysLeft: inout Int) throws {
+        guard count > 1, count <= 100_000, keys.count > 1, keys.count <= 100_000,
+              let first = keys.first, let last = keys.last, first.value == last.value,
+              last.frame > first.frame else {
+            throw ExchangeError.invalidInput("A loop needs matching ends and a positive duration.")
+        }
+        let extra = (count - 1) * (keys.count - 1)
+        try BlendLimits.check(extra <= keysLeft && keys.count + extra <= 100_000,
+                              "Repeated strip exceeds the curve or scene key budget.")
+        keysLeft -= extra
+        let original = keys
+        keys.reserveCapacity(keys.count + extra)
+        for cycle in 1..<count {
+            if cycle.isMultiple(of: 1024) { try Task.checkCancellation() }
+            let join = keys.count - 1
+            let shift = Double(cycle) * (last.frame - first.frame)
+            keys[join].mode = first.mode
+            let exit = keys[join].frame + (first.right.x - first.frame)
+            keys[join].right = [exit, first.right.y]
+            for key in original.dropFirst() {
+                var next = Key(key.frame + shift, key.value, key.mode)
+                next.left = [key.left.x + shift, key.left.y]
+                next.right = [key.right.x + shift, key.right.y]
+                keys.append(next)
+            }
+        }
     }
 }
 
@@ -119,7 +162,7 @@ extension BlendArchive {
             var lanes = [BlendCurve](), unique = Set<String>(), bones = [String:[String:[BlendCurve]]]()
             for channel in channels {
                 let raw = try channel.readCurve(keysLeft:&keysLeft)
-                let curve = try source.time?.remap(raw) ?? raw
+                let curve = try source.time?.remap(raw, keysLeft:&keysLeft) ?? raw
                 try BlendLimits.check(unique.insert(curve.path+String(curve.axis)).inserted,"Duplicate transform curve.")
                 switch curve.path {
                 case "location","scale":

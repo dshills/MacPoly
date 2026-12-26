@@ -19,3 +19,9 @@ Select an open chain in Edit mode and use **Mesh → Spin Profile…**. The [vas
 ## 4. Gaussian Blur on CPU and Metal
 
 In the compositor, select **Light and Blur → Gaussian Blur**. Set each axis from 0 to 128 pixels. The [HDR comparison](PARITY_COMPOSITOR.md#gaussian-blur) measures mean absolute error in linear RGBA against Blender. At 16 pixels it fell from 0.0363272 with the existing box filter to 0.0000000695 with the new filter. The largest absolute channel error across three sizes was 0.00000143. Canvas size stays fixed. The optional contact sheet now accommodates the source and all nine current looks.
+
+## 5. Editable animation loops
+
+Run `python3 Scripts/Parity/blend_motion.py --products <products> --output <report.json>`. For the [object NLA workflow](PARITY_BLEND.md), the reader expands seamless whole cycles on one untrimmed Replace strip with Hold, including reverse playback. The forward test has two cycles at half duration. The reverse test has three at quarter duration with a hold after frame 19. The baseline refused both. Both native packages now reopen with editable keys. The peak position errors against Blender were 3.50 µm forward and 3.07 µm reversed, measuring four objects at 193 times per file. The largest absolute matrix entry difference across all 1,544 samples was 0.00000313.
+
+The complete motion probe checks 20 comparisons and seven expected refusals. Partial cycles, unmatched endpoint values and unsupported mixing still require baking in Blender. This measures fidelity on the sampled frame range. No successful pre-change import time exists for the two new cases.

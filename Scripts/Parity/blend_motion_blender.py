@@ -102,8 +102,25 @@ def author_strips():
             strip.use_reverse = name == 'Reverse'
         save(name)
         sample(name)
+    for name, repeat, scale, reverse in (
+            ("Loop", 2, 0.5, False), ("ReverseLoop", 3, 0.25, True),
+            ("PartialLoop", 1.5, 0.5, False), ("JumpLoop", 2, 0.5, False)):
+        bpy.ops.wm.open_mainfile(filepath=str(root / "Foreign.blend"), load_ui=False, use_scripts=False)
+        if name == "JumpLoop":
+            rail = curves(bpy.context.scene.objects["Rail"])[0]
+            rail.keyframe_points[-1].co.y += 0.5
+            rail.update()
+        for item in ("Rail", "Pivot", "Bob"):
+            adt = bpy.context.scene.objects[item].animation_data
+            action = adt.action
+            adt.action = None
+            strip = adt.nla_tracks.new().strips.new(item, 1, action)
+            strip.scale, strip.repeat = scale, repeat
+            strip.extrapolation = 'HOLD'
+            strip.use_reverse = reverse
+        save(name)
+        sample(name)
     for name, target, attribute, value in (
-            ("RepeatStrip", "strip", "repeat", 2),
             ("MuteTrack", "track", "mute", True),
             ("AnimatedTime", "strip", "use_animated_time", True),
             ("NoNLA", "animation", "use_nla", False)):

@@ -113,9 +113,9 @@ def main():
         log += blender("orders")
         for order in ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX", "AXIS_ANGLE"):
             comparisons[order] = compare(world(order), measured(read(order)))
-        for name in ("Shift", "Fast", "Slow", "Reverse"):
+        for name in ("Shift", "Fast", "Slow", "Reverse", "Loop", "ReverseLoop"):
             comparisons[name] = compare(world(name), measured(read(name)))
-        blocked = ["RepeatStrip", "MuteTrack", "AnimatedTime", "NoNLA"]
+        blocked = ["PartialLoop", "JumpLoop", "MuteTrack", "AnimatedTime", "NoNLA"]
         for name in blocked:
             rejected = root / (name + ".macpoly")
             native("convert", root / (name + ".blend"), rejected, "--accept-losses", code=3)

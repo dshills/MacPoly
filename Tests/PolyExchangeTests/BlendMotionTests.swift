@@ -56,6 +56,27 @@ final class BlendMotionTests: XCTestCase {
         return try project.convert(acceptLosses:true)
     }
 
+    func testRepeatUsesOneJoinKeyWithDistinctHandlesAndChargesTheBudget() throws {
+        var a = BlendCurve.Key(4, 1, .cubicHermite)
+        a.right = [4.25, 2]
+        var b = BlendCurve.Key(12, 1, .step)
+        b.left = [10, 4]
+        var curve = BlendCurve(path: "location", axis: 0, keys: [a, .init(8, 3, .cubicHermite), b])
+        var remaining = 4
+        XCTAssertThrowsError(try curve.repeatCycle(4, keysLeft: &remaining))
+        XCTAssertEqual(remaining, 4)
+        XCTAssertEqual(curve.keys.count, 3)
+        try curve.repeatCycle(3, keysLeft: &remaining)
+        try curve.validate()
+        XCTAssertEqual(remaining, 0)
+        XCTAssertEqual(curve.keys.map(\.frame), [4,8,12,16,20,24,28])
+        XCTAssertEqual(curve.keys[2].left, [10,4])
+        XCTAssertEqual(curve.keys[2].right, [12.25,2])
+        XCTAssertEqual(curve.keys[4].left, [18,4])
+        XCTAssertEqual(curve.keys[4].right, [20.25,2])
+        XCTAssertEqual(curve.keys[2].mode, .cubicHermite)
+    }
+
     func testFractionalEvaluatedHierarchyAndSecondSave() throws {
         let (doc,c) = source()
         XCTAssertFalse(BlendSave.preflight(snapshot:doc).isBlocked)
