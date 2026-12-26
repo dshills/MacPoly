@@ -13,6 +13,7 @@ struct BlendSamples {
     var rigs = [SkeletonID:[[Transform]]]()
     /// Weights in shape key order, after pose correctives.
     var shapes = [ObjectID:[[Double]]]()
+    var powers = [ObjectID:[Double]]()
     var lenses = [ObjectID:[Double]]()
 
     init(_ doc: DocumentSnapshot, clip: AnimationClip?, owners: Set<BlendMotionOwner>) throws {
@@ -46,6 +47,11 @@ struct BlendSamples {
                         let parent = joint.parentJointID.flatMap { matrices[$0] } ?? matrix_identity_double4x4
                         return try Transform.decompose(matrix:parent.inverse*world)
                     })
+                case .lamp(let id):
+                    guard let value = result.pose.lightIntensities[id] else {
+                        throw ExchangeError.invalidInput("Missing animated light intensity.")
+                    }
+                    powers[id,default:[]].append(value)
                 case .lens(let id):
                     guard let value = result.pose.cameraFocalLengths[id] else {
                         throw ExchangeError.invalidInput("Missing animated perspective lens.")
@@ -70,6 +76,11 @@ struct BlendSamples {
         for (id,poses) in rigs {
             guard let first = poses.first, let joints = doc.skeletons[id]?.joints else { continue }
             for (joint,local) in zip(joints,first) { doc.skeletons[id]?.poseOverrides[joint.id] = local }
+        }
+        for (id,values) in powers {
+            guard let first = values.first, var light = doc.objects[id]?.kind.lightData else { continue }
+            light.intensity = first
+            doc.objects[id]?.kind = .light(light)
         }
         for (id,values) in lenses {
             guard let first = values.first, var camera = doc.objects[id]?.kind.cameraData else { continue }
@@ -391,6 +402,7 @@ struct BlendProjection {
             switch owner {
             case .object(let id): title = "Object \(source.objects[id]?.name ?? "")"
             case .rig(let id): title = "Armature \(source.skeletons[id]?.name ?? "")"
+            case .lamp(let id): title = "Energy on \(source.objects[id]?.name ?? "")"
             case .lens(let id): title = "Lens on \(source.objects[id]?.name ?? "")"
             case .shapes(let id): title = "Shape keys on \(source.objects[id]?.name ?? "")"
             }

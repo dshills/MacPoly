@@ -19,6 +19,16 @@ struct BlendCurve {
         }
     }
 
+    func checkPower(factor:Double) throws {
+        for (index,key) in keys.enumerated() {
+            try BlendLimits.check((0...1e12).contains(key.value * factor), "Use nonnegative light power up to 10¹².")
+            if index > 0 && keys[index-1].mode == .cubicHermite {
+                try BlendLimits.check((0...1e12).contains(keys[index-1].right.y * factor) &&
+                                      (0...1e12).contains(key.left.y * factor), "Keep light power handles in range.")
+            }
+        }
+    }
+
     func checkLens(factor:Double) throws {
         func valid(_ value:Double) -> Bool { (0.1...1e7).contains(value * factor) && value * factor > 0.1 }
         for (index,key) in keys.enumerated() {
@@ -70,15 +80,15 @@ struct BlendCurve {
 /// The datablock that carries an animation. Shape weights live on the mesh's
 /// Key block and joint motion lives on the armature object.
 enum BlendMotionOwner: Hashable {
-    case object(ObjectID), rig(SkeletonID), shapes(ObjectID), lens(ObjectID)
+    case object(ObjectID), rig(SkeletonID), shapes(ObjectID), lens(ObjectID), lamp(ObjectID)
 
-    init?(_ target: TrackTarget) {
+    init(_ target: TrackTarget) {
         switch target {
         case .objectTranslation(let id), .objectRotation(let id), .objectScale(let id): self = .object(id)
         case .jointTranslation(let id,_), .jointRotation(let id,_), .jointScale(let id,_): self = .rig(id)
         case .shapeKeyWeight(let id,_): self = .shapes(id)
         case .cameraFocalLength(let id): self = .lens(id)
-        case .lightIntensity: return nil
+        case .lightIntensity(let id): self = .lamp(id)
         }
     }
 
@@ -88,6 +98,7 @@ enum BlendMotionOwner: Hashable {
             self = .object(ObjectID(rawValue:path.owner))
         case .jointX, .jointY, .jointZ, .jointAngle: self = .rig(SkeletonID(rawValue:path.owner))
         case .shapeWeight: self = .shapes(ObjectID(rawValue:path.owner))
+        case .lightIntensity: self = .lamp(ObjectID(rawValue:path.owner))
         case .cameraFocalLength: self = .lens(ObjectID(rawValue:path.owner))
         default: return nil
         }
@@ -128,10 +139,7 @@ struct BlendMotion {
         var known = Set<BlendMotionOwner>()
         func note(_ owner: BlendMotionOwner) { if known.insert(owner).inserted { order.append(owner) } }
         for track in c.tracks {
-            guard let owner = BlendMotionOwner(track.target) else {
-                losses.insert("Clip \(c.name): animated lamp energy stays in MacPoly.")
-                continue
-            }
+            let owner = BlendMotionOwner(track.target)
             tracks[owner,default:[]].append(track)
             note(owner)
         }
@@ -192,6 +200,8 @@ struct BlendMotion {
                 guard let object = doc.objects[id] else { throw ExchangeError.invalidInput("a missing object") }
                 let scale = [AnimatedChannel.scaleX,.scaleY,.scaleZ].contains(channel)
                 try spatial(curve.keys,object,scale:scale,component:channel.component,vector:false,handles:handles)
+            case (.lamp(let id),_):
+                try power(curve.keys,id,handles)
             case (.lens(let id),_):
                 try lens(curve.keys,id,handles)
             case (.shapes(let id),_):
@@ -254,8 +264,15 @@ struct BlendMotion {
             for axis in 0..<3 { try scalar(keys,owner:owner,path:prefix+"location",axis:axis,component:axis) }
         case .shapeKeyWeight(let id,let key): try shape(track.keyframes,id,key,[])
         case .cameraFocalLength(let id): try lens(track.keyframes,id,[])
-        case .lightIntensity: break
+        case .lightIntensity(let id): try power(track.keyframes,id,[])
         }
+    }
+
+    private mutating func power(_ keys:[Keyframe], _ id:ObjectID, _ handles:[ActionHandle]) throws {
+        guard let lamp = doc.objects[id]?.kind.lightData else { throw ExchangeError.invalidInput("Missing light.") }
+        // Match the static writer's fixed exposure and HDR color normalization.
+        let factor = lamp.shaping.gain * max(1, lamp.effectiveColor.max())
+        try scalar(keys,owner:.lamp(id),path:"energy",axis:0,sign:factor,handles:handles)
     }
 
     private mutating func lens(_ keys:[Keyframe], _ id:ObjectID, _ handles:[ActionHandle]) throws {
@@ -312,6 +329,9 @@ struct BlendMotion {
                     for axis in 0..<3 { try scalar(lane,owner:owner,path:prefix+"scale",axis:axis,component:axis) }
                 }
             }
+        case .lamp(let id):
+            guard let values = samples.powers[id] else { throw ExchangeError.invalidInput("Missing sampled power.") }
+            try power(keys(values.map { .scalar($0) }),id,[])
         case .lens(let id):
             guard let values = samples.lenses[id] else { throw ExchangeError.invalidInput("Missing sampled lens.") }
             try lens(keys(values.map { .scalar($0) }),id,[])
@@ -332,6 +352,7 @@ struct BlendMotion {
             channels[owner]?.contains(where:{ $0.path == curve.path && $0.axis == curve.axis }) != true,
             "Keep distinct animation channels within 16,384 curves and one million exported keys.")
         try curve.validate()
+        if case .lamp = owner { try curve.checkPower(factor:1) }
         if case .lens = owner { try curve.checkLens(factor:1) }
         channels[owner,default:[]].append(curve)
     }

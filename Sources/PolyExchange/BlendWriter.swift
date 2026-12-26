@@ -12,7 +12,9 @@ final class BlendWriter {
     var bytes = Data(BlendArchive.header.utf8)
     init(plan: BlendSavePlan) {
         self.plan = plan
-        schema = plan.motion?.channels.keys.contains(where: { $0.isLens }) == true ? .zoom : .current
+        let owners = plan.motion?.channels.keys
+        if owners?.contains(where: { $0.isLamp }) == true { schema = .lightKeys }
+        else { schema = owners?.contains(where: { $0.isLens }) == true ? .zoom : .current }
     }
 
     func block(_ code:String, _ type:String, _ address:Int, _ values:[String:Value]) throws {
@@ -38,6 +40,10 @@ final class BlendWriter {
         if let motion = plan.motion {
             var names = Set<String>()
             for object in plan.objects {
+                if let curves = motion.channels[.lamp(object.id)], let address = plan.addresses[object.id] {
+                    try action(name:BlendAxes.unique(object.name+" Energy",&names,limit:255),
+                               address:address+48,curves:curves,slot:object.name,lamp:true)
+                }
                 if let curves = motion.channels[.lens(object.id)], let address = plan.addresses[object.id] {
                     try action(name:BlendAxes.unique(object.name+" Lens",&names,limit:255),
                                address:address+48,curves:curves,slot:object.name,camera:true)
@@ -263,11 +269,18 @@ final class BlendWriter {
             let mode = BlendOptics.normalizeMask | (light.castsShadows ? BlendOptics.shadowMask : 0) |
                        (light.range == nil ? 0 : BlendOptics.rangeMask)
             let peak = max(1, light.effectiveColor.max()), c = light.effectiveColor / peak, shaping = light.shaping
-            try block("LA","Lamp",link,["id":try id("LA"+object.name),"type":.i(kind),"energy_new":.f(light.effectiveIntensity * peak),
+            var fields:[String:Value] = ["id":try id("LA"+object.name),"type":.i(kind),"energy_new":.f(light.effectiveIntensity * peak),
                 "r":.f(c.x),"g":.f(c.y),"b":.f(c.z),"radius":.f(shaping.sourceRadius > 0 ? shaping.sourceRadius : 0.1),"spotsize":.f(angle),"spotblend":.f(blend),
                 "area_shape":.i(shaping.outline == .ellipse ? 5 : 1),"area_size":.f(width),"area_sizey":.f(height),"sun_angle":.f(shaping.sunAngleDegrees > 0 ? shaping.sunAngleDegrees * .pi / 180 : 0.01),
                 "mode":.i(mode),"att_dist":.f(light.range ?? 40),"area_spread":.f(.pi),
-                "diff_fac":.f(1),"spec_fac":.f(1),"transmission_fac":.f(1),"volume_fac":.f(1)])
+                "diff_fac":.f(1),"spec_fac":.f(1),"transmission_fac":.f(1),"volume_fac":.f(1)]
+            let animated = plan.motion?.channels[.lamp(object.id)] != nil
+            if animated { fields["adt"] = .i(112) }
+            try block("LA","Lamp",link,fields)
+            if animated {
+                try block("DATA","AnimData",112,["action":.i(address+48),"slot_handle":.i(1),
+                    "slot_name":.str("LA"+object.name),"act_influence":.f(1)])
+            }
         default: break
         }
     }

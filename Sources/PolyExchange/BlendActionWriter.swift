@@ -2,11 +2,11 @@ import Foundation
 import PolyCore
 
 extension BlendWriter {
-    /// One slot, for an object or a mesh's shape keys, with a single unbounded
+    /// One slot for an object, camera, lamp or shape keys, with a single unbounded
     /// keyframe strip. Each DATA pointer below is scoped to this action.
     func action(name:String, address:Int, curves:[BlendCurve], slot:String? = nil,
-                shapes:Bool = false, camera:Bool = false, spare:Bool = false) throws {
-        let kind = camera ? 0x4143 : shapes ? 0x454b : 0x424f
+                shapes:Bool = false, camera:Bool = false, lamp:Bool = false, spare:Bool = false) throws {
+        let kind = lamp ? 0x414c : camera ? 0x4143 : shapes ? 0x454b : 0x424f
         let first = 1000, stride = 3
         try block("AC","bAction",address,[
             "id":try id("AC"+name,flag:spare ? 512 : 0),"layer_array":.i(10),"layer_array_num":.i(1),
@@ -20,7 +20,7 @@ extension BlendWriter {
         }
         try block("DATA","ActionLayer",11,["name":.str("Transform"),"influence":.f(1),
             "strip_array":.i(40),"strip_array_num":.i(1)])
-        try block("DATA","ActionSlot",21,["name":.str((camera ? "CA" : shapes ? "KE" : "OB")+(slot ?? name)),"idtype":.i(kind),"handle":.i(1),"slot_flags":.i(1)])
+        try block("DATA","ActionSlot",21,["name":.str((lamp ? "LA" : camera ? "CA" : shapes ? "KE" : "OB")+(slot ?? name)),"idtype":.i(kind),"handle":.i(1),"slot_flags":.i(1)])
         try block("DATA","ActionStripKeyframeData",31,["channelbag_array":.i(50),"channelbag_array_num":.i(1)])
         // +/- infinity are Blender's canonical unbounded strip sentinels.
         try block("DATA","ActionStrip",41,["frame_start":.i(Int((-Float.infinity).bitPattern)),

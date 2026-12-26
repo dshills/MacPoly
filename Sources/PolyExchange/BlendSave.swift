@@ -129,7 +129,7 @@ struct BlendSavePlan {
     /// The name that Blender shows for the datablock behind an action.
     func title(_ owner: BlendMotionOwner) -> String {
         switch owner {
-        case .object(let id), .lens(let id): doc.objects[id]?.name ?? ""
+        case .object(let id), .lens(let id), .lamp(let id): doc.objects[id]?.name ?? ""
         case .rig(let id): armatures.first { $0.rig.skeleton.id == id }?.rig.objectName ?? ""
         case .shapes(let id): doc.objects[id]?.kind.meshData.flatMap { doc.meshNames[$0.meshID] } ?? doc.objects[id]?.name ?? ""
         }

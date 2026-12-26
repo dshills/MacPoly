@@ -120,9 +120,16 @@ private extension BlendRecord {
     }
 }
 
+struct BlendOpticalAction {
+    let id: ObjectID
+    let animation: BlendRecord
+    let factor: Double
+    let power: Bool
+}
+
 extension BlendArchive {
     func convertMotion(scene:BlendRecord, users:[(ObjectID,BlendRecord)], hosts:[ObjectID:SkeletonID],
-                       shapes:[(ObjectID,BlendRecord)], lenses:[(ObjectID,BlendRecord,Double)], document:inout DocumentSnapshot) throws {
+                       shapes:[(ObjectID,BlendRecord)], optics:[BlendOpticalAction], document:inout DocumentSnapshot) throws {
         let render = try scene.nested("r"), fps = try render.short("frs_sec")
         let start = try render.int("sfra"), end = try render.int("efra")
         try BlendLimits.check((1...120).contains(fps) && render.float("frs_sec_base") == 1 &&
@@ -207,24 +214,29 @@ extension BlendArchive {
                 try object.convertPose(bones,rig:rig,clip:&clip,document:&document,budget:&rotationBudget)
             }
         }
-        for (id,adt,factor) in lenses {
+        for source in optics {
+            let adt = source.animation, power = source.power
             try Task.checkCancellation()
             let block = try target(adt.pointer("action"),scope:-1)
             let action = try record(block)
             try BlendLimits.check(try block.code == "AC" && block.count == 1 && action.layout.name == "bAction" &&
                 adt.short("act_blendmode") == 0 && adt.float("act_influence") == 1,
-                "Use an unblended camera action.")
-            let bag = try action.channelBag(handle:adt.int("slot_handle"),kind:0x4143)
+                "Use an unblended camera or light action.")
+            let bag = try action.channelBag(handle:adt.int("slot_handle"),kind:power ? 0x414c : 0x4143)
             let channels = try bag.array("fcurve_array","FCurve",limit:curvesLeft)
             curvesLeft -= channels.count
             var found = false
             for channel in channels {
                 let label = try channel.target("rna_path")
-                guard try string(label.start,label.length) == "lens" else { continue }
+                let path = try string(label.start,label.length)
+                try BlendLimits.check(!power || path != "exposure", "Bake animated light exposure into power keys first.")
+                guard path == (power ? "energy" : "lens") else { continue }
                 let curve = try channel.readCurve(keysLeft:&keysLeft)
-                try BlendLimits.check(!found && curve.axis == 0, "Use one focal length curve per camera.")
-                try curve.checkLens(factor:factor)
-                properties.curves.append(curve.property(clip:clip,path:.init(id.rawValue,.cameraFocalLength),sign:factor))
+                try BlendLimits.check(!found && curve.axis == 0, "Use one power or focal length curve per data block.")
+                if power { try curve.checkPower(factor:source.factor) }
+                else { try curve.checkLens(factor:source.factor) }
+                let target = AnimatedPath(source.id.rawValue, power ? .lightIntensity : .cameraFocalLength)
+                properties.curves.append(curve.property(clip:clip,path:target,sign:source.factor))
                 found = true
             }
         }

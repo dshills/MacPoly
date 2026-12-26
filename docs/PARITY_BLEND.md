@@ -67,7 +67,7 @@ Preflight and save report the same JSON inventory of object, mesh, polygon and m
 | Appearance | Principled materials with all five image slots and their factors. See [materials](#materials-and-packed-images). Perspective and orthographic cameras, an active camera, four lamp types and render dimensions. Light energy numbers transfer directly. Photometry, shadow rules and sensor fitting can differ. |
 | Losses requiring review | Collection grouping, detail levels, collision shapes, locks, workspace, environment, other render settings, split normals, sculpt masks, unmapped UV flags, color layers, custom shader graphs, drawing, tracking, compositing and editing timelines. |
 | Characters | Armatures, skins, poses, shape keys, constraints and their actions. See [characters and constraints](#characters-and-constraints). |
-| Animation | The active clip as editable actions for objects, perspective focal lengths, rigs and shape weights. Other clips become unassigned actions. See the [motion profile](#object-action-round-trips). |
+| Animation | The active clip as editable actions for objects, perspective focal lengths, lamp power, rigs and shape weights. Other clips become unassigned actions. See the [motion profile](#object-action-round-trips). |
 | Blockers | Evaluation errors, zero or negative animated scale, procedural sources, grooms, live sculpts, linked data, scene layouts, geometry graphs and unsupported modifier stacks. Apply or convert explicitly in a separate document first. There is no implicit evaluated-mesh fallback. |
 
 New files state Blender 5.3's factory values for render, color, bake, EEVEE and tool settings. Files saved by earlier versions left these at zero: opening them worked, but rendering crashed Cycles (missing motion blur shutter curve) and EEVEE (empty light probe pool), and saving them again in Blender did not help. Save such a scene from MacPoly again. Run `python3 Scripts/Parity/blend_render.py --output .build/parity/render.json` after building the tests. It renders the starter scene and a textured scene in Cycles, EEVEE and Workbench with motion blur, bakes, saves from Blender and repeats every step on the saved copy. A factory Blender scene is the control. Each step is its own process and any nonzero exit fails.
@@ -105,7 +105,7 @@ MacPoly's skeletons, bindings, shape keys and constraints stay the source of tru
 
 MacPoly and Blender solve IK chains differently, so the bones carry MacPoly's solution at every frame. Blender's solver moves the tail of the parent bone to the goal. When the parent points at the end joint, the constraint also works live after its sampled keys are deleted. The report says for each constraint whether that holds. The studio robot's arm bones do not point along its arms, so leave IK off there.
 
-These parts do not transfer and the report names them: pose libraries, lamp and material animation, bone scale or non-uniform object scale under dual quaternion skinning (the deformation differs), and constraints without a target. A mesh shared by objects with different weights or shape keys is split into one mesh per object.
+These parts do not transfer and the report names them: pose libraries and material animation, bone scale or non-uniform object scale under dual quaternion skinning (the deformation differs), and constraints without a target. A mesh shared by objects with different weights or shape keys is split into one mesh per object.
 
 Before publishing, MacPoly reopens the new bytes and compares placements, skin matrices, shape weights, vertex weights and constraints with the source. A difference stops the save.
 
@@ -158,6 +158,14 @@ The Q32 probe gives the native CLI no executable search path. A separate Blender
 
 The 109-object Pendulum scene retained the 144-frame sequence, 12 hinge actions, 48 curves and 10,592 scalar keys. In the smaller scene Blender shifted the parent curve by 0.125 m, saved and reopened the file, and MacPoly recovered the shifted motion. Two native writes of the same package were byte-identical. Missing approval and an unsupported Cycles F-curve modifier each left no destination file.
 
+## Animated light power
+
+Animate **Power** on a Blender lamp, convert to MacPoly and edit the light intensity curve. Saving a scene copy writes the power action separately from object motion. Point, sun, spot and rectangular area lights accept step, linear and weighted Bézier keys. Fixed exposure scales both values and tangents. A shared light becomes independent curves.
+
+Use one active unblended lamp action. Bake animated exposure into power and bake light data drivers and NLA strips before converting. Keep power keys and active Bézier handles nonnegative. Color animation, shader nodes and physical falloff differences are outside this comparison.
+
+Run `bash Scripts/Parity/light_power.sh <fresh-directory> <built-products-directory>` on Apple silicon to compare five animated lights through native conversion, Blender export and reimport.
+
 ## Animated zoom
 
 Key **Focal Length** on a Blender perspective camera and convert the project. Edit the resulting scalar curve in MacPoly, then save a Blender scene copy. Object transforms and lens keys have separate actions. Key values and Bézier slopes account for sensor fit and aspect ratio, so the numbers can change to retain the same framing. Shared camera data becomes independent curves.
@@ -178,7 +186,7 @@ Blender's own scene-only control, written by `bpy.data.libraries.write`, emitted
 
 * MacPoly preserves the local −Z viewing axis and +Y up. Perspective lenses use an equivalent 36 mm horizontal sensor. The 42 mm vertical-fit lens on a 24 mm tall sensor becomes 112 mm in the portrait scene. A 42 mm horizontal-fit lens on a 32 mm wide sensor becomes 47.25 mm. Automatic orthographic scale 7.5 becomes width 4.21875. Output uses explicit horizontal fit. Resolution percentage and pixel aspect convert to square pixels within 16–4096 per dimension. Rounding or clamping can change framing.
 * Native intensity folds exposure into energy with `energy × 2^exposure`. Blender spot size maps to twice the outer half-angle and blend to the fractional difference between outer and inner angles. These are parameter comparisons. Rendered illumination, falloff and shadows can differ.
-* Lens shift, depth of field, animated data parameters other than perspective focal length, lamp nodes and shared optical data relationships remain outside the profile. Linked optical data can import as placeholders. Use the source file to preserve those details.
+* Lens shift, depth of field, animated data parameters other than perspective focal length and light power, lamp nodes and shared optical data relationships remain outside the profile. Linked optical data can import as placeholders. Use the source file to preserve those details.
 
 ## Inspect, convert or edit an existing file
 

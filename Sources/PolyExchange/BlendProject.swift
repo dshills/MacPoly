@@ -101,7 +101,7 @@ public struct BlendProject {
                 case "Camera":
                     losses.insert("Perspective lens keys and static cameras use the active scene's framing. Shared lenses become separate curves. Shift, depth of field and other camera data animation stay in Blender. Linked cameras stay empty.")
                 case "Light","Lamp":
-                    losses.insert("Sun, point, spot and rectangular lamp energy maps numerically after exposure. Shader nodes, physical falloff and light animation remain in Blender. Linked lamps stay empty.")
+                    losses.insert("Lamp power and its keys transfer numerically with fixed exposure. Shared lights become independent. Shader nodes, falloff and other light animation stay in Blender. Linked lamps stay empty.")
                 case "Collection": losses.insert("Collection membership is flattened.")
                 default: break
                 }

@@ -171,6 +171,29 @@ final class BlendMotionTests: XCTestCase {
         XCTAssertTrue(BlendSave.preflight(snapshot:mirrored).isBlocked)
     }
 
+    func testLightEnergyIncludesFixedExposureAndOffKeys() throws {
+        var (doc,clip) = source()
+        var light = LightData(kind:.point,intensity:0)
+        light.shaping.exposureStops = 2
+        let obj = SceneObject(name:"Glow",collectionID:doc.rootCollectionID,kind:.light(light))
+        doc.objects[obj.id] = obj
+        doc.objectOrder.append(obj.id)
+        doc.collections[doc.rootCollectionID]?.objectIDs.append(obj.id)
+        clip.tracks.append(.init(target:.lightIntensity(obj.id), keyframes:[
+            .init(tick:0,value:.scalar(0)), .init(tick:clip.endTick,value:.scalar(48))
+        ]))
+        doc.clips[clip.id] = clip
+        let first = try convert(BlendWriter(plan:.init(doc)).encode())
+        let second = try convert(BlendWriter(plan:.init(first)).encode())
+        for scene in [first,second] {
+            let id = try XCTUnwrap(scene.objects.values.first { $0.name == "Glow" }?.id)
+            for frame in [0,15,30] {
+                let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:scene,clipID:scene.renderSettings.activeClipID,frame:frame)
+                XCTAssertEqual(try XCTUnwrap(result.pose.lightIntensities[id]),Double(frame)*6.4,accuracy:1e-5)
+            }
+        }
+    }
+
     func testAnimatedLensAndObjectHaveSeparateActionsAndEquivalentFraming() throws {
         var (doc, clip) = source()
         let id = try XCTUnwrap(doc.objects.values.first { $0.name == "Lens" }?.id)
