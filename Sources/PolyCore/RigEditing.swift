@@ -181,6 +181,9 @@ public extension SkeletonResource {
         for (id, pose) in poseOverrides where !ids.contains(id) || !pose.isValid {
             throw PolyCoreError.invalidOperation("A pose refers to a missing joint or invalid transform.")
         }
+        if let animal, let problem = animal.body.problem ?? (animal.paces.values.allSatisfy { (0.25...3).contains($0) } ? nil : "The pace goes from 0.25 to 3.") {
+            throw PolyCoreError.invalidOperation("The settings of “\(name)” do not fit an animal. \(problem)")
+        }
         guard let rig = rigAuthoring else { return }
         func validIDs(_ values: [JointID]) -> Bool {
             Set(values).count == values.count && values.allSatisfy(ids.contains)

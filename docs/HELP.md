@@ -155,13 +155,15 @@ Add the **Curve** modifier to bend a mesh along a curve. To repeat it, add **Arr
 
 ### Make it realistic
 
-Try **Materials → Make the Scene Realistic** with nothing selected. The preview starts with small textures and refines them as you look around. Use **Keep** to save the whole treatment as one undo step or **Cancel** to discard it. Select individual objects first to leave scene lighting and render settings alone.
+Ask your agent to **make it look realistic**, or choose **Materials → Make the Scene Realistic**. The canvas switches to Scene Lit from a simpler view. A sketch appears first. Surface detail and edge wear follow as you look around. Use **Keep** for one undoable change, **Cancel** to discard it or **Stop** to keep working with the finished surfaces. **Make the Selection Realistic** leaves the rest of the scene and its lighting alone.
 
-A whole-scene preview keeps the camera, existing lamps and custom render settings. A bare studio gets a broad key light sized for the subject. Contact shading affects the surroundings and the first Realistic render starts at 64 samples with eight bounces and noise reduction. Polished surfaces catch sharper reflections. Already textured or glowing materials keep their appearance.
+MacPoly uses names such as Oak Door, Honey and Copper Pot to choose procedural grain, bump detail, roughness maps and light scattering. A question mark identifies a guess you can correct. **What It Added** lets you leave out individual surface effects. Existing pictures, shader nodes and glowing materials keep their finishes.
 
-Use **Weather** to try rain or snow. Wind, intensity and wetness are editable. Shelter keeps covered ground dry. Stop the weather to return to clear skies.
+The scene treatment adds corner shading, softens unshaped shadow lights and gives a bare studio a broad key light. It uses physical reflections that strengthen at grazing angles, gentle haze in sunlight, bloom around glowing objects and ACES highlights. Cameras, lamp placement and custom render settings stay in place. The first Realistic render defaults to 64 samples, eight bounces and noise reduction.
 
-Choose **Make the Scene Realistic** at the top of **Materials**, or select shapes first and improve only those. Plain materials get grain, relief and uneven shine, skin and leaves let light in, and wood, metal and stone get worn edges. Your shapes and colors stay. MacPoly reads the names, so call things what they are, such as Oak Door or Copper Pot. Where a name says nothing, color, shine and shape make the guess. A question mark shows it, and you can pick something else right there. The canvas shows a first sketch at once. Fine detail follows, then worn edges, starting with what is largest in view. You can look around meanwhile. **Stop** leaves out the edges that are not done yet. Then choose **Keep** or **Cancel**. Under **What It Added**, switch off any part you don't want, such as the worn edges. One undo takes everything back.
+Name a plain material **Water** or an unpainted mesh **Water** to give it transmission and moving underwater light patterns. Try **Polished Floor** for a sharper reflection. In **Scene Lit** and **Material Preview** the largest suitable flat surface can mirror objects outside the frame. Other shiny surfaces use what the camera sees. Smoke volumes, X-ray and painting can disable these live reflections. Use a Realistic render for full ray-traced reflections.
+
+Ask for rain or snow separately or use **Weather**. You can change wind, intensity and wetness. Shelter keeps covered ground dry.
 
 ### Add wear and dirt
 

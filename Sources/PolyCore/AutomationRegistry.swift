@@ -110,6 +110,11 @@ public enum AutomationRegistry {
         let height, head, legs, width, turnDegrees, speed: Double?
         let skin, hair, top, bottom, shoes, eyes, lips, belt, eyeWhites, pupils, brows, mouth: [Double]?
         let expressions: Bool?
+        // Animals
+        let animal: String?
+        let neck, neckAngle, headAngle, snout, ears, tail, tailWidth, tailAngle, cannon: Double?
+        let hooves, mane, antlers: Bool?
+        let coat, belly, feet, nose, earFur, horn: [Double]?
         let blinks: Bool?
         let detail: String?
         let faceStyle, preset: String?

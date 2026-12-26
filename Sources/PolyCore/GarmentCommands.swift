@@ -56,7 +56,7 @@ public extension DocumentSnapshot {
             }
             return (objects[id]?.kind.meshData).flatMap { meshes[$0.meshID] }?.vertices.map { ($0.id, into.transformPoint(SIMD3(pgVec3d: $0.position))) } ?? []
         }
-        let form = try FittingBody(body, binding: binding, rig: rig, world: world, skull: hasHat ? hairHead(of: wearer) : nil, hair: strands.flatMap { $0.map(\.place) })
+        let form = try FittingBody(body, binding: binding, rig: rig, world: world, skull: hasHat ? hairHead(of: wearer) : nil, hair: strands.flatMap { $0.map(\.place) }, slots: body.faces.map(\.materialSlot))
         let old = Dictionary(garments(on: wearer).map { (objects[$0]!.garment!.kind, $0) }) { a, _ in a }
         var commands = [DocumentCommand](), result = [(kind: Garment.Kind, id: ObjectID, triangles: Int)](), worn = [FittedGarment](), created = [(MaterialID, Bool)]()
         let gone = garments(on: wearer).filter { id in !pieces.contains { old[$0.kind] == id } }
@@ -78,6 +78,7 @@ public extension DocumentSnapshot {
                 fit.faces += skin.faces.map { $0.map { $0 + base } }
                 fit.slots += skin.slots.map { UInt32(piece.tints.count + colors.firstIndex(of: $0)!) }
             }
+            fit.tidy(form.height)
             fit.splitBentFaces()
             fits.append(fit)
             colorSlots.append(colors)
@@ -132,7 +133,7 @@ public extension DocumentSnapshot {
         if locks.contains(where: { !drawn.contains($0) && objects[$0]?.hair?.reachesShoulders == true }) {
             let before = try dressedHead(of: wearer)
             var after = before
-            after.clothes = try zip(pieces, fits).filter { $0.0.kind != .hat }.map { try $0.1.mesh(id: MeshID(), smooth: false).makeSurfaceIndex().get() }
+            after.clothes = try zip(pieces, fits).filter { $0.0.kind != .hat }.map { try $0.1.mesh(id: MeshID(), smooth: false).closedForHair(at: after.place.transformPoint(.zero)).makeSurfaceIndex().get() }
             heads = (before, after)
         }
         for (i, id) in locks.enumerated() {

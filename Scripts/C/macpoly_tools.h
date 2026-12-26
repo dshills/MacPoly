@@ -712,7 +712,7 @@ typedef struct {
     const char *surface; /* One surface for everything, instead of what the names say. One of: oak-natural, oak-planks-worn, walnut, pine-knotty, cherry, maple, mahogany, ebony, teak-deck, barn-wood, bark-oak, bark-pine, bark-birch, leaf-green, leaf-autumn, fallen-leaves, moss, grass-short, soil, mud-cracked, sand-beach, sand-rippled, snow, marble-white, marble-black, marble-green, granite-gray, terrazzo, travertine, limestone, sandstone, slate, granite-rough, cobblestone, pebbles, gravel, brick-red, brick-old, brick-whitewashed, tile-subway, tile-zellige, tile-terracotta, plaster-smooth, plaster-venetian, plaster-old, stucco, concrete-smooth, concrete-rough, asphalt, paint-wall, paint-peeling, paint-rusted, car-paint-red, car-paint-blue, lacquer-black, steel-brushed, steel-galvanized, chrome, iron-cast, iron-rusty, aluminum-blasted, titanium, gold-polished, silver-worn, brass-satin, copper-hammered, copper-verdigris, linen, denim, tweed, burlap, silk, wool-knit, velvet, suede, leather-brown, leather-black, leather-old, porcelain, celadon, stoneware, plastic-gloss, plastic-textured, rubber, carbon-fiber, glass-clear, glass-frosted, glass-reeded, glass-bottle, water-calm, water-sea, ice, honey, honey-creamy, syrup, caramel, wax, skin-light, skin-tan, skin-dark, paper, cardboard, cork. */
     const char *weather; /* Optional weather for the whole scene. Leave out to keep the existing weather. One of: rain, snow. */
 } mp_tool_make_realistic_settings;
-/* Make it look realistic. For the whole scene, preserve existing lighting, add soft light when needed, shade corners and prepare a denoised render. Give plain materials the surface of what they are made of, in one undo step: grain, relief, uneven shine, light inside skin and leaves, and worn edges on wood, metal and stone. Shapes and colors stay recognizable. Names of materials and objects decide the surface, so name things for what they are, such as Oak Door or Copper Pot. Materials that already have pictures, nodes, a pattern or glow are left alone. preview changes nothing and reports what would happen. */
+/* Make it look realistic. For the whole scene, keep the lighting layout, soften shadows, shade corners and use ACES. Add sunlit haze, glow, Fresnel reflections, water caustics and a denoised render where applicable. Name plain water Water and shiny floors Polished Floor. Give plain materials the surface of what they are made of, in one undo step: grain, relief, uneven shine, light inside skin and leaves, and worn edges on wood, metal and stone. Shapes and colors stay recognizable. Names of materials and objects decide the surface, so name things for what they are, such as Oak Door or Copper Pot. Materials that already have pictures, nodes, a pattern or glow are left alone. preview changes nothing and reports what would happen. */
 static inline mp_tool_reply mp_tool_make_realistic(mp_scene *scene, mp_tool_make_realistic_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_texts(&w, "leaveOut", settings.leave_out);
@@ -1728,6 +1728,7 @@ typedef struct {
     mp_flag expressions; /* Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
     const char *face_style; /* natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. One of: natural, anime. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
+    const char *hair; /* Hair that an anime figure starts with. Change it later with character_hair. Default layered; none leaves it out. One of: twinBraids, flowing, layered, highPonytail, none. */
     const char *hands; /* JSON. */
     mp_number head; /* Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
     mp_number height; /* Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
@@ -1750,6 +1751,7 @@ static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_chara
     mp_set_flag(&w, "expressions", settings.expressions);
     mp_set_text(&w, "faceStyle", settings.face_style);
     mp_set_integer(&w, "fps", settings.fps);
+    mp_set_text(&w, "hair", settings.hair);
     mp_set_json(&w, "hands", settings.hands);
     mp_set_number(&w, "head", settings.head);
     mp_set_number(&w, "height", settings.height);
@@ -1819,6 +1821,132 @@ static inline mp_tool_reply mp_tool_motion_check(mp_scene *scene, mp_tool_motion
     mp_set_text(&w, "skeleton", settings.skeleton);
     mp_set_number(&w, "speed", settings.speed);
     return mp_tool(scene, "motion_check", mp_end(&w));
+}
+
+typedef struct {
+    const char *name; /* Required. Name of the animal. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
+    const char *animal; /* The animal to begin with. Default dog. One of: dog, horse, deer. */
+    mp_flag antlers; /* Antlers on the head. */
+    mp_number cannon; /* How high the wrists and heels are, as a share of the leg, 0.3 to 0.65. Higher looks more like a runner. Default from the animal. */
+    const char *colors; /* JSON. */
+    mp_number ears; /* Length of the ears, 0.03 to 0.45. As a share of the shoulder height. Default from the animal. */
+    mp_integer fps; /* Frames per second of the clips. Default 30. */
+    mp_number head; /* Length of the head, 0.18 to 0.6. As a share of the shoulder height. Default from the animal. */
+    mp_number head_angle; /* How far the nose points down, -20 to 75. In degrees. Default from the animal. */
+    mp_number height; /* Meters from the floor to the top of the shoulders, 0.12 to 20. Default 0.6 for a dog, 1.6 for a horse and 1.05 for a deer. */
+    mp_flag hooves; /* Hooves in place of paws. It also changes how the animal walks and gallops. */
+    mp_number legs; /* Floor to elbow, 0.32 to 0.68. As a share of the shoulder height. Default from the animal. */
+    mp_number length; /* Hip joint to shoulder joint, 0.5 to 1.4. As a share of the shoulder height. Default from the animal. */
+    mp_flag mane; /* A mane and a long tail of hair. */
+    mp_texts moves; /* One clip for each. Default all of them. idle, walk, trot and run loop. run is a gallop. turnLeft and turnRight are a quarter turn on the spot. */
+    mp_number neck; /* Length of the neck, 0.12 to 0.9. As a share of the shoulder height. Default from the animal. */
+    mp_number neck_angle; /* How steeply the neck stands, 0 to 80. In degrees. Default from the animal. */
+    mp_number snout; /* The part of the head in front of the eyes, 0.25 to 0.7. Default from the animal. */
+    mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
+    mp_number tail; /* Length of the tail, 0.05 to 1. As a share of the shoulder height. Default from the animal. */
+    mp_number tail_angle; /* How far the tail points down, -80 to 85. In degrees. Default from the animal. */
+    mp_number tail_width; /* 0.3 is thin, 1 ordinary, 3 very bushy. Default from the animal. */
+    mp_vector translation; /* Where it stands, in meters. Default [0, 0, 0]. */
+    mp_number turn_degrees; /* Turn to the left, seen from above. Default 0, facing +Z. */
+    mp_number width; /* 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the animal. */
+} mp_tool_animal_add_settings;
+/* Add a four-legged game animal that is ready to move: a low-poly body of about 860 triangles with bones, weights, colors and clips for standing, walking, trotting, galloping and turning, in one undo step. Dog, horse and deer are the same body with other numbers. Start from the closest one and set a few more to get a fox, a wolf, a cow, a donkey or a pig. Feet stay where they step. The reply gives the speed in meters per second at which the game has to move the animal in each clip. It faces +Z and stands on the floor. */
+static inline mp_tool_reply mp_tool_animal_add(mp_scene *scene, mp_tool_animal_add_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_text(&w, "animal", settings.animal);
+    mp_set_flag(&w, "antlers", settings.antlers);
+    mp_set_number(&w, "cannon", settings.cannon);
+    mp_set_json(&w, "colors", settings.colors);
+    mp_set_number(&w, "ears", settings.ears);
+    mp_set_integer(&w, "fps", settings.fps);
+    mp_set_number(&w, "head", settings.head);
+    mp_set_number(&w, "headAngle", settings.head_angle);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_flag(&w, "hooves", settings.hooves);
+    mp_set_number(&w, "legs", settings.legs);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_flag(&w, "mane", settings.mane);
+    mp_set_texts(&w, "moves", settings.moves);
+    mp_set_number(&w, "neck", settings.neck);
+    mp_set_number(&w, "neckAngle", settings.neck_angle);
+    mp_set_number(&w, "snout", settings.snout);
+    mp_set_number(&w, "speed", settings.speed);
+    mp_set_number(&w, "tail", settings.tail);
+    mp_set_number(&w, "tailAngle", settings.tail_angle);
+    mp_set_number(&w, "tailWidth", settings.tail_width);
+    mp_set_vector(&w, "translation", settings.translation);
+    mp_set_number(&w, "turnDegrees", settings.turn_degrees);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "animal_add", mp_end(&w));
+}
+
+typedef struct {
+    const char *skeleton; /* Required. Name or UUID of the animal or its armature. */
+    const char *animal; /* Start again from the usual shape, size and colors of this animal. One of: dog, horse, deer. */
+    mp_flag antlers; /* Antlers on the head. */
+    mp_number cannon; /* How high the wrists and heels are, as a share of the leg, 0.3 to 0.65. Higher looks more like a runner. Default from the animal. */
+    const char *colors; /* JSON. */
+    mp_number ears; /* Length of the ears, 0.03 to 0.45. As a share of the shoulder height. Default from the animal. */
+    mp_number head; /* Length of the head, 0.18 to 0.6. As a share of the shoulder height. Default from the animal. */
+    mp_number head_angle; /* How far the nose points down, -20 to 75. In degrees. Default from the animal. */
+    mp_number height; /* Meters from the floor to the top of the shoulders, 0.12 to 20. Default 0.6 for a dog, 1.6 for a horse and 1.05 for a deer. */
+    mp_flag hooves; /* Hooves in place of paws. It also changes how the animal walks and gallops. */
+    mp_number legs; /* Floor to elbow, 0.32 to 0.68. As a share of the shoulder height. Default from the animal. */
+    mp_number length; /* Hip joint to shoulder joint, 0.5 to 1.4. As a share of the shoulder height. Default from the animal. */
+    mp_flag mane; /* A mane and a long tail of hair. */
+    mp_number neck; /* Length of the neck, 0.12 to 0.9. As a share of the shoulder height. Default from the animal. */
+    mp_number neck_angle; /* How steeply the neck stands, 0 to 80. In degrees. Default from the animal. */
+    mp_number snout; /* The part of the head in front of the eyes, 0.25 to 0.7. Default from the animal. */
+    mp_number tail; /* Length of the tail, 0.05 to 1. As a share of the shoulder height. Default from the animal. */
+    mp_number tail_angle; /* How far the tail points down, -80 to 85. In degrees. Default from the animal. */
+    mp_number tail_width; /* 0.3 is thin, 1 ordinary, 3 very bushy. Default from the animal. */
+    mp_number width; /* 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the animal. */
+} mp_tool_animal_shape_settings;
+/* Change the shape, size or colors of an animal from animal_add in one undo step. What you leave out stays as it is. Naming an animal starts again from its usual numbers. The animal keeps its place, bones, materials and clips, and its moves are made again for the new legs, so read the new speeds in the reply. Edits by hand on its mesh are lost. */
+static inline mp_tool_reply mp_tool_animal_shape(mp_scene *scene, mp_tool_animal_shape_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_text(&w, "animal", settings.animal);
+    mp_set_flag(&w, "antlers", settings.antlers);
+    mp_set_number(&w, "cannon", settings.cannon);
+    mp_set_json(&w, "colors", settings.colors);
+    mp_set_number(&w, "ears", settings.ears);
+    mp_set_number(&w, "head", settings.head);
+    mp_set_number(&w, "headAngle", settings.head_angle);
+    mp_set_number(&w, "height", settings.height);
+    mp_set_flag(&w, "hooves", settings.hooves);
+    mp_set_number(&w, "legs", settings.legs);
+    mp_set_number(&w, "length", settings.length);
+    mp_set_flag(&w, "mane", settings.mane);
+    mp_set_number(&w, "neck", settings.neck);
+    mp_set_number(&w, "neckAngle", settings.neck_angle);
+    mp_set_number(&w, "snout", settings.snout);
+    mp_set_number(&w, "tail", settings.tail);
+    mp_set_number(&w, "tailAngle", settings.tail_angle);
+    mp_set_number(&w, "tailWidth", settings.tail_width);
+    mp_set_number(&w, "width", settings.width);
+    return mp_tool(scene, "animal_shape", mp_end(&w));
+}
+
+typedef struct {
+    const char *skeleton; /* Required. Name or UUID of the animal or its armature. */
+    mp_integer fps; /* Frames per second of the clips. Default 30. */
+    mp_texts moves; /* One clip for each. Default all of them. idle, walk, trot and run loop. run is a gallop. turnLeft and turnRight are a quarter turn on the spot. */
+    const char *name; /* First word of the clip names. Default the name of the animal. */
+    mp_flag replace; /* Make clips anew that already have these names. Default false. */
+    mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
+} mp_tool_animal_moves_settings;
+/* Make the moves of an animal from animal_add again, at another pace or frame rate, or add ones it does not have yet, in one undo step. Check any clip with motion_check. For people, use character_moves. */
+static inline mp_tool_reply mp_tool_animal_moves(mp_scene *scene, mp_tool_animal_moves_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_integer(&w, "fps", settings.fps);
+    mp_set_texts(&w, "moves", settings.moves);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_flag(&w, "replace", settings.replace);
+    mp_set_number(&w, "speed", settings.speed);
+    return mp_tool(scene, "animal_moves", mp_end(&w));
 }
 
 typedef struct {

@@ -136,8 +136,8 @@ final class RealisticSession {
         self.token = editor.history.request
         let isFirst = shown == nil
         shown = made
-        if isFirst, editor.shadingMode == .solid || editor.shadingMode == .wireframe {
-            editor.shadingMode = .materialPreview
+        if isFirst, editor.shadingMode == .solid || editor.shadingMode == .wireframe || (wholeScene && editor.shadingMode == .materialPreview) {
+            editor.shadingMode = wholeScene ? .sceneLit : .materialPreview
             editor.reevaluateScene()
         }
     }
@@ -153,7 +153,7 @@ final class RealisticSession {
         guard editor.history.hasActivePreview else { return }
         guard keeping else { return editor.cancelVolumePreview() }
         if editor.commitVolumePreview() {
-            editor.statusBannerMessage = made.changes.count == 1 ? "One material is more realistic." : "\(made.changes.count) materials are more realistic."
+            editor.statusBannerMessage = wholeScene ? "Applied the realistic scene look." : made.changes.count == 1 ? "One material is more realistic." : "\(made.changes.count) materials are more realistic."
         }
     }
 
@@ -216,8 +216,13 @@ struct RealisticSection: View {
                 }
                 .controlSize(.large)
                 .disabled(everything.isEmpty)
-                .help("Preview surface detail and soft edges. With nothing selected, also set up contact shadows, lighting and a realistic render.")
+                .help("Preview surface detail and soft edges. With nothing selected, also preview soft shadows, reflections, sunlit haze, glow and cinematic highlights.")
                 .accessibilityIdentifier("macpoly.materials.realistic.button")
+                if !selected.isEmpty {
+                    Button("Make the Scene Realistic") { session.start(everything, wholeScene: true, in: editor) }
+                        .help("Include the entire scene, lighting, reflections and render settings.")
+                        .accessibilityIdentifier("macpoly.materials.realistic.scene")
+                }
             }
         }
         .onChange(of: editor.history.hasActivePreview) { _, active in if !active { session.previewEnded() } }

@@ -22,6 +22,7 @@ extension MCPToolRegistry {
                     "build": S.string("Proportions to begin with. Default hero.", enumValues: CharacterBody.Build.allCases.map(\.rawValue)),
                     "detail": S.string("lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.", enumValues: CharacterBody.Detail.allCases.map(\.rawValue)),
                     "faceStyle": S.string("natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural.", enumValues: FaceShape.Style.allCases.map(\.rawValue)),
+                    "hair": S.string("Hair that an anime figure starts with. Change it later with character_hair. Default \(NewFigure.usualHair.rawValue); none leaves it out.", enumValues: LayeredCut.allCases.map(\.rawValue) + ["none"]),
                     "hands": S.object(properties: [
                         "kind": S.string("full gives every finger joint a bone, with knuckles and nails, for poses and grips with character_hands. simple moves all fingers together and has fewer bones, for games that count them. lowPoly is always simple. Default full.", enumValues: ["full", "simple"]),
                         "size": S.number("The whole hand, 0.6 to 1.6. Default 1."), "fingerLength": S.number("0.7 to 1.4. Default 1."), "fingerThickness": S.number("0.7 to 1.4. Lower is more slender. Default 1."),
@@ -174,14 +175,17 @@ extension MCPToolRegistry {
         let body = CharacterBody(build, height: args["height"]?.doubleValue, head: args["head"]?.doubleValue, legs: args["legs"]?.doubleValue, width: args["width"]?.doubleValue,
                                  detail: try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? (face.style == .anime ? .high : .lowPoly), face: face, hand: try Self.hands(args), colors: colors)
         let objectID = ObjectID()
-        let made = try snapshot.characterCommand(body, name: name, objectID: objectID, at: args["translation"]?.vec3Value ?? .zero, turn: args["turnDegrees"]?.doubleValue ?? 0,
-                                                 expressions: args["expressions"]?.boolValue ?? true, blinks: args["blinks"]?.boolValue ?? true,
-                                                 moves: try Self.moveSettings(args))
+        let hair = args["hair"]?.stringValue == "none" ? nil : try Self.choice(LayeredCut.self, args["hair"], "hair") ?? NewFigure.usualHair
+        if args["hair"]?.stringValue.map({ $0 != "none" }) ?? false, face.style != .anime { throw Self.refused("Drawn hair goes with faceStyle anime. Give this figure hair with character_hair.") }
+        let made = try NewFigure.add(body, name: name, objectID: objectID, at: args["translation"]?.vec3Value ?? .zero, turn: args["turnDegrees"]?.doubleValue ?? 0,
+                                     expressions: args["expressions"]?.boolValue ?? true, blinks: args["blinks"]?.boolValue ?? true,
+                                     moves: try Self.moveSettings(args), hair: hair, to: snapshot)
         let done = try await applyRigging(made.command, from: snapshot, label: "Add \(name)")
         let mesh = done.objects[objectID]?.kind.meshData.flatMap { done.meshes[$0.meshID] }
         return .json(.object([
             "object": .string(done.objects[objectID]?.name ?? name), "objectID": .string(objectID.uuidString),
             "skeleton": .string(done.skeletons[made.skeletonID]?.name ?? ""), "skeletonID": .string(made.skeletonID.uuidString),
+            "hair": made.hairID.flatMap { done.objects[$0]?.name }.map { .string($0) } ?? .null,
             "height": .double(body.height), "triangles": .int(Int64(mesh.map { $0.cornerCount - 2 * $0.faceCount } ?? 0)),
             "expressions": .array((done.objects[objectID]?.kind.meshData?.shapeKeys ?? []).map { .string($0.name) }),
             "bones": .array((done.skeletons[made.skeletonID]?.joints ?? []).map { .string($0.name) }), "clips": .array(made.moves.map(Self.describe)),
@@ -192,7 +196,7 @@ extension MCPToolRegistry {
     }
 
     /// An armature by its own name, or by the name of a mesh that follows it.
-    private func armature(_ name: String, in snapshot: DocumentSnapshot) throws -> SkeletonResource {
+    func armature(_ name: String, in snapshot: DocumentSnapshot) throws -> SkeletonResource {
         let named = snapshot.objects.values.filter { $0.id.uuidString.lowercased() == name.lowercased() || $0.name.lowercased() == name.lowercased() }
         let rigs = Set(named.compactMap { $0.kind.meshData?.skinBinding?.skeletonID })
         if rigs.count == 1, let rig = snapshot.skeletons[rigs.first!], !snapshot.skeletons.values.contains(where: { $0.name.lowercased() == name.lowercased() }) { return rig }

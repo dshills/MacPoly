@@ -288,6 +288,15 @@ public enum ScriptingAPI {
                   + "Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden.",
               "skeletonID:id! ids:ids! gun:" + choice(HumanGun.self) + "! moves:texts style:" + choice(HumanMove.Style.self) + " speed:number fps:integer replace:flag",
               returns: "gunID:id! boltID:id! magazineID:id! isNew:flag! hidden:ids! clips:records!"),
+        .init("animal.add", .edit, "Adds a four-legged animal with bones, weights, colors and moves. The dog, the horse and the deer are one body with other numbers, so set some to get another animal. Lengths are shares of the shoulder height, and angles are in degrees. Colors are linear.",
+              "id:id! skeletonID:id! name:text! animal:" + choice(AnimalBody.Kind.self) + " height:number length:number legs:number neck:number neckAngle:number head:number headAngle:number snout:number ears:number tail:number tailWidth:number tailAngle:number width:number cannon:number "
+                  + "hooves:flag mane:flag antlers:flag coat:color belly:color hair:color feet:color nose:color eyes:color earFur:color horn:color translation:vector3 turnDegrees:number moves:texts speed:number fps:integer",
+              returns: "id:id! name:text! skeletonID:id! clips:records!"),
+        .init("animal.shape", .edit, "Changes the shape, size or colors of an animal from animal.add. What you leave out stays. Naming an animal starts from its usual numbers. The place, the bones, the materials and the clips stay, and its moves are made again for the new legs.",
+              "id:id! animal:" + choice(AnimalBody.Kind.self) + " height:number length:number legs:number neck:number neckAngle:number head:number headAngle:number snout:number ears:number tail:number tailWidth:number tailAngle:number width:number cannon:number "
+                  + "hooves:flag mane:flag antlers:flag coat:color belly:color hair:color feet:color nose:color eyes:color earFur:color horn:color", returns: "id:id!"),
+        .init("animal.moves", .edit, "Gives an animal from animal.add its moves, worked out for its own legs: \(AnimalMove.allCases.map(\.rawValue).joined(separator: ", ")). Leave moves out for all of them.",
+              "skeletonID:id! name:text moves:texts speed:number fps:integer replace:flag", returns: "clips:records!"),
         .init("motion.check", .read, "Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.",
               "skeletonID:id! clipID:id speed:number", returns: "clips:records!"),
         .init("motion.transfer", .edit, "Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.",

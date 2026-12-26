@@ -154,3 +154,44 @@ extension DocumentSnapshot {
         return try [head, bald, bare].contains { try style.make(on: $0, meshID: data.meshID).mesh.contentHashHex == mesh.contentHashHex }
     }
 }
+
+extension MeshHandle {
+    /// A piece of clothing as hair meets it. Between the neck and a collar is a gap where locks would catch and kink, so a cone from the rim to the neck closes it, and they slide over the collar.
+    func closedForHair(at head: SIMD3<Double>) throws -> MeshHandle {
+        typealias V = SIMD3<Double>
+        let points = vertices.map { V(pgVec3d: $0.position) }, corners = corners, place = Dictionary(uniqueKeysWithValues: vertices.enumerated().map { ($1.id, $0) })
+        var rings = faces.map { face in (0..<Int(face.cornerCount)).compactMap { place[corners[Int(face.cornerStart) + $0].vertexID] } }
+        /// The open edges, each in the order of its faces.
+        func openings() -> [[Int]] {
+            var edges = [SIMD2<Int>: Int](), after = [Int: Int](), loops = [[Int]]()
+            for ring in rings { for k in ring.indices { let a = ring[k], b = ring[(k + 1) % ring.count]; edges[SIMD2(min(a, b), max(a, b)), default: 0] += 1 } }
+            for ring in rings { for k in ring.indices { let a = ring[k], b = ring[(k + 1) % ring.count]; if edges[SIMD2(min(a, b), max(a, b))] == 1 { after[a] = b } } }
+            var left = Set(after.keys)
+            while let start = left.min() {
+                var loop = [Int](), at = start
+                while left.remove(at) != nil { loop.append(at); at = after[at] ?? at }
+                if loop.count > 4 { loops.append(loop) }
+            }
+            return loops
+        }
+        func middle(_ loop: [Int]) -> V { loop.reduce(V.zero) { $0 + points[$1] } / Double(loop.count) }
+        func nearest() -> [Int]? { openings().min { simd_distance(middle($0), head) < simd_distance(middle($1), head) } }
+        // The inside of the collar faces the neck and would push locks inwards. Without it, the opening is its upper edge.
+        guard let inner = nearest().map(Set.init) else { return self }
+        rings.removeAll { $0.contains(where: inner.contains) }
+        guard let neck = nearest() else { return self }
+        let center = middle(neck), size = neck.reduce(0) { $0 + simd_distance(points[$1], center) } / Double(neck.count)
+        guard let way = neck.indices.reduce(V.zero, { $0 + simd_cross(points[neck[$1]] - center, points[neck[($1 + 1) % neck.count]] - center) }).normalized().map({ simd_dot($0, head - center) < 0 ? -$0 : $0 }), size > 0, simd_dot(head - center, way) < size * 8 else { return self }
+        let rim = neck.map { points[$0] }
+        let top = rim.reduce(V.zero, +) / Double(rim.count) + way * size, base = points.count
+        let turns = rim.indices.reduce(V.zero) { $0 + simd_cross(rim[($1 + 1) % rim.count] - rim[$1], top - rim[$1]) }, isOut = simd_dot(turns, way) > 0
+        for k in rim.indices {
+            let a = base + k, b = base + (k + 1) % rim.count, normal = simd_cross(rim[(k + 1) % rim.count] - rim[k], top - rim[k])
+            guard simd_length(normal) > 1e-12 * size * size else { continue }
+            rings.append(isOut ? [a, b, base + rim.count] : [b, a, base + rim.count])
+        }
+        var closed = FittedGarment(points: points + rim + [top], pulls: [VertexSkinInfluence](repeating: VertexSkinInfluence(), count: base + rim.count + 1), faces: rings, slots: [UInt32](repeating: 0, count: rings.count))
+        closed.dropLoosePoints()
+        return try closed.mesh(id: MeshID(), smooth: false)
+    }
+}

@@ -43,7 +43,8 @@ public struct StandingBody: Sendable {
 
     /// The body of an armature, or nil when nothing here knows its bones.
     public init?(_ rig: SkeletonResource, in scene: DocumentSnapshot) {
-        guard let human = try? HumanBones(rig) else { return nil }
-        self.init(human, in: scene)
+        if let human = try? HumanBones(rig) { self.init(human, in: scene) }
+        else if let animal = try? AnimalBones(rig) { self.init(animal) }
+        else { return nil }
     }
 }

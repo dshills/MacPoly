@@ -1127,6 +1127,106 @@ mp_character_gun_result mp_cmd_character_gun(mp_scene *scene, mp_character_gun_f
     return result;
 }
 
+mp_animal_add_result mp_cmd_animal_add(mp_scene *scene, mp_animal_add_fields fields) {
+    mp_animal_add_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "name", fields.name, true);
+    mp_put_text(&w, "animal", fields.animal, false);
+    if (fields.height.set) mp_put_double(&w, "height", fields.height.value);
+    if (fields.length.set) mp_put_double(&w, "length", fields.length.value);
+    if (fields.legs.set) mp_put_double(&w, "legs", fields.legs.value);
+    if (fields.neck.set) mp_put_double(&w, "neck", fields.neck.value);
+    if (fields.neck_angle.set) mp_put_double(&w, "neckAngle", fields.neck_angle.value);
+    if (fields.head.set) mp_put_double(&w, "head", fields.head.value);
+    if (fields.head_angle.set) mp_put_double(&w, "headAngle", fields.head_angle.value);
+    if (fields.snout.set) mp_put_double(&w, "snout", fields.snout.value);
+    if (fields.ears.set) mp_put_double(&w, "ears", fields.ears.value);
+    if (fields.tail.set) mp_put_double(&w, "tail", fields.tail.value);
+    if (fields.tail_width.set) mp_put_double(&w, "tailWidth", fields.tail_width.value);
+    if (fields.tail_angle.set) mp_put_double(&w, "tailAngle", fields.tail_angle.value);
+    if (fields.width.set) mp_put_double(&w, "width", fields.width.value);
+    if (fields.cannon.set) mp_put_double(&w, "cannon", fields.cannon.value);
+    if (fields.hooves.set) mp_put_bool(&w, "hooves", fields.hooves.value);
+    if (fields.mane.set) mp_put_bool(&w, "mane", fields.mane.value);
+    if (fields.antlers.set) mp_put_bool(&w, "antlers", fields.antlers.value);
+    if (fields.coat.set) mp_put_numbers(&w, "coat", (double[]){fields.coat.red, fields.coat.green, fields.coat.blue, fields.coat.opacity}, 4);
+    if (fields.belly.set) mp_put_numbers(&w, "belly", (double[]){fields.belly.red, fields.belly.green, fields.belly.blue, fields.belly.opacity}, 4);
+    if (fields.hair.set) mp_put_numbers(&w, "hair", (double[]){fields.hair.red, fields.hair.green, fields.hair.blue, fields.hair.opacity}, 4);
+    if (fields.feet.set) mp_put_numbers(&w, "feet", (double[]){fields.feet.red, fields.feet.green, fields.feet.blue, fields.feet.opacity}, 4);
+    if (fields.nose.set) mp_put_numbers(&w, "nose", (double[]){fields.nose.red, fields.nose.green, fields.nose.blue, fields.nose.opacity}, 4);
+    if (fields.eyes.set) mp_put_numbers(&w, "eyes", (double[]){fields.eyes.red, fields.eyes.green, fields.eyes.blue, fields.eyes.opacity}, 4);
+    if (fields.ear_fur.set) mp_put_numbers(&w, "earFur", (double[]){fields.ear_fur.red, fields.ear_fur.green, fields.ear_fur.blue, fields.ear_fur.opacity}, 4);
+    if (fields.horn.set) mp_put_numbers(&w, "horn", (double[]){fields.horn.red, fields.horn.green, fields.horn.blue, fields.horn.opacity}, 4);
+    if (fields.translation.set) mp_put_numbers(&w, "translation", (double[]){fields.translation.x, fields.translation.y, fields.translation.z}, 3);
+    if (fields.turn_degrees.set) mp_put_double(&w, "turnDegrees", fields.turn_degrees.value);
+    mp_put_texts(&w, "moves", fields.moves, false);
+    if (fields.speed.set) mp_put_double(&w, "speed", fields.speed.value);
+    if (fields.fps.set) mp_put_long(&w, "fps", fields.fps.value);
+    const mp_json *reply = mp_command(scene, "animal.add", mp_end(&w));
+    if (!reply) return result;
+    result.id = mp_text(mp_get(reply, "id"));
+    result.name = mp_text(mp_get(reply, "name"));
+    result.skeleton_id = mp_text(mp_get(reply, "skeletonID"));
+    result.clips = mp_get(reply, "clips");
+    return result;
+}
+
+mp_animal_shape_result mp_cmd_animal_shape(mp_scene *scene, mp_animal_shape_fields fields) {
+    mp_animal_shape_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "id", fields.id, true);
+    mp_put_text(&w, "animal", fields.animal, false);
+    if (fields.height.set) mp_put_double(&w, "height", fields.height.value);
+    if (fields.length.set) mp_put_double(&w, "length", fields.length.value);
+    if (fields.legs.set) mp_put_double(&w, "legs", fields.legs.value);
+    if (fields.neck.set) mp_put_double(&w, "neck", fields.neck.value);
+    if (fields.neck_angle.set) mp_put_double(&w, "neckAngle", fields.neck_angle.value);
+    if (fields.head.set) mp_put_double(&w, "head", fields.head.value);
+    if (fields.head_angle.set) mp_put_double(&w, "headAngle", fields.head_angle.value);
+    if (fields.snout.set) mp_put_double(&w, "snout", fields.snout.value);
+    if (fields.ears.set) mp_put_double(&w, "ears", fields.ears.value);
+    if (fields.tail.set) mp_put_double(&w, "tail", fields.tail.value);
+    if (fields.tail_width.set) mp_put_double(&w, "tailWidth", fields.tail_width.value);
+    if (fields.tail_angle.set) mp_put_double(&w, "tailAngle", fields.tail_angle.value);
+    if (fields.width.set) mp_put_double(&w, "width", fields.width.value);
+    if (fields.cannon.set) mp_put_double(&w, "cannon", fields.cannon.value);
+    if (fields.hooves.set) mp_put_bool(&w, "hooves", fields.hooves.value);
+    if (fields.mane.set) mp_put_bool(&w, "mane", fields.mane.value);
+    if (fields.antlers.set) mp_put_bool(&w, "antlers", fields.antlers.value);
+    if (fields.coat.set) mp_put_numbers(&w, "coat", (double[]){fields.coat.red, fields.coat.green, fields.coat.blue, fields.coat.opacity}, 4);
+    if (fields.belly.set) mp_put_numbers(&w, "belly", (double[]){fields.belly.red, fields.belly.green, fields.belly.blue, fields.belly.opacity}, 4);
+    if (fields.hair.set) mp_put_numbers(&w, "hair", (double[]){fields.hair.red, fields.hair.green, fields.hair.blue, fields.hair.opacity}, 4);
+    if (fields.feet.set) mp_put_numbers(&w, "feet", (double[]){fields.feet.red, fields.feet.green, fields.feet.blue, fields.feet.opacity}, 4);
+    if (fields.nose.set) mp_put_numbers(&w, "nose", (double[]){fields.nose.red, fields.nose.green, fields.nose.blue, fields.nose.opacity}, 4);
+    if (fields.eyes.set) mp_put_numbers(&w, "eyes", (double[]){fields.eyes.red, fields.eyes.green, fields.eyes.blue, fields.eyes.opacity}, 4);
+    if (fields.ear_fur.set) mp_put_numbers(&w, "earFur", (double[]){fields.ear_fur.red, fields.ear_fur.green, fields.ear_fur.blue, fields.ear_fur.opacity}, 4);
+    if (fields.horn.set) mp_put_numbers(&w, "horn", (double[]){fields.horn.red, fields.horn.green, fields.horn.blue, fields.horn.opacity}, 4);
+    const mp_json *reply = mp_command(scene, "animal.shape", mp_end(&w));
+    if (!reply) return result;
+    result.id = mp_text(mp_get(reply, "id"));
+    return result;
+}
+
+mp_animal_moves_result mp_cmd_animal_moves(mp_scene *scene, mp_animal_moves_fields fields) {
+    mp_animal_moves_result result = {0};
+    if (mp_failed(scene)) return result;
+    mp_writer w = mp_begin(scene);
+    mp_put_text(&w, "skeletonID", fields.skeleton_id, true);
+    mp_put_text(&w, "name", fields.name, false);
+    mp_put_texts(&w, "moves", fields.moves, false);
+    if (fields.speed.set) mp_put_double(&w, "speed", fields.speed.value);
+    if (fields.fps.set) mp_put_long(&w, "fps", fields.fps.value);
+    if (fields.replace.set) mp_put_bool(&w, "replace", fields.replace.value);
+    const mp_json *reply = mp_command(scene, "animal.moves", mp_end(&w));
+    if (!reply) return result;
+    result.clips = mp_get(reply, "clips");
+    return result;
+}
+
 mp_motion_check_result mp_cmd_motion_check(mp_scene *scene, mp_motion_check_fields fields) {
     mp_motion_check_result result = {0};
     if (mp_failed(scene)) return result;

@@ -86,6 +86,7 @@ final class SurfaceMaps: @unchecked Sendable {
     let textures: [any MTLTexture]
     let warnings: [String]
     let hasBlend: Bool
+    private let shine: [MaterialID: [ShineMap]]
     let hasClear: Bool
     /// Whether some material is drawn with ink lines.
     let hasInk: Bool
@@ -127,6 +128,7 @@ final class SurfaceMaps: @unchecked Sendable {
         var records: [MaterialID: SurfaceMapUniforms] = [:]
         var tiles: [SIMD2<UInt32>] = []
         var blend = false, clear = false
+        var shine: [MaterialID: [ShineMap]] = [:]
         var sized = false
         var studio = true
         for id in Set(used.keys.map(\.material)).sorted() {
@@ -190,6 +192,9 @@ final class SurfaceMaps: @unchecked Sendable {
                 warnings.insert("\(mat.name) shows the same part of its pictures on every copy. Holes, glass, UDIM tiles and pictures that do not repeat stay where they are.")
             }
             records[id] = layout
+            if let rough = mat.metallicRoughnessTexture {
+                shine[id] = Set(rough.udimTiles?.values.map { $0 } ?? []).union([rough.imageID]).compactMap { packet.images[$0] }.map(ShineMap.init)
+            }
         }
 
         var packed: [SIMD2<Float>] = []
@@ -307,6 +312,7 @@ final class SurfaceMaps: @unchecked Sendable {
         self.materials = resolved
         self.warnings = warnings.sorted()
         hasBlend = blend
+        self.shine = shine
         hasClear = clear
         hasInk = layouts.values.contains { $0.drawn.x > 0 }
         hasVariedCopies = layouts.values.contains { $0.drawn.z != 0 }
@@ -466,7 +472,7 @@ final class SurfaceMaps: @unchecked Sendable {
         if let known = surfaces.withLock({ $0[key] }) { return known }
         let material = materials[key.material] ?? SurfaceBinding.defaultMaterial
         let layout = layouts[SurfaceKey(hash: hash, material: material.id)] ?? plainLayout(hash: hash)
-        let made = SurfaceBinding(material: material, layout: layout, cache: cache)
+        let made = SurfaceBinding(material: material, layout: layout, cache: cache, shineMaps: shine[material.id] ?? [])
         surfaces.withLock { $0[key] = made }
         return made
     }

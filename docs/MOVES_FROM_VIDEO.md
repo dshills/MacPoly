@@ -1,34 +1,39 @@
-# Moves from a video: a short plan
+# Give a character a move
 
-Goal: "make my hero move like the person in this clip", in one call, on any figure. Nothing here is built yet.
+## Try a ready figure first
 
-## What goes in
-1. **A video file** (`path`, optional start and end second). The Mac finds the body itself with Apple's Vision framework, on the device.
-   Its 3D body request gives 17 joints and exists since macOS 14; MacPoly needs macOS 15 anyway.
-2. **Joint positions**, for an agent that has its own tracker: a rate, joint names, and one point in meters for each joint and frame. A joint may be missing in a frame.
+Open **Add → Characters That Move** for a quick walk, **Detailed Characters That Move → Anime** for a face with adjustable features and hair, or **Animals That Move** for a dog, horse or deer. The first figure in an empty project starts playing. Select an animal to adjust its proportions in the **Animal** inspector. Changing its shape rebuilds its mesh and can discard hand edits.
 
-Single pictures need nothing new: an agent can look at a picture and pose the figure with `rig_animate`.
+An agent can use these starting points.
 
-## How it meets Bring a Move
-Both inputs become the same thing, a `SkeletonMotion`, which Bring a Move already carries to any figure. New is only the way there:
-- one stick figure with fixed bone lengths, the median over all frames;
-- gaps filled when short, and reported when long;
-- shaking taken out without making fast blows soft;
-- the floor found from the feet, and feet held where they stand;
-- turns of each bone worked out from the points. Points say nothing about how a forearm or the head is rolled, so those stay at rest.
+| Ask for | Tool and settings |
+| --- | --- |
+| Make a tall figure walk | `character_add` with `{"name":"Alex","build":"tall","moves":["walk"],"style":"natural"}` |
+| Give Alex a gentle face | Create Alex with `faceStyle: "anime"` and at least medium detail, then call `character_face` with `{"character":"Alex","preset":"gentle"}` |
+| Make a horse trot | `animal_add` with `{"name":"Pip","animal":"horse","moves":["trot"]}` |
+| Check for sliding feet | `motion_check` with `{"skeleton":"Alex"}` |
 
-Then the usual path: transfer, `motion_check`, and a reply that names weak stretches by second.
+[The preset script](../Scripts/character_presets.py) lists choices from the running CLI's schemas. Give it a phrase or a unique part of one to see the exact calls. Add `--save` to build and check a fresh project in a separate process. Choose an unused path. With `macpoly` on your PATH or `MACPOLY_BIN` set to your binary, run these from the repository root.
 
-## What it will not do at first
-Fingers, faces, a moving camera, and two people at once. With several people in view, it follows the largest one and says so.
+```sh
+python3 Scripts/character_presets.py
+python3 Scripts/character_presets.py "give Alex a gentle face"
+python3 Scripts/character_presets.py "horse" --save Pip.macpoly
+python3 Scripts/Parity/character_presets_check.py
+```
 
-## First step, before any tool
-Measure whether Vision is good enough. MacPoly draws its own hero walking, running and striking, and Vision reads those pictures.
-The true joints are known, so the error is a number in centimeters. This also avoids using anybody's video for tests.
-- Good enough: the walk is recognized as a walk by `motion_check`, and joints are within about 5 cm on a figure of 1.8 m.
-- If not: ship only input 2, and look for a better tracker separately.
+## Copy a movement from a video
 
-Drawn figures may be harder for Vision than filmed people, so a bad result needs a second look with a filmed clip that Davin provides.
+Use a video you have permission to use. For the clearest result, use a fixed camera and keep one person's whole body in view. MP4, MOV and M4V clips up to 60 seconds are supported. MacPoly processes the video locally.
 
-## Open for Davin
-Whose moves may be copied is up to the person who brings the video. The tool should say so in one line.
+1. Select a figure and choose **Bring a Move from Elsewhere… → Video…**.
+2. Trim the video to the motion you want. Compare the source and target previews, especially at the shoulders and knees. Try **Plant the Feet** for a planted stance.
+3. Choose **Bring Move** to add the clip. Review the speed and any sliding feet before using it in a game.
+
+An agent can preview the match using `move_transfer` with the following settings. Replace the path and figure name. Remove `dryRun` to create the clip. Optional `startFrame` and `endFrame` count from zero.
+
+```json
+{"to":"Alex","path":"/path/to/walk.mp4","plantFeet":true,"dryRun":true}
+```
+
+Video tracking is experimental. Depth and foot positions are estimates. Expect to pose hands and faces separately. A successful detection can still give the wrong stride length or speed. For figures already in the same project, transfer the original clip directly with `{"from":"Alex","clip":"Alex Walk","to":"Morgan"}`.

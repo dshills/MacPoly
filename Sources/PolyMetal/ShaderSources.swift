@@ -4111,6 +4111,311 @@ inline float4 lightThroughGlass(constant FrameUniforms& frame, constant ClearSce
     return float4(seen, sure);
 }
 
+// ============================================================================
+// Screen-space and planar reflections for the raster view. No ray tracing required.
+constant bool kScreenMirrorGiven [[function_constant(5)]];
+constant bool kMirrorsPicture = is_function_constant_defined(kScreenMirrorGiven) && kScreenMirrorGiven;
+constant bool kScreenMirror = kMirrorsPicture && !kSeesThrough; // solid surfaces show what is in the last picture
+constant bool kClearMirror = kMirrorsPicture && kSeesThrough;   // glass and water what is in this one
+
+constant bool kShineGiven [[function_constant(20)]];
+constant bool kShineOnly = is_function_constant_defined(kShineGiven) && kShineGiven; // writes where a surface mirrors to, not its color
+
+// Rougher surfaces blur so widely that the sky's own reflection does as well. Matches ScreenMirror.fades.
+inline float mirrorFade(float roughness) { return 1.0f - smoothstep(0.3f, 0.5f, roughness); }
+
+// Matches MirrorSearch.Uniforms.
+struct MirrorSearch {
+    float4x4 fromClip; // this frame's camera
+    float4x4 toClip;   // the camera of the picture to look things up in
+    float4 toThen;     // xyz = from this frame's camera to that one, w = how much of the mirror shows yet
+    float4 size;       // xy = size of its distances, which may be half a texel at the edge, z = most steps, w = its pixels in one of their texels
+    float4 lens;       // see `mirrorFar`
+    float4 flat;       // the plane of a flat mirror that has a picture of its own, relative to this frame's camera, or 0
+    float4x4 flatClip; // into that picture
+    float4x4 flatBack; // and back
+    float4 flatShift;  // xy = its jitter
+    float4 air, airHeight; // the haze between a mirror and what it shows, as in the frame
+    float4 shift;      // xy = jitter of this frame in clip space, zw = shift of the search in texels, so that outlines get smooth in a still view
+};
+
+// A direction as two numbers from 0 to 1, and back.
+inline float2 foldDirection(float3 d) {
+    d /= abs(d.x) + abs(d.y) + abs(d.z);
+    const float2 side = select(float2(-1.0f), float2(1.0f), d.xy >= 0.0f);
+    return (d.z >= 0.0f ? d.xy : (1.0f - abs(d.yx)) * side) * 0.5f + 0.5f;
+}
+
+inline float3 unfoldDirection(float2 held) {
+    const float2 f = held * 2.0f - 1.0f;
+    const float z = 1.0f - abs(f.x) - abs(f.y), under = max(-z, 0.0f);
+    return normalize(float3(f - select(float2(-under), float2(under), f >= 0.0f), z));
+}
+
+// Of four pixels the nearest one counts. Everywhere outside of the picture there is nothing.
+inline float nearestOfFour(depth2d<float, access::read> depths, uint2 gid) {
+    float nearest = 1.0f;
+    for (uint k = 0u; k < 4u; ++k) {
+        uint2 at = gid * 2u + uint2(k & 1u, k >> 1u);
+        if (at.x < depths.get_width() && at.y < depths.get_height()) nearest = min(nearest, depths.read(at));
+    }
+    return nearest;
+}
+
+// Distances at half size, then again and again at half of that. A search jumps over everything that lies before the nearest thing there.
+kernel void mirror_depth_kernel(uint2 gid [[thread_position_in_grid]], depth2d<float, access::read> depths [[texture(0)]],
+                                texture2d<float, access::write> made [[texture(1)]]) {
+    made.write(float4(nearestOfFour(depths, gid)), gid);
+}
+
+kernel void mirror_depth_half_kernel(uint2 gid [[thread_position_in_grid]], texture2d<float, access::read> finer [[texture(0)]],
+                                     texture2d<float, access::write> made [[texture(1)]]) {
+    uint2 at = gid * 2u;
+    made.write(float4(min(min(finer.read(at).x, finer.read(at + uint2(1u, 0u)).x), min(finer.read(at + uint2(0u, 1u)).x, finer.read(at + uint2(1u, 1u)).x))), gid);
+}
+
+// The picture at half size. Of four pixels only those count that belong to the nearest thing, so that fine lines stay calm
+// and no outline mixes with what is behind it.
+kernel void screen_memory_kernel(
+    uint2 gid [[thread_position_in_grid]],
+    texture2d<float, access::read> picture [[texture(0)]],
+    depth2d<float, access::read> depths [[texture(1)]],
+    texture2d<float, access::write> memory [[texture(2)]]
+) {
+    if (gid.x >= memory.get_width() || gid.y >= memory.get_height()) return;
+    uint2 size = uint2(picture.get_width(), picture.get_height());
+    float nearest = nearestOfFour(depths, gid), count = 0.0f;
+    float3 sum = float3(0.0f);
+    for (uint k = 0u; k < 4u; ++k) {
+        uint2 at = min(gid * 2u + uint2(k & 1u, k >> 1u), size - 1u);
+        if (1.0f - depths.read(at) < 0.97f * (1.0f - nearest)) continue;
+        sum += clamp(picture.read(at).rgb, float3(0.0f), float3(64.0f));
+        count += 1.0f;
+    }
+    memory.write(float4(sum / max(count, 1.0f), 1.0f), gid);
+}
+
+constant uint kMirrorLevels = 6u; // Matches MirrorDepth.levels
+
+// How far from the eye a value of the depth picture is, for both kinds of cameras.
+inline float mirrorFar(float4 lens, float z) { return (lens.x + lens.y * z) / (lens.z + lens.w * z); }
+
+// Follows a straight line through the picture until it passes behind something. `start` and `delta` are in texels of the finest distances,
+// with the depth in z, which is even along such a line. Visits every texel that matters and jumps over the others.
+// Returns how far to trust the find, 0 when there is none, its place in `at` as a share of the way, and in `spot` where to look up its color.
+// A mirror often sees things from below, where the camera sees nothing. A line that passes not far behind the edge of something and then finds
+// nothing else most likely met its underside. It gets the color of that edge, and `shade` makes it as dark as an underside.
+inline float mirrorSearch(texture2d<float> depths, float2 size, float4 lens, float3 start, float3 delta, int most, thread float& at, thread float2& spot, thread float& shade) {
+    shade = 1.0f;
+    if (any(start.xy <= 0.0f) || any(start.xy >= size)) return 0.0f;
+    const float2 way = select(delta.xy, float2(1e-5f), abs(delta.xy) < 1e-5f), turn = 1.0f / way;
+    const float2 room = (select(float2(0.0f), size, way > 0.0f) - start.xy) * turn;
+    const float reach = min(1.0f, min(room.x, room.y)), texel = 1.0f / length(way);
+    // A surface must not find itself, and the nearest pixel of a texel can lie a little before it.
+    float now = 2.0f * texel, behind = 0.0f, found = 0.0f, under = 0.0f, edge = 0.0f;
+    uint step = 0u;
+    for (int i = 0; i < most && now < reach; ++i) {
+        const float cell = float(1u << step);
+        const float2 place = floor((start.xy + way * (now + 0.01f * texel)) / cell);
+        const float2 out = ((place + select(float2(0.0f), float2(1.0f), way > 0.0f)) * cell - start.xy) * turn;
+        const float next = min(max(min(out.x, out.y), now + 0.02f * texel), reach);
+        const float z = depths.read(uint2(max(place, 0.0f)), step).x;
+        const float deepest = start.z + delta.z * (delta.z > 0.0f ? next : now);
+        if (z >= 1.0f || deepest <= z) {
+            now = next;
+            behind = 0.0f;
+            step = min(step + 1u, kMirrorLevels - 1u);
+            continue;
+        }
+        if (step > 0u) { step -= 1u; continue; }
+        const float meet = abs(delta.z) > 1e-9f ? clamp((z - start.z) / delta.z, now, next) : now;
+        const float far = mirrorFar(lens, z), gap = mirrorFar(lens, start.z + delta.z * meet) - far;
+        // Only the front of things is known, so they count as a little thick. What passes farther behind them goes on there, in growing steps.
+        if (gap < 0.03f * far) {
+            at = meet;
+            shade = 1.0f - 0.5f * smoothstep(0.005f * far, 0.03f * far, gap);
+            // Who comes in behind an edge stands on the border to what is beside it, so the color comes from the middle of the texel.
+            spot = gap > 0.002f * far ? place + 0.5f : clamp(start.xy + way * meet, place + 0.05f, place + 0.95f);
+            found = 1.0f;
+            break;
+        }
+        if (under <= 0.0f && gap < 0.07f * far) {
+            under = 1.0f - smoothstep(0.045f * far, 0.07f * far, gap);
+            edge = meet;
+            spot = place + 0.5f;
+        }
+        now = next + 0.5f * behind * texel;
+        behind = min(behind + 1.0f, 12.0f);
+    }
+    if (found <= 0.0f) {
+        if (under <= 0.0f) return 0.0f;
+        found = under;
+        at = edge;
+        shade = 0.5f;
+    }
+    // Finds at the edge of the picture and at the end of the way come and go while the view turns.
+    const float2 border = min(start.xy + way * at, size - start.xy - way * at) / size;
+    return found * smoothstep(0.0f, 0.08f, min(border.x, border.y)) * (1.0f - smoothstep(0.8f, 1.0f, at));
+}
+
+struct MirrorFind { float2 spot; float shade, trust, blur, haze; bool isFlat; };
+
+// The scene as seen in a flat mirror. Only things count, and nothing of the empty background between them, so that the sky's own
+// reflection shows there and no edge gets a rim.
+kernel void mirror_flat_kernel(uint2 gid [[thread_position_in_grid]], texture2d<float, access::read> scene [[texture(0)]],
+                               depth2d<float, access::read> depths [[texture(1)]], texture2d<float, access::write> made [[texture(2)]]) {
+    if (gid.x >= made.get_width() || gid.y >= made.get_height()) return;
+    made.write(depths.read(gid) < 1.0f ? float4(clamp(scene.read(gid).rgb, float3(0.0f), float3(12.0f)), 1.0f) : float4(0.0f), gid);
+}
+
+inline float2 flatSpot(float4 clip, constant MirrorSearch& search) { return (clip.xy / clip.w + search.flatShift.xy) * float2(0.5f, -0.5f) + 0.5f; }
+
+// Looks a mirrored direction up in the picture of its flat mirror. Without ripples that is one straight look. A ripple bends the
+// direction, and then the distance of what is seen tells how far to the side it is. What lies outside of the picture is not found.
+inline MirrorFind flatLook(float3 place, float3 way, float roughness, depth2d<float> flatDepth, constant MirrorSearch& search) {
+    MirrorFind find = { float2(0.0f), 1.0f, 0.0f, 0.0f, 0.0f, false };
+    constexpr sampler point(coord::normalized, address::clamp_to_edge, filter::nearest);
+    const float away = max(length(place), 1e-3f), most = away * 1000.0f;
+    float4 c = search.flatClip * float4(place, 1.0f);
+    if (c.w <= 1e-5f) return find;
+    float2 uv = flatSpot(c, search);
+    const float2 foot = uv;
+    float far = most;
+    for (uint i = 0u; i < 3u; ++i) {
+        const float z = flatDepth.sample(point, uv);
+        const float4 q = search.flatBack * float4((uv - 0.5f) * float2(2.0f, -2.0f) - search.flatShift.xy, z, 1.0f);
+        far = z < 1.0f ? min(distance(q.xyz / q.w, place), most) : most;
+        c = search.flatClip * float4(place + way * far, 1.0f);
+        if (c.w <= 1e-5f) return find;
+        uv = flatSpot(c, search);
+    }
+    if (any(uv < -0.002f) || any(uv > 1.002f)) return find;
+    find.spot = uv;
+    find.trust = 1.0f;
+    find.isFlat = true;
+    float4 airHeight = search.airHeight;
+    airHeight.z = max(airHeight.z - away, 0.0f);
+    find.haze = far < most ? computeHeightFogFactor(place, way, far, search.air, airHeight) : 0.0f;
+    // Rough surfaces blur what is farther from them, measured across the picture as the search does.
+    find.blur = log2(1.0f + roughness * roughness * length((uv - foot) * float2(flatDepth.get_width(), flatDepth.get_height())));
+    return find;
+}
+
+// Follows the mirrored direction that one texel of the direction picture holds.
+inline MirrorFind mirrorLook(uint2 gid, texture2d<float, access::read> shine, depth2d<float, access::read> shineDepth, texture2d<float> depths,
+                             depth2d<float> flatDepth, constant MirrorSearch& search) {
+    MirrorFind find = { float2(0.0f), 1.0f, 0.0f, 0.0f, 0.0f, false };
+    const float4 held = shine.read(gid);
+    const float z = shineDepth.read(gid);
+    if (held.w <= 0.0f || z >= 1.0f) return find;
+    const float2 clip = (float2(gid) + 0.5f) / float2(shine.get_width(), shine.get_height()) * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f) - search.shift.xy;
+    const float4 p = search.fromClip * float4(clip, z, 1.0f), eye = search.fromClip * float4(clip, 0.0f, 1.0f);
+    const float3 place = p.xyz / p.w, V = safeNormalize(eye.xyz / eye.w - place, float3(0.0f, 1.0f, 0.0f));
+    const float3 way = unfoldDirection(held.xy);
+    const float away = max(length(place), 1e-3f);
+    if (dot(search.flat.xyz, search.flat.xyz) > 0.0f && abs(dot(search.flat.xyz, place) + search.flat.w) < away * 0.002f && dot(way, search.flat.xyz) > 0.0f) {
+        const MirrorFind seen = flatLook(place, way, held.z, flatDepth, search);
+        if (seen.isFlat) {
+            find = seen;
+            find.trust *= held.w;
+            return find;
+        }
+    }
+    // A direction back toward the eye would meet the side of things that the picture does not show.
+    const float turned = 1.0f - smoothstep(0.35f, 0.75f, dot(way, V));
+    if (turned <= 0.0f) return find;
+    // The surface lies across the middle of both directions. A little above it the search cannot find the surface itself.
+    float3 from = place + search.toThen.xyz + safeNormalize(way + V, V) * (away * 0.002f);
+    float4 a = search.toClip * float4(from, 1.0f), b = search.toClip * float4(from + way * (away * 20.0f), 1.0f);
+    if (a.w <= 1e-5f) return find;
+    if (b.w < a.w * 0.05f) b = mix(a, b, (a.w * 0.95f) / (a.w - b.w)); // the part behind the eye is not in the picture
+    const float3 scale = float3(0.5f, -0.5f, 1.0f) * float3(search.size.xy, 1.0f), middle = float3(0.5f * search.size.xy, 0.0f);
+    float3 start = a.xyz / a.w * scale + middle;
+    const float3 delta = b.xyz / b.w * scale + middle - start;
+    start.xy += search.shift.zw;
+    float at = 0.0f;
+    find.trust = held.w * turned * search.toThen.w * mirrorSearch(depths, search.size.xy, search.lens, start, delta, int(search.size.z), at, find.spot, find.shade);
+    // Rough surfaces blur what is farther from them.
+    find.blur = log2(1.0f + held.z * held.z * search.size.w * length(delta.xy) * at);
+    return find;
+}
+
+// What solid surfaces mirror, from the remembered picture. The color comes multiplied by alpha, which tells how far to trust it.
+kernel void mirror_search_kernel(uint2 gid [[thread_position_in_grid]], constant MirrorSearch& search [[buffer(0)]],
+                                 texture2d<float, access::read> shine [[texture(0)]], depth2d<float, access::read> shineDepth [[texture(1)]],
+                                 texture2d<float> depths [[texture(2)]], texture2d<float> memory [[texture(3)]],
+                                 texture2d<float, access::write> found [[texture(4)]],
+                                 texture2d<float> flatMirror [[texture(6)]], depth2d<float> flatDepth [[texture(7)]]) {
+    if (gid.x >= found.get_width() || gid.y >= found.get_height()) return;
+    constexpr sampler smooth(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
+    const MirrorFind find = mirrorLook(gid, shine, shineDepth, depths, flatDepth, search);
+    float4 color = float4(0.0f);
+    if (find.isFlat) {
+        color = flatMirror.sample(smooth, find.spot, level(find.blur));
+        color.rgb = mix(color.rgb, search.air.rgb * color.a, find.haze);
+        color *= find.trust;
+    } else if (find.trust > 0.0f) {
+        const float2 uv = find.spot / float2(memory.get_width(), memory.get_height());
+        color = float4(min(memory.sample(smooth, uv, level(min(find.blur, 5.0f))).rgb, float3(12.0f)) * find.shade, 1.0f) * find.trust;
+    }
+    found.write(color, gid);
+}
+
+// The same for glass and water, like a pond the house beside it. They look into the copy of this very picture that everything solid is in,
+// so nothing lags behind.
+kernel void mirror_search_clear_kernel(uint2 gid [[thread_position_in_grid]], constant MirrorSearch& search [[buffer(0)]],
+                                       texture2d<float, access::read> shine [[texture(0)]], depth2d<float, access::read> shineDepth [[texture(1)]],
+                                       texture2d<float> depths [[texture(2)]], texture2d<float> behind [[texture(3)]],
+                                       texture2d<float, access::write> found [[texture(4)]], depth2d<float, access::read> behindDepth [[texture(5)]],
+                                       texture2d<float> flatMirror [[texture(6)]], depth2d<float> flatDepth [[texture(7)]]) {
+    if (gid.x >= found.get_width() || gid.y >= found.get_height()) return;
+    constexpr sampler smooth(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
+    const MirrorFind find = mirrorLook(gid, shine, shineDepth, depths, flatDepth, search);
+    float4 color = float4(0.0f);
+    if (find.isFlat) {
+        color = flatMirror.sample(smooth, find.spot, level(find.blur));
+        color.rgb = mix(color.rgb, search.air.rgb * color.a, find.haze);
+        color *= find.trust;
+    } else if (find.trust > 0.0f) {
+        // On an outline, only some of the texel's four pixels belong to the thing that was found. The nearest one does.
+        const uint2 last = uint2(behindDepth.get_width(), behindDepth.get_height()) - 1u, first = uint2(max(find.spot, 0.0f)) * 2u;
+        uint2 best = min(first, last);
+        float nearest = 1.0f, farthest = 0.0f;
+        for (uint k = 0u; k < 4u; ++k) {
+            const uint2 pixel = min(first + uint2(k & 1u, k >> 1u), last);
+            const float z = behindDepth.read(pixel);
+            if (z < nearest) { nearest = z; best = pixel; }
+            farthest = max(farthest, z);
+        }
+        const float2 uv = 1.0f - farthest < 0.97f * (1.0f - nearest) ? (float2(best) + 0.5f) / float2(last + 1u) : find.spot / search.size.xy;
+        color = float4(min(behind.sample(smooth, uv, level(find.blur)).rgb, float3(12.0f)) * find.shade, 1.0f) * find.trust;
+    }
+    found.write(color, gid);
+}
+
+// What the search found for this pixel. While a view turns it is done for one of four pixels only. Then the neighbors on the same
+// surface count, and depth is even across a flat surface on the screen, so its own slope tells which ones those are.
+inline float4 mirrorFound(texture2d<float> found, depth2d<float> foundDepth, float4 position, float2 screen) {
+    const float2 slope = float2(dfdx(position.z), dfdy(position.z)), size = float2(found.get_width(), found.get_height());
+    if (size.x >= screen.x) return found.read(min(uint2(position.xy), uint2(size) - 1u));
+    const float2 scale = screen / size, at = position.xy / scale - 0.5f, base = floor(at), part = at - base;
+    const float near = 0.004f * (1.0f - position.z) + 0.25f * (abs(slope.x) + abs(slope.y)) + 1e-7f;
+    float4 sum = float4(0.0f);
+    float total = 0.0f;
+    for (uint k = 0u; k < 4u; ++k) {
+        const float2 step = float2(k & 1u, k >> 1u), texel = clamp(base + step, 0.0f, size - 1.0f);
+        const float z = foundDepth.read(uint2(texel));
+        if (z >= 1.0f) continue;
+        const float off = abs(z - position.z - dot(slope, (texel + 0.5f) * scale - position.xy));
+        const float2 share = mix(1.0f - part, part, step);
+        // Never quite zero, so that a thin edge takes the nearest there is.
+        const float weight = (share.x * share.y + 0.01f) * (1.0f - smoothstep(near, 2.0f * near, off)) + 1e-4f * near / (near + off);
+        sum += found.read(uint2(texel)) * weight;
+        total += weight;
+    }
+    return total > 0.0f ? sum / total : float4(0.0f);
+}
+
 fragment float4 pbr_fragment_instanced(
     MeshVaryings in [[stage_in]],
     bool isFrontFacing [[front_facing]],
@@ -4152,7 +4457,9 @@ fragment float4 pbr_fragment_instanced(
     sampler emissiveSampler [[sampler(4)]],
     sampler shadowSampler [[sampler(5)]],
     sampler hdriSampler [[sampler(6)]],
-    sampler bakedLightSampler [[sampler(7)]]
+    sampler bakedLightSampler [[sampler(7)]],
+    texture2d<float> mirrorTex [[texture(16), function_constant(kMirrorsPicture)]],
+    depth2d<float> mirrorDepthTex [[texture(17), function_constant(kMirrorsPicture)]]
 ) {
 #pragma METAL fp math_mode(relaxed)
     InstanceUniforms inst = instanceAt(instances, placements, in.instanceIndex);
@@ -4312,6 +4619,11 @@ fragment float4 pbr_fragment_instanced(
 
     // Camera is at origin in camera-relative world coordinates!
     float3 V = safeNormalize(-in.worldPos, float3(0.0f, 0.0f, 1.0f));
+    // A flat view looks the same way everywhere. Otherwise mirrors, and what glass shows, would bend.
+    if (kMirrorsPicture || kSeesThrough || kShineOnly) {
+        const float4x4 clip = frame.viewProjMatrix;
+        if (max3(abs(clip[0].w), abs(clip[1].w), abs(clip[2].w)) < 1e-6f) V = safeNormalize(float3(clip[0].z, clip[1].z, clip[2].z) * -1000.0f, V);
+    }
 
     // 5. Solid Shading Mode (clean studio MatCap/headlamp shading)
     if (frame.shadingMode == 1u) {
@@ -4398,6 +4710,22 @@ fragment float4 pbr_fragment_instanced(
     float NdotV_cc = max(dot(coatN, V), 1e-4f);
     float3 Lo = float3(0.0f);
 
+    // Only where to look. The search follows in a pass of its own, and the color after that.
+    if (kShineOnly) {
+        if (!isFrontFacing && transmissionFactor > 0.01f) return float4(0.0f);
+        const float4 part = skyShare(NdotV, clampedRoughness, F0, baseColor.rgb, metallic, ior, film);
+        const float3 fit = facetFit(NdotV_cc, clearcoatRoughness);
+        const float own = max3(part.r, part.g, part.b) * mirrorFade(clampedRoughness);
+        const float coat = clearcoatFactor > 1e-5f ? fresnelSchlick(fit.x, float3(0.04f)).r / (1.0f + fit.y) * clearcoatFactor * mirrorFade(clearcoatRoughness) : 0.0f;
+        // Under a coat there are two mirrors. The one that shows more leads, and the other takes what it finds.
+        const bool leads = coat > own;
+        float3 way = reflect(-V, leads ? geomN : N);
+        if (dot(way, geomN) <= 0.0f) way = reflect(way, geomN);
+        // Next to nothing needs no search.
+        const float trust = smoothstep(0.002f, 0.008f, max(own, coat));
+        return float4(foldDirection(way), leads ? clearcoatRoughness : clampedRoughness, trust);
+    }
+
     // Baked light takes the place of every lamp and the sky, as it does in a game. Glass has none.
     bool baked = !kPlainSurface && (frame.flags & kFrameBakedLight) != 0u && (mat.flags & kMatBakedLight) != 0u && transmissionFactor < 0.5f;
     if (baked) {
@@ -4412,7 +4740,6 @@ fragment float4 pbr_fragment_instanced(
     }
     uint count = baked ? 0u : min(frame.lightCount, kMaxLights);
     bool shadowUsed = false;
-
     for (uint i = 0u; i < count; ++i) {
         LightUniform light = lights[i];
         uint kind = uint(light.positionAndKind.w + 0.5f);
@@ -4610,6 +4937,7 @@ fragment float4 pbr_fragment_instanced(
 
             Lo += directContrib * radiance;
         }
+
     }
 
     // 7. HDRI Environment Diffuse Irradiance + Roughness-Driven Specular IBL + Clearcoat/Sheen/Transmission
@@ -4617,7 +4945,8 @@ fragment float4 pbr_fragment_instanced(
     float rotRad = frame.hdriParams.x;
     bool skyboxVisible = (frame.hdriParams.z > 0.5f);
 
-    if (ambientIntensity > 0.0f || (!baked && transmissionFactor > 1e-5f && (skyboxVisible || kSeesThrough))) {
+    // Baked light already holds what bounces around the room, so nothing live joins it.
+    if (ambientIntensity > 0.0f || (!baked && (kScreenMirror || (transmissionFactor > 1e-5f && (skyboxVisible || kSeesThrough))))) {
         float4 share = skyShare(NdotV, clampedRoughness, F0, baseColor.rgb, metallic, ior, film);
         float3 kDenv = (1.0f - (film ? share.rgb : share.www)) * (1.0f - metallic) * (1.0f - transmissionFactor);
 
@@ -4630,6 +4959,15 @@ fragment float4 pbr_fragment_instanced(
         if (sheenMax > 1e-5f) {
             soft = soft * fibers.y + sheenColor * (fibers.z * (1.0f - transmissionFactor));
             share.rgb *= fibers.y;
+        }
+        float3 mirrored = float3(0.0f); // light found in a picture, which already holds its own surroundings
+        float4 found = float4(0.0f);
+        if (kMirrorsPicture) {
+            found = mirrorFound(mirrorTex, mirrorDepthTex, in.position, frame.viewportParams.xy);
+            if (kClearMirror && !isFrontFacing) found = float4(0.0f);
+            const float shows = mirrorFade(clampedRoughness);
+            mirrored = found.rgb * share.rgb * shows;
+            envSpec *= 1.0f - found.a * shows;
         }
         // Eyes used to the dark see matte things by a night sky's light. Mirrors go on showing the sky as it is.
         const float night = frame.envSkyColor.x;
@@ -4668,16 +5006,21 @@ fragment float4 pbr_fragment_instanced(
         }
 
         // Clearcoat IBL specular reflection with Fresnel attenuation of base IBL
-        if (clearcoatFactor > 1e-5f && ambientIntensity > 0.0f) {
+        if (clearcoatFactor > 1e-5f && (ambientIntensity > 0.0f || (kScreenMirror && !baked))) {
             float3 coat = facetFit(NdotV_cc, clearcoatRoughness);
             float coatShare = fresnelSchlick(coat.x, float3(0.04f)).r / (1.0f + coat.y) * clearcoatFactor;
             float coatShade = fresnelSchlick(NdotV_cc, float3(0.04f)).r * clearcoatFactor;
             float3 Rcc = reflect(-V, coatN);
             float3 envSpecCC = skyReflection(hdriTex, skyLightTex, hdriSampler, skyLean(Rcc, coatN, NdotV_cc, clearcoatRoughness), clearcoatRoughness, rotRad);
+            if (kMirrorsPicture) {
+                const float shows = mirrorFade(clearcoatRoughness);
+                mirrored = mirrored * (1.0f - coatShade) + found.rgb * (coatShare * shows);
+                envSpecCC *= 1.0f - found.a * shows;
+            }
             iblBase = iblBase * (1.0f - coatShade) + envSpecCC * (coatShare * ambientIntensity * ao * mix(1.0f, night, smoothstep(0.3f, 0.7f, clearcoatRoughness)));
         }
 
-        Lo += iblBase;
+        Lo += iblBase + mirrored;
     }
 
     // 8. Emissive

@@ -131,6 +131,7 @@ public final class PipelineCatalog: @unchecked Sendable {
     let stagePipelines: SurfacePipelines
     let pointColors: PointColorPipelines
     let glass: LiveGlass
+    let mirrorShaders = ScreenMirror.Shaders()
     let clearShadows: ClearShadows
     public let wireframeHDRPipeline: any MTLRenderPipelineState
 
@@ -162,6 +163,7 @@ public final class PipelineCatalog: @unchecked Sendable {
     let skyGatherPipeline: any MTLComputePipelineState
     let skySoftPipeline: any MTLComputePipelineState
     let brightTilesPipeline: any MTLComputePipelineState
+    let screenMemoryPipeline, mirrorDepthPipeline, mirrorDepthHalfPipeline, mirrorSearchPipeline, mirrorSearchClearPipeline, mirrorFlatPipeline: any MTLComputePipelineState
     let skyLightPipeline: any MTLComputePipelineState
     public let postSSAOPipeline: any MTLComputePipelineState
     public let postBloomExtractPipeline: any MTLComputePipelineState
@@ -463,6 +465,12 @@ public final class PipelineCatalog: @unchecked Sendable {
         self.skyGatherPipeline = try buildCompute("sky_gather_kernel")
         self.skySoftPipeline = try buildCompute("sky_soft_kernel")
         self.brightTilesPipeline = try buildCompute("bright_tiles_kernel")
+        self.screenMemoryPipeline = try buildCompute("screen_memory_kernel")
+        self.mirrorDepthPipeline = try buildCompute("mirror_depth_kernel")
+        self.mirrorDepthHalfPipeline = try buildCompute("mirror_depth_half_kernel")
+        self.mirrorSearchPipeline = try buildCompute("mirror_search_kernel")
+        self.mirrorSearchClearPipeline = try buildCompute("mirror_search_clear_kernel")
+        self.mirrorFlatPipeline = try buildCompute("mirror_flat_kernel")
         self.skyLightPipeline = try buildCompute("sky_light_kernel")
         let undrawn = MTLFunctionConstantValues()
         var drawnParts = false

@@ -32,38 +32,39 @@ final class LiveGlass: @unchecked Sendable {
         let surface, plain, exit: any MTLRenderPipelineState
         let painted: (any MTLRenderPipelineState)?
 
-        init?(_ kind: LiveGlass, like target: any MTLTexture, stage: Bool, colors: Bool, soft: Bool = false, varied: Bool = false, rippled: Bool = false) {
-            guard let surface = try? kind.surface(stage: stage, colors: false, soft: soft, varied: varied, rippled: rippled), let plain = try? kind.surface(stage: stage, colors: false, plain: true, soft: soft, varied: varied, rippled: rippled), let exit = try? kind.exit(),
+        init?(_ kind: LiveGlass, like target: any MTLTexture, stage: Bool, colors: Bool, soft: Bool = false, varied: Bool = false, rippled: Bool = false, mirrors: Bool = false) {
+            guard let surface = try? kind.surface(stage: stage, colors: false, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors), let plain = try? kind.surface(stage: stage, colors: false, plain: true, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors), let exit = try? kind.exit(),
                   let pictures = kind.pictures(like: target) else { return nil }
             self.kind = kind
             self.surface = surface
             self.plain = plain
             self.exit = exit
             self.pictures = pictures
-            painted = colors ? try? kind.surface(stage: stage, colors: true, soft: soft, varied: varied, rippled: rippled) : nil
+            painted = colors ? try? kind.surface(stage: stage, colors: true, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors) : nil
         }
     }
 
-    private struct Kind: Hashable { let stage, colors, plain, soft, varied, rippled: Bool }
+    private struct Kind: Hashable { let stage, colors, plain, soft, varied, rippled, mirrors: Bool }
     private let library: any MTLLibrary
     private let lock = NSLock()
     private var surfaces: [Kind: any MTLRenderPipelineState] = [:]
     private var exits: (any MTLRenderPipelineState)?
     private var kept: Pictures?
+    let mirrorDepth = MirrorDepth()
+    let mirrorSearch = MirrorSearch()
 
     init(library: any MTLLibrary) { self.library = library }
 
-    func surface(stage: Bool, colors: Bool, plain: Bool = false, soft: Bool = false, varied: Bool = false, rippled: Bool = false) throws -> any MTLRenderPipelineState {
-        lock.lock()
-        defer { lock.unlock() }
-        let kind = Kind(stage: stage, colors: colors, plain: plain, soft: soft, varied: varied, rippled: rippled)
-        if let ready = surfaces[kind] { return ready }
+    func surface(stage: Bool, colors: Bool, plain: Bool = false, soft: Bool = false, varied: Bool = false, rippled: Bool = false, mirrors: Bool = false) throws -> any MTLRenderPipelineState {
+        let kind = Kind(stage: stage, colors: colors, plain: plain, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors)
+        if let ready = lock.withLock({ surfaces[kind] }) { return ready }
         let constants = MTLFunctionConstantValues()
-        var cutout = !plain, stage = stage, colors = colors, plain = plain, clear = true, soft = soft, varied = varied, rippled = rippled
+        var cutout = !plain, stage = stage, colors = colors, plain = plain, clear = true, soft = soft, varied = varied, rippled = rippled, mirrors = mirrors
         constants.setConstantValue(&cutout, type: .bool, index: 0)
         constants.setConstantValue(&stage, type: .bool, index: 1)
         constants.setConstantValue(&colors, type: .bool, index: 2)
         constants.setConstantValue(&plain, type: .bool, index: 4)
+        constants.setConstantValue(&mirrors, type: .bool, index: 5)
         constants.setConstantValue(&clear, type: .bool, index: 6)
         constants.setConstantValue(&varied, type: .bool, index: 11)
         constants.setConstantValue(&soft, type: .bool, index: 14)
@@ -75,7 +76,7 @@ final class LiveGlass: @unchecked Sendable {
         descriptor.colorAttachments[0].pixelFormat = .rgba16Float
         descriptor.depthAttachmentPixelFormat = .depth32Float
         let made = try library.device.makeRenderPipelineState(descriptor: descriptor)
-        surfaces[kind] = made
+        lock.withLock { surfaces[kind] = made }
         return made
     }
 

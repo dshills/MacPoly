@@ -318,7 +318,7 @@ public enum LibraryService {
         target.volumeBakes = objects.compactMapValues(\.bake)
         try merge.merge(.rig,remote:source.skeletons,local:&target.skeletons,fields:[
             .init("name",\.name),.init("joints",\.joints),.init("pose",hash:{ try stableDictionary($0.poseOverrides) },retain:{ $0.poseOverrides = $1.poseOverrides }),
-            .init("IK",\.ikConstraints),.init("controls",\.rigAuthoring),.init("carrier",\.carrier)
+            .init("IK",\.ikConstraints),.init("controls",\.rigAuthoring),.init("carrier",\.carrier),.init("animal",\.animal)
         ],name:{ $0.name }) { value,_ in try ns.remap(value) }
         try merge.merge(.action,remote:source.clips,local:&target.clips,fields:[
             .init("name",\.name),.init("FPS",\.fps),.init("start",\.startFrame),.init("end",\.endFrame),

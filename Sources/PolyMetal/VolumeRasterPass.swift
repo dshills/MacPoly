@@ -76,7 +76,7 @@ final class VolumePipelines: @unchecked Sendable {
     }
 
     /// Premultiplied source over, as the scene pass blends glass.
-    private static func target(_ descriptor: MTLRenderPipelineDescriptor, blends: Bool) {
+    static func target(_ descriptor: MTLRenderPipelineDescriptor, blends: Bool) {
         let attachment = descriptor.colorAttachments[0]!
         attachment.pixelFormat = .rgba16Float
         attachment.isBlendingEnabled = blends

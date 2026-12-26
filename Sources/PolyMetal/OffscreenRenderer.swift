@@ -116,6 +116,9 @@ public final class OffscreenRenderer: @unchecked Sendable {
     /// Draws glass in the order known so far, as the live view does, and looks for a better one in the background.
     /// Only for measuring how fast the view turns: a first picture may then show clear things in the wrong order.
     public var ordersGlassLikeLiveView = false
+    /// Shiny surfaces and water mirror what is in the picture, as on the canvas. Scenes without any draw exactly as before.
+    public var mirrors = true
+    private let flatMirror = FlatMirror()
 
     public init(
         device: (any MTLDevice)? = MTLCreateSystemDefaultDevice(),
@@ -328,6 +331,31 @@ public final class OffscreenRenderer: @unchecked Sendable {
             }
         }
 
+        // As on the canvas, surfaces near smoke do not mirror their neighbors yet.
+        let mirror = mirrors && smoke == nil && (shadingMode == .sceneLit || shadingMode == .materialPreview) ? ScreenMirror(catalog: pipelines, cache: cache) : nil
+        func drawScene(_ frame: FrameUniforms, _ lights: [LightUniform], picture: Int) {
+            func pass() -> SceneRenderEncoder.PassMetrics {
+                sceneEncoder.encodeScenePass(
+                    commandBuffer: commands.buffer, packet: packet, frameUniforms: frame, lights: lights, colorTarget: hdrTex, depthTarget: depthTex,
+                    shadowMap: shadowMap, shadingMode: shadingMode, xRay: false, forRender: forRender, includeSelectionTint: false,
+                    volumes: smoke, closeShadow: closeShadow, ordersGlassLater: ordersGlassLikeLiveView,
+                    reflections: mirror?.frame(camera: packet.cameraPositionWorld, picture: picture), clearMirrors: mirror != nil,
+                    flat: flatMirror)
+            }
+            func remember() {
+                mirror?.remember(color: hdrTex, depth: depthTex, frame: frame, packet: packet, commandBuffer: commands.buffer)
+            }
+            let first = pass()
+            guard mirror != nil, first.foundShine || first.awaitsShine else { return }
+            if picture == 0 {
+                // There was nothing to mirror yet. Once more, now that there is a picture to look into.
+                if first.awaitsShine { ShineMap.finishReading() }
+                remember()
+                guard pass().foundShine else { mirror?.forget(); return }
+            }
+            if samplesPerPixel > 1 { remember() }
+        }
+
         let resolveSource: any MTLTexture
         if samplesPerPixel == 4 {
             let accumTex = try makeTexture(pixelFormat: .rgba32Float, width: width, height: height, usage: [.renderTarget, .shaderRead], storage: .private, label: "MacPoly.Offscreen.AccumLinear")
@@ -343,21 +371,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
                     jitterPixels: jitter,
                     forRender: forRender
                 )
-                sceneEncoder.encodeScenePass(
-                    commandBuffer: commands.buffer,
-                    packet: packet,
-                    frameUniforms: sampleSetup.frame,
-                    lights: sampleSetup.lights,
-                    colorTarget: hdrTex,
-                    depthTarget: depthTex,
-                    shadowMap: shadowMap,
-                    shadingMode: shadingMode,
-                    xRay: false,
-                    forRender: forRender,
-                    includeSelectionTint: false,
-                    volumes: smoke, closeShadow: closeShadow,
-                    ordersGlassLater: ordersGlassLikeLiveView
-                )
+                drawScene(sampleSetup.frame, sampleSetup.lights, picture: idx)
                 try drawVolumes(sampleSetup.frame, sampleSetup.lights)
                 if shadingMode == .sceneLit {
                     sceneEncoder.encodeSunShafts(commandBuffer: commands.buffer, packet: packet, frame: sampleSetup.frame, lights: sampleSetup.lights, shadowMap: shadowMap,
@@ -376,21 +390,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
             }
             resolveSource = accumTex
         } else {
-            sceneEncoder.encodeScenePass(
-                commandBuffer: commands.buffer,
-                packet: packet,
-                frameUniforms: baseSetup.frame,
-                lights: baseSetup.lights,
-                colorTarget: hdrTex,
-                depthTarget: depthTex,
-                shadowMap: shadowMap,
-                shadingMode: shadingMode,
-                xRay: false,
-                forRender: forRender,
-                includeSelectionTint: false,
-                volumes: smoke, closeShadow: closeShadow,
-                    ordersGlassLater: ordersGlassLikeLiveView
-            )
+            drawScene(baseSetup.frame, baseSetup.lights, picture: 0)
             try drawVolumes(baseSetup.frame, baseSetup.lights)
             if shadingMode == .sceneLit {
                 sceneEncoder.encodeSunShafts(commandBuffer: commands.buffer, packet: packet, frame: baseSetup.frame, lights: baseSetup.lights, shadowMap: shadowMap,

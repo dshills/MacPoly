@@ -56,6 +56,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case riggedSculpts = "rigged-sculpts.v1"
     case carriedRigs = "carried-rigs.v1"
     case ownClips = "own-clips.v1"
+    case animals = "animals.v1"
     case physics = "physics.v1"
     case animationEditing = "animation-editing.v1"
     case assetMarks = "asset-marks.v1"
@@ -119,7 +120,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .largePictures, .eightWeights, .gameSets: return "1.17.0"
+        case .animals, .largePictures, .eightWeights, .gameSets: return "1.17.0"
         case .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .sunShafts, .fullSkyLight, .weather, .viewLight, .bounceLimit, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .bootShapes, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .softEdges, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
@@ -210,6 +211,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .tiltingFeet: return "Tilt feet with the ground they stand on."
         case .carriedRigs: return "Take bones along when their figure is moved, turned or resized."
         case .ownClips: return "Keep every figure moving with its own clip."
+        case .animals: return "Keep the settings of animals, so that their shape can be changed."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
         case .geometryValues: return "Keep the named values that geometry nodes store on points, faces and copies."
@@ -433,6 +435,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if try snapshot.validateBlinking() { features.append(.blinking) }
         if snapshot.skeletons.values.contains(where: { $0.carrier != nil }) { features.append(.carriedRigs) }
         if snapshot.skeletons.values.contains(where: { $0.carrier?.clipID != nil }) { features.append(.ownClips) }
+        if snapshot.skeletons.values.contains(where: { $0.animal != nil }) { features.append(.animals) }
         if !snapshot.grooms.isEmpty {
             guard snapshot.grooms.keys.allSatisfy({ snapshot.objects[$0]?.kind.meshData != nil }) else {
                 throw StorageError.schemaValidationFailed(member: "scene.json", detail: "Groom has no host mesh.")

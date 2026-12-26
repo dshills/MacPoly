@@ -306,7 +306,10 @@ struct RigPanel: View {
             case .trails: TrailPanel(editor: editor)
             case .groups: BoneGroupPanel(editor: editor)
             case .tools: WeightToolPanel(editor: editor)
-            case .moves: CharacterMovesPanel(editor: editor, skeletonID: editor.rig.likelySkeleton(editor))
+            case .moves:
+                let id = editor.rig.likelySkeleton(editor)
+                if let rig = id.flatMap({ editor.snapshot.skeletons[$0] }), (try? AnimalBones(rig)) != nil { AnimalMovesPanel(editor: editor, rig: rig) }
+                else { CharacterMovesPanel(editor: editor, skeletonID: id) }
             }
         }
         .font(.system(size: 12))

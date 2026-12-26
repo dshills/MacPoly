@@ -12,7 +12,7 @@ extension DocumentEditorState {
     func addCharacter(_ body: CharacterBody, title: String) {
         let isFirst = snapshot.clips.isEmpty, id = ObjectID()
         let scene = snapshot, name = uniqueObjectName(title), place = freePlace(height: body.height)
-        let make: @Sendable () throws -> DocumentCommand = { try scene.characterCommand(body, name: name, objectID: id, at: place).command }
+        let make: @Sendable () throws -> DocumentCommand = { try NewFigure.add(body, name: name, objectID: id, at: place, to: scene).command }
         func finish(_ command: DocumentCommand) {
             let isAlone = !snapshot.objects.values.contains { $0.kind.meshData?.skinBinding != nil }
             guard commit(.batch(commands: [command, .selectObjects(ids: [id])], label: "Add \(title)")) else { return }
@@ -42,13 +42,15 @@ extension DocumentEditorState {
     }
 
     /// Adds ready moves and shows the first one, so that the change is seen. One step to undo.
-    func addMoves(_ made: (command: DocumentCommand, moves: [MadeMove])) -> Bool {
+    func addMoves(_ made: (command: DocumentCommand, moves: [MadeMove])) -> Bool { addMoves(made.command, made.moves.map { ($0.clipID, $0.name) }) }
+
+    func addMoves(_ command: DocumentCommand, _ made: [(id: ClipID, name: String)]) -> Bool {
         // The usual moves are often made again together with one that is new, and the new one is what somebody wants to see.
         let known = Set(snapshot.clips.values.map(\.name))
         let figures = selection.selectedObjectIDs.filter { snapshot.objects[$0]?.kind.meshData?.skinBinding != nil }, wasInView = isInView(figures)
         var render = snapshot.renderSettings
-        render.activeClipID = (made.moves.first { !known.contains($0.name) } ?? made.moves.first)?.clipID ?? render.activeClipID
-        guard commit(.batch(commands: [made.command, .updateRenderSettings(render)], label: made.moves.count == 1 ? "Add Move" : "Add Moves")) else { return false }
+        render.activeClipID = (made.first { !known.contains($0.name) } ?? made.first)?.id ?? render.activeClipID
+        guard commit(.batch(commands: [command, .updateRenderSettings(render)], label: made.count == 1 ? "Add Move" : "Add Moves")) else { return false }
         // From its beginning, also when another move was playing.
         if isPlaying { stopPlayback() }
         if let clip = activeClip { currentFrame = clip.startFrame }
@@ -58,9 +60,9 @@ extension DocumentEditorState {
     }
 
     /// Where a figure can stand without touching anything: in the middle, else in a row to both sides, else anywhere near.
-    private func freePlace(height: Double) -> SIMD3<Double> {
+    func freePlace(height: Double, long: Double? = nil) -> SIMD3<Double> {
         let taken = currentPacket?.instances.filter(\.viewportVisible).map(\.worldBounds) ?? []
-        func room(_ x: Double) -> BoundingBox3d { .init(min: [x - height * 0.35, 0, height * -0.25], max: [x + height * 0.35, height, height * 0.25]) }
+        func room(_ x: Double) -> BoundingBox3d { .init(min: [x - height * 0.35, 0, long.map { -$0 / 2 } ?? height * -0.25], max: [x + height * 0.35, height, long.map { $0 / 2 } ?? height * 0.25]) }
         for step in 0...30 { for side in step == 0 ? [1.0] : [1, -1] {
             let x = Double(step) * side * height * 0.2
             if RestingPlace.offset(for: room(x), among: taken) == .zero { return [x, 0, 0] }
@@ -107,7 +109,7 @@ struct CharacterMovesPanel: View {
         Button("Bring a Move from Elsewhere…", systemImage: "figure.walk.arrival") { NSApp.sendAction(#selector(StudioWindowController.bringMoveAction(_:)), to: nil, from: nil) }
             .disabled(rig == nil || busy).help("Use a move of another figure, or motion capture from a file").accessibilityIdentifier("macpoly.character.bring")
         if let problem { StudioHint(problem) }
-        else if let checks, revision == editor.snapshot.revision { results(checks) }
+        else if let checks, revision == editor.snapshot.revision { MotionResults(checks: checks) }
         else { StudioHint("Each move is worked out for this body, so its feet stay flat and do not slide. Clips with the same names are made anew.") }
     }
 
@@ -130,35 +132,11 @@ struct CharacterMovesPanel: View {
         do { _ = try HumanBones(rig); return nil } catch { return error.localizedDescription }
     }
 
-    @ViewBuilder private func results(_ checks: [MotionCheck]) -> some View {
-        if checks.isEmpty { StudioHint("No clip moves this armature yet.") }
-        ScrollView {
-            VStack(alignment: .leading, spacing: 7) {
-                ForEach(checks, id: \.clipID) { check in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Image(systemName: check.findings.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                            .foregroundStyle(check.findings.isEmpty ? Color.green : Color.orange).accessibilityLabel(check.findings.isEmpty ? "Good" : "Needs a look")
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack {
-                                Text(check.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                                Spacer()
-                                if let speed = check.speed, speed != 0 { Text(String(format: "%.2f m/s", speed)).monospacedDigit().foregroundStyle(.secondary).help("How fast the game moves the character in this clip") }
-                            }
-                            ForEach(check.findings.map(\.message), id: \.self) { Text($0).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-                        }
-                    }
-                }
-            }
-        }
-        .frame(maxHeight: 210).fixedSize(horizontal: false, vertical: true)
-        .accessibilityIdentifier("macpoly.character.results")
-    }
-
     private func add() {
         guard let rig else { return }
         let settings = HumanMoveSettings(moves: HumanMove.allCases.filter(moves.contains), style: style, speed: speed, replaces: true), scene = editor.committedSnapshot
         let guns = givesGun ? guns : []
-        editor.rig.calculate("Making Moves", editor: editor) { _, _ in 
+        editor.rig.calculate("Making Moves", editor: editor) { _, _ in
             let made = try Self.make(settings, guns: guns, for: rig.id, in: scene)
             return (command: try HairMotion.adding(to: made.command, of: rig.id, in: scene), moves: made.moves)
         } then: { made in
@@ -205,6 +183,35 @@ struct CharacterMovesPanel: View {
             checks = found
             revision = scene.revision
         }
+    }
+}
+
+/// How well each clip moves, with a word on what needs a look.
+struct MotionResults: View {
+    let checks: [MotionCheck]
+
+    var body: some View {
+        if checks.isEmpty { StudioHint("No clip moves this armature yet.") }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 7) {
+                ForEach(checks, id: \.clipID) { check in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: check.findings.isEmpty ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(check.findings.isEmpty ? Color.green : Color.orange).accessibilityLabel(check.findings.isEmpty ? "Good" : "Needs a look")
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack {
+                                Text(check.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                                Spacer()
+                                if let speed = check.speed, speed != 0 { Text(String(format: "%.2f m/s", speed)).monospacedDigit().foregroundStyle(.secondary).help("How fast the game moves the character in this clip") }
+                            }
+                            ForEach(check.findings.map(\.message), id: \.self) { Text($0).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxHeight: 210).fixedSize(horizontal: false, vertical: true)
+        .accessibilityIdentifier("macpoly.character.results")
     }
 }
 

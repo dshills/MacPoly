@@ -43,8 +43,8 @@ extension InterfacePicture {
             state.stopPlayback()
             state.shadingMode = .materialPreview
             _ = state.commit(.selectObjects(ids: []))
-            state.editorCamera.target = [0, 0.95, 0]
-            state.editorCamera.distance = 5.2
+            state.editorCamera.target = [0, 0.86, 0]
+            state.editorCamera.distance = 3.6
             state.editorCamera.yaw = 0
             state.editorCamera.pitch = 0.08
             state.reevaluateScene()
@@ -60,7 +60,7 @@ extension InterfacePicture {
         for (i, outfit) in Outfit.allCases.enumerated() {
             do {
                 let id = ObjectID()
-                try run(scene.characterCommand(CharacterBody(detail: .high, face: FaceShape.Preset.fighter.face), name: outfit.title, objectID: id, at: [(Double(i) - 1.5) * 1.35, 0, i % 2 == 0 ? 0 : -0.9], turn: i == 3 ? 150 : -20, moves: .init(moves: [])).command)
+                try run(NewFigure.add(CharacterBody(detail: .high, face: FaceShape.Preset.fighter.face), name: outfit.title, objectID: id, at: [(Double(i) - 1.5) * 0.72, 0, 0], turn: i == 3 ? 150 : -20, moves: .init(moves: []), to: scene).command)
                 try run(scene.dressCommand(outfit.pieces, on: id).command)
             } catch { print("OUTFIT drawn \(outfit): \(error)") }
         }

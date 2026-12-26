@@ -1364,6 +1364,8 @@ export interface CharacterAddTool {
   readonly faceStyle?: "natural" | "anime";
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
+  /** Hair that an anime figure starts with. Change it later with character_hair. Default layered; none leaves it out. */
+  readonly hair?: "twinBraids" | "flowing" | "layered" | "highPonytail" | "none";
   readonly hands?: { readonly fingerLength?: number; readonly fingerThickness?: number; readonly kind?: "full" | "simple"; readonly knuckles?: number; readonly nailLength?: number; readonly size?: number; };
   /** Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
   readonly head?: number;
@@ -1425,6 +1427,115 @@ export interface MotionCheckTool {
   /** Name or UUID of the armature, or of the mesh that follows it. Leave out to check every armature. */
   readonly skeleton?: string;
   /** Meters per second at which your game moves the character in these clips. By default the speed that suits the feet best is found and given. */
+  readonly speed?: number;
+}
+
+export interface AnimalAddTool {
+  /** Name of the animal. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
+  readonly name: string;
+  /** The animal to begin with. Default dog. */
+  readonly animal?: "dog" | "horse" | "deer";
+  /** Antlers on the head. */
+  readonly antlers?: boolean;
+  /** How high the wrists and heels are, as a share of the leg, 0.3 to 0.65. Higher looks more like a runner. Default from the animal. */
+  readonly cannon?: number;
+  readonly colors?: { readonly belly?: string; readonly coat?: string; readonly earFur?: string; readonly eyes?: string; readonly feet?: string; readonly hair?: string; readonly horn?: string; readonly nose?: string; };
+  /** Length of the ears, 0.03 to 0.45. As a share of the shoulder height. Default from the animal. */
+  readonly ears?: number;
+  /** Frames per second of the clips. Default 30. */
+  readonly fps?: number;
+  /** Length of the head, 0.18 to 0.6. As a share of the shoulder height. Default from the animal. */
+  readonly head?: number;
+  /** How far the nose points down, -20 to 75. In degrees. Default from the animal. */
+  readonly headAngle?: number;
+  /** Meters from the floor to the top of the shoulders, 0.12 to 20. Default 0.6 for a dog, 1.6 for a horse and 1.05 for a deer. */
+  readonly height?: number;
+  /** Hooves in place of paws. It also changes how the animal walks and gallops. */
+  readonly hooves?: boolean;
+  /** Floor to elbow, 0.32 to 0.68. As a share of the shoulder height. Default from the animal. */
+  readonly legs?: number;
+  /** Hip joint to shoulder joint, 0.5 to 1.4. As a share of the shoulder height. Default from the animal. */
+  readonly length?: number;
+  /** A mane and a long tail of hair. */
+  readonly mane?: boolean;
+  /** One clip for each. Default all of them. idle, walk, trot and run loop. run is a gallop. turnLeft and turnRight are a quarter turn on the spot. */
+  readonly moves?: readonly ("idle" | "walk" | "trot" | "run" | "turnLeft" | "turnRight")[];
+  /** Length of the neck, 0.12 to 0.9. As a share of the shoulder height. Default from the animal. */
+  readonly neck?: number;
+  /** How steeply the neck stands, 0 to 80. In degrees. Default from the animal. */
+  readonly neckAngle?: number;
+  /** The part of the head in front of the eyes, 0.25 to 0.7. Default from the animal. */
+  readonly snout?: number;
+  /** Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
+  readonly speed?: number;
+  /** Length of the tail, 0.05 to 1. As a share of the shoulder height. Default from the animal. */
+  readonly tail?: number;
+  /** How far the tail points down, -80 to 85. In degrees. Default from the animal. */
+  readonly tailAngle?: number;
+  /** 0.3 is thin, 1 ordinary, 3 very bushy. Default from the animal. */
+  readonly tailWidth?: number;
+  /** Where it stands, in meters. Default [0, 0, 0]. */
+  readonly translation?: Vector;
+  /** Turn to the left, seen from above. Default 0, facing +Z. */
+  readonly turnDegrees?: number;
+  /** 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the animal. */
+  readonly width?: number;
+}
+
+export interface AnimalShapeTool {
+  /** Name or UUID of the animal or its armature. */
+  readonly skeleton: string;
+  /** Start again from the usual shape, size and colors of this animal. */
+  readonly animal?: "dog" | "horse" | "deer";
+  /** Antlers on the head. */
+  readonly antlers?: boolean;
+  /** How high the wrists and heels are, as a share of the leg, 0.3 to 0.65. Higher looks more like a runner. Default from the animal. */
+  readonly cannon?: number;
+  readonly colors?: { readonly belly?: string; readonly coat?: string; readonly earFur?: string; readonly eyes?: string; readonly feet?: string; readonly hair?: string; readonly horn?: string; readonly nose?: string; };
+  /** Length of the ears, 0.03 to 0.45. As a share of the shoulder height. Default from the animal. */
+  readonly ears?: number;
+  /** Length of the head, 0.18 to 0.6. As a share of the shoulder height. Default from the animal. */
+  readonly head?: number;
+  /** How far the nose points down, -20 to 75. In degrees. Default from the animal. */
+  readonly headAngle?: number;
+  /** Meters from the floor to the top of the shoulders, 0.12 to 20. Default 0.6 for a dog, 1.6 for a horse and 1.05 for a deer. */
+  readonly height?: number;
+  /** Hooves in place of paws. It also changes how the animal walks and gallops. */
+  readonly hooves?: boolean;
+  /** Floor to elbow, 0.32 to 0.68. As a share of the shoulder height. Default from the animal. */
+  readonly legs?: number;
+  /** Hip joint to shoulder joint, 0.5 to 1.4. As a share of the shoulder height. Default from the animal. */
+  readonly length?: number;
+  /** A mane and a long tail of hair. */
+  readonly mane?: boolean;
+  /** Length of the neck, 0.12 to 0.9. As a share of the shoulder height. Default from the animal. */
+  readonly neck?: number;
+  /** How steeply the neck stands, 0 to 80. In degrees. Default from the animal. */
+  readonly neckAngle?: number;
+  /** The part of the head in front of the eyes, 0.25 to 0.7. Default from the animal. */
+  readonly snout?: number;
+  /** Length of the tail, 0.05 to 1. As a share of the shoulder height. Default from the animal. */
+  readonly tail?: number;
+  /** How far the tail points down, -80 to 85. In degrees. Default from the animal. */
+  readonly tailAngle?: number;
+  /** 0.3 is thin, 1 ordinary, 3 very bushy. Default from the animal. */
+  readonly tailWidth?: number;
+  /** 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the animal. */
+  readonly width?: number;
+}
+
+export interface AnimalMovesTool {
+  /** Name or UUID of the animal or its armature. */
+  readonly skeleton: string;
+  /** Frames per second of the clips. Default 30. */
+  readonly fps?: number;
+  /** One clip for each. Default all of them. idle, walk, trot and run loop. run is a gallop. turnLeft and turnRight are a quarter turn on the spot. */
+  readonly moves?: readonly ("idle" | "walk" | "trot" | "run" | "turnLeft" | "turnRight")[];
+  /** First word of the clip names. Default the name of the animal. */
+  readonly name?: string;
+  /** Make clips anew that already have these names. Default false. */
+  readonly replace?: boolean;
+  /** Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
   readonly speed?: number;
 }
 
@@ -8442,7 +8553,7 @@ export class Tools {
     return this.session.tool("object_wear", settings);
   }
 
-  /** Make it look realistic. For the whole scene, preserve existing lighting, add soft light when needed, shade corners and prepare a denoised render. Give plain materials the surface of what they are made of, in one undo step: grain, relief, uneven shine, light inside skin and leaves, and worn edges on wood, metal and stone. Shapes and colors stay recognizable. Names of materials and objects decide the surface, so name things for what they are, such as Oak Door or Copper Pot. Materials that already have pictures, nodes, a pattern or glow are left alone. preview changes nothing and reports what would happen. */
+  /** Make it look realistic. For the whole scene, keep the lighting layout, soften shadows, shade corners and use ACES. Add sunlit haze, glow, Fresnel reflections, water caustics and a denoised render where applicable. Name plain water Water and shiny floors Polished Floor. Give plain materials the surface of what they are made of, in one undo step: grain, relief, uneven shine, light inside skin and leaves, and worn edges on wood, metal and stone. Shapes and colors stay recognizable. Names of materials and objects decide the surface, so name things for what they are, such as Oak Door or Copper Pot. Materials that already have pictures, nodes, a pattern or glow are left alone. preview changes nothing and reports what would happen. */
   makeRealistic(settings: MakeRealisticTool = {}): Promise<ToolReply> {
     return this.session.tool("make_realistic", settings);
   }
@@ -8655,6 +8766,21 @@ export class Tools {
   /** Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps. */
   motionCheck(settings: MotionCheckTool = {}): Promise<ToolReply> {
     return this.session.tool("motion_check", settings);
+  }
+
+  /** Add a four-legged game animal that is ready to move: a low-poly body of about 860 triangles with bones, weights, colors and clips for standing, walking, trotting, galloping and turning, in one undo step. Dog, horse and deer are the same body with other numbers. Start from the closest one and set a few more to get a fox, a wolf, a cow, a donkey or a pig. Feet stay where they step. The reply gives the speed in meters per second at which the game has to move the animal in each clip. It faces +Z and stands on the floor. */
+  animalAdd(settings: AnimalAddTool): Promise<ToolReply> {
+    return this.session.tool("animal_add", settings);
+  }
+
+  /** Change the shape, size or colors of an animal from animal_add in one undo step. What you leave out stays as it is. Naming an animal starts again from its usual numbers. The animal keeps its place, bones, materials and clips, and its moves are made again for the new legs, so read the new speeds in the reply. Edits by hand on its mesh are lost. */
+  animalShape(settings: AnimalShapeTool): Promise<ToolReply> {
+    return this.session.tool("animal_shape", settings);
+  }
+
+  /** Make the moves of an animal from animal_add again, at another pace or frame rate, or add ones it does not have yet, in one undo step. Check any clip with motion_check. For people, use character_moves. */
+  animalMoves(settings: AnimalMovesTool): Promise<ToolReply> {
+    return this.session.tool("animal_moves", settings);
   }
 
   /** Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step. */

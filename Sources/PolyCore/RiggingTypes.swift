@@ -168,6 +168,8 @@ public struct SkeletonResource: Sendable, Hashable, Codable, Identifiable {
     public var rigAuthoring: RigAuthoring?
     /// Takes the armature along when it moves. Without one, the armature stays where it is in the world.
     public var carrier: RigCarrier?
+    /// The settings that made this animal, so that they can be changed. Nil on every other armature.
+    public var animal: AnimalRecord?
 
     public init(
         id: SkeletonID = SkeletonID(),
@@ -176,7 +178,8 @@ public struct SkeletonResource: Sendable, Hashable, Codable, Identifiable {
         poseOverrides: [JointID: Transform] = [:],
         ikConstraints: [IKConstraint] = [],
         rigAuthoring: RigAuthoring? = nil,
-        carrier: RigCarrier? = nil
+        carrier: RigCarrier? = nil,
+        animal: AnimalRecord? = nil
     ) {
         self.id = id
         self.name = name
@@ -185,6 +188,7 @@ public struct SkeletonResource: Sendable, Hashable, Codable, Identifiable {
         self.ikConstraints = ikConstraints
         self.rigAuthoring = rigAuthoring
         self.carrier = carrier
+        self.animal = animal
     }
 
     /// Recomputes every joint's inverseBindMatrix from its rest hierarchy.

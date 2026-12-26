@@ -22,12 +22,26 @@ final class SurfaceBinding: @unchecked Sendable {
     let isClear: Bool
     /// Glass, water and see-through surfaces take only some of the light. See `ClearShadows`.
     var letsLight: Bool { isBlend || isClear }
+    /// The roughness without a picture, or nil for surfaces that never mirror what is around them in the live view: glass and
+    /// blended ones, drawn ones, and those that show baked light.
+    private let shine: Float?
+    private let shineMaps: [ShineMap]
+    /// Smooth enough to mirror its neighbors. Nil until its roughness picture was read.
+    var isShiny: Bool? {
+        guard let shine else { return false }
+        guard !shineMaps.isEmpty else { return shine < ScreenMirror.fades.y }
+        let read = shineMaps.map(\.smoothest)
+        if read.contains(where: { $0.map { $0 * shine < ScreenMirror.fades.y } == true }) { return true }
+        return read.contains(nil) ? nil : false
+    }
+    /// Smooth enough to mirror, whatever else the surface is.
+    let isSmooth: Bool
     /// Clear, but not perfectly smooth.
     let isFrosted: Bool
 
     static let defaultMaterial = MaterialResource(name: "Default")
 
-    init(material: MaterialResource, layout: SurfaceMapUniforms, cache: GPUResourceCache) {
+    init(material: MaterialResource, layout: SurfaceMapUniforms, cache: GPUResourceCache, shineMaps: [ShineMap] = []) {
         self.layout = layout
         self.material = material.id
         samplers = MapRole.allCases.map { cache.sampler(for: $0.binding(material)) }
@@ -38,6 +52,11 @@ final class SurfaceBinding: @unchecked Sendable {
         isPlain = layout.closure.w <= 0 && layout.closure.x <= 0 && material.surfacePattern.shaderCode == 0 && material.clearcoatFactor <= 0
             && material.sheenColor.max() <= 0 && material.subsurfaceFactor <= 0 && material.bakedLight == nil && layout.drawn.x == 0
         isClear = Self.isClear(material)
+        isSmooth = Float(material.roughnessFactor) < ScreenMirror.fades.y
+        // A smooth coat shines over a rough base, and no picture changes it.
+        let coat = material.clearcoatFactor > 0.05 ? Float(material.clearcoatRoughness) : 1, base = Float(material.roughnessFactor)
+        shine = isBlend || isClear || layout.drawn.x != 0 || material.bakedLight != nil ? nil : min(coat, base)
+        self.shineMaps = coat < ScreenMirror.fades.y ? [] : shineMaps
         isFrosted = isClear && (material.roughnessFactor > 0.02 || material.realSize != nil || material.surfacePattern != .none)
         baseColorUniforms = Self.uniforms(material, layout: layout, roles: [.base])
     }
@@ -161,6 +180,12 @@ final class MaterialBinder {
     var painted: Choice?
     /// The same for materials that give each copy a look of its own.
     var varied: Choice?
+    /// Shiny surfaces use these instead when they are set, so that all others keep their fast shaders.
+    var mirrors: (plain: Choice, painted: Choice?)?
+    /// Whether the pass had shiny surfaces, and whether the pictures of some are still being read.
+    private(set) var foundShine = false, awaitsShine = false
+    /// Set for passes that want to know.
+    var looksForShine = false
 
     /// The stage's stand-in for objects without a material, and how many objects there are.
     var finish: (palette: StageFinish, count: Int)?
@@ -211,7 +236,11 @@ final class MaterialBinder {
     func bind(_ surface: SurfaceBinding) {
         guard surface !== current else { return }
         let ordinary = surface.layout.drawn.z == 0 ? pipelines : varied ?? pipelines
-        if let pipelines = surface.layout.pointColor.x == .max && surface.layout.pointColor.z == 0 ? ordinary : painted ?? ordinary {
+        let isShiny = looksForShine ? surface.isShiny : false
+        if isShiny == true { foundShine = true } else if isShiny == nil { awaitsShine = true }
+        let hasColors = surface.layout.pointColor.x != .max || surface.layout.pointColor.z != 0
+        let mirror = isShiny == true ? mirrors.flatMap { hasColors ? $0.painted : $0.plain } : nil
+        if let pipelines = mirror ?? (hasColors ? painted ?? ordinary : ordinary) {
             // Shadows also drop fully transparent parts of blended surfaces.
             let tested = surface.isCutout || (baseColorOnly && surface.isBlend)
             let wanted = tested ? pipelines.tested : surface.isPlain ? pipelines.plain : pipelines.opaque

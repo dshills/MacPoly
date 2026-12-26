@@ -431,7 +431,7 @@ class Tools:
         return self._run('object_wear', {"action": action, "object": object, "dirt": dirt, "dirtAmount": dirt_amount, "dirtBreakup": dirt_breakup, "dirtColor": dirt_color, "dirtWidth": dirt_width, "drips": drips, "dust": dust, "edgeAmount": edge_amount, "edgeBreakup": edge_breakup, "edgeColor": edge_color, "edgeWidth": edge_width, "edges": edges, "fingerprints": fingerprints, "includeSharing": include_sharing, "preset": preset, "resolution": resolution, "seed": seed, "unwrap": unwrap, "wetness": wetness, "wornMetalness": worn_metalness, "wornRoughness": worn_roughness})
 
     def make_realistic(self, *, leave_out: Sequence[Literal["grain", "relief", "shine", "inside", "edges"]] | None = None, objects: Sequence[str] | None = None, preview: bool | None = None, surface: Literal["oak-natural", "oak-planks-worn", "walnut", "pine-knotty", "cherry", "maple", "mahogany", "ebony", "teak-deck", "barn-wood", "bark-oak", "bark-pine", "bark-birch", "leaf-green", "leaf-autumn", "fallen-leaves", "moss", "grass-short", "soil", "mud-cracked", "sand-beach", "sand-rippled", "snow", "marble-white", "marble-black", "marble-green", "granite-gray", "terrazzo", "travertine", "limestone", "sandstone", "slate", "granite-rough", "cobblestone", "pebbles", "gravel", "brick-red", "brick-old", "brick-whitewashed", "tile-subway", "tile-zellige", "tile-terracotta", "plaster-smooth", "plaster-venetian", "plaster-old", "stucco", "concrete-smooth", "concrete-rough", "asphalt", "paint-wall", "paint-peeling", "paint-rusted", "car-paint-red", "car-paint-blue", "lacquer-black", "steel-brushed", "steel-galvanized", "chrome", "iron-cast", "iron-rusty", "aluminum-blasted", "titanium", "gold-polished", "silver-worn", "brass-satin", "copper-hammered", "copper-verdigris", "linen", "denim", "tweed", "burlap", "silk", "wool-knit", "velvet", "suede", "leather-brown", "leather-black", "leather-old", "porcelain", "celadon", "stoneware", "plastic-gloss", "plastic-textured", "rubber", "carbon-fiber", "glass-clear", "glass-frosted", "glass-reeded", "glass-bottle", "water-calm", "water-sea", "ice", "honey", "honey-creamy", "syrup", "caramel", "wax", "skin-light", "skin-tan", "skin-dark", "paper", "cardboard", "cork"] | None = None, weather: Literal["rain", "snow"] | None = None) -> Any:
-        """Make it look realistic. For the whole scene, preserve existing lighting, add soft light when needed, shade corners and prepare a denoised render. Give plain materials the surface of what they are made of, in one undo step: grain, relief, uneven shine, light inside skin and leaves, and worn edges on wood, metal and stone. Shapes and colors stay recognizable. Names of materials and objects decide the surface, so name things for what they are, such as Oak Door or Copper Pot. Materials that already have pictures, nodes, a pattern or glow are left alone. preview changes nothing and reports what would happen.
+        """Make it look realistic. For the whole scene, keep the lighting layout, soften shadows, shade corners and use ACES. Add sunlit haze, glow, Fresnel reflections, water caustics and a denoised render where applicable. Name plain water Water and shiny floors Polished Floor. Give plain materials the surface of what they are made of, in one undo step: grain, relief, uneven shine, light inside skin and leaves, and worn edges on wood, metal and stone. Shapes and colors stay recognizable. Names of materials and objects decide the surface, so name things for what they are, such as Oak Door or Copper Pot. Materials that already have pictures, nodes, a pattern or glow are left alone. preview changes nothing and reports what would happen.
 
         leave_out: Parts to leave out: grain in the color, relief, uneven shine, light inside skin and leaves, or worn edges, which up to 24 shapes get. Default none.
         objects: Objects to improve. Leave it out for the whole scene. Materials shared with other objects are copied first.
@@ -1014,7 +1014,7 @@ class Tools:
         """
         return self._run('rig_set_weights', {"object": object, "weights": weights, "skeleton": skeleton})
 
-    def character_add(self, *, name: str, blinks: bool | None = None, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, expressions: bool | None = None, face_style: Literal["natural", "anime"] | None = None, fps: int | None = None, hands: Mapping[str, Any] | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
+    def character_add(self, *, name: str, blinks: bool | None = None, build: Literal["hero", "tall", "small", "stocky", "realistic"] | None = None, colors: Mapping[str, Any] | None = None, detail: Literal["lowPoly", "medium", "high", "highest"] | None = None, expressions: bool | None = None, face_style: Literal["natural", "anime"] | None = None, fps: int | None = None, hair: Literal["twinBraids", "flowing", "layered", "highPonytail", "none"] | None = None, hands: Mapping[str, Any] | None = None, head: float | None = None, height: float | None = None, legs: float | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
         """Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
 
         name: Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
@@ -1024,6 +1024,7 @@ class Tools:
         expressions: Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.
         face_style: natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural.
         fps: Frames per second of the clips. Default 30.
+        hair: Hair that an anime figure starts with. Change it later with character_hair. Default layered; none leaves it out.
         head: Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
         height: Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero.
         legs: Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.
@@ -1034,7 +1035,7 @@ class Tools:
         turn_degrees: Turn to the left, seen from above. Default 0, facing +Z.
         width: 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build.
         """
-        return self._run('character_add', {"name": name, "blinks": blinks, "build": build, "colors": colors, "detail": detail, "expressions": expressions, "faceStyle": face_style, "fps": fps, "hands": hands, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
+        return self._run('character_add', {"name": name, "blinks": blinks, "build": build, "colors": colors, "detail": detail, "expressions": expressions, "faceStyle": face_style, "fps": fps, "hair": hair, "hands": hands, "head": head, "height": height, "legs": legs, "moves": moves, "speed": speed, "style": style, "translation": translation, "turnDegrees": turn_degrees, "width": width})
 
     def character_moves(self, *, skeleton: str, fps: int | None = None, moves: Sequence[Literal["idle", "walk", "run", "jump", "attack", "frontFlip", "backFlip", "sideFlip", "swordReady", "swordSlash", "twoHandReady", "twoHandChop", "bowReady", "bowShot", "staffReady", "staffStrike", "rifleReady", "rifleAim", "rifleFire", "rifleReload", "rifleRun", "pistolReady", "pistolAim", "pistolFire", "pistolReload", "pistolRun"]] | None = None, name: str | None = None, replace: bool | None = None, speed: float | None = None, style: Literal["natural", "bouncy", "heavy"] | None = None) -> Any:
         """Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.
@@ -1070,6 +1071,73 @@ class Tools:
         speed: Meters per second at which your game moves the character in these clips. By default the speed that suits the feet best is found and given.
         """
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
+
+    def animal_add(self, *, name: str, animal: Literal["dog", "horse", "deer"] | None = None, antlers: bool | None = None, cannon: float | None = None, colors: Mapping[str, Any] | None = None, ears: float | None = None, fps: int | None = None, head: float | None = None, head_angle: float | None = None, height: float | None = None, hooves: bool | None = None, legs: float | None = None, length: float | None = None, mane: bool | None = None, moves: Sequence[Literal["idle", "walk", "trot", "run", "turnLeft", "turnRight"]] | None = None, neck: float | None = None, neck_angle: float | None = None, snout: float | None = None, speed: float | None = None, tail: float | None = None, tail_angle: float | None = None, tail_width: float | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
+        """Add a four-legged game animal that is ready to move: a low-poly body of about 860 triangles with bones, weights, colors and clips for standing, walking, trotting, galloping and turning, in one undo step. Dog, horse and deer are the same body with other numbers. Start from the closest one and set a few more to get a fox, a wolf, a cow, a donkey or a pig. Feet stay where they step. The reply gives the speed in meters per second at which the game has to move the animal in each clip. It faces +Z and stands on the floor.
+
+        name: Name of the animal. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
+        animal: The animal to begin with. Default dog.
+        antlers: Antlers on the head.
+        cannon: How high the wrists and heels are, as a share of the leg, 0.3 to 0.65. Higher looks more like a runner. Default from the animal.
+        ears: Length of the ears, 0.03 to 0.45. As a share of the shoulder height. Default from the animal.
+        fps: Frames per second of the clips. Default 30.
+        head: Length of the head, 0.18 to 0.6. As a share of the shoulder height. Default from the animal.
+        head_angle: How far the nose points down, -20 to 75. In degrees. Default from the animal.
+        height: Meters from the floor to the top of the shoulders, 0.12 to 20. Default 0.6 for a dog, 1.6 for a horse and 1.05 for a deer.
+        hooves: Hooves in place of paws. It also changes how the animal walks and gallops.
+        legs: Floor to elbow, 0.32 to 0.68. As a share of the shoulder height. Default from the animal.
+        length: Hip joint to shoulder joint, 0.5 to 1.4. As a share of the shoulder height. Default from the animal.
+        mane: A mane and a long tail of hair.
+        moves: One clip for each. Default all of them. idle, walk, trot and run loop. run is a gallop. turnLeft and turnRight are a quarter turn on the spot.
+        neck: Length of the neck, 0.12 to 0.9. As a share of the shoulder height. Default from the animal.
+        neck_angle: How steeply the neck stands, 0 to 80. In degrees. Default from the animal.
+        snout: The part of the head in front of the eyes, 0.25 to 0.7. Default from the animal.
+        speed: Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
+        tail: Length of the tail, 0.05 to 1. As a share of the shoulder height. Default from the animal.
+        tail_angle: How far the tail points down, -80 to 85. In degrees. Default from the animal.
+        tail_width: 0.3 is thin, 1 ordinary, 3 very bushy. Default from the animal.
+        translation: Where it stands, in meters. Default [0, 0, 0].
+        turn_degrees: Turn to the left, seen from above. Default 0, facing +Z.
+        width: 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the animal.
+        """
+        return self._run('animal_add', {"name": name, "animal": animal, "antlers": antlers, "cannon": cannon, "colors": colors, "ears": ears, "fps": fps, "head": head, "headAngle": head_angle, "height": height, "hooves": hooves, "legs": legs, "length": length, "mane": mane, "moves": moves, "neck": neck, "neckAngle": neck_angle, "snout": snout, "speed": speed, "tail": tail, "tailAngle": tail_angle, "tailWidth": tail_width, "translation": translation, "turnDegrees": turn_degrees, "width": width})
+
+    def animal_shape(self, *, skeleton: str, animal: Literal["dog", "horse", "deer"] | None = None, antlers: bool | None = None, cannon: float | None = None, colors: Mapping[str, Any] | None = None, ears: float | None = None, head: float | None = None, head_angle: float | None = None, height: float | None = None, hooves: bool | None = None, legs: float | None = None, length: float | None = None, mane: bool | None = None, neck: float | None = None, neck_angle: float | None = None, snout: float | None = None, tail: float | None = None, tail_angle: float | None = None, tail_width: float | None = None, width: float | None = None) -> Any:
+        """Change the shape, size or colors of an animal from animal_add in one undo step. What you leave out stays as it is. Naming an animal starts again from its usual numbers. The animal keeps its place, bones, materials and clips, and its moves are made again for the new legs, so read the new speeds in the reply. Edits by hand on its mesh are lost.
+
+        skeleton: Name or UUID of the animal or its armature.
+        animal: Start again from the usual shape, size and colors of this animal.
+        antlers: Antlers on the head.
+        cannon: How high the wrists and heels are, as a share of the leg, 0.3 to 0.65. Higher looks more like a runner. Default from the animal.
+        ears: Length of the ears, 0.03 to 0.45. As a share of the shoulder height. Default from the animal.
+        head: Length of the head, 0.18 to 0.6. As a share of the shoulder height. Default from the animal.
+        head_angle: How far the nose points down, -20 to 75. In degrees. Default from the animal.
+        height: Meters from the floor to the top of the shoulders, 0.12 to 20. Default 0.6 for a dog, 1.6 for a horse and 1.05 for a deer.
+        hooves: Hooves in place of paws. It also changes how the animal walks and gallops.
+        legs: Floor to elbow, 0.32 to 0.68. As a share of the shoulder height. Default from the animal.
+        length: Hip joint to shoulder joint, 0.5 to 1.4. As a share of the shoulder height. Default from the animal.
+        mane: A mane and a long tail of hair.
+        neck: Length of the neck, 0.12 to 0.9. As a share of the shoulder height. Default from the animal.
+        neck_angle: How steeply the neck stands, 0 to 80. In degrees. Default from the animal.
+        snout: The part of the head in front of the eyes, 0.25 to 0.7. Default from the animal.
+        tail: Length of the tail, 0.05 to 1. As a share of the shoulder height. Default from the animal.
+        tail_angle: How far the tail points down, -80 to 85. In degrees. Default from the animal.
+        tail_width: 0.3 is thin, 1 ordinary, 3 very bushy. Default from the animal.
+        width: 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the animal.
+        """
+        return self._run('animal_shape', {"skeleton": skeleton, "animal": animal, "antlers": antlers, "cannon": cannon, "colors": colors, "ears": ears, "head": head, "headAngle": head_angle, "height": height, "hooves": hooves, "legs": legs, "length": length, "mane": mane, "neck": neck, "neckAngle": neck_angle, "snout": snout, "tail": tail, "tailAngle": tail_angle, "tailWidth": tail_width, "width": width})
+
+    def animal_moves(self, *, skeleton: str, fps: int | None = None, moves: Sequence[Literal["idle", "walk", "trot", "run", "turnLeft", "turnRight"]] | None = None, name: str | None = None, replace: bool | None = None, speed: float | None = None) -> Any:
+        """Make the moves of an animal from animal_add again, at another pace or frame rate, or add ones it does not have yet, in one undo step. Check any clip with motion_check. For people, use character_moves.
+
+        skeleton: Name or UUID of the animal or its armature.
+        fps: Frames per second of the clips. Default 30.
+        moves: One clip for each. Default all of them. idle, walk, trot and run loop. run is a gallop. turnLeft and turnRight are a quarter turn on the spot.
+        name: First word of the clip names. Default the name of the animal.
+        replace: Make clips anew that already have these names. Default false.
+        speed: Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
+        """
+        return self._run('animal_moves', {"skeleton": skeleton, "fps": fps, "moves": moves, "name": name, "replace": replace, "speed": speed})
 
     def character_hair(self, *, character: str, color: str | None = None, curl: float | None = None, density: float | None = None, finish: Literal["locks", "cards", "strands"] | None = None, layers: Sequence[Mapping[str, Any]] | None = None, length: float | None = None, mess: float | None = None, over_eyes: float | None = None, part: float | None = None, picture: Mapping[str, Any] | None = None, ribbon_color: str | None = None, seed: int | None = None, stiffness: float | None = None, style: Literal["short", "swept", "spiky", "curly", "bob", "long", "ponytail", "bun", "braid", "twin_braids", "flowing", "layered", "high_ponytail"] | None = None, swing: float | None = None, volume: float | None = None) -> Any:
         """Give a character hair that fits its head, follows it in every clip and goes out to games with it. Call it again to change that hair. One undo step.

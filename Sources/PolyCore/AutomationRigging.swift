@@ -24,6 +24,7 @@ enum AutomationRigging {
         "character.dress": ["skeletonID", "outfit", "pieces", "takeOff", "looseness", "length", "sleeves", "bootShape", "color", "trim", "triangles", "replace"],
         "character.strap": ["skeletonID", "id", "strapSet", "strap", "remove"],
         "character.moves": ["skeletonID", "name", "moves", "style", "speed", "fps", "replace"], "character.gun": ["skeletonID", "ids", "gun", "moves", "style", "speed", "fps", "replace"],
+        "animal.add": AutomationAnimals.addFields, "animal.shape": AutomationAnimals.shapeFields, "animal.moves": ["skeletonID", "name", "moves", "speed", "fps", "replace"],
         "motion.check": ["skeletonID", "clipID", "speed"],
         "object.attachToBone": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"], "object.pickUp": ["ids", "skeletonID", "boneID", "place", "clipID", "frame"],
         "object.letGo": ["ids", "clipID", "frame"], "object.detachFromBone": ["ids", "clipID", "frame"],
@@ -76,6 +77,7 @@ enum AutomationRigging {
             return outcome
         }
         if a.op.hasPrefix("mesh.") { return try layers(a, scene: scene) }
+        if a.op.hasPrefix("animal.") { return try AutomationAnimals.perform(a, scene: scene) }
         if a.op == "character.blink" {
             guard let id = a.id, scene.objects[id]?.kind.meshData != nil else { throw AutomationError("\(a.op): 'id' must name a mesh with a face.") }
             let on = a.enabled ?? true

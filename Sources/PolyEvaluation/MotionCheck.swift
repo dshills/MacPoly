@@ -272,11 +272,14 @@ public struct MotionCheck: Sendable {
         var leap = (amount: 0.0, frame: 0, bone: 0)
         // Small bodies move faster for their size, as in nature.
         let most = tall * 0.07 * max(1, (1.5 / tall).squareRoot())
+        let goesOn = isWhole && loops
         if joints.count > 3 {
             for j in bones.indices {
                 let steps = zip(joints, joints.dropFirst()).map { simd_distance($0[j], $1[j]) }
                 for i in steps.indices where steps[i] > most && steps[i] > leap.amount {
-                    let around = [i - 1, i + 1].filter(steps.indices.contains).map { steps[$0] }.max() ?? 0
+                    // The step after the end of a loop is its first one.
+                    let before = i > 0 ? i - 1 : goesOn ? steps.count - 1 : i + 1, after = i + 1 < steps.count ? i + 1 : goesOn ? 0 : i - 1
+                    let around = max(steps[before], steps[after])
                     if steps[i] > 3 * around { leap = (steps[i], frames[i + 1], j) }
                 }
             }
@@ -475,7 +478,17 @@ private struct Shape: Sendable {
             }
             return side
         }
-        for key in close.keys.sorted(by: { ($0.x, $0.y) < ($1.x, $1.y) }).prefix(200) {
+        // How close any two parts are. An ear and an antler that both sit on the skull stand side by side, and are no joint.
+        let apart = close.mapValues { pairs in pairs.map(\.distance).min() ?? .infinity }
+        func standSideBySide(_ key: SIMD2<Int>) -> Bool {
+            guard let own = apart[key], own > height * 0.005 else { return false }
+            func gap(_ a: Int, _ b: Int) -> Double { apart[[min(a, b), max(a, b)]] ?? .infinity }
+            return apart.keys.contains { other in
+                guard other != key, let base = other.x == key.x ? other.y : other.y == key.x ? other.x : nil else { return false }
+                return gap(key.x, base) < own / 2 && gap(key.y, base) < own / 2
+            }
+        }
+        for key in close.keys.sorted(by: { ($0.x, $0.y) < ($1.x, $1.y) }).prefix(200) where !standSideBySide(key) {
             let pairs = (close[key] ?? []).sorted { ($0.distance, $0.a, $0.b) < ($1.distance, $1.a, $1.b) }
             guard let first = pairs.first else { continue }
             let a = side(pairs.map(\.a)), b = side(pairs.map(\.b))

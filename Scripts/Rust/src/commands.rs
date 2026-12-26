@@ -2416,6 +2416,218 @@ impl FromJson for CharacterGunResult {
     }
 }
 
+/// The fields of animal.add.
+#[derive(Clone, Copy, Default)]
+pub struct AnimalAddFields<'a> {
+    pub id: &'a str,
+    pub skeleton_id: &'a str,
+    pub name: &'a str,
+    /// dog, horse, deer
+    pub animal: Option<&'a str>,
+    pub height: Option<f64>,
+    pub length: Option<f64>,
+    pub legs: Option<f64>,
+    pub neck: Option<f64>,
+    pub neck_angle: Option<f64>,
+    pub head: Option<f64>,
+    pub head_angle: Option<f64>,
+    pub snout: Option<f64>,
+    pub ears: Option<f64>,
+    pub tail: Option<f64>,
+    pub tail_width: Option<f64>,
+    pub tail_angle: Option<f64>,
+    pub width: Option<f64>,
+    pub cannon: Option<f64>,
+    pub hooves: Option<bool>,
+    pub mane: Option<bool>,
+    pub antlers: Option<bool>,
+    pub coat: Option<Color>,
+    pub belly: Option<Color>,
+    pub hair: Option<Color>,
+    pub feet: Option<Color>,
+    pub nose: Option<Color>,
+    pub eyes: Option<Color>,
+    pub ear_fur: Option<Color>,
+    pub horn: Option<Color>,
+    pub translation: Option<Vector>,
+    pub turn_degrees: Option<f64>,
+    pub moves: Option<&'a [&'a str]>,
+    pub speed: Option<f64>,
+    pub fps: Option<i64>,
+}
+
+impl Fields for AnimalAddFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.field("skeletonID", &self.skeleton_id);
+        out.field("name", &self.name);
+        out.optional("animal", &self.animal);
+        out.optional("height", &self.height);
+        out.optional("length", &self.length);
+        out.optional("legs", &self.legs);
+        out.optional("neck", &self.neck);
+        out.optional("neckAngle", &self.neck_angle);
+        out.optional("head", &self.head);
+        out.optional("headAngle", &self.head_angle);
+        out.optional("snout", &self.snout);
+        out.optional("ears", &self.ears);
+        out.optional("tail", &self.tail);
+        out.optional("tailWidth", &self.tail_width);
+        out.optional("tailAngle", &self.tail_angle);
+        out.optional("width", &self.width);
+        out.optional("cannon", &self.cannon);
+        out.optional("hooves", &self.hooves);
+        out.optional("mane", &self.mane);
+        out.optional("antlers", &self.antlers);
+        out.optional("coat", &self.coat);
+        out.optional("belly", &self.belly);
+        out.optional("hair", &self.hair);
+        out.optional("feet", &self.feet);
+        out.optional("nose", &self.nose);
+        out.optional("eyes", &self.eyes);
+        out.optional("earFur", &self.ear_fur);
+        out.optional("horn", &self.horn);
+        out.optional("translation", &self.translation);
+        out.optional("turnDegrees", &self.turn_degrees);
+        out.optional("moves", &self.moves);
+        out.optional("speed", &self.speed);
+        out.optional("fps", &self.fps);
+    }
+}
+
+/// What animal.add returns.
+#[derive(Clone, Debug)]
+pub struct AnimalAddResult {
+    pub id: String,
+    pub name: String,
+    pub skeleton_id: String,
+    pub clips: Vec<Json>,
+}
+
+impl FromJson for AnimalAddResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(AnimalAddResult {
+            id: needed(json, "id")?,
+            name: needed(json, "name")?,
+            skeleton_id: needed(json, "skeletonID")?,
+            clips: needed(json, "clips")?,
+        })
+    }
+}
+
+/// The fields of animal.shape.
+#[derive(Clone, Copy, Default)]
+pub struct AnimalShapeFields<'a> {
+    pub id: &'a str,
+    /// dog, horse, deer
+    pub animal: Option<&'a str>,
+    pub height: Option<f64>,
+    pub length: Option<f64>,
+    pub legs: Option<f64>,
+    pub neck: Option<f64>,
+    pub neck_angle: Option<f64>,
+    pub head: Option<f64>,
+    pub head_angle: Option<f64>,
+    pub snout: Option<f64>,
+    pub ears: Option<f64>,
+    pub tail: Option<f64>,
+    pub tail_width: Option<f64>,
+    pub tail_angle: Option<f64>,
+    pub width: Option<f64>,
+    pub cannon: Option<f64>,
+    pub hooves: Option<bool>,
+    pub mane: Option<bool>,
+    pub antlers: Option<bool>,
+    pub coat: Option<Color>,
+    pub belly: Option<Color>,
+    pub hair: Option<Color>,
+    pub feet: Option<Color>,
+    pub nose: Option<Color>,
+    pub eyes: Option<Color>,
+    pub ear_fur: Option<Color>,
+    pub horn: Option<Color>,
+}
+
+impl Fields for AnimalShapeFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("id", &self.id);
+        out.optional("animal", &self.animal);
+        out.optional("height", &self.height);
+        out.optional("length", &self.length);
+        out.optional("legs", &self.legs);
+        out.optional("neck", &self.neck);
+        out.optional("neckAngle", &self.neck_angle);
+        out.optional("head", &self.head);
+        out.optional("headAngle", &self.head_angle);
+        out.optional("snout", &self.snout);
+        out.optional("ears", &self.ears);
+        out.optional("tail", &self.tail);
+        out.optional("tailWidth", &self.tail_width);
+        out.optional("tailAngle", &self.tail_angle);
+        out.optional("width", &self.width);
+        out.optional("cannon", &self.cannon);
+        out.optional("hooves", &self.hooves);
+        out.optional("mane", &self.mane);
+        out.optional("antlers", &self.antlers);
+        out.optional("coat", &self.coat);
+        out.optional("belly", &self.belly);
+        out.optional("hair", &self.hair);
+        out.optional("feet", &self.feet);
+        out.optional("nose", &self.nose);
+        out.optional("eyes", &self.eyes);
+        out.optional("earFur", &self.ear_fur);
+        out.optional("horn", &self.horn);
+    }
+}
+
+/// What animal.shape returns.
+#[derive(Clone, Debug)]
+pub struct AnimalShapeResult {
+    pub id: String,
+}
+
+impl FromJson for AnimalShapeResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(AnimalShapeResult { id: needed(json, "id")? })
+    }
+}
+
+/// The fields of animal.moves.
+#[derive(Clone, Copy, Default)]
+pub struct AnimalMovesFields<'a> {
+    pub skeleton_id: &'a str,
+    pub name: Option<&'a str>,
+    pub moves: Option<&'a [&'a str]>,
+    pub speed: Option<f64>,
+    pub fps: Option<i64>,
+    pub replace: Option<bool>,
+}
+
+impl Fields for AnimalMovesFields<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("skeletonID", &self.skeleton_id);
+        out.optional("name", &self.name);
+        out.optional("moves", &self.moves);
+        out.optional("speed", &self.speed);
+        out.optional("fps", &self.fps);
+        out.optional("replace", &self.replace);
+    }
+}
+
+/// What animal.moves returns.
+#[derive(Clone, Debug)]
+pub struct AnimalMovesResult {
+    pub clips: Vec<Json>,
+}
+
+impl FromJson for AnimalMovesResult {
+    fn from_json(json: &Json) -> Option<Self> {
+        Some(AnimalMovesResult {
+            clips: needed(json, "clips")?,
+        })
+    }
+}
+
 /// The fields of motion.check.
 #[derive(Clone, Copy, Default)]
 pub struct MotionCheckFields<'a> {
@@ -3976,6 +4188,21 @@ impl Scene {
     /// Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden.
     pub fn character_gun(&self, fields: CharacterGunFields) -> Result<CharacterGunResult> {
         self.command("character.gun", &fields)
+    }
+
+    /// Adds a four-legged animal with bones, weights, colors and moves. The dog, the horse and the deer are one body with other numbers, so set some to get another animal. Lengths are shares of the shoulder height, and angles are in degrees. Colors are linear.
+    pub fn animal_add(&self, fields: AnimalAddFields) -> Result<AnimalAddResult> {
+        self.command("animal.add", &fields)
+    }
+
+    /// Changes the shape, size or colors of an animal from animal.add. What you leave out stays. Naming an animal starts from its usual numbers. The place, the bones, the materials and the clips stay, and its moves are made again for the new legs.
+    pub fn animal_shape(&self, fields: AnimalShapeFields) -> Result<AnimalShapeResult> {
+        self.command("animal.shape", &fields)
+    }
+
+    /// Gives an animal from animal.add its moves, worked out for its own legs: idle, walk, trot, run, turnLeft, turnRight. Leave moves out for all of them.
+    pub fn animal_moves(&self, fields: AnimalMovesFields) -> Result<AnimalMovesResult> {
+        self.command("animal.moves", &fields)
     }
 
     /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.

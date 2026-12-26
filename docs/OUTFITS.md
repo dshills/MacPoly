@@ -43,3 +43,5 @@ Each piece is a mesh of its own on the bones of the character. The skin under th
 Skirts, overskirts, collars, puffed sleeves and cuffs are made as ruffles. They follow the bones and are no moving cloth. There are no capes or shorts among the ready pieces.
 
 Agents use `character_dress`, and scripts use `character.dress`. Leave out a setting to keep it. Ruffles have `character_ruffle` and `character.ruffle`, see [the agent guide](MCP.md).
+
+Shirts and jackets have a waist, folds at elbow, armpit and waist, and a hem that falls in soft waves. Figures with few triangles stay plain. Collars end below the chin, so mouth and chin stay free on every body.

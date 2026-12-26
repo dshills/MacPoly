@@ -1603,6 +1603,100 @@ typedef struct {
 mp_character_gun_result mp_cmd_character_gun(mp_scene *scene, mp_character_gun_fields fields);
 
 typedef struct {
+    const char *id;
+    const char *skeleton_id;
+    const char *name;
+    const char *animal; /* dog, horse, deer, optional */
+    mp_number height; /* optional */
+    mp_number length; /* optional */
+    mp_number legs; /* optional */
+    mp_number neck; /* optional */
+    mp_number neck_angle; /* optional */
+    mp_number head; /* optional */
+    mp_number head_angle; /* optional */
+    mp_number snout; /* optional */
+    mp_number ears; /* optional */
+    mp_number tail; /* optional */
+    mp_number tail_width; /* optional */
+    mp_number tail_angle; /* optional */
+    mp_number width; /* optional */
+    mp_number cannon; /* optional */
+    mp_flag hooves; /* optional */
+    mp_flag mane; /* optional */
+    mp_flag antlers; /* optional */
+    mp_color coat; /* optional */
+    mp_color belly; /* optional */
+    mp_color hair; /* optional */
+    mp_color feet; /* optional */
+    mp_color nose; /* optional */
+    mp_color eyes; /* optional */
+    mp_color ear_fur; /* optional */
+    mp_color horn; /* optional */
+    mp_vector translation; /* optional */
+    mp_number turn_degrees; /* optional */
+    mp_texts moves; /* optional */
+    mp_number speed; /* optional */
+    mp_integer fps; /* optional */
+} mp_animal_add_fields;
+typedef struct {
+    const char *id;
+    const char *name;
+    const char *skeleton_id;
+    const mp_json *clips;
+} mp_animal_add_result;
+/* Adds a four-legged animal with bones, weights, colors and moves. The dog, the horse and the deer are one body with other numbers, so set some to get another animal. Lengths are shares of the shoulder height, and angles are in degrees. Colors are linear. */
+mp_animal_add_result mp_cmd_animal_add(mp_scene *scene, mp_animal_add_fields fields);
+
+typedef struct {
+    const char *id;
+    const char *animal; /* dog, horse, deer, optional */
+    mp_number height; /* optional */
+    mp_number length; /* optional */
+    mp_number legs; /* optional */
+    mp_number neck; /* optional */
+    mp_number neck_angle; /* optional */
+    mp_number head; /* optional */
+    mp_number head_angle; /* optional */
+    mp_number snout; /* optional */
+    mp_number ears; /* optional */
+    mp_number tail; /* optional */
+    mp_number tail_width; /* optional */
+    mp_number tail_angle; /* optional */
+    mp_number width; /* optional */
+    mp_number cannon; /* optional */
+    mp_flag hooves; /* optional */
+    mp_flag mane; /* optional */
+    mp_flag antlers; /* optional */
+    mp_color coat; /* optional */
+    mp_color belly; /* optional */
+    mp_color hair; /* optional */
+    mp_color feet; /* optional */
+    mp_color nose; /* optional */
+    mp_color eyes; /* optional */
+    mp_color ear_fur; /* optional */
+    mp_color horn; /* optional */
+} mp_animal_shape_fields;
+typedef struct {
+    const char *id;
+} mp_animal_shape_result;
+/* Changes the shape, size or colors of an animal from animal.add. What you leave out stays. Naming an animal starts from its usual numbers. The place, the bones, the materials and the clips stay, and its moves are made again for the new legs. */
+mp_animal_shape_result mp_cmd_animal_shape(mp_scene *scene, mp_animal_shape_fields fields);
+
+typedef struct {
+    const char *skeleton_id;
+    const char *name; /* optional */
+    mp_texts moves; /* optional */
+    mp_number speed; /* optional */
+    mp_integer fps; /* optional */
+    mp_flag replace; /* optional */
+} mp_animal_moves_fields;
+typedef struct {
+    const mp_json *clips;
+} mp_animal_moves_result;
+/* Gives an animal from animal.add its moves, worked out for its own legs: idle, walk, trot, run, turnLeft, turnRight. Leave moves out for all of them. */
+mp_animal_moves_result mp_cmd_animal_moves(mp_scene *scene, mp_animal_moves_fields fields);
+
+typedef struct {
     const char *skeleton_id;
     const char *clip_id; /* optional */
     mp_number speed; /* optional */

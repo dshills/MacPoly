@@ -61,8 +61,9 @@ public extension DocumentSnapshot {
         guard let rig = objects[id]?.kind.meshData?.skinBinding.flatMap({ skeletons[$0.skeletonID] }) else { return head }
         let back = matrix(of: id, asSeenBy: rig).inverse
         head.hasHat = garments(on: id).contains { objects[$0]?.garment?.kind == .hat }
-        head.clothes = try garments(on: id).filter { objects[$0]?.garment?.kind != .hat }.compactMap { piece in
-            try objects[piece]?.kind.meshData.flatMap { meshes[$0.meshID] }?.makeSurfaceIndex(targetToSource: back * matrix(of: piece, asSeenBy: rig)).get()
+        head.clothes = try garments(on: id).filter { objects[$0]?.garment?.kind != .hat }.compactMap { [head] piece in
+            let place = back * matrix(of: piece, asSeenBy: rig)
+            return try objects[piece]?.kind.meshData.flatMap { meshes[$0.meshID] }?.closedForHair(at: place.inverse.transformPoint(head.place.transformPoint(.zero))).makeSurfaceIndex(targetToSource: place).get()
         }
         return head
     }

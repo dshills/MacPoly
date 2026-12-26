@@ -137,6 +137,7 @@ public struct InspectorView: View {
                                 CurveInspector(editor: editorState, objectID: obj.id, curve: curve.curve).id(obj.id)
                             }
                             FigureSection(editor: editorState, object: obj).onlyActive(in: editorState)
+                            AnimalSection(editor: editorState, object: obj).onlyActive(in: editorState)
                             transformSection(obj)
                             switch obj.kind {
                             case .mesh(let mData):

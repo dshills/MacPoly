@@ -293,4 +293,62 @@ extension RealisticTouchTests {
         XCTAssertEqual(snow.renderSettings, lit.renderSettings)
         XCTAssertEqual(snow.environment.weather?.kind, .snow)
     }
+    func testSceneInfersOpticsUsesExistingLightsAndDoesNotStack() throws {
+        let pool = MaterialResource(name: "Water"), honey = MaterialResource(name: "Honey")
+        let marble = MaterialResource(name: "Stone"), neon = MaterialResource(name: "Glow", emissiveFactor: [4, 2, 1])
+        var (input, ids) = scene([("Pond", pool), ("Sweet", honey), ("Polished Floor", marble), ("Sign", neon)])
+        input.environment.postProcess.toneMapper = .neutral
+        let sun = SceneObject(name: "Sun", collectionID: input.rootCollectionID,
+                              kind: .light(LightData(kind: .directional, color: [1, 1, 1], intensity: 4, castsShadows: true)))
+        input.objects[sun.id] = sun
+        input.objectOrder.append(sun.id)
+        input.collections[input.rootCollectionID]?.objectIDs.append(sun.id)
+        let result = try RealisticTouch.make(objects: ids, in: input, without: [.edges], sceneLook: true, pixels: 64)
+        let done = try after(result, input)
+        let stone = try XCTUnwrap(done.materials[marble.id])
+        XCTAssertNotNil(stone.baseColorTexture)
+        XCTAssertNotNil(stone.normalTexture)
+        XCTAssertNotNil(stone.metallicRoughnessTexture)
+        XCTAssertLessThan(stone.roughnessFactor, 0.25)
+        XCTAssertTrue(done.realisticSurfaces)
+        XCTAssertTrue(done.environment.postProcess.ssaoEnabled)
+        XCTAssertEqual(done.objectOrder, input.objectOrder)
+        let lamp = try XCTUnwrap(done.objects[sun.id]?.kind.lightData)
+        XCTAssertGreaterThan(lamp.shaping.sunAngleDegrees, 0)
+        XCTAssertEqual(lamp.intensity, 4)
+        XCTAssertGreaterThan(try XCTUnwrap(done.materials[honey.id]).subsurfaceFactor, 0)
+        XCTAssertTrue(try XCTUnwrap(done.materials[pool.id]).isWater)
+        XCTAssertGreaterThan(done.environment.waterLight, 0)
+        XCTAssertTrue(done.environment.atmosphere.isActive)
+        XCTAssertGreaterThan(done.environment.sunShafts, 0)
+        XCTAssertTrue(done.environment.postProcess.bloomEnabled)
+        XCTAssertEqual(done.materials[neon.id], neon)
+        XCTAssertEqual(done.environment.postProcess.toneMapper, .aces)
+        XCTAssertNil(try RealisticTouch.make(objects: ids, in: done, sceneLook: true, pixels: 64).command)
+    }
+
+    func testDrySceneAndAuthoredSettings() throws {
+        let wood = MaterialResource(name: "Water Barrel")
+        var (input, ids) = scene([("Barrel", wood)])
+        input.environment.atmosphere = .goldenMist
+        let unused = MaterialResource(name: "Unused Lamp", emissiveFactor: [8, 1, 1])
+        input.materials[unused.id] = unused
+        let result = try RealisticTouch.make(objects: ids, in: input, without: [.edges], sceneLook: true, pixels: 64)
+        let done = try after(result, input)
+        XCTAssertEqual(done.environment.waterLight, 0)
+        XCTAssertFalse(done.environment.postProcess.bloomEnabled)
+        XCTAssertEqual(done.environment.atmosphere, .goldenMist)
+        XCTAssertFalse(try XCTUnwrap(done.materials[wood.id]).isWater)
+        XCTAssertEqual(done.objects.values.compactMap { $0.kind.lightData }.count, 1)
+    }
+
+    func testWaterInAnEmptySlotDoesNotTurnOtherEmptySlotsIntoWater() throws {
+        let (base, ids) = scene([("Water", nil), ("Water Barrel", nil)])
+        let result = try RealisticTouch.make(objects: ids, in: base, without: [.edges], sceneLook: true, pixels: 64)
+        let done = try after(result, base)
+        let slots = try ids.map { id in try XCTUnwrap(done.objects[id]?.kind.meshData?.materialSlots.first ?? nil) }
+        XCTAssertTrue(try XCTUnwrap(done.materials[slots[0]]).isWater)
+        XCTAssertFalse(try XCTUnwrap(done.materials[slots[1]]).isWater)
+        XCTAssertGreaterThan(done.environment.waterLight, 0)
+    }
 }

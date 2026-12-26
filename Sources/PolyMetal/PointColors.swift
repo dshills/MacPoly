@@ -49,23 +49,24 @@ typealias SurfacePipelines = (opaque: any MTLRenderPipelineState, plain: any MTL
 final class PointColorPipelines: @unchecked Sendable {
     private let library: any MTLLibrary
     private let lock = NSLock()
-    private struct Kind: Hashable { let stage, colors, drawn, soft, varied, rippled, wet: Bool }
+    private struct Kind: Hashable { let stage, colors, drawn, soft, varied, rippled, wet, mirrors: Bool }
     private var made: [Kind: SurfacePipelines] = [:]
 
     init(library: any MTLLibrary) { self.library = library }
 
-    func pipelines(stage: Bool, colors: Bool = true, drawn: Bool = false, soft: Bool = false, varied: Bool = false, rippled: Bool = false, wet: Bool = false) throws -> SurfacePipelines {
+    func pipelines(stage: Bool, colors: Bool = true, drawn: Bool = false, soft: Bool = false, varied: Bool = false, rippled: Bool = false, wet: Bool = false, mirrors: Bool = false) throws -> SurfacePipelines {
         lock.lock()
         defer { lock.unlock() }
-        let kind = Kind(stage: stage, colors: colors, drawn: drawn, soft: soft, varied: varied, rippled: rippled, wet: wet)
+        let kind = Kind(stage: stage, colors: colors, drawn: drawn, soft: soft, varied: varied, rippled: rippled, wet: wet, mirrors: mirrors)
         if let ready = made[kind] { return ready }
         func pipeline(cutout: Bool, blended: Bool = false, plain: Bool = false) throws -> PendingPipeline {
             let constants = MTLFunctionConstantValues()
-            var cutout = cutout, stage = stage, colors = colors, drawn = drawn && !plain, soft = soft, varied = varied, rippled = rippled, plain = plain, wet = wet
+            var cutout = cutout, stage = stage, colors = colors, drawn = drawn && !plain, soft = soft, varied = varied, rippled = rippled, plain = plain, wet = wet, mirrors = mirrors
             constants.setConstantValue(&cutout, type: .bool, index: 0)
             constants.setConstantValue(&stage, type: .bool, index: 1)
             constants.setConstantValue(&colors, type: .bool, index: 2)
             constants.setConstantValue(&plain, type: .bool, index: 4)
+            constants.setConstantValue(&mirrors, type: .bool, index: 5)
             constants.setConstantValue(&drawn, type: .bool, index: 8)
             constants.setConstantValue(&varied, type: .bool, index: 11)
             constants.setConstantValue(&soft, type: .bool, index: 14)

@@ -45,6 +45,8 @@ public extension DocumentSnapshot {
         // Again, now that fingers and thumbs are there.
         rig.rigAuthoring?.collections = []
         try rig.addReadyGroups()
+        // Arms straight out are for the bones. People see somebody who stands at ease.
+        if body.face.style == .anime { rig = rig.applying(try HumanBones(rig).stance()) }
         rig.carrier = RigCarrier(objectID: objectID, inverse: try ChildOfInverse(targetWorld: spot.matrix))
 
         var commands: [DocumentCommand] = [], slots: [MaterialID?] = [], ownColors = Set<MaterialID>()
@@ -91,32 +93,42 @@ public extension DocumentSnapshot {
         guard Set(settings.moves).count == settings.moves.count else { throw PolyCoreError.invalidOperation("Name each move once.") }
         let body = try HumanBones(rig), size = BodyMeasure(body, in: self), owner = name ?? moveOwner(of: rig)
         let guns = gun.map { [$0] } ?? heldGuns(skeletonID: skeletonID).map(\.pieces)
-        var scene = self, commands = [DocumentCommand](), made = [MadeMove]()
+        let motions = try settings.moves.map { try body.motion($0, style: settings.style, speed: settings.speed, size: size, fps: settings.fps) }
+        let made = try moveClips(motions.map { ("\(owner) \($0.move.title)", PoseKeys(poses: $0.poses, isSmooth: true, loopFrame: $0.move.loops ? $0.frames : nil)) }, of: rig, fps: settings.fps, replaces: settings.replaces, owner: owner) { index in
+            let motion = motions[index]
+            guard let gun = guns.first(where: { $0.gun == motion.move.gun }) else { return nil }
+            return (gun, motion, size)
+        }
+        return (made.command, zip(motions, made.clips).map { MadeMove(clipID: $1.id, name: $1.name, motion: $0) })
+    }
+
+    /// One clip for each move, in one undo step.
+    internal func moveClips(_ moves: [(title: String, keys: PoseKeys)], of rig: SkeletonResource, fps: Int, replaces: Bool, owner: String, equipment: (Int) -> (GunObjects, HumanMotion, BodyMeasure)? = { _ in nil }) throws -> (command: DocumentCommand, clips: [(id: ClipID, name: String)]) {
+        var scene = self, commands = [DocumentCommand](), made = [(id: ClipID, name: String)]()
         func add(_ command: DocumentCommand) throws {
             scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
             commands.append(command)
         }
-        for move in settings.moves {
-            let gun = guns.first { $0.gun == move.gun }, title = "\(owner) \(move.title)", old = clips.values.filter { $0.name.lowercased() == title.lowercased() }
+        for (index, (title, keys)) in moves.enumerated() {
+            let gear = equipment(index)
+            let old = clips.values.filter { $0.name.lowercased() == title.lowercased() }
             var id = ClipID()
             if let first = old.first {
-                guard settings.replaces else { throw PolyCoreError.invalidOperation("The project already has a clip named “\(first.name)”. Ask to replace it, or rename it.") }
-                guard old.count == 1, onlyMoves(rig, gun, in: first) else {
+                guard replaces else { throw PolyCoreError.invalidOperation("The project already has a clip named “\(first.name)”. Ask to replace it, or rename it.") }
+                guard old.count == 1, onlyMoves(rig, gear?.0, in: first) else {
                     throw PolyCoreError.invalidOperation("“\(first.name)” also moves other things, so it was not replaced. Rename it first.")
                 }
                 id = first.id
                 try add(.deleteClip(clipID: id))
             }
-            let motion = try body.motion(move, style: settings.style, speed: settings.speed, size: size, fps: settings.fps)
-            let keys = PoseKeys(poses: motion.poses, isSmooth: true, loopFrame: move.loops ? motion.frames : nil)
-            let clip = AnimationClip(id: id, name: title, fps: settings.fps, startFrame: 0, endFrame: 0)
-            try add(try scene.poseKeysCommand(keys, skeletonID: skeletonID, clip: clip, label: title))
-            if let gun {
+            let clip = AnimationClip(id: id, name: title, fps: fps, startFrame: 0, endFrame: 0)
+            try add(try scene.poseKeysCommand(keys, skeletonID: rig.id, clip: clip, label: title))
+            if let (gun, motion, size) = gear {
                 let places = Dictionary(uniqueKeysWithValues: [gun.bolt, gun.magazine].compactMap { $0 }.compactMap { id in scene.objects[id].map { (id, $0.transform) } })
                 let keys = gun.keys(motion, clip: clip, size: size, places: places)
                 if !keys.isEmpty { try add(.batch(commands: keys, label: title)) }
             }
-            made.append(MadeMove(clipID: id, name: title, motion: motion))
+            made.append((id, title))
         }
         // Replacing the clip that is showing keeps it showing.
         if let active = renderSettings.activeClipID, scene.renderSettings.activeClipID != active, scene.clips[active] != nil {
@@ -145,7 +157,7 @@ public extension DocumentSnapshot {
     }
 
     /// The figure that follows this armature, or the armature's own name without "Rig".
-    private func moveOwner(of rig: SkeletonResource) -> String {
+    internal func moveOwner(of rig: SkeletonResource) -> String {
         let followers = objects.values.filter { $0.kind.meshData?.skinBinding?.skeletonID == rig.id }
         if followers.count == 1 { return followers[0].name }
         for ending in [" Rig", " Armature", " Skeleton"] where rig.name.hasSuffix(ending) && rig.name.count > ending.count { return String(rig.name.dropLast(ending.count)) }
@@ -182,7 +194,7 @@ public extension CharacterBody.Part {
 
 extension SkeletonResource {
     func copy(id: SkeletonID) -> SkeletonResource {
-        SkeletonResource(id: id, name: name, joints: joints, poseOverrides: poseOverrides, ikConstraints: ikConstraints, rigAuthoring: rigAuthoring, carrier: carrier)
+        SkeletonResource(id: id, name: name, joints: joints, poseOverrides: poseOverrides, ikConstraints: ikConstraints, rigAuthoring: rigAuthoring, carrier: carrier, animal: animal)
     }
 
     /// The same armature standing somewhere else.

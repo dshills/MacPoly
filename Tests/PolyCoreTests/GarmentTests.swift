@@ -243,4 +243,76 @@ final class GarmentTests: XCTestCase {
             for step in steps { XCTAssertNoThrow(try bare.dressCommand([Garment(.gloves, looseness: Double(step) / 100, length: 1.2)], on: id), "\(body.width) \(body.detail) looseness \(step)") }
         }
     }
+
+    private func fitting(_ scene: DocumentSnapshot, _ id: ObjectID) throws -> FittingBody {
+        let data = try XCTUnwrap(scene.objects[id]?.kind.meshData), mesh = try XCTUnwrap(scene.meshes[data.meshID]), binding = try XCTUnwrap(data.skinBinding), rig = try XCTUnwrap(scene.skeletons[binding.skeletonID])
+        return try FittingBody(mesh, binding: binding, rig: rig, world: scene.matrix(of: id, asSeenBy: rig), slots: mesh.faces.map(\.materialSlot))
+    }
+
+    /// Whoever looks at a dressed figure sees its mouth and its chin.
+    func testNoCollarCoversMouthOrChin() throws {
+        let anime = FaceShape.Preset.fighter.face
+        for build in CharacterBody.Build.allCases {
+            for (detail, face) in [(CharacterBody.Detail.lowPoly, FaceShape()), (.medium, FaceShape()), (.medium, anime)] {
+                for looseness in [0.35, 1] {
+                    let id = ObjectID(), empty = DocumentSnapshot.makeEmpty(), what = "\(build) \(detail) \(face.style) \(looseness)"
+                    var scene = try DocumentReducer.apply(command: empty.characterCommand(CharacterBody(build, detail: detail, face: face), name: "Mia", objectID: id, moves: .init(moves: [])).command, to: empty, selection: .init()).get().snapshot
+                    scene = try DocumentReducer.apply(command: scene.dressCommand([Garment(.shirt, looseness: looseness), Garment(.jacket, looseness: looseness)], on: id).command, to: scene, selection: .init()).get().snapshot
+                    let body = try fitting(scene, id), u = body.height
+                    let worn = try scene.garments(on: id).map { garment -> (points: [SIMD3<Double>], faces: [[Int]]) in
+                        let mesh = try XCTUnwrap(scene.objects[garment]?.kind.meshData.flatMap { scene.meshes[$0.meshID] }), corners = mesh.corners
+                        let at = Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { ($1.id, $0) })
+                        return (mesh.vertices.map { SIMD3(pgVec3d: $0.position) }, mesh.faces.map { f in (0..<Int(f.cornerCount)).map { at[corners[Int(f.cornerStart) + $0].vertexID]! } })
+                    }
+                    let cloth = ClothSearch(worn, cell: u * 0.03), front = body.points.indices.filter { i in
+                        let off = body.points[i] - body.neck, high = simd_dot(body.points[i], body.up) - body.chin
+                        return body.head[i] > 0.9 && simd_dot(body.normals[i], body.forward) > 0.35 && simd_dot(off, body.forward) > body.chinAhead * 0.75 && (0...(u * 0.10)).contains(high) && abs(simd_dot(off, body.across)) < u * 0.03
+                    }
+                    XCTAssertFalse(front.isEmpty, what)
+                    // Seen from a little below, where a collar hides the most.
+                    let way = simd_normalize(body.forward - body.up * 0.1)
+                    XCTAssertEqual(front.filter { cloth.reach(from: body.points[$0] + body.forward * (u * 0.001), along: way, within: u * 0.3) > 0 }.count, 0, what)
+                }
+            }
+        }
+    }
+
+    func testAShortSleeveCoversTheFiguresOwn() throws {
+        let id = ObjectID(), empty = DocumentSnapshot.makeEmpty()
+        let scene = try DocumentReducer.apply(command: empty.characterCommand(CharacterBody(detail: .medium, face: FaceShape(.anime)), name: "Mia", objectID: id, moves: .init(moves: [])).command, to: empty, selection: .init()).get().snapshot
+        let body = try fitting(scene, id), own = try XCTUnwrap(body.ownSleeve), slot = try XCTUnwrap(scene.objects[id]?.kind.meshData?.materialSlots.firstIndex { $0.flatMap { scene.materials[$0] }?.name == "Mia Top" })
+        XCTAssertTrue((0.5...0.9).contains(own), "\(own)")
+        let mesh = try XCTUnwrap(scene.objects[id]?.kind.meshData.flatMap { scene.meshes[$0.meshID] }), shirt = try XCTUnwrap(Outfit.everyday.pieces.first { $0.kind == .shirt }).cut(body)
+        for (face, info) in zip(body.skin, mesh.faces) where Int(info.materialSlot) == slot && face.allSatisfy({ body.arm[$0] > 0.5 }) {
+            for i in face { XCTAssertLessThan(shirt(body.points[i], body.arm[i], body.leg[i]), 0) }
+        }
+        // A top without sleeves may show them.
+        XCTAssertTrue(body.points.indices.contains { body.arm[$0] > 0.5 && Garment(.shirt, sleeves: 0).cut(body)(body.points[$0], body.arm[$0], body.leg[$0]) > 0 })
+    }
+
+    func testANewAnimeFigureStandsAtEaseAndKeepsItsRestPose() throws {
+        for (face, isDrawn) in [(FaceShape(.anime), true), (FaceShape(), false)] {
+            let empty = DocumentSnapshot.makeEmpty()
+            let made = try empty.characterCommand(CharacterBody(detail: .medium, face: face), name: "Mia", at: [2, 0, 1], turn: 30, moves: .init(moves: []))
+            let rig = try XCTUnwrap(DocumentReducer.apply(command: made.command, to: empty, selection: .init()).get().snapshot.skeletons[made.skeletonID]), bones = try HumanBones(rig)
+            XCTAssertEqual(rig.poseOverrides.isEmpty, !isDrawn)
+            var now = rig
+            now.joints = rig.joints.map { var joint = $0; if let pose = rig.poseOverrides[joint.id] { joint.restLocalTransform = pose }; return joint }
+            func drop(_ rig: SkeletonResource) -> Double {
+                let at = rig.restWorldMatrices()
+                return [bones.left, bones.right].map { simd_dot(at[$0.upperArm]!.transformPoint(.zero) - at[$0.hand]!.transformPoint(.zero), bones.up) }.min()!
+            }
+            XCTAssertLessThan(abs(drop(rig)), 0.1, "The bones rest with arms straight out.")
+            if isDrawn {
+                XCTAssertGreaterThan(drop(now), 0.3)
+                for side in [bones.left, bones.right] {
+                    let hand = try XCTUnwrap(side.fullHand)
+                    XCTAssertEqual(hand.digits.map(\.count), [3, 3, 3, 3, 3])
+                    XCTAssertTrue(hand.digits.joined().allSatisfy { rig.poseOverrides[$0] != nil }, "Each of the 15 finger joints bends.")
+                    XCTAssertTrue(hand.shared.allSatisfy { rig.poseOverrides[$0] == nil }, "Shared controls stay at rest to avoid a second bend.")
+                }
+                XCTAssertTrue(rig.atRest().poseOverrides.isEmpty)
+            }
+        }
+    }
 }

@@ -180,6 +180,12 @@ public:
     mp_character_moves_result character_moves(mp_character_moves_fields fields) const { auto result = mp_cmd_character_moves(raw, fields); check(raw); return result; }
     /// Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden.
     mp_character_gun_result character_gun(mp_character_gun_fields fields) const { auto result = mp_cmd_character_gun(raw, fields); check(raw); return result; }
+    /// Adds a four-legged animal with bones, weights, colors and moves. The dog, the horse and the deer are one body with other numbers, so set some to get another animal. Lengths are shares of the shoulder height, and angles are in degrees. Colors are linear.
+    mp_animal_add_result animal_add(mp_animal_add_fields fields) const { auto result = mp_cmd_animal_add(raw, fields); check(raw); return result; }
+    /// Changes the shape, size or colors of an animal from animal.add. What you leave out stays. Naming an animal starts from its usual numbers. The place, the bones, the materials and the clips stay, and its moves are made again for the new legs.
+    mp_animal_shape_result animal_shape(mp_animal_shape_fields fields) const { auto result = mp_cmd_animal_shape(raw, fields); check(raw); return result; }
+    /// Gives an animal from animal.add its moves, worked out for its own legs: idle, walk, trot, run, turnLeft, turnRight. Leave moves out for all of them.
+    mp_animal_moves_result animal_moves(mp_animal_moves_fields fields) const { auto result = mp_cmd_animal_moves(raw, fields); check(raw); return result; }
     /// Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints.
     mp_motion_check_result motion_check(mp_motion_check_fields fields) const { auto result = mp_cmd_motion_check(raw, fields); check(raw); return result; }
     /// Brings a clip of one armature to another with other proportions, bone names or rest pose. Planted feet stay planted. Bones are matched on their own. Correct them with bones and sourceBones, one for one.

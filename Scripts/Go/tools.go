@@ -754,7 +754,7 @@ type MakeRealisticTool struct {
 	Weather *string `json:"weather,omitempty"`
 }
 
-// MakeRealistic: Make it look realistic. For the whole scene, preserve existing lighting, add soft light when needed, shade corners and prepare a denoised render. Give plain materials the surface of what they are made of, in one undo step: grain, relief, uneven shine, light inside skin and leaves, and worn edges on wood, metal and stone. Shapes and colors stay recognizable. Names of materials and objects decide the surface, so name things for what they are, such as Oak Door or Copper Pot. Materials that already have pictures, nodes, a pattern or glow are left alone. preview changes nothing and reports what would happen.
+// MakeRealistic: Make it look realistic. For the whole scene, keep the lighting layout, soften shadows, shade corners and use ACES. Add sunlit haze, glow, Fresnel reflections, water caustics and a denoised render where applicable. Name plain water Water and shiny floors Polished Floor. Give plain materials the surface of what they are made of, in one undo step: grain, relief, uneven shine, light inside skin and leaves, and worn edges on wood, metal and stone. Shapes and colors stay recognizable. Names of materials and objects decide the surface, so name things for what they are, such as Oak Door or Copper Pot. Materials that already have pictures, nodes, a pattern or glow are left alone. preview changes nothing and reports what would happen.
 func (t Tools) MakeRealistic(settings MakeRealisticTool) (*ToolReply, error) {
 	return t.scene.Tool("make_realistic", settings)
 }
@@ -2003,7 +2003,9 @@ type CharacterAddTool struct {
 	// natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. One of: natural, anime.
 	FaceStyle *string `json:"faceStyle,omitempty"`
 	// Frames per second of the clips. Default 30.
-	Fps   *int               `json:"fps,omitempty"`
+	Fps *int `json:"fps,omitempty"`
+	// Hair that an anime figure starts with. Change it later with character_hair. Default layered; none leaves it out. One of: twinBraids, flowing, layered, highPonytail, none.
+	Hair  *string            `json:"hair,omitempty"`
 	Hands *CharacterAddHands `json:"hands,omitempty"`
 	// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
 	Head *float64 `json:"head,omitempty"`
@@ -2089,6 +2091,173 @@ type MotionCheckTool struct {
 // MotionCheck: Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.
 func (t Tools) MotionCheck(settings MotionCheckTool) (*ToolReply, error) {
 	return t.scene.Tool("motion_check", settings)
+}
+
+// AnimalAddColors is one part of AnimalAddColors.
+type AnimalAddColors struct {
+	// Color of the belly, such as #c98a5e.
+	Belly *string `json:"belly,omitempty"`
+	// Color of the coat, such as #c98a5e.
+	Coat *string `json:"coat,omitempty"`
+	// Color of the ears, such as #c98a5e.
+	EarFur *string `json:"earFur,omitempty"`
+	// Color of the eyes, such as #c98a5e.
+	Eyes *string `json:"eyes,omitempty"`
+	// Color of the feet, such as #c98a5e.
+	Feet *string `json:"feet,omitempty"`
+	// Color of the mane and the tail of a horse, such as #c98a5e.
+	Hair *string `json:"hair,omitempty"`
+	// Color of the antlers, such as #c98a5e.
+	Horn *string `json:"horn,omitempty"`
+	// Color of the nose, such as #c98a5e.
+	Nose *string `json:"nose,omitempty"`
+}
+
+// AnimalAddTool holds the settings of Tools.AnimalAdd.
+type AnimalAddTool struct {
+	// Name of the animal. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
+	Name string `json:"name"`
+	// The animal to begin with. Default dog. One of: dog, horse, deer.
+	Animal *string `json:"animal,omitempty"`
+	// Antlers on the head.
+	Antlers *bool `json:"antlers,omitempty"`
+	// How high the wrists and heels are, as a share of the leg, 0.3 to 0.65. Higher looks more like a runner. Default from the animal.
+	Cannon *float64         `json:"cannon,omitempty"`
+	Colors *AnimalAddColors `json:"colors,omitempty"`
+	// Length of the ears, 0.03 to 0.45. As a share of the shoulder height. Default from the animal.
+	Ears *float64 `json:"ears,omitempty"`
+	// Frames per second of the clips. Default 30.
+	Fps *int `json:"fps,omitempty"`
+	// Length of the head, 0.18 to 0.6. As a share of the shoulder height. Default from the animal.
+	Head *float64 `json:"head,omitempty"`
+	// How far the nose points down, -20 to 75. In degrees. Default from the animal.
+	HeadAngle *float64 `json:"headAngle,omitempty"`
+	// Meters from the floor to the top of the shoulders, 0.12 to 20. Default 0.6 for a dog, 1.6 for a horse and 1.05 for a deer.
+	Height *float64 `json:"height,omitempty"`
+	// Hooves in place of paws. It also changes how the animal walks and gallops.
+	Hooves *bool `json:"hooves,omitempty"`
+	// Floor to elbow, 0.32 to 0.68. As a share of the shoulder height. Default from the animal.
+	Legs *float64 `json:"legs,omitempty"`
+	// Hip joint to shoulder joint, 0.5 to 1.4. As a share of the shoulder height. Default from the animal.
+	Length *float64 `json:"length,omitempty"`
+	// A mane and a long tail of hair.
+	Mane *bool `json:"mane,omitempty"`
+	// One clip for each. Default all of them. idle, walk, trot and run loop. run is a gallop. turnLeft and turnRight are a quarter turn on the spot.
+	Moves []string `json:"moves,omitempty"`
+	// Length of the neck, 0.12 to 0.9. As a share of the shoulder height. Default from the animal.
+	Neck *float64 `json:"neck,omitempty"`
+	// How steeply the neck stands, 0 to 80. In degrees. Default from the animal.
+	NeckAngle *float64 `json:"neckAngle,omitempty"`
+	// The part of the head in front of the eyes, 0.25 to 0.7. Default from the animal.
+	Snout *float64 `json:"snout,omitempty"`
+	// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
+	Speed *float64 `json:"speed,omitempty"`
+	// Length of the tail, 0.05 to 1. As a share of the shoulder height. Default from the animal.
+	Tail *float64 `json:"tail,omitempty"`
+	// How far the tail points down, -80 to 85. In degrees. Default from the animal.
+	TailAngle *float64 `json:"tailAngle,omitempty"`
+	// 0.3 is thin, 1 ordinary, 3 very bushy. Default from the animal.
+	TailWidth *float64 `json:"tailWidth,omitempty"`
+	// Where it stands, in meters. Default [0, 0, 0].
+	Translation *Vector `json:"translation,omitempty"`
+	// Turn to the left, seen from above. Default 0, facing +Z.
+	TurnDegrees *float64 `json:"turnDegrees,omitempty"`
+	// 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the animal.
+	Width *float64 `json:"width,omitempty"`
+}
+
+// AnimalAdd: Add a four-legged game animal that is ready to move: a low-poly body of about 860 triangles with bones, weights, colors and clips for standing, walking, trotting, galloping and turning, in one undo step. Dog, horse and deer are the same body with other numbers. Start from the closest one and set a few more to get a fox, a wolf, a cow, a donkey or a pig. Feet stay where they step. The reply gives the speed in meters per second at which the game has to move the animal in each clip. It faces +Z and stands on the floor.
+func (t Tools) AnimalAdd(settings AnimalAddTool) (*ToolReply, error) {
+	return t.scene.Tool("animal_add", settings)
+}
+
+// AnimalShapeColors is one part of AnimalShapeColors.
+type AnimalShapeColors struct {
+	// Color of the belly, such as #c98a5e.
+	Belly *string `json:"belly,omitempty"`
+	// Color of the coat, such as #c98a5e.
+	Coat *string `json:"coat,omitempty"`
+	// Color of the ears, such as #c98a5e.
+	EarFur *string `json:"earFur,omitempty"`
+	// Color of the eyes, such as #c98a5e.
+	Eyes *string `json:"eyes,omitempty"`
+	// Color of the feet, such as #c98a5e.
+	Feet *string `json:"feet,omitempty"`
+	// Color of the mane and the tail of a horse, such as #c98a5e.
+	Hair *string `json:"hair,omitempty"`
+	// Color of the antlers, such as #c98a5e.
+	Horn *string `json:"horn,omitempty"`
+	// Color of the nose, such as #c98a5e.
+	Nose *string `json:"nose,omitempty"`
+}
+
+// AnimalShapeTool holds the settings of Tools.AnimalShape.
+type AnimalShapeTool struct {
+	// Name or UUID of the animal or its armature.
+	Skeleton string `json:"skeleton"`
+	// Start again from the usual shape, size and colors of this animal. One of: dog, horse, deer.
+	Animal *string `json:"animal,omitempty"`
+	// Antlers on the head.
+	Antlers *bool `json:"antlers,omitempty"`
+	// How high the wrists and heels are, as a share of the leg, 0.3 to 0.65. Higher looks more like a runner. Default from the animal.
+	Cannon *float64           `json:"cannon,omitempty"`
+	Colors *AnimalShapeColors `json:"colors,omitempty"`
+	// Length of the ears, 0.03 to 0.45. As a share of the shoulder height. Default from the animal.
+	Ears *float64 `json:"ears,omitempty"`
+	// Length of the head, 0.18 to 0.6. As a share of the shoulder height. Default from the animal.
+	Head *float64 `json:"head,omitempty"`
+	// How far the nose points down, -20 to 75. In degrees. Default from the animal.
+	HeadAngle *float64 `json:"headAngle,omitempty"`
+	// Meters from the floor to the top of the shoulders, 0.12 to 20. Default 0.6 for a dog, 1.6 for a horse and 1.05 for a deer.
+	Height *float64 `json:"height,omitempty"`
+	// Hooves in place of paws. It also changes how the animal walks and gallops.
+	Hooves *bool `json:"hooves,omitempty"`
+	// Floor to elbow, 0.32 to 0.68. As a share of the shoulder height. Default from the animal.
+	Legs *float64 `json:"legs,omitempty"`
+	// Hip joint to shoulder joint, 0.5 to 1.4. As a share of the shoulder height. Default from the animal.
+	Length *float64 `json:"length,omitempty"`
+	// A mane and a long tail of hair.
+	Mane *bool `json:"mane,omitempty"`
+	// Length of the neck, 0.12 to 0.9. As a share of the shoulder height. Default from the animal.
+	Neck *float64 `json:"neck,omitempty"`
+	// How steeply the neck stands, 0 to 80. In degrees. Default from the animal.
+	NeckAngle *float64 `json:"neckAngle,omitempty"`
+	// The part of the head in front of the eyes, 0.25 to 0.7. Default from the animal.
+	Snout *float64 `json:"snout,omitempty"`
+	// Length of the tail, 0.05 to 1. As a share of the shoulder height. Default from the animal.
+	Tail *float64 `json:"tail,omitempty"`
+	// How far the tail points down, -80 to 85. In degrees. Default from the animal.
+	TailAngle *float64 `json:"tailAngle,omitempty"`
+	// 0.3 is thin, 1 ordinary, 3 very bushy. Default from the animal.
+	TailWidth *float64 `json:"tailWidth,omitempty"`
+	// 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the animal.
+	Width *float64 `json:"width,omitempty"`
+}
+
+// AnimalShape: Change the shape, size or colors of an animal from animal_add in one undo step. What you leave out stays as it is. Naming an animal starts again from its usual numbers. The animal keeps its place, bones, materials and clips, and its moves are made again for the new legs, so read the new speeds in the reply. Edits by hand on its mesh are lost.
+func (t Tools) AnimalShape(settings AnimalShapeTool) (*ToolReply, error) {
+	return t.scene.Tool("animal_shape", settings)
+}
+
+// AnimalMovesTool holds the settings of Tools.AnimalMoves.
+type AnimalMovesTool struct {
+	// Name or UUID of the animal or its armature.
+	Skeleton string `json:"skeleton"`
+	// Frames per second of the clips. Default 30.
+	Fps *int `json:"fps,omitempty"`
+	// One clip for each. Default all of them. idle, walk, trot and run loop. run is a gallop. turnLeft and turnRight are a quarter turn on the spot.
+	Moves []string `json:"moves,omitempty"`
+	// First word of the clip names. Default the name of the animal.
+	Name *string `json:"name,omitempty"`
+	// Make clips anew that already have these names. Default false.
+	Replace *bool `json:"replace,omitempty"`
+	// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
+	Speed *float64 `json:"speed,omitempty"`
+}
+
+// AnimalMoves: Make the moves of an animal from animal_add again, at another pace or frame rate, or add ones it does not have yet, in one undo step. Check any clip with motion_check. For people, use character_moves.
+func (t Tools) AnimalMoves(settings AnimalMovesTool) (*ToolReply, error) {
+	return t.scene.Tool("animal_moves", settings)
 }
 
 // CharacterHairLayers is one part of CharacterHairLayers.

@@ -1008,6 +1008,103 @@ export interface CharacterGunResult {
   clips: Json[];
 }
 
+/** The fields of animal.add. */
+export interface AnimalAddFields {
+  id: string;
+  skeletonID: string;
+  name: string;
+  animal?: "dog" | "horse" | "deer";
+  height?: number;
+  length?: number;
+  legs?: number;
+  neck?: number;
+  neckAngle?: number;
+  head?: number;
+  headAngle?: number;
+  snout?: number;
+  ears?: number;
+  tail?: number;
+  tailWidth?: number;
+  tailAngle?: number;
+  width?: number;
+  cannon?: number;
+  hooves?: boolean;
+  mane?: boolean;
+  antlers?: boolean;
+  coat?: Color;
+  belly?: Color;
+  hair?: Color;
+  feet?: Color;
+  nose?: Color;
+  eyes?: Color;
+  earFur?: Color;
+  horn?: Color;
+  translation?: Vector;
+  turnDegrees?: number;
+  moves?: readonly string[];
+  speed?: number;
+  fps?: number;
+}
+
+/** What animal.add returns. */
+export interface AnimalAddResult {
+  id: string;
+  name: string;
+  skeletonID: string;
+  clips: Json[];
+}
+
+/** The fields of animal.shape. */
+export interface AnimalShapeFields {
+  id: string;
+  animal?: "dog" | "horse" | "deer";
+  height?: number;
+  length?: number;
+  legs?: number;
+  neck?: number;
+  neckAngle?: number;
+  head?: number;
+  headAngle?: number;
+  snout?: number;
+  ears?: number;
+  tail?: number;
+  tailWidth?: number;
+  tailAngle?: number;
+  width?: number;
+  cannon?: number;
+  hooves?: boolean;
+  mane?: boolean;
+  antlers?: boolean;
+  coat?: Color;
+  belly?: Color;
+  hair?: Color;
+  feet?: Color;
+  nose?: Color;
+  eyes?: Color;
+  earFur?: Color;
+  horn?: Color;
+}
+
+/** What animal.shape returns. */
+export interface AnimalShapeResult {
+  id: string;
+}
+
+/** The fields of animal.moves. */
+export interface AnimalMovesFields {
+  skeletonID: string;
+  name?: string;
+  moves?: readonly string[];
+  speed?: number;
+  fps?: number;
+  replace?: boolean;
+}
+
+/** What animal.moves returns. */
+export interface AnimalMovesResult {
+  clips: Json[];
+}
+
 /** The fields of motion.check. */
 export interface MotionCheckFields {
   skeletonID: string;
@@ -2401,6 +2498,21 @@ export class Commands extends Session {
   /** Makes a rifle or a pistol that fits a character, puts it in its right hand and writes its moves: ready, aim, fire, reload and run. The bolt or slide and the magazine move in the clips. Give three new IDs: for the gun, its bolt or slide, and its magazine. A gun of this kind in the hand is used again, and a gun of the other kind is hidden. */
   async characterGun(fields: CharacterGunFields): Promise<CharacterGunResult> {
     return (await this.command("character.gun", fields)) as unknown as CharacterGunResult;
+  }
+
+  /** Adds a four-legged animal with bones, weights, colors and moves. The dog, the horse and the deer are one body with other numbers, so set some to get another animal. Lengths are shares of the shoulder height, and angles are in degrees. Colors are linear. */
+  async animalAdd(fields: AnimalAddFields): Promise<AnimalAddResult> {
+    return (await this.command("animal.add", fields)) as unknown as AnimalAddResult;
+  }
+
+  /** Changes the shape, size or colors of an animal from animal.add. What you leave out stays. Naming an animal starts from its usual numbers. The place, the bones, the materials and the clips stay, and its moves are made again for the new legs. */
+  async animalShape(fields: AnimalShapeFields): Promise<AnimalShapeResult> {
+    return (await this.command("animal.shape", fields)) as unknown as AnimalShapeResult;
+  }
+
+  /** Gives an animal from animal.add its moves, worked out for its own legs: idle, walk, trot, run, turnLeft, turnRight. Leave moves out for all of them. */
+  async animalMoves(fields: AnimalMovesFields): Promise<AnimalMovesResult> {
+    return (await this.command("animal.moves", fields)) as unknown as AnimalMovesResult;
   }
 
   /** Tells how fast a game has to move the character in each clip, and finds sliding feet, loops that jump, flights that fall too fast or too slowly, and gaps at joints. */

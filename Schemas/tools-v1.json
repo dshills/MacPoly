@@ -1933,7 +1933,7 @@
         },
         "type" : "object"
       },
-      "summary" : "Make it look realistic. For the whole scene, preserve existing lighting, add soft light when needed, shade corners and prepare a denoised render. Give plain materials the surface of what they are made of, in one undo step: grain, relief, uneven shine, light inside skin and leaves, and worn edges on wood, metal and stone. Shapes and colors stay recognizable. Names of materials and objects decide the surface, so name things for what they are, such as Oak Door or Copper Pot. Materials that already have pictures, nodes, a pattern or glow are left alone. preview changes nothing and reports what would happen."
+      "summary" : "Make it look realistic. For the whole scene, keep the lighting layout, soften shadows, shade corners and use ACES. Add sunlit haze, glow, Fresnel reflections, water caustics and a denoised render where applicable. Name plain water Water and shiny floors Polished Floor. Give plain materials the surface of what they are made of, in one undo step: grain, relief, uneven shine, light inside skin and leaves, and worn edges on wood, metal and stone. Shapes and colors stay recognizable. Names of materials and objects decide the surface, so name things for what they are, such as Oak Door or Copper Pot. Materials that already have pictures, nodes, a pattern or glow are left alone. preview changes nothing and reports what would happen."
     },
     {
       "changes" : true,
@@ -5013,6 +5013,17 @@
             "description" : "Frames per second of the clips. Default 30.",
             "type" : "integer"
           },
+          "hair" : {
+            "description" : "Hair that an anime figure starts with. Change it later with character_hair. Default layered; none leaves it out.",
+            "enum" : [
+              "twinBraids",
+              "flowing",
+              "layered",
+              "highPonytail",
+              "none"
+            ],
+            "type" : "string"
+          },
           "hands" : {
             "properties" : {
               "fingerLength" : {
@@ -5306,6 +5317,354 @@
         "type" : "object"
       },
       "summary" : "Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps."
+    },
+    {
+      "changes" : true,
+      "name" : "animal_add",
+      "settings" : {
+        "properties" : {
+          "animal" : {
+            "description" : "The animal to begin with. Default dog.",
+            "enum" : [
+              "dog",
+              "horse",
+              "deer"
+            ],
+            "type" : "string"
+          },
+          "antlers" : {
+            "description" : "Antlers on the head.",
+            "type" : "boolean"
+          },
+          "cannon" : {
+            "description" : "How high the wrists and heels are, as a share of the leg, 0.3 to 0.65. Higher looks more like a runner. Default from the animal.",
+            "type" : "number"
+          },
+          "colors" : {
+            "properties" : {
+              "belly" : {
+                "description" : "Color of the belly, such as #c98a5e.",
+                "type" : "string"
+              },
+              "coat" : {
+                "description" : "Color of the coat, such as #c98a5e.",
+                "type" : "string"
+              },
+              "earFur" : {
+                "description" : "Color of the ears, such as #c98a5e.",
+                "type" : "string"
+              },
+              "eyes" : {
+                "description" : "Color of the eyes, such as #c98a5e.",
+                "type" : "string"
+              },
+              "feet" : {
+                "description" : "Color of the feet, such as #c98a5e.",
+                "type" : "string"
+              },
+              "hair" : {
+                "description" : "Color of the mane and the tail of a horse, such as #c98a5e.",
+                "type" : "string"
+              },
+              "horn" : {
+                "description" : "Color of the antlers, such as #c98a5e.",
+                "type" : "string"
+              },
+              "nose" : {
+                "description" : "Color of the nose, such as #c98a5e.",
+                "type" : "string"
+              }
+            },
+            "type" : "object"
+          },
+          "ears" : {
+            "description" : "Length of the ears, 0.03 to 0.45. As a share of the shoulder height. Default from the animal.",
+            "type" : "number"
+          },
+          "fps" : {
+            "description" : "Frames per second of the clips. Default 30.",
+            "type" : "integer"
+          },
+          "head" : {
+            "description" : "Length of the head, 0.18 to 0.6. As a share of the shoulder height. Default from the animal.",
+            "type" : "number"
+          },
+          "headAngle" : {
+            "description" : "How far the nose points down, -20 to 75. In degrees. Default from the animal.",
+            "type" : "number"
+          },
+          "height" : {
+            "description" : "Meters from the floor to the top of the shoulders, 0.12 to 20. Default 0.6 for a dog, 1.6 for a horse and 1.05 for a deer.",
+            "type" : "number"
+          },
+          "hooves" : {
+            "description" : "Hooves in place of paws. It also changes how the animal walks and gallops.",
+            "type" : "boolean"
+          },
+          "legs" : {
+            "description" : "Floor to elbow, 0.32 to 0.68. As a share of the shoulder height. Default from the animal.",
+            "type" : "number"
+          },
+          "length" : {
+            "description" : "Hip joint to shoulder joint, 0.5 to 1.4. As a share of the shoulder height. Default from the animal.",
+            "type" : "number"
+          },
+          "mane" : {
+            "description" : "A mane and a long tail of hair.",
+            "type" : "boolean"
+          },
+          "moves" : {
+            "description" : "One clip for each. Default all of them. idle, walk, trot and run loop. run is a gallop. turnLeft and turnRight are a quarter turn on the spot.",
+            "items" : {
+              "description" : "A move.",
+              "enum" : [
+                "idle",
+                "walk",
+                "trot",
+                "run",
+                "turnLeft",
+                "turnRight"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "description" : "Name of the animal. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.",
+            "type" : "string"
+          },
+          "neck" : {
+            "description" : "Length of the neck, 0.12 to 0.9. As a share of the shoulder height. Default from the animal.",
+            "type" : "number"
+          },
+          "neckAngle" : {
+            "description" : "How steeply the neck stands, 0 to 80. In degrees. Default from the animal.",
+            "type" : "number"
+          },
+          "snout" : {
+            "description" : "The part of the head in front of the eyes, 0.25 to 0.7. Default from the animal.",
+            "type" : "number"
+          },
+          "speed" : {
+            "description" : "Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.",
+            "type" : "number"
+          },
+          "tail" : {
+            "description" : "Length of the tail, 0.05 to 1. As a share of the shoulder height. Default from the animal.",
+            "type" : "number"
+          },
+          "tailAngle" : {
+            "description" : "How far the tail points down, -80 to 85. In degrees. Default from the animal.",
+            "type" : "number"
+          },
+          "tailWidth" : {
+            "description" : "0.3 is thin, 1 ordinary, 3 very bushy. Default from the animal.",
+            "type" : "number"
+          },
+          "translation" : {
+            "description" : "Where it stands, in meters. Default [0, 0, 0].",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "turnDegrees" : {
+            "description" : "Turn to the left, seen from above. Default 0, facing +Z.",
+            "type" : "number"
+          },
+          "width" : {
+            "description" : "0.6 is thin, 1 ordinary, 1.8 very broad. Default from the animal.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "name"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Add a four-legged game animal that is ready to move: a low-poly body of about 860 triangles with bones, weights, colors and clips for standing, walking, trotting, galloping and turning, in one undo step. Dog, horse and deer are the same body with other numbers. Start from the closest one and set a few more to get a fox, a wolf, a cow, a donkey or a pig. Feet stay where they step. The reply gives the speed in meters per second at which the game has to move the animal in each clip. It faces +Z and stands on the floor."
+    },
+    {
+      "changes" : true,
+      "name" : "animal_shape",
+      "settings" : {
+        "properties" : {
+          "animal" : {
+            "description" : "Start again from the usual shape, size and colors of this animal.",
+            "enum" : [
+              "dog",
+              "horse",
+              "deer"
+            ],
+            "type" : "string"
+          },
+          "antlers" : {
+            "description" : "Antlers on the head.",
+            "type" : "boolean"
+          },
+          "cannon" : {
+            "description" : "How high the wrists and heels are, as a share of the leg, 0.3 to 0.65. Higher looks more like a runner. Default from the animal.",
+            "type" : "number"
+          },
+          "colors" : {
+            "properties" : {
+              "belly" : {
+                "description" : "Color of the belly, such as #c98a5e.",
+                "type" : "string"
+              },
+              "coat" : {
+                "description" : "Color of the coat, such as #c98a5e.",
+                "type" : "string"
+              },
+              "earFur" : {
+                "description" : "Color of the ears, such as #c98a5e.",
+                "type" : "string"
+              },
+              "eyes" : {
+                "description" : "Color of the eyes, such as #c98a5e.",
+                "type" : "string"
+              },
+              "feet" : {
+                "description" : "Color of the feet, such as #c98a5e.",
+                "type" : "string"
+              },
+              "hair" : {
+                "description" : "Color of the mane and the tail of a horse, such as #c98a5e.",
+                "type" : "string"
+              },
+              "horn" : {
+                "description" : "Color of the antlers, such as #c98a5e.",
+                "type" : "string"
+              },
+              "nose" : {
+                "description" : "Color of the nose, such as #c98a5e.",
+                "type" : "string"
+              }
+            },
+            "type" : "object"
+          },
+          "ears" : {
+            "description" : "Length of the ears, 0.03 to 0.45. As a share of the shoulder height. Default from the animal.",
+            "type" : "number"
+          },
+          "head" : {
+            "description" : "Length of the head, 0.18 to 0.6. As a share of the shoulder height. Default from the animal.",
+            "type" : "number"
+          },
+          "headAngle" : {
+            "description" : "How far the nose points down, -20 to 75. In degrees. Default from the animal.",
+            "type" : "number"
+          },
+          "height" : {
+            "description" : "Meters from the floor to the top of the shoulders, 0.12 to 20. Default 0.6 for a dog, 1.6 for a horse and 1.05 for a deer.",
+            "type" : "number"
+          },
+          "hooves" : {
+            "description" : "Hooves in place of paws. It also changes how the animal walks and gallops.",
+            "type" : "boolean"
+          },
+          "legs" : {
+            "description" : "Floor to elbow, 0.32 to 0.68. As a share of the shoulder height. Default from the animal.",
+            "type" : "number"
+          },
+          "length" : {
+            "description" : "Hip joint to shoulder joint, 0.5 to 1.4. As a share of the shoulder height. Default from the animal.",
+            "type" : "number"
+          },
+          "mane" : {
+            "description" : "A mane and a long tail of hair.",
+            "type" : "boolean"
+          },
+          "neck" : {
+            "description" : "Length of the neck, 0.12 to 0.9. As a share of the shoulder height. Default from the animal.",
+            "type" : "number"
+          },
+          "neckAngle" : {
+            "description" : "How steeply the neck stands, 0 to 80. In degrees. Default from the animal.",
+            "type" : "number"
+          },
+          "skeleton" : {
+            "description" : "Name or UUID of the animal or its armature.",
+            "type" : "string"
+          },
+          "snout" : {
+            "description" : "The part of the head in front of the eyes, 0.25 to 0.7. Default from the animal.",
+            "type" : "number"
+          },
+          "tail" : {
+            "description" : "Length of the tail, 0.05 to 1. As a share of the shoulder height. Default from the animal.",
+            "type" : "number"
+          },
+          "tailAngle" : {
+            "description" : "How far the tail points down, -80 to 85. In degrees. Default from the animal.",
+            "type" : "number"
+          },
+          "tailWidth" : {
+            "description" : "0.3 is thin, 1 ordinary, 3 very bushy. Default from the animal.",
+            "type" : "number"
+          },
+          "width" : {
+            "description" : "0.6 is thin, 1 ordinary, 1.8 very broad. Default from the animal.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "skeleton"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Change the shape, size or colors of an animal from animal_add in one undo step. What you leave out stays as it is. Naming an animal starts again from its usual numbers. The animal keeps its place, bones, materials and clips, and its moves are made again for the new legs, so read the new speeds in the reply. Edits by hand on its mesh are lost."
+    },
+    {
+      "changes" : true,
+      "name" : "animal_moves",
+      "settings" : {
+        "properties" : {
+          "fps" : {
+            "description" : "Frames per second of the clips. Default 30.",
+            "type" : "integer"
+          },
+          "moves" : {
+            "description" : "One clip for each. Default all of them. idle, walk, trot and run loop. run is a gallop. turnLeft and turnRight are a quarter turn on the spot.",
+            "items" : {
+              "description" : "A move.",
+              "enum" : [
+                "idle",
+                "walk",
+                "trot",
+                "run",
+                "turnLeft",
+                "turnRight"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "name" : {
+            "description" : "First word of the clip names. Default the name of the animal.",
+            "type" : "string"
+          },
+          "replace" : {
+            "description" : "Make clips anew that already have these names. Default false.",
+            "type" : "boolean"
+          },
+          "skeleton" : {
+            "description" : "Name or UUID of the animal or its armature.",
+            "type" : "string"
+          },
+          "speed" : {
+            "description" : "Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.",
+            "type" : "number"
+          }
+        },
+        "required" : [
+          "skeleton"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Make the moves of an animal from animal_add again, at another pace or frame rate, or add ones it does not have yet, in one undo step. Check any clip with motion_check. For people, use character_moves."
     },
     {
       "changes" : true,

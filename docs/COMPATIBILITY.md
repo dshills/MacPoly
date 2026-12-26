@@ -141,6 +141,8 @@ A figure that takes its bones along when it is moved, turned or resized has the 
 
 A figure also remembers the clip that was last shown for it, and plays it by itself while the scene shows a clip without a part for it. Such a project has the required feature `own-clips.v1`. Files for other programs hold each clip with its own keys only.
 
+An animal keeps the settings that made it with its armature, and the project then has the required feature `animals.v1`. Earlier versions of MacPoly refuse to open such a project.
+
 Hair made from a hairstyle keeps its settings, and the project then has the required feature `hair-styles.v1`. Groomed hair with curl, frizz or a braid has `groom-shape.v1`. Hair drawn in layers has `hair-layers.v1`, and so has a project with one of its light tones. Earlier versions of MacPoly refuse to open such a project. Groomed hair without them is written as before.
 
 A project can remember whether its pictures use the light of the view. It then has the required feature `view-light.v1`, and earlier versions of MacPoly refuse to open it. New projects that start with a look have it. Projects made before are written as before, and their pictures look the same. A scene with lights or a sky of its own always keeps them.

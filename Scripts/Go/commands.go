@@ -1519,6 +1519,124 @@ func (s *Scene) CharacterGun(fields CharacterGunFields) (CharacterGunResult, err
 	return result, err
 }
 
+// AnimalAddFields are the fields of animal.add.
+type AnimalAddFields struct {
+	ID          string   `json:"id"`
+	SkeletonID  string   `json:"skeletonID"`
+	Name        string   `json:"name"`
+	Animal      *string  `json:"animal,omitempty"` // dog, horse, deer
+	Height      *float64 `json:"height,omitempty"`
+	Length      *float64 `json:"length,omitempty"`
+	Legs        *float64 `json:"legs,omitempty"`
+	Neck        *float64 `json:"neck,omitempty"`
+	NeckAngle   *float64 `json:"neckAngle,omitempty"`
+	Head        *float64 `json:"head,omitempty"`
+	HeadAngle   *float64 `json:"headAngle,omitempty"`
+	Snout       *float64 `json:"snout,omitempty"`
+	Ears        *float64 `json:"ears,omitempty"`
+	Tail        *float64 `json:"tail,omitempty"`
+	TailWidth   *float64 `json:"tailWidth,omitempty"`
+	TailAngle   *float64 `json:"tailAngle,omitempty"`
+	Width       *float64 `json:"width,omitempty"`
+	Cannon      *float64 `json:"cannon,omitempty"`
+	Hooves      *bool    `json:"hooves,omitempty"`
+	Mane        *bool    `json:"mane,omitempty"`
+	Antlers     *bool    `json:"antlers,omitempty"`
+	Coat        *Color   `json:"coat,omitempty"`
+	Belly       *Color   `json:"belly,omitempty"`
+	Hair        *Color   `json:"hair,omitempty"`
+	Feet        *Color   `json:"feet,omitempty"`
+	Nose        *Color   `json:"nose,omitempty"`
+	Eyes        *Color   `json:"eyes,omitempty"`
+	EarFur      *Color   `json:"earFur,omitempty"`
+	Horn        *Color   `json:"horn,omitempty"`
+	Translation *Vector  `json:"translation,omitempty"`
+	TurnDegrees *float64 `json:"turnDegrees,omitempty"`
+	Moves       []string `json:"moves,omitempty"`
+	Speed       *float64 `json:"speed,omitempty"`
+	Fps         *int     `json:"fps,omitempty"`
+}
+
+// AnimalAddResult is what animal.add returns.
+type AnimalAddResult struct {
+	ID         string           `json:"id"`
+	Name       string           `json:"name"`
+	SkeletonID string           `json:"skeletonID"`
+	Clips      []map[string]any `json:"clips"`
+}
+
+// AnimalAdd: Adds a four-legged animal with bones, weights, colors and moves. The dog, the horse and the deer are one body with other numbers, so set some to get another animal. Lengths are shares of the shoulder height, and angles are in degrees. Colors are linear.
+func (s *Scene) AnimalAdd(fields AnimalAddFields) (AnimalAddResult, error) {
+	var result AnimalAddResult
+	err := s.Command("animal.add", fields, &result)
+	return result, err
+}
+
+// AnimalShapeFields are the fields of animal.shape.
+type AnimalShapeFields struct {
+	ID        string   `json:"id"`
+	Animal    *string  `json:"animal,omitempty"` // dog, horse, deer
+	Height    *float64 `json:"height,omitempty"`
+	Length    *float64 `json:"length,omitempty"`
+	Legs      *float64 `json:"legs,omitempty"`
+	Neck      *float64 `json:"neck,omitempty"`
+	NeckAngle *float64 `json:"neckAngle,omitempty"`
+	Head      *float64 `json:"head,omitempty"`
+	HeadAngle *float64 `json:"headAngle,omitempty"`
+	Snout     *float64 `json:"snout,omitempty"`
+	Ears      *float64 `json:"ears,omitempty"`
+	Tail      *float64 `json:"tail,omitempty"`
+	TailWidth *float64 `json:"tailWidth,omitempty"`
+	TailAngle *float64 `json:"tailAngle,omitempty"`
+	Width     *float64 `json:"width,omitempty"`
+	Cannon    *float64 `json:"cannon,omitempty"`
+	Hooves    *bool    `json:"hooves,omitempty"`
+	Mane      *bool    `json:"mane,omitempty"`
+	Antlers   *bool    `json:"antlers,omitempty"`
+	Coat      *Color   `json:"coat,omitempty"`
+	Belly     *Color   `json:"belly,omitempty"`
+	Hair      *Color   `json:"hair,omitempty"`
+	Feet      *Color   `json:"feet,omitempty"`
+	Nose      *Color   `json:"nose,omitempty"`
+	Eyes      *Color   `json:"eyes,omitempty"`
+	EarFur    *Color   `json:"earFur,omitempty"`
+	Horn      *Color   `json:"horn,omitempty"`
+}
+
+// AnimalShapeResult is what animal.shape returns.
+type AnimalShapeResult struct {
+	ID string `json:"id"`
+}
+
+// AnimalShape: Changes the shape, size or colors of an animal from animal.add. What you leave out stays. Naming an animal starts from its usual numbers. The place, the bones, the materials and the clips stay, and its moves are made again for the new legs.
+func (s *Scene) AnimalShape(fields AnimalShapeFields) (AnimalShapeResult, error) {
+	var result AnimalShapeResult
+	err := s.Command("animal.shape", fields, &result)
+	return result, err
+}
+
+// AnimalMovesFields are the fields of animal.moves.
+type AnimalMovesFields struct {
+	SkeletonID string   `json:"skeletonID"`
+	Name       *string  `json:"name,omitempty"`
+	Moves      []string `json:"moves,omitempty"`
+	Speed      *float64 `json:"speed,omitempty"`
+	Fps        *int     `json:"fps,omitempty"`
+	Replace    *bool    `json:"replace,omitempty"`
+}
+
+// AnimalMovesResult is what animal.moves returns.
+type AnimalMovesResult struct {
+	Clips []map[string]any `json:"clips"`
+}
+
+// AnimalMoves: Gives an animal from animal.add its moves, worked out for its own legs: idle, walk, trot, run, turnLeft, turnRight. Leave moves out for all of them.
+func (s *Scene) AnimalMoves(fields AnimalMovesFields) (AnimalMovesResult, error) {
+	var result AnimalMovesResult
+	err := s.Command("animal.moves", fields, &result)
+	return result, err
+}
+
 // MotionCheckFields are the fields of motion.check.
 type MotionCheckFields struct {
 	SkeletonID string   `json:"skeletonID"`

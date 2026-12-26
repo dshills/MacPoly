@@ -128,7 +128,7 @@ public enum RealisticTouch {
                    ("silver-worn", "metal"), ("steel-brushed", "steel"), ("iron-cast", "iron"), ("aluminum-blasted", "aluminum aluminium tin"), ("titanium", "titanium"),
                    ("brass-satin", "brass"), ("linen", "fabric cloth linen cotton textile canvas"), ("denim", "denim"), ("wool-knit", "wool"),
                    ("velvet", "velvet"), ("silk", "silk satin"), ("leather-brown", "leather"), ("porcelain", "porcelain china"), ("stoneware", "ceramic pottery stoneware"),
-                   ("plastic-textured", "plastic"), ("rubber", "rubber"), ("skin-light", "skin"), ("wax", "wax"), ("paper", "paper"), ("cardboard", "cardboard"),
+                   ("plastic-textured", "plastic"), ("rubber", "rubber"), ("skin-light", "skin"), ("wax", "wax"), ("honey-creamy", "honey"), ("paper", "paper"), ("cardboard", "cardboard"),
                    ("cork", "cork"), ("burlap", "burlap")]),
             // Materials that are also names of colors, or lie on top of something else.
             words([("tile-terracotta", "terracotta"), ("slate", "slate"), ("gold-polished", "gold golden"), ("silver-worn", "silver"), ("brass-satin", "bronze"),
@@ -226,23 +226,69 @@ public enum RealisticTouch {
         }
     }
 
-    // The scene treatment and its surfaces travel in the same history entry. A selection
-    // must never change the lighting, camera or output settings of the rest of the shot.
-    private static func studio(_ scene: DocumentSnapshot, weather: WeatherSettings.Kind?,
+    // A water surface is an optical material. Never paint grain over it, or infer
+    // water from something like "Water Barrel" or from a blue color alone.
+    private static func waterName(_ name: String) -> Bool {
+        ["water", "calm water", "pond water", "lake water", "pool water", "ocean water", "puddle"].contains(parts(of: name).joined(separator: " "))
+    }
+
+    private static func plainWater(_ material: MaterialResource) -> Bool {
+        guard waterName(material.name),
+              material.colorLink == nil, material.transmissionFactor == 0, material.metallicFactor == 0,
+              material.ior == 1.5, material.roughnessFactor == 0.5 else { return false }
+        var plain = material
+        plain.name = "Plain"
+        return reasonToSkip(plain) == nil
+    }
+
+    // Only finished pictures use traced reflections. The viewport finds a flat
+    // mirror when it can and otherwise uses the visible part of the scene.
+    private static func studio(_ scene: DocumentSnapshot, water: Bool, weather: WeatherSettings.Kind?,
                                notes: inout [String]) -> [DocumentCommand] {
         var commands = [DocumentCommand]()
         var env = scene.environment
-        let luminous = scene.materials.values.contains { simd_reduce_max($0.emissiveFactor) > 0.05 }
-        let existing = scene.objects.values.contains { object in
-            scene.effectiveRenderVisible(objectID: object.id) &&
-            ((object.kind.lightData?.intensity ?? 0) > 0 || (object.volume?.look.firelight ?? 0) > 0)
+        var existing = false, luminous = false, daylight = env.sunSky != nil
+        var visible = [ObjectID](), softened = 0
+        for id in scene.objectOrder {
+            guard let object = scene.objects[id], scene.effectiveRenderVisible(objectID: id) else { continue }
+            if let mesh = object.kind.meshData {
+                visible.append(id)
+                if mesh.materialSlots.contains(where: { slot in
+                    guard let slot, let material = scene.materials[slot] else { return false }
+                    return simd_reduce_max(material.emissiveFactor) > 0.05
+                }) { luminous = true }
+            }
+            if (object.volume?.look.firelight ?? 0) > 0 { existing = true; luminous = true }
+            guard var light = object.kind.lightData, light.intensity > 0 else { continue }
+            existing = true
+            guard light.castsShadows else { continue }
+            if case .directional = light.kind { daylight = true }
+            guard !scene.effectiveLocked(objectID: id), light.shaping == .standard else { continue }
+            switch light.kind {
+            case .directional: light.shaping.sunAngleDegrees = LightShaping.newSunAngle
+            case .point, .spot: light.shaping.sourceRadius = LightShaping.newLampRadius
+            case .area: continue
+            }
+            commands.append(.updateLight(objectID: id, light: light))
+            softened += 1
         }
-        let visible = scene.objectOrder.filter {
-            scene.objects[$0]?.kind.meshData != nil && scene.effectiveRenderVisible(objectID: $0)
+        if softened > 0 { notes.append("Softened hard shadows without changing light positions or power.") }
+        if !scene.realisticSurfaces { commands.append(.setRealisticSurfaces(true)) }
+        let box = MeasurementTools.worldBounds(objectIDs: visible, in: scene)
+        let span = simd_length(box.max - box.min)
+        if daylight && env.atmosphere == .clear && box.isValid && span.isFinite && span > 0.001 {
+            // A small optical depth across the scene, independent of its size.
+            env.atmosphere = AtmosphereSettings(fogDensity: min(0.045 / span, 0.03), fogHeightFalloff: 0,
+                                                fogStartDistance: span * 0.1, fogMaxOpacity: 0.14)
+            notes.append("Added light haze to reveal the sunbeams.")
         }
+        if daylight && env.atmosphere.isActive && env.sunShafts == 0 { env.sunShafts = 0.65 }
+        if water && env.waterLight == 0 {
+            env.waterLight = 0.7
+            notes.append("Enabled moving light patterns below the water.")
+        }
+        env.postProcess.toneMapper = .aces
         if !existing && !luminous && env.preset == .studio && env.sunSky == nil && env.hdriImageID == nil {
-            let box = MeasurementTools.worldBounds(objectIDs: visible, in: scene)
-            let span = simd_length(box.max - box.min)
             if box.isValid && span.isFinite && (0.001...1000).contains(span) {
                 let target = (box.max + box.min) / 2
                 let eye = target + SIMD3<Double>(-0.55, 0.88, 0.56) * span
@@ -254,7 +300,7 @@ public enum RealisticTouch {
                 notes.append("Added a broad key light sized to the visible scene.")
             }
         } else {
-            notes.append("Kept the existing lighting and camera.")
+            notes.append("Kept the existing lights and camera.")
         }
         if !env.postProcess.ssaoEnabled {
             env.postProcess.ssaoEnabled = true
@@ -325,10 +371,39 @@ public enum RealisticTouch {
             let bends: Double?, keepsColor: Bool
         }
         var steps = [Step]()
+        var water = false, optics = [DocumentCommand]()
         for materialID in order {
             try Task.checkCancellation()
-            guard let places = uses[materialID] else { continue }
+            guard var places = uses[materialID] else { continue }
+            if sceneLook, materialID == nil, wanted == nil, !without.contains(.shine) {
+                let ponds = places.filter { waterName(snapshot.objects[$0.object]?.name ?? "") }
+                if !ponds.isEmpty {
+                    let surface = MaterialResource(name: "Water", roughnessFactor: 0.055, transmissionFactor: 0.92, ior: 1.333)
+                    optics.append(.createMaterial(material: surface))
+                    for pond in ponds {
+                        optics.append(.assignMaterial(objectID: pond.object, slotIndex: pond.slot, materialID: surface.id))
+                        if snapshot.effectiveRenderVisible(objectID: pond.object) { water = true }
+                    }
+                    places.removeAll { waterName(snapshot.objects[$0.object]?.name ?? "") }
+                    notes.append("Added a clear water surface to the unpainted water.")
+                    if places.isEmpty { continue }
+                }
+            }
             let original = materialID.flatMap { snapshot.materials[$0] }
+            if sceneLook, var liquid = original, places.contains(where: { snapshot.effectiveRenderVisible(objectID: $0.object) }) {
+                if liquid.isWater { water = true }
+                // Only convert a plain placeholder used entirely within this operation.
+                if !without.contains(.shine), plainWater(liquid), !linked.contains(liquid.id),
+                   snapshot.objectsUsingMaterial(liquid.id).allSatisfy({ reach.contains($0) }) {
+                    liquid.transmissionFactor = 0.92
+                    liquid.ior = 1.333
+                    liquid.roughnessFactor = 0.055
+                    optics.append(.updateMaterial(material: liquid))
+                    water = true
+                    notes.append("Gave ‘\(liquid.name)’ the transmission, reflections and refraction of water.")
+                    continue
+                }
+            }
             if let original, let reason = reasonToSkip(original) {
                 skipped[reason, default: []].append(original.name)
                 continue
@@ -377,7 +452,7 @@ public enum RealisticTouch {
             notes.insert(sentence, at: 0)
         }
 
-        let lighting = sceneLook ? studio(snapshot, weather: weather, notes: &notes) : []
+        let lighting = sceneLook ? optics + studio(snapshot, water: water, weather: weather, notes: &notes) : []
         if !lighting.isEmpty { notes.removeAll { $0 == "Nothing here will change." } }
         /// All materials with pictures of one width.
         func dressed(_ pixels: Int, progress: (Double) -> Void) throws -> (commands: [DocumentCommand], changes: [Change]) {
@@ -396,9 +471,15 @@ public enum RealisticTouch {
                     }
                     if let size = sizes.min() { material.softEdges = min(0.004, size * 0.0025) }
                 }
-                if !without.contains(.shine), let original = step.original,
-                   !Set(parts(of: original.name)).isDisjoint(with: ["polished", "marble", "lacquer", "wet"]) {
-                    material.roughnessFactor = min(material.roughnessFactor, original.roughnessFactor, 0.21)
+                if !without.contains(.shine) {
+                    let finishes: Set<String> = ["polished", "marble", "lacquer", "wet"]
+                    let polished = !finishes.isDisjoint(with: parts(of: step.start.name))
+                    let polishedObjects = sceneLook && step.uses.allSatisfy {
+                        !finishes.isDisjoint(with: parts(of: snapshot.objects[$0.object]?.name ?? ""))
+                    }
+                    if polished || polishedObjects {
+                        material.roughnessFactor = min(material.roughnessFactor, step.start.roughnessFactor, 0.21)
+                    }
                 }
                 let changed = material != step.start
                 // Everything it would have got may be left out. The guess stays in the list, so that it can still be corrected.

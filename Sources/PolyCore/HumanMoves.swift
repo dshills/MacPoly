@@ -509,6 +509,18 @@ public extension HumanBones {
         return m
     }
 
+    /// A relaxed stance for a figure that no clip moves: arms down, soft hands and the weight a little on one leg.
+    /// Bones without keys keep it in every clip, so the hands stay soft in all moves that do not close them.
+    func stance(size: BodyMeasure? = nil) throws -> PoseChange {
+        let mover = try Mover(self, size ?? BodyMeasure(self))
+        var m = ready(.natural, mover)
+        m.grips = [0.22, 0.22]
+        m.hips.x = 0.018
+        (m.hipTurn.z, m.chestTurn.z, m.headTurn) = (-1.2, 0.8, [1, 2, 0])
+        m.hips.y -= max(0, mover.lack(m))
+        return mover.change(m)
+    }
+
     private func idle(_ style: HumanMove.Style, _ speed: Double, _ mover: Mover, _ fps: Int) -> HumanMotion {
         let frames = max(12, 2 * Int((2.4 / speed * Double(fps) / 2).rounded())), big = style == .bouncy ? 1.8 : style == .heavy ? 1.4 : 1
         let start = ready(style, mover), breaths = style == .bouncy ? 2.0 : 1

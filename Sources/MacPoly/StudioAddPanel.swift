@@ -140,6 +140,12 @@ struct AddPanel: View {
               picture: { try CharacterBody(build).make(name: build.title).mesh }) { $0.addCharacter(build) }
     }
 
+    /// Animals with bones and moves.
+    private static let animals: [Entry] = AnimalBody.Kind.allCases.map { kind in
+        Entry(id: "animal.\(kind.rawValue)", title: kind.title, symbol: "pawprint", keywords: "animal pet creature four legs game rig walk trot run gallop animated \(kind.rawValue)",
+              picture: { try AnimalBody(kind).make(name: kind.title).mesh }) { $0.addAnimal(kind) }
+    }
+
     /// The same figures with a face, clothes and separate fingers.
     private static let detailed: [Entry] = CharacterBody.Build.allCases.map { build in
         Entry(id: "detailed.\(build.rawValue)", title: build.title, symbol: "figure.walk", keywords: "detailed character person hero game rig walk run animated figure face fingers high resolution",
@@ -231,6 +237,7 @@ struct AddPanel: View {
                                 .buttonStyle(.plain).accessibilityIdentifier("macpoly.add.gameSet")
                             }
                             group("Characters That Move", matching(Self.characters), columns: 5, height: 84).id(Part.characters)
+                            group("Animals That Move", matching(Self.animals), columns: 5, height: 84)
                             group("Detailed Characters That Move", matching(Self.detailed), columns: 5, height: 84)
                             group("Lights and Camera", matching(Self.lights), columns: 4, height: 48).id(Part.lights)
                             group("Particles", matching(Self.particles), columns: 6, height: 56).id(Part.effects)
@@ -239,7 +246,7 @@ struct AddPanel: View {
                                   hint: "Smoke and fire rise from the selected shape, or from a small source of their own.")
                             group("Pictures to Model From", matching(Self.pictures), columns: 3, height: 48)
                             group("Ready-Made Models", matching(Self.models), columns: 5, height: 68)
-                            if [Self.shapes, Self.curves, Self.surfaces, Self.characters, Self.detailed, Self.lights, Self.particles, Self.forces, Self.volumes, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }), !findsGameSet {
+                            if [Self.shapes, Self.curves, Self.surfaces, Self.characters, Self.animals, Self.detailed, Self.lights, Self.particles, Self.forces, Self.volumes, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }), !findsGameSet {
                                 Text("Nothing matches “\(search)”. The Library has more models.")
                                     .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
                             }

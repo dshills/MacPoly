@@ -101,6 +101,9 @@ enum MCPToolGuide {
         "weather": ["rain", "raining", "rainy", "snow", "snowing", "snowfall", "snowflakes", "storm", "stormy", "thunderstorm", "blizzard", "downpour", "drizzle", "shower", "wet", "street", "ground", "winter", "sunny", "fair"],
         "rig_animate": ["idle", "walk", "run", "jump", "attack", "wave", "cycle", "loop", "animation", "animate", "character", "keyframes", "poses"],
         "character_add": ["character", "person", "detailed", "realistic", "fingers", "face", "body", "hero", "human", "humanoid", "npc", "low", "poly", "biped", "player", "enemy", "villager", "animated", "walking"],
+        "animal_add": ["animal", "dog", "horse", "deer", "wolf", "fox", "cow", "pony", "donkey", "pig", "sheep", "goat", "cat", "pet", "creature", "beast", "quadruped", "four", "legged", "legs", "farm", "forest", "mount", "wildlife", "hooves", "paws", "antlers"],
+        "animal_shape": ["animal", "shape", "taller", "longer", "legs", "neck", "tail", "ears", "antlers", "mane", "slider", "proportions", "breed", "reshape"],
+        "animal_moves": ["animal", "dog", "horse", "deer", "trot", "gallop", "turn", "quadruped", "gait"],
         "scene_inspect_material_usage": ["materials", "material", "list", "ids", "id", "colors", "used"],
         "mesh_points": ["points", "vertices", "vertex", "positions", "coordinates", "read"],
         "rig_reduce_bones": ["bones", "joints", "fewer", "reduce", "remove", "game", "optimize", "budget", "skeleton"],
@@ -282,6 +285,9 @@ enum MCPToolGuide {
         ("scene_auto_light", ["three", "3", "studio", "automatic"], ["lighting", "lights", "softboxes"]),
         ("camera_frame_subject", ["fit", "everything", "frame", "squeeze"], ["shot", "picture", "camera", "view", "photo"]),
         ("cad_link_studio", ["photo", "photograph", "studio", "lighting", "light"], ["assembly", "linked", "maccad", "cad"]),
+        ("character_add", ["human", "humanoid", "person"], ["figure", "character", "body"]),
+        ("animal_moves", ["walk", "run", "idle", "turn", "locomotion", "walking", "running", "gallop", "trot"], ["horse", "deer", "dog", "animal", "pony", "fox", "wolf"]),
+        ("animal_shape", ["ears", "antlers", "mane", "tail", "longer", "shorter", "taller"], ["horse", "deer", "dog", "animal", "pony", "fox", "wolf"]),
         ("mesh_boolean", ["hole", "holes", "opening"], ["cut", "through", "punch", "drill"]),
         ("object_duplicate", ["copy", "duplicate", "clone"], objects),
         ("object_transform", ["taller", "thinner", "wider", "bigger", "smaller", "shorter", "higher", "lower"], objects)
@@ -339,7 +345,7 @@ enum MCPToolGuide {
         ("Camera and views", ["object_add_camera", "camera_", "scene_focus", "scene_auto_compose", "scene_reference"]),
         ("Rain, snow, sparks, falling, cloth, wind, breaking", ["object_add_particle_emitter", "object_particles", "force_", "object_physics", "physics_", "object_shatter"]),
         ("Hair and fur", ["character_hair", "object_add_hair_fur", "mesh_groom"]),
-        ("Characters and animals with faces, clothes, hands and ready moves", ["character_", "rig_add_human", "rig_add_articulated", "face_", "shape_"]),
+        ("Characters and animals with faces, clothes, hands and ready moves", ["animal_", "character_", "rig_add_human", "rig_add_articulated", "face_", "shape_"]),
         ("Bones, poses and any other move", ["rig_", "pose_", "move_", "motion_", "object_attach_to_bone", "bake_"]),
         ("Motion of things over time", ["animation_", "clip_", "key_", "keyframe_", "fcurve_", "constraint_", "object_rule_set"]),
         ("Surfaces, real materials, colors, patterns, painting and wear", ["make_realistic", "asset_library", "material_", "shader_", "texture_", "image_", "surface_", "object_paint", "object_wear", "mesh_paint", "project_palette", "scene_palette", "scene_batch_material", "scene_replace", "detail_", "uv_"]),
@@ -500,6 +506,9 @@ enum MCPToolGuide {
         case "game_set_build": return "Building a game set"
         case "game_set_check": return "Checking what fits the set"
         case "character_add": return "Bringing \(name ?? "a character") to life"
+        case "animal_add": return "Bringing \(name ?? "an animal") to life"
+        case "animal_shape": return "Shaping \(settings["skeleton"]?.stringValue ?? "an animal")"
+        case "animal_moves": return "Teaching \(settings["skeleton"]?.stringValue ?? "an animal") to move"
         case "character_strap": return "Buckling straps on \(settings["character"]?.stringValue ?? "a character")"
         case "character_ruffle": return "Gathering cloth for \(settings["character"]?.stringValue ?? "a character")"
         case "character_face": return "Shaping \(settings["character"]?.stringValue ?? "a character")’s face"

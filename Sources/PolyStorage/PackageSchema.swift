@@ -3342,7 +3342,7 @@ public enum PackageCodec {
     // MARK: - Skeleton, Skin Binding & Shape Key Codecs (V1.5 / Track A)
 
     private static let skeletonKnownKeys: Set<String> = [
-        "id", "name", "joints", "poseOverrides", "ikConstraints", "rigAuthoring", "carrier"
+        "id", "name", "joints", "poseOverrides", "ikConstraints", "rigAuthoring", "carrier", "animal"
     ]
 
     public static func encodeSkeleton(
@@ -3419,6 +3419,7 @@ public enum PackageCodec {
             if let clip = carrier.clipID { item["clipID"] = .string(clip.uuidString) }
             obj["carrier"] = .object(item)
         }
+        if let animal = skeleton.animal { obj["animal"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(animal), memberName: member, limits: limits) }
 
         if !skeleton.poseOverrides.isEmpty {
             var overridesObj: [String: CanonicalJSONValue] = [:]
@@ -3617,6 +3618,17 @@ public enum PackageCodec {
             let clip = item["clipID"]?.stringValue.flatMap { ClipID(uuidString: $0) }
             guard item["clipID"] == nil || clip != nil else { throw StorageError.schemaValidationFailed(member: member, detail: "The clip of a figure needs an id.") }
             skeleton.carrier = RigCarrier(objectID: id, inverse: inverse, clipID: clip)
+        }
+        if let value = dict["animal"] {
+            do {
+                let bytes = try CanonicalJSONEncoder.encode(value, memberName: member, limits: limits), animal = try JSONDecoder().decode(AnimalRecord.self, from: bytes)
+                let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(animal), memberName: member, limits: limits)
+                guard try CanonicalJSONEncoder.encode(known, memberName: member, limits: limits) == bytes else { throw PolyCoreError.invalidOperation("Unknown settings would be lost on save.") }
+                skeleton.animal = animal
+                try skeleton.validateRig()
+            } catch {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid settings of an animal: \(error)")
+            }
         }
         return (skeleton, lossless)
     }

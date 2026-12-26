@@ -44,6 +44,36 @@
         "clipID": { "$ref": "#/$defs/id" }
       }
     },
+    "animal": {
+      "type": "object", "required": ["body", "paces"], "additionalProperties": false,
+      "properties": {
+        "body": { "type": "object", "required": ["kind", "height", "shape", "colors"], "additionalProperties": false, "properties": {
+          "kind": { "enum": ["dog", "horse", "deer"] },
+          "height": { "type": "number", "minimum": 0.12, "maximum": 20 },
+          "shape": { "type": "object", "required": ["length", "legs", "neck", "neckAngle", "head", "headAngle", "snout", "ears", "tail", "tailWidth", "tailAngle", "width", "cannon", "hooves", "mane", "antlers"], "additionalProperties": false, "properties": {
+            "length": { "type": "number", "minimum": 0.5, "maximum": 1.4 },
+            "legs": { "type": "number", "minimum": 0.32, "maximum": 0.68 },
+            "neck": { "type": "number", "minimum": 0.12, "maximum": 0.9 },
+            "neckAngle": { "type": "number", "minimum": 0, "maximum": 80 },
+            "head": { "type": "number", "minimum": 0.18, "maximum": 0.6 },
+            "headAngle": { "type": "number", "minimum": -20, "maximum": 75 },
+            "snout": { "type": "number", "minimum": 0.25, "maximum": 0.7 },
+            "ears": { "type": "number", "minimum": 0.03, "maximum": 0.45 },
+            "tail": { "type": "number", "minimum": 0.05, "maximum": 1 },
+            "tailWidth": { "type": "number", "minimum": 0.3, "maximum": 3 },
+            "tailAngle": { "type": "number", "minimum": -80, "maximum": 85 },
+            "width": { "type": "number", "minimum": 0.6, "maximum": 1.8 },
+            "cannon": { "type": "number", "minimum": 0.3, "maximum": 0.65 },
+            "hooves": { "type": "boolean" },
+            "mane": { "type": "boolean" },
+            "antlers": { "type": "boolean" }
+          } },
+          "colors": { "type": "object", "propertyNames": { "enum": ["coat", "belly", "hair", "feet", "nose", "eyes", "earFur", "horn"] },
+            "additionalProperties": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 1 } } }
+        } },
+        "paces": { "type": "object", "propertyNames": { "enum": ["idle", "walk", "trot", "run", "turnLeft", "turnRight"] }, "additionalProperties": { "type": "number", "minimum": 0.25, "maximum": 3 } }
+      }
+    },
     "poseOverrides": { "type": "object", "additionalProperties": { "$ref": "#/$defs/transform" } },
     "rigAuthoring": {
       "type": "object",

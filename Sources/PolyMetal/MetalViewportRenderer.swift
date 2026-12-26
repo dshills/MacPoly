@@ -123,6 +123,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private var selectionRim: SelectionRim?
     private let inkRenderer = InkRenderer()
     private var stageRefiner: StageRefiner?
+    private var screenMirror: ScreenMirror?
+    private var flatMirror = FlatMirror()
     /// Built when path tracing is first shown, so opening a window does not wait for it.
     public var pathTracer: MetalPathTracer? {
         if tracer == nil, !tracerUnavailable, traceRetry.mayTrace(at: CACurrentMediaTime()), let device, let resourceCache {
@@ -337,9 +339,15 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     public var currentPacket: RenderPacket? {
         didSet {
             guard oldValue?.packetIdentity != currentPacket?.packetIdentity else { return }
-            if oldValue?.sceneIdentity != currentPacket?.sceneIdentity { paintMaps = nil; motion.stop() } else { motion.cameraChanged(at: CACurrentMediaTime()) }
+            if oldValue?.sceneIdentity != currentPacket?.sceneIdentity {
+                paintMaps = nil
+                motion.stop()
+                screenMirror?.forget()
+            } else { motion.cameraChanged(at: CACurrentMediaTime()) }
             if let oldValue, oldValue.documentID != currentPacket?.documentID {
                 viewportTable = nil
+                screenMirror = nil
+                flatMirror = FlatMirror()
                 invalidateRenderMode()
                 releaseRenderTargets()
                 sceneEncoder?.discardOverlays()
@@ -580,6 +588,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         stageRenderer = nil
         selectionRim = nil
         stageRefiner = nil
+        screenMirror = nil
+        flatMirror = FlatMirror()
         tracer = nil
         SharedShaders.discard()
         isDeviceAvailable = false
@@ -1007,28 +1017,57 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             // While the stage pauses after a loss, smoke must not go on with an average of its own.
             let stagePauses = stageFrame != nil && stageRefiner?.average.mayAverage(at: CACurrentMediaTime()) == false
             restsVolumes = !isReduced && averagedPicture == nil && !stagePauses && volumeAverage.mayAverage(at: CACurrentMediaTime())
-            metrics = encoder.encodeScenePass(
-                commandBuffer: cmdBuf,
-                packet: packet,
-                frameUniforms: setup.frame,
-                lights: setup.lights,
-                colorTarget: sceneColor,
-                depthTarget: sceneDepth,
-                shadowMap: setup.hasShadowLight ? shadowMapTexture : nil,
-                shadingMode: effectiveRasterMode,
-                xRay: xRay,
-                forRender: isShotPreview,
-                includeSelectionTint: !isShotPreview && overlayContext.options.showOutlines,
-                backdrop: isShotPreview ? nil : overlayContext.backdrop,
-                stage: stageFrame,
-                preparesSkyLight: preparesSkyLight,
-                viewportTable: drawing,
-                showsVolumes: volumesAreReady(packet, device: dev, traced: false),
-                volumePicture: averagedPicture,
-                volumeRest: restsVolumes ? volumeRest : nil,
-                closeShadow: closeShadow,
-                ordersGlassLater: true
-            )
+            let canMirror = isLit && !xRay && paintStroke == nil && packet.volumes.isEmpty
+            if canMirror, screenMirror == nil {
+                screenMirror = ScreenMirror(catalog: encoder.pipelines, cache: encoder.cache)
+            }
+            let mirror = canMirror ? screenMirror : nil
+            if !canMirror { screenMirror?.forget() }
+            func drawScene(_ reflection: ScreenMirror.Frame?) -> SceneRenderEncoder.PassMetrics {
+                encoder.encodeScenePass(
+                    commandBuffer: cmdBuf,
+                    packet: packet,
+                    frameUniforms: setup.frame,
+                    lights: setup.lights,
+                    colorTarget: sceneColor,
+                    depthTarget: sceneDepth,
+                    shadowMap: setup.hasShadowLight ? shadowMapTexture : nil,
+                    shadingMode: effectiveRasterMode,
+                    xRay: xRay,
+                    forRender: isShotPreview,
+                    includeSelectionTint: !isShotPreview && overlayContext.options.showOutlines,
+                    backdrop: isShotPreview ? nil : overlayContext.backdrop,
+                    stage: stageFrame,
+                    preparesSkyLight: preparesSkyLight,
+                    viewportTable: drawing,
+                    showsVolumes: volumesAreReady(packet, device: dev, traced: false),
+                    volumePicture: averagedPicture,
+                    volumeRest: restsVolumes ? volumeRest : nil,
+                    closeShadow: closeShadow,
+                    ordersGlassLater: true,
+                    reflections: reflection,
+                    clearMirrors: mirror != nil,
+                    turns: moves,
+                    flat: mirror == nil ? nil : flatMirror
+                )
+            }
+            let remembered = mirror?.frame(camera: packet.cameraPositionWorld, picture: refiner?.count ?? 0, moves: moves)
+            metrics = drawScene(remembered)
+            if let mirror {
+                if metrics.foundShine {
+                    mirror.remember(color: sceneColor, depth: sceneDepth, frame: setup.frame, packet: packet, commandBuffer: cmdBuf)
+                    // A new scene has no previous frame. Draw the first reflection
+                    // immediately, without waiting for another camera movement.
+                    if remembered == nil, let first = mirror.frame(camera: packet.cameraPositionWorld, picture: 0) {
+                        metrics = drawScene(first)
+                    }
+                } else {
+                    mirror.forget()
+                }
+                if metrics.awaitsShine {
+                    ShineMap.whenRead { [weak self] in self?.invalidateRenderMode(); self?.requestRedraw() }
+                }
+            }
             // 2.4 Sunbeams in the haze, under corners and glow like the haze itself
             if diagnosticMode == .none, effectiveRasterMode == .sceneLit, stageFrame == nil, !xRay, setup.hasShadowLight {
                 encoder.encodeSunShafts(commandBuffer: cmdBuf, packet: packet, frame: setup.frame, lights: setup.lights, shadowMap: shadowMapTexture,

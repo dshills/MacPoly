@@ -453,6 +453,7 @@ public enum ShaderTextureIndex {
     public static let bakedLight: Int = 9
     static let clearShadow = 14, clearShadowDepth = 15
     static let behindGlass = 10, behindGlassDepth = 11, glassExit = 12, glassExitDepth = 13
+    static let mirrorFound = 16, mirrorDepth = 17
 }
 
 public enum ShaderConstants {

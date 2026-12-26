@@ -146,6 +146,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     public let cache: GPUResourceCache
     private let fallbackShadowTexture: any MTLTexture
     private let fallbackSkyLight: any MTLTexture
+    /// Mirrors nothing. For clear surfaces that are too rough for a search.
+    private let nothingFound: any MTLTexture
     private let skyLight = SkyLight()
     let shaftTargets = LightShafts.Targets()
     let clearOrder = ClearOrder()
@@ -188,6 +190,10 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     public struct PassMetrics: Sendable, Equatable {
         public var drawCalls: Int = 0
         public var triangleCount: Int = 0
+        /// Whether shiny surfaces were drawn, and whether the pictures of some are still being read.
+        var foundShine = false, awaitsShine = false
+        /// Whether there was smooth glass or water.
+        var foundClearShine = false
     }
 
     public init(
@@ -227,6 +233,14 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         }
         noSkyLight.label = "MacPoly.NoSkyLight1x1"
         self.fallbackSkyLight = noSkyLight
+
+        let emptyDesc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: 1, height: 1, mipmapped: false)
+        emptyDesc.usage = .shaderRead
+        emptyDesc.storageMode = .shared
+        guard let empty = device.makeTexture(descriptor: emptyDesc) else { throw PolyMetalError.textureAllocationFailed(width: 1, height: 1) }
+        empty.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: [Float16](repeating: 0, count: 4), bytesPerRow: 8)
+        empty.label = "MacPoly.NothingFound1x1"
+        nothingFound = empty
     }
 
     // MARK: - Frame Uniforms & Lighting Setup
@@ -544,7 +558,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         _ pass: BatchPass, _ encoder: any MTLRenderCommandEncoder, packet: RenderPacket, table: ViewportDrawTable?,
         forRender: Bool = false, includeSelectionTint: Bool = false, xRay: Bool = false,
         skipLocked: Bool = false, only: ObjectID? = nil, outlinesOnly: Bool = false,
-        part: SurfacePart = .solid, glassApart: Bool = false, exits: Bool = false, clearShadow: Bool = false, binder: MaterialBinder? = nil
+        part: SurfacePart = .solid, glassApart: Bool = false, exits: Bool = false, clearShadow: Bool = false, binder: MaterialBinder? = nil,
+        takes: ((SurfaceBinding) -> Bool)? = nil
     ) -> PassMetrics {
         guard !packet.instanceBatches.isEmpty else { return PassMetrics() }
         let wire = pass == .wire || pass == .overlay
@@ -596,7 +611,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 encoder.setFrontFacing(host.hasNegativeScale != mirrored ? .clockwise : .counterClockwise)
                 for range in gpu.submeshes where range.indexCount > 0 {
                     let surface = binder.surface(host, slot: range.materialSlot, hash: mesh.renderCacheKey)
-                    if pass == .shaded && surface.part(glassApart: glassApart) != part { continue }
+                    if pass == .shaded && surface.part(glassApart: glassApart) != part || takes?(surface) == false { continue }
                     if pass == .shadow && surface.letsLight != clearShadow { continue }
                     binder.bind(surface)
                     encoder.setCullMode(exits ? .front : clearShadow || xRay || showsBacks(surface, gpu, range.materialSlot) ? .none : .back)
@@ -782,7 +797,13 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         volumePicture: Int? = nil,
         volumeRest: VolumeRest? = nil,
         closeShadow: CloseShadow? = nil,
-        ordersGlassLater: Bool = false
+        ordersGlassLater: Bool = false,
+        reflections: ScreenMirror.Frame? = nil,
+        clearMirrors: Bool = false,
+        turns: Bool = false,
+        flat: FlatMirror? = nil,
+        showsGlass: Bool = true,
+        shows: ((RenderInstance) -> Bool)? = nil
     ) -> PassMetrics {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         guard let maps = table?.paintMaps ?? cache.maps(packet) else { return PassMetrics() }
@@ -818,16 +839,48 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let hdriTex = stage?.panorama ?? cache.hdriTexture(for: packet.environment, images: packet.images)
         let light = preparesSkyLight ? skyLight.texture(for: hdriTex, queue: commandBuffer.commandQueue, pipelines: pipelines, cache: cache) : nil
 
+        let prepared = !forRender && includeSelectionTint && table?.xRay == xRay ? table : nil
+        var visibleInstances = prepared?.visible ?? packet.frustumCulledInstances(forRender: forRender)
+        if let shows { visibleInstances = visibleInstances.filter(shows) }
+        var frame = frameUniforms
+        let boundShadow = (shadowMap ?? fallbackShadowTexture).asShadows(layered: true)
+        let clearShadows = shadowMap != nil && frame.shadowUse.z > 0.5
+        // Surfaces near smoke do not mirror their neighbors yet.
+        let supportsMirrors = smoke == nil && !xRay && frame.diagnosticMode == 0 && (shadingMode == .sceneLit || shadingMode == .materialPreview)
+        let look = supportsMirrors ? reflections : nil
+        let clearMirrors = clearMirrors && supportsMirrors
+        // The largest flat mirror gets a picture of its own. The stage has a ground that does not know about it yet.
+        var flatPicture: FlatMirror.Picture?
+        // Skip a second traversal of the visible meshes when there is no mirror to draw.
+        if let flat, stage == nil, look != nil || (maps.hasClear && clearMirrors),
+           let plane = flat.plane(in: packet, instances: visibleInstances, shiny: { instance, mesh in
+               guard let gpu = buffers(for: mesh, object: instance.objectID, table: table) else { return [] }
+               return gpu.submeshes.compactMap { part -> (slot: UInt32, light: Double)? in
+                   let slot = Int(part.materialSlot), id = slot < instance.materialSlots.count ? instance.materialSlots[slot] : nil
+                   let surface = maps.surface(id, hash: mesh.renderCacheKey, cache: cache)
+                   guard (look != nil && surface.isShiny == true) || (clearMirrors && surface.isClear && surface.isSmooth) else { return nil }
+                   let ior = Double(max(surface.uniforms.clearcoatTransmissionParams.w, 1)), glass = pow((ior - 1) / (ior + 1), 2), metal = Double(surface.uniforms.pbrParams.x)
+                   return (part.materialSlot, max(surface.uniforms.clearcoatTransmissionParams.x > 0.05 ? 0.04 : 0, glass + (1 - glass) * metal))
+               }
+           }) {
+            let divisor = turns ? 2 : 1
+            flatPicture = flat.picture(plane, packet: packet, frame: frame, lights: lights, width: (colorTarget.width + divisor - 1) / divisor, height: (colorTarget.height + divisor - 1) / divisor,
+                                       cache: cache, catalog: pipelines, on: commandBuffer) { packet, frame, lights, color, depth in
+                _ = encodeScenePass(commandBuffer: commandBuffer, packet: packet, frameUniforms: frame, lights: lights, colorTarget: color, depthTarget: depth, shadowMap: shadowMap,
+                                    shadingMode: shadingMode, xRay: false, forRender: forRender, includeSelectionTint: false, preparesSkyLight: preparesSkyLight, showsVolumes: false, showsGlass: false,
+                                    shows: { instance in packet.meshes[instance.contentKey].map { !plane.hides(instance, $0.localBounds) } ?? true })
+            }
+        }
+        let solidMirror = look.flatMap { look in
+            mirrorSearch(look.mirror.search, for: visibleInstances, .solid, in: look.source, look.uniforms, flat: flatPicture, divisor: look.divisor, commandBuffer: commandBuffer, like: colorTarget,
+                         packet: packet, frame: frame, maps: maps, table: table, prepared: prepared, forRender: forRender, shadow: boundShadow,
+                         finish: stage.map { ($0.finish, packet.instances.count) })
+        }
+
         guard var encoder = commandBuffer.makeRenderCommandEncoder(descriptor: passDesc) else {
             return metrics
         }
         encoder.label = "MacPoly.MainSceneHDR"
-
-        let prepared = !forRender && includeSelectionTint && table?.xRay == xRay ? table : nil
-        let visibleInstances = prepared?.visible ?? packet.frustumCulledInstances(forRender: forRender)
-        var frame = frameUniforms
-        let boundShadow = (shadowMap ?? fallbackShadowTexture).asShadows(layered: true)
-        let clearShadows = shadowMap != nil && frame.shadowUse.z > 0.5
 
         // Haze lies over an empty background too, as in final pictures.
         // Optional fullscreen HDRI skybox background (sceneLit / materialPreview, non-transparent, non-diagnostic)
@@ -931,6 +984,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         func bindScene() -> MaterialBinder {
             if let smoke { self.volumes.bindShade(smoke, encoder: encoder) }
             Self.bindOrdinary(encoder, fragment: true)
+            solidMirror?.bind(encoder)
             encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
             encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
             encoder.setFragmentTexture(hdriTex, index: ShaderTextureIndex.hdriEnv)
@@ -961,14 +1015,21 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             binder.pipelines = (surface.opaque, surface.plain, surface.cutout)
             binder.varied = varied.map { ($0.opaque, $0.plain, $0.cutout) }
             binder.painted = painted.map { ($0.opaque, $0.plain, $0.cutout) }
+            binder.looksForShine = smoke == nil && (look != nil || clearMirrors)
+            if solidMirror != nil, let mirrors = look?.pipelines(stage: stage != nil, painted: false, soft: soft,
+                                                                 varied: maps.hasVariedCopies, rippled: rippled, wet: wet) {
+                let colored = painted == nil ? nil : look?.pipelines(stage: stage != nil, painted: true, soft: soft,
+                                                                      varied: maps.hasVariedCopies, rippled: rippled, wet: wet)
+                binder.mirrors = ((mirrors.opaque, mirrors.plain, mirrors.cutout), colored.map { ($0.opaque, $0.plain, $0.cutout) })
+            }
         } else if let painted {
             binder.pipelines = (surface.blended, surface.blended, surface.blended)
             binder.painted = (painted.blended, painted.blended, painted.blended)
         }
         // Glass and water wait until everything they may show is drawn.
-        let glass = maps.hasClear && !xRay && !studio && frame.diagnosticMode == 0
+        let glass = showsGlass && maps.hasClear && !xRay && !studio && frame.diagnosticMode == 0
             && (shadingMode == .sceneLit || shadingMode == .materialPreview || shadingMode == .pathTraced)
-            ? LiveGlass.Pass(smoke?.pipelines.glass ?? pipelines.glass, like: colorTarget, stage: stage != nil, colors: painted != nil, soft: soft, varied: maps.hasVariedCopies, rippled: rippled) : nil
+            ? LiveGlass.Pass(smoke?.pipelines.glass ?? pipelines.glass, like: colorTarget, stage: stage != nil, colors: painted != nil, soft: soft, varied: maps.hasVariedCopies, rippled: rippled, mirrors: clearMirrors && smoke == nil) : nil
         var meshes: [String: PassMesh] = [:]
         func draw(_ list: [RenderInstance], _ part: SurfacePart, exits: Bool = false, batches: Bool = true) {
             var cursor = 0
@@ -1024,6 +1085,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             metrics.triangleCount += extra.triangleCount
         }
         draw(visibleInstances, .solid)
+        (metrics.foundShine, metrics.awaitsShine) = (binder.foundShine, binder.awaitsShine)
+        (binder.mirrors, binder.looksForShine) = (nil, false)
         if let falling {
             // Before glass, so that it can be seen through a window.
             encoder.endEncoding()
@@ -1035,9 +1098,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             next.label = "MacPoly.MainSceneHDR"
             encoder = next
             encoder.setDepthStencilState(pipelines.depthLessWrite)
-            let before = (binder.pipelines, binder.painted)
+            let before = (binder.pipelines, binder.painted, binder.varied)
             binder = bindScene()
-            (binder.pipelines, binder.painted) = before
+            (binder.pipelines, binder.painted, binder.varied) = before
         }
         if let glass {
             var frosted = !packet.instanceBatches.isEmpty
@@ -1046,13 +1109,15 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 var found = false
                 for submesh in mesh.gpu.submeshes where submesh.indexCount > 0 {
                     let surface = binder.surface(instance, slot: submesh.materialSlot, hash: mesh.hash)
-                    if surface.part(glassApart: true) == .clear { found = true; frosted = frosted || surface.isFrosted }
+                    if surface.part(glassApart: true) == .clear { found = true; frosted = frosted || surface.isFrosted; metrics.foundClearShine = metrics.foundClearShine || surface.isSmooth }
                 }
                 return found
             }
+            if !packet.instanceBatches.isEmpty { metrics.foundClearShine = true }
             var behind = ClearScene()
             if let stage { behind.ground = SIMD4(stage.uniforms.ground.w, 1, 1, 0) } else if backdrop != nil && !transparentBg && !forRender { behind.ground.z = 1 }
             behind.ground.w = frosted ? 1 : 0
+            let mirrorsClear = clearMirrors
             // Placed copies are not sorted, so they are drawn first and show only solid things.
             let hasBatches = !packet.instanceBatches.isEmpty
             var rounds = clearOrder.rounds(clear, packet: packet, later: ordersGlassLater)
@@ -1062,6 +1127,19 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 encoder.endEncoding()
                 let copied = glass.kind.copy(colorTarget, depthTarget, to: glass.pictures, after: step == 0 || (step == 1 && hasBatches) ? nil : rounds[step - 1],
                                              blurred: frosted, on: commandBuffer)
+                var clearMirror: MirrorSearch.Pictures?
+                if copied, mirrorsClear, metrics.foundClearShine, let distances = glass.kind.mirrorDepth.make(glass.pictures.depth, catalog: pipelines, cache: cache, on: commandBuffer) {
+                    let size = SIMD2(frame.viewportParams.x, frame.viewportParams.y) / 2, jitter = SIMD2(frame.viewportParams.z, frame.viewportParams.w)
+                    // The copy is shifted as this picture is. The same again makes up for the half size of the distances.
+                    let shift = jitter * SIMD2(1, -1) * size
+                    // At full size also while the view turns, because ripples at half size flicker.
+                    clearMirror = mirrorSearch(
+                        glass.kind.mirrorSearch, for: group, .clear, in: MirrorSearch.Source(color: glass.pictures.color, distances: distances, depth: glass.pictures.depth),
+                        MirrorSearch.Uniforms(fromClip: frame.invViewProjMatrix, toClip: frame.viewProjMatrix, toThen: SIMD4(0, 0, 0, 1), size: SIMD4(size.x, size.y, turns ? 48 : 64, 2),
+                                              lens: MirrorDepth.lens(packet.activeCamera.projMatrix), shift: SIMD4(0, 0, shift.x, shift.y)),
+                        flat: flatPicture, divisor: 1, commandBuffer: commandBuffer, like: colorTarget, packet: packet, frame: frame, maps: maps, table: table, prepared: nil,
+                        forRender: forRender, shadow: boundShadow, finish: stage.map { ($0.finish, packet.instances.count) }, batches: step == 0)
+                }
                 let exits = MTLRenderPassDescriptor()
                 exits.colorAttachments[0].texture = glass.pictures.exitNormal
                 exits.colorAttachments[0].loadAction = .clear
@@ -1090,6 +1168,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 if copied {
                     binder.painted = glass.painted.map { ($0, $0, $0) }
                     glass.kind.bind(glass.pictures, scene: behind, to: encoder)
+                    // Without a find, an empty picture stands in, and the sky shows.
+                    if let clearMirror { clearMirror.bind(encoder) } else if mirrorsClear {
+                        encoder.setFragmentTexture(nothingFound, index: ShaderTextureIndex.mirrorFound)
+                        encoder.setFragmentTexture(glass.pictures.depth, index: ShaderTextureIndex.mirrorDepth)
+                    }
                 } else {
                     binder.painted = painted.map { ($0.opaque, $0.plain, $0.cutout) }
                 }
@@ -1116,6 +1199,63 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                           picture: volumePicture, rest: volumeRest)
         }
         return metrics
+    }
+
+    /// Searches what shiny surfaces of one kind mirror. Nil when there are none, or when it cannot be done, and then they show the sky.
+    private func mirrorSearch(
+        _ search: MirrorSearch, for instances: [RenderInstance], _ part: SurfacePart, in source: MirrorSearch.Source, _ uniforms: MirrorSearch.Uniforms, flat: FlatMirror.Picture?, divisor: Int,
+        commandBuffer: any MTLCommandBuffer, like target: any MTLTexture, packet: RenderPacket, frame: FrameUniforms, maps: SurfaceMaps, table: ViewportDrawTable?,
+        prepared: ViewportDrawTable?, forRender: Bool, shadow: any MTLTexture, finish: (palette: StageFinish, count: Int)?, batches: Bool = true
+    ) -> MirrorSearch.Pictures? {
+        guard let shaders = try? pipelines.mirrorShaders.shine(pipelines, soft: maps.hasSoftEdges, varied: maps.hasVariedCopies,
+                                                                      rippled: frame.waterLight.w > 0, wet: false),
+              let pictures = search.pictures(width: (target.width + divisor - 1) / divisor, height: (target.height + divisor - 1) / divisor, cache: cache),
+              let encoder = MirrorSearch.directions(pictures, on: commandBuffer) else { return nil }
+        var frame = frame, drawn = 0, meshes: [String: PassMesh] = [:]
+        encoder.setDepthStencilState(pipelines.depthLessWrite)
+        Self.bindOrdinary(encoder, fragment: true)
+        encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+        encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
+        let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache, shadow: (texture: shadow, sampler: pipelines.shadowCompareSampler))
+        (binder.finish, binder.pipelines) = (finish, shaders)
+        let takes: (SurfaceBinding) -> Bool = { part == .clear ? $0.isSmooth : $0.isShiny == true }
+        var cursor = 0
+        while cursor < instances.count {
+            let index = cursor, instance = instances[index]
+            cursor += 1
+            guard let mesh = passMesh(instance.contentKey, object: instance.objectID, packet: packet, table: table, known: &meshes), let indexBuffer = mesh.gpu.indexBuffer else { continue }
+            let count = binder.isFinished(instance) ? 1 : prepared?.runLength(from: index, mesh: mesh.gpu, wire: false) ?? 1
+            cursor += count - 1
+            var isReady = false
+            for submesh in mesh.gpu.submeshes where submesh.indexCount > 0 {
+                let surface = binder.surface(instance, slot: submesh.materialSlot, hash: mesh.hash)
+                guard surface.part(glassApart: true) == part, takes(surface) else { continue }
+                if !isReady {
+                    isReady = true
+                    encoder.setVertexBuffer(mesh.gpu.vertexBuffer, offset: 0, index: ShaderBufferIndex.vertices)
+                    if prepared?.bind(index, encoder: encoder, fragment: true) != true {
+                        var inst = Self.makeInstanceUniforms(instance: instance, includeSelectionTint: false, xRay: false, pickMode: 0)
+                        encoder.setVertexBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+                        encoder.setFragmentBytes(&inst, length: MemoryLayout<InstanceUniforms>.stride, index: ShaderBufferIndex.instanceUniforms)
+                    }
+                    encoder.setFrontFacing(instance.hasNegativeScale ? .clockwise : .counterClockwise)
+                }
+                binder.bind(surface)
+                encoder.setCullMode(showsBacks(surface, mesh.gpu, submesh.materialSlot) ? .none : .back)
+                encoder.drawIndexedPrimitives(type: .triangle, indexCount: submesh.indexCount, indexType: .uint32, indexBuffer: indexBuffer,
+                                              indexBufferOffset: submesh.indexOffset * MemoryLayout<UInt32>.stride, instanceCount: count)
+                drawn += 1
+            }
+        }
+        if batches {
+            drawn += drawBatches(.shaded, encoder, packet: packet, table: table, forRender: forRender, part: part, glassApart: true, binder: binder, takes: takes).drawCalls
+        }
+        encoder.endEncoding()
+        var uniforms = uniforms
+        uniforms.fromClip = frame.invViewProjMatrix
+        (uniforms.air, uniforms.airHeight) = (frame.fogColorAndDensity, frame.fogHeightParams)
+        (uniforms.shift.x, uniforms.shift.y) = (frame.viewportParams.z, frame.viewportParams.w)
+        return drawn > 0 && MirrorSearch.search(pictures, in: source, uniforms: uniforms, flat: flat, catalog: pipelines, on: commandBuffer) ? pictures : nil
     }
 
     /// Draws the volumes over a finished scene pass, for all rows or for a band of them.
