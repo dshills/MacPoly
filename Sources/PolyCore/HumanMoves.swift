@@ -545,14 +545,20 @@ public extension HumanBones {
         m.grips[1] = 1
         m.armPoles.right = [-0.10, -1, 0.16]
         if !walking {
-            m.feet[0].ankle.x = 0.15
-            m.feet[1].ankle.x = 0.27
-            m.feet[1].out = 20
-            m.hips.x = 0.054 + 0.33 * m.hips.x
-            m.hipTurn.z -= 4
-            m.chestTurn.z += 4
-            m.headTurn.z = 7
-            m.headTurn.x += 4
+            // Brace under the heavy end. Counter the slope of the hips
+            // with the shoulder line and let the head tip toward the grip.
+            m.feet[0].ankle.x = 0.20
+            m.feet[1].ankle.x = 0.26
+            m.feet[0].out = 12
+            m.feet[1].out = 21
+            m.hips.x = 0.046 + 0.33 * m.hips.x
+            m.hipTurn.z -= 8
+            m.chestTurn.z += 7
+            m.headTurn.z = 14 + 0.5 * sway
+            m.headTurn.x += 6
+            m.headTurn.y += 4
+            m.hands[1] = [0.48, 0.035 + rise, 0.10]
+            m.armPoles.right = [-0.24, -1, -0.27]
             m.hands[0] = [0.10, -0.53, 0.195]
             m.armPoles.left = [0.85, -0.36, -0.16]
         }
