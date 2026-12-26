@@ -150,6 +150,27 @@ waist throughout Shoulder Carry. **--review** reopens the saved model,
 checks it and renders both movies for an offline **Compare.html**.
 Open **Art** to slide between the original PNG and the 3D pose.
 
+### Take just one move into Blender
+
+Open the studio character in MacPoly, export as GLB and set **Clips** to
+**Alice Carry Walk**. Leave **Animation for** on **Most apps**. Review the
+conversion list before saving. Set Blender to 30 fps for this study and import
+the GLB into an empty scene. The walk and its mallet motion load together.
+**All clips** still exports the whole collection with the active move first.
+
+For an agent, pass `clip: "Alice Carry Walk"` to `export_glb`. A name or
+UUID works. The reply lists `exportedClips`. For the CLI use
+
+```sh
+macpoly export Study/Carry.macpoly --format glb --clip "Alice Carry Walk" --output CarryWalk.glb --json
+```
+
+Review any conversion warnings before approving them. The studio example
+needs `--allow-loss animation --allow-loss materials --allow-loss lighting`.
+The file carries the sampled animation. Keep the MacPoly project for the
+original editable constraints, materials and lighting. With `--current-pose`
+the clip selects the source of a frozen frame and no animation is exported.
+
 ### Fit the figure from an agent
 
 For agents, add a reference with `scene_reference_picture` and give

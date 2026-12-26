@@ -1298,7 +1298,7 @@ internal enum CLIArgumentParser {
               --object <name|uuid>    Export specific object subtree(s) (repeatable).
               --motion-pivots          Add rigid parent nodes for eligible 30 Hz GLB motion.
               --current-pose <frame>  Freeze scene at frame instead of exporting clips.
-              --clip <name|uuid>      Animation clip used with --current-pose.
+              --clip <name|uuid>      Select one GLB animation (default all), or the clip for --current-pose.
               --allow-loss <code>     Approve conversion loss (repeatable):
                                       lighting, optics, materials, animation, hierarchy.
               --overwrite             Explicitly replace an existing output file.

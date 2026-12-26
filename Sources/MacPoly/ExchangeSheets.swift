@@ -22,6 +22,7 @@ public struct ExchangeSheetContainerView: View {
     @State private var exportSelectedOnly: Bool = false
     @State private var includeHiddenRenderEnabled: Bool = true
     @State private var useMotionPivots = false
+    @State private var animationClip: ClipID?
     @State private var joinsColors = false
     @State private var unlit = false
     @State private var eightBones = false
@@ -145,6 +146,19 @@ public struct ExchangeSheetContainerView: View {
                         .accessibilityIdentifier("macpoly.exchange.blinking")
                 }
                 if !currentPose, !editorState.committedSnapshot.clips.isEmpty {
+                    if editorState.committedSnapshot.clips.count > 1 {
+                        Picker("Clips", selection: $animationClip) {
+                            Text("All clips").tag(ClipID?.none)
+                            ForEach(editorState.committedSnapshot.clips.values.sorted {
+                                $0.name == $1.name ? $0.id < $1.id : $0.name.localizedStandardCompare($1.name) == .orderedAscending
+                            }, id: \.id) { clip in
+                                Text(clip.name).tag(Optional(clip.id))
+                            }
+                        }
+                        .help("Choose one animation to open directly in Blender or export them all.")
+                        .onChange(of: animationClip) { _, _ in runPreflight() }
+                        .accessibilityIdentifier("macpoly.exchange.glbClip")
+                    }
                     Picker("Animation for", selection: $useMotionPivots) {
                         Text("Most apps").tag(false)
                         Text("Godot").tag(true)
@@ -322,7 +336,7 @@ public struct ExchangeSheetContainerView: View {
         var options = GLBExportOptions(
             selectedObjectIDs: exportIDs,
             currentPoseFrame: currentPose ? currentPoseFrame : nil,
-            clipID: currentPose ? editorState.activeClip?.id : nil,
+            clipID: currentPose ? editorState.activeClip?.id : animationClip,
             includeHiddenRenderEnabled: includeHiddenRenderEnabled,
             approvedLosses: approvedLosses,
             evaluator: nil,

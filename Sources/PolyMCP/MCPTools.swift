@@ -741,6 +741,7 @@ internal struct MCPToolRegistry: Sendable {
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "outputPath": MCPSchemaBuilder.string("Path of the .glb file."),
+                    "clip": MCPSchemaBuilder.string("Clip name or UUID. Export just this animation, or use it for poseFrame. Omit for all animations or the active pose."),
                     "motionPivots": MCPSchemaBuilder.boolean("Add rigid parents for root motion in a single clip (default false). Returns changed node paths in motionPathChanges."),
                     "poseFrame": MCPSchemaBuilder.integer("Export the finished shape at this frame, without animation or skins."),
                     "blinking": MCPSchemaBuilder.boolean("Write automatic blinking into the clips (default true). False when the game blinks the eyes itself."),
@@ -7322,13 +7323,22 @@ internal struct MCPToolRegistry: Sendable {
         try FileManager.default.createDirectory(at: outURL.deletingLastPathComponent(), withIntermediateDirectories: true)
 
         let approvedLosses = parseLossCodes(args["allowLoss"])
+        var snapshot = await host.readSnapshot()
+        let selected: ClipID?
+        if args["clip"] != nil {
+            let name = try requireString("clip", in: args)
+            guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw MCPToolError(code: "INVALID_PARAM", message: "Choose a clip by name or UUID, or omit clip to use the default.")
+            }
+            selected = try resolveClip(name, in: snapshot).id
+        } else { selected = nil }
         let options = GLBExportOptions(
             currentPoseFrame: poseFrame,
+            clipID: selected,
             approvedLosses: approvedLosses,
             evaluator: renderEngine.evaluator,
             useMotionPivots: args["motionPivots"]?.boolValue ?? false
         )
-        var snapshot = await host.readSnapshot()
         if args["blinking"]?.boolValue == false { snapshot = snapshot.withoutBlinking() }
         let report = try GLBExporter.exportGLB(snapshot: snapshot, to: outURL, options: options)
         let fileSize = (try? FileManager.default.attributesOfItem(atPath: outURL.path)[.size] as? Int64) ?? 0
@@ -7340,6 +7350,7 @@ internal struct MCPToolRegistry: Sendable {
             "notes": .array(report.informationalNotes.map { .string($0) }),
             "warnings": .array(report.warnings.map(JSONValue.from))
         ]
+        result["exportedClips"] = .array((report.exportedClipNames ?? []).map { .string($0) })
         if let changes = report.motionPathChanges {
             result["motionPathChanges"] = .array(changes.map { change in
                 .object([

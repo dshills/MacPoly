@@ -892,7 +892,16 @@ public enum GLBExporter {
         }
 
         // 5. Inspect & bake animations (IO-01 / ANIM-01)
-        let sortedClips = snapshot.clips.values.sorted { a, b in
+        // Keep the full snapshot for linked actions, drivers and rig evaluation.
+        // Filter the animations we bake, never the data they can reference.
+        if let requested = options.clipID, snapshot.clips[requested] == nil {
+            errors.append(.init(code: "GLB_UNKNOWN_CLIP", severity: .error,
+                message: "The chosen clip no longer exists. Choose another clip.", targetEntity: requested.uuidString))
+        }
+        let sortedClips = snapshot.clips.values.filter { clip in
+            options.currentPoseFrame != nil || options.clipID == nil || clip.id == options.clipID
+        }.sorted { a, b in
+            if a.id == b.id { return false }
             if a.id == snapshot.renderSettings.activeClipID { return true }
             if b.id == snapshot.renderSettings.activeClipID { return false }
             if a.name != b.name { return a.name < b.name }
@@ -1223,6 +1232,7 @@ public enum GLBExporter {
             warnings: warnings,
             errors: errors
         )
+        report.exportedClipNames = bakedClips.map(\.name)
         report.materialJoin = materialJoin
         report.noteBones(crowdedPoints, eight: options.eightBones, format: "glTF")
         if !pivots.isEmpty && !report.isBlocked {

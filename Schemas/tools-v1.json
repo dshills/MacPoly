@@ -5144,13 +5144,14 @@
             "type" : "boolean"
           },
           "facePreset" : {
-            "description" : "Start with an editable anime face. Use resolute for focused eyes or defiant for narrow eyes, low brows and red lips. Requires medium detail or above. Omit faceStyle or choose anime.",
+            "description" : "Start with an editable anime face. Use resolute for focused eyes, defiant for narrow eyes and red lips, or atelier for shaded cheeks and a more angular gaze. Requires medium detail or above. Omit faceStyle or choose anime.",
             "enum" : [
               "classic",
               "fighter",
               "gentle",
               "resolute",
-              "defiant"
+              "defiant",
+              "atelier"
             ],
             "type" : "string"
           },
@@ -6673,13 +6674,14 @@
             "type" : "number"
           },
           "preset" : {
-            "description" : "A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. resolute: focused gaze and defined lips. defiant: narrow eyes, low brows and wide red lips. The settings below change it further.",
+            "description" : "A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. resolute: focused gaze and defined lips. defiant: narrow eyes, low brows and wide red lips. atelier: defined cheeks, a shaded nose and low angled brows. The settings below change it further.",
             "enum" : [
               "classic",
               "fighter",
               "gentle",
               "resolute",
-              "defiant"
+              "defiant",
+              "atelier"
             ],
             "type" : "string"
           },
@@ -15336,6 +15338,10 @@
           "blinking" : {
             "description" : "Write automatic blinking into the clips (default true). False when the game blinks the eyes itself.",
             "type" : "boolean"
+          },
+          "clip" : {
+            "description" : "Clip name or UUID. Export just this animation, or use it for poseFrame. Omit for all animations or the active pose.",
+            "type" : "string"
           },
           "motionPivots" : {
             "description" : "Add rigid parents for root motion in a single clip (default false). Returns changed node paths in motionPathChanges.",

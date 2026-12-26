@@ -193,6 +193,36 @@ final class GLBCharacterTests: XCTestCase {
     }
     private func codes(_ result: ExchangeImportResult) -> [String] { result.report.warnings.map(\.code).sorted() }
 
+    func testExportOnlyTheChosenSkeletalAnimationWithoutChangingTheActiveClip() throws {
+        var person = GLBCharacter()
+        var wave = person.moves[0]
+        wave.name = "Wave"
+        person.moves.append(wave)
+        var scene = try check(person).snapshot
+        let walk = try XCTUnwrap(scene.clips.values.first { $0.name == "Walk" })
+        let other = try XCTUnwrap(scene.clips.values.first { $0.name == "Wave" })
+        scene.renderSettings.activeClipID = walk.id
+        var options = GLBExportOptions(approvedLosses: [.animation, .lighting, .materials])
+        let all = try GLBExporter.exportGLB(snapshot: scene, options: options)
+        XCTAssertEqual(all.report.exportedClipNames, ["Walk", "Wave"])
+        options.clipID = other.id
+        let review = GLBExporter.preflightGLBExport(snapshot: scene, options: options)
+        XCTAssertEqual(review.exportedClipNames, ["Wave"])
+        let single = try GLBExporter.exportGLB(snapshot: scene, options: options)
+        XCTAssertEqual(single.report.exportedClipNames, review.exportedClipNames)
+        let back = try GLBImporter.importGLB(data: single.data, name: "Result").snapshot
+        XCTAssertEqual(back.clips.values.map(\.name), ["Wave"])
+        XCTAssertEqual(back.skeletons.count, 1)
+        XCTAssertEqual(scene.renderSettings.activeClipID, walk.id)
+        options.currentPoseFrame = 7
+        let still = try GLBExporter.exportGLB(snapshot: scene, options: options)
+        XCTAssertEqual(still.report.exportedClipNames, [])
+        options.currentPoseFrame = nil
+        options.clipID = ClipID()
+        XCTAssertTrue(GLBExporter.preflightGLBExport(snapshot: scene, options: options).isBlocked)
+        XCTAssertThrowsError(try GLBExporter.exportGLB(snapshot: scene, options: options))
+    }
+
     func testAPlainCharacterNeedsNoNotes() throws {
         let result = try check(GLBCharacter()), skeleton = try XCTUnwrap(result.snapshot.skeletons.values.first)
         XCTAssertEqual(codes(result), [])

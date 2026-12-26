@@ -138,7 +138,7 @@ internal enum ExportCommand {
                 let glbOpts = GLBExportOptions(
                     selectedObjectIDs: selectedObjectIDs,
                     currentPoseFrame: options.currentPoseFrame,
-                    clipID: resolvedClipID,
+                    clipID: options.clipQuery == nil ? nil : resolvedClipID,
                     includeHiddenRenderEnabled: true,
                     approvedLosses: options.allowedLosses,
                     evaluator: evaluator,
@@ -238,7 +238,9 @@ internal enum ExportCommand {
             selectedObjectIDs: selectedObjectIDs,
             currentPoseFrame: options.currentPoseFrame
         )
-        if options.useMotionPivots {
+        if let exported = report.exportedClipNames {
+            counts.clips = exported.count
+        } else if options.useMotionPivots {
             // The profile requires exactly one clip. A moving root can have no authored tracks.
             counts.clips = 1
         }

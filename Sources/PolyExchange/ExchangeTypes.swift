@@ -47,6 +47,8 @@ public struct GLBMotionPathChange: Sendable, Hashable, Codable {
 
 public struct ExchangeConversionReport: Sendable, Hashable, Codable {
     public var motionPathChanges: [GLBMotionPathChange]?
+    /// Names actually baked into the glTF animation list, in playback order.
+    public var exportedClipNames: [String]?
     /// What sharing one material between plain colors saves. Only for GLB, glTF and FBX.
     public var materialJoin: MaterialJoinReport?
     /// What a person still does by hand in the game engine, in one sentence. Only for FBX files with pictures beside them.
@@ -145,7 +147,8 @@ public struct GLBExportOptions: Sendable {
     /// When `nil`, exports rest geometry plus named transform animation clips.
     /// When non-nil, freezes the scene pose at the chosen frame without exporting animation clips.
     public var currentPoseFrame: Int?
-    /// Optional explicit clip ID used when `currentPoseFrame != nil`. Defaults to `snapshot.renderSettings.activeClipID`.
+    /// Limit animated glTF to one clip, or select the clip for a frozen pose.
+    /// When omitted, export all clips or freeze the active clip.
     public var clipID: ClipID?
     /// When `true` (default), viewport-hidden objects that are render-enabled are included with a warning diagnostic.
     /// When `false`, viewport-hidden objects are excluded.

@@ -686,6 +686,33 @@ final class PolyMCPTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
     }
 
+    func testGLBSelectsOneClipOrAllAndRejectsMissingNamesBeforeOverwrite() async throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(scene.objects.values.first { $0.name == "Cube" }?.id)
+        scene.objects[cube]?.constraints = [ObjectConstraint(kind: .orbitAround(
+            targetObjectID: nil, radius: 2, speedDegreesPerSecond: 90, axis: .z, phaseDegrees: 0))]
+        let walk = AnimationClip(name: "Walk", endFrame: 12), pose = AnimationClip(name: "Turn", endFrame: 24)
+        scene.clips = [walk.id: walk, pose.id: pose]
+        scene.renderSettings.activeClipID = pose.id
+        let server = MacPolyMCPServer(host: InMemoryMCPDocumentHost(initialSnapshot: scene))
+        let url = try makeTempDir().appendingPathComponent("walk.glb")
+        var args: [String: JSONValue] = ["outputPath": .string(url.path), "allowLoss": .array([.string("all")])]
+        let all = try await callTool(server: server, name: "export_glb", arguments: args)
+        XCTAssertEqual(all.parsedText?["exportedClips"], .array([.string("Turn"), .string("Walk")]))
+        for key in ["Walk", walk.id.uuidString] {
+            args["clip"] = .string(key)
+            let one = try await callTool(server: server, name: "export_glb", arguments: args)
+            XCTAssertEqual(one.parsedText?["exportedClips"], .array([.string("Walk")]))
+        }
+        let original = try Data(contentsOf: url)
+        for key in [JSONValue.string("Missing"), .string(" "), .int(42), .null] {
+            args["clip"] = key
+            let refused = try await callTool(server: server, name: "export_glb", arguments: args)
+            XCTAssertTrue(refused.isError)
+            XCTAssertEqual(try Data(contentsOf: url), original)
+        }
+    }
+
     func testGLBMotionPivotErrorsPreserveDestination() async throws {
         let server = MacPolyMCPServer(host: InMemoryMCPDocumentHost())
         let url = try makeTempDir().appendingPathComponent("existing.glb")
