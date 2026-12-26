@@ -34,12 +34,17 @@ public enum NewFigure {
             dressed = try DocumentReducer.apply(command: command, to: dressed, selection: .init(), nextRevision: scene.revision).get().snapshot
         }
         let trim = SIMD3(0.36, 0.18, 0.07), leather = body.colors[.shoes] ?? [0.09, 0.027, 0.02]
-        let pieces = [Garment(.boots, looseness: 0.14, color: leather, trim: trim, boot: .heeled),
+        let fabric = Skirt.storybook.fitted(to: body)
+        let ivory = simd_min(fabric.color * 1.12 + 0.08, SIMD3(repeating: 1))
+        let pieces = [Garment(.shirt, looseness: 0.18, sleeves: 0.12, color: ivory, trim: fabric.color * 0.78, shirt: .blouse),
+                      Garment(.boots, looseness: 0.14, color: leather, trim: trim, boot: .heeled),
                       Garment(.gloves, looseness: 0.14, sleeves: 0.24, color: leather, trim: trim)]
         try apply(dressed.dressCommand(pieces, on: id).command)
-        let fabric = Skirt.storybook.fitted(to: body)
         var collar = RuffleStyle.collar.ruffle, sleeves = RuffleStyle.sleeves.ruffle
         collar.color = fabric.color
+        collar.start = -0.26
+        collar.length = 0.68
+        collar.flare = 0.32
         sleeves.color = fabric.color
         sleeves.length = 0.95
         sleeves.flare = 0.35

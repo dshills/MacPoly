@@ -93,6 +93,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case hairStyles = "hair-styles.v1"
     case outfits = "outfits.v1"
     case gloves = "gloves.v1"
+    case shirtShapes = "shirt-shapes.v1"
     case bootShapes = "boot-shapes.v1"
     case straps = "straps.v1"
     case importSources = "import-sources.v1"
@@ -121,7 +122,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
         case .animals, .largePictures, .eightWeights, .gameSets: return "1.17.0"
-        case .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .sunShafts, .fullSkyLight, .weather, .viewLight, .bounceLimit, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .bootShapes, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .softEdges, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .sunShafts, .fullSkyLight, .weather, .viewLight, .bounceLimit, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .bootShapes, .shirtShapes, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .softEdges, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog, .firelight: return "1.17.0"
@@ -161,6 +162,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .objectRules: return "Keep rules between objects, such as distances, ground to stand on and movements that drive others."
         case .outfits: return "Keep clothes adjustable."
         case .gloves: return "Keep gloves adjustable."
+        case .shirtShapes: return "Keep the cut and button front of a blouse adjustable."
         case .bootShapes: return "Keep the shape of boots adjustable."
         case .straps: return "Keep straps and lacing adjustable."
         case .importSources: return "Remember which file an object came from."
@@ -316,6 +318,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.objects.values.contains(where: { $0.hair?.layers != nil || $0.hair?.drawn != nil || $0.hair?.swing != nil }) || snapshot.materials.values.contains(where: { ($0.colorLink?.shade ?? 0) > 1 }) { features.append(.hairLayers) }
         if snapshot.objects.values.contains(where: { $0.garment != nil }) { features.append(.outfits) }
         if snapshot.objects.values.contains(where: { $0.garment?.kind == .gloves }) { features.append(.gloves) }
+        if snapshot.objects.values.contains(where: { $0.garment?.shirt != nil }) { features.append(.shirtShapes) }
         if snapshot.objects.values.contains(where: { $0.garment?.boot != nil }) { features.append(.bootShapes) }
         if snapshot.objects.values.contains(where: { $0.strap != nil }) { features.append(.straps) }
         if snapshot.objects.values.contains(where: { $0.importSource != nil }) { features.append(.importSources) }

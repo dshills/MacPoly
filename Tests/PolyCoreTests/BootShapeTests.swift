@@ -6,6 +6,35 @@ import simd
 final class BootShapeTests: XCTestCase {
     private func run(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot { try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
 
+    func testBlouseFollowsTheFigureAndPlainShirtsStayCompatible() throws {
+        var shirt = Garment(.shirt, looseness: 0.18, sleeves: 0.12)
+        let old = try JSONEncoder().encode(shirt)
+        XCTAssertNil(try JSONDecoder().decode(Garment.self, from: old).shirt)
+        XCTAssertNotNil(Garment(.hat, shirt: .blouse).problem)
+        shirt.shirtShape = .blouse
+        XCTAssertEqual(try JSONDecoder().decode(Garment.self, from: JSONEncoder().encode(shirt)), shirt)
+        for detail in [CharacterBody.Detail.lowPoly, .medium] {
+            for build in CharacterBody.Build.allCases {
+                let name = "\(build) \(detail)", start = DocumentSnapshot.makeEmpty(), id = ObjectID()
+                let body = CharacterBody(build, detail: detail)
+                let bare = try run(start.characterCommand(body, name: "Figure", objectID: id, moves: .init(moves: [])).command, start)
+                let made = try bare.dressCommand([shirt], on: id)
+                let scene = try run(made.command, bare), piece = made.pieces[0].id
+                let data = try XCTUnwrap(scene.objects[piece]?.kind.meshData), mesh = try XCTUnwrap(scene.meshes[data.meshID])
+                let binding = try XCTUnwrap(data.skinBinding), rig = try XCTUnwrap(scene.skeletons[binding.skeletonID])
+                XCTAssertTrue(binding.weightReport(mesh: mesh, skeleton: rig).isValid, name)
+                XCTAssertTrue(mesh.faces.contains { $0.materialSlot == 2 }, name)
+                let buttons = try XCTUnwrap(data.materialSlots[2].flatMap { scene.materials[$0] })
+                XCTAssertTrue(buttons.name.hasSuffix("Buttons"), name)
+                let plain = try run(bare.dressCommand([Garment(.shirt, sleeves: 0.12)], on: id).command, bare)
+                let plainID = try XCTUnwrap(plain.garments(on: id).first)
+                let plainMesh = try XCTUnwrap(plain.objects[plainID]?.kind.meshData.flatMap { plain.meshes[$0.meshID] })
+                let low = try XCTUnwrap(plainMesh.vertices.map { $0.position.y }.min())
+                XCTAssertGreaterThan(try XCTUnwrap(mesh.vertices.map { $0.position.y }.min()), low + body.height * 0.03, name)
+            }
+        }
+    }
+
     func testSoftBootsAreStoredAsBefore() throws {
         let old = Data(#"{"kind":"boots","looseness":0.3,"length":1,"sleeves":1,"color":[0.1,0.1,0.1],"trim":[0.1,0.1,0.1]}"#.utf8)
         var boots = try JSONDecoder().decode(Garment.self, from: old)

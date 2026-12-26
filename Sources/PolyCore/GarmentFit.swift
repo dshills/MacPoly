@@ -312,7 +312,9 @@ extension Garment {
             // middle of the turned hem so removing trousers doesn't expose the
             // next row of chest vertices. The outer half still overlaps skin.
             let allowance = coveringSkin && body.hasBroadFaces ? u * Self.hemWidth / 2 : 0
-            let hem = body.crotch - allowance + body.trunk * ((isJacket ? 0.115 : 0.12) - (isJacket ? 0.20 : 0.10) * (length - 1))
+            // A blouse ends inside the corset, above the belt.
+            let hemLevel = isBlouse ? 0.52 - 0.13 * (length - 1) : (isJacket ? 0.115 : 0.12) - (isJacket ? 0.20 : 0.10) * (length - 1)
+            let hem = body.crotch - allowance + body.trunk * hemLevel
             return { p, arm, _ in
                 let limb = nearest(body.arms, p), size = simd_distance(limb[0], limb[1])
                 var t = FittingBody.along(limb, p)
@@ -490,7 +492,7 @@ extension Garment {
             for _ in 0..<max(1, min(4, Int((u * 0.025 / size).rounded()))) { below = below.indices.map { i in near[i].reduce(below[i]) { max($0, below[$1]) } } }
         }
         // The hem of a shirt or jacket stands off a little, which leaves room for thighs that are drawn up.
-        if isTop { for (loop, way) in zip(loops, ways) where simd_dot(way, body.up) < -0.5 { for i in loop { below[i] += u * (kind == .jacket ? 0.012 : 0.006) } } }
+        if isTop && !isBlouse { for (loop, way) in zip(loops, ways) where simd_dot(way, body.up) < -0.5 { for i in loop { below[i] += u * (kind == .jacket ? 0.012 : 0.006) } } }
         if kind == .jacket { for (loop, way) in zip(loops, ways) where simd_dot(way, body.up) > 0.5 { for i in loop { below[i] += u * 0.006 } } }
         for i in onEdge { near[i] = near[i].filter { onEdge.contains($0) && (after[i] == $0 || after[$0] == i) } }
         for i in points.indices { points[i] += normals[i] * (room + below[i]) }
@@ -498,7 +500,7 @@ extension Garment {
         // Smoothing would flatten the curve of a hem, and that of a jacket differently from that of the shirt under it.
         var held = [Int: Double]()
         if isTop { for (loop, way) in zip(loops, ways) where simd_dot(way, body.up) < -0.5 { for i in loop { held[i] = simd_dot(skin[i], body.up) } } }
-        if isTop { hang(&points, body) }
+        if isTop && !isBlouse { hang(&points, body) }
         // The cuff of a wide glove opens toward the elbow.
         if isGlove {
             for i in points.indices {
@@ -540,6 +542,7 @@ extension Garment {
 
         var result = FittedGarment(points: points, pulls: pulls, faces: faces, slots: [UInt32](repeating: 0, count: faces.count))
         for (loop, way) in zip(loops, ways) { finish(loop, way, skin: skin, normals: normals, height: u, body: body, into: &result) }
+        if isBlouse { result.buttonFront(on: body) }
         if let heeled {
             result.paint(heeled.worn(result.points), slot: 2)
             heeled.addSoles(to: &result, slot: 1)
@@ -1064,6 +1067,105 @@ struct CoveredBody {
             }
             part.dropLoosePoints()
             skin[owner] = part
+        }
+    }
+}
+
+private extension FittedGarment {
+    /// Follow the cloth itself down the center front. The braid and buttons
+    /// inherit the skin weights of the face beneath them, including at bends.
+    mutating func buttonFront(on body: FittingBody) {
+        let up = body.up, front = body.forward, side = simd_normalize(simd_cross(up, front))
+        let unit = body.height / 1.75
+        guard body.trunk > 0, unit > 0 else { return }
+        let local = points.map { p -> V in
+            let q = p - body.neck
+            return [simd_dot(q, side), simd_dot(q, up), simd_dot(q, front)]
+        }
+        var patch = [(Int, Int, Int)]()
+        for face in faces where face.count > 2 {
+            guard face.contains(where: { local[$0].x >= 0 }), face.contains(where: { local[$0].x <= 0 }) else { continue }
+            for i in 1..<(face.count - 1) { patch.append((face[0], face[i], face[i + 1])) }
+        }
+        var samples = [(point: V, pull: VertexSkinInfluence)]()
+        let count = 48
+        for k in 0...count {
+            let y = body.trunk * (-0.35 + 0.32 * Double(k) / Double(count))
+            var best = 0.0, pull: VertexSkinInfluence?
+            for (a, b, c) in patch {
+                let p = local[a], e = local[b] - p, f = local[c] - p
+                let d = e.x * f.y - e.y * f.x
+                guard abs(d) > 1e-14 else { continue }
+                let u = (-p.x * f.y - (y - p.y) * f.x) / d, v = (e.x * (y - p.y) + e.y * p.x) / d
+                guard u >= -1e-7, v >= -1e-7, u + v <= 1.0000001 else { continue }
+                let z = p.z + e.z * u + f.z * v
+                guard z > best else { continue }
+                best = z
+                let ab = v < 1 ? Garment.mix(pulls[a], pulls[b], min(1, u / (1 - v))) : pulls[a]
+                pull = Garment.mix(ab, pulls[c], min(1, v))
+            }
+            guard let pull else {
+                if !samples.isEmpty { break }
+                continue
+            }
+            let p = body.neck + up * y + front * best
+            if let last = samples.last, simd_distance(last.point, p) > unit * 0.03 { break }
+            samples.append((p, pull))
+        }
+        guard samples.count > 8 else { return }
+
+        // Fold the band back at the edges and give each side a gathered frill.
+        let profile: [(width: Double, lift: Double)] = [(0, 2.8), (8, 3), (10, 5), (12, 1.5), (16, 5), (22, 8), (24, 6)]
+        var previous = [Int]()
+        for (i, sample) in samples.enumerated() {
+            let wave = sin(Double(i) * .pi / 3), fold = cos(Double(i) * .pi / 3)
+            var row = [Int]()
+            for j in (1 - profile.count)..<profile.count {
+                let p = profile[abs(j)], flare = max(0, p.width - 12) / 12
+                let x = Double(j.signum()) * (p.width + 3 * flare * wave), z = p.lift + 4 * flare * fold
+                row.append(points.count)
+                points.append(sample.point + (side * x + front * z) * (unit / 1000))
+                pulls.append(sample.pull)
+            }
+            if !previous.isEmpty {
+                for j in 1..<row.count {
+                    faces.append([previous[j - 1], previous[j], row[j], row[j - 1]])
+                    let offset = abs(Double(j - profile.count) + 0.5)
+                    slots.append(offset < 1 || offset > 5 ? 1 : 0)
+                }
+            }
+            previous = row
+        }
+
+        // Low domed buttons with a narrow rim, all moving with the band.
+        for i in stride(from: samples.count - 5, through: 3, by: -10) {
+            let sample = samples[i], tangent = simd_normalize(samples[i + 1].point - samples[i - 1].point)
+            let normal = simd_normalize(simd_cross(side, tangent)), center = sample.point + front * (0.003 * unit)
+            let steps = 12
+            var ring = [Int]()
+            for (radius, z) in [(5.3, -1.5), (6.8, 1.5), (6.3, 3.2), (4.8, 2.5), (3.2, 4.4)] {
+                var next = [Int]()
+                for j in 0..<steps {
+                    let angle = Double(j) * 2 * Double.pi / Double(steps)
+                    let radial = side * cos(angle) + tangent * sin(angle)
+                    next.append(points.count)
+                    points.append(center + (radial * radius + normal * z) * (unit / 1000))
+                    pulls.append(sample.pull)
+                }
+                if ring.isEmpty {
+                    faces.append(Array(next.reversed()))
+                    slots.append(2)
+                } else {
+                    for j in 0..<steps {
+                        let k = (j + 1) % steps
+                        faces.append([ring[j], ring[k], next[k], next[j]])
+                        slots.append(2)
+                    }
+                }
+                ring = next
+            }
+            faces.append(ring)
+            slots.append(2)
         }
     }
 }

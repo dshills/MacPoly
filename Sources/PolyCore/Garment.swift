@@ -11,6 +11,12 @@ public struct Garment: Sendable, Hashable, Codable {
         var layer: Int { Self.allCases.firstIndex(of: self)! }
     }
 
+    public enum ShirtShape: String, Sendable, CaseIterable, Codable, Identifiable {
+        case plain, blouse
+        public var id: String { rawValue }
+        public var title: String { self == .plain ? "Plain" : "Blouse" }
+    }
+
     public enum BootShape: String, Sendable, CaseIterable, Codable, Identifiable {
         /// Cut from the foot, with a flat sole.
         case soft
@@ -31,12 +37,15 @@ public struct Garment: Sendable, Hashable, Codable {
     public var color: SIMD3<Double>, trim: SIMD3<Double>
     /// The form of boots. Nil is the soft one.
     public private(set) var boot: BootShape?
+    /// Nil preserves the original untucked shirt in existing outfits.
+    public private(set) var shirt: ShirtShape?
     /// No more triangles than this. Nil keeps the detail of the body.
     public var triangles: Int?
 
-    public init(_ kind: Kind, looseness: Double = 0.35, length: Double = 1, sleeves: Double? = nil, color: SIMD3<Double>? = nil, trim: SIMD3<Double>? = nil, boot: BootShape? = nil) {
+    public init(_ kind: Kind, looseness: Double = 0.35, length: Double = 1, sleeves: Double? = nil, color: SIMD3<Double>? = nil, trim: SIMD3<Double>? = nil, boot: BootShape? = nil, shirt: ShirtShape? = nil) {
         self.kind = kind
         self.boot = boot == .soft ? nil : boot
+        self.shirt = shirt == .plain ? nil : shirt
         self.looseness = looseness
         self.length = length
         self.sleeves = sleeves ?? (kind == .shirt || kind == .jacket ? 1 : kind == .gloves ? 0.2 : 0)
@@ -59,11 +68,20 @@ public struct Garment: Sendable, Hashable, Codable {
         set { boot = newValue == .soft ? nil : newValue }
     }
 
+    public var shirtShape: ShirtShape {
+        get { shirt ?? .plain }
+        set { shirt = newValue == .plain ? nil : newValue }
+    }
+
+    var isBlouse: Bool { kind == .shirt && shirt == .blouse }
     var isHeeled: Bool { kind == .boots && boot == .heeled }
 
-    /// The colors of its materials: cloth, trim, and the worn toe of a boot with a heel.
+    /// Cloth, trim and any additional surface such as buttons or a worn toe.
     public var tints: [(name: String?, color: SIMD3<Double>)] {
-        [(nil, color), ("Trim", trim)] + (isHeeled ? [("Toe", simd_min(color * 1.4 + 0.006, SIMD3(repeating: 1)))] : [])
+        var colors: [(String?, SIMD3<Double>)] = [(nil, color), ("Trim", trim)]
+        if isHeeled { colors.append(("Toe", simd_min(color * 1.4 + 0.006, SIMD3(repeating: 1)))) }
+        if isBlouse { colors.append(("Buttons", [0.30, 0.112, 0.038])) }
+        return colors
     }
 
     /// What has to change before the piece can be made, in words.
@@ -71,6 +89,7 @@ public struct Garment: Sendable, Hashable, Codable {
         guard (0...1).contains(looseness) else { return "The looseness goes from 0 to 1." }
         guard (0.3...1.2).contains(length) else { return "The length goes from 0.3 to 1.2, where 1 is usual for the piece." }
         guard (0...1).contains(sleeves) else { return "The sleeves go from 0 to 1." }
+        guard shirt == nil || kind == .shirt else { return "Only shirts have a shirt shape." }
         guard boot == nil || kind == .boots else { return "Only boots have a boot shape." }
         guard triangles.map({ $0 >= 4 }) ?? true else { return "Ask for at least 4 triangles." }
         guard color.isFinite, trim.isFinite, min(color.min(), trim.min()) >= 0, max(color.max(), trim.max()) <= 1 else { return "Color values go from 0 to 1." }

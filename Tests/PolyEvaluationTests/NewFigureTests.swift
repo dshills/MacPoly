@@ -168,6 +168,7 @@ final class NewFigureTests: XCTestCase {
         XCTAssertEqual(layers.first { $0.place == .waist && $0.over > 0 }?.color, accent)
         XCTAssertEqual(layers.filter { $0.color == cream }.count, 3)
         XCTAssertEqual(scene.wardrobe(on: id).first { $0.kind == .boots }?.bootShape, .heeled)
+        XCTAssertEqual(scene.wardrobe(on: id).first { $0.kind == .shirt }?.shirtShape, .blouse)
         XCTAssertTrue(scene.wardrobe(on: id).contains { $0.kind == .gloves })
         for set in [StrapSet.corset, .belt, .boots] { XCTAssertFalse(scene.straps(of: set, on: id).isEmpty) }
         let clip = try XCTUnwrap(made.moves.first.flatMap { scene.clips[$0.clipID] })

@@ -45,6 +45,25 @@ final class OutfitStorageTests: XCTestCase {
         XCTAssertThrowsError(try PackageFeature.validate(manifest: manifest, snapshot: scene, limits: .default))
     }
 
+    func testButtonFrontIsEditableAfterSaving() throws {
+        func run(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot {
+            try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
+        }
+        let start = DocumentSnapshot.makeEmpty(), id = ObjectID()
+        let bare = try run(start.characterCommand(CharacterBody(.realistic, detail: .medium), name: "Figure", objectID: id, moves: .init(moves: [])).command, start)
+        let dressed = try run(bare.dressCommand([Garment(.shirt, shirt: .blouse)], on: id).command, bare)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let manifest = try PackageWriter().write(snapshot: dressed, to: url).manifest
+        XCTAssertTrue(manifest.requiredFeatures.contains("shirt-shapes.v1"))
+        let reopened = try PackageReader().read(at: url).snapshot
+        XCTAssertEqual(reopened.semanticHash(), dressed.semanticHash())
+        XCTAssertFalse(reopened.isReadOnly)
+        XCTAssertEqual(reopened.wardrobe(on: id).first?.shirtShape, .blouse)
+        let plain = try run(reopened.dressCommand([Garment(.shirt)], on: id).command, reopened)
+        XCTAssertEqual(plain.wardrobe(on: id).first?.shirtShape, .plain)
+    }
+
     func testBlockHeelsSurviveSavingAndDeclareTheirFeature() throws {
         func run(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot { try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }
         let empty = DocumentSnapshot.makeEmpty(), hero = ObjectID()
