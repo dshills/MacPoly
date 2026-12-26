@@ -36,6 +36,33 @@ final class StrapTests: XCTestCase {
         }
     }
 
+    func testLongitudinalLacesStartAtTheSamePointsAsFullRings() throws {
+        let (scene, id) = try figure(.realistic, wearing: [Garment(.boots, boot: .heeled)])
+        let surface = try scene.strapSurface(of: id)
+        for part in [Strap.Part.leftShin, .rightShin] {
+            var route = Strap.Route(up: part, from: -0.14, span: 0.79)
+            route.turn = part == .leftShin ? 12 : -12
+            func first(_ height: Double) throws -> V {
+                var ring = route
+                (ring.span, ring.sweep, ring.height) = (0, 360, min(1, height))
+                return try surface.around(ring, part: part, width: 0, count: 12)[0].place
+            }
+            let leg = surface.body.legs[part == .leftShin ? 0 : 1]
+            let length = simd_distance(leg[1], leg[2])
+            let expected = try (0...12).compactMap { i -> V? in
+                let height = route.height + route.span * Double(i) / 12
+                if height >= 0 { return try first(height) }
+                let p = try first(0) + surface.body.forward * -height * length
+                let above = p + surface.body.up * length * 0.3
+                let hits = surface.layers.compactMap {
+                    $0.index.raycast(origin: above, direction: -surface.body.up, maxDistance: length * 0.8)
+                }
+                return hits.min { $0.distance < $1.distance }?.point
+            }
+            XCTAssertEqual(try surface.up(route, part: part), expected)
+        }
+    }
+
     func testBootLacesAndBucklesLightFromTheOutsideAndKeepTheirBindings() throws {
         let (base, id) = try figure(.realistic, wearing: [Garment(.boots, boot: .heeled)])
         for set in [StrapSet.corset, .boots, .belt] {

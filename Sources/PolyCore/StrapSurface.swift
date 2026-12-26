@@ -220,10 +220,18 @@ struct StrapSurface {
 
     /// Places up along a part, on one side of it. Below 0, a way up a shin begins on top of the foot.
     func up(_ route: Strap.Route, part: Strap.Part) throws -> [V] {
+        // Only the first ray is used. Building the other eleven spots also
+        // fitted their skin weights, which a longitudinal route never reads.
+        let angle = route.turn / 180 * .pi
+        var ankle: V?
         func beside(_ height: Double) throws -> V {
+            if height == 0, let ankle { return ankle }
             var ring = route
             (ring.span, ring.sweep, ring.height) = (0, 360, min(1, height))
-            return try around(ring, part: part, width: 0, count: 12)[0].place
+            let cut = try slicer(ring, part: part)
+            let point = cut.place(0, angle, cut.reach(cut.hull(0), angle))
+            if height == 0 { ankle = point }
+            return point
         }
         let steps = route.height < 0 ? 12 : 7
         return try (0...steps).compactMap { i in
