@@ -233,6 +233,8 @@ targets:
           - "Resources/**"
       - path: Sources/MacPoly/Resources/AppIcon.icns
         buildPhase: resources
+      - path: Scripts/ReferenceFigure/Alice.json
+        buildPhase: resources
       - path: Scripts/Parity/godot_import.py
         buildPhase: resources
       - path: Scripts/Parity/godot_import.gd
@@ -325,6 +327,25 @@ targets:
           if [ -f "${BUILT_PRODUCTS_DIR}/macpoly" ]; then
             cp -f "${BUILT_PRODUCTS_DIR}/macpoly" "${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly"
             chmod +x "${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly"
+          fi
+          # Local Debug builds pick up a prepared Veyra helper. Distribution
+          # requires an explicit path, even when a local helper is available.
+          veyra="${MACPOLY_VEYRA_HELPER:-}"
+          prepared="${SRCROOT}/.build/ReferenceFigure/Generate"
+          embedded="${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly-veyra"
+          if [ -z "$veyra" ] && [ "${CONFIGURATION}" = Debug ] && [ -f "$prepared" ] && [ -x "$prepared" ]; then
+            veyra="$prepared"
+          fi
+          if [ -n "$veyra" ]; then
+            if [ ! -f "$veyra" ] || [ ! -x "$veyra" ]; then
+              echo "error: MACPOLY_VEYRA_HELPER must point to an executable file: $veyra" >&2
+              exit 1
+            fi
+            /usr/bin/install -m 755 "$veyra" "$embedded"
+            /usr/bin/codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none \
+              --identifier com.macpoly.VeyraHelper --options runtime "$embedded"
+          else
+            rm -f "$embedded"
           fi
           if [ -d "${SRCROOT}/Examples" ]; then
             "${SRCROOT}/Scripts/app_examples.sh" "${SRCROOT}/Examples" \

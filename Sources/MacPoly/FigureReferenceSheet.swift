@@ -26,6 +26,7 @@ extension DocumentEditorState {
 @MainActor @Observable
 final class FigureReferenceSession: Identifiable {
     enum Source: Sendable {
+        case veyra
         case file(URL)
         case reference(ReferencePicture, PolyCore.ImageResource)
     }
@@ -79,7 +80,8 @@ final class FigureReferenceSession: Identifiable {
             return copy
         }
     }
-    let source: Source
+    private(set) var source: Source
+    let draft: VeyraDraft?
     var name: String
     var look = Look()
     private(set) var beforeAlice: Look?
@@ -139,19 +141,45 @@ final class FigureReferenceSession: Identifiable {
 
     init(source: Source) {
         self.source = source
+        if case .veyra = source { draft = VeyraDraft() } else { draft = nil }
         switch source {
+        case .veyra: name = "Character"
         case .file(let url): name = String(url.deletingPathExtension().lastPathComponent.prefix(40))
         case .reference(let picture, _): name = String(picture.name.prefix(40))
         }
     }
 
-    func read() async {
+    func generate() async {
+        guard case .veyra = source, let draft, !draft.running else { return }
+        draft.running = true
+        defer { draft.running = false }
+        error = nil
+        do {
+            let url = try await draft.generate()
+            try Task.checkCancellation()
+            await read(from: .file(url))
+            guard fit != nil, !Task.isCancelled else { return }
+            if draft.isAlice {
+                name = "Alice"
+                toggleAlice()
+            } else if fit?.pose != nil {
+                look.pose = .picture
+            }
+            source = .file(url)
+        } catch is CancellationError {
+            self.error = nil
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func read() async { await read(from: source) }
+
+    private func read(from source: Source) async {
         guard fit == nil else { return }
-        let source = self.source
         do {
             let (image, result) = try await Task.detached(priority: .userInitiated) {
                 let image: PolyCore.ImageResource
                 switch source {
+                case .veyra: throw CancellationError()
                 case .file(let url): image = try ReferenceImageFile.load(from: url)
                 case .reference(_, let original): image = original
                 }
@@ -462,6 +490,14 @@ struct FigureReferenceSheet: View {
     @Environment(\.studioColors) private var colors
 
     var body: some View {
+        if case .veyra = session.source, let draft = session.draft {
+            VeyraPrompt(editor: editor, session: session, draft: draft)
+        } else {
+            fitting
+        }
+    }
+
+    private var fitting: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text("Character from Picture").font(.title2.weight(.semibold))
@@ -535,6 +571,9 @@ struct FigureReferenceSheet: View {
             }
             Divider()
             HStack {
+                if let folder = session.draft?.folder {
+                    Button("Show artwork", systemImage: "folder") { NSWorkspace.shared.open(folder) }
+                }
                 if session.building { ProgressView().controlSize(.small); Text("Preparing bones and moves…") }
                 Spacer()
                 Button(session.picking == nil ? "Cancel" : "Cancel Sample") {

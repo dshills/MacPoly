@@ -1,6 +1,38 @@
 # Character reference study
 
-## Start in MacPoly
+## Generate a character on this Mac
+
+Choose **Add → Detailed Characters That Move → From Veyra**. Choose the local
+Veyra app and FLUX.2 klein 4B folder if needed. Enter a character description
+or pick **Try Alice**. **Create & Fit** keeps the original full-length picture
+and opens a side-by-side preview. Use **Picture** to match the arms when
+detected, or **Walk** to check the rig in motion. **Add Character** makes
+one undoable edit. Cancel leaves the current document unchanged.
+
+An unchanged Alice prompt applies the Atelier outfit and mallet automatically.
+**Restore my look** returns to the fit from the picture. Custom prompts use
+the editable figure and sampled colors. A single view cannot recover unseen
+surfaces or arbitrary costume geometry. **Show artwork** opens the separate
+attempt folder in Application Support/MacPoly/Veyra. It contains Request.json,
+Generation.log and, on success, Artwork/Stand.png and the Veyra project.
+A fit failure leaves the artwork available for another try with From Picture.
+
+The optional helper can be prepared before building the Debug app.
+
+```sh
+Scripts/ReferenceFigure/generate.sh --prepare /path/to/Veyra
+```
+
+Build MacPoly after preparing the helper. A distribution build requires an
+explicit MACPOLY_VEYRA_HELPER path to that executable. The helper uses the
+local Veyra runtime and model. No model weights are bundled. For a repeatable
+offscreen test on a configured Mac, launch Debug MacPoly with
+MACPOLY_OFFSCREEN=1, MACPOLY_ISOLATED_DEFAULTS=1, MACPOLY_SNAPSHOT_ONLY=figure-veyra-check
+and separate writable directories for MACPOLY_VEYRA_OUTPUT_ROOT, MACPOLY_RECOVERY_DIR
+and MACPOLY_SNAPSHOT_DIR. VEYRA_RESOURCES and MACPOLY_VEYRA_MODEL can point to
+Veyra.app/Contents/Resources and the local model folder.
+
+## Start with a saved picture
 
 Open **Add → Detailed Characters That Move → From Picture**. If the image
 is already in the scene, select the reference and choose **Make Character…**.

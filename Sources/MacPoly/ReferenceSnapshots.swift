@@ -4,6 +4,7 @@ import PolyCore
 import PolyEvaluation
 import PolyExchange
 import PolyMetal
+import PolyStorage
 import SwiftUI
 import simd
 
@@ -133,7 +134,98 @@ extension InterfacePicture {
         },
         showcase("reference-dragging", .dark) { controller, _ in controller.chrome.isDropTarget = true },
         InterfacePicture("reference-check", settle: 1200) { controller in try await runChecks(controller) }
-    ] + figureChecks }
+    ] + figureChecks + veyraChecks }
+
+    /// Explicit opt-in only. A local generation may occupy the GPU for a minute.
+    private static var veyraChecks: [InterfacePicture] {
+        let env = ProcessInfo.processInfo.environment
+        guard env["MACPOLY_VEYRA_OUTPUT_ROOT"] != nil else { return [] }
+        if env["MACPOLY_SNAPSHOT_ONLY"] == "figure-veyra-stop" {
+            return [InterfacePicture("figure-veyra-stop", size: NSSize(width: 1360, height: 900), settle: 500) { controller in
+                let editor = controller.macPolyDocument.editorState
+                let before = editor.snapshot
+                let session = FigureReferenceSession(source: .veyra)
+                guard let draft = session.draft else { throw CheckFailure(description: "Missing draft.") }
+                draft.useAlice()
+                let model = draft.model
+                draft.model = nil
+                await session.generate()
+                try check(session.error != nil && draft.folder == nil, "Missing model launched a job.")
+                draft.model = model
+                editor.figureReference = session
+                let job = Task { await session.generate() }
+                for _ in 0..<100 {
+                    if draft.running || draft.folder != nil { break }
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                try check(draft.running && draft.folder != nil, session.error ?? "Veyra did not start.")
+                draft.cancel()
+                job.cancel()
+                await job.value
+                try check(session.fit == nil && session.error == nil && !draft.running, "Stop left a draft running.")
+                editor.figureReference = nil
+                try check(editor.snapshot.semanticHash() == before.semanticHash(), "Stop edited the scene.")
+                print("VEYRA missing model and stop verified")
+            }]
+        }
+        guard env["MACPOLY_SNAPSHOT_ONLY"] == "figure-veyra-check" else { return [] }
+        return [InterfacePicture("figure-veyra-check", size: NSSize(width: 1360, height: 900), settle: 500) { controller in
+            let editor = controller.macPolyDocument.editorState
+            let before = editor.snapshot
+            let session = FigureReferenceSession(source: .veyra)
+            guard let draft = session.draft else { throw CheckFailure(description: "Missing draft.") }
+            draft.useAlice()
+            try check(draft.isAlice, "No Alice prompt in this build.")
+            let seed = draft.seed
+            draft.seed = "-1"
+            try check(draft.problem != nil, "Invalid seed accepted.")
+            draft.seed = seed
+            editor.figureReference = session
+            @MainActor func save(_ name: String) async throws {
+                try await Task.sleep(for: .milliseconds(650))
+                guard let sheet = controller.window?.attachedSheet else { throw CheckFailure(description: "Missing Veyra sheet.") }
+                try InterfaceSnapshots.save(sheet, as: name)
+            }
+            try await save("Prompt")
+            let start = ContinuousClock.now
+            await session.generate()
+            try check(session.fit != nil && session.look.carries, session.error ?? "The picture did not produce an Alice rig.")
+            print("VEYRA through fit", start.duration(to: .now))
+            @MainActor func settle() async throws {
+                for _ in 0..<1200 {
+                    if session.error != nil || session.showing == session.look { break }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                try check(session.preview != nil && session.showing == session.look, session.error ?? "Preview did not settle.")
+            }
+            try await settle()
+            print("VEYRA through preview", start.duration(to: .now))
+            try await save("Fit")
+            let still = session.preview
+            session.look.pose = .walk
+            try await settle()
+            try check(session.preview !== still, "Walk repeated the still.")
+            try await save("Motion")
+            try check(editor.snapshot.revision == before.revision, "Preview modified the project.")
+            await session.add(to: editor)
+            editor.stopPlayback()
+            let result = editor.committedSnapshot
+            try check(editor.figureReference == nil && result.referencePictures.count == before.referencePictures.count + 1,
+                      session.error ?? "Lost source image.")
+            let active = result.renderSettings.activeClipID.flatMap { result.clips[$0]?.name }
+            try check(result.clips.count == before.clips.count + 8 && active?.hasSuffix(" Carry Walk") == true, "Missing motion.")
+            guard let folder = draft.folder else { throw CheckFailure(description: "Missing generation folder.") }
+            let url = folder.appending(path: "Alice.macpoly")
+            _ = try PackageWriter().write(snapshot: result, to: url)
+            let loaded = try PackageReader().read(at: url, recoveryAvailable: false).snapshot
+            try check(loaded.semanticHash() == result.semanticHash(), "Reopening changed the rig.")
+            editor.performUndo()
+            try await Task.sleep(for: .milliseconds(500))
+            try check(editor.snapshot.semanticHash() == before.semanticHash(), "Undo left part of the character behind.")
+            print("VEYRA generation, pose, save, reopen, undo", start.duration(to: .now))
+        }]
+    }
+
 
     /// Opt in with a local standing figure. No user image ships with the checks.
     private static var figureChecks: [InterfacePicture] {

@@ -69,6 +69,7 @@
 		05E83D8647476F030C5372AC /* EffectToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82969BFCCF913390A11AC96A /* EffectToolTests.swift */; };
 		0612B9DAE3BAFBDF1C5BBF70 /* SurfacePreflight.swift in Sources */ = {isa = PBXBuildFile; fileRef = 515BA8AE18114895CA2EDFB3 /* SurfacePreflight.swift */; };
 		062EFE89DF6D3589AA37025E /* Physics.swift in Sources */ = {isa = PBXBuildFile; fileRef = CAD8413181EC6842C25BC5EB /* Physics.swift */; };
+		063391C992D02824277199E2 /* Alice.json in Resources */ = {isa = PBXBuildFile; fileRef = C81F2CF4317543086B0EC772 /* Alice.json */; };
 		067848077AFE1CAAA6A2A912 /* BlendSceneDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04965AE3BFBC4143C4C690CC /* BlendSceneDefaults.swift */; };
 		067B95625CF8170CD2F22199 /* VolumeEdge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3987EBB2B4C2A652459B3B4D /* VolumeEdge.swift */; };
 		069048217862897BD6CA208C /* MeshFinishing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ABDB862CE98B4CD3CEBFB52 /* MeshFinishing.swift */; };
@@ -2179,6 +2180,7 @@
 		E440409AFF62355D72D139A0 /* SurfaceMaps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1959285C56A0544FD708D4B8 /* SurfaceMaps.swift */; };
 		E44AFC4FD578F683B8D19733 /* HeroJobTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 271341A904C6693378470CCA /* HeroJobTests.swift */; };
 		E4566C8833BC1C16F678D1EF /* AutomationAnimation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D2ADD315F7DFFD51FD11FC0 /* AutomationAnimation.swift */; };
+		E464F0B1E5897C78F07AA7BD /* VeyraDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3EC03FE847FEFDEE4D08979 /* VeyraDraft.swift */; };
 		E47774773C932FD8CEE36AD8 /* KeySets.swift in Sources */ = {isa = PBXBuildFile; fileRef = B22BC79568A744587F77E174 /* KeySets.swift */; };
 		E48B255E1F36E42C36D97481 /* pg_number_text.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0D9D3F2544FB4EC403595703 /* pg_number_text.cpp */; };
 		E4B48332C55393FCA1253236 /* ViewSubjectTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C42D3E12448E3FA9E3B839F3 /* ViewSubjectTests.swift */; };
@@ -4598,6 +4600,7 @@
 		A3C5BFA48386FF60A62A9043 /* RealisticTouchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealisticTouchTests.swift; sourceTree = "<group>"; };
 		A3CED0C5FD6B0FFA3574479D /* AgentScriptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentScriptTests.swift; sourceTree = "<group>"; };
 		A3E7DB65EE22BEC12BA6B3E0 /* AnimalMoves.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimalMoves.swift; sourceTree = "<group>"; };
+		A3EC03FE847FEFDEE4D08979 /* VeyraDraft.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VeyraDraft.swift; sourceTree = "<group>"; };
 		A3EF3B8DE45A4321F5F9F0C0 /* VolumeToolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeToolTests.swift; sourceTree = "<group>"; };
 		A3F45931567ABA3A33686DC4 /* TiltingFootStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TiltingFootStorageTests.swift; sourceTree = "<group>"; };
 		A3F5D5C51C3021E5DF181065 /* ShapeKeyPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShapeKeyPanel.swift; sourceTree = "<group>"; };
@@ -4933,6 +4936,7 @@
 		C7E5818127D14852490E6215 /* InsetPastCornersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsetPastCornersTests.swift; sourceTree = "<group>"; };
 		C7F3E3B629E9B8FDFDE89F45 /* EffectsEditingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffectsEditingTests.swift; sourceTree = "<group>"; };
 		C8101EDE3010A16B13BC17F9 /* MCPReferencePictures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPReferencePictures.swift; sourceTree = "<group>"; };
+		C81F2CF4317543086B0EC772 /* Alice.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = Alice.json; sourceTree = "<group>"; };
 		C857C8C8536384E5E4DAABF2 /* VolumeService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeService.swift; sourceTree = "<group>"; };
 		C86A3AD2A7A5C45776DD48F2 /* ReliefHint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReliefHint.swift; sourceTree = "<group>"; };
 		C8851294EACB82A28D106873 /* UVEditingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UVEditingTests.swift; sourceTree = "<group>"; };
@@ -6154,6 +6158,7 @@
 				0AA2F73FFCB8125C55B45C81 /* UVSnapshots.swift */,
 				0F7767EA4AD07C858C096C04 /* UVTool.swift */,
 				5DD08358566CFB467F5E1342 /* VertexPathSheet.swift */,
+				A3EC03FE847FEFDEE4D08979 /* VeyraDraft.swift */,
 				BE3EAB36016FEEC817A8F5A7 /* VideoTakeView.swift */,
 				E880CF3693A892048C128E8B /* ViewLightToggle.swift */,
 				09F8DFA16B9C8C93A19C9EAD /* ViewportContainerView.swift */,
@@ -6216,6 +6221,7 @@
 			isa = PBXGroup;
 			children = (
 				2DCFDD73EAB7D79FE97C30D3 /* Parity */,
+				C2B03D11117ADF70AA5A3EC2 /* ReferenceFigure */,
 			);
 			path = Scripts;
 			sourceTree = "<group>";
@@ -8080,6 +8086,14 @@
 			path = cad;
 			sourceTree = "<group>";
 		};
+		C2B03D11117ADF70AA5A3EC2 /* ReferenceFigure */ = {
+			isa = PBXGroup;
+			children = (
+				C81F2CF4317543086B0EC772 /* Alice.json */,
+			);
+			path = ReferenceFigure;
+			sourceTree = "<group>";
+		};
 		C476DDDBD674BEE802A8B9C8 /* PolyJobsTests */ = {
 			isa = PBXGroup;
 			children = (
@@ -8962,6 +8976,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				063391C992D02824277199E2 /* Alice.json in Resources */,
 				BD9CC639FC57114852988F41 /* AppIcon.icns in Resources */,
 				196E94806818FA32B2584A12 /* Assets.xcassets in Resources */,
 				6A84A3B9066709A65949DEE7 /* Shaders in Resources */,
@@ -9063,7 +9078,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\nmkdir -p \"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers\"\nworker=\"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly-extension-worker\"\ncp -f \"${BUILT_PRODUCTS_DIR}/macpoly-extension-worker\" \"$worker\"\n# build-for-testing injects exceptions including read access to /.\n# The worker never hosts XCTest. Keep its exact shipping permissions\n# even inside a test host, before Xcode signs the outer app.\nif [ \"${CONFIGURATION}\" = Debug ]; then\n  /usr/bin/codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --timestamp=none \\\n    --identifier com.macpoly.ExtensionWorker --options runtime \\\n    --entitlements \"${SRCROOT}/Config/ExtensionWorker.entitlements\" \"$worker\"\nfi\ncd \"${SRCROOT}\"\npython3 -c 'from Scripts.build_identity import check_worker; from pathlib import Path; import sys; check_worker(Path(sys.argv[1]))' \"$worker\"\nif [ -f \"${BUILT_PRODUCTS_DIR}/macpoly\" ]; then\n  cp -f \"${BUILT_PRODUCTS_DIR}/macpoly\" \"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly\"\n  chmod +x \"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly\"\nfi\nif [ -d \"${SRCROOT}/Examples\" ]; then\n  \"${SRCROOT}/Scripts/app_examples.sh\" \"${SRCROOT}/Examples\" \\\n    \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples\" \"${DERIVED_FILE_DIR}/examples.sha256\"\nfi\n# Libraries that come with the app: the ones in git, and the ones an earlier build step made in .build/Libraries.\n# Ones that were taken out must not stay behind.\nlibraries=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Libraries\"\nsources=()\nfor folder in \"${SRCROOT}/Libraries\" \"${SRCROOT}/.build/Libraries\"; do\n  if [ -d \"$folder\" ]; then sources+=(\"$folder/\"); fi\ndone\nif [ ${#sources[@]} -gt 0 ]; then\n  mkdir -p \"$libraries\"\n  /usr/bin/rsync -a --delete --exclude .DS_Store \"${sources[@]}\" \"$libraries/\"\nelif [ -d \"$libraries\" ]; then\n  rm -rf \"$libraries\"\nfi\nscripting=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Scripting\"\nrm -rf \"$scripting\"\nmkdir -p \"$scripting/Python/macpoly\"\ncp -f \"${SRCROOT}\"/Scripts/Python/macpoly/*.py \"$scripting/Python/macpoly/\"\ncp -Rf \"${SRCROOT}/Scripts/Go\" \"${SRCROOT}/Scripts/C\" \"${SRCROOT}/Scripts/Cpp\" \"${SRCROOT}/Scripts/TypeScript\" \"$scripting/\"\nmkdir -p \"$scripting/Rust\"\ncp -Rf \"${SRCROOT}/Scripts/Rust/Cargo.toml\" \"${SRCROOT}/Scripts/Rust/src\" \"$scripting/Rust/\"\ncp -f \"${SRCROOT}/Scripts/compile.sh\" \"$scripting/\"\nif [ -d \"${SRCROOT}/docs\" ]; then\n  # The milestones are records of how the app was made, for the repository only.\n  mkdir -p \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs\"\n  /usr/bin/rsync -a --delete --delete-excluded --exclude .DS_Store --exclude /milestones \"${SRCROOT}/docs/\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs/\"\nfi\n# Xcode signs the app again only when a file it knows about changes. This one changes with everything copied above.\nstamp=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/copied-files.sha256\"\ncopied=$(for folder in Examples docs Scripts/app_examples.sh project.yml Scripts/Python Scripts/Go Libraries .build/Libraries; do\n  if [ -e \"$folder\" ]; then find \"$folder\" -type f -exec stat -f '%N %z %m' {} +; fi\ndone | sort | shasum -a 256)\nif [ \"$copied\" != \"$(cat \"$stamp\" 2>/dev/null || true)\" ]; then echo \"$copied\" > \"$stamp\"; fi\n";
+			shellScript = "set -euo pipefail\nmkdir -p \"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers\"\nworker=\"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly-extension-worker\"\ncp -f \"${BUILT_PRODUCTS_DIR}/macpoly-extension-worker\" \"$worker\"\n# build-for-testing injects exceptions including read access to /.\n# The worker never hosts XCTest. Keep its exact shipping permissions\n# even inside a test host, before Xcode signs the outer app.\nif [ \"${CONFIGURATION}\" = Debug ]; then\n  /usr/bin/codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --timestamp=none \\\n    --identifier com.macpoly.ExtensionWorker --options runtime \\\n    --entitlements \"${SRCROOT}/Config/ExtensionWorker.entitlements\" \"$worker\"\nfi\ncd \"${SRCROOT}\"\npython3 -c 'from Scripts.build_identity import check_worker; from pathlib import Path; import sys; check_worker(Path(sys.argv[1]))' \"$worker\"\nif [ -f \"${BUILT_PRODUCTS_DIR}/macpoly\" ]; then\n  cp -f \"${BUILT_PRODUCTS_DIR}/macpoly\" \"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly\"\n  chmod +x \"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly\"\nfi\n# Local Debug builds pick up a prepared Veyra helper. Distribution\n# requires an explicit path, even when a local helper is available.\nveyra=\"${MACPOLY_VEYRA_HELPER:-}\"\nprepared=\"${SRCROOT}/.build/ReferenceFigure/Generate\"\nembedded=\"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/macpoly-veyra\"\nif [ -z \"$veyra\" ] && [ \"${CONFIGURATION}\" = Debug ] && [ -f \"$prepared\" ] && [ -x \"$prepared\" ]; then\n  veyra=\"$prepared\"\nfi\nif [ -n \"$veyra\" ]; then\n  if [ ! -f \"$veyra\" ] || [ ! -x \"$veyra\" ]; then\n    echo \"error: MACPOLY_VEYRA_HELPER must point to an executable file: $veyra\" >&2\n    exit 1\n  fi\n  /usr/bin/install -m 755 \"$veyra\" \"$embedded\"\n  /usr/bin/codesign --force --sign \"${EXPANDED_CODE_SIGN_IDENTITY:--}\" --timestamp=none \\\n    --identifier com.macpoly.VeyraHelper --options runtime \"$embedded\"\nelse\n  rm -f \"$embedded\"\nfi\nif [ -d \"${SRCROOT}/Examples\" ]; then\n  \"${SRCROOT}/Scripts/app_examples.sh\" \"${SRCROOT}/Examples\" \\\n    \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Examples\" \"${DERIVED_FILE_DIR}/examples.sha256\"\nfi\n# Libraries that come with the app: the ones in git, and the ones an earlier build step made in .build/Libraries.\n# Ones that were taken out must not stay behind.\nlibraries=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Libraries\"\nsources=()\nfor folder in \"${SRCROOT}/Libraries\" \"${SRCROOT}/.build/Libraries\"; do\n  if [ -d \"$folder\" ]; then sources+=(\"$folder/\"); fi\ndone\nif [ ${#sources[@]} -gt 0 ]; then\n  mkdir -p \"$libraries\"\n  /usr/bin/rsync -a --delete --exclude .DS_Store \"${sources[@]}\" \"$libraries/\"\nelif [ -d \"$libraries\" ]; then\n  rm -rf \"$libraries\"\nfi\nscripting=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Scripting\"\nrm -rf \"$scripting\"\nmkdir -p \"$scripting/Python/macpoly\"\ncp -f \"${SRCROOT}\"/Scripts/Python/macpoly/*.py \"$scripting/Python/macpoly/\"\ncp -Rf \"${SRCROOT}/Scripts/Go\" \"${SRCROOT}/Scripts/C\" \"${SRCROOT}/Scripts/Cpp\" \"${SRCROOT}/Scripts/TypeScript\" \"$scripting/\"\nmkdir -p \"$scripting/Rust\"\ncp -Rf \"${SRCROOT}/Scripts/Rust/Cargo.toml\" \"${SRCROOT}/Scripts/Rust/src\" \"$scripting/Rust/\"\ncp -f \"${SRCROOT}/Scripts/compile.sh\" \"$scripting/\"\nif [ -d \"${SRCROOT}/docs\" ]; then\n  # The milestones are records of how the app was made, for the repository only.\n  mkdir -p \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs\"\n  /usr/bin/rsync -a --delete --delete-excluded --exclude .DS_Store --exclude /milestones \"${SRCROOT}/docs/\" \"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs/\"\nfi\n# Xcode signs the app again only when a file it knows about changes. This one changes with everything copied above.\nstamp=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/copied-files.sha256\"\ncopied=$(for folder in Examples docs Scripts/app_examples.sh project.yml Scripts/Python Scripts/Go Libraries .build/Libraries; do\n  if [ -e \"$folder\" ]; then find \"$folder\" -type f -exec stat -f '%N %z %m' {} +; fi\ndone | sort | shasum -a 256)\nif [ \"$copied\" != \"$(cat \"$stamp\" 2>/dev/null || true)\" ]; then echo \"$copied\" > \"$stamp\"; fi\n";
 		};
 		86D8276F2217FF8CD9FAD4D1 /* Copy Swift Objective-C Interface Header */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -11195,6 +11210,7 @@
 				4C497B492B350E701633BCDA /* UnlitOption.swift in Sources */,
 				D9F59338D54472A6903340B4 /* UserPreferences.swift in Sources */,
 				240EB78F87AB92E0C0F4B9E0 /* VertexPathSheet.swift in Sources */,
+				E464F0B1E5897C78F07AA7BD /* VeyraDraft.swift in Sources */,
 				B194139D37338A5844039FD3 /* VideoTakeView.swift in Sources */,
 				19CBABA37AD6C24C1E88E4BD /* ViewLightToggle.swift in Sources */,
 				949F33B6CBB24DA574FAFB02 /* ViewportContainerView.swift in Sources */,

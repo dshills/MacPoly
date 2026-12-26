@@ -154,10 +154,16 @@ struct AddPanel: View {
         Entry(id: "detailed.picture", title: "From Picture", symbol: "person.crop.rectangle.badge.plus",
               keywords: "character picture photo illustration image veyra figure reference rig animated",
               help: "Fit an editable character to a standing person in an illustration or photo") { $0.chooseFigureReference() },
+        Entry(id: "detailed.veyra", title: "From Veyra", symbol: "person.crop.artframe",
+              keywords: "generate image prompt veyra character alice rig animation",
+              help: "Describe a character and fit a locally generated Veyra picture") {
+            guard $0.personMayEdit() else { return }
+            $0.figureReference = FigureReferenceSession(source: .veyra)
+        },
         Entry(id: "detailed.anime", title: "Anime", symbol: "figure.walk", keywords: "anime manga cartoon drawn detailed character person hero woman girl game rig walk run face eyes",
               help: "A grown-up figure with a drawn face. Shape the face in the inspector.",
               picture: { try CharacterBody(.hero, detail: .medium, face: .init(.anime)).make(name: "Anime").mesh }) { $0.addAnimeFigure() }
-    ]
+    ].filter { $0.id != "detailed.veyra" || VeyraDraft.available }
 
     private static let models: [Entry] = [
         .mesh("Palace", "building.columns", name: "OrientalPalace", lift: 0, keywords: "samarkand") { try SilkRoadFantasyGenerators.orientalPalace() },
