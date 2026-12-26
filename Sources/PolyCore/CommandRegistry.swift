@@ -98,6 +98,8 @@ public struct CommandContext: Sendable, Hashable {
     public var hasMetalDevice: Bool
     public var isTextFieldFocused: Bool
     public var curve: CurveSituation
+    /// The picked key set names its values itself, so Insert Keyframe needs no selection.
+    public var keysWithoutSelection = false
 
     public init(
         workspace: WorkspaceKind = .model,
@@ -976,7 +978,7 @@ public final class CommandRegistry: @unchecked Sendable {
             defaultShortcut: KeyShortcut(key: "k")
         )) { ctx in
             if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
-            if ctx.selection.selectedObjectIDs.isEmpty {
+            if ctx.selection.selectedObjectIDs.isEmpty, !ctx.keysWithoutSelection {
                 return .disabled(reason: "Select an object to insert a keyframe.")
             }
             return .enabled

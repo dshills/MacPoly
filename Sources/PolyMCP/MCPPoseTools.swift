@@ -135,7 +135,7 @@ extension MCPToolRegistry {
                 let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, tick: tick).pose
                 let keyed = try scene.keyCommand(for: choice, selection: selection, clipID: clip.id, tick: tick, pose: pose)
                 let after = try await save(keyed.command)
-                return .json(.object(["revision": .int(Int64(after.revision)), "set": .string(scene.name(of: choice)), "clip": .string(clip.name), "keys": .int(Int64(keyed.targets.count))]))
+                return .json(.object(["revision": .int(Int64(after.revision)), "set": .string(scene.name(of: choice)), "clip": .string(clip.name), "keys": .int(Int64(keyed.count))]))
             default: throw poseToolError("There is no action '\(action)'.", "Use list, key, save or remove.")
             }
         } catch let error as PolyCoreError { throw poseToolError(error.localizedDescription, "Nothing was changed.") }

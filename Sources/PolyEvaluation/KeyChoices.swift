@@ -14,6 +14,9 @@ public struct KeySelection: Sendable, Equatable {
 public struct KeyChoiceResult: Sendable {
     public let command: DocumentCommand
     public let targets: [TrackTarget]
+    /// Sliders and other properties that got a key as well.
+    public var properties: [AnimatedPath] = []
+    public var count: Int { targets.count + properties.count }
 }
 
 public extension DocumentSnapshot {
@@ -133,28 +136,33 @@ public extension DocumentSnapshot {
 
     /// Keys what a choice stands for, as it is in `pose`. A key that is there already keeps its easing and handles.
     /// `slot` is the object that a strip in hand drives, if it drives one.
-    func keyCommand(for choice: KeyChoice, selection: KeySelection, clipID: ClipID, tick: Int64, pose: EvaluatedPose, slot: ActionSlot? = nil) throws -> KeyChoiceResult {
+    func keyCommand(for choice: KeyChoice, selection: KeySelection, clipID: ClipID, tick: Int64, pose: EvaluatedPose, slot: ActionSlot? = nil, except written: Set<TrackTarget> = []) throws -> KeyChoiceResult {
         if let reason = keyEditRefusal(clipID: clipID) { throw PolyCoreError.invalidOperation(reason) }
-        var targets = try keyTargets(for: choice, selection: selection, clipID: clipID, slot: slot)
+        // While something is being moved, a curve of its place would hold the old one.
+        let properties = choice == .onlyKeyed && slot == nil ? keyedProperties(for: selection, clipID: clipID).filter { written.isEmpty || !$0.channel.isPlace } : []
+        var targets: [TrackTarget]
+        do { targets = try keyTargets(for: choice, selection: selection, clipID: clipID, slot: slot) } catch { if properties.isEmpty { throw error } else { targets = [] } }
         if let slot {
             guard targets.contains(where: { slot.source(of: $0) != nil }) else { throw PolyCoreError.invalidOperation("This strip drives one object. Select that object, or choose a strip without a target.") }
             targets.removeAll { slot.source(of: $0) == nil }
         }
         let values = keyValues(of: targets, in: pose), tracks = Dictionary((clips[clipID]?.tracks ?? []).map { ($0.target, $0) }) { first, _ in first }
-        var written = [TrackTarget](), commands = [DocumentCommand]()
+        var keyed = [TrackTarget](), commands = [DocumentCommand]()
         for target in targets {
             guard let value = values[target] else { continue }
             let track = slot?.source(of: target) ?? target
+            if written.contains(track) { continue }
             // Bones at their own size need no keys for it, unless size is what was asked for.
             if case .jointScale(let rig, let bone) = target, choice == .standard || choice == .wholePose, tracks[track] == nil, case .vec3(let size) = value,
                let rest = skeletons[rig]?.joints.first(where: { $0.id == bone })?.restLocalTransform.scale, simd_distance(size, rest) <= 1e-9 { continue }
             var key = tracks[track]?.keyframes.first { $0.tick == tick } ?? Keyframe(tick: tick, value: value, interpolation: .linear)
             key.value = value
             commands.append(.insertKeyframe(clipID: clipID, target: track, keyframe: key, replaceExisting: true))
-            written.append(target)
+            keyed.append(target)
         }
+        if let more = try keying(properties, clipID: clipID, tick: tick, pose: pose) { commands.append(more) }
         guard !commands.isEmpty else { throw PolyCoreError.invalidOperation("There is nothing to key here.") }
-        return KeyChoiceResult(command: .batch(commands: commands, label: choice == .standard ? "Insert Keyframe" : "Key \(name(of: choice))"), targets: written)
+        return KeyChoiceResult(command: .batch(commands: commands, label: choice == .standard ? "Insert Keyframe" : "Key \(name(of: choice))"), targets: keyed, properties: properties)
     }
 
     /// The name a person sees.

@@ -149,10 +149,14 @@ final class ShapeKeyTool {
         apply("Set \(key.name)", editor) {
             let set = DocumentCommand.setShapeKeyWeight(objectID: objectID, shapeKeyID: key.id, weight: value)
             guard keyed || editor.autoKeyEnabled || self.isKeyed(key.id, of: objectID, here: false, editor: editor) else { return set }
-            let (clip, create) = self.clip(editor)
-            return .batch(commands: create + [set, .insertKeyframe(clipID: clip.id, target: .shapeKeyWeight(objectID, key.id),
+            let (clip, create) = self.clip(editor), scene = editor.committedSnapshot, face = KeySelection(objects: [objectID]), choice = editor.keyChoice
+            let isRecording = !keyed && editor.autoKeyEnabled, only = isRecording ? scene.recordedKeys(for: choice, selection: face, clipID: clip.id) : nil
+            if let only, !only.targets.contains(.shapeKeyWeight(objectID, key.id)), !self.isKeyed(key.id, of: objectID, here: false, editor: editor) { return set }
+            let one = DocumentCommand.batch(commands: create + [set, .insertKeyframe(clipID: clip.id, target: .shapeKeyWeight(objectID, key.id),
                 keyframe: Keyframe(tick: clip.tick(atFrame: editor.currentFrame), value: .scalar(value), interpolation: .linear), replaceExisting: true)],
                 label: "Key \(key.name)")
+            guard only?.targets.contains(.shapeKeyWeight(objectID, key.id)) == true else { return one }
+            return scene.completing(one, for: choice, selection: face, clipID: clip.id, tick: clip.tick(atFrame: editor.currentFrame), pose: editor.currentPacket?.evaluatedPose ?? EvaluatedPose())
         }
     }
 
@@ -220,7 +224,7 @@ final class ShapeKeyTool {
 
     func move(_ shown: Shown, to value: SIMD2<Double>, key: Bool = false, editor: DocumentEditorState) {
         apply("Move \(shown.control.name)", editor) {
-            let keyed = key || editor.autoKeyEnabled || editor.activeClip.map {
+            let keyed = key || editor.autoKeyEnabled && [.standard, .face].contains(editor.keyChoice) || editor.activeClip.map {
                 editor.committedSnapshot.isFaceControlKeyed(shown.id, of: shown.object.id, clip: $0.id)
             } == true
             guard keyed else { return try editor.committedSnapshot.movingFaceControl(shown.id, of: shown.object.id, to: value) }

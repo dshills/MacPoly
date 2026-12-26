@@ -644,7 +644,7 @@ public final class DocumentEditorState {
     }
 
     public var currentCommandContext: CommandContext {
-        CommandContext(
+        var context = CommandContext(
             workspace: workspace,
             mode: selection.mode,
             domain: selection.domain,
@@ -657,6 +657,8 @@ public final class DocumentEditorState {
             isTextFieldFocused: isTextFieldFocused,
             curve: curves.situation(self)
         )
+        if case .own = keyChoice { context.keysWithoutSelection = true }
+        return context
     }
 
     public var selectionSummaryText: String {
@@ -4546,7 +4548,7 @@ public final class DocumentEditorState {
     func noteMove(of ids: [ObjectID]) {
         let scene = history.committedSnapshot, keyed = autoKeyEnabled ? [] : ids.filter { scene.hasTransformAnimationTracks(for: $0) }
         guard !keyed.isEmpty else {
-            if autoKeyEnabled { pendingTemporaryPoseWarning = nil } // the move has its keys
+            if autoKeyEnabled { pendingTemporaryPoseWarning = nil; noteMoveOutsideKeySet(ids) } // the move has its keys
             return
         }
         var places = unkeyedMoves.places.filter { isUnkeyedMove($0.key) }
@@ -4584,7 +4586,7 @@ public final class DocumentEditorState {
     /// Moves objects, and keys them at the playhead while recording. Both are one step.
     func moveCommand(_ transforms: [ObjectID: Transform], label: String) throws -> DocumentCommand {
         guard autoKeyEnabled else { return .transformObjects(transforms: transforms, label: label) }
-        return try history.committedSnapshot.recordedMove(transforms, label: label, frame: currentFrame, newClip: firstClip)
+        return try recordedMove(transforms, label: label)
     }
 
     // MARK: - Command Dispatch (Command Palette & Shortcuts, UI-02)

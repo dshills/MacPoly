@@ -27,10 +27,15 @@ public struct PoseUnchanged: LocalizedError {
 public struct PoseKeyTarget: Sendable, Equatable {
     public let clipID: ClipID
     public let tick: Int64
-    public init(clipID: ClipID, tick: Int64) {
+    /// Nil keys all that changes.
+    public var only: RecordedKeys?
+    public init(clipID: ClipID, tick: Int64, only: RecordedKeys? = nil) {
         self.clipID = clipID
         self.tick = tick
+        self.only = only
     }
+
+    func records(_ target: TrackTarget) -> Bool { only?.targets.contains(target) ?? true }
 }
 
 extension RigJointPose {
@@ -211,12 +216,13 @@ public extension DocumentSnapshot {
         let animated = (activeClip ?? keys?.clipID).flatMap { clips[$0] }?.actionTargets(in: self) ?? []
         var next = rig, commands = [DocumentCommand](), inserts = [DocumentCommand]()
         func key(_ target: TrackTarget, _ value: KeyframeValue) {
-            guard let keys else { return }
+            guard let keys, keys.records(target) else { return }
             inserts.append(.insertKeyframe(clipID: keys.clipID, target: target,
                                            keyframe: Keyframe(tick: keys.tick, value: value, interpolation: .linear), replaceExisting: true))
         }
         func refuseKeyed(_ target: TrackTarget, _ name: String) throws {
-            guard keys == nil, animated.contains(target) else { return }
+            guard keys?.records(target) != true, animated.contains(target) else { return }
+            if let only = keys?.only { throw only.refusal(name) }
             throw PolyCoreError.invalidOperation("“\(name)” already has keys in this clip, so a pose without a key would not show. Turn on Auto Key.")
         }
         for (id, wanted) in change.bones.sorted(by: { $0.key < $1.key }) {
@@ -226,15 +232,17 @@ public extension DocumentSnapshot {
             let old = current[id] ?? rig.poseOverrides[id] ?? bone.restLocalTransform
             let turned = value.rotation.angularDistanceRadians(to: old.rotation) > 1e-9
             let moved = simd_distance(value.translation, old.translation) > 1e-12, sized = simd_distance(value.scale, old.scale) > 1e-12
-            func wantsKey(_ target: TrackTarget) -> Bool { keysUnchanged && keys != nil && animated.contains(target) }
-            if turned || keysUnchanged && keys != nil { try refuseKeyed(.jointRotation(rig.id, id), bone.name); key(.jointRotation(rig.id, id), .quat(value.rotation)) }
+            func wantsKey(_ target: TrackTarget) -> Bool { keysUnchanged && keys?.records(target) == true && animated.contains(target) }
+            if turned || keysUnchanged && keys?.records(.jointRotation(rig.id, id)) == true { try refuseKeyed(.jointRotation(rig.id, id), bone.name); key(.jointRotation(rig.id, id), .quat(value.rotation)) }
             if moved || !rig.isConnected(id) && wantsKey(.jointTranslation(rig.id, id)) { try refuseKeyed(.jointTranslation(rig.id, id), bone.name); key(.jointTranslation(rig.id, id), .vec3(value.translation)) }
             if sized || wantsKey(.jointScale(rig.id, id)) { try refuseKeyed(.jointScale(rig.id, id), bone.name); key(.jointScale(rig.id, id), .vec3(value.scale)) }
-            guard keys == nil, turned || moved || sized else { continue }
+            func stores(_ target: TrackTarget) -> Bool { keys?.records(target) != true }
+            let turns = turned && stores(.jointRotation(rig.id, id)), moves = moved && stores(.jointTranslation(rig.id, id)), sizes = sized && stores(.jointScale(rig.id, id))
+            guard turns || moves || sizes else { continue }
             var stored = rig.poseOverrides[id] ?? bone.restLocalTransform
-            if turned { stored.rotation = value.rotation }
-            if moved { stored.translation = value.translation }
-            if sized { stored.scale = value.scale }
+            if turns { stored.rotation = value.rotation }
+            if moves { stored.translation = value.translation }
+            if sizes { stored.scale = value.scale }
             // A bone at rest needs no override, and resetting leaves no residue in the file.
             next.poseOverrides[id] = stored == (try? bone.restLocalTransform.normalized()) || stored == bone.restLocalTransform ? nil : stored
         }
@@ -245,9 +253,9 @@ public extension DocumentSnapshot {
                 throw PolyCoreError.invalidOperation("The IK goal is missing.")
             }
             let goal = next.ikConstraints[index]
-            let holds = keysUnchanged && keys != nil && goal.targetObjectID != nil
+            let holds = keysUnchanged && goal.targetObjectID.map { keys?.records(.objectTranslation($0)) == true } ?? false
             if let old = before[id], simd_distance(old, point) <= 1e-9, !holds { continue }
-            if goal.targetObjectID == nil, keys != nil {
+            if goal.targetObjectID == nil, let keys, keys.only?.newGoals ?? true {
                 // A plain point cannot be keyed. Give the goal an object, as an animator would.
                 let taken = Set(objects.values.map(\.name) + commands.compactMap { if case .addObject(let object, _, _) = $0 { return object.name }; return nil })
                 let base = "\(goal.name) Goal"
@@ -257,7 +265,8 @@ public extension DocumentSnapshot {
                                          transform: Transform(translation: carrier.map { $0.inverse.matrix.transformPoint(goal.targetWorldPosition) } ?? goal.targetWorldPosition), renderVisible: false, kind: .empty)
                 commands.append(.addObject(object: object))
                 next.ikConstraints[index].targetObjectID = object.id
-                key(.objectTranslation(object.id), .vec3(carrier.map { $0.inverse.matrix.transformPoint(point) } ?? point))
+                inserts.append(.insertKeyframe(clipID: keys.clipID, target: .objectTranslation(object.id),
+                                               keyframe: Keyframe(tick: keys.tick, value: .vec3(carrier.map { $0.inverse.matrix.transformPoint(point) } ?? point), interpolation: .linear), replaceExisting: true))
                 continue
             }
             if let id = goal.targetObjectID {
@@ -266,7 +275,7 @@ public extension DocumentSnapshot {
                 let parent = object.parentID.map { placed[$0] ?? worldMatrix(objectID: $0) } ?? matrix_identity_double4x4
                 var transform = object.transform
                 transform.translation = parent.inverse.transformPoint(place?.transformPoint(point) ?? point)
-                if keys == nil { commands.append(.setTransform(objectID: id, transform: transform)) }
+                if keys?.records(.objectTranslation(id)) != true { commands.append(.setTransform(objectID: id, transform: transform)) }
                 key(.objectTranslation(id), .vec3(transform.translation))
             } else {
                 next.ikConstraints[index].targetWorldPosition = point

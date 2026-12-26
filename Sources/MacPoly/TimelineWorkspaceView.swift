@@ -204,7 +204,7 @@ public struct TimelineWorkspaceView: View {
             }
             .toggleStyle(.button)
             .buttonStyle(.plain)
-            .help("While this is on, moving an object adds a key for you")
+            .help(editorState.keyChoice == .standard ? "While this is on, moving an object adds a key for you" : "While this is on, a change adds keys for \(editorState.snapshot.name(of: editorState.keyChoice))")
             .accessibilityIdentifier("macpoly.timeline.autoKeyToggle")
 
             Spacer(minLength: 12)

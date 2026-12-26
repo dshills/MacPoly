@@ -1,5 +1,19 @@
 import Foundation
 
+/// What Record may key while another set than the usual one is picked. Everything else that changes is stored without a key.
+public struct RecordedKeys: Sendable, Equatable {
+    public let targets: Set<TrackTarget>
+    /// Whether a goal that is a plain point may get an object, so that its place can have keys.
+    public let newGoals: Bool
+    public let name: String
+    public init(targets: Set<TrackTarget>, newGoals: Bool, name: String) { (self.targets, self.newGoals, self.name) = (targets, newGoals, name) }
+
+    /// A change of a value that has keys would jump back at once.
+    func refusal(_ thing: String) -> PolyCoreError {
+        .invalidOperation("“\(thing)” has keys that this would change, and the set ‘\(name)’ does not record them. Pick another set beside Add Key.")
+    }
+}
+
 /// What Insert Keyframe records.
 public enum KeyChoice: Sendable, Hashable {
     /// Position, rotation and scale of the selected objects, or the selected bones as they stand.

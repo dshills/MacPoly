@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// Keys for whole objects at the playhead. Recording joins them with the move that they remember, so both are one step.
 extension DocumentSnapshot {
@@ -9,7 +10,7 @@ extension DocumentSnapshot {
 
     /// Commands that key these transforms at a frame, in the strip being tweaked if there is one.
     /// - Parameter newClip: Added first when the scene has no clip yet.
-    public func keyCommands(_ transforms: [ObjectID: Transform], frame: Int, newClip: @autoclosure () -> AnimationClip) throws -> [DocumentCommand] {
+    public func keyCommands(_ transforms: [ObjectID: Transform], frame: Int, only: RecordedKeys? = nil, newClip: @autoclosure () -> AnimationClip) throws -> [DocumentCommand] {
         var commands = [DocumentCommand]()
         let clip: AnimationClip
         if let playing = playingClip { clip = playing } else {
@@ -26,13 +27,30 @@ extension DocumentSnapshot {
             // A strip for one object holds no keys for others.
             if let slot = strip?.slot, slot.target != id { continue }
             let target = strip?.slot?.source ?? id, place = transforms[id]!
-            for (track, value) in [(TrackTarget.objectTranslation(target), KeyframeValue.vec3(place.translation)),
-                                   (.objectRotation(target), .quat(place.rotation)), (.objectScale(target), .vec3(place.scale))] {
+            let own = [TrackTarget.objectTranslation(id), .objectRotation(id), .objectScale(id)]
+            for (shown, (track, value)) in zip(own, [(TrackTarget.objectTranslation(target), KeyframeValue.vec3(place.translation)),
+                                   (.objectRotation(target), .quat(place.rotation)), (.objectScale(target), .vec3(place.scale))]) where only?.targets.contains(shown) ?? true {
                 commands.append(.insertKeyframe(clipID: clipID, target: track, keyframe: Keyframe(tick: tick, value: value, interpolation: .linear),
                                                 replaceExisting: true))
             }
         }
         return commands
+    }
+
+    /// The same with a picked key set: what the set does not hold is stored without a key, unless its old keys would take it back.
+    /// - Parameter shown: The scene with the objects where the canvas shows them before the move.
+    public func recordedMove(_ transforms: [ObjectID: Transform], from shown: DocumentSnapshot, label: String, frame: Int, only: RecordedKeys, newClip: @autoclosure () -> AnimationClip) throws -> DocumentCommand {
+        let animated = playingClip?.actionTargets(in: self) ?? []
+        for (id, place) in transforms.sorted(by: { $0.key < $1.key }) {
+            guard let object = shown.objects[id] else { throw PolyCoreError.objectNotFound(id) }
+            let old = object.transform
+            for (target, changes) in [(TrackTarget.objectTranslation(id), simd_distance(old.translation, place.translation) > 1e-9),
+                                      (.objectRotation(id), old.rotation.angularDistanceRadians(to: place.rotation) > 1e-7), (.objectScale(id), simd_distance(old.scale, place.scale) > 1e-9)]
+                where changes && !only.targets.contains(target) && animated.contains(target) { throw only.refusal(object.name) }
+        }
+        let keys = try keyCommands(transforms, frame: frame, only: only, newClip: newClip())
+        let isKeyed = keys.contains { if case .insertKeyframe = $0 { true } else { false } }
+        return .batch(commands: [.transformObjects(transforms: transforms, label: label)] + (isKeyed ? keys : []), label: label)
     }
 
     /// For the canvas only: these objects stand where they are stored, whatever their keys say. A move without a key would

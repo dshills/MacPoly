@@ -100,12 +100,12 @@ extension RigTool {
     /// Another view only when the bar covers the head. Any other view was set up on purpose.
     func viewWithHeadInSight(_ editor: DocumentEditorState) -> EditorCameraState? {
         guard let rig = rig(editor), let id = BodyParts(rig)[.head], editor.agent?.isQuiet != true, !editor.isPlaying,
-              editor.editorCamera.activeSceneCameraID == nil, let packet = editor.currentPacket, let camera = packet.activeCamera,
+              editor.editorCamera.activeSceneCameraID == nil, let packet = editor.currentPacket,
               let head = packet.skeletons.first(where: { $0.id == rig.id })?.bones.first(where: { $0.jointID == id }) else { return nil }
         let size = SIMD2(Double(editor.viewportSizePoints.width), Double(editor.viewportSizePoints.height))
         guard size.x > 0, size.y > 0 else { return nil }
         func place(_ point: SIMD3<Double>) -> SIMD2<Double>? {
-            guard let found = CameraMath.project(worldPoint: point, viewProjection: camera.viewProjMatrix, viewportSize: size), found.z >= 0, found.z <= 1 else { return nil }
+            guard let found = CameraMath.project(worldPoint: point, viewProjection: packet.activeCamera.viewProjMatrix, viewportSize: size), found.z >= 0, found.z <= 1 else { return nil }
             return [found.x, found.y]
         }
         guard let a = place(head.headWorld), let b = place(head.tailWorld) else { return nil }

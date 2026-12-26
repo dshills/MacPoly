@@ -40,7 +40,13 @@ final class PoseShapingTests: XCTestCase {
         func tick(_ frame: Int) -> Int64 { clip.tick(atFrame: frame) }
         func pose(_ frame: Int, in scene: DocumentSnapshot? = nil) -> EvaluatedPose { AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene ?? doc, clipID: clip.id, tick: tick(frame)).pose }
         func angle(_ frame: Int, bone: Int = 0, in scene: DocumentSnapshot) -> Double {
-            let q = pose(frame, in: scene).jointRotations[bones[bone]]!.ensuredSignContinuity(relativeTo: .identity)
+            // An unkeyed turn is stored on the rig, outside the animation channels.
+            guard let skeleton = scene.skeletons[rig.id],
+                  let local = PoseDrag.locals(of: skeleton, pose: pose(frame, in: scene))[bones[bone]] else {
+                XCTFail("Missing bone in the evaluated pose")
+                return .nan
+            }
+            let q = local.rotation.ensuredSignContinuity(relativeTo: .identity)
             return 2 * atan2(q.z, q.w) * 180 / .pi
         }
         func shaped(_ amount: Double, frame: Int, bones chosen: Set<JointID>? = nil) throws -> DocumentSnapshot {
@@ -219,5 +225,89 @@ final class PoseShapingTests: XCTestCase {
         XCTAssertEqual(history.committedSnapshot.keySets.count, 1)
         _ = history.undo()
         XCTAssertEqual(history.committedSnapshot.keySets, [])
+    }
+
+    // MARK: - Record follows the picked set
+
+    private func recorded(_ stage: Stage, _ choice: KeyChoice, turning bone: Int, frame: Int = 12) throws -> DocumentSnapshot {
+        let now = PoseDrag.locals(of: stage.rig, pose: stage.pose(frame)), id = stage.bones[bone], moved = KeySelection(rig: stage.rig.id, bones: [id])
+        var next = try XCTUnwrap(now[id])
+        next.rotation = Quatd(axis: [0, 0, 1], angleDegrees: 80)
+        let keys = PoseKeyTarget(clipID: stage.clip.id, tick: stage.tick(frame), only: stage.doc.recordedKeys(for: choice, selection: moved, clipID: stage.clip.id))
+        let posed = try stage.doc.poseCommand(.init(bones: [id: next]), skeletonID: stage.rig.id, current: now, keys: keys, activeClip: stage.clip.id, label: "Pose Bones")
+        return try stage.run(stage.doc.completing(posed, for: choice, selection: moved, clipID: stage.clip.id, tick: stage.tick(frame), pose: stage.pose(frame)), on: stage.doc)
+    }
+
+    func testAutoKeyKeysWhatThePickedSetHolds() throws {
+        var stage = try Stage()
+        func counts(_ scene: DocumentSnapshot) -> [Int] { scene.clips[stage.clip.id]?.tracks.map(\.keyframes.count) ?? [] }
+        XCTAssertEqual(counts(try recorded(stage, .standard, turning: 0, frame: 6)), [5, 4, 4])
+        XCTAssertEqual(counts(try recorded(stage, .rotation, turning: 0, frame: 6)), [5, 4, 4])
+        XCTAssertEqual(counts(try recorded(stage, .onlyKeyed, turning: 0, frame: 6)), [5, 4, 4])
+        // Whole Pose brings the other bones along, as they are.
+        let whole = try recorded(stage, .wholePose, turning: 0, frame: 6)
+        XCTAssertEqual(Array(counts(whole).prefix(3)), [5, 5, 5])
+        XCTAssertEqual(stage.angle(6, in: whole), 80, accuracy: 1e-6)
+        XCTAssertEqual(stage.angle(6, bone: 1, in: whole), stage.angle(6, bone: 1, in: stage.doc), accuracy: 1e-6)
+        // The turn has keys that this set does not record. It would jump back, so it is refused with the reason.
+        XCTAssertThrowsError(try recorded(stage, .scale, turning: 0)) { XCTAssertTrue($0.localizedDescription.contains("‘Scale’"), $0.localizedDescription) }
+        // Without keys it is simply stored.
+        stage.doc.clips[stage.clip.id]?.tracks.removeFirst()
+        let plain = try recorded(stage, .scale, turning: 0)
+        XCTAssertEqual(counts(plain), [4, 4])
+        XCTAssertNotNil(plain.skeletons[stage.rig.id]?.poseOverrides[stage.bones[0]])
+        XCTAssertEqual(stage.angle(12, in: plain), 80, accuracy: 1e-6)
+        XCTAssertEqual(counts(try recorded(stage, .onlyKeyed, turning: 0)), [4, 4], "Nothing new gets keys.")
+    }
+
+    func testRecordingAMoveKeysWhatThePickedSetHolds() throws {
+        var stage = try Stage()
+        let crate = stage.crate, clip = stage.clip, moved = KeySelection(objects: [crate])
+        var place = try XCTUnwrap(stage.doc.objects[crate]).transform
+        place.translation = [5, 5, 5]
+        place.rotation = Quatd(axis: [0, 1, 0], angleDegrees: 45)
+        func record(_ choice: KeyChoice) throws -> DocumentSnapshot {
+            let only = try XCTUnwrap(stage.doc.recordedKeys(for: choice, selection: moved, clipID: clip.id))
+            let move = try stage.doc.recordedMove([crate: place], from: stage.doc, label: "Move", frame: 6, only: only, newClip: clip)
+            return try stage.run(stage.doc.completing(move, for: choice, selection: moved, clipID: clip.id, tick: stage.tick(6), pose: stage.pose(6)), on: stage.doc)
+        }
+        func keyed(_ scene: DocumentSnapshot) -> Set<TrackTarget> { Set((scene.clips[clip.id]?.tracks ?? []).map(\.target).filter { $0.objectID == crate }) }
+        let position = try record(.position)
+        XCTAssertEqual(keyed(position), [.objectTranslation(crate)])
+        XCTAssertEqual(position.objects[crate]?.transform, place)
+        XCTAssertEqual(keyed(try record(.onlyKeyed)), [])
+        XCTAssertEqual(try record(.onlyKeyed).objects[crate]?.transform, place)
+        stage.doc = try stage.run(.insertKeyframe(clipID: clip.id, target: .objectTranslation(crate), keyframe: Keyframe(tick: 0, value: .vec3([1, 2, 3])), replaceExisting: true), on: stage.doc)
+        XCTAssertEqual(keyed(try record(.onlyKeyed)), [.objectTranslation(crate)])
+        XCTAssertThrowsError(try record(.rotation)) { XCTAssertTrue($0.localizedDescription.contains("Crate"), $0.localizedDescription) }
+        XCTAssertNil(stage.doc.recordedKeys(for: .standard, selection: moved, clipID: clip.id))
+    }
+
+    /// Sliders and properties have their keys beside the tracks. Only What Has Keys finds them too, except where a driver decides.
+    func testOnlyWhatHasKeysReachesKeyedProperties() throws {
+        var stage = try Stage()
+        let path = AnimatedPath(stage.face.rawValue, .shapeWeight, element: stage.smile.rawValue), clip = stage.clip
+        stage.doc.propertyAnimation = PropertyAnimation(curves: [PropertyCurve(clipID: clip.id, target: path, keys: [
+            Keyframe(tick: 0, value: .scalar(0), interpolation: .linear), Keyframe(tick: stage.tick(12), value: .scalar(1), interpolation: .linear)])])
+        func key(_ things: [ObjectID]) throws -> KeyChoiceResult {
+            try stage.doc.keyCommand(for: .onlyKeyed, selection: .init(objects: things), clipID: clip.id, tick: stage.tick(6), pose: stage.pose(6))
+        }
+        let made = try key([stage.face])
+        XCTAssertEqual([made.count, made.properties.count], [1, 1])
+        let keys = try XCTUnwrap(stage.run(made.command, on: stage.doc).propertyAnimation?.curves.first?.keys)
+        XCTAssertEqual(keys.map(\.tick), [0, stage.tick(6), stage.tick(12)])
+        guard case .scalar(let half) = keys[1].value else { return XCTFail("A number") }
+        XCTAssertEqual(half, 0.5, accuracy: 1e-6)
+        XCTAssertThrowsError(try key([stage.crate]))
+        stage.doc.propertyAnimation?.drivers = [PropertyDriver(target: path, expression: "0.5")]
+        XCTAssertThrowsError(try key([stage.face]))
+    }
+
+    func testAnOwnSetNeedsNoSelection() throws {
+        let registry = CommandRegistry.makeStandard()
+        var context = CommandContext(workspace: .animate)
+        XCTAssertNotEqual(registry.evaluateAvailability(commandID: "animate.insertKey", context: context), .enabled)
+        context.keysWithoutSelection = true
+        XCTAssertEqual(registry.evaluateAvailability(commandID: "animate.insertKey", context: context), .enabled)
     }
 }
