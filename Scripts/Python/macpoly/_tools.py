@@ -2905,7 +2905,7 @@ class Tools:
         """
         return self._run('render_multiview_contact_sheet', {"clip": clip, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "samples": samples, "shadingMode": shading_mode, "width": width})
 
-    def render_movie(self, *, output_path: str, aperture_f_stop: float | None = None, background_video: str | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, end_frame: int | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, format: Literal["mp4H264", "mp4HEVC", "proRes422", "proRes4444"] | None = None, height: int | None = None, overwrite: bool | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, scene_glow: bool | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, shutter: float | None = None, spp: int | None = None, start_frame: int | None = None, tame_dots: float | None = None, width: int | None = None) -> Any:
+    def render_movie(self, *, output_path: str, aperture_f_stop: float | None = None, background_video: str | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, end_frame: int | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, foreground_mask: Sequence[Mapping[str, Any]] | None = None, format: Literal["mp4H264", "mp4HEVC", "proRes422", "proRes4444"] | None = None, height: int | None = None, overwrite: bool | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, scene_glow: bool | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, shadow_catcher: bool | None = None, shadow_direction: Vector | None = None, shadow_strength: float | None = None, shutter: float | None = None, spp: int | None = None, start_frame: int | None = None, tame_dots: float | None = None, width: int | None = None) -> Any:
         """Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov).
 
         output_path: Destination movie file path (.mp4 or .mov).
@@ -2918,6 +2918,7 @@ class Tools:
         end_frame: End frame inclusive (defaults to clip endFrame or 23).
         engine: Render engine (default raster).
         focus_distance: Focus distance in meters. Defaults to the camera's own, then the project's.
+        foreground_mask: A polygon in the original video that stays in front of objects and shadows. Ordered keys blend between frames and hold at each end. Requires backgroundVideo.
         format: Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422.
         height: Movie height in pixels (default 360, even for H.264/HEVC).
         overwrite: Overwrite existing output file (default true).
@@ -2925,13 +2926,16 @@ class Tools:
         samples: Samples per pixel: 1 or 4 (default 1).
         scene_glow: Path tracer: the scene's glow, as in the live view. Default from the project, or true.
         shading_mode: Default sceneLit.
+        shadow_catcher: Cast soft shadows from visible meshes onto the matched video's floor (Y = 0). Requires backgroundVideo.
+        shadow_direction: Optional world direction of the light rays [x, negative y, z]. Otherwise uses the brightest downward sun or a studio angle. Requires shadowCatcher.
+        shadow_strength: Shadow darkness in linear light, 0–1 (default 0.6). Requires shadowCatcher.
         shutter: Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.
         spp: Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
         start_frame: Start frame (defaults to clip startFrame or 0).
         tame_dots: Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting.
         width: Movie width in pixels (default 640, even for H.264/HEVC/ProRes422).
         """
-        return self._run('render_movie', {"outputPath": output_path, "apertureFStop": aperture_f_stop, "backgroundVideo": background_video, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "endFrame": end_frame, "engine": engine, "focusDistance": focus_distance, "format": format, "height": height, "overwrite": overwrite, "quality": quality, "samples": samples, "sceneGlow": scene_glow, "shadingMode": shading_mode, "shutter": shutter, "spp": spp, "startFrame": start_frame, "tameDots": tame_dots, "width": width})
+        return self._run('render_movie', {"outputPath": output_path, "apertureFStop": aperture_f_stop, "backgroundVideo": background_video, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "endFrame": end_frame, "engine": engine, "focusDistance": focus_distance, "foregroundMask": foreground_mask, "format": format, "height": height, "overwrite": overwrite, "quality": quality, "samples": samples, "sceneGlow": scene_glow, "shadingMode": shading_mode, "shadowCatcher": shadow_catcher, "shadowDirection": shadow_direction, "shadowStrength": shadow_strength, "shutter": shutter, "spp": spp, "startFrame": start_frame, "tameDots": tame_dots, "width": width})
 
     def export_glb(self, *, output_path: str, allow_loss: Sequence[str] | None = None, blinking: bool | None = None, motion_pivots: bool | None = None, overwrite: bool | None = None, pose_frame: int | None = None) -> Any:
         """Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export.

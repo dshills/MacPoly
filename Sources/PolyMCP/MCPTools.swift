@@ -730,7 +730,7 @@ internal struct MCPToolRegistry: Sendable {
                     "outputPath": MCPSchemaBuilder.string("Destination movie file path (.mp4 or .mov)."),
                     "overwrite": MCPSchemaBuilder.boolean("Overwrite existing output file (default true)."),
                     "engine": MCPSchemaBuilder.string("Render engine (default raster).", enumValues: ["raster", "pathtracer"])
-                ].merging(tracingProperties) { a, _ in a },
+                ].merging(tracingProperties) { a, _ in a }.merging(MatchedOverlay.schema) { a, _ in a },
                 required: ["outputPath"]
             )
         ),
@@ -7236,6 +7236,7 @@ internal struct MCPToolRegistry: Sendable {
         }
 
         let cameraID: ObjectID? = try args["camera"]?.stringValue.map { try resolveObject($0, in: snapshot).id }
+        let overlay = try MatchedOverlay(args, tracking: snapshot.tracking)
         let plate = try args["backgroundVideo"].map { _ in
             try MatchedPlate(url: resolvePathURL(requireString("backgroundVideo", in: args)), output: outURL,
                              scene: snapshot, camera: cameraID, clip: clip, start: startFrame, end: endFrame)
@@ -7263,15 +7264,20 @@ internal struct MCPToolRegistry: Sendable {
         let result = try await MovieEncoder.encodeSequence(count: span + 1, request: request) { [renderEngine] index in
             let frame = startFrame + index
             let image: Data
+            // Reuse the exact camera and deformed meshes that rendered this frame.
+            var floorPacket: RenderPacket?
+            func capture(_ packet: RenderPacket) {
+                if overlay.catchesShadows { floorPacket = packet }
+            }
             if isTraced {
                 image = try renderEngine.renderPathTracedFrame(snapshot: snapshot, clipID: clip?.id, frame: frame,
-                    cameraObjectID: cameraID, width: width, height: height, pathTracerSettings: tracing, transparent: transparent).pngData
+                    cameraObjectID: cameraID, width: width, height: height, pathTracerSettings: tracing, transparent: transparent, capture: capture).pngData
             } else {
                 image = try renderEngine.renderFrame(snapshot: snapshot, clipID: clip?.id, frame: frame,
                     cameraObjectID: cameraID, width: width, height: height, samples: samples,
-                    shadingMode: shadingMode, transparent: transparent).pngData
+                    shadingMode: shadingMode, transparent: transparent, capture: capture).pngData
             }
-            return try plate?.composite(image, frame: frame) ?? image
+            return try plate?.composite(image, frame: frame, overlay: overlay, packet: floorPacket) ?? image
         }
 
         return .json(.object([

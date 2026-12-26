@@ -7068,6 +7068,8 @@ pub struct RenderMovieTool<'a> {
     pub engine: Option<&'a str>,
     /// Focus distance in meters. Defaults to the camera's own, then the project's.
     pub focus_distance: Option<f64>,
+    /// A polygon in the original video that stays in front of objects and shadows. Ordered keys blend between frames and hold at each end. Requires backgroundVideo.
+    pub foreground_mask: Option<&'a Json>,
     /// Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422. One of: mp4H264, mp4HEVC, proRes422, proRes4444.
     pub format: Option<&'a str>,
     /// Movie height in pixels (default 360, even for H.264/HEVC).
@@ -7082,6 +7084,12 @@ pub struct RenderMovieTool<'a> {
     pub scene_glow: Option<bool>,
     /// Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit.
     pub shading_mode: Option<&'a str>,
+    /// Cast soft shadows from visible meshes onto the matched video's floor (Y = 0). Requires backgroundVideo.
+    pub shadow_catcher: Option<bool>,
+    /// Optional world direction of the light rays \[x, negative y, z\]. Otherwise uses the brightest downward sun or a studio angle. Requires shadowCatcher.
+    pub shadow_direction: Option<Vector>,
+    /// Shadow darkness in linear light, 0–1 (default 0.6). Requires shadowCatcher.
+    pub shadow_strength: Option<f64>,
     /// Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.
     pub shutter: Option<f64>,
     /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
@@ -7105,6 +7113,7 @@ impl Fields for RenderMovieTool<'_> {
         out.optional("endFrame", &self.end_frame);
         out.optional("engine", &self.engine);
         out.optional("focusDistance", &self.focus_distance);
+        out.optional("foregroundMask", &self.foreground_mask);
         out.optional("format", &self.format);
         out.optional("height", &self.height);
         out.optional("overwrite", &self.overwrite);
@@ -7112,6 +7121,9 @@ impl Fields for RenderMovieTool<'_> {
         out.optional("samples", &self.samples);
         out.optional("sceneGlow", &self.scene_glow);
         out.optional("shadingMode", &self.shading_mode);
+        out.optional("shadowCatcher", &self.shadow_catcher);
+        out.optional("shadowDirection", &self.shadow_direction);
+        out.optional("shadowStrength", &self.shadow_strength);
         out.optional("shutter", &self.shutter);
         out.optional("spp", &self.spp);
         out.optional("startFrame", &self.start_frame);

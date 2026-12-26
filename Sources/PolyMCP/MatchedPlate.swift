@@ -3,6 +3,7 @@ import CoreImage
 import Synchronization
 import Foundation
 import PolyCore
+import PolyEvaluation
 
 /// A source must be given explicitly by the caller. A path stored in an
 /// untrusted project alone never grants permission to read a movie.
@@ -33,7 +34,7 @@ final class MatchedPlate: Sendable {
 
     // MovieEncoder asks synchronously for one PNG at a time. Read from the
     // source timeline even when the requested export starts partway through.
-    func composite(_ foreground: Data, frame: Int) throws -> Data {
+    func composite(_ foreground: Data, frame: Int, overlay: MatchedOverlay, packet: RenderPacket?) throws -> Data {
         let time = CMTime(value: Int64(frame) * Int64(rate.denominator), timescale: Int32(rate.numerator))
         let plate = try generator.withLock { reader in
             CIImage(cgImage: try reader.copyCGImage(at: time, actualTime: nil))
@@ -46,9 +47,9 @@ final class MatchedPlate: Sendable {
             throw MCPToolError(code: "VIDEO_ASPECT", message: "Use the same width-to-height ratio as the matched movie.")
         }
         let background = plate.transformed(by: CGAffineTransform(scaleX: sx, y: sy))
-        let output = subject.composited(over: background).cropped(to: subject.extent)
+        let output = try overlay.composite(background: background, subject: subject, frame: frame, packet: packet)
         guard let data = context.pngRepresentation(of: output, format: .RGBA8, colorSpace: space) else {
-            throw MCPToolError(code: "VIDEO_FRAME", message: "Could not combine the scene with the movie at frame \\(frame).")
+            throw MCPToolError(code: "VIDEO_FRAME", message: "Could not combine the scene with the movie at frame \(frame).")
         }
         return data
     }

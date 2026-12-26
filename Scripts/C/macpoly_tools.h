@@ -5093,6 +5093,7 @@ typedef struct {
     mp_integer end_frame; /* End frame inclusive (defaults to clip endFrame or 23). */
     const char *engine; /* Render engine (default raster). One of: raster, pathtracer. */
     mp_number focus_distance; /* Focus distance in meters. Defaults to the camera's own, then the project's. */
+    const char *foreground_mask; /* JSON. A polygon in the original video that stays in front of objects and shadows. Ordered keys blend between frames and hold at each end. Requires backgroundVideo. */
     const char *format; /* Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422. One of: mp4H264, mp4HEVC, proRes422, proRes4444. */
     mp_integer height; /* Movie height in pixels (default 360, even for H.264/HEVC). */
     mp_flag overwrite; /* Overwrite existing output file (default true). */
@@ -5100,6 +5101,9 @@ typedef struct {
     mp_integer samples; /* Samples per pixel: 1 or 4 (default 1). */
     mp_flag scene_glow; /* Path tracer: the scene's glow, as in the live view. Default from the project, or true. */
     const char *shading_mode; /* Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit. */
+    mp_flag shadow_catcher; /* Cast soft shadows from visible meshes onto the matched video's floor (Y = 0). Requires backgroundVideo. */
+    mp_vector shadow_direction; /* Optional world direction of the light rays [x, negative y, z]. Otherwise uses the brightest downward sun or a studio angle. Requires shadowCatcher. */
+    mp_number shadow_strength; /* Shadow darkness in linear light, 0–1 (default 0.6). Requires shadowCatcher. */
     mp_number shutter; /* Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project. */
     mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
     mp_integer start_frame; /* Start frame (defaults to clip startFrame or 0). */
@@ -5119,6 +5123,7 @@ static inline mp_tool_reply mp_tool_render_movie(mp_scene *scene, mp_tool_render
     mp_set_integer(&w, "endFrame", settings.end_frame);
     mp_set_text(&w, "engine", settings.engine);
     mp_set_number(&w, "focusDistance", settings.focus_distance);
+    mp_set_json(&w, "foregroundMask", settings.foreground_mask);
     mp_set_text(&w, "format", settings.format);
     mp_set_integer(&w, "height", settings.height);
     mp_set_flag(&w, "overwrite", settings.overwrite);
@@ -5126,6 +5131,9 @@ static inline mp_tool_reply mp_tool_render_movie(mp_scene *scene, mp_tool_render
     mp_set_integer(&w, "samples", settings.samples);
     mp_set_flag(&w, "sceneGlow", settings.scene_glow);
     mp_set_text(&w, "shadingMode", settings.shading_mode);
+    mp_set_flag(&w, "shadowCatcher", settings.shadow_catcher);
+    mp_set_vector(&w, "shadowDirection", settings.shadow_direction);
+    mp_set_number(&w, "shadowStrength", settings.shadow_strength);
     mp_set_number(&w, "shutter", settings.shutter);
     mp_set_integer(&w, "spp", settings.spp);
     mp_set_integer(&w, "startFrame", settings.start_frame);

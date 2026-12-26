@@ -139,7 +139,7 @@ Film a place where nothing moves, and walk a step or two sideways while you film
 
 The window says whether the match is good, fair or poor, and what would help. These clips do not work well: a camera that only turns, a zoom, much blur, and people or cars that fill the picture. Still renders and ordinary movie exports leave the video out.
 
-To include the video in a movie, ask your agent to render the matched clip with the original footage behind the objects. For `render_movie`, set `backgroundVideo` to the same local file you used for `match_video` and choose a different `outputPath`. Keep the matched camera and the original picture proportions. The movie is silent. Objects in the video do not cast or receive simulated shadows.
+To include the video in a movie, ask your agent to render the matched clip with the original footage behind the objects. For `render_movie`, set `backgroundVideo` to the same local file you used for `match_video` and choose a different `outputPath`. Keep the matched camera and the original picture proportions. The movie is silent. To anchor an object on the floor, ask for a **shadow catcher**. To put a real object in front of it, ask your agent to outline that object with a **foreground mask**. Add another outline wherever the object moves or changes shape. The mask keeps the original video in front of both the model and its shadow. [Movie controls and example](MATCH_VIDEO_NEXT.md).
 
 ### Split a picture into its light
 

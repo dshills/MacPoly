@@ -4177,6 +4177,8 @@ export interface RenderMovieTool {
   readonly engine?: "raster" | "pathtracer";
   /** Focus distance in meters. Defaults to the camera's own, then the project's. */
   readonly focusDistance?: number;
+  /** A polygon in the original video that stays in front of objects and shadows. Ordered keys blend between frames and hold at each end. Requires backgroundVideo. */
+  readonly foregroundMask?: readonly ({ readonly frame: number; readonly vertices: readonly number[]; readonly feather?: number; readonly opacity?: number; })[];
   /** Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422. */
   readonly format?: "mp4H264" | "mp4HEVC" | "proRes422" | "proRes4444";
   /** Movie height in pixels (default 360, even for H.264/HEVC). */
@@ -4191,6 +4193,12 @@ export interface RenderMovieTool {
   readonly sceneGlow?: boolean;
   /** Default sceneLit. */
   readonly shadingMode?: "wireframe" | "solid" | "materialPreview" | "sceneLit";
+  /** Cast soft shadows from visible meshes onto the matched video's floor (Y = 0). Requires backgroundVideo. */
+  readonly shadowCatcher?: boolean;
+  /** Optional world direction of the light rays [x, negative y, z]. Otherwise uses the brightest downward sun or a studio angle. Requires shadowCatcher. */
+  readonly shadowDirection?: Vector;
+  /** Shadow darkness in linear light, 0–1 (default 0.6). Requires shadowCatcher. */
+  readonly shadowStrength?: number;
   /** Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project. */
   readonly shutter?: number;
   /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */

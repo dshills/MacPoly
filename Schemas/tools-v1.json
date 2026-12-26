@@ -15049,6 +15049,39 @@
             "description" : "Focus distance in meters. Defaults to the camera's own, then the project's.",
             "type" : "number"
           },
+          "foregroundMask" : {
+            "description" : "A polygon in the original video that stays in front of objects and shadows. Ordered keys blend between frames and hold at each end. Requires backgroundVideo.",
+            "items" : {
+              "properties" : {
+                "feather" : {
+                  "description" : "Edge softness in source pixels (0–128, default 1).",
+                  "type" : "number"
+                },
+                "frame" : {
+                  "description" : "Absolute source frame, starting at 0.",
+                  "type" : "integer"
+                },
+                "opacity" : {
+                  "description" : "How much original footage to bring forward (0–1, default 1).",
+                  "type" : "number"
+                },
+                "vertices" : {
+                  "description" : "Flat [x,y,...] in original video pixels, from top left. At least 3 points. Use the same point order in every key.",
+                  "items" : {
+                    "description" : "Pixel",
+                    "type" : "number"
+                  },
+                  "type" : "array"
+                }
+              },
+              "required" : [
+                "frame",
+                "vertices"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
+          },
           "format" : {
             "description" : "Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422.",
             "enum" : [
@@ -15097,6 +15130,23 @@
               "sceneLit"
             ],
             "type" : "string"
+          },
+          "shadowCatcher" : {
+            "description" : "Cast soft shadows from visible meshes onto the matched video's floor (Y = 0). Requires backgroundVideo.",
+            "type" : "boolean"
+          },
+          "shadowDirection" : {
+            "description" : "Optional world direction of the light rays [x, negative y, z]. Otherwise uses the brightest downward sun or a studio angle. Requires shadowCatcher.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "shadowStrength" : {
+            "description" : "Shadow darkness in linear light, 0–1 (default 0.6). Requires shadowCatcher.",
+            "type" : "number"
           },
           "shutter" : {
             "description" : "Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.",

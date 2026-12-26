@@ -6109,6 +6109,18 @@ func (t Tools) RenderMultiviewContactSheet(settings RenderMultiviewContactSheetT
 	return t.scene.Tool("render_multiview_contact_sheet", settings)
 }
 
+// RenderMovieForegroundMask is one part of RenderMovieForegroundMask.
+type RenderMovieForegroundMask struct {
+	// Absolute source frame, starting at 0.
+	Frame int `json:"frame"`
+	// Flat [x,y,...] in original video pixels, from top left. At least 3 points. Use the same point order in every key.
+	Vertices []float64 `json:"vertices"`
+	// Edge softness in source pixels (0–128, default 1).
+	Feather *float64 `json:"feather,omitempty"`
+	// How much original footage to bring forward (0–1, default 1).
+	Opacity *float64 `json:"opacity,omitempty"`
+}
+
 // RenderMovieTool holds the settings of Tools.RenderMovie.
 type RenderMovieTool struct {
 	// Destination movie file path (.mp4 or .mov).
@@ -6131,6 +6143,8 @@ type RenderMovieTool struct {
 	Engine *string `json:"engine,omitempty"`
 	// Focus distance in meters. Defaults to the camera's own, then the project's.
 	FocusDistance *float64 `json:"focusDistance,omitempty"`
+	// A polygon in the original video that stays in front of objects and shadows. Ordered keys blend between frames and hold at each end. Requires backgroundVideo.
+	ForegroundMask []RenderMovieForegroundMask `json:"foregroundMask,omitempty"`
 	// Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422. One of: mp4H264, mp4HEVC, proRes422, proRes4444.
 	Format *string `json:"format,omitempty"`
 	// Movie height in pixels (default 360, even for H.264/HEVC).
@@ -6145,6 +6159,12 @@ type RenderMovieTool struct {
 	SceneGlow *bool `json:"sceneGlow,omitempty"`
 	// Default sceneLit. One of: wireframe, solid, materialPreview, sceneLit.
 	ShadingMode *string `json:"shadingMode,omitempty"`
+	// Cast soft shadows from visible meshes onto the matched video's floor (Y = 0). Requires backgroundVideo.
+	ShadowCatcher *bool `json:"shadowCatcher,omitempty"`
+	// Optional world direction of the light rays [x, negative y, z]. Otherwise uses the brightest downward sun or a studio angle. Requires shadowCatcher.
+	ShadowDirection *Vector `json:"shadowDirection,omitempty"`
+	// Shadow darkness in linear light, 0–1 (default 0.6). Requires shadowCatcher.
+	ShadowStrength *float64 `json:"shadowStrength,omitempty"`
 	// Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project.
 	Shutter *float64 `json:"shutter,omitempty"`
 	// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.

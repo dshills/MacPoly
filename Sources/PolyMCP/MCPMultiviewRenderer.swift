@@ -105,7 +105,8 @@ internal final class MCPRenderEngine: Sendable {
         samples: Int,
         shadingMode: ShadingMode,
         transparent: Bool,
-        region: FilmRegion? = nil
+        region: FilmRegion? = nil,
+        capture: (RenderPacket) -> Void = { _ in }
     ) throws -> SingleFrameOutput {
         let settings = RenderSettings(
             width: width,
@@ -126,6 +127,7 @@ internal final class MCPRenderEngine: Sendable {
             aspectRatio: settings.aspectRatio
         )
 
+        capture(packet)
         let effectiveShading: ShadingMode = (shadingMode == .pathTraced) ? .sceneLit : shadingMode
         guard region == nil || effectiveShading == .sceneLit else {
             throw MCPToolError(code: "INVALID_REGION", message: "A render region shows the finished picture. Use shadingMode sceneLit, or remove region.")
@@ -183,7 +185,8 @@ internal final class MCPRenderEngine: Sendable {
         height: Int,
         pathTracerSettings: PathTracerSettings,
         transparent: Bool,
-        region: FilmRegion? = nil
+        region: FilmRegion? = nil,
+        capture: (RenderPacket) -> Void = { _ in }
     ) throws -> PathTracedFrameOutput {
         guard (RenderSettings.minDimension...RenderSettings.maxDimension).contains(width) else {
             throw MCPToolError(
@@ -208,6 +211,7 @@ internal final class MCPRenderEngine: Sendable {
             aspectRatio: aspect
         )
 
+        capture(packet)
         let finished = try composited(snapshot, clipID, cameraObjectID, packet, width, height, .pathTracer, pathTracerSettings, 1, transparent, region)
         if let finished, !pathTracerSettings.enableAOVExport {
             return PathTracedFrameOutput(pngData: finished.data, width: width, height: height, samplesRendered: pathTracerSettings.samplesPerPixel, usedHardwareRayTracing: true,
