@@ -50,6 +50,19 @@ class Tools:
         """
         return self._run('mesh_turn_right_side_out', {"objects": objects})
 
+    def match_video(self, *, path: str, dry_run: bool | None = None, floor: Sequence[float] | None = None, floor_frame: int | None = None, from_: float | None = None, known: Mapping[str, Any] | None = None, lens: float | None = None, to: float | None = None) -> Any:
+        """Find out how the camera of a video moved, so that 3D objects stand firmly in it. In one call and one undo step it adds a camera that moves as in the video, shows the video behind the scene, and puts the floor of the video at height 0 with the middle of the scene on it. Works for a clip where nothing moves but the camera, filmed while walking a step or two. Look at 'quality' in the reply: good, fair or poor, with advice for a better clip. If the floor is wrong, pass 'floor'. The size is a guess until you pass 'known'. Set 'dryRun' to only measure. Takes about as long as the video lasts.
+
+        path: The video: .mp4, .mov or .m4v, up to 1800 pictures.
+        dry_run: Only measure and change nothing. Default false.
+        floor: A place on the ground, which becomes the middle of the scene. [x, y] in pixels of the video, from its top left.
+        floor_frame: Picture in which 'floor' was chosen, from 0. Default the middle one.
+        from_: First second of the video to use. Default its start.
+        lens: Focal length in millimeters for a 36 mm wide picture, when you know it. Otherwise it is found.
+        to: Last second to use. Default its end.
+        """
+        return self._run('match_video', {"path": path, "dryRun": dry_run, "floor": floor, "floorFrame": floor_frame, "from": from_, "known": known, "lens": lens, "to": to})
+
     def rig_reduce_bones(self, *, skeleton: str, limits: Sequence[Mapping[str, Any]] | None = None, preview: bool | None = None, remove: Sequence[str] | None = None) -> Any:
         """Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.
 
@@ -2877,11 +2890,12 @@ class Tools:
         """
         return self._run('render_multiview_contact_sheet', {"clip": clip, "frame": frame, "height": height, "includeBase64Image": include_base64_image, "outputPath": output_path, "samples": samples, "shadingMode": shading_mode, "width": width})
 
-    def render_movie(self, *, output_path: str, aperture_f_stop: float | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, end_frame: int | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, format: Literal["mp4H264", "mp4HEVC", "proRes422", "proRes4444"] | None = None, height: int | None = None, overwrite: bool | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, scene_glow: bool | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, shutter: float | None = None, spp: int | None = None, start_frame: int | None = None, tame_dots: float | None = None, width: int | None = None) -> Any:
+    def render_movie(self, *, output_path: str, aperture_f_stop: float | None = None, background_video: str | None = None, bounces: int | None = None, camera: str | None = None, clip: str | None = None, denoise: bool | None = None, end_frame: int | None = None, engine: Literal["raster", "pathtracer"] | None = None, focus_distance: float | None = None, format: Literal["mp4H264", "mp4HEVC", "proRes422", "proRes4444"] | None = None, height: int | None = None, overwrite: bool | None = None, quality: Literal["draft", "good", "final"] | None = None, samples: int | None = None, scene_glow: bool | None = None, shading_mode: Literal["wireframe", "solid", "materialPreview", "sceneLit"] | None = None, shutter: float | None = None, spp: int | None = None, start_frame: int | None = None, tame_dots: float | None = None, width: int | None = None) -> Any:
         """Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov).
 
         output_path: Destination movie file path (.mp4 or .mov).
         aperture_f_stop: Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
+        background_video: Optional original local movie path from match_video. Composite it behind the rendered objects at the matched clip rate. Use the movie's aspect ratio. No audio.
         bounces: Path tracer maximum bounces (1-16, default 6).
         camera: Optional camera object name or UUID.
         clip: Clip name or UUID (defaults to active clip).
@@ -2902,7 +2916,7 @@ class Tools:
         tame_dots: Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting.
         width: Movie width in pixels (default 640, even for H.264/HEVC/ProRes422).
         """
-        return self._run('render_movie', {"outputPath": output_path, "apertureFStop": aperture_f_stop, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "endFrame": end_frame, "engine": engine, "focusDistance": focus_distance, "format": format, "height": height, "overwrite": overwrite, "quality": quality, "samples": samples, "sceneGlow": scene_glow, "shadingMode": shading_mode, "shutter": shutter, "spp": spp, "startFrame": start_frame, "tameDots": tame_dots, "width": width})
+        return self._run('render_movie', {"outputPath": output_path, "apertureFStop": aperture_f_stop, "backgroundVideo": background_video, "bounces": bounces, "camera": camera, "clip": clip, "denoise": denoise, "endFrame": end_frame, "engine": engine, "focusDistance": focus_distance, "format": format, "height": height, "overwrite": overwrite, "quality": quality, "samples": samples, "sceneGlow": scene_glow, "shadingMode": shading_mode, "shutter": shutter, "spp": spp, "startFrame": start_frame, "tameDots": tame_dots, "width": width})
 
     def export_glb(self, *, output_path: str, allow_loss: Sequence[str] | None = None, blinking: bool | None = None, motion_pivots: bool | None = None, overwrite: bool | None = None, pose_frame: int | None = None) -> Any:
         """Export the scene as binary glTF 2.0 (.glb). For a game engine, with detail levels, collision or FBX, use game_asset_export.

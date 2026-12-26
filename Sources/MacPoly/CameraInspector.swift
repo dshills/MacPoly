@@ -538,6 +538,8 @@ private struct CameraViewControls: View {
             ForEach(view.backdrops) { item in backdrop(item) }
             Button("Add Picture or Movie…", systemImage: "photo.badge.plus") { editor.cameraView.chooseBackdrop(for: id, in: editor) }
                 .accessibilityIdentifier("macpoly.camera.addBackdrop")
+            Button("Match Video…", systemImage: "video.badge.plus") { NSApp.sendAction(#selector(StudioWindowController.matchVideoAction(_:)), to: nil, from: nil) }
+                .help("Put 3D objects into your own video").accessibilityIdentifier("macpoly.camera.matchVideo")
         }
         .font(.system(size: 12))
     }

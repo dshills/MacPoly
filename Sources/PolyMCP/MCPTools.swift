@@ -107,7 +107,7 @@ internal struct MCPToolRegistry: Sendable {
     }
 
     private static let groupedSchemas: [MCPToolSchema] = [
-        sessionSchemas, poseToolSchemas, insideOutSchemas, fewerBonesSchemas, cadLinkSchemas, scriptSchemas,
+        sessionSchemas, poseToolSchemas, insideOutSchemas, footageSchemas, fewerBonesSchemas, cadLinkSchemas, scriptSchemas,
         MCPToolGuide.schemas, buildStepSchemas, geometryFieldSchemas, geometryGraphSchemas, geometryGroupSchemas,
         buildingSchemas, groomingSchemas, curveSchemas, wearSchemas, realisticSchemas,
         realSizeSchemas, copyVarietySchemas, reliefSchemas, animeSchemas, materialNodeSchemas,
@@ -726,6 +726,7 @@ internal struct MCPToolRegistry: Sendable {
                     "format": MCPSchemaBuilder.string("Output movie format. Without it the ending of outputPath decides: .mp4 is mp4H264, .mov is proRes422.", enumValues: ["mp4H264", "mp4HEVC", "proRes422", "proRes4444"]),
                     "camera": MCPSchemaBuilder.string("Optional camera object name or UUID."),
                     "shadingMode": MCPSchemaBuilder.string("Default sceneLit.", enumValues: ["wireframe", "solid", "materialPreview", "sceneLit"]),
+                    "backgroundVideo": MCPSchemaBuilder.string("Optional original local movie path from match_video. Composite it behind the rendered objects at the matched clip rate. Use the movie's aspect ratio. No audio."),
                     "outputPath": MCPSchemaBuilder.string("Destination movie file path (.mp4 or .mov)."),
                     "overwrite": MCPSchemaBuilder.boolean("Overwrite existing output file (default true)."),
                     "engine": MCPSchemaBuilder.string("Render engine (default raster).", enumValues: ["raster", "pathtracer"])
@@ -4723,6 +4724,7 @@ internal struct MCPToolRegistry: Sendable {
             case "character_ruffle": return try await handleRuffle(arguments)
             case "character_face": return try await handleFace(arguments)
             case "move_transfer": return try await handleMoveTransfer(arguments)
+            case "match_video": return try await handleMatchVideo(arguments)
             case "character_add", "character_moves", "character_gun", "motion_check": return try await handleCharacter(name, arguments)
             case "rig_add_ik": return try await handleRigAddIK(arguments)
             case "shape_key_edit": return try await handleShapeKeyEdit(arguments)
@@ -7203,8 +7205,8 @@ internal struct MCPToolRegistry: Sendable {
         let outPath = try requireString("outputPath", in: args)
         let outURL = resolvePathURL(outPath)
         let overwrite = args["overwrite"]?.boolValue ?? true
-        let width = args["width"]?.intValue ?? 640
-        let height = args["height"]?.intValue ?? 360
+        let width = args["width"]?.intValue ?? (args["backgroundVideo"] == nil ? 640 : snapshot.renderSettings.width)
+        let height = args["height"]?.intValue ?? (args["backgroundVideo"] == nil ? 360 : snapshot.renderSettings.height)
         let samples = args["samples"]?.intValue ?? 1
         let shadingMode = try parseShadingMode(args["shadingMode"]?.stringValue)
         let movies = MovieOutputFormat.allCases.filter { $0 != .pngSequence }
@@ -7233,13 +7235,17 @@ internal struct MCPToolRegistry: Sendable {
         }
 
         let cameraID: ObjectID? = try args["camera"]?.stringValue.map { try resolveObject($0, in: snapshot).id }
-        let transparent = (format == .proRes4444) && snapshot.renderSettings.transparentBackground
+        let plate = try args["backgroundVideo"].map { _ in
+            try MatchedPlate(url: resolvePathURL(requireString("backgroundVideo", in: args)), output: outURL,
+                             scene: snapshot, camera: cameraID, clip: clip, start: startFrame, end: endFrame)
+        }
+        let transparent = plate != nil || (format == .proRes4444 && snapshot.renderSettings.transparentBackground)
 
         let isTraced = try renderEngineKind(args, or: shadingMode == .pathTraced ? .pathTracer : .raster) == .pathTracer
         try refuseMotionBlur(args, on: isTraced ? .pathTracer : .raster)
         let tracing = try tracingSettings(args, in: snapshot.renderSettings)
 
-        let request = MovieExportRequest(
+        var request = MovieExportRequest(
             outputURL: outURL,
             format: format,
             width: width,
@@ -7247,27 +7253,24 @@ internal struct MCPToolRegistry: Sendable {
             fps: fps,
             overwrite: overwrite
         )
+        request.frameRate = plate?.rate
         let (span, overflow) = endFrame.subtractingReportingOverflow(startFrame)
         guard !overflow, span < Self.maxMovieFrames else {
             throw MCPToolError(code: "INVALID_FRAME_RANGE", message: "A movie may contain at most \(Self.maxMovieFrames) frames.",
                                suggestedAction: "Render shorter frame ranges.")
         }
         let result = try await MovieEncoder.encodeSequence(count: span + 1, request: request) { [renderEngine] index in
+            let frame = startFrame + index
+            let image: Data
             if isTraced {
-                return try renderEngine.renderPathTracedFrame(snapshot: snapshot, clipID: clip?.id, frame: startFrame + index, cameraObjectID: cameraID, width: width, height: height,
-                                                              pathTracerSettings: tracing, transparent: transparent).pngData
+                image = try renderEngine.renderPathTracedFrame(snapshot: snapshot, clipID: clip?.id, frame: frame,
+                    cameraObjectID: cameraID, width: width, height: height, pathTracerSettings: tracing, transparent: transparent).pngData
+            } else {
+                image = try renderEngine.renderFrame(snapshot: snapshot, clipID: clip?.id, frame: frame,
+                    cameraObjectID: cameraID, width: width, height: height, samples: samples,
+                    shadingMode: shadingMode, transparent: transparent).pngData
             }
-            return try renderEngine.renderFrame(
-                snapshot: snapshot,
-                clipID: clip?.id,
-                frame: startFrame + index,
-                cameraObjectID: cameraID,
-                width: width,
-                height: height,
-                samples: samples,
-                shadingMode: shadingMode,
-                transparent: transparent
-            ).pngData
+            return try plate?.composite(image, frame: frame) ?? image
         }
 
         return .json(.object([

@@ -87,6 +87,38 @@ impl Fields for MeshTurnRightSideOutTool<'_> {
     }
 }
 
+/// The settings of `Tools::match_video`.
+#[derive(Clone, Copy, Default)]
+pub struct MatchVideoTool<'a> {
+    /// The video: .mp4, .mov or .m4v, up to 1800 pictures.
+    pub path: &'a str,
+    /// Only measure and change nothing. Default false.
+    pub dry_run: Option<bool>,
+    /// A place on the ground, which becomes the middle of the scene. \[x, y\] in pixels of the video, from its top left.
+    pub floor: Option<&'a [f64]>,
+    /// Picture in which 'floor' was chosen, from 0. Default the middle one.
+    pub floor_frame: Option<i64>,
+    /// First second of the video to use. Default its start.
+    pub from_: Option<f64>,
+    pub known: Option<&'a Json>,
+    /// Focal length in millimeters for a 36 mm wide picture, when you know it. Otherwise it is found.
+    pub lens: Option<f64>,
+    /// Last second to use. Default its end.
+    pub to: Option<f64>,
+}
+impl Fields for MatchVideoTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("path", &self.path);
+        out.optional("dryRun", &self.dry_run);
+        out.optional("floor", &self.floor);
+        out.optional("floorFrame", &self.floor_frame);
+        out.optional("from", &self.from_);
+        out.optional("known", &self.known);
+        out.optional("lens", &self.lens);
+        out.optional("to", &self.to);
+    }
+}
+
 /// The settings of `Tools::rig_reduce_bones`.
 #[derive(Clone, Copy, Default)]
 pub struct RigReduceBonesTool<'a> {
@@ -6984,6 +7016,8 @@ pub struct RenderMovieTool<'a> {
     pub output_path: &'a str,
     /// Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
     pub aperture_f_stop: Option<f64>,
+    /// Optional original local movie path from match_video. Composite it behind the rendered objects at the matched clip rate. Use the movie's aspect ratio. No audio.
+    pub background_video: Option<&'a str>,
     /// Path tracer maximum bounces (1-16, default 6).
     pub bounces: Option<i64>,
     /// Optional camera object name or UUID.
@@ -7027,6 +7061,7 @@ impl Fields for RenderMovieTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("outputPath", &self.output_path);
         out.optional("apertureFStop", &self.aperture_f_stop);
+        out.optional("backgroundVideo", &self.background_video);
         out.optional("bounces", &self.bounces);
         out.optional("camera", &self.camera);
         out.optional("clip", &self.clip);
@@ -14451,6 +14486,11 @@ impl Tools<'_> {
     /// Turn parts that are inside out, closed or open only at a small end, so that lamps light them in final pictures and games draw them. Only those parts change, together with the object's detail levels, and the shape stays the same. Open surfaces such as cloth and leaves, the inner walls of hollow shapes, and rooms around the camera are left alone. One undo step.
     pub fn mesh_turn_right_side_out(&self, settings: MeshTurnRightSideOutTool) -> Result<ToolReply> {
         self.0.tool("mesh_turn_right_side_out", &settings)
+    }
+
+    /// Find out how the camera of a video moved, so that 3D objects stand firmly in it. In one call and one undo step it adds a camera that moves as in the video, shows the video behind the scene, and puts the floor of the video at height 0 with the middle of the scene on it. Works for a clip where nothing moves but the camera, filmed while walking a step or two. Look at 'quality' in the reply: good, fair or poor, with advice for a better clip. If the floor is wrong, pass 'floor'. The size is a guess until you pass 'known'. Set 'dryRun' to only measure. Takes about as long as the video lasts.
+    pub fn match_video(&self, settings: MatchVideoTool) -> Result<ToolReply> {
+        self.0.tool("match_video", &settings)
     }
 
     /// Take bones away for a game, in one undo step. What they pulled on goes to the bones that move most alike, and every clip keeps its look. The answer says how far the surface moves at most, in mm. Bones that a goal, a grip or an attached object needs are refused, with the reason. Call it without remove and limits to list the groups of bones.

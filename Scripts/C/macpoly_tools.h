@@ -72,6 +72,30 @@ static inline mp_tool_reply mp_tool_mesh_turn_right_side_out(mp_scene *scene, mp
 }
 
 typedef struct {
+    const char *path; /* Required. The video: .mp4, .mov or .m4v, up to 1800 pictures. */
+    mp_flag dry_run; /* Only measure and change nothing. Default false. */
+    mp_doubles floor; /* A place on the ground, which becomes the middle of the scene. [x, y] in pixels of the video, from its top left. */
+    mp_integer floor_frame; /* Picture in which 'floor' was chosen, from 0. Default the middle one. */
+    mp_number from_; /* First second of the video to use. Default its start. */
+    const char *known; /* JSON. */
+    mp_number lens; /* Focal length in millimeters for a 36 mm wide picture, when you know it. Otherwise it is found. */
+    mp_number to; /* Last second to use. Default its end. */
+} mp_tool_match_video_settings;
+/* Find out how the camera of a video moved, so that 3D objects stand firmly in it. In one call and one undo step it adds a camera that moves as in the video, shows the video behind the scene, and puts the floor of the video at height 0 with the middle of the scene on it. Works for a clip where nothing moves but the camera, filmed while walking a step or two. Look at 'quality' in the reply: good, fair or poor, with advice for a better clip. If the floor is wrong, pass 'floor'. The size is a guess until you pass 'known'. Set 'dryRun' to only measure. Takes about as long as the video lasts. */
+static inline mp_tool_reply mp_tool_match_video(mp_scene *scene, mp_tool_match_video_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "path", settings.path);
+    mp_set_flag(&w, "dryRun", settings.dry_run);
+    mp_set_numbers(&w, "floor", settings.floor);
+    mp_set_integer(&w, "floorFrame", settings.floor_frame);
+    mp_set_number(&w, "from", settings.from_);
+    mp_set_json(&w, "known", settings.known);
+    mp_set_number(&w, "lens", settings.lens);
+    mp_set_number(&w, "to", settings.to);
+    return mp_tool(scene, "match_video", mp_end(&w));
+}
+
+typedef struct {
     const char *skeleton; /* Required. Armature name or UUID. */
     const char *limits; /* JSON. MacPoly picks the bones that show the least until each group is small enough. */
     mp_flag preview; /* Only say what would happen. Default false. */
@@ -5035,6 +5059,7 @@ static inline mp_tool_reply mp_tool_render_multiview_contact_sheet(mp_scene *sce
 typedef struct {
     const char *output_path; /* Required. Destination movie file path (.mp4 or .mov). */
     mp_number aperture_f_stop; /* Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's. */
+    const char *background_video; /* Optional original local movie path from match_video. Composite it behind the rendered objects at the matched clip rate. Use the movie's aspect ratio. No audio. */
     mp_integer bounces; /* Path tracer maximum bounces (1-16, default 6). */
     const char *camera; /* Optional camera object name or UUID. */
     const char *clip; /* Clip name or UUID (defaults to active clip). */
@@ -5060,6 +5085,7 @@ static inline mp_tool_reply mp_tool_render_movie(mp_scene *scene, mp_tool_render
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "outputPath", settings.output_path);
     mp_set_number(&w, "apertureFStop", settings.aperture_f_stop);
+    mp_set_text(&w, "backgroundVideo", settings.background_video);
     mp_set_integer(&w, "bounces", settings.bounces);
     mp_set_text(&w, "camera", settings.camera);
     mp_set_text(&w, "clip", settings.clip);

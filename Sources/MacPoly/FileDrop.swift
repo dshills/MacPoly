@@ -67,6 +67,7 @@ extension StudioWindowController {
         case .glb, .obj, .fbx, .usd, .stl: state.beginImport([model.url])
         case .blender: inspectBlend(model.url)
         case .motionCapture: presentMotionCapture(source: model.url)
+        case .video: presentMatchVideo(source: model.url)
         case .profile(let format): presentExchangeProfiles(source: (format, model.url))
         }
     }

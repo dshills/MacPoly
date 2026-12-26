@@ -70,6 +70,42 @@ func (t Tools) MeshTurnRightSideOut(settings MeshTurnRightSideOutTool) (*ToolRep
 	return t.scene.Tool("mesh_turn_right_side_out", settings)
 }
 
+// MatchVideoKnown is one part of MatchVideoKnown.
+type MatchVideoKnown struct {
+	// The other end. [x, y] in pixels of the video, from its top left.
+	End []float64 `json:"end"`
+	// The true length.
+	Meters float64 `json:"meters"`
+	// One end. [x, y] in pixels of the video, from its top left.
+	Start []float64 `json:"start"`
+	// Picture in which both were chosen. Default the middle one.
+	Frame *int `json:"frame,omitempty"`
+}
+
+// MatchVideoTool holds the settings of Tools.MatchVideo.
+type MatchVideoTool struct {
+	// The video: .mp4, .mov or .m4v, up to 1800 pictures.
+	Path string `json:"path"`
+	// Only measure and change nothing. Default false.
+	DryRun *bool `json:"dryRun,omitempty"`
+	// A place on the ground, which becomes the middle of the scene. [x, y] in pixels of the video, from its top left.
+	Floor []float64 `json:"floor,omitempty"`
+	// Picture in which 'floor' was chosen, from 0. Default the middle one.
+	FloorFrame *int `json:"floorFrame,omitempty"`
+	// First second of the video to use. Default its start.
+	From  *float64         `json:"from,omitempty"`
+	Known *MatchVideoKnown `json:"known,omitempty"`
+	// Focal length in millimeters for a 36 mm wide picture, when you know it. Otherwise it is found.
+	Lens *float64 `json:"lens,omitempty"`
+	// Last second to use. Default its end.
+	To *float64 `json:"to,omitempty"`
+}
+
+// MatchVideo: Find out how the camera of a video moved, so that 3D objects stand firmly in it. In one call and one undo step it adds a camera that moves as in the video, shows the video behind the scene, and puts the floor of the video at height 0 with the middle of the scene on it. Works for a clip where nothing moves but the camera, filmed while walking a step or two. Look at 'quality' in the reply: good, fair or poor, with advice for a better clip. If the floor is wrong, pass 'floor'. The size is a guess until you pass 'known'. Set 'dryRun' to only measure. Takes about as long as the video lasts.
+func (t Tools) MatchVideo(settings MatchVideoTool) (*ToolReply, error) {
+	return t.scene.Tool("match_video", settings)
+}
+
 // RigReduceBonesLimits is one part of RigReduceBonesLimits.
 type RigReduceBonesLimits struct {
 	// How many of them may stay, from 0.
@@ -6052,6 +6088,8 @@ type RenderMovieTool struct {
 	OutputPath string `json:"outputPath"`
 	// Depth-of-field f-stop (0 = sharp). Defaults to the camera's own, then the project's.
 	ApertureFStop *float64 `json:"apertureFStop,omitempty"`
+	// Optional original local movie path from match_video. Composite it behind the rendered objects at the matched clip rate. Use the movie's aspect ratio. No audio.
+	BackgroundVideo *string `json:"backgroundVideo,omitempty"`
 	// Path tracer maximum bounces (1-16, default 6).
 	Bounces *int `json:"bounces,omitempty"`
 	// Optional camera object name or UUID.

@@ -119,6 +119,7 @@ enum MCPToolGuide {
         "character_dress": ["clothes", "clothing", "outfit", "dress", "wear", "shirt", "jacket", "coat", "trousers", "pants", "jeans", "boots", "shoes", "hat", "costume", "garment", "undress"],
         "character_gun": ["gun", "rifle", "pistol", "handgun", "shoot", "shooter", "fire", "reload", "magazine", "slide", "bolt", "aim", "weapon", "soldier"],
         "character_moves": ["idle", "walk", "run", "jump", "attack", "flip", "somersault", "backflip", "sword", "weapon", "slash", "stance", "combat", "fight", "cycle", "loop", "animation", "animate", "ready", "locomotion", "moveset"],
+        "match_video": ["video", "movie", "footage", "clip", "film", "camera", "track", "tracking", "matchmove", "solve", "vfx", "real", "place", "mp4"],
         "move_transfer": ["retarget", "retargeting", "mocap", "motion", "capture", "bvh", "mixamo", "video", "movie", "mp4", "film", "another", "skeleton", "armature", "copy", "animation", "transfer", "clip"],
         "motion_check": ["gravity", "flight", "sliding", "slide", "feet", "foot", "skating", "loop", "seam", "validate", "speed", "gap", "animation"],
         "rig_add_human": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "skeleton", "biped"],
@@ -343,7 +344,7 @@ enum MCPToolGuide {
         ("Open, save and restore a project", ["scene_new", "scene_open", "scene_save", "scene_undo", "scene_redo", "scene_history", "history_", "scene_diff"]),
         ("Look at the scene, count and check", ["scene_inspect", "scene_summary_stats", "scene_health_audit", "scene_validate", "scene_audit", "scene_analyze", "scene_blender", "scene_v7", "scene_v8", "scene_print", "scene_purge"]),
         ("Lighting, lamps, sun, sky and weather", ["object_add_light", "add_area_light", "light_", "scene_auto_light", "scene_set_all_lights", "scene_create_rim", "sky_", "weather", "environment_", "configure_atmosphere", "scene_volume", "volume_"]),
-        ("Camera and views", ["object_add_camera", "camera_", "scene_focus", "scene_auto_compose", "scene_reference"]),
+        ("Camera and views", ["match_video", "object_add_camera", "camera_", "scene_focus", "scene_auto_compose", "scene_reference"]),
         ("Rain, snow, sparks, falling, cloth, wind, breaking", ["object_add_particle_emitter", "object_particles", "force_", "object_physics", "physics_", "object_shatter"]),
         ("Hair and fur", ["character_hair", "object_add_hair_fur", "mesh_groom"]),
         ("Characters and animals with faces, clothes, hands and ready moves", ["animal_", "character_", "rig_add_human", "rig_add_articulated", "face_", "shape_"]),
@@ -519,6 +520,7 @@ enum MCPToolGuide {
         case "character_hair": return "Styling \(settings["character"]?.stringValue ?? "a character")’s hair"
         case "character_gun": return "Giving \(settings["skeleton"]?.stringValue ?? "a character") a \(settings["gun"]?.stringValue ?? "gun")"
         case "character_moves": return "Teaching \(settings["skeleton"]?.stringValue ?? "a character") to move"
+        case "match_video": return "Finding how the camera of a video moved"
         case "move_transfer": return "Teaching \(settings["to"]?.stringValue ?? "a character") a move"
         case "motion_check": return "Watching how the characters move"
         case "rig_animate": return "Animating \(settings["clip"]?.stringValue ?? "a character")"
