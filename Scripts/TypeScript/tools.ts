@@ -1703,6 +1703,8 @@ export interface CharacterFaceTool {
   readonly cheeks?: number;
   /** -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward. */
   readonly chin?: number;
+  /** -1 to 1, 0 is the plain style. Soften the face or bring out the cheekbones, eyelids, irises, nose and lip contours. */
+  readonly definition?: number;
   /** -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open. */
   readonly eyeHeight?: number;
   /** -1 to 1, 0 is the plain style. Eyes lower or higher in the face. */

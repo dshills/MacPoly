@@ -53,6 +53,26 @@ final class FaceShapeTests: XCTestCase {
         XCTAssertEqual(try points(rest, id), try points(reset, id))
     }
 
+    func testPortraitDefinitionChangesReliefAndPaintWithoutChangingTheRig() throws {
+        let detailed = FaceShape.Preset.atelier.face
+        var plain = detailed
+        plain[.definition] = 0
+        let a = try CharacterBody(.hero, detail: .medium, face: plain).make(name: "A")
+        let b = try CharacterBody(.hero, detail: .medium, face: detailed).make(name: "B")
+        XCTAssertEqual(a.skeleton.joints.map(\.name), b.skeleton.joints.map(\.name))
+        XCTAssertEqual(a.expressions.map(\.expression), b.expressions.map(\.expression))
+        XCTAssertEqual(a.mesh.vertexCount, b.mesh.vertexCount)
+        XCTAssertNotEqual(try XCTUnwrap(a.mesh.cornerColors()), try XCTUnwrap(b.mesh.cornerColors()))
+        let moved = withExtendedLifetime((a.mesh, b.mesh)) {
+            zip(a.mesh.vertices, b.mesh.vertices).filter {
+                simd_distance(SIMD3(pgVec3d: $0.0.position), SIMD3(pgVec3d: $0.1.position)) > 0.0001
+            }
+        }
+        XCTAssertGreaterThan(moved.count, 20)
+        XCTAssertTrue(moved.allSatisfy { $0.0.position.y > 1.25 })
+        XCTAssertEqual(try JSONDecoder().decode(FaceShape.self, from: JSONEncoder().encode(detailed)), detailed)
+    }
+
     func testDefiantCanChangeExpressionAndReturnToItsOriginalFeatures() throws {
         let (base, id) = try figure()
         let face = FaceShape.Preset.defiant.face

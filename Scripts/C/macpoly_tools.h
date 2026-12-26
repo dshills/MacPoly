@@ -2143,6 +2143,7 @@ typedef struct {
     mp_number brow_tilt; /* -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern. */
     mp_number cheeks; /* -1 to 1, 0 is the plain style. Flatter or fuller cheeks. */
     mp_number chin; /* -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward. */
+    mp_number definition; /* -1 to 1, 0 is the plain style. Soften the face or bring out the cheekbones, eyelids, irises, nose and lip contours. */
     mp_number eye_height; /* -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open. */
     mp_number eye_level; /* -1 to 1, 0 is the plain style. Eyes lower or higher in the face. */
     mp_number eye_spacing; /* -1 to 1, 0 is the plain style. Eyes closer together, or farther apart. */
@@ -2180,6 +2181,7 @@ static inline mp_tool_reply mp_tool_character_face(mp_scene *scene, mp_tool_char
     mp_set_number(&w, "browTilt", settings.brow_tilt);
     mp_set_number(&w, "cheeks", settings.cheeks);
     mp_set_number(&w, "chin", settings.chin);
+    mp_set_number(&w, "definition", settings.definition);
     mp_set_number(&w, "eyeHeight", settings.eye_height);
     mp_set_number(&w, "eyeLevel", settings.eye_level);
     mp_set_number(&w, "eyeSpacing", settings.eye_spacing);

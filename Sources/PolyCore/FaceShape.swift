@@ -11,7 +11,7 @@ public struct FaceShape: Sendable, Hashable, Codable {
 
     /// Every setting goes from -1 to 1, and 0 is how the style looks by itself.
     public enum Setting: String, Sendable, CaseIterable, Codable, Identifiable {
-        case faceLength, faceWidth, jaw, chin, cheeks
+        case faceLength, faceWidth, jaw, chin, cheeks, definition
         case eyeWidth, eyeHeight, eyeTilt, eyeSpacing, eyeLevel, upperLid, lashes, lashTips, lowerLashes, iris, highlight
         case browHeight, browTilt, browArch, browThickness
         case noseSize, noseLevel, noseShade
@@ -52,6 +52,7 @@ public struct FaceShape: Sendable, Hashable, Codable {
             case .jaw: "A slim jaw, or a broad, strong one"
             case .chin: "A chin that steps back, or one that comes forward"
             case .cheeks: "Flatter or fuller cheeks"
+            case .definition: "Soften the face or bring out the cheekbones, eyelids, irises, nose and lip contours"
             case .eyeWidth: "Narrower or wider eyes"
             case .eyeHeight: "Eyes nearly closed, or wide open"
             case .eyeTilt: "Outer corners lower and gentle, or higher and sharp"
@@ -105,12 +106,12 @@ public struct FaceShape: Sendable, Hashable, Codable {
                                    .browArch: 0.42, .browThickness: 0.03, .browHeight: 0.1, .noseSize: -0.2, .noseLevel: -0.2,
                                    .noseShade: 0.1, .mouthWidth: 0.05, .mouthLevel: -0.25, .lips: 0.76, .lipColor: 0.95])
             case .atelier:
-                FaceShape(.anime, [.faceLength: 0.35, .faceWidth: -0.32, .jaw: 0.11, .cheeks: -0.08, .chin: 0.02, .blush: 0.72,
-                                   .eyeTilt: 0.20, .eyeWidth: -1, .eyeHeight: -0.49, .eyeLevel: -0.38, .eyeSpacing: -0.43,
-                                   .upperLid: 0.55, .lashes: 0.70, .lashTips: 0.76, .lowerLashes: 0.74, .iris: -0.66, .highlight: -0.44,
-                                   .browTilt: 0.92, .browArch: -0.4, .browThickness: 0.96, .browHeight: -0.70,
-                                   .noseSize: 0.93, .noseLevel: -0.19, .noseShade: 1,
-                                   .mouthWidth: 0.85, .mouthLevel: -0.46, .lips: 0.77, .lipColor: 1])
+                FaceShape(.anime, [.faceLength: 0.45, .faceWidth: -0.32, .jaw: -0.37, .cheeks: -0.08, .chin: 0.65, .blush: 0.59, .definition: 0.93,
+                                   .eyeTilt: 0.06, .eyeWidth: -1, .eyeHeight: -0.41, .eyeLevel: -0.38, .eyeSpacing: -0.43,
+                                   .upperLid: 0.55, .lashes: 0.74, .lashTips: 0.76, .lowerLashes: 0.93, .iris: -0.42, .highlight: -0.25,
+                                   .browTilt: 0.92, .browArch: -0.4, .browThickness: 1, .browHeight: -0.33,
+                                   .noseSize: 0.61, .noseLevel: -0.19, .noseShade: 1,
+                                   .mouthWidth: 0.84, .mouthLevel: -0.58, .lips: 0.94, .lipColor: 1])
             case .defiant:
                 FaceShape(.anime, [.faceLength: 0.62, .faceWidth: -0.23, .jaw: -0.16, .cheeks: -0.21, .chin: 0.28, .blush: 0.21,
                                    .eyeTilt: 0.35, .eyeWidth: -0.68, .eyeHeight: -0.25, .eyeLevel: -0.35, .eyeSpacing: -0.23,
@@ -125,7 +126,7 @@ public struct FaceShape: Sendable, Hashable, Codable {
 
     /// The settings as somebody looks for them.
     public static let groups: [(title: String, settings: [Setting])] = [
-        ("Face", [.faceLength, .faceWidth, .jaw, .chin, .cheeks, .blush]),
+        ("Face", [.faceLength, .faceWidth, .jaw, .chin, .cheeks, .definition, .blush]),
         ("Eyes", [.eyeHeight, .eyeWidth, .eyeTilt, .eyeSpacing, .eyeLevel, .upperLid, .lashes, .lashTips, .lowerLashes, .iris, .highlight]),
         ("Brows", [.browHeight, .browTilt, .browArch, .browThickness]), ("Nose", [.noseSize, .noseLevel, .noseShade]), ("Mouth", [.mouthWidth, .mouthLevel, .lips, .lipColor])
     ]
@@ -212,7 +213,7 @@ extension DetailedBody {
         var iris = 0.036, irisTall = 1.0
         /// How much the lower half of the iris shines.
         var glow = 0.0
-        var lash = 0.0, glint = 0.0
+        var lash = 0.0, glint = 0.0, definition = 0.0
         /// Shares of single lashes, of the line under the eye, and of what is painted on nose, lips and cheeks.
         var tips = 0.0, lower = 0.0, noseShade = 0.0, lipColor = 0.0, blush = 0.0
         /// The line between the lips, and how far the mouth reaches to each side.
@@ -240,11 +241,12 @@ extension DetailedBody {
             jaw = go(.jaw, -1, 0, 1)
             chin = go(.chin, -1, 0, 1)
             cheeks = go(.cheeks, -1, 0, 1)
+            definition = go(.definition, -1, 0, 1)
             let y = 0.405 + go(.eyeLevel, -0.030, 0, 0.030), x = go(.eyeSpacing, 0.138, 0.150, 0.164) + wide * 0.4
             eye = Eye(x: x, y: y, ball: [x - 0.040, y, 0.143], radius: 0.166, wide: go(.eyeWidth, 0.080, 0.099, 0.111), high: go(.eyeHeight, 0.024, 0.054, 0.080) * go(.upperLid, 1.18, 0.90, 0.50),
                       low: go(.eyeHeight, 0.016, 0.0345, 0.050) * go(.upperLid, 0.92, 1, 1.15), tilt: go(.eyeTilt, -0.008, 0.012, 0.036), topPeak: go(.upperLid, -0.05, -0.12, -0.30), lowPeak: 0.22, corner: 1.25)
             iris = go(.iris, 0.040, 0.053, 0.066)
-            irisTall = 1.28
+            irisTall = 1.28 - 0.22 * definition
             // The parts stay there at the lowest setting, too small to see, so that a face keeps its points while it is shaped.
             lash = go(.lashes, 0.05, 1, 2.1)
             tips = go(.lashTips, 0.08, 0.12, 1)
@@ -302,6 +304,14 @@ extension DetailedBody {
             d = smin(d, face, 0.07)
             // A slim jaw takes the cheek along, or the outline would turn a corner there.
             d = smin(d, Egg(c: [0.173 + 0.012 * cheeks + 0.5 * wide + 0.050 * min(0, jaw), mixd(noseY, e.y, 0.16) - 0.045 * min(0, jaw), 0.180], r: [0.088, 0.108, 0.112 + 0.012 * cheeks]).d(p), 0.105)
+            // Shape the front planes before fitting the lids. Keep the ear,
+            // jaw outline and closed mouth pocket out of the relief field.
+            if definition != 0, p.z > 0.14, p.y > 0.13, p.y < 0.57 {
+                let cheek = exp(-pow((p.x - 0.173) / 0.083, 2) - pow((p.y - e.y + 0.076) / 0.054, 2))
+                let hollow = exp(-pow((p.x - 0.194) / 0.064, 2) - pow((p.y - 0.221) / 0.056, 2))
+                let arch = exp(-pow((p.x - e.x) / 0.13, 2) - pow((p.y - e.y - 0.075) / 0.046, 2))
+                d -= definition * ease(0.14, 0.25, p.z) * (0.012 * cheek - 0.008 * hollow + 0.009 * arch)
+            }
             // Room around the eyes, and a soft surface that carries the lids.
             d = smax(d, -Egg(c: [e.x, e.y + 0.012, 0.425], r: [0.124, 0.078, 0.122]).d(p), 0.07)
             d = smin(d, simd_length(p - e.ball) - e.radius * 1.045, 0.028)
@@ -309,6 +319,10 @@ extension DetailedBody {
             let big = 1 + 0.45 * noseSize
             d = smin(d, Limb(a: [0, noseY + 0.095, 0.292], b: [0, noseY + 0.020, 0.328 + 0.012 * noseSize], ra: 0.012, rb: 0.012 * big).d(p), 0.065)
             d = smin(d, Egg(c: [0, noseY, 0.343 + 0.016 * noseSize], r: V(0.012, 0.012, 0.022) * big).d(p), 0.044)
+            if definition > 0 {
+                let wing = Egg(c: [0.023 * big, noseY - 0.008, 0.32], r: [0.019, 0.015, 0.026]).d(p)
+                d = mixd(d, smin(d, wing, 0.026), definition)
+            }
             d = smin(d, Egg(c: [0, mouth.y + 0.005, 0.236], r: [0.105, 0.080, 0.055]).d(p), 0.15)
             if lipLow > 0.006 {
                 let full = (lipLow - 0.005) / 0.015
@@ -359,8 +373,10 @@ extension DetailedBody {
         // Muting the eye highlights should also soften the white marks on
         // skin and lipstick, while retaining their distinct warm hues.
         let soft = 1 - ease(0.05, 1, f.glint)
-        mark(.glints, bare > 0.95 ? -0.004 : 0.0022, tone: V.one - V(0.16, 0.54, 0.68) * soft) { t in
-            let y = tip + mixd(0.004, 0.022, t), half = 0.0040 * lens(t) * big * (1 - bare) + 0.0001
+        let glint = V.one - V(0.16, 0.54, 0.68) * soft
+        let highlight = glint + (V(0.96, 0.48, 0.29) - glint) * max(0, f.definition)
+        mark(.glints, bare > 0.95 ? -0.004 : 0.0022, tone: highlight) { t in
+            let y = tip + mixd(0.004, 0.022, t), half = (0.0040 - 0.0020 * f.definition) * lens(t) * big * (1 - bare) + 0.0001
             return (SIMD2(-0.004 - half, y), SIMD2(-0.004 + half, y))
         }
         // On painted lips the line is a deep rose that swings up at its ends.
@@ -403,7 +419,10 @@ extension DetailedBody {
         let tall = (max(e.high, e.low) + abs(e.tilt)) * 1.25, whites = [3, 6, 12, 16][levels]
         disc(&parts.white, .zero, [e.wide, tall], (1...whites).map { (1.12 * Double($0) / Double(whites), .eyeWhites) }, 1) { q in
             let s = min(1, max(-1, q.x)), up = e.top(s), low = e.bottom(s), t = up > low ? (q.y * tall - low) / (up - low) : 1
-            return V(1, 1, 1) + (V(0.47, 0.42, 0.66) - 1) * ease(0.64, 0.74, t)
+            let cool = V(1, 1, 1) + (V(0.47, 0.42, 0.66) - 1) * ease(0.64, 0.74, t)
+            let edge = ease(0.48, 1, abs(s))
+            let shaded = V(0.96, 0.83, 0.80) * (1 - 0.38 * edge) * (1 - 0.61 * ease(0.24, 0.88, t))
+            return cool + (shaded - cool) * max(0, f.definition)
         }
         // The iris is deep above and glows below, with fine rays. Its color is the glow, and the tones make the rest from it.
         let iris = SIMD2(f.iris, f.iris * f.irisTall), at = SIMD2(0.002, (e.high - e.low) * 0.30), fan = [12, 28, 60, 84][levels], inner = [2, 5, 12, 18][levels]
@@ -414,6 +433,14 @@ extension DetailedBody {
             c += (deep - c) * ease(0.05, 0.55, h)
             c += (V.one - c) * (0.95 * ease(0.40, 0.56, d) * (1 - ease(0.76, 0.90, d)) * ease(0.15, 0.42, -h))
             if fan >= 60 { c += (blue - c) * (0.45 * ease(0.1, 0.9, sin(atan2(q.y, q.x) * Double(fan / 4))) * ease(0.40, 0.55, d) * (1 - ease(0.80, 0.95, d))) }
+            if f.definition > 0 {
+                // Warm radial fibers under the lid shadow, with a darker outer ring.
+                let a = atan2(q.y, q.x)
+                let fibers = 0.11 * sin(19 * a + 3 * d) + 0.07 * sin(9 * a - 6 * d)
+                let light = (1 - ease(-0.25, 0.47, h)) * (0.52 + fibers)
+                let ink = V(0.08, 0.08, 0.14) + V(0.95, 0.79, 0.88) * light
+                c += (ink - c) * f.definition
+            }
             return c + (V(0.05, 0.07, 0.22) - c) * (ease(0.84, 0.93, d) * (0.65 + 0.35 * ease(-0.6, 0.3, h)))
         }
         let middle = world(e.ball)

@@ -6584,6 +6584,10 @@
             "description" : "-1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.",
             "type" : "number"
           },
+          "definition" : {
+            "description" : "-1 to 1, 0 is the plain style. Soften the face or bring out the cheekbones, eyelids, irises, nose and lip contours.",
+            "type" : "number"
+          },
           "eyeHeight" : {
             "description" : "-1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.",
             "type" : "number"

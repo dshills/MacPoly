@@ -2630,6 +2630,8 @@ type CharacterFaceTool struct {
 	Cheeks *float64 `json:"cheeks,omitempty"`
 	// -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.
 	Chin *float64 `json:"chin,omitempty"`
+	// -1 to 1, 0 is the plain style. Soften the face or bring out the cheekbones, eyelids, irises, nose and lip contours.
+	Definition *float64 `json:"definition,omitempty"`
 	// -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.
 	EyeHeight *float64 `json:"eyeHeight,omitempty"`
 	// -1 to 1, 0 is the plain style. Eyes lower or higher in the face.

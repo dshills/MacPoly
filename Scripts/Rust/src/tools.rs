@@ -2934,6 +2934,8 @@ pub struct CharacterFaceTool<'a> {
     pub cheeks: Option<f64>,
     /// -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.
     pub chin: Option<f64>,
+    /// -1 to 1, 0 is the plain style. Soften the face or bring out the cheekbones, eyelids, irises, nose and lip contours.
+    pub definition: Option<f64>,
     /// -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.
     pub eye_height: Option<f64>,
     /// -1 to 1, 0 is the plain style. Eyes lower or higher in the face.
@@ -2994,6 +2996,7 @@ impl Fields for CharacterFaceTool<'_> {
         out.optional("browTilt", &self.brow_tilt);
         out.optional("cheeks", &self.cheeks);
         out.optional("chin", &self.chin);
+        out.optional("definition", &self.definition);
         out.optional("eyeHeight", &self.eye_height);
         out.optional("eyeLevel", &self.eye_level);
         out.optional("eyeSpacing", &self.eye_spacing);

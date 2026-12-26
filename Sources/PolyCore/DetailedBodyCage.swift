@@ -116,7 +116,7 @@ extension DetailedBody {
             // Twelve points: five below, the corner, five above, the other corner.
             let xs = [-0.72, -0.40, 0, 0.40, 0.72, 1, 0.72, 0.40, 0, -0.40, -0.72, -1]
             return xs.enumerated().map { i, x in
-                let up = i > 5 && i < 11, down = i < 5, arch = sqrt(max(0, 1 - x * x * 0.9)), y = face.mouth.y + (up ? high * arch - (x == 0 ? high * 0.12 : 0) : down ? -low * arch : 0)
+                let up = i > 5 && i < 11, down = i < 5, arch = sqrt(max(0, 1 - x * x * 0.9)), y = face.mouth.y + (up ? high * arch - (x == 0 ? high * (0.12 + 0.20 * max(0, face.definition)) : 0) : down ? -low * arch : 0)
                 var q = hit(form.head, [u * wide * x, s.chin + u * y, 0], [0, 0, 1], u)
                 if let z { q.z += u * z }
                 return c.add(q, only, hold: hold)

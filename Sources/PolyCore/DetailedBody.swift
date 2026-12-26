@@ -130,8 +130,20 @@ extension CharacterBody {
                     0.61 * spot(0.213, f.eye.y + 0.066, 0.082, 0.096) +
                     0.64 * spot(0.036, f.noseY + 0.029, 0.036, 0.081) +
                     0.68 * spot(0, f.noseY - 0.021, 0.045, 0.023))
-                guard blush + shade + socket + bridge + contour > 0.02 else { return .one }
-                let depth = min(1.0 + 0.3 * min(1, contour), 0.76 * socket + 0.52 * bridge + contour)
+                // Follow the eye when its height, opening or tilt changes.
+                let relief = max(0, f.definition)
+                var modeling = 0.0
+                if relief > 0 {
+                    let under = lid - f.eye.high - f.eye.low
+                    let cheekbone = spot(0.19, f.noseY - 0.030, 0.079, 0.054)
+                    let nostril = spot(0.028, f.noseY - 0.018, 0.014, 0.013)
+                    let fold = spot(f.eye.x, lid + 0.034, 0.102, 0.025)
+                    let lower = spot(f.eye.x, under - 0.015, 0.105, 0.023)
+                    let temple = spot(0.26, f.eye.y + 0.018, 0.08, 0.18)
+                    modeling = relief * (0.30 * cheekbone + 0.55 * nostril + 0.43 * fold + 0.36 * lower + 0.53 * temple)
+                }
+                guard blush + shade + socket + bridge + contour + modeling > 0.02 else { return .one }
+                let depth = min(1.45, min(1.0 + 0.3 * min(1, contour), 0.76 * socket + 0.52 * bridge + contour) + modeling) * (1 + 0.55 * min(0, f.definition))
                 return SIMD4(Float((1 - 0.08 * shade) * (1 - 0.36 * depth)),
                              Float((1 - 0.36 * f.blush * blush) * (1 - 0.30 * shade) * (1 - 0.60 * depth)),
                              Float((1 - 0.35 * f.blush * blush) * (1 - 0.36 * shade) * (1 - 0.51 * depth)), 1)
