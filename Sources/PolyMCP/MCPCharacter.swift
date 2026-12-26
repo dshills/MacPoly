@@ -21,6 +21,7 @@ extension MCPToolRegistry {
                     + "It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.",
                 inputSchema: S.object(properties: [
                     "name": S.string("Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on."),
+                    "matchPose": S.boolean("With picture, also key the estimated arms, head tilt and stance in a separate editable Picture Pose clip. Needs both elbows and wrists visible. Default false. Does not infer props or grips."),
                     "picture": S.string("Existing reference picture name or UUID. One front-facing person, head to boots. Creates a fitted starter rig with a preset wardrobe. Defaults to medium detail and anime. Explicit proportions and colors override the estimates."),
                     "build": S.string("Proportions to begin with. Default hero.", enumValues: CharacterBody.Build.allCases.map(\.rawValue)),
                     "detail": S.string("lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.", enumValues: CharacterBody.Detail.allCases.map(\.rawValue)),
@@ -190,6 +191,11 @@ extension MCPToolRegistry {
             }
             fit = try await Task.detached(priority: .userInitiated) { try FigureReference.read(image) }.value
         }
+        if let match = args["matchPose"], match.boolValue == nil { throw Self.refused("Give matchPose as true or false.") }
+        let matchPose = args["matchPose"]?.boolValue == true
+        if matchPose, fit?.pose == nil {
+            throw Self.refused("For matchPose, give a front-facing picture with both elbows and wrists visible. Omit matchPose to fit only the proportions and colors.")
+        }
         let build = try Self.choice(CharacterBody.Build.self, args["build"], "build") ?? (fit == nil ? .hero : .realistic)
         var colors = fit?.colors ?? [:]
         for (key, value) in args["colors"]?.objectValue ?? [:] {
@@ -213,7 +219,8 @@ extension MCPToolRegistry {
         let place = args["translation"]?.vec3Value ?? Self.figurePlace(in: snapshot, height: body.height, turn: turn)
         let made = try NewFigure.add(body, name: name, objectID: objectID, at: place, turn: turn,
                                      expressions: args["expressions"]?.boolValue ?? true, blinks: args["blinks"]?.boolValue ?? true,
-                                     moves: try Self.moveSettings(args), hair: hair, skirt: skirt, to: snapshot)
+                                     moves: try Self.moveSettings(args), hair: hair, skirt: skirt,
+                                     picturePose: matchPose ? fit?.pose : nil, to: snapshot)
         let done = try await applyRigging(made.command, from: snapshot, label: "Add \(name)")
         let mesh = done.objects[objectID]?.kind.meshData.flatMap { done.meshes[$0.meshID] }
         var reply: [String: JSONValue] = [
@@ -227,9 +234,12 @@ extension MCPToolRegistry {
             "gunGrip": try Self.gunGrip(made.moves, made.skeletonID, in: done) ?? .null,
             "next": .string("Look at it with render_frame. Change the feel with character_moves and replace, and write the file for your engine with game_asset_export.")
         ]
+        if let id = made.pictureClipID, let clip = done.clips[id] {
+            reply["picturePose"] = .object(["name": .string(clip.name), "clipID": .string(id.uuidString)])
+        }
         if let fit {
             reply["pictureFit"] = .object(["head": .double(body.head), "legs": .double(body.legs),
-                                          "width": .double(body.width), "landmarks": .int(Int64(fit.marks.count))])
+                                          "width": .double(body.width), "landmarks": .int(Int64(fit.marks.count)), "poseAvailable": .bool(fit.pose != nil)])
         }
         return .json(.object(reply))
     }

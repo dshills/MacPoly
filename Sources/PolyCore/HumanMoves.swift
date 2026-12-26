@@ -79,6 +79,8 @@ struct Moment {
     var handle = 0.0
     /// How far each elbow is lifted out and back, from 0 to 1, as when a bow is drawn.
     var elbows = [0.0, 0.0]
+    /// A measured bend overrides the automatic pole for a picture pose.
+    var armPoles: (left: SIMD3<Double>, right: SIMD3<Double>)?
     /// Where the barrel of a gun in the right hand points: to the left, up and forward. Zero means there is no gun.
     var barrel = SIMD3<Double>.zero
     /// How far the gun leans over to the left, in degrees.
@@ -288,7 +290,12 @@ struct Mover {
                     let far = rest(id) + (body.forward * -4 - body.up * 2 + body.side * out) * size.arm
                     let hand = m.hands[i] * size.arm
                     let goal = (isLeft ? left : nil) ?? at[id]! + world([hand.x * out, hand.y, hand.z])
-                    let bent = pole(side.hand, far), aim = aims ? at[id]! + (elbow(goal - at[id]!, out: out) * (1 - m.elbows[i]) + (chest.rotate(body.side) * out - body.up * 0.12) * m.elbows[i]) * size.arm * 5 : bent
+                    let bent = pole(side.hand, far), aim: SIMD3<Double>
+                    if let poles = m.armPoles {
+                        aim = at[id]! + world(isLeft ? poles.left : poles.right)
+                    } else {
+                        aim = aims ? at[id]! + (elbow(goal - at[id]!, out: out) * (1 - m.elbows[i]) + (chest.rotate(body.side) * out - body.up * 0.12) * m.elbows[i]) * size.arm * 5 : bent
+                    }
                     let arm = limb(side.upperArm, side.forearm, side.hand, from: at[id]!, to: goal, pole: (bent, aim))
                     poles[side.hand] = aim
                     turned[side.upperArm] = arm.upper
@@ -656,5 +663,82 @@ public extension HumanBones {
             return (frame, mover.change(m))
         }
         return HumanMotion(move: .attack, fps: fps, frames: frames, speed: 0, hitFrame: Int((times[3] * Double(fps)).rounded()), height: nil, poses: poses)
+    }
+}
+
+/// Observed screen directions in fractions of standing height. Positive x
+/// is the person's left in a front view, positive y points up.
+public struct PicturePose: Sendable, Equatable {
+    public struct Arm: Sendable, Equatable {
+        public let upper, lower: SIMD2<Double>
+
+        public init?(upper: SIMD2<Double>, lower: SIMD2<Double>) {
+            guard (0.025...0.30).contains(simd_length(upper)), (0.025...0.30).contains(simd_length(lower)) else { return nil }
+            self.upper = upper
+            self.lower = lower
+        }
+    }
+
+    public let left, right: Arm
+    public let tiltDegrees, stanceWidth: Double
+
+    public init?(left: Arm, right: Arm, tiltDegrees: Double, stanceWidth: Double) {
+        guard tiltDegrees.isFinite, stanceWidth.isFinite else { return nil }
+        self.left = left
+        self.right = right
+        self.tiltDegrees = min(18, max(-18, tiltDegrees))
+        self.stanceWidth = min(0.44, max(0.08, stanceWidth))
+    }
+
+    /// Preserve the rig's actual lengths. A short projection can mean depth
+    /// or a misplaced wrist, so limit foreshortening. Bend toward the viewer
+    /// and keep the feet planted even in a wide stance.
+    func change(_ body: HumanBones, height: Double, size: BodyMeasure) throws -> PoseChange {
+        var mover = try Mover(body, size)
+        mover.aims = true
+        var m = body.ready(.natural, mover)
+        m.headTurn.z = tiltDegrees
+        m.grips = [0.22, 0.22]
+        func fit(_ arm: Arm, _ i: Int) -> SIMD3<Double> {
+            let side = body.side(isLeft: i == 0), sign = i == 0 ? 1.0 : -1
+            let shoulder = mover.rest(side.upperArm), elbow = mover.rest(side.forearm), wrist = mover.rest(side.hand)
+            func segment(_ delta: SIMD2<Double>, length: Double, depth: ClosedRange<Double>) -> SIMD3<Double> {
+                let projected = simd_length(delta) * height / length
+                let z = min(depth.upperBound, max(depth.lowerBound, sqrt(max(0, 1 - projected * projected))))
+                let xy = simd_normalize(delta) * sqrt(1 - z*z)
+                return SIMD3(xy.x, xy.y, z) * length
+            }
+            let upper = segment(arm.upper, length: simd_distance(shoulder, elbow), depth: 0...0.20)
+            let lower = segment(arm.lower, length: simd_distance(elbow, wrist), depth: 0.16...0.68)
+            var hand = (upper + lower) / size.arm
+            hand.x *= sign
+            // A wrist in front of the belt can come in towards the waist.
+            // Only push it past the skirt as it approaches the thigh.
+            let low = ease((-hand.y - 0.59) / 0.27)
+            let inside = ease((0.16 - hand.x) / 0.16)
+            hand.z = max(hand.z, inside * 0.40)
+            let clear = body.clear(hand, size)
+            let reach = hand * (1 - low) + clear * low
+            m.hands[i] = reach / max(1, simd_length(reach) / 0.985)
+            let offset = simd_dot(mover.rest(side.foot) - mover.rest(body.hips), body.side) * sign
+            m.feet[i].ankle.x = min(0.38, max(0, (stanceWidth * height / 2 - offset) / size.leg))
+            m.feet[i].out = 5 + m.feet[i].ankle.x * 18
+            return upper
+        }
+        let l = fit(left, 0), r = fit(right, 1)
+        m.armPoles = (l, r)
+        m.hips.y -= max(0, mover.lack(m))
+        return mover.change(m)
+    }
+}
+
+public extension DocumentSnapshot {
+    func picturePoseCommand(_ pose: PicturePose, skeletonID: SkeletonID, height: Double, name: String) throws -> (command: DocumentCommand, clipID: ClipID) {
+        guard let rig = skeletons[skeletonID], height.isFinite, height > 0 else { throw PolyCoreError.invalidOperation("Choose a figure and its standing height.") }
+        let body = try HumanBones(rig)
+        let change = try pose.change(body, height: height, size: BodyMeasure(body, in: self))
+        let keys = PoseKeys(poses: [(frame: 0, change: change)])
+        let result = try moveClips([("\(name) Picture Pose", keys)], of: rig, fps: 30, replaces: false, owner: name)
+        return (result.command, result.clips[0].id)
     }
 }

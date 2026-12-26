@@ -12,7 +12,7 @@ Compare the original and the 3D preview. Adjust head size, height, face,
 hair and colors. Try **Twin braids**, **Cards** and **Bare legs** for the
 storybook look. **Skirt** changes the silhouette and the bottom swatch dyes
 the cloth. Its bones follow the hips with editable keys. A color change
-repaints both cached poses. Reset brings back the original swatches.
+repaints the cached poses. Reset brings back the original swatches.
 
 Choose **Front**, **¾**, **Side** or **Back** to turn the preview, then
 switch from **Stand** to **Walk**. Drag the slider to inspect a step or
@@ -20,13 +20,23 @@ press Play to loop it. The first pass renders the poses on demand. The
 sheet reuses them for the next pass at that angle. Changing the angle
 keeps the rig, while changing a character setting refreshes the fit.
 
-Choose **Add Character** when ready. In a scene without clips, playback
-starts with the selected move. The figure includes
+When both arms are clear, select **Picture** to match the head tilt,
+arm bends and stance. Try **Front** to compare the two silhouettes.
+Select **Add Character** with Picture showing to keep **Picture Pose**
+as a separate editable key at frame zero. In a scene without clips it
+opens on that still. Stand and Walk start playback instead. The figure includes
 editable bones, expressions and five moves. Use **Pose Bones** to change the
 stance. Undo removes the entire addition in one step. For a new picture,
 turn off **Keep reference in project** to leave the source out of the file.
 
-The fit estimates proportions and samples color swatches. The rig, face
+For agents, add a reference with `scene_reference_picture` and give
+`character_add` its `picture` ID and `matchPose: true`. The reply includes
+`picturePose.name` and `picturePose.clipID` alongside the requested moves.
+Omit matchPose for a normal fit. If the arm marks are uncertain, that
+fit still works and `pictureFit.poseAvailable` is false.
+
+The fit estimates proportions and samples color swatches. Depth is
+inferred. Wrist placement can need adjustment and grips are separate. The rig, face
 and wardrobe use presets. The custom Alice costume, props and stage below
 are a separate scripted study.
 
@@ -34,7 +44,8 @@ For local verification, give the Debug snapshot harness an absolute
 `MACPOLY_FIGURE_REFERENCE` file path, a fresh `MACPOLY_SNAPSHOT_DIR` and
 `MACPOLY_SNAPSHOT_ONLY=figure-picture,figure-walk,figure-picture-check`. The checks
 cover changing the preview, scrubbing and playing the walk, reusing frames,
-adding the rig and undoing the import.
+adding the rig and undoing the import. With a clear view of both arms,
+include `figure-match,figure-match-check` for pose fitting and undo.
 
 To compare a starter with a separately built costume, put the native
 `figure-picture.png` snapshot in a `UI` subfolder of the starter directory

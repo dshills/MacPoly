@@ -57,15 +57,16 @@ public enum NewFigure {
         public let command: DocumentCommand
         public let skeletonID: SkeletonID
         public let moves: [MadeMove]
+        public let pictureClipID: ClipID?
         public let hairID: ObjectID?
     }
 
     /// One undo step. Without `hair`, or with a natural face, the figure has its painted hair only.
     public static func add(_ body: CharacterBody, name: String, objectID: ObjectID = ObjectID(), at place: SIMD3<Double> = .zero, turn: Double = 0, expressions: Bool = true, blinks: Bool = true,
-                           moves: HumanMoveSettings = .init(), hair: LayeredCut? = usualHair, skirt: Skirt? = nil, to scene: DocumentSnapshot) throws -> Made {
+                           moves: HumanMoveSettings = .init(), hair: LayeredCut? = usualHair, skirt: Skirt? = nil, picturePose: PicturePose? = nil, to scene: DocumentSnapshot) throws -> Made {
         let made = try scene.characterCommand(body, name: name, objectID: objectID, at: place, turn: turn, expressions: expressions, blinks: blinks, moves: skirt == nil ? moves : .init(moves: []))
         let drawn = body.face.style == .anime ? hair : nil
-        guard drawn != nil || skirt != nil else { return Made(command: made.command, skeletonID: made.skeletonID, moves: made.moves, hairID: nil) }
+        guard drawn != nil || skirt != nil || picturePose != nil else { return Made(command: made.command, skeletonID: made.skeletonID, moves: made.moves, pictureClipID: nil, hairID: nil) }
         func next(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot {
             var next = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
             next.revision = scene.revision
@@ -95,7 +96,13 @@ public enum NewFigure {
                 clips = animated.moves
             }
         }
-        let done = try HairMotion.onNewFigure(made.skeletonID, in: dressed)
-        return Made(command: scene.change(to: done, label: "Add \(name)"), skeletonID: made.skeletonID, moves: clips, hairID: hairID)
+        var done = try HairMotion.onNewFigure(made.skeletonID, in: dressed)
+        var pictureClipID: ClipID?
+        if let picturePose {
+            let pose = try done.picturePoseCommand(picturePose, skeletonID: made.skeletonID, height: body.height, name: name)
+            done = try next(pose.command, done)
+            pictureClipID = pose.clipID
+        }
+        return Made(command: scene.change(to: done, label: "Add \(name)"), skeletonID: made.skeletonID, moves: clips, pictureClipID: pictureClipID, hairID: hairID)
     }
 }

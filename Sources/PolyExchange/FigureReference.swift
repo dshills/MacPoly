@@ -11,8 +11,21 @@ public struct FigureReference: Sendable {
         case nose, neck, hips, leftEye, rightEye, leftShoulder, rightShoulder
         case leftHip, rightHip, leftKnee, rightKnee, leftAnkle, rightAnkle
 
+        case leftElbow, rightElbow, leftWrist, rightWrist
+
+        var required: Bool {
+            switch self {
+            case .leftElbow, .rightElbow, .leftWrist, .rightWrist: false
+            default: true
+            }
+        }
+
         var joint: VNHumanBodyPoseObservation.JointName {
             switch self {
+            case .leftElbow: .leftElbow
+            case .rightElbow: .rightElbow
+            case .leftWrist: .leftWrist
+            case .rightWrist: .rightWrist
             case .nose: .nose
             case .neck: .neck
             case .hips: .root
@@ -33,6 +46,7 @@ public struct FigureReference: Sendable {
     public static let defaultHeight = 1.72
     public let head: Double, legs: Double, width: Double
     public let span: Double, sole: Double
+    public let pose: PicturePose?
     public let marks: [Mark: SIMD2<Double>]
     public private(set) var colors: [CharacterBody.Part: SIMD3<Double>] = [:]
 
@@ -67,7 +81,8 @@ public struct FigureReference: Sendable {
     init(points: [Mark: SIMD3<Double>], aspect: Double) throws {
         var marks = [Mark: SIMD2<Double>]()
         for mark in Mark.allCases {
-            guard let p = points[mark], p.isFinite, p.z >= 0.35, (0...1).contains(p.x), (0...1).contains(p.y) else {
+            guard let p = points[mark], p.isFinite, p.z >= (mark.required ? 0.35 : 0.45), (0...1).contains(p.x), (0...1).contains(p.y) else {
+                if !mark.required { continue }
                 throw PolyCoreError.invalidOperation("Use a clearer front view with both eyes, shoulders, hips, knees and ankles visible.")
             }
             marks[mark] = [p.x, p.y]
@@ -91,6 +106,20 @@ public struct FigureReference: Sendable {
         head = min(0.23, max(0.10, 2*(eyes-crown)/span))
         legs = min(0.60, 0.779-head, max(0.25, (sole-hip)/span))
         width = min(1.80, max(0.60, shoulders/span/0.206))
+
+        // A missing, crossed-view or implausible observation must never
+        // prevent a normal proportions and color fit.
+        let scale = SIMD2(aspect, -1) / span
+        func arm(_ shoulder: Mark, _ elbow: Mark, _ wrist: Mark) -> PicturePose.Arm? {
+            guard let e = marks[elbow], let w = marks[wrist] else { return nil }
+            return PicturePose.Arm(upper: (e - marks[shoulder]!) * scale, lower: (w - e) * scale)
+        }
+        let gaze = (marks[.leftEye]! - marks[.rightEye]!) * scale
+        if gaze.x > 0.01, marks[.leftShoulder]!.x > marks[.rightShoulder]!.x,
+           let l = arm(.leftShoulder, .leftElbow, .leftWrist), let r = arm(.rightShoulder, .rightElbow, .rightWrist) {
+            let feet = (marks[.leftAnkle]!.x - marks[.rightAnkle]!.x) * scale.x
+            pose = PicturePose(left: l, right: r, tiltDegrees: atan2(gaze.y, gaze.x) * 180 / .pi, stanceWidth: feet)
+        } else { pose = nil }
     }
 
     /// Median in sRGB rejects individual highlights. Transparent swatches

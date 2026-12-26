@@ -137,7 +137,7 @@ extension InterfacePicture {
     /// Opt in with a local standing figure. No user image ships with the checks.
     private static var figureChecks: [InterfacePicture] {
         guard let file = ProcessInfo.processInfo.environment["MACPOLY_FIGURE_REFERENCE"] else { return [] }
-        return ["figure-picture", "figure-walk", "figure-palette", "figure-palette-natural", "figure-picture-check"].map { name in
+        return ["figure-picture", "figure-walk", "figure-match", "figure-match-check", "figure-palette", "figure-palette-natural", "figure-picture-check"].map { name in
             InterfacePicture(name, size: NSSize(width: 1360, height: 900), settle: 700) { controller in
                 let editor = controller.macPolyDocument.editorState
                 let session = FigureReferenceSession(source: .file(URL(fileURLWithPath: file)))
@@ -162,17 +162,38 @@ extension InterfacePicture {
                 }
                 try check(session.showing == session.look, session.error ?? "Changing the hair failed.")
                 print("FIGURE updated", change.duration(to: .now))
-                if name != "figure-picture" {
-                    @MainActor func waitForImage() async throws {
-                        for _ in 0..<900 {
-                            if session.error != nil || session.showing == session.look { break }
-                            try await Task.sleep(for: .milliseconds(20))
-                        }
-                        try check(session.showing == session.look, session.error ?? "The preview stopped updating.")
+                let match = name.hasPrefix("figure-match")
+                @MainActor func waitForImage() async throws {
+                    for _ in 0..<900 {
+                        if session.error != nil || session.showing == session.look { break }
+                        try await Task.sleep(for: .milliseconds(20))
                     }
-                    let standing = session.preview
+                    try check(session.showing == session.look, session.error ?? "The preview stopped updating.")
+                }
+                let standing = session.preview
+                if match {
+                    try check(session.fit?.pose != nil, "Both arms must be clear for this check.")
+                    let startPose = ContinuousClock.now
+                    session.look.pose = .picture
+                    try await waitForImage()
+                    print("FIGURE matched", startPose.duration(to: .now))
+                    guard let old = standing?.dataProvider?.data, let posed = session.preview?.dataProvider?.data else {
+                        throw CheckFailure(description: "Could not read both poses.")
+                    }
+                    try check(!CFEqual(old, posed), "Picture pose kept the standing image.")
+                    session.look.pose = .stand
+                    try await waitForImage()
+                    try check(session.preview === standing, "Matching lost the standing pose.")
+                    session.look.pose = .picture
+                    try await waitForImage()
+                    guard let again = session.preview?.dataProvider?.data else { throw CheckFailure(description: "Missing cached pose.") }
+                    try check(CFEqual(posed, again), "Switching poses lost the picture match.")
+                    session.look.angle = 0
+                    try await waitForImage()
+                    try check(editor.snapshot.revision == before.revision, "Matching edited the document.")
+                } else if name != "figure-picture" {
                     let pose = ContinuousClock.now
-                    session.look.walking = true
+                    session.look.pose = .walk
                     session.look.angle = 90
                     try await waitForImage()
                     let first = session.preview
@@ -221,20 +242,20 @@ extension InterfacePicture {
                         guard let restored = session.preview?.dataProvider?.data else { throw CheckFailure(description: "Missing reset picture.") }
                         try check(CFEqual(original, restored), "Reset did not restore the original frame.")
                         session.look.colors = changed
-                        session.look.walking = false
+                        session.look.pose = .stand
                         try await waitForImage()
                         guard let before = standing?.dataProvider?.data, let after = session.preview?.dataProvider?.data else {
                             throw CheckFailure(description: "Missing standing comparison.")
                         }
                         try check(!CFEqual(before, after), "Standing character kept the old colors.")
-                        session.look.walking = true
+                        session.look.pose = .walk
                         try await waitForImage()
                         guard let again = session.preview?.dataProvider?.data else { throw CheckFailure(description: "Missing walk comparison.") }
                         try check(CFEqual(painted, again), "Switching back to the walk lost the chosen colors.")
                     }
                     try check(editor.snapshot.revision == before.revision, "Scrubbing the walk edited the document.")
                 }
-                if name != "figure-picture-check" {
+                if name != "figure-picture-check" && name != "figure-match-check" {
                     guard let sheet = controller.window?.attachedSheet else { throw CheckFailure(description: "Missing character sheet") }
                     InterfaceSnapshots.subject = sheet
                     return
@@ -243,13 +264,15 @@ extension InterfacePicture {
                 await session.add(to: editor)
                 print("FIGURE inserted", add.duration(to: .now))
                 try check(editor.figureReference == nil, session.error ?? "Add did not finish.")
+                if match { try check(!editor.isPlaying, "The still should not start playback.") }
                 editor.stopPlayback()
                 try check(editor.snapshot.skeletons.count == before.skeletons.count+1, "Missing figure.")
                 try check(editor.snapshot.referencePictures.count == before.referencePictures.count+1, "Missing source image.")
                 try check(editor.snapshot.objects.values.contains { $0.ruffle?.print == .cardSuits }, "Missing card skirt.")
                 try check(editor.snapshot.clips.count >= 5, "Moves missing.")
                 let playing = editor.snapshot.renderSettings.activeClipID.flatMap { editor.snapshot.clips[$0]?.name }
-                try check(playing?.hasSuffix(" Walk") == true, "The selected walk was not active.")
+                try check(playing?.hasSuffix(match ? " Picture Pose" : " Walk") == true, "The selected clip was not active.")
+                if match { try check(editor.snapshot.clips.count == before.clips.count + 6, "Lost a basic move.") }
                 try await Task.sleep(for: .milliseconds(500))
                 editor.performUndo()
                 try await Task.sleep(for: .milliseconds(500))

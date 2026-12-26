@@ -30,7 +30,9 @@ final class FigureReferenceSession: Identifiable {
         case reference(ReferencePicture, PolyCore.ImageResource)
     }
     struct Look: Equatable, Sendable {
-        var walking = false
+        enum Pose: Sendable { case stand, picture, walk }
+        var pose = Pose.stand
+        var walking: Bool { pose == .walk }
         var angle = 30
         var step = 3
         var height = FigureReference.defaultHeight
@@ -45,7 +47,7 @@ final class FigureReferenceSession: Identifiable {
             var copy = self
             copy.step = 0
             copy.angle = 0
-            copy.walking = false
+            copy.pose = .stand
             return copy
         }
 
@@ -113,7 +115,7 @@ final class FigureReferenceSession: Identifiable {
             if showing?.geometry != selection.geometry {
                 try await Task.sleep(for: .milliseconds(180))
             }
-            let picture = try await previewer.draw(selection, body: body)
+            let picture = try await previewer.draw(selection, body: body, picture: fit.pose)
             guard !Task.isCancelled, selection == look else { return }
             preview = picture
             showing = selection
@@ -131,6 +133,7 @@ final class FigureReferenceSession: Identifiable {
         let scene = editor.committedSnapshot, label = editor.uniqueObjectName(title), id = ObjectID()
         let body = body(fit), place = editor.freePlace(height: look.height), hair = look.hair, skirt = look.skirt
         let first = scene.clips.isEmpty
+        let picturePose = look.pose == .picture ? fit.pose : nil
         do {
             var picture: DocumentCommand?
             if case .file = source, keepPicture {
@@ -142,13 +145,13 @@ final class FigureReferenceSession: Identifiable {
                 picture = try ReferencePicture.add([(reference, image)], in: scene)
             }
             let made = try await Task.detached(priority: .userInitiated) {
-                try NewFigure.add(body, name: label, objectID: id, at: place, hair: hair, skirt: skirt, to: scene)
+                try NewFigure.add(body, name: label, objectID: id, at: place, hair: hair, skirt: skirt, picturePose: picturePose, to: scene)
             }.value
             guard !Task.isCancelled, editor.figureReference === self, editor.personMayEdit() else { return }
             var activate: DocumentCommand?
-            if first, let move = made.moves.first(where: { $0.motion.move == (look.walking ? .walk : .idle) }) {
+            if first, let clip = made.pictureClipID ?? made.moves.first(where: { $0.motion.move == (look.walking ? .walk : .idle) })?.clipID {
                 var settings = scene.renderSettings
-                settings.activeClipID = move.clipID
+                settings.activeClipID = clip
                 activate = .updateRenderSettings(settings)
             }
             let commands: [DocumentCommand] = [.requireRevision(documentID: scene.documentID, revision: scene.revision),
@@ -161,18 +164,18 @@ final class FigureReferenceSession: Identifiable {
             if editor.shadingMode == .solid { editor.shadingMode = .materialPreview; editor.reevaluateScene() }
             editor.frameSelection()
             editor.figureReference = nil
-            if first, !editor.isPlaying { editor.startPlayback() }
+            if first, made.pictureClipID == nil, !editor.isPlaying { editor.startPlayback() }
         } catch { self.error = error.localizedDescription }
     }
 }
 
 /// A camera turn or a timeline scrub needs a new view of the same rig.
-/// Keep at most two rigs and one angle of the walk while the sheet is open.
+/// Keep one view per pose and one angle of the walk while the sheet is open.
 private actor FigurePreview {
     typealias Look = FigureReferenceSession.Look
     private let artist = PictureArtist()
     private var geometry: Look?
-    private var scenes: [Bool: DocumentSnapshot] = [:]
+    private var scenes: [Look.Pose: DocumentSnapshot] = [:]
     private var angle: Int?
     private var frames: [Int: CGImage] = [:]
 
@@ -206,7 +209,7 @@ private actor FigurePreview {
         return try DocumentReducer.apply(command: change, to: scene, selection: .init()).get().snapshot
     }
 
-    func draw(_ look: Look, body: CharacterBody) async throws -> CGImage? {
+    func draw(_ look: Look, body: CharacterBody, picture: PicturePose?) async throws -> CGImage? {
         try Task.checkCancellation()
         if geometry != look.geometry {
             if geometry?.rig == look.rig {
@@ -221,13 +224,19 @@ private actor FigurePreview {
             angle = look.angle
             frames.removeAll()
         }
-        let index = look.walking ? look.step : -1
+        let index = look.walking ? look.step : (look.pose == .picture ? -2 : -1)
         if let frame = frames[index] { return frame }
 
         let scene: DocumentSnapshot
-        if let cached = scenes[look.walking] {
+        if let cached = scenes[look.pose] {
             scene = cached
-        } else if look.walking, let standing = scenes[false], let id = standing.skeletons.keys.first {
+        } else if look.pose == .picture, let picture, let standing = scenes[.stand], let id = standing.skeletons.keys.first {
+            let pose = try standing.picturePoseCommand(picture, skeletonID: id, height: body.height, name: "Preview")
+            var result = try DocumentReducer.apply(command: pose.command, to: standing, selection: .init()).get().snapshot
+            result.renderSettings.activeClipID = pose.clipID
+            scene = result
+            scenes[.picture] = result
+        } else if look.walking, let standing = scenes[.stand], let id = standing.skeletons.keys.first {
             // The standing preview is an isolated single rig. Add a clip to
             // a copy so the body, fitted clothes and hair stay exactly alike.
             let walk = try standing.humanMovesCommand(.init(moves: [.walk]), skeletonID: id, name: "Preview")
@@ -235,16 +244,17 @@ private actor FigurePreview {
             var result = try DocumentReducer.apply(command: animated, to: standing, selection: .init()).get().snapshot
             result.renderSettings.activeClipID = walk.moves.first?.clipID
             scene = result
-            scenes[true] = result
+            scenes[.walk] = result
         } else {
             let base = DocumentSnapshot.makeEmpty(name: "Preview")
-            let moves: [HumanMove] = look.walking ? [.walk] : (look.style == .anime ? [] : [.idle])
+            let moves: [HumanMove] = look.walking ? [.walk] : (look.style == .anime || look.pose == .picture ? [] : [.idle])
             let made = try NewFigure.add(body, name: "Preview", expressions: false, blinks: false,
-                                         moves: .init(moves: moves), hair: look.hair, skirt: look.skirt, to: base)
+                                         moves: .init(moves: moves), hair: look.hair, skirt: look.skirt,
+                                         picturePose: look.pose == .picture ? picture : nil, to: base)
             var result = try DocumentReducer.apply(command: made.command, to: base, selection: .init()).get().snapshot
-            result.renderSettings.activeClipID = made.moves.first?.clipID
+            result.renderSettings.activeClipID = made.pictureClipID ?? made.moves.first?.clipID
             scene = result
-            scenes[look.walking] = result
+            scenes[look.pose] = result
         }
         try Task.checkCancellation()
         let clip = scene.renderSettings.activeClipID.flatMap { scene.clips[$0] }
@@ -279,7 +289,7 @@ struct FigureReferenceSheet: View {
                         if let image = session.preview {
                             Image(decorative: image, scale: 2).resizable().scaledToFit()
                         }
-                        if (session.showing?.geometry != session.look.geometry || session.showing?.walking != session.look.walking) && session.error == nil {
+                        if (session.showing?.geometry != session.look.geometry || session.showing?.pose != session.look.pose) && session.error == nil {
                             ProgressView().controlSize(.small).padding(10).background(.regularMaterial, in: Circle())
                         }
                     }
@@ -328,12 +338,17 @@ struct FigureReferenceSheet: View {
                 Text("Side").tag(90)
                 Text("Back").tag(180)
             }.pickerStyle(.segmented).frame(width: 236)
-            Picker("Pose", selection: $session.look.walking) {
-                Text("Stand").tag(false)
-                Text("Walk").tag(true)
+            Picker("Pose", selection: $session.look.pose) {
+                Text("Stand").tag(FigureReferenceSession.Look.Pose.stand)
+                if session.fit?.pose != nil { Text("Picture").tag(FigureReferenceSession.Look.Pose.picture) }
+                Text("Walk").tag(FigureReferenceSession.Look.Pose.walk)
             }.pickerStyle(.segmented).frame(width: 236)
-                .onChange(of: session.look.walking) { _, _ in session.playing = false }
-            if session.look.walking {
+                .onChange(of: session.look.pose) { _, _ in session.playing = false }
+            if session.look.pose == .picture {
+                Text("Adds an editable Picture Pose clip")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .help("Estimates arm bends, head tilt and stance from the picture. Hand grips and props are separate.")
+            } else if session.look.walking {
                 HStack {
                     Button(session.playing ? "Pause" : "Play", systemImage: session.playing ? "pause.fill" : "play.fill") {
                         session.playing.toggle()

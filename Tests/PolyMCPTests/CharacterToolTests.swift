@@ -33,6 +33,8 @@ final class CharacterToolTests: XCTestCase {
 
     func testMissingPictureCannotSilentlyCreateAnUnfittedFigure() async throws {
         let before = await host.readSnapshot()
+        try await call("character_add", #"{"name":"Figure","matchPose":true}"#, fails: true)
+        try await call("character_add", #"{"name":"Figure","matchPose":"true"}"#, fails: true)
         for key in ["Missing", "/tmp/illustration.png", UUID().uuidString] {
             try await call("character_add", #"{"name":"Figure","picture":"\#(key)"}"#, fails: true)
         }

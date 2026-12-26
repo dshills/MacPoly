@@ -24,8 +24,33 @@ final class FigureReferenceTests: XCTestCase {
         XCTAssertNil(CharacterBody(.realistic, head: fit.head, legs: fit.legs, width: fit.width).problem)
     }
 
+    func testOptionalArmsRespectImageAspectAndNeverBlockTheStarter() throws {
+        XCTAssertNil(try FigureReference(points: points, aspect: 1).pose)
+        var pose = points
+        pose[.leftElbow] = [0.70, 0.27, 0.8]
+        pose[.leftWrist] = [0.65, 0.34, 0.8]
+        pose[.rightElbow] = [0.29, 0.28, 0.7]
+        pose[.rightWrist] = [0.19, 0.21, 0.7]
+        pose[.leftEye]?.y -= 0.01
+        let fit = try FigureReference(points: pose, aspect: 2.0/3)
+        let read = try XCTUnwrap(fit.pose)
+        XCTAssertEqual(read.left.upper.x, 0.10 * 2 / 3 / fit.span, accuracy: 1e-8)
+        XCTAssertEqual(read.right.lower.y, 0.07 / fit.span, accuracy: 1e-8)
+        XCTAssertEqual(read.stanceWidth, 0.34 * 2 / 3 / fit.span, accuracy: 1e-8)
+        XCTAssertEqual(read.tiltDegrees, atan(0.25) * 180 / .pi, accuracy: 1e-8)
+        for key in FigureReference.Mark.allCases where !key.required {
+            for invalid: SIMD3<Double>? in [nil, [0.35, 0.32, 0.3], [.nan, 0.31, 0.9], [0.1, 0.99, 1]] {
+                var edited = pose
+                edited[key] = invalid
+                XCTAssertNil(try FigureReference(points: edited, aspect: 1).pose)
+            }
+        }
+        pose[.leftWrist] = pose[.leftElbow]
+        XCTAssertNil(try FigureReference(points: pose, aspect: 1).pose)
+    }
+
     func testRejectsUnreliablePoses() {
-        for key in FigureReference.Mark.allCases {
+        for key in FigureReference.Mark.allCases where key.required {
             var edited = points
             edited[key] = nil
             XCTAssertThrowsError(try FigureReference(points: edited, aspect: 1))

@@ -1,4 +1,5 @@
 import XCTest
+import simd
 import PolyCore
 import PolyEvaluation
 
@@ -15,6 +16,7 @@ final class NewFigureTests: XCTestCase {
         XCTAssertEqual(hair.parentID, id)
         XCTAssertEqual(hair.kind.meshData?.skinBinding?.skeletonID, made.skeletonID)
         XCTAssertEqual(made.moves.count, 2)
+        XCTAssertNil(made.pictureClipID)
         XCTAssertTrue(made.moves.allSatisfy { scene.clips[$0.clipID] != nil })
         XCTAssertEqual(made.command.undoLabel, "Add Mia")
     }
@@ -56,6 +58,39 @@ final class NewFigureTests: XCTestCase {
         XCTAssertEqual(walk.tracks.filter(\.isSwing).map(\.target), expected, "Parallel solves must publish in rig order")
         XCTAssertNil(try HairMotion.command(for: rig.id, in: scene), "Re-solving both hair and cloth preserves every key")
         XCTAssertEqual(made.command.undoLabel, "Add Mia")
+    }
+
+    func testPicturePoseKeysTheRaisedHandAndPlantsBothFeetWithoutChangingTheWalk() throws {
+        let start = DocumentSnapshot.makeEmpty()
+        let l = try XCTUnwrap(PicturePose.Arm(upper: [0.08, -0.11], lower: [-0.07, -0.09]))
+        let r = try XCTUnwrap(PicturePose.Arm(upper: [-0.08, -0.11], lower: [-0.08, 0.10]))
+        let pose = try XCTUnwrap(PicturePose(left: l, right: r, tiltDegrees: 8, stanceWidth: 0.33))
+        let made = try NewFigure.add(CharacterBody(.realistic), name: "Mia", at: [2, 0, 1], turn: 40,
+                                     moves: .init(moves: [.walk]), hair: nil, picturePose: pose, to: start)
+        let scene = try DocumentReducer.apply(command: made.command, to: start, selection: .init()).get().snapshot
+        XCTAssertEqual(made.command.undoLabel, "Add Mia")
+        XCTAssertEqual(made.moves.map { $0.motion.move }, [.walk])
+        XCTAssertEqual(scene.clips.count, 2)
+        let clip = try XCTUnwrap(made.pictureClipID.flatMap { scene.clips[$0] })
+        XCTAssertEqual(clip.name, "Mia Picture Pose")
+        XCTAssertFalse(clip.tracks.isEmpty)
+        XCTAssertTrue(clip.tracks.allSatisfy { $0.keyframes.count == 1 })
+        let rig = try XCTUnwrap(scene.skeletons[made.skeletonID])
+        let body = try HumanBones(rig)
+        func positions(_ id: ClipID) throws -> [JointID: SIMD3<Double>] {
+            let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: id, tick: 0).pose
+            let world = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)
+            let result = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: world, curves: scene.rigCurves, inOwnSpace: true)
+            return result.jointWorldMatrices.mapValues { $0.transformPoint(.zero) }
+        }
+        let still = try positions(clip.id), walk = try positions(made.moves[0].clipID)
+        let left = body.left, right = body.right
+        XCTAssertGreaterThan(still[right.hand]!.y, still[right.forearm]!.y + 0.08)
+        XCTAssertLessThan(still[left.hand]!.y, still[left.forearm]!.y - 0.08)
+        XCTAssertLessThan(simd_dot(still[left.hand]! - still[left.forearm]!, body.side), -0.04)
+        XCTAssertGreaterThan(still[right.hand]!.y, walk[right.hand]!.y + 0.2)
+        XCTAssertEqual(still[left.foot]!.y, still[right.foot]!.y, accuracy: 0.001)
+        XCTAssertGreaterThan(simd_distance(still[left.foot]!, still[right.foot]!), 0.35)
     }
 
     func testOthersComeWithoutDrawnHair() throws {
