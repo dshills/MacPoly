@@ -470,6 +470,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if xRay { frameFlags |= FrameUniforms.flagXRay }
         if bakedLight { frameFlags |= FrameUniforms.flagBakedLight }
         if useStudioRig { frameFlags |= FrameUniforms.flagStudioOverride }
+        if packet.realisticSurfaces && !packet.calibratedLighting && !useStudioRig && env.hdriImageID != nil {
+            frameFlags |= FrameUniforms.flagSurfaceSky
+        }
         if highContrast { frameFlags |= FrameUniforms.flagHighContrast }
         if packet.calibratedLighting && !useStudioRig { frameFlags |= FrameUniforms.flagCalibrated }
 

@@ -141,6 +141,27 @@ final class RoughReflectionTests: XCTestCase {
         { var m = $0; m.baseColorFactor = [base, base, base, 1]; m.metallicFactor = 0; m.roughnessFactor = 1; m.sheenColor = [sheen, sheen, sheen]; m.sheenRoughness = $1; return m }
     }
 
+    /// A visible sky is reflected at full strength by polished metal under
+    /// simple lighting. Rough surfaces approach the scene's ambient strength.
+    @MainActor
+    func testDimAmbientDoesNotDimPolishedSkyReflections() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { throw XCTSkip("No ray tracing") }
+        let tracer = try MetalPathTracer(device: device), even = sky { _ in SIMD3(repeating: 0.5) }
+        let metal = try XCTUnwrap(Self.plain.first { $0.name == "metal" }).look
+        for (ambient, rough, calibrated) in [(0.55, 0.2, false), (0.55, 0.5, false), (0.55, 0.8, false),
+                                            (0, 0.2, false), (0.55, 0.2, true), (1.4, 0.2, false)] {
+            let shot = ball(metal, rough, under: even, ambient: ambient, calibrated: calibrated, surfaces: true)
+            let canvas = try live(shot, device, Self.tile, Self.tile)
+            let traced = try trace(tracer, shot)
+            for out in [0.0, 0.7] {
+                let a = level(canvas, out), b = level(traced, out)
+                print("METAL ambient=\(ambient) rough=\(rough) calibrated=\(calibrated) radius=\(out) live=\(a) traced=\(b)")
+                XCTAssertEqual(a, b, accuracy: 7, "ambient \(ambient), roughness \(rough), calibrated \(calibrated)")
+            }
+        }
+    }
+
+
     @MainActor
     func testLiveReflectsAsMuchOfAnEvenSkyAsTheTracer() throws {
         guard let device = MTLCreateSystemDefaultDevice(), MetalPathTracer.isSupported(device: device) else { throw XCTSkip("No ray tracing") }

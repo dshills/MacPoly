@@ -710,6 +710,7 @@ inline float surfaceDistribution(float3 normal, float3 tangent, float3 bitangent
 constant uint kMatBlend = 1u << 16;
 constant uint kMatBakedLight = 1u << 17;
 constant uint kFrameBakedLight = 1u << 4;
+constant uint kFrameSurfaceSky = 1u << 5;
 
 struct MaterialUniforms {
     float4 baseColorFactor;
@@ -5127,8 +5128,11 @@ fragment float4 pbr_fragment_instanced(
     float rotRad = frame.hdriParams.x;
     bool skyboxVisible = (frame.hdriParams.z > 0.5f);
 
-    // Baked light already holds what bounces around the room, so nothing live joins it.
-    if (ambientIntensity > 0.0f || (!baked && (kScreenMirror || (transmissionFactor > 1e-5f && (skyboxVisible || kSeesThrough))))) {
+    // Match traced sky misses. A polished surface reflects the visible sky even
+    // when ambient fill is off. Only matte light gets the full night lift.
+    const bool surfaceSky = !baked && (frame.flags & kFrameSurfaceSky) != 0u;
+    const float glossSky = surfaceSky ? max(ambientIntensity, skyboxVisible ? 1.0f : 0.25f) : ambientIntensity;
+    if (glossSky > 0.0f || (!baked && (kScreenMirror || (transmissionFactor > 1e-5f && (skyboxVisible || kSeesThrough))))) {
         float4 share = skyShare(NdotV, clampedRoughness, F0, baseColor.rgb, metallic, ior, film);
         float3 kDenv = (1.0f - (film ? share.rgb : share.www)) * (1.0f - metallic) * (1.0f - transmissionFactor);
 
@@ -5153,7 +5157,9 @@ fragment float4 pbr_fragment_instanced(
         }
         // Eyes used to the dark see matte things by a night sky's light. Mirrors go on showing the sky as it is.
         const float night = frame.envSkyColor.x;
-        float3 iblBase = (soft * envDiff * night + envSpec * share.rgb * mix(1.0f, night, smoothstep(0.3f, 0.7f, clampedRoughness))) * (ambientIntensity * ao);
+        const float matteSky = ambientIntensity * night;
+        const float specSky = mix(glossSky, matteSky, smoothstep(0.3f, 0.7f, clampedRoughness));
+        float3 iblBase = (soft * envDiff * matteSky + envSpec * share.rgb * specSky) * ao;
         if (sssFactor > 1e-4f && ambientIntensity > 0.0f) {
             float3 envBack = skyDiffuse(hdriTex, skyLightTex, hdriSampler, -N, rotRad);
             iblBase += sssColor * envBack * (sssFactor * 0.24f * ambientIntensity * night);
@@ -5183,12 +5189,12 @@ fragment float4 pbr_fragment_instanced(
             float3 through = mix(refrEnv * transScale, seen.rgb, seen.w);
             float3 transmitted = through * tint * (1.0f - Ftrans) * (1.0f - metallic) * transmissionFactor;
             // Ensure specular reflection on glass stays bright at grazing angles
-            float3 glassRefl = envSpec * Ftrans * (1.0f - metallic) * transmissionFactor * max(transScale - ambientIntensity, 0.0f);
+            float3 glassRefl = envSpec * Ftrans * (1.0f - metallic) * transmissionFactor * max(transScale - (surfaceSky ? specSky : ambientIntensity), 0.0f);
             iblBase += transmitted + glassRefl;
         }
 
         // Clearcoat IBL specular reflection with Fresnel attenuation of base IBL
-        if (clearcoatFactor > 1e-5f && (ambientIntensity > 0.0f || (kScreenMirror && !baked))) {
+        if (clearcoatFactor > 1e-5f && (glossSky > 0.0f || (kScreenMirror && !baked))) {
             float3 coat = facetFit(NdotV_cc, clearcoatRoughness);
             float coatShare = fresnelSchlick(coat.x, float3(0.04f)).r / (1.0f + coat.y) * clearcoatFactor;
             float coatShade = fresnelSchlick(NdotV_cc, float3(0.04f)).r * clearcoatFactor;
@@ -5199,7 +5205,7 @@ fragment float4 pbr_fragment_instanced(
                 mirrored = mirrored * (1.0f - coatShade) + found.rgb * (coatShare * shows);
                 envSpecCC *= 1.0f - found.a * shows;
             }
-            iblBase = iblBase * (1.0f - coatShade) + envSpecCC * (coatShare * ambientIntensity * ao * mix(1.0f, night, smoothstep(0.3f, 0.7f, clearcoatRoughness)));
+            iblBase = iblBase * (1.0f - coatShade) + envSpecCC * (coatShare * ao * mix(glossSky, matteSky, smoothstep(0.3f, 0.7f, clearcoatRoughness)));
         }
 
         Lo += iblBase + mirrored;

@@ -510,6 +510,7 @@ public struct FrameUniforms: Sendable {
     public static let flagCalibrated: UInt32 = 1 << 3
     /// Surfaces with baked light show that instead of the lamps.
     public static let flagBakedLight: UInt32 = 1 << 4
+    public static let flagSurfaceSky: UInt32 = 1 << 5
 
     public var hdriRotationRadians: Float {
         get { hdriParams.x }
