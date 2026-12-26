@@ -2537,7 +2537,9 @@
               "fabric",
               "lava",
               "ice",
-              "camouflage"
+              "camouflage",
+              "rippleEnamel",
+              "lapisMosaic"
             ],
             "type" : "string"
           },
@@ -2556,7 +2558,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Give a material a ready set of nodes, replacing the nodes it has. marble: Polished white stone with soft gray veins. oak: Warm planks with fine grain and a satin finish. bricks: Rough red bricks set back by pale mortar. tiles: Shiny blue tiles, each a little different. concrete: Matte gray with stains and small pores. rust: Bare steel eaten by rough orange rust. hammeredCopper: Bright copper with round hammer marks. leather: Dark brown hide with fine creases. fabric: Threads that cross over and under. lava: Dark crust over glowing cracks. ice: Pale blue ice with white fractures. camouflage: Flat patches in four forest colors."
+      "summary" : "Give a material a ready set of nodes, replacing the nodes it has. marble: Polished white stone with soft gray veins. oak: Warm planks with fine grain and a satin finish. bricks: Rough red bricks set back by pale mortar. tiles: Shiny blue tiles, each a little different. concrete: Matte gray with stains and small pores. rust: Bare steel eaten by rough orange rust. hammeredCopper: Bright copper with round hammer marks. leather: Dark brown hide with fine creases. fabric: Threads that cross over and under. lava: Dark crust over glowing cracks. ice: Pale blue ice with white fractures. camouflage: Flat patches in four forest colors. rippleEnamel: Raised gold rings on polished teal enamel. lapisMosaic: Cobalt tiles with raised golden borders and deep blue centers."
     },
     {
       "changes" : true,
@@ -13899,7 +13901,7 @@
             "type" : "integer"
           },
           "offset" : {
-            "description" : "Array: step per copy [dx,dy,dz].",
+            "description" : "Array: fixed step per copy [dx,dy,dz].",
             "items" : {
               "type" : "number"
             },
@@ -13935,6 +13937,15 @@
           "ratio" : {
             "description" : "Decimate: share of faces to keep, 0.02 to 1 (default 0.5).",
             "type" : "number"
+          },
+          "relativeOffset" : {
+            "description" : "Array: add multiples of the mesh dimensions. Fixed step defaults to zero when supplied.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
           },
           "replaceOriginal" : {
             "description" : "Wireframe: struts replace the faces (default true).",

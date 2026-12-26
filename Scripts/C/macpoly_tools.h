@@ -973,12 +973,12 @@ static inline mp_tool_reply mp_tool_material_nodes_edit(mp_scene *scene, mp_tool
 
 typedef struct {
     const char *material; /* Required. Material name or UUID. */
-    const char *ready; /* Required. Ready material One of: marble, oak, bricks, tiles, concrete, rust, hammeredCopper, leather, fabric, lava, ice, camouflage. */
+    const char *ready; /* Required. Ready material One of: marble, oak, bricks, tiles, concrete, rust, hammeredCopper, leather, fabric, lava, ice, camouflage, rippleEnamel, lapisMosaic. */
     const char *follow_object; /* Mesh object whose real shape the patterns follow, by name or UUID. Empty text follows the flat UV map. By default as before. */
     mp_integer resolution; /* Width and height of each image: 256, 512, 1024, 2048 or 4096. By default as before, or 1024. */
     mp_flag unwrap; /* Allow a new UV map on the followed object when it has none that works. Default false. */
 } mp_tool_material_nodes_apply_ready_settings;
-/* Give a material a ready set of nodes, replacing the nodes it has. marble: Polished white stone with soft gray veins. oak: Warm planks with fine grain and a satin finish. bricks: Rough red bricks set back by pale mortar. tiles: Shiny blue tiles, each a little different. concrete: Matte gray with stains and small pores. rust: Bare steel eaten by rough orange rust. hammeredCopper: Bright copper with round hammer marks. leather: Dark brown hide with fine creases. fabric: Threads that cross over and under. lava: Dark crust over glowing cracks. ice: Pale blue ice with white fractures. camouflage: Flat patches in four forest colors. */
+/* Give a material a ready set of nodes, replacing the nodes it has. marble: Polished white stone with soft gray veins. oak: Warm planks with fine grain and a satin finish. bricks: Rough red bricks set back by pale mortar. tiles: Shiny blue tiles, each a little different. concrete: Matte gray with stains and small pores. rust: Bare steel eaten by rough orange rust. hammeredCopper: Bright copper with round hammer marks. leather: Dark brown hide with fine creases. fabric: Threads that cross over and under. lava: Dark crust over glowing cracks. ice: Pale blue ice with white fractures. camouflage: Flat patches in four forest colors. rippleEnamel: Raised gold rings on polished teal enamel. lapisMosaic: Cobalt tiles with raised golden borders and deep blue centers. */
 static inline mp_tool_reply mp_tool_material_nodes_apply_ready(mp_scene *scene, mp_tool_material_nodes_apply_ready_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "material", settings.material);
@@ -4713,13 +4713,14 @@ typedef struct {
     mp_number normal_threshold; /* Merge nearly equal weights. */
     mp_number normal_weight; /* Weight from 1 to 100. */
     mp_integer octaves; /* Displace: octaves, 1 to 8 (default 4). */
-    mp_vector offset; /* Array: step per copy [dx,dy,dz]. */
+    mp_vector offset; /* Array: fixed step per copy [dx,dy,dz]. */
     const char *operation; /* Same as booleanOp. One of: union, difference, intersection. */
     mp_flag pin_boundary_corners; /* Subdivide: hold corner vertices on open boundaries. */
     mp_flag points; /* Bevel: cut corners instead of edges (default false). */
     mp_flag preserve_boundaries; /* Subdivide: keep open boundaries sharp (default true). */
     mp_number profile; /* Bevel: 0 hollow, 0.25 straight, 0.5 round (default), 1 square. */
     mp_number ratio; /* Decimate: share of faces to keep, 0.02 to 1 (default 0.5). */
+    mp_vector relative_offset; /* Array: add multiples of the mesh dimensions. Fixed step defaults to zero when supplied. */
     mp_flag replace_original; /* Wireframe: struts replace the faces (default true). */
     mp_number roll_degrees; /* curve, curveArray: turn around the curve (default 0). */
     mp_vector rotation_degrees; /* Array: turn per copy [rx,ry,rz]. */
@@ -4785,6 +4786,7 @@ static inline mp_tool_reply mp_tool_modifier_add(mp_scene *scene, mp_tool_modifi
     mp_set_flag(&w, "preserveBoundaries", settings.preserve_boundaries);
     mp_set_number(&w, "profile", settings.profile);
     mp_set_number(&w, "ratio", settings.ratio);
+    mp_set_vector(&w, "relativeOffset", settings.relative_offset);
     mp_set_flag(&w, "replaceOriginal", settings.replace_original);
     mp_set_number(&w, "rollDegrees", settings.roll_degrees);
     mp_set_vector(&w, "rotationDegrees", settings.rotation_degrees);
