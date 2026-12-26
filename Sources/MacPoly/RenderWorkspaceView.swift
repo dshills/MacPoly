@@ -340,6 +340,15 @@ struct RenderWorkspaceView: View {
             Toggle("Scene glow", isOn: $editorState.pathTracerSettings.sceneGlow)
                 .help("Shows the glow around bright areas as the live view does. Its strength and reach are in the scene's look.")
                 .accessibilityIdentifier("macpoly.render.pathTracer.glowToggle")
+            // Cleaning up grain removes these dots by itself, and better.
+            if !editorState.pathTracerSettings.enableDenoiser {
+                Toggle("Tame bright dots", isOn: Binding(
+                    get: { editorState.pathTracerSettings.bounceLimit > 0 },
+                    set: { editorState.pathTracerSettings.bounceLimit = $0 ? PathTracerSettings.usualBounceLimit : 0 }
+                ))
+                .help("Removes most stray bright dots from pictures that keep their grain. Clean up grain removes them by itself, so this shows only without it.")
+                .accessibilityIdentifier("macpoly.render.pathTracer.tameDotsToggle")
+            }
         }
         .accessibilityIdentifier("macpoly.render.pathTracerControls")
     }

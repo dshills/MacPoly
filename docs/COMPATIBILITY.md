@@ -145,6 +145,8 @@ Hair made from a hairstyle keeps its settings, and the project then has the requ
 
 A project can remember whether its pictures use the light of the view. It then has the required feature `view-light.v1`, and earlier versions of MacPoly refuse to open it. New projects that start with a look have it. Projects made before are written as before, and their pictures look the same. A scene with lights or a sky of its own always keeps them.
 
+A project whose Realistic pictures tame stray bright dots has the required feature `bounce-limit.v1`. Earlier versions of MacPoly refuse to open it. Projects without that setting are written as before.
+
 Haze and fog of the air are saved with the project, which then has the required feature `haze.v1`. Earlier versions of MacPoly refuse to open such a project. They lost the haze on saving without a word, so it has to be set again in projects saved by them. Projects without haze are written as before.
 
 A calculated sky set to a time at night shows stars and a moon, and the project then has the required feature `starry-night.v1`. Earlier versions of MacPoly refuse to open such a project. Projects that already had a calculated night sky keep their dark one until someone turns on Stars and Moon, or moves the sun up and down again, and are written as before. The glow of a starry night, and of the gentle northern lights, reaches objects much more strongly than its sky light setting says, so that shapes and colors can be made out. Mirrors and glass show the sky as it is. A setting of 0 stays 0.

@@ -3726,6 +3726,7 @@ typedef struct {
     const char *shots; /* JSON. For create. */
     mp_number shutter; /* Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project. */
     mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
+    mp_number tame_dots; /* Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting. */
     mp_flag transparent; /* Transparent background. Default is the setting of the project. */
     const char *version; /* Name of the output folder. Default Review-01. */
     mp_integer width; /* Default is the render width of the project. */
@@ -3753,6 +3754,7 @@ static inline mp_tool_reply mp_tool_deliver_shots(mp_scene *scene, mp_tool_deliv
     mp_set_json(&w, "shots", settings.shots);
     mp_set_number(&w, "shutter", settings.shutter);
     mp_set_integer(&w, "spp", settings.spp);
+    mp_set_number(&w, "tameDots", settings.tame_dots);
     mp_set_flag(&w, "transparent", settings.transparent);
     mp_set_text(&w, "version", settings.version);
     mp_set_integer(&w, "width", settings.width);
@@ -4780,6 +4782,7 @@ typedef struct {
     mp_number shutter; /* Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project. */
     const char *size; /* Instead of width and height. One of: HD, 4K, 8K, 16K. */
     mp_integer spp; /* Path tracer samples per pixel, 1-4096. Default from the project, or 32. */
+    mp_number tame_dots; /* Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting. */
     mp_flag transparent; /* Transparent background. */
     const char *view_light; /* A look of the app that lights a scene without lights or sky of its own. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight. */
     mp_integer width; /* Pixels, 16-4096 (default 512). Up to 16384 with pathtracer and outputPath. */
@@ -4808,6 +4811,7 @@ static inline mp_tool_reply mp_tool_render_frame(mp_scene *scene, mp_tool_render
     mp_set_number(&w, "shutter", settings.shutter);
     mp_set_text(&w, "size", settings.size);
     mp_set_integer(&w, "spp", settings.spp);
+    mp_set_number(&w, "tameDots", settings.tame_dots);
     mp_set_flag(&w, "transparent", settings.transparent);
     mp_set_text(&w, "viewLight", settings.view_light);
     mp_set_integer(&w, "width", settings.width);
@@ -4858,6 +4862,7 @@ typedef struct {
     mp_number shutter; /* Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project. */
     mp_integer spp; /* Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
     mp_integer start_frame; /* Start frame (defaults to clip startFrame or 0). */
+    mp_number tame_dots; /* Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting. */
     mp_integer width; /* Movie width in pixels (default 640, even for H.264/HEVC/ProRes422). */
 } mp_tool_render_movie_settings;
 /* Render an animated frame range and encode it natively into MP4 (H.264/HEVC) or QuickTime ProRes (.mov). */
@@ -4882,6 +4887,7 @@ static inline mp_tool_reply mp_tool_render_movie(mp_scene *scene, mp_tool_render
     mp_set_number(&w, "shutter", settings.shutter);
     mp_set_integer(&w, "spp", settings.spp);
     mp_set_integer(&w, "startFrame", settings.start_frame);
+    mp_set_number(&w, "tameDots", settings.tame_dots);
     mp_set_integer(&w, "width", settings.width);
     return mp_tool(scene, "render_movie", mp_end(&w));
 }

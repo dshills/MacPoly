@@ -32,7 +32,9 @@ final class FireLightGroupTests: XCTestCase {
             all.append(SceneObject(name: "Box \(all.count)", collectionID: root, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [chalk.id]))))
         }
         for (name, group, place, color) in [("Lantern", "Cool", SIMD3<Double>(-1.6, 1.8, 1.2), SIMD3<Double>(0.4, 0.6, 1)), ("Loose", nil, [1.2, 2.4, 1], [0.3, 1, 0.3])] {
-            var data = LightData(kind: .point, color: color, intensity: 3)
+            // The group probe uses physical units. Keep the blue lamp strong enough
+            // for its red contribution to be measurable over the entire frame.
+            var data = LightData(kind: .point, color: color, intensity: group == nil ? 3 : 48)
             data.shaping.group = groups ? group : nil
             all.append(SceneObject(name: name, collectionID: root, transform: Transform(translation: place), kind: .light(data)))
         }

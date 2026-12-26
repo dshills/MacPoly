@@ -104,7 +104,8 @@
         "fStop": { "type": "number", "minimum": 0 },
         "focusDistance": { "type": "number", "minimum": 0.05 },
         "passes": { "type": "boolean" },
-        "shutter": { "type": "number", "minimum": 0, "maximum": 1 }
+        "shutter": { "type": "number", "minimum": 0, "maximum": 1 },
+        "bounceLimit": { "type": "number", "minimum": 0, "maximum": 1000, "description": "Maximum indirect contribution in multiples of white. Zero disables the limit." }
       }
     },
     "viewLight": {

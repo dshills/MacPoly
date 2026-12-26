@@ -1234,4 +1234,15 @@ final class VolumeRenderTests: XCTestCase {
                 .write(to: url.appendingPathComponent("window-metal-smoke.png"))
         }
     }
+
+    func testModestFireNeedsFewerSubmissionsWithoutChangingSamples() throws {
+        let packet = try plume(fire: true).packet()
+        let cache = try OffscreenRenderer().cache
+        let binding = try XCTUnwrap(VolumeBinding(packet: packet, forRender: true, cache: cache))
+        XCTAssertEqual(binding.work(lights: 1), 1)
+        XCTAssertGreaterThan(binding.work(lights: 16), 1)
+        let set = binding.set(interactive: false, lights: 1)
+        XCTAssertEqual(set.info.y, 128)
+        XCTAssertEqual(set.info.z, 48)
+    }
 }

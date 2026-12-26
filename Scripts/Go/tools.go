@@ -4403,6 +4403,8 @@ type DeliverShotsTool struct {
 	Shutter *float64 `json:"shutter,omitempty"`
 	// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
 	Spp *int `json:"spp,omitempty"`
+	// Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting.
+	TameDots *float64 `json:"tameDots,omitempty"`
 	// Transparent background. Default is the setting of the project.
 	Transparent *bool `json:"transparent,omitempty"`
 	// Name of the output folder. Default Review-01.
@@ -5718,6 +5720,8 @@ type RenderFrameTool struct {
 	Size *string `json:"size,omitempty"`
 	// Path tracer samples per pixel, 1-4096. Default from the project, or 32.
 	Spp *int `json:"spp,omitempty"`
+	// Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting.
+	TameDots *float64 `json:"tameDots,omitempty"`
 	// Transparent background.
 	Transparent *bool `json:"transparent,omitempty"`
 	// A look of the app that lights a scene without lights or sky of its own. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
@@ -5796,6 +5800,8 @@ type RenderMovieTool struct {
 	Spp *int `json:"spp,omitempty"`
 	// Start frame (defaults to clip startFrame or 0).
 	StartFrame *int `json:"startFrame,omitempty"`
+	// Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting.
+	TameDots *float64 `json:"tameDots,omitempty"`
 	// Movie width in pixels (default 640, even for H.264/HEVC/ProRes422).
 	Width *int `json:"width,omitempty"`
 }

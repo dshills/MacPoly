@@ -3075,6 +3075,8 @@ export interface DeliverShotsTool {
   readonly shutter?: number;
   /** Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32. */
   readonly spp?: number;
+  /** Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting. */
+  readonly tameDots?: number;
   /** Transparent background. Default is the setting of the project. */
   readonly transparent?: boolean;
   /** Name of the output folder. Default Review-01. */
@@ -3933,6 +3935,8 @@ export interface RenderFrameTool {
   readonly size?: "HD" | "4K" | "8K" | "16K";
   /** Path tracer samples per pixel, 1-4096. Default from the project, or 32. */
   readonly spp?: number;
+  /** Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting. */
+  readonly tameDots?: number;
   /** Transparent background. */
   readonly transparent?: boolean;
   /** A look of the app that lights a scene without lights or sky of its own. */
@@ -3999,6 +4003,8 @@ export interface RenderMovieTool {
   readonly spp?: number;
   /** Start frame (defaults to clip startFrame or 0). */
   readonly startFrame?: number;
+  /** Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting. */
+  readonly tameDots?: number;
   /** Movie width in pixels (default 640, even for H.264/HEVC/ProRes422). */
   readonly width?: number;
 }

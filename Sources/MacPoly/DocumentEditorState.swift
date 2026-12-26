@@ -238,6 +238,9 @@ public final class DocumentEditorState {
     public var pathTracerSettings: PathTracerSettings {
         get { snapshot.renderSettings.pathTracing() }
         set {
+            var newValue = newValue
+            // The noise filter removes stray bright dots by itself, and its panel does not show the limit.
+            if newValue.enableDenoiser { newValue.bounceLimit = 0 }
             guard newValue != pathTracerSettings else { return }
             var settings = snapshot.renderSettings
             settings.realistic = newValue

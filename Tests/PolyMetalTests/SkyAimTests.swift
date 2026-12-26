@@ -165,4 +165,52 @@ final class SkyAimTests: XCTestCase {
         let words = made.buffer.contents().bindMemory(to: Float.self, capacity: 8)
         XCTAssertGreaterThan(simd_dot(simd_normalize(SIMD3(words[4], words[5], words[6])), Self.sun), 0.999)
     }
+
+    /// The camera looks at a matte wall. A small glazed opening *behind* the camera
+    /// is the room's only light. Compare independent blocks so no dark pixel exits early.
+    func testWindowProposalReducesNoiseWithoutAddingLight() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        scene.calibratedLighting = true
+        let image = try sky(sun: 0, degrees: 10, level: 0.4)
+        scene.images[image.id] = image
+        scene.environment = EnvironmentSettings(ambientIntensity: 1, hdriImageID: image.id, fullSkyLight: true)
+        let root = scene.rootCollectionID
+        let camera = SceneObject(name: "Camera", collectionID: root,
+            transform: CameraMath.cameraWorldTransform(eye: [0, 0, 1], target: .zero),
+            kind: .camera(CameraData(projection: .orthographic(width: 0.5))))
+        scene.renderSettings.activeCameraID = camera.id
+        let chalk = MaterialResource(name: "Chalk", baseColorFactor: [0.45, 0.45, 0.45, 1], metallicFactor: 0, roughnessFactor: 1)
+        let black = MaterialResource(name: "Dark", baseColorFactor: [0, 0, 0, 1], metallicFactor: 0, roughnessFactor: 1)
+        var glass = MaterialResource(name: "Window", baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0.02)
+        glass.transmissionFactor = 1
+        var objects = [camera]
+        func box(_ size: SIMD3<Double>, _ place: SIMD3<Double>, _ surface: MaterialResource) {
+            let shape = MeshHandle.cube(size: size)
+            scene.meshes[shape.meshID] = shape
+            scene.materials[surface.id] = surface
+            objects.append(SceneObject(name: surface.name, collectionID: root, transform: Transform(translation: place),
+                                      kind: .mesh(.init(meshID: shape.meshID, materialSlots: [surface.id]))))
+        }
+        box([2, 2, 0.1], [0, 0, -0.05], chalk)
+        for sign: Double in [-1, 1] {
+            box([2, 0.1, 2], [0, 1.05 * sign, 1], black)
+            box([0.1, 2, 2], [1.05 * sign, 0, 1], black)
+            box([0.7, 2, 0.04], [0.65 * sign, 0, 2.02], black)
+            box([0.6, 0.7, 0.04], [0, 0.65 * sign, 2.02], black)
+        }
+        box([0.6, 0.6, 0.01], [0, 0, 2.02], glass)
+        scene.objects = Dictionary(uniqueKeysWithValues: objects.map { ($0.id, $0) })
+        scene.objectOrder = objects.map(\.id)
+        scene.collections[root]?.objectIDs = objects.map(\.id)
+        let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
+        let chance = try renderInBlocks(packet, aims: false, samples: 64)
+        let aimed = try renderInBlocks(packet, aims: true, samples: 64)
+        let target = mean(chance[...])
+        XCTAssertGreaterThan(target, 0.0001)
+        XCTAssertEqual(mean(aimed[...]), target, accuracy: target * 0.10)
+        func error(_ colors: [SIMD3<Double>]) -> Double {
+            colors.reduce(0) { $0 + pow($1.sum() / 3 - target, 2) }
+        }
+        XCTAssertLessThan(error(aimed), 0.5 * error(chance))
+    }
 }

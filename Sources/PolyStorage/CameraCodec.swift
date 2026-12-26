@@ -112,7 +112,7 @@ extension PackageCodec {
     }
 
     static func encodeRealistic(_ settings: PathTracerSettings) -> CanonicalJSONValue {
-        .object([
+        var stored: [String: CanonicalJSONValue] = [
             "samples": .int64(Int64(settings.samplesPerPixel)),
             "bounces": .int64(Int64(settings.maxBounces)),
             "denoise": .bool(settings.enableDenoiser),
@@ -120,7 +120,9 @@ extension PackageCodec {
             "focusDistance": .double(settings.focusDistance),
             "passes": .bool(settings.enableAOVExport),
             "shutter": .double(settings.motionBlurShutter)
-        ])
+        ]
+        if settings.bounceLimit > 0 { stored["bounceLimit"] = .double(settings.bounceLimit) }
+        return .object(stored)
     }
 
     static func decodeRealistic(_ stored: CanonicalJSONValue?, member: String) throws -> PathTracerSettings? {
@@ -134,8 +136,15 @@ extension PackageCodec {
               let shutter = value["shutter"]?.doubleValue, (0...1).contains(shutter) else {
             throw StorageError.schemaValidationFailed(member: member, detail: "Invalid Realistic settings.")
         }
+        var limit = 0.0
+        if let stored = value["bounceLimit"] {
+            guard let number = stored.doubleValue, (0...PathTracerSettings.maxBounceLimit).contains(number) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid Realistic settings.")
+            }
+            limit = number
+        }
         return PathTracerSettings(samplesPerPixel: samples, maxBounces: bounces, enableDenoiser: denoise,
                                   apertureFStop: fStop, focusDistance: distance, enableAOVExport: passes,
-                                  motionBlurShutter: shutter)
+                                  motionBlurShutter: shutter, bounceLimit: limit)
     }
 }

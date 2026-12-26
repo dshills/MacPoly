@@ -85,6 +85,7 @@ internal struct RenderOptions: Sendable, Equatable {
     let pathTracerSPP: Int?
     let pathTracerBounces: Int?
     let pathTracerDenoise: Bool?
+    let pathTracerBounceLimit: Double?
     let pathTracerGlow: Bool?
     let pathTracerShutter: Double?
     /// Left, top, width and height of the part to render, from 0 to 1.
@@ -584,6 +585,7 @@ internal enum CLIArgumentParser {
         var pathTracerSPP: Int?
         var pathTracerBounces: Int?
         var pathTracerDenoise: Bool?
+        var pathTracerBounceLimit: Double?
         var pathTracerGlow: Bool?
         var pathTracerShutter: Double?
         var region: [Double]?
@@ -849,6 +851,19 @@ internal enum CLIArgumentParser {
                     }
                     region = parts
 
+                case "--tame-dots":
+                    let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
+                    guard let parsed = Double(val), (0...PathTracerSettings.maxBounceLimit).contains(parsed) else {
+                        throw CLIUsageError(
+                            command: .render,
+                            code: "cli.invalid_tame_dots",
+                            message: "Invalid '--tame-dots' value '\(val)'. Expected a number in 0...1000 (0 = no limit).",
+                            suggestedAction: "Specify how many times white one bounce of light may add, such as '--tame-dots 2'.",
+                            jsonRequested: jsonHint
+                        )
+                    }
+                    pathTracerBounceLimit = parsed
+
                 case "--dof-fstop":
                     let val = try nextValue(flag: flag, inlineValue: inlineValue, args: args, index: &i, command: .render, jsonRequested: jsonHint)
                     guard let parsed = Double(val), parsed.isFinite, parsed >= 0.0 else {
@@ -1037,6 +1052,7 @@ internal enum CLIArgumentParser {
             pathTracerSPP: pathTracerSPP,
             pathTracerBounces: pathTracerBounces,
             pathTracerDenoise: pathTracerDenoise,
+            pathTracerBounceLimit: pathTracerBounceLimit,
             pathTracerGlow: pathTracerGlow,
             pathTracerShutter: pathTracerShutter,
             region: region,
@@ -1277,7 +1293,7 @@ internal enum CLIArgumentParser {
                    [--engine <raster|pathtracer>] [--format <png|mp4|hevc|prores|prores4444>]
                    [--camera <name|uuid>] [--size <HD|4K|8K|16K> | --width <W> --height <H>]
                    [--samples <1|4>] [--estimate] [--spp <N>] [--bounces <N>] [--no-denoise] [--no-glow] [--shutter <F>]
-                   [--region <x,y,w,h>]
+                   [--region <x,y,w,h>] [--tame-dots <N>]
                    [--dof-fstop <F>] [--focus-distance <meters>] [--aov-dir <dir>]
                    [--transparent] [--view-light <name>] [--resume | --overwrite] [--prefix <name>] [--json]
 
@@ -1306,6 +1322,9 @@ internal enum CLIArgumentParser {
                                         (0.1...1, 0 = off, default: the project's). Blurs moving objects and cameras.
               --region <x,y,w,h>        Render only a part of a single picture: left, top, width and height,
                                         each from 0 to 1.
+              --tame-dots <N>           Path tracer: let one bounce of light add at most N times white (0...1000).
+                                        Removes most stray bright dots with --no-denoise. The noise filter alone is better.
+                                        0 = no limit (default: the project's).
               --dof-fstop <F>           Thin-lens aperture f-stop (0 = sharp pinhole, default: the camera's).
               --focus-distance <m>      Thin-lens focus distance in meters (default: the camera's).
               --aov-dir <dir>           Write single-frame path tracer AOV passes (albedo.png,

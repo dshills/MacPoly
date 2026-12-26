@@ -1,5 +1,7 @@
 import Foundation
 import Metal
+import PolyCore
+import PolyEvaluation
 import simd
 
 /// Where the bright parts of a sky are, so that the ray tracer can aim at them instead of meeting them by chance.
@@ -14,6 +16,36 @@ final class SkyAim: @unchecked Sendable {
     /// Skies with less than this in bright parts are left to chance, which finds them well enough.
     private static let leastShare: Float = 0.05
     private static let mostColumns = 1024
+
+    /// Use the largest clear window as a sampling target, even under an overcast sky.
+    /// The actual rays still trace through the pane, its frame and anything outside.
+    /// All points are relative to the acceleration structure's anchor, just like hits.
+    init?(windowIn packet: RenderPacket, forRender: Bool, device: any MTLDevice) {
+        var area: Float = 0
+        var words: [Float] = []
+        for instance in packet.instances where forRender ? instance.renderVisible : instance.viewportVisible {
+            guard instance.materialSlots.count == 1, let id = instance.materialSlots[0],
+                  let glass = packet.materials[id], !glass.isWater, glass.transmissionFactor >= 0.65, glass.roughnessFactor <= 0.25,
+                  let box = packet.meshes[instance.contentKey]?.localBounds, box.isValid else { continue }
+            let m = instance.cameraRelativeModelMatrix
+            let extent = SIMD3<Float>(box.extents)
+            let sides = (0..<3).map { m[$0].xyz * extent[$0] }.sorted { simd_length_squared($0) > simd_length_squared($1) }
+            let x = sides[0], y = sides[1], width = simd_length(x), height = simd_length(y)
+            let a = width * height
+            guard a > area, a.isFinite, height >= 0.15, simd_length(sides[2]) <= 0.12 * height,
+                  abs(simd_dot(x,y)) < 1e-5 * a else { continue }
+            let center = (m * SIMD4(SIMD3<Float>(box.center), 1)).xyz
+            guard center.x.isFinite, center.y.isFinite, center.z.isFinite else { continue }
+            area = a
+            // A zero sky weight keeps glossy sampling on the BSDF. Word 7 selects the
+            // aperture proposal for diffuse rays. Words 8 and 9 form a valid 1x1 CDF.
+            words = [1, 1, 0, 1, 0, 0, 0, a, 1, 1, center.x, center.y, center.z,
+                     x.x, x.y, x.z, y.x, y.y, y.z]
+        }
+        guard area > 0, let made = device.makeBuffer(bytes: words, length: words.count * 4, options: .storageModeShared) else { return nil }
+        made.label = "Window light"
+        (buffer, width, height, share) = (made, 1, 1, 0)
+    }
 
     /// Nil for a sky without bright parts.
     init?(_ texture: any MTLTexture, device: any MTLDevice) {

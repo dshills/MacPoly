@@ -103,6 +103,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case hairLayers = "hair-layers.v1"
     case objectRules = "object-rules.v1"
     case viewLight = "view-light.v1"
+    case bounceLimit = "bounce-limit.v1"
     case haze = "haze.v1"
     case starryNight = "starry-night.v1"
     case softAurora = "soft-aurora.v1"
@@ -117,7 +118,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
         case .largePictures: return "1.17.0"
-        case .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .sunShafts, .fullSkyLight, .weather, .viewLight, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .bootShapes, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .softEdges, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .sunShafts, .fullSkyLight, .weather, .viewLight, .bounceLimit, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .bootShapes, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .softEdges, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog, .firelight: return "1.17.0"
@@ -173,6 +174,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .groomShape: return "Curl, fray and braid groomed hair."
         case .hairLayers: return "Keep hair drawn in layers of locks and braids, and its tones."
         case .viewLight: return "Keep whether pictures use the light of the view."
+        case .bounceLimit: return "Tame stray bright dots in Realistic pictures."
         case .surfaceAging: return "Keep dust, drips, fingerprints and wetness settings."
         case .tintDepth: return "Color clear materials by how deep the light goes, as in honey."
         case .softEdges: return "Let hard edges catch light as if they were rounded."
@@ -477,6 +479,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             features.append(.cameraOptics)
         }
         if snapshot.renderSettings.viewLight != nil { features.append(.viewLight) }
+        if let realistic = snapshot.renderSettings.realistic, realistic.bounceLimit > 0 { features.append(.bounceLimit) }
         if typedMaterials { features.append(.materialPrograms) }
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.needsMaterialNodes == true }) { features.append(.materialNodes) }
         if snapshot.materials.values.contains(where: { $0.realSize != nil }) { features.append(.realSize) }

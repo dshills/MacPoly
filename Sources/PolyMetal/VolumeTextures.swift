@@ -257,7 +257,14 @@ struct VolumeBinding: @unchecked Sendable {
     }
 
     /// How many times the work of a scene without volumes one ray can take, for limits on each command buffer.
-    func work(lights: Int) -> Int { 2 + media.count * (4 + max(1, lights)) / 2 }
+    func work(lights: Int) -> Int {
+        // A single small bake has a hard cap on how many cells a ray can visit.
+        // Avoid paying for up to four dispatches per sample for a modest flame.
+        // Heavy bakes, noisy fog and scenes with many shadow rays keep their budget.
+        if media.count == 1, lights <= 2, media[0].cells.w == 0,
+           media[0].cells.xyz.max() <= 64, media[0].cool.w == 0 { return 1 }
+        return 2 + media.count * (4 + max(1, lights)) / 2
+    }
 
     /// Steps for the path tracer. The live view draws a whole frame at once, so many volumes and lights share a fixed
     /// number of steps there. Final pictures cover fewer pixels per command buffer instead.

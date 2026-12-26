@@ -1,3 +1,4 @@
+import Foundation
 import PolyCore
 import PolyEvaluation
 
@@ -10,5 +11,10 @@ extension PathTracerSettings {
         if !overridesCameraFStop { result.apertureFStop = focus.isEnabled ? focus.fStop : 0 }
         if !overridesCameraFocusDistance { result.focusDistance = focus.distance }
         return result
+    }
+
+    /// The limit in the light of the scene. A picture that is made brighter also makes its stray dots brighter, so the exposure counts.
+    func bounceLimit(at exposureStops: Double) -> Float {
+        bounceLimit > 0 ? max(Float(bounceLimit * exp2(-exposureStops)), .leastNormalMagnitude) : 0
     }
 }

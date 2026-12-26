@@ -1652,6 +1652,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             feedDouble(realistic.apertureFStop); feedDouble(realistic.focusDistance)
             feedDouble(realistic.motionBlurShutter)
             if !realistic.sceneGlow { feedTag("no-scene-glow.v1") }
+            if realistic.bounceLimit > 0 { feedTag("bounce-limit.v1"); feedDouble(realistic.bounceLimit) }
         }
         if let light = renderSettings.viewLight { feedTag("view-light.v1"); feedBool(light) }
 

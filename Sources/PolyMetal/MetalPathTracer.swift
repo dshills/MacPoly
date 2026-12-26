@@ -957,6 +957,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             motionBlurShutter: settings.motionBlurShutter,
             nextCameraViewProjMatrix: nextCameraViewProjMatrix
         )
+        frameUniforms.cameraWorld.w = settings.bounceLimit(at: packet.environment.exposureStops)
 
         if let tile, let passes {
             frameUniforms.tileInfo = SIMD4(UInt32(truncatingIfNeeded: tile.left), UInt32(truncatingIfNeeded: tile.top),
@@ -964,7 +965,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             frameUniforms.passInfo = passes.info
             frameUniforms.passInfo.z = UInt32(tile.plan.sampleStart)
             // Camera position uses xyz only. Keep the existing GPU layout.
-            frameUniforms.cameraWorld.w = tile.plan.indirectClamp ?? 0
+            frameUniforms.cameraWorld.w = tile.plan.indirectClamp ?? settings.bounceLimit(at: packet.environment.exposureStops)
             frameUniforms.shutterParams.y = tile.plan.transport.panoramic ? 1 : 0
             frameUniforms.shutterParams.z = Float(tile.plan.transport.eyeOffset)
             frameUniforms.shutterParams.w = Float(tile.plan.transport.convergenceDistance)
@@ -1948,7 +1949,9 @@ public final class MetalPathTracer: @unchecked Sendable {
             baseColorSampler: baseColorSampler,
             anchorWorld: packet.cameraPositionWorld
         )
-        if aimsAtSky, packet.environment.fullSkyLight, packet.environment.ambientIntensity > 0 { scene.skyAim = skyAim(of: hdriTex) }
+        if aimsAtSky, packet.environment.fullSkyLight, packet.environment.ambientIntensity > 0 {
+            scene.skyAim = SkyAim(windowIn: packet, forRender: forRender, device: device) ?? skyAim(of: hdriTex)
+        }
         if let shapeWords { scene.lightShapes = try makeSharedBuffer(array: shapeWords, label: "MacPoly.PT.LightShapes") }
         if !packet.volumes.isEmpty {
             scene.volumes = VolumeBinding(packet: packet, forRender: forRender, cache: resourceCache) { lightMasks[$0] ?? everyLight }

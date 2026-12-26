@@ -642,6 +642,14 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
     public var overridesCameraFocusDistance: Bool
     /// Whether the finished picture has the glow of the scene's look, when the scene has one.
     public var sceneGlow: Bool
+    /// The most light a single bounce may add to a picture, in multiples of white. Rare paths, such as sunlight that polished metal throws
+    /// on a wall, otherwise leave stray bright dots. Lights, fire and the surfaces the camera sees directly stay as bright as they are.
+    /// Zero sets no limit.
+    public var bounceLimit: Double
+    /// The largest limit that can be set.
+    public static let maxBounceLimit = 1000.0
+    /// What the switch in the app sets.
+    public static let usualBounceLimit = 2.0
 
     public init(
         samplesPerPixel: Int = 32,
@@ -653,7 +661,8 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
         motionBlurShutter: Double = 0.0,
         overridesCameraFStop: Bool = false,
         overridesCameraFocusDistance: Bool = false,
-        sceneGlow: Bool = true
+        sceneGlow: Bool = true,
+        bounceLimit: Double = 0
     ) {
         self.samplesPerPixel = max(1, min(4096, samplesPerPixel))
         self.maxBounces = max(1, min(16, maxBounces))
@@ -665,11 +674,12 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
         self.overridesCameraFStop = overridesCameraFStop
         self.overridesCameraFocusDistance = overridesCameraFocusDistance
         self.sceneGlow = sceneGlow
+        self.bounceLimit = max(0, min(Self.maxBounceLimit, bounceLimit))
     }
 
     private enum CodingKeys: String, CodingKey {
         case samplesPerPixel, maxBounces, enableDenoiser, apertureFStop, focusDistance, enableAOVExport, motionBlurShutter
-        case overridesCameraFStop, overridesCameraFocusDistance, sceneGlow
+        case overridesCameraFStop, overridesCameraFocusDistance, sceneGlow, bounceLimit
     }
 
     public init(from decoder: any Decoder) throws {
@@ -684,9 +694,10 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
         overridesCameraFStop = try c.decodeIfPresent(Bool.self, forKey: .overridesCameraFStop) ?? false
         overridesCameraFocusDistance = try c.decodeIfPresent(Bool.self, forKey: .overridesCameraFocusDistance) ?? false
         sceneGlow = try c.decodeIfPresent(Bool.self, forKey: .sceneGlow) ?? true
+        bounceLimit = max(0, min(Self.maxBounceLimit, try c.decodeIfPresent(Double.self, forKey: .bounceLimit) ?? 0))
     }
 
-    /// Leaves the overrides and the glow out unless they were changed, so stored checkpoints and render keys stay valid.
+    /// Leaves the overrides, glow and bounce limit out unless they were changed, so stored checkpoints and render keys stay valid.
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(samplesPerPixel, forKey: .samplesPerPixel)
@@ -699,6 +710,7 @@ public struct PathTracerSettings: Sendable, Hashable, Codable {
         if overridesCameraFStop { try c.encode(true, forKey: .overridesCameraFStop) }
         if overridesCameraFocusDistance { try c.encode(true, forKey: .overridesCameraFocusDistance) }
         if !sceneGlow { try c.encode(false, forKey: .sceneGlow) }
+        if bounceLimit > 0 { try c.encode(bounceLimit, forKey: .bounceLimit) }
     }
 }
 
@@ -746,13 +758,14 @@ public struct RenderSettings: Sendable, Hashable, Codable {
     /// The app, the command line and MCP all start from the values saved in the project.
     /// A chosen f-stop or focus distance also wins over the camera's own.
     public func pathTracing(samples: Int? = nil, bounces: Int? = nil, denoise: Bool? = nil, fStop: Double? = nil,
-                            focusDistance: Double? = nil, glow: Bool? = nil) -> PathTracerSettings {
+                            focusDistance: Double? = nil, glow: Bool? = nil, bounceLimit: Double? = nil) -> PathTracerSettings {
         let saved = realistic ?? PathTracerSettings()
         return PathTracerSettings(samplesPerPixel: samples ?? saved.samplesPerPixel, maxBounces: bounces ?? saved.maxBounces,
                                   enableDenoiser: denoise ?? saved.enableDenoiser, apertureFStop: fStop ?? saved.apertureFStop,
                                   focusDistance: focusDistance ?? saved.focusDistance, enableAOVExport: saved.enableAOVExport,
                                   motionBlurShutter: saved.motionBlurShutter, overridesCameraFStop: fStop != nil,
-                                  overridesCameraFocusDistance: focusDistance != nil, sceneGlow: glow ?? saved.sceneGlow)
+                                  overridesCameraFocusDistance: focusDistance != nil, sceneGlow: glow ?? saved.sceneGlow,
+                                  bounceLimit: bounceLimit ?? saved.bounceLimit)
     }
 
     public var aspectRatio: Double {

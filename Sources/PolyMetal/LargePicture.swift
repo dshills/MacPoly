@@ -481,10 +481,11 @@ private struct HalfTracer {
             maxBounces: max(1, min(16, settings.maxBounces)), apertureFStop: settings.apertureFStop, focusDistance: settings.focusDistance,
             transparentBackground: transparent, seed: 0x9E37_79B9, motionBlurShutter: settings.motionBlurShutter,
             nextCameraViewProjMatrix: nextCamera)
+        uniforms.cameraWorld.w = settings.bounceLimit(at: packet.environment.exposureStops)
         uniforms.tileInfo = SIMD4(UInt32(left), UInt32(top), UInt32(film.x), UInt32(film.y))
         if let tiles {
             uniforms.passInfo.w = PTTransportPasses.light(units: packet.calibratedLighting || tiles.calibrated, surfaces: packet.realisticSurfaces)
-            uniforms.cameraWorld.w = tiles.indirectClamp ?? 0
+            if let limit = tiles.indirectClamp { uniforms.cameraWorld.w = limit }
             uniforms.shutterParams.y = tiles.transport.panoramic ? 1 : 0
             uniforms.shutterParams.z = Float(tiles.transport.eyeOffset)
             uniforms.shutterParams.w = Float(tiles.transport.convergenceDistance)

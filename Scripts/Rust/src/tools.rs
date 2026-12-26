@@ -5182,6 +5182,8 @@ pub struct DeliverShotsTool<'a> {
     pub shutter: Option<f64>,
     /// Path tracer samples per pixel (1-4096). Defaults to the project's Realistic settings, or 32.
     pub spp: Option<i64>,
+    /// Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting.
+    pub tame_dots: Option<f64>,
     /// Transparent background. Default is the setting of the project.
     pub transparent: Option<bool>,
     /// Name of the output folder. Default Review-01.
@@ -5211,6 +5213,7 @@ impl Fields for DeliverShotsTool<'_> {
         out.optional("shots", &self.shots);
         out.optional("shutter", &self.shutter);
         out.optional("spp", &self.spp);
+        out.optional("tameDots", &self.tame_dots);
         out.optional("transparent", &self.transparent);
         out.optional("version", &self.version);
         out.optional("width", &self.width);
@@ -6640,6 +6643,8 @@ pub struct RenderFrameTool<'a> {
     pub size: Option<&'a str>,
     /// Path tracer samples per pixel, 1-4096. Default from the project, or 32.
     pub spp: Option<i64>,
+    /// Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting.
+    pub tame_dots: Option<f64>,
     /// Transparent background.
     pub transparent: Option<bool>,
     /// A look of the app that lights a scene without lights or sky of its own. One of: gallery, galleryNight, goldenHour, goldenHourNight, showroom, showroomNight.
@@ -6670,6 +6675,7 @@ impl Fields for RenderFrameTool<'_> {
         out.optional("shutter", &self.shutter);
         out.optional("size", &self.size);
         out.optional("spp", &self.spp);
+        out.optional("tameDots", &self.tame_dots);
         out.optional("transparent", &self.transparent);
         out.optional("viewLight", &self.view_light);
         out.optional("width", &self.width);
@@ -6750,6 +6756,8 @@ pub struct RenderMovieTool<'a> {
     pub spp: Option<i64>,
     /// Start frame (defaults to clip startFrame or 0).
     pub start_frame: Option<i64>,
+    /// Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting.
+    pub tame_dots: Option<f64>,
     /// Movie width in pixels (default 640, even for H.264/HEVC/ProRes422).
     pub width: Option<i64>,
 }
@@ -6774,6 +6782,7 @@ impl Fields for RenderMovieTool<'_> {
         out.optional("shutter", &self.shutter);
         out.optional("spp", &self.spp);
         out.optional("startFrame", &self.start_frame);
+        out.optional("tameDots", &self.tame_dots);
         out.optional("width", &self.width);
     }
 }

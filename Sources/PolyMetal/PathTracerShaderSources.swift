@@ -730,7 +730,7 @@ struct PTFrameUniforms {
     uint hasAlphaMask;
     uint4 tileInfo;    // tile origin and full film dimensions
     uint4 passInfo;    // plane count, local pixels, sample offset, 1 = real-world light units, 2 = realistic surfaces
-    float4 cameraWorld; // xyz: camera origin, w: optional calibrated indirect clamp (0 = off)
+    float4 cameraWorld; // xyz: camera origin, w: optional indirect clamp (0 = off)
     float4x4 nextViewProjMatrix;
     float4 film;       // x = exposure, y = film curve, or -1 where a view of its own replaces it, z = strength of light patterns under water, w = seconds
     float4 rayOriginOffset; // xyz = cameraPositionWorld - prepared.anchorWorld (for anchored viewport TLAS)
@@ -3921,10 +3921,38 @@ inline float ptSkyShareGloss(device const float* sky, float3 normal, float3 view
     return min(bright / max(bright + sky[3], 1e-9f), 0.7f);
 }
 
-// Both quick kernels aim at the sky with these two. The full kernel does the same in its own lines.
-// Each returns false when the path ends here. `aimed` is the part of the weight that comes only from aiming.
-inline bool ptAimMatte(device const float* sky, float turn, float3 T, float3 B, float3 normal, float2 u, thread uint& rng,
-                       thread float3& local, thread float& aimed) {
+// Mix a uniform point on a clear pane with cosine scattering. The density of
+// points per steradian is distance² / (area * projected cosine). Evaluate both
+// proposals even for a ray drawn from the BSDF so sky light is never added twice.
+inline bool ptAimMatte(device const float* sky, float3 position, float turn, float3 T, float3 B, float3 normal, float2 u,
+                       thread uint& rng, thread float3& local, thread float& aimed) {
+    if (sky[7] > 0.0f) {
+        float3 center = float3(sky[10], sky[11], sky[12]) - position;
+        float3 x = float3(sky[13], sky[14], sky[15]), y = float3(sky[16], sky[17], sky[18]);
+        float3 axis = normalize(cross(x, y));
+        float depth = dot(center, axis);
+        aimed = 1.0f;
+        if (abs(depth) < 1e-4f || dot(center, normal) <= 0.0f) return true;
+        const float mixWeight = 0.45f;
+        float3 direction;
+        if (rngNextFloat(rng) < mixWeight) {
+            direction = normalize(center + (u.x - 0.5f) * x + (u.y - 0.5f) * y);
+            local = float3(dot(direction, T), dot(direction, B), dot(direction, normal));
+            if (local.z <= 0.0f) return false;
+        } else {
+            direction = T * local.x + B * local.y + normal * local.z;
+        }
+        float projected = dot(axis, direction), density = 0.0f;
+        if (depth * projected > 0.0f) {
+            float distance = depth / projected;
+            float3 offset = distance * direction - center;
+            if (abs(dot(offset, x)) <= 0.5f * dot(x, x) && abs(dot(offset, y)) <= 0.5f * dot(y, y))
+                density = distance * distance / (sky[7] * abs(projected));
+        }
+        float own = local.z * kPTInvPi;
+        aimed = own / max(mixWeight * density + (1.0f - mixWeight) * own, 1e-12f);
+        return true;
+    }
     float aim = ptSkyShareMatte(sky, ptIntoSky(normal, turn));
     float3 way;
     if (rngNextFloat(rng) < aim) {
@@ -4349,9 +4377,10 @@ kernel void pathtrace_rows_kernel(
         accBeauty = accumBeauty.read(gid);
         accAlbedo = aovAlbedo.read(gid);
         if (params.sampleIndex >= minAdaptiveSamples) {
+            // Early samples deep in a crack can all be black. Give rare light paths time to arrive.
             float prevMeanLum = ptLuminance(accBeauty.rgb);
             float relStdErr = accAlbedo.a / (sqrt(float(params.sampleIndex)) * max(prevMeanLum, 0.08f));
-            if (relStdErr < 0.0075f) {
+            if (relStdErr < 0.0075f && !(prevMeanLum < 0.01f && accBeauty.a > 0.0f && params.sampleIndex < 128u)) {
                 return;
             }
         }
@@ -4371,7 +4400,7 @@ kernel void pathtrace_rows_kernel(
     const uint groupCount = kLightGroups ? min(lightExtra[6], kPTLightGroups + 1u) : 0u;
     const uint groupStart = params.passInfo.x - groupCount;
     const uint maxBounces = clamp(params.maxBounces, 1u, 16u);
-    const float indirectLimit = units ? params.cameraWorld.w : 0.0f;
+    const float indirectLimit = params.cameraWorld.w;
 
     intersector<triangle_data, instancing> inter;
     inter.assume_geometry_type(geometry_type::triangle);
@@ -4389,7 +4418,7 @@ kernel void pathtrace_rows_kernel(
     if (!verifying && sIdx > 0u && curSample >= minAdaptiveSamples) {
         float prevMeanLum = ptLuminance(accBeauty.rgb);
         float relStdErr = accAlbedo.a / (sqrt(float(curSample)) * max(prevMeanLum, 0.08f));
-        if (relStdErr < 0.0075f) {
+        if (relStdErr < 0.0075f && !(prevMeanLum < 0.01f && accBeauty.a > 0.0f && curSample < 128u)) {
             break;
         }
     }
@@ -4490,6 +4519,7 @@ kernel void pathtrace_rows_kernel(
     // Whether the last step went into, through or out of a clear object.
     bool clearStep = false;
     // Whether chance decided if the camera sees a faded surface or what lies behind it.
+    bool within = false; // Did the previous ray actually enter a surface?
     bool faded = false;
     // The last refraction still needs one visibility query. It cannot shade
     // an additional surface or collect an extra environment bounce.
@@ -5023,7 +5053,7 @@ kernel void pathtrace_rows_kernel(
             } else if (!calibrated && traveledInside && transmission > 1e-3f && tintDepth <= 0.0f) {
                 float3 sigmaA = -log(max(baseColor, float3(0.02f))) * 0.45f;
                 throughput *= exp(-sigmaA * max(hit.distance, 0.0f));
-            } else if (traveledInside && sssFactor > 1e-3f) {
+            } else if (traveledInside && within && sssFactor > 1e-3f) {
                 float3 sigmaS = -log(max(sssColor, float3(0.03f))) * (2.2f / max(sssFactor, 0.18f));
                 throughput *= exp(-sigmaS * max(hit.distance, 0.0f));
             }
@@ -5777,18 +5807,7 @@ kernel void pathtrace_rows_kernel(
                         // Scatter transmitted subsurface ray through opposite hemisphere into/out of translucent volume
                         if (kAimedSky) {
                             // Thin parts lit from behind face the bright parts with their other side.
-                            float aim = ptSkyShareMatte(skyAim, ptIntoSky(-N, hdriRot));
-                            float3 way;
-                            if (rngNextFloat(rng) < aim) {
-                                way = ptSkyDraw(skyAim, float2(u1, u2));
-                                float3 world = ptOutOfSky(way, hdriRot);
-                                Llocal = float3(dot(world, T), dot(world, B), -dot(world, N));
-                                if (Llocal.z <= 1e-5f) break;
-                            } else {
-                                way = ptIntoSky(T * Llocal.x + B * Llocal.y - N * Llocal.z, hdriRot);
-                            }
-                            float own = Llocal.z * kPTInvPi;
-                            aimed = own / max(aim * ptSkyDensity(skyAim, way) + (1.0f - aim) * own, 1e-12f);
+                            if (!ptAimMatte(skyAim, worldP, hdriRot, T, B, -N, float2(u1, u2), rng, Llocal, aimed)) break;
                             throughput *= aimed;
                         }
                         nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y - N * Llocal.z, -Ng);
@@ -5800,18 +5819,7 @@ kernel void pathtrace_rows_kernel(
                         throughput *= sssTint * (opaqueWeight / max(1.0f - pSpec, 1e-4f));
                     } else {
                         if (kAimedSky) {
-                            float aim = ptSkyShareMatte(skyAim, ptIntoSky(N, hdriRot));
-                            float3 way;
-                            if (rngNextFloat(rng) < aim) {
-                                way = ptSkyDraw(skyAim, float2(u1, u2));
-                                float3 world = ptOutOfSky(way, hdriRot);
-                                Llocal = float3(dot(world, T), dot(world, B), dot(world, N));
-                                if (Llocal.z <= 1e-5f) break;
-                            } else {
-                                way = ptIntoSky(T * Llocal.x + B * Llocal.y + N * Llocal.z, hdriRot);
-                            }
-                            float own = Llocal.z * kPTInvPi;
-                            aimed = own / max(aim * ptSkyDensity(skyAim, way) + (1.0f - aim) * own, 1e-12f);
+                            if (!ptAimMatte(skyAim, worldP, hdriRot, T, B, N, float2(u1, u2), rng, Llocal, aimed)) break;
                             throughput *= aimed;
                         } else if (calibrated && ambientIntensity > 0 && bounce == 0u) {
                             Llocal = ptSampleDiffuseEnvironment(Llocal, T, B, N, hdriTex, hdriSampler, hdriRot, rng, throughput);
@@ -5867,6 +5875,7 @@ kernel void pathtrace_rows_kernel(
             if (indirectLimit > 0.0f) survival = min(1.0f, survival / pSurvive);
         }
 
+        within = dot(nextDir, geomN) < 0.0f;
         rayOrigin = nextOrigin;
         rayDir = nextDir;
         ++bounce;
@@ -6355,6 +6364,8 @@ struct WFControl {
 // bits 11..12: spectralChannel + 1 (0=-1, 1=0, 2=1, 3=2)
 // bits 13..16: crossings (0..15)
 // bit 17: pathActive (generated by wf_raygen)
+// bit 18: ray started inside the previous surface
+constant uint kWFFlagWithin = 1u << 18u;
 constant uint kWFFlagClearStep   = 1u << 6u;
 constant uint kWFFlagClearView   = 1u << 7u;
 constant uint kWFFlagFaded       = 1u << 8u;
@@ -6500,7 +6511,7 @@ kernel void wf_bounce0(
             float4 accA = aovAlbedo.read(gid);
             float prevMeanLum = ptLuminance(accB.rgb);
             float relStdErr = accA.a / (sqrt(float(params.sampleIndex)) * max(prevMeanLum, 0.08f));
-            if (relStdErr < 0.0075f) {
+            if (relStdErr < 0.0075f && !(prevMeanLum < 0.01f && accB.a > 0.0f && params.sampleIndex < 128u)) {
                 pathRng[pathId].w = 0u;
                 break;
             }
@@ -6839,8 +6850,6 @@ kernel void wf_bounce0(
         if (kHasExtendedBSDF) {
             if (!calibrated && traveledInside && transmission > 1e-3f && tintDepth <= 0.0f) {
                 throughput *= exp(-(-log(max(baseColor, float3(0.02f))) * 0.45f) * max(hit.distance, 0.0f));
-            } else if (traveledInside && sssFactor > 1e-3f) {
-                throughput *= exp(-(-log(max(sssColor, float3(0.03f))) * (2.2f / max(sssFactor, 0.18f))) * max(hit.distance, 0.0f));
             }
         }
         if (kHasEnvEffects && params.fogColorAndDensity.w > 1e-6f) {
@@ -7295,7 +7304,7 @@ kernel void wf_bounce0(
                     if (pSSS > 1e-3f && rngNextFloat(rng) < pSSS) {
                         if (kAimedSky) {
                             // Thin parts lit from behind face the bright parts with their other side.
-                            validNext = ptAimMatte(skyAim, hdriRot, T, B, -N, float2(u1, u2), rng, Llocal, aimed);
+                            validNext = ptAimMatte(skyAim, worldP, hdriRot, T, B, -N, float2(u1, u2), rng, Llocal, aimed);
                             throughput *= aimed;
                         }
                         nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y - N * Llocal.z, -Ng);
@@ -7304,7 +7313,7 @@ kernel void wf_bounce0(
                         throughput *= (frontFace ? mix(baseColor, sssColor, 0.72f) : mix(float3(1.0f), sssColor, 0.45f)) * (opaqueWeight / max(1.0f - pSpec, 1e-4f));
                     } else {
                         if (kAimedSky) {
-                            validNext = ptAimMatte(skyAim, hdriRot, T, B, N, float2(u1, u2), rng, Llocal, aimed);
+                            validNext = ptAimMatte(skyAim, worldP, hdriRot, T, B, N, float2(u1, u2), rng, Llocal, aimed);
                             throughput *= aimed;
                         } else if (calibrated && ambientIntensity > 0.0f) {
                             Llocal = ptSampleDiffuseEnvironment(Llocal, T, B, N, hdriTex, hdriSampler, hdriRot, rng, throughput);
@@ -7335,6 +7344,7 @@ kernel void wf_bounce0(
             (1u < maxBounces || (kHasExtendedBSDF && (transmissionMask != 0u || clearStep)))) {
             pathThroughput[pathId] = float4(throughput, rouletteEta);
             uint packedFlags = 1u
+                | (dot(nextDir, geomN) < 0.0f ? kWFFlagWithin : 0u)
                 | (clearStep ? kWFFlagClearStep : 0u)
                 | (clearView ? kWFFlagClearView : 0u)
                 | (faded ? kWFFlagFaded : 0u)
@@ -7713,7 +7723,7 @@ kernel void wf_shade(
     units = (params.passInfo.w & 1u) != 0u;
     calibrated = params.passInfo.w != 0u;
     nearRay = calibrated ? 5e-5f : 1e-3f;
-    const float indirectLimit = units ? params.cameraWorld.w : 0.0f;
+    const float indirectLimit = params.cameraWorld.w;
 
     float3 rayOrigin = float3(0.0f), rayDir = float3(0.0f, 0.0f, -1.0f);
     float3 starWay = float3(0.0f);
@@ -7732,6 +7742,7 @@ kernel void wf_shade(
     float matDispersion = 0.0f;
     uint matFlags = 0u;
     bool clearStep = false;
+    bool within = false;
     bool faded = false;
     uint primaryLobe = 0u;
     int spectralChannel = -1;
@@ -7759,6 +7770,7 @@ kernel void wf_shade(
         bounce = flags & 63u;
         clearStep = (flags & kWFFlagClearStep) != 0u;
         clearView = (flags & kWFFlagClearView) != 0u;
+        within = (flags & kWFFlagWithin) != 0u;
         faded = (flags & kWFFlagFaded) != 0u;
         primaryLobe = (flags >> 9u) & 3u;
         spectralChannel = int((flags >> 11u) & 3u) - 1;
@@ -7953,7 +7965,7 @@ kernel void wf_shade(
             } else if (!calibrated && traveledInside && transmission > 1e-3f && tintDepth <= 0.0f) {
                 float3 sigmaA = -log(max(baseColor, float3(0.02f))) * 0.45f;
                 tpEta.rgb *= exp(-sigmaA * max(hit.dist, 0.0f));
-            } else if (traveledInside && sssFactor > 1e-3f) {
+            } else if (traveledInside && within && sssFactor > 1e-3f) {
                 float3 sigmaS = -log(max(sssColor, float3(0.03f))) * (2.2f / max(sssFactor, 0.18f));
                 tpEta.rgb *= exp(-sigmaS * max(hit.dist, 0.0f));
             }
@@ -8435,7 +8447,7 @@ kernel void wf_shade(
                     if (pSSS > 1e-3f && rngNextFloat(rng) < pSSS) {
                         if (kAimedSky) {
                             // Thin parts lit from behind face the bright parts with their other side.
-                            validNext = ptAimMatte(skyAim, hdriRot, T, B, -N, float2(u1, u2), rng, Llocal, aimed);
+                            validNext = ptAimMatte(skyAim, worldP, hdriRot, T, B, -N, float2(u1, u2), rng, Llocal, aimed);
                             tpEta.rgb *= aimed;
                         }
                         nextDir = ptSafeNormalize(T * Llocal.x + B * Llocal.y - N * Llocal.z, -Ng);
@@ -8445,7 +8457,7 @@ kernel void wf_shade(
                         tpEta.rgb *= sssTint * (opaqueWeight / max(1.0f - pSpec, 1e-4f));
                     } else {
                         if (kAimedSky) {
-                            validNext = ptAimMatte(skyAim, hdriRot, T, B, N, float2(u1, u2), rng, Llocal, aimed);
+                            validNext = ptAimMatte(skyAim, worldP, hdriRot, T, B, N, float2(u1, u2), rng, Llocal, aimed);
                             tpEta.rgb *= aimed;
                         } else if (calibrated && ambientIntensity > 0.0f && bounce == 0u) {
                             float3 tpTmp = tpEta.rgb;
@@ -8495,6 +8507,7 @@ kernel void wf_shade(
         if (validNext) {
             uint nextBounce = bounce + 1u;
             if (nextBounce < maxBounces || (kHasExtendedBSDF && (transmissionMask != 0u || clearStep))) {
+                within = dot(nextDir, frontFace ? Ng : -Ng) < 0.0f;
                 bounce = nextBounce;
                 nextRayOut.ox = nextOrigin.x; nextRayOut.oy = nextOrigin.y; nextRayOut.oz = nextOrigin.z;
                 nextRayOut.dx = nextDir.x;    nextRayOut.dy = nextDir.y;    nextRayOut.dz = nextDir.z;
@@ -8513,6 +8526,7 @@ kernel void wf_shade(
         if (alive) {
             pathThroughput[pathId] = tpEta;
             uint packedFlags = (bounce & 63u)
+                | (within ? kWFFlagWithin : 0u)
                 | (clearStep ? kWFFlagClearStep : 0u)
                 | (clearView ? kWFFlagClearView : 0u)
                 | (faded ? kWFFlagFaded : 0u)
@@ -8876,6 +8890,5 @@ kernel void wf_accumulate(
     aovNormal.write(accNormal, gid);
     aovDepth.write(float4(accDepth, 0.0f, 0.0f, 1.0f), gid);
 }
-
 """#
 }

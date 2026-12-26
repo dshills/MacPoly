@@ -126,24 +126,19 @@ enum FilmDenoiserSource {
             first = max(first, vb);
         }
         float4 ca = a.read(gid), cb = b.read(gid);
-        // Separable vertical 9-tap max of horizontal maxes gives the exact 9x9 max (with center excluded only if strictly unique).
-        float3 stray = 0.0f;
-        for (int y = -4; y <= 4; ++y) {
-            uint2 q = uint2(gid.x, uint(clamp(p.y + y, 0, u.height - 1)));
-            stray = max(stray, hmax.read(q).rgb);
-        }
-        // Preserve exact center-excluded behavior when center itself was the strict maximum of the 9x9 window.
-        float3 centerDiff = abs(ca.rgb - cb.rgb);
-        if (any(centerDiff >= stray)) {
-            float3 exactStray = 0.0f;
-            for (int y = -4; y <= 4; ++y) for (int x = -4; x <= 4; ++x) {
-                if (x == 0 && y == 0) continue;
-                uint2 q = fdAt(p + int2(x, y), u);
-                exactStray = max(exactStray, abs(a.read(q).rgb - b.read(q).rgb));
-            }
-            stray = exactStray;
-        }
+        // A real highlight can exceed the neighborhood only when both halves
+        // are brighter than 'second'. Skip the entire search otherwise. The
+        // eight other rows are already reduced. Only this row omits the center.
         float3 agreed = min(ca.rgb, cb.rgb);
+        float3 stray = 0.0f;
+        if (any(agreed > second)) {
+            for (int i = -4; i <= 4; ++i) {
+                if (i == 0) continue;
+                uint2 q = fdAt(p + int2(i, 0), u);
+                stray = max(stray, abs(a.read(q).rgb - b.read(q).rgb));
+                stray = max(stray, hmax.read(fdAt(p + int2(0, i), u)).rgb);
+            }
+        }
         float3 real = select(float3(0.0f), 2.0f * agreed, agreed - second > 1.5f * stray);
         float3 limit = max(second, real);
         float3 limitA = select(limit, ca.rgb, ca.rgb <= 1.5f * limit);
