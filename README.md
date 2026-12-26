@@ -1,0 +1,122 @@
+<h1 align="center">MacPoly · Make Beautiful Things Move</h1>
+
+<p align="center">
+  <a href="docs/milestones/P16-Showcase.mp4">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/milestones/P16-Slate.png">
+      <img width="100%" src="docs/assets/macpoly-showcase.webp" alt="The MacPoly clapperboard opens a reel featuring a film projector, Hazel the hedgehog, mountain cable cars and a clockwork solar system.">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <strong><a href="docs/milestones/P16-Showcase.mp4">Watch the MacPoly film with sound</a></strong> &nbsp; · &nbsp; 16 shots &nbsp; · &nbsp; 24 seconds &nbsp; · &nbsp; 1280 × 800 MP4
+</p>
+
+<p align="center">
+  <strong><a href="#build-macpoly">Build MacPoly</a></strong> &nbsp; · &nbsp;
+  <a href="docs/HELP.md">User’s guide</a> &nbsp; · &nbsp;
+  <a href="Examples/">73 editable examples</a> &nbsp; · &nbsp;
+  <a href="docs/HELP.md#bring-a-maccad-assembly-into-macpoly">MacCad Live Link</a> &nbsp; · &nbsp;
+  <a href="docs/MCP.md#2-connect-an-agent">Connect your AI</a>
+</p>
+
+**MacPoly is a native 3D studio for Apple silicon Macs.** Sculpt a character, paint its coat and make it walk. Follow it with a camera, light the scene and render a movie with Metal. You can work offline without an account.
+
+At **frame 144**, [Hazel](docs/milestones/P08-Hazel.macpoly) gets just a second and a half on screen. [Watch her full four-second turntable](docs/milestones/P08-Hazel.mp4) and pick a different moment for the cut.
+
+To [recut the film](docs/PARITY_SEQUENCER.md), go to **Render → Finish the Footage → Edit Video and Audio…** and choose **Open…**. Load [the original sequence](docs/milestones/P16-Showcase.mpsequence) from the [folder with its footage and score](docs/milestones/).
+
+## Catch a hummingbird in flight
+
+[![A hummingbird with emerald feathers hovers at a red trumpet flower](docs/assets/Hummingbird.webp)](Examples/Hummingbird.macpoly)
+
+Open **Library → Examples → Hummingbird at a Flower**. In **Animate**, step through the first **15 frames** of *Hover*. That’s one wingbeat. Play the whole three-second loop and watch the bird’s bill stay close to the flower through six beats.
+
+Now try the shot from the flower’s point of view. Orbit into position, choose **Add → Camera** and use **Set Focus** on the bird’s eye. Choose **Render → Movie** and **Realistic** to see the garden fall out of focus.
+
+[Open the project](Examples/Hummingbird.macpoly) · [See how the wings move](Scripts/examples/scenes/Hummingbird.py) · [Pull focus during a shot](docs/HELP.md#frame-a-shot-with-a-camera)
+
+## Seven turns in, two turns out
+
+[![Clockwork’s three planet gears mesh with a central brass gear and a fixed outer ring](docs/assets/Clockwork.webp)](docs/milestones/Clockwork.mp4)
+
+Follow one of the three small gears in [Clockwork](docs/milestones/Clockwork.macpoly). It spins backward as its center travels forward around the ring. For every **seven turns** of the center gear, the carrier makes **two**. Scrub the six-second *Orbit* clip and you’ll see the center gear turn **1¾ times** while the carrier makes half a turn.
+
+[Watch the six-second film](docs/milestones/Clockwork.mp4) · [Open the Blender copy](docs/milestones/Clockwork.blend) · [See how the motion was checked](docs/PARITY_BLEND.md#clockwork-planetary-gears)
+
+## Pick a scene and make it yours
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="Examples/LanternExplorer.macpoly"><img src="docs/assets/LanternExplorer.webp" alt="A girl in a yellow coat carries a lantern through a sunlit forest"></a>
+      <br><strong>Girl with a Lantern</strong><br>
+      Switch from <em>Explorer Walk</em> to <em>Explorer Run</em>. Watch the lantern swing as the stride shortens from 18 frames to 12. <a href="docs/CHARACTER_POSING.md">Try a new pose</a>.
+    </td>
+    <td width="50%" valign="top">
+      <a href="Examples/EmberDragon.macpoly"><img src="docs/assets/EmberDragon.webp" alt="A red-winged dragon breathes fire from a ruined tower at dusk"></a>
+      <br><strong>Fire-Breathing Dragon</strong><br>
+      Slow down <em>Dragon Breath</em> in the <a href="docs/ANIMATION_EDITING.md#keys">dope sheet</a>. Follow the four layers of flame and the three lights that brighten with them.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <a href="Examples/MarbleRun.macpoly"><img src="docs/assets/MarbleRun.webp" alt="A wooden spiral track feeds glass marbles into a brass funnel"></a>
+      <br><strong>Marble Run</strong><br>
+      Can you follow the first cobalt marble from the spiral to the tray? Move a ramp and <a href="docs/PHYSICS_RUN.md">run the physics again</a>. The original clip stays available for comparison.
+    </td>
+    <td valign="top">
+      <a href="Examples/PerfumeBottle.macpoly"><img src="docs/assets/PerfumeBottle.webp" alt="A faceted perfume bottle and a pink rose on wet stone"></a>
+      <br><strong>Perfume Bottle and Rose</strong><br>
+      Select <em>Perfume</em> inside the glass. Change <a href="docs/REAL_MATERIALS.md#color-that-depends-on-depth">Color depth</a> and compare the pale edges with the center as the camera drifts past.
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <a href="Examples/TurtleReef.macpoly"><img src="docs/assets/TurtleReef.webp" alt="Sunbeams reach a green sea turtle swimming above a coral reef"></a>
+      <br><strong>Sea Turtle over a Reef</strong><br>
+      Watch the front flippers sweep through the eight-second <em>Swim</em> loop. <a href="docs/HELP.md#frame-a-shot-with-a-camera">Add a second camera</a> just above the coral and look up toward the sun.
+    </td>
+    <td valign="top">
+      <a href="Examples/RainyLibrary.macpoly"><img src="docs/assets/RainyLibrary.webp" alt="A ginger cat sleeps beside a reading lamp as rain runs down the window"></a>
+      <br><strong>Cat in the Library</strong><br>
+      Turn down <em>Lamp Light</em> and play <em>Breathing</em>. Look for the rise of the cat’s back and the flicker of the candle. <a href="docs/HELP.md#set-up-a-shot-and-render">Render a quiet loop</a>.
+    </td>
+  </tr>
+</table>
+
+Find all six in **Library → Examples**. Browse [all 73 projects](Examples/) for the full-size pictures and editable `.macpoly` files.
+
+## Bring a MacCad assembly into the studio
+
+Choose **File → MacCad Live Link…** and open a `.cadlink` snapshot. Press **Play Motion**, pause on the pose you want and choose **Studio Preview → Side View**. MacPoly sets up the camera, soft lights and a dark tabletop.
+
+Select a part, raise **Roughness** and watch the reflections soften. Choose **Apply Finish**, then **Save Return for Review…** to write a `.cadreturn` file for MacCad. The source assembly stays untouched.
+
+[Follow the Live Link guide](docs/HELP.md#bring-a-maccad-assembly-into-macpoly) · [Explore surface finishes](docs/REAL_MATERIALS.md)
+
+## Give your AI a 3D studio
+
+> Open the windmill. Make one blade longer without changing the other three. Show me the rotor at frames 0, 12, 24 and 36 from the same camera.
+
+The [four blades](Examples/Windmill.macpoly) share a single mesh. Try it by hand with **Mesh → Make Mesh Unique**, or [connect an AI client](docs/MCP.md#2-connect-an-agent) in **MacPoly → Settings → Agents**. The built-in **Model Context Protocol (MCP)** server can work [live in the editor or offscreen](docs/MCP.md#1-two-operating-modes). In the editor, you can undo each change with **⌘Z**.
+
+## Build MacPoly
+
+Use an **Apple silicon Mac running macOS 15 or later**, Xcode with the Metal toolchain and Python 3. Open [MacPoly.xcodeproj](MacPoly.xcodeproj), select the **MacPoly** scheme and press **⌘R**. Choose **Help → Open Windmill Example** to [make your first movie](docs/HELP.md#5-look-inside-the-windmill).
+
+To regenerate the project from [project.yml](project.yml), install XcodeGen 2.49.x and run `bash Scripts/bootstrap.sh`. Run `bash Scripts/check.sh unit` for the CPU tests or `bash Scripts/check.sh metal` for the GPU and integration tests.
+
+## Guides
+
+| Task | Start here |
+| --- | --- |
+| **Model** | [Build a box in five minutes](docs/HELP.md#4-build-a-box-in-five-minutes) · [Edit a mesh](docs/MESH_EDITING.md) · [Modifiers](docs/MODIFIERS.md) · [Geometry nodes](docs/GEOMETRY_NODES.md) |
+| **Sculpt** | [Brushes and masks](docs/SCULPT_TOOLS.md) · [Retopology](docs/RETOPOLOGY.md) · [Shape keys](docs/SHAPE_KEYS.md) |
+| **Paint** | [Lay out UVs](docs/UV_EDITING.md) · [Paint on the model](docs/TEXTURE_PAINTING.md) · [Material nodes](docs/MATERIAL_NODES.md) · [Wear and dirt](docs/WEAR_AND_DIRT.md) |
+| **Animate** | [Rig and pose](docs/CHARACTER_POSING.md) · [Motion from video](docs/MOVES_FROM_VIDEO.md) · [Edit keyframes](docs/ANIMATION_EDITING.md) · [Cloth](docs/CLOTH.md) · [Rigid bodies](docs/RIGID_BODIES.md) |
+| **Film** | [Frame a shot](docs/HELP.md#frame-a-shot-with-a-camera) · [Render a movie](docs/HELP.md#set-up-a-shot-and-render) · [Cut picture and sound](docs/PARITY_SEQUENCER.md) |
+| **Share** | [Asset library](docs/ASSET_LIBRARY.md) · [Export to another app](docs/HELP.md#export-to-another-app) · [Blender projects](docs/PARITY_BLEND.md) |
+| **Automate** | [MCP guide](docs/MCP.md) · [Scripting](docs/SCRIPTING.md) · [Example scripts](Examples/Scripting/) |
+| **Develop** | [Specification](specs/SPEC.md) · [Roadmap](specs/PLAN.md) · [Build checks](Scripts/check.sh) · [Known limitations](docs/RELEASE_REPORT.md) |
