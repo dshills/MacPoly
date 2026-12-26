@@ -65,6 +65,8 @@ def samples(path, product, sizes):
                 # Center control has unit total influence per copy before subdivision,
                 # and four after a single Catmull-Clark refinement on the interior.
                 influence = {"MIRROR": 2, "ARRAY": 4, "SUBSURF": 4, "STACK": 8}[op]
+                if op == "STACK" and os.getenv("W01_FOLD") == "1":
+                    influence *= 8
                 previous = result.get((n, op, profile, trial - 1))
                 if previous:
                     require(abs(moments[1] - previous[1][1] - influence / 1024) < 1e-5,
@@ -130,7 +132,8 @@ def main():
           blender="5.3.0 02f0899d78e3", cache_counters_unavailable=-1,
           disabled="MacPoly reference mode and fresh mesh. Blender fresh mesh, stack and object linked at start.",
           dirty="Center vertex Y on planar cages or first Array X interval of the curved UV-split stack.",
-          pose="W01_POSE=1 animates the center shape key before the live modifier stack.",
+          pose="W01_POSE=1 animates a center shape key before the live modifiers.",
+          strong_stack_lift=os.getenv("W01_FOLD") == "1",
           resident="No edits after first warmup. Both products still read every position and corner UV.",
           instrumentation="MacPoly display packet, Blender loop triangulation, then full coordinate and UV moments.",
           status="Diagnostic only. No cross-machine or editability qualification."))

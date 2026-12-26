@@ -53,6 +53,41 @@ final class SubdivideFoldTests: XCTestCase {
         withExtendedLifetime(mesh) { mesh.edges.filter { !whole.contains($0.id) }.map { SIMD2(min($0.v0, $0.v1), max($0.v0, $0.v1)) } }
     }
 
+    func testDisjointCopiesRetainFoldedCageThroughSubdivision() throws {
+        var doc = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil }?.id)
+        var data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+        let mesh = MeshHandle.cube(id: data.meshID, size: [2,2,2])
+        doc.meshes[data.meshID] = mesh
+        let v = try XCTUnwrap(mesh.vertices.last)
+        let delta = SIMD3(-3 * v.position.x, -v.position.y, 0)
+        data.shapeKeys = [ShapeKey(name: "Fold", weight: 0, vertexDeltas: [v.id: delta])]
+        let smooth = ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: 0, preserveBoundaries: true))
+        let array = ModifierSpec(kind: .array(count: 2, offset: [5,0,0], rotationDegrees: .zero, scale: .one))
+        let mirror = ModifierSpec(kind: .mirror(axis: .x, weldCenter: false, weldTolerance: 0, bisect: false))
+        let welded = ModifierSpec(kind: .mirror(axis: .x, weldCenter: true, weldTolerance: 0, bisect: false))
+        XCTAssertFalse(ModifierStackEvaluator.keepsFoldsUntilSubdivision([welded,smooth], quality: .full))
+        XCTAssertFalse(ModifierStackEvaluator.keepsFoldsUntilSubdivision([array,smooth], quality: .viewport))
+        XCTAssertFalse(ModifierStackEvaluator.keepsFoldsUntilSubdivision([mirror], quality: .full))
+        let evaluator = SceneEvaluator(mode: .differential)
+        for stack in [[array,smooth], [mirror,smooth], [array,mirror,smooth]] {
+            data.modifiers = stack
+            var rest: FaceList?
+            for weight in [0.0, 0.95, 1, 0.95] {
+                data.shapeKeys[0].weight = weight
+                doc.objects[id]?.kind = .mesh(data)
+                let packet = evaluator.evaluate(snapshot: doc, quality: .full)
+                XCTAssertFalse(packet.hasBlockingErrors)
+                XCTAssertEqual(packet.stats.replayDifferences, [])
+                let out = try XCTUnwrap(packet.instances.first { $0.objectID == id }.flatMap { packet.meshes[$0.contentKey] })
+                let topology = FaceList(out.meshHandle)
+                if let rest { XCTAssertEqual(topology, rest) } else { rest = topology }
+                XCTAssertEqual(out.meshHandle.faceCount, stack.count == 2 ? 48 : 96)
+                XCTAssertEqual(out.meshHandle.withoutFolds.validate().status, .ok)
+            }
+        }
+    }
+
     func testTheHeroStandsWalksAndRunsSmoothly() throws {
         for move in [HumanMove.idle, .walk, .run] {
             let h = try hero(move), rest = try smooth(h.base, 2)

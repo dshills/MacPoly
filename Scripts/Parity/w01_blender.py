@@ -67,7 +67,7 @@ def run(writer, n, op, profile):
     if profile == "pose":
         obj.shape_key_add(name="Basis")
         shape = obj.shape_key_add(name="Lift")
-        shape.data[len(base.vertices)//2].co.y += 1/64
+        shape.data[len(base.vertices)//2].co.y += 1/8 if op == "STACK" and os.getenv("W01_FOLD") == "1" else 1/64
     for trial in range(-2, 9):
         if profile == "disabled":
             # New object, mesh and modifier stack ensure no evaluated result can be reused.

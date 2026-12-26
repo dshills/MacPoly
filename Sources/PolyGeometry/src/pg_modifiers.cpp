@@ -185,7 +185,8 @@ PGStatus validateReplicasAndPublish(std::unique_ptr<PGMeshOpaque> candidate,
     // incidence and element IDs are disjoint from the transformed copies.
     // A wider combined bounding box can raise tolerance and invalidate a
     // formerly valid edge or face, so only reuse the proof at equal tolerance.
-    const bool same = dst.tolerance == sourceTolerance;
+    const bool same = !dst.folded && dst.tolerance == sourceTolerance;
+    std::vector<uint8_t> cuts(dst.folded ? dst.faces.size() : 0);
     const auto start = [=](size_t n) { return same ? n / count : 0; };
     const size_t work = dst.corners.size() - start(dst.corners.size());
     const size_t tasks = std::clamp<size_t>((work + 8191) / 8192, 1, 16);
@@ -213,9 +214,25 @@ PGStatus validateReplicasAndPublish(std::unique_ptr<PGMeshOpaque> candidate,
             }
         }
         for (size_t i = lo(dst.faces.size()); i < hi(dst.faces.size()); ++i) {
-            if (!isSoundFace(dst, dst.faces[i], tol)) { regular.store(false); return; }
+            if (!isSoundFace(dst, dst.faces[i], tol)) {
+                if (!dst.folded) { regular.store(false); return; }
+                cuts[i] = 1;
+            }
         }
     });
+    if (dst.folded) {
+        // Distinct faces can request the same diagonal, so check them in order.
+        FoldEdges taken;
+        for (size_t i = 0; i < cuts.size() && regular.load(); ++i) {
+            if (cuts[i] && !certifiableFold(dst, dst.faces[i], taken)) regular.store(false);
+        }
+        if (!regular.load()) {
+            const auto status = validateLevel(candidate.get(), diagnostics);
+            if (status != PG_OK) return status;
+        } else if (diagnostics) *diagnostics = {};
+        *outMesh = candidate.release();
+        return PG_OK;
+    }
     if (!regular.load()) return validateAndPublish(candidate.release(), outMesh, diagnostics);
     candidate->validated.store(true);
     if (diagnostics) *diagnostics = {};
@@ -249,7 +266,11 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
         return fail(PG_ERR_OVERFLOW, "Replicated mesh exceeds index or element ID capacity");
     }
 
-    if (!src.validated.load()) {
+    // Folded control cages have already passed validateLevel. Only the
+    // modifier path can carry them onward to subdivision. Placement meshes
+    // still need ordinary validation.
+    const bool folded = src.folded && !placements;
+    if (!folded && !src.validated.load()) {
         PGStatus status = pg_mesh_validate(&src, diagnostics);
         if (status != PG_OK) return status;
     }
@@ -258,7 +279,7 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
     if (count == 1 || stride == 0) {
         auto* clone = pg_mesh_clone(&src);
         if (!clone) return fail(PG_ERR_OUT_OF_MEMORY, "Could not copy identity mesh");
-        clone->validated.store(true);
+        clone->validated.store(!folded);
         if (diagnostics) *diagnostics = {};
         *outMesh = clone;
         return PG_OK;
@@ -415,6 +436,12 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
             }
         }
         transferMapLayers(src, dst, indices);
+    }
+    if (folded) {
+        // Do not mark a folded cage as an ordinary validated mesh. Recheck
+        // every copy, including tolerance changes from widely spaced copies.
+        dst.steadyCuts = src.steadyCuts;
+        dst.folded = true;
     }
     const auto status = validateReplicasAndPublish(std::move(candidate), endpoints, count, src.tolerance, outMesh, diagnostics);
     if (status == PG_OK && fresh && fresh->admit())
@@ -1477,7 +1504,7 @@ std::unique_ptr<PGMeshOpaque> catmullClarkOnce(
     }
     // A loose edge has no incident quad to witness its length. Route such cases,
     // concave quads and borderline floating-point inputs to full validation.
-    if (src.validated.load() && !stencil->hasLooseEdges && regularSubdivision(*out)) {
+    if ((src.validated.load() || src.folded) && !stencil->hasLooseEdges && regularSubdivision(*out)) {
         out->validated.store(true);
     }
     return out;

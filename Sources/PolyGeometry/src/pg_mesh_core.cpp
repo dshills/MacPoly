@@ -40,7 +40,8 @@ void PGMeshOpaque::rebuildReplicatedTopology(const PGMeshOpaque& src, uint32_t c
     if (!copies || reverseFlags.size() != copies || reverseFlags[0] ||
         nv * copies != vertices.size() || nf * copies != faces.size() ||
         ne * copies != edges.size() || nc * copies != corners.size() ||
-        sharedTopo == src.sharedTopo || !src.validated.load()) {
+        // validateLevel also proves connectivity for a folded control cage.
+        sharedTopo == src.sharedTopo || (!src.validated.load() && !src.folded)) {
         throw std::invalid_argument("Replicated topology requires complete blocks of a validated source");
     }
     validated = false;

@@ -417,15 +417,20 @@ public struct ModifierStackEvaluator: Sendable {
         let reused: (Int) -> Void
     }
 
-    /// Only Subdivide on the whole mesh takes folded faces. It gives the same faces in every frame.
+    /// Whole-mesh replicas preserve connectivity until the smoothing stage.
+    /// Bisect, welding and partial influence require ordinary valid faces.
     private static func takesFolds(_ modifier: ModifierSpec) -> Bool {
-        if modifier.reach == nil, case .subdivide = modifier.kind { true } else { false }
+        guard modifier.reach == nil else { return false }
+        switch modifier.kind {
+        case .subdivide, .array, .mirror(_, false, _, false): return true
+        default: return false
+        }
     }
 
-    /// Whether the first modifier that works is Subdivide on the whole mesh.
-    static func startsWithSubdivide(_ modifiers: [ModifierSpec], quality: EvaluationQuality) -> Bool {
+    static func keepsFoldsUntilSubdivision(_ modifiers: [ModifierSpec], quality: EvaluationQuality) -> Bool {
         for modifier in modifiers where modifier.enabled {
-            guard takesFolds(modifier), case .subdivide(let levels, let viewport, _, _) = modifier.kind else { return false }
+            guard takesFolds(modifier) else { return false }
+            guard case .subdivide(let levels, let viewport, _, _) = modifier.kind else { continue }
             // Without a level at this quality it passes the mesh on as it is.
             if quality.subdivisionLevel(levels, viewport: viewport) > 0 { return true }
         }

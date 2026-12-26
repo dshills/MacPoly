@@ -236,7 +236,7 @@ public enum SkinningEvaluator {
 
     // `source` is the mesh whose element IDs, layers and topology the result has,
     // because only positions were replaced. Without one, everything may differ.
-    // `keepsFolds` is for a mesh that goes straight into Subdivide, see `ModifierStackEvaluator.startsWithSubdivide`.
+    // `keepsFolds` is for a cage that reaches Subdivide intact, including through disjoint replicas.
     static func deformForEvaluation(
         baseMesh: MeshHandle,
         meshWorldMatrix: simd_double4x4,

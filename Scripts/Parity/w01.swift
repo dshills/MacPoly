@@ -66,7 +66,8 @@ func run(_ n: Int, _ op: String, _ profile: String) throws {
     )
     let evaluator = SceneEvaluator(mode: profile == "disabled" ? .reference : .incremental)
     let mid = scene.meshes[id]!.vertices[(n + 1) * (n + 1) / 2].id
-    var shape = ShapeKey(name: "Lift", weight: 0, vertexDeltas: [mid: SIMD3(0, 1.0 / 64, 0)])
+    let lift = curved && ProcessInfo.processInfo.environment["W01_FOLD"] == "1" ? 0.125 : 1.0 / 64
+    var shape = ShapeKey(name: "Lift", weight: 0, vertexDeltas: [mid: SIMD3(0, lift, 0)])
     for trial in -2..<9 {
         let edit = Double(trial + 3)
         let parameter = profile == "dirty" && curved

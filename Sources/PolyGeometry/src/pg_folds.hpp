@@ -44,6 +44,23 @@ inline int foldCut(const PGMeshOpaque& mesh, const PGFaceRecord& face, double ar
     return best;
 }
 
+// Only for a proven topology with checked vertices and boundary edges.
+// A usable diagonal must also be long enough and unique across all cuts.
+// Any uncertain case goes through validateLevel and the full split validator.
+inline bool certifiableFold(const PGMeshOpaque& mesh, const PGFaceRecord& face, FoldEdges& taken) {
+    if (!mesh.steadyCuts || face.cornerCount != 4) return false;
+    for (uint32_t i = 0; i < 4; ++i) {
+        const auto& c = mesh.corners[face.cornerStart + i];
+        if ((c.flags & PG_CORNER_HAS_SPLIT_NORMAL) &&
+            (!isFinite(c.splitNormal) || length(toVec3d(c.splitNormal)) < 1e-6)) return false;
+    }
+    const double tol2 = mesh.tolerance * mesh.tolerance;
+    const int k = foldCut(mesh, face, tol2, taken);
+    if (k < 0) return false;
+    const auto* v = mesh.cornerVert.data() + face.cornerStart;
+    return distSq(mesh.vertices[v[k]].position, mesh.vertices[v[k+2]].position) > tol2;
+}
+
 inline bool soundFace(const std::vector<PGVec3d>& points, double tol, double areaTol, std::vector<std::array<uint32_t, 3>>& triangles) {
     const auto normal = computeNewellNormal(points);
     if (lengthSq(normal) < 0.5 || computePolygonArea(points, normal) < areaTol || isPolygonSelfCrossing2D(points, normal, tol) ||

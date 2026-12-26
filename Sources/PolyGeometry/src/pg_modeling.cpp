@@ -2085,7 +2085,7 @@ bool clearlyConvex(const std::vector<PGVec3d>& pts, const PGVec3d& normal, doubl
 }
 
 // The predicates of pg_mesh_validate that depend on positions, for faces of any size.
-bool validDeformation(const PGMeshOpaque& mesh, const uint32_t* moved, size_t movedCount) {
+bool validDeformation(PGMeshOpaque& mesh, const uint32_t* moved, size_t movedCount, bool keepFolds) {
     if (mesh.cornerVert.size() != mesh.corners.size() || mesh.edgeCorners.size() != mesh.edges.size()) return false;
     const double tol = mesh.tolerance, areaTol = tol * tol;
     if (!std::isfinite(areaTol)) return false;
@@ -2131,15 +2131,20 @@ bool validDeformation(const PGMeshOpaque& mesh, const uint32_t* moved, size_t mo
     if (moved && mesh.vertexEdges.size() == mesh.vertices.size() &&
         mesh.vertexCorners.size() == mesh.vertices.size() && mesh.cornerFace.size() == mesh.corners.size()) {
         auto checkFace = face();
+        FoldEdges taken;
+        std::set<uint32_t> folds;
         for (size_t j = 0; j < movedCount; ++j) {
             const uint32_t i = moved[j];
             if (!vertex(i)) return false;
             for (uint32_t e : mesh.vertexEdges[i]) if (!edge(e)) return false;
             for (uint32_t c : mesh.vertexCorners[i]) {
                 const auto fi = mesh.cornerFace[c];
-                if (fi >= mesh.faces.size() || !checkFace(fi)) return false;
+                if (fi >= mesh.faces.size()) return false;
+                if (!checkFace(fi) && folds.insert(fi).second &&
+                    (!keepFolds || !certifiableFold(mesh, mesh.faces[fi], taken))) return false;
             }
         }
+        mesh.folded = !folds.empty();
         return true;
     }
     return each(mesh.vertices.size(), [&] { return vertex; }) &&
@@ -2175,7 +2180,8 @@ static PGStatus deformPositions(PGMeshRef mesh, const PGVec3d* positions, size_t
         const bool sparse = edits < moved.size() && mesh->tolerance == candidate->tolerance;
         candidate->folded = false;
         candidate->steadyCuts = true;
-        if (validDeformation(*candidate, sparse ? moved.data() : nullptr, edits)) candidate->validated.store(true);
+        if (validDeformation(*candidate, sparse ? moved.data() : nullptr, edits, keepFolds))
+            candidate->validated.store(!candidate->folded);
         else if (!keepFolds || validateLevel(candidate.get(), nullptr) != PG_OK) return PG_ERR_DEGENERATE_GEOMETRY;
         candidate->lineEnd = mesh->lineEnd;
         *outMesh = candidate.release();

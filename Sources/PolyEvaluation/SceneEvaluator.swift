@@ -1348,7 +1348,7 @@ public final class SceneEvaluator: Sendable {
             let input = DeformationInput(
                 documentID: snapshot.documentID, meshHash: baseMesh.contentHashHex,
                 directDisplay: meshData.modifiers.isEmpty && meshData.geometryGraph == nil && snapshot.grooms[oid] == nil,
-                keepsFolds: meshData.geometryGraph == nil && ModifierStackEvaluator.startsWithSubdivide(meshData.modifiers, quality: quality),
+                keepsFolds: meshData.geometryGraph == nil && ModifierStackEvaluator.keepsFoldsUntilSubdivision(meshData.modifiers, quality: quality),
                 shapeKeys: meshData.shapeKeys, shapeAreas: meshData.shapeAreaDigests,
                 weights: weights,
                 binding: meshData.skinBinding, joints: sourceSkeleton?.joints, jointMatrices: evalSkeleton?.jointWorldMatrices, rigPlace: evalSkeleton?.place,
