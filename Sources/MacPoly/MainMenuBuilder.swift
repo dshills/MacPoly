@@ -123,6 +123,7 @@ public enum MainMenuBuilder {
         menu.addItem(liveLink)
         menu.addItem(withTitle: "Import…", action: #selector(StudioWindowController.importSceneAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Save Blender Scene Copy…", action: #selector(StudioWindowController.saveBlenderSceneCopy(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Blender Geometry Nodes…", action: #selector(StudioWindowController.exchangeGeometryNodes(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Inspect Blender Project…", action: #selector(StudioWindowController.migrateBlendAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Match Video…", action: #selector(StudioWindowController.matchVideoAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Bring a Move…", action: #selector(StudioWindowController.bringMoveAction(_:)), keyEquivalent: "")

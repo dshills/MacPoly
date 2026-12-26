@@ -372,6 +372,9 @@ targets:
           mkdir -p "$scripting/Rust"
           cp -Rf "${SRCROOT}/Scripts/Rust/Cargo.toml" "${SRCROOT}/Scripts/Rust/src" "$scripting/Rust/"
           cp -f "${SRCROOT}/Scripts/compile.sh" "$scripting/"
+          mkdir -p "$scripting/Parity"
+          cp -f "${SRCROOT}/Scripts/geometry_bridge.py" "$scripting/"
+          cp -f "${SRCROOT}/Scripts/Parity/geometry_bridge_blender.py" "$scripting/Parity/"
           if [ -d "${SRCROOT}/docs" ]; then
             # The milestones are records of how the app was made, for the repository only.
             mkdir -p "${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/Docs"
@@ -379,7 +382,7 @@ targets:
           fi
           # Xcode signs the app again only when a file it knows about changes. This one changes with everything copied above.
           stamp="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/copied-files.sha256"
-          copied=$(for folder in Examples docs Scripts/app_examples.sh project.yml Scripts/Python Scripts/Go Libraries .build/Libraries; do
+          copied=$(for folder in Examples docs Scripts/app_examples.sh project.yml Scripts/Python Scripts/Go Scripts/geometry_bridge.py Scripts/Parity/geometry_bridge_blender.py Libraries .build/Libraries; do
             if [ -e "$folder" ]; then find "$folder" -type f -exec stat -f '%N %z %m' {} +; fi
           done | sort | shasum -a 256)
           if [ "$copied" != "$(cat "$stamp" 2>/dev/null || true)" ]; then echo "$copied" > "$stamp"; fi

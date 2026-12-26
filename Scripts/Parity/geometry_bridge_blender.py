@@ -1,0 +1,280 @@
+"""Blender half of Scripts/geometry_bridge.py. Run under factory settings without auto-exec."""
+import json
+import math
+from pathlib import Path
+import struct
+import sys
+
+import bpy
+from mathutils import Vector
+
+
+class Modifier:
+    def __init__(self, host, row):
+        self.host = host
+        self.tree = bpy.data.node_groups.new("MacPoly • " + host.name, "GeometryNodeTree")
+        self.tree.is_modifier = True
+        self.mod = host.modifiers.new("MacPoly • " + row["kind"].title(), "NODES")
+        interface = self.tree.interface
+        interface.new_socket(name="Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+        interface.new_socket(name="Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+        sockets = {}
+        for key, c in row["controls"].items():
+            integer = c["kind"] == "int"
+            s = interface.new_socket(name=c["name"], in_out="INPUT",
+                                     socket_type="NodeSocketInt" if integer else "NodeSocketFloat")
+            s.force_non_field = True
+            s.description = f"MacPoly • {key}"
+            s.min_value, s.max_value = c["minimum"], c["maximum"]
+            s.default_value = c["value"]
+            sockets[key] = s.identifier
+        self.mod.node_group = self.tree
+        self.tree["mp_interface"] = json.dumps(sockets)
+        self.tree["mp_graph"] = row["graph"]
+        self.group = self.tree.nodes.new("NodeGroupInput")
+        self.base = self.group.outputs["Geometry"]
+        self.inputs = {k: self.group.outputs[v["name"]] for k, v in row["controls"].items()}
+
+    def plug(self, socket, value):
+        if isinstance(value, bpy.types.NodeSocket):
+            self.tree.links.new(value, socket)
+        else:
+            socket.default_value = value
+
+    def node(self, kind, args, output=0, **props):
+        n = self.tree.nodes.new(kind if kind.startswith("Shader") else "GeometryNode" + kind)
+        for key, value in props.items():
+            setattr(n, key, value)
+        for key, value in args.items():
+            self.plug(n.inputs[key], value)
+        return n.outputs[output]
+
+    def join(self, *items):
+        result = self.node("JoinGeometry", {})
+        for item in items:
+            self.plug(result.node.inputs[0], item)
+        return result
+
+    def move(self, shape, translation, rotation=(0, 0, 0)):
+        return self.node("Transform", {"Geometry": shape, "Translation": translation, "Rotation": rotation})
+
+    def xyz(self, x=0, y=0, z=0):
+        return self.node("ShaderNodeCombineXYZ", {0: x, 1: y, 2: z})
+
+    def calc(self, op, a, b=0):
+        return self.node("ShaderNodeMath", {0: a, 1: b}, operation=op)
+
+    def mul(self, a, b):
+        return self.calc("MULTIPLY", a, b)
+
+    def paint(self, geom, title, color):
+        mat = bpy.data.materials.new(title)
+        mat.diffuse_color = color
+        return self.node("SetMaterial", {"Geometry": geom, "Material": mat})
+
+    def finish(self, geometry):
+        end = self.tree.nodes.new("NodeGroupOutput")
+        self.plug(end.inputs[0], geometry)
+        # Align connected nodes in columns, reserving room for the visible sockets.
+        depth = {self.group: 0}
+        def column(n):
+            if n not in depth:
+                previous = [column(link.from_node) for s in n.inputs for link in s.links]
+                depth[n] = 1 + max(previous, default=0)
+            return depth[n]
+        offsets = {}
+        for n in self.tree.nodes:
+            x = column(n)
+            y = offsets.get(x, 0)
+            n.location = (240 * x, y)
+            n.width = 176
+            for s in n.inputs:
+                if not s.is_linked and not s.is_multi_input:
+                    s.hide = True
+            offsets[x] = y - 160 - 24 * (sum(s.is_linked for s in n.inputs) + len(n.outputs))
+        self.host.update_tag()
+
+
+def fence(g, posts):
+    if len(posts) < 2:
+        raise ValueError("Fence needs one open path with at least two points")
+    # Follow the actual source curve sampled by MacPoly, in local metres.
+    mesh = bpy.data.meshes.new("Fence path")
+    mesh.from_pydata([p.location[:] for p in posts], [(i, i+1) for i in range(len(posts)-1)], [])
+    original = g.host.active_material
+    g.host.data = mesh
+    v = g.inputs
+    path = g.node("MeshToCurve", {"Mesh": g.base})
+    length = g.node("CurveLength", {"Curve": path})
+    steps = g.calc("ROUND", g.calc("DIVIDE", length, v["spacing"]))
+    count = g.calc("MAXIMUM", 2, g.calc("ADD", steps, 1))
+    points = g.node("CurveToPoints", {"Curve": path, "Count": count})
+    post = g.node("MeshCylinder", {"Vertices": 10, "Radius": v["post"], "Depth": v["height"]})
+    upright = g.move(post, g.xyz(z=g.mul(v["height"], .5)))
+    def timber(geometry, title, color):
+        if original:
+            return g.node("SetMaterial", {"Geometry": geometry, "Material": original})
+        return g.paint(geometry, title, color)
+
+    row = g.node("InstanceOnPoints", {"Points": points,
+                                      "Instance": timber(upright, "Posts", (.27, .12, .047, 1))})
+    profile = g.node("CurvePrimitiveCircle", {"Resolution": 8, "Radius": v["rail"]})
+    bar = g.node("CurveToMesh", {"Curve": path, "Profile Curve": profile, "Fill Caps": True})
+    rails = [g.move(bar, g.xyz(z=g.mul(v["height"], share))) for share in (.45, .9)]
+    g.finish(g.join(row, timber(g.join(*rails), "Rails", (.56, .30, .12, 1))))
+
+
+def scatter(g, stones, row):
+    if len(stones) != row["controls"]["count"]["maximum"]:
+        raise ValueError("Scatter requires a surface separated from its obstacle at zero clearance")
+    carrier = bpy.data.meshes.new("Ordered scatter points")
+    carrier.from_pydata([s.location[:] for s in stones], [], [])
+    rotation = carrier.attributes.new("mp_rotation", "FLOAT_VECTOR", "POINT")
+    for r, s in zip(rotation.data, stones):
+        r.vector = s.matrix_local.to_euler()
+    scale = carrier.attributes.new("mp_variation", "FLOAT", "POINT")
+    for r, s in zip(scale.data, stones):
+        r.value = min(1, max(0, s.scale.x - 1))
+
+    def source(name, mesh):
+        obj = bpy.data.objects.new(name, mesh)
+        bpy.context.collection.objects.link(obj)
+        obj.hide_render = True
+        obj.hide_set(True)
+        return g.node("ObjectInfo", {"Object": obj}, "Geometry")
+
+    candidates = source("Stone sites", carrier)
+    pebble = source("Stone", stones[0].data)
+    obstacle = bpy.data.objects[row["avoid"]]
+    avoid = g.node("ObjectInfo", {"Object": obstacle}, "Geometry", transform_space="RELATIVE")
+    distance = g.node("Proximity", {"Geometry": avoid}, "Distance")
+    v = g.inputs
+    clear = g.calc("GREATER_THAN", distance, v["clearance"])
+    within = g.calc("LESS_THAN", g.node("InputIndex", {}), v["count"])
+    turn = g.node("InputNamedAttribute", {"Name": "mp_rotation"}, data_type="FLOAT_VECTOR")
+    variation = g.node("InputNamedAttribute", {"Name": "mp_variation"}, data_type="FLOAT")
+    delta = g.calc("MAXIMUM", 0, g.calc("SUBTRACT", v["largest"], v["smallest"]))
+    radius = g.calc("ADD", v["smallest"], g.mul(variation, delta))
+    placed = g.node("InstanceOnPoints", {"Points": candidates, "Selection": g.mul(clear, within),
+                                          "Instance": pebble, "Scale": radius, "Rotation": turn})
+    g.finish(g.join(g.base, placed))
+
+
+def building(g, row):
+    v = g.inputs
+    colors = row["colors"]
+    def block(dimensions, title, color):
+        return g.paint(g.node("MeshCube", {"Size": g.xyz(*dimensions)}), title, colors[color])
+    tall = g.mul(v["floors"], v["height"])
+    center = g.mul(tall, .5)
+    shell = block((v["width"], v["depth"], tall), "Masonry", "wallColor")
+    roof = block((g.calc("ADD", v["width"], .36), g.calc("ADD", v["depth"], .36), .28),
+                 "Roof", "roofColor")
+    sill = block((g.calc("ADD", v["windowWidth"], .18), .16, g.calc("ADD", v["windowHeight"], .18)),
+                 "Trim", "trimColor")
+    pane = block((v["windowWidth"], .20, v["windowHeight"]), "Glass", "glassColor")
+    window = g.join(sill, pane)
+    walls = [g.move(shell, g.xyz(z=center)), g.move(roof, g.xyz(z=tall))]
+    # One point per cell, including when there is just one floor or bay.
+    for side in (False, True):
+        width, depth, bays = ((v["depth"], v["width"], v["side"]) if side
+                              else (v["width"], v["depth"], v["front"]))
+        grid = g.node("MeshGrid", {"Size X": width, "Size Y": tall,
+                                   "Vertices X": g.calc("ADD", bays, 1),
+                                   "Vertices Y": g.calc("ADD", v["floors"], 1)})
+        cells = g.node("MeshToPoints", {"Mesh": grid}, mode="FACES")
+        upright = g.move(cells, g.xyz(z=center), (math.pi/2, 0, 0))
+        windows = g.node("InstanceOnPoints", {"Points": upright, "Instance": window})
+        for direction in (-.5, .5):
+            offset = g.mul(depth, direction)
+            origin = g.xyz(x=offset) if side else g.xyz(y=offset)
+            walls.append(g.move(windows, origin, (0, 0, math.pi/2 if side else 0)))
+    g.finish(g.join(*walls))
+
+
+def build(folder, request):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    stage = folder / "stage.glb"
+    # Blender lists children alphabetically. The GLB stores native placement order.
+    with stage.open("rb") as stream:
+        stream.seek(12)
+        size, kind = struct.unpack("<I4s", stream.read(8))
+        if kind != b"JSON":
+            raise ValueError("Missing GLB node order")
+        nodes = json.loads(stream.read(size))["nodes"]
+    bpy.ops.import_scene.gltf(filepath=str(stage))
+    bpy.context.scene["mp_source"] = request["source"]
+    bpy.ops.object.select_all(action="DESELECT")
+    for key, row in request["objects"].items():
+        obj = bpy.data.objects[row["name"]]
+        if obj.type != "MESH":
+            raise ValueError(f"{obj.name} needs a visible mesh")
+        parent, = [n for n in nodes if n.get("name") == obj.name]
+        by_id = {c["macpolyStableID"]: c for c in obj.children if "macpolyStableID" in c}
+        copies = [by_id[n["extras"]["macpolyStableID"]] for i in parent.get("children", [])
+                  if "macpolyStableID" in (n := nodes[i]).get("extras", {})]
+        obj["mp_object"] = key
+        g = Modifier(obj, row)
+        if row["kind"] == "fence":
+            fence(g, copies)
+        elif row["kind"] == "scatter":
+            scatter(g, copies, row)
+        else:
+            building(g, row)
+        for child in copies:
+            bpy.data.objects.remove(child, do_unlink=True)
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+    bpy.context.view_layer.update()
+    # Start on the editable controls and frame the transferred shapes.
+    scene = bpy.context.evaluated_depsgraph_get()
+    bounds = []
+    for obj in bpy.context.selected_objects:
+        result = obj.evaluated_get(scene)
+        bounds.extend(result.matrix_world @ Vector(point) for point in result.bound_box)
+    low = Vector([min(axis) for axis in zip(*bounds)])
+    high = Vector([max(axis) for axis in zip(*bounds)])
+    for area in bpy.context.screen.areas:
+        if area.type == "VIEW_3D":
+            space = area.spaces.active
+            space.region_3d.view_location = (low + high) * .5
+            space.region_3d.view_distance = max(3.0, (high - low).length)
+            space.shading.color_type = "MATERIAL"
+            space.shading.show_cavity = True
+        elif area.type == "PROPERTIES":
+            area.spaces.active.context = "MODIFIER"
+    bpy.ops.wm.save_as_mainfile(filepath=str(folder / "result.blend"), compress=True)
+
+
+def extract(folder, request, edited):
+    bpy.ops.wm.open_mainfile(filepath=edited, load_ui=False, use_scripts=False)
+    if bpy.context.scene.get("mp_source") != request["source"]:
+        raise ValueError("Source revision differs. Choose the unchanged original .macpoly package.")
+    edits = {}
+    for host in bpy.context.scene.objects:
+        if "mp_object" not in host:
+            continue
+        key = host["mp_object"]
+        if key in edits:
+            raise ValueError("More than one modifier object uses the same MacPoly ID")
+        modifier, = [m for m in host.modifiers if m.type == "NODES" and m.node_group
+                     and "mp_interface" in m.node_group]
+        tree = modifier.node_group
+        values = {}
+        for name, identifier in json.loads(tree["mp_interface"]).items():
+            setting = modifier.properties.inputs[identifier]
+            if setting["type"] != 1:
+                raise ValueError(f"{name} requires a constant modifier value")
+            values[name] = setting["value"]
+        edits[key] = {"graph": tree["mp_graph"], "values": values}
+    (folder / "changes.json").write_text(json.dumps(edits, allow_nan=False))
+
+
+if __name__ == "__main__":
+    args = sys.argv[sys.argv.index("--") + 1:]
+    root = Path(args[0])
+    job = json.loads((root / "inputs.json").read_bytes())
+    if len(args) == 1:
+        build(root, job)
+    else:
+        extract(root, job, args[1])

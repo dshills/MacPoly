@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import SwiftUI
 import PolyCore
 
@@ -22,6 +23,8 @@ struct ExportPanel: View {
                     action: #selector(StudioWindowController.exportUSDZAction(_:))),
         Destination(title: "Blender", detail: "BLEND, saved as a copy", symbol: "cube.transparent",
                     action: #selector(StudioWindowController.saveBlenderSceneCopy(_:))),
+        Destination(title: "Blender Geometry Nodes", detail: "Send or bring back editable starter controls", symbol: "arrow.left.arrow.right",
+                    action: #selector(StudioWindowController.exchangeGeometryNodes(_:))),
         Destination(title: "Other 3D Apps", detail: "OBJ, shapes and basic materials", symbol: "square.stack.3d.up",
                     action: #selector(StudioWindowController.exportOBJAction(_:))),
         Destination(title: "3D Printing", detail: "STL, in millimetres, with a print check", symbol: "printer",
@@ -93,5 +96,89 @@ struct StudioActionRow: View {
         .onHover { hovering = $0 }
         .accessibilityLabel(title)
         .accessibilityHint(detail)
+    }
+}
+
+extension StudioWindowController {
+    @objc func exchangeGeometryNodes(_ sender: Any?) {
+        let document = macPolyDocument
+        let notice = NSAlert()
+        guard let source = document.fileURL, source.pathExtension.lowercased() == "macpoly",
+              !document.isDocumentEdited else {
+            notice.messageText = "Save the project first"
+            notice.informativeText = "Use the same saved project when sending a copy and bringing back edits."
+            notice.runModal()
+            return
+        }
+        notice.messageText = "Blender Geometry Nodes"
+        notice.informativeText = "Adjust Fence, Scatter and Building starter sliders in Blender. Keep this project unchanged. Bringing back edits creates a new project with just those slider changes. Other geometry is a preview."
+        notice.addButton(withTitle: "Send a Copy…")
+        notice.addButton(withTitle: "Bring Edits Back…")
+        notice.addButton(withTitle: "Cancel")
+        let edited: URL?
+        switch notice.runModal() {
+        case .alertFirstButtonReturn: edited = nil
+        case .alertSecondButtonReturn:
+            let panel = NSOpenPanel()
+            panel.title = "Choose the edited Blender copy"
+            panel.allowedContentTypes = [UTType(filenameExtension: "blend") ?? .data]
+            guard panel.runModal() == .OK, let file = panel.url else { return }
+            edited = file
+        default: return
+        }
+        let save = NSSavePanel()
+        let ext = edited == nil ? "blend" : "macpoly"
+        save.title = "Choose a new file name"
+        save.allowedContentTypes = [UTType(filenameExtension: ext) ?? .data]
+        save.nameFieldStringValue = source.deletingPathExtension().lastPathComponent
+            + (edited == nil ? ".blend" : " Edited.macpoly")
+        guard save.runModal() == .OK, let output = save.url else { return }
+        document.editorState.statusBannerMessage = "Exchanging Geometry Nodes with Blender…"
+        Task { @MainActor in
+            let failure = await Task.detached(priority: .userInitiated) {
+                Self.runGeometryBridge(source: source, edited: edited, output: output)
+            }.value
+            if let failure {
+                document.editorState.statusBannerMessage = "Geometry Nodes exchange stopped"
+                let message = NSAlert()
+                message.messageText = "Couldn’t exchange Geometry Nodes"
+                message.informativeText = failure
+                message.runModal()
+            } else {
+                document.editorState.statusBannerMessage = "Saved \(output.lastPathComponent)"
+                NSWorkspace.shared.activateFileViewerSelecting([output])
+            }
+        }
+    }
+
+    /// Run the bundled bridge with Blender's own Python, independent of PATH and user Python packages.
+    private nonisolated static func runGeometryBridge(source: URL, edited: URL?, output: URL) -> String? {
+        let contents = URL(fileURLWithPath: "/Applications/Blender.app/Contents")
+        let bin = contents.appendingPathComponent("Resources/5.3/python/bin")
+        let files = FileManager.default
+        guard let python = (try? files.contentsOfDirectory(at: bin, includingPropertiesForKeys: nil))?
+            .first(where: { $0.lastPathComponent.hasPrefix("python3.") && files.isExecutableFile(atPath: $0.path) }),
+              let resources = Bundle.main.resourceURL else {
+            return "Install Blender 5.3 in Applications to exchange starter controls."
+        }
+        let task = Process()
+        task.executableURL = python
+        task.arguments = ["-IB", resources.appendingPathComponent("Scripting/geometry_bridge.py").path,
+                          source.path, output.path, "--blender", contents.appendingPathComponent("MacOS/Blender").path,
+                          "--cli", Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/macpoly").path]
+            + (edited.map { ["--edited", $0.path] } ?? [])
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = pipe
+        do {
+            try task.run()
+            let log = pipe.fileHandleForReading.readDataToEndOfFile()
+            task.waitUntilExit()
+            guard task.terminationStatus != 0 else { return nil }
+            let lines = String(decoding: log, as: UTF8.self).split(separator: "\n")
+            let reason = lines.last(where: { $0.contains("geometry_bridge.py: error:") })
+            return reason.map { String($0.replacingOccurrences(of: "geometry_bridge.py: error: ", with: "").prefix(600)) }
+                ?? String(lines.suffix(4).joined(separator: "\n").suffix(600))
+        } catch { return error.localizedDescription }
     }
 }

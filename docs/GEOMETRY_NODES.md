@@ -111,7 +111,7 @@ A group that is not in the library lives in the objects that use it, and is gone
 - A project that uses these nodes needs MacPoly 1.14 or later. Projects without them are written as before. A project with groups or stored values needs MacPoly 1.17 or later. A project that keeps a group in its library is refused by versions that do not know this.
 - GLB, USD and FBX receive the finished shape and its materials. If a source moves, export one pose. The export check names the object. Do the same when nodes move, add or choose points by place on a mesh that bones or shape keys pose, because GLB and FBX apply the pose after the nodes. USD writes the finished shape for each frame instead and leaves out the skeleton. In MCP, set `poseFrame` on `export_glb`. Keyed node settings keep one shape in the file, and the export check says so.
 - Stored values stay in MacPoly. A color shown as point colors goes along with the mesh.
-- Saving as .blend stops while an object has geometry nodes, with a message. Export GLB, USD or FBX instead, or clear the graph.
+- Direct .blend save stops while an object has geometry nodes. For editable starter controls use the [Blender bridge](#edit-starter-controls-in-blender). For a finished shape export GLB, USD or FBX.
 - Joining an object that a graph reads into the object with that graph is refused, because the graph would lose its source.
 
 ## Outside the app
@@ -121,3 +121,31 @@ The Model Context Protocol (MCP) server has `geo_nodes_catalog`, `geo_nodes_get`
 For groups there are `geo_group_list`, `geo_group_get`, `geo_group_create`, `geo_group_edit`, `geo_group_use` and `geo_group_ungroup`. Use `geo_group_use` to put a ready or existing group on objects, then `geo_nodes_set_inputs` to give each object its own values. The steps `showOnObject` and `editInput` take a `heading`.
 
 `building_add` adds a building in one step, with the same sliders as in the app. In `geo_nodes_edit_graph`, the step `addForEach` adds a group that runs for each part, and `forEach` chooses the parts and what differs. `geo_nodes_spreadsheet` shows stored values in columns that start with `stored.`.
+
+
+## Edit starter controls in Blender
+
+Use the Geometry bridge when a collaborator wants to adjust a fence, scattering or building in Blender. Keep the original MacPoly project. The bridge creates a separate Blender project with standard Geometry Nodes modifiers. Opening the result needs no add-on or embedded script.
+
+1. Start with the ready graphs in a saved project. Use unique, short object names. With Blender 5.3 installed in Applications, choose **File → Blender Geometry Nodes → Send a Copy**. Choose a fresh file name. The commands below also work from the MacPoly source folder.
+2. Open `Garden.blend` in Blender 5.3. Select the fence, building or scatter surface and open **Modifiers**. Adjust the **MacPoly** sliders. For example, change **Post Spacing** from 0.8 m to 0.4 m on a four-metre fence and watch the post count go from six to eleven.
+3. Save as `Garden-edited.blend`. From the unchanged original project, choose **File → Blender Geometry Nodes → Bring Edits Back** and select the edited Blender file. Choose a new MacPoly file name. Open `Garden-returned.macpoly` and adjust the same values under **Procedural Shape**.
+
+```sh
+python3 Scripts/geometry_bridge.py Garden.macpoly Garden.blend
+python3 Scripts/geometry_bridge.py Garden.macpoly Garden-returned.macpoly --edited Garden-edited.blend
+```
+
+The commands use Python 3, MacPoly's local MCP server and Blender in background mode. To choose programs, set `MACPOLY_CLI` and `BLENDER` to the executables. To select specific starters, add `--object "Garden Fence"` to both commands and repeat for each name. Other visible objects appear as context.
+
+| Starter | Controls that return | Blender preview |
+| --- | --- | --- |
+| Fence along a Curve | Height, post spacing, post and rail thickness | Posts and two rails follow a single open path sampled every 5 cm. Tight bends may differ. |
+| Scatter around an Object | Count, clearance, smallest and largest sizes | MacPoly supplies ordered sites with a fixed seed. Blender measures clearance to the original obstacle and places instances on the surviving sites. Count is capped at twice the original or 512, whichever is higher, up to the MacPoly limit. |
+| Building | Width, depth, floors, floor height, front and side window counts, window width and height | A simplified shell with a roof and framed windows shows the changing size and layout. The original graph rebuilds the door, balconies, lighting and fine trim in MacPoly. |
+
+Use visible starter meshes with unmodified graphs and constant controls. The scene must support a temporary GLB export. The command prints conversion warnings for the preview. Scattering requires a separate, uniquely named obstacle and a surface that yields all candidate sites at zero clearance. Keep the seed and obstacle fixed. The bridge transfers the listed slider values only. Blender edits to wiring, paths, materials, animation and object transforms stay in Blender.
+
+Both commands require fresh output paths. Returning edits checks the original project revision and graph IDs, applies changes in a temporary MacPoly session, saves a new package and verifies the changed inputs after reopening. A changed source, missing modifier or duplicated procedural object stops the return.
+
+For a worked example, run `python3 Scripts/Parity/geometry_bridge_tests.py .build/Garden-check` with a new destination. It creates the two projects in both formats, edits eleven controls in Blender, compares all three instance counts with MacPoly and checks rejection of stale changes.
