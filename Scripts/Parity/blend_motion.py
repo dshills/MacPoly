@@ -124,9 +124,16 @@ def main():
         for order in ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"):
             stagger = "Stagger" + order
             comparisons[stagger] = compare(world(stagger), measured(read(stagger)))
-        for name in ("Shift", "Fast", "Slow", "Reverse", "Loop", "ReverseLoop"):
+        for name in ("Shift", "Fast", "Slow", "Reverse", "Loop", "ReverseLoop",
+                     "PartialLoop", "ShortLoop", "TailLoop", "BackLoop"):
             comparisons[name] = compare(world(name), measured(read(name)))
-        blocked = ["PartialLoop", "JumpLoop", "MuteTrack", "AnimatedTime", "NoNLA"]
+        fractional = ("PartialLoop", "ShortLoop", "TailLoop", "BackLoop")
+        for name in fractional:
+            save(root / (name + ".macpoly"), name+"Returned")
+        log += blender("fractional-return")
+        for name in fractional:
+            comparisons[name+"Returned"] = compare(world(name), world(name+"Returned"))
+        blocked = ["JumpLoop", "MuteTrack", "AnimatedTime", "NoNLA"]
         for name in blocked:
             rejected = root / (name + ".macpoly")
             native("convert", root / (name + ".blend"), rejected, "--accept-losses", code=3)

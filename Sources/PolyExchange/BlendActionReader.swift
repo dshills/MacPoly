@@ -11,6 +11,7 @@ private struct StripTime {
     let sourceEnd: Double
     let reverse: Bool
     let cycles: Int
+    let cutoff: Double?
 
     init(_ strip: BlendRecord) throws {
         start = try strip.float("start")
@@ -22,10 +23,8 @@ private struct StripTime {
         // Selection, active state, sync length and reverse are orthogonal
         // to blending. Reject mute, animated time/influence and auto blend.
         let count = try strip.float("repeat")
-        guard (1...100_000).contains(count), let whole = Int(exactly: count) else {
-            throw ExchangeError.invalidInput("Bake fractional or excessive strip repeats before conversion.")
-        }
-        cycles = whole
+        try BlendLimits.check((0.1...100_000).contains(count), "Invalid or excessive strip repeat count.")
+        cycles = Int(count.rounded(.up))
         let supported = 1 | 2 | 512 | 2048
         try BlendLimits.check(try flags & ~supported == 0 && strip.short("type") == 0 &&
             strip.short("blendmode") == 0 && strip.short("extendmode") == 0 &&
@@ -33,9 +32,10 @@ private struct StripTime {
             strip.nested("fcurves").pointer("first") == 0 && strip.nested("modifiers").pointer("first") == 0 &&
             strip.nested("strips").pointer("first") == 0,
             "Use a single Replace strip with Hold extrapolation. Bake blending and animated strip settings.")
-        let length = (sourceEnd - sourceStart) * scale * Double(cycles)
+        let length = (sourceEnd - sourceStart) * scale * count
         let end = try strip.float("end")
-        try BlendLimits.check(start.isFinite && end.isFinite && scale > 0 && length > 0 &&
+        cutoff = count == Double(cycles) ? nil : end
+        try BlendLimits.check(start.isFinite && end.isFinite && length.isFinite && end > start && scale > 0 && length > 0 &&
                               abs(end - start - length) <= max(0.00001, Double(Float(end).ulp) * 2),
                               "Invalid or trimmed NLA timing.")
     }
@@ -68,12 +68,54 @@ private struct StripTime {
                                   "For repeated motion, match the first and last values at both action bounds or bake the strip.")
             try result.repeatCycle(cycles, keysLeft:&keysLeft)
         }
+        if let cutoff { try result.holdAfter(cutoff) }
         try result.validate()
         return result
     }
 }
 
 extension BlendCurve {
+    /// Cut the last traversal in scene time, after retiming and reversing.
+    /// Constant extrapolation holds the final value. The replacement uses
+    /// the already budgeted key on the far side of the cut.
+    mutating func holdAfter(_ end: Double) throws {
+        guard let i = keys.firstIndex(where: { $0.frame > end }) else { return }
+        if i == 0 { keys = [keys[0]]; return }
+        let a = keys[i-1], b = keys[i]
+        keys.removeSubrange(i...)
+        if a.frame == end { return }
+        var key = Key(end, a.value, .step)
+        switch a.mode {
+        case .step: break
+        case .linear:
+            let fraction = (end - a.frame) / (b.frame - a.frame)
+            key = Key(end, a.value + (b.value - a.value) * fraction, .step)
+            if path.hasSuffix("rotation_quaternion") { clippedEndpoint = b.value }
+        case .cubicHermite:
+            // Split the weighted Bézier in the time/value plane. Moving
+            // only the end key changes both the slope and the timing.
+            let p = SIMD2(a.frame,a.value), q = SIMD2(b.frame,b.value)
+            func split(_ t:Double) -> (SIMD2<Double>, SIMD2<Double>, SIMD2<Double>) {
+                let u = p + (a.right - p) * t
+                let v = a.right + (b.left - a.right) * t
+                let w = b.left + (q - b.left) * t
+                let left = u + (v - u) * t
+                let right = v + (w - v) * t
+                return (u, left, left + (right - left) * t)
+            }
+            var low = 0.0, high = 1.0
+            for _ in 0..<48 {
+                let mid = (low + high) / 2
+                if split(mid).2.x < end { low = mid } else { high = mid }
+            }
+            let (outgoing,incoming,point) = split((low+high)/2)
+            keys[i-1].right = outgoing
+            key = Key(end, point.y, .step)
+            key.left = incoming
+        }
+        keys.append(key)
+    }
+
     /// The caller charged the original keys while reading the channel. Share
     /// each join key, keeping the incoming handle and replacing its exit.
     mutating func repeatCycle(_ count: Int, keysLeft: inout Int) throws {

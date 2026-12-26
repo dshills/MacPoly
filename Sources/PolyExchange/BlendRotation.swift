@@ -108,8 +108,22 @@ extension BlendRecord {
                     excursion += abs(k.value-k.right.y)+abs(k.right.y-next.left.y)+abs(next.left.y-next.value)
                 } else { excursion += abs(k.value-next.value) }
             }
+            // Validate the original keys. A point inside a linear quaternion
+            // segment is normalized only at evaluation, never before mixing.
+            func original(_ value:SIMD4<Double>, _ index:Int) throws -> SIMD4<Double> {
+                guard index == times.count-1, lanes.contains(where: { $0.clippedEndpoint != nil }) else { return value }
+                var end = value
+                for lane in lanes {
+                    guard let component = lane.clippedEndpoint else {
+                        throw ExchangeError.invalidInput("Align partial quaternion segments.")
+                    }
+                    end[lane.axis] = component
+                }
+                return end
+            }
             if !angular {
-                try BlendLimits.check(abs(simd_length(a)-1) < 1e-4,"Normalize all quaternion key values.")
+                let key = try original(a,i)
+                try BlendLimits.check(abs(simd_length(key)-1) < 1e-4,"Normalize all quaternion key values.")
             }
             try BlendLimits.check(aligned || !step || excursion == 0,
                                   "Bake simultaneous rotation jumps and smooth motion before conversion.")
@@ -121,7 +135,8 @@ extension BlendRecord {
             }
             let finish = try quaternion(b)
             if !angular {
-                try BlendLimits.check(abs(simd_length(a)-1) < 1e-4 && abs(simd_length(b)-1) < 1e-4 && simd_dot(a,b) >= -1e-5,
+                let endpoint = try original(b,i+1)
+                try BlendLimits.check(abs(simd_length(endpoint)-1) < 1e-4 && simd_dot(a,endpoint) >= -1e-5,
                     "Normalize quaternion keys and keep consecutive keys in the same hemisphere.")
             } else {
                 try BlendLimits.check(excursion <= 32 * Double.pi,"Too many turns in a single segment.")

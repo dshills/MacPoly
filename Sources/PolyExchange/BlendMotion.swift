@@ -43,6 +43,8 @@ struct BlendCurve {
     let path: String
     let axis: Int
     var keys: [Key]
+    /// Original quaternion component replaced by a fractional NLA cutoff.
+    var clippedEndpoint: Double?
     private var isScale: Bool { path == "scale" || path.hasSuffix(".scale") }
 
     init(path: String, axis: Int, keys: [Key] = []) {

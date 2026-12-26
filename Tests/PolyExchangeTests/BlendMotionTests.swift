@@ -96,6 +96,21 @@ final class BlendMotionTests: XCTestCase {
         XCTAssertEqual(curve.keys[2].mode, .cubicHermite)
     }
 
+    func testFractionalStripSplitsWeightedHandlesAndHoldsTheCut() throws {
+        var a = BlendCurve.Key(1,2,.cubicHermite), b = BlendCurve.Key(13,7,.linear)
+        a.right = [5,9]
+        b.left = [12,-2]
+        let full = BlendCurve(path:"location",axis:0,keys:[a,b,.init(25,1,.step)])
+        for end in [1.0, 7.25, 13, 17.5] {
+            var clipped = full
+            try clipped.holdAfter(end)
+            try clipped.validate()
+            for t in stride(from:1.0,through:26.0,by:0.125) {
+                XCTAssertEqual(clipped.value(at:t),full.value(at:min(t,end)),accuracy:1e-8)
+            }
+        }
+    }
+
     func testFractionalEvaluatedHierarchyAndSecondSave() throws {
         let (doc,c) = source()
         XCTAssertFalse(BlendSave.preflight(snapshot:doc).isBlocked)

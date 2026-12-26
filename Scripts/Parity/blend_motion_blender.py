@@ -127,7 +127,9 @@ def author_strips():
         sample(name)
     for name, repeat, scale, reverse in (
             ("Loop", 2, 0.5, False), ("ReverseLoop", 3, 0.25, True),
-            ("PartialLoop", 1.5, 0.5, False), ("JumpLoop", 2, 0.5, False)):
+            ("PartialLoop", 1.5, 0.5, False), ("ShortLoop", 0.375, 1.0, False),
+            ("TailLoop", 1.375, 0.5, False), ("BackLoop", 1.625, 0.5, True),
+            ("JumpLoop", 2, 0.5, False)):
         bpy.ops.wm.open_mainfile(filepath=str(root / "Foreign.blend"), load_ui=False, use_scripts=False)
         if name == "JumpLoop":
             rail = curves(bpy.context.scene.objects["Rail"])[0]
@@ -199,7 +201,13 @@ def author_orders():
         sample(name)
 
 
-if mode == "parents":
+if mode == "fractional":
+    author()
+    author_strips()
+elif mode == "fractional-return":
+    for key in ("PartialLoop", "ShortLoop", "TailLoop", "BackLoop"):
+        sample(key + "Returned")
+elif mode == "parents":
     author()
     author_parents()
 elif mode == "parents-return":
