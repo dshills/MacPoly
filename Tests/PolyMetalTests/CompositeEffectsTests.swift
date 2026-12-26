@@ -68,6 +68,8 @@ final class CompositeEffectsTests: XCTestCase {
     private static let variants: [CompositeEffect] = {
         var list = CompositeEffectKind.allCases.map { CompositeEffect($0) }
         func add(_ kind: CompositeEffectKind, _ values: [String: NodeValue]) { list.append(.init(kind, values)) }
+        add(.liftGammaGain, ["lift": .vec3([1.04, 1, 0.96]), "gamma": .vec3([1.2, 0.94, 1]), "gain": .vec3([1.4, 1, 0.9])])
+        add(.offsetPowerSlope, ["offset": .vec3([-0.025, 0.03, 0]), "power": .vec3([0.9, 1.04, 1.06]), "slope": .vec3([1.2, 0.95, 1])])
         add(.colorBalance, ["warmth": .float(0.6), "shadows": .color([0.6, 1.2, 1.7, 1]), "midtones": .color([0.4, 1.5, 3, 1]), "highlights": .color([2, 0.7, 1.1, 1])])
         for hue in [-170.0, -60, 20, 120] { add(.hueSaturation, ["hue": .float(hue), "saturation": .float(1.7), "brightness": .float(1.3), "amount": .float(0.7)]) }
         for contrast in [-1.0, 0.6, 1] { add(.brightnessContrast, ["contrast": .float(contrast), "brightness": .float(-1.5)]) }
@@ -167,6 +169,19 @@ final class CompositeEffectsTests: XCTestCase {
         let effect = CompositeEffect(kind, values)
         let white = tile(first.region.width, first.region.height) { _, _ in .one }
         return try run(effect, [first] + more + (kind.isLimited || kind == .blend ? [white] : []))
+    }
+
+    func testLinearGradesWithPartialCoverageAndMasks() throws {
+        let chart = flat([0.25, 0.125, 2, 0.5])
+        let lift = try plain(.liftGammaGain, ["lift": .vec3([1, 1.25, 0.5]), "gamma": .vec3([2, 1, 1]),
+                                                "gain": .vec3([1, 2, 1])], chart)
+        near(lift[0], [0.5, 0.6875, 2.5, 0.5])
+        let cdl = CompositeEffect(.offsetPowerSlope, ["offset": .vec3([-0.5, 0.25, 0]),
+                                                     "power": .vec3([1, 2, 0.5]), "slope": .vec3([1, 2, 2]),
+                                                     "amount": .float(0.5)])
+        near(try run(cdl, [chart, flat(Pixel(repeating: 0.5))])[0], [0.1875, 0.15625, 2, 0.5])
+        var grade = CompositeEffect(.liftGammaGain)
+        XCTAssertThrowsError(try grade.set("gamma", .vec3([0, 1, 1])))
     }
 
     func testFilterImpulseAndMask() throws {

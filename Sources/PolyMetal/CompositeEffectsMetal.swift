@@ -367,6 +367,14 @@ final class CompositeEffectsMetal: @unchecked Sendable {
 
     private static let cases: [(CompositePassCode, String)] = [
         (.copy, "return at(0, x, y);"),
+        (.liftGammaGain, """
+            float4 a = at(0, x, y);
+            return float4(power(((a.rgb - 1) * p0.xyz + 1) * p2.xyz, p1.xyz), a.w);
+            """),
+        (.offsetPowerSlope, """
+            float4 a = at(0, x, y);
+            return float4(power(a.rgb * p2.xyz + p0.xyz, p1.xyz), a.w);
+            """),
         (.colorBalance, """
             float4 a = at(0, x, y);
             float3 c = power(straight(a), float3(1 / 2.2f));

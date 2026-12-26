@@ -8,6 +8,18 @@ A pixel sits at its center in a top-left canvas. Coordinates increase right and 
 
 `CompositeGraph.shot(canvas:)` binds SceneA and SceneB to ViewLayer Combined and Depth passes. Plate supplies Combined. A moving feathered matte isolates SceneA before depth comparison and a box filter. Beauty and Preview share the composited result. Named outputs can instead address distinct branches. Write EXR for linear delivery or PNG for a display transform. A graph input's frame offset is relative to the requested frame. Movie decoding expects an explicit presentation time and preserves orientation. The caller supplies the time base.
 
+## Linear color grading
+
+In **Color**, use **Lift, Gamma, Gain** for Blender-style control over shadows, middle tones and highlights. Start at 1 in each RGB field. Lift above 1 lightens the dark end while keeping white fixed. Increase gamma to brighten middle tones or gain to brighten the whole lifted channel. For a gentle sunrise try Lift (1.03, 1.02, 0.96), Gamma (1.07, 0.98, 1.1) and Gain (1.2, 1.07, 0.85).
+
+For an ASC CDL grade use **Offset, Power, Slope**. Slope multiplies the channel. Offset adds to it, allowing negative values. Power above 1 darkens middle tones. For either tool adjust **Amount** or connect a mask to blend the grade with the input. Enter effective RGB values including any base component from Blender. Power and Gamma range from 0.25 to 4.
+
+Both nodes process stored linear RGB directly and retain the input alpha. Negative values are clipped before exponentiation. To work on straight colors, surround the grade with unpremultiply and premultiply nodes. The existing Color Balance node keeps its own warmth control and response. Projects with either new node declare `color-grading.v1` and reader 1.17.0.
+
+Run `bash Scripts/Parity/grading.sh <fresh-directory> <built-products-directory>` on Apple silicon. For a visual check set `MACPOLY_GRADE_PLATE` to the absolute path of a 3:2 PNG. Otherwise the script grades a 576 × 384 linear HDR chart including negative values and partial coverage. It compares four grades against Blender 5.3.0 CPU compositor output at full and 65% strength. Error is measured on all 3,538,944 floating-point channel values per processor. The display previews are sRGB on black.
+
+For the baseline, Color Balance used matching shadow, middle-tone and highlight triplets. A linear Grade approximated slope and offset without a power stage. Mean absolute error fell from 0.03709249 to 5.09 × 10⁻¹⁰ on CPU and 1.24 × 10⁻⁸ on Metal. Peak Metal error was 9.54 × 10⁻⁷. This measures the four grades on that chart, excluding display transforms.
+
 ## Filter
 
 In **Light and Blur → Filter**, start with **Sobel** to trace an outline. Use **Amount** to mix in the unfiltered image or connect a mask to limit the effect. **Prewitt** produces a lighter outline. **Kirsch** emphasizes directional changes. **Laplace** responds to small isolated details. **Soften**, **Box Sharpen**, **Diamond Sharpen** and **Shadow** affect the color and opacity together. For a larger adjustable detail radius use the existing **Sharpen** node.

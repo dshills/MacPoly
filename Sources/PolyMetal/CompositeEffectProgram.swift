@@ -6,7 +6,7 @@ import simd
 enum CompositePassCode: Int32, CaseIterable {
     case copy = 0, colorBalance, hueSaturation, contrast, curves, ramp, blend, blurLine, sharpen, vignette, lens, brightPart, sum, addLight, streak
     case blurSize, widest, gather, gatherNear, coverNear, fillNear, layNear
-    case greenScreen, brightnessKey, combineMasks, extreme, separate, combineChannels, grain, depthMask, even, invert, limit, show, filter
+    case greenScreen, brightnessKey, combineMasks, extreme, separate, combineChannels, grain, depthMask, even, invert, limit, show, filter, liftGammaGain, offsetPowerSlope
 }
 
 struct CompositePass {
@@ -40,6 +40,17 @@ struct CompositeEffectProgram {
         var result: Int
 
         switch effect.kind {
+        case .liftGammaGain, .offsetPowerSlope:
+            func channels(_ key: String) -> SIMD4<Float> {
+                SIMD4(SIMD3<Float>(effect.value(key).vec3Value ?? .zero), 0)
+            }
+            if effect.kind == .liftGammaGain {
+                let gamma = channels("gamma")
+                let power = SIMD4<Float>(1 / gamma.x, 1 / gamma.y, 1 / gamma.z, 0)
+                result = add(.liftGammaGain, [image], p: [2 - channels("lift"), power, channels("gain")])
+            } else {
+                result = add(.offsetPowerSlope, [image], p: [channels("offset"), channels("power"), channels("slope")])
+            }
         case .colorBalance:
             let shadows = rgb("shadows"), middle = rgb("midtones"), warmth = number("warmth"), one = SIMD3<Float>.one
             let high = rgb("highlights") * SIMD4(1 + warmth / 2, 1, 1 - warmth / 2, 1)

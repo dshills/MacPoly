@@ -89,6 +89,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case geometryGroups = "geometry-groups.v1"
     case geometryValues = "geometry-values.v1"
     case cameraOptics = "camera-optics.v1"
+    case grading = "color-grading.v1"
     case compositeFilter = "composite-filter.v1"
     case gaussianBlur = "gaussian-blur.v1"
     case compositeCanvas = "composite-canvas.v1"
@@ -132,7 +133,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
         case .animals, .largePictures, .eightWeights, .gameSets: return "1.17.0"
-        case .compositeFilter, .gaussianBlur, .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .sunShafts, .fullSkyLight, .weather, .viewLight, .bounceLimit, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .bootShapes, .shirtShapes, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .softEdges, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .grading, .compositeFilter, .gaussianBlur, .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .sunShafts, .fullSkyLight, .weather, .viewLight, .bounceLimit, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .bootShapes, .shirtShapes, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .softEdges, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog, .firelight: return "1.17.0"
@@ -256,6 +257,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .sequenceTimeline: return "Keep source references, time maps and sound edits."
         case .compositeDenoise: return "Read denoise operations and surface guidance passes."
         case .compositeGraph: return "Evaluate the scene-linear compositor graph."
+        case .grading: return "Grade linear RGB with Lift, Gamma, Gain or Offset, Power, Slope."
         case .compositeFilter: return "Keep 3 × 3 filters for edges, sharpening, smoothing and shadows."
         case .gaussianBlur: return "Apply a separable Gaussian blur in the compositor."
         case .compositeCanvas: return "Keep compositing operations, their places, sources and use in renders."
@@ -414,6 +416,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
                 return nil
             })
             if effects.contains(.gaussianBlur) { features.append(.gaussianBlur) }
+            if effects.contains(.liftGammaGain) || effects.contains(.offsetPowerSlope) { features.append(.grading) }
             if effects.contains(.filter) { features.append(.compositeFilter) }
             if graph.nodes.contains(where: { $0.operation.requiresDenoiseReader }) {
                 features.append(.compositeDenoise)

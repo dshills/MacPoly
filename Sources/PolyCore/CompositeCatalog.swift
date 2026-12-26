@@ -208,6 +208,8 @@ public extension CompositeEffectKind {
     var title: String {
         switch self {
         case .colorBalance: "Color Balance"
+        case .liftGammaGain: "Lift, Gamma, Gain"
+        case .offsetPowerSlope: "Offset, Power, Slope"
         case .hueSaturation: "Hue and Saturation"
         case .brightnessContrast: "Brightness and Contrast"
         case .curves: "Curves"
@@ -239,6 +241,8 @@ public extension CompositeEffectKind {
     var help: String {
         switch self {
         case .colorBalance: "Tints shadows, middle tones and highlights."
+        case .liftGammaGain: "Balance black, middle and white levels like Blender. Each row controls red, green and blue."
+        case .offsetPowerSlope: "Use ASC CDL numbers to grade a shot. Each row controls red, green and blue."
         case .hueSaturation: "Shifts hue, strength of color and brightness."
         case .brightnessContrast: "Makes the picture lighter, darker, stronger or flatter."
         case .curves: "Reshapes brightness or each color channel with a curve."
@@ -268,7 +272,7 @@ public extension CompositeEffectKind {
 
     var category: CompositeCategory {
         switch self {
-        case .colorBalance, .hueSaturation, .brightnessContrast, .curves, .colorRamp, .vignette, .filmGrain: .color
+        case .colorBalance, .liftGammaGain, .offsetPowerSlope, .hueSaturation, .brightnessContrast, .curves, .colorRamp, .vignette, .filmGrain: .color
         case .filter, .gaussianBlur, .sharpen, .lens, .glare, .defocus: .light
         case .greenScreen, .brightnessKey, .combineMasks, .refineMask, .depthMask, .evenMask, .objectMask, .materialMask: .mask
         case .blend, .separateChannel, .combineChannels: .combine
@@ -296,6 +300,14 @@ public extension CompositeEffectKind {
     var settings: [CompositeSetting] {
         let own: [CompositeSetting]
         switch self {
+        case .liftGammaGain:
+            own = [.vector("lift", "Lift", .one, 0...2, help: "Raise a black channel above 1 to tint the shadows."),
+                   .vector("gamma", "Gamma", .one, 0.25...4, help: "Above 1 brightens middle tones."),
+                   .vector("gain", "Gain", .one, 0...4, help: "Multiply the lifted channels before applying gamma.")]
+        case .offsetPowerSlope:
+            own = [.vector("offset", "Offset", .zero, -2...2, help: "Shift each channel after applying slope."),
+                   .vector("power", "Power", .one, 0.25...4, help: "Above 1 darkens middle tones."),
+                   .vector("slope", "Slope", .one, 0...4, help: "Multiply each linear channel before applying offset.")]
         case .colorBalance:
             own = [.number("warmth", "Warmth", 0, -1...1, help: "Right is warmer, like evening sun. Left is cooler."),
                    .color("shadows", "Shadows", .one, 0...2, help: "White changes nothing."), .color("midtones", "Middle Tones", .one, 0.1...4),
@@ -453,7 +465,7 @@ public extension CompositeOperation {
         let size = SIMD2(Float(canvas.width), Float(canvas.height))
         func effect(_ kind: CompositeEffectKind) -> CompositeOperation { .effect(.init(kind)) }
         return [.input(.init("Render")), .solid([0.18, 0.18, 0.18, 1]),
-                effect(.colorBalance), effect(.hueSaturation), effect(.brightnessContrast), .exposure(stops: 0), effect(.curves), effect(.colorRamp),
+                effect(.colorBalance), effect(.liftGammaGain), effect(.offsetPowerSlope), effect(.hueSaturation), effect(.brightnessContrast), .exposure(stops: 0), effect(.curves), effect(.colorRamp),
                 effect(.vignette), effect(.filmGrain),
                 effect(.glare), effect(.defocus), effect(.sharpen), effect(.filter), effect(.gaussianBlur), .blur(radius: 8, edge: .clamp), effect(.lens),
                 .vectorBlur(samples: 16, shutter: 0.5, radius: 32), .denoise(radius: 2, strength: 1, guidance: .both),

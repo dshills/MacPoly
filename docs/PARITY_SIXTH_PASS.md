@@ -23,3 +23,9 @@ In Edit mode use **Edit → Mesh Selection → Linked Flat Faces** and preview h
 Use **Evaluated** on Curve to Points to place an instance on every evaluated vertex. Use **Blender Length** on either that node or Resample Curve for Blender’s interval count. Existing graphs keep their previous settings. The [curve benchmark](PARITY_GEOMETRY_SOCKETS.md#compare-curve-sampling) matched 20 of 20 cases, up from 4, over 4,224 placements. The checks cover counts and positions on polylines, excluding orientation, custom attributes and differences in spline tessellation.
 
 The median time for 1,024 direct placements dropped from 0.888 ms using Count to 0.381 ms using Evaluated. Blender took 0.224 ms. These optimized timings exclude drawing. The integrated Debug build also passed the position checks.
+
+## 5. Color grading
+
+In the compositor, open **Color** and add **Lift, Gamma, Gain** or **Offset, Power, Slope**. Set Amount to blend a grade with the input. Both support masks. Existing Color Balance and Grade nodes retain their earlier behavior.
+
+The [grading comparison](PARITY_COMPOSITOR.md) uses Blender’s CPU compositor as the reference for four HDR grades. Across 3,538,944 scene-linear RGBA values per processor, the earlier approximations averaged 0.03709 absolute error. That fell to 5.09 × 10⁻¹⁰ on CPU and 1.24 × 10⁻⁸ on Metal. Peak Metal error was below 0.000001. This checks numerical agreement before the display transform.

@@ -63,6 +63,8 @@ extension CompositeOperation {
         case .effect(let effect):
             switch effect.kind {
             case .colorBalance: "circle.hexagongrid"
+            case .liftGammaGain: "circle.lefthalf.filled"
+            case .offsetPowerSlope: "slider.horizontal.3"
             case .hueSaturation: "paintpalette"
             case .brightnessContrast: "circle.lefthalf.filled"
             case .curves: "point.topleft.down.to.point.bottomright.curvepath"

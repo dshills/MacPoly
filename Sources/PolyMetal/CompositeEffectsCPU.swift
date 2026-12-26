@@ -221,6 +221,14 @@ private struct Shader {
     func pixel(_ code: CompositePassCode, _ x: Int, _ y: Int) -> Pixel {
         switch code {
         case .copy: return at(0, x, y)
+        // Blender 5.3 grades the stored linear channels, including at partial coverage.
+        case .liftGammaGain:
+            let a = at(0, x, y)
+            let lifted = (rgb(a) - RGB.one) * rgb(p0) + RGB.one
+            return Pixel(power(positive(lifted * rgb(p2)), rgb(p1)), a.w)
+        case .offsetPowerSlope:
+            let a = at(0, x, y)
+            return Pixel(power(positive(rgb(a) * rgb(p2) + rgb(p0)), rgb(p1)), a.w)
         case .colorBalance:
             let a = at(0, x, y), one = RGB.one
             let c = power(positive(straight(a)), RGB(repeating: 1 / 2.2))
