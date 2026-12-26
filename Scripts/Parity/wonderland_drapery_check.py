@@ -29,6 +29,15 @@ class DraperyTests(unittest.TestCase):
         self.assertGreater(len(targets("Hips")), 1)
         self.assertGreater(len(targets("Hand.L")), 1)
 
+    def test_buckles_reach_the_curved_leather(self):
+        m = trick.leggings(1, True)
+        for height, radius in ((.750, .088), (.826, .094)):
+            brass = {v for face, slot in zip(m.faces, m.slots) if slot == fighter.GOLD for v in face}
+            offsets = [z - .003 - 1.04 * math.sqrt(radius**2 - (x - .075)**2)
+                       for x, y, z in (m.points[i] for i in brass) if abs(y - height) < .021]
+            self.assertLess(min(offsets), 0)
+            self.assertLess(max(offsets), .0065)
+
     def test_seams_close(self):
         for layer in fighter.TIERS:
             for depth in (.15, .5, .85, 1):

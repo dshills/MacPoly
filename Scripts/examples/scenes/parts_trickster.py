@@ -205,7 +205,12 @@ def leggings(side, upper):
         for y, r in ((.750, .088), (.826, .094)):
             m.join(F.lathe([(r - .006, -.018), (r, -.018), (r, .018), (r - .006, .018), (r - .006, -.018)], 64),
                    (side * .075, y, .003), scale=(1, 1, 1.04), slot=F.LEATHER)
-            F.buckle(m, (side * .075, y, r * 1.04 + .009), .033, .035, thick=.0024)
+            # Bend the brass frame to the strap. A flat frame hovered over
+            # the sides when the raised knee exposed the fastening in profile.
+            frame = F.Paint()
+            F.buckle(frame, (0, 0, 0), .033, .035, thick=.0024)
+            frame.bend(lambda x, h, z: (x, h, z + 1.04 * sqrt(r*r - x*x)))
+            m.join(frame, (side * .075, y, .0046))
     return m
 
 
