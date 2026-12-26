@@ -1265,6 +1265,41 @@ public final class SceneEvaluator: Sendable {
         return EvaluatedRenderMesh.positionNamespace + Data(hash.finalize()).base64EncodedString()
     }
 
+    /// Choose the skin hidden by clothes on the rest cage. Bending can split
+    /// folded quads into triangles, changing which side of a group boundary
+    /// reaches the Hide Part threshold. An animated glTF uses one rest surface.
+    private func visibleSkin(
+        _ mesh: MeshHandle, data: MeshObjectData, host: ObjectID, snapshot: DocumentSnapshot,
+        world: simd_double4x4, matrices: [ObjectID: simd_double4x4], quality: EvaluationQuality,
+        limit: Int, scope: String, epoch: UInt64, reference: Bool
+    ) -> MeshHandle? {
+        let enabled = data.modifiers.filter(\.enabled)
+        guard !enabled.isEmpty, enabled.allSatisfy({ modifier in
+            guard case .hide? = modifier.kind.shaping, case .group? = modifier.reach?.source else { return false }
+            return true
+        }) else { return nil }
+
+        let context = ModifierStackEvaluator.sceneContext(snapshot: snapshot, host: host, data: data,
+            world: world, matrices: matrices, seconds: 0)
+        let key = ModifierStackEvaluator.contentKey(baseMeshHash: mesh.contentHashHex, modifiers: data.modifiers,
+                                                     quality: quality, sceneContext: context)
+        let slot = scope + "visibleSkin:" + key + ":limit=" + String(limit)
+        if !reference, let cached = lookupStackCache(key: slot) { return cached.result.mesh }
+        let result = ModifierStackEvaluator.evaluateStages(baseMesh: mesh, modifiers: data.modifiers, quality: quality,
+            maxTriangles: limit, sceneContext: context, resourceBroker: resourceBroker, priority: priority,
+            documentID: snapshot.documentID, prefixes: nil)
+        // Keep the ordinary stack and its diagnostics for failing masks or
+        // cuts that generate new points without matching skin weights.
+        guard result.isValid, result.allDiagnostics.isEmpty else { return nil }
+        let original = Set(mesh.vertices.map(\.id))
+        guard result.mesh.vertices.allSatisfy({ original.contains($0.id) }) else { return nil }
+        if !reference {
+            storeStackCache(key: slot, documentID: snapshot.documentID, result: result,
+                            evaluatedMeshHash: result.mesh.contentHashHex, localBounds: result.mesh.bounds, epoch: epoch)
+        }
+        return result.mesh
+    }
+
     private func prepareBranch(
         oid: ObjectID, snapshot: DocumentSnapshot, pose: EvaluatedPose, quality: EvaluationQuality,
         worldMatrices: [ObjectID: simd_double4x4], evaluatedSkeletonsByID: [SkeletonID: EvaluatedSkeleton],
@@ -1272,16 +1307,30 @@ public final class SceneEvaluator: Sendable {
         authored: [ObjectID: MeshHandle] = [:],
         sources: SourceBranches = SourceBranches()
     ) -> Branch? {
-        guard let obj = snapshot.objects[oid], let meshData = obj.kind.meshData?.skippingMissingTargets(in: snapshot),
-              let cage = snapshot.meshes[meshData.meshID], let worldMatrix = worldMatrices[oid] else { return nil }
-        let sculpt = snapshot.sculpts[meshData.meshID]
+        guard let obj = snapshot.objects[oid], let original = obj.kind.meshData?.skippingMissingTargets(in: snapshot),
+              let cage = snapshot.meshes[original.meshID], let worldMatrix = worldMatrices[oid] else { return nil }
+        let sculpt = snapshot.sculpts[original.meshID]
         let ownMesh = (quality == .full ? sculpt?.surface : sculpt?.visibleSurface) ?? cage
         // Drawn cloth and skin take shadow as round shapes, however few faces they have.
         func slots(_ fits: (AnimeLook) -> Bool) -> Set<UInt32> {
-            Set(meshData.materialSlots.enumerated().compactMap { slot, id in id.flatMap { snapshot.materials[$0]?.anime }.map(fits) == true ? UInt32(slot) : nil })
+            Set(original.materialSlots.enumerated().compactMap { slot, id in id.flatMap { snapshot.materials[$0]?.anime }.map(fits) == true ? UInt32(slot) : nil })
         }
         let round = slots(\.roundFaces)
-        let baseMesh = round.isEmpty ? ownMesh : roundedMeshes.mesh(ownMesh, slots: round, marked: slots(\.sharpLines))
+        let rounded = round.isEmpty ? ownMesh : roundedMeshes.mesh(ownMesh, slots: round, marked: slots(\.sharpLines))
+        let baseMesh: MeshHandle, meshData: MeshObjectData
+        if obj.figure != nil, original.skinBinding != nil, !original.modifiers.isEmpty,
+           sculpt == nil, original.geometryGraph == nil, snapshot.grooms[oid] == nil,
+           let skin = visibleSkin(rounded, data: original, host: oid, snapshot: snapshot, world: worldMatrix,
+                                  matrices: worldMatrices, quality: quality, limit: maxTriangles,
+                                  scope: scope, epoch: epoch, reference: reference) {
+            var filtered = original
+            filtered.modifiers = []
+            meshData = filtered
+            baseMesh = skin
+        } else {
+            meshData = original
+            baseMesh = rounded
+        }
 
         // 4.0 Apply shape keys and skeletal skinning before modifier stack evaluation
         let evalSkeleton = meshData.skinBinding.flatMap { evaluatedSkeletonsByID[$0.skeletonID] }

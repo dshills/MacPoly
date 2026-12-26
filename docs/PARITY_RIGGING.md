@@ -29,3 +29,29 @@ xcrun swiftc -swift-version 6 -target arm64-apple-macos15.0 -I "$p" -L "$p" \
 ```
 
 The small sleeve has a translated mesh bind, two rotating segments, a moving target and a morph. Blender imports the GLB, evaluates all 25 frames, converts joint heads back to Y-up coordinates, checks weights and compares deformed vertices with the native surface. Nearest-vertex distance permits UV and normal splits in the exported topology. A failure above 0.1 mm for heads or surfaces, 0.0001 for morphs or 0.00001 for normalized sums exits with an error. The W06 defaults in the same consumer expect 120 joints, eight morph targets and 240 frames. Only runs with native reference samples can claim cross-reader numerical agreement.
+
+## Dressed walk in Blender
+
+Use the studio project produced by the [Atelier recipe](../Scripts/ReferenceFigure/README.md).
+From the project root, pass the studio package, a new directory and a matching
+build of the command line tool and libraries.
+
+```sh
+bash Scripts/Parity/atelier_walk.sh Study/Carry.macpoly .build/atelier-check .build/DerivedData/Build/Products/Debug
+```
+
+The check exports only **Alice Carry Walk**. It allows sampling of the animation
+and conversion of the lighting and materials for this fixture. Blender opens
+the GLB with factory settings at 30 fps. The check requires the requested action
+to play directly, 158 bones, 22 morph targets and normalized body weights.
+It compares bone heads on all 28 frames, then measures every face-connected
+body vertex and a sample of each accessory, garment and the hair on frames
+0, 7, 14, 21 and 27. The tolerance is 0.1 mm to the nearest imported vertex of
+the same object. This measures positions. It does not compare pixels, prove
+identical topology or transfer editable IK, constraints or procedural materials.
+
+On the local Blender 5.3.0 run, the peak joint error was 0.00057 mm and
+the peak surface error across 49,815 samples was 0.00076 mm. The earlier
+native walk exposed 163 extra skin vertices on four sampled frames because
+the evaluator chose hidden faces after a bend split some quads. With static
+group masks on the rest body, all five frames used the same 6,177 body points.

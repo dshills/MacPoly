@@ -263,9 +263,25 @@ final class NewFigureTests: XCTestCase {
         })
         let clip = try XCTUnwrap(made.moves.first { $0.motion.move == .carryWalk }?.clipID)
         let evaluator = SceneEvaluator()
+        // Compare with the undeformed surface that an animated GLB skins.
+        // A bent quad near a cuff must not uncover different skin as it folds.
+        var rest = scene
+        var plain = try XCTUnwrap(rest.objects[id]?.kind.meshData)
+        plain.skinBinding = nil
+        plain.shapeKeys = []
+        rest.objects[id]?.kind = .mesh(plain)
+        func skinPoints(_ packet: RenderPacket) throws -> Set<UInt64> {
+            let skin = try XCTUnwrap(packet.instances.first { $0.objectID == id })
+            let mesh = try XCTUnwrap(packet.meshes[skin.contentKey]?.meshHandle)
+            return withExtendedLifetime(mesh) { Set(mesh.vertices.map(\.id)) }
+        }
+        let expected = try skinPoints(evaluator.evaluate(snapshot: rest, clipID: clip, frame: 0))
+        XCTAssertLessThan(expected.count, try XCTUnwrap(scene.meshes[plain.meshID]).vertexCount)
         for frame in [5, 8, 21] {
             let packet = evaluator.evaluate(snapshot: scene, clipID: clip, frame: frame)
             XCTAssertFalse(packet.hasBlockingErrors)
+            XCTAssertTrue(try skinPoints(packet) == expected,
+                          "The clothing mask changed at frame \(frame)")
             let skirt = try XCTUnwrap(packet.instances.first { $0.objectID == train })
             let surface = try XCTUnwrap(packet.meshes[skirt.contentKey]).meshHandle.makeSurfaceIndex(targetToSource: skirt.worldMatrix).get()
             let visible = try XCTUnwrap(packet.instances.first { $0.objectID == glove.id })
@@ -295,6 +311,15 @@ final class NewFigureTests: XCTestCase {
                 XCTAssertLessThan(gap, 0.001, "A gloved finger floats away from the handle at frame \(frame)")
             }
         }
+        var changed = scene
+        var uncovered = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        for i in uncovered.vertexGroups.indices {
+            uncovered.vertexGroups[i].weights = VertexWeights([:])
+        }
+        changed.objects[id]?.kind = .mesh(uncovered)
+        let shown = try skinPoints(evaluator.evaluate(snapshot: changed, clipID: clip, frame: 21))
+        XCTAssertGreaterThan(shown.count, expected.count)
+        XCTAssertTrue(try skinPoints(evaluator.evaluate(snapshot: scene, clipID: clip, frame: 21)) == expected)
     }
 
     func testStorybookFitsEditableLayersBeforeSolvingTheWalk() throws {

@@ -21,7 +21,8 @@ def main():
     parser.add_argument("--shapes", type=int, default=8)
     parser.add_argument("--frames", type=int, default=240)
     parser.add_argument("--fps", type=int, default=24)
-    parser.add_argument("--reference", type=Path, help="Optional array of native frame, heads and weights")
+    parser.add_argument("--reference", type=Path, help="Native frames with heads, weights and surface or per-object points")
+    parser.add_argument("--action", help="Require just this action and verify it plays on import")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
@@ -30,6 +31,10 @@ def main():
     rigs = [o for o in scene.objects if o.type == "ARMATURE"]
     rig = next((o for o in rigs if len(o.pose.bones) == args.joints), None)
     require(rig is not None, f"Expected {args.joints} joints, found {[len(o.pose.bones) for o in rigs]}")
+    if args.action:
+        require([a.name for a in bpy.data.actions] == [args.action], "GLB did not contain just the requested move")
+        require(rig.animation_data and rig.animation_data.action == bpy.data.actions[args.action],
+                "Blender did not select the requested move")
     meshes = [o for o in scene.objects if o.type == "MESH" and o.find_armature() == rig]
     mesh = next((o for o in meshes if o.data.shape_keys and
                  len(o.data.shape_keys.key_blocks) == args.shapes + 1), None)
@@ -46,6 +51,7 @@ def main():
         {"frame": i} for i in sorted({0, args.frames // 4, args.frames // 2, args.frames * 3 // 4, args.frames - 1})
     ]
     frames = []
+    per_object = {}
     max_mm = max_weight_error = max_surface_mm = surface_count = 0
     for sample in reference:
         frame = sample["frame"]
@@ -61,16 +67,28 @@ def main():
             max_mm = max(max_mm, math.dist(expected, heads[name]) * 1000)
         for name, expected in sample.get("weights", {}).items():
             max_weight_error = max(max_weight_error, abs(expected - weights[name]))
+        surfaces = dict(sample.get("points", {}))
         if sample.get("surface"):
-            evaluated = mesh.evaluated_get(bpy.context.evaluated_depsgraph_get())
+            surfaces[mesh.name] = sample["surface"]
+        for name, points in surfaces.items():
+            # Blender can put the name on an empty and suffix the skinned object.
+            part = scene.objects.get(name)
+            if not part or part.type != "MESH":
+                matches = [o for o in meshes if o.data.name == name]
+                require(len(matches) == 1, f"Cannot identify skinned surface {name}")
+                part = matches[0]
+            evaluated = part.evaluated_get(bpy.context.evaluated_depsgraph_get())
+            require(len(evaluated.data.vertices) and points, f"Empty surface sample for {name}")
             tree = KDTree(len(evaluated.data.vertices))
             for vertex in evaluated.data.vertices:
                 p = evaluated.matrix_world @ vertex.co
                 tree.insert((p.x, p.z, -p.y), vertex.index)
             tree.balance()
-            for expected in sample["surface"]:
+            for expected in points:
                 _, _, distance = tree.find(expected)
-                max_surface_mm = max(max_surface_mm, 1000 * distance)
+                require(math.isfinite(distance), f"Nonfinite sample for {name}")
+                per_object[name] = max(per_object.get(name, 0), 1000 * distance)
+                max_surface_mm = max(max_surface_mm, per_object[name])
                 surface_count += 1
         frames.append({"frame": frame, "heads": heads, "weights": weights})
     moving = [name for name in frames[0]["heads"]
@@ -81,6 +99,10 @@ def main():
                   maxMorphWeightError=max_weight_error if args.reference else None,
                   surfaceSamples=surface_count, maxSurfaceErrorMM=max_surface_mm if surface_count else None,
                   movingJoints=moving, samples=frames)
+    if args.action:
+        result["action"] = args.action
+    if any("points" in sample for sample in reference):
+        result["surfaceErrorMM"] = per_object
     args.output.write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     require(moving, "No changing joint positions after import")
     require(max_mm <= 0.1, f"Joint sample differed by {max_mm} mm")
