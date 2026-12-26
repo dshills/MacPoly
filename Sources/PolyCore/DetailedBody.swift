@@ -82,8 +82,23 @@ extension CharacterBody {
         }
 
         // The changes go by the places that the cage gave the points, so the friendly look comes last.
-        let expressions = (shape.face.isAnime ? FaceExpression.allCases : FaceExpression.basic).map { ($0, form.shifts($0, figure.points, region)) }
+        var expressions = (shape.face.isAnime ? FaceExpression.allCases : FaceExpression.basic).map { ($0, form.shifts($0, figure.points, region)) }
         figure.points = form.resting(figure.points, region)
+        if face.style == .natural, face != FaceShape() {
+            let offset = SIMD3(0, shape.s.chin, 0)
+            func shaped(_ point: SIMD3<Double>) -> SIMD3<Double> {
+                let q = (point - offset) / u
+                return point + (face.shapedPoint(q) - q) * u
+            }
+            for i in figure.points.indices where region(i) != nil {
+                let old = figure.points[i], new = shaped(old)
+                for k in expressions.indices {
+                    guard let delta = expressions[k].1[i] else { continue }
+                    expressions[k].1[i] = shaped(old + delta) - new
+                }
+                figure.points[i] = new
+            }
+        }
         // Paint goes by the places before the face gets its length.
         let measured = figure.points
         if shape.face.isAnime {

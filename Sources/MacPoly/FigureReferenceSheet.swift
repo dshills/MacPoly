@@ -49,7 +49,11 @@ final class FigureReferenceSession: Identifiable {
         var legs = 0.5
         var width = 1.0
         var preset: FaceShape.Preset? = .classic
-        var face: FaceShape { preset?.face ?? FaceShape(.natural) }
+        var landmarks: FaceLandmarks?
+        var face: FaceShape {
+            let base = preset?.face ?? FaceShape(.natural)
+            return (try? landmarks?.fitted(to: base)) ?? base
+        }
         var expression = FaceLook.calm
         var intensity = 0.65
         var activeExpression: FaceLook { preset == nil || intensity == 0 ? .calm : expression }
@@ -77,7 +81,7 @@ final class FigureReferenceSession: Identifiable {
         var rig: Self {
             var copy = geometry
             copy.colors = [:]
-            if copy.preset != nil { copy.preset = .classic }
+            if copy.preset != nil { copy.preset = .classic; copy.landmarks = nil }
             return copy
         }
     }
@@ -110,6 +114,7 @@ final class FigureReferenceSession: Identifiable {
         var next = look
         next.head = 0.124
         next.legs = 0.60
+        next.landmarks = nil
         next.preset = .atelier
         next.expression = .smirk
         next.intensity = 0.32
@@ -412,7 +417,7 @@ private actor FigurePreview {
                 // Compute vertex changes once and leave the fitted clothes,
                 // hair and the hand contact solution alone.
                 var change: DocumentCommand?
-                if geometry?.preset != look.preset, let base = scenes[.stand],
+                if geometry?.face != look.face, let base = scenes[.stand],
                    let figure = base.objects.values.first(where: { $0.figure != nil }) {
                     change = try base.faceCommand(look.face, on: figure.id)
                 }
@@ -766,6 +771,7 @@ struct FigureReferenceSheet: View {
             }
             .help(session.look.preset?.help ?? "Natural proportions")
             .accessibilityIdentifier("macpoly.figureReference.face")
+            PortraitFitButton(session: session)
             if session.look.preset != nil {
                 Picker("Hair", selection: $session.look.hair) {
                     Text("Layered").tag(LayeredCut.layered)

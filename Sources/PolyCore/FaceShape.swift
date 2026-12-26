@@ -290,12 +290,16 @@ extension DetailedBody {
             return v(i) * (2 * t3 - 3 * t2 + 1) + slope(i) * h * (t3 - 2 * t2 + t) + v(i + 1) * (3 * t2 - 2 * t3) + slope(i + 1) * h * (t3 - t2)
         }
 
+        func outlineWidth(at y: Double) -> Double {
+            Self.along(y, 1) * (1 + wide / 0.29) + jaw * (jaw < 0 ? 0.050 * exp(-pow((y - 0.185) / 0.130, 2)) : 0.042 * exp(-pow((y - 0.13) / 0.085, 2)) + 0.012 * exp(-pow(y / 0.05, 2))) + cheeks * 0.022 * exp(-pow((y - 0.29) / 0.07, 2))
+        }
+
         /// The head of an anime figure: a round skull, flat cheeks, a small nose and a slim chin. Hardly any relief, so that shading stays calm.
         func head(_ p: V) -> Double {
             let e = eye
             var d = Egg(c: [0, 0.615, -0.045], r: [0.335, 0.385, 0.415]).d(p)
             // The face hangs from the skull as one body, whose outline runs in a single curve from the temple over the cheek to the chin.
-            let y = max(p.y, 0.004), low = 1 - ease(0, 0.12, y), side = Self.along(y, 1) * (1 + wide / 0.29) + jaw * (jaw < 0 ? 0.050 * exp(-pow((y - 0.185) / 0.130, 2)) : 0.042 * exp(-pow((y - 0.13) / 0.085, 2)) + 0.012 * exp(-pow(y / 0.05, 2))) + cheeks * 0.022 * exp(-pow((y - 0.29) / 0.07, 2))
+            let y = max(p.y, 0.004), low = 1 - ease(0, 0.12, y), side = outlineWidth(at: y)
             let front = Self.along(y, 2) + chin * 0.026 * low, rear = Self.along(y, 3), middle = (front + rear) / 2, deep = (front - rear) / 2
             let n = 2.25, k = pow(pow(abs(p.x) / side, n) + pow(abs(p.z - middle) / deep, n), 1 / n)
             var face = (k - 1) * min(side, deep) * mixd(0.92, 0.66, low)

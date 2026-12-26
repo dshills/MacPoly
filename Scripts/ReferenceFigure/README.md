@@ -480,3 +480,9 @@ In Character from Veyra choose **Four-view turnaround**, describe one standing a
 The fitter separates the figures at low-ink gaps, measures Vision landmarks and compares outlines. It rejects incompatible scales and estimates hip level from the waist when clothing obscures the legs. Check Build, Head and Legs before adding. These measurements drive a parametric mesh. Hidden surfaces and depth come from the template. Keep reference saves all four images as locked, editable guides.
 
 On the Rowan sheet, the prior single-image workflow refused the input. Four views contributed to the new fit. Vision missed the hips. The front estimate placed the hip at 53.9% of standing height, and the combined fit at 55.7%. The native walk test exported through GLB and reopened in Blender 5.3.0 with three character meshes, 105 bones and one action. This checks interchange rather than anatomical ground truth.
+
+## Fit face
+
+Choose Fit face in Character from Picture. On a frontal portrait check the detected eyes and drag the landmarks to the cheek, jaw, nose and mouth. If Vision misses the face, the sheet seeds the points from the eye line. The solver adjusts the selected Natural or Anime head. The resulting face settings are editable. A single front view cannot determine the depth of a nose or the hidden profile.
+
+Using 14 hand-placed pins on Rowan, the mean error for eye spacing, mouth width, eye-to-mouth and eye-to-nose distances fell from 1.60 to 0.25 pixels after normalizing eye-to-chin distance to 30 pixels. This compares projected parameter guides, not rendered likeness. In Blender 5.3.0 both GLBs opened with 22 non-basis shapes and the same 105-bone skeleton.

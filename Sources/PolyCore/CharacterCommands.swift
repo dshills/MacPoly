@@ -63,7 +63,7 @@ public extension DocumentSnapshot {
         var data = MeshObjectData(meshID: made.mesh.meshID, materialSlots: slots, shapeKeys: face.0, faceControls: face.1)
         if blinks, expressions { data.blinking = Blinking(keys: data.blinkKeys) }
         var object = SceneObject(id: objectID, name: name, collectionID: rootCollectionID, transform: spot, kind: .mesh(data))
-        if body.face.style == .anime { object.figure = FigureShape(body) }
+        if body.face != FaceShape(), body.detail != .lowPoly { object.figure = FigureShape(body) }
         commands += [.addObject(object: object, mesh: made.mesh, meshName: name), .createSkeleton(skeleton: rig), .bindMeshToSkeleton(objectID: objectID, binding: MeshSkinBinding(skeletonID: skeletonID, vertexWeights: made.binding.vertexWeights))]
         var clips = [MadeMove]()
         if !moves.moves.isEmpty {

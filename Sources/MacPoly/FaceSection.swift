@@ -11,22 +11,25 @@ struct FaceSection: View {
     var body: some View {
         if let figure = object.figure {
             let face = shaping.draft ?? figure.face
+            let groups = face.style == .anime ? FaceShape.groups : Self.natural
             StudioSection("Face", systemImage: "face.smiling", open: true, identifier: "macpoly.inspector.face") {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 6) { ForEach(FaceLook.allCases) { look($0) } }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 6)], spacing: 6) {
-                        ForEach(FaceShape.Preset.allCases) { preset in
-                            Button {
-                                shaping.change(object.id, in: editor) { $0 = preset.face }
-                            } label: {
-                                Text(preset.title).frame(maxWidth: .infinity)
+                    if face.style == .anime {
+                        HStack(spacing: 6) { ForEach(FaceLook.allCases) { look($0) } }
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 6)], spacing: 6) {
+                            ForEach(FaceShape.Preset.allCases) { preset in
+                                Button {
+                                    shaping.change(object.id, in: editor) { $0 = preset.face }
+                                } label: {
+                                    Text(preset.title).frame(maxWidth: .infinity)
+                                }
+                                .controlSize(.small).help(preset.help + ". This moves all sliders below. Undo brings your settings back.").accessibilityIdentifier("macpoly.face.preset.\(preset.rawValue)")
                             }
-                            .controlSize(.small).help(preset.help + ". This moves all sliders below. Undo brings your settings back.").accessibilityIdentifier("macpoly.face.preset.\(preset.rawValue)")
                         }
                     }
-                    Picker("Part of the face", selection: $group) { ForEach(FaceShape.groups, id: \.title) { Text($0.title).tag($0.title) } }
+                    Picker("Part of the face", selection: $group) { ForEach(groups, id: \.title) { Text($0.title).tag($0.title) } }
                         .pickerStyle(.segmented).labelsHidden().controlSize(.small).accessibilityIdentifier("macpoly.face.part")
-                    ForEach(FaceShape.groups.first { $0.title == group }?.settings ?? []) { setting in
+                    ForEach(groups.first { $0.title == group }?.settings ?? []) { setting in
                         StudioSlider(title: setting.title, value: face[setting], range: -1...1, dragging: { shaping.drag($0, object.id, in: editor) },
                                      format: { "\($0 > 0.004 ? "+" : "")\(Int(($0 * 100).rounded()))" }) { value in
                             // The middle is easy to find again.
@@ -35,10 +38,14 @@ struct FaceSection: View {
                         .help(setting.help).accessibilityIdentifier("macpoly.face.\(setting.rawValue)")
                     }
                     HStack {
-                        StudioHint("Smirk and Fierce move the sliders of the same name beside the face. The others turn the eyes and open the mouth.")
+                        if face.style == .anime {
+                            StudioHint("Smirk and Fierce move the sliders of the same name beside the face. The others turn the eyes and open the mouth.")
+                        } else {
+                            StudioHint("Shape the fitted face. Use shape keys to animate it.")
+                        }
                         Spacer(minLength: 4)
-                        Button("Reset \(group)") { shaping.change(object.id, in: editor) { face in for s in FaceShape.groups.first(where: { $0.title == group })?.settings ?? [] { face[s] = 0 } } }
-                            .controlSize(.small).disabled((FaceShape.groups.first { $0.title == group }?.settings ?? []).allSatisfy { face[$0] == 0 })
+                        Button("Reset \(group)") { shaping.change(object.id, in: editor) { face in for s in groups.first(where: { $0.title == group })?.settings ?? [] { face[s] = 0 } } }
+                            .controlSize(.small).disabled((groups.first { $0.title == group }?.settings ?? []).allSatisfy { face[$0] == 0 })
                             .help("Bring these settings back to the middle").accessibilityIdentifier("macpoly.face.reset")
                     }
                 }
@@ -54,6 +61,12 @@ struct FaceSection: View {
             }
         }
     }
+
+    private static let natural: [(title: String, settings: [FaceShape.Setting])] = [
+        ("Face", [.faceLength, .faceWidth, .jaw, .chin, .cheeks]),
+        ("Eyes", [.eyeHeight, .eyeWidth, .eyeTilt, .eyeSpacing, .eyeLevel]),
+        ("Nose", [.noseSize, .noseLevel]), ("Mouth", [.mouthWidth, .mouthLevel, .lips])
+    ]
 
     /// A person with bones whose face came without settings.
     private var isPlainPerson: Bool {

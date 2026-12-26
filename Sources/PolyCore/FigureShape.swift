@@ -41,7 +41,7 @@ public extension DocumentSnapshot {
     func faceCommand(_ face: FaceShape, on id: ObjectID) throws -> DocumentCommand {
         guard let object = objects[id], let data = object.kind.meshData, let mesh = meshes[data.meshID] else { throw PolyCoreError.invalidOperation("Choose a character.") }
         guard let old = object.figure else {
-            throw PolyCoreError.invalidOperation("The face of “\(object.name)” cannot be shaped with these settings. Add a character with an anime face.")
+            throw PolyCoreError.invalidOperation("The face of “\(object.name)” cannot be shaped with these settings. Add a detailed character with a fitted face.")
         }
         guard face.style == old.face.style else { throw PolyCoreError.invalidOperation("The style of a face is chosen when the character is added.") }
         var new = old
