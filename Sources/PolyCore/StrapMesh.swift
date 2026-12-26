@@ -504,7 +504,11 @@ struct StrapMesh {
                                                cornerUVs: uvs.flatMap { $0 }, faceMaterialSlots: stuffs.map { slots[$0]! }).get().mesh
         let soft = zip(made.faces, isSoft).filter(\.1).map(\.0.id)
         let mesh = soft.isEmpty ? made : try made.setFaceAttributes(faceIDs: soft, smooth: true).get().mesh
-        return (mesh, Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), pulls)))
+        // Mirrored fittings and the small closed cords of a lacing can
+        // wind inward. Bind by the original vertex IDs before correcting
+        // face winding so weights stay with the same points.
+        let weights = Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), pulls))
+        return (try mesh.withPartsRightSideOut(), weights)
     }
 }
 

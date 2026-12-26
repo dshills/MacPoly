@@ -36,6 +36,21 @@ final class StrapTests: XCTestCase {
         }
     }
 
+    func testBootLacesAndBucklesLightFromTheOutsideAndKeepTheirBindings() throws {
+        let (base, id) = try figure(.realistic, wearing: [Garment(.boots, boot: .heeled)])
+        for set in [StrapSet.corset, .boots, .belt] {
+            let added = try base.strapSetCommand(set, on: id)
+            let scene = try apply(added.command, base)
+            for piece in added.objects {
+                let cloth = try mesh(piece, scene)
+                let object = try XCTUnwrap(scene.objects[piece])
+                XCTAssertTrue(cloth.insideOutParts.isEmpty, object.name)
+                let binding = try XCTUnwrap(object.kind.meshData?.skinBinding)
+                XCTAssertEqual(Set(cloth.vertices.map(\.id)), Set(binding.vertexWeights.keys))
+            }
+        }
+    }
+
     func testAStrapLiesOnTheBodyAndOverClothes() throws {
         for clothes in [[], [Garment(.shirt)]] {
             let (scene, id) = try figure(wearing: clothes), surface = try scene.strapSurface(of: id)
