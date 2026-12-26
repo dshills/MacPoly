@@ -222,6 +222,23 @@ final class OverlappingSurfacesTests: XCTestCase {
         }
     }
 
+    func testOpenEdgesCancelAcrossSlotsAndKeepFirstSlotOnOddIncidence() {
+        // Two independently indexed faces coincide at a material seam.
+        let triangle: [SIMD3<Float>] = [[0,0,0], [1,0,0], [0,1,0]]
+        let points = triangle + triangle + triangle.map { $0 + SIMD3<Float>(2,0,0) }
+        let vertices = points.map { PTVertex(positionAndU: SIMD4($0, 0), normalAndV: .zero) }
+        func slots(_ faces: [[UInt32]]) -> Set<UInt32> {
+            let slots: [UInt32] = [4,1,7,9]
+            let ranges = faces.indices.map { GPUSubmeshRange(materialSlot: slots[$0], indexOffset: 3*$0, indexCount: 3) }
+            return OpenSurfaces.slots(vertices: vertices, indices: faces.flatMap { $0 }, submeshes: ranges)
+        }
+        let base: [[UInt32]] = [[0,1,2], [5,4,3], [6,7,8]]
+        XCTAssertEqual(slots(base), [7])
+        XCTAssertEqual(slots(base + [[3,4,5]]), [4,7])
+        XCTAssertEqual(slots(base + [[0,0,0]]), [7])
+        XCTAssertEqual(slots([[0,1,2],[3,4,5]]), [4])
+    }
+
     func testOnlyShapesWithoutAnInsideAreOpen() throws {
         func open(_ mesh: MeshHandle, dropping count: Int = 0) throws -> Bool {
             let shown = try mesh.triangulateDisplay().get().displayMesh

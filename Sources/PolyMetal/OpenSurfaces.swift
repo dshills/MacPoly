@@ -42,11 +42,14 @@ enum OpenSurfaces {
         func edges(_ body: (_ key: UInt64, _ forward: Bool, _ submesh: Int, _ a: Int, _ b: Int) -> Void) {
             for (s, submesh) in submeshes.enumerated() {
                 for t in stride(from: submesh.indexOffset, to: min(submesh.indexOffset + submesh.indexCount / 3 * 3, indices.count - 2), by: 3) {
-                    let corners = (Int(indices[t]), Int(indices[t + 1]), Int(indices[t + 2]))
-                    for (a, b) in [(corners.0, corners.1), (corners.1, corners.2), (corners.2, corners.0)] {
-                        let p = places[a], q = places[b]
-                        if p != q { body(mix(mix(min(p, q)) &+ max(p, q)), p < q, s, a, b) }
+                    let a = Int(indices[t]), b = Int(indices[t + 1]), c = Int(indices[t + 2])
+                    func visit(_ i: Int, _ j: Int) {
+                        let p = places[i], q = places[j]
+                        if p != q { body(mix(mix(min(p, q)) &+ max(p, q)), p < q, s, i, j) }
                     }
+                    visit(a, b)
+                    visit(b, c)
+                    visit(c, a)
                 }
             }
         }
@@ -55,20 +58,23 @@ enum OpenSurfaces {
         edges { key, forward, _, _, _ in sum = forward ? sum &+ key : sum &- key }
         guard sum != 0 else { return [] }
 
-        struct Edge { var key: UInt64, length: Float, submesh: Int32, turn: Int32 }
-        var all: [Edge] = []
-        all.reserveCapacity(indices.count)
+        // Cancel paired edges before sorting. Only the surviving rim needs
+        // a stable summation order. Keep the first representative for seams.
+        struct Edge { var length: Float, slot: UInt32, turn: Int32 }
+        var counts: [UInt64: Edge] = [:]
+        counts.reserveCapacity(indices.count / 2)
         edges { key, forward, submesh, a, b in
-            all.append(Edge(key: key, length: simd_distance(point(a), point(b)), submesh: Int32(submesh), turn: forward ? 1 : -1))
+            counts[key, default: Edge(length: simd_distance(point(a), point(b)),
+                                      slot: submeshes[submesh].materialSlot, turn: 0)].turn += forward ? 1 : -1
         }
-        all.sort { $0.key < $1.key }
-        var rim: [UInt32: Float] = [:], area: [UInt32: Float] = [:], start = 0
-        while start < all.count {
-            var end = start, turn: Int32 = 0
-            while end < all.count, all[end].key == all[start].key { turn += all[end].turn; end += 1 }
-            if turn != 0 { rim[submeshes[Int(all[start].submesh)].materialSlot, default: 0] += all[start].length }
-            start = end
+        var boundary: [(key: UInt64, slot: UInt32, length: Float)] = []
+        for (key, edge) in counts where edge.turn != 0 {
+            boundary.append((key, edge.slot, edge.length))
         }
+        counts.removeAll(keepingCapacity: false)
+        boundary.sort { $0.key < $1.key }
+        var rim: [UInt32: Float] = [:], area: [UInt32: Float] = [:]
+        for edge in boundary { rim[edge.slot, default: 0] += edge.length }
         for submesh in submeshes where rim[submesh.materialSlot] != nil {
             for t in stride(from: submesh.indexOffset, to: min(submesh.indexOffset + submesh.indexCount / 3 * 3, indices.count - 2), by: 3) {
                 let a = point(Int(indices[t])), b = point(Int(indices[t + 1])), c = point(Int(indices[t + 2]))

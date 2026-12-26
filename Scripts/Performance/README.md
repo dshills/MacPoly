@@ -268,3 +268,12 @@ The timer covers the full figure, including hands, skinning and expressions.
 Validation and hashing run separately. Compare the same configuration and
 machine across revisions. The script fixes the mesh ID and enables deterministic
 Swift hashing for the benchmark process only.
+
+### Open surface classification
+
+Run `Scripts/Performance/surface-rims.sh` on macOS for seven optimized trials
+of each fixture. An optional path to another copy of OpenSurfaces.swift
+lets you compare revisions under the same compiler. It reports median
+milliseconds for one surface classification, excluding mesh generation and
+drawing. Cloth and ribbons have long shared seams. Petals stress separate
+boundaries, and the doubled sheet exercises cancellation on closed surfaces.
