@@ -19,7 +19,7 @@
 | Simulate a scene | [Physics controls](PHYSICS_CONTROLS.md) · [Rigid bodies](RIGID_BODIES.md) · [Cloth](CLOTH.md) · [Particles](PARTICLES.md) · [Smoke](VOLUMES.md) · [Forces](FORCES_AND_SHATTERING.md) |
 | Finish a film | [Camera](HELP.md#frame-a-shot-with-a-camera) · [Rendering](HELP.md#set-up-a-shot-and-render) · [Compositing](COMPOSITING.md) · [Edit picture and sound](PARITY_SEQUENCER.md) |
 | Make game assets | [Game sets](GAME_SETS.md) · [Asset library](ASSET_LIBRARY.md) · [Collision](COLLISION_SHAPES.md) · [Bake textures](TEXTURE_SETS.md) · [Export](HELP.md#export-to-another-app) |
-| Automate work | [Connect an agent](MCP.md#2-connect-an-agent) · [Write a script](SCRIPTING.md) · [Example scripts](../Examples/Scripting/) |
+| Automate work | [Direct your AI](studio/creator.md) · [Scripting cookbook](studio/cookbook.md) · [Connect an agent](MCP.md#2-connect-an-agent) · [Write a script](SCRIPTING.md) · [Example scripts](../Examples/Scripting/) |
 
 ## Keep learning
 

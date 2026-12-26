@@ -120,5 +120,5 @@ To regenerate the project from [project.yml](project.yml), install XcodeGen 2.49
 | **Animate** | [Rig and pose](docs/CHARACTER_POSING.md) · [Motion from video](docs/MOVES_FROM_VIDEO.md) · [Edit keyframes](docs/ANIMATION_EDITING.md) · [Cloth](docs/CLOTH.md) · [Rigid bodies](docs/RIGID_BODIES.md) |
 | **Film** | [Frame a shot](docs/HELP.md#frame-a-shot-with-a-camera) · [Render a movie](docs/HELP.md#set-up-a-shot-and-render) · [Cut picture and sound](docs/PARITY_SEQUENCER.md) |
 | **Share** | [Asset library](docs/ASSET_LIBRARY.md) · [Export to another app](docs/HELP.md#export-to-another-app) · [Blender projects](docs/PARITY_BLEND.md) |
-| **Automate** | [MCP guide](docs/MCP.md) · [Scripting](docs/SCRIPTING.md) · [Example scripts](Examples/Scripting/) |
+| **Automate** | [Direct your AI](docs/studio/creator.md) · [Cookbook](docs/studio/cookbook.md) · [MCP guide](docs/MCP.md) · [Scripting](docs/SCRIPTING.md) · [Example scripts](Examples/Scripting/) |
 | **Develop** | [Specification](specs/SPEC.md) · [Roadmap](specs/PLAN.md) · [Build checks](Scripts/check.sh) · [Known limitations](docs/RELEASE_REPORT.md) |
