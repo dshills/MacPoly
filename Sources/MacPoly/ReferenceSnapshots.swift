@@ -138,7 +138,7 @@ extension InterfacePicture {
     /// Opt in with a local standing figure. No user image ships with the checks.
     private static var figureChecks: [InterfacePicture] {
         guard let file = ProcessInfo.processInfo.environment["MACPOLY_FIGURE_REFERENCE"] else { return [] }
-        return ["figure-picture", "figure-walk", "figure-alice", "figure-alice-face", "figure-alice-expression", "figure-alice-sample", "figure-alice-check", "figure-match", "figure-match-check", "figure-match-hands", "figure-match-hands-check", "figure-match-storybook", "figure-match-storybook-check", "figure-match-storybook-face", "figure-match-storybook-face-check", "figure-palette", "figure-palette-natural", "figure-picture-check"].map { name in
+        return ["figure-picture", "figure-walk", "figure-alice", "figure-alice-walk", "figure-alice-face", "figure-alice-expression", "figure-alice-sample", "figure-alice-check", "figure-match", "figure-match-check", "figure-match-hands", "figure-match-hands-check", "figure-match-storybook", "figure-match-storybook-check", "figure-match-storybook-face", "figure-match-storybook-face-check", "figure-palette", "figure-palette-natural", "figure-picture-check"].map { name in
             InterfacePicture(name, size: NSSize(width: 1360, height: 900), settle: 700) { controller in
                 let editor = controller.macPolyDocument.editorState
                 let session = FigureReferenceSession(source: .file(URL(fileURLWithPath: file)))
@@ -169,6 +169,11 @@ extension InterfacePicture {
                               session.look.colors[.skin] == original.colors[.skin], "Alice changed the measurements or complexion.")
                     try check(editor.snapshot.revision == before.revision, "Trying Alice edited the document.")
                     try check(session.look.preset == .defiant && session.look.expression == .smirk, "Missing Alice face.")
+                    if name == "figure-alice-walk" {
+                        session.look.pose = .walk
+                        session.look.step = 7
+                        try await settle()
+                    }
                     if ["figure-alice-face", "figure-alice-sample", "figure-alice-expression"].contains(name) {
                         session.look.portrait = true
                         if name == "figure-alice-expression" {

@@ -95,6 +95,8 @@ public struct BodyMeasure: Sendable, Equatable {
     public var heel, toe: Double
     /// How far the wrist has to stay outside the shoulder joint, so that a hanging hand clears the body.
     public var clearance: Double
+    /// Space for a swinging hand beside layered skirts. Standing poses use clearance alone.
+    var strideClearance = 0.0
     /// Wrist to fingertips.
     public var hand: Double
 
@@ -120,6 +122,7 @@ public struct BodyMeasure: Sendable, Equatable {
         let trunk = Set([body.hips, body.spine, body.chest, l.thigh, body.right.thigh].compactMap { $0.flatMap { index[$0] } })
         let centre = place(body.hips)
         let shoulderWidth = abs(simd_dot(shoulder - centre, body.side))
+        var layers = 0, skirtWidth = 0.0
         for object in scene?.objects.values.sorted(by: { $0.id < $1.id }) ?? [] {
             guard object.hair == nil, object.garment == nil, object.strap == nil, let data = object.kind.meshData, let skin = data.skinBinding, skin.skeletonID == rig.id, let mesh = scene?.meshes[data.meshID] else { continue }
             let world = scene?.matrix(of: object.id, asSeenBy: rig) ?? matrix_identity_double4x4
@@ -136,7 +139,9 @@ public struct BodyMeasure: Sendable, Equatable {
                     }
                 }
                 if edge > 0 {
-                    clearance = max(clearance, min(arm*0.55, edge - shoulderWidth + arm*0.08))
+                    layers += 1
+                    skirtWidth = max(skirtWidth, min(arm*0.55, edge - shoulderWidth + arm*0.08))
+                    clearance = max(clearance, skirtWidth)
                 }
                 continue
             }
@@ -151,6 +156,11 @@ public struct BodyMeasure: Sendable, Equatable {
             }
         }
         if reach > arm * 0.05 { self.hand = reach }
+        if layers > 1 {
+            // The train can pass the fingertips as the hips and shoulders turn
+            // opposite ways. Scale the margin down for narrow skirts and short hands.
+            strideClearance = skirtWidth + min(skirtWidth * 0.14, self.hand * 0.27)
+        }
         if let low = soles.map(\.y).min() {
             floor = low
             let flat = soles.filter { $0.y < low + leg * 0.06 }.map { simd_dot($0 - ankle, body.forward) }

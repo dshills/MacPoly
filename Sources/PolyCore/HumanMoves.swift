@@ -482,6 +482,8 @@ public extension HumanBones {
             if low < room { step.ankle.y += room - low }
             return step
         }
+        var swinging = mover.size
+        swinging.clearance = max(swinging.clearance, swinging.strideClearance)
         func moment(_ t: Double, sink: Double) -> Moment {
             var m = Moment()
             m.feet = [step(t, true), step(t + 0.5, false)]
@@ -496,7 +498,7 @@ public extension HumanBones {
                 var hand = g.back + (g.front - g.back) * s
                 // Lower on the way past the hip. A runner keeps the elbows bent about the same all the time.
                 hand.y -= (move == .run ? 0.13 : 0.06) * sin(.pi * s)
-                m.hands[i] = clear(hand, mover.size)
+                m.hands[i] = clear(hand, swinging)
             }
             carry?(&m, t)
             return m

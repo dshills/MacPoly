@@ -210,6 +210,65 @@ final class NewFigureTests: XCTestCase {
         XCTAssertLessThan(simd_distance(wrist, waist), body.height * 0.22)
     }
 
+    func testFreeFingersClearTheMovingTrainWithoutChangingStillPoses() throws {
+        let start = DocumentSnapshot.makeEmpty(), id = ObjectID()
+        var body = CharacterBody(.realistic, height: 1.72, head: 0.139, legs: 0.557, width: 0.818,
+                                 detail: .medium, face: FaceShape.Preset.defiant.face)
+        body.bareLegs = true
+        let made = try NewFigure.add(body, name: "Ada", objectID: id, expressions: false, blinks: false,
+                                     moves: .init(moves: [.carryWalk]), hair: nil, skirt: .storybook, mallet: true, to: start)
+        let scene = try DocumentReducer.apply(command: made.command, to: start, selection: .init()).get().snapshot
+        let rig = try XCTUnwrap(scene.skeletons[made.skeletonID]), human = try HumanBones(rig)
+        let train = try XCTUnwrap(scene.ruffles(on: id).first { scene.objects[$0]?.ruffle?.place == .waist &&
+            (scene.objects[$0]?.ruffle?.over ?? 0) > 0 })
+        let layered = BodyMeasure(human, in: scene)
+        var single = scene
+        single.objects[train] = nil
+        var base = BodyMeasure(human, in: single)
+        base.clearance = layered.clearance
+        for move in [HumanMove.idle, .shoulderCarry, .carryWalk, .walk] {
+            let before = try human.motion(move, size: base).poses.map(\.change)
+            let after = try human.motion(move, size: layered).poses.map(\.change)
+            if move == .idle || move == .shoulderCarry {
+                XCTAssertTrue(before == after, move.rawValue)
+            } else {
+                XCTAssertTrue(before != after, move.rawValue)
+                if move == .carryWalk {
+                    for joint in [human.right.upperArm, human.right.forearm, human.right.hand] {
+                        XCTAssertEqual(before.map { $0.bones[joint] }, after.map { $0.bones[joint] })
+                    }
+                }
+            }
+        }
+
+        // Evaluate the keyed clip, including IK and cloth motion, on both passes by the hip.
+        let skin = try XCTUnwrap(scene.objects[id]?.kind.meshData?.skinBinding)
+        let hand = Set([human.left.hand] + human.left.fingers.map(\.0))
+        let ids = Set(skin.vertexWeights.compactMap { vertex, pull -> UInt64? in
+            var total = 0.0
+            for i in 0..<4 where hand.contains(rig.joints[Int(pull.jointIndices[i])].id) {
+                total += Double(pull.weights[i])
+            }
+            return total >= 0.5 ? vertex : nil
+        })
+        let clip = try XCTUnwrap(made.moves.first { $0.motion.move == .carryWalk }?.clipID)
+        let evaluator = SceneEvaluator()
+        for frame in [5, 8, 21] {
+            let packet = evaluator.evaluate(snapshot: scene, clipID: clip, frame: frame)
+            XCTAssertFalse(packet.hasBlockingErrors)
+            let skirt = try XCTUnwrap(packet.instances.first { $0.objectID == train })
+            let surface = try XCTUnwrap(packet.meshes[skirt.contentKey]).meshHandle.makeSurfaceIndex(targetToSource: skirt.worldMatrix).get()
+            let actor = try XCTUnwrap(packet.instances.first { $0.objectID == id })
+            let fingers = try XCTUnwrap(packet.meshes[actor.contentKey]).meshHandle.vertices.filter { ids.contains($0.id) }
+            XCTAssertFalse(fingers.isEmpty)
+            let touches = fingers.contains { vertex in
+                let point = actor.worldMatrix.transformPoint(SIMD3(pgVec3d: vertex.position))
+                return surface.nearest(to: point, maxDistance: 0.005) != nil
+            }
+            XCTAssertFalse(touches, "Hand within 5 mm of train at frame \(frame)")
+        }
+    }
+
     func testStorybookFitsEditableLayersBeforeSolvingTheWalk() throws {
         let start = DocumentSnapshot.makeEmpty(), id = ObjectID()
         let accent = SIMD3(0.15, 0.012, 0.03), cream = SIMD3(0.84, 0.66, 0.44)
