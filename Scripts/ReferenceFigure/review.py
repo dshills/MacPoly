@@ -8,7 +8,15 @@ def media(path, kind):
     return "data:" + kind + ";base64," + b64encode(path.read_bytes()).decode("ascii")
 
 
-def gallery(reference, out, starter=None, previous=None):
+def pair(element, original, left, right, caption):
+    was = media(original, "image/png")
+    return (f'<div class="compare"><div class="pair">{element}'
+            f'<img class="old" alt="{left} · {caption}" src="{was}"></div>'
+            f'<label>{left}<input type="range" min="0" max="100" value="50" '
+            f'aria-label="Compare {left} and {right} · {caption}">{right}</label></div>')
+
+
+def gallery(reference, out, starter=None, previous=None, *, compare_art=False):
     # All images are unaltered. Only fixed strings go into HTML.
     views = [
         ("Stand", out/"Garden.png", "Hammer Stand · Garden camera"),
@@ -33,14 +41,16 @@ def gallery(reference, out, starter=None, previous=None):
         tabs.append(label)
         if path.suffix == ".mp4":
             element = f'<video playsinline loop muted controls aria-label="{caption}" src="{media(path,"video/mp4")}"></video>'
+        elif label == "Art" and compare_art:
+            caption = "Original illustration and fitted 3D character"
+            # The stand is already embedded in another tab. Reuse those
+            # exact pixels and keep the source illustration untouched.
+            element = pair('<img data-model alt="Fitted 3D character">', path, "Art", "3D", caption)
         else:
-            element = f'<img alt="{caption}" src="{media(path,"image/png")}">'
+            marker = " data-stand" if path == out/"Garden.png" else ""
+            element = f'<img{marker} alt="{caption}" src="{media(path,"image/png")}">'
             if previous is not None and path.parent == out and path != reference:
-                was = media(previous/path.name, "image/png")
-                element = (f'<div class="compare"><div class="pair">{element}'
-                           f'<img class="old" alt="Earlier {caption}" src="{was}"></div>'
-                           '<label>Earlier<input type="range" min="0" max="100" value="50" '
-                           f'aria-label="Compare earlier and latest {caption}">Latest</label></div>')
+                element = pair(element, previous/path.name, "Earlier", "Latest", caption)
         frames.append(f'<figure>{element}<figcaption>{caption}</figcaption></figure>')
     buttons = "".join(f'<button aria-pressed="{str(i==0).lower()}">{name}</button>' for i,name in enumerate(tabs))
     return '''<!doctype html><html lang="en"><meta charset="utf-8">
@@ -58,9 +68,10 @@ nav{display:flex;gap:3px;max-width:540px;margin:4px auto}
 button{flex:1;color:#f6d9c2;background:#3a2734;border:0;border-radius:7px;font:inherit;font-size:clamp(12px,3.3vw,15px);padding:0 2px;min-height:44px;cursor:pointer}
 [aria-pressed=true]{background:#f2c995;color:#3a1d27}
 .compare{--split:50%}
-.pair{position:relative}
+.pair{position:relative;display:inline-block;max-width:100%;vertical-align:top}
+.pair img:first-child{width:auto;max-width:100%}
 .pair img{display:block;height:calc(100vh - 222px);height:calc(100svh - 222px)}
-.old{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+.old{position:absolute;inset:0;clip-path:inset(0 0 0 var(--split))}
 .pair:after{content:"";position:absolute;left:var(--split);width:1px;inset-block:0;background:#ffe0aa}
 label{display:flex;align-items:center;gap:12px;margin:auto;max-width:440px;color:#f4c8a2;font-size:13px}
 input{flex:1;min-width:0;height:40px;accent-color:#eebc94;cursor:ew-resize}
@@ -69,6 +80,9 @@ input{flex:1;min-width:0;height:40px;accent-color:#eebc94;cursor:ew-resize}
 ''' + "".join(frames) + '<nav aria-label="View">' + buttons + '''</nav></main>
 <script>
 const buttons=[...document.querySelectorAll("button")],figures=[...document.querySelectorAll("figure")];
+for(const image of document.querySelectorAll("img[data-model]")){
+image.src=document.querySelector("img[data-stand]").src;
+}
 let current=0;
 function show(i){
 current=(i+buttons.length)%buttons.length;
@@ -95,9 +109,10 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path, help="Directory produced by fit.py --alice")
     parser.add_argument("--starter", type=Path, help="Include a native preview and walk from this directory in a separate Compare.html.")
     parser.add_argument("--previous", type=Path, help="Compare matched still cameras with an earlier Alice fit using a slider.")
+    parser.add_argument("--compare-art", action="store_true", help="Slide from the source illustration to the fitted Garden pose on the Art tab.")
     parser.add_argument("--save-as", type=Path, help="Write a new offline review here instead of the default location.")
     args = parser.parse_args()
-    html = gallery(args.source, args.output, args.starter, args.previous)
+    html = gallery(args.source, args.output, args.starter, args.previous, compare_art=args.compare_art)
     destination = args.save_as or (args.starter/"Compare.html" if args.starter is not None else args.output/"Alice.html")
     with destination.open("x", encoding="utf-8") as file:
         file.write(html)

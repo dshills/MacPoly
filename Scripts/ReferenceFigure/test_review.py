@@ -47,3 +47,21 @@ class ReviewTests(TestCase):
             self.assertEqual(version.count("<video "), 1)
             self.assertNotIn(root, version)
             self.assertNotIn('type="range"', gallery(out/"Art.png", out))
+
+    def test_compare_art_reuses_the_native_still_with_or_without_a_previous_fit(self):
+        with TemporaryDirectory() as root:
+            out = Path(root)
+            previous = out/"Earlier"
+            previous.mkdir()
+            for name in ("Garden.png", "Portrait.png", "Duel.png", "March.png"):
+                (out/name).write_bytes(name.encode())
+                (previous/name).write_bytes(b"before")
+            (out/"Art.png").write_bytes(b"art")
+            for earlier, count in [(None, 1), (previous, 5)]:
+                page = gallery(out/"Art.png", out, previous=earlier, compare_art=True)
+                self.assertEqual(page.count('type="range"'), count)
+                self.assertEqual(page.count('src="data:image/png'), 4 + count)
+                self.assertEqual(page.count("<img data-model "), 1)
+                self.assertEqual(page.count("<img data-stand "), 1)
+                self.assertIn("Compare Art and 3D", page)
+                self.assertIn("inset(0 0 0 var(--split))", page)

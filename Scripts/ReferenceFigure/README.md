@@ -213,3 +213,14 @@ With `--alice`, leave the color to the source image, or pass
 The chosen palette covers the crown, fine temple curls, braids and loose
 ends, leaving the red ribbons alone. The original swatches stay in
 `Measurements.json` alongside the applied `fit.hairPalette`.
+
+## Compare the original illustration
+
+```sh
+python3 Scripts/ReferenceFigure/review.py /tmp/Art.png /tmp/Alice --compare-art --save-as /tmp/ArtReview.html
+```
+
+On the **Art** tab, drag left for the illustration and right for the
+standing model. The review preserves both aspect ratios and uses the
+same full-size image as the **Stand** tab. Combine this with `--previous`
+to compare the four rendered views with an earlier fit in the same file.
