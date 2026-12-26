@@ -13,6 +13,7 @@ struct BlendSamples {
     var rigs = [SkeletonID:[[Transform]]]()
     /// Weights in shape key order, after pose correctives.
     var shapes = [ObjectID:[[Double]]]()
+    var lenses = [ObjectID:[Double]]()
 
     init(_ doc: DocumentSnapshot, clip: AnimationClip?, owners: Set<BlendMotionOwner>) throws {
         self.owners = owners
@@ -45,6 +46,11 @@ struct BlendSamples {
                         let parent = joint.parentJointID.flatMap { matrices[$0] } ?? matrix_identity_double4x4
                         return try Transform.decompose(matrix:parent.inverse*world)
                     })
+                case .lens(let id):
+                    guard let value = result.pose.cameraFocalLengths[id] else {
+                        throw ExchangeError.invalidInput("Missing animated perspective lens.")
+                    }
+                    lenses[id,default:[]].append(value)
                 case .shapes(let id):
                     guard let mesh = doc.objects[id]?.kind.meshData else { continue }
                     let rig = mesh.skinBinding.flatMap { doc.skeletons[$0.skeletonID] }
@@ -64,6 +70,11 @@ struct BlendSamples {
         for (id,poses) in rigs {
             guard let first = poses.first, let joints = doc.skeletons[id]?.joints else { continue }
             for (joint,local) in zip(joints,first) { doc.skeletons[id]?.poseOverrides[joint.id] = local }
+        }
+        for (id,values) in lenses {
+            guard let first = values.first, var camera = doc.objects[id]?.kind.cameraData else { continue }
+            camera.projection = .perspective(focalLengthMM:first)
+            doc.objects[id]?.kind = .camera(camera)
         }
         for (id,values) in shapes {
             guard let first = values.first, var object = doc.objects[id], var mesh = object.kind.meshData else { continue }
@@ -380,6 +391,7 @@ struct BlendProjection {
             switch owner {
             case .object(let id): title = "Object \(source.objects[id]?.name ?? "")"
             case .rig(let id): title = "Armature \(source.skeletons[id]?.name ?? "")"
+            case .lens(let id): title = "Lens on \(source.objects[id]?.name ?? "")"
             case .shapes(let id): title = "Shape keys on \(source.objects[id]?.name ?? "")"
             }
             let detail = reason.hasSuffix(".") ? String(reason.dropLast()) : reason

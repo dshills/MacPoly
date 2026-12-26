@@ -8,9 +8,12 @@ import PolyCore
 final class BlendWriter {
     typealias Value = BlendSchema.Value
     let plan: BlendSavePlan
-    let schema = BlendSchema.current
+    let schema: BlendSchema
     var bytes = Data(BlendArchive.header.utf8)
-    init(plan: BlendSavePlan) { self.plan = plan }
+    init(plan: BlendSavePlan) {
+        self.plan = plan
+        schema = plan.motion?.channels.keys.contains(where: { $0.isLens }) == true ? .zoom : .current
+    }
 
     func block(_ code:String, _ type:String, _ address:Int, _ values:[String:Value]) throws {
         bytes.append(try schema.block(code,type,address,schema.record(type,values)))
@@ -35,6 +38,10 @@ final class BlendWriter {
         if let motion = plan.motion {
             var names = Set<String>()
             for object in plan.objects {
+                if let curves = motion.channels[.lens(object.id)], let address = plan.addresses[object.id] {
+                    try action(name:BlendAxes.unique(object.name+" Lens",&names,limit:255),
+                               address:address+48,curves:curves,slot:object.name,camera:true)
+                }
                 if let curves = motion.channels[.object(object.id)], let address = plan.addresses[object.id] {
                     try action(name:BlendAxes.unique(object.name,&names,limit:255),address:address+32,curves:curves,slot:object.name)
                 }
@@ -235,9 +242,16 @@ final class BlendWriter {
                 // The file always says 36 mm, so another sensor keeps its field of view through the lens.
                 lens = camera.optics.fullFrameFocalLengthMM(mm, aspectRatio: plan.doc.renderSettings.aspectRatio)
             }
-            try block("CA","Camera",link,["id":try id("CA"+object.name),"type":.i(isOrtho),"clipsta":.f(camera.nearClip),
+            var fields:[String:Value] = ["id":try id("CA"+object.name),"type":.i(isOrtho),"clipsta":.f(camera.nearClip),
                 "clipend":.f(camera.farClip),"lens":.f(lens),"ortho_scale":.f(ortho),"sensor_x":.f(36),"sensor_y":.f(24),
-                "sensor_fit":.i(1),"drawsize":.f(1)])
+                "sensor_fit":.i(1),"drawsize":.f(1)]
+            let zoom = plan.motion?.channels[.lens(object.id)] != nil
+            if zoom { fields["adt"] = .i(112) }
+            try block("CA","Camera",link,fields)
+            if zoom {
+                try block("DATA","AnimData",112,["action":.i(address+48),"slot_handle":.i(1),
+                    "slot_name":.str("CA"+object.name),"act_influence":.f(1)])
+            }
         case .light(let light):
             var kind = 0, width = 1.0, height = 1.0, angle = Double.pi/4, blend = 0.0
             switch light.kind {

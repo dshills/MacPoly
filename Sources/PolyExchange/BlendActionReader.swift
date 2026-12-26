@@ -122,7 +122,7 @@ private extension BlendRecord {
 
 extension BlendArchive {
     func convertMotion(scene:BlendRecord, users:[(ObjectID,BlendRecord)], hosts:[ObjectID:SkeletonID],
-                       shapes:[(ObjectID,BlendRecord)], document:inout DocumentSnapshot) throws {
+                       shapes:[(ObjectID,BlendRecord)], lenses:[(ObjectID,BlendRecord,Double)], document:inout DocumentSnapshot) throws {
         let render = try scene.nested("r"), fps = try render.short("frs_sec")
         let start = try render.int("sfra"), end = try render.int("efra")
         try BlendLimits.check((1...120).contains(fps) && render.float("frs_sec_base") == 1 &&
@@ -205,6 +205,27 @@ extension BlendArchive {
             }
             if let rig = hosts[id], !bones.isEmpty {
                 try object.convertPose(bones,rig:rig,clip:&clip,document:&document,budget:&rotationBudget)
+            }
+        }
+        for (id,adt,factor) in lenses {
+            try Task.checkCancellation()
+            let block = try target(adt.pointer("action"),scope:-1)
+            let action = try record(block)
+            try BlendLimits.check(try block.code == "AC" && block.count == 1 && action.layout.name == "bAction" &&
+                adt.short("act_blendmode") == 0 && adt.float("act_influence") == 1,
+                "Use an unblended camera action.")
+            let bag = try action.channelBag(handle:adt.int("slot_handle"),kind:0x4143)
+            let channels = try bag.array("fcurve_array","FCurve",limit:curvesLeft)
+            curvesLeft -= channels.count
+            var found = false
+            for channel in channels {
+                let label = try channel.target("rna_path")
+                guard try string(label.start,label.length) == "lens" else { continue }
+                let curve = try channel.readCurve(keysLeft:&keysLeft)
+                try BlendLimits.check(!found && curve.axis == 0, "Use one focal length curve per camera.")
+                try curve.checkLens(factor:factor)
+                properties.curves.append(curve.property(clip:clip,path:.init(id.rawValue,.cameraFocalLength),sign:factor))
+                found = true
             }
         }
         for (id,key) in shapes {

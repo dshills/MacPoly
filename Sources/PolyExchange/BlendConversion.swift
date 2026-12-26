@@ -14,6 +14,7 @@ extension BlendProject {
         var objects = [UInt64:ObjectID](), materials = [UInt64:MaterialID]()
         var meshes = [UInt64:(MeshID,[MaterialID?])]()
         var actionUsers = [(ObjectID,BlendRecord)](), shapeUsers = [(ObjectID,BlendRecord)]()
+        var lensUsers = [(ObjectID, BlendRecord, Double)]()
         var images = BlendImages()
         let a = archive
         let scenes = try a.sceneList()
@@ -47,6 +48,20 @@ extension BlendProject {
             let optical = opticalAxes.contains(b.address)
             if optical {
                 kind = try optics.kind(object:r)
+                if case .camera(let camera) = kind, case .perspective(let mm) = camera.projection {
+                    let data = try a.record(a.target(r.pointer("data"),scope:-1))
+                    if data.layout.fields["adt"] != nil, try data.pointer("adt") != 0 {
+                        let animation = try a.record(data.target("adt"))
+                        try BlendLimits.check(try animation.layout.name == "AnimData" &&
+                            animation.nested("drivers").pointer("first") == 0 &&
+                            animation.nested("nla_tracks").pointer("first") == 0,
+                            "Bake camera drivers and lens strips before conversion.")
+                        if try animation.pointer("action") != 0 {
+                            // Apply the same framing conversion to values and slopes as to the static lens.
+                            lensUsers.append((id, animation, try mm / data.float("lens")))
+                        }
+                    }
+                }
             } else if try r.short("type") == 1 {
                 let ref = try r.pointer("data")
                 if meshes[ref] == nil {
@@ -118,10 +133,10 @@ extension BlendProject {
         doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
         if let scenes { try archive.configureScenes(scenes,objects:objects,document:&doc) }
         optics.apply(objects:objects,to:&doc)
-        if !actionUsers.isEmpty || !shapeUsers.isEmpty {
+        if !actionUsers.isEmpty || !shapeUsers.isEmpty || !lensUsers.isEmpty {
             guard let scene = scenes?.active else { throw ExchangeError.invalidInput("Missing animation scene.") }
             let rigs = Dictionary(uniqueKeysWithValues:hosts.map { ($0.object,$0.skeletonID) })
-            try archive.convertMotion(scene:scene,users:actionUsers,hosts:rigs,shapes:shapeUsers,document:&doc)
+            try archive.convertMotion(scene:scene,users:actionUsers,hosts:rigs,shapes:shapeUsers,lenses:lensUsers,document:&doc)
         }
         doc.foldBlenderHelpers(hosts:Set(hosts.map(\.object)))
         for rig in doc.skeletons.values { try rig.validateRig() }

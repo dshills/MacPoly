@@ -99,7 +99,7 @@ public struct BlendProject {
                         losses.formUnion(surface.losses)
                     } else { losses.insert("Material \(name.dropFirst(2)): its node tree could not be read.") }
                 case "Camera":
-                    losses.insert("Static perspective and ortho cameras use the active scene's framing. Shift, depth of field and lens animation remain in Blender. Linked cameras stay empty.")
+                    losses.insert("Perspective lens keys and static cameras use the active scene's framing. Shared lenses become separate curves. Shift, depth of field and other camera data animation stay in Blender. Linked cameras stay empty.")
                 case "Light","Lamp":
                     losses.insert("Sun, point, spot and rectangular lamp energy maps numerically after exposure. Shader nodes, physical falloff and light animation remain in Blender. Linked lamps stay empty.")
                 case "Collection": losses.insert("Collection membership is flattened.")

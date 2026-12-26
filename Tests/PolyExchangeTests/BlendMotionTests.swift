@@ -171,6 +171,31 @@ final class BlendMotionTests: XCTestCase {
         XCTAssertTrue(BlendSave.preflight(snapshot:mirrored).isBlocked)
     }
 
+    func testAnimatedLensAndObjectHaveSeparateActionsAndEquivalentFraming() throws {
+        var (doc, clip) = source()
+        let id = try XCTUnwrap(doc.objects.values.first { $0.name == "Lens" }?.id)
+        var camera = try XCTUnwrap(doc.objects[id]?.kind.cameraData)
+        camera.optics = .init(sensorWidthMM: 24)
+        doc.objects[id]?.kind = .camera(camera)
+        clip.tracks.append(.init(target: .cameraFocalLength(id), keyframes: [
+            .init(tick: 0, value: .scalar(24)), .init(tick: clip.endTick, value: .scalar(64))
+        ]))
+        doc.clips[clip.id] = clip
+        let bytes = try BlendWriter(plan:.init(doc)).encode()
+        let first = try convert(bytes)
+        let second = try convert(BlendWriter(plan:.init(first)).encode())
+        for scene in [first, second] {
+            let lens = try XCTUnwrap(scene.objects.values.first { $0.name == "Lens" }?.id)
+            let active = try XCTUnwrap(scene.renderSettings.activeClipID)
+            XCTAssertTrue(scene.clips[active]?.tracks.contains { $0.target == .objectRotation(lens) } == true)
+            for (frame, expected) in [(0,36.0),(15,66.0),(30,96.0)] {
+                let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:scene,clipID:active,frame:frame)
+                XCTAssertFalse(result.hasErrors)
+                XCTAssertEqual(try XCTUnwrap(result.pose.cameraFocalLengths[lens]), expected, accuracy: 1e-5)
+            }
+        }
+    }
+
     func testOtherClipsBecomeSpareActions() throws {
         var (doc,clip) = source()
         var other = AnimationClip(name:"Rest",fps:24,startFrame:0,endFrame:8)

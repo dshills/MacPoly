@@ -19,3 +19,7 @@ The **Twisting Blades** preset on Instance on Points uses XYZ rotation in degree
 ## 4. Wave spacing and Ripple Enamel
 
 Use **Ready Materials → Ripple Enamel** or set a Wave node’s Spacing to Blender. At zero distortion the [24-case material check](MATERIAL_NODES.md#match-waves-from-blender) found mean absolute error of 77.49 out of 255 with native spacing and 0 with Blender spacing. The comparison uses the centers of 393,216 8-bit grayscale texels, covering bands and rings on four axes with three wave profiles. Existing spacing remains the default. Distortion still uses MacPoly noise. Blender spacing requires the baked map for Metal.
+
+## 5. Animated camera zoom
+
+The [zoom check](PARITY_BLEND.md#animated-zoom) compares 772 samples from four cameras over 25 frames. It includes a moving parent, an animated camera object, shared data, horizontal, vertical and automatic fit, and step, linear and weighted Bézier keys. The previous import held frame 1, with a peak error of 117.33333 mm. The new import stayed within 0.000022 mm of the original Blender projection, Blender reading the exported project within 0.000035 mm, and MacPoly reopening it within 0.000027 mm. These values measure focal length on an equivalent 36 mm horizontal sensor. This check measures framing fidelity.

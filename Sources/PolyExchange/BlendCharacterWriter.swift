@@ -217,7 +217,7 @@ extension BlendWriter {
         for motion in plan.projection?.motions.dropFirst() ?? [] {
             for (owner,curves) in motion.channels.sorted(by: { plan.title($0.key) < plan.title($1.key) }) {
                 let name = BlendAxes.unique(motion.clip.name+" "+plan.title(owner),&used,limit:240)
-                try action(name:name,address:next,curves:curves,slot:plan.title(owner),shapes:owner.isShapes,spare:true)
+                try action(name:name,address:next,curves:curves,slot:plan.title(owner),shapes:owner.isShapes,camera:owner.isLens,spare:true)
                 next += 64
             }
         }
@@ -225,5 +225,6 @@ extension BlendWriter {
 }
 
 extension BlendMotionOwner {
+    var isLens: Bool { if case .lens = self { true } else { false } }
     var isShapes: Bool { if case .shapes = self { true } else { false } }
 }

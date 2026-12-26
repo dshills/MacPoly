@@ -19,6 +19,17 @@ struct BlendCurve {
         }
     }
 
+    func checkLens(factor:Double) throws {
+        func valid(_ value:Double) -> Bool { (0.1...1e7).contains(value * factor) && value * factor > 0.1 }
+        for (index,key) in keys.enumerated() {
+            try BlendLimits.check(valid(key.value),"Invalid focal length.")
+            if index > 0 && keys[index-1].mode == .cubicHermite {
+                try BlendLimits.check(valid(keys[index-1].right.y) && valid(key.left.y),
+                                      "Keep lens handles above the minimum focal length.")
+            }
+        }
+    }
+
     let path: String
     let axis: Int
     var keys: [Key]
@@ -59,14 +70,15 @@ struct BlendCurve {
 /// The datablock that carries an animation. Shape weights live on the mesh's
 /// Key block and joint motion lives on the armature object.
 enum BlendMotionOwner: Hashable {
-    case object(ObjectID), rig(SkeletonID), shapes(ObjectID)
+    case object(ObjectID), rig(SkeletonID), shapes(ObjectID), lens(ObjectID)
 
     init?(_ target: TrackTarget) {
         switch target {
         case .objectTranslation(let id), .objectRotation(let id), .objectScale(let id): self = .object(id)
         case .jointTranslation(let id,_), .jointRotation(let id,_), .jointScale(let id,_): self = .rig(id)
         case .shapeKeyWeight(let id,_): self = .shapes(id)
-        case .lightIntensity, .cameraFocalLength: return nil
+        case .cameraFocalLength(let id): self = .lens(id)
+        case .lightIntensity: return nil
         }
     }
 
@@ -76,6 +88,7 @@ enum BlendMotionOwner: Hashable {
             self = .object(ObjectID(rawValue:path.owner))
         case .jointX, .jointY, .jointZ, .jointAngle: self = .rig(SkeletonID(rawValue:path.owner))
         case .shapeWeight: self = .shapes(ObjectID(rawValue:path.owner))
+        case .cameraFocalLength: self = .lens(ObjectID(rawValue:path.owner))
         default: return nil
         }
     }
@@ -116,7 +129,7 @@ struct BlendMotion {
         func note(_ owner: BlendMotionOwner) { if known.insert(owner).inserted { order.append(owner) } }
         for track in c.tracks {
             guard let owner = BlendMotionOwner(track.target) else {
-                losses.insert("Clip \(c.name): animated lamp energy and camera focal length stay in MacPoly.")
+                losses.insert("Clip \(c.name): animated lamp energy stays in MacPoly.")
                 continue
             }
             tracks[owner,default:[]].append(track)
@@ -179,6 +192,8 @@ struct BlendMotion {
                 guard let object = doc.objects[id] else { throw ExchangeError.invalidInput("a missing object") }
                 let scale = [AnimatedChannel.scaleX,.scaleY,.scaleZ].contains(channel)
                 try spatial(curve.keys,object,scale:scale,component:channel.component,vector:false,handles:handles)
+            case (.lens(let id),_):
+                try lens(curve.keys,id,handles)
             case (.shapes(let id),_):
                 try shape(curve.keys,id,ShapeKeyID(rawValue:curve.target.element ?? id.rawValue),handles)
             case (.rig,_): throw ExchangeError.unsupportedFeature("joint property curves")
@@ -238,8 +253,17 @@ struct BlendMotion {
             }
             for axis in 0..<3 { try scalar(keys,owner:owner,path:prefix+"location",axis:axis,component:axis) }
         case .shapeKeyWeight(let id,let key): try shape(track.keyframes,id,key,[])
-        case .lightIntensity, .cameraFocalLength: break
+        case .cameraFocalLength(let id): try lens(track.keyframes,id,[])
+        case .lightIntensity: break
         }
+    }
+
+    private mutating func lens(_ keys:[Keyframe], _ id:ObjectID, _ handles:[ActionHandle]) throws {
+        guard let camera = doc.objects[id]?.kind.cameraData, case .perspective = camera.projection else {
+            throw ExchangeError.unsupportedFeature("Lens keys require a perspective camera.")
+        }
+        let factor = camera.optics.fullFrameFocalLengthMM(1,aspectRatio:doc.renderSettings.aspectRatio)
+        try scalar(keys,owner:.lens(id),path:"lens",axis:0,sign:factor,handles:handles)
     }
 
     private mutating func shape(_ keys: [Keyframe], _ id: ObjectID, _ key: ShapeKeyID, _ handles: [ActionHandle]) throws {
@@ -288,6 +312,9 @@ struct BlendMotion {
                     for axis in 0..<3 { try scalar(lane,owner:owner,path:prefix+"scale",axis:axis,component:axis) }
                 }
             }
+        case .lens(let id):
+            guard let values = samples.lenses[id] else { throw ExchangeError.invalidInput("Missing sampled lens.") }
+            try lens(keys(values.map { .scalar($0) }),id,[])
         case .shapes(let id):
             guard let shapes = doc.objects[id]?.kind.meshData?.shapeKeys, let weights = samples.shapes[id] else { return }
             for (i,key) in shapes.enumerated() where weights.contains(where: { abs($0[i]-key.weight) > 1e-9 }) {
@@ -305,6 +332,7 @@ struct BlendMotion {
             channels[owner]?.contains(where:{ $0.path == curve.path && $0.axis == curve.axis }) != true,
             "Keep distinct animation channels within 16,384 curves and one million exported keys.")
         try curve.validate()
+        if case .lens = owner { try curve.checkLens(factor:1) }
         channels[owner,default:[]].append(curve)
     }
 
