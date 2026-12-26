@@ -1757,36 +1757,44 @@ static inline mp_tool_reply mp_tool_rig_set_weights(mp_scene *scene, mp_tool_rig
 
 typedef struct {
     const char *name; /* Required. Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
+    const char *arm_marks; /* JSON. */
     mp_flag bare_legs; /* Shape exposed knees and calves between shorts and ankle shoes. Requires medium or higher detail. Default false. */
     mp_flag blinks; /* Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true. */
     const char *build; /* Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic. */
     const char *colors; /* JSON. */
     const char *detail; /* lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest. */
     mp_flag expressions; /* Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
+    const char *face_preset; /* Start with an editable anime face. Use resolute for focused eyes and defined lips. Requires medium detail or above. Omit faceStyle or choose anime. One of: classic, fighter, gentle, resolute. */
     const char *face_style; /* natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. One of: natural, anime. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
-    const char *hair; /* Hair that an anime figure starts with. Change it later with character_hair. Default layered; none leaves it out. One of: twinBraids, flowing, layered, highPonytail, none. */
+    const char *hair; /* Hair that an anime figure starts with. Change it later with character_hair. Default layered; none leaves it out. One of: twinBraids, flowing, layered, highPonytail, ribbonBraids, none. */
     const char *hands; /* JSON. */
     mp_number head; /* Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
-    mp_number height; /* Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
+    mp_number height; /* Meters from the soles to the crown, 0.1 to 20. Defaults to 1.72 with a picture, otherwise from the build, such as 1.5 for hero. */
     mp_number legs; /* Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build. */
-    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
+    mp_flag match_pose; /* With picture, also key the estimated arms, head tilt and stance in a separate editable Picture Pose clip. Needs both elbows and wrists visible. Default false. Does not infer props or grips. */
+    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
+    const char *picture; /* Existing reference picture name or UUID. One front-facing person, head to boots. Creates a fitted starter rig with a preset wardrobe. Defaults to medium detail and anime. Explicit proportions and colors override the estimates. */
+    const char *picture_hands; /* JSON. */
+    const char *skirt; /* Add a skirt with editable swing in every move. storybook includes a buttoned blouse, puff sleeves, gloves, a bodice, belt, overskirt and laced boots. For storybook, top tints the train, bottom the dress and shoes the leather. Requires full hands. One of: layeredSkirt, cardSkirt, storybook. */
     mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
     const char *style; /* How the moves feel. Default natural. One of: natural, bouncy, heavy. */
     mp_vector translation; /* Where the soles stand, in meters. Omit to find open floor space near the origin. Pass [0, 0, 0] to force the origin. */
     mp_number turn_degrees; /* Turn to the left, seen from above. Default 0, facing +Z. */
     mp_number width; /* 0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build. */
 } mp_tool_character_add_settings;
-/* Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+/* Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. For a standing illustration, add it with scene_reference_picture and pass its pictureID as picture to estimate proportions and colors on this Mac. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights. */
 static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_character_add_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "name", settings.name);
+    mp_set_json(&w, "armMarks", settings.arm_marks);
     mp_set_flag(&w, "bareLegs", settings.bare_legs);
     mp_set_flag(&w, "blinks", settings.blinks);
     mp_set_text(&w, "build", settings.build);
     mp_set_json(&w, "colors", settings.colors);
     mp_set_text(&w, "detail", settings.detail);
     mp_set_flag(&w, "expressions", settings.expressions);
+    mp_set_text(&w, "facePreset", settings.face_preset);
     mp_set_text(&w, "faceStyle", settings.face_style);
     mp_set_integer(&w, "fps", settings.fps);
     mp_set_text(&w, "hair", settings.hair);
@@ -1794,7 +1802,11 @@ static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_chara
     mp_set_number(&w, "head", settings.head);
     mp_set_number(&w, "height", settings.height);
     mp_set_number(&w, "legs", settings.legs);
+    mp_set_flag(&w, "matchPose", settings.match_pose);
     mp_set_texts(&w, "moves", settings.moves);
+    mp_set_text(&w, "picture", settings.picture);
+    mp_set_json(&w, "pictureHands", settings.picture_hands);
+    mp_set_text(&w, "skirt", settings.skirt);
     mp_set_number(&w, "speed", settings.speed);
     mp_set_text(&w, "style", settings.style);
     mp_set_vector(&w, "translation", settings.translation);
@@ -1805,8 +1817,9 @@ static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_chara
 
 typedef struct {
     const char *skeleton; /* Required. Name or UUID of the armature, or of the mesh that follows it. */
+    const char *carry_object; /* Optional loose mesh name or UUID. shoulderCarry and carryWalk pick it up in the right hand. Model the handle along its longest local axis with the origin at the grip. Full hands close on the mesh. Other clips leave it alone. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
-    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
+    mp_texts moves; /* Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
     const char *name; /* First word of the clip names. Default the name of the character. */
     mp_flag replace; /* Make clips anew that already have these names. Default false. */
     mp_number speed; /* Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
@@ -1816,6 +1829,7 @@ typedef struct {
 static inline mp_tool_reply mp_tool_character_moves(mp_scene *scene, mp_tool_character_moves_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "skeleton", settings.skeleton);
+    mp_set_text(&w, "carryObject", settings.carry_object);
     mp_set_integer(&w, "fps", settings.fps);
     mp_set_texts(&w, "moves", settings.moves);
     mp_set_text(&w, "name", settings.name);
@@ -2005,7 +2019,7 @@ typedef struct {
     mp_number shine_height; /* For drawn styles: how high the band of light runs, from 0 over the fringe to 1 near the top of the head. A new drawn style has 0.25. Each layer says with shine how wide it is there. */
     mp_number shine_strength; /* For drawn styles: how bright the band of light is, from 0 like the hair to 1 white. A new drawn style has 0.65. */
     mp_number stiffness; /* For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35. */
-    const char *style; /* The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid, twin_braids, flowing, layered, high_ponytail. */
+    const char *style; /* The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail, ribbon_braids are drawn in layers of pointed locks and braids, for anime and game characters. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid, twin_braids, flowing, layered, high_ponytail, ribbon_braids. */
     mp_number swing; /* For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7. */
     mp_number volume; /* 0.3 to 2.5, where 1 is usual for the style. */
 } mp_tool_character_hair_settings;
@@ -2044,6 +2058,7 @@ typedef struct {
     const char *outfit; /* Clothes that go together. everyday: T-shirt, trousers, low boots. explorer: trousers, shirt, boots, jacket, hat. rider and winter: a jacket and boots, no hat. One of: everyday, explorer, rider, winter. */
     mp_texts pieces; /* Pieces to put on, or to change when they are worn. The settings below go to these, or to all it wears when none is named. */
     mp_flag replace; /* True takes off everything that is not named here. Default false. */
+    const char *shirt_shape; /* For a shirt. plain hangs at the hips. blouse tucks the hem into a bodice and adds a gathered button front. One of: plain, blouse. */
     mp_number sleeves; /* For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands. */
     mp_texts take_off; /* Pieces to take off. */
     mp_integer triangles; /* A limit for all clothes together. If it is too small, the reply names the smallest that works. */
@@ -2060,6 +2075,7 @@ static inline mp_tool_reply mp_tool_character_dress(mp_scene *scene, mp_tool_cha
     mp_set_text(&w, "outfit", settings.outfit);
     mp_set_texts(&w, "pieces", settings.pieces);
     mp_set_flag(&w, "replace", settings.replace);
+    mp_set_text(&w, "shirtShape", settings.shirt_shape);
     mp_set_number(&w, "sleeves", settings.sleeves);
     mp_set_texts(&w, "takeOff", settings.take_off);
     mp_set_integer(&w, "triangles", settings.triangles);
@@ -2146,7 +2162,7 @@ typedef struct {
     mp_number nose_level; /* -1 to 1, 0 is the plain style. The nose lower or higher. */
     mp_number nose_shade; /* -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side. */
     mp_number nose_size; /* -1 to 1, 0 is the plain style. A smaller or larger nose. */
-    const char *preset; /* A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. One of: classic, fighter, gentle. */
+    const char *preset; /* A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. resolute: focused gaze and defined lips. The settings below change it further. One of: classic, fighter, gentle, resolute. */
     mp_flag reset; /* True starts from the plain style before the settings below are used. Default false: what is not named stays. */
     mp_number upper_lid; /* -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one. */
 } mp_tool_character_face_settings;

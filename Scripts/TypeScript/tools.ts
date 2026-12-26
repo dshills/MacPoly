@@ -1376,6 +1376,7 @@ export interface RigSetWeightsTool {
 export interface CharacterAddTool {
   /** Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
   readonly name: string;
+  readonly armMarks?: { readonly leftElbow?: readonly number[]; readonly leftWrist?: readonly number[]; readonly rightElbow?: readonly number[]; readonly rightWrist?: readonly number[]; };
   /** Shape exposed knees and calves between shorts and ankle shoes. Requires medium or higher detail. Default false. */
   readonly bareLegs?: boolean;
   /** Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true. */
@@ -1387,21 +1388,30 @@ export interface CharacterAddTool {
   readonly detail?: "lowPoly" | "medium" | "high" | "highest";
   /** Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
   readonly expressions?: boolean;
+  /** Start with an editable anime face. Use resolute for focused eyes and defined lips. Requires medium detail or above. Omit faceStyle or choose anime. */
+  readonly facePreset?: "classic" | "fighter" | "gentle" | "resolute";
   /** natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. */
   readonly faceStyle?: "natural" | "anime";
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
   /** Hair that an anime figure starts with. Change it later with character_hair. Default layered; none leaves it out. */
-  readonly hair?: "twinBraids" | "flowing" | "layered" | "highPonytail" | "none";
+  readonly hair?: "twinBraids" | "flowing" | "layered" | "highPonytail" | "ribbonBraids" | "none";
   readonly hands?: { readonly fingerLength?: number; readonly fingerThickness?: number; readonly kind?: "full" | "simple"; readonly knuckles?: number; readonly nailLength?: number; readonly size?: number; };
   /** Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build. */
   readonly head?: number;
-  /** Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero. */
+  /** Meters from the soles to the crown, 0.1 to 20. Defaults to 1.72 with a picture, otherwise from the build, such as 1.5 for hero. */
   readonly height?: number;
   /** Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build. */
   readonly legs?: number;
-  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
-  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike" | "rifleReady" | "rifleAim" | "rifleFire" | "rifleReload" | "rifleRun" | "pistolReady" | "pistolAim" | "pistolFire" | "pistolReload" | "pistolRun")[];
+  /** With picture, also key the estimated arms, head tilt and stance in a separate editable Picture Pose clip. Needs both elbows and wrists visible. Default false. Does not infer props or grips. */
+  readonly matchPose?: boolean;
+  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
+  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike" | "shoulderCarry" | "carryWalk" | "rifleReady" | "rifleAim" | "rifleFire" | "rifleReload" | "rifleRun" | "pistolReady" | "pistolAim" | "pistolFire" | "pistolReload" | "pistolRun")[];
+  /** Existing reference picture name or UUID. One front-facing person, head to boots. Creates a fitted starter rig with a preset wardrobe. Defaults to medium detail and anime. Explicit proportions and colors override the estimates. */
+  readonly picture?: string;
+  readonly pictureHands?: { readonly left?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold"; readonly right?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold"; };
+  /** Add a skirt with editable swing in every move. storybook includes a buttoned blouse, puff sleeves, gloves, a bodice, belt, overskirt and laced boots. For storybook, top tints the train, bottom the dress and shoes the leather. Requires full hands. */
+  readonly skirt?: "layeredSkirt" | "cardSkirt" | "storybook";
   /** Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
   readonly speed?: number;
   /** How the moves feel. Default natural. */
@@ -1417,10 +1427,12 @@ export interface CharacterAddTool {
 export interface CharacterMovesTool {
   /** Name or UUID of the armature, or of the mesh that follows it. */
   readonly skeleton: string;
+  /** Optional loose mesh name or UUID. shoulderCarry and carryWalk pick it up in the right hand. Model the handle along its longest local axis with the origin at the grip. Full hands close on the mesh. Other clips leave it alone. */
+  readonly carryObject?: string;
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
-  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
-  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike" | "rifleReady" | "rifleAim" | "rifleFire" | "rifleReload" | "rifleRun" | "pistolReady" | "pistolAim" | "pistolFire" | "pistolReload" | "pistolRun")[];
+  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
+  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike" | "shoulderCarry" | "carryWalk" | "rifleReady" | "rifleAim" | "rifleFire" | "rifleReload" | "rifleRun" | "pistolReady" | "pistolAim" | "pistolFire" | "pistolReload" | "pistolRun")[];
   /** First word of the clip names. Default the name of the character. */
   readonly name?: string;
   /** Make clips anew that already have these names. Default false. */
@@ -1580,7 +1592,7 @@ export interface CharacterHairTool {
   /** Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. */
   readonly finish?: "locks" | "cards" | "strands";
   /** Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides. */
-  readonly layers?: readonly ({ readonly name: string; readonly bend?: number; readonly bunch?: number; readonly curl?: number; readonly depth?: number; readonly gaps?: number; readonly guides?: readonly (readonly Vector[])[]; readonly kind?: "locks" | "braid"; readonly length?: number; readonly like?: string; readonly lines?: number; readonly locks?: number; readonly mess?: number; readonly mirrored?: boolean; readonly plaits?: number; readonly remove?: boolean; readonly rename?: string; readonly ribbon?: boolean; readonly roundness?: number; readonly seed?: number; readonly shine?: number; readonly split?: number; readonly spread?: number; readonly strays?: number; readonly taper?: number; readonly thickness?: number; readonly traced?: readonly (readonly (readonly number[])[])[]; readonly tuft?: number; readonly twist?: number; readonly width?: number; })[];
+  readonly layers?: readonly ({ readonly name: string; readonly bend?: number; readonly bunch?: number; readonly curl?: number; readonly depth?: number; readonly gaps?: number; readonly guides?: readonly (readonly Vector[])[]; readonly kind?: "locks" | "braid" | "bow"; readonly length?: number; readonly like?: string; readonly lines?: number; readonly locks?: number; readonly mess?: number; readonly mirrored?: boolean; readonly plaits?: number; readonly remove?: boolean; readonly rename?: string; readonly ribbon?: boolean; readonly roundness?: number; readonly seed?: number; readonly shine?: number; readonly split?: number; readonly spread?: number; readonly strays?: number; readonly taper?: number; readonly thickness?: number; readonly traced?: readonly (readonly (readonly number[])[])[]; readonly tuft?: number; readonly twist?: number; readonly width?: number; })[];
   /** 0.3 to 3, where 1 is usual for the style. */
   readonly length?: number;
   /** 0 tidy to 1 wild. */
@@ -1600,8 +1612,8 @@ export interface CharacterHairTool {
   readonly shineStrength?: number;
   /** For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35. */
   readonly stiffness?: number;
-  /** The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters. */
-  readonly style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid" | "twin_braids" | "flowing" | "layered" | "high_ponytail";
+  /** The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail, ribbon_braids are drawn in layers of pointed locks and braids, for anime and game characters. */
+  readonly style?: "short" | "swept" | "spiky" | "curly" | "bob" | "long" | "ponytail" | "bun" | "braid" | "twin_braids" | "flowing" | "layered" | "high_ponytail" | "ribbon_braids";
   /** For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7. */
   readonly swing?: number;
   /** 0.3 to 2.5, where 1 is usual for the style. */
@@ -1625,6 +1637,8 @@ export interface CharacterDressTool {
   readonly pieces?: readonly ("trousers" | "shirt" | "boots" | "jacket" | "hat" | "gloves")[];
   /** True takes off everything that is not named here. Default false. */
   readonly replace?: boolean;
+  /** For a shirt. plain hangs at the hips. blouse tucks the hem into a bodice and adds a gathered button front. */
+  readonly shirtShape?: "plain" | "blouse";
   /** For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands. */
   readonly sleeves?: number;
   /** Pieces to take off. */
@@ -1729,8 +1743,8 @@ export interface CharacterFaceTool {
   readonly noseShade?: number;
   /** -1 to 1, 0 is the plain style. A smaller or larger nose. */
   readonly noseSize?: number;
-  /** A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. */
-  readonly preset?: "classic" | "fighter" | "gentle";
+  /** A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. resolute: focused gaze and defined lips. The settings below change it further. */
+  readonly preset?: "classic" | "fighter" | "gentle" | "resolute";
   /** True starts from the plain style before the settings below are used. Default false: what is not named stays. */
   readonly reset?: boolean;
   /** -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one. */
@@ -8822,7 +8836,7 @@ export class Tools {
     return this.session.tool("rig_set_weights", settings);
   }
 
-  /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights. */
+  /** Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. For a standing illustration, add it with scene_reference_picture and pass its pictureID as picture to estimate proportions and colors on this Mac. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights. */
   characterAdd(settings: CharacterAddTool): Promise<ToolReply> {
     return this.session.tool("character_add", settings);
   }

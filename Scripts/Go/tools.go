@@ -1982,6 +1982,18 @@ func (t Tools) RigSetWeights(settings RigSetWeightsTool) (*ToolReply, error) {
 	return t.scene.Tool("rig_set_weights", settings)
 }
 
+// CharacterAddArmMarks is one part of CharacterAddArmMarks.
+type CharacterAddArmMarks struct {
+	// With matchPose, correct this joint using [x, y] from the top left, 0 to 1. Left and right are the person's own.
+	LeftElbow []float64 `json:"leftElbow,omitempty"`
+	// With matchPose, correct this joint using [x, y] from the top left, 0 to 1. Left and right are the person's own.
+	LeftWrist []float64 `json:"leftWrist,omitempty"`
+	// With matchPose, correct this joint using [x, y] from the top left, 0 to 1. Left and right are the person's own.
+	RightElbow []float64 `json:"rightElbow,omitempty"`
+	// With matchPose, correct this joint using [x, y] from the top left, 0 to 1. Left and right are the person's own.
+	RightWrist []float64 `json:"rightWrist,omitempty"`
+}
+
 // CharacterAddColors is one part of CharacterAddColors.
 type CharacterAddColors struct {
 	// Color of the belt, such as #c98a5e. Not for lowPoly.
@@ -2036,10 +2048,19 @@ type CharacterAddHands struct {
 	Size *float64 `json:"size,omitempty"`
 }
 
+// CharacterAddPictureHands is one part of CharacterAddPictureHands.
+type CharacterAddPictureHands struct {
+	// With matchPose, key this hand only on Picture Pose. hip moves the arm to the waist. hold curls the fingers without adding a prop. Requires medium detail or higher with full hands. One of: rest, relaxed, open, fist, point, hip, hold.
+	Left *string `json:"left,omitempty"`
+	// With matchPose, key this hand only on Picture Pose. hip moves the arm to the waist. hold curls the fingers without adding a prop. Requires medium detail or higher with full hands. One of: rest, relaxed, open, fist, point, hip, hold.
+	Right *string `json:"right,omitempty"`
+}
+
 // CharacterAddTool holds the settings of Tools.CharacterAdd.
 type CharacterAddTool struct {
 	// Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
-	Name string `json:"name"`
+	Name     string                `json:"name"`
+	ArmMarks *CharacterAddArmMarks `json:"armMarks,omitempty"`
 	// Shape exposed knees and calves between shorts and ankle shoes. Requires medium or higher detail. Default false.
 	BareLegs *bool `json:"bareLegs,omitempty"`
 	// Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true.
@@ -2051,21 +2072,30 @@ type CharacterAddTool struct {
 	Detail *string `json:"detail,omitempty"`
 	// Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true.
 	Expressions *bool `json:"expressions,omitempty"`
+	// Start with an editable anime face. Use resolute for focused eyes and defined lips. Requires medium detail or above. Omit faceStyle or choose anime. One of: classic, fighter, gentle, resolute.
+	FacePreset *string `json:"facePreset,omitempty"`
 	// natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. One of: natural, anime.
 	FaceStyle *string `json:"faceStyle,omitempty"`
 	// Frames per second of the clips. Default 30.
 	Fps *int `json:"fps,omitempty"`
-	// Hair that an anime figure starts with. Change it later with character_hair. Default layered; none leaves it out. One of: twinBraids, flowing, layered, highPonytail, none.
+	// Hair that an anime figure starts with. Change it later with character_hair. Default layered; none leaves it out. One of: twinBraids, flowing, layered, highPonytail, ribbonBraids, none.
 	Hair  *string            `json:"hair,omitempty"`
 	Hands *CharacterAddHands `json:"hands,omitempty"`
 	// Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build.
 	Head *float64 `json:"head,omitempty"`
-	// Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero.
+	// Meters from the soles to the crown, 0.1 to 20. Defaults to 1.72 with a picture, otherwise from the build, such as 1.5 for hero.
 	Height *float64 `json:"height,omitempty"`
 	// Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.
 	Legs *float64 `json:"legs,omitempty"`
-	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
+	// With picture, also key the estimated arms, head tilt and stance in a separate editable Picture Pose clip. Needs both elbows and wrists visible. Default false. Does not infer props or grips.
+	MatchPose *bool `json:"matchPose,omitempty"`
+	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
 	Moves []string `json:"moves,omitempty"`
+	// Existing reference picture name or UUID. One front-facing person, head to boots. Creates a fitted starter rig with a preset wardrobe. Defaults to medium detail and anime. Explicit proportions and colors override the estimates.
+	Picture      *string                   `json:"picture,omitempty"`
+	PictureHands *CharacterAddPictureHands `json:"pictureHands,omitempty"`
+	// Add a skirt with editable swing in every move. storybook includes a buttoned blouse, puff sleeves, gloves, a bodice, belt, overskirt and laced boots. For storybook, top tints the train, bottom the dress and shoes the leather. Requires full hands. One of: layeredSkirt, cardSkirt, storybook.
+	Skirt *string `json:"skirt,omitempty"`
 	// Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs.
 	Speed *float64 `json:"speed,omitempty"`
 	// How the moves feel. Default natural. One of: natural, bouncy, heavy.
@@ -2078,7 +2108,7 @@ type CharacterAddTool struct {
 	Width *float64 `json:"width,omitempty"`
 }
 
-// CharacterAdd: Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
+// CharacterAdd: Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. For a standing illustration, add it with scene_reference_picture and pass its pictureID as picture to estimate proportions and colors on this Mac. It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.
 func (t Tools) CharacterAdd(settings CharacterAddTool) (*ToolReply, error) {
 	return t.scene.Tool("character_add", settings)
 }
@@ -2087,9 +2117,11 @@ func (t Tools) CharacterAdd(settings CharacterAddTool) (*ToolReply, error) {
 type CharacterMovesTool struct {
 	// Name or UUID of the armature, or of the mesh that follows it.
 	Skeleton string `json:"skeleton"`
+	// Optional loose mesh name or UUID. shoulderCarry and carryWalk pick it up in the right hand. Model the handle along its longest local axis with the origin at the grip. Full hands close on the mesh. Other clips leave it alone.
+	CarryObject *string `json:"carryObject,omitempty"`
 	// Frames per second of the clips. Default 30.
 	Fps *int `json:"fps,omitempty"`
-	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
+	// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
 	Moves []string `json:"moves,omitempty"`
 	// First word of the clip names. Default the name of the character.
 	Name *string `json:"name,omitempty"`
@@ -2327,9 +2359,9 @@ type CharacterHairLayers struct {
 	Gaps *float64 `json:"gaps,omitempty"`
 	// Curves that the locks follow. Replaces all guides of the layer.
 	Guides [][]Vector `json:"guides,omitempty"`
-	// locks are solid pointed locks. braid is a plaited braid along each guide. One of: locks, braid.
+	// locks are solid pointed locks. braid is a plaited braid along each guide. bow pins a ribbon at the first point, aimed toward the second. Set width, thickness, twist and length. One of: locks, braid, bow.
 	Kind *string `json:"kind,omitempty"`
-	// How long the hair is, as a share of its guides. 1 ends where they end. 0.2 to 3.
+	// How long the hair is, as a share of its guides. 1 ends where they end. On a bow, sets the length of the tails. 0.2 to 3.
 	Length *float64 `json:"length,omitempty"`
 	// For a new layer: the layer it starts as.
 	Like *string `json:"like,omitempty"`
@@ -2363,7 +2395,7 @@ type CharacterHairLayers struct {
 	Strays *int `json:"strays,omitempty"`
 	// 0 stays wide and closes in a short point, 1 narrows all the way. 0 to 1.
 	Taper *float64 `json:"taper,omitempty"`
-	// How thick a lock or a braid is. 1 is the height of the head. 0.004 to 0.2.
+	// How thick a lock, braid or bow loop is. 1 is the height of the head. 0.004 to 0.2.
 	Thickness *float64 `json:"thickness,omitempty"`
 	// Instead of guides: lines drawn over a picture, from root to tip. MacPoly lays them on the head as it stands in picture.
 	Traced [][][]float64 `json:"traced,omitempty"`
@@ -2371,7 +2403,7 @@ type CharacterHairLayers struct {
 	Tuft *float64 `json:"tuft,omitempty"`
 	// How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn. -3 to 3.
 	Twist *float64 `json:"twist,omitempty"`
-	// Half the width of a lock or of a whole braid. 1 is the height of the head. 0.004 to 0.3.
+	// Half the width of a lock or braid, or the size of a bow. 1 is the height of the head. 0.004 to 0.3.
 	Width *float64 `json:"width,omitempty"`
 }
 
@@ -2424,7 +2456,7 @@ type CharacterHairTool struct {
 	ShineStrength *float64 `json:"shineStrength,omitempty"`
 	// For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.
 	Stiffness *float64 `json:"stiffness,omitempty"`
-	// The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid, twin_braids, flowing, layered, high_ponytail.
+	// The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail, ribbon_braids are drawn in layers of pointed locks and braids, for anime and game characters. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid, twin_braids, flowing, layered, high_ponytail, ribbon_braids.
 	Style *string `json:"style,omitempty"`
 	// For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7.
 	Swing *float64 `json:"swing,omitempty"`
@@ -2455,6 +2487,8 @@ type CharacterDressTool struct {
 	Pieces []string `json:"pieces,omitempty"`
 	// True takes off everything that is not named here. Default false.
 	Replace *bool `json:"replace,omitempty"`
+	// For a shirt. plain hangs at the hips. blouse tucks the hem into a bodice and adds a gathered button front. One of: plain, blouse.
+	ShirtShape *string `json:"shirtShape,omitempty"`
 	// For a shirt or jacket: 0 to 1. 0.25 is a T-shirt, 1 ends at the wrist. For gloves, how much of the fingers they cover: 0 ends at the knuckles, 0.2 below the first joint, 1 covers the tips. Free fingers need full hands.
 	Sleeves *float64 `json:"sleeves,omitempty"`
 	// Pieces to take off.
@@ -2634,7 +2668,7 @@ type CharacterFaceTool struct {
 	NoseShade *float64 `json:"noseShade,omitempty"`
 	// -1 to 1, 0 is the plain style. A smaller or larger nose.
 	NoseSize *float64 `json:"noseSize,omitempty"`
-	// A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. The settings below change it further. One of: classic, fighter, gentle.
+	// A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. resolute: focused gaze and defined lips. The settings below change it further. One of: classic, fighter, gentle, resolute.
 	Preset *string `json:"preset,omitempty"`
 	// True starts from the plain style before the settings below are used. Default false: what is not named stays.
 	Reset *bool `json:"reset,omitempty"`

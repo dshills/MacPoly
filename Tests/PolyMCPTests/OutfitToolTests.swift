@@ -63,6 +63,26 @@ final class OutfitToolTests: XCTestCase {
         XCTAssertEqual(scene.objects[hero.id]?.kind.meshData?.modifiers.count, 0, "the skin comes back")
     }
 
+    func testBlouseKeepsItsCutWhenRecoloredAndCanBeRemovedInOneStep() async throws {
+        try await call("character_add", #"{"name":"Hero","detail":"medium","moves":[]}"#)
+        let start = await host.readSnapshot()
+        let hero = try XCTUnwrap(start.objects.values.first { $0.name == "Hero" }).id
+        try await call("character_dress", #"{"character":"Hero","pieces":["shirt"],"shirtShape":"tunic"}"#, fails: true)
+        try await call("character_dress", #"{"character":"Hero","pieces":["boots"],"shirtShape":"blouse"}"#, fails: true)
+        let refused = await host.readSnapshot()
+        XCTAssertEqual(refused.revision, start.revision)
+        try await call("character_dress", #"{"character":"Hero","pieces":["shirt"],"shirtShape":"blouse"}"#)
+        try await call("character_dress", ##"{"character":"Hero","pieces":["shirt"],"color":"#ac7249"}"##)
+        let blouse = await host.readSnapshot()
+        XCTAssertEqual(blouse.wardrobe(on: hero).first?.shirtShape, .blouse)
+        try await call("character_dress", #"{"character":"Hero","shirtShape":"plain"}"#)
+        let plain = await host.readSnapshot()
+        XCTAssertEqual(plain.wardrobe(on: hero).first?.shirtShape, .plain)
+        _ = try await host.undo()
+        let restored = await host.readSnapshot()
+        XCTAssertEqual(restored.semanticHash(), blouse.semanticHash())
+    }
+
     func testBootsGetABlockHeel() async throws {
         try await call("character_add", #"{"name":"Hero","moves":["walk"]}"#)
         try await call("character_dress", #"{"character":"Hero","pieces":["boots","shirt"],"bootShape":"heeled"}"#)
