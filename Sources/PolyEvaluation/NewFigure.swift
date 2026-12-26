@@ -182,7 +182,13 @@ public enum NewFigure {
         }
         var hairID: ObjectID?
         if let drawn {
-            let locks = try dressed.drawnHairCommand(drawn, on: objectID)
+            var style = try dressed.drawnStyle(drawn, on: objectID)
+            if drawn == .ribbonBraids, skirt == .storybook {
+                // Keep the highlights on individual plaits below the brightness
+                // of the cream blouse, including in the live fitting preview.
+                style.tones = HairTones(shineHeight: 0.32, shineStrength: 0.18, darkness: 0.55)
+            }
+            let locks = try dressed.hairCommand(style, on: objectID)
             hairID = locks.objectID
             dressed = try next(locks.command, dressed)
         }
@@ -308,19 +314,21 @@ private enum StorybookMallet {
         var vertices = [V](), indices = [UInt32](), counts = [UInt32](), slots = [UInt32]()
         // Turn a profile about the handle or the barrel. Closed ends let
         // the contact solver distinguish the inside from the outside.
-        func turn(_ profile: [(Double, Double)], _ slot: UInt32, barrel: Bool = false, steps: Int = 24, hearts: Bool = false) {
+        func lathe(rows: Int, steps: Int, slot: UInt32, barrel: Bool, paint: (Int, Int) -> UInt32,
+                   profile: (Int, Int) -> (Double, Double)) {
             let axis: V = barrel ? [1, 0, 0] : [0, 1, 0]
             let u: V = barrel ? [0, 1, 0] : [0, 0, 1]
             let v = simd_cross(axis, u)
             let center: V = barrel ? [0, 0.947, 0] : .zero
             var last = [UInt32]()
-            for (i, row) in profile.enumerated() {
+            for i in 0..<rows {
                 var ring = [UInt32]()
                 for j in 0..<steps {
                     let angle = 2 * Double.pi * Double(j) / Double(steps)
                     ring.append(UInt32(vertices.count))
                     let radial = u * cos(angle) + v * sin(angle)
-                    vertices.append((center + axis * row.0 + radial * row.1) * scale)
+                    let point = profile(i, j)
+                    vertices.append((center + axis * point.0 + radial * point.1) * scale)
                 }
                 if i == 0 {
                     indices += ring.reversed()
@@ -331,14 +339,7 @@ private enum StorybookMallet {
                         let next = (j + 1) % steps
                         indices += [last[j], last[next], ring[next], ring[j]]
                         counts.append(4)
-                        var dye = slot
-                        if hearts {
-                            let x = Double(j % 24) / 8 - 1.44
-                            let y = (profile[i - 1].0 + row.0) / 0.085
-                            let q = x*x + y*y - 1
-                            if q*q*q < x*x*y*y*y { dye = 4 }
-                        }
-                        slots.append(dye)
+                        slots.append(paint(i, j))
                     }
                 }
                 last = ring
@@ -346,6 +347,10 @@ private enum StorybookMallet {
             indices += last
             counts.append(UInt32(steps))
             slots.append(slot)
+        }
+        func turn(_ profile: [(Double, Double)], _ slot: UInt32, barrel: Bool = false, steps: Int = 24) {
+            lathe(rows: profile.count, steps: steps, slot: slot, barrel: barrel,
+                  paint: { _, _ in slot }, profile: { i, _ in profile[i] })
         }
         turn([(-0.205, 0.0125), (0.87, 0.0125)], 0)
         turn([(-0.26, 0.007), (-0.254, 0.015), (-0.236, 0.020), (-0.21, 0.020), (-0.198, 0.013)], 2)
@@ -363,11 +368,26 @@ private enum StorybookMallet {
             }
         }
         turn([(0.79, 0.013), (0.81, 0.019), (0.84, 0.024), (0.86, 0.036)], 2)
-        let barrel = (-18...18).map { i -> (Double, Double) in
-            let x = Double(i) / 18
-            return (0.182 * x, 0.106 - 0.013 * x * x)
+        lathe(rows: 33, steps: 128, slot: 3, barrel: true, paint: { i, j in
+            (13...20).contains(i) && (6..<26).contains(j % 32) ? 4 : 3
+        }) { i, j in
+            // Follow the two lobes and the point with the barrel's
+            // own edge loops. The paint stays flush when edited.
+            let x = min(1, Double(abs(j % 32 - 16)) / 10)
+            let lobe = 2 * x - 1
+            let lower = -0.053 + 0.067 * x
+            let upper = 0.018 + 0.037 * sqrt(max(0, 1 - lobe * lobe))
+            let y: Double
+            if i < 12 {
+                y = -0.182 + (lower + 0.182) * Double(i) / 12
+            } else if i <= 20 {
+                y = lower + (upper - lower) * Double(i - 12) / 8
+            } else {
+                y = upper + (0.182 - upper) * Double(i - 20) / 12
+            }
+            let z = y / 0.182
+            return (y, 0.106 - 0.013 * z * z)
         }
-        turn(barrel, 3, barrel: true, steps: 96, hearts: true)
         for side in [-1.0, 1.0] {
             let edge = [(0.149, 0.097), (0.152, 0.101), (0.176, 0.098), (0.184, 0.093), (0.187, 0.084)]
             turn(edge.map { ($0.0 * side, $0.1) }.sorted { $0.0 < $1.0 }, 2, barrel: true, steps: 48)

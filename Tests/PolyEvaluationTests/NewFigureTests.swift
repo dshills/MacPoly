@@ -197,9 +197,12 @@ final class NewFigureTests: XCTestCase {
                                  face: .init(.anime), colors: [.top: accent, .bottom: cream])
         body.bareLegs = true
         let made = try NewFigure.add(body, name: "Ada", objectID: id, expressions: false, blinks: false,
-                                     moves: .init(moves: [.walk]), hair: .twinBraids, skirt: .storybook, to: start)
+                                     moves: .init(moves: [.walk]), hair: .ribbonBraids, skirt: .storybook, to: start)
         let scene = try DocumentReducer.apply(command: made.command, to: start, selection: .init()).get().snapshot
         XCTAssertEqual(made.command.undoLabel, "Add Ada")
+        let braids = try XCTUnwrap(made.hairID.flatMap { scene.objects[$0]?.hair })
+        XCTAssertEqual(braids.drawn, .ribbonBraids)
+        XCTAssertEqual(braids.tones, HairTones(shineHeight: 0.32, shineStrength: 0.18, darkness: 0.55))
         let layers = scene.ruffles(on: id).compactMap { scene.objects[$0]?.ruffle }
         XCTAssertEqual(layers.count, 4)
         XCTAssertEqual(layers.first { $0.place == .waist && $0.over > 0 }?.color, accent)
