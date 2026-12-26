@@ -23,6 +23,13 @@ class WonderlandTests(unittest.TestCase):
         self.assertEqual(scene.calls[-1][0], "animation_clip")
         self.assertTrue(scene.calls[-1][1]["activate"])
         self.assertIn(scene.camera, [args["name"] for t, args in scene.calls if t == "object_add_camera"])
+        if recipe in (QueenGarden, HammerWindUp):
+            assignments = {args["slot"]: args["material"] for tool, args in scene.calls
+                           if tool == "material_assign" and args["object"] == "Hammer Alice"}
+            self.assertEqual(assignments[parts_fighter.PARTS.index("bottom")], "Anime Body skin")
+            self.assertEqual(assignments[parts_fighter.PARTS.index("shoes")], "Anime Body shoes")
+            self.assertFalse(any("Bloomers" in name for name in meshes))
+            self.assertTrue(all(f"Hammer Alice Skirt {tier}" in meshes for tier in range(1, 5)))
         return scene, meshes
 
     def test_painted_features_follow_the_cheeks(self):
@@ -42,6 +49,29 @@ class WonderlandTests(unittest.TestCase):
             self.assertTrue(all(math.isfinite(v) for p in other.points for v in p))
             self.assertTrue(any(a != b for a, b in zip(original.points, other.points)))
             self.assertTrue(all(a == b for a, b in zip(original.points, other.points) if a[1] < 1.39))
+
+    def test_alice_uses_a_continuous_warm_wash_under_the_jaw(self):
+        # Both poses use the painted face material on the neck, without
+        # changing the shared head topology or recoloring the trickster.
+        for expression in ("calm", "focused"):
+            head = parts_fighter.head(expression, alice=True)
+            neck = {i for face, slot in zip(head.faces, head.slots)
+                    if max(head.points[i][1] for i in face) < 1.39
+                    for i in face if slot == parts_fighter.FACE_}
+            self.assertTrue(neck)
+            lips = parts_fighter.Paint()
+            parts_fighter.mouth(lips, expression, red=True)
+            reds = [c for c in lips.colors if c[0] > .2 and c[1] < .05 and c[2] < .08]
+            self.assertGreaterEqual(len(reds), 200)
+            central = min(range(len(head.points)), key=lambda i:
+                          math.dist(head.points[i], parts_fighter.face_at(-.014, 1.436)))
+            r, g, b = head.colors[central]
+            self.assertGreater(r - g, .34)
+            self.assertGreater(g, b)
+            self.assertTrue(all(head.colors[i][1] < g for i in neck))
+        other = parts_fighter.head("playful")
+        self.assertFalse(any(slot == parts_fighter.FACE_ and max(other.points[i][1] for i in face) < 1.39
+                             for face, slot in zip(other.faces, other.slots)))
 
     def test_iris_chords_follow_the_lids_without_collapsing(self):
         for expression in ("calm", "focused", "playful"):

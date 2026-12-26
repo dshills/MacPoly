@@ -158,9 +158,15 @@ CHEEK = ((1.395, .004), (1.404, .013), (1.414, .027), (1.424, .037), (1.434, .04
 NOSE = ((1.439, .0002), (1.4415, .0030), (1.4445, .0056), (1.449, .0052), (1.456, .0036), (1.468, .0034), (1.480, .0056), (1.492, .0088), (1.500, .0040), (1.505, .0002))
 
 
-def head(expression="calm"):
+# Painted in linear RGB. The same wash continues from the cheeks down the neck.
+PEACH, SIENNA = rgb("#ffcaaf"), rgb("#ce775d")
+
+
+def head(expression="calm", *, alice=False):
     """A smooth face whose finer shadows are painted, as in a drawing: under the fringe, beside the nose, under the lip."""
-    m = Paint(rgb("#ffdbc7"))
+    base, shadow = (PEACH, SIENNA) if alice else (rgb("#ffdbc7"), WARM)
+    blush, amount = (rgb("#ff896d"), .23) if alice else (rgb("#fd8884"), .34)
+    m = Paint(base)
     n, count = 168, 120
     ys = [CHIN + (CROWN - CHIN) * (.5 - .5 * cos(pi * (.02 + .98 * i / count))) for i in range(count + 1)]
     ys = [CHIN] + [y for y in ys if CHIN + .0004 < y < CROWN - .0002] + [CROWN]
@@ -176,7 +182,7 @@ def head(expression="calm"):
         if z < .0: return c
         g = lambda x0, y0, wx, wy: exp(-((x - x0) / wx) ** 2 - ((y - y0) / wy) ** 2)
         both = lambda x0, y0, wx, wy: g(x0, y0, wx, wy) + g(-x0, y0, wx, wy)
-        c = mix(c, rgb("#fd8884"), clamp(.34 * both(.0460, 1.4540, .0210, .0110) + .26 * g(0, 1.4492, .0070, .0050) + .10 * g(0, 1.404, .012, .006)))
+        c = mix(c, blush, clamp(amount * both(.0460, 1.4540, .0210, .0110) + .26 * g(0, 1.4492, .0070, .0050) + .10 * g(0, 1.404, .012, .006)))
         # The actual locks cast shadows. Keep only a soft wash at the hairline.
         shade = smoothstep(1.492, 1.518, y + .011 * smoothstep(.030, .070, abs(x)))
         side = smoothstep(.059, .075, abs(x) + .10 * abs(y - 1.462)) * smoothstep(1.40, 1.425, y)  # strands beside the cheeks
@@ -190,12 +196,12 @@ def head(expression="calm"):
         # The nose turns away from the light in one long shape, from the brow to the wing.
         wide = table(NOSE, y)[0]
         nose = .46 * smoothstep(.0001, .0036, x) * smoothstep(wide + .0020, wide - .0007, x) * (wide > .0008)
-        return mix(c, WARM, clamp(max(cheek, nose, .62 * shade, .52 * side, under * .75, lid, socket, jaw)))
+        return mix(c, shadow, clamp(max(cheek, nose, .62 * shade, .52 * side, under * .75, lid, socket, jaw)))
     m.paint(tint)
     orient(m)
     m.sure(0)
     for s in (-1, 1): eye(m, s, expression)
-    mouth(m, expression)
+    mouth(m, expression, red=alice)
     # Fine strokes of blush bend across the cheekbone below each eye.
     for side in (-1, 1):
         for j in range(5):
@@ -210,10 +216,15 @@ def head(expression="calm"):
     for s in (-1, 1): m.join(ear(s))
     neck, start = [], len(m.faces)
     for y, q, z in ((1.300, .052, -.012), (1.325, .042, -.014), (1.345, .0345, -.015), (1.360, .0325, -.015), (1.372, .0320, -.0145), (1.385, .0325, -.014), (1.400, .036, -.013), (1.420, .0385, -.012), (1.445, .040, -.012)):
-        m.now = mix(FAIR, WARM, .68 * smoothstep(1.352, 1.373, y))       # the chin throws a shadow on the neck
+        # A soft chin shadow fades out toward the collar. Keep the same
+        # painted material on both sides of the jaw to avoid a second shadow.
+        if alice:
+            m.now = mix(base, shadow, .12 + .49 * smoothstep(1.370, 1.417, y))
+        else:
+            m.now = mix(FAIR, WARM, .68 * smoothstep(1.352, 1.373, y))
         neck.append([m.point((q * sin(a), y - .010 * cos(a) * (y < 1.33), z + q * .96 * cos(a))) for a in (tau * k / 48 for k in range(48))])
     for a, b in zip(neck, neck[1:]):
-        for k in range(48): m.face((a[k], a[(k + 1) % 48], b[(k + 1) % 48], b[k]), SKIN_, True)
+        for k in range(48): m.face((a[k], a[(k + 1) % 48], b[(k + 1) % 48], b[k]), FACE_ if alice else SKIN_, True)
     f = m.faces[start]
     if dot(m.normal(f), (0, 0, 1)) < 0: m.faces[start:] = [f[::-1] for f in m.faces[start:]]
     m.keep = set(range(len(m.faces)))
@@ -234,17 +245,23 @@ def stroke(m, line, thick, color, at, lift, slot=EYE):
     band(m, low, high, color, at, lift, slot)
 
 
-def mouth(m, expression):
+def mouth(m, expression, *, red=False):
     """Keep the line light, with a hint of reflected light on the lower lip."""
     W, Y = (.0118 if expression == "focused" else .0165 if expression == "playful" else .0145), 1.4296
     us = [i / 18 - 1 for i in range(37)]
     corners = {"calm": .0037, "focused": -.0025, "playful": .0054}[expression]
     line = [(u * W, Y + corners * abs(u) ** 2 + .0008 * u - .00028 * exp(-(u / .22) ** 2)) for u in us]
-    upper = [(x, y + .0019 * (1 - abs(u) ** 1.7) * (1 - .30 * exp(-(u / .17) ** 2))) for (x, y), u in zip(line, us)]
-    lower = [(x * .80, y - .0034 * (1 - abs(u) ** 2.2) ** .8) for (x, y), u in zip(line, us)]
-    band(m, line, upper, lambda t, q: mix(rgb("#bc6361"), rgb("#ef9f90"), q), face_at, .0003, FACE_)
-    band(m, lower, [(x * .80, y) for x, y in line], lambda t, q: mix(rgb("#f5b4a3"), rgb("#e4877e"), q), face_at, .0003, FACE_)
-    patch(m, (-.0016, Y - .0019), [(.0030 * cos(a), .00062 * sin(a)) for a in (tau * i / 20 for i in range(20))], rgb("#ffe9e2"), face_at, .0010, 2)
+    # Keep the smile and its corners fixed. The darker upper lip curves around
+    # the cupid's bow, with a small reflection on the fuller lower lip.
+    height, depth = (.0029, .0045) if red else (.0019, .0034)
+    upper = [(x, y + height * (1 - abs(u) ** 1.7) * (1 - .30 * exp(-(u / .17) ** 2))) for (x, y), u in zip(line, us)]
+    lower = [(x * .80, y - depth * (1 - abs(u) ** 2.2) ** .8) for (x, y), u in zip(line, us)]
+    palette = ("#93132a", "#d72339", "#ed3542", "#b81227", "#ffa49a") if red else (
+        "#bc6361", "#ef9f90", "#f5b4a3", "#e4877e", "#ffe9e2")
+    dark, top, bottom, inner, glint = map(rgb, palette)
+    band(m, line, upper, lambda t, q: mix(dark, top, q), face_at, .0003, FACE_)
+    band(m, lower, line if red else [(x * .80, y) for x, y in line], lambda t, q: mix(bottom, inner, q), face_at, .0003, FACE_)
+    patch(m, (-.0016, Y - (.0025 if red else .0019)), [(.0030 * cos(a), .00062 * sin(a)) for a in (tau * i / 20 for i in range(20))], glint, face_at, .0010, 2)
     stroke(m, line, lambda t: .0011 * (sin(pi * t) ** .5) * (1 + .5 * exp(-((t - .5) / .12) ** 2)) + .0003, rgb("#74242e"), face_at, .0012)
 
 
@@ -1447,11 +1464,14 @@ def fighter(s, name="Hammer Alice", moves=("idle",), swinging=False, two_hands=F
     # The body under the corset is slimmer too, so that it never comes through.
     s.tool("mesh_proportional_transform", object=name, vertexIDs=[i for a, b in waist_points for i in range(a, b + 1)], center=[0, .995 + LEG, .002], scale=[.80, 1, .84], radius=.05)
     if chest_points: s.tool("mesh_proportional_transform", object=name, vertexIDs=[i for a, b in chest_points for i in range(a, b + 1)], center=[0, 1.24 + LEG, -.01], scale=[.93, 1, .82], radius=.0001)
+    # The layered dress is a separate mesh. The underlying legs use the same
+    # skin as the arms all the way from the hem to the boot shafts.
     for slot, part in enumerate(PARTS):
+        if part == "bottom": part = "skin"
         s.tool("material_assign", object=name, material=f"Anime Body {part}", slot=slot)
     s.tool("rig_animate", skeleton=f"{name} Rig", clip="At Rest", keys=[{"frame": 0, "moves": [{"bone": "Hips", "axis": [0, 1, 0], "degrees": .001}]}])
     n = lambda part: f"{name} {part}"
-    for part, m, bone in (("Head", head("focused" if two_hands else "calm"), "Head"), ("Hair", hair(), "Head"), ("Ribbon", big_bow(), "Head"), ("Blouse", blouse(), "Chest"), ("Corset", corset(), "Spine"), ("Straps", shoulder_straps(), "Chest"),
+    for part, m, bone in (("Head", head("focused" if two_hands else "calm", alice=True), "Head"), ("Hair", hair(), "Head"), ("Ribbon", big_bow(), "Head"), ("Blouse", blouse(), "Chest"), ("Corset", corset(), "Spine"), ("Straps", shoulder_straps(), "Chest"),
                           *((f"Skirt {k + 1}", fit_skirt(skirt(k), k), "Hips") for k in range(4)), ("Overskirt", overskirt(bool(places)), "Hips"), ("Belt", belt(), "Hips"), *((f"Braid {q}", braid(k, braid_path(FLYING if two_hands else BEHIND) if k > 0 else FALLING if two_hands else BRAID), "Head" if two_hands else "Chest") for k, q in ((1, "L"), (-1, "R"))),
                           ("Sleeve L", sleeve(1), "Upper Arm.L"), ("Sleeve R", sleeve(-1), "Upper Arm.R"), ("Bracer L", bracer(1), "Forearm.L"), ("Bracer R", bracer(-1), "Forearm.R"), *((("Glove L", palm(1), "Hand.L"), ("Glove R", palm(-1), "Hand.R"), ("Fist", fist(), "Hand.R")) if not places else ()), *((("Fist L", mirrored(fist()), "Hand.L"),) if two_hands and not places else ()), ("Thigh Pouch", thigh_pouch(), "Thigh.L"), ("Boot L", boots(1, "shaft"), "Shin.L"), ("Boot R", boots(-1, "shaft"), "Shin.R"), ("Sole L", boots(1, "sole"), "Foot.L"), ("Sole R", boots(-1, "sole"), "Foot.R")):
         if places and part == "Blouse": m.points = [(x, y, z - .030 * smoothstep(1.322, 1.346, y) * smoothstep(.020, -.040, z)) for x, y, z in m.points]  # the collar goes round the back of her neck

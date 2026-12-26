@@ -1,5 +1,5 @@
 """Alice with the hammer on the newest body: her own head, hair and clothes from parts_fighter, full hands with fingerless grip, and the drawn look with calm skin and hair."""
-from math import sin, cos, atan2, pi, tau
+from math import sin, atan2, pi, tau
 from scenes import parts_fighter as F
 
 # Points of the newest body in high detail, chosen by the bones that move them: the head, the waist under the corset and the chest under the blouse.
@@ -53,25 +53,18 @@ def illustrate(s):
     s.tool("material_anime", materials=names, action="set", illustrated=True)
 
 
+# A small lift on the painted face compensates for the dusk film curve.
+ALICE_FACE = dict(CALM["face"], glow=.15)
+
+
 def materials(s, hair="honey"):
     for name, kind in (*KIND.items(), *((f"Anime Body {part}", kind) for part, kind in BODY_KIND.items())):
         color = F.rgb(F.BODY["colors"][name.split()[-1]]) if name.startswith("Anime Body") else (1, 1, 1)
+        if name == "Anime Body skin": color = F.rgb("#ffcfb6")
         if name == "Anime Body hair": color = F.rgb(HAIR_COLORS[hair][0])
         s.material(name, color, .8, 0)
-        s.tool("material_anime", materials=[name], action="set", preset=kind, **CALM.get(kind, {}))
+        s.tool("material_anime", materials=[name], action="set", preset=kind, **(ALICE_FACE if kind == "face" else CALM.get(kind, {})))
     illustrate(s)
-
-
-def bloomers(side):
-    """One leg of her cream bloomers: gathered cotton down to the garter, with a lace edge. However wild she fights, there is cloth under the skirt."""
-    m, n = F.Paint(F.CREAM), 240
-    def at(a, t):
-        y, r = F.lerp(1.012, .806, t), F.lerp(.106, .0945, F.smoothstep(0, .9, t)) + .0035 * F.smoothstep(.04, .3, t) * (1 - .45 * t) * sin(17 * a + .6 * sin(3 * a)) + .002 * sin(5 * a + 4 * t)
-        return side * .0758 + r * sin(a), y, .004 + r * cos(a)
-    fold = lambda t, u, p: F.mix(F.CREAM, F.CREASE, .6 * F.smoothstep(.2, 1, -sin(17 * u * tau + .6 * sin(3 * u * tau))))
-    F.cloth_grid(m, [[at(tau * j / n, i / 18) for j in range(n)] for i in range(19)], color=fold, axis=lambda p: (side * .0758, p[1], .004))
-    F.lace(m, [at(tau * j / 420, 1) for j in range(420)], lambda p: ((p[0] - side * .0758) * .5, -1, (p[2] - .004) * .5), .020, lambda p: (side * .0758, p[1], .004))
-    return m
 
 
 def longer(m, tier, by=(.095, .060, .025, 0)):
@@ -98,8 +91,6 @@ def fighter(s, name="Hammer Alice", hair="honey", **options):
     """Add her, facing +Z with her feet on the ground at the origin. Call materials first, then stand or wind_up."""
     F.fighter(s, name, body=dict(hands=HANDS), places=(HEAD, WAIST, CHEST),
               braid_path=inward, fit_skirt=longer, hair_colors=tuple(map(F.rgb, HAIR_COLORS[hair])), **options)
-    for side, q in ((1, "L"), (-1, "R")):
-        F.piece(s, f"{name} Bloomers {q}", bloomers(side)); F.hold(s, name, f"Thigh.{q}", f"{name} Bloomers {q}")
     gloves(s, name)
     return name
 
