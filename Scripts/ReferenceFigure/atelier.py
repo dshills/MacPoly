@@ -6,7 +6,6 @@ import shutil
 import time
 
 from fit import Scene
-from carry import equip
 from review import render
 from alice import garden, dusk
 
@@ -26,12 +25,12 @@ def build(scene, source, out, marks=False, movie=False):
                position=[-1.7, .84, -.25], locked=True)
     settings = {"armMarks": ATELIER_MARKS} if marks else {}
     scene.tool("character_add", name="Alice", picture="Atelier", matchPose=True,
-               pictureHands={"left": "hip", "right": "hold"}, moves=["idle", "walk"],
+               mallet=True, pictureHands={"left": "hip", "right": "hold"}, moves=["idle", "walk"],
                facePreset="resolute", hair="ribbonBraids", skirt="storybook", bareLegs=True,
                colors={"shoes": "#512c22", "lips": "#a51a2e", "eyes": "#42698a", "hair": "#cc894b",
                        "skin": "#ecb08d", "top": "#70182b", "bottom": "#f2cfad"}, **settings)
-    scene.tool("character_hair", character="Alice", shineStrength=.18, shineHeight=.32, darkness=.55)
-    equip(scene, hip=True)
+    scene.tool("character_hands", character="Alice", side="left", pose="hip", clip="Alice Shoulder Carry")
+    scene.tool("animation_clip", clip="Alice Shoulder Carry", activate=True)
     dusk.light(scene, wide=True)
     scene.tool("light_edit", action="set", light="Sunset", intensity=1.85)
     scene.tool("object_add_light", name="Bounce", kind="directional", position=[-2.2, 1.6, 3.4],

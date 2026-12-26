@@ -30,13 +30,15 @@ class AtelierTests(TestCase):
     def test_uses_the_native_picture_fit_and_saves_the_rig_before_the_garden(self):
         for marked in (False, True):
             scene = Mock()
-            with patch.object(atelier, "equip"), patch.object(atelier.garden, "materials"), \
+            with patch.object(atelier.garden, "materials"), \
                  patch.object(atelier.dusk, "stage", side_effect=lambda s, **_: s.tool("scenery")):
                 atelier.build(scene, self.art, self.out / str(marked), marks=marked, movie=marked)
             calls = scene.tool.call_args_list
             fit, = [c.kwargs for c in calls if c.args[0] == "character_add"]
             self.assertEqual(fit["picture"], "Atelier")
             self.assertTrue(fit["matchPose"])
+            self.assertTrue(fit["mallet"])
+            self.assertFalse(any(c.args[0] in ("character_moves", "character_hair") for c in calls))
             self.assertEqual("armMarks" in fit, marked)
             self.assertEqual(fit["skirt"], "storybook")
             names = [c.args[0] for c in calls]
