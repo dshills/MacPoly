@@ -12,7 +12,7 @@ extension MCPToolRegistry {
             name: "asset_library",
             description: "Find materials and project assets. Use onlineSearch and onlineUse for models, materials and HDR environments from providers such as SimReady and Poly Haven. Each edit is undoable.",
             inputSchema: S.object(properties: [
-                "action": S.string("list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets.", enumValues: ["list", "use", "mark", "unmark", "onlineSearch", "onlineUse"]),
+                "action": S.string("list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets, credits for imported models.", enumValues: ["list", "use", "mark", "unmark", "onlineSearch", "onlineUse", "credits"]),
                 "library": S.string("Project or folder on disk to look in. Leave it out for this project and the artist's own libraries."),
                 "search": S.string("list or onlineSearch: match all words."),
                 "catalog": S.string("list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs."),
@@ -43,7 +43,7 @@ extension MCPToolRegistry {
             throw fail("asset_library has no setting '\(stray)'. Nothing was changed.", "Use \(known.keys.sorted().joined(separator: ", ")).")
         }
         let action = try requireString("action", in: args)
-        if action == "onlineSearch" || action == "onlineUse" {
+        if ["onlineSearch", "onlineUse", "credits"].contains(action) {
             return try await online.run(action, settings: args, host: host, registry: self)
         }
         if let extra = args.keys.sorted().first(where: { MCPOnlineAssets.settings[$0] != nil && args[$0] != .null }) {

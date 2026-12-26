@@ -327,6 +327,16 @@ Use `asset_library` with `onlineSearch` to discover registered providers and mod
 
 The default provider is `simready`. Select `polyhaven` for models, materials or environments, or `ambientcg` for surface materials. The `tileSizeMeters` array gives the physical width and height for measured materials. Use the returned provider IDs for other catalogs. Filter by `assetType` or `resolutionK`. The recommended resolution is usually 2K. A null byte count means the transfer list is fetched on demand. Unknown sizes reserve 256 MiB of the batch budget. A cached size is independent of other resolutions.
 
+Use `license` with `onlineSearch` and `onlineUse` to limit eligible results and enforce that choice when placing assets. The values are `all`, `commercial`, `cc0` and `attribution`. Always carry the returned credits into shared work. The `credits` action lists the open project's imported model credits.
+
+```json
+{"action":"onlineSearch","provider":"smithsonian","search":"Wright Flyer","license":"cc0"}
+{"action":"onlineSearch","provider":"sketchfab","live":true,"search":"vase","license":"commercial"}
+{"action":"credits"}
+```
+
+Sketchfab uses the local index by default. Only `live:true` sends a search to Sketchfab. Finish a page using `nextOffset`, then use `nextCursor` as `cursor` with the same search and reset the offset. Connect in **Library > Online > Sketchfab** before downloading. For a new Sketchfab model, use one exact ID per `onlineUse` with `download:true` after reviewing the author and license. Never send a credential through a tool call or script.
+
 Select `kenney` or `quaternius` and use a name from `packs` to filter by kit. Use an animation with a target `skeleton` name or ID to retarget just the motion. Omit the target to add its mannequin and clip together.
 
 ```json

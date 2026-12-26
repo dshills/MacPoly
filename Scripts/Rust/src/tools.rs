@@ -4509,7 +4509,7 @@ impl Fields for MotionCacheTool<'_> {
 /// The settings of `Tools::asset_library`.
 #[derive(Clone, Copy, Default)]
 pub struct AssetLibraryTool<'a> {
-    /// list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets. One of: list, use, mark, unmark, onlineSearch, onlineUse.
+    /// list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets, credits for imported models. One of: list, use, mark, unmark, onlineSearch, onlineUse, credits.
     pub action: &'a str,
     /// use: name or ID from list. onlineUse: exact asset ID from onlineSearch.
     pub asset: Option<&'a str>,
@@ -4523,6 +4523,8 @@ pub struct AssetLibraryTool<'a> {
     pub category: Option<&'a str>,
     /// mark and unmark: name or ID of a collection.
     pub collection: Option<&'a str>,
+    /// onlineSearch: nextCursor from the previous live Sketchfab page.
+    pub cursor: Option<&'a str>,
     /// onlineUse: allow downloading missing assets after checking size and license. Default false.
     pub download: Option<bool>,
     /// onlineSearch: list only models already on this Mac.
@@ -4531,8 +4533,12 @@ pub struct AssetLibraryTool<'a> {
     pub group: Option<&'a str>,
     /// Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
     pub library: Option<&'a str>,
+    /// Filter or restrict use by license. Commercial includes CC0 and CC BY. One of: all, commercial, cc0, attribution.
+    pub license: Option<&'a str>,
     /// onlineSearch: 1 to 50 results, default 20.
     pub limit: Option<i64>,
+    /// onlineSearch: send search and category to Sketchfab. Default false searches local metadata only.
+    pub live: Option<bool>,
     /// mark and unmark: name or ID of a material.
     pub material: Option<&'a str>,
     /// onlineSearch: maximum length in meters of the model’s longest side.
@@ -4583,11 +4589,14 @@ impl Fields for AssetLibraryTool<'_> {
         out.optional("catalog", &self.catalog);
         out.optional("category", &self.category);
         out.optional("collection", &self.collection);
+        out.optional("cursor", &self.cursor);
         out.optional("download", &self.download);
         out.optional("downloadedOnly", &self.downloaded_only);
         out.optional("group", &self.group);
         out.optional("library", &self.library);
+        out.optional("license", &self.license);
         out.optional("limit", &self.limit);
+        out.optional("live", &self.live);
         out.optional("material", &self.material);
         out.optional("maxSize", &self.max_size);
         out.optional("method", &self.method);

@@ -57,6 +57,22 @@ Open **Library > Online**. Search all providers together or choose one. Filter b
 
 Click a picture to download. Click it again to use the downloaded asset or drag it into the scene. Models stand on the drop point. A material applies to the selection or to a mesh you drop it onto. **Set Environment** lights the scene with the downloaded panorama. Each action is undoable and the project stores its own copy. Opening the page can load previews, but searching the bundled catalog and using downloaded assets work offline.
 
+### Licenses and model credits
+
+Use **All Licenses**, **Commercial Use**, **CC0 Only** or **CC BY Only** to filter the catalog. Commercial Use includes the recognized CC0 and CC BY licenses. CC BY requires attribution. Check the source for other conditions, such as rights in a depicted design. Open the information button for the license, original URL and a copyable credit.
+
+**Model Credits** collects unique credits from imported objects in the open scene, including those on hidden objects. Copy these for a published render or animation. When exporting a model, keep the accompanying `.credits.txt` file with it and make the required credits available to viewers.
+
+### Smithsonian
+
+Select **Smithsonian** to browse museum collections. Use **Pack** to select a museum or **Category** to narrow the subject, then search for a title such as “Wright Flyer”. The catalog is a [curated selection of CC0 scans](SMITHSONIAN.md). Choose individual models to download. The importer checks the source file against its recorded checksum and converts the documented units to metres.
+
+### Sketchfab
+
+Choose **Sketchfab** and click **Search Sketchfab** to send the query and category to the service. **Next Page** requests another page. **Show Local** returns to the index of previously installed models. **Downloaded** restricts it to available cache entries. Live results are limited to eligible CC0 and CC BY downloads. A page can be empty after filtering.
+
+Use **Connect Sketchfab** to open the account panel and follow the link to your personal token. Enter the token only in the secure field. MacPoly verifies the account before saving the token in your Mac’s Keychain. Disconnect in **Sketchfab Account**. Public search needs no token. Click a result to review its creator, source and license before confirming a download. See [Sketchfab](SKETCHFAB.md) for account and archive details.
+
 ### Poly Haven
 
 [Poly Haven](https://polyhaven.com/) provides CC0 models, materials and photographic environments. This catalog snapshot lists 522 models, 878 materials and 1,087 environments. Browse up to 4K. The information button requests the exact transfer size from the [Poly Haven API](https://polyhaven.com/our-api). The download plan is checked against the catalog revision, with a 256 MiB limit. If a resolution is too large or unavailable, try a smaller one. If the source revision has changed, the catalog must be refreshed.

@@ -2654,8 +2654,8 @@ export interface MotionCacheTool {
 }
 
 export interface AssetLibraryTool {
-  /** list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets. */
-  readonly action: "list" | "use" | "mark" | "unmark" | "onlineSearch" | "onlineUse";
+  /** list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets, credits for imported models. */
+  readonly action: "list" | "use" | "mark" | "unmark" | "onlineSearch" | "onlineUse" | "credits";
   /** use: name or ID from list. onlineUse: exact asset ID from onlineSearch. */
   readonly asset?: string;
   /** onlineSearch: filter by the asset type reported by the catalog. */
@@ -2668,6 +2668,8 @@ export interface AssetLibraryTool {
   readonly category?: string;
   /** mark and unmark: name or ID of a collection. */
   readonly collection?: string;
+  /** onlineSearch: nextCursor from the previous live Sketchfab page. */
+  readonly cursor?: string;
   /** onlineUse: allow downloading missing assets after checking size and license. Default false. */
   readonly download?: boolean;
   /** onlineSearch: list only models already on this Mac. */
@@ -2676,8 +2678,12 @@ export interface AssetLibraryTool {
   readonly group?: string;
   /** Project or folder on disk to look in. Leave it out for this project and the artist's own libraries. */
   readonly library?: string;
+  /** Filter or restrict use by license. Commercial includes CC0 and CC BY. */
+  readonly license?: "all" | "commercial" | "cc0" | "attribution";
   /** onlineSearch: 1 to 50 results, default 20. */
   readonly limit?: number;
+  /** onlineSearch: send search and category to Sketchfab. Default false searches local metadata only. */
+  readonly live?: boolean;
   /** mark and unmark: name or ID of a material. */
   readonly material?: string;
   /** onlineSearch: maximum length in meters of the model’s longest side. */

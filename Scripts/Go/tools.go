@@ -3849,7 +3849,7 @@ type AssetLibraryPlacements struct {
 
 // AssetLibraryTool holds the settings of Tools.AssetLibrary.
 type AssetLibraryTool struct {
-	// list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets. One of: list, use, mark, unmark, onlineSearch, onlineUse.
+	// list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets, credits for imported models. One of: list, use, mark, unmark, onlineSearch, onlineUse, credits.
 	Action string `json:"action"`
 	// use: name or ID from list. onlineUse: exact asset ID from onlineSearch.
 	Asset *string `json:"asset,omitempty"`
@@ -3863,6 +3863,8 @@ type AssetLibraryTool struct {
 	Category *string `json:"category,omitempty"`
 	// mark and unmark: name or ID of a collection.
 	Collection *string `json:"collection,omitempty"`
+	// onlineSearch: nextCursor from the previous live Sketchfab page.
+	Cursor *string `json:"cursor,omitempty"`
 	// onlineUse: allow downloading missing assets after checking size and license. Default false.
 	Download *bool `json:"download,omitempty"`
 	// onlineSearch: list only models already on this Mac.
@@ -3871,8 +3873,12 @@ type AssetLibraryTool struct {
 	Group *string `json:"group,omitempty"`
 	// Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
 	Library *string `json:"library,omitempty"`
+	// Filter or restrict use by license. Commercial includes CC0 and CC BY. One of: all, commercial, cc0, attribution.
+	License *string `json:"license,omitempty"`
 	// onlineSearch: 1 to 50 results, default 20.
 	Limit *int `json:"limit,omitempty"`
+	// onlineSearch: send search and category to Sketchfab. Default false searches local metadata only.
+	Live *bool `json:"live,omitempty"`
 	// mark and unmark: name or ID of a material.
 	Material *string `json:"material,omitempty"`
 	// onlineSearch: maximum length in meters of the model’s longest side.

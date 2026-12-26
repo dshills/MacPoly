@@ -9722,14 +9722,15 @@
       "settings" : {
         "properties" : {
           "action" : {
-            "description" : "list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets.",
+            "description" : "list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets, credits for imported models.",
             "enum" : [
               "list",
               "use",
               "mark",
               "unmark",
               "onlineSearch",
-              "onlineUse"
+              "onlineUse",
+              "credits"
             ],
             "type" : "string"
           },
@@ -9765,6 +9766,10 @@
             "description" : "mark and unmark: name or ID of a collection.",
             "type" : "string"
           },
+          "cursor" : {
+            "description" : "onlineSearch: nextCursor from the previous live Sketchfab page.",
+            "type" : "string"
+          },
           "download" : {
             "description" : "onlineUse: allow downloading missing assets after checking size and license. Default false.",
             "type" : "boolean"
@@ -9781,9 +9786,23 @@
             "description" : "Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.",
             "type" : "string"
           },
+          "license" : {
+            "description" : "Filter or restrict use by license. Commercial includes CC0 and CC BY.",
+            "enum" : [
+              "all",
+              "commercial",
+              "cc0",
+              "attribution"
+            ],
+            "type" : "string"
+          },
           "limit" : {
             "description" : "onlineSearch: 1 to 50 results, default 20.",
             "type" : "integer"
+          },
+          "live" : {
+            "description" : "onlineSearch: send search and category to Sketchfab. Default false searches local metadata only.",
+            "type" : "boolean"
           },
           "material" : {
             "description" : "mark and unmark: name or ID of a material.",
