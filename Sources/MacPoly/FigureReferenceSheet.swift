@@ -309,6 +309,24 @@ private actor FigurePreview {
         return try DocumentReducer.apply(command: change, to: scene, selection: .init()).get().snapshot
     }
 
+    /// Follow the head when a stance lowers or tips it. Frame zero keeps
+    /// the portrait camera steady for every step of a walk.
+    private func portraitBounds(_ scene: DocumentSnapshot, body: CharacterBody) -> BoundingBox3d {
+        let height = body.height * body.head
+        var center = SIMD3(0, body.height - 0.54 * height, 0)
+        if let rig = scene.skeletons.values.first, let bones = try? HumanBones(rig),
+           let rest = rig.restWorldMatrices()[bones.head] {
+            let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: scene.renderSettings.activeClipID, frame: 0).pose
+            let skeleton = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, inOwnSpace: true)
+            if let moved = skeleton.jointWorldMatrices[bones.head] {
+                center = (moved * rest.inverse).transformPoint(center)
+            }
+        }
+        center.y -= 0.30 * height
+        let radius = SIMD3(0.62, 0.98, 0.5) * height
+        return BoundingBox3d(min: center - radius, max: center + radius)
+    }
+
     func draw(_ look: Look, body: CharacterBody, picture: PicturePose?) async throws -> CGImage? {
         try Task.checkCancellation()
         if geometry != look.geometry {
@@ -398,12 +416,7 @@ private actor FigurePreview {
         try Task.checkCancellation()
         let clip = scene.renderSettings.activeClipID.flatMap { scene.clips[$0] }
         let sample = look.walking ? look.step * (clip?.endFrame ?? 0) / 24 : 0
-        // Keep the camera still through a stride. The head control is
-        // measured from chin to crown as a fraction of body height.
-        let head = body.head * body.height
-        let center = SIMD3(0, body.height - 0.84 * head, 0)
-        let radius = SIMD3(0.62, 0.98, 0.5) * head
-        let crop = look.portrait ? BoundingBox3d(min: center - radius, max: center + radius) : nil
+        let crop = look.portrait ? portraitBounds(scene, body: body) : nil
         let frame = try await artist.draw(.filling({
             try Task.checkCancellation()
             return scene
