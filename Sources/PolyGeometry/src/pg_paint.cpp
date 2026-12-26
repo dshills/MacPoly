@@ -862,7 +862,11 @@ inline void mixedColor(PGPaintBlend mode, const float b[3], const float s[3], fl
 } // namespace
 
 bool pg_paint_stamp(const PGPaintTexel* texels, const PGPaintDab* dab, float* coverage, float* added) {
-    bool any = false;
+    return pg_paint_stamp_bounds(texels, dab, coverage, added, nullptr);
+}
+
+bool pg_paint_stamp_bounds(const PGPaintTexel* texels, const PGPaintDab* dab, float* coverage, float* added, PGPaintBounds* bounds) {
+    PGPaintBounds changed{kBlock, kBlock, 0, 0};
     for (int i = 0; i < PG_PAINT_BLOCK_TEXELS; ++i) {
         added[i] = 0;
         if (texels[i].facing <= 0) continue;
@@ -871,9 +875,17 @@ bool pg_paint_stamp(const PGPaintTexel* texels, const PGPaintDab* dab, float* co
         const float old = coverage[i], now = dab->buildUp ? old + (1 - old) * w : std::max(old, w);
         // Even where an earlier dab was stronger, a picture has to follow the brush a little.
         added[i] = now > 0 ? std::max((now - old) / now, 0.0f) : 0;
-        if (now > old) { coverage[i] = now; any = true; }
+        if (now > old) {
+            coverage[i] = now;
+            const uint32_t x = i % kBlock, y = i / kBlock;
+            changed.x0 = std::min(changed.x0, x);
+            changed.y0 = std::min(changed.y0, y);
+            changed.x1 = std::max(changed.x1, x + 1);
+            changed.y1 = y + 1;
+        }
     }
-    return any;
+    if (bounds) *bounds = changed;
+    return changed.y1 > 0;
 }
 
 void pg_paint_tint(const PGPaintTexel* texels, const PGPaintDab* dab, const float* projection, PGPaintPicture picture,
@@ -908,8 +920,15 @@ void pg_paint_tint(const PGPaintTexel* texels, const PGPaintDab* dab, const floa
 
 void pg_paint_apply(const uint8_t* before, uint8_t* after, PGPaintPlane plane, const float* coverage, const float* paint,
                     const float value[4], const bool channels[2], float strength, bool erase, bool fade) {
+    pg_paint_apply_bounds(before, after, plane, coverage, paint, value, channels, strength, erase, fade, {0, 0, kBlock, kBlock});
+}
+
+void pg_paint_apply_bounds(const uint8_t* before, uint8_t* after, PGPaintPlane plane, const float* coverage, const float* paint,
+                           const float value[4], const bool channels[2], float strength, bool erase, bool fade, PGPaintBounds bounds) {
+    if (bounds.x1 > kBlock || bounds.y1 > kBlock) return;
     const auto& t = tables();
-    for (int i = 0; i < PG_PAINT_BLOCK_TEXELS; ++i) {
+    for (uint32_t y = bounds.y0; y < bounds.y1; ++y) for (uint32_t x = bounds.x0; x < bounds.x1; ++x) {
+        const uint32_t i = y * kBlock + x;
         const uint8_t* b = before + i * 4;
         uint8_t* o = after + i * 4;
         std::memcpy(o, b, 4);

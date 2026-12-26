@@ -122,6 +122,8 @@ public protocol PaintPreviewSource: AnyObject {
 /// Use it from one thread at a time.
 public final class PaintStroke: PaintPreviewSource {
     private final class Cell {
+        /// Texels touched since the last preview, relative to the block.
+        var changed = CGRect.null
         /// Strongest coverage so far.
         let coverage = UnsafeMutablePointer<Float>.allocate(capacity: PaintBlock.texels)
         /// Per-texel paint of planes that take it from a picture or another place.
@@ -373,8 +375,11 @@ public final class PaintStroke: PaintPreviewSource {
                 withUnsafeTemporaryAllocation(of: Float.self, capacity: n) { added in
                     guard patch.read(item.index, into: texels.baseAddress!) > 0 else { return false }
                     return withDab(dab) { dab in
-                        let touched = pg_paint_stamp(texels.baseAddress, dab, item.cell.coverage, added.baseAddress)
-                        guard touched else { return false }
+                        var bounds = PGPaintBounds()
+                        guard pg_paint_stamp_bounds(texels.baseAddress, dab, item.cell.coverage, added.baseAddress, &bounds) else { return false }
+                        let rect = CGRect(x: Int(bounds.x0), y: Int(bounds.y0),
+                                          width: Int(bounds.x1 - bounds.x0), height: Int(bounds.y1 - bounds.y0))
+                        item.cell.changed = item.cell.changed.union(rect)
                         for (plane, paint) in item.cell.paint {
                             if let cells = source?.cells[plane] {
                                 pg_paint_tint_cells(texels.baseAddress, dab, 1.42, cells, UInt32(source!.size), added.baseAddress, paint)
@@ -485,13 +490,15 @@ public final class PaintStroke: PaintPreviewSource {
         let erase = brush.tool == .erase, values = brush.values, mask = brush.mask, fades = stencil != nil
         _ = paintParallel(work.count) { i in
             let cell = shared.value[i]
+            let bounds = PGPaintBounds(x0: UInt32(cell.changed.minX), y0: UInt32(cell.changed.minY),
+                                       x1: UInt32(cell.changed.maxX), y1: UInt32(cell.changed.maxY))
             let share = fades ? cell.paint[planes[0]] : nil
             for plane in planes {
                 let own = brush.tool == .clone || (plane == .color && !erase) ? cell.paint[plane] : nil
                 var value = values.kernel(plane)
                 if plane == .mask { value[0] = Float(erase ? 1 - mask! : mask!) }
-                pg_paint_apply(cell.before[plane]!.bytes, cell.after[plane]!.bytes, plane.kernel, cell.coverage, own ?? share, value,
-                               values.channels(plane), 1, erase && plane != .mask, own == nil && share != nil)
+                pg_paint_apply_bounds(cell.before[plane]!.bytes, cell.after[plane]!.bytes, plane.kernel, cell.coverage, own ?? share, value,
+                                      values.channels(plane), 1, erase && plane != .mask, own == nil && share != nil, bounds)
             }
         }
     }
@@ -506,22 +513,42 @@ public final class PaintStroke: PaintPreviewSource {
         let places = replay ? Set(cells.keys) : unsent
         unsent.removeAll()
         guard !places.isEmpty else { return [] }
+        let side = PaintBlock.side, block = CGRect(x: 0, y: 0, width: PaintBlock.side, height: PaintBlock.side)
+        let bounds = CGRect(x: 0, y: 0, width: stack.width, height: stack.height)
+        let changed = places.compactMap { place -> (PaintPlace, CGRect)? in
+            guard let cell = cells[place] else { return nil }
+            defer { cell.changed = .null }
+            let area = replay || !opaque ? block : cell.changed
+            return (place, area.offsetBy(dx: CGFloat(place.x * side), dy: CGFloat(place.y * side)))
+        }
         let shared = PaintShared(value: cells), id = layerID
         let working: PaintCompositor.Working = { layer, plane, place in layer == id ? shared.value[place]?.after[plane] : nil }
         let sharedWorking = PaintShared(value: working)
         return affectedMaps.flatMap { map -> [PaintPreviewRegion] in
             guard let ids = maps[map] else { return [] }
-            let list = PaintCompositor.affected(places, map: map, in: stack).sorted()
-            return paintParallel(list.count) { [stack, compositor] i -> PaintPreviewRegion? in
-                let place = list[i], side = PaintBlock.side
-                guard let image = ids[place.tile] else { return nil }
-                let pixels = compositor.pixels(stack, map: map, place: place, working: sharedWorking.value)
-                let width = min(side, stack.width - place.x * side), height = min(side, stack.height - place.y * side)
-                var bytes = [UInt8](repeating: 0, count: width * height * 4)
-                bytes.withUnsafeMutableBufferPointer { out in
-                    for y in 0..<height { (out.baseAddress! + y * width * 4).update(from: pixels.bytes + y * side * 4, count: width * 4) }
+            // A height change also changes normals across a block boundary. Keep the
+            // extra texel in the same UDIM tile, including at partial edge blocks.
+            var regions: [PaintPlace: CGRect] = [:]
+            for (place, area) in changed {
+                let r = (map == .normal ? area.insetBy(dx: -1, dy: -1) : area).intersection(bounds)
+                guard !r.isEmpty else { continue }
+                for y in Int(r.minY) / side...(Int(r.maxY) - 1) / side {
+                    for x in Int(r.minX) / side...(Int(r.maxX) - 1) / side {
+                        let key = PaintPlace(tile: place.tile, x: x, y: y)
+                        let part = r.intersection(CGRect(x: x * side, y: y * side, width: side, height: side))
+                        regions[key] = (regions[key] ?? .null).union(part)
+                    }
                 }
-                return PaintPreviewRegion(imageID: image, dimensions: [stack.width, stack.height], x: place.x * side, y: place.y * side,
+            }
+            let list = regions.sorted { $0.key < $1.key }
+            return paintParallel(list.count) { [stack, compositor] i -> PaintPreviewRegion? in
+                let (place, area) = list[i]
+                guard let image = ids[place.tile] else { return nil }
+                let x = Int(area.minX), y = Int(area.minY), width = Int(area.width), height = Int(area.height)
+                let window = PaintWindow(x: x % side, y: y % side, width: width, height: height)
+                let pixels = compositor.pixels(stack, map: map, place: place, working: sharedWorking.value, window: window)
+                let bytes = Array(UnsafeBufferPointer(start: pixels.bytes, count: width * height * 4))
+                return PaintPreviewRegion(imageID: image, dimensions: [stack.width, stack.height], x: x, y: y,
                                           width: width, height: height, bytes: bytes)
             }.compactMap { $0 }
         }

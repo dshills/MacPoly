@@ -103,6 +103,54 @@ final class SurfaceMapMetalTests: XCTestCase {
         XCTAssertTrue(cache.maps(scene) === original)
     }
 
+
+    func testMixedResolutionPaintExpandsOnMetalWithExactSRGBBytes() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let cache = try GPUResourceCache(device: device)
+        let width = 127, height = 93
+        let pixels = Array(repeating: SIMD4<UInt8>(0, 0, 255, 255), count: width * height).withUnsafeBytes { Array($0) }
+        let png = try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: pixels, width: width, height: height, transparentBackground: true)
+        let large = PolyCore.ImageResource(name: "Large", format: .png, width: width, height: height, encodedBytes: png)
+        let small = try image(0, 0, 255, size: 31)
+        let binding = TextureBinding(imageID: large.id, udimTiles: [1002: small.id])
+        let scene = try packet(quad(), MaterialResource(baseColorTexture: binding), [large, small])
+        let stroke = try TilePaintStroke(binding: TextureBinding(imageID: small.id), images: scene.images)
+        let command = try XCTUnwrap(device.makeCommandQueue()?.makeCommandBuffer())
+        let preview = try SurfaceMaps(packet: scene, cache: cache, painting: stroke.imageIDs, commandBuffer: command)
+        let texture = preview.texture(.base)
+        var expected = pixels, sourceBytes = 0
+        let before = cache.stats().textureUploadBytes
+        for uv in [SIMD2<Float>(0.4, 0.6), SIMD2<Float>(0.96, 0.82)] {
+            try stroke.paint(to: uv, brush: .init(color: SIMD4(0.91, 0.38, 0.13, 1), radiusPixels: 6, strength: 0.75))
+            let regions = try stroke.takePreviewRegions()
+            for region in regions {
+                sourceBytes += region.bytes.count
+                let r = region.scaled(to: texture)
+                for j in 0..<r.height {
+                    let start = ((r.y + j) * width + r.x) * 4
+                    expected.replaceSubrange(start..<(start + r.width * 4), with: r.bytes[(j * r.width * 4)..<((j + 1) * r.width * 4)])
+                }
+            }
+            try preview.updatePaint(regions, cache: cache, commandBuffer: command)
+        }
+        XCTAssertGreaterThan(sourceBytes, 0)
+        XCTAssertFalse(expected == pixels)
+        if device.supportsFamily(.apple4) {
+            XCTAssertEqual(cache.stats().textureUploadBytes - before, UInt64(sourceBytes))
+        }
+        let read = try XCTUnwrap(device.makeBuffer(length: pixels.count, options: .storageModeShared))
+        let blit = try XCTUnwrap(command.makeBlitCommandEncoder())
+        blit.copy(from: texture, sourceSlice: 1, sourceLevel: 0, sourceOrigin: MTLOrigin(),
+                  sourceSize: MTLSize(width: width, height: height, depth: 1), to: read, destinationOffset: 0,
+                  destinationBytesPerRow: width * 4, destinationBytesPerImage: pixels.count)
+        blit.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        XCTAssertEqual(command.status, .completed)
+        let shown = UnsafeBufferPointer(start: read.contents().assumingMemoryBound(to: UInt8.self), count: pixels.count)
+        XCTAssertTrue(shown.elementsEqual(expected))
+    }
+
     private func quad(offset: Float = 0) throws -> MeshHandle {
         let mesh = try MeshHandle.buildFromRaw(
             positions: [SIMD3(-1, -1, 0), SIMD3(1, -1, 0), SIMD3(1, 1, 0), SIMD3(-1, 1, 0)],

@@ -108,7 +108,8 @@ void gatherCandidates(
 }
 
 // Apply a single dab internally (no rollback — caller handles atomic transaction)
-void applyDabInternal(PGSculptSessionOpaque& sess, const SculptDab& dab, std::vector<uint32_t>& outDirtyVerts) {
+void applyDabInternal(PGSculptSessionOpaque& sess, const SculptDab& dab, std::vector<uint32_t>& outDirtyVerts,
+                      const std::vector<uint32_t>* footprint = nullptr) {
     const auto& [brush, worldPos, prevWorldPos, surfaceNormal, radius, strength, pressure, symmetryX, frontFaceOnly,
                  viewDirection, invert] = dab;
     auto& pass = sess.now();
@@ -192,8 +193,9 @@ void applyDabInternal(PGSculptSessionOpaque& sess, const SculptDab& dab, std::ve
     if (brush == PG_BRUSH_GRAB) {
         if (!pass.grabActive) {
             pass.grabPatch.clear();
-            std::vector<uint32_t> cands;
-            gatherCandidates(sess, prevWorldPos, radius, symmetryX, cands);
+            std::vector<uint32_t> found;
+            if (!footprint) gatherCandidates(sess, prevWorldPos, radius, symmetryX, found);
+            const auto& cands = footprint ? *footprint : found;
             frame = stampFrame(sess, dab, prevWorldPos, cands);
             // Temporarily evaluate against prevWorldPos as start of grab
             PGVec3d mPrev{-prevWorldPos.x, prevWorldPos.y, prevWorldPos.z};
@@ -244,8 +246,9 @@ void applyDabInternal(PGSculptSessionOpaque& sess, const SculptDab& dab, std::ve
         return;
     }
 
-    std::vector<uint32_t> cands;
-    gatherCandidates(sess, worldPos, radius, symmetryX, cands);
+    std::vector<uint32_t> found;
+    if (!footprint) gatherCandidates(sess, worldPos, radius, symmetryX, found);
+    const auto& cands = footprint ? *footprint : found;
     if (cands.empty()) return;
     frame = stampFrame(sess, dab, worldPos, cands);
 
@@ -686,7 +689,8 @@ PGStatus pg_sculpt_session_dab(
         std::vector<float> layer(brush == PG_BRUSH_LAYER ? candidates.size() : 0);
         if (!session->layer.empty()) for (size_t i = 0; i < layer.size(); ++i) layer[i] = session->layer[candidates[i]];
         std::vector<uint32_t> dirty;
-        applyDabInternal(*session, dab, dirty);
+        // The rollback journal has already walked this exact brush footprint.
+        applyDabInternal(*session, dab, dirty, &candidates);
 
         if (!dirty.empty()) {
             DiagBuilder db;
@@ -704,14 +708,24 @@ PGStatus pg_sculpt_session_dab(
                 updateWorkingBounds(*session->working);
                 session->bvh.refit(session->working->vertices);
             } else {
-                std::unordered_set<uint32_t> touched;
+                // No face traversal overlaps the refit. A fresh generation lets the BVH
+                // reuse the face marks without allocating a hash node for every ancestor.
+                const auto mark = session->nextMark();
+                auto& visited = session->faceMark;
+                if (visited.size() < session->parent.size()) visited.resize(session->parent.size());
+                std::vector<uint32_t> ordered;
+                ordered.reserve(dirty.size());
                 for (uint32_t v : dirty) {
                     for (uint32_t leaf : session->vertexLeaves[v]) {
                         uint32_t i = leaf;
-                        while (touched.insert(i).second && i != 0) i = session->parent[i];
+                        while (visited[i] != mark) {
+                            visited[i] = mark;
+                            ordered.push_back(i);
+                            if (i == 0) break;
+                            i = session->parent[i];
+                        }
                     }
                 }
-                std::vector<uint32_t> ordered(touched.begin(),touched.end());
                 std::sort(ordered.rbegin(),ordered.rend());
                 session->bvh.refitDirty(session->working->vertices, ordered);
                 const auto& bounds = session->bvh.nodes().front().bounds;

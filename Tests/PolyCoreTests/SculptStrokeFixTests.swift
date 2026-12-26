@@ -277,4 +277,23 @@ final class SculptStrokeFixTests: XCTestCase {
         XCTAssertGreaterThan(away.filter { before[$0].x < 0 }.count, 0)
         XCTAssertTrue(away.allSatisfy { before[$0] == after[$0] })
     }
+
+    func testMultiresRefitFollowsMirroredDabsAcrossTheSurface() throws {
+        let cage = MeshHandle.cube(), original = try MultiresSculpt(cage: cage, levels: 4)
+        let session = try MultiresSession(sculpt: original, cage: cage)
+        let brush = MultiresBrush(kind: .draw, radius: 0.19, strength: 0.08, symmetryX: true)
+        var rebuilt = original
+        for i in 0..<12 {
+            let n = simd_normalize(V(0.55 * sin(Double(i)), 0.4 * cos(Double(i)), 1))
+            let sample = SculptSample(position: n * 0.84, normal: n)
+            try session.dab(brush: brush, sample: sample)
+            // Reopening the level builds a fresh spatial index for every dab.
+            rebuilt = try rebuilt.applying(brush, samples: [sample], cage: cage)
+        }
+        let result = try session.finish()
+        XCTAssertNotEqual(result, original)
+        let error = zip(positions(result.activeMesh), positions(rebuilt.activeMesh)).map { simd_distance($0, $1) }
+        XCTAssertLessThan(try XCTUnwrap(error.max()), 1e-8)
+    }
+
 }

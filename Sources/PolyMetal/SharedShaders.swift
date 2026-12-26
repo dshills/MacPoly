@@ -28,6 +28,7 @@ public enum SharedShaders {
     private struct State {
         var raster: [String: Slot<PipelineCatalog>] = [:]
         var tracer: [UInt64: Slot<TracerPipelines>] = [:]
+        var paint: [UInt64: Slot<any MTLComputePipelineState>] = [:]
         var film: [UInt64: Slot<FilmPipelines>] = [:]
         var volumes: [UInt64: Slot<VolumePipelines>] = [:]
         var volumeTracer: [UInt64: Slot<TracingKernel>] = [:]
@@ -68,6 +69,22 @@ public enum SharedShaders {
             return slot
         }
         return try slot.value { try TracerPipelines(device: device, library: nil) }
+    }
+
+    static func paint(device: any MTLDevice) throws -> any MTLComputePipelineState {
+        let slot = state.withLockUnchecked { state in
+            if let slot = state.paint[device.registryID] { return slot }
+            let slot = Slot<any MTLComputePipelineState>()
+            state.paint[device.registryID] = slot
+            return slot
+        }
+        return try slot.value {
+            let library = try ShaderLibraryLoader.loadLibrary(device: device).library
+            guard let function = library.makeFunction(name: "paint_preview_kernel") else {
+                throw PolyMetalError.shaderFunctionNotFound("paint_preview_kernel")
+            }
+            return try device.makeComputePipelineState(function: function)
+        }
     }
 
     /// The noise filter for final pictures.

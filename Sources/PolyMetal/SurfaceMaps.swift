@@ -179,6 +179,8 @@ final class SurfaceMaps: @unchecked Sendable {
     /// The same for baked light on the corners.
     let pointLights: [String: UInt32]
 
+    private let paintPipeline: (any MTLComputePipelineState)?
+    private let paintViews: [MapRole: any MTLTexture]
     private let paintSlices: [ImageID: [(MapRole, Int)]]
 
     init(packet: RenderPacket, cache: GPUResourceCache, painting: Set<ImageID> = [],
@@ -399,6 +401,7 @@ final class SurfaceMaps: @unchecked Sendable {
         coordinates = try cache.makeMapBuffer(packed, label: "MacPoly.CornerUV")
         tileTable = try cache.makeMapBuffer(tiles, label: "MacPoly.UDIM")
         var writable: [ImageID: [(MapRole, Int)]] = [:]
+        var views: [MapRole: any MTLTexture] = [:]
         textures = try MapRole.allCases.map { role in
             let list = images[role.rawValue]
             guard let commandBuffer, list.contains(where: { painting.contains($0.id) }) else {
@@ -417,7 +420,12 @@ final class SurfaceMaps: @unchecked Sendable {
                 width: source.width, height: source.height, mipmapped: false)
             descriptor.textureType = .type2DArray
             descriptor.arrayLength = list.count
-            descriptor.usage = .shaderRead
+            // Only mixed-size paint atlases need a writable linear view. The
+            // shader copies the exact RGBA bytes, including sRGB color values.
+            let expand = cache.device.supportsFamily(.apple4) && list.contains {
+                painting.contains($0.id) && ($0.width != source.width || $0.height != source.height)
+            }
+            descriptor.usage = expand ? [.shaderRead, .shaderWrite, .pixelFormatView] : .shaderRead
             descriptor.storageMode = .private
             guard let scratch = cache.makeResidentTexture(descriptor),
                   let blit = commandBuffer.makeBlitCommandEncoder() else {
@@ -425,6 +433,7 @@ final class SurfaceMaps: @unchecked Sendable {
             }
             defer { blit.endEncoding() }
             scratch.label = "MacPoly.PaintPreview"
+            if expand { views[role] = scratch.makeTextureView(pixelFormat: .rgba8Unorm) }
             for (slice, image) in list.enumerated() {
                 if painting.contains(image.id) { writable[image.id, default: []].append((role, slice)) }
                 blit.copy(from: source, sourceSlice: indices[image.sha256]!, sourceLevel: 0,
@@ -434,6 +443,8 @@ final class SurfaceMaps: @unchecked Sendable {
             return scratch
         }
         paintSlices = writable
+        paintViews = views
+        paintPipeline = views.isEmpty ? nil : try? SharedShaders.paint(device: cache.device)
     }
 
     /// Ordered on the same Metal queue as previous and subsequent viewport
@@ -441,13 +452,44 @@ final class SurfaceMaps: @unchecked Sendable {
     func updatePaint(_ regions: [PaintPreviewRegion], cache: GPUResourceCache,
                      commandBuffer: any MTLCommandBuffer) throws {
         guard !regions.isEmpty else { return }
-        guard let blit = commandBuffer.makeBlitCommandEncoder() else {
-            throw PolyMetalError.commandExecutionFailed("Unable to upload the paint preview.")
-        }
-        defer { blit.endEncoding() }
+        var copying: (any MTLBlitCommandEncoder)?
+        var scaling: (any MTLComputeCommandEncoder)?
+        defer { copying?.endEncoding(); scaling?.endEncoding() }
         for region in regions {
             for (role, slice) in paintSlices[region.imageID] ?? [] {
                 let target = texture(role)
+                if let paintPipeline, let view = paintViews[role], region.dimensions != SIMD2(target.width, target.height) {
+                    copying?.endEncoding()
+                    copying = nil
+                    if scaling == nil {
+                        scaling = commandBuffer.makeComputeCommandEncoder()
+                        scaling?.setComputePipelineState(paintPipeline)
+                    }
+                    if let scaling {
+                        guard let source = try cache.makeMapBuffer(region.bytes, label: "MacPoly.PaintPatch") else {
+                            throw PolyMetalError.commandExecutionFailed("Unable to stage paint pixels.")
+                        }
+                        let rect = region.atlasRect(target)
+                        var patch = SIMD4(UInt32(region.x), UInt32(region.y), UInt32(region.width), UInt32(slice))
+                        var area = SIMD4(UInt32(rect.x), UInt32(rect.y), UInt32(region.dimensions.x), UInt32(region.dimensions.y))
+                        scaling.setBuffer(source, offset: 0, index: 0)
+                        scaling.setBytes(&patch, length: MemoryLayout.size(ofValue: patch), index: 1)
+                        scaling.setBytes(&area, length: MemoryLayout.size(ofValue: area), index: 2)
+                        scaling.setTexture(view, index: 0)
+                        scaling.dispatchThreads(MTLSize(width: rect.width, height: rect.height, depth: 1),
+                                                threadsPerThreadgroup: MTLSize(width: 8, height: 8, depth: 1))
+                        cache.recordPaintUpload(bytes: region.bytes.count)
+                        continue
+                    }
+                }
+                // A direct blit for 1:1 updates. Retain CPU scaling when the
+                // shader or a writable view is unavailable.
+                scaling?.endEncoding()
+                scaling = nil
+                if copying == nil { copying = commandBuffer.makeBlitCommandEncoder() }
+                guard let blit = copying else {
+                    throw PolyMetalError.commandExecutionFailed("Unable to upload the paint preview.")
+                }
                 let update = region.scaled(to: target)
                 guard let buffer = try cache.makeMapBuffer(update.bytes, label: "MacPoly.PaintPatch") else {
                     throw PolyMetalError.commandExecutionFailed("Unable to stage paint pixels.")
@@ -557,15 +599,22 @@ final class SurfaceMaps: @unchecked Sendable {
     }
 }
 
-private extension PaintPreviewRegion {
+extension PaintPreviewRegion {
     /// Metal arrays share the largest image dimensions across all materials.
-    /// Nearest-neighbor preview only for smaller images in mixed-size arrays.
-    func scaled(to texture: any MTLTexture) -> (x: Int, y: Int, width: Int, height: Int, bytes: [UInt8]) {
+    func atlasRect(_ texture: any MTLTexture) -> (x: Int, y: Int, width: Int, height: Int) {
         let w = texture.width, h = texture.height
-        if dimensions == SIMD2(w, h) { return (x, y, width, height, bytes) }
         func ceilDiv(_ a: Int, _ b: Int) -> Int { (a + b - 1) / b }
         let x0 = ceilDiv(x*w, dimensions.x), x1 = ceilDiv((x+width)*w, dimensions.x)
         let y0 = ceilDiv(y*h, dimensions.y), y1 = ceilDiv((y+height)*h, dimensions.y)
+        return (x0, y0, x1-x0, y1-y0)
+    }
+
+    /// Nearest-neighbor preview for smaller images in mixed-size arrays.
+    func scaled(to texture: any MTLTexture) -> (x: Int, y: Int, width: Int, height: Int, bytes: [UInt8]) {
+        let w = texture.width, h = texture.height
+        if dimensions == SIMD2(w, h) { return (x, y, width, height, bytes) }
+        let (x0, y0, dx, dy) = atlasRect(texture)
+        let x1 = x0 + dx, y1 = y0 + dy
         var pixels: [UInt8] = []
         pixels.reserveCapacity((x1-x0) * (y1-y0) * 4)
         for j in y0..<y1 {

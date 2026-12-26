@@ -744,4 +744,43 @@ final class PaintLayerTests: XCTestCase {
         // Eight texels beside the middle, a stroke of separate dabs has notches.
         for y in 80..<430 { for x in [248, 256, 264] { XCTAssertGreaterThan(alpha(x, y), 250, "\(x), \(y)") } }
     }
+
+    func testIncrementalDabsUpdateOnlyChangedTexelsIncludingNormalEdges() throws {
+        var f = try PaintFixture()
+        let layer = PaintLayer(name: "Enamel", opacity: 0.8), stack = try f.start(layers: [layer])
+        let surface = try f.surface(stack), tools = PaintCompositor(images: [:])
+        let base = PaintValues(color: [0.2, 0.5, 0.75], roughness: 0.2, metalness: 0.1, height: 0.5)
+        try f.commit(stack.filling(.object, layer: layer.id, values: base, surface: surface, slot: 0, compositor: tools))
+        let initial = try XCTUnwrap(f.stack)
+        var shown: [ImageID: [UInt8]] = [:]
+        for map in PaintMap.allCases {
+            shown[try XCTUnwrap(initial.maps[map]?[1001])] = try f.pixels(map)
+        }
+        var brush = PaintBrush()
+        brush.radius = 5
+        brush.values = PaintValues(color: [1, 0.35, 0.01], roughness: 0.7, metalness: 1, height: 0.76)
+        let stroke = try PaintStroke(stack: initial, layer: layer.id, surface: surface, slot: 0,
+                                     compositor: .init(images: f.doc.images), brush: brush, view: f.view)
+        // Cross a block corner in the left UV island, then the rotated seam.
+        for x in [-0.58, -0.54, -0.43, 0.02, 0.18] {
+            try stroke.move(to: PaintFixture.at(x, -0.04))
+            let regions = stroke.takePreviewRegions()
+            XCTAssertFalse(regions.isEmpty)
+            if x == -0.58 {
+                XCTAssertLessThan(regions.reduce(0) { $0 + $1.bytes.count }, PaintBlock.bytes)
+            }
+            for r in regions {
+                for j in 0..<r.height {
+                    let a = ((r.y + j) * initial.width + r.x) * 4, b = j * r.width * 4
+                    shown[r.imageID]!.replaceSubrange(a..<(a + r.width * 4), with: r.bytes[b..<(b + r.width * 4)])
+                }
+            }
+        }
+        try f.commit(stroke.result())
+        for map in PaintMap.allCases {
+            let expected = try f.pixels(map)
+            XCTAssertTrue(shown[initial.maps[map]![1001]!] == expected, "All preview pixels match the saved \(map) map.")
+        }
+    }
+
 }

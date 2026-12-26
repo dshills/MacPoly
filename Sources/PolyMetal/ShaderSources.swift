@@ -6679,5 +6679,19 @@ kernel void post_fxaa_kernel(
     srgbOut.write(float4(outRGB, center.a), gid);
 }
 
+// Expand the changed area of a smaller paint map into its atlas slice.
+// The writable view is linear RGBA8 even when sampling the atlas as sRGB.
+kernel void paint_preview_kernel(
+    device const uchar4 *rgba [[buffer(0)]],
+    constant uint4 &patch [[buffer(1)]],   // x, y, row length, slice
+    constant uint4 &area [[buffer(2)]],    // atlas origin, source map dimensions
+    texture2d_array<float, access::write> atlas [[texture(0)]],
+    uint2 position [[thread_position_in_grid]]
+) {
+    uint2 to = area.xy + position;
+    uint2 from = to * area.zw / uint2(atlas.get_width(), atlas.get_height()) - patch.xy;
+    atlas.write(float4(rgba[from.y * patch.z + from.x]) / 255.0f, to, patch.w);
+}
+
 """#
 }

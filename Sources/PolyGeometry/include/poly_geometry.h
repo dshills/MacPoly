@@ -1730,6 +1730,9 @@ typedef enum PGPaintPlane {
 
 // Adds one dab to a block of stroke coverage. `added` receives the share of the new coverage that this dab brought.
 bool pg_paint_stamp(const PGPaintTexel* texels, const PGPaintDab* dab, float* coverage, float* added);
+// Half-open bounds of the changed texels in this block, for an incremental preview.
+typedef struct { uint32_t x0, y0, x1, y1; } PGPaintBounds;
+bool pg_paint_stamp_bounds(const PGPaintTexel* texels, const PGPaintDab* dab, float* coverage, float* added, PGPaintBounds* bounds);
 // Mixes a picture into per-texel paint, four floats each. `projection` holds three rows of four that give u*w, v*w and w.
 // NULL lays the picture over the brush. Color planes convert to linear light. Alpha scales the paint.
 void pg_paint_tint(const PGPaintTexel* texels, const PGPaintDab* dab, const float* projection, PGPaintPicture picture,
@@ -1738,6 +1741,9 @@ void pg_paint_tint(const PGPaintTexel* texels, const PGPaintDab* dab, const floa
 // the color plane and only its alpha scales `value`. Values are premultiplied by their coverage.
 void pg_paint_apply(const uint8_t* before, uint8_t* after, PGPaintPlane plane, const float* coverage, const float* paint,
                     const float value[4], const bool channels[2], float strength, bool erase, bool fade);
+// Only update these bounds. Pixels outside must already contain the previous result.
+void pg_paint_apply_bounds(const uint8_t* before, uint8_t* after, PGPaintPlane plane, const float* coverage, const float* paint,
+                           const float value[4], const bool channels[2], float strength, bool erase, bool fade, PGPaintBounds bounds);
 // Coverage and paint of a gradient drawn on screen from `line[0,1]` to `line[2,3]`. `projection` as in pg_paint_tint.
 void pg_paint_gradient(const PGPaintTexel* texels, const float projection[12], const float line[4], bool radial,
                        const float from[4], const float to[4], float* coverage, float* paint);

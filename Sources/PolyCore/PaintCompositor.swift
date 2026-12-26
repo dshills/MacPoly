@@ -2,6 +2,21 @@ import Foundation
 import os
 import PolyGeometry
 
+/// A rectangular subregion of a single block. Its result is packed without row padding.
+struct PaintWindow {
+    let x, y, width, height: Int
+    static let block = Self(x: 0, y: 0, width: PaintBlock.side, height: PaintBlock.side)
+
+    func packed(_ source: PaintPixels) -> PaintPixels {
+        if width == PaintBlock.side && y == 0 { return source }
+        let made = PaintPixels()
+        for j in 0..<height {
+            (made.bytes + j * width * 4).initialize(from: source.bytes + ((y + j) * PaintBlock.side + x) * 4, count: width * 4)
+        }
+        return made
+    }
+}
+
 /// Lays the layers of a stack over its base maps, block by block. Color mixes in linear light, everything else as stored.
 public final class PaintCompositor: @unchecked Sendable {
     /// Pixels of a layer that are still being painted.
@@ -77,9 +92,10 @@ public final class PaintCompositor: @unchecked Sendable {
     }
 
     /// Final RGBA8 texels of one map. Texels past the border of the image are not defined.
-    func pixels(_ stack: PaintStack, map: PaintMap, place: PaintPlace, working: Working? = nil) -> PaintPixels {
-        let out = PaintPixels(), n = PaintBlock.texels
-        let base = base(map, place)
+    func pixels(_ stack: PaintStack, map: PaintMap, place: PaintPlace, working: Working? = nil,
+                window: PaintWindow = .block) -> PaintPixels {
+        let out = PaintPixels(), n = window.width * window.height
+        let base = base(map, place).map(window.packed)
         // Factors belong to the original unless its look was already turned into images.
         let old = stack.original, made = stack.isBaseMade
         switch map {
@@ -89,7 +105,8 @@ public final class PaintCompositor: @unchecked Sendable {
             withUnsafeTemporaryAllocation(of: Float.self, capacity: n * 4) { t in
                 pg_paint_read_color(base?.bytes, factor, t.baseAddress, n)
                 each(stack, .color, place, working) { layer, pixels, mask in
-                    pg_paint_blend(t.baseAddress, pixels.bytes, mask?.bytes, PG_PAINT_COLOR, layer.blend.kernel, Float(layer.opacity), n)
+                    let source = window.packed(pixels), mask = mask.map(window.packed)
+                    pg_paint_blend(t.baseAddress, source.bytes, mask?.bytes, PG_PAINT_COLOR, layer.blend.kernel, Float(layer.opacity), n)
                 }
                 pg_paint_write_color(t.baseAddress, out.bytes, n)
             }
@@ -98,40 +115,54 @@ public final class PaintCompositor: @unchecked Sendable {
             withUnsafeTemporaryAllocation(of: Float.self, capacity: n * 2) { t in
                 pg_paint_read_finish(base?.bytes, factor, t.baseAddress, n)
                 each(stack, .finish, place, working) { layer, pixels, mask in
-                    pg_paint_blend(t.baseAddress, pixels.bytes, mask?.bytes, PG_PAINT_FINISH, layer.blend.kernel, Float(layer.opacity), n)
+                    let source = window.packed(pixels), mask = mask.map(window.packed)
+                    pg_paint_blend(t.baseAddress, source.bytes, mask?.bytes, PG_PAINT_FINISH, layer.blend.kernel, Float(layer.opacity), n)
                 }
                 pg_paint_write_finish(t.baseAddress, base?.bytes, out.bytes, n)
             }
         case .normal:
-            let field = field(stack, place, working)
+            let field = field(stack, place, working, window)
             let slope = [Float(stack.bump) * Float(stack.width), Float(stack.bump) * Float(stack.height)]
-            pg_paint_write_normal(field, base?.bytes, Float(old.normalScale), slope, out.bytes, UInt32(PaintBlock.side), UInt32(PaintBlock.side))
+            pg_paint_write_normal(field, base?.bytes, Float(old.normalScale), slope, out.bytes, UInt32(window.width), UInt32(window.height))
         }
         return out
     }
 
-    /// Heights of a block with one more texel on every side.
-    private func field(_ stack: PaintStack, _ place: PaintPlace, _ working: Working?) -> [Float] {
-        let side = PaintBlock.side, stride = side + 2
-        var made = [Float](repeating: 0.5, count: stride * stride)
-        let width = min(side, stack.width - place.x * side), height = min(side, stack.height - place.y * side)
-        func value(_ block: [Float]?, _ x: Int, _ y: Int) -> Float { block?[y * side + x] ?? 0.5 }
-        let own = heights(stack, place, working)
-        func beside(_ dx: Int, _ dy: Int) -> [Float]?? {
-            let other = PaintPlace(tile: place.tile, x: place.x + dx, y: place.y + dy)
-            guard (0..<stack.columns).contains(other.x), (0..<stack.rows).contains(other.y) else { return .none }
-            return .some(heights(stack, other, working))
+    /// Compose just the requested heights and the one-texel border used by central
+    /// differences. A neighboring block contributes a row or column, never its whole area.
+    private func field(_ stack: PaintStack, _ place: PaintPlace, _ working: Working?, _ window: PaintWindow) -> [Float] {
+        let side = PaintBlock.side, stride = window.width + 2
+        let x = place.x * side + window.x, y = place.y * side + window.y
+        let left = max(0, x - 1), top = max(0, y - 1)
+        let right = min(stack.width, x + window.width + 1), bottom = min(stack.height, y + window.height + 1)
+        var made = [Float](repeating: 0.5, count: stride * (window.height + 2))
+        made.withUnsafeMutableBufferPointer { field in
+            for by in top / side...(bottom - 1) / side {
+                let y0 = max(top, by * side), y1 = min(bottom, (by + 1) * side)
+                for bx in left / side...(right - 1) / side {
+                    let x0 = max(left, bx * side), x1 = min(right, (bx + 1) * side)
+                    let key = PaintPlace(tile: place.tile, x: bx, y: by)
+                    each(stack, .height, key, working) { layer, pixels, mask in
+                        let blend = layer.blend.kernel, opacity = Float(layer.opacity)
+                        for j in y0..<y1 {
+                            let src = ((j - by * side) * side + x0 - bx * side) * 4
+                            let dst = (j - y + 1) * stride + x0 - x + 1
+                            pg_paint_blend(field.baseAddress! + dst, pixels.bytes + src, mask?.bytes.advanced(by: src),
+                                           PG_PAINT_HEIGHT, blend, opacity, x1 - x0)
+                        }
+                    }
+                }
+            }
         }
-        if let own { for y in 0..<height { for x in 0..<width { made[(y + 1) * stride + x + 1] = own[y * side + x] } } }
-        // At the border of the image the field stays level.
-        let left = beside(-1, 0), right = beside(1, 0), up = beside(0, -1), down = beside(0, 1)
-        for y in 0..<height {
-            made[(y + 1) * stride] = left.map { value($0, side - 1, y) } ?? value(own, 0, y)
-            made[(y + 1) * stride + width + 1] = right.map { value($0, 0, y) } ?? value(own, width - 1, y)
+        // Repeat the last texel at image edges, including a partial final block.
+        let width = right - x, height = bottom - y
+        for j in 1...min(window.height, height) {
+            if x == 0 { made[j * stride] = made[j * stride + 1] }
+            if width <= window.width { made[j * stride + width + 1] = made[j * stride + width] }
         }
-        for x in 0..<width {
-            made[x + 1] = up.map { value($0, x, side - 1) } ?? value(own, x, 0)
-            made[(height + 1) * stride + x + 1] = down.map { value($0, x, 0) } ?? value(own, x, height - 1)
+        for i in 1...min(window.width, width) {
+            if y == 0 { made[i] = made[stride + i] }
+            if height <= window.height { made[(height + 1) * stride + i] = made[height * stride + i] }
         }
         return made
     }
