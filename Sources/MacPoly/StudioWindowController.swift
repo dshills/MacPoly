@@ -165,6 +165,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         if menuItem.action == #selector(meshExtrudeEdges(_:)) {
             return state.preferences.commandRegistry.evaluateAvailability(commandID: "model.extrudeEdges", context: state.currentCommandContext).isEnabled
         }
+        if menuItem.action == #selector(meshSpinProfile(_:)) {
+            let selection = state.selection
+            return selection.mode == .edit && selection.domain == .edge && selection.selectedObjectIDs.count == 1 &&
+                selection.componentCount(in: .edge) > 0 && state.isMetalAvailable && !state.hasActivePreview
+        }
         if menuItem.action == #selector(meshExtrudeIndividual(_:)) {
             return state.selection.componentCount(in: .face) > 0 && state.selection.mode == .edit &&
                 state.isMetalAvailable && !state.hasActivePreview
@@ -784,6 +789,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     @objc public func meshToSphere(_ sender: Any?) { state.toSphereSelectedVertices(factor: 1.0) }
     @objc public func meshSubdivideFaces(_ sender: Any?) { state.subdivideSelectedFaces(cuts: 1) }
     @objc public func meshSymmetrize(_ sender: Any?) { state.symmetrizeActiveMesh(axis: .x, positiveToNegative: true) }
+    @objc public func meshSpinProfile(_ sender: Any?) { state.spinSelectedProfile() }
     @objc public func meshSpinFaces(_ sender: Any?) { state.spinSelectedFaces(axis: .y, angleDegrees: 360.0, steps: 8) }
 
     @objc public func meshEdgeRoute(_ sender: NSMenuItem) {

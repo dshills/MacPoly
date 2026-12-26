@@ -11,3 +11,7 @@ Run `MACPOLY_DERIVED_DATA=.build/DerivedData bash Scripts/Parity/relative_array.
 ## 2. Mix local and object space per copy
 
 Use **Alternate Local Space** in the field editor to change which axes each copy follows. Translate, Rotate and Scale Instances all read the new Boolean field. In the [1,024-cube check](PARITY_GEOMETRY_SOCKETS.md#compare-mixed-translations) two complementary masks took 0.743 ms, one field took 0.547 ms and Blender took 0.523 ms. These are median graph evaluations excluding drawing. Water Lily uses 100 shared petals.
+
+## 3. Spin a profile into connected geometry
+
+Select an open chain in Edit mode and use **Mesh → Spin Profile…**. The [vase probe](PARITY_SPIN_PROFILE.md#blender-comparison) now matches Blender's topology counts on three sweeps within 0.50 µm of each reference vertex. For 360°, the previous strip-copy command took 11.865 ms and left 2,400 boundary edges. Connected Spin took 0.508 ms with 96 boundary edges. Blender BMesh took 7.464 ms with 96. These commands do different work. The new result is a separate mesh and retains neither the source modifiers nor its custom layer data.

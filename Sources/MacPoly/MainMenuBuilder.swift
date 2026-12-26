@@ -343,6 +343,7 @@ public enum MainMenuBuilder {
         menu.addItem(withTitle: "To Sphere / Circularize", action: #selector(StudioWindowController.meshToSphere(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Subdivide Selected Faces", action: #selector(StudioWindowController.meshSubdivideFaces(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Symmetrize (+X → −X)", action: #selector(StudioWindowController.meshSymmetrize(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Spin Profile…", action: #selector(StudioWindowController.meshSpinProfile(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Spin Faces 360°", action: #selector(StudioWindowController.meshSpinFaces(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         for route in MeshEdgeRoute.allCases {

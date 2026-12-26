@@ -3217,6 +3217,48 @@ public final class DocumentEditorState {
         else { applyToWholeObject(.subdivide(cuts: cuts), label: "Subdivide Faces") }
     }
 
+    func spinSelectedProfile() {
+        guard !curve.refusesMeshTools(self), !hasActivePreview else { return }
+        guard selection.mode == .edit, selection.domain == .edge, selection.selectedObjectIDs.count == 1,
+              selection.componentCount(in: .edge) > 0 else {
+            reportTransientError("In Edge mode select one open chain on a single mesh.")
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Spin Profile"
+        alert.informativeText = "Sweep the selected edges around the object’s local origin. A full turn joins the seam. The result is a new mesh with its own UVs, leaving the source intact."
+        let axis = NSSegmentedControl(labels: ["X", "Y", "Z"], trackingMode: .selectOne, target: nil, action: nil)
+        axis.selectedSegment = 1
+        axis.setAccessibilityLabel("Spin axis")
+        let degrees = NSTextField(string: "360")
+        let steps = NSTextField(string: "48")
+        degrees.setAccessibilityLabel("Angle in degrees")
+        steps.setAccessibilityLabel("Spin steps")
+        let grid = NSGridView(views: [
+            [NSTextField(labelWithString: "Local axis"), axis],
+            [NSTextField(labelWithString: "Angle (°)"), degrees],
+            [NSTextField(labelWithString: "Steps"), steps]
+        ])
+        grid.rowSpacing = 8
+        grid.columnSpacing = 12
+        grid.column(at: 0).xPlacement = .trailing
+        grid.frame = NSRect(x: 0, y: 0, width: 270, height: 95)
+        alert.accessoryView = grid
+        alert.window.initialFirstResponder = degrees
+        alert.addButton(withTitle: "Create Mesh")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard let angle = Double(degrees.stringValue), let count = Int(steps.stringValue),
+              (0...2).contains(axis.selectedSegment) else {
+            reportTransientError("Enter an angle in degrees and a whole number of steps.")
+            return
+        }
+        do {
+            _ = commit(try MeshEditOperation.spinProfile(snapshot: snapshot, selection: selection,
+                axis: [Axis3D.x, .y, .z][axis.selectedSegment], degrees: angle, steps: count))
+        } catch { reportTransientError(error.localizedDescription) }
+    }
+
     public func spinSelectedFaces(axis: Axis3D = .y, angleDegrees: Double = 360.0, steps: Int = 8) {
         if selection.mode == .edit {
             applyMeshOperation(.spin(axis: axis, degrees: angleDegrees, steps: steps), label: "Spin Faces")

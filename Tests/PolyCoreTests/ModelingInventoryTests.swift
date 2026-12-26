@@ -184,3 +184,86 @@ extension ModelingInventoryTests {
         XCTAssertEqual(s.components(for: scene.objectOrder[1]).faces, [cubes[1].faces[1].id])
     }
 }
+
+final class SpinProfileTests: XCTestCase {
+    private func strip(_ profile: [SIMD3<Double>]) throws -> (MeshHandle, [UInt64]) {
+        let n = profile.count
+        let corners = (0..<(n-1)).flatMap { i in [i,i+1,i+n+1,i+n].map(UInt32.init) }
+        let mesh = try MeshHandle.buildFromRaw(positions: profile + profile.map { $0 + [0,0,0.2] },
+            faceCornerCounts: Array(repeating: 4, count: n-1), faceVertexIndices: corners).get().mesh
+        let ids = Set(mesh.vertices.prefix(n).map(\.id))
+        return (mesh, mesh.edges.filter { ids.contains($0.v0) && ids.contains($0.v1) }.map(\.id))
+    }
+
+    func testFullTurnSharesTheSeamButSplitsUVs() throws {
+        let (mesh, edges) = try strip([[1,-1,0], [1,0,0], [1,1,0]])
+        for angle in [360.0,-360.0] {
+            let tube = try mesh.spinProfile(edgeIDs: edges.reversed(), axis: .y, degrees: angle, steps: 8)
+            XCTAssertTrue(tube.validate().isValid)
+            XCTAssertEqual(tube.vertexCount, 24)
+            XCTAssertEqual(tube.edgeCount, 40)
+            XCTAssertEqual(tube.faceCount, 16)
+            XCTAssertEqual(try tube.selectTopology(.nonManifold(.edge)).count, 16)
+            let seam = tube.corners.filter { $0.vertexID == tube.vertices[1].id }
+            XCTAssertEqual(Set(seam.map { $0.uv.x }), [0,1])
+            XCTAssertEqual(Set(seam.map { $0.uv.y }), [0.5])
+            XCTAssertGreaterThan(tube.faceNormal(faceID: tube.faces[0].id).x, 0.9)
+        }
+    }
+
+    func testPartialTurnsAndPoles() throws {
+        let (mesh, edges) = try strip([[0,-1,0], [1,0,0], [0,1,0]])
+        let arc = try mesh.spinProfile(edgeIDs: edges, axis: .y, degrees: -90, steps: 4)
+        XCTAssertEqual(arc.vertexCount, 7)
+        XCTAssertEqual(arc.faceCount, 8)
+        XCTAssertEqual(try XCTUnwrap(arc.vertices.last?.position.z), 1, accuracy: 1e-9)
+        XCTAssertTrue(arc.faces.allSatisfy { $0.cornerCount == 3 })
+        let closed = try mesh.spinProfile(edgeIDs: edges, axis: .y, degrees: 360, steps: 12)
+        XCTAssertTrue(try closed.selectTopology(.nonManifold(.edge)).isEmpty)
+        XCTAssertEqual(closed.vertexCount, 14)
+    }
+
+    func testInvalidProfilesAndBudgets() throws {
+        let (mesh, edges) = try strip([[1,-1,0],[1,0,0],[1,1,0],[1,2,0]])
+        for bad in [[],[edges[0],edges[0]],[edges[0],edges[2]],mesh.edges.map(\.id),[UInt64.max]] {
+            XCTAssertThrowsError(try mesh.spinProfile(edgeIDs: bad, axis: .y, degrees: 360, steps: 32))
+        }
+        for angle in [0.0, .infinity, .nan, -361, 361] {
+            XCTAssertThrowsError(try mesh.spinProfile(edgeIDs: edges, axis: .y, degrees: angle, steps: 32))
+        }
+        for count in [0,2,1025,Int.max] {
+            XCTAssertThrowsError(try mesh.spinProfile(edgeIDs: edges, axis: .y, degrees: 360, steps: count))
+        }
+        XCTAssertThrowsError(try mesh.spinProfile(edgeIDs: edges, axis: .x, degrees: 360, steps: 32))
+    }
+
+    @MainActor func testUndoReturnsToTheSelectedProfile() throws {
+        let (mesh, edges) = try strip([[1,-1,0],[1,0,0],[1,1,0]])
+        var scene = DocumentSnapshot.makeEmpty()
+        let item = SceneObject(name: "Profile", collectionID: scene.rootCollectionID,
+            transform: Transform(translation: [2,3,4]), kind: .mesh(.init(meshID: mesh.meshID)))
+        scene.meshes[mesh.meshID] = mesh
+        scene.objects[item.id] = item
+        scene.objectOrder.append(item.id)
+        scene.collections[scene.rootCollectionID]?.objectIDs.append(item.id)
+        var selection = SelectionState(mode: .edit, domain: .edge)
+        selection.selectedObjectIDs = [item.id]
+        selection.activeObjectID = item.id
+        var parts = MeshComponentSelection()
+        parts.edges = Set(edges)
+        selection.setComponents(parts, for: item.id)
+        let history = TransactionHistory(initialSnapshot: scene, initialSelection: selection)
+        let command = try MeshEditOperation.spinProfile(snapshot: scene, selection: selection,
+            axis: .y, degrees: 360, steps: 24)
+        XCTAssertTrue(history.commit(command: command).isCommitted)
+        let id = try XCTUnwrap(history.currentSelection.activeObjectID)
+        XCTAssertNotEqual(id, item.id)
+        XCTAssertEqual(history.committedSnapshot.objects[id]?.transform, item.transform)
+        XCTAssertEqual(history.committedSnapshot.meshes[mesh.meshID], mesh)
+        XCTAssertEqual(try history.undo().get(), "Spin Profile")
+        XCTAssertEqual(history.currentSelection, selection)
+        XCTAssertEqual(history.committedSnapshot, scene)
+        XCTAssertEqual(try history.redo().get(), "Spin Profile")
+        XCTAssertEqual(history.currentSelection.activeObjectID, id)
+    }
+}

@@ -709,3 +709,121 @@ public extension MeshEditOperation {
         return .batch(commands: assignments, label: "Join Meshes")
     }
 }
+
+public extension MeshHandle {
+    /// Sweep one open profile around the local origin into a separate mesh.
+    /// A full turn shares the first ring, while the corner UVs split at the seam.
+    func spinProfile(edgeIDs: [UInt64], axis: Axis3D, degrees: Double, steps: Int) throws -> MeshHandle {
+        guard (1...8192).contains(edgeIDs.count), Set(edgeIDs).count == edgeIDs.count,
+              (1...1024).contains(steps), degrees.isFinite, abs(degrees) > 0, abs(degrees) <= 360,
+              abs(degrees) / Double(steps) < 180 else {
+            throw PolyCoreError.invalidOperation("Choose one open profile, a turn up to 360° and 1–1024 steps under 180° each.")
+        }
+        let cells = edgeIDs.count * steps
+        guard cells <= MeshBudget.triangles / 2 else {
+            throw PolyCoreError.invalidOperation("Spin exceeds the triangle budget. Reduce the steps.")
+        }
+        let lease = try ResourceBroker.shared.acquire(.init(cpuScratchBytes: cells * 1536 + edgeIDs.count * 512))
+        defer { lease.release() }
+        if let shown = visibleComponents(), !shown.edges.isSuperset(of: edgeIDs) {
+            throw PolyCoreError.invalidOperation("Reveal hidden profile edges first.")
+        }
+        var neighbors = [UInt64:[UInt64]]()
+        for id in edgeIDs {
+            guard let e = findEdge(id: id) else { throw PolyCoreError.invalidOperation("Select the profile again.") }
+            neighbors[e.v0, default: []].append(e.v1)
+            neighbors[e.v1, default: []].append(e.v0)
+        }
+        let tips = neighbors.filter { $0.value.count == 1 }.keys.sorted()
+        guard tips.count == 2, neighbors.values.allSatisfy({ $0.count <= 2 }) else {
+            throw PolyCoreError.invalidOperation("Select a chain with two ends and no branches.")
+        }
+        let direction = axis.unitVector
+        var profile = [SIMD3<Double>]()
+        var current = tips[0]
+        while let edges = neighbors.removeValue(forKey: current), let vertex = findVertex(id: current) {
+            let p = vertex.position
+            profile.append([p.x,p.y,p.z])
+            guard let next = edges.first(where: { neighbors[$0] != nil }) else { break }
+            current = next
+        }
+        guard profile.count == edgeIDs.count + 1 else {
+            throw PolyCoreError.invalidOperation("Select a single connected chain of edges.")
+        }
+        let last = profile.count - 1
+        if simd_dot(profile[last] - profile[0], direction) < 0 { profile.reverse() }
+        let pole = profile.map { simd_length_squared(simd_cross($0, direction)) == 0 }
+        guard !pole.dropFirst().dropLast().contains(true), pole.contains(false) else {
+            throw PolyCoreError.invalidOperation("Only the ends of the profile may touch the spin axis.")
+        }
+        var distance = [0.0]
+        for i in 1...last {
+            let a = simd_cross(profile[i-1], direction), b = simd_cross(profile[i], direction)
+            guard pole[i-1] || pole[i] || simd_dot(a, b) > 0 else {
+                throw PolyCoreError.invalidOperation("Keep the profile on one side of the spin axis.")
+            }
+            distance.append(distance[i-1] + simd_distance(profile[i-1], profile[i]))
+        }
+        guard distance[last] > 0 else { throw PolyCoreError.invalidOperation("Choose a longer profile.") }
+        let closed = abs(degrees) == 360
+        var points = [SIMD3<Double>](), sizes = [UInt32](), indices = [UInt32](), uv = [SIMD2<Float>]()
+        var first = [UInt32](), previous = [UInt32]()
+        for step in 0...steps {
+            var ring = [UInt32]()
+            if step == steps && closed {
+                ring = first
+            } else {
+                let turn = simd_quatd(angle: degrees * .pi / 180 * Double(step) / Double(steps), axis: direction)
+                for i in profile.indices {
+                    if step > 0 && pole[i] {
+                        ring.append(first[i])
+                    } else {
+                        ring.append(UInt32(points.count))
+                        points.append(turn.act(profile[i]))
+                    }
+                }
+            }
+            if step == 0 { first = ring; previous = ring; continue }
+            let u = Float(step - 1) / Float(steps), v = Float(step) / Float(steps)
+            for i in 0..<last {
+                let lo = Float(distance[i] / distance[last]), hi = Float(distance[i+1] / distance[last])
+                let start = indices.count
+                indices.append(previous[i])
+                uv.append([pole[i] ? (u+v)/2 : u,lo])
+                if !pole[i] { indices.append(ring[i]); uv.append([v,lo]) }
+                indices.append(ring[i+1])
+                uv.append([pole[i+1] ? (u+v)/2 : v,hi])
+                if !pole[i+1] { indices.append(previous[i+1]); uv.append([u,hi]) }
+                if degrees < 0 {
+                    indices[start...].reverse()
+                    uv[start...].reverse()
+                }
+                sizes.append(UInt32(indices.count-start))
+            }
+            previous = ring
+        }
+        return try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: sizes,
+            faceVertexIndices: indices, cornerUVs: uv).get().mesh
+    }
+}
+
+public extension MeshEditOperation {
+    static func spinProfile(snapshot: DocumentSnapshot, selection: SelectionState, axis: Axis3D,
+                            degrees: Double, steps: Int) throws -> DocumentCommand {
+        guard selection.mode == .edit, selection.domain == .edge, selection.selectedObjectIDs.count == 1,
+              let id = selection.activeObjectID, selection.selectedObjectIDs.first == id,
+              let source = snapshot.objects[id], let data = source.kind.meshData,
+              let mesh = snapshot.meshes[data.meshID], !snapshot.effectiveLocked(objectID: id),
+              snapshot.effectiveViewportVisible(objectID: id), !selection.components(for: id).edges.isEmpty else {
+            throw PolyCoreError.invalidOperation("Select a chain of edges on one editable mesh.")
+        }
+        let spun = try mesh.spinProfile(edgeIDs: Array(selection.components(for: id).edges),
+                                       axis: axis, degrees: degrees, steps: steps)
+        let name = source.name + " Spin"
+        let result = SceneObject(name: name, collectionID: source.collectionID, parentID: source.parentID,
+            childOrder: snapshot.objectOrder.count, transform: source.transform,
+            kind: .mesh(.init(meshID: spun.meshID, materialSlots: data.materialSlots)))
+        return .batch(commands: [.addObject(object: result, mesh: spun, meshName: name),
+                                 .selectObjects(ids: [result.id])], label: "Spin Profile")
+    }
+}
