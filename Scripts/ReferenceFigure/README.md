@@ -26,6 +26,12 @@ Drag the four dots on the original to line the elbows and wrists up
 with the drawing. The preview follows each adjustment. **Reset** beside
 the pose controls restores the detected joints and leaves colors alone.
 Corrections stay with the preview when switching views and poses.
+Set **Right hand** and **Left hand** independently. **Holding** curls
+the fingers. **On the Hip** moves the arm to the waist and fits the
+fingers to it. Dragging that elbow or wrist releases the hip.
+**Swap hands** swaps the choices. **Clear** returns both hands to
+the default while keeping your marks. These choices affect only the
+Picture Pose clip.
 Select **Add Character** with Picture showing to keep **Picture Pose**
 as a separate editable key at frame zero. In a scene without clips it
 opens on that still. Stand and Walk start playback instead. The figure includes
@@ -45,11 +51,12 @@ original width and height, measured from the upper left. For example
 
 ```json
 {"name":"Alice","picture":"Atelier","matchPose":true,
+ "pictureHands":{"right":"hold","left":"hip"},
  "armMarks":{"leftWrist":[0.665,0.352],"rightWrist":[0.225,0.182]},
  "hair":"twinBraids","skirt":"cardSkirt","bareLegs":true}
 ```
 
-You can also supply `leftElbow` and `rightElbow`. To pose the fingers,
+You can also supply `leftElbow` and `rightElbow`. For further edits,
 use `character_hands` with `clip` set to the returned Picture Pose ID.
 
 The fit estimates proportions and samples color swatches. Depth is
@@ -63,6 +70,7 @@ For local verification, give the Debug snapshot harness an absolute
 cover changing the preview, scrubbing and playing the walk, reusing frames,
 adding the rig and undoing the import. With a clear view of both arms,
 include `figure-match,figure-match-check` for pose fitting and undo.
+Use `figure-match-hands,figure-match-hands-check` for hand posing.
 
 To compare a starter with a separately built costume, put the native
 `figure-picture.png` snapshot in a `UI` subfolder of the starter directory

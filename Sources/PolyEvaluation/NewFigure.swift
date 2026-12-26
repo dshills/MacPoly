@@ -53,6 +53,36 @@ public enum NewFigure {
         return RestingPlace.offset(for: room, among: obstacles)
     }
 
+    /// Choices for the picture key only. An omitted side keeps its soft
+    /// fingers. The hip pose places the palm against the fitted waist.
+    public struct PictureHands: Sendable, Equatable {
+        public var left, right: HandPose.Ready?
+
+        public init(left: HandPose.Ready? = nil, right: HandPose.Ready? = nil) {
+            self.left = left
+            self.right = right
+        }
+
+        /// Reuse exactly the same hand solver for the disposable preview
+        /// and the committed pose. Never change the rest pose or a move.
+        public func addingPose(_ pose: PicturePose, to scene: DocumentSnapshot, skeletonID: SkeletonID,
+                               height: Double, name: String) throws -> (snapshot: DocumentSnapshot, clipID: ClipID) {
+            var result = scene
+            func apply(_ command: DocumentCommand) throws {
+                result = try DocumentReducer.apply(command: command, to: result, selection: .init(), nextRevision: scene.revision).get().snapshot
+            }
+            let matched = try scene.picturePoseCommand(pose, skeletonID: skeletonID, height: height, name: name)
+            try apply(matched.command)
+            for (side, choice) in [(HandRequest.Side.right, right), (.left, left)] {
+                guard let choice else { continue }
+                try Task.checkCancellation()
+                let request = HandRequest(skeletonID: skeletonID, side: side, pose: choice, clipID: matched.clipID)
+                try apply(HandPosing.command(for: request, in: result).command)
+            }
+            return (result, matched.clipID)
+        }
+    }
+
     public struct Made: Sendable {
         public let command: DocumentCommand
         public let skeletonID: SkeletonID
@@ -63,7 +93,12 @@ public enum NewFigure {
 
     /// One undo step. Without `hair`, or with a natural face, the figure has its painted hair only.
     public static func add(_ body: CharacterBody, name: String, objectID: ObjectID = ObjectID(), at place: SIMD3<Double> = .zero, turn: Double = 0, expressions: Bool = true, blinks: Bool = true,
-                           moves: HumanMoveSettings = .init(), hair: LayeredCut? = usualHair, skirt: Skirt? = nil, picturePose: PicturePose? = nil, to scene: DocumentSnapshot) throws -> Made {
+                           moves: HumanMoveSettings = .init(), hair: LayeredCut? = usualHair, skirt: Skirt? = nil, picturePose: PicturePose? = nil,
+                           pictureHands: PictureHands = .init(), to scene: DocumentSnapshot) throws -> Made {
+        if pictureHands != .init() {
+            guard picturePose != nil else { throw PolyCoreError.invalidOperation("Choose Picture Pose to set the hands.") }
+            guard body.hasFullHands else { throw PolyCoreError.invalidOperation("Picture hand poses need medium or higher detail and individual fingers.") }
+        }
         let made = try scene.characterCommand(body, name: name, objectID: objectID, at: place, turn: turn, expressions: expressions, blinks: blinks, moves: skirt == nil ? moves : .init(moves: []))
         let drawn = body.face.style == .anime ? hair : nil
         guard drawn != nil || skirt != nil || picturePose != nil else { return Made(command: made.command, skeletonID: made.skeletonID, moves: made.moves, pictureClipID: nil, hairID: nil) }
@@ -99,9 +134,7 @@ public enum NewFigure {
         var done = try HairMotion.onNewFigure(made.skeletonID, in: dressed)
         var pictureClipID: ClipID?
         if let picturePose {
-            let pose = try done.picturePoseCommand(picturePose, skeletonID: made.skeletonID, height: body.height, name: name)
-            done = try next(pose.command, done)
-            pictureClipID = pose.clipID
+            (done, pictureClipID) = try pictureHands.addingPose(picturePose, to: done, skeletonID: made.skeletonID, height: body.height, name: name)
         }
         return Made(command: scene.change(to: done, label: "Add \(name)"), skeletonID: made.skeletonID, moves: clips, pictureClipID: pictureClipID, hairID: hairID)
     }

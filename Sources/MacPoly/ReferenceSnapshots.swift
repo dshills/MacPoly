@@ -137,7 +137,7 @@ extension InterfacePicture {
     /// Opt in with a local standing figure. No user image ships with the checks.
     private static var figureChecks: [InterfacePicture] {
         guard let file = ProcessInfo.processInfo.environment["MACPOLY_FIGURE_REFERENCE"] else { return [] }
-        return ["figure-picture", "figure-walk", "figure-match", "figure-match-check", "figure-palette", "figure-palette-natural", "figure-picture-check"].map { name in
+        return ["figure-picture", "figure-walk", "figure-match", "figure-match-check", "figure-match-hands", "figure-match-hands-check", "figure-palette", "figure-palette-natural", "figure-picture-check"].map { name in
             InterfacePicture(name, size: NSSize(width: 1360, height: 900), settle: 700) { controller in
                 let editor = controller.macPolyDocument.editorState
                 let session = FigureReferenceSession(source: .file(URL(fileURLWithPath: file)))
@@ -205,6 +205,25 @@ extension InterfacePicture {
                     session.move(.leftWrist, to: [wrist.x - 0.045, wrist.y + 0.04])
                     session.look.angle = 0
                     try await waitForImage()
+                    if name.hasPrefix("figure-match-hands") {
+                        guard let original = session.preview?.dataProvider?.data else { throw CheckFailure(description: "Missing arm pose.") }
+                        let startHands = ContinuousClock.now
+                        session.look.hands = .init(left: .hip, right: .hold)
+                        try await waitForImage()
+                        guard let held = session.preview?.dataProvider?.data else { throw CheckFailure(description: "Missing hand preview.") }
+                        try check(!CFEqual(original, held), "Hand settings left the preview unchanged.")
+                        print("FIGURE hands", startHands.duration(to: .now))
+                        session.move(.leftWrist, to: wrist)
+                        try check(session.look.hands == .init(right: .hold), "A wrist drag should only release its own hip.")
+                        try await waitForImage()
+                        session.look.hands.left = .hip
+                        try await waitForImage()
+                        session.look.pose = .stand
+                        try await waitForImage()
+                        session.look.pose = .picture
+                        try await waitForImage()
+                        try check(session.look.hands == .init(left: .hip, right: .hold), "Changing poses cleared the hands.")
+                    }
                     try check(editor.snapshot.revision == before.revision, "Matching edited the document.")
                 } else if name != "figure-picture" {
                     let pose = ContinuousClock.now
@@ -270,7 +289,7 @@ extension InterfacePicture {
                     }
                     try check(editor.snapshot.revision == before.revision, "Scrubbing the walk edited the document.")
                 }
-                if name != "figure-picture-check" && name != "figure-match-check" {
+                if !name.hasSuffix("-check") {
                     guard let sheet = controller.window?.attachedSheet else { throw CheckFailure(description: "Missing character sheet") }
                     InterfaceSnapshots.subject = sheet
                     return

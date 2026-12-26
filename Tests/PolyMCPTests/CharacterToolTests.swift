@@ -38,6 +38,9 @@ final class CharacterToolTests: XCTestCase {
         try await call("character_add", #"{"name":"Figure","armMarks":{"leftWrist":[0.3,0.5]}}"#, fails: true)
         try await call("character_add", #"{"name":"Figure","matchPose":true,"armMarks":{"nose":[0.3,0.5]}}"#, fails: true)
         try await call("character_add", #"{"name":"Figure","matchPose":true,"armMarks":{"leftElbow":[1.2,0.5]}}"#, fails: true)
+        try await call("character_add", #"{"name":"Figure","pictureHands":{"right":"hold"}}"#, fails: true)
+        try await call("character_add", #"{"name":"Figure","matchPose":true,"pictureHands":{"side":"hip"}}"#, fails: true)
+        try await call("character_add", #"{"name":"Figure","matchPose":true,"pictureHands":{"left":"wave"}}"#, fails: true)
         for key in ["Missing", "/tmp/illustration.png", UUID().uuidString] {
             try await call("character_add", #"{"name":"Figure","picture":"\#(key)"}"#, fails: true)
         }

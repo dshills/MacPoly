@@ -99,6 +99,60 @@ final class NewFigureTests: XCTestCase {
         XCTAssertGreaterThan(simd_distance(still[left.foot]!, still[right.foot]!), 0.35)
     }
 
+    func testPictureHandsAreIndependentAndLeaveTheExistingWalkAndRestAlone() throws {
+        let start = DocumentSnapshot.makeEmpty()
+        let l = try XCTUnwrap(PicturePose.Arm(upper: [0.08, -0.11], lower: [-0.07, -0.09]))
+        let r = try XCTUnwrap(PicturePose.Arm(upper: [-0.08, -0.11], lower: [-0.08, 0.10]))
+        let pose = try XCTUnwrap(PicturePose(left: l, right: r, tiltDegrees: 8, stanceWidth: 0.33))
+        let hands = NewFigure.PictureHands(left: .hip, right: .hold)
+        let body = CharacterBody(.realistic, detail: .medium)
+        XCTAssertThrowsError(try NewFigure.add(body, name: "Test", pictureHands: hands, to: start))
+        XCTAssertThrowsError(try NewFigure.add(CharacterBody(), name: "Test", picturePose: pose, pictureHands: hands, to: start))
+        let made = try NewFigure.add(body, name: "Mia", moves: .init(moves: [.walk]), hair: nil, to: start)
+        let base = try DocumentReducer.apply(command: made.command, to: start, selection: .init()).get().snapshot
+        let id = made.skeletonID, walk = try XCTUnwrap(made.moves.first?.clipID)
+        let (result, clipID) = try hands.addingPose(pose, to: base, skeletonID: id, height: body.height, name: "Mia")
+        // The new key can promote a pole position to a target object.
+        // Compare the resulting joint positions in rest and in motion.
+        XCTAssertEqual(base.skeletons[id]?.poseOverrides, result.skeletons[id]?.poseOverrides)
+        func worlds(_ scene: DocumentSnapshot, _ clip: ClipID?, _ frame: Int) throws -> [JointID: simd_double4x4] {
+            let tick = clip.flatMap { scene.clips[$0] }?.tick(atFrame: frame) ?? 0
+            let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip, tick: tick).pose
+            let matrices = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)
+            let rig = try XCTUnwrap(scene.skeletons[id])
+            return SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: matrices, inOwnSpace: true).jointWorldMatrices
+        }
+        for (move, frame): (ClipID?, Int) in [(nil, 0), (walk, 0), (walk, 9)] {
+            let before = try worlds(base, move, frame), after = try worlds(result, move, frame)
+            let gap = try before.map { joint, m in
+                simd_distance(m.transformPoint(.zero), try XCTUnwrap(after[joint]).transformPoint(.zero))
+            }.max() ?? 0
+            XCTAssertLessThan(gap, 1e-5)
+        }
+        XCTAssertEqual(base.clips[walk], result.clips[walk])
+        XCTAssertEqual(result.revision, base.revision)
+        let clip = try XCTUnwrap(result.clips[clipID])
+        let rig = try XCTUnwrap(result.skeletons[id])
+        let bones = try HumanBones(rig)
+        let keyed = Set(clip.tracks.map(\.target))
+        for name in ["Index 1.L", "Index 1.R", "Thumb.L", "Thumb.R"] {
+            let digit = try XCTUnwrap(rig.joints.first { $0.name == name })
+            XCTAssertTrue(keyed.contains(.jointRotation(id, digit.id)))
+        }
+        let held = try XCTUnwrap(HandPosing.hands(of: rig, .right).first)
+        let expected = held.locals(HandPose.Ready.hold.pose, in: rig)
+        let frame = AnimationEvaluator.evaluateWithDiagnostics(snapshot: result, clipID: clipID, tick: 0).pose
+        let locals = PoseDrag.locals(of: rig, pose: frame)
+        for (bone, local) in expected {
+            let actual = try XCTUnwrap(locals[bone])
+            XCTAssertLessThan(actual.rotation.angularDistanceRadians(to: local.rotation), 1e-5)
+        }
+        let solved = try worlds(result, clipID, 0)
+        let waist = try XCTUnwrap(solved[bones.hips]?.transformPoint(.zero))
+        let wrist = try XCTUnwrap(solved[bones.left.hand]?.transformPoint(.zero))
+        XCTAssertLessThan(simd_distance(wrist, waist), body.height * 0.22)
+    }
+
     func testOthersComeWithoutDrawnHair() throws {
         let bare = try add(CharacterBody(detail: .medium, face: FaceShape(.anime)), hair: nil)
         XCTAssertNil(bare.made.hairID)

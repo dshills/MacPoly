@@ -12,6 +12,7 @@ extension MCPToolRegistry {
         let style = S.string("How the moves feel. Default natural.", enumValues: HumanMove.Style.allCases.map(\.rawValue))
         let speed = S.number("Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs."), fps = S.integer("Frames per second of the clips. Default 30.")
         let colors = CharacterBody.Part.allCases.map { ($0.rawValue, S.string("Color of the \($0.title.lowercased()), such as #c98a5e." + (CharacterBody.Part.lowPoly.contains($0) ? "" : " Not for lowPoly."))) }
+        let gesture = S.string("With matchPose, key this hand only on Picture Pose. hip moves the arm to the waist. hold curls the fingers without adding a prop. Requires medium detail or higher with full hands.", enumValues: HandPose.Ready.allCases.map(\.rawValue))
         let handles = FigureReference.Mark.armHandles.map { mark in
             (mark.rawValue, S.array(items: S.number("Normalized coordinate"), description: "With matchPose, correct this joint using [x, y] from the top left, 0 to 1. Left and right are the person's own."))
         }
@@ -24,6 +25,7 @@ extension MCPToolRegistry {
                     + "It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.",
                 inputSchema: S.object(properties: [
                     "name": S.string("Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on."),
+                    "pictureHands": S.object(properties: ["left": gesture, "right": gesture]),
                     "armMarks": S.object(properties: Dictionary(uniqueKeysWithValues: handles)),
                     "matchPose": S.boolean("With picture, also key the estimated arms, head tilt and stance in a separate editable Picture Pose clip. Needs both elbows and wrists visible. Default false. Does not infer props or grips."),
                     "picture": S.string("Existing reference picture name or UUID. One front-facing person, head to boots. Creates a fitted starter rig with a preset wardrobe. Defaults to medium detail and anime. Explicit proportions and colors override the estimates."),
@@ -197,6 +199,15 @@ extension MCPToolRegistry {
         }
         if let match = args["matchPose"], match.boolValue == nil { throw Self.refused("Give matchPose as true or false.") }
         let matchPose = args["matchPose"]?.boolValue == true
+        var gestures = NewFigure.PictureHands()
+        if let supplied = args["pictureHands"] {
+            guard matchPose, let sides = supplied.objectValue, !sides.isEmpty,
+                  sides.allSatisfy({ ["left", "right"].contains($0.key) && $0.value.stringValue != nil }) else {
+                throw Self.refused("With matchPose set to true, give pictureHands a left or right pose, or both.")
+            }
+            gestures.left = try Self.choice(HandPose.Ready.self, sides["left"], "pictureHands.left")
+            gestures.right = try Self.choice(HandPose.Ready.self, sides["right"], "pictureHands.right")
+        }
         var corrections = [FigureReference.Mark: SIMD2<Double>]()
         if let supplied = args["armMarks"] {
             guard matchPose, let marks = supplied.objectValue else { throw Self.refused("Use armMarks with matchPose set to true.") }
@@ -240,7 +251,7 @@ extension MCPToolRegistry {
         let made = try NewFigure.add(body, name: name, objectID: objectID, at: place, turn: turn,
                                      expressions: args["expressions"]?.boolValue ?? true, blinks: args["blinks"]?.boolValue ?? true,
                                      moves: try Self.moveSettings(args), hair: hair, skirt: skirt,
-                                     picturePose: matchPose ? matched : nil, to: snapshot)
+                                     picturePose: matchPose ? matched : nil, pictureHands: gestures, to: snapshot)
         let done = try await applyRigging(made.command, from: snapshot, label: "Add \(name)")
         let mesh = done.objects[objectID]?.kind.meshData.flatMap { done.meshes[$0.meshID] }
         var reply: [String: JSONValue] = [

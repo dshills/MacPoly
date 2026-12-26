@@ -32,6 +32,7 @@ final class FigureReferenceSession: Identifiable {
     struct Look: Equatable, Sendable {
         enum Pose: Sendable { case stand, picture, walk }
         var pose = Pose.stand
+        var hands = NewFigure.PictureHands()
         var corrections = [FigureReference.Mark: SIMD2<Double>]()
         var walking: Bool { pose == .walk }
         var angle = 30
@@ -49,6 +50,7 @@ final class FigureReferenceSession: Identifiable {
             copy.step = 0
             copy.angle = 0
             copy.pose = .stand
+            copy.hands = .init()
             copy.corrections = [:]
             return copy
         }
@@ -113,7 +115,13 @@ final class FigureReferenceSession: Identifiable {
         guard !building, look.pose == .picture, let fit else { return }
         var next = look.corrections
         next[mark] = point
-        if fit.pose(moving: next) != nil { look.corrections = next }
+        guard fit.pose(moving: next) != nil else { return }
+        // A hip pose owns that arm. Dragging it takes the wrist back
+        // under the artist's control without changing the other hand.
+        if mark == .leftWrist || mark == .leftElbow {
+            if look.hands.left == .hip { look.hands.left = nil }
+        } else if look.hands.right == .hip { look.hands.right = nil }
+        look.corrections = next
     }
 
     func draw() async {
@@ -145,6 +153,7 @@ final class FigureReferenceSession: Identifiable {
         let body = body(fit), place = editor.freePlace(height: look.height), hair = look.hair, skirt = look.skirt
         let first = scene.clips.isEmpty
         let picturePose = look.pose == .picture ? fit.pose(moving: look.corrections) : nil
+        let hands = look.pose == .picture ? look.hands : .init()
         do {
             var picture: DocumentCommand?
             if case .file = source, keepPicture {
@@ -156,7 +165,8 @@ final class FigureReferenceSession: Identifiable {
                 picture = try ReferencePicture.add([(reference, image)], in: scene)
             }
             let made = try await Task.detached(priority: .userInitiated) {
-                try NewFigure.add(body, name: label, objectID: id, at: place, hair: hair, skirt: skirt, picturePose: picturePose, to: scene)
+                try NewFigure.add(body, name: label, objectID: id, at: place, hair: hair, skirt: skirt,
+                                  picturePose: picturePose, pictureHands: hands, to: scene)
             }.value
             guard !Task.isCancelled, editor.figureReference === self, editor.personMayEdit() else { return }
             var activate: DocumentCommand?
@@ -189,6 +199,7 @@ private actor FigurePreview {
     private var scenes: [Look.Pose: DocumentSnapshot] = [:]
     private var angle: Int?
     private var match: PicturePose?
+    private var hands = NewFigure.PictureHands()
     private var measure: BodyMeasure?
     private var frames: [Int: CGImage] = [:]
 
@@ -234,8 +245,9 @@ private actor FigurePreview {
             geometry = look.geometry
             frames.removeAll()
         }
-        if match != picture {
+        if match != picture || hands != look.hands {
             match = picture
+            hands = look.hands
             scenes[.picture] = nil
             frames[-2] = nil
         }
@@ -264,15 +276,20 @@ private actor FigurePreview {
             guard let standing = scenes[.stand], let id = standing.skeletons.keys.first else { return nil }
             var result = standing
             if look.pose == .picture {
-                // Solve the same pose as the saved key. During dragging the
-                // disposable preview needs neither tracks nor undo history.
                 guard let picture, let rig = standing.skeletons[id] else { return nil }
-                let bones = try HumanBones(rig)
-                let size = measure ?? BodyMeasure(bones, in: standing)
-                measure = size
-                let change = try picture.change(bones, height: body.height, size: size)
-                result.skeletons[id] = rig.applying(change)
-                result.renderSettings.activeClipID = nil
+                if look.hands == .init() {
+                    // The ordinary drag needs no tracks or undo history.
+                    let bones = try HumanBones(rig)
+                    let size = measure ?? BodyMeasure(bones, in: standing)
+                    measure = size
+                    let change = try picture.change(bones, height: body.height, size: size)
+                    result.skeletons[id] = rig.applying(change)
+                    result.renderSettings.activeClipID = nil
+                } else {
+                    let keyed = try look.hands.addingPose(picture, to: standing, skeletonID: id, height: body.height, name: "Preview")
+                    result = keyed.snapshot
+                    result.renderSettings.activeClipID = keyed.clipID
+                }
             } else {
                 let walk = try standing.humanMovesCommand(.init(moves: [.walk]), skeletonID: id, name: "Preview")
                 let command = try HairMotion.adding(to: walk.command, of: id, in: standing)
@@ -289,7 +306,7 @@ private actor FigurePreview {
             try Task.checkCancellation()
             return scene
         }, aspect: 0.64, frame: sample, azimuth: Double(look.angle)), side: 760)
-        if geometry == look.geometry, angle == look.angle, look.pose != .picture || picture == match { frames[index] = frame }
+        if geometry == look.geometry, angle == look.angle, look.pose != .picture || (picture == match && look.hands == hands) { frames[index] = frame }
         return frame
     }
 }
@@ -320,13 +337,15 @@ struct FigureReferenceSheet: View {
                         if let image = session.preview {
                             Image(decorative: image, scale: 2).resizable().scaledToFit()
                         }
-                        if (session.showing?.geometry != session.look.geometry || session.showing?.pose != session.look.pose) && session.error == nil {
+                        if (session.showing?.geometry != session.look.geometry || session.showing?.pose != session.look.pose ||
+                            (session.look.pose == .picture && session.showing?.hands != session.look.hands)) && session.error == nil {
                             ProgressView().controlSize(.small).padding(10).background(.regularMaterial, in: Circle())
                         }
                     }
                     settings.frame(width: 236).disabled(session.building)
                 }.task(id: session.look) { await session.draw() }
                 previewControls.disabled(session.building)
+                if session.look.pose == .picture { pictureHands.disabled(session.building) }
             } else if session.error == nil {
                 ProgressView("Reading the figure on this Mac…").frame(maxWidth: .infinity, minHeight: 200)
             }
@@ -402,6 +421,34 @@ struct FigureReferenceSheet: View {
                 }
             }
         }
+    }
+
+    private var pictureHands: some View {
+        HStack(spacing: 14) {
+            // In a front view the figure's right hand is on screen left.
+            hand("Right hand", $session.look.hands.right)
+            hand("Left hand", $session.look.hands.left)
+            HStack {
+                Button("Swap hands", systemImage: "arrow.left.arrow.right") {
+                    let hands = session.look.hands
+                    session.look.hands = .init(left: hands.right, right: hands.left)
+                }.disabled(session.look.hands.left == session.look.hands.right)
+                Button("Clear") { session.look.hands = .init() }
+                    .disabled(session.look.hands == .init())
+                    .help("Clear both hand poses and keep the arm marks")
+            }.frame(width: 236)
+        }
+    }
+
+    private func hand(_ label: String, _ pose: Binding<HandPose.Ready?>) -> some View {
+        Picker(label, selection: pose) {
+            Text("Default").tag(HandPose.Ready?.none)
+            ForEach(HandPose.Ready.allCases, id: \.self) { choice in
+                Text(choice.title).tag(Optional(choice))
+            }
+        }
+        .frame(width: 236)
+        .help("On the Hip positions the whole arm. Drag its wrist to release it. Holding curls the fingers around an empty space.")
     }
 
     private var settings: some View {
