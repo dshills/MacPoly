@@ -100,7 +100,7 @@ extension BlendArchive {
 
     /// One native placement per distinct scene-membership set prevents a
     /// shared object from being duplicated or evaluated twice in any scene.
-    func configureScenes(_ list: Scenes,objects:[UInt64:ObjectID],document:inout DocumentSnapshot) throws {
+    func configureScenes(_ list: Scenes,objects:[UInt64:ObjectID],offsetOwners:[ObjectID:ObjectID] = [:],document:inout DocumentSnapshot) throws {
         let scenes = list.blocks, activeIndex = list.activeIndex
         if scenes.count == 1 { return }
         var definitions = [SceneDefinition](), memberships = [ObjectID:[Int]](), visits = 0
@@ -140,7 +140,7 @@ extension BlendArchive {
             return id
         }
         for id in document.objectOrder {
-            let paths = memberships[id] ?? []
+            let paths = memberships[offsetOwners[id] ?? id] ?? []
             let group = groups[paths] ?? createCollection(paths)
             document.collections[group]?.objectIDs.append(id)
             document.objects[id]?.collectionID = group

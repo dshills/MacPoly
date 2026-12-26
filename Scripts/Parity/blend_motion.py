@@ -110,6 +110,14 @@ def main():
             "milestoneToBlender": compare(measured(milestone, True), world("Milestone"), True),
             "milestoneToNativeReopen": compare(world("Milestone"), measured(read("Milestone"), True), True),
         }
+        log += blender("parents")
+        for name in ("KeepWorld", "KeepAxes"):
+            doc = read(name)
+            comparisons[name] = compare(world(name), measured(doc))
+            save(doc, name+"Returned")
+        log += blender("parents-return")
+        for name in ("KeepWorld", "KeepAxes"):
+            comparisons[name+"Returned"] = compare(world(name), world(name+"Returned"))
         log += blender("orders")
         for order in ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX", "AXIS_ANGLE"):
             comparisons[order] = compare(world(order), measured(read(order)))

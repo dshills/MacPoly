@@ -35,6 +35,9 @@ def sample(name):
             assert bob.parent == scene.objects["Hinge "+str(i)]
             assert bob.material_slots[0].material.name == "Lacquer "+str(i)
             assert len(curves(bob.parent)) == 4
+    elif name.startswith("Keep") and name.endswith("Returned"):
+        assert items["Pivot"].parent.name.startswith("Parent offset")
+        assert len(curves(items["Pivot"])) >= 4
     else:
         assert items["Bob"].parent == items["Rod"].parent == items["Pivot"]
         assert items["Pivot"].parent == items["Rail"]
@@ -85,6 +88,26 @@ def author():
     save("Foreign")
     curves(rail)[0].modifiers.new(type="CYCLES")
     save("Cycle")
+
+
+def author_parents():
+    for name, scale in (("KeepWorld", (1.25,)*3), ("KeepAxes", (1.25, 0.8, 1.5))):
+        bpy.ops.wm.open_mainfile(filepath=str(root / "Foreign.blend"), load_ui=False, use_scripts=False)
+        scene = bpy.context.scene
+        rail, pivot, bob = (scene.objects[k] for k in ("Rail", "Pivot", "Bob"))
+        rail.scale = scale
+        rail.rotation_euler.z = 0.64
+        rail.location.y = -0.8
+        for frame, angle in ((1, 0.64), (13, -0.38), (25, 0.64)):
+            rail.rotation_euler.z = angle
+            rail.keyframe_insert(data_path="rotation_euler", index=2, frame=frame)
+        scene.frame_set(1)
+        pivot.matrix_parent_inverse = rail.matrix_world.inverted()
+        # A second offset nested below the first. Bob's local rotation remains keyed.
+        bob.matrix_parent_inverse = Matrix.Translation((0.28, 0.0, -0.18))
+        scene.frame_set(1)
+        save(name)
+        sample(name)
 
 
 def author_strips():
@@ -176,7 +199,13 @@ def author_orders():
         sample(name)
 
 
-if mode == "orders":
+if mode == "parents":
+    author()
+    author_parents()
+elif mode == "parents-return":
+    for key in ("KeepWorld", "KeepAxes"):
+        sample(key + "Returned")
+elif mode == "orders":
     author_orders()
 elif mode == "first":
     sample("Milestone")

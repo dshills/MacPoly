@@ -153,13 +153,6 @@ extension BlendArchive {
             if users.count+shapes.count == 1 {
                 clip.name = String(try action.nested("id").string("name").dropFirst(2))
             }
-            if try object.pointer("parent") != 0 {
-                let base = try object.field("parentinv",size:64)
-                for i in 0..<16 {
-                    try BlendLimits.check(try float(base+4*i) == (i%5 == 0 ? 1 : 0),
-                        "Apply the animated object's parent inverse before conversion.")
-                }
-            }
             let optical = try [10,11].contains(object.short("type"))
             let mode = try object.short("rotmode")
             let rotation = mode == 0 ? "rotation_quaternion" : mode == -1 ? "rotation_axis_angle" : "rotation_euler"

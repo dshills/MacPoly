@@ -20,6 +20,7 @@ extension BlendProject {
         let scenes = try a.sceneList()
         let optics = try BlendOptics(scene:scenes?.active)
         var opticalAxes = Set<UInt64>()
+        var offsetOwners = [ObjectID:ObjectID](), usedNames = Set<String>()
         doc.textBlocks = try a.localTextBlocks()
         for b in a.blocks where ["OB","MA","SC"].contains(b.code) {
             let r = try a.record(b)
@@ -27,6 +28,7 @@ extension BlendProject {
             guard try id.pointer("lib") == 0 && id.pointer("override_library") == 0 else { continue }
             if b.code == "OB" {
                 objects[b.address] = ObjectID()
+                usedNames.insert(String(try id.string("name").dropFirst(2)))
                 if [10,11].contains(try r.short("type")) { opticalAxes.insert(b.address) }
             }
             if b.code == "MA" {
@@ -98,13 +100,7 @@ extension BlendProject {
                     if try animation.pointer("action") != 0 { shapeUsers.append((id,key)) }
                 }
             }
-            let flags = try r.int("restrictflag")
-            let object = try SceneObject(id:id,name:label,collectionID:doc.rootCollectionID,
-                parentID:objects[parent],childOrder:doc.objectOrder.count,
-                transform:r.transform(optical:optical,opticalParent:opticalAxes.contains(parent)),
-                viewportVisible:flags & 1 == 0,renderVisible:flags & 4 == 0,kind:kind)
-            doc.objectOrder.append(id)
-            doc.objects[id] = object
+            var animated = false
             if try r.pointer("adt") != 0 {
                 let animation = try a.record(r.target("adt"))
                 try BlendLimits.check(try animation.layout.name == "AnimData" &&
@@ -112,9 +108,31 @@ extension BlendProject {
                     "Bake object drivers before conversion.")
                 if try animation.pointer("action") != 0 || animation.nested("nla_tracks").pointer("first") != 0 {
                     try BlendLimits.check(!opticalAxes.contains(parent),"Bake animation below an optical parent first.")
+                    animated = true
                     actionUsers.append((id,r))
                 }
             }
+            var parentID = objects[parent]
+            if animated, parentID != nil {
+                let offsets = try r.parentOffsets()
+                for offset in offsets {
+                    try BlendLimits.check(objects.count + offsetOwners.count < 100_000, "Too many parent offsets.")
+                    let name = BlendAxes.unique("Parent offset · " + label, &usedNames, limit:255)
+                    let helper = SceneObject(name:name,collectionID:doc.rootCollectionID,parentID:parentID,
+                                             childOrder:doc.objectOrder.count,transform:offset,kind:.empty)
+                    offsetOwners[helper.id] = id
+                    doc.objectOrder.append(helper.id)
+                    doc.objects[helper.id] = helper
+                    parentID = helper.id
+                }
+            }
+            let flags = try r.int("restrictflag")
+            let object = try SceneObject(id:id,name:label,collectionID:doc.rootCollectionID,
+                parentID:parentID,childOrder:doc.objectOrder.count,
+                transform:r.transform(optical:optical,opticalParent:opticalAxes.contains(parent),includeInverse:!animated),
+                viewportVisible:flags & 1 == 0,renderVisible:flags & 4 == 0,kind:kind)
+            doc.objectOrder.append(id)
+            doc.objects[id] = object
         }
         for b in a.blocks where b.code == "OB" {
             guard let id = objects[b.address] else { continue }
@@ -137,7 +155,7 @@ extension BlendProject {
             }
         }
         doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
-        if let scenes { try archive.configureScenes(scenes,objects:objects,document:&doc) }
+        if let scenes { try archive.configureScenes(scenes,objects:objects,offsetOwners:offsetOwners,document:&doc) }
         optics.apply(objects:objects,to:&doc)
         if !actionUsers.isEmpty || !shapeUsers.isEmpty || !opticalUsers.isEmpty {
             guard let scene = scenes?.active else { throw ExchangeError.invalidInput("Missing animation scene.") }
@@ -151,7 +169,38 @@ extension BlendProject {
 }
 
 extension BlendRecord {
-    func transform(optical: Bool = false, opticalParent: Bool = false) throws -> Transform {
+    private static var basis: simd_double4x4 {
+        .init(columns:(SIMD4(1,0,0,0),SIMD4(0,0,-1,0),SIMD4(0,1,0,0),SIMD4(0,0,0,1)))
+    }
+
+    private func parentMatrix() throws -> simd_double4x4 {
+        let start = try field("parentinv",size:64)
+        var matrix = matrix_identity_double4x4
+        for i in 0..<16 { matrix[i/4][i%4] = try archive.float(start+4*i) }
+        return matrix
+    }
+
+    // Keep the offset outside the keyed local transform. Blender composes
+    // parent world × inverse at binding × local animation on every frame.
+    fileprivate func parentOffsets() throws -> [Transform] {
+        let matrix = try parentMatrix()
+        if matrix == matrix_identity_double4x4 { return [] }
+        try BlendLimits.check(try layout.fields["partype"] == nil || short("partype") & 15 == 0,
+                              "Bake animation under bone or vertex parents first.")
+        return try Self.splitParentOffset(Self.basis * matrix * Self.basis.transpose)
+    }
+
+    static func splitParentOffset(_ matrix:simd_double4x4) throws -> [Transform] {
+        if let direct = try? Transform.decompose(matrix:matrix) { return [direct] }
+        // Inverting a rotated nonuniform TRS puts scale before rotation.
+        // Preserve that order with two empties. Reject arbitrary shear.
+        let forward = try Transform.decompose(matrix:matrix.inverse)
+        let t = matrix.columns.3
+        let scale = try Transform(translation:[t.x,t.y,t.z],scale:SIMD3<Double>.one / forward.scale).normalized()
+        return [scale, Transform(rotation:forward.rotation.inverse)]
+    }
+
+    func transform(optical: Bool = false, opticalParent: Bool = false, includeInverse: Bool = true) throws -> Transform {
         let loc = try vector("loc"), sizes = try vector("size")
         let rotation: Quatd
         let order = try short("rotmode")
@@ -169,14 +218,8 @@ extension BlendRecord {
                               vector("dscale") == SIMD3<Double>(repeating:1),"Delta transforms require an explicit bake.")
         let local = try Transform(translation:loc,rotation:rotation,scale:sizes).normalized()
         var matrix = local.matrix
-        if try pointer("parent") != 0 {
-            let start = try field("parentinv",size:64)
-            var parent = matrix_identity_double4x4
-            for i in 0..<16 { parent[i/4][i%4] = try archive.float(start+4*i) }
-            matrix = parent * matrix
-        }
-        // X,Y,Z in Blender become X,Z,-Y in MacPoly.
-        let basis = simd_double4x4(columns:(SIMD4(1,0,0,0),SIMD4(0,0,-1,0),SIMD4(0,1,0,0),SIMD4(0,0,0,1)))
+        if includeInverse, try pointer("parent") != 0 { matrix = try parentMatrix() * matrix }
+        let basis = Self.basis
         // Convert each side independently. A camera or lamp keeps its local
         // -Z axis. This also preserves children parented to an optical object.
         if !opticalParent { matrix = basis*matrix }

@@ -1,4 +1,5 @@
 import Foundation
+import simd
 import PolyCore
 import PolyEvaluation
 @testable import PolyExchange
@@ -192,6 +193,19 @@ final class BlendMotionTests: XCTestCase {
                 XCTAssertEqual(try XCTUnwrap(result.pose.lightIntensities[id]),Double(frame)*6.4,accuracy:1e-5)
             }
         }
+    }
+
+    func testParentOffsetsPreserveInverseOrderAndRejectShear() throws {
+        let pose = Transform(translation:[3,-2,1], rotation:.fromEulerXYZDegrees([21,47,32]),scale:[1,2,3])
+        let inverse = pose.matrix.inverse
+        let split = try BlendRecord.splitParentOffset(inverse)
+        XCTAssertEqual(split.count,2)
+        let product = split[0].matrix * split[1].matrix
+        for i in 0..<4 { for j in 0..<4 { XCTAssertEqual(product[i][j],inverse[i][j],accuracy:1e-9) } }
+        XCTAssertEqual(try BlendRecord.splitParentOffset(pose.matrix).count,1)
+        var shear = Transform.identity.matrix
+        shear[1][0] = 0.25
+        XCTAssertThrowsError(try BlendRecord.splitParentOffset(shear))
     }
 
     func testAnimatedLensAndObjectHaveSeparateActionsAndEquivalentFraming() throws {
