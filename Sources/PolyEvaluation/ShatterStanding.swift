@@ -116,6 +116,12 @@ struct ShatterTrial: Sendable {
             var most = 0.0
             try run(from: gap, for: 1, strength: strength) { engine in
                 guard !stop() else { return false }
+                // Unattached pieces can balance against each other on a level floor.
+                // Once every bond has snapped, their final spacing cannot certify a sound object.
+                if engine.joints.isEmpty && !joints.isEmpty {
+                    most = .infinity
+                    return false
+                }
                 if engine.joints.count < joints.count {
                     most = 0
                     for (a, b, initial) in neighbours {
