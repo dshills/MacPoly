@@ -922,6 +922,45 @@ extension FittedGarment {
         dropLoosePoints()
     }
 
+    /// Adjacent skin triangles can belong to different garments. After clipping and
+    /// welding, two patches on this piece may share only a point. Give each fan
+    /// connected by edges its own vertex, preserving the position and skin weights.
+    mutating func separateSkinFans(firstSlot: UInt32) {
+        var corners = [(face: Int, corner: Int)](), links = [Int](), ends = [SIMD2<Int>: Int]()
+        func root(_ i: Int) -> Int {
+            var i = i
+            while links[i] != i { links[i] = links[links[i]]; i = links[i] }
+            return i
+        }
+        for f in faces.indices where slots[f] >= firstSlot {
+            let face = faces[f]
+            for k in face.indices {
+                let i = corners.count
+                corners.append((f, k))
+                links.append(i)
+                for other in [face[(k + face.count - 1) % face.count], face[(k + 1) % face.count]] {
+                    let end = SIMD2(face[k], other)
+                    if let earlier = ends.updateValue(i, forKey: end) {
+                        let fan = root(earlier)
+                        links[fan] = i
+                    }
+                }
+            }
+        }
+        var used = Set<Int>(), vertex = [Int: Int]()
+        for (i, (f, k)) in corners.enumerated() {
+            let fan = root(i), point = faces[f][k]
+            if let known = vertex[fan] { faces[f][k] = known }
+            else if used.insert(point).inserted { vertex[fan] = point }
+            else {
+                vertex[fan] = points.count
+                faces[f][k] = points.count
+                points.append(points[point])
+                pulls.append(pulls[point])
+            }
+        }
+    }
+
     mutating func dropLoosePoints() {
         var place = [Int: Int](), kept = [Int]()
         for i in Set(faces.joined()).sorted() { place[i] = kept.count; kept.append(i) }

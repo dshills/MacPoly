@@ -26,6 +26,21 @@ final class GarmentTests: XCTestCase {
         XCTAssertEqual(try request.wardrobe(from: dressed).first { $0.kind == .gloves }?.sleeves, 1)
     }
 
+    func testClippedSkinPatchesShareEdgesButNotIsolatedCorners() throws {
+        let pull = VertexSkinInfluence(jointIndices: [1, 2, 0, 0], weights: [0.75, 0.25, 0, 0])
+        let points: [SIMD3<Double>] = [[0,0,0], [1,0,0], [1,1,0], [0,1,0], [-1,0,0], [-1,-1,0], [0,-1,0]]
+        let faces = [[0,1,2], [0,4,5], [0,2,3], [0,5,6]]
+        let slots: [UInt32] = [2, 2, 3, 2]
+        var fit = FittedGarment(points: points, pulls: Array(repeating: pull, count: points.count), faces: faces, slots: slots)
+        fit.tidy(1)
+        fit.separateSkinFans(firstSlot: 2)
+        XCTAssertEqual(fit.faces, [[0,1,2], [7,4,5], [0,2,3], [7,5,6]])
+        XCTAssertEqual(fit.points, points + [points[0]])
+        XCTAssertEqual(fit.pulls, Array(repeating: pull, count: 8))
+        XCTAssertEqual(fit.slots, slots)
+        XCTAssertNoThrow(try fit.mesh(id: MeshID(), smooth: true))
+    }
+
     func testAlternatingTrimCoversEachPointOnlyOnce() throws {
         let pull = VertexSkinInfluence(jointIndices: [0, 0, 0, 0], weights: [1, 0, 0, 0])
         for values in [[-1.0, 1, -1, 1], [1, -2, 1, -2], [-1, 2, -1, 2]] {

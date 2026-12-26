@@ -89,6 +89,7 @@ public extension DocumentSnapshot {
             }
             fit.tidy(form.height)
             fit.splitBentFaces()
+            if skin != nil { fit.separateSkinFans(firstSlot: UInt32(piece.tints.count)) }
             fits.append(fit)
             colorSlots.append(colors)
         }
