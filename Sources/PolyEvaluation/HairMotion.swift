@@ -197,9 +197,21 @@ private extension Array where Element == HangingHair {
         // Longer clips hold more positions and rotations per worker.
         let workers = Swift.min(jobs.count, 8, SkeletonMotion.mostSamples / frames)
         guard workers > 1 else { return jobs.map { ($0.1, solve($0.0, $0.1)) } }
+        // Braids have loose ends to simulate, and some contacts take many
+        // passes to settle. Start the larger chains early and let each worker
+        // take the next available job instead of waiting behind one braid.
+        let order = jobs.indices.sorted { jobs[$0].1.bones.count > jobs[$1].1.bones.count }
+        let cursor = Mutex(0)
         let results = Mutex([T?](repeating: nil, count: jobs.count))
-        DispatchQueue.concurrentPerform(iterations: workers) { worker in
-            for i in stride(from: worker, to: jobs.count, by: workers) {
+        DispatchQueue.concurrentPerform(iterations: workers) { _ in
+            while true {
+                let slot = cursor.withLock { index in
+                    let next = index
+                    index += 1
+                    return next
+                }
+                guard slot < order.count else { return }
+                let i = order[slot]
                 let value = solve(jobs[i].0, jobs[i].1)
                 results.withLock { $0[i] = value }
             }
