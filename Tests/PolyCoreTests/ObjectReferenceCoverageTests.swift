@@ -58,6 +58,9 @@ final class ObjectReferenceCoverageTests: XCTestCase {
             public var things: [Thing] = [] { didSet { count += 1 } }
             var count = 0
             public var first: ObjectID? { things.first?.owner }
+            var selected: [ObjectID] { things.filter { $0.owner != nil }.compactMap { $0.owner } }
+            var saved: ObjectID? = { nil }()
+            var observed: ObjectID? { willSet { count += 1 } }
             func helper(_ id: ObjectID) { let local: ObjectID = id; print(local) }
         }
         struct Unused { var object: ObjectID }
@@ -70,7 +73,8 @@ final class ObjectReferenceCoverageTests: XCTestCase {
         }
         extension Thing { struct Extra { var count = 0; var pairs: [ObjectID: Double] } }
         """.write(to: folder.appendingPathComponent("Thing.swift"), atomically: true, encoding: .utf8)
-        XCTAssertEqual(try ObjectReferenceScan(sources: folder).references(from: "Root"), ["Thing.a", "Thing.b", "Thing.Kind.pull", "Thing.Extra.pairs"])
+        XCTAssertEqual(try ObjectReferenceScan(sources: folder).references(from: "Root"),
+                       ["Root.saved", "Root.observed", "Thing.a", "Thing.b", "Thing.Kind.pull", "Thing.Extra.pairs"])
     }
 }
 
@@ -111,12 +115,15 @@ private struct ObjectReferenceScan {
             } else if let last = open.last, depth != last.depth + 1 { body = "" }
             if let owner = open.last?.name {
                 if let found = body.wholeMatch(of: field) {
-                    // Computed values store nothing. Observers do.
-                    let isComputed = found.1.contains("{") && !found.1.contains(/\{\s*(didSet|willSet)/) && !found.1.contains("=")
+                    // Only an assignment before the body starts an initializer. A getter
+                    // can contain comparisons or assignments of its own.
+                    let declaration = found.1.prefix { $0 != "{" }
+                    let isComputed = declaration.endIndex != found.1.endIndex && !declaration.contains("=")
+                        && !found.1.contains(/\{\s*(didSet|willSet)/)
                     if !isComputed {
                         // “let a, b: X, c: Y” holds the names before each type.
                         var names = [String]()
-                        for part in Self.split(found.1.prefix { $0 != "{" }) {
+                        for part in Self.split(declaration) {
                             let halves = part.split(separator: ":", maxSplits: 1)
                             names.append(String(halves[0].prefix { $0 != "=" }).trimmingCharacters(in: .whitespaces))
                             guard halves.count == 2 else { continue }
