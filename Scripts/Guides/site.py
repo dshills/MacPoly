@@ -47,6 +47,7 @@ def build(out):
         if asset.name != 'macpoly-showcase.webp':
             files[asset] = 'assets/' + asset.name
     files[DOCS/'milestones/Clockwork.mp4'] = 'motion/Clockwork.mp4'
+    files[DOCS/'assets/reel/MacPoly.mp4'] = 'motion/MacPoly.mp4'
     for source, name in files.items():
         if source in routes or name == 'gallery.html':
             continue
