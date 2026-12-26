@@ -35,7 +35,8 @@ extension BlendArchive {
                 }
             }
             let optical = try [10,11].contains(object.short("type"))
-            let rotation = try object.short("rotmode") == 1 ? "rotation_euler" : "rotation_quaternion"
+            let mode = try object.short("rotmode")
+            let rotation = mode == 0 ? "rotation_quaternion" : mode == -1 ? "rotation_axis_angle" : "rotation_euler"
             let bag = try action.channelBag(handle:adt.int("slot_handle"))
             let channels = try bag.array("fcurve_array","FCurve",limit:curvesLeft)
             curvesLeft -= channels.count

@@ -110,6 +110,9 @@ def main():
             "milestoneToBlender": compare(measured(milestone, True), world("Milestone"), True),
             "milestoneToNativeReopen": compare(world("Milestone"), measured(read("Milestone"), True), True),
         }
+        log += blender("orders")
+        for order in ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX", "AXIS_ANGLE"):
+            comparisons[order] = compare(world(order), measured(read(order)))
         result = dict(build=(root / "build").read_text(), comparisons=comparisons, pendulum=native_file,
                       milestone=full, returned=returned, editMeters=0.125, repeatIdentical=True,
                       refused=["no loss approval", "cycles modifier"],

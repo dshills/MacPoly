@@ -5,6 +5,20 @@ import PolyEvaluation
 import XCTest
 
 final class BlendMotionTests: XCTestCase {
+    func testAxisAngleRetainsATurnAndRejectsMovingAxis() throws {
+        var budget = 1000
+        func keys(_ axis:Int) throws -> [Keyframe] {
+            let lane = BlendCurve(path:"rotation_axis_angle",axis:axis,
+                                  keys:[.init(1,0,.linear),.init(25,2 * .pi,.linear)])
+            return try BlendRecord.rotations(lanes:[lane],fps:24,rest:[0,0,1,0],order:-1,budget:&budget) { $0 }
+        }
+        let result = try keys(0)
+        XCTAssertGreaterThan(result.count, 4)
+        guard case .quat(let q) = result[result.count/2].value else { return XCTFail() }
+        XCTAssertEqual(abs(q.y),1,accuracy:1e-6)
+        XCTAssertThrowsError(try keys(1))
+    }
+
     private func source() -> (DocumentSnapshot,AnimationClip) {
         var doc = DocumentSnapshot.makeEmpty(name:"Swing")
         let collection = doc.rootCollectionID

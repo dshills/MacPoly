@@ -88,7 +88,7 @@ public struct BlendProject {
                 if linked || type == "Library" { losses.insert("Links remain external. An authorized root can copy direct armature rest data.") }
                 if overrides { losses.insert("Library overrides are excluded from conversion.") }
                 switch type {
-                case "bAction": losses.insert("Object transform actions share one timeline. XYZ Euler and quaternion curves become sampled shortest-arc keys. Bake unsupported active actions, NLA and drivers before conversion. Unassigned actions stay in Blender.")
+                case "bAction": losses.insert("Object transform actions share one timeline. Euler, fixed-axis angle and quaternion curves become sampled shortest-arc keys. Bake unsupported active actions, NLA and drivers before conversion. Unassigned actions stay in Blender.")
                 case "bArmature": losses.insert("Rig conversion retains joints, poses, collections and up to four weights per vertex. Custom bone shapes, bendy bones and motion of the armature object itself stay in the Blender copy.")
                 case "bNodeTree": losses.insert("Reusable node groups convert only as direct scalar values on Principled inputs.")
                 case "Text": losses.insert("Local text is imported as inert content only. External paths, linked text and module flags are omitted.")

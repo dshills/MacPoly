@@ -49,8 +49,8 @@ extension BlendRecord {
             guard let lanes = curves[property] else { continue }
             let euler = try item.vector("eul")
             var spare = budget
-            if mode == 0 || mode == 1, let keys = try? Self.rotations(lanes:lanes,fps:fps,
-                    rest:mode == 1 ? SIMD4(euler,0) : nil,budget:&spare,convert:{ rest.rotation*$0 }) {
+            if (0...6).contains(mode), let keys = try? Self.rotations(lanes:lanes,fps:fps,
+                    rest:mode == 0 ? nil : SIMD4(euler,0),order:mode,budget:&spare,convert:{ rest.rotation*$0 }) {
                 budget = spare
                 clip.tracks.append(.init(target:.jointRotation(id,joint.id),keyframes:keys))
                 continue

@@ -35,3 +35,9 @@ In Realize Instances, use the field editor to select copies and vary how many ne
 ## 4. Cloth and soft-body contact
 
 Released deformable bodies in overlapping collision groups now share loads. In the two-sheet drop, 169 of 169 upper vertices passed through the canvas before the change, zero afterward, and one in Blender at frame 19. The updated MacPoly bake took 140.28 ms versus 104.80 ms before. Blender evaluated its version in 160.26 ms. These are medians across 15 trials. The solvers and motion recording differ. Long edges can still cross between vertices. The [cloth guide](CLOTH.md#reproduce-the-layer-benchmark) describes the settings and reproduction steps.
+
+## 5. Blender rotation imports
+
+Object transforms and their active actions now support six Euler orders plus fixed-axis angle animation. For joints, aligned Euler lanes in any of the six orders use the adaptive rotation sampler. Imported animation remains editable as native quaternion keys. Changing an object's rotation axis over time needs an explicit quaternion bake. NLA and driver conversion are still outside this change.
+
+Run `python3 Scripts/Parity/blend_motion.py --products <products> --output motion.json`. The new Blender 5.3.0 fixtures include a rotated parent, a child with unkeyed rotation components, and two descendants. Before the change only XYZ imported, with maximum absolute matrix error 0.000002694. Afterward all seven imported. Across 5,404 world matrices at eighth-frame intervals, the largest component difference was 0.000003449 (ZYX), within the 0.00001 tolerance. XYZ retained the same accuracy. The full motion probe passed 14 comparisons, including the original edit and resave checks. Blender logged a library-file warning during that probe. The sampled objects and their transforms were independently verified.

@@ -133,13 +133,16 @@ extension BlendRecord {
     func transform(optical: Bool = false, opticalParent: Bool = false) throws -> Transform {
         let loc = try vector("loc"), sizes = try vector("size")
         let rotation: Quatd
-        switch try short("rotmode") {
+        let order = try short("rotmode")
+        switch order {
         case 0:
             let base = try field("quat",size:16)
             rotation = try Quatd(x:archive.float(base+4),y:archive.float(base+8),
                                   z:archive.float(base+12),w:archive.float(base))
-        case 1: rotation = try .fromEulerXYZRadians(vector("rot"))
-        default: throw ExchangeError.unsupportedFeature("Use XYZ Euler or quaternion object rotation.")
+        case -1, 1...6:
+            let values = try rotationValues(order)
+            rotation = try Self.angularRotation(order:order, values:values)
+        default: throw ExchangeError.unsupportedFeature("Unsupported object rotation mode.")
         }
         try BlendLimits.check(try vector("dloc") == .zero && vector("drot") == .zero &&
                               vector("dscale") == SIMD3<Double>(repeating:1),"Delta transforms require an explicit bake.")

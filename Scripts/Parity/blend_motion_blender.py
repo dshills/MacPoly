@@ -87,7 +87,39 @@ def author():
     save("Cycle")
 
 
-if mode == "first":
+def author_orders():
+    for order in ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX", "AXIS_ANGLE"):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        scene = bpy.context.scene
+        scene.frame_start, scene.frame_end, scene.render.fps = 1, 25, 24
+        rail, pivot, rod, bob = [bpy.data.objects.new(name, None) for name in ("Rail", "Pivot", "Rod", "Bob")]
+        for obj in (rail, pivot, rod, bob):
+            scene.collection.objects.link(obj)
+            obj.rotation_mode = order
+        pivot.parent = rail
+        rod.parent = bob.parent = pivot
+        pivot.location.z, rod.location.z, bob.location.z = 2, -1, -2
+        if order == "AXIS_ANGLE":
+            rail.rotation_axis_angle = (0.24, 0, 0.6, 0.8)
+            pivot.rotation_axis_angle = (0.0, 0.8, 0.6, 0)
+        else:
+            rail.rotation_euler = (0.15, -0.17, 0.21)
+            pivot.rotation_euler = (0.27, -0.24, 0.44)
+        for frame, value in ((1, -0.3), (13, 1.5), (25, -0.6)):
+            if order == "AXIS_ANGLE":
+                pivot.rotation_axis_angle[0] = value
+                pivot.keyframe_insert(data_path="rotation_axis_angle", index=0, frame=frame)
+            else:
+                pivot.rotation_euler.y = value
+                pivot.keyframe_insert(data_path="rotation_euler", index=1, frame=frame)
+        scene.frame_set(1)
+        save(order)
+        sample(order)
+
+
+if mode == "orders":
+    author_orders()
+elif mode == "first":
     sample("Milestone")
     items = sample("Pendulum")
     assert {c.data_path for c in curves(items["Pivot"])} == {"rotation_quaternion"}

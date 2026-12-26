@@ -6,30 +6,52 @@ extension BlendRecord {
     /// Reconstruct local orientation, keeping the Blender winding. Testing
     /// the endpoints alone would incorrectly turn a full turn into no motion.
     func rotations(lanes:[BlendCurve], fps:Int, optical:Bool, budget:inout Int) throws -> [Keyframe] {
-        let euler = try short("rotmode") == 1
-        return try Self.rotations(lanes:lanes,fps:fps,rest:euler ? SIMD4(vector("rot"),0) : nil,budget:&budget) { q in
+        let order = try short("rotmode")
+        return try Self.rotations(lanes:lanes,fps:fps,rest:order == 0 ? nil : rotationValues(order),
+                                  order:order,budget:&budget) { q in
             optical ? Quatd(axis:[1,0,0],angleRadians: -.pi/2)*q : Quatd(x:q.x,y:q.z,z:-q.y,w:q.w)
         }
     }
 
-    /// `rest` holds static XYZ Euler angles, or nil for quaternion lanes.
-    static func rotations(lanes:[BlendCurve], fps:Int, rest angles:SIMD4<Double>?, budget:inout Int,
+    func rotationValues(_ order: Int) throws -> SIMD4<Double> {
+        if order == -1 {
+            let axis = try vector("rotAxis")
+            return try SIMD4(float("rotAngle"),axis.x,axis.y,axis.z)
+        }
+        return try SIMD4(vector("rot"),0)
+    }
+
+    static func angularRotation(order:Int, values v:SIMD4<Double>) throws -> Quatd {
+        guard let q = rotation(mode:order,quaternion:.zero,euler:[v.x,v.y,v.z],
+                               axis:[v.y,v.z,v.w],angle:v.x) else {
+            throw ExchangeError.invalidInput("Invalid object or joint orientation.")
+        }
+        return q
+    }
+
+    /// Rest values supply unkeyed Euler components or a fixed rotation axis.
+    /// Quaternion lanes instead supply all four components together.
+    static func rotations(lanes:[BlendCurve], fps:Int, rest angles:SIMD4<Double>?, order:Int = 1, budget:inout Int,
                           convert:(Quatd) -> Quatd) throws -> [Keyframe] {
-        let euler = angles != nil
+        let angular = angles != nil
+        if order == -1 {
+            try BlendLimits.check(lanes.allSatisfy { $0.axis == 0 || $0.isConstant },
+                                  "Bake animated changes of the rotation axis to quaternion keys.")
+        }
         let times = lanes[0].keys.map(\.frame)
         for lane in lanes {
             try BlendLimits.check(lane.keys.map(\.frame) == times,
                 "Align rotation component key times before conversion.")
         }
         let rest = angles ?? .zero
-        if !euler {
+        if !angular {
             try BlendLimits.check(lanes.count == 4,"Key all four quaternion components.")
         }
         var result = [Keyframe]()
         func quaternion(_ raw:SIMD4<Double>) throws -> Quatd {
             let q: Quatd
-            if euler {
-                q = .fromEulerXYZRadians([raw.x,raw.y,raw.z])
+            if angular {
+                q = try angularRotation(order:order, values:raw)
             } else {
                 guard simd_length_squared(raw) >= 0.01,
                       let v = Quatd(x:raw.y,y:raw.z,z:raw.w,w:raw.x).normalized() else {
@@ -58,11 +80,11 @@ extension BlendRecord {
                 b[lane.axis] = next.value
                 try BlendLimits.check((k.mode == .step) == step,"Use consistent rotation step intervals.")
                 if k.mode == .cubicHermite {
-                    try BlendLimits.check(euler,"Use linear or constant quaternion components.")
+                    try BlendLimits.check(angular,"Use linear or constant quaternion components.")
                     excursion += abs(k.value-k.right.y)+abs(k.right.y-next.left.y)+abs(next.left.y-next.value)
                 } else { excursion += abs(k.value-next.value) }
             }
-            if !euler {
+            if !angular {
                 try BlendLimits.check(abs(simd_length(a)-1) < 1e-4,"Normalize all quaternion key values.")
             }
             let start = try quaternion(a)
@@ -72,11 +94,11 @@ extension BlendRecord {
                 continue
             }
             let finish = try quaternion(b)
-            if !euler {
+            if !angular {
                 try BlendLimits.check(abs(simd_length(a)-1) < 1e-4 && abs(simd_length(b)-1) < 1e-4 && simd_dot(a,b) >= -1e-5,
                     "Normalize quaternion keys and keep consecutive keys in the same hemisphere.")
             } else {
-                try BlendLimits.check(excursion <= 32 * Double.pi,"Too many Euler turns in a single segment.")
+                try BlendLimits.check(excursion <= 32 * Double.pi,"Too many turns in a single segment.")
             }
             let span = times[i+1]-frame
             func evaluate(_ t:Double) throws -> Quatd {
@@ -87,12 +109,12 @@ extension BlendRecord {
                 return try quaternion(v)
             }
             // Also test the quarter points: a symmetric ease has zero
-            // midpoint deviation. Subdivide large Euler sweeps before
+            // midpoint deviation. Subdivide large angular sweeps before
             // comparing normalized orientations to avoid angular aliasing.
             func split(_ lo:Double,_ p:Quatd,_ hi:Double,_ q:Quatd,_ depth:Int) throws {
                 let mid = (lo+hi)/2
                 let m = try evaluate(mid)
-                var divide = euler && (hi-lo)*excursion > Double.pi/3
+                var divide = angular && (hi-lo)*excursion > Double.pi/3
                 if !divide {
                     for u in [0.25,0.5,0.75] {
                         let actual = try u == 0.5 ? m : evaluate(lo+(hi-lo)*u)
