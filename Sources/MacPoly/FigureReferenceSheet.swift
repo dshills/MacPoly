@@ -39,7 +39,9 @@ final class FigureReferenceSession: Identifiable {
         var step = 3
         var height = FigureReference.defaultHeight
         var head = 0.135
-        var style = FaceShape.Style.anime
+        var preset: FaceShape.Preset? = .classic
+        var face: FaceShape { preset?.face ?? FaceShape(.natural) }
+        var portrait = false
         var hair = LayeredCut.layered
         var bareLegs = false
         var skirt: NewFigure.Skirt?
@@ -49,6 +51,7 @@ final class FigureReferenceSession: Identifiable {
             var copy = self
             copy.step = 0
             copy.angle = 0
+            copy.portrait = false
             copy.pose = .stand
             copy.hands = .init()
             copy.corrections = [:]
@@ -58,6 +61,7 @@ final class FigureReferenceSession: Identifiable {
         var rig: Self {
             var copy = geometry
             copy.colors = [:]
+            if copy.preset != nil { copy.preset = .classic }
             return copy
         }
     }
@@ -106,7 +110,7 @@ final class FigureReferenceSession: Identifiable {
 
     private func body(_ fit: FigureReference) -> CharacterBody {
         var body = CharacterBody(.realistic, height: look.height, head: look.head, legs: fit.legs,
-                                 width: fit.width, detail: .medium, face: .init(look.style), colors: look.colors)
+                                 width: fit.width, detail: .medium, face: look.face, colors: look.colors)
         body.bareLegs = look.bareLegs
         return body
     }
@@ -198,6 +202,7 @@ private actor FigurePreview {
     private var geometry: Look?
     private var scenes: [Look.Pose: DocumentSnapshot] = [:]
     private var angle: Int?
+    private var portrait = false
     private var match: PicturePose?
     private var hands = NewFigure.PictureHands()
     private var measure: BodyMeasure?
@@ -243,7 +248,22 @@ private actor FigurePreview {
         try Task.checkCancellation()
         if geometry != look.geometry {
             if geometry?.rig == look.rig {
-                scenes = try scenes.mapValues { try recolored($0, body: body) }
+                // The same face mesh and ID appear in all three cached poses.
+                // Compute vertex changes once and leave the fitted clothes,
+                // hair and the hand contact solution alone.
+                var change: DocumentCommand?
+                if geometry?.preset != look.preset, let base = scenes[.stand],
+                   let figure = base.objects.values.first(where: { $0.figure != nil }) {
+                    change = try base.faceCommand(look.face, on: figure.id)
+                }
+                let repaint = geometry?.colors != look.colors
+                scenes = try scenes.mapValues { scene in
+                    var next = scene
+                    if let change {
+                        next = try DocumentReducer.apply(command: change, to: scene, selection: .init()).get().snapshot
+                    }
+                    return repaint ? try recolored(next, body: body) : next
+                }
             } else {
                 measure = nil
                 scenes.removeAll()
@@ -257,7 +277,8 @@ private actor FigurePreview {
             scenes[.picture] = nil
             frames[-2] = nil
         }
-        if angle != look.angle {
+        if angle != look.angle || portrait != look.portrait {
+            portrait = look.portrait
             angle = look.angle
             frames.removeAll()
         }
@@ -268,7 +289,7 @@ private actor FigurePreview {
         // in Picture mode. A drag then only needs to solve one key.
         if scenes[.stand] == nil {
             let base = DocumentSnapshot.makeEmpty(name: "Preview")
-            let moves: [HumanMove] = look.style == .anime ? [] : [.idle]
+            let moves: [HumanMove] = look.preset != nil ? [] : [.idle]
             let made = try NewFigure.add(body, name: "Preview", expressions: false, blinks: false,
                                          moves: .init(moves: moves), hair: look.hair, skirt: look.skirt, to: base)
             var result = try DocumentReducer.apply(command: made.command, to: base, selection: .init()).get().snapshot
@@ -308,11 +329,17 @@ private actor FigurePreview {
         try Task.checkCancellation()
         let clip = scene.renderSettings.activeClipID.flatMap { scene.clips[$0] }
         let sample = look.walking ? look.step * (clip?.endFrame ?? 0) / 24 : 0
+        // Keep the camera still through a stride. The head control is
+        // measured from chin to crown as a fraction of body height.
+        let head = body.head * body.height
+        let center = SIMD3(0, body.height - 0.84 * head, 0)
+        let radius = SIMD3(0.62, 0.98, 0.5) * head
+        let crop = look.portrait ? BoundingBox3d(min: center - radius, max: center + radius) : nil
         let frame = try await artist.draw(.filling({
             try Task.checkCancellation()
             return scene
-        }, aspect: 0.64, frame: sample, azimuth: Double(look.angle)), side: 760)
-        if geometry == look.geometry, angle == look.angle, look.pose != .picture || (picture == match && look.hands == hands) { frames[index] = frame }
+        }, aspect: 0.64, frame: sample, azimuth: Double(look.angle), region: crop), side: 760)
+        if geometry == look.geometry, angle == look.angle, portrait == look.portrait, look.pose != .picture || (picture == match && look.hands == hands) { frames[index] = frame }
         return frame
     }
 }
@@ -324,26 +351,42 @@ struct FigureReferenceSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Character from Picture").font(.title2.weight(.semibold))
+            HStack {
+                Text("Character from Picture").font(.title2.weight(.semibold))
+                Spacer()
+                if session.fit != nil {
+                    Button(session.look.portrait ? "Full figure" : "Compare faces",
+                           systemImage: session.look.portrait ? "person" : "person.crop.square") {
+                        session.look.portrait.toggle()
+                    }
+                    .disabled(session.building)
+                    .accessibilityIdentifier("macpoly.figureReference.portrait")
+                }
+            }
             Text("Start with the proportions and colors of your picture. Clothes, hair and facial features use editable presets.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if session.fit != nil {
                 HStack(alignment: .top, spacing: 14) {
                     card("Original") {
                         if let image = session.illustration {
-                            Image(nsImage: image).resizable().scaledToFit()
-                                .overlay {
-                                    if session.look.pose == .picture, let fit = session.fit {
-                                        ArmHandles(session: session, fit: fit).disabled(session.building)
+                            if session.look.portrait, let fit = session.fit,
+                               let left = fit.marks[.leftEye], let right = fit.marks[.rightEye] {
+                                portrait(image, eyes: (left + right) / 2, head: fit.span * fit.head)
+                            } else {
+                                Image(nsImage: image).resizable().scaledToFit()
+                                    .overlay {
+                                        if session.look.pose == .picture, let fit = session.fit {
+                                            ArmHandles(session: session, fit: fit).disabled(session.building)
+                                        }
                                     }
-                                }
+                            }
                         }
                     }
                     card("3D preview") {
                         if let image = session.preview {
                             Image(decorative: image, scale: 2).resizable().scaledToFit()
                         }
-                        if (session.showing?.geometry != session.look.geometry || session.showing?.pose != session.look.pose ||
+                        if (session.showing?.portrait != session.look.portrait || session.showing?.geometry != session.look.geometry || session.showing?.pose != session.look.pose ||
                             (session.look.pose == .picture && session.showing?.hands != session.look.hands)) && session.error == nil {
                             ProgressView().controlSize(.small).padding(10).background(.regularMaterial, in: Circle())
                         }
@@ -377,6 +420,19 @@ struct FigureReferenceSheet: View {
         .task { await session.read() }
     }
 
+    /// The detected eyes are the midpoint of the head estimate. Show
+    /// roughly two head heights on each side of the comparison.
+    private func portrait(_ image: NSImage, eyes: SIMD2<Double>, head: Double) -> some View {
+        GeometryReader { tile in
+            let height = tile.size.height / (2.28 * head)
+            let width = height * image.size.width / image.size.height
+            let x = min(width - tile.size.width / 2, max(tile.size.width / 2, width * eyes.x))
+            let y = min(height - tile.size.height / 2, max(tile.size.height / 2, height * (eyes.y + 0.30 * head)))
+            Image(nsImage: image).resizable().frame(width: width, height: height)
+                .offset(x: tile.size.width / 2 - x, y: tile.size.height / 2 - y)
+        }
+    }
+
     private func card<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(label).font(.headline)
@@ -402,7 +458,11 @@ struct FigureReferenceSheet: View {
                 .onChange(of: session.look.pose) { _, _ in session.playing = false }
             if session.look.pose == .picture {
                 HStack {
-                    Text("Drag elbows and wrists").font(.callout)
+                    if session.look.portrait {
+                        Button("Show arm handles") { session.look.portrait = false }.controlSize(.small)
+                    } else {
+                        Text("Drag elbows and wrists").font(.callout)
+                    }
                     Button("Reset") { session.look.corrections = [:] }
                         .controlSize(.small).disabled(session.look.corrections.isEmpty)
                         .help("Reset arm positions from the picture")
@@ -461,10 +521,15 @@ struct FigureReferenceSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Figure").font(.headline)
             TextField("Name", text: $session.name).accessibilityLabel("Character name")
-            Picker("Face", selection: $session.look.style) {
-                ForEach(FaceShape.Style.allCases) { Text($0.title).tag($0) }
-            }.pickerStyle(.segmented)
-            if session.look.style == .anime {
+            Picker("Face", selection: $session.look.preset) {
+                Text("Natural").tag(FaceShape.Preset?.none)
+                ForEach(FaceShape.Preset.allCases) { preset in
+                    Text("Anime · " + preset.title).tag(Optional(preset))
+                }
+            }
+            .help(session.look.preset?.help ?? "Natural proportions")
+            .accessibilityIdentifier("macpoly.figureReference.face")
+            if session.look.preset != nil {
                 Picker("Hair", selection: $session.look.hair) {
                     Text("Layered").tag(LayeredCut.layered)
                     Text("Twin braids").tag(LayeredCut.twinBraids)
@@ -497,23 +562,29 @@ struct FigureReferenceSheet: View {
             Toggle("Bare legs", isOn: $session.look.bareLegs)
             Divider()
             HStack {
-                Text("Colors").font(.headline)
+                Text(session.look.portrait ? "Portrait colors" : "Colors").font(.headline)
                 Spacer()
-                Button("Reset") { session.look.colors = session.fit?.colors ?? [:] }.controlSize(.small)
+                Button("Reset") {
+                    for part in palette { session.look.colors[part] = session.fit?.colors[part] }
+                }.controlSize(.small).help("Restore the colors shown here")
             }
             HStack(spacing: 6) {
-                ForEach([CharacterBody.Part.skin, .hair, .top, .bottom, .shoes], id: \.self) { part in
+                ForEach(palette, id: \.self) { part in
                     VStack {
                         let title = swatchTitle(part)
                         ColorPicker(title, selection: swatch(part), supportsOpacity: false).labelsHidden()
                         Text(title).font(.caption).foregroundStyle(.secondary)
-                    }.frame(width: 41)
+                    }.frame(width: session.look.portrait ? 54 : 41)
                 }
             }
             if case .file = session.source { Toggle("Keep reference in project", isOn: $session.keepPicture) }
             Text(session.look.pose == .picture ? "Adds Picture Pose and five moves. Edit with Pose Bones." : "Five moves included. Use Pose Bones to change the stance.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var palette: [CharacterBody.Part] {
+        session.look.portrait ? [.skin, .hair, .eyes, .lips] : [.skin, .hair, .top, .bottom, .shoes]
     }
 
     private func swatchTitle(_ part: CharacterBody.Part) -> String {
@@ -530,7 +601,7 @@ struct FigureReferenceSheet: View {
 
     private func swatch(_ part: CharacterBody.Part) -> Binding<Color> {
         Binding {
-            let rgb = session.look.colors[part] ?? CharacterBody(detail: .medium, face: .init(session.look.style)).colors[part] ?? .zero
+            let rgb = session.look.colors[part] ?? CharacterBody(detail: .medium, face: session.look.face, colors: session.look.colors).colors[part] ?? .zero
             return Color(.sRGBLinear, red: rgb.x, green: rgb.y, blue: rgb.z)
         } set: { value in
             let c = value.resolve(in: .init())

@@ -15,7 +15,6 @@ struct FaceSection: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 6) { ForEach(FaceLook.allCases) { look($0) } }
                     HStack(spacing: 6) {
-                        Text("Start from").font(.system(size: 12)).foregroundStyle(.secondary)
                         ForEach(FaceShape.Preset.allCases) { preset in
                             Button(preset.title) { shaping.change(object.id, in: editor) { $0 = preset.face } }
                                 .controlSize(.small).help(preset.help + ". This moves all sliders below. Undo brings your settings back.").accessibilityIdentifier("macpoly.face.preset.\(preset.rawValue)")

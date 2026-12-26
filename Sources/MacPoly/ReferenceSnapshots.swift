@@ -137,7 +137,7 @@ extension InterfacePicture {
     /// Opt in with a local standing figure. No user image ships with the checks.
     private static var figureChecks: [InterfacePicture] {
         guard let file = ProcessInfo.processInfo.environment["MACPOLY_FIGURE_REFERENCE"] else { return [] }
-        return ["figure-picture", "figure-walk", "figure-match", "figure-match-check", "figure-match-hands", "figure-match-hands-check", "figure-match-storybook", "figure-match-storybook-check", "figure-palette", "figure-palette-natural", "figure-picture-check"].map { name in
+        return ["figure-picture", "figure-walk", "figure-match", "figure-match-check", "figure-match-hands", "figure-match-hands-check", "figure-match-storybook", "figure-match-storybook-check", "figure-match-storybook-face", "figure-match-storybook-face-check", "figure-palette", "figure-palette-natural", "figure-picture-check"].map { name in
             InterfacePicture(name, size: NSSize(width: 1360, height: 900), settle: 700) { controller in
                 let editor = controller.macPolyDocument.editorState
                 let session = FigureReferenceSession(source: .file(URL(fileURLWithPath: file)))
@@ -152,10 +152,11 @@ extension InterfacePicture {
                 try check(editor.snapshot.revision == before.revision, "Preview edited the project.")
                 print("FIGURE initial", start.duration(to: .now))
                 let change = ContinuousClock.now
-                if name == "figure-palette-natural" { session.look.style = .natural }
+                if name == "figure-palette-natural" { session.look.preset = nil }
                 session.look.hair = .twinBraids
                 session.look.bareLegs = true
                 let story = name.hasPrefix("figure-match-storybook")
+                let portrait = name.hasPrefix("figure-match-storybook-face")
                 session.look.skirt = story ? .storybook : .cardSkirt
                 for _ in 0..<600 {
                     if session.error != nil || session.showing == session.look { break }
@@ -217,6 +218,33 @@ extension InterfacePicture {
                         session.look.colors = shades
                         session.look.hands = .init(left: .hip, right: .hold)
                         try await waitForImage()
+                        if portrait {
+                            let zoom = ContinuousClock.now
+                            session.look.portrait = true
+                            try await waitForImage()
+                            print("FIGURE close-up", zoom.duration(to: .now))
+                            guard let plain = session.preview?.dataProvider?.data else { throw CheckFailure(description: "No portrait.") }
+                            let face = ContinuousClock.now
+                            session.look.preset = .resolute
+                            try await waitForImage()
+                            print("FIGURE reshape", face.duration(to: .now))
+                            guard let shaped = session.preview?.dataProvider?.data else { throw CheckFailure(description: "No shaped portrait.") }
+                            try check(!CFEqual(plain, shaped), "The preset left the face unchanged.")
+                            let paint = ContinuousClock.now
+                            session.look.colors[.eyes] = [0.055, 0.14, 0.25]
+                            session.look.colors[.lips] = [0.38, 0.01, 0.027]
+                            try await waitForImage()
+                            print("FIGURE eyes and lips", paint.duration(to: .now))
+                            guard let tinted = session.preview?.dataProvider?.data else { throw CheckFailure(description: "Missing portrait colors.") }
+                            try check(!CFEqual(shaped, tinted), "Changing lips and eyes left the portrait unchanged.")
+                            session.look.portrait = false
+                            try await waitForImage()
+                            guard let full = session.preview?.dataProvider?.data else { throw CheckFailure(description: "Missing full view.") }
+                            try check(!CFEqual(full, tinted), "Portrait was shown as the full view.")
+                            session.look.portrait = true
+                            try await waitForImage()
+                            try check(editor.snapshot.revision == before.revision, "Previewing the face edited the scene.")
+                        }
                         if name.hasSuffix("-check") {
                             let walk = ContinuousClock.now
                             session.look.pose = .walk
@@ -323,6 +351,9 @@ extension InterfacePicture {
                 try check(editor.snapshot.skeletons.count == before.skeletons.count+1, "Missing figure.")
                 try check(editor.snapshot.referencePictures.count == before.referencePictures.count+1, "Missing source image.")
                 try check(editor.snapshot.objects.values.contains { $0.ruffle?.print == .cardSuits }, "Missing card skirt.")
+                if portrait {
+                    try check(editor.snapshot.objects.values.contains { $0.figure?.face == FaceShape.Preset.resolute.face }, "Inserted face differed from preview.")
+                }
                 if story {
                     try check(editor.snapshot.objects.values.contains { $0.garment?.bootShape == .heeled }, "Missing fitted boots.")
                     try check(editor.snapshot.objects.values.contains { $0.strap?.form == .corset }, "Missing bodice.")

@@ -9,7 +9,11 @@ hips, knees and ankles need to be visible. A photo or a Veyra illustration
 works. Detection and preview run on this Mac.
 
 Compare the original and the 3D preview. Adjust head size, height, face,
-hair and colors. For a complete costume, try **Twin braids** and
+hair and colors. Choose **Compare faces** to see the original beside a close-up of the
+actual 3D head. Try **Face → Anime · Resolute** for a firmer expression,
+then set the eye and lip colors. **Reset** only resets the visible swatches.
+Choose **Full figure** to return to arm handles and clothing colors.
+For a complete costume, try **Twin braids** and
 **Outfit → Storybook dress**. This fits a collar, puff sleeves, bodice,
 belt and hanging accessories, layered skirt and train, fingerless gloves
 and heeled lace-up boots. It turns on **Bare legs**, which you can change.
@@ -44,7 +48,9 @@ stance. Undo removes the entire addition in one step. For a new picture,
 turn off **Keep reference in project** to leave the source out of the file.
 
 For agents, add a reference with `scene_reference_picture` and give
-`character_add` its `picture` ID and `matchPose: true`. The reply includes
+`character_add` its `picture` ID and `matchPose: true`. Set `facePreset: "resolute"` to
+start with that face in the same undo step. Presets imply anime and need
+at least medium detail. Fine-tune with `character_face` after insertion. The reply includes
 `picturePose.name` and `picturePose.clipID` alongside the requested moves.
 Omit matchPose for a normal fit. If the arm marks are uncertain, that
 fit still works and `pictureFit.poseAvailable` is false.

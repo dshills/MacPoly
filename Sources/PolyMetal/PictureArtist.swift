@@ -17,7 +17,7 @@ public enum PictureSubject: Sendable {
     case world(EnvironmentSettings, images: [ImageID: ImageResource])
     case scene(@Sendable () throws -> DocumentSnapshot)
     /// A scene that fills a tile of this shape, width by height, such as a standing person on a tall one.
-    case filling(@Sendable () throws -> DocumentSnapshot, aspect: Double, frame: Int = 0, azimuth: Double? = nil)
+    case filling(@Sendable () throws -> DocumentSnapshot, aspect: Double, frame: Int = 0, azimuth: Double? = nil, region: BoundingBox3d? = nil)
     /// A scene through its own camera, in evening light.
     case photo(@Sendable () throws -> DocumentSnapshot, aspect: Double)
     /// A scene with one ball, seen as closely as a material.
@@ -89,7 +89,8 @@ public actor PictureArtist {
             margin = 0.66 // Bounds are a box around the ball, so the ball itself is smaller.
         case .scene(let make): scene = try make()
         case .photo: return nil // Drawn above.
-        case .filling(let make, let shape, let sample, let azimuth):
+        case .filling(let make, let shape, let sample, let azimuth, let region):
+            part = region
             scene = try make()
             frame = sample
             if let azimuth, azimuth.isFinite {
