@@ -37,6 +37,8 @@ def gallery(reference, out, starter=None, previous=None, *, compare_art=False):
         ]
         if (starter/"Picture Pose.png").is_file():
             views.insert(2, ("Pose", starter/"Picture Pose.png", "Picture Pose · Editable starter"))
+        if (starter/"Portrait.png").is_file():
+            views.insert(3, ("Look", starter/"Portrait.png", "Fitted starter · Face controls"))
     if (out/"Expression.mp4").is_file():
         views.append(("Blink", out/"Expression.mp4", "Hammer Stand · Eyelids, brows and smile"))
     if (out/"Walk.mp4").is_file():
@@ -54,7 +56,11 @@ def gallery(reference, out, starter=None, previous=None, *, compare_art=False):
         else:
             marker = " data-stand" if path == out/"Garden.png" else ""
             element = f'<img{marker} alt="{caption}" src="{media(path,"image/png")}">'
-            if label == "Pose" and (starter/"Adjusted.png").is_file():
+            if label == "Pose" and (starter/"Base.png").is_file():
+                element = pair(element, starter/"Base.png", "Base", "Outfit", caption)
+            elif label == "Look" and (starter/"Classic.png").is_file():
+                element = pair(element, starter/"Classic.png", "Classic", "Edited", caption)
+            elif label == "Pose" and (starter/"Adjusted.png").is_file():
                 element = pair(element, starter/"Adjusted.png", "Arms", "Hands", caption)
             elif previous is not None and path.parent == out and path != reference:
                 element = pair(element, previous/path.name, "Earlier", "Latest", caption)
@@ -82,6 +88,11 @@ button{flex:1;color:#f6d9c2;background:#3a2734;border:0;border-radius:7px;font:i
 .pair:after{content:"";position:absolute;left:var(--split);width:1px;inset-block:0;background:#ffe0aa}
 label{display:flex;align-items:center;gap:12px;margin:auto;max-width:440px;color:#f4c8a2;font-size:13px}
 input{flex:1;min-width:0;height:40px;accent-color:#eebc94;cursor:ew-resize}
+@media(max-width:460px){
+main:has(nav button:nth-child(8)) nav{display:grid;grid-template-columns:repeat(5,1fr)}
+main:has(nav button:nth-child(8)) :is(img,video){height:calc(100svh - 226px)}
+main:has(nav button:nth-child(8)) .pair img{height:calc(100svh - 270px)}
+}
 </style>
 <main><header><h1>Alice</h1><span>MacPoly · Pose study</span></header>
 ''' + "".join(frames) + '<nav aria-label="View">' + buttons + '''</nav></main>

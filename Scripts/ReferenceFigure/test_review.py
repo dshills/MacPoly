@@ -43,6 +43,13 @@ class ReviewTests(TestCase):
             page = gallery(out/"Art.png", out, starter, compare_art=True)
             self.assertEqual(page.count('type="range"'), 2)
             self.assertIn("Compare Arms and Hands", page)
+            for file in ["Classic.png", "Portrait.png", "Base.png"]:
+                (starter/file).write_bytes(file.encode())
+            dressed = gallery(out/"Art.png", out, starter, compare_art=True)
+            self.assertIn("Compare Classic and Edited", dressed)
+            self.assertIn("Compare Base and Outfit", dressed)
+            self.assertNotIn("Compare Arms and Hands", dressed)
+            self.assertEqual(dressed.count('type="range"'), 3)
             self.assertNotIn(root, page)
 
     def test_sliders_only_for_matching_camera_stills(self):
