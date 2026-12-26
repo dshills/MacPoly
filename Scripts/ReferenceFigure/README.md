@@ -56,6 +56,29 @@ editable bones, expressions and five moves. Use **Pose Bones** to change the
 stance. Undo removes the entire addition in one step. For a new picture,
 turn off **Keep reference in project** to leave the source out of the file.
 
+### From one illustration to a posed and walking Alice
+
+With `MACPOLY_BIN` pointing to your local build, try this from the repository root.
+
+```sh
+python3 Scripts/ReferenceFigure/atelier.py Atelier.png Study --atelier-marks --movie
+```
+
+Use a new output folder. **--atelier-marks** applies four hand-placed
+elbow and wrist positions specific to the original Atelier illustration.
+Omit it for another standing figure so MacPoly estimates its arm positions.
+The drawing supplies proportions and the Picture Pose. This recipe supplies
+Alice’s outfit, palette, face preset, hair, mallet and courtyard. It needs
+a clear view of both arms. It does not reconstruct unseen parts of the image.
+
+Open **Carry.macpoly** for a smaller scene with the rig, or **Alice.macpoly**
+to keep the backdrop. Select **Alice Picture Pose** to adjust the original
+stance. **Alice Idle** and **Alice Walk** have empty hands. **Alice Shoulder
+Carry** and **Alice Carry Walk** hold the same editable prop.
+**Compare.html** opens locally and includes a slider on **Art**.
+**--movie** adds the garden walk. **Validation.json** and **Resume.json**
+report scene checks, motion and grip after saving and reopening.
+
 ### Put a prop in her hand
 
 Choose **Walks and Other Moves…** for the figure. Deselect any basic

@@ -17,13 +17,7 @@ def build(scene, source, out, hip=False):
         raise ValueError("Choose a destination outside any saved project.")
     out.mkdir(parents=True, exist_ok=False)
     scene.tool("scene_open", path=str(source))
-    F.anime_materials(scene)
-    F.piece(scene, "Alice Mallet", hammer(), (1.3, .263, 0))
-    scene.tool("character_moves", skeleton="Alice Rig", moves=["shoulderCarry", "carryWalk"],
-               carryObject="Alice Mallet")
-    if hip:
-        scene.tool("character_hands", character="Alice", side="left", pose="hip", clip="Alice Shoulder Carry")
-    scene.tool("animation_clip", clip="Alice Shoulder Carry", activate=True)
+    equip(scene, hip)
     scene.tool("motion_check", skeleton="Alice")
     scene.tool("scene_validate")
     scene.tool("scene_save", path=str(out / "Carry.macpoly"))
@@ -31,6 +25,16 @@ def build(scene, source, out, hip=False):
         scene.tool("render_frame", clip="Alice " + pose, frame=frame, engine="raster", samples=4,
                    width=960, height=1440, camera="Hero", outputPath=str(out / (name + ".png")),
                    includeBase64Image=False)
+
+
+def equip(scene, hip):
+    F.anime_materials(scene)
+    F.piece(scene, "Alice Mallet", hammer(), (1.3, .263, 0))
+    scene.tool("character_moves", skeleton="Alice Rig", moves=["shoulderCarry", "carryWalk"],
+               carryObject="Alice Mallet")
+    if hip:
+        scene.tool("character_hands", character="Alice", side="left", pose="hip", clip="Alice Shoulder Carry")
+    scene.tool("animation_clip", clip="Alice Shoulder Carry", activate=True)
 
 
 def review(out, art, expected_hash):
