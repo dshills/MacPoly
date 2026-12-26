@@ -84,20 +84,34 @@ extension Ruffle {
     /// The pulls of cloth that lies over other cloth: those of the places right below, so that both move as one. Nil when there is nothing below.
     static func following(_ points: [SIMD3<Double>], on layer: [(point: SIMD3<Double>, pull: VertexSkinInfluence)], reach: Double) -> [VertexSkinInfluence]? {
         guard !layer.isEmpty else { return nil }
-        func cell(_ p: SIMD3<Double>) -> SIMD3<Int> { let q = (p / reach).rounded(.down); return [Int(q.x), Int(q.y), Int(q.z)] }
+        @Sendable func cell(_ p: SIMD3<Double>) -> SIMD3<Int> { let q = (p / reach).rounded(.down); return [Int(q.x), Int(q.y), Int(q.z)] }
         let cells = Dictionary(grouping: layer.indices) { cell(layer[$0].point) }
-        return points.map { p in
-            let home = cell(p)
+        let soft = reach * reach * 0.04
+        @Sendable func fit(_ i: Int) -> VertexSkinInfluence {
+            let p = points[i], home = cell(p)
+            var best = Double.infinity
             var near = [(far: Double, k: Int)]()
             for ring in 0..<12 {
                 for x in -ring...ring { for y in -ring...ring { for z in -ring...ring where max(abs(x), abs(y), abs(z)) == ring {
-                    for k in cells[home &+ [x, y, z]] ?? [] { near.append((simd_distance_squared(p, layer[k].point), k)) }
+                    guard let candidates = cells[home &+ [x, y, z]] else { continue }
+                    for k in candidates {
+                        let far = simd_distance_squared(p, layer[k].point)
+                        best = min(best, far)
+                        // The bound only gets smaller as we visit more cells.
+                        if far < best * 1.6 + soft * 2 { near.append((far, k)) }
+                    }
                 } } }
                 // One ring more, because the nearest may lie across a corner.
-                if let best = near.map(\.far).min(), best < pow(Double(ring) * reach, 2) { break }
+                if best < pow(Double(ring) * reach, 2) { break }
             }
-            if near.isEmpty { near = [layer.indices.map { (simd_distance_squared(p, layer[$0].point), $0) }.min { $0.0 < $1.0 }!] }
-            let best = near.map(\.far).min()!, soft = reach * reach * 0.04
+            if near.isEmpty {
+                var closest = 0
+                for k in layer.indices {
+                    let far = simd_distance_squared(p, layer[k].point)
+                    if far < best { best = far; closest = k }
+                }
+                near.append((best, closest))
+            }
             var shares = [Int: Double](), room = 4
             for (far, k) in near where far < best * 1.6 + soft * 2 {
                 let weight = 1 / (far - best + soft), pull = layer[k].pull
@@ -107,6 +121,10 @@ extension Ruffle {
             let most = shares.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(room), whole = most.reduce(0) { $0 + $1.value }
             return influence(most.map { ($0.key, $0.value / whole) }, room: room)
         }
+        // Each vertex reads the same layer. Keep the original summation
+        // order within a vertex and publish results in mesh order.
+        if points.count < 256 { return points.indices.map(fit) }
+        return ParallelWork.map(count: points.count, fit)
     }
 
     /// How far a part of a skirt may lean, by where it hangs. In front it stays down.

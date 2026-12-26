@@ -226,6 +226,22 @@ final class RuffleTests: XCTestCase {
     }
 
     /// A short piece that is added later lies on the skirt that is there, all the way around.
+    func testLiningTransfersInMeshOrderAcrossCellsAndFarFromTheSkirt() throws {
+        typealias P = SIMD3<Double>
+        let a = Ruffle.influence([(1, 1)]), b = Ruffle.influence([(2, 1)])
+        let wide = Ruffle.influence((3...10).map { ($0, 0.125) }, room: 8)
+        let layer = [(P(-0.01, 0, 0), a), (P(0.01, 0, 0), b), (P(3, 0, 0), wide)]
+        let probes: [P] = [.zero, [0.9, 0, 0], [3, 0, 0], [-32, 0, 0]]
+        XCTAssertNil(Ruffle.following(probes, on: [], reach: 0.1))
+        let expected = try XCTUnwrap(Ruffle.following(probes, on: layer, reach: 0.1))
+        XCTAssertEqual(expected[0], Ruffle.influence([(1, 0.5), (2, 0.5)]))
+        XCTAssertEqual(expected[2], wide)
+        XCTAssertEqual(expected[3], a)
+        let repeatPoints = (0..<513).map { probes[$0 % probes.count] }
+        let result = try XCTUnwrap(Ruffle.following(repeatPoints, on: layer, reach: 0.1))
+        XCTAssertEqual(result, repeatPoints.indices.map { expected[$0 % expected.count] })
+    }
+
     func testAPieceAddedLaterLiesOverTheSkirt() throws {
         let skirts = [Ruffle(.waist, layers: 5, length: 1.4, fullness: 2, depth: 0.3, evenness: 0.35, flare: 0.12, rise: 0.35, opening: 0.12, facing: 24, spread: 0.45, top: 0.46),
                       Ruffle(.waist, layers: 5, length: 1.08, fullness: 2.5, depth: 0.35, evenness: 0.1, flare: 0.03, rise: 0.12, top: 0.52, lift: 0.3, swirl: 0.15, gathers: 0.8, waves: 0.6)]
