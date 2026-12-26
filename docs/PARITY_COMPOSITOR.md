@@ -8,6 +8,16 @@ A pixel sits at its center in a top-left canvas. Coordinates increase right and 
 
 `CompositeGraph.shot(canvas:)` binds SceneA and SceneB to ViewLayer Combined and Depth passes. Plate supplies Combined. A moving feathered matte isolates SceneA before depth comparison and a box filter. Beauty and Preview share the composited result. Named outputs can instead address distinct branches. Write EXR for linear delivery or PNG for a display transform. A graph input's frame offset is relative to the requested frame. Movie decoding expects an explicit presentation time and preserves orientation. The caller supplies the time base.
 
+## Filter
+
+In **Light and Blur → Filter**, start with **Sobel** to trace an outline. Use **Amount** to mix in the unfiltered image or connect a mask to limit the effect. **Prewitt** produces a lighter outline. **Kirsch** emphasizes directional changes. **Laplace** responds to small isolated details. **Soften**, **Box Sharpen**, **Diamond Sharpen** and **Shadow** affect the color and opacity together. For a larger adjustable detail radius use the existing **Sharpen** node.
+
+The CPU and Metal kernels read a 3 × 3 neighborhood with repeated edge pixels. The first four filters combine the lengths of two responses per color channel and preserve opacity. The other four clamp negative channels after mixing and can produce opacity above 1 in linear output. Mask strength multiplies Amount. Projects using the node require `composite-filter.v1` and reader 1.17.0.
+
+Run `bash Scripts/Parity/filter.sh <fresh-output-directory> <build-products>` on Apple silicon with Blender 5.3 and Metal. The script compares all eight filters to Blender’s CPU compositor at Factor 0.75 on a 576 × 320 linear chart with HDR lines, partial coverage, negative samples and contrasting edges. The baseline uses the previous one-pixel box blur for Soften, a radius-one Sharpen at strength 0.75 for both sharpening modes and the unchanged image where no equivalent existed. The script repeats those baseline operations with the supplied build.
+
+Across 5,898,240 linear RGBA samples per processor, mean absolute error against Blender 5.3.0 fell from 0.301826 to zero on CPU and 8.47 × 10⁻⁹ on Metal. The largest Metal discrepancy was 1.53 × 10⁻⁵ in Kirsch. This measures fidelity for this fixture.
+
 ## Gaussian Blur
 
 On the compositing canvas, open **Light and Blur → Gaussian Blur**. Increase **Horizontal Size** and **Vertical Size** together for softer highlights. Set one to zero to soften along the other axis only. **Amount** mixes the original back in. A connected mask limits where the filtered image appears. The separate **Blur** node retains its box filter.

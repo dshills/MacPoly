@@ -72,9 +72,10 @@ extension CompositeGraphStorageTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let canvas = CompositeCanvas(width: 120, height: 72)
         let source = CompositeNode(.input(.init("Render")))
-        for name in ["blur", "gaussianBlur"] {
+        for name in ["blur", "gaussianBlur", "filter"] {
             var op = try XCTUnwrap(CompositeOperation.named(name, canvas: canvas))
             if name == "gaussianBlur" { try op.set("radiusY", .float(2.75)) }
+            if name == "filter" { try op.set("type", .string("shadow")) }
             let node = CompositeNode(op)
             var doc = DocumentSnapshot.makeDefault()
             doc.compositeGraph = CompositeGraph(canvas: canvas, nodes: [source, node], links: [source.link(to: node)],
@@ -82,6 +83,7 @@ extension CompositeGraphStorageTests {
             let file = folder.appendingPathComponent(name + ".macpoly")
             let manifest = try PackageWriter().write(snapshot: doc, to: file).manifest
             XCTAssertEqual(manifest.requiredFeatures.contains("gaussian-blur.v1"), name == "gaussianBlur")
+            XCTAssertEqual(manifest.requiredFeatures.contains("composite-filter.v1"), name == "filter")
             let loaded = try PackageReader().read(at: file).snapshot
             XCTAssertEqual(loaded.compositeGraph, doc.compositeGraph)
             XCTAssertFalse(loaded.isReadOnly)

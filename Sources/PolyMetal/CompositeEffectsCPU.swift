@@ -255,6 +255,23 @@ private struct Shader {
             let dx = Int(mode.x), dy = Int(mode.y)
             for i in 1..<max(1, table.count) { sum += (at(0, x + i * dx, y + i * dy) + at(0, x - i * dx, y - i * dy)) * table[i].x }
             return sum
+        case .filter:
+            let original = at(0, x, y)
+            let amount = p3.x * (mode.y == 1 ? unit(at(1, x, y).x) : 1)
+            var a = Pixel.zero, b = Pixel.zero
+            for row in 0..<3 {
+                let weights = row == 0 ? p0 : row == 1 ? p1 : p2
+                for col in 0..<3 {
+                    let sample = at(0, x + col - 1, y + 1 - row)
+                    a += sample * weights[col]
+                    if mode.x == 1 { b += sample * (col == 0 ? p0 : col == 1 ? p1 : p2)[row] }
+                }
+            }
+            if mode.x == 1 {
+                let edges = (a * a + b * b).squareRoot()
+                return Pixel(rgb(original) * (1 - amount) + rgb(edges) * amount, original.w)
+            }
+            return simd.max(.zero, original * (1 - amount) + a * amount)
         case .sharpen:
             let a = at(0, x, y), soft = at(1, x, y)
             return Pixel(positive(rgb(a) + (rgb(a) - rgb(soft)) * p0.x), a.w)

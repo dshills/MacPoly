@@ -213,6 +213,7 @@ public extension CompositeEffectKind {
         case .curves: "Curves"
         case .colorRamp: "Color Ramp"
         case .blend: "Blend"
+        case .filter: "Filter"
         case .gaussianBlur: "Gaussian Blur"
         case .sharpen: "Sharpen"
         case .vignette: "Vignette"
@@ -244,6 +245,7 @@ public extension CompositeEffectKind {
         case .colorRamp: "Turns dark to light into colors along a gradient."
         case .blend: "Lays one picture over another, such as Multiply, Screen or Overlay."
         case .gaussianBlur: "Softens edges and highlights with a smooth falloff."
+        case .filter: "Draws edges, brings out detail or softens the image. Adjust Amount or connect a mask to blend with the original."
         case .sharpen: "Brings out fine detail."
         case .vignette: "Darkens the picture toward its edges."
         case .lens: "Bends the picture like a lens and adds color fringes."
@@ -267,7 +269,7 @@ public extension CompositeEffectKind {
     var category: CompositeCategory {
         switch self {
         case .colorBalance, .hueSaturation, .brightnessContrast, .curves, .colorRamp, .vignette, .filmGrain: .color
-        case .gaussianBlur, .sharpen, .lens, .glare, .defocus: .light
+        case .filter, .gaussianBlur, .sharpen, .lens, .glare, .defocus: .light
         case .greenScreen, .brightnessKey, .combineMasks, .refineMask, .depthMask, .evenMask, .objectMask, .materialMask: .mask
         case .blend, .separateChannel, .combineChannels: .combine
         case .toColor: .older
@@ -310,6 +312,11 @@ public extension CompositeEffectKind {
                    .choice("interpolation", "Blend", "linear", [("linear", "Linear"), ("ease", "Smooth"), ("constant", "Steps")])]
         case .blend:
             own = [.choice("mode", "Mode", "normal", PaintBlend.allCases.map { ($0.rawValue, $0.displayName) }), .number("amount", "Amount", 1, 0...1)]
+        case .filter:
+            own = [.choice("type", "Type", "sobel", [
+                ("sobel", "Sobel"), ("prewitt", "Prewitt"), ("kirsch", "Kirsch"), ("laplace", "Laplace"),
+                ("soften", "Soften"), ("boxSharpen", "Box Sharpen"), ("diamondSharpen", "Diamond Sharpen"), ("shadow", "Shadow")
+            ])]
         case .gaussianBlur:
             own = [.pixels("radiusX", "Horizontal Size", 8, 0...128, help: "Radius in pixels. Set to zero for vertical blur only."),
                    .pixels("radiusY", "Vertical Size", 8, 0...128, help: "Radius in pixels. Set to zero for horizontal blur only.")]
@@ -448,7 +455,7 @@ public extension CompositeOperation {
         return [.input(.init("Render")), .solid([0.18, 0.18, 0.18, 1]),
                 effect(.colorBalance), effect(.hueSaturation), effect(.brightnessContrast), .exposure(stops: 0), effect(.curves), effect(.colorRamp),
                 effect(.vignette), effect(.filmGrain),
-                effect(.glare), effect(.defocus), effect(.sharpen), effect(.gaussianBlur), .blur(radius: 8, edge: .clamp), effect(.lens),
+                effect(.glare), effect(.defocus), effect(.sharpen), effect(.filter), effect(.gaussianBlur), .blur(radius: 8, edge: .clamp), effect(.lens),
                 .vectorBlur(samples: 16, shutter: 0.5, radius: 32), .denoise(radius: 2, strength: 1, guidance: .both),
                 effect(.objectMask), effect(.materialMask), effect(.depthMask), .ellipse(center: size / 2, radii: size * 0.4, feather: 0.3, velocity: .zero),
                 effect(.evenMask), effect(.combineMasks), effect(.refineMask), .invert, .alpha, effect(.greenScreen), effect(.brightnessKey),

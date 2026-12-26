@@ -398,6 +398,19 @@ final class CompositeEffectsMetal: @unchecked Sendable {
             for (int i = 1; i < q.table.y; i++) sum += (at(0, x + i * mode, y + i * more) + at(0, x - i * mode, y - i * more)) * entry(i).x;
             return sum;
             """),
+        (.filter, """
+            float4 original = at(0, x, y), a = 0, b = 0;
+            float amount = q.p[3].x * (more == 1 ? unit(at(1, x, y).x) : 1);
+            for (int row = 0; row < 3; row++) {
+                for (int col = 0; col < 3; col++) {
+                    float4 value = at(0, x + col - 1, y + 1 - row);
+                    a += value * q.p[row][col];
+                    if (mode == 1) b += value * q.p[col][row];
+                }
+            }
+            if (mode == 1) return float4(mix(original.xyz, sqrt(a.xyz * a.xyz + b.xyz * b.xyz), amount), original.w);
+            return max(float4(0), mix(original, a, amount));
+            """),
         (.sharpen, "float4 a = at(0, x, y), soft = at(1, x, y); return float4(positive(a.xyz + (a.xyz - soft.xyz) * p0.x), a.w);"),
         (.vignette, """
             float4 a = at(0, x, y);

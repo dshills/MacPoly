@@ -6,7 +6,7 @@ import simd
 enum CompositePassCode: Int32, CaseIterable {
     case copy = 0, colorBalance, hueSaturation, contrast, curves, ramp, blend, blurLine, sharpen, vignette, lens, brightPart, sum, addLight, streak
     case blurSize, widest, gather, gatherNear, coverNear, fillNear, layNear
-    case greenScreen, brightnessKey, combineMasks, extreme, separate, combineChannels, grain, depthMask, even, invert, limit, show
+    case greenScreen, brightnessKey, combineMasks, extreme, separate, combineChannels, grain, depthMask, even, invert, limit, show, filter
 }
 
 struct CompositePass {
@@ -71,6 +71,23 @@ struct CompositeEffectProgram {
         case .blend:
             let mode = PaintBlend.allCases.firstIndex { $0.rawValue == effect.text("mode") } ?? 0
             result = add(.blend, [image, 1] + (mask.map { [$0] } ?? []), mode: [Int32(mode), mask == nil ? 0 : 1], p: [[number("amount"), 0, 0, 0]])
+        case .filter:
+            // Rows run bottom to top, matching Blender's image coordinates. Edge filters
+            // take the length of two responses, using the transposed matrix for the second.
+            let rows: [SIMD4<Float>]
+            let edge: Bool
+            switch effect.text("type") {
+            case "prewitt": rows = [[1, 1, 1, 0], .zero, [-1, -1, -1, 0]]; edge = true
+            case "kirsch": rows = [[5, 5, 5, 0], [-3, -3, -3, 0], [-2, -2, -2, 0]]; edge = true
+            case "laplace": rows = [SIMD4<Float>(-1, -1, -1, 0), [-1, 8, -1, 0], [-1, -1, -1, 0]].map { $0 / 8 }; edge = true
+            case "shadow": rows = [[1, 2, 1, 0], [0, 1, 0, 0], [-1, -2, -1, 0]]; edge = false
+            case "soften": rows = [SIMD4<Float>(1, 2, 1, 0), [2, 4, 2, 0], [1, 2, 1, 0]].map { $0 / 16 }; edge = false
+            case "boxSharpen": rows = [[-1, -1, -1, 0], [-1, 9, -1, 0], [-1, -1, -1, 0]]; edge = false
+            case "diamondSharpen": rows = [[0, -1, 0, 0], [-1, 5, -1, 0], [0, -1, 0, 0]]; edge = false
+            default: rows = [[1, 2, 1, 0], .zero, [-1, -2, -1, 0]]; edge = true
+            }
+            result = add(.filter, [image] + (mask.map { [$0] } ?? []), halo: 1,
+                         mode: [edge ? 1 : 0, mask == nil ? 0 : 1], p: rows + [[number("amount"), 0, 0, 0]])
         case .gaussianBlur:
             let x = effect.number("radiusX"), y = effect.number("radiusY")
             // A disabled direction needs no pass. A fully disabled node still produces an output.
@@ -157,7 +174,8 @@ struct CompositeEffectProgram {
             let kinds = ["mask", "depth", "normal", "albedo", "motion", "id"]
             result = add(.show, [0], mode: [Int32(kinds.firstIndex(of: effect.text("from")) ?? 0), 0])
         }
-        if effect.kind.isLimited {
+        // Filter applies the mask before clamping negative channels.
+        if effect.kind.isLimited && effect.kind != .filter {
             let amount = number("amount")
             if amount != 1 || mask != nil {
                 result = add(.limit, [image, result] + (mask.map { [$0] } ?? []), mode: [mask == nil ? 0 : 1, 0], p: [[amount, 0, 0, 0]])

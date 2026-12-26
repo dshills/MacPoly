@@ -75,6 +75,9 @@ final class CompositeEffectsTests: XCTestCase {
         for (x, y) in [(12.5, 3.25), (9, 0), (0, 17), (128, 128)] {
             add(.gaussianBlur, ["radiusX": .float(x), "radiusY": .float(y)])
         }
+        for type in ["sobel", "prewitt", "kirsch", "laplace", "shadow", "boxSharpen", "diamondSharpen", "soften"] {
+            add(.filter, ["type": .string(type), "amount": .float(0.75)])
+        }
         add(.sharpen, ["strength": .float(4), "radius": .float(9)])
         add(.vignette, ["strength": .float(1), "softness": .float(0), "centerX": .float(0.2), "roundness": .float(1)])
         for bend in [-1.0, 1] { for fit in [true, false] { add(.lens, ["distortion": .float(bend), "fringing": .float(1), "fit": .bool(fit)]) } }
@@ -164,6 +167,29 @@ final class CompositeEffectsTests: XCTestCase {
         let effect = CompositeEffect(kind, values)
         let white = tile(first.region.width, first.region.height) { _, _ in .one }
         return try run(effect, [first] + more + (kind.isLimited || kind == .blend ? [white] : []))
+    }
+
+    func testFilterImpulseAndMask() throws {
+        let chart = tile(9, 9) { x, y in
+            x == 4 && y == 4 ? [0.2, 0.2, 0.5, 0.5] : [0.1, 0.3, 0.5, 0.9]
+        }
+        func output(_ type: String) throws -> [Pixel] {
+            try plain(.filter, ["type": .string(type), "amount": .float(0.75)], chart)
+        }
+        // Blender image coordinates run upwards. These samples use MacPoly's top-left origin.
+        let mid = 40
+        near(try output("sobel")[mid + 1], [0.175, 0.225, 0.125, 0.9])
+        near(try output("prewitt")[mid + 1], [0.1, 0.15, 0.125, 0.9])
+        near(try output("kirsch")[mid - 10], [0.428887, 0.478887, 0.125, 0.9])
+        near(try output("laplace")[mid], [0.156066, 0.156066, 0.125, 0.5])
+        near(try output("shadow")[mid - 9], [0.25, 0.15, 0.5, 0.3])
+        near(try output("shadow")[mid + 9], [0, 0.45, 0.5, 1.5])
+        near(try output("boxSharpen")[mid], [0.8, 0, 0.5, 0])
+        near(try output("diamondSharpen")[mid], [0.5, 0, 0.5, 0])
+        near(try output("soften")[mid], [0.14375, 0.25625, 0.5, 0.725])
+        let mask = flat(Pixel(repeating: 0.5), 9)
+        let masked = try run(.init(.filter, ["type": .string("boxSharpen"), "amount": .float(0.25)]), [chart, mask])
+        near(masked[mid], [0.3, 0.1, 0.5, 0.1])
     }
 
     func testGaussianImpulseAndClampedEdge() throws {

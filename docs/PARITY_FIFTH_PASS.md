@@ -13,3 +13,7 @@ The [lamp check](PARITY_BLEND.md#animated-light-power) compares five objects ove
 ## 3. Select Similar
 
 Use **Edit → Mesh Selection → Select Similar**. Compare the perimeter, area, counts, length or squared length of other components to your selection and preview the new count. The [18 cases](SELECT_SIMILAR.md#compare-directional-selection-with-blender) improved from two to fourteen exact operator matches. In four Less cases Blender kept only the original selection. MacPoly selected through the upper bound, matching the separate BMesh measurement. On a 128 × 128 grid MacPoly took 0.381 ms and Blender 0.897 ms to select the same 8,064 faces. The old equality query took 1.111 ms and selected 2,688. These are optimized query and operator timings for different workflows. The integrated Debug probe independently confirmed all 18 sets of component IDs.
+
+## 4. Compositor Filter
+
+Choose **Light and Blur → Filter** and adjust Amount or connect a mask. The [filter comparison](PARITY_COMPOSITOR.md#filter) evaluates all eight modes on a 576 × 320 linear HDR chart with partial coverage and negative samples. The prior workflow used Sharpen, Blur or the unchanged image where there was no equivalent. Mean absolute RGBA error against Blender was 0.301826. The new CPU output matched all 5,898,240 channel values. The Metal mean error was 8.47 × 10⁻⁹ and peak error was 0.00001526 with no CPU fallback. Amount and mask behavior have separate native tests.

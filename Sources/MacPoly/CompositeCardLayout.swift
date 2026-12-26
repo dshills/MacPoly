@@ -71,6 +71,7 @@ extension CompositeOperation {
             case .filmGrain: "film"
             case .glare: "sun.max"
             case .defocus: "camera.aperture"
+            case .filter: "square.grid.3x3"
             case .gaussianBlur: "circle.dotted"
             case .sharpen: "triangle"
             case .lens: "circle.circle"

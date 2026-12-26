@@ -4,7 +4,7 @@ import simd
 /// The operations of the compositing canvas. Colors are premultiplied Linear Rec.709, and lengths are pixels of the
 /// graph's canvas. `CompositeCatalog.swift` describes them.
 public enum CompositeEffectKind: String, Codable, CaseIterable, Sendable, Hashable {
-    case colorBalance, hueSaturation, brightnessContrast, curves, colorRamp, blend, gaussianBlur, sharpen, vignette, lens, glare, defocus
+    case colorBalance, hueSaturation, brightnessContrast, curves, colorRamp, blend, filter, gaussianBlur, sharpen, vignette, lens, glare, defocus
     case greenScreen, brightnessKey, combineMasks, refineMask, separateChannel, combineChannels, filmGrain
     /// White far away, black nearby, for haze and depth effects.
     case depthMask
@@ -25,7 +25,7 @@ public enum CompositeEffectKind: String, Codable, CaseIterable, Sendable, Hashab
     /// Has an Amount setting and a Mask input that limit where it works.
     public var isLimited: Bool {
         switch self {
-        case .colorBalance, .hueSaturation, .brightnessContrast, .curves, .gaussianBlur, .sharpen, .vignette, .lens, .glare, .defocus,
+        case .colorBalance, .hueSaturation, .brightnessContrast, .curves, .filter, .gaussianBlur, .sharpen, .vignette, .lens, .glare, .defocus,
              .greenScreen, .brightnessKey, .filmGrain: true
         default: false
         }
@@ -205,6 +205,7 @@ public struct CompositeEffect: Codable, Hashable, Sendable {
     var halo: Int {
         func up(_ x: Double) -> Int { Int(x.rounded(.up)) }
         switch kind {
+        case .filter: return 1
         case .gaussianBlur: return Self.blurReach(max(number("radiusX"), number("radiusY")))
         case .sharpen: return Self.blurReach(number("radius"))
         case .glare:
