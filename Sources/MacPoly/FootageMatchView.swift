@@ -41,7 +41,6 @@ struct FootageMatchView: View {
         .background(colors.sidebar)
         .tint(colors.accent)
         .environment(\.studioColors, colors)
-        .onDisappear { model.stop() }
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first(where: FootageMatchModel.canRead) else { return false }
             model.read(url)

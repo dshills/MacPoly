@@ -278,6 +278,8 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         sheet.title = "Match Video"
         sheet.styleMask = [.titled]
         sheet.contentViewController = NSHostingController(rootView: FootageMatchView(model: model) { [weak sheet, weak window] in
+            // Not when the view disappears: that also happens while the sheet opens, and it would stop a video that was dropped.
+            model.stop()
             if let sheet { window?.endSheet(sheet) }
         })
         window.beginSheet(sheet)
