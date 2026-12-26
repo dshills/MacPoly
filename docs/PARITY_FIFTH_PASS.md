@@ -9,3 +9,7 @@ Run `MACPOLY_DERIVED_DATA=.build/DerivedData bash Scripts/Parity/mirror_axes.sh 
 ## 2. Animated light power
 
 The [lamp check](PARITY_BLEND.md#animated-light-power) compares five objects over 25 frames at eighth-frame intervals. All began unlit and previously stayed there, with peak numerical power error 960. The new import and reopened package were within 0.000135 at all 965 samples. Blender evaluated the returned file identically to the original at every sample. The fixture includes two users of the same area light, object motion, step, weighted Bézier and linear keys, and both positive and negative exposure. This tests curve values, not photometric equivalence.
+
+## 3. Select Similar
+
+Use **Edit → Mesh Selection → Select Similar**. Compare the perimeter, area, counts, length or squared length of other components to your selection and preview the new count. The [18 cases](SELECT_SIMILAR.md#compare-directional-selection-with-blender) improved from two to fourteen exact operator matches. In four Less cases Blender kept only the original selection. MacPoly selected through the upper bound, matching the separate BMesh measurement. On a 128 × 128 grid MacPoly took 0.381 ms and Blender 0.897 ms to select the same 8,064 faces. The old equality query took 1.111 ms and selected 2,688. These are optimized query and operator timings for different workflows. The integrated Debug probe independently confirmed all 18 sets of component IDs.

@@ -146,6 +146,53 @@ final class MeshShortestPathTests: XCTestCase {
 }
 
 final class MeshSimilarityTests: XCTestCase {
+    func testOrderedAreaAndPerimeterUseOriginalReferencesOnly() throws {
+        let mesh = try MeshHandle.buildFromRaw(
+            positions: [[0,0,0],[1,0,0],[1,1,0],[0,1,0],
+                        [2,0,0],[3,0,0],[3,1,0],[2,1,0],
+                        [4,0,0],[5.5,0,0],[5.5,1,0],[4,1,0],
+                        [6,0,0],[8,0,0],[8,1,0],[6,1,0]],
+            faceCornerCounts: [4,4,4,4], faceVertexIndices: Array(0...15)).get().mesh
+        let ids = mesh.faces.map(\.id), a = ids[0], b = ids[1], c = ids[2], d = ids[3]
+        XCTAssertEqual(try mesh.similarComponents(to: [c], by: .faceArea, comparison: .greater), [c, d])
+        XCTAssertEqual(try mesh.similarComponents(to: [a], by: .faceArea, comparison: .less), [a, b])
+        XCTAssertEqual(try mesh.similarComponents(to: [a, c], by: .faceArea, comparison: .less), [a, b, c])
+        XCTAssertEqual(try mesh.similarComponents(to: [c, d], by: .faceArea, comparison: .greater), [c, d])
+        XCTAssertEqual(try mesh.similarComponents(to: [d], by: .facePerimeter,
+                                                  tolerance: 1, comparison: .greater), [c, d])
+        XCTAssertEqual(try mesh.similarComponents(to: [a], by: .faceSides, comparison: .greater), [a])
+        XCTAssertThrowsError(try mesh.similarComponents(to: [a], by: .faceMaterial, comparison: .less))
+    }
+
+    func testOrderedAdjacencyAndSquaredEdgeThreshold() throws {
+        let mesh = MeshHandle.plane(width: 2, depth: 2.25, segX: 2, segZ: 2)
+        let point = try XCTUnwrap(mesh.vertices.first { abs($0.position.x) == 1 && abs($0.position.z) == 1.125 })
+        XCTAssertEqual(try mesh.similarComponents(to: [point.id], by: .vertexFaces).count, 4)
+        XCTAssertEqual(try mesh.similarComponents(to: [point.id], by: .vertexFaces, comparison: .greater).count, 6)
+        let edge = try XCTUnwrap(mesh.edges.first { $0.v0 == point.id || $0.v1 == point.id })
+        XCTAssertEqual(try mesh.similarComponents(to: [edge.id], by: .edgeFaces).count, 8)
+        XCTAssertEqual(try mesh.similarComponents(to: [edge.id], by: .edgeFaces, comparison: .greater).count, 5)
+        XCTAssertEqual(try mesh.similarComponents(to: [edge.id], by: .edgeLengthSquared, tolerance: 0.125).count, 6)
+        XCTAssertEqual(try mesh.similarComponents(to: [edge.id], by: .edgeLengthSquared, tolerance: 0.265625).count, 12)
+    }
+
+    func testSelectSimilarOmitsHiddenFaces() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let box = MeshHandle.cube()
+        let a = box.faces[0].id, b = box.faces[1].id
+        let mesh = try box.hidingParts([b], in: .face)
+        let object = SceneObject(name: "Box", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID)))
+        scene.meshes[mesh.meshID] = mesh
+        scene.objects[object.id] = object
+        scene.objectOrder = [object.id]
+        var state = SelectionState(mode: .edit, domain: .face, selectedObjectIDs: [object.id],
+                                   activeObjectID: object.id, selectedFaceIDs: [a], activeElementID: a)
+        try state.selectSimilar(in: scene, by: .facePerimeter, comparison: .greater)
+        XCTAssertEqual(state.selectedFaceIDs.count, 5)
+        XCTAssertFalse(state.selectedFaceIDs.contains(b))
+        XCTAssertEqual(state.activeElementID, a)
+    }
+
     func testDistanceToleranceIsInclusiveAndCannotCascade() throws {
         let box = MeshHandle.cube(size: [1, 1.125, 1.25])
         let points = Dictionary(uniqueKeysWithValues: box.vertices.map { ($0.id, $0.position) })

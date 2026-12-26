@@ -92,16 +92,20 @@ public extension SelectionState {
     }
 }
 
+public enum SimilarityComparison: String, CaseIterable, Sendable {
+    case equal, greater, less
+}
+
 /// Similarity uses the authored cage, before object transforms and modifiers.
 public enum MeshSimilarity: String, CaseIterable, Sendable {
-    case vertexValence, vertexMask, edgeLength, edgeSeam, edgeSharp
-    case faceArea, faceSides, faceMaterial, faceSmooth
+    case vertexValence, vertexFaces, vertexMask, edgeLength, edgeLengthSquared, edgeSeam, edgeSharp, edgeFaces
+    case faceArea, facePerimeter, faceSides, faceMaterial, faceSmooth
 
     public var domain: ComponentDomain {
         switch self {
-        case .vertexValence, .vertexMask: .vertex
-        case .edgeLength, .edgeSeam, .edgeSharp: .edge
-        case .faceArea, .faceSides, .faceMaterial, .faceSmooth: .face
+        case .vertexValence, .vertexFaces, .vertexMask: .vertex
+        case .edgeLength, .edgeLengthSquared, .edgeSeam, .edgeSharp, .edgeFaces: .edge
+        case .faceArea, .facePerimeter, .faceSides, .faceMaterial, .faceSmooth: .face
         }
     }
 
@@ -110,19 +114,29 @@ public enum MeshSimilarity: String, CaseIterable, Sendable {
         case .vertexValence: "Connected Edge Count"
         case .vertexMask: "Sculpt Mask"
         case .edgeLength: "Edge Length"
+        case .edgeLengthSquared: "Squared Edge Length (Blender)"
         case .edgeSeam: "UV Seam"
         case .edgeSharp: "Sharp Mark"
+        case .vertexFaces, .edgeFaces: "Adjacent Face Count"
         case .faceArea: "Face Area"
+        case .facePerimeter: "Face Perimeter"
         case .faceSides: "Side Count"
         case .faceMaterial: "Material Slot"
         case .faceSmooth: "Smooth Shading"
         }
     }
 
+    public var supportsOrdering: Bool {
+        switch self {
+        case .edgeSeam, .edgeSharp, .faceMaterial, .faceSmooth: false
+        default: true
+        }
+    }
+
     public var toleranceLabel: String? {
         switch self {
-        case .edgeLength: "Tolerance (m)"
-        case .faceArea: "Tolerance (m²)"
+        case .edgeLength, .facePerimeter: "Tolerance (m)"
+        case .faceArea, .edgeLengthSquared: "Tolerance (m²)"
         case .vertexMask: "Mask tolerance"
         default: nil
         }
@@ -133,7 +147,11 @@ public extension MeshHandle {
     /// Return the union of matches for all seeds. Newly matched values are
     /// never used as additional references, so tolerance cannot drift.
     func similarComponents(to seeds: Set<UInt64>, by criterion: MeshSimilarity, tolerance: Double = 0,
+                           comparison: SimilarityComparison = .equal,
                            broker: ResourceBroker = .shared, documentID: DocumentID? = nil) throws -> Set<UInt64> {
+        guard comparison == .equal || criterion.supportsOrdering else {
+            throw PolyCoreError.invalidOperation("Use Equal to match a mark or material slot.")
+        }
         guard tolerance.isFinite, tolerance >= 0, criterion != .vertexMask || tolerance <= 1 else {
             throw PolyCoreError.invalidOperation("Use a finite, nonnegative tolerance. Mask tolerance cannot exceed 1.")
         }
@@ -145,18 +163,28 @@ public extension MeshHandle {
         guard !seeds.isEmpty, seeds.count <= capacity else {
             throw PolyCoreError.invalidOperation("Select reference components on this mesh.")
         }
-        let usesPositions = criterion == .edgeLength || criterion == .faceArea
+        let usesPositions = criterion == .edgeLength || criterion == .edgeLengthSquared ||
+            criterion == .faceArea || criterion == .facePerimeter
+        let counts = criterion == .vertexValence || criterion == .vertexFaces || criterion == .edgeFaces
         let scratch = capacity * 64 + seeds.count * 48 +
-            (usesPositions ? vertexCount * 128 : (criterion == .vertexValence ? vertexCount * 48 : 0))
+            (usesPositions ? vertexCount * 128 : (counts ? capacity * 48 : 0))
         let lease = try broker.acquire(.init(cpuScratchBytes: scratch), documentID: documentID)
         defer { lease.release() }
 
         var positions = [UInt64: SIMD3<Double>]()
-        if usesPositions {
+        // New meshes generally have consecutive vertex IDs. Read those
+        // positions directly and retain the lookup for sparse edited cages.
+        let points = vertices, first = points.first?.id ?? 0
+        let packed = usesPositions && points.enumerated().allSatisfy { $1.id &- first == UInt64($0) }
+        if usesPositions && !packed {
             positions.reserveCapacity(vertexCount)
-            for v in vertices { positions[v.id] = SIMD3(v.position.x, v.position.y, v.position.z) }
+            for v in points { positions[v.id] = SIMD3(v.position.x, v.position.y, v.position.z) }
         }
         func point(_ id: UInt64) throws -> SIMD3<Double> {
+            if packed && id &- first < UInt64(points.count) {
+                let p = points[Int(id &- first)].position
+                return SIMD3(p.x, p.y, p.z)
+            }
             guard let p = positions[id] else { throw PolyCoreError.invalidOperation("Missing cage vertex.") }
             return p
         }
@@ -171,13 +199,39 @@ public extension MeshHandle {
                 count[e.v1, default: 0] += 1
             }
             for v in vertices { values.append((v.id, Double(count[v.id, default: 0]))) }
+        case .vertexFaces, .edgeFaces:
+            var count = [UInt64: Int]()
+            count.reserveCapacity(capacity)
+            if criterion == .vertexFaces {
+                for c in corners { count[c.vertexID, default: 0] += 1 }
+                for v in vertices { values.append((v.id, Double(count[v.id, default: 0]))) }
+            } else {
+                for c in corners { count[c.edgeID, default: 0] += 1 }
+                for e in edges { values.append((e.id, Double(count[e.id, default: 0]))) }
+            }
         case .vertexMask:
             for v in vertices { values.append((v.id, Double(v.mask))) }
-        case .edgeLength:
-            for e in edges { values.append((e.id, try simd_distance(point(e.v0), point(e.v1)))) }
+        case .edgeLength, .edgeLengthSquared:
+            for e in edges {
+                let delta = try point(e.v0) - point(e.v1)
+                values.append((e.id, criterion == .edgeLength ? simd_length(delta) : simd_length_squared(delta)))
+            }
         case .edgeSeam, .edgeSharp:
             let flag = UInt32(criterion == .edgeSeam ? PG_EDGE_SEAM.rawValue : PG_EDGE_SHARP.rawValue)
             for e in edges { values.append((e.id, Double(e.flags & flag))) }
+        case .facePerimeter:
+            let loops = corners
+            for f in faces {
+                let start = Int(f.cornerStart), end = start + Int(f.cornerCount)
+                var previous = try point(loops[end - 1].vertexID)
+                var perimeter = 0.0
+                for i in start..<end {
+                    let current = try point(loops[i].vertexID)
+                    perimeter += simd_distance(previous, current)
+                    previous = current
+                }
+                values.append((f.id, perimeter))
+            }
         case .faceArea:
             // Vector area handles concave polygons. Center coordinates on the
             // first corner for stability when the mesh lies far from the origin.
@@ -209,6 +263,21 @@ public extension MeshHandle {
             if seeds.contains(id) { references.insert(value); found += 1 }
         }
         guard found == seeds.count else { throw PolyCoreError.invalidOperation("The reference selection changed.") }
+        if comparison != .equal {
+            // Matching ANY seed reduces to a single limit. Keep the seeds even
+            // for count comparisons, which strictly exclude other equal counts.
+            guard let limit = comparison == .greater ? references.min() : references.max() else {
+                throw PolyCoreError.invalidOperation("Select a reference component.")
+            }
+            let continuous = criterion.toleranceLabel != nil
+            var result = seeds
+            result.reserveCapacity(capacity)
+            for (id, value) in values {
+                let delta = comparison == .greater ? value - limit : limit - value
+                if continuous ? delta >= -tolerance : delta > 0 { result.insert(id) }
+            }
+            return result
+        }
         var matches = Set<UInt64>()
         if tolerance == 0 || criterion.toleranceLabel == nil {
             for (id, value) in values where references.contains(value) { matches.insert(id) }
@@ -232,7 +301,7 @@ public extension MeshHandle {
 public extension SelectionState {
     /// Each edited object contributes its own references and local material slots.
     mutating func selectSimilar(in snapshot: DocumentSnapshot, by criterion: MeshSimilarity,
-                                tolerance: Double = 0) throws {
+                                tolerance: Double = 0, comparison: SimilarityComparison = .equal) throws {
         guard mode == .edit, domain == criterion.domain, !selectedObjectIDs.isEmpty, totalComponentCount > 0 else {
             throw PolyCoreError.invalidOperation("Select reference components in the matching Edit mode domain.")
         }
@@ -247,10 +316,11 @@ public extension SelectionState {
             }
             var result = MeshComponentSelection()
             result[domain] = try mesh.similarComponents(to: seeds, by: criterion, tolerance: tolerance,
-                                                       documentID: snapshot.documentID)
+                                                       comparison: comparison, documentID: snapshot.documentID)
             result.active = group.active.flatMap { seeds.contains($0) ? $0 : nil } ?? seeds.min()
             next.setComponents(result, for: object)
         }
+        next.dropHiddenComponents(in: snapshot)
         self = next
     }
 }

@@ -93,7 +93,14 @@ struct SimilaritySheet: View {
     @State private var criterion: MeshSimilarity
     @State private var tolerance = "0.001"
     @State private var issue: String?
-    @State private var matching: Task<Void, Never>?
+    private struct Query: Equatable, Sendable {
+        let criterion: MeshSimilarity
+        let comparison: SimilarityComparison
+        let tolerance: String
+    }
+    @State private var comparison: SimilarityComparison = .equal
+    @State private var preview: SelectionState?
+    @State private var measured: Query?
     @Environment(\.dismiss) private var dismiss
 
     init(editor: DocumentEditorState, request: VertexPathRequest) {
@@ -104,55 +111,85 @@ struct SimilaritySheet: View {
         _criterion = State(initialValue: available[0])
     }
 
+    private var query: Query {
+        Query(criterion: criterion, comparison: criterion.supportsOrdering ? comparison : .equal,
+              tolerance: criterion.toleranceLabel == nil ? "0" : tolerance)
+    }
+
     private var stale: Bool {
         !editor.history.accepts(request.stamp) || editor.selection != request.selection || editor.hasActivePreview
+    }
+
+    private var guidance: String {
+        if query.comparison == .equal {
+            return "Match any selected reference on each mesh. Measurements use local coordinates."
+        }
+        if criterion.toleranceLabel == nil {
+            return comparison == .greater
+                ? "Add counts above the smallest selected count on each mesh. Keep the original selection."
+                : "Add counts below the largest selected count on each mesh. Keep the original selection."
+        }
+        return comparison == .greater
+            ? "Include the smallest selected value and above on each mesh. Tolerance extends the range downward."
+            : "Include the largest selected value and below on each mesh. Tolerance extends the range upward."
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Select Similar").font(.title2.bold())
-            Text("Match any of the selected references on each mesh. Distances and areas use local coordinates.")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Picker("Match", selection: $criterion) {
                 ForEach(options, id: \.self) { option in Text(option.title).tag(option) }
-            }.disabled(matching != nil).onChange(of: criterion) { issue = nil }
+            }
+            if criterion.supportsOrdering {
+                Picker("Compare", selection: $comparison) {
+                    Text("Equal").tag(SimilarityComparison.equal)
+                    Text("Greater").tag(SimilarityComparison.greater)
+                    Text("Less").tag(SimilarityComparison.less)
+                }.pickerStyle(.segmented)
+            }
             if let label = criterion.toleranceLabel {
                 LabeledContent(label) {
                     TextField("0 for exact matches", text: $tolerance).frame(width: 165).accessibilityLabel(label)
-                }.disabled(matching != nil)
+                }
             }
+            Text(guidance).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if stale { Text("The mesh or selection changed. Reopen this command.").foregroundStyle(.red) }
             else if let issue { Text(issue).foregroundStyle(.red) }
+            else if let preview, measured == query {
+                Text("\(request.selection.totalComponentCount) selected → \(preview.totalComponentCount) total")
+                    .monospacedDigit()
+            } else { ProgressView().controlSize(.small) }
             HStack {
-                if matching != nil { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("Cancel") { matching?.cancel(); dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Select") { select() }.keyboardShortcut(.defaultAction).disabled(stale || matching != nil)
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Select") {
+                    guard !stale, measured == query, let preview else { return }
+                    editor.updateSelection { $0 = preview }
+                    dismiss()
+                }.keyboardShortcut(.defaultAction).disabled(stale || measured != query || preview == nil)
             }
         }
-        .padding(20).frame(width: 410)
-        .onDisappear { matching?.cancel() }
-    }
-
-    private func select() {
-        guard !stale, matching == nil else { return }
-        guard let value = criterion.toleranceLabel == nil ? 0 : Double(tolerance.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-            issue = "Enter a numeric tolerance."
-            return
-        }
-        let base = editor.committedSnapshot, seeds = request.selection, property = criterion
-        issue = nil
-        matching = Task {
-            defer { matching = nil }
+        .padding(20).frame(width: 430)
+        .task(id: query) {
+            preview = nil
+            issue = nil
+            let input = query
+            guard !stale else { return }
+            guard let value = Double(input.tolerance.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                issue = "Enter a numeric tolerance."
+                return
+            }
+            let base = editor.committedSnapshot, seeds = request.selection
             do {
-                let next = try await Task.detached(priority: .userInitiated) {
+                try await Task.sleep(for: .milliseconds(120))
+                let output = try await Task.detached(priority: .userInitiated) {
                     var result = seeds
-                    try result.selectSimilar(in: base, by: property, tolerance: value)
+                    try result.selectSimilar(in: base, by: input.criterion, tolerance: value, comparison: input.comparison)
                     return result
                 }.value
                 guard !Task.isCancelled, !stale else { return }
-                editor.updateSelection { $0 = next }
-                dismiss()
+                preview = output
+                measured = input
             } catch {
                 if !Task.isCancelled { issue = error.localizedDescription }
             }
