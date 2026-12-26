@@ -120,6 +120,7 @@ class Stance(NamedTuple):
     grip_curl: float = 0
     grip_spread: float = 0
     grip_thumb: float = 0
+    free_thumb: float = 0
 
 
 def stand(s, name="Hammer Alice", clip="Hammer Stand", *, across=ACROSS,
@@ -156,7 +157,8 @@ def stand(s, name="Hammer Alice", clip="Hammer Stand", *, across=ACROSS,
     s.tool("rig_animate", skeleton=f"{name} Rig", clip=clip, keys=keys, loopFrame=96)
     s.tool("character_hands", character=name, side="right", grip=f"{name} Mallet", clip=clip, wrist=False,
            curl=stance.grip_curl, spread=stance.grip_spread, thumb=stance.grip_thumb)
-    s.tool("character_hands", character=name, side="left", pose="hip", spread=.15, curl=.06, clip=clip, wrist=False)
+    s.tool("character_hands", character=name, side="left", pose="hip", spread=.15, curl=.06,
+           thumb=stance.free_thumb, clip=clip, wrist=False)
 
 
 # The handle on her right shoulder: the middle of her hand in front of the chest, then the point where it rests.

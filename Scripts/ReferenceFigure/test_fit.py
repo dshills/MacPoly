@@ -84,6 +84,8 @@ class Fitting(unittest.TestCase):
                 self.assertEqual([c.args[0] for c in calls], ["rig_animate", "character_hands", "character_hands"])
                 self.assertTrue(all(c.kwargs["clip"] == "New stance" for c in calls))
                 self.assertEqual(calls[1].kwargs["grip"], "Hammer Alice Mallet")
+                self.assertEqual(calls[2].kwargs["side"], "left")
+                self.assertGreater(calls[2].kwargs["thumb"], calls[1].kwargs["thumb"])
                 self.assertEqual(calls[0].kwargs["loopFrame"], 96)
                 clips.append(calls[0].kwargs["keys"][0]["moves"])
             prop.assert_not_called()

@@ -126,7 +126,7 @@ def stand(s, fit, *, clip="Hammer Stand", reuse_rig=False, yaw=1, lift=0, wind=0
     stance = alice.Stance(pelvis=(shift, -.034, .01), lean=3, yaw=yaw, fist=(.26, .92, -.02),
                           right_pole=(.065, .92, -.48), free_wrist=(shift+.206, 1.118, .137),
                           fingers=(-.94, .06, .05), palm=(-.2, -.43, -1),
-                          grip_curl=.13, grip_spread=-.16, grip_thumb=.25)
+                          grip_curl=.13, grip_spread=-.16, grip_thumb=.25, free_thumb=.42)
     grip = list(fit["grip"])
     grip[1] = bound(grip[1] + lift, 1.40, 1.59)
 
