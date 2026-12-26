@@ -58,6 +58,22 @@ def build(s, file, out, report, height, movie):
     return fit
 
 
+def execute(s, out):
+    start = time.monotonic()
+    replies = s._run(s.calls, 1800)
+    receipts = {key: reply for (key, _), reply in zip(s.calls, replies)
+                if key in ("motion_check", "scene_validate", "character_add")}
+    receipts["grips"] = [dict(clip=args["clip"], side=args["side"], prop=args["grip"],
+                              fingers=reply["fingersTouching"].get(args["side"]), notes=reply["notes"])
+                         for (key, args), reply in zip(s.calls, replies)
+                         if key == "character_hands" and "grip" in args]
+    receipts["movies"] = [reply for (key, _), reply in zip(s.calls, replies) if key == "render_movie"]
+    (out/"Validation.json").write_text(json.dumps(receipts, indent=2))
+    if not receipts["scene_validate"]["isValid"]:
+        raise ValueError("The scene failed validation. See Validation.json.")
+    print("Valid scene, seconds", round(time.monotonic()-start, 1))
+
+
 def main():
     from scenes.parts_alice import HAIR_COLORS
     parser = argparse.ArgumentParser(description=__doc__)
@@ -96,19 +112,7 @@ def main():
         print("Proportions", fit, "Colors", report["colors"], flush=True)
         report["fit"] = fit
         (out/"Measurements.json").write_text(json.dumps(report, indent=2))
-        start = time.monotonic()
-        replies = s._run(s.calls, 1800)
-        receipts = {key: reply for (key, _), reply in zip(s.calls, replies)
-                    if key in ("motion_check", "scene_validate", "character_add")}
-        receipts["grips"] = [dict(clip=args["clip"], side=args["side"], prop=args["grip"],
-                                  fingers=reply["fingersTouching"].get(args["side"]), notes=reply["notes"])
-                             for (key, args), reply in zip(s.calls, replies)
-                             if key == "character_hands" and "grip" in args]
-        receipts["movies"] = [reply for (key, _), reply in zip(s.calls, replies) if key == "render_movie"]
-        (out/"Validation.json").write_text(json.dumps(receipts, indent=2))
-        if not receipts["scene_validate"]["isValid"]:
-            raise ValueError("The scene failed validation. See Validation.json.")
-        print("Valid scene, seconds", round(time.monotonic()-start, 1))
+        execute(s, out)
     finally:
         shutil.rmtree(s._temp, ignore_errors=True)
 

@@ -172,7 +172,20 @@ For an edit-first workflow, add `--rig-only` to `fit.py --alice`. The result
 is Alice Rig.macpoly, Measurements.json and Validation.json. This saves all
 the same character controls and clips and validates the document. The fast
 path skips the garden, render cameras, motion analysis, stills and movie.
-Use the regular build for a visual review or a gait check.
+After editing that rig, stage the saved version directly. Use a fresh
+output directory and keep the fitted object names and clips. Place the
+measurements file beside the rig to recover its portrait framing. Without
+it the portrait camera aims near the center.
+
+```sh
+python3 Scripts/ReferenceFigure/stage.py "/tmp/Alice/Alice Rig.macpoly" /tmp/Garden
+```
+
+This reopens the character, checks the motions and saves a separate
+`Alice.macpoly` with the garden and four rendered views. Add `--movie`
+to include the two animation loops. Use the rig without scenery as
+input so that the cameras, lighting and garden are added just once.
+The original illustration isn't needed to render the saved rig.
 
 ## Put the same Alice in a different stance
 

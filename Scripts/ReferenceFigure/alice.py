@@ -160,7 +160,6 @@ def build(s, file, out, report, movie, *, rig_only=False, hair_preset=None):
     alice.fighter(s, hair=hair, full_gloves=True, relaxed_braids=True, determined=True, bind_piece=drape.bind,
                   make_train=costume.train, make_belt=costume.accessories, tailor=lambda part, m: style(part, m, fit["headScale"], hair_preset))
     portrait.controls(s, "Hammer Alice Head")
-    shift = fit["balance"]
     stand(s, fit, curls=True)
 
     def gait(t, seconds, walking):
@@ -176,7 +175,13 @@ def build(s, file, out, report, movie, *, rig_only=False, hair_preset=None):
     s.tool("scene_save", path=str(out/"Alice Rig.macpoly"))
     if rig_only:
         s.tool("scene_validate")
-        return fit
+    else:
+        stage(s, out, fit["balance"], movie)
+    return fit
+
+
+def stage(s, out, shift, movie):
+    """Add the cameras and garden to a fitted character without rebuilding it."""
     garden.materials(s)
     dusk.stage(s, quick=True, wide=True)
     dusk.light(s, wide=True)
@@ -200,4 +205,3 @@ def build(s, file, out, report, movie, *, rig_only=False, hair_preset=None):
                width=720, height=1080, format="mp4H264", outputPath=str(out/"Walk.mp4"))
         s.tool("render_movie", camera="Portrait", clip="Hammer Stand", engine="raster", samples=4,
                width=800, height=824, format="mp4H264", outputPath=str(out/"Expression.mp4"))
-    return fit
