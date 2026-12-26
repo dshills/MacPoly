@@ -16,6 +16,21 @@ final class OutfitToolTests: XCTestCase {
         return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
     }
 
+    func testGloveCoverageChangesTheMeshAndUndoes() async throws {
+        try await call("character_add", #"{"name":"Hero","detail":"medium","moves":[],"hands":{"kind":"full"}}"#)
+        let short = try await call("character_dress", #"{"character":"Hero","pieces":["gloves"],"sleeves":0}"#)
+        let base = await host.readSnapshot()
+        let id = try XCTUnwrap(base.objects.values.first { $0.name == "Hero" }).id
+        XCTAssertEqual(base.wardrobe(on: id).first?.sleeves, 0)
+        let full = try await call("character_dress", #"{"character":"Hero","pieces":["gloves"],"sleeves":1}"#)
+        let changed = await host.readSnapshot()
+        XCTAssertEqual(changed.wardrobe(on: id).first?.sleeves, 1)
+        XCTAssertGreaterThan(try XCTUnwrap(full["triangles"]?.intValue), try XCTUnwrap(short["triangles"]?.intValue))
+        _ = try await host.undo()
+        let undone = await host.readSnapshot()
+        XCTAssertEqual(undone.semanticHash(), base.semanticHash())
+    }
+
     func testAnOutfitInOneCallThenChangedAndUndone() async throws {
         try await call("character_add", #"{"name":"Hero","moves":["walk","run"]}"#)
         let bare = await host.readSnapshot()

@@ -12,6 +12,44 @@ final class GarmentTests: XCTestCase {
         return (try DocumentReducer.apply(command: dress.command, to: bare, selection: .init()).get().snapshot, id, dress.pieces)
     }
 
+    func testGloveCoverageOnlyChangesTheRequestedPieces() throws {
+        let shirt = Garment(.shirt), boots = Garment(.boots)
+        var request = OutfitRequest()
+        request.pieces = [.gloves, .boots]
+        request.sleeves = 1
+        let dressed = try request.wardrobe(from: [shirt, boots])
+        XCTAssertEqual(dressed.first { $0.kind == .gloves }?.sleeves, 1)
+        XCTAssertEqual(dressed.first { $0.kind == .boots }?.sleeves, boots.sleeves)
+        XCTAssertEqual(dressed.first { $0.kind == .shirt }?.sleeves, shirt.sleeves)
+        request.sleeves = nil
+        request.length = 0.4
+        XCTAssertEqual(try request.wardrobe(from: dressed).first { $0.kind == .gloves }?.sleeves, 1)
+    }
+
+    func testAlternatingTrimCoversEachPointOnlyOnce() throws {
+        let pull = VertexSkinInfluence(jointIndices: [0, 0, 0, 0], weights: [1, 0, 0, 0])
+        for values in [[-1.0, 1, -1, 1], [1, -2, 1, -2], [-1, 2, -1, 2]] {
+            var cloth = FittedGarment(points: [[0,0,0], [1,0,0], [1,1,0], [0,1,0]],
+                                      pulls: Array(repeating: pull, count: 4), faces: [[0,1,2,3]], slots: [0])
+            cloth.paint(values)
+            cloth.tidy(1)
+            cloth.splitBentFaces()
+            XCTAssertEqual(Set(cloth.slots), [0, 1])
+            var area = 0.0
+            for face in cloth.faces {
+                for i in 1..<(face.count - 1) {
+                    let a = cloth.points[face[i]] - cloth.points[face[0]]
+                    let b = cloth.points[face[i+1]] - cloth.points[face[0]]
+                    let triangle = simd_cross(a, b).z * 0.5
+                    XCTAssertGreaterThan(triangle, 0)
+                    area += triangle
+                }
+            }
+            XCTAssertEqual(area, 1, accuracy: 1e-10)
+            XCTAssertNoThrow(try cloth.mesh(id: MeshID(), smooth: true))
+        }
+    }
+
     func testEveryBodyGetsEveryPiece() throws {
         for detail in [CharacterBody.Detail.lowPoly, .medium] {
             for build in CharacterBody.Build.allCases {

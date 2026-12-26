@@ -786,8 +786,9 @@ extension FittedGarment {
     /// Everything where the value is below zero becomes trim. Faces are cut there.
     mutating func paint(_ value: [Double], slot new: UInt32 = 1) {
         var between = [SIMD2<Int>: Int](), all = [[Int]](), parts = [UInt32]()
-        for (face, slot) in zip(faces, slots) {
-            guard face.contains(where: { value[$0] < 0 }) else { all.append(face); parts.append(slot); continue }
+        func paintPart(_ face: [Int], _ slot: UInt32) {
+            guard face.contains(where: { value[$0] < 0 }) else { all.append(face); parts.append(slot); return }
+            guard face.contains(where: { value[$0] > 0 }) else { all.append(face); parts.append(new); return }
             var low = [Int](), high = [Int]()
             for k in face.indices {
                 let a = face[k], b = face[(k + 1) % face.count]
@@ -806,6 +807,27 @@ extension FittedGarment {
             }
             if low.count > 2 { all.append(low); parts.append(new) }
             if high.count > 2 { all.append(high); parts.append(slot) }
+        }
+        for (face, slot) in zip(faces, slots) {
+            // An alternating cut (for example across a glove cuff) has more
+            // than two crossings. Joining both sets of corners into polygons
+            // would paint the center twice. Split along one diagonal first,
+            // keeping the average color at the center of a saddle quad.
+            if face.count >= 4 {
+                var crossings = 0
+                for k in face.indices where (value[face[k]] < 0) != (value[face[(k + 1) % face.count]] < 0) {
+                    crossings += 1
+                }
+                if crossings > 2 {
+                    let trim = face.reduce(0.0) { $0 + value[$1] } < 0
+                    let start = face.firstIndex { (value[$0] < 0) == trim }!
+                    for i in 1..<(face.count - 1) {
+                        paintPart([face[start], face[(start + i) % face.count], face[(start + i + 1) % face.count]], slot)
+                    }
+                    continue
+                }
+            }
+            paintPart(face, slot)
         }
         faces = all
         slots = parts

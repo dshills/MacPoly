@@ -35,7 +35,7 @@ public struct OutfitRequest: Sendable {
             guard changed.contains(kind) else { return piece }
             piece.looseness = looseness ?? piece.looseness
             piece.length = length ?? piece.length
-            if kind == .shirt || kind == .jacket { piece.sleeves = sleeves ?? piece.sleeves }
+            if kind == .shirt || kind == .jacket || kind == .gloves { piece.sleeves = sleeves ?? piece.sleeves }
             if kind == .boots, let bootShape { piece.bootShape = bootShape }
             piece.color = color ?? piece.color
             piece.trim = trim ?? piece.trim
