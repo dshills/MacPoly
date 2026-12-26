@@ -1,5 +1,7 @@
-"""Typeset the Studio Guide from its Markdown sources on macOS."""
+"""Typeset the Studio Guide from its Markdown sources on macOS or Linux."""
 import io
+import os
+from tempfile import TemporaryDirectory
 import re
 from html import escape
 from pathlib import Path
@@ -13,16 +15,23 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Paragraph
 
-from edition import DOCS, VERSION, BOOK
+from edition import DOCS, VERSION, CURRENT_BOOK
 from media import STUDIO, ROOT
 
 INK, JADE, PAPER, GOLD = '#112d37', '#00685f', '#fffcf5', '#ffbf76'
 TITLE = 'The Art of Making Beautiful Things Move'
 EXAMPLES = ROOT/'Examples'
-FONTS = Path('/System/Library/Fonts/Supplemental')
-for face, file in [('Body','Arial'),('Strong','Arial Bold'),('Slant','Arial Italic'),
-                   ('Display','Georgia'),('Mono','Courier New Bold')]:
-    fonts.registerFont(TTFont(face,str(FONTS/(file+'.ttf'))))
+# macOS previews use system fonts. Pages uses the Liberation family on Ubuntu.
+mac = Path('/System/Library/Fonts/Supplemental')
+if mac.is_dir() and not os.environ.get('MACPOLY_BOOK_FONTS'):
+    folder = mac
+    names = ['Arial','Arial Bold','Arial Italic','Georgia','Courier New Bold']
+else:
+    folder = Path(os.environ.get('MACPOLY_BOOK_FONTS','/usr/share/fonts/truetype/liberation'))
+    names = ['LiberationSans-Regular','LiberationSans-Bold','LiberationSans-Italic',
+             'LiberationSerif-Regular','LiberationMono-Bold']
+for face, name in zip(['Body','Strong','Slant','Display','Mono'],names):
+    fonts.registerFont(TTFont(face,str(folder/(name+'.ttf'))))
 fonts.registerFontFamily('Body',normal='Body',bold='Strong',italic='Slant',boldItalic='Strong')
 
 
@@ -237,7 +246,8 @@ def make():
     chapter('More recipes','Creative direction    /    04','## Give a stool another leg'+last,[STUDIO/'shots/scripts-new.webp'])
     shortcuts()
     chapter('Studio glossary','Desk reference',(STUDIO/'glossary.md').read_text(),[])
-    assert start('Index','Desk reference')==34
+    if start('Index','Desk reference') != 34:
+        raise ValueError('Update the contents and index for the new pagination')
     terms = ('Animation|Bevel|Blade|Blur|Camera|Clip|Cloth|Collision|Curve|Edit mode|Export|Extrude|Face|Focus|Frame|'
              'Glass|Key|Light|Linked|MacCad|Mask|Material|Mesh|Modifier|Motion|Object|Paint|Parent|Pose|Preview|'
              'Render|Rig|Roughness|Save As|Script|Sculpt|Shot|Simulation|Texture|Timeline|UV|Wing')
@@ -252,11 +262,20 @@ def make():
 
 
 if __name__ == '__main__':
-    BOOK.parent.mkdir(parents=True,exist_ok=True)
+    from verify_book import verify
+
+    CURRENT_BOOK.parent.mkdir(parents=True,exist_ok=True)
     corpus = {}
-    c = Canvas(str(BOOK),pagesize=(612,792),invariant=1,pageCompression=1)
-    c.setTitle('MacPoly · '+TITLE)
-    c.setAuthor('MacPoly')
-    c.setSubject('Studio Guide · '+VERSION)
-    make()
-    print(BOOK)
+    with TemporaryDirectory(dir=CURRENT_BOOK.parent) as work:
+        proof = Path(work)/CURRENT_BOOK.name
+        c = Canvas(str(proof),pagesize=(612,792),invariant=1,pageCompression=1)
+        c.setTitle('MacPoly · '+TITLE)
+        c.setAuthor('MacPoly')
+        c.setSubject('Studio Guide · '+VERSION)
+        revision = os.environ.get('GITHUB_SHA')
+        if revision:
+            c.setKeywords('MacPoly source '+revision)
+        make()
+        verify(proof,revision)
+        proof.replace(CURRENT_BOOK)
+    print(CURRENT_BOOK)

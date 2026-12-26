@@ -8,7 +8,7 @@
 
 **Have five minutes?** [Open the windmill](studio/start.md), catch a blade as it crosses the roof and save a picture. If you already have a model, [bring it in](OPEN_MORE_FILES.md) or [open a MacCad assembly](HELP.md#bring-a-maccad-assembly-into-macpoly).
 
-[Download the illustrated book](../output/pdf/MacPoly-Studio-Guide.pdf) · [Studio glossary](studio/glossary.md)
+[Download the illustrated book](https://dshills.github.io/MacPoly/MacPoly-Studio-Guide.pdf) · [Studio glossary](studio/glossary.md)
 
 ## Choose a task
 

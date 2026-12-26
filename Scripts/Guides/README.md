@@ -24,18 +24,19 @@ For a new tool illustration, capture the real workspace using [InterfaceSnapshot
 
 ## Rebuild the book and website
 
-The [Studio Guide](../../docs/README.md) supplies the lessons. When the book text, art, shortcuts or app version changes, regenerate the [PDF](../../output/pdf/MacPoly-Studio-Guide.pdf) on macOS with Arial, Georgia and Courier New, Pillow and ReportLab. Review each page before committing.
+Every Pages build regenerates the [illustrated PDF](https://dshills.github.io/MacPoly/MacPoly-Studio-Guide.pdf) from the current lessons, keyboard shortcuts, artwork and version. Edit those sources and push them with the rest of the documentation. No PDF commit is needed.
+
+For a local print preview, use Python 3.11 or later. On macOS the generator uses Arial, Georgia and Courier New. On Ubuntu install the **fonts-liberation** package. Set **MACPOLY_BOOK_FONTS** to another directory containing Liberation Sans, Serif and Mono to match the Linux layout.
 
 ```sh
-python3 Scripts/Guides/book.py
-```
-
-After changing any published guide, build the searchable site and check it against the sources.
-
-```sh
+python3 -m venv .build/book-env
+.build/book-env/bin/python -m pip install -r Scripts/Guides/requirements-book.txt
+.build/book-env/bin/python Scripts/Guides/book.py
 python3 Scripts/Guides/site.py
 Scripts/check.sh docs --site
 ```
+
+The renderer checks for overflow, missing illustrations, unreadable text and broken bookmarks and links before replacing `output/pdf/current/MacPoly-Studio-Guide.pdf`. Review the pages after layout changes. Local website builds use the most recent local preview, falling back to the [offline snapshot](../../output/pdf/MacPoly-Studio-Guide.pdf) in a clean checkout. Rerun the preview command to see local changes to the book.
 
 Open `output/web/index.html` directly or unzip `output/MacPoly-Studio-Guide.zip` into an empty directory. Both generated outputs stay out of Git. The static reader needs no backend. Search, pictures, the PDF and lesson previews work offline. Full-resolution gallery art, project downloads and engineering links open on GitHub.
 
@@ -45,6 +46,6 @@ For a browser test with Playwright and Chrome available, run `node Scripts/Guide
 
 [Publish Studio Guide](../../.github/workflows/studio-guide.yml) rebuilds the [public site](https://dshills.github.io/MacPoly/) when changes land on `main` that affect the guides, examples, catalog, CAD fixture, version, checked-in PDF, documentation scripts or workflow. It runs the checker tests and validates the generated site and ZIP before deploying the contents of the ZIP. A failed check leaves the previous deployment live.
 
-Commit updated gallery files with catalog changes. The site includes the checked-in PDF, so regenerate the book locally when its inputs change. GitHub Pages uses GitHub Actions as its source. The old `gh-pages` branch is a snapshot and receives no automatic commits.
+Commit updated gallery files with catalog changes. The workflow stamps the PDF metadata with the source commit and verifies that the deployed archive contains exactly that new PDF. GitHub Pages uses GitHub Actions as its source. The old `gh-pages` branch is a snapshot and receives no automatic commits.
 
 To publish the current revision again, open [Publish Studio Guide in Actions](https://github.com/dshills/MacPoly/actions/workflows/studio-guide.yml), choose **Run workflow** and select `main`. For a failed run, open the first failed step, correct the source and push the fix. To restore an earlier guide, revert the relevant documentation changes on `main`.

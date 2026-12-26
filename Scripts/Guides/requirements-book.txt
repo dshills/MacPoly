@@ -1,0 +1,5 @@
+# PDF rendering and validation. Use binary wheels in the publishing job.
+reportlab==4.4.10
+Pillow==13.0.0
+pypdf==6.21.4
+charset-normalizer==3.5.3

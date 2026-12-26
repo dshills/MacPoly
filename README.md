@@ -16,7 +16,7 @@
 <p align="center">
   <strong><a href="#build-macpoly">Build MacPoly</a></strong> &nbsp; · &nbsp;
   <a href="docs/README.md">Studio guide</a> &nbsp; · &nbsp;
-  <a href="output/pdf/MacPoly-Studio-Guide.pdf">Printable book</a> &nbsp; · &nbsp;
+  <a href="https://dshills.github.io/MacPoly/MacPoly-Studio-Guide.pdf">Printable book</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">73 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/HELP.md#bring-a-maccad-assembly-into-macpoly">MacCad Live Link</a> &nbsp; · &nbsp;
   <a href="docs/MCP.md#2-connect-an-agent">Connect your AI</a>

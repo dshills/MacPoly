@@ -35,21 +35,26 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install FFmpeg and verified Pandoc
+      - name: Install PDF fonts, FFmpeg and verified Pandoc
         working-directory: ${{ runner.temp }}
         env:
           PANDOC_VERSION: '3.15'
           PANDOC_SHA256: b1b952cf00581713d9141f571b1855bc40fc766061ea97e51bba6f48efa0ddac
         run: |
-          if ! command -v ffmpeg || ! command -v ffprobe; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends ffmpeg
-          fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-liberation python3-venv
           curl --fail --location --retry 3 --output pandoc.tar.gz \
             "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz"
           echo "$PANDOC_SHA256  pandoc.tar.gz" | sha256sum --check -
           tar -xzf pandoc.tar.gz "pandoc-${PANDOC_VERSION}/bin/pandoc"
           echo "$RUNNER_TEMP/pandoc-${PANDOC_VERSION}/bin" >> "$GITHUB_PATH"
+
+      - name: Regenerate and verify the illustrated PDF
+        run: |
+          python3 -m venv "$RUNNER_TEMP/book-env"
+          source "$RUNNER_TEMP/book-env/bin/activate"
+          python -m pip install --only-binary=:all: -r Scripts/Guides/requirements-book.txt
+          python Scripts/Guides/book.py
 
       - name: Build and validate the guide
         run: |
@@ -59,6 +64,8 @@ jobs:
           # Use the checked archive so only published guide files enter Pages.
           python3 -m zipfile -e output/MacPoly-Studio-Guide.zip "$RUNNER_TEMP/studio-guide"
           test -s "$RUNNER_TEMP/studio-guide/index.html"
+          cmp output/pdf/current/MacPoly-Studio-Guide.pdf "$RUNNER_TEMP/studio-guide/MacPoly-Studio-Guide.pdf"
+          "$RUNNER_TEMP/book-env/bin/python" Scripts/Guides/verify_book.py "$RUNNER_TEMP/studio-guide/MacPoly-Studio-Guide.pdf"
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:

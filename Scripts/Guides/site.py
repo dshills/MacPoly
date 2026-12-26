@@ -11,7 +11,7 @@ from urllib.parse import quote, unquote, urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from media import ROOT, STUDIO
-from edition import DOCS, WEB, BOOK, VERSION
+from edition import DOCS, WEB, BOOK, BOOK_URL, VERSION
 
 HERE = Path(__file__).parent
 EXCLUDE = set('AGENT_AUDIT BLENDER_COMPARISON DECISIONS EDITING_BENCHMARKS GPU_HANG_NOTES MATCH_VIDEO_NEXT '
@@ -57,6 +57,8 @@ def build(out):
     index = []
     for path,name in routes.items():
         def rewrite(match):
+            if unescape(match[2]) == BOOK_URL:
+                return f'{match[1]}="{BOOK.name}"'
             uri = urlsplit(unescape(match[2]))
             if uri.scheme or uri.netloc or not uri.path:
                 return match[0]
