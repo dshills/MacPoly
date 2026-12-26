@@ -1032,7 +1032,7 @@ func (t Tools) MaterialNodesEdit(settings MaterialNodesEditTool) (*ToolReply, er
 type MaterialNodesApplyReadyTool struct {
 	// Material name or UUID.
 	Material string `json:"material"`
-	// Ready material One of: marble, oak, bricks, tiles, concrete, rust, hammeredCopper, leather, fabric, lava, ice, camouflage.
+	// Ready material One of: marble, oak, bricks, tiles, concrete, rust, hammeredCopper, leather, fabric, lava, ice, camouflage, rippleEnamel, lapisMosaic.
 	Ready string `json:"ready"`
 	// Mesh object whose real shape the patterns follow, by name or UUID. Empty text follows the flat UV map. By default as before.
 	FollowObject *string `json:"followObject,omitempty"`
@@ -1042,7 +1042,7 @@ type MaterialNodesApplyReadyTool struct {
 	Unwrap *bool `json:"unwrap,omitempty"`
 }
 
-// MaterialNodesApplyReady: Give a material a ready set of nodes, replacing the nodes it has. marble: Polished white stone with soft gray veins. oak: Warm planks with fine grain and a satin finish. bricks: Rough red bricks set back by pale mortar. tiles: Shiny blue tiles, each a little different. concrete: Matte gray with stains and small pores. rust: Bare steel eaten by rough orange rust. hammeredCopper: Bright copper with round hammer marks. leather: Dark brown hide with fine creases. fabric: Threads that cross over and under. lava: Dark crust over glowing cracks. ice: Pale blue ice with white fractures. camouflage: Flat patches in four forest colors.
+// MaterialNodesApplyReady: Give a material a ready set of nodes, replacing the nodes it has. marble: Polished white stone with soft gray veins. oak: Warm planks with fine grain and a satin finish. bricks: Rough red bricks set back by pale mortar. tiles: Shiny blue tiles, each a little different. concrete: Matte gray with stains and small pores. rust: Bare steel eaten by rough orange rust. hammeredCopper: Bright copper with round hammer marks. leather: Dark brown hide with fine creases. fabric: Threads that cross over and under. lava: Dark crust over glowing cracks. ice: Pale blue ice with white fractures. camouflage: Flat patches in four forest colors. rippleEnamel: Raised gold rings on polished teal enamel. lapisMosaic: Cobalt tiles with raised golden borders and deep blue centers.
 func (t Tools) MaterialNodesApplyReady(settings MaterialNodesApplyReadyTool) (*ToolReply, error) {
 	return t.scene.Tool("material_nodes_apply_ready", settings)
 }
@@ -5600,7 +5600,7 @@ type ModifierAddTool struct {
 	NormalWeight *float64 `json:"normalWeight,omitempty"`
 	// Displace: octaves, 1 to 8 (default 4).
 	Octaves *int `json:"octaves,omitempty"`
-	// Array: step per copy [dx,dy,dz].
+	// Array: fixed step per copy [dx,dy,dz].
 	Offset *Vector `json:"offset,omitempty"`
 	// Same as booleanOp. One of: union, difference, intersection.
 	Operation *string `json:"operation,omitempty"`
@@ -5614,6 +5614,8 @@ type ModifierAddTool struct {
 	Profile *float64 `json:"profile,omitempty"`
 	// Decimate: share of faces to keep, 0.02 to 1 (default 0.5).
 	Ratio *float64 `json:"ratio,omitempty"`
+	// Array: add multiples of the mesh dimensions. Fixed step defaults to zero when supplied.
+	RelativeOffset *Vector `json:"relativeOffset,omitempty"`
 	// Wireframe: struts replace the faces (default true).
 	ReplaceOriginal *bool `json:"replaceOriginal,omitempty"`
 	// curve, curveArray: turn around the curve (default 0).

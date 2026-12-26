@@ -1309,7 +1309,7 @@ impl Fields for MaterialNodesEditTool<'_> {
 pub struct MaterialNodesApplyReadyTool<'a> {
     /// Material name or UUID.
     pub material: &'a str,
-    /// Ready material One of: marble, oak, bricks, tiles, concrete, rust, hammeredCopper, leather, fabric, lava, ice, camouflage.
+    /// Ready material One of: marble, oak, bricks, tiles, concrete, rust, hammeredCopper, leather, fabric, lava, ice, camouflage, rippleEnamel, lapisMosaic.
     pub ready: &'a str,
     /// Mesh object whose real shape the patterns follow, by name or UUID. Empty text follows the flat UV map. By default as before.
     pub follow_object: Option<&'a str>,
@@ -6550,7 +6550,7 @@ pub struct ModifierAddTool<'a> {
     pub normal_weight: Option<f64>,
     /// Displace: octaves, 1 to 8 (default 4).
     pub octaves: Option<i64>,
-    /// Array: step per copy \[dx,dy,dz\].
+    /// Array: fixed step per copy \[dx,dy,dz\].
     pub offset: Option<Vector>,
     /// Same as booleanOp. One of: union, difference, intersection.
     pub operation: Option<&'a str>,
@@ -6564,6 +6564,8 @@ pub struct ModifierAddTool<'a> {
     pub profile: Option<f64>,
     /// Decimate: share of faces to keep, 0.02 to 1 (default 0.5).
     pub ratio: Option<f64>,
+    /// Array: add multiples of the mesh dimensions. Fixed step defaults to zero when supplied.
+    pub relative_offset: Option<Vector>,
     /// Wireframe: struts replace the faces (default true).
     pub replace_original: Option<bool>,
     /// curve, curveArray: turn around the curve (default 0).
@@ -6650,6 +6652,7 @@ impl Fields for ModifierAddTool<'_> {
         out.optional("preserveBoundaries", &self.preserve_boundaries);
         out.optional("profile", &self.profile);
         out.optional("ratio", &self.ratio);
+        out.optional("relativeOffset", &self.relative_offset);
         out.optional("replaceOriginal", &self.replace_original);
         out.optional("rollDegrees", &self.roll_degrees);
         out.optional("rotationDegrees", &self.rotation_degrees);
@@ -14784,7 +14787,7 @@ impl Tools<'_> {
         self.0.tool("material_nodes_edit", &settings)
     }
 
-    /// Give a material a ready set of nodes, replacing the nodes it has. marble: Polished white stone with soft gray veins. oak: Warm planks with fine grain and a satin finish. bricks: Rough red bricks set back by pale mortar. tiles: Shiny blue tiles, each a little different. concrete: Matte gray with stains and small pores. rust: Bare steel eaten by rough orange rust. hammeredCopper: Bright copper with round hammer marks. leather: Dark brown hide with fine creases. fabric: Threads that cross over and under. lava: Dark crust over glowing cracks. ice: Pale blue ice with white fractures. camouflage: Flat patches in four forest colors.
+    /// Give a material a ready set of nodes, replacing the nodes it has. marble: Polished white stone with soft gray veins. oak: Warm planks with fine grain and a satin finish. bricks: Rough red bricks set back by pale mortar. tiles: Shiny blue tiles, each a little different. concrete: Matte gray with stains and small pores. rust: Bare steel eaten by rough orange rust. hammeredCopper: Bright copper with round hammer marks. leather: Dark brown hide with fine creases. fabric: Threads that cross over and under. lava: Dark crust over glowing cracks. ice: Pale blue ice with white fractures. camouflage: Flat patches in four forest colors. rippleEnamel: Raised gold rings on polished teal enamel. lapisMosaic: Cobalt tiles with raised golden borders and deep blue centers.
     pub fn material_nodes_apply_ready(&self, settings: MaterialNodesApplyReadyTool) -> Result<ToolReply> {
         self.0.tool("material_nodes_apply_ready", &settings)
     }

@@ -744,7 +744,7 @@ export interface MaterialNodesApplyReadyTool {
   /** Material name or UUID. */
   readonly material: string;
   /** Ready material */
-  readonly ready: "marble" | "oak" | "bricks" | "tiles" | "concrete" | "rust" | "hammeredCopper" | "leather" | "fabric" | "lava" | "ice" | "camouflage";
+  readonly ready: "marble" | "oak" | "bricks" | "tiles" | "concrete" | "rust" | "hammeredCopper" | "leather" | "fabric" | "lava" | "ice" | "camouflage" | "rippleEnamel" | "lapisMosaic";
   /** Mesh object whose real shape the patterns follow, by name or UUID. Empty text follows the flat UV map. By default as before. */
   readonly followObject?: string;
   /** Width and height of each image: 256, 512, 1024, 2048 or 4096. By default as before, or 1024. */
@@ -3888,7 +3888,7 @@ export interface ModifierAddTool {
   readonly normalWeight?: number;
   /** Displace: octaves, 1 to 8 (default 4). */
   readonly octaves?: number;
-  /** Array: step per copy [dx,dy,dz]. */
+  /** Array: fixed step per copy [dx,dy,dz]. */
   readonly offset?: Vector;
   /** Same as booleanOp. */
   readonly operation?: "union" | "difference" | "intersection";
@@ -3902,6 +3902,8 @@ export interface ModifierAddTool {
   readonly profile?: number;
   /** Decimate: share of faces to keep, 0.02 to 1 (default 0.5). */
   readonly ratio?: number;
+  /** Array: add multiples of the mesh dimensions. Fixed step defaults to zero when supplied. */
+  readonly relativeOffset?: Vector;
   /** Wireframe: struts replace the faces (default true). */
   readonly replaceOriginal?: boolean;
   /** curve, curveArray: turn around the curve (default 0). */
@@ -8692,7 +8694,7 @@ export class Tools {
     return this.session.tool("material_nodes_edit", settings);
   }
 
-  /** Give a material a ready set of nodes, replacing the nodes it has. marble: Polished white stone with soft gray veins. oak: Warm planks with fine grain and a satin finish. bricks: Rough red bricks set back by pale mortar. tiles: Shiny blue tiles, each a little different. concrete: Matte gray with stains and small pores. rust: Bare steel eaten by rough orange rust. hammeredCopper: Bright copper with round hammer marks. leather: Dark brown hide with fine creases. fabric: Threads that cross over and under. lava: Dark crust over glowing cracks. ice: Pale blue ice with white fractures. camouflage: Flat patches in four forest colors. */
+  /** Give a material a ready set of nodes, replacing the nodes it has. marble: Polished white stone with soft gray veins. oak: Warm planks with fine grain and a satin finish. bricks: Rough red bricks set back by pale mortar. tiles: Shiny blue tiles, each a little different. concrete: Matte gray with stains and small pores. rust: Bare steel eaten by rough orange rust. hammeredCopper: Bright copper with round hammer marks. leather: Dark brown hide with fine creases. fabric: Threads that cross over and under. lava: Dark crust over glowing cracks. ice: Pale blue ice with white fractures. camouflage: Flat patches in four forest colors. rippleEnamel: Raised gold rings on polished teal enamel. lapisMosaic: Cobalt tiles with raised golden borders and deep blue centers. */
   materialNodesApplyReady(settings: MaterialNodesApplyReadyTool): Promise<ToolReply> {
     return this.session.tool("material_nodes_apply_ready", settings);
   }
