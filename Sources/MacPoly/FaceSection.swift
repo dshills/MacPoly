@@ -14,12 +14,15 @@ struct FaceSection: View {
             StudioSection("Face", systemImage: "face.smiling", open: true, identifier: "macpoly.inspector.face") {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 6) { ForEach(FaceLook.allCases) { look($0) } }
-                    HStack(spacing: 6) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 6)], spacing: 6) {
                         ForEach(FaceShape.Preset.allCases) { preset in
-                            Button(preset.title) { shaping.change(object.id, in: editor) { $0 = preset.face } }
-                                .controlSize(.small).help(preset.help + ". This moves all sliders below. Undo brings your settings back.").accessibilityIdentifier("macpoly.face.preset.\(preset.rawValue)")
+                            Button {
+                                shaping.change(object.id, in: editor) { $0 = preset.face }
+                            } label: {
+                                Text(preset.title).frame(maxWidth: .infinity)
+                            }
+                            .controlSize(.small).help(preset.help + ". This moves all sliders below. Undo brings your settings back.").accessibilityIdentifier("macpoly.face.preset.\(preset.rawValue)")
                         }
-                        Spacer(minLength: 0)
                     }
                     Picker("Part of the face", selection: $group) { ForEach(FaceShape.groups, id: \.title) { Text($0.title).tag($0.title) } }
                         .pickerStyle(.segmented).labelsHidden().controlSize(.small).accessibilityIdentifier("macpoly.face.part")

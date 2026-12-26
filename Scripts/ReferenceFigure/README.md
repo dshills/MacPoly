@@ -9,16 +9,22 @@ hips, knees and ankles need to be visible. A photo or a Veyra illustration
 works. Detection and preview run on this Mac.
 
 To preview a complete costume, click **Try Alice**. This keeps the source
-measurements, skin tone and arm marks. It applies the Resolute face, ribbon
-braids, a cream and burgundy dress, boots and a separate mallet. Switch
+measurements, skin tone and arm marks. It applies the Defiant face with a 48%
+smirk, ribbon braids, a cream and burgundy dress, boots and a separate mallet. Switch
 between **Carry** and **Walk** to check the grip. Turn off **Mallet** to
 preview the ordinary stance and walk. **Restore my look** returns to all
 the settings you had before trying Alice.
 
 Compare the original and the 3D preview. Adjust head size, height, face,
 hair and colors. Choose **Compare faces** to see the original beside a close-up of the
-actual 3D head. Try **Face → Anime · Resolute** for a firmer expression,
-then set the eye and lip colors. **Reset** only resets the visible swatches.
+actual 3D head. Try **Face → Anime · Defiant** for narrower eyes and
+lower brows. In this close-up, every anime preset offers **Calm**,
+**Smirk** and **Fierce**. Drag **Strength** to blend the expression while
+checking the pose. **Calm** clears the expression. The natural face
+ignores these controls. After insertion use the Smirk and Fierce sliders
+beside the face to adjust or animate the look. You can still change the
+underlying face shape and colors independently.
+**Reset** only resets the visible swatches.
 To borrow a color directly from the drawing, open **Sample** beside
 **Colors**, choose a swatch and click the original. Drag to inspect a
 color before releasing. Press **Esc** to cancel sampling. Use **Compare
@@ -138,9 +144,11 @@ Open **Art** to slide between the original PNG and the 3D pose.
 ### Fit the figure from an agent
 
 For agents, add a reference with `scene_reference_picture` and give
-`character_add` its `picture` ID and `matchPose: true`. Set `facePreset: "resolute"` to
+`character_add` its `picture` ID and `matchPose: true`. Set `facePreset: "defiant"` to
 start with that face in the same undo step. Presets imply anime and need
-at least medium detail. Fine-tune with `character_face` after insertion. The reply includes
+at least medium detail. To match Try Alice, call `character_face` after insertion
+with the character name, `look: "smirk"` and `amount: 0.48`.
+The `character_add` reply includes
 `picturePose.name` and `picturePose.clipID` alongside the requested moves.
 Omit matchPose for a normal fit. If the arm marks are uncertain, that
 fit still works and `pictureFit.poseAvailable` is false.

@@ -47,6 +47,10 @@ final class FigureReferenceSession: Identifiable {
         var head = 0.135
         var preset: FaceShape.Preset? = .classic
         var face: FaceShape { preset?.face ?? FaceShape(.natural) }
+        var expression = FaceLook.calm
+        var intensity = 0.65
+        var activeExpression: FaceLook { preset == nil || intensity == 0 ? .calm : expression }
+        var strength: Double { activeExpression == .calm ? 0 : intensity }
         var portrait = false
         var hair = LayeredCut.layered
         var bareLegs = false
@@ -58,6 +62,8 @@ final class FigureReferenceSession: Identifiable {
             copy.step = 0
             copy.angle = 0
             copy.portrait = false
+            copy.expression = .calm
+            copy.intensity = 0
             copy.pose = .stand
             copy.mallet = false
             copy.hands = .init()
@@ -98,7 +104,9 @@ final class FigureReferenceSession: Identifiable {
         beforeAlice = look
         // Keep the artist's measurements, complexion and arm marks.
         var next = look
-        next.preset = .resolute
+        next.preset = .defiant
+        next.expression = .smirk
+        next.intensity = 0.48
         next.hair = .ribbonBraids
         next.skirt = .storybook
         next.bareLegs = true
@@ -182,7 +190,8 @@ final class FigureReferenceSession: Identifiable {
         do {
             if showing?.geometry != selection.geometry {
                 try await Task.sleep(for: .milliseconds(180))
-            } else if selection.pose == .picture, selection.corrections != showing?.corrections {
+            } else if selection.strength != showing?.strength ||
+                        (selection.pose == .picture && selection.corrections != showing?.corrections) {
                 try await Task.sleep(for: .milliseconds(70))
             }
             let picture = try await previewer.draw(selection, body: body, picture: fit.pose(moving: selection.corrections))
@@ -204,6 +213,7 @@ final class FigureReferenceSession: Identifiable {
         let body = body(fit), place = editor.freePlace(height: look.height), hair = look.hair, skirt = look.skirt
         let first = scene.clips.isEmpty
         let mallet = look.mallet
+        let expression = look.activeExpression, intensity = look.strength
         let picturePose = look.pose == .picture || mallet ? fit.pose(moving: look.corrections) : nil
         let hands = picturePose != nil ? look.hands : .init()
         do {
@@ -218,7 +228,8 @@ final class FigureReferenceSession: Identifiable {
             }
             let made = try await Task.detached(priority: .userInitiated) {
                 try NewFigure.add(body, name: label, objectID: id, at: place, hair: hair, skirt: skirt,
-                                  picturePose: picturePose, pictureHands: hands, mallet: mallet, to: scene)
+                                  picturePose: picturePose, pictureHands: hands, mallet: mallet,
+                                  expression: expression, intensity: intensity, to: scene)
             }.value
             guard !Task.isCancelled, editor.figureReference === self, editor.personMayEdit() else { return }
             var activate: DocumentCommand?
@@ -262,6 +273,8 @@ private actor FigurePreview {
     private var scenes: [ViewPose: DocumentSnapshot] = [:]
     private var angle: Int?
     private var portrait = false
+    private var expression = FaceLook.calm
+    private var strength = 0.0
     private var match: PicturePose?
     private var hands = NewFigure.PictureHands()
     private var measure: BodyMeasure?
@@ -360,7 +373,9 @@ private actor FigurePreview {
             scenes[.picture] = nil
             frames[.picture] = nil
         }
-        if angle != look.angle || portrait != look.portrait {
+        if angle != look.angle || portrait != look.portrait || expression != look.activeExpression || strength != look.strength {
+            expression = look.activeExpression
+            strength = look.strength
             portrait = look.portrait
             angle = look.angle
             frames.removeAll()
@@ -374,7 +389,7 @@ private actor FigurePreview {
         if scenes[.stand] == nil {
             let base = DocumentSnapshot.makeEmpty(name: "Preview")
             let moves: [HumanMove] = look.preset != nil ? [] : [.idle]
-            let made = try NewFigure.add(body, name: "Preview", expressions: false, blinks: false,
+            let made = try NewFigure.add(body, name: "Preview", expressions: look.preset != nil, blinks: false,
                                          moves: .init(moves: moves), hair: look.hair, skirt: look.skirt, to: base)
             var result = try DocumentReducer.apply(command: made.command, to: base, selection: .init()).get().snapshot
             result.renderSettings.activeClipID = made.moves.first?.clipID
@@ -419,9 +434,20 @@ private actor FigurePreview {
         let crop = look.portrait ? portraitBounds(scene, body: body) : nil
         let frame = try await artist.draw(.filling({
             try Task.checkCancellation()
-            return scene
+            // Keep the cached poses neutral so that changing the look never
+            // accumulates deformations or rebuilds the hair and clothing.
+            guard look.activeExpression != .calm else { return scene }
+            guard let id = scene.objects.values.first(where: { $0.figure != nil })?.id else {
+                throw PolyCoreError.invalidOperation("Could not find the preview face.")
+            }
+            let change = try scene.faceLookCommand(look.activeExpression, amount: look.strength, on: id)
+            return try DocumentReducer.apply(command: change, to: scene, selection: .init()).get().snapshot
         }, aspect: 0.64, frame: sample, azimuth: Double(look.angle), region: crop), side: 760)
-        if geometry == look.geometry, angle == look.angle, portrait == look.portrait, look.pose != .picture || (picture == match && look.hands == hands) { frames[key, default: [:]][index] = frame }
+        if geometry == look.geometry, angle == look.angle, portrait == look.portrait,
+           expression == look.activeExpression, strength == look.strength,
+           look.pose != .picture || (picture == match && look.hands == hands) {
+            frames[key, default: [:]][index] = frame
+        }
         return frame
     }
 }
@@ -492,6 +518,9 @@ struct FigureReferenceSheet: View {
                     settings.frame(width: 236).disabled(session.building)
                 }.task(id: session.look) { await session.draw() }
                 previewControls.disabled(session.building)
+                if session.look.portrait && session.look.preset != nil {
+                    expressionControls.disabled(session.building)
+                }
                 if session.look.pose == .picture { pictureHands.disabled(session.building) }
             } else if session.error == nil {
                 ProgressView("Reading the figure on this Mac…").frame(maxWidth: .infinity, minHeight: 200)
@@ -590,6 +619,29 @@ struct FigureReferenceSheet: View {
                     }
                 }
             }
+        }
+    }
+
+    private var expressionControls: some View {
+        HStack(spacing: 14) {
+            Picker("Expression", selection: $session.look.expression) {
+                ForEach(FaceLook.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented).frame(width: 310)
+            .onChange(of: session.look.expression) { _, look in
+                session.playing = false
+                if look != .calm && session.look.intensity == 0 { session.look.intensity = 0.65 }
+            }
+            if session.look.expression != .calm {
+                Slider(value: $session.look.intensity, in: 0...1, step: 0.01) {
+                    Text("Strength")
+                } onEditingChanged: { editing in
+                    if editing { session.playing = false }
+                }
+                Text(session.look.intensity, format: .percent.precision(.fractionLength(0)))
+                    .monospacedDigit().frame(width: 48, alignment: .trailing)
+            }
+            Spacer(minLength: 0)
         }
     }
 

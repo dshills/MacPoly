@@ -9,6 +9,26 @@ final class NewFigureTests: XCTestCase {
         return (try DocumentReducer.apply(command: made.command, to: start, selection: .init()).get().snapshot, made, id, start)
     }
 
+    func testInitialExpressionIsEditableWithoutHairOrClothes() throws {
+        let start = DocumentSnapshot.makeEmpty(), id = ObjectID()
+        let body = CharacterBody(.realistic, detail: .medium, face: FaceShape.Preset.defiant.face)
+        let made = try NewFigure.add(body, name: "Ada", objectID: id, moves: .init(moves: []), hair: nil,
+                                     expression: .smirk, intensity: 0.48, to: start)
+        let scene = try DocumentReducer.apply(command: made.command, to: start, selection: .init()).get().snapshot
+        let sliders = try XCTUnwrap(scene.objects[id]?.kind.meshData?.faceControls)
+        XCTAssertEqual(sliders.filter { $0.value != .zero }.map { $0.name }, ["Smirk"])
+        XCTAssertEqual(sliders.first { $0.name == "Smirk" }?.value, [0, 0.48])
+        let reset = try scene.faceLookCommand(.calm, on: id)
+        let calm = try DocumentReducer.apply(command: reset, to: scene, selection: .init()).get().snapshot
+        XCTAssertEqual(calm.faceLook(of: id), .calm)
+        XCTAssertEqual(calm.objects[id]?.figure?.face, body.face)
+        XCTAssertThrowsError(try NewFigure.add(body, name: "Ada", expressions: false, expression: .smirk, to: start))
+        XCTAssertThrowsError(try NewFigure.add(CharacterBody(), name: "Ada", expression: .fierce, to: start))
+        for value in [Double.nan, -0.1, 1.1] {
+            XCTAssertThrowsError(try NewFigure.add(body, name: "Ada", expression: .smirk, intensity: value, to: start))
+        }
+    }
+
     func testMalletFollowsOnlyTheTwoCarryLoops() throws {
         let start = DocumentSnapshot.makeEmpty()
         XCTAssertThrowsError(try NewFigure.add(CharacterBody(detail: .lowPoly), name: "Ada", mallet: true, to: start))

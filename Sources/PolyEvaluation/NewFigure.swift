@@ -152,7 +152,12 @@ public enum NewFigure {
     /// One undo step. Without `hair`, or with a natural face, the figure has its painted hair only.
     public static func add(_ body: CharacterBody, name: String, objectID: ObjectID = ObjectID(), at place: SIMD3<Double> = .zero, turn: Double = 0, expressions: Bool = true, blinks: Bool = true,
                            moves: HumanMoveSettings = .init(), hair: LayeredCut? = usualHair, skirt: Skirt? = nil, picturePose: PicturePose? = nil,
-                           pictureHands: PictureHands = .init(), mallet: Bool = false, to scene: DocumentSnapshot) throws -> Made {
+                           pictureHands: PictureHands = .init(), mallet: Bool = false, expression: FaceLook = .calm,
+                           intensity: Double = 1, to scene: DocumentSnapshot) throws -> Made {
+        guard (0...1).contains(intensity) else { throw PolyCoreError.invalidOperation("Expression strength must be between 0 and 1.") }
+        if expression != .calm, !expressions || body.face.style != .anime {
+            throw PolyCoreError.invalidOperation("Choose an anime face with expressions to use Smirk or Fierce.")
+        }
         var moves = moves
         if mallet {
             guard body.hasFullHands else { throw PolyCoreError.invalidOperation("The mallet needs individual fingers.") }
@@ -170,7 +175,7 @@ public enum NewFigure {
         }
         let made = try scene.characterCommand(body, name: name, objectID: objectID, at: place, turn: turn, expressions: expressions, blinks: blinks, moves: skirt == nil ? moves : .init(moves: []))
         let drawn = body.face.style == .anime ? hair : nil
-        guard drawn != nil || skirt != nil || picturePose != nil || mallet else { return Made(command: made.command, skeletonID: made.skeletonID, moves: made.moves, pictureClipID: nil, hairID: nil, malletID: nil) }
+        guard drawn != nil || skirt != nil || picturePose != nil || mallet || expression != .calm else { return Made(command: made.command, skeletonID: made.skeletonID, moves: made.moves, pictureClipID: nil, hairID: nil, malletID: nil) }
         func next(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot {
             var next = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
             next.revision = scene.revision
@@ -219,6 +224,9 @@ public enum NewFigure {
         let malletID = mallet ? ObjectID() : nil
         if let malletID {
             done = try CarryMotion.withMallet(for: made.skeletonID, moves: clips, name: name, height: body.height, at: place, objectID: malletID, in: done)
+        }
+        if expression != .calm, intensity > 0 {
+            done = try next(done.faceLookCommand(expression, amount: intensity, on: objectID), done)
         }
         return Made(command: scene.change(to: done, label: "Add \(name)"), skeletonID: made.skeletonID, moves: clips, pictureClipID: pictureClipID, hairID: hairID, malletID: malletID)
     }
