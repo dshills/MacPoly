@@ -47,6 +47,26 @@ final class EarlierLinkTests: XCTestCase {
         }
     }
 
+    func testLegacyNullAnimalBaselineIsOmittedOnResync() throws {
+        let cast = try read("Cast")
+        var scene = try read("Set")
+        let index = try XCTUnwrap(scene.libraryLinks.firstIndex { !$0.records.isEmpty })
+        let null = try LibraryCoding.digest(LibraryCoding.data(Optional<AnimalRecord>.none))
+        let link = scene.libraryLinks[index]
+        XCTAssertTrue(link.records.contains { $0.kind == .rig })
+        scene.libraryLinks[index].records = link.records.map { record in
+            guard record.kind == .rig else { return record }
+            var fields = record.fields
+            fields["animal"] = null
+            return LibraryRecord(remoteID: record.remoteID, kind: .rig, localID: record.localID, fields: fields)
+        }
+        let plan = try LibraryService.prepare(.resync(link.id), source: cast, path: "Cast.macpoly", destination: scene)
+        XCTAssertTrue(plan.conflicts.isEmpty)
+        let after = try applied(plan.command(), to: scene)
+        XCTAssertEqual(after.skeletons, scene.skeletons)
+        XCTAssertTrue(after.libraryLinks[index].records.filter { $0.kind == .rig }.allSatisfy { $0.fields["animal"] == nil })
+    }
+
     func testAnUnchangedLibraryChangesNothing() throws {
         let cast = try read("Cast"), scene = try read("Set"), link = try XCTUnwrap(scene.libraryLinks.first)
         let plan = try LibraryService.prepare(.resync(link.id), source: cast, path: "Cast.macpoly", destination: scene)

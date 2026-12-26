@@ -130,6 +130,11 @@ private struct LibraryMerge {
             try Task.checkCancellation()
             let key = ns.map(sourceID)
             var base = prior[sourceID]?.fields
+            // Releases that first added animal rigs stored a digest of JSON null on
+            // ordinary rigs. Treat it like the missing field in earlier libraries.
+            if kind == .rig, base?["animal"] == LibraryCoding.digest(Data("null".utf8)) {
+                base?["animal"] = nil
+            }
             let here = local[key]
             let next = try remote[sourceID].map { try mapped($0,key) }
             guard let item = next ?? here else { continue }
@@ -318,7 +323,7 @@ public enum LibraryService {
         target.volumeBakes = objects.compactMapValues(\.bake)
         try merge.merge(.rig,remote:source.skeletons,local:&target.skeletons,fields:[
             .init("name",\.name),.init("joints",\.joints),.init("pose",hash:{ try stableDictionary($0.poseOverrides) },retain:{ $0.poseOverrides = $1.poseOverrides }),
-            .init("IK",\.ikConstraints),.init("controls",\.rigAuthoring),.init("carrier",\.carrier),.init("animal",\.animal)
+            .init("IK",\.ikConstraints),.init("controls",\.rigAuthoring),.init("carrier",\.carrier),.init(optional:"animal",\.animal)
         ],name:{ $0.name }) { value,_ in try ns.remap(value) }
         try merge.merge(.action,remote:source.clips,local:&target.clips,fields:[
             .init("name",\.name),.init("FPS",\.fps),.init("start",\.startFrame),.init("end",\.endFrame),
