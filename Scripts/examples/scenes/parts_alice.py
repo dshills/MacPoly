@@ -1,5 +1,6 @@
 """Alice with the hammer on the newest body: her own head, hair and clothes from parts_fighter, full hands with fingerless grip, and the drawn look with calm skin and hair."""
 from math import sin, atan2, pi, tau
+from typing import NamedTuple
 from scenes import parts_fighter as F
 
 # Points of the newest body in high detail, chosen by the bones that move them: the head, the waist under the corset and the chest under the blouse.
@@ -91,27 +92,43 @@ def inward(line, by=.016):
     return [(x - by * F.smoothstep(.35, .95, (top - y) / (top - low)), y, z) for x, y, z in line]
 
 
-def fighter(s, name="Hammer Alice", hair="honey", **options):
+def fighter(s, name="Hammer Alice", hair="honey", *, full_gloves=False, **options):
     """Add her, facing +Z with her feet on the ground at the origin. Call materials first, then stand or wind_up."""
     F.fighter(s, name, body=dict(hands=HANDS, bareLegs=True), places=(HEAD, WAIST, CHEST),
               braid_path=inward, fit_skirt=longer, hair_colors=tuple(map(F.rgb, palette(hair))), **options)
-    gloves(s, name)
+    gloves(s, name, full=full_gloves)
     return name
 
 
-def gloves(s, name="Hammer Alice"):
-    """Short fingerless gloves of the same brown leather as her bracers. Put them on before she takes the hammer, so that her fingers close around the handle with them."""
-    s.tool("character_dress", character=name, pieces=["gloves"], sleeves=0, length=1, looseness=.5, color="#5b3322", trim="#2f1912")
+def gloves(s, name="Hammer Alice", *, full=False):
+    """Dress the hands before solving the grip. Full gloves fit closer around the bent knuckles."""
+    s.tool("character_dress", character=name, pieces=["gloves"], sleeves=1 if full else 0,
+           length=1, looseness=.24 if full else .5, color="#5b3322", trim="#2f1912")
     for part in ("Gloves", "Gloves Trim"): s.tool("material_anime", materials=[f"{name} {part}"], action="set", preset="leather", contact=.5, contactSize=.01, wear=.35, wearSize=.006)
 
 
+class Stance(NamedTuple):
+    """World-space targets for the breathing loop, independent of her foot placement."""
+    pelvis: tuple = (-.046, -.049, .01)
+    lean: float = 5
+    fist: tuple = (.05, .92, .24)
+    right_pole: tuple = (-.24, .38, -.24)
+    free_wrist: tuple = (.151, .964 + F.LEG + F.ARM, .081)
+    fingers: tuple = (-.60, -.26, .68)
+    palm: tuple = (-.86, .06, -.50)
+    grip_curl: float = 0
+    grip_spread: float = 0
+    grip_thumb: float = 0
+
+
 def stand(s, name="Hammer Alice", clip="Hammer Stand", *, across=ACROSS,
-          feet=(.195, -.181), tilt=-6, mallet=None, left_pole=(.90, 1.28, -.16), secondary=None):
+          feet=(.195, -.181), tilt=-6, mallet=None, left_pole=(.90, 1.28, -.16), secondary=None,
+          stance=Stance()):
     """Balance the mallet on the nape, with the free elbow outside the silhouette."""
     F.take_mallet(s, name, splashed=True, mesh=mallet)
     grip, nape = across
     along = F.unit(F.sub(nape, grip))
-    axis, angle, _ = F.turn_of((1, 0, 0), (0, -1, 0), F.unit((-.60, -.26, .68)), F.unit((-.86, .06, -.50)))
+    axis, angle, _ = F.turn_of((1, 0, 0), (0, -1, 0), F.unit(stance.fingers), F.unit(stance.palm))
     wrist = (-F.WRIST[0], F.WRIST[1], 0)
     keys = []
     for k in range(0, 96, 12):
@@ -119,22 +136,23 @@ def stand(s, name="Hammer Alice", clip="Hammer Stand", *, across=ACROSS,
         # The pelvis settles just after the shoulders. Both heels stay grounded.
         settle = sin(tau * k / 96 - .54)
         moves = [
-            {"bone": "Hips", "offset": [-.046 + .007 * settle, -.049 + .003 * breath, .01]},
+            {"bone": "Hips", "offset": list(F.add(stance.pelvis, (.007 * settle, .003 * breath, 0)))},
             *F.turns("Hips", 0, 10, -8 + .7 * settle), *F.turns("Spine", 0, -6, 8 - .7 * settle),
-            *F.turns("Chest", -2 - breath, -5, 5), *F.turns("Head", -2 + .8 * breath, 1, tilt),
+            *F.turns("Chest", -2 - breath, -5, stance.lean), *F.turns("Head", -2 + .8 * breath, 1, tilt),
             {"bone": "Foot.L", "offset": [feet[0], 0, -.086]},
             {"bone": "Foot.L", "flat": True, "axis": [0, 1, 0], "degrees": 20},
             {"bone": "Foot.R", "offset": [feet[1], 0, .135]},
             {"bone": "Foot.R", "flat": True, "axis": [0, 1, 0], "degrees": -6},
-            *F.grab(F.add(grip, (0, .003 * breath, 0)), along, (.05, .92, .24)),
-            {"bone": "Hand.L", "offset": list(F.sub((.151 + .007 * settle, .964 + F.LEG + F.ARM, .081), wrist))},
+            *F.grab(F.add(grip, (0, .003 * breath, 0)), along, stance.fist),
+            {"bone": "Hand.L", "offset": list(F.sub(F.add(stance.free_wrist, (.007 * settle, 0, 0)), wrist))},
             {"bone": "Hand.L", "flat": True, "axis": list(axis), "degrees": angle},
         ]
         if secondary: moves += secondary(k/96, 4, False)
         keys.append({"frame": k, "moves": moves})
-    F.elbows(s, name, (-.24, .38, -.24), left_pole)
+    F.elbows(s, name, stance.right_pole, left_pole)
     s.tool("rig_animate", skeleton=f"{name} Rig", clip=clip, keys=keys, loopFrame=96)
-    s.tool("character_hands", character=name, side="right", grip=f"{name} Mallet", clip=clip, wrist=False)
+    s.tool("character_hands", character=name, side="right", grip=f"{name} Mallet", clip=clip, wrist=False,
+           curl=stance.grip_curl, spread=stance.grip_spread, thumb=stance.grip_thumb)
     s.tool("character_hands", character=name, side="left", pose="hip", spread=.15, curl=.06, clip=clip, wrist=False)
 
 

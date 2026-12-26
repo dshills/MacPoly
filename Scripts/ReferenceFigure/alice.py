@@ -28,12 +28,17 @@ def measurements(report):
     # Keep the costume's bind proportions. Move the feet relative to the rest
     # ankles and constrain reach so the elbow has room to bend.
     tilt = degrees(atan2((p["rightEye"][1]-p["leftEye"][1])*scale, dx("leftEye", "rightEye")))
-    return dict(size=size, sole=sole, headScale=bound(fit["head"] * F.TALL / .159, .95, 1.14),
+    # Share the lateral shift with the bent knees. The free hand tracks the
+    # belt even when the picture puts the weight on the opposite leg.
+    balance = .5 * (dx("root", "leftAnkle") + dx("root", "rightAnkle"))
+    return dict(size=size, balance=bound(.6*balance, -.035, .045), sole=sole, headScale=bound(fit["head"] * F.TALL / .159, .95, 1.14),
                 feet=[bound(dx("leftAnkle", "root")-.073, .03, .235),
                       bound(dx("rightAnkle", "root")+.073, -.25, -.03)],
-                tilt=bound(tilt, -8, 12)-5,
-                grip=[bound(dx("rightWrist", "neck"), -.415, -.26),
-                      bound((sole-p["rightWrist"][1])*scale+.065, 1.416, 1.50), .012])
+                tilt=bound(tilt, -8, 12)-2,
+                # The artwork shows the wrist. Allow for the curled hand above
+                # it and foreshortening of the shaft as it passes behind the head.
+                grip=[bound(.87*dx("rightWrist", "neck"), -.395, -.26),
+                      bound((sole-p["rightWrist"][1])*scale+.119, 1.44, 1.555), -.01])
 
 
 def freckles(m):
@@ -82,8 +87,8 @@ def hammer():
     # Narrow the barrel and ferrule together, retain the grip's cross section.
     def shape(x, y, z):
         if y > .70:
-            return x*.71, .887+(y-1)*.53, z*.53
-        return x*.76, y*.96, z*.76
+            return x*.71, .947+(y-1)*.53, z*.53
+        return x*.76, y*.96 + .06*F.smoothstep(.18, .52, y), z*.76
     m.points = [shape(*p) for p in m.points]
     for face, slot in zip(m.faces, m.slots):
         if slot == F.LEATHER:
@@ -123,11 +128,16 @@ def build(s, file, out, report, movie, *, rig_only=False):
     s.tool("scene_reference_picture", action="add", name="Alice illustration", path=str(file),
            height=h, position=[-1.6, (fit["sole"]-.5)*h, -.3], facing="front", locked=True)
     alice.materials(s, hair)
-    alice.fighter(s, hair=hair, determined=True, bind_piece=drape.bind,
+    alice.fighter(s, hair=hair, full_gloves=True, determined=True, bind_piece=drape.bind,
                   make_train=costume.train, make_belt=costume.accessories, tailor=lambda part, m: style(part, m, fit["headScale"]))
     portrait.controls(s, "Hammer Alice Head")
-    alice.stand(s, across=(fit["grip"], alice.ACROSS[1]), feet=fit["feet"], tilt=fit["tilt"],
-                mallet=hammer(), secondary=drape.movement, left_pole=(.53, 1.02, -.46))
+    shift = fit["balance"]
+    stance = alice.Stance(pelvis=(shift, -.034, .01), lean=3, fist=(.26, .92, -.02),
+                          right_pole=(.065, .92, -.48), free_wrist=(shift+.206, 1.118, .137),
+                          fingers=(-.94, .06, .05), palm=(-.2, -.43, -1),
+                          grip_curl=.13, grip_spread=-.16, grip_thumb=.25)
+    alice.stand(s, across=(fit["grip"], (shift+.015, 1.594, -.134)), feet=fit["feet"], tilt=fit["tilt"],
+                mallet=hammer(), secondary=drape.movement, left_pole=(.59, 1.23, -.26), stance=stance)
     alice.stride(s, reuse_rig=True, hand_drop=.125, planted=True, step=.208, secondary=drape.movement)
     # Leave the short walk focused. On the longer breathing loop the
     # expression changes once and returns to its starting values.
@@ -144,9 +154,9 @@ def build(s, file, out, report, movie, *, rig_only=False):
     dusk.light(s, wide=True)
     for name, pos, aim, mm in [
             ("Duel", [.52,.84,4.35], [0,1,0], 97),
-            ("Garden", [-.27,.89,4.34], [-.012,.94,0], 106),
+            ("Garden", [-.27,.91,4.34], [.009,.874,0], 109),
             ("March", [-1.82,1.08,4.36], [0,1.01,0], 100),
-            ("Portrait", [-.10,1.68,1.24], [-.06,1.63,0], 70)]:
+            ("Portrait", [shift-.052,1.69,1.24], [shift-.012,1.64,0], 70)]:
         s.tool("object_add_camera", name=name, position=pos, target=aim, focalLengthMM=mm, setActive=name=="Garden")
         dusk.focus(s, name, portrait=name=="Portrait")
     s.tool("animation_clip", clip="Hammer Stand", activate=True)

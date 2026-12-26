@@ -92,6 +92,10 @@ def main():
         replies = s._run(s.calls, 1800)
         receipts = {key: reply for (key, _), reply in zip(s.calls, replies)
                     if key in ("motion_check", "scene_validate", "character_add")}
+        receipts["grips"] = [dict(clip=args["clip"], side=args["side"], prop=args["grip"],
+                                  fingers=reply["fingersTouching"].get(args["side"]), notes=reply["notes"])
+                             for (key, args), reply in zip(s.calls, replies)
+                             if key == "character_hands" and "grip" in args]
         receipts["movies"] = [reply for (key, _), reply in zip(s.calls, replies) if key == "render_movie"]
         (out/"Validation.json").write_text(json.dumps(receipts, indent=2))
         if not receipts["scene_validate"]["isValid"]:

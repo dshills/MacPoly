@@ -85,7 +85,13 @@ poses. A foreshortened view or shadows on the hair can still skew a fit.
 
 * With --alice, put the mallet hand near shoulder height on the viewer's
   left. The script adjusts the head scale and tilt, hair palette, hand
-  target and foot spacing on the existing Hammer Alice rig. Costume,
+  target, weight shift and foot spacing on the existing Hammer Alice rig.
+  The hammer follows the right hand. The other wrist follows the belt.
+  Gloves are fitted before the fingers close. On a full hand, use
+  `character_dress` with `pieces=["gloves"]` and `sleeves=1` for covered
+  fingertips, or `sleeves=0` for fingerless gloves. The `grips` list in
+  Validation.json reports the peak number of fingers touching the prop
+  per clip, so also check the motion for slips between poses. Costume,
   expression, back of the figure, depth and motion are artist-authored.
   Alice Rig.macpoly omits the garden for easier editing. Alice.macpoly has
   cameras and scenery. Hammer Stand, Hammer Walk and Challenge use one skeleton.

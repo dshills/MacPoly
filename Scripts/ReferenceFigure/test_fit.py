@@ -36,6 +36,23 @@ class Fitting(unittest.TestCase):
         self.assertEqual(second["feet"][1], first["feet"][1])
         self.assertLess(second["grip"][0], first["grip"][0])
 
+    def test_balanced_hips_and_gloved_hammer(self):
+        ref = sample()
+        ref["joints"]["rightWrist"][1] = .24
+        centered = alice.measurements(ref)
+        ref["joints"]["root"][0] += .05
+        ref["joints"]["rightWrist"][1] -= .018
+        shifted = alice.measurements(ref)
+        self.assertGreater(shifted["balance"], centered["balance"])
+        self.assertLessEqual(shifted["balance"], .045)
+        self.assertGreater(shifted["grip"][1], centered["grip"][1])
+        for full in (True, False):
+            scene = Mock()
+            alice.alice.gloves(scene, full=full)
+            dress = scene.tool.call_args_list[0]
+            self.assertEqual(dress.args[0], "character_dress")
+            self.assertEqual(dress.kwargs["sleeves"], int(full))
+
     def test_confidence_and_orientation(self):
         for key in ("neck", "rightWrist", "leftKnee", "leftEye"):
             ref = sample()
