@@ -76,7 +76,7 @@ private struct CoordinateKey: Hashable {
 }
 
 /// Transient UV projection. The source graph, image store and explicit export bake
-/// are untouched. One renderer retains at most 32 pairs of 128² RGBA maps.
+/// are untouched. One renderer keeps up to 32 tiles and four MiB of RGBA data.
 final class LiveMaterialMaps: Sendable {
     private struct Key: Hashable {
         let program: MaterialProgram
@@ -133,16 +133,18 @@ final class LiveMaterialMaps: Sendable {
 
         // Bound evaluation even for deeply nested groups. Do not hold the lock
         // while decoding images or interpreting the graph.
-        var side = 128
-        while side > 16 && side * side * ir.instructions.count > 512_000 { side /= 2 }
-        let maps = try ShaderGraphCompiler.bakeMaterial(material, images: images, width: side, height: side)
+        let (side, maps) = try ShaderGraphCompiler.previewMaterial(material, images: images)
         let pair = Pair(base: ImageResource(name: "Live color", format: .png, width: side,
                                            height: side, encodedBytes: maps.baseColorPNG),
                         combined: ImageResource(name: "Live finish", format: .png, width: side,
                                                height: side, encodedBytes: maps.metallicRoughnessPNG))
         return entries.withLock { cache in
             if let hit = cache.first(where: { $0.0 == key }) { return hit.1 }
-            if cache.count >= 32 { cache.removeFirst() }
+            var pixels = side * side + cache.reduce(0) { $0 + $1.1.base.width * $1.1.base.height }
+            while cache.count >= 32 || pixels > 32 * 128 * 128 {
+                let removed = cache.removeFirst().1.base
+                pixels -= removed.width * removed.height
+            }
             cache.append((key, pair))
             return pair
         }

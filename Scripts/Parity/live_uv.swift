@@ -7,10 +7,11 @@ import PolyMetal
 // The plane reads linear albedo for comparison with live_uv_blender.py.
 // The optional sphere is a separate visual check of the raster path.
 let sphere = CommandLine.arguments.contains("--sphere")
-let size = sphere ? 768 : 256
+let fine = CommandLine.arguments.contains("--fine")
+let size = sphere ? 768 : (fine ? 512 : 256)
 let graph = MaterialProgram(nodes: [
     .init("uv", .uv), .init("u", .x, inputs: ["vector":"uv"]),
-    .init("scale", .constant, value: .float(sphere ? 16 : 8)),
+    .init("scale", .constant, value: .float(fine ? 96 : (sphere ? 16 : 8))),
     .init("tile", .checker, inputs: ["vector":"uv","scale":"scale"]),
     .init("ink", .constant, value: .color([0.009,0.025,0.07,1])),
     .init("teal", .constant, value: .color([0.01,0.6,0.53,1])),

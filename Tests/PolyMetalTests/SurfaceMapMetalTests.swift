@@ -382,6 +382,56 @@ final class SurfaceMapMetalTests: XCTestCase {
         }
     }
 
+    private func pattern(_ count: Double, axis: MaterialOp = .x, mapped: Bool = false, twoAxes: Bool = false) -> MaterialResource {
+        let graph = MaterialProgram(nodes: [
+            .init("uv", .uv), .init("u", axis, inputs: ["vector":"uv"]),
+            .init("v", .y, inputs: ["vector":"uv"]),
+            .init("stretch", .constant, value: .vec3([-1.5, 0.75, 1])),
+            .init("offset", .constant, value: .vec3([-0.22, -0.14, 0.025])),
+            .init("map", .mapping, inputs: ["vector":"uv","scale":"stretch","offset":"offset"]),
+            .init("scale", .constant, value: .float(count)),
+            .init("tile", .checker, inputs: ["vector":mapped ? "map" : "uv","scale":"scale"]),
+            .init("ink", .constant, value: .color([0.1,0.3,0.9,1])),
+            .init("gold", .constant, value: .color([1,0.32,0.04,1])),
+            .init("color", .ramp, inputs: ["a":"ink","b":"gold","factor":"tile"]),
+            .init("one", .constant, value: .float(1)),
+            .init("out", .principled, inputs: ["color":"color","metallic":"u","roughness":twoAxes ? "v" : "tile","opacity":"one"])
+        ], output: "out")
+        return MaterialResource(shaderGraph: .init(program: graph))
+    }
+
+    func testAdaptiveLiveChecksMatchIndependentBakes() throws {
+        var gradient = pattern(8)
+        let nodes = try XCTUnwrap(gradient.shaderGraph?.program?.nodes)
+        let color = try XCTUnwrap(nodes.firstIndex { $0.id == "color" })
+        let output = try XCTUnwrap(nodes.firstIndex { $0.id == "out" })
+        gradient.shaderGraph?.program?.nodes[color].inputs["factor"] = "u"
+        gradient.shaderGraph?.program?.nodes[output].inputs["roughness"] = "u"
+        for (material, size) in [(gradient, 128), (pattern(8), 128), (pattern(96), 480), (pattern(-18, axis: .y, mapped: true), 256),
+                                 (pattern(96, twoAxes: true), 128)] {
+            let preview = try ShaderGraphCompiler.previewMaterial(material, images: [:])
+            XCTAssertEqual(preview.side, size)
+            let full = try ShaderGraphCompiler.bakeMaterial(material, images: [:], width: size, height: size)
+            XCTAssertEqual(preview.textures.baseColorPNG, full.baseColorPNG)
+            XCTAssertEqual(preview.textures.metallicRoughnessPNG, full.metallicRoughnessPNG)
+        }
+    }
+
+    func testFinePreviewsEvictByPixelBudget() throws {
+        let cache = LiveMaterialMaps()
+        func resolve(_ cells: Double) throws -> ImageID {
+            let input = pattern(cells)
+            let maps = try XCTUnwrap(cache.resolve(input, ir: MaterialIR.compile(material: input), images: [:]))
+            XCTAssertEqual(maps.base.width, 512)
+            return maps.base.id
+        }
+        let first = try resolve(64)
+        _ = try resolve(128)
+        XCTAssertEqual(try resolve(64), first)
+        _ = try resolve(256)
+        XCTAssertNotEqual(try resolve(64), first)
+    }
+
     func testLiveMaterialCacheTracksImagesGraphAndBake() throws {
         let cache = LiveMaterialMaps()
         var input = try image(255, 0, 0, size: 4)

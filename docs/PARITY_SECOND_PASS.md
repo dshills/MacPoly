@@ -15,3 +15,15 @@ Run `W01_POSE=1 W01_FOLD=1 python3 Scripts/Parity/w01.py --sizes 128 --release <
 | Median CPU time including readback | 17.81 ms | 11.05 ms | 16.27 ms |
 
 Three blocks, two warmups then nine changing poses per block, with alternating native order. Optimized Swift and C++ runners read every coordinate and corner UV. Counts and coordinate/UV totals and squared sums matched Blender after the change. Different topology affects the original timing. This measures evaluation and triangulation, excluding GPU drawing.
+
+## 2. Fine checker previews
+
+Run `python3 Scripts/Parity/live_uv.py --fine --products <products> --output <new-directory>`. A 96 × 96 procedural checker now gets a 480² tile with five texels per cell. The adaptive ceiling is 512². Recognized graphs can reuse equivalent rows or columns. Arbitrary graphs retain the instruction budget. The preview cache has room for 32 tiles and four MiB of RGBA pixels.
+
+| Four samples at 512² | MacPoly before | MacPoly after | Blender 5.3 |
+|---|---:|---:|---:|
+| Absolute RGB error on a 0–255 scale | 35.354 | 8.952 | Reference |
+| First picture, ms | 178.12 | 185.13 | 21.59 |
+| Warm picture, ms | 98.00 | 100.35 | 17.76 |
+
+The 8 × 8 control was pixel-identical across MacPoly versions. Timings are medians of three first and fifteen warm frames, interleaved while builds were idle. MacPoly Debug computed beauty and albedo. Cycles computed an unlit image. Treat the timings as cost context only.

@@ -9,7 +9,7 @@ scene.render.engine = 'CYCLES'
 scene.cycles.samples = 4
 scene.cycles.use_denoising = False
 scene.cycles.max_bounces = 1
-scene.render.resolution_x = scene.render.resolution_y = 256
+scene.render.resolution_x = scene.render.resolution_y = 512 if "--fine" in sys.argv else 256
 scene.render.resolution_percentage = 100
 scene.view_settings.view_transform = 'Standard'
 scene.render.dither_intensity = 0
@@ -33,7 +33,7 @@ ramp.inputs[1].default_value = (.01, .6, .53, 1)
 ramp.inputs[2].default_value = (1, .32, .04, 1)
 connect(u.outputs[0], ramp.inputs[0])
 checker = node('ShaderNodeTexChecker')
-checker.inputs['Scale'].default_value = 8
+checker.inputs['Scale'].default_value = 96 if "--fine" in sys.argv else 8
 checker.inputs['Color2'].default_value = (.009, .025, .07, 1)
 connect(ramp.outputs[0], checker.inputs['Color1'])
 connect(uv, checker.inputs['Vector'])
