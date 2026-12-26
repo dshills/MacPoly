@@ -136,6 +136,15 @@ final class HandTests: XCTestCase {
         XCTAssertLessThan(both.distance([1.4, -1, 1]), -0.3)
         XCTAssertEqual(both.distance([1.4, -0.4, 1]), 0.2, accuracy: 0.03)
         XCTAssertEqual(both.distance([1.4, -0.4, 0]), 0.1, accuracy: 0.03)
+        // The handle crosses many raster slices. The signs and distances
+        // should stay continuous at their boundaries, even under the band.
+        let repeatGrid = HandObstacle(triangles: thick + band)
+        for z in stride(from: -1.8, through: 1.8, by: 0.035) {
+            let p = SIMD3(1.4, -0.4, z)
+            XCTAssertEqual(both.distance(p), repeatGrid.distance(p))
+            XCTAssertLessThan(both.distance([1.4, -1, z]), -0.15)
+            if abs(z) > 0.65 { XCTAssertEqual(both.distance(p), 0.2, accuracy: 0.03) }
+        }
     }
 
     func testTheForearmSharesTheRollOfTheHand() throws {

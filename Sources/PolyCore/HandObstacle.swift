@@ -72,23 +72,53 @@ public struct HandObstacle: Sendable {
         let from = SIMD3(cell(a.x, 0, false), cell(a.y, 1, false), cell(a.z, 2, false)), to = SIMD3(cell(b.x, 0, true), cell(b.y, 1, true), cell(b.z, 2, true))
         let m = to &- from &+ 1, total = m.x * m.y * m.z
         // How far, and how squarely the nearest triangle faces that place. Along an edge the squarest one knows inside from outside.
-        var far = [Float](repeating: .infinity, count: total), square = [Float](repeating: 0, count: total), any = false
-        for (a, b, c) in close {
+        struct Patch: Sendable {
+            let a, b, c, normal: V
+            let x, y, z: ClosedRange<Int>
+        }
+        let patches = close.compactMap { a, b, c -> Patch? in
             let lo = simd_min(simd_min(a, b), c) - V(repeating: band), hi = simd_max(simd_max(a, b), c) + V(repeating: band)
             let cross = simd_cross(b - a, c - a), area = simd_length(cross)
-            guard area > 1e-14 else { continue }
-            let normal = cross / area
-            any = true
-            for z in cell(lo.z, 2, false)...cell(hi.z, 2, true) { for y in cell(lo.y, 1, false)...cell(hi.y, 1, true) { for x in cell(lo.x, 0, false)...cell(hi.x, 0, true) {
-                let p = low + V(Double(x), Double(y), Double(z)) * step
-                if abs(simd_dot(p - a, normal)) > band { continue }
-                let gap = p - nearest(p, a, b, c), l = Float(simd_length(gap)), i = ((z - from.z) * m.y + y - from.y) * m.x + x - from.x
-                if l > Float(band) || l > far[i] + 1e-5 { continue }
-                let way = l > 1e-7 ? Float(simd_dot(gap, normal)) / l : 1
-                if l < far[i] - 1e-5 || abs(way) > abs(square[i]) { far[i] = min(l, far[i]); square[i] = way }
-            } } }
+            guard area > 1e-14 else { return nil }
+            return Patch(a: a, b: b, c: c, normal: cross / area,
+                         x: cell(lo.x, 0, false)...cell(hi.x, 0, true),
+                         y: cell(lo.y, 1, false)...cell(hi.y, 1, true),
+                         z: cell(lo.z, 2, false)...cell(hi.z, 2, true))
         }
-        guard any else { return false }
+        guard !patches.isEmpty else { return false }
+        var far = [Float](repeating: .infinity, count: total), square = [Float](repeating: 0, count: total)
+        // Workers own disjoint slices, visiting triangles in their original
+        // order so ties on shared edges keep the exact same signed distance.
+        let slices = total < 16_384 ? 1 : min(12, m.z)
+        far.withUnsafeMutableBufferPointer { distances in
+            square.withUnsafeMutableBufferPointer { signs in
+                nonisolated(unsafe) let distances = distances
+                nonisolated(unsafe) let signs = signs
+                let raster: @Sendable (Int) -> Void = { slice in
+                    let start = from.z + m.z * slice / slices, end = from.z + m.z * (slice + 1) / slices
+                    for patch in patches {
+                        let first = max(start, patch.z.lowerBound), last = min(end - 1, patch.z.upperBound)
+                        guard first <= last else { continue }
+                        for z in first...last { for y in patch.y {
+                            let offset = ((z - from.z) * m.y + y - from.y) * m.x - from.x
+                            for x in patch.x {
+                                let p = low + V(Double(x), Double(y), Double(z)) * step
+                                if abs(simd_dot(p - patch.a, patch.normal)) > band { continue }
+                                let gap = p - nearest(p, patch.a, patch.b, patch.c), l = Float(simd_length(gap)), i = offset + x
+                                if l > Float(band) || l > distances[i] + 1e-5 { continue }
+                                let way = l > 1e-7 ? Float(simd_dot(gap, patch.normal)) / l : 1
+                                if l < distances[i] - 1e-5 || abs(way) > abs(signs[i]) {
+                                    distances[i] = min(l, distances[i])
+                                    signs[i] = way
+                                }
+                            }
+                        } }
+                    }
+                }
+                if slices == 1 { raster(0) }
+                else { DispatchQueue.concurrentPerform(iterations: slices, execute: raster) }
+            }
+        }
         var own = (0..<total).map { far[$0].isFinite ? (square[$0] < 0 ? -far[$0] : far[$0]) : Float.infinity }
         spread(&own, from: .zero, to: m &- 1, isFixed: far.map(\.isFinite))
         for z in 0..<m.z { for y in 0..<m.y { for x in 0..<m.x {
@@ -101,18 +131,27 @@ public struct HandObstacle: Sendable {
 
     /// Further away the distance grows from cell to cell, on the same side of the surface.
     private static func spread(_ values: inout [Float], from: SIMD3<Int>, to: SIMD3<Int>, isFixed: [Bool]) {
-        let n = to &- from &+ 1, s = Float(step), strides = [1, n.x, n.x * n.y]
+        let n = to &- from &+ 1, s = Float(step)
+        // The sweeps are ordered. In each pass the same three neighbors
+        // precede every interior cell. Keep x, y, z priority on ties.
+        @inline(__always) func closer(_ old: Float, _ v: Float) -> Float {
+            if v.isFinite, abs(v) + s < abs(old) { return v < 0 ? v - s : v + s }
+            return old
+        }
         for _ in 0..<2 { for back in [false, true] {
-            for zi in 0..<n.z { let z = back ? n.z - 1 - zi : zi
-                for yi in 0..<n.y { let y = back ? n.y - 1 - yi : yi
-                    for xi in 0..<n.x { let x = back ? n.x - 1 - xi : xi, i = (z * n.y + y) * n.x + x
-                        if isFixed[i] { continue }
-                        for k in 0..<3 {
-                            let at = k == 0 ? x : k == 1 ? y : z, other = back ? at + 1 : at - 1
-                            guard other >= 0, other < n[k] else { continue }
-                            let v = values[back ? i + strides[k] : i - strides[k]]
-                            if v.isFinite, abs(v) + s < abs(values[i]) { values[i] = v < 0 ? v - s : v + s }
+            let dx = back ? 1 : -1, dy = dx * n.x, dz = dy * n.y
+            var i = back ? values.count - 1 : 0
+            for z in 0..<n.z {
+                for y in 0..<n.y {
+                    for x in 0..<n.x {
+                        if !isFixed[i] {
+                            var v = values[i]
+                            if x > 0 { v = closer(v, values[i + dx]) }
+                            if y > 0 { v = closer(v, values[i + dy]) }
+                            if z > 0 { v = closer(v, values[i + dz]) }
+                            values[i] = v
                         }
+                        i -= dx
                     }
                 }
             }
