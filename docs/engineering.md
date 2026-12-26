@@ -2,6 +2,8 @@
 
 [Studio guide](README.md) · [Build the app](../README.md#build-macpoly) · [Contributor specification](../specs/SPEC.md)
 
+To update the book, gallery or site, follow the [publishing instructions](../Scripts/Guides/README.md) and run the documentation checks.
+
 ## Check the scope of a result
 
 Start with the [release report](RELEASE_REPORT.md) and [qualification procedure](PARITY_QUALIFICATION.md). Check the revision, hardware and workload for each result. A successful test on one machine does not establish compatibility with another application or a subsequent release.

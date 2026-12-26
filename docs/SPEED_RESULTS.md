@@ -1,6 +1,6 @@
 # Speed results
 
-How long people wait in MacPoly, measured against the targets in [the backlog](BLENDER_BACKLOG.md), package 24. [How to measure](../Scripts/Performance/README.md#speed-targets) explains each number and what it leaves out.
+How long people wait in MacPoly, measured against the original targets for backlog package 24. [How to measure](../Scripts/Performance/README.md#speed-targets) explains each number and what it leaves out.
 
 **Status on 23 December 2026: rough first numbers, not starting values.** They come from one Mac that was busy with other work. The targets were a proposal made before anything was measured.
 

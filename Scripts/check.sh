@@ -16,6 +16,7 @@ usage() {
 Usage: Scripts/check.sh <subcommand>
 
 Subcommands:
+  docs       Check guides, examples, media and version references. Add --site to verify the local web build
   unit       Build Debug (MacPoly-CPU) and run deterministic CPU test bundles via xcrun xctest
   metal      Verify Metal GPU availability, build Debug (MacPoly-Metal), run GPU & integration tests
   recovery   Run storage & job recovery/fault-injection tests inside a disposable temp directory
@@ -1032,6 +1033,7 @@ SUBCMD="$1"
 shift
 
 case "$SUBCMD" in
+    docs)      python3 Scripts/Guides/check.py "$@" ;;
     unit)      cmd_unit "$@" ;;
     metal)     cmd_metal "$@" ;;
     recovery)  cmd_recovery "$@" ;;

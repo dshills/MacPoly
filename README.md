@@ -67,7 +67,7 @@ Follow one of the three small gears in [Clockwork](docs/milestones/Clockwork.mac
     <td valign="top">
       <a href="Examples/MarbleRun.macpoly"><img src="docs/assets/MarbleRun.webp" alt="A wooden spiral track feeds glass marbles into a brass funnel"></a>
       <br><strong>Marble Run</strong><br>
-      Can you follow the first cobalt marble from the spiral to the tray? Move a ramp and <a href="docs/PHYSICS_RUN.md">run the physics again</a>. Save a copy before updating the simulation so you can compare both runs.
+      Follow <em>Marble 24 Cobalt</em> from the funnel to the first ramp. Pause at frame 45. Move a ramp and <a href="docs/PHYSICS_RUN.md">run the physics again</a>. Save a copy before updating the simulation so you can compare both runs.
     </td>
     <td valign="top">
       <a href="Examples/PerfumeBottle.macpoly"><img src="docs/assets/PerfumeBottle.webp" alt="A faceted perfume bottle and a pink rose on wet stone"></a>

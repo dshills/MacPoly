@@ -63,7 +63,7 @@ A fresh four-copy array on the larger grid takes about **nine 60 Hz frame interv
 | Native package read / save, reported payload 118.7 MiB | 476 / 95 ms median | 5 each |
 | Cancel to cleanup | 29.62 ms maximum | 5 |
 
-The native driver reported a 2.05 GiB process peak. All six workloads passed its thresholds. The [driver](../Sources/MacPolyCLI/BenchmarkCommand.swift) times offscreen frames, a pick pass and CPU evaluation. The [acceptance protocol](../specs/ACCEPTANCE.md#L61) calls for actual presentation timestamps, five 30-second runs, 200 interactions of each kind, a 100 ± 1 MiB package and two hardware tiers. **Interactive FPS, input latency, launch, relative memory use and equal-quality render speed versus Blender remain unknown.** Blender also [supports Metal for Cycles](https://docs.blender.org/manual/en/5.1/render/cycles/gpu_rendering.html).
+The native driver reported a 2.05 GiB process peak. All six workloads passed its thresholds. The [driver](../Sources/MacPolyCLI/BenchmarkCommand.swift) times offscreen frames, a pick pass and CPU evaluation. The [acceptance protocol](../specs/ACCEPTANCE.md#3-measurement-protocol) calls for actual presentation timestamps, five 30-second runs, 200 interactions of each kind, a 100 ± 1 MiB package and two hardware tiers. **Interactive FPS, input latency, launch, relative memory use and equal-quality render speed versus Blender remain unknown.** Blender also [supports Metal for Cycles](https://docs.blender.org/manual/en/5.1/render/cycles/gpu_rendering.html).
 
 ## Functional gaps by workflow
 

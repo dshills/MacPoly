@@ -1,4 +1,5 @@
 """Build the static Studio Guide and a portable archive. No HTTP server required."""
+import argparse
 import json
 import re
 import shutil
@@ -99,14 +100,34 @@ def build(out):
     print(f'MacPoly {VERSION} · {len(index)} searchable guides and gallery')
 
 
+def verify(out, package):
+    expected = {path.relative_to(out).as_posix() for path in out.rglob('*') if path.is_file()}
+    with ZipFile(package) as archive:
+        if set(archive.namelist()) != expected:
+            raise SystemExit('Archive file list changed. Run python3 Scripts/Guides/site.py')
+        for name in sorted(expected):
+            source = (out/name).read_bytes()
+            if not (WEB/name).is_file() or (WEB/name).read_bytes()!=source or archive.read(name)!=source:
+                raise SystemExit(f'Stale guide file {name}. Run python3 Scripts/Guides/site.py')
+
+
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--check',action='store_true',help='Verify the generated files without updating them')
+    args = parser.parse_args()
+    package = WEB.parent/'MacPoly-Studio-Guide.zip'
+    if args.check and (not WEB.is_dir() or not package.is_file()):
+        parser.error('Build the web guide first with python3 Scripts/Guides/site.py')
     WEB.mkdir(parents=True,exist_ok=True)
     with TemporaryDirectory(dir=WEB.parent) as temp:
         out = Path(temp)
         build(out)
-        with ZipFile(WEB.parent/'MacPoly-Studio-Guide.zip','w') as archive:
-            for asset in sorted(out.rglob('*')):
-                if asset.is_file():
-                    archive.writestr(ZipInfo(asset.relative_to(out).as_posix()),asset.read_bytes(),ZIP_DEFLATED)
-        shutil.copytree(out,WEB,dirs_exist_ok=True)
+        if args.check:
+            verify(out,package)
+        else:
+            with ZipFile(package,'w') as archive:
+                for asset in sorted(out.rglob('*')):
+                    if asset.is_file():
+                        archive.writestr(ZipInfo(asset.relative_to(out).as_posix()),asset.read_bytes(),ZIP_DEFLATED)
+            shutil.copytree(out,WEB,dirs_exist_ok=True)
     print(WEB/'index.html')
