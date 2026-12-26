@@ -670,7 +670,8 @@
               "vine",
               "fence",
               "scatterAvoiding",
-              "building"
+              "building",
+              "radial"
             ],
             "type" : "string"
           }
@@ -681,7 +682,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ."
+      "summary" : "Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ, radial repeats this shape in a ring or spiral."
     },
     {
       "changes" : true,

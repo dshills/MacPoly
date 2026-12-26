@@ -8,13 +8,21 @@ Select an object, open **Procedural Shape** in the Inspector and pick a ready gr
 
 | Graph | What it needs | What it shows |
 | --- | --- | --- |
+| Radial Array | A mesh to repeat | A ring, growing spiral or rising staircase of linked copies |
 | Cable or Vine | A curve. Without one it starts from a straight line | A tube that gets thinner, with leaves you can turn off |
 | Fence along a Curve | A curve. Without one it starts from a straight line | Posts, and two rails at a height you choose |
 | Scatter around an Object | A second object with geometry | Stones that keep a distance from that object |
-
 | Building | Nothing. It is always a new object, and the selected one stays as it is | Floors, a front door, balconies and lit windows that differ. Sliders set its size, windows, variety and colors. **Low Detail** makes flat windows and plain balconies for games |
 
 Select the curve or the other object together with the host to choose it. Otherwise the first one that fits in the scene is used. You can pick another later.
+
+## Make a spiral staircase
+
+Select a step with its long edge along X and choose **Procedural Shape → Radial Array**. Set **Copies** to 24, **Sweep Degrees** to 720, **Radius** to 1.5, **Copy Scale** to 1 and **Rise per Copy** to 0.18 m. Edit the original mesh to change every step together.
+
+**Start Degrees** turns the whole array around the local Y axis. The angle between copies is Sweep Degrees divided by Copies, so 360° closes the ring without a duplicate. A negative sweep runs backwards. **Growth per Copy** adds to the radius each time. Turn off **Face Outward** to keep the original orientation. Existing graphs can also choose the **Radial Array** field on **Translate Instances**. Set its Copies value to the number of incoming instances for one full ring.
+
+Agents can use `geo_nodes_apply_starter` with `starter: "radial"`, then set `count`, `sweep`, `radius`, `size`, `rise`, `spread`, `start` and `facing` through `geo_nodes_set_inputs`.
 
 ## Find a node
 
@@ -146,6 +154,7 @@ The commands use Python 3, MacPoly's local MCP server and Blender in background 
 
 | Starter | Controls that return | Blender preview |
 | --- | --- | --- |
+| Radial Array | All eight controls | The original mesh repeats as editable instances. |
 | Cable or Vine | Thickness, taper, leaves switch, leaf spacing, lean, seed and spiral step when available | An open path sampled every 5 cm. Compatible objects share a Blender node group with independent modifier values. Individual leaf rotations, colors and random sizes are approximate. |
 | Fence along a Curve | Height, post spacing, post and rail thickness | Posts and two rails follow a single open path sampled every 5 cm. Tight bends may differ. |
 | Scatter around an Object | Count, clearance, smallest and largest sizes | MacPoly supplies ordered sites with a fixed seed. Blender measures clearance to the original obstacle and places instances on the surviving sites. Count is capped at twice the original or 512, whichever is higher, up to the MacPoly limit. |
@@ -155,4 +164,4 @@ Use visible starter meshes with unmodified graphs and constant controls. The sce
 
 Both commands require fresh output paths. Returning edits checks the original project revision and graph IDs, applies changes in a temporary MacPoly session, saves a new package and verifies the changed inputs after reopening. A changed source, missing modifier or duplicated procedural object stops the return.
 
-For a worked example, run `python3 Scripts/Parity/geometry_bridge_tests.py .build/Garden-check` with a new destination. It creates the two projects in both formats, edits the modifiers in Blender, checks cable radii and compares all five instance counts with MacPoly and checks rejection of stale changes.
+For a worked example, run `python3 Scripts/Parity/geometry_bridge_tests.py .build/Garden-check` with a new destination. It creates the two projects in both formats, edits the modifiers in Blender, checks cable radii and compares all six instance counts with MacPoly and checks rejection of stale changes.

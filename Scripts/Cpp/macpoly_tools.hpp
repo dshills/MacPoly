@@ -55,7 +55,7 @@ public:
     mp_tool_reply geo_nodes_catalog(mp_tool_geo_nodes_catalog_settings settings = {}) const { auto reply = mp_tool_geo_nodes_catalog(raw, settings); check(raw); return reply; }
     /// Read an object's geometry node graph: nodes, settings, links, and the inputs it shows on the object with their values.
     mp_tool_reply geo_nodes_get(mp_tool_geo_nodes_get_settings settings) const { auto reply = mp_tool_geo_nodes_get(raw, settings); check(raw); return reply; }
-    /// Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ.
+    /// Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ, radial repeats this shape in a ring or spiral.
     mp_tool_reply geo_nodes_apply_starter(mp_tool_geo_nodes_apply_starter_settings settings) const { auto reply = mp_tool_geo_nodes_apply_starter(raw, settings); check(raw); return reply; }
     /// Change a geometry node graph as one undoable edit. Steps run in order and nothing changes if one fails. The graph is created when the object has none.
     mp_tool_reply geo_nodes_edit_graph(mp_tool_geo_nodes_edit_graph_settings settings) const { auto reply = mp_tool_geo_nodes_edit_graph(raw, settings); check(raw); return reply; }

@@ -382,7 +382,7 @@ impl Fields for GeoNodesGetTool<'_> {
 pub struct GeoNodesApplyStarterTool<'a> {
     /// Mesh object name or UUID.
     pub object: &'a str,
-    /// Starter graph One of: vine, fence, scatterAvoiding, building.
+    /// Starter graph One of: vine, fence, scatterAvoiding, building, radial.
     pub starter: &'a str,
     /// Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
     pub remove_keys: Option<bool>,
@@ -14756,7 +14756,7 @@ impl Tools<'_> {
         self.0.tool("geo_nodes_get", &settings)
     }
 
-    /// Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ.
+    /// Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ, radial repeats this shape in a ring or spiral.
     pub fn geo_nodes_apply_starter(&self, settings: GeoNodesApplyStarterTool) -> Result<ToolReply> {
         self.0.tool("geo_nodes_apply_starter", &settings)
     }

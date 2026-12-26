@@ -334,7 +334,7 @@ func (t Tools) GeoNodesGet(settings GeoNodesGetTool) (*ToolReply, error) {
 type GeoNodesApplyStarterTool struct {
 	// Mesh object name or UUID.
 	Object string `json:"object"`
-	// Starter graph One of: vine, fence, scatterAvoiding, building.
+	// Starter graph One of: vine, fence, scatterAvoiding, building, radial.
 	Starter string `json:"starter"`
 	// Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused.
 	RemoveKeys *bool `json:"removeKeys,omitempty"`
@@ -342,7 +342,7 @@ type GeoNodesApplyStarterTool struct {
 	Source *string `json:"source,omitempty"`
 }
 
-// GeoNodesApplyStarter: Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ.
+// GeoNodesApplyStarter: Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ, radial repeats this shape in a ring or spiral.
 func (t Tools) GeoNodesApplyStarter(settings GeoNodesApplyStarterTool) (*ToolReply, error) {
 	return t.scene.Tool("geo_nodes_apply_starter", settings)
 }

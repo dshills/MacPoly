@@ -201,7 +201,7 @@ export interface GeoNodesApplyStarterTool {
   /** Mesh object name or UUID. */
   readonly object: string;
   /** Starter graph */
-  readonly starter: "vine" | "fence" | "scatterAvoiding" | "building";
+  readonly starter: "vine" | "fence" | "scatterAvoiding" | "building" | "radial";
   /** Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
   readonly removeKeys?: boolean;
   /** Curve to follow or object to avoid, by name or UUID. By default the object's own curve, or the first match in the scene. */
@@ -8627,7 +8627,7 @@ export class Tools {
     return this.session.tool("geo_nodes_get", settings);
   }
 
-  /** Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ. */
+  /** Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ, radial repeats this shape in a ring or spiral. */
   geoNodesApplyStarter(settings: GeoNodesApplyStarterTool): Promise<ToolReply> {
     return this.session.tool("geo_nodes_apply_starter", settings);
   }

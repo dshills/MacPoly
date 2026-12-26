@@ -96,6 +96,25 @@ class Modifier:
         self.host.update_tag()
 
 
+def radial(g):
+    """Keep the source mesh in the group input so edits and materials follow every copy."""
+    v = g.inputs
+    index = g.node("InputIndex", {})
+    step = g.calc("DIVIDE", v["sweep"], v["count"])
+    degrees = g.calc("ADD", v["start"], g.mul(index, step))
+    theta = g.mul(degrees, math.pi / 180)
+    radius = g.calc("ADD", v["radius"], g.mul(index, v["spread"]))
+    # MacPoly (x, y, z) becomes (x, -z, y) in Blender.
+    position = g.xyz(g.mul(radius, g.calc("COSINE", theta)), g.mul(radius, g.calc("SINE", theta)),
+                     g.mul(index, v["rise"]))
+    points = g.node("MeshLine", {"Count": v["count"]})
+    places = g.node("SetPosition", {"Geometry": points, "Position": position})
+    angle = g.node("Switch", {"Switch": v["facing"], "True": theta, "False": 0.}, input_type="FLOAT")
+    scale = g.xyz(v["size"], v["size"], v["size"])
+    g.finish(g.node("InstanceOnPoints", {"Points": places, "Instance": g.base,
+                                         "Rotation": g.xyz(z=angle), "Scale": scale}))
+
+
 def vine(g):
     # All host-specific geometry lives on the object. Sharing the modifier
     # tree lets artists edit the field network once and vary each instance.
@@ -285,6 +304,8 @@ def build(folder, request):
             fence(g, copies)
         elif row["kind"] == "scatter":
             scatter(g, copies, row)
+        elif row["kind"] == "radial":
+            radial(g)
         elif row["kind"] == "building":
             building(g, row)
         for child in copies:

@@ -300,11 +300,11 @@ static inline mp_tool_reply mp_tool_geo_nodes_get(mp_scene *scene, mp_tool_geo_n
 
 typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
-    const char *starter; /* Required. Starter graph One of: vine, fence, scatterAvoiding, building. */
+    const char *starter; /* Required. Starter graph One of: vine, fence, scatterAvoiding, building, radial. */
     mp_flag remove_keys; /* Also remove keys and drivers of values that this edit takes away. Without it such an edit is refused. */
     const char *source; /* Curve to follow or object to avoid, by name or UUID. By default the object's own curve, or the first match in the scene. */
 } mp_tool_geo_nodes_apply_starter_settings;
-/* Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ. */
+/* Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ, radial repeats this shape in a ring or spiral. */
 static inline mp_tool_reply mp_tool_geo_nodes_apply_starter(mp_scene *scene, mp_tool_geo_nodes_apply_starter_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "object", settings.object);

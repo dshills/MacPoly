@@ -13,7 +13,7 @@ extension MCPToolRegistry {
                 inputSchema: S.object(properties: ["search": S.string("Words that the node's name, purpose or group must contain.")])),
             MCPToolSchema(name: "geo_nodes_get", description: "Read an object's geometry node graph: nodes, settings, links, and the inputs it shows on the object with their values.",
                 inputSchema: S.object(properties: ["object": object], required: ["object"])),
-            MCPToolSchema(name: "geo_nodes_apply_starter", description: "Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ.",
+            MCPToolSchema(name: "geo_nodes_apply_starter", description: "Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ, radial repeats this shape in a ring or spiral.",
                 inputSchema: S.object(properties: [
                     "object": object, "starter": S.string("Starter graph", enumValues: GeometryStarter.allCases.map(\.rawValue)),
                     "source": S.string("Curve to follow or object to avoid, by name or UUID. By default the object's own curve, or the first match in the scene."),
@@ -105,6 +105,7 @@ extension MCPToolRegistry {
                 throw graphProblem("Starters are \(GeometryStarter.allCases.map(\.rawValue).joined(separator: ", ")).")
             }
             if let text = args["source"]?.stringValue {
+                guard starter != .radial else { throw graphProblem("Radial Array uses the object itself. Omit source.") }
                 let source = try resolveMeshObject(text, in: snapshot).0
                 guard source.id != object.id else { throw graphProblem("Choose a source other than the object itself.") }
                 guard starter == .scatterAvoiding || snapshot.curveSource(for: source.id) != nil else { throw graphProblem("‘\(source.name)’ is not a curve.") }

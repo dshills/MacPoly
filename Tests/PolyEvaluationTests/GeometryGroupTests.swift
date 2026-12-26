@@ -4,6 +4,35 @@ import XCTest
 
 /// Nodes that become a group give the same result, and a group is edited once for everything that uses it.
 final class GeometryGroupTests: XCTestCase {
+    func testRadialArrayEditsAClosedRingIntoAHelix() throws {
+        var graph = GeometryStarter.radial.graph()
+        graph.inputValues["count"] = .int(4)
+        func copies() throws -> [RenderPlacement] {
+            let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .cube()).get()
+            XCTAssertEqual(result.instanceSets.count, 1)
+            return result.instanceSets.flatMap(\.placements)
+        }
+        let ring = try copies()
+        XCTAssertEqual(ring.count, 4)
+        let second = try XCTUnwrap(ring.dropFirst().first)
+        XCTAssertEqual(second.localMatrix.columns.3.z, -2.5, accuracy: 0.00001)
+        XCTAssertEqual(second.localMatrix.columns.0.z, -0.32, accuracy: 0.00001)
+        graph.inputValues["sweep"] = .float(-720)
+        graph.inputValues["start"] = .float(90)
+        graph.inputValues["spread"] = .float(0.1)
+        graph.inputValues["rise"] = .float(0.2)
+        graph.inputValues["facing"] = .bool(false)
+        graph.inputValues["size"] = .float(0.8)
+        let helix = try copies()
+        XCTAssertEqual(helix.map(\.stableID), ring.map(\.stableID))
+        let last = try XCTUnwrap(helix.last)
+        XCTAssertEqual(last.localMatrix.columns.3.y, 0.6, accuracy: 0.00001)
+        XCTAssertEqual(last.localMatrix.columns.3.z, 2.8, accuracy: 0.00001)
+        XCTAssertEqual(last.localMatrix.columns.0.x, 0.8, accuracy: 0.00001)
+        graph.inputValues["count"] = .int(1)
+        XCTAssertEqual(try copies().count, 1)
+    }
+
     /// Everything visible about a result.
     private func look(_ graph: GeometryNodeGraph, on mesh: MeshHandle = .plane(segX: 4, segZ: 4)) throws -> [String] {
         let made = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: mesh).get()

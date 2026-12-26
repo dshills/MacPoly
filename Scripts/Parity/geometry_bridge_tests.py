@@ -8,8 +8,10 @@ import subprocess
 import sys
 
 
-NODES = {"Ivy": "Group Output", "Cable": "Group Output", "Scatter": "Stones", "Fence": "Posts", "Tower": "Window for Every Cell"}
-CHANGES = {"Ivy": {"leaf-spacing": .1, "leaf-lean": 20., "taper": .3, "seed": 42, "leaf-spiral": 137.5},
+NODES = {"Spiral": "Group Output", "Ivy": "Group Output", "Cable": "Group Output", "Scatter": "Stones", "Fence": "Posts", "Tower": "Window for Every Cell"}
+CHANGES = {"Spiral": {"count": 24, "sweep": -720., "radius": 1.5, "rise": .2, "spread": .1,
+                      "start": 90., "size": .5, "facing": False},
+           "Ivy": {"leaf-spacing": .1, "leaf-lean": 20., "taper": .3, "seed": 42, "leaf-spiral": 137.5},
            "Cable": {"leaves": True, "thickness": .05, "leaf-spacing": .4},
            "Scatter": {"count": 120, "clearance": 1.2, "smallest": .1, "largest": .15},
            "Fence": {"spacing": .4, "height": 1.6, "rail": .04},
@@ -26,7 +28,8 @@ def edit_in_blender(root):
         counts = {}
         for name in NODES:
             obj = bpy.data.objects[name].evaluated_get(graph)
-            assert len(obj.data.vertices) > 0
+            if name != "Spiral":
+                assert len(obj.data.vertices) > 0
             counts[name] = sum(i.is_instance and i.parent == obj for i in graph.object_instances)
         return counts
 
@@ -49,6 +52,7 @@ def edit_in_blender(root):
         obj.update_tag()
     after = measure()
     assert all(before[k] != after[k] for k in NODES)
+    assert before["Spiral"] == 16 and after["Spiral"] == 24
     assert after["Fence"] == 11 and after["Tower"] == 84
     assert math.isclose(bpy.data.objects["Tower"].dimensions.z, 24.14, abs_tol=1e-4)
     (root / "Blender.json").write_text(json.dumps([before, after]))
@@ -60,6 +64,8 @@ def fixture(call, source):
     call("object_add_primitive", kind="plane", name="Scatter", width=12, depth=8)
     call("object_add_primitive", kind="cube", name="Obstacle")
     call("object_add_primitive", kind="cube", name="Fence", translation=[0, 0, 4])
+    call("object_add_primitive", kind="cube", name="Spiral", translation=[8, 0, 0])
+    call("geo_nodes_apply_starter", object="Spiral", starter="radial")
     call("building_add", name="Tower", floors=3, position=[0, 0, -10])
     call("geo_nodes_apply_starter", object="Fence", starter="fence")
     call("geo_nodes_apply_starter", object="Scatter", starter="scatterAvoiding", source="Obstacle")

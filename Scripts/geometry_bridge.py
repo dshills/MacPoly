@@ -14,6 +14,7 @@ import tempfile
 # The module running inside Blender never invokes MacPoly or interprets project scripts.
 BLENDER_SCRIPT = Path(__file__).resolve().with_name("Parity") / "geometry_bridge_blender.py"
 PROFILES = {
+    "Radial Array": ("radial", "count radius sweep start spread rise size facing"),
     "Cable or Vine": ("vine", "thickness taper leaves leaf-spacing leaf-lean seed"),
     "Fence along a Curve": ("fence", "height spacing post rail"),
     "Scatter around an Object": ("scatter", "count smallest largest clearance"),
@@ -76,7 +77,7 @@ def profiles(call, source, choices):
         if kind == "vine" and "leaf-spiral" in inputs:
             keys += " leaf-spiral"
         if (any(n["muted"] for n in graph["nodes"]) or any(k not in inputs for k in keys.split())
-                or any(inputs[k]["kind"] not in (("bool",) if k == "leaves" else ("int", "float"))
+                or any(inputs[k]["kind"] not in (("bool",) if k in ("leaves", "facing") else ("int", "float"))
                        for k in keys.split())):
             raise ValueError(f"{host['name']} needs the unmodified {kind} starter interface")
         row = dict(kind=kind, name=host["name"], graph=graph["graphID"],
@@ -94,7 +95,7 @@ def profiles(call, source, choices):
         records[key] = row
     missing = set(choices) - {r["name"] for r in records.values()}
     if not records or missing:
-        raise ValueError(f"Select a Building, Fence, Cable or Vine, or Scatter starter. Missing: {sorted(missing)}")
+        raise ValueError(f"Select a Radial Array, Building, Fence, Cable or Vine, or Scatter starter. Missing: {sorted(missing)}")
     return records
 
 
@@ -105,6 +106,10 @@ def prepare(call, records, folder):
         if row["kind"] == "scatter":
             call("geo_nodes_set_inputs", object=key, values=dict(
                 count=row["controls"]["count"]["maximum"], clearance=0, smallest=1, largest=2))
+        elif row["kind"] == "radial":
+            # Stage only the original host mesh. Blender creates its own editable copies.
+            call("geo_nodes_edit_graph", object=key,
+                 steps=[{"do": "connect", "from": "Shape", "to": "Group Output"}])
         elif row["kind"] == "vine":
             # Even a bare cable needs ordered samples to reconstruct its path.
             call("geo_nodes_set_inputs", object=key, values={"leaves": True, "leaf-spacing": 0.05})

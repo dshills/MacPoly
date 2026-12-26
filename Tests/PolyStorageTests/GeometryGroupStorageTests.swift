@@ -36,7 +36,7 @@ final class GeometryGroupStorageTests: XCTestCase {
             let plain = starter.graph(path: .line)
             var graph = plain
             let host = NodeID()
-            try graph.makeGroup(of: Set(plain.nodes.filter { $0.kind != .groupOutput }.map(\.id)), name: starter.title, as: host)
+            try graph.makeGroup(of: Set(plain.nodes.filter { $0.kind != .groupOutput && $0.kind != .groupInput }.map(\.id)), name: starter.title, as: host)
             // One group inside another, with a value of its own.
             try graph.makeGroup(of: [host], name: "Outer")
             let (url, manifest, id) = try write(graph)

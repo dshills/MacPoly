@@ -194,8 +194,8 @@ class Tools:
         """
         return self._run('geo_nodes_get', {"object": object})
 
-    def geo_nodes_apply_starter(self, *, object: str, starter: Literal["vine", "fence", "scatterAvoiding", "building"], remove_keys: bool | None = None, source: str | None = None) -> Any:
-        """Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ.
+    def geo_nodes_apply_starter(self, *, object: str, starter: Literal["vine", "fence", "scatterAvoiding", "building", "radial"], remove_keys: bool | None = None, source: str | None = None) -> Any:
+        """Give an object a ready graph. vine runs a tube with leaves along a curve, fence sets posts and rails along a curve, scatterAvoiding scatters stones that keep clear of another object, building makes a house whose windows differ, radial repeats this shape in a ring or spiral.
 
         object: Mesh object name or UUID.
         starter: Starter graph

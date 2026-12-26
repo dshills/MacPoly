@@ -114,7 +114,8 @@ public extension GeometryNodeKind {
             return [make("Random Lift", [S(id: "most", name: "Highest", value: .float(0.5)), S(id: "zero", name: "Zero", value: .float(0)), seeded], [
                 N("chance", .random, inputs: ["seed": "seed"]), N("lift", .multiply, inputs: ["a": "chance", "b": "most"]),
                 N("translation", .combine, inputs: ["x": "zero", "y": "lift", "z": "zero"])
-            ], ["translation": "translation"]), alternateSpace(), share]
+            ], ["translation": "translation"]), alternateSpace(), share,
+                .init(title: "Radial Array", program: .radialPlacement())]
         case .instanceOnPoints:
             return [Self.keepClear(of: nil), above, share, make("Twisting Blades", [
                 S(id: "angle", name: "Degrees per Point", value: .float(15)),
@@ -210,7 +211,7 @@ public extension GeometryNode {
 
 /// A complete graph that shows how the curve, scene and field nodes work together.
 public enum GeometryStarter: String, CaseIterable, Sendable, Identifiable {
-    case vine, fence, scatterAvoiding, building
+    case vine, fence, scatterAvoiding, building, radial
 
     public var id: String { rawValue }
 
@@ -220,6 +221,7 @@ public enum GeometryStarter: String, CaseIterable, Sendable, Identifiable {
         case .fence: "Fence along a Curve"
         case .scatterAvoiding: "Scatter around an Object"
         case .building: "Building"
+        case .radial: "Radial Array"
         }
     }
 
@@ -228,6 +230,7 @@ public enum GeometryStarter: String, CaseIterable, Sendable, Identifiable {
         case .vine: "Runs a tube along a curve, with leaves you can turn off for a plain cable."
         case .fence: "Sets posts and two rails along a curve."
         case .scatterAvoiding: "Scatters stones on this object and keeps clear of another one."
+        case .radial: "Repeats this shape in a ring. Add growth for a spiral or rise for stairs."
         case .building: "Makes a house with floors, a front door, balconies and lit windows. Every window can be different."
         }
     }
@@ -249,6 +252,30 @@ public enum GeometryStarter: String, CaseIterable, Sendable, Identifiable {
         }
         switch self {
         case .building: return GeometryBuildingStarter.graph()
+        case .radial:
+            let shape = build.add("Shape", .groupInput, 1, 1)
+            let axis = build.add("Axis", .curveLine, 0, 0, ["start": .vec3(.zero), "end": .vec3(SIMD3(0, 1, 0))])
+            let places = build.add("Copies", .curveToPoints, 1, 0, ["mode": .string("count"), "count": .int(16)])
+            let turn = build.add("Face Outward", .instanceOnPoints, 2, 0,
+                                 ["alignNormal": .bool(false), "minScale": .float(0.32), "maxScale": .float(0.32)],
+                                 .radialPlacement(turning: true))
+            let ring = build.add("Spiral", .translateInstances, 3, 0, ["local": .bool(false)], .radialPlacement())
+            build.link(axis, "Curve", places, "Curve")
+            build.link(places, "Points", turn, "Points")
+            build.link(shape, "Geometry", turn, "Instance")
+            build.link(turn, "Geometry", ring, "Geometry")
+            build.finish(ring, column: 4)
+            build.offer("count", "Copies", .int(16), 1...4096,
+                        [.init(places, key: "count"), .init(turn, .field, key: "count"), .init(ring, .field, key: "count")])
+            build.offer("radius", "Radius", .float(2.5), 0...100, [.init(ring, .field, key: "radius")])
+            build.offer("sweep", "Sweep Degrees", .float(360), -36000...36000,
+                        [.init(turn, .field, key: "sweep"), .init(ring, .field, key: "sweep")])
+            build.offer("start", "Start Degrees", .float(0), -360...360,
+                        [.init(turn, .field, key: "start"), .init(ring, .field, key: "start")])
+            build.offer("spread", "Growth per Copy", .float(0), -1...1, [.init(ring, .field, key: "spread")])
+            build.offer("rise", "Rise per Copy", .float(0), -1...1, [.init(ring, .field, key: "rise")])
+            build.offer("size", "Copy Scale", .float(0.32), 0.001...10, [.init(turn, key: "minScale"), .init(turn, key: "maxScale")])
+            build.offer("facing", "Face Outward", .bool(true), nil, [.init(turn, .field, key: "facing")])
         case .vine:
             let path = source()
             let even = build.add("Even Points", .resampleCurve, 1, 0, ["mode": .string("length"), "length": .float(0.1)])
@@ -424,7 +451,7 @@ public extension DocumentSnapshot {
     /// first other selected curve or object, then the first one in the scene.
     func geometryStarter(_ starter: GeometryStarter, for host: ObjectID, selected: Set<ObjectID> = []) throws -> GeometryNodeGraph {
         guard objects[host]?.kind.meshData != nil else { throw PolyCoreError.invalidOperation("Select an object with geometry first.") }
-        if starter == .building { return starter.graph() }
+        if starter == .building || starter == .radial { return starter.graph() }
         let others = objectOrder.filter { $0 != host }
         let order = others.filter(selected.contains) + others.filter { !selected.contains($0) }
         if starter == .scatterAvoiding {
@@ -439,5 +466,57 @@ public extension DocumentSnapshot {
         if curveSource(for: host) != nil { return starter.graph(path: .own) }
         if let curve = order.first(where: { curveSource(for: $0) != nil }) { return starter.graph(path: .object(curve)) }
         return starter.graph(path: .line)
+    }
+}
+
+private extension GeometryFieldProgram {
+    /// Build the two fields from one angular convention. Count excludes a duplicate end point.
+    static func radialPlacement(turning: Bool = false) -> Self {
+        typealias N = GeometryFieldNode
+        var sockets: [GeometryFieldSocket] = [
+            .init(id: "count", name: "Copies", value: .int(16)),
+            .init(id: "start", name: "Start Degrees", value: .float(0)),
+            .init(id: "sweep", name: "Sweep Degrees", value: .float(360))
+        ]
+        var nodes = [
+            N("number", .index), N("one", .constant, value: .int(1)),
+            N("total", .maximum, inputs: ["a": "one", "b": "count"]),
+            N("step", .divide, inputs: ["a": "sweep", "b": "total"]),
+            N("offset", .multiply, inputs: ["a": "step", "b": "number"]),
+            N("degrees", .add, inputs: ["a": "start", "b": "offset"])
+        ]
+        let outputs: [String: String]
+        if turning {
+            sockets.append(.init(id: "facing", name: "Face Outward", value: .bool(true)))
+            nodes += [
+                N("zero", .constant, value: .float(0)),
+                N("angle", .select, inputs: ["condition": "facing", "a": "degrees", "b": "zero"]),
+                N("turn", .combine, inputs: ["x": "zero", "y": "angle", "z": "zero"])
+            ]
+            outputs = ["rotation": "turn"]
+        } else {
+            sockets += [
+                .init(id: "radius", name: "Radius", value: .float(2.5)),
+                .init(id: "spread", name: "Growth per Copy", value: .float(0)),
+                .init(id: "rise", name: "Rise per Copy", value: .float(0))
+            ]
+            nodes += [
+                N("conversion", .constant, value: .float(.pi / 180)),
+                N("radians", .multiply, inputs: ["a": "degrees", "b": "conversion"]),
+                N("cos", .cosine, inputs: ["value": "radians"]), N("sin", .sine, inputs: ["value": "radians"]),
+                N("growth", .multiply, inputs: ["a": "number", "b": "spread"]),
+                N("distance", .add, inputs: ["a": "radius", "b": "growth"]),
+                N("x", .multiply, inputs: ["a": "cos", "b": "distance"]),
+                N("y", .multiply, inputs: ["a": "rise", "b": "number"]),
+                N("depth", .multiply, inputs: ["a": "sin", "b": "distance"]),
+                N("minusOne", .constant, value: .float(-1)),
+                N("z", .multiply, inputs: ["a": "depth", "b": "minusOne"]),
+                N("target", .combine, inputs: ["x": "x", "y": "y", "z": "z"]),
+                N("current", .position), N("move", .subtractVectors, inputs: ["a": "target", "b": "current"]),
+                N("world", .constant, value: .bool(false))
+            ]
+            outputs = ["translation": "move", "local": "world"]
+        }
+        return .init(sockets: sockets, nodes: sockets.map { N($0.id, .input, key: $0.id) } + nodes, outputs: outputs)
     }
 }

@@ -28,7 +28,7 @@ final class GeometryScenePackageTests: XCTestCase {
             }
             let (url, manifest) = try write(made.0)
             XCTAssertTrue(manifest.requiredFeatures.contains("geometry-scene.v1"))
-            XCTAssertEqual(manifest.minimumReaderVersion, starter == .building ? "1.17.0" : "1.14.0", starter.rawValue)
+            XCTAssertEqual(manifest.minimumReaderVersion, starter == .building || starter == .radial ? "1.17.0" : "1.14.0", starter.rawValue)
             if starter == .vine {
                 XCTAssertFalse(manifest.requiredFeatures.contains("instance-axes.v1"))
                 let graph = try XCTUnwrap(made.0.objects[made.host]?.kind.meshData?.geometryGraph)
