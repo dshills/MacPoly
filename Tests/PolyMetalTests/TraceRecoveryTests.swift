@@ -276,7 +276,9 @@ final class TraceRecoveryTests: XCTestCase {
     /// Prints the cost of the copies at full size. Four samples only, so it takes a few seconds.
     func testCostOfTheCopies() throws {
         guard ProcessInfo.processInfo.environment["MACPOLY_COPY_COST"] == "1" else { throw XCTSkip("Set MACPOLY_COPY_COST=1 to measure.") }
-        let settings = PathTracerSettings(samplesPerPixel: 4, maxBounces: 3, enableDenoiser: true, enableAOVExport: false)
+        // Denoised pictures retry lost strips. Request separate passes without
+        // denoising to exercise the checkpointed single-sample accumulator.
+        let settings = PathTracerSettings(samplesPerPixel: 4, maxBounces: 3, enableDenoiser: false, enableAOVExport: true)
         for (width, height) in [(2560, 1600), (3840, 2160)] {
             var pictures = [[UInt8]]()
             for interval in [TimeInterval.infinity, 0] {

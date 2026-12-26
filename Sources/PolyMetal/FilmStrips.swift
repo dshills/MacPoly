@@ -32,8 +32,11 @@ public final class FilmStrips {
         self.scale = scale
         self.settings = settings
         self.output = output
-        // Fewer rows than the borders need would mostly clean borders.
-        batch = max(2 * settings.reach, pixelsAtOnce / width - 2 * settings.reach)
+        // At 16K the caller's two 128-row input halves already occupy 208 MiB.
+        // Bound the simultaneous CPU copies and Metal working textures, including
+        // both borders. Keep the larger batches for ordinary and 8K pictures.
+        let workingPixels = width > 8192 ? min(pixelsAtOnce, 1 << 20) : pixelsAtOnce
+        batch = max(2 * settings.reach, workingPixels / width - 2 * settings.reach)
     }
 
     /// Whether every row has been handed out.
