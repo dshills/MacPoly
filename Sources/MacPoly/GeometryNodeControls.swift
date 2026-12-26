@@ -160,6 +160,9 @@ struct GeometryNodeSettings: View {
     private func applies(_ key: String) -> Bool {
         let mode = node.setting("mode").stringValue
         switch (node.kind, key) {
+        case (.scaleInstances, "scale"): return node.fields?.outputs["scale"] == nil && node.fields?.outputs["axes"] == nil
+        case (.rotateInstances, "rotation"): return node.fields?.outputs["rotation"] == nil
+        case (.scaleInstances, "pivot"), (.rotateInstances, "pivot"): return node.fields?.outputs["pivot"] == nil
         case (.resampleCurve, "count"), (.curveToPoints, "count"): return mode == "count"
         case (.storeValue, "value"), (.storeOnPoints, "value"), (.storeOnCurve, "value"): return node.fields?.outputs["value"] == nil
         case (.storeValue, "pointColors"): return node.setting("on") != .string("instance")
@@ -170,6 +173,11 @@ struct GeometryNodeSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
+            if node.kind == .rotateInstances, node.parameters["local"] == .bool(false),
+               node.parameters["pivot"] == nil, node.fields?.outputs["pivot"] == nil {
+                Button("Use Object Origin as Pivot") { change("pivot", .vec3(.zero), false) }
+                    .help("This older node turns each copy in place. Set a pivot to orbit around one point.")
+            }
             GeometryPanelList(panels: panels, owner: node.id.rawValue) { setting in
                 if node.kind.storesValue, setting.key == "name" {
                     StoredValueNameField(title: setting.label, name: node.setting("name").stringValue ?? "", names: []) { change("name", .string($0), false) }

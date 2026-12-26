@@ -38,6 +38,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case materialPrograms = "material-programs.v2"
     case surfaceLayers = "surface-layers.v1"
     case geometrySockets = "geometry-sockets.v1"
+    case instanceAxes = "instance-axes.v1"
     case realizationFields = "realization-fields.v1"
     case geometryFields = "geometry-fields.v2"
     case sceneLayout = "scene-layout.v1"
@@ -129,7 +130,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .vertexGroups, .shapedFog, .firelight: return "1.17.0"
         case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision, .followingCollision, .screenSize, .farPictures, .pointLight: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
-        case .realizationFields: return "1.17.0"
+        case .instanceAxes, .realizationFields: return "1.17.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
         case .edgeCreases, .childOf, .gameAssets, .geometrySockets: return "1.12.0"
@@ -260,6 +261,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .rayPortal: return "Preserve ray origins, directions and transmission tint."
         case .materialPrograms: return "Preserve typed material groups, surface closures and continuous opacity."
         case .surfaceLayers: return "Preserve corner layers, texture map identities and UDIM tile assignments."
+        case .instanceAxes: return "Scale and rotate shared copies around a pivot using fields."
         case .realizationFields: return "Choose the copies and nesting levels to realize using fields."
         case .geometrySockets: return "Preserve Poisson disk spacing and nested realization depth."
         case .geometryFields: return "Evaluate typed geometry fields and shared instance graphs."
@@ -503,7 +505,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.materials.values.contains(where: { $0.anime != nil }) { features.append(.animeLook) }
         if snapshot.materials.values.contains(where: { $0.copyVariety != nil }) { features.append(.variedCopies) }
         if snapshot.materials.values.contains(where: { $0.colorLink != nil }) { features.append(.colorLinks) }
-        var usesRealizationFields = false
+        var usesRealizationFields = false, usesInstanceAxes = false
         var typedGraph = false, usesGeometrySockets = false, readsScene = false, usesGroups = false, storesValues = false
         // Groups of the library can need a newer version even when no object uses them.
         let library = snapshot.nodeGroups.isEmpty ? [] : [GeometryNodeGraph(formatVersion: 2, groups: snapshot.nodeGroups)]
@@ -513,6 +515,11 @@ public enum PackageFeature: String, CaseIterable, Sendable {
                 if graph.formatVersion >= 2 { typedGraph = true }
                 if graph.usesSceneFeatures { readsScene = true }
                 if graph.usesStoredValues { storesValues = true }
+                if graph.allNodes.contains(where: { node in
+                    guard node.kind == .rotateInstances || node.kind == .scaleInstances else { return false }
+                    if node.parameters["pivot"] != nil || node.fields?.outputs["pivot"] != nil { return true }
+                    return node.kind == .scaleInstances && (node.parameters["local"] != nil || node.fields?.outputs["axes"] != nil)
+                }) { usesInstanceAxes = true }
                 if graph.allNodes.contains(where: { $0.kind == .realizeInstances && $0.fields != nil }) {
                     usesRealizationFields = true
                 }
@@ -525,6 +532,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         if typedGraph { features.append(.geometryFields) }
         if usesGeometrySockets { features.append(.geometrySockets) }
+        if usesInstanceAxes { features.append(.instanceAxes) }
         if usesRealizationFields { features.append(.realizationFields) }
         if readsScene { features.append(.geometryScene) }
         if usesGroups { features.append(.geometryGroups) }

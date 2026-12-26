@@ -341,7 +341,10 @@ struct GeometrySceneNodes {
         let result = try node.fields.map { try fields($0, copies: sets) }
         let chosen = result?.selection
         let key = node.kind == .translateInstances ? "translation" : node.kind == .rotateInstances ? "rotation" : "scale"
-        let vectors = result?.vectors(key), factors = node.kind == .scaleInstances ? result?.numbers(key) : nil
+        let vectors = result?.vectors(node.kind == .scaleInstances ? "axes" : key)
+        let factors = node.kind == .scaleInstances ? result?.numbers(key) : nil
+        let centers = result?.vectors("pivot")
+        let pivot = node.parameters["pivot"]?.vec3Value
         let fallback = node.setting(key).vec3Value ?? (key == "scale" ? .one : .zero)
         let local = node.setting("local").boolValue ?? true
         var row = 0
@@ -350,7 +353,7 @@ struct GeometrySceneNodes {
                 defer { row += 1 }
                 if row & 16383 == 0 { try Task.checkCancellation() }
                 guard chosen?[row] != false else { return p }
-                let amount = factors.map { SIMD3(repeating: $0[row]) } ?? vectors?[row] ?? fallback
+                let amount = factors.map { (vectors?[row] ?? .one) * $0[row] } ?? vectors?[row] ?? fallback
                 let old = p.localMatrix.placementMatrix
                 let new: simd_double4x4
                 switch node.kind {
@@ -358,20 +361,26 @@ struct GeometrySceneNodes {
                     var step = matrix_identity_double4x4
                     step.columns.3 = SIMD4(amount, 1)
                     new = local ? old * step : step * old
-                case .rotateInstances:
-                    let turn = Transform(rotation: Quatd.fromEulerXYZDegrees(amount)).matrix
-                    if local { new = old * turn } else {
-                        var still = old
-                        still.columns.3 = SIMD4(0, 0, 0, 1)
-                        still = turn * still
-                        still.columns.3 = old.columns.3
-                        new = still
-                    }
                 default:
-                    guard simd_abs(amount).min() >= Transform.minScaleMagnitude else {
-                        throw PolyCoreError.invalidOperation("“\(node.name)” scales a copy to nothing. Keep every scale away from zero, or delete those copies.")
+                    var change: simd_double4x4
+                    if node.kind == .rotateInstances {
+                        change = Transform(rotation: Quatd.fromEulerXYZDegrees(amount)).matrix
+                    } else {
+                        guard simd_abs(amount).min() >= Transform.minScaleMagnitude else {
+                            throw PolyCoreError.invalidOperation("“\(node.name)” scales a copy to nothing. Keep every scale away from zero, or delete those copies.")
+                        }
+                        change = simd_double4x4(diagonal: SIMD4(amount, 1))
                     }
-                    new = old * simd_double4x4(diagonal: SIMD4(amount, 1))
+                    // T(pivot) * change * T(-pivot), in copy or host coordinates.
+                    // Old nonlocal rotations without a pivot turned each copy in place.
+                    if let center = centers?[row] ?? pivot {
+                        change.columns.3 = SIMD4(center, 1) - change * SIMD4(center, 0)
+                    }
+                    var transformed = local ? old * change : change * old
+                    if !local, node.kind == .rotateInstances, centers == nil, pivot == nil {
+                        transformed.columns.3 = old.columns.3
+                    }
+                    new = transformed
                 }
                 return RenderPlacement(localMatrix: simd_float4x4(placement: new), stableID: p.stableID, color: p.color)
             })

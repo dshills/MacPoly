@@ -268,6 +268,40 @@ final class GeometryCurveNodeTests: XCTestCase {
             XCTAssertEqual(abs(m.columns.1.x), 1, accuracy: 1e-5)
         }
         XCTAssertThrowsError(try placed(.scaleInstances, ["scale": .vec3([1, 0, 1])])) { XCTAssertTrue($0.localizedDescription.contains("scales a copy to nothing")) }
+        // Explicit host-space pivots orbit. Older graphs without a pivot still turn in place.
+        let orbit = try placed(.rotateInstances, ["rotation": .vec3([0, 0, 90]), "local": .bool(false), "pivot": .vec3([1, 0, 0])])
+        for (m, y) in zip(orbit, [-2.0, -1, 0]) {
+            XCTAssertEqual(m.columns.3.y, y, accuracy: 1e-6)
+            XCTAssertEqual(m.columns.3.x, 1, accuracy: 1e-6)
+        }
+        let local = try placed(.rotateInstances, ["rotation": .vec3([0, 0, 90]), "pivot": .vec3([1, 0, 0])], right)
+        XCTAssertEqual(local[2].columns.3.y, -1, accuracy: 1e-6)
+        XCTAssertEqual(local[2].columns.3.x, 2, accuracy: 1e-6)
+        XCTAssertEqual(local[0].columns.3.x, -1, accuracy: 1e-6)
+        let scaled = try placed(.scaleInstances, ["scale": .vec3([2, 1, 1]), "pivot": .vec3([1, 0, 0]), "local": .bool(false)])
+        XCTAssertEqual(scaled.map(\.columns.3.x), [-3,-1,1])
+        let stepped = try XCTUnwrap(GeometryNodeKind.scaleInstances.fieldStarters.first { $0.title == "Stepped Heights" })
+        let heights = try placed(.scaleInstances, [:], stepped.program)
+        XCTAssertEqual(heights.map(\.columns.1.y), [1,1.5,2])
+        XCTAssertEqual(heights.map(\.columns.3.y), [0,0.25,0.5])
+        XCTAssertEqual(heights.map(\.columns.0.x), [1,1,1])
+        let fan = try XCTUnwrap(GeometryNodeKind.rotateInstances.fieldStarters.first { $0.title == "Fan at the Base" })
+        let hinged = try placed(.rotateInstances, [:], fan.program)
+        for (m, x) in zip(hinged, [-1.0, 0, 1]) {
+            let foot = m * SIMD4<Double>(0,-0.5,0,1)
+            XCTAssertEqual(foot.y, -0.5, accuracy: 1e-6)
+            XCTAssertEqual(foot.x, x, accuracy: 1e-6)
+        }
+        let perCopy = GeometryFieldProgram(nodes: [
+            .init("place", .position), .init("grow", .constant, value: .vec3([2,1,1])),
+            .init("factor", .constant, value: .float(2))
+        ], outputs: ["pivot": "place", "axes": "grow", "scale": "factor"])
+        let atSelf = try placed(.scaleInstances, ["local": .bool(false)], perCopy)
+        XCTAssertEqual(atSelf.map(\.columns.3.x), [-1,0,1])
+        XCTAssertEqual(atSelf.map(\.columns.0.x), [4,4,4])
+        XCTAssertEqual(atSelf.map(\.columns.1.y), [2,2,2])
+        let flat = GeometryFieldProgram(nodes: [.init("bad", .constant, value: .vec3([1,0,1]))], outputs: ["axes":"bad"])
+        XCTAssertThrowsError(try placed(.scaleInstances, [:], flat))
         let kept = try placed(.deleteGeometry, ["domain": .string("instance")], right)
         XCTAssertEqual(kept.count, 2)
     }

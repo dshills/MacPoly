@@ -161,8 +161,8 @@ public extension GeometryNodeKind {
         case .separateGeometry: "Splits geometry into the selected parts and the rest."
         case .switchGeometry: "Chooses between two results."
         case .translateInstances: "Moves each copy."
-        case .rotateInstances: "Turns each copy about its own origin."
-        case .scaleInstances: "Resizes each copy about its own origin."
+        case .rotateInstances: "Turn each copy around a local or shared pivot."
+        case .scaleInstances: "Scale copies along individual axes around a local or shared pivot."
         case .boundingBox: "Makes the smallest box around the geometry."
         case .convexHull: "Wraps the geometry in a tight shape without hollows."
         case .triangulate: "Splits every face into triangles."
@@ -187,8 +187,8 @@ public extension GeometryNodeKind {
         case .storeValue, .storeOnPoints, .storeOnCurve: ["selection": .bool, "value": .float]
         case .realizeInstances: ["selection": .bool, "depth": .int]
         case .translateInstances: ["selection": .bool, "translation": .vec3]
-        case .rotateInstances: ["selection": .bool, "rotation": .vec3]
-        case .scaleInstances: ["selection": .bool, "scale": .float]
+        case .rotateInstances: ["selection": .bool, "rotation": .vec3, "pivot": .vec3]
+        case .scaleInstances: ["selection": .bool, "scale": .float, "axes": .vec3, "pivot": .vec3]
         default: [:]
         }
     }
@@ -299,8 +299,12 @@ public extension GeometryNodeKind {
                     P("local", "Along Its Own Axes", .bool(true), help: "Turn this off to move along the object's axes.")]
         case .rotateInstances:
             return [P("rotation", "Turn", .vec3(.zero), far),
-                    P("local", "About Its Own Axes", .bool(true), help: "Turn this off to turn about the object's axes.")]
-        case .scaleInstances: return [P("scale", "Scale", .vec3(SIMD3(1, 1, 1)), far)]
+                    P("pivot", "Pivot", .vec3(.zero), far, help: "The point that stays still as the copy turns."),
+                    P("local", "Local Space", .bool(true), help: "Use each copy’s axes and pivot. Turn off for the host object's space.")]
+        case .scaleInstances:
+            return [P("scale", "Scale", .vec3(SIMD3(1, 1, 1)), far),
+                    P("pivot", "Pivot", .vec3(.zero), far, help: "The point that stays still as the copy changes size."),
+                    P("local", "Local Space", .bool(true), help: "Use each copy’s axes and pivot. Turn off for the host object's space.")]
         case .shadeSmooth: return [P("smooth", "Smooth", .bool(true))]
         case .storeValue: return GeometryStoredValue.settings
         case .storeOnPoints, .storeOnCurve: return GeometryStoredValue.settings.filter { $0.key == "name" || $0.key == "value" }

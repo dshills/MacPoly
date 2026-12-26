@@ -390,7 +390,7 @@ extension MCPToolRegistry {
             item["settings"] = .array(kind.parameterList.map(describe))
             // Keep the overview small. Targeted searches can copy the editor's
             // complete program directly into geo_nodes_edit_fields.
-            if kind == .realizeInstances, !words.isEmpty {
+            if [.realizeInstances, .scaleInstances, .rotateInstances].contains(kind), !words.isEmpty {
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.sortedKeys]
                 item["fieldStarters"] = .array(kind.fieldStarters.compactMap { starter in

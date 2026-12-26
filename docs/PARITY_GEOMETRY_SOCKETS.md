@@ -74,3 +74,29 @@ The probe spaces 256 unit cubes two metres apart on a line. It checks all 64 rea
 | Blender 5.3.0, one field | 0.398 ms | 0.409 ms | 0.402 ms | 0.402 ms |
 
 Each run used one warm-up followed by 11 timed evaluations. Both MacPoly workflows used the same Swift `-O` libraries. MacPoly timed graph evaluation and Blender timed a dependency graph update after a data tag, using one thread. Timings exclude setup, verification, display and rendering. The 4.19× gain measures the change in workflow. Blender remained 3.56× faster on this case. The comparison covers a single nesting level.
+
+## Grow or turn copies from a fixed point
+
+1. Add **Scale Instances** after **Instance on Points**. Keep **Local Space** on.
+2. In **Fields → Presets**, choose **Stepped Heights** and apply it. Adjust **Steps** and **Growth per Step**. The base starts at (0, −0.5, 0), the foot of a unit cube. Set the Y value to the bottom of your own shape. A column can now grow while its footprint and base stay fixed.
+3. To tilt the columns around a hinge, add **Rotate Instances** and choose **Fan at the Base**. Set **Degrees per Copy** and **Hinge**. For a common pivot in the host object's coordinates, turn **Local Space** off.
+
+The scale field output `axes` is a three-component factor. A scalar `scale` field multiplies all three components when both are present. Either output replaces the manual Scale setting. A zero factor is rejected on selected copies. The `pivot` vector field overrides the manual point. Unselected copies, IDs, colors, sharing and nesting remain intact. Instance transforms act on the existing flattened copy stream.
+
+A legacy Rotate Instances node with Local Space off and no pivot keeps turning each copy in place until a pivot is set. **Use Object Origin as Pivot** explicitly sets a zero point on such a node. Projects using the new controls declare `instance-axes.v1`. The Alternating Depth preset now switches between two independently editable integer depths. Existing saved programs are unchanged.
+
+Search `geo_nodes_catalog` for `pivot` and pass a returned starter's `programJSON` to `geo_nodes_edit_fields`. Edit `rise`, `steps` and `pivot` on Stepped Heights, or `angle` and `pivot` on Fan at the Base.
+
+### Compare the stepped heights workflow
+
+Run `bash Scripts/Parity/instance_axes.sh .build/axes-run .build/DD/Build/Products/Release` with optimized products. Provide an optional third directory for the native geometry library if it is stored separately.
+
+The matched probe places 1,024 shared unit cubes on a line. The height starts at 1 and increases by 0.5 for each of eight steps. Each cycle begins again at 1. Every iteration verifies the copy count, spacing, center height, vertical scale and constant transverse scale. MacPoly also checks stable ID uniqueness. Before the new sockets, this took seven masked scales and one corrective translation.
+
+| Graph | Median ms |
+| --- | ---: |
+| MacPoly before, eight operations | 1.595 |
+| MacPoly after, one Scale Instances field program | 0.473 |
+| Blender 5.3.0, one Scale Instances node with fields | 0.461 |
+
+The comparison used optimized Swift builds before and after, alternating order for four runs. Values are medians of the four run medians, with one warm-up and eleven measured evaluations per run. The supplied script can run both workflows in a single new build. Timing covers graph evaluation in MacPoly and a single-threaded dependency graph update after a data tag in Blender. Scene construction, checks and rendering are outside the interval. The measured 3.37× gain is specific to this graph.

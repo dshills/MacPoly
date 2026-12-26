@@ -64,23 +64,44 @@ public extension GeometryNodeKind {
                 N("remainder", .modulo, inputs: ["a": "index", "b": "stride"]),
                 N("take", .lessThan, inputs: ["a": "remainder", "b": "one"])
             ], ["selection": "take"]), share, above, make("Alternating Depth", [
-                S(id: "base", name: "First Depth", value: .int(1))
+                S(id: "base", name: "First Depth", value: .int(1)),
+                S(id: "second", name: "Second Depth", value: .int(2))
             ], [
                 N("index", .index), N("two", .constant, value: .int(2)),
+                N("one", .constant, value: .int(1)),
                 N("odd", .modulo, inputs: ["a": "index", "b": "two"]),
-                N("levels", .add, inputs: ["a": "base", "b": "odd"])
+                N("initial", .lessThan, inputs: ["a": "odd", "b": "one"]),
+                N("levels", .select, inputs: ["condition": "initial", "a": "base", "b": "second"])
             ], ["depth": "levels"])]
         case .rotateInstances:
             return [make("Random Turn", [S(id: "most", name: "Most Degrees", value: .float(360)), S(id: "zero", name: "Zero", value: .float(0)), seeded], [
                 N("chance", .random, inputs: ["seed": "seed"]), N("turn", .multiply, inputs: ["a": "chance", "b": "most"]),
                 N("rotation", .combine, inputs: ["x": "zero", "y": "turn", "z": "zero"])
-            ], ["rotation": "rotation"]), share]
+            ], ["rotation": "rotation"]), share, make("Fan at the Base", [
+                S(id: "pivot", name: "Hinge", value: .vec3([0, -0.5, 0])),
+                S(id: "angle", name: "Degrees per Copy", value: .float(5))
+            ], [
+                N("index", .index), N("zero", .constant, value: .float(0)),
+                N("sweep", .multiply, inputs: ["a": "index", "b": "angle"]),
+                N("fan", .combine, inputs: ["x": "zero", "y": "zero", "z": "sweep"])
+            ], ["rotation": "fan", "pivot": "pivot"])]
         case .scaleInstances:
             return [make("Random Size", [S(id: "low", name: "Smallest", value: .float(0.6)), S(id: "high", name: "Largest", value: .float(1.4)), seeded,
                                          S(id: "zero", name: "Zero", value: .float(0)), S(id: "one", name: "One", value: .float(1))], [
                 N("chance", .random, inputs: ["seed": "seed"]),
                 N("size", .mapRange, inputs: ["value": "chance", "fromLow": "zero", "fromHigh": "one", "toLow": "low", "toHigh": "high"])
-            ], ["scale": "size"]), share]
+            ], ["scale": "size"]), share, make("Stepped Heights", [
+                S(id: "pivot", name: "Base", value: .vec3([0, -0.5, 0])),
+                S(id: "steps", name: "Steps", value: .int(8)),
+                S(id: "rise", name: "Growth per Step", value: .float(0.5))
+            ], [
+                N("index", .index), N("one", .constant, value: .float(1)),
+                N("period", .maximum, inputs: ["a": "steps", "b": "one"]),
+                N("step", .modulo, inputs: ["a": "index", "b": "period"]),
+                N("extra", .multiply, inputs: ["a": "step", "b": "rise"]),
+                N("height", .add, inputs: ["a": "extra", "b": "one"]),
+                N("axes", .combine, inputs: ["x": "one", "y": "height", "z": "one"])
+            ], ["axes": "axes", "pivot": "pivot"])]
         case .translateInstances:
             return [make("Random Lift", [S(id: "most", name: "Highest", value: .float(0.5)), S(id: "zero", name: "Zero", value: .float(0)), seeded], [
                 N("chance", .random, inputs: ["seed": "seed"]), N("lift", .multiply, inputs: ["a": "chance", "b": "most"]),

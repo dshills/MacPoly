@@ -107,6 +107,30 @@ extension GeometryFieldStorageTests {
 }
 
 extension GeometryFieldStorageTests {
+    func testPerCopyAxesRequireCapableReaderOnlyWhenUsed() throws {
+        let scene = DocumentSnapshot.makeDefault()
+        let object = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
+        let history = TransactionHistory(initialSnapshot: scene)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let stepped = try XCTUnwrap(GeometryNodeKind.scaleInstances.fieldStarters.first { $0.title == "Stepped Heights" })
+        for enabled in [true, false] {
+            var graph = GeometryNodeGraph.makeForestPreset()
+            let node = GeometryNode(name: "Rise", kind: .scaleInstances, fields: enabled ? stepped.program : nil)
+            let output = try XCTUnwrap(graph.nodes.first { $0.kind == .groupOutput })
+            let index = try XCTUnwrap(graph.links.firstIndex { $0.toNodeID == output.id })
+            let old = graph.links.remove(at: index)
+            graph.nodes.append(node)
+            graph.links.append(.init(fromNodeID: old.fromNodeID, fromSocket: old.fromSocket, toNodeID: node.id, toSocket: "Geometry"))
+            graph.links.append(.init(fromNodeID: node.id, fromSocket: "Geometry", toNodeID: output.id, toSocket: "Geometry"))
+            XCTAssertTrue(history.commit(command: .setGeometryGraph(objectID: object.id, graph: graph)).isCommitted)
+            let saved = try PackageWriter().write(snapshot: history.currentSnapshot, to: url)
+            XCTAssertEqual(saved.manifest.requiredFeatures.contains("instance-axes.v1"), enabled)
+            let read = try PackageReader().read(at: url)
+            XCTAssertEqual(read.snapshot.objects[object.id]?.kind.meshData?.geometryGraph, graph)
+        }
+    }
+
     func testRealizationFieldsRequireCapableReaderOnlyWhenPresent() throws {
         let scene = DocumentSnapshot.makeDefault()
         let object = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })

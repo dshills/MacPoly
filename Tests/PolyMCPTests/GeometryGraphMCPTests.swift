@@ -190,6 +190,13 @@ extension GeometryGraphMCPTests {
             let text = try XCTUnwrap(result.content.first?.jsonValue.objectValue?["text"]?.stringValue)
             return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
         }
+        let pivots = try await call("geo_nodes_catalog", ["search": "pivot"])
+        for (kind, title) in [("scaleInstances", "Stepped Heights"), ("rotateInstances", "Fan at the Base")] {
+            let info = try XCTUnwrap(pivots["nodes"]?.arrayValue?.first { $0["kind"]?.stringValue == kind })
+            let preset = try XCTUnwrap(info["fieldStarters"]?.arrayValue?.first { $0["title"]?.stringValue == title })
+            XCTAssertNotNil(preset["programJSON"]?.stringValue)
+            XCTAssertNotNil(info["fields"]?["pivot"])
+        }
         let catalog = try await call("geo_nodes_catalog", ["search": "realize"])
         let realization = try XCTUnwrap(catalog["nodes"]?.arrayValue?.first { $0["kind"]?.stringValue == "realizeInstances" })
         let starter = try XCTUnwrap(realization["fieldStarters"]?.arrayValue?.first { $0["title"]?.stringValue == "Every Nth Copy" })

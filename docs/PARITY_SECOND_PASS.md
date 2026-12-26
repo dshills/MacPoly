@@ -27,3 +27,9 @@ Run `python3 Scripts/Parity/live_uv.py --fine --products <products> --output <ne
 | Warm picture, ms | 98.00 | 100.35 | 17.76 |
 
 The 8 × 8 control was pixel-identical across MacPoly versions. Timings are medians of three first and fifteen warm frames, interleaved while builds were idle. MacPoly Debug computed beauty and albedo. Cycles computed an unlit image. Treat the timings as cost context only.
+
+## 3. Scale and rotate instances around a pivot
+
+In the field editor use Stepped Heights on Scale Instances or Fan at the Base on Rotate Instances. The first varies height without moving the base or widening copies. The second turns each copy around a chosen pivot. Local space follows the copy. Object space uses the host axes. Existing object-space rotation nodes without a pivot still rotate in place. Nested copies are addressed as individual flattened placements.
+
+The [1,024-column comparison](PARITY_GEOMETRY_SOCKETS.md#compare-the-stepped-heights-workflow) took 1.595 ms with eight operations, 0.473 ms with one field, and 0.461 ms in Blender 5.3. These are medians of four runs of eleven evaluations, excluding rendering. The Rising Tides example uses 110 columns in rings to illustrate the same controls.
