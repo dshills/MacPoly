@@ -37,9 +37,11 @@ final class BevelBaselineTests: XCTestCase {
         return hash.finalize().prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
-    static func sources() throws -> [(String, MeshHandle)] {
+    private static let fixtures = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/Parity")
+
+    private static func primitives() throws -> [(String, MeshHandle)] {
         let cube = MeshHandle.cube()
-        let cutter = try MeshHandle.cube(size: [1.1, 1.3, 3]).applyTransform(Transform(translation: [0.6, 0.7, 0.2]).matrix).get().mesh
         return [
             ("cube", cube),
             ("grid cube", try cube.applySubdivide(levels: 1, preserveBoundaries: true).get().mesh),
@@ -48,14 +50,53 @@ final class BevelBaselineTests: XCTestCase {
             ("sphere", .uvSphere(segments: 12, rings: 8)),
             ("torus", .torus(majorSegments: 10, minorSegments: 6)),
             ("sheet", .sinusoidGrid(quadsX: 7, quadsZ: 6, sizeX: 3, sizeZ: 3, amplitude: 0.2, seed: 4)),
+        ]
+    }
+
+    private static func liveCuts() throws -> [(String, MeshHandle)] {
+        let cube = MeshHandle.cube()
+        let cutter = try MeshHandle.cube(size: [1.1, 1.3, 3]).applyTransform(Transform(translation: [0.6, 0.7, 0.2]).matrix).get().mesh
+        return [
             ("difference", try cube.boolean(with: cutter, op: .difference).get()),
             ("union", try cube.boolean(with: cutter, op: .union).get()),
         ]
     }
 
+    static func sources() throws -> [(String, MeshHandle)] {
+        try primitives() + liveCuts()
+    }
+
+    // The Boolean triangulator changed in 2ca80956c. Edge order determines the seeded selections.
+    // These are the two liveCuts() meshes encoded with the kernel at 33778112.
+    private static func baselineCuts() throws -> [(String, MeshHandle)] {
+        try ["difference", "union"].map { name in
+            let url = fixtures.appendingPathComponent("bevel-\(name).mpmesh")
+            let mesh = try MeshHandle.decodeMPMesh(data: Data(contentsOf: url)).get().mesh
+            return (name, mesh)
+        }
+    }
+
+    func testBevelsOnCurrentBooleanCuts() throws {
+        for (name, mesh) in try Self.liveCuts() {
+            // Follow the cutter's top seam at y = 0.7 - 1.3/2 on the cube's z = 1 face.
+            // Its length stays fixed even if the triangulator splits it differently.
+            func onSeam(_ id: UInt64) -> Bool {
+                let p = mesh.position(id)
+                return abs(p.z - 1) < 1e-8 && abs(p.y - 0.05) < 1e-8 && p.x >= 0.05 - 1e-8 && p.x <= 1 + 1e-8
+            }
+            let ids = mesh.edges.filter { onSeam($0.v0) && onSeam($0.v1) }.map(\.id)
+            let length = try ids.reduce(0.0) { $0 + (try XCTUnwrap(mesh.edgeLength(edgeID: $1))) }
+            XCTAssertEqual(length, 0.95, accuracy: 1e-8, name)
+            let result = try mesh.bevelEdges(edgeIDs: ids, width: 0.02, segments: 8).get().mesh
+            XCTAssertTrue(result.validate().isValid, name)
+            XCTAssertTrue(try result.inspect().get().boundaryEdges.isEmpty, name)
+            XCTAssertGreaterThan(result.faces.count, mesh.faces.count, name)
+        }
+    }
+
     func testBevelsThatWorkedKeepTheirResult() throws {
         var recorded: [String: String] = [:]
-        for (name, mesh) in try Self.sources() {
+        for (name, mesh) in try Self.primitives() + Self.baselineCuts() {
             var random = SeededRandom(71)
             let border = Set(try mesh.inspect().get().boundaryEdges)
             let onBorder = Set(mesh.edges.filter { border.contains($0.id) }.flatMap { [$0.v0, $0.v1] })
@@ -81,8 +122,7 @@ final class BevelBaselineTests: XCTestCase {
             let result = MeshHandle.cube().applyBevel(width: 0.2, segments: 3, filter: filter, angleDegrees: 30)
             recorded["modifier \(filter)"] = Self.digest(try result.get().mesh)
         }
-        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Fixtures/Parity/bevel-baseline.json")
+        let file = Self.fixtures.appendingPathComponent("bevel-baseline.json")
         if ProcessInfo.processInfo.environment["MACPOLY_RECORD_BEVELS"] == "1" {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
