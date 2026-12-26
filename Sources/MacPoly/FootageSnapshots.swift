@@ -51,6 +51,13 @@ extension InterfacePicture {
         return true
     }
 
+    /// The way of a video that was dropped on the window.
+    private static func dropped(_ controller: StudioWindowController) async throws {
+        controller.presentMatchVideo(source: ProcessInfo.processInfo.environment["MACPOLY_FOOTAGE"].map { URL(fileURLWithPath: $0) })
+        try await wait("the sheet") { controller.window?.attachedSheet != nil }
+        try await Task.sleep(for: .seconds(12))
+    }
+
     static let footage: [InterfacePicture] = [false, true].flatMap { light in
         [
             footage("empty", light: light) { _, _ in true },
@@ -81,10 +88,7 @@ extension InterfacePicture {
     } + [
         InterfacePicture("footage-sheet", size: NSSize(width: 1024, height: 700), appearance: .dark, settle: 900) { controller in
             last?.orderOut(nil)
-            // The way of a video that was dropped on the window.
-            controller.presentMatchVideo(source: ProcessInfo.processInfo.environment["MACPOLY_FOOTAGE"].map { URL(fileURLWithPath: $0) })
-            try await wait("the sheet") { controller.window?.attachedSheet != nil }
-            try await Task.sleep(for: .seconds(12))
+            try await dropped(controller)
         },
         // The scene after one click, with a box that stands on the floor of the video.
         InterfacePicture("footage-scene", size: NSSize(width: 1440, height: 900), appearance: .dark, settle: 2500) { controller in
