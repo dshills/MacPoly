@@ -68,15 +68,16 @@ struct ShapeSection: View {
 extension DocumentEditorState {
     /// Adds a basic shape that stands on the ground, in the next of a few calm colors.
     @discardableResult
-    func addShape(_ kind: PrimitiveKind, name: String? = nil) -> Bool {
+    func addShape(_ kind: PrimitiveKind, name: String? = nil, objectID: ObjectID = ObjectID()) -> Bool {
         do {
             let bounds = try kind.makeMesh(id: MeshID()).bounds
-            // With a look chosen, commit() finds the place and the look brings the finish.
-            guard BeautifulView.shared.look == nil else { return commit(.addPrimitive(name: name.map(uniqueObjectName), kind: kind)) }
+            // Only interactive additions request a free spot. Keep the resolved transform in
+            // the command so even an explicit origin survives adjustments and history replay.
             let place = name == "Ground" ? [0, -bounds.min.y, 0] : restingPlace(for: bounds)
-            let finish = ShapeFinish.next(in: snapshot, ground: name == "Ground")
-            let add = DocumentCommand.addPrimitive(name: name.map(uniqueObjectName), kind: kind, transform: Transform(translation: place), materialID: finish.material.id)
-            guard finish.isNew else { return commit(add) }
+            let finish = BeautifulView.shared.look == nil ? ShapeFinish.next(in: snapshot, ground: name == "Ground") : nil
+            let add = DocumentCommand.addPrimitive(name: name.map(uniqueObjectName), kind: kind, transform: Transform(translation: place),
+                                                    materialID: finish?.material.id, objectID: objectID)
+            guard let finish, finish.isNew else { return commit(add) }
             return commit(.batch(commands: [.createMaterial(material: finish.material), add], label: "Add \(name ?? kind.defaultName)"))
         } catch {
             reportTransientError("The shape could not be made: \(error.localizedDescription)")

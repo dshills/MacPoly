@@ -23,6 +23,9 @@ extension InterfacePicture {
                 InterfacePicture("tool-bevel-note" + suffix, size: size, appearance: look) { bevelToolNote($0) },
                 InterfacePicture("edge-values" + suffix, size: size, appearance: look) { try edgeValues($0) },
                 InterfacePicture("new-shapes" + suffix, size: size, appearance: look) { newShapes($0) },
+                InterfacePicture("new-placement" + suffix, size: size, appearance: look) {
+                    try checkPlacement($0.macPolyDocument.editorState)
+                },
                 InterfacePicture("new-in-look" + suffix, size: size, appearance: look, settle: 1500) {
                     BeautifulView.shared.look = .goldenHour
                     let state = $0.macPolyDocument.editorState
@@ -38,6 +41,29 @@ extension InterfacePicture {
             ]
         }
     }()
+
+    /// Check the real editor path with a look enabled, including an explicit origin.
+    private static func checkPlacement(_ state: DocumentEditorState) throws {
+        BeautifulView.shared.look = .goldenHour
+        let meshes = state.snapshot.objects.values.filter { $0.kind.meshData != nil }.map(\.id)
+        if !meshes.isEmpty { try holds(state.commit(.deleteObjects(objectIDs: meshes, keepChildren: true)), "clear starter") }
+        let center = ObjectID(), patch = ObjectID(), floor = ObjectID()
+        try holds(state.commit(.addPrimitive(kind: .cube(), transform: .identity, objectID: center)), "explicit cube")
+        try holds(state.snapshot.objects[center]?.transform == .identity, "explicit origin")
+        let before = state.history.undoCount
+        try holds(state.addShape(.plane(width: 12, depth: 12), name: "Ground", objectID: floor), "ground")
+        try holds(state.snapshot.objects[floor]?.transform == .identity, "ground stays centered")
+        state.goToHistory(step: before)
+        try holds(state.addShape(.plane(), objectID: patch), "plane")
+        guard let place = state.snapshot.objects[patch]?.transform else { throw CocoaError(.featureUnsupported) }
+        try holds(place.translation.y == 0 && (place.translation.x != 0 || place.translation.z != 0), "plane beside cube")
+        try holds(state.history.undoCount == before + 1, "one step")
+        state.goToHistory(step: before)
+        try holds(state.snapshot.objects[patch] == nil && state.snapshot.objects[center] != nil, "undo just the plane")
+        state.goToHistory(step: before + 1)
+        try holds(state.snapshot.objects[patch]?.transform == place, "redo at the same place")
+        state.frameNewScene()
+    }
 
     /// Every face of a divided cube with a border of its own, sunk into the cube.
     private static func insetEach(_ controller: StudioWindowController) {

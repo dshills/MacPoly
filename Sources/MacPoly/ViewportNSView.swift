@@ -1730,8 +1730,7 @@ public final class ViewportMTKView: MTKView {
             case "5": editorState.closePieMenu(); editorState.shadingMode = .pathTraced; editorState.reevaluateScene(); return true
             case "a":
                 editorState.closePieMenu()
-                let defaultMat = editorState.snapshot.materials.keys.sorted().first
-                _ = editorState.commit(.addPrimitive(kind: editorState.fitting(.cube()), materialID: defaultMat))
+                _ = editorState.addShape(editorState.fitting(.cube()))
                 return true
             case "f": editorState.closePieMenu(); editorState.frameSelection(); return true
             case "t": editorState.closePieMenu(); editorState.toggleTurntable(); return true

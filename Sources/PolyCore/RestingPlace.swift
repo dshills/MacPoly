@@ -17,21 +17,26 @@ public enum RestingPlace {
     /// - Parameters:
     ///   - shape: The new shape's own bounds.
     ///   - taken: The bounds of everything in the scene.
-    /// - Returns: How far to move the shape. The middle comes first, then the nearest free spot around it. A crowded scene gets the middle.
+    /// - Returns: How far to move the shape. Try the middle, then the nearby rings, then step past any remaining blockers along X.
     public static func offset(for shape: BoundingBox3d, among taken: [BoundingBox3d]) -> SIMD3<Double> {
         guard shape.isValid else { return .zero }
         let lift = SIMD3(0, -shape.min.y, 0)
-        let size = shape.max - shape.min
-        // Something flat to stand on, such as a floor, is no obstacle.
-        let obstacles = taken.filter { $0.isValid && $0.max.y > 0.05 && $0.min.y < size.y }
+        let size = shape.extents, reach = max(size.max(), 1e-3), close = 1e-6 * reach
+        // A flat patch at a solid's feet is hidden too. Ignore floors, things overhead and
+        // surrounding scenery such as rooms and terrain, but keep small objects in small scenes.
+        let ceiling = size.y > close ? size.y - close : close
+        let obstacles = taken.filter {
+            $0.isValid && $0.max.y > close && $0.min.y < ceiling && $0.extents.max() <= 8 * reach
+        }
         func isFree(_ place: SIMD3<Double>) -> Bool {
             let low = shape.min + place, high = shape.max + place
             return obstacles.allSatisfy {
-                low.x >= $0.max.x || high.x <= $0.min.x || low.z >= $0.max.z || high.z <= $0.min.z || low.y >= $0.max.y || high.y <= $0.min.y
+                low.x >= $0.max.x || high.x <= $0.min.x || low.z >= $0.max.z || high.z <= $0.min.z
             }
         }
         if isFree(lift) { return lift }
-        let step = max(size.x, size.z) / 2 + gap
+        let clearance = 0.15 * reach
+        let step = max(size.x, size.z) / 2 + min(gap, clearance)
         for ring in 1...rings {
             let reach = step * Double(ring)
             for (x, z) in [(1.0, 0.0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, 1), (1, -1), (-1, -1)] {
@@ -39,7 +44,15 @@ public enum RestingPlace {
                 if isFree(place) { return place }
             }
         }
-        return lift
+        // All nearby probes are occupied. Walk the intervals that cross the original
+        // footprint in Z. Moving right cannot re-enter an interval already passed.
+        let row = obstacles.filter { shape.min.z < $0.max.z && shape.max.z > $0.min.z }
+        var x = 0.0
+        for block in row.sorted(by: { $0.min.x == $1.min.x ? $0.max.x > $1.max.x : $0.min.x < $1.min.x }) {
+            if shape.max.x + x <= block.min.x { break }
+            if shape.min.x + x < block.max.x { x = block.max.x + clearance - shape.min.x }
+        }
+        return lift + SIMD3(x, 0, 0)
     }
 
     /// How far to the right copies have to go so that they stand beside the first ones, and not inside anything else.

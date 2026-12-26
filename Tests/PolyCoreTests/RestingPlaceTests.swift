@@ -39,8 +39,43 @@ final class RestingPlaceTests: XCTestCase {
         }
     }
 
-    func testCrowdedSceneGetsTheMiddle() {
+    func testFlatPatchStepsBesideASolidButCanRestOnAFloor() {
+        let patch = BoundingBox3d(min: [-1, 0, -1], max: [1, 0, 1])
+        let block = BoundingBox3d(min: [-1, 0, -1], max: [1, 2, 1])
+        let floor = BoundingBox3d(min: [-5, -0.2, -5], max: [5, 0, 5])
+        let above = BoundingBox3d(min: [-1, 2, -1], max: [1, 3, 1])
+        XCTAssertEqual(RestingPlace.offset(for: patch, among: [floor, above]), .zero)
+        XCTAssertEqual(RestingPlace.offset(for: cube, among: [floor, above]), SIMD3(0, 1, 0))
+        XCTAssertEqual(RestingPlace.offset(for: patch, among: [floor, block]), SIMD3(2.5, 0, 0))
+    }
+
+    func testSmallObjectsAreObstaclesEvenBelowFiveCentimeters() {
+        let piece = BoundingBox3d(min: [-0.01, 0, -0.01], max: [0.01, 0.02, 0.01])
+        let place = RestingPlace.offset(for: piece, among: [piece])
+        XCTAssertGreaterThanOrEqual(place.x, 0.02)
+        XCTAssertLessThan(place.x, 0.04)
+    }
+
+    func testOneHundredAdditionsStayClearAfterTheNearbySpotsFill() {
+        var taken: [BoundingBox3d] = []
+        var overlaps = 0
+        for _ in 0..<100 {
+            let place = RestingPlace.offset(for: cube, among: taken)
+            let box = BoundingBox3d(min: cube.min + place, max: cube.max + place)
+            if taken.contains(where: {
+                box.min.x < $0.max.x && box.max.x > $0.min.x && box.min.z < $0.max.z && box.max.z > $0.min.z
+            }) { overlaps += 1 }
+            XCTAssertEqual(box.min.y, 0)
+            taken.append(box)
+        }
+        print("PLACEMENT additions=\(taken.count) overlaps=\(overlaps)")
+        XCTAssertEqual(overlaps, 0)
+        XCTAssertEqual(RestingPlace.offset(for: cube, among: taken), RestingPlace.offset(for: cube, among: taken.reversed()))
+    }
+
+    func testRoomLeavesTheMiddleAvailableButDoesNotHideOtherObstacles() {
         let hall = BoundingBox3d(min: SIMD3(-50, 0, -50), max: SIMD3(50, 20, 50))
         XCTAssertEqual(RestingPlace.offset(for: cube, among: [hall]), SIMD3(0, 1, 0))
+        XCTAssertEqual(RestingPlace.offset(for: cube, among: [hall, cube]), SIMD3(2.5, 1, 0))
     }
 }

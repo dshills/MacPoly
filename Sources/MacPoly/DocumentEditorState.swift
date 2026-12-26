@@ -1196,7 +1196,8 @@ public final class DocumentEditorState {
             return false
         }
 
-        guard let command = redirectingToShape(settled(command)) else { return false }
+        let settled = HairMotion.settling(releasing(command), in: committedSnapshot)
+        guard let command = redirectingToShape(settled) else { return false }
         let result = history.commit(command: command, policy: policy)
         guard handleHistoryCommitResult(result, retryCommand: command) else { return false }
         lastAction.remember(LastAction(command), step: history.newestStep)

@@ -114,17 +114,4 @@ extension DocumentEditorState {
     func restingPlace(for shape: BoundingBox3d) -> SIMD3<Double> {
         RestingPlace.offset(for: shape, among: currentPacket?.instances.filter(\.viewportVisible).map(\.worldBounds) ?? [])
     }
-
-    /// Stands a new shape on the ground, beside what is already there. Its finish comes from the look, so it gets no material.
-    /// Until a look is chosen the command stays as it is, and scripts always say themselves where a shape goes.
-    /// What hangs on something that is deleted lets go in the same step.
-    func settled(_ command: DocumentCommand) -> DocumentCommand {
-        let command = HairMotion.settling(releasing(command), in: committedSnapshot)
-        guard BeautifulView.shared.look != nil,
-              case .addPrimitive(let name, let kind, let transform, let collection, _, let object, let mesh) = command, transform == .identity,
-              let shape = try? kind.makeMesh(id: mesh) else { return command }
-        var place = transform
-        place.translation = restingPlace(for: shape.bounds)
-        return .addPrimitive(name: name, kind: kind, transform: place, collectionID: collection, materialID: nil, objectID: object, meshID: mesh)
-    }
 }

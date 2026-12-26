@@ -181,7 +181,7 @@ extension InterfacePicture {
             },
             picture("added", scene: { try StarterScene.make(look: look) }) { state in
                 // The finish follows the object's identity. A fixed one looks the same in every picture.
-                _ = state.commit(.addPrimitive(kind: state.fitting(.cube()), materialID: nil, objectID: ObjectID(rawValue: UUID(uuidString: "5B0A7C1E-3D52-4F0B-9A61-2C7E8D4F1A36")!)))
+                _ = state.addShape(state.fitting(.cube()), objectID: ObjectID(rawValue: UUID(uuidString: "5B0A7C1E-3D52-4F0B-9A61-2C7E8D4F1A36")!))
                 state.setSelectionDirectly(SelectionState())
                 state.frameNewScene(margin: 0.12)
             },
