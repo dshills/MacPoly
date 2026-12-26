@@ -63,7 +63,9 @@ public extension DocumentSnapshot {
             }
         }
         let places = withExtendedLifetime(mesh) { mesh.vertices.map { SIMD3(pgVec3d: $0.position) + (moves[$0.id] ?? .zero) } }
-        let shaped = try mesh.rebuildingWithPositions(places).get(), present = Set(withExtendedLifetime(mesh) { mesh.vertices.map(\.id) })
+        let moved = try mesh.rebuildingWithPositions(places).get()
+        let shaped = try moved.refreshingFacePaint(from: before.mesh, to: after.mesh)
+        let present = Set(withExtendedLifetime(mesh) { mesh.vertices.map(\.id) })
         // Expressions belong to the shape of the face, so they change with it.
         let was = Dictionary(uniqueKeysWithValues: before.expressions.map { ($0.expression.rawValue, $0.deltas) }), will = Dictionary(uniqueKeysWithValues: after.expressions.map { ($0.expression.rawValue, $0.deltas) })
         let keys = data.shapeKeys.map { key -> ShapeKey in
@@ -106,5 +108,47 @@ public extension DocumentSnapshot {
             controls[i].value = [0, amount]
         }
         return .setFaceControls(objectID: id, controls: controls, label: "Look \(look.title)")
+    }
+}
+
+private extension MeshHandle {
+    /// Face settings also generate corner colors. A folded quad can split
+    /// differently on the new face, so match by vertex and material rather
+    /// than corner offset. Leave hand-painted and palette-linked corners alone.
+    func refreshingFacePaint(from before: MeshHandle, to after: MeshHandle) throws -> MeshHandle {
+        guard let layer = colorLayers.first(where: { $0.name == "Face Paint" }),
+              var current = cornerColors(layerID: layer.id),
+              let old = before.cornerColors(), let new = after.cornerColors() else { return self }
+        struct Key: Hashable {
+            let vertex: UInt64
+            let slot: UInt32
+        }
+        func generated(_ mesh: MeshHandle, _ colors: [SIMD4<Float>]) -> [Key: SIMD4<Float>] {
+            var result = [Key: SIMD4<Float>]()
+            let points = mesh.corners
+            for face in mesh.faces {
+                let start = Int(face.cornerStart)
+                for i in start..<(start + Int(face.cornerCount)) where colors[i] != .one {
+                    result[Key(vertex: points[i].vertexID, slot: face.materialSlot)] = colors[i]
+                }
+            }
+            return result
+        }
+        let source = generated(before, old), target = generated(after, new)
+        guard source != target else { return self }
+        let keys = paletteKeys(layerID: layer.id), points = corners
+        var changed = false
+        for face in faces {
+            let start = Int(face.cornerStart)
+            for i in start..<(start + Int(face.cornerCount)) {
+                let key = Key(vertex: points[i].vertexID, slot: face.materialSlot)
+                let previous = source[key] ?? .one, next = target[key] ?? .one
+                guard previous != next, current[i] == previous,
+                      keys == nil || keys?[i] == PaletteKeys.outside else { continue }
+                current[i] = next
+                changed = true
+            }
+        }
+        return changed ? try replacingLayerColors(layer.id, colors: current) : self
     }
 }

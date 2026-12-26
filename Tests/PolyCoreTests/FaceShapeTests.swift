@@ -139,6 +139,34 @@ final class FaceShapeTests: XCTestCase {
         XCTAssertNil(try CharacterBody(.hero, detail: .medium).make(name: "A").mesh.cornerColors())
     }
 
+    func testEditingFaceRefreshesGeneratedPaintWithoutLosingHandPaint() throws {
+        let (scene, id) = try figure()
+        let data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        let original = try XCTUnwrap(scene.meshes[data.meshID])
+        let layer = try XCTUnwrap(original.renderColorLayerID)
+        let before = try XCTUnwrap(original.cornerColors(layerID: layer))
+        let changes = FaceShape(.anime, [.blush: 1, .lipColor: 1, .highlight: 1])
+        let fresh = try CharacterBody(.hero, detail: .medium, face: changes).make(name: "A")
+        let target = try XCTUnwrap(fresh.mesh.cornerColors())
+        XCTAssertEqual(before.count, target.count)
+        let changed = before.indices.filter { before[$0] != target[$0] }
+        XCTAssertGreaterThan(changed.count, 10)
+        let own = try XCTUnwrap(changed.first)
+        var painted = before
+        painted[own] = [0.47, 0.14, 0.37, 0.75]
+        let mesh = try original.replacingColorLayer(layer, colors: painted).addingColorLayer(name: "Artist")
+        let input = try apply(.replaceMesh(meshID: data.meshID, newMesh: mesh, label: "Paint"), scene)
+        let result = try apply(input.faceCommand(changes, on: id), input)
+        let after = try XCTUnwrap(result.meshes[data.meshID])
+        let colors = try XCTUnwrap(after.cornerColors(layerID: layer))
+        XCTAssertEqual(colors[own], painted[own])
+        XCTAssertEqual(after.colorLayers.map { $0.name }, ["Face Paint", "Artist"])
+        XCTAssertEqual(after.renderColorLayerID, mesh.renderColorLayerID)
+        XCTAssertTrue(changed.dropFirst().allSatisfy { colors[$0] == target[$0] })
+        let reset = try apply(result.faceCommand(.init(.anime), on: id), result)
+        XCTAssertTrue(reset.meshes[data.meshID]?.cornerColors(layerID: layer) == painted)
+    }
+
     func testBlushAndLipColorCanBeTakenAway() throws {
         func paint(_ settings: [FaceShape.Setting: Double], _ part: CharacterBody.Part) throws -> Float {
             let made = try CharacterBody(.hero, detail: .medium, face: .init(.anime, settings)).make(name: "A"), slot = try XCTUnwrap(made.slots.firstIndex(of: part))
