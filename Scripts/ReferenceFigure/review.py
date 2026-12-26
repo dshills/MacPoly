@@ -8,7 +8,7 @@ def media(path, kind):
     return "data:" + kind + ";base64," + b64encode(path.read_bytes()).decode("ascii")
 
 
-def gallery(reference, out, starter=None):
+def gallery(reference, out, starter=None, previous=None):
     # All images are unaltered. Only fixed strings go into HTML.
     views = [
         ("Stand", out/"Garden.png", "Hammer Stand · Garden camera"),
@@ -35,6 +35,12 @@ def gallery(reference, out, starter=None):
             element = f'<video playsinline loop muted controls aria-label="{caption}" src="{media(path,"video/mp4")}"></video>'
         else:
             element = f'<img alt="{caption}" src="{media(path,"image/png")}">'
+            if previous is not None and path.parent == out and path != reference:
+                was = media(previous/path.name, "image/png")
+                element = (f'<div class="compare"><div class="pair">{element}'
+                           f'<img class="old" alt="Earlier {caption}" src="{was}"></div>'
+                           '<label>Earlier<input type="range" min="0" max="100" value="50" '
+                           f'aria-label="Compare earlier and latest {caption}">Latest</label></div>')
         frames.append(f'<figure>{element}<figcaption>{caption}</figcaption></figure>')
     buttons = "".join(f'<button aria-pressed="{str(i==0).lower()}">{name}</button>' for i,name in enumerate(tabs))
     return '''<!doctype html><html lang="en"><meta charset="utf-8">
@@ -51,6 +57,13 @@ figcaption{color:#debfb5;padding:8px;font-size:13px}
 nav{display:flex;gap:3px;max-width:540px;margin:4px auto}
 button{flex:1;color:#f6d9c2;background:#3a2734;border:0;border-radius:7px;font:inherit;font-size:clamp(12px,3.3vw,15px);padding:0 2px;min-height:44px;cursor:pointer}
 [aria-pressed=true]{background:#f2c995;color:#3a1d27}
+.compare{--split:50%}
+.pair{position:relative}
+.pair img{display:block;height:calc(100vh - 222px);height:calc(100svh - 222px)}
+.old{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+.pair:after{content:"";position:absolute;left:var(--split);width:1px;inset-block:0;background:#ffe0aa}
+label{display:flex;align-items:center;gap:12px;margin:auto;max-width:440px;color:#f4c8a2;font-size:13px}
+input{flex:1;min-width:0;height:40px;accent-color:#eebc94;cursor:ew-resize}
 </style>
 <main><header><h1>Alice</h1><span>MacPoly · Pose study</span></header>
 ''' + "".join(frames) + '<nav aria-label="View">' + buttons + '''</nav></main>
@@ -66,8 +79,11 @@ const video=f.querySelector("video");
 if(video){if(active)video.play().catch(()=>{});else video.pause()}
 })}
 buttons.forEach((b,i)=>b.onclick=()=>show(i));
+for(const slider of document.querySelectorAll(".compare input")){
+    slider.oninput=()=>slider.closest(".compare").style.setProperty("--split",slider.value+"%");
+}
 document.addEventListener("keydown",e=>{
-if(e.target.tagName==="VIDEO")return;
+if(e.target.tagName==="VIDEO"||e.target.tagName==="INPUT")return;
 if(e.key==="ArrowLeft"||e.key==="ArrowRight"){show(current+(e.key==="ArrowLeft"?-1:1));buttons[current].focus()}
 });
 </script></html>'''
@@ -78,9 +94,10 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path, help="Directory produced by fit.py --alice")
     parser.add_argument("--starter", type=Path, help="Include a native preview and walk from this directory in a separate Compare.html.")
+    parser.add_argument("--previous", type=Path, help="Compare matched still cameras with an earlier Alice fit using a slider.")
     parser.add_argument("--save-as", type=Path, help="Write a new offline review here instead of the default location.")
     args = parser.parse_args()
-    html = gallery(args.source, args.output, args.starter)
+    html = gallery(args.source, args.output, args.starter, args.previous)
     destination = args.save_as or (args.starter/"Compare.html" if args.starter is not None else args.output/"Alice.html")
     with destination.open("x", encoding="utf-8") as file:
         file.write(html)
