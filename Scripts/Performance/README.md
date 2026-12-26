@@ -244,3 +244,17 @@ Before merging, `guard` measures two Release builds in turns and reports each wa
 ```sh
 python3 Scripts/Performance/speed.py guard --before OLD/macpoly --after NEW/macpoly --output .build/speed/guard
 ```
+
+### Realism and the ruined chapel
+
+Run the same revision of the scene scripts against both binaries. The scene scripts build geometry locally, including the broken vault, stained glass, ivy, benches and rubble. No downloaded assets or installed material library are needed.
+
+```sh
+python3 Scripts/Performance/realism.py --binary "$BEFORE" --out .build/chapel-a --scene RuinedChapel --plain-only
+python3 Scripts/Performance/realism.py --binary "$AFTER" --out .build/chapel-b --scene RuinedChapel --plain-only --reference .build/chapel-a
+python3 Scripts/Performance/realism.py --binary "$AFTER" --out .build/realism-pair
+```
+
+The first two runs compare the same plain scene across versions. Omit `--plain-only` on both once both binaries support `make_realistic`. The last run compares the original and treated chapel and still life within one build. Each saves the editable projects, renders and timings. Use an empty output directory. To make a larger proof, set `--width 2400 --spp 64`.
+
+The default is a 1152 × 720 picture, 24 samples and eight bounces with denoising. The first render is reported separately from the median of three warm runs. Compare the same resolution, sample count, camera and scene revision on both sides. With `--reference`, the paired detail crop shows the previous version on the left and the new one on the right. Similarity is one minus the mean absolute RGB error divided by 255. Below 0.98 the command fails by default. The report also records RMS error and the fraction of pixels where a channel changed by more than ten levels. Review both the nave and the fine stained glass visually before accepting a changed reference.

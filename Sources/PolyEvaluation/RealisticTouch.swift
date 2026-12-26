@@ -417,15 +417,23 @@ public enum RealisticTouch {
         }
         func batch(_ commands: [DocumentCommand]) -> DocumentCommand? { commands.isEmpty && lighting.isEmpty ? nil : .batch(commands: lighting + commands, label: label) }
 
+        // Splitting and packing UV islands on a detailed assembly can dwarf the
+        // actual render. Automatic wear is for simple props. Keep the original
+        // UVs on dense meshes and allow a deliberate selection to opt into baking.
+        let largeScene = sceneLook && ids.count > 24
         let wearable = ids.compactMap { id -> (ObjectID, SurfaceWearPreset)? in
             guard let object = snapshot.objects[id], object.surfaceWear == nil, let data = object.kind.meshData,
                   data.skinBinding == nil, data.shapeKeys.isEmpty,
+                  !largeScene || (snapshot.meshes[data.meshID]?.cornerCount ?? 0) <= 2048,
                   let preset = surfaces[id]?.sorted().lazy.compactMap({ kinds[$0].flatMap(wearPreset) }).first else { return nil }
             return (id, preset)
         }
+        if largeScene && wear {
+            notes.append("Dense meshes keep their UVs. Select individual objects to bake additional edge wear.")
+        }
         if !wearable.isEmpty { offered.insert(.edges) }
 
-        let full = pixels ?? detail, share = wear && !wearable.isEmpty ? 0.5 : 0.95
+        let full = pixels ?? (largeScene ? 512 : detail), share = wear && !wearable.isEmpty ? 0.5 : 0.95
         if let show, full > sketchDetail, !drawn.has(steps.map(\.kind), pixels: full) {
             let sketch = try dressed(sketchDetail) { _ in }
             show(Result(command: batch(sketch.commands), changes: sketch.changes, offered: offered, wornObjects: 0, notes: notes, stage: .sketch))
@@ -476,7 +484,7 @@ public enum RealisticTouch {
                     } else {
                         // Small things in view need small pictures.
                         let apparent = sizes?[id] ?? 1
-                        let resolution = chosen.count > 6 ? (apparent < 0.1 ? 256 : 512) : (apparent < 0.25 ? 512 : 1024)
+                        let resolution = largeScene ? 256 : chosen.count > 6 ? (apparent < 0.1 ? 256 : 512) : (apparent < 0.25 ? 512 : 1024)
                         recipe = Self.recipe(preset, size: try SurfaceWearBaker.size(of: id, in: working, evaluator: evaluator, kept: kept), seed: UInt32(index + 1),
                                              resolution: resolution, color: color(of: id, in: snapshot))
                         if isPlain { recipes[shape] = recipe }
