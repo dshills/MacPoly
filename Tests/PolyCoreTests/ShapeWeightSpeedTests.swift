@@ -81,12 +81,32 @@ final class ShapeWeightSpeedTests: XCTestCase {
         XCTAssertLessThan(worst, 0.15)
     }
 
+    private func block(_ low: SIMD3<Double>, _ high: SIMD3<Double>, _ base: UInt32) -> (points: [SIMD3<Double>], faces: [UInt32]) {
+        let points = (0..<8).map { k in SIMD3(k & 1 == 0 ? low.x : high.x, k & 2 == 0 ? low.y : high.y, k & 4 == 0 ? low.z : high.z) }
+        return (points, [0, 2, 3, 1, 4, 5, 7, 6, 0, 1, 5, 4, 2, 6, 7, 3, 0, 4, 6, 2, 1, 3, 7, 5].map { $0 + base })
+    }
+
+    func testPatchFollowsTheSurfaceBehindItEvenInsideANeighbor() throws {
+        // The sheet faces up from the lower block. Its front is 5 mm inside the upper block.
+        let lower = block([-0.15, 0, -0.15], [0.15, 0.98, 0.15], 0), upper = block([-0.15, 1.02, -0.15], [0.15, 2, 0.15], 8)
+        let patch: [SIMD3<Double>] = [[0.05, 1.025, -0.03], [0.05, 1.025, 0.03], [0.11, 1.025, 0.03], [0.11, 1.025, -0.03]]
+        let mesh = try MeshHandle.buildFromRaw(positions: lower.points + upper.points + patch,
+                                                faceCornerCounts: .init(repeating: 4, count: 13),
+                                                faceVertexIndices: lower.faces + upper.faces + [16, 17, 18, 19]).get().mesh
+        var rig = SkeletonResource.makeTwoBoneRig()
+        rig.joints.removeLast()
+        for sign in [1.0, -1.0] {
+            let matrix = Transform(scale: [sign, 1, 1]).matrix
+            let result = try HeatWeights.solve(mesh: mesh, meshWorldMatrix: matrix, skeleton: rig)
+            XCTAssertEqual(result.hiddenParts, 1)
+            for vertex in mesh.vertices.suffix(4) {
+                XCTAssertGreaterThan(result.binding.weight(forVertexID: vertex.id, jointIndex: 0), 0.9)
+            }
+        }
+    }
+
     func testAPartWithItsOwnBoneKeepsIt() throws {
         // Two separate blocks, one above the other, with a bone in each. The small one follows its own bone, not the large one below.
-        func block(_ low: SIMD3<Double>, _ high: SIMD3<Double>, _ base: UInt32) -> (points: [SIMD3<Double>], faces: [UInt32]) {
-            let points = (0..<8).map { k in SIMD3(k & 1 == 0 ? low.x : high.x, k & 2 == 0 ? low.y : high.y, k & 4 == 0 ? low.z : high.z) }
-            return (points, [0, 2, 3, 1, 4, 5, 7, 6, 0, 1, 5, 4, 2, 6, 7, 3, 0, 4, 6, 2, 1, 3, 7, 5].map { $0 + base })
-        }
         let large = block([-0.3, 0, -0.3], [0.3, 0.98, 0.3], 0), small = block([-0.1, 1.02, -0.1], [0.1, 1.3, 0.1], 8)
         let mesh = try MeshHandle.buildFromRaw(positions: large.points + small.points, faceCornerCounts: .init(repeating: 4, count: 12), faceVertexIndices: large.faces + small.faces).get().mesh
         var rig = SkeletonResource.makeTwoBoneRig()

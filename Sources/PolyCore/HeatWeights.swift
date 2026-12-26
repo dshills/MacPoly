@@ -84,10 +84,13 @@ public enum HeatWeights {
 
         // Buttons, bows, eyes and loose clothing follow the skin they lie on when it is closer than a bone.
         if !hidden.isEmpty {
-            // Tiny parts are stiff: all of a button goes where its closest point goes.
+            // Prefer the back of a flat patch. For a button without a clear back, use its closest point.
+            let anchors = patchAnchors(graph, part: part, hidden: hidden, ground: ground,
+                                       mirrored: simd_determinant(meshWorldMatrix) < 0, influences: influences)
             var stiff = [Int32: (gap: Double, influence: VertexSkinInfluence)]()
             for i in 0..<graph.nodeCount where touched[i] && hidden.contains(part[i]) {
                 if i & 1023 == 0 { try check() }
+                if let anchor = anchors[part[i]] { influences[i] = anchor; continue }
                 let near = closest(graph.positions[i], bones), hit = ground.surface(near: graph.positions[i])
                 var follow = VertexSkinInfluence(jointIndices: [UInt16(near.bone), 0, 0, 0], weights: [1, 0, 0, 0]), gap = near.distance
                 if let hit, hit.gap < near.distance, let mixed = Self.mixed(hit.nodes.map { influences[Int($0)] }, hit.shares) { (follow, gap) = (mixed, hit.gap) }
@@ -112,6 +115,39 @@ public enum HeatWeights {
         progress?(1)
         return ShapeWeights(binding: MeshSkinBinding(skeletonID: skeleton.id, vertexWeights: weights, useDualQuaternion: useDualQuaternion),
                             hiddenParts: hidden.count, unsolvedVertexIDs: unsolved)
+    }
+
+    /// A small sheet sewn onto one finger can have a corner closer to the next finger.
+    /// Project from its area centroid along the back of the sheet, independent of tessellation.
+    private static func patchAnchors(_ graph: WeightGraph, part: [Int32], hidden: Set<Int32>, ground: PartGround,
+                                     mirrored: Bool, influences: [VertexSkinInfluence?]) -> [Int32: VertexSkinInfluence] {
+        struct Patch {
+            var center = SIMD3<Double>.zero, normal = SIMD3<Double>.zero
+            var area = 0.0
+        }
+        var patches = [Int32: Patch]()
+        for t in graph.triangles {
+            let key = part[Int(t.x)]
+            guard ground.extent[Int(key)] < graph.size * 0.05, hidden.contains(key) else { continue }
+            let a = graph.positions[Int(t.x)], b = graph.positions[Int(t.y)], c = graph.positions[Int(t.z)]
+            let n = simd_cross(b - a, c - a), area = simd_length(n)
+            var patch = patches[key] ?? Patch()
+            patch.center += (a + b + c) * (area / 3)
+            patch.normal += n
+            patch.area += area
+            patches[key] = patch
+        }
+        var anchors = [Int32: VertexSkinInfluence]()
+        for (key, patch) in patches {
+            // Normals cancel on closed parts and disagree on folded sheets.
+            guard patch.area > 0, simd_length(patch.normal) >= 0.95 * patch.area else { continue }
+            let normal = simd_normalize(patch.normal)
+            if let hit = ground.behind(patch.center / patch.area, normal: normal, mirrored: mirrored,
+                                       reach: ground.extent[Int(key)], epsilon: graph.size * 1e-7) {
+                anchors[key] = mixed(hit.nodes.map { influences[Int($0)] }, hit.shares)
+            }
+        }
+        return anchors
     }
 
     /// The weights between the corners of a triangle.
@@ -323,9 +359,30 @@ private struct PartGround {
         for p in 0..<count where gap[p] < reach[p] { follows[p] = true }
     }
 
+    typealias Sample = (gap: Double, nodes: [Int32], shares: SIMD3<Double>)
+
     /// The closest place on a part that others can follow: three nodes and the share of each.
-    func surface(near p: SIMD3<Double>) -> (gap: Double, nodes: [Int32], shares: SIMD3<Double>)? {
-        guard let hit = index?.nearest(to: p), let number = numbers[hit.faceID] else { return nil }
+    func surface(near p: SIMD3<Double>) -> Sample? {
+        guard let hit = index?.nearest(to: p) else { return nil }
+        return sample(hit, from: p)
+    }
+
+    /// A patch can start inside a neighboring limb. Ignore its exit face and
+    /// look for skin facing the same way as the patch, at most one patch width away.
+    func behind(_ p: SIMD3<Double>, normal: SIMD3<Double>, mirrored: Bool, reach: Double, epsilon: Double) -> Sample? {
+        let direction = mirrored ? normal : -normal
+        var offset = 0.0
+        for _ in 0..<4 {
+            guard offset < reach,
+                  let hit = index?.raycast(origin: p + direction * offset, direction: direction, maxDistance: reach - offset) else { break }
+            if simd_dot(normal, hit.normal) > 0 { return sample(hit, from: p) }
+            offset += hit.distance + epsilon
+        }
+        return nil
+    }
+
+    private func sample(_ hit: SurfaceHit, from p: SIMD3<Double>) -> Sample? {
+        guard let number = numbers[hit.faceID] else { return nil }
         let t = triangles[number], a = positions[Int(t.x)], b = positions[Int(t.y)], c = positions[Int(t.z)]
         let all = simd_length(simd_cross(b - a, c - a))
         var shares = SIMD3(simd_length(simd_cross(b - hit.point, c - hit.point)), simd_length(simd_cross(c - hit.point, a - hit.point)), simd_length(simd_cross(a - hit.point, b - hit.point)))
