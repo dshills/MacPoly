@@ -1,6 +1,7 @@
 import Foundation
 import PolyCore
 import simd
+import Synchronization
 
 /// Poses for hands with bones in every finger, and a grip that closes around an object of the scene.
 public enum HandPosing {
@@ -59,19 +60,24 @@ public enum HandPosing {
             // A thing that a hand carries lies the same way in every frame, so most grips are worked out once.
             var known = [(place: simd_double4x4, pose: HandPose, touch: Int)](), felt: (obstacle: HandObstacle, place: simd_double4x4, pose: HandPose)?
             var lain: HandPose?
+            func hipSurface(_ resting: HandResting, _ clip: ClipID?, _ tick: Int64) throws -> [HandObstacle.Triangle] {
+                let shown = try BoneAttachmentMotion.Shown(scene, clipID: clip, tick: tick), bone = try shown.bone(link), rest = rig.restWorldMatrices()[hand.hand] ?? matrix_identity_double4x4
+                guard abs(simd_determinant(bone)) > 1e-18, let spot = try resting.spot(for: hand, shown) else { return [] }
+                let place = rest * bone.inverse * (rig.place(in: shown.plan.matrices) ?? matrix_identity_double4x4)
+                return spot.surface.map { t in
+                    let a = fitted.inward(place.transformPoint(t.0)), b = fitted.inward(place.transformPoint(t.1)), c = fitted.inward(place.transformPoint(t.2))
+                    return fitted.isLeft ? (a, b, c) : (a, c, b)
+                }
+            }
+            func onHip(_ obstacle: HandObstacle) -> (HandPose, Int) {
+                guard !obstacle.isEmpty else { return (request.plain, 0) }
+                let grip = HandGrip(fitted.model, opposes: false) { obstacle.distance($0) }, done = grip.closed(from: request.plain, last: lain)
+                lain = done
+                return (done, grip.touching(done))
+            }
             func pose(_ clip: ClipID?, _ tick: Int64) throws -> (HandPose, Int) {
                 if let resting, clip == request.clipID {
-                    let shown = try BoneAttachmentMotion.Shown(scene, clipID: clip, tick: tick), bone = try shown.bone(link), rest = rig.restWorldMatrices()[hand.hand] ?? matrix_identity_double4x4
-                    guard abs(simd_determinant(bone)) > 1e-18, let spot = try resting.spot(for: hand, shown) else { return (request.plain, 0) }
-                    let place = rest * bone.inverse * (rig.place(in: shown.plan.matrices) ?? matrix_identity_double4x4)
-                    let obstacle = HandObstacle(triangles: spot.surface.map { t in
-                        let a = fitted.inward(place.transformPoint(t.0)), b = fitted.inward(place.transformPoint(t.1)), c = fitted.inward(place.transformPoint(t.2))
-                        return fitted.isLeft ? (a, b, c) : (a, c, b)
-                    })
-                    guard !obstacle.isEmpty else { return (request.plain, 0) }
-                    let grip = HandGrip(fitted.model, opposes: false) { obstacle.distance($0) }, done = grip.closed(from: request.plain, last: lain)
-                    lain = done
-                    return (done, grip.touching(done))
+                    return try onHip(HandObstacle(triangles: hipSurface(resting, clip, tick)))
                 }
                 guard let grip = request.gripID else { return (request.plain, 0) }
                 let shown = try BoneAttachmentMotion.Shown(scene, clipID: clip, tick: tick)
@@ -112,10 +118,32 @@ public enum HandPosing {
                         let last = request.gripID == nil && resting == nil ? clip.startFrame : max(clip.startFrame, clip.endFrame)
                         // Eight or more times a second is enough: between its keys a hand turns evenly along with the thing.
                         let step = max(1, clip.fps / 10)
-                        for frame in Array(stride(from: clip.startFrame, to: last, by: step)) + [last] {
-                            let (now, touch) = try pose(id, clip.tick(atFrame: frame))
-                            touching[side] = max(touching[side] ?? 0, touch)
-                            keys.append((frame, now))
+                        let frames = Array(stride(from: clip.startFrame, to: last, by: step)) + [last]
+                        if let resting, id == request.clipID, frames.count > 1 {
+                            // Each distance field is independent. Only the fingers depend on the
+                            // preceding frame, so close them in order. Bound storage even for long clips.
+                            for start in stride(from: 0, to: frames.count, by: 4) {
+                                try Task.checkCancellation()
+                                let batch = frames[start..<min(start + 4, frames.count)]
+                                let surfaces = try batch.map { try hipSurface(resting, id, clip.tick(atFrame: $0)) }
+                                let fields = Mutex([HandObstacle?](repeating: nil, count: batch.count))
+                                DispatchQueue.concurrentPerform(iterations: batch.count) { i in
+                                    let field = HandObstacle(triangles: surfaces[i])
+                                    fields.withLock { $0[i] = field }
+                                }
+                                let ordered = fields.withLock { $0 }
+                                for (frame, field) in zip(batch, ordered) {
+                                    let (now, touch) = onHip(field!)
+                                    touching[side] = max(touching[side] ?? 0, touch)
+                                    keys.append((frame, now))
+                                }
+                            }
+                        } else {
+                            for frame in frames {
+                                let (now, touch) = try pose(id, clip.tick(atFrame: frame))
+                                touching[side] = max(touching[side] ?? 0, touch)
+                                keys.append((frame, now))
+                            }
                         }
                         // The frames where the hand does something else than an even change.
                         keys = thinned(keys)
