@@ -1,6 +1,6 @@
 # MacPoly Studio Guide
 
-[Make your first picture](studio/start.md) · [Browse the gallery](../Examples/README.md) · [Keyboard shortcuts](HELP.md#3-keyboard-shortcut-reference) · [Recover a project](HELP.md#7-recovery-conflicts--repair-mode)
+[Make your first picture](studio/start.md) · [Academy](studio/academy/README.md) · [Browse the gallery](../Examples/README.md) · [Keyboard shortcuts](HELP.md#3-keyboard-shortcut-reference) · [Recover a project](HELP.md#7-recovery-conflicts--repair-mode)
 
 [![A village rides on the back of a whale above the clouds](studio/thumbs/SkyWhale.webp)](../Examples/SkyWhale.macpoly)
 

@@ -30,4 +30,4 @@ Open the PNG in Preview. Check the colored tips and the shadow beside the base. 
 
 **If the view changes**, the editor and the shot camera are looking from different positions. Return to **Shot View** to see the camera’s framing. **Escape** cancels an unfinished tool. **⌘Z** undoes a completed edit.
 
-[Watch one turn](motion/Windmill.mp4) · [Explore the controls](../HELP.md#viewport-navigation) · [Pick another project](../../Examples/README.md)
+[Change one blade](academy/windmill.md) · [Watch one turn](motion/Windmill.mp4) · [Explore the controls](../HELP.md#viewport-navigation) · [Pick another project](../../Examples/README.md)
