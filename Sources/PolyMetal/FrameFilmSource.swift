@@ -224,8 +224,12 @@ public final class SceneFilmSource: FrameFilmSource, FilmResolving, @unchecked S
         if hasMattes { extra.formUnion(["ObjectID", "MaterialID"]) }
         let tracing = request.tracing, compares = tracing.enableDenoiser && tracing.samplesPerPixel > 1
         var planes: TracedPlanes
-        if compares, extra.isEmpty, request.region == nil, tracing.motionBlurShutter <= 0 {
-            // The steps of a normal render, so that the picture is exactly the same.
+        // The ordinary denoiser derives gain and depth from both halves of the
+        // entire film. A separate downscaled probe changes those values for a
+        // crop. Share the whole-film path only where the renderer measures it
+        // that way. Large pictures already use the same small probe for tiles.
+        let plan = LargePicturePlan(width: request.width, height: request.height, transparentBackground: request.isTransparent)
+        if compares, extra.isEmpty, request.region == nil || plan.isMeasuredWhole, tracing.motionBlurShutter <= 0 {
             planes = try withoutActuallyEscaping(cancelled) {
                 try tracer.cleanedPlanes(packet: packet, width: request.width, height: request.height, settings: tracing,
                                          transparentBackground: request.isTransparent, rows: stripRows, isCancelled: $0)

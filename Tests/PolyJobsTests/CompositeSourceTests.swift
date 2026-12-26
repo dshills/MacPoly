@@ -213,6 +213,24 @@ final class CompositeSourceTests: XCTestCase {
         XCTAssertThrowsError(try Fixture.render(scene, engines[0], width: 180, height: 110, region: .init(x: 170, y: 0, width: 20, height: 20)))
     }
 
+    func testDenoisedCropUsesTheSameExposureAndDepthAsTheFullFilm() throws {
+        try Fixture.needsTracing()
+        let scene = DocumentSnapshot.makeDefault()
+        // Wider than the 256-pixel scale probe, with a crop crossing the cube.
+        let width = 400, height = 256, crop = FilmRegion(x: 133, y: 67, width: 50, height: 41)
+        for count in [3, 4] {
+            let engine = try PathTracedFrameRenderBackend(settings: .init(samplesPerPixel: count, maxBounces: 3))
+            let whole = try Fixture.pixels(Fixture.render(scene, engine, width: width, height: height))
+            let part = try Fixture.pixels(Fixture.render(scene, engine, width: width, height: height, region: crop))
+            for y in crop.y..<(crop.y + crop.height) {
+                let start = y * width + crop.x
+                let row = start..<(start + crop.width)
+                XCTAssertEqual(part[row], whole[row], "Row \(y) at \(count) samples")
+            }
+            XCTAssertEqual(part[crop.y * width + crop.x - 1], .zero)
+        }
+    }
+
     func testMotionBlurOfAnObjectAndOfACamera() throws {
         try Fixture.needsTracing()
         func engine(_ shutter: Double, _ samples: Int = 64) throws -> PathTracedFrameRenderBackend {
