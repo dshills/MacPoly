@@ -69,13 +69,20 @@ Run `PolyMetalTests.SkyAimTests/testGlossThroughGlassKeepsEnergyAndLowersGrain` 
 blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python Scripts/Parity/window_gloss_blender.py -- .build/WindowReference
 ```
 
-The fixture looks at metal through an orthographic camera inside a dark room. A glass pane admits light from a neutral sky. Grain is the RMS horizontal difference of adjacent linear pixel averages divided by the square root of two. At 48 × 48 with 64 samples, the original Metal window sampler measured 0.002569 grain. The new sampler measured 0.000868 with the same sample range. Mean brightness moved from 0.006825 to 0.006724.
+The fixture looks at metal through an orthographic camera inside a dark room. A glass pane admits light from a neutral sky. Grain is the RMS horizontal difference of adjacent linear pixel averages divided by the square root of two. For small projected windows, the tracer now directs up to three quarters of broad glossy samples at the glass. Wide panes retain a half share. Both proposals still contribute to the weight of every path.
 
-Three warm trials on one M4 Pro targeted approximately one second at 256 × 256, with four bounces and no denoising. These are medians.
+On an M4 Pro at 48 × 48, four bounces and 64 samples, the fixed sample range gave these results. Cycles rows are medians of three seeds. Denoising was off.
 
-| Renderer | Samples | Seconds | Linear mean | Grain |
-|---|---:|---:|---:|---:|
-| MacPoly Debug, Metal | 352 | 0.990 | 0.006733 | 0.000363 |
-| Blender 5.3.0, Cycles CPU | 95 | 0.917 | 0.005231 | 0.003205 |
+| Renderer | Linear mean | Grain |
+|---|---:|---:|
+| MacPoly Metal, no window proposal | 0.006825 | 0.002569 |
+| MacPoly Metal, half share | 0.006724 | 0.000868 |
+| MacPoly Metal, projected share | 0.006720 | 0.000562 |
+| Blender 5.3 Cycles CPU, default Filter Glossy | 0.005242 | 0.003695 |
+| Blender 5.3 Cycles CPU, Filter Glossy off | 0.006684 | 0.003850 |
 
-This comparison uses different processors, filters and sky representations. MacPoly averages 16-sample blocks, while Cycles uses a box filter. MacPoly uses a sampled HDR sky with a dark disk away from the window and Cycles uses a uniform world. The 29% mean brightness difference remains open. Use the within-MacPoly comparison to evaluate the sampling change.
+At 768 samples, changing just Filter Glossy from 1 to 0 moves the Cycles reference from 0.005219 to 0.006646. The default render still differs by about 29%. Compare the unfiltered reference when checking energy through the pane. MacPoly averages blocks of 16 samples and uses an HDR sky with a small dark disk outside the view through the pane. Cycles uses a box filter and a uniform world.
+
+In the approximately one-second trials at 256 × 256, the previous Metal build rendered 256 samples in 1.087 s with grain 0.000427. The updated build rendered 352 in 0.989 s with grain 0.000227. Cycles CPU rendered 229 in 1.023 s with grain 0.001965 at default settings. Sample counts adapt to machine load. Use the fixed-sample results to judge the change in quality.
+
+The live Metal viewport skips the widest denoising pass during camera-only motion and restores it as soon as the view settles. Shot previews and finals retain their normal filtering. After a graphics reset the renderer reduces work per command for the rest of that picture on adaptive and volume paths, preserving original sample numbers and fixed visibility bands for pass exports.

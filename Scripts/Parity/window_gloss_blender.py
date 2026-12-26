@@ -125,9 +125,16 @@ def benchmark(root):
             break
         count = min(4096, max(1, round(count*factor)))
     report["timed"] = [render(scene, root, f"timed-{i}", 256, count, i) for i in range(3)]
+    # Cycles defaults to broadening glossy paths after a rough bounce.
+    # Keep that comparison, then isolate the bias with identical seeds.
+    report["filterGlossy"] = scene.cycles.blur_glossy
+    report["reference"] = [render(scene, root, f"reference-{i}", 48, 768, i) for i in range(3)]
+    scene.cycles.blur_glossy = 0
+    report["unfiltered"] = [render(scene, root, f"unfiltered-{i}", 48, 768, i) for i in range(3)]
+    report["matched"] = [render(scene, root, f"matched-{i}", 48, 64, i) for i in range(3)]
     report["medians"] = {
         key: {name: statistics.median(row[name] for row in report[key])
-              for name in ("seconds", "mean", "grain", "spp")} for key in ("fixed", "timed")
+              for name in ("seconds", "mean", "grain", "spp")} for key in ("fixed", "timed", "reference", "unfiltered", "matched")
     }
     (root / "report.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     print("GLOSS_MEDIANS", cpu, json.dumps(report["medians"]))

@@ -101,6 +101,25 @@ final class TraceRecoveryTests: XCTestCase {
         XCTAssertEqual(faults.hits, 3)
     }
 
+    func testLostBatchReplaysTheSameSamplesWithHalfAsManyRows() throws {
+        func draw(_ faults: Faults) throws -> Data {
+            let picture = try tracer(faults).renderRows(packet: packet(), width: 97, height: 73,
+                settings: PathTracerSettings(samplesPerPixel: 8, maxBounces: 3, enableDenoiser: false, enableAOVExport: false),
+                pixelBudget: 97 * 32, isCancelled: { false })
+            return Data(picture.rgba8SRGBBytes)
+        }
+        let faults = Faults(["Batch": [1: Self.hang]])
+        let labels = OSAllocatedUnfairLock(initialState: [String]())
+        faults.watch = { kind, buffer in
+            if kind == "Batch", let label = buffer.label { labels.withLock { $0.append(label) } }
+        }
+        let clean = try draw(Faults())
+        XCTAssertEqual(try draw(faults), clean)
+        XCTAssertEqual(faults.hits, 1)
+        XCTAssertEqual(Array(labels.withLock { $0 }.prefix(2)),
+                       ["MacPoly.PT.Batch.0..2.Rows.0..16", "MacPoly.PT.Batch.0..2.Rows.0..8"])
+    }
+
     /// Whoever asked for the picture hears of the loss, and hears that it goes on long before the picture is finished.
     func testAPictureTellsWhenItRepeatsAndWhenItGoesOn() throws {
         for interval in [TimeInterval.infinity, 0] {

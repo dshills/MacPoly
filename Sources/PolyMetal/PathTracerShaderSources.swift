@@ -4040,7 +4040,12 @@ inline bool ptAimGloss(device const float* sky, float3 position, float turn, flo
         axis = normalize(cross(x, y));
         depth = dot(center, axis);
         if (abs(depth) > 1e-4f && dot(center, N) > 0.0f) {
-            aim = 0.50f * smoothstep(0.04f, 0.20f, alpha);
+            // A small projected pane is rarely hit by GGX. Give it more
+            // draws, retaining at least a quarter for other light paths.
+            float range2 = max(dot(center, center), 1e-8f);
+            float solidAngle = sky[7] * abs(depth) * rsqrt(range2) / range2;
+            float share = mix(0.75f, 0.50f, smoothstep(0.1f, 0.6f, solidAngle));
+            aim = share * smoothstep(0.04f, 0.20f, alpha);
         }
     } else {
         aim = ptSkyShareGloss(sky, ptIntoSky(N, turn), ptIntoSky(V, turn), Ve.z, alpha);

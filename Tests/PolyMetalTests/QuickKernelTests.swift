@@ -259,6 +259,48 @@ final class QuickKernelTests: XCTestCase {
         }
     }
 
+    func testCameraInvalidationShortensOnlyTheMovingPreview() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires a ray-tracing Metal GPU.")
+        }
+        let tracer = try MetalPathTracer(device: device)
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), frame: 0, quality: .full, aspectRatio: 1)
+        let state = MetalPathTracer.ProgressiveViewportState()
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .depth32Float, width: 64, height: 64, mipmapped: false)
+        desc.usage = .renderTarget
+        desc.storageMode = .private
+        let depth = try XCTUnwrap(device.makeTexture(descriptor: desc))
+        for (moving, shot, count, short) in [(false, false, 1, false), (true, false, 1, true),
+                                             (false, false, 2, false), (false, true, 1, false), (true, true, 1, false)] {
+            if moving { state.lastCameraSignature ^= 1 }
+            let command = try XCTUnwrap(queue.makeCommandBuffer())
+            let result = try tracer.encodeProgressiveViewportStep(commandBuffer: command, state: state, packet: packet,
+                width: 64, height: 64, depthTarget: depth, forRender: shot)
+            command.commit()
+            command.waitUntilCompleted()
+            XCTAssertEqual(command.status, .completed)
+            XCTAssertEqual(result.sampleCount, count)
+            XCTAssertTrue(result.linearTexture === (short ? state.denoiseB : state.denoiseA))
+        }
+    }
+
+    func testResetBoundsTheRestOfThePicture() {
+        let work = TraceWork(start: 4096)
+        for _ in 0..<4 { work.measured(seconds: 0.001, amount: work.size) }
+        XCTAssertGreaterThan(work.size, 4096)
+        work.backOffAfterReset()
+        XCTAssertEqual(work.size, 4096)
+        for _ in 0..<4 { work.measured(seconds: 0.001, amount: work.size) }
+        XCTAssertEqual(work.size, 4096)
+        work.backOffAfterReset()
+        XCTAssertEqual(work.rows(width: 256, samples: 2, left: 50), 4)
+        let smoke = TraceWork(start: 8192, fixed: true)
+        for _ in 0..<6 { smoke.backOffAfterReset() }
+        XCTAssertEqual(smoke.size, 2048)
+        XCTAssertEqual(TraceWork(start: 8192).size, 8192)
+    }
+
     func testAPictureIsTheSameHoweverTheWorkIsCut() {
         let work = TraceWork(start: 1000)
         XCTAssertEqual(work.rows(width: 100, samples: 2, left: 50), 5)

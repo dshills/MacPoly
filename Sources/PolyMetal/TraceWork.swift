@@ -11,7 +11,8 @@ final class TraceWork {
     /// Tests set this to cut a picture into pieces of one size, and compare.
     @TaskLocal static var onlySize: Int?
 
-    private let least: Int, limit: Int
+    private let least: Int, initial: Int
+    private var limit: Int
     /// Pixels times samples.
     private(set) var size: Int
 
@@ -19,6 +20,7 @@ final class TraceWork {
     init(start: Int, fixed: Bool = false) {
         let fixed = fixed || Self.onlySize != nil, start = max(1, Self.onlySize ?? start)
         size = start
+        initial = start
         least = max(1, start / 4)
         limit = fixed ? start : max(start, Self.most)
     }
@@ -31,6 +33,14 @@ final class TraceWork {
         } else if seconds < Self.short, amount * 2 > size {
             size = min(limit, size * 2)
         }
+    }
+
+    /// Don't repeat a command that just lost the GPU at its old size.
+    /// Retain the cap for this picture, even if the first rows replay quickly.
+    func backOffAfterReset() {
+        guard Self.onlySize == nil else { return }
+        limit = max(least, min(initial, size / 2))
+        size = limit
     }
 
     func rows(width: Int, samples: Int, left: Int) -> Int {

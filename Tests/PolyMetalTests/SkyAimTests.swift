@@ -225,7 +225,10 @@ final class SkyAimTests: XCTestCase {
         let reference = try measure(false), window = try measure(true)
         XCTAssertGreaterThan(reference.light, 0.001)
         XCTAssertEqual(window.light, reference.light, accuracy: reference.light * 0.08)
-        XCTAssertLessThan(window.grain, reference.grain * 0.75)
+        // Compare to unfiltered Cycles at 768 samples (see PARITY_TRANSPORT).
+        // The original 50/50 proposal produced ~0.00087 grain in this room.
+        XCTAssertEqual(window.light, 0.00664636, accuracy: 0.00030)
+        XCTAssertLessThan(window.grain, reference.grain * 0.28)
         if ProcessInfo.processInfo.environment["MACPOLY_WINDOW_BENCH"] == "1" { try benchmarkWindow(scene) }
     }
 

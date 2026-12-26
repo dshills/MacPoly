@@ -635,7 +635,7 @@ public final class MetalPathTracer: @unchecked Sendable {
         } ?? "stationary"
         let edgeKey = packet.materials.values.contains { $0.shaderGraph?.edgeFinish != nil } ? "-edge-tint-v1" : ""
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v8" : (packet.realisticSurfaces ? "v8-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(edgeKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")\(prepared.skyAim == nil ? "" : "-sky-v3")", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v8" : (packet.realisticSurfaces ? "v8-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(edgeKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")\(prepared.skyAim == nil ? "" : "-sky-v4")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -1052,7 +1052,7 @@ public final class MetalPathTracer: @unchecked Sendable {
                     guard let cmdBuf = commandQueue.makeCommandBuffer() else {
                         throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for path tracer batch.")
                     }
-                    let end = row + (multiSampleAllowed ? work.rows(width: width, samples: batchEnd - sampleIdx, left: height - row) : min(rows, height - row))
+                    let end = row + (multiSampleAllowed ? work.rows(width: width, samples: batchEnd - sampleIdx, left: height - row) : min(rows, max(1, work.size / width), height - row))
                     if multiSampleAllowed { amounts[ObjectIdentifier(cmdBuf)] = (end - row) * width * (batchEnd - sampleIdx) }
                     cmdBuf.label = "MacPoly.PT.Batch.\(sampleIdx)..\(batchEnd).Rows.\(row)..\(end)"
                     if multiSampleAllowed && batchEnd - sampleIdx > 1 {
@@ -1118,6 +1118,10 @@ public final class MetalPathTracer: @unchecked Sendable {
                 repeatedUntil = max(repeatedUntil, sampleIdx + 2 * batchSize)
                 flight.close()
                 try recovery.pause(after: failure, cancelled: isCancelled)
+                // Keep absolute sample indices and checkpoint boundaries. Only the
+                // number of rows changes. AOV visibility replay uses fixed bands.
+                if multiSampleAllowed || (prepared.volumes != nil && !settings.enableAOVExport) { work.backOffAfterReset() }
+                amounts.removeAll(keepingCapacity: true)
                 try recovery.run(cancelled: isCancelled) { try checkpoint.restore(submit: copy) }
                 sampleIdx = checkpoint.samples
                 continue
@@ -1308,7 +1312,7 @@ public final class MetalPathTracer: @unchecked Sendable {
 
     // MARK: - Progressive Viewport Integration Helper
 
-    /// Encodes 1 progressive path-traced sample + 3-pass fast À-Trous denoiser + overlay depth projection
+    /// Encodes 1 progressive path-traced sample + adaptive À-Trous denoiser + overlay depth projection
     /// into `commandBuffer`, returning the denoised linear HDR texture and updated sample count.
     internal func encodeProgressiveViewportStep(
         commandBuffer: any MTLCommandBuffer,
@@ -1407,7 +1411,9 @@ public final class MetalPathTracer: @unchecked Sendable {
             if target !== commandBuffer { submitBand?(target) }
         }
 
-        // 3-pass fast À-Trous denoiser (step sizes 1, 2, 4) for clean live viewport preview
+        // While orbiting, resolve the two local passes first. The wider pass
+        // returns on the next stationary sample. Never change the accumulation.
+        let orbiting = cameraChanged && !sceneChanged && !sizeChanged && !forRender
         let denoised = encodeAtrousDenoiser(
             commandBuffer: commandBuffer,
             inputBeauty: accumBeauty,
@@ -1416,7 +1422,7 @@ public final class MetalPathTracer: @unchecked Sendable {
             aovAlbedo: aovAlbedo,
             aovNormal: aovNormal,
             aovDepth: aovDepth,
-            stepSizes: [1, 2, 4]
+            stepSizes: orbiting ? [1, 2] : [1, 2, 4]
         )
 
         // Project Linear Depth AOV -> Metal NDC depth for crisp depth-tested editor overlays
