@@ -13,7 +13,8 @@ final class BlendWriter {
     init(plan: BlendSavePlan) {
         self.plan = plan
         let owners = plan.motion?.channels.keys
-        if owners?.contains(where: { $0.isLamp }) == true { schema = .lightKeys }
+        if plan.projection?.stack != nil { schema = .editableMotion }
+        else if owners?.contains(where: { $0.isLamp }) == true { schema = .lightKeys }
         else { schema = owners?.contains(where: { $0.isLens }) == true ? .zoom : .current }
     }
 
@@ -37,7 +38,14 @@ final class BlendWriter {
         try scene()
         for object in plan.objects { try emit(object) }
         for (rig,address,data) in plan.armatures { try armature(rig,object:address,data:data) }
-        if let motion = plan.motion {
+        if let stack = plan.projection?.stack {
+            var used = Set<String>()
+            for motion in plan.projection?.motions ?? [] {
+                guard let address = stack.addresses[motion.clip.id], let curves = motion.channels[stack.owner] else { continue }
+                try action(name:BlendAxes.unique(motion.clip.name,&used,limit:240),address:address,
+                           curves:curves,slot:plan.title(stack.owner))
+            }
+        } else if let motion = plan.motion {
             var names = Set<String>()
             for object in plan.objects {
                 if let curves = motion.channels[.lamp(object.id)], let address = plan.addresses[object.id] {
@@ -177,7 +185,9 @@ final class BlendWriter {
         let identity = (0..<16).map { $0%5 == 0 ? 1.0 : 0.0 }
         let flags = (object.viewportVisible ? 0 : 1) | (object.renderVisible ? 0 : 4)
         let parent = object.parentID.flatMap { plan.addresses[$0] } ?? 0
-        let animated = plan.motion?.channels[.object(object.id)] != nil
+        let layeredMotion = plan.projection?.stack
+        let layered = layeredMotion?.owner == .object(object.id)
+        let animated = layered || plan.motion?.channels[.object(object.id)] != nil
         try block("OB","Object",address,objectDefaults().merging([
             "adt":.i(animated ? 112 : 0),
             "id":try id("OB"+object.name),"type":.i(type),"data":.i(link),"parent":.i(parent),
@@ -189,7 +199,8 @@ final class BlendWriter {
             "constraints":try list(limits.isEmpty ? 0 : 20_000,limits.isEmpty ? 0 : 20_000+(limits.count-1)*16),
             "empty_drawsize":.f(1),"empty_drawtype":.i(2),"totcol":.i(slots),
             "mat":.i(slots == 0 ? 0 : 80),"matbits":.i(slots == 0 ? 0 : 96)]) { $1 })
-        if animated {
+        if let layeredMotion, layered { try layeredMotion.write(to:self,slot:object.name) }
+        else if animated {
             try block("DATA","AnimData",112,["action":.i(address+32),"slot_handle":.i(1),
                 "slot_name":.str("OB"+object.name),"act_influence":.f(1)])
         }

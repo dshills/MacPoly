@@ -1,6 +1,7 @@
 import Foundation
 import PolyCore
 import PolyEvaluation
+import PolyStorage
 @testable import PolyExchange
 import XCTest
 import simd
@@ -315,5 +316,126 @@ final class BlendCharacterTests: XCTestCase {
                 XCTAssertThrowsError(try read(bad),"\(type).\(field)")
             }
         }
+    }
+}
+
+extension BlendCharacterTests {
+    private func editableRig() throws -> DocumentSnapshot {
+        var doc = DocumentSnapshot.makeEmpty(name:"Reach")
+        var arm = SkeletonResource.makeTwoBoneRig()
+        let goal = add(&doc,"Goal",Transform(translation:[0.2,1.4,0]))
+        let pole = add(&doc,"Pole",Transform(translation:[0,0,2]))
+        arm.ikConstraints = [.init(name:"Reach",endEffectorJointID:arm.joints[2].id,targetObjectID:goal,poleObjectID:pole)]
+        doc.skeletons[arm.id] = arm
+        func tick(_ f:Int) -> Int64 { TimeClock.frameToTicks(frame:f,fps:24) }
+        func track(_ name:String, _ a:SIMD3<Double>, _ b:SIMD3<Double>) -> AnimationClip {
+            .init(name:name,endFrame:24,tracks:[
+                .init(target:.objectTranslation(goal),keyframes:[
+                    .init(tick:0,value:.vec3(a),interpolation:.linear),
+                    .init(tick:tick(24),value:.vec3(b),interpolation:.linear)])])
+        }
+        let rest = track("Walk",[0.2,1.4,0],[0.8,1.2,0.2])
+        let reach = track("Wave",[0.9,0.85,0.1],[0.7,1.15,0])
+        var layered = AnimationClip(name:"Layered",endFrame:48)
+        layered.action = ActionSettings(layers:[
+            ActionLayer(name:"Locomotion",strips:[ActionStrip(clip:rest,start:0,end:tick(48))]),
+            ActionLayer(name:"Wave",strips:[
+                ActionStrip(clip:reach,start:tick(6),end:tick(18),blendIn:tick(4),blendOut:tick(4)),
+                ActionStrip(clip:reach,start:tick(24),end:tick(40),reversed:true,blendIn:tick(4),blendOut:tick(4))])])
+        for c in [rest,reach,layered] { doc.clips[c.id] = c }
+        doc.renderSettings.activeClipID = layered.id
+        return doc
+    }
+
+    /// The optional Blender check uses the very same scene as the native test.
+    func testLiveIKWithEditableLayeredAction() throws {
+        let source = try editableRig()
+        let path = ProcessInfo.processInfo.environment["MACPOLY_EDITABLE_MOTION"]
+        let directory = path.map { URL(fileURLWithPath:$0) } ??
+            FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        defer { if path == nil { try? FileManager.default.removeItem(at:directory) } }
+        let url = directory.appendingPathComponent("Rig.blend")
+        let edited = directory.appendingPathComponent("Edited.blend")
+        let fromBlender = path != nil && FileManager.default.fileExists(atPath:edited.path)
+        if !fromBlender {
+            let report = try BlendSave.write(snapshot:source,to:url,acceptLosses:true,editableMotion:true)
+            XCTAssertTrue(report.losses.contains { $0.contains("IK Reach is live") })
+        }
+        let imported = try BlendProject(from:fromBlender ? edited : url).convert(acceptLosses:true)
+        let saved = directory.appendingPathComponent(fromBlender ? "Edited.macpoly" : "Rig.macpoly")
+        try PackageWriter().publishImport(imported,to:saved)
+        let copy = try PackageReader().read(at:saved).snapshot
+        let active = try XCTUnwrap(copy.renderSettings.activeClipID)
+        let clip = try XCTUnwrap(copy.clips[active]), layers = try XCTUnwrap(clip.action?.layers)
+        XCTAssertEqual(layers.map(\.strips.count),[1,2])
+        XCTAssertEqual(copy.clips.count,3)
+        let wave = try XCTUnwrap(layers.last?.strips.first), reverse = try XCTUnwrap(layers.last?.strips.last)
+        XCTAssertEqual(wave.clipID,reverse.clipID)
+        XCTAssertTrue(reverse.reversed)
+        XCTAssertEqual(wave.blendIn,clip.tick(atFrame:4))
+        XCTAssertEqual(wave.blendOut,clip.tick(atFrame:4))
+        XCTAssertEqual(clip.frame(atTick:wave.end),fromBlender ? 20.4 : 18,accuracy:0.0001)
+        let rig = try XCTUnwrap(copy.skeletons.values.first), goal = try XCTUnwrap(rig.ikConstraints.first)
+        XCTAssertEqual(goal.weight,1)
+        XCTAssertEqual(goal.name,"Reach")
+        let target = try XCTUnwrap(goal.targetObjectID)
+        XCTAssertEqual(copy.objects[target]?.name,"Goal")
+        XCTAssertEqual(copy.objects[try XCTUnwrap(goal.poleObjectID)]?.name,"Pole")
+        var samples = [[Double]]()
+        for frame in 0...48 {
+            let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot:copy,clipID:active,frame:frame).pose
+            let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot:copy,pose:pose)
+            let solved = SkinningEvaluator.evaluateSkeleton(rig,pose:pose,objectWorldMatrices:worlds)
+            let p = try XCTUnwrap(solved.jointWorldMatrices[goal.endEffectorJointID]).columns.3
+            let q = try XCTUnwrap(worlds[target]).columns.3
+            XCTAssertLessThan(simd_distance(p,q),1e-6)
+            samples.append([q.x,q.y,q.z,p.x,p.y,p.z])
+        }
+        XCTAssertEqual(samples[12][0],fromBlender ? 0.6708333 : 0.8,accuracy:1e-5)
+        if path != nil {
+            let file = directory.appendingPathComponent(fromBlender ? "after.json" : "before.json")
+            try JSONEncoder().encode(samples).write(to:file,options:.withoutOverwriting)
+        }
+        // Repeating the trip must preserve editable timing and action sharing.
+        let again = BlendSavePlan(copy,editableMotion:true)
+        XCTAssertFalse(again.report.isBlocked,again.report.errors.description)
+        let reread = try read(BlendWriter(plan:again).encode())
+        try again.verifyCharacters(source:copy,reopened:reread)
+    }
+
+    func testEditableIKRefusesIncompatibleControlsAndStripTiming() throws {
+        var source = try editableRig()
+        let rig = try XCTUnwrap(source.skeletons.keys.first), clip = try XCTUnwrap(source.renderSettings.activeClipID)
+        source.skeletons[rig]?.ikConstraints[0].weight = 0.5
+        XCTAssertTrue(BlendSave.preflight(snapshot:source,editableMotion:true).isBlocked)
+        source.skeletons[rig]?.ikConstraints[0].weight = 1
+        source.clips[clip]?.action?.layers[1].strips[1].start = 0
+        XCTAssertTrue(BlendSave.preflight(snapshot:source,editableMotion:true).isBlocked)
+    }
+
+    func testEditableArmatureStripsShareTheirAction() throws {
+        var doc = empty()
+        add(&doc,"Marker")
+        let rig = SkeletonResource.makeTwoBoneRig()
+        doc.skeletons[rig.id] = rig
+        let end = TimeClock.frameToTicks(frame:12,fps:24)
+        let motion = AnimationClip(name:"Step",endFrame:12,tracks:[
+            .init(target:.jointTranslation(rig.id,rig.joints[0].id),keyframes:[
+                .init(tick:0,value:.vec3(.zero)),.init(tick:end,value:.vec3([1,0,0]))])])
+        let sequence = AnimationClip(name:"Two steps",endFrame:24,action:.init(layers:[
+            .init(name:"Steps",strips:[ActionStrip(clip:motion,start:0,end:end),
+                                       ActionStrip(clip:motion,start:end,end:2*end,reversed:true)])]))
+        doc.clips = [motion.id:motion,sequence.id:sequence]
+        doc.renderSettings.activeClipID = sequence.id
+        let plan = BlendSavePlan(doc,editableMotion:true)
+        XCTAssertFalse(plan.report.isBlocked,plan.report.errors.description)
+        let copy = try read(BlendWriter(plan:plan).encode())
+        try plan.verifyCharacters(source:doc,reopened:copy)
+        let active = try XCTUnwrap(copy.renderSettings.activeClipID)
+        let strips = try XCTUnwrap(copy.clips[active]?.action?.layers.first?.strips)
+        XCTAssertEqual(strips.count,2)
+        XCTAssertEqual(strips.first?.clipID,strips.last?.clipID)
+        XCTAssertEqual(copy.clips.count,2)
     }
 }

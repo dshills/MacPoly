@@ -6,7 +6,22 @@ import UniformTypeIdentifiers
 extension StudioWindowController {
     @objc public func saveBlenderSceneCopy(_ sender: Any?) {
         let doc = macPolyDocument.editorState.snapshot
-        let report = BlendSave.preflight(snapshot:doc)
+        var editable = false
+        if doc.skeletons.values.contains(where: { !$0.ikConstraints.isEmpty }) ||
+            doc.clips.values.contains(where: { $0.action?.layers.isEmpty == false }) {
+            let mode = NSAlert()
+            mode.messageText = "How will you use this motion in Blender?"
+            mode.informativeText = "For rendering, keep the solved poses. For editing, keep two-bone IK controls and compatible animation strips live. Blender may bend joints differently."
+            mode.addButton(withTitle:"Keep Poses")
+            mode.addButton(withTitle:"Edit Motion")
+            mode.addButton(withTitle:"Cancel")
+            switch mode.runModal() {
+            case .alertFirstButtonReturn: break
+            case .alertSecondButtonReturn: editable = true
+            default: return
+            }
+        }
+        let report = BlendSave.preflight(snapshot:doc,editableMotion:editable)
         let notice = NSAlert()
         notice.messageText = report.isBlocked ? "Cannot save this Blender scene" : "Review Blender scene copy"
         notice.informativeText = "\(report.objects) objects · \(report.meshes) meshes · \(report.polygons) polygons"
@@ -30,7 +45,7 @@ extension StudioWindowController {
         panel.nameFieldStringValue = doc.name + ".blend"
         guard panel.runModal() == .OK, let destination = panel.url else { return }
         do {
-            try BlendSave.write(snapshot:doc,to:destination,acceptLosses:true)
+            try BlendSave.write(snapshot:doc,to:destination,acceptLosses:true,editableMotion:editable)
             macPolyDocument.editorState.statusBannerMessage = "Saved \(destination.lastPathComponent)"
         } catch { NSApp.presentError(error) }
     }

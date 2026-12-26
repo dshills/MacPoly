@@ -237,6 +237,7 @@ extension BlendRecord {
         var byName = [String:Int]()
         for (i,joint) in rig.joints.enumerated() { byName[joint.name] = i }
         var constraints = [BoneConstraint]()
+        var seeded = Set<JointID>()
         for (_,item) in try pose.list("chanbase",expected:"bPoseChannel",limit:4096) {
             guard let i = try byName[item.string("name")] else { continue }
             let joint = rig.joints[i]
@@ -249,8 +250,15 @@ extension BlendRecord {
                 guard let kind = try BlendConstraint.Kind(rawValue:entry.short("type")) else { continue }
                 let data = try archive.record(entry.target("data")), muted = try entry.short("flag") & BlendConstraint.muted != 0
                 if kind == .ik {
-                    if let goal = try data.goal(name:entry.string("name"),joint:i,rig:rig,weight:muted ? 0 : entry.float("enforce"),
-                                                objects:objects,document:document) { rig.ikConstraints.append(goal) }
+                    if var goal = try data.goal(name:entry.string("name"),joint:i,rig:rig,weight:muted ? 0 : entry.float("enforce"),
+                                                objects:objects,document:document) {
+                        if goal.name.hasSuffix(BlendProjection.bendSuffix), goal.weight == 1,
+                           goal.chainLength == 2, let lower = joint.parentJointID {
+                            seeded.insert(lower)
+                            goal.name.removeLast(BlendProjection.bendSuffix.count)
+                        }
+                        rig.ikConstraints.append(goal)
+                    }
                     continue
                 }
                 let channel: BoneConstraint.Channel
@@ -270,6 +278,15 @@ extension BlendRecord {
                       let target = try? Transform.decompose(matrix:space == 0 ? BlendAxes.basis*matrix : matrix) else { continue }
                 constraints.append(.init(jointID:joint.id,channel:channel,space:space == 0 ? .world : .local,target:target,
                                          influence:muted ? 0 : try entry.float("enforce")))
+            }
+        }
+        // The analytic solver needs no starting bend. Undo only our explicitly
+        // labelled, unchanged seed. Any rotation edited in Blender survives.
+        for joint in rig.joints where seeded.contains(joint.id) {
+            let rest = joint.restLocalTransform.rotation
+            if let rotation = rig.poseOverrides[joint.id]?.rotation,
+               rotation.angularDistanceRadians(to:rest*BlendProjection.bend) < 1e-6 {
+                rig.poseOverrides[joint.id]?.rotation = rest
             }
         }
         if !constraints.isEmpty {
@@ -296,13 +313,13 @@ extension BlendRecord {
         while let id = cursor { depth += 1; cursor = rig.joints.first { $0.id == id }?.parentJointID }
         let requested = try short("rootbone")
         guard depth > 0 else { return nil }
-        let pole = try document.objects[objects[pointer("poletar")] ?? target]
-        let hasPole = try objects[pointer("poletar")] != nil
+        let pole = try objects[pointer("poletar")]
+        let poleLink = document.isHelper(pole) ? nil : pole
         let world = document.staticWorld(target).columns.3
         return .init(name:name,endEffectorJointID:rig.joints[tip].id,chainLength:requested == 0 ? min(32,depth) : min(32,min(depth,requested)),
                      targetObjectID:document.isHelper(place.id) ? nil : target,targetWorldPosition:[world.x,world.y,world.z],
-                     poleTargetPosition:hasPole ? pole.map { let p = document.staticWorld($0.id).columns.3; return [p.x,p.y,p.z] } : nil,
-                     weight:max(0,min(1,weight)))
+                     poleTargetPosition:pole.map { let p = document.staticWorld($0).columns.3; return [p.x,p.y,p.z] },
+                     weight:max(0,min(1,weight)),poleObjectID:poleLink)
     }
 
     private func int16Flag(_ key: String, _ bit: Int) throws -> Bool { try short(key) & bit != 0 }

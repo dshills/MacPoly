@@ -84,7 +84,7 @@ extension BlendCurve {
     }
 
     /// Vector keys, when three lanes share times, modes and default handles.
-    fileprivate static func aligned(_ lanes: [BlendCurve], fps: Int, place: (SIMD3<Double>) -> SIMD3<Double>,
+    static func aligned(_ lanes: [BlendCurve], fps: Int, place: (SIMD3<Double>) -> SIMD3<Double>,
                                     turn: (SIMD3<Double>) -> SIMD3<Double>) throws -> [Keyframe]? {
         let sorted = lanes.sorted { $0.axis < $1.axis }
         guard sorted.map(\.axis) == [0,1,2], sorted.allSatisfy({

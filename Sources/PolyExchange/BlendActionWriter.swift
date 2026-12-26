@@ -48,3 +48,95 @@ extension BlendWriter {
         }
     }
 }
+
+/// Editable NLA uses a separate DNA profile. Source clips stay as actions and
+/// each strip points to its source, including when an action is reused.
+struct BlendActionStack {
+    let owner: BlendMotionOwner
+    let layers: [ActionLayer]
+    let addresses: [ClipID:Int]
+    let clip: AnimationClip
+
+    init(_ clip: AnimationClip, motions: [BlendMotion]) throws {
+        try clip.validateAction()
+        guard let action = clip.action, action.tweakStripID == nil,
+              action.channels.isEmpty, action.markers.isEmpty, action.frameRate == nil else {
+            throw ExchangeError.unsupportedFeature("Leave strip edit mode and remove custom curve settings and markers to exchange NLA.")
+        }
+        let sources = Dictionary(uniqueKeysWithValues:motions.map { ($0.clip.id,$0) })
+        var assignments = [ClipID:Int]()
+        var host: BlendMotionOwner?
+        for layer in action.layers {
+            try BlendLimits.check(!layer.strips.isEmpty && !layer.muted && !layer.solo && !layer.name.isEmpty &&
+                                  !layer.name.contains("\0") && layer.name.utf8.count <= 63,
+                                  "Use enabled, named NLA layers with names up to 63 UTF-8 bytes.")
+            var previous: Int64?
+            for strip in layer.strips.sorted(by:{ $0.start < $1.start }) {
+                guard let source = sources[strip.clipID], source.clip.fps == clip.fps,
+                      source.clip.action?.frameRate == nil,
+                      source.channels.count == 1, let (owner,curves) = source.channels.first,
+                      host == nil || host == owner else {
+                    throw ExchangeError.unsupportedFeature("Each NLA action must animate the same armature or goal at the scene frame rate.")
+                }
+                let supported: Bool
+                switch owner {
+                case .object:
+                    supported = curves.allSatisfy { $0.path == "location" } &&
+                        (try? BlendCurve.aligned(curves,fps:clip.fps,place:{ $0 },turn:{ $0 })) != nil
+                case .rig: supported = strip.mix == .replace && curves.allSatisfy {
+                    $0.path.hasSuffix(".location") || $0.path.hasSuffix(".rotation_quaternion")
+                }
+                default: supported = false
+                }
+                try BlendLimits.check(supported && !strip.muted && strip.influence == 1 && strip.influenceKeys.isEmpty &&
+                    strip.slot == nil && strip.sourceEnd > strip.sourceStart && strip.sourceStart >= 0 &&
+                    strip.start >= (previous ?? 0) && strip.blendIn + strip.blendOut <= strip.end - strip.start &&
+                    clip.frame(atTick:strip.end) <= 1_048_574 && clip.frame(atTick:strip.sourceEnd) <= 1_048_574,
+                    "Use non-overlapping, full-strength NLA strips with fades. Use Replace for bone location and rotation, or animate an object's location.")
+                previous = strip.end
+                host = owner
+                if assignments[strip.clipID] == nil { assignments[strip.clipID] = 20_000_000 + assignments.count*64 }
+            }
+        }
+        guard let host, motions.first?.channels.isEmpty == true || assignments[clip.id] != nil else {
+            throw ExchangeError.unsupportedFeature("Assign the active action to a strip or remove its unassigned channels.")
+        }
+        self.owner = host
+        self.layers = action.layers
+        self.addresses = assignments
+        self.clip = clip
+    }
+
+    func write(to writer: BlendWriter, slot: String) throws {
+        let tracks = 8_000_000
+        var next = tracks + 256*16, names = Set<String>()
+        try writer.block("DATA","AnimData",112,["nla_tracks":try writer.list(tracks,tracks+(layers.count-1)*16),
+                                                "act_influence":.f(1)])
+        func frame(_ t: Int64) -> Double { clip.frame(atTick:t) }
+        for (index,layer) in layers.enumerated() {
+            let strips = layer.strips.sorted { $0.start < $1.start }
+            var track = writer.links(index,layers.count,first:tracks,stride:16)
+            track["name"] = .str(layer.name)
+            track["index"] = .i(index)
+            track["strips"] = try writer.list(next,next+(strips.count-1)*16)
+            try writer.block("DATA","NlaTrack",tracks+index*16,track)
+            for (i,strip) in strips.enumerated() {
+                guard let address = addresses[strip.clipID] else { throw ExchangeError.invalidInput("Missing NLA action.") }
+                let mix: Int = switch strip.mix { case .replace:0; case .add:1; case .subtract:2; case .multiply:3 }
+                let scale = Double(strip.end-strip.start)/Double(strip.sourceEnd-strip.sourceStart)/Double(strip.repeats)
+                let title = writer.plan.doc.clips[strip.clipID]?.name ?? layer.name
+                let fields: [String:BlendWriter.Value] = [
+                    "act":.i(address),"action_slot_handle":.i(1),"action_slot_name":.str("OB"+slot),
+                    "name":.str(BlendAxes.unique(title,&names)),"influence":.f(1),
+                    "start":.f(frame(strip.start)),"end":.f(frame(strip.end)),
+                    "actstart":.f(frame(strip.sourceStart)),"actend":.f(frame(strip.sourceEnd)),
+                    "repeat":.f(Double(strip.repeats)),"scale":.f(scale),
+                    "blendin":.f(frame(strip.blendIn)),"blendout":.f(frame(strip.blendOut)),
+                    "blendmode":.i(mix),"extendmode":.i(2),"flag":.i(strip.reversed ? 2048 : 0)]
+                try writer.block("DATA","NlaStrip",next+i*16,
+                    writer.links(i,strips.count,first:next,stride:16).merging(fields) { $1 })
+            }
+            next += strips.count*16
+        }
+    }
+}

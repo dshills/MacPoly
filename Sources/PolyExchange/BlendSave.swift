@@ -16,19 +16,19 @@ public struct BlendSaveReport: Codable, Sendable {
 }
 
 public enum BlendSave {
-    public static func preflight(snapshot: DocumentSnapshot) -> BlendSaveReport {
-        BlendSavePlan(snapshot).report
+    public static func preflight(snapshot: DocumentSnapshot, editableMotion: Bool = false) -> BlendSaveReport {
+        BlendSavePlan(snapshot, editableMotion:editableMotion).report
     }
 
     /// The source is immutable. No starter file, Blender process, Python,
     /// third-party assets or project scripts participate in serialization.
     @discardableResult
     public static func write(snapshot: DocumentSnapshot, to url: URL,
-                             acceptLosses: Bool = false) throws -> BlendSaveReport {
+                             acceptLosses: Bool = false, editableMotion: Bool = false) throws -> BlendSaveReport {
         guard url.isFileURL && url.pathExtension.lowercased() == "blend" else {
             throw ExchangeError.invalidInput("Choose a new local .blend file.")
         }
-        let plan = BlendSavePlan(snapshot)
+        let plan = BlendSavePlan(snapshot, editableMotion:editableMotion)
         let report = plan.report
         guard !report.isBlocked else { throw ExchangeError.unsupportedFeature(report.errors.joined(separator:" ")) }
         if !acceptLosses && !report.losses.isEmpty {
@@ -121,7 +121,7 @@ struct BlendSavePlan {
                 "New scene-only file. Blender uses its own workspace and may show a library file warning.",
                 "Authored polygon cages, mesh sharing and local transforms use meters and 32-bit coordinates.",
                 "Perspective and orthographic cameras use horizontal fit. Native import retains the active scene camera."
-              ] + (motion?.notes ?? []) + (packedImages.isEmpty ? [] : [
+              ] + (projection?.stack.map { ["\($0.addresses.count) editable actions on \($0.layers.count) NLA layers."] } ?? motion?.notes ?? []) + (packedImages.isEmpty ? [] : [
                   "Embedding \(packedImages.count) packed image(s) in Principled materials. Color maps use sRGB and data maps use Non-Color."
               ]))
     }
@@ -135,7 +135,7 @@ struct BlendSavePlan {
         }
     }
 
-    init(_ original: DocumentSnapshot) {
+    init(_ original: DocumentSnapshot, editableMotion: Bool = false) {
         var source = original
         do { source = try original.withoutCompanions().settlingRigs() } catch { errors.insert(error.localizedDescription) }
         doc = source
@@ -149,12 +149,14 @@ struct BlendSavePlan {
             return
         }
         do {
-            let projected = try BlendProjection(source)
+            let projected = try BlendProjection(source, editableMotion:editableMotion)
             projection = projected
             doc = projected.doc
             losses.formUnion(projected.losses)
             motion = projected.motions.first
-            if motion != nil {
+            if let stack = projected.stack {
+                losses.insert("Editable motion uses \(stack.layers.count) NLA tracks. Blender blends rotation channels differently. Check the motion before rendering.")
+            } else if motion != nil {
                 losses.insert("Object curves become separate Blender actions on one timeline. Rotations use sampled quaternion components. Clip names and curve groups stay in MacPoly.")
             }
             for (i,rig) in projected.armatures.enumerated() { armatures.append((rig,3_500_000+i*64,3_000_000+i*64)) }

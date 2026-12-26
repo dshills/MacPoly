@@ -105,6 +105,8 @@ struct BlendProjection {
     struct Reach { let constraint: IKConstraint; let joint: Int; let target: ObjectID; let pole: ObjectID?; let poleAngle: Double; let name: String }
 
     static let helperSuffix = " (target)"
+    static let bendSuffix = " [MP bend]"
+    static let bend = Quatd(axis:[0,0,1], angleRadians:0.01)
 
     private(set) var doc: DocumentSnapshot
     private(set) var losses = Set<String>()
@@ -118,7 +120,11 @@ struct BlendProjection {
     /// The active clip first.
     private(set) var motions = [BlendMotion]()
 
-    init(_ original: DocumentSnapshot) throws {
+    private(set) var stack: BlendActionStack?
+    private let editableMotion: Bool
+
+    init(_ original: DocumentSnapshot, editableMotion: Bool = false) throws {
+        self.editableMotion = editableMotion
         // A constraint without its target cannot be evaluated in either app.
         // Leave it out, so that the rest of the scene still evaluates.
         var source = original.deliveringShapeKeys()
@@ -152,6 +158,8 @@ struct BlendProjection {
         var clips = source.clips.values.sorted { $0.id < $1.id }
         let active = source.renderSettings.activeClipID ?? clips.first?.id
         if let i = clips.firstIndex(where: { $0.id == active }) { clips.swapAt(0,i) }
+        let composition = clips.first.flatMap { editableMotion && $0.action?.layers.isEmpty == false ? $0 : nil }
+        if composition != nil { clips[0].action = nil }
         let lookup = Dictionary(uniqueKeysWithValues:armatures.map { ($0.skeleton.id,$0) })
         // Sampling one owner never changes another, so this settles in a few
         // rounds. Each round only adds owners.
@@ -176,6 +184,10 @@ struct BlendProjection {
             if missing.isEmpty { break }
             forced.merge(missing) { a,_ in a }
         }
+        if let composition {
+            try BlendLimits.check(forced.isEmpty, "Bake drivers and constrained motion before saving editable strips.")
+            stack = try BlendActionStack(composition, motions:motions)
+        }
         report(source,forced)
         reportDualQuaternions()
         for case .rig(let id) in forced.keys { solved.insert(id) }
@@ -193,7 +205,18 @@ struct BlendProjection {
             if title != skeleton.name { losses.insert("Armature \(skeleton.name) is named \(title).") }
             losses.formUnion(rig.losses)
             armatures.append(rig)
-            if skeleton.ikConstraints.contains(where: { $0.weight > 0 }) { forced[.rig(id)] = "inverse kinematics" }
+            if editableMotion && skeleton.ikConstraints.contains(where: { $0.weight > 0 }) {
+                try BlendLimits.check(skeleton.carrier == nil && rig.exact,
+                    "Use a world-space armature without rest corrections for editable IK.")
+                for goal in skeleton.ikConstraints where goal.weight > 0 {
+                    guard let tip = rig.index(goal.endEffectorJointID), let parent = rig.bones[tip].parent,
+                          goal.chainLength == 2, rig.reachesJoint(tip), rig.reachesJoint(parent),
+                          goal.flatTurn == nil, goal.weight == 1,
+                          goal.objectIDs.allSatisfy({ source.objects[$0] != nil }) else {
+                        throw ExchangeError.unsupportedFeature("Use an aligned two-bone chain with full influence and no foot tilt for editable IK, or keep solved poses.")
+                    }
+                }
+            } else if skeleton.ikConstraints.contains(where: { $0.weight > 0 }) { forced[.rig(id)] = "inverse kinematics" }
             else if skeleton.carrier != nil { forced[.rig(id)] = "the object that carries it" }
             let relations = skeleton.relations
             if relations.contains(where: \.isActive) {
@@ -356,14 +379,22 @@ struct BlendProjection {
                 if let existing = item.targetObjectID, source.objects[existing] != nil { target = existing } else {
                     target = try empty(item.name+" goal",spot(item.targetWorldPosition))
                 }
-                let pole = try item.polePosition(objects: worlds).map { try empty(item.name+" pole",spot($0)) }
+                let live = editableMotion && item.weight > 0
+                try BlendLimits.check(!live || !baked,"Remove other bone constraints and drivers before saving editable IK.")
+                let pole: ObjectID?
+                if live, let linked = item.poleObjectID { pole = linked }
+                else { pole = try item.polePosition(objects: worlds).map { try empty(item.name+" pole",spot($0)) } }
                 let goal = item.targetObjectID.flatMap { worlds[$0]?.columns.3 }.map { SIMD3($0.x,$0.y,$0.z) } ?? item.targetWorldPosition
                 let posed = SkinningEvaluator.evaluateSkeleton(rig.skeleton,pose:sample.pose,objectWorldMatrices:worlds,curves:source.rigCurves)
                 let angle = item.polePosition(objects: worlds).map {
                     rig.poleAngle(tip:i,chain:item.chainLength,goal:goal,pole:$0,pose:posed.jointWorldMatrices)
                 } ?? 0
-                let name = BlendAxes.unique(item.name,&used)
+                let name = BlendAxes.unique(item.name,&used,limit:live ? 63-Self.bendSuffix.utf8.count : 63)
                 reaches[id,default:[]].append(.init(constraint:item,joint:i,target:target,pole:pole,poleAngle:angle,name:name))
+                if live {
+                    losses.insert("\(label): IK \(item.name) is live. Blender solves the chain again and may twist it differently.")
+                    continue
+                }
                 let advice = rig.reachesJoint(i)
                     ? "To animate with it in Blender, switch it on and delete the sampled keys of its bones. Bones can then twist differently."
                     : "Keep it off: the bone before \(rig.bones[i].name) does not point at that joint, so Blender's solver would miss the goal."
@@ -431,7 +462,7 @@ struct BlendProjection {
         }
         if source.propertyAnimation?.custom.isEmpty == false { losses.insert("Custom animation properties stay in MacPoly.") }
         if let first = motions.first?.clip {
-            for motion in motions.dropFirst() {
+            for motion in motions.dropFirst() where stack?.addresses[motion.clip.id] == nil {
                 let rate = motion.clip.fps == first.fps ? "" : " It was authored at \(motion.clip.fps) fps, but the scene plays at \(first.fps) fps."
                 losses.insert("Clip \(motion.clip.name) is saved as separate unassigned actions. MacPoly reads only the active clip \(first.name) back.\(rate)")
             }

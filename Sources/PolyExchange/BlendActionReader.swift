@@ -183,6 +183,20 @@ extension BlendArchive {
         for (id,object) in users {
             try Task.checkCancellation()
             let adt = try record(object.target("adt"))
+            let layers = try adt.list("nla_tracks",expected:"NlaTrack",limit:256)
+            if let first = layers.first?.1 {
+                let strips = try first.list("strips",expected:"NlaStrip")
+                let extend = try strips.first?.1.short("extendmode")
+                if layers.count > 1 || strips.count != 1 || extend == 2 {
+                    try BlendLimits.check(try users.count == 1 && shapes.isEmpty && optics.isEmpty &&
+                        adt.pointer("action") == 0 && adt.int("flag") == 0 &&
+                        adt.nested("drivers").pointer("first") == 0 &&
+                        object.nested("constraints").listCount() == (document.objects[id]?.constraints.count ?? 0),
+                        "Use one animated armature or goal, without an active action, when converting editable NLA.")
+                    try readActionStack(layers,object:object,id:id,rig:hosts[id],clip:&clip,document:&document)
+                    continue
+                }
+            }
             let source = try adt.objectAction()
             let block = try target(source.address,scope:-1)
             let action = try record(block)
@@ -396,5 +410,105 @@ private extension BlendCurve {
         let track = TrackID()
         return .init(id:track,clipID:clip.id,target:path,keys:points,
                      channel:.init(trackID:track,group:clip.name,handles:handles))
+    }
+}
+
+private extension BlendArchive {
+    /// Retain the action sources and timing for NLA stacks with no extrapolation.
+    /// The earlier single Hold strip path still expands its keys on the scene clock.
+    func readActionStack(_ tracks: [(UInt64,BlendRecord)], object: BlendRecord, id: ObjectID,
+                         rig: SkeletonID?, clip: inout AnimationClip, document: inout DocumentSnapshot) throws {
+        let fps = clip.fps
+        var curvesLeft = BlendMotion.curveLimit, keysLeft = BlendMotion.keyLimit, budget = 1_000_000
+        var layers = [ActionLayer](), stripsLeft = 4096
+        var sources = [UInt64:(slot:Int,clip:ClipID)]()
+        func tick(_ frame: Double) throws -> Int64 {
+            try BlendLimits.check((0...1_048_574).contains(frame),"Invalid NLA frame.")
+            return TimeClock.secondsToTicks(frame / Double(fps))
+        }
+        for (_,track) in tracks {
+            try Task.checkCancellation()
+            let entries = try track.list("strips",expected:"NlaStrip",limit:stripsLeft)
+            stripsLeft -= entries.count
+            try BlendLimits.check(try !entries.isEmpty && track.int("flag") & ~(65536 | 1 | 2 | 16) == 0,
+                                  "Use enabled, nonempty tracks for editable NLA.")
+            var layer = try ActionLayer(name:track.string("name"),strips:[])
+            for (_,s) in entries {
+                let flags = try s.int("flag"), count = try s.float("repeat"), mode = try s.short("blendmode")
+                let mixes: [ActionMix] = [.replace,.add,.subtract,.multiply]
+                try BlendLimits.check(try flags & ~(1 | 2 | 512 | 2048) == 0 && s.short("type") == 0 &&
+                    s.short("extendmode") == 2 && mixes.indices.contains(mode) && (rig == nil || mode == 0) &&
+                    (1...4096).contains(count) && count.rounded() == count &&
+                    s.nested("fcurves").pointer("first") == 0 && s.nested("modifiers").pointer("first") == 0 &&
+                    s.nested("strips").pointer("first") == 0,
+                    "Use enabled action strips with Nothing extrapolation, whole repeats and ordinary fades. Use Replace for bones.")
+                let first = try s.float("actstart"), last = try s.float("actend")
+                let start = try s.float("start"), end = try s.float("end"), scale = try s.float("scale")
+                let sourceStart = try tick(first), sourceEnd = try tick(last)
+                let from = try tick(start), to = try tick(end)
+                let fadeIn = try tick(s.float("blendin")), fadeOut = try tick(s.float("blendout"))
+                try BlendLimits.check(sourceStart < sourceEnd && from < to && (layer.strips.last?.end ?? 0) <= from &&
+                    fadeIn+fadeOut <= to-from && scale > 0 && abs(end-start-(last-first)*scale*count) <= max(1e-5,Double(Float(end).ulp)*2),
+                    "Invalid or overlapping NLA strip timing.")
+                let address = try s.pointer("act"), slot = try s.int("action_slot_handle")
+                var source: AnimationClip
+                if let known = sources[address], let saved = document.clips[known.clip] {
+                    try BlendLimits.check(known.slot == slot,"Use a single slot per NLA action.")
+                    source = saved
+                    source.startFrame = min(source.startFrame,Int(first))
+                    source.endFrame = max(source.endFrame,Int(last.rounded(.up)))
+                } else {
+                    let block = try target(address,scope:-1), action = try record(block)
+                    try BlendLimits.check(block.code == "AC" && action.layout.name == "bAction" && block.count == 1,
+                                          "Invalid NLA action.")
+                    let name = try String(action.nested("id").string("name").dropFirst(2))
+                    source = AnimationClip(name:name,fps:fps,startFrame:Int(first),endFrame:Int(last.rounded(.up)))
+                    let channels = try action.channelBag(handle:slot).array("fcurve_array","FCurve",limit:curvesLeft)
+                    curvesLeft -= channels.count
+                    var locations = [BlendCurve](), bones = [String:[String:[BlendCurve]]](), seen = Set<String>()
+                    for channel in channels {
+                        let curve = try channel.readCurve(keysLeft:&keysLeft)
+                        try BlendLimits.check(seen.insert(curve.path+String(curve.axis)).inserted,"Duplicate NLA channel.")
+                        if rig == nil && curve.path == "location" {
+                            locations.append(curve)
+                        } else if rig != nil, let (bone,path) = BlendAxes.element(curve.path,"pose.bones"),
+                                  path == "location" || path == "rotation_quaternion" {
+                            bones[bone,default:[:]][path,default:[]].append(curve)
+                        } else {
+                            throw ExchangeError.unsupportedFeature("Use armature pose or object location channels for NLA.")
+                        }
+                    }
+                    if let rig {
+                        try object.convertPose(bones,rig:rig,clip:&source,document:&document,budget:&budget)
+                        let channelCount = bones.values.reduce(0) { $0 + $1.count }
+                        try BlendLimits.check(source.tracks.count == channelCount,"NLA action refers to a missing or connected bone channel.")
+                    } else {
+                        func convert(_ v: SIMD3<Double>) -> SIMD3<Double> { [v.x,v.z,-v.y] }
+                        guard let keys = try BlendCurve.aligned(locations,fps:fps,place:convert,turn:convert) else {
+                            throw ExchangeError.unsupportedFeature("Key all three location axes together for editable NLA.")
+                        }
+                        source.tracks.append(.init(target:.objectTranslation(id),keyframes:keys))
+                    }
+                    for track in source.tracks {
+                        if let firstKey = track.keyframes.first, let lastKey = track.keyframes.last {
+                            let low = source.frame(atTick:firstKey.tick), high = source.frame(atTick:lastKey.tick)
+                            try BlendLimits.check(low >= 0 && high <= 1_048_574,"Use NLA action keys inside the supported frame range.")
+                            source.startFrame = min(source.startFrame,Int(low))
+                            source.endFrame = max(source.endFrame,Int(high.rounded(.up)))
+                        }
+                    }
+                    sources[address] = (slot,source.id)
+                }
+                document.clips[source.id] = source
+                var strip = ActionStrip(clip:source,start:from,end:to,repeats:Int(count),reversed:flags & 2048 != 0,
+                                        mix:mixes[mode],blendIn:fadeIn,blendOut:fadeOut)
+                strip.sourceStart = sourceStart
+                strip.sourceEnd = sourceEnd
+                layer.strips.append(strip)
+            }
+            layers.append(layer)
+        }
+        clip.action = ActionSettings(layers:layers)
+        try clip.validateAction()
     }
 }

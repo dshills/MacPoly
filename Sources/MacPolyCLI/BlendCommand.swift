@@ -7,8 +7,8 @@ import PolyStorage
 enum BlendCommand {
     static func run(_ arguments: [String]) -> CLIExitCode {
         let usage = """
-        macpoly blend preflight source.macpoly
-        macpoly blend save source.macpoly new.blend [--accept-losses]
+        macpoly blend preflight source.macpoly [--editable-motion]
+        macpoly blend save source.macpoly new.blend [--accept-losses] [--editable-motion]
         macpoly blend inspect source.blend
         macpoly blend convert source.blend copy.macpoly [--accept-losses] [--library-root directory]
         macpoly blend edit source.blend changes.json copy.blend [--relative-remap project-root]
@@ -19,19 +19,21 @@ enum BlendCommand {
         do {
             if arguments[0] == "preflight" || arguments[0] == "save" {
                 let write = arguments[0] == "save"
-                let accept = arguments.count == 4 && arguments[3] == "--accept-losses"
-                guard (write && (arguments.count == 3 || accept)) || (!write && arguments.count == 2) else {
+                let tail = arguments.dropFirst(write ? 3 : 2)
+                let accept = tail.contains("--accept-losses"), editable = tail.contains("--editable-motion")
+                guard arguments.count >= (write ? 3 : 2), !accept || write,
+                      tail.count == (accept ? 1 : 0) + (editable ? 1 : 0) else {
                     CLIIO.writeStderr(usage+"\n")
                     return .usage
                 }
                 let snapshot = try PackageReader().read(at:source).snapshot
-                let report = BlendSave.preflight(snapshot:snapshot)
+                let report = BlendSave.preflight(snapshot:snapshot,editableMotion:editable)
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.sortedKeys,.withoutEscapingSlashes]
                 CLIIO.writeStdout(String(decoding:try encoder.encode(report),as:UTF8.self)+"\n")
                 if report.isBlocked { return .unsupportedOrUnapprovedLoss }
                 if write {
-                    _ = try BlendSave.write(snapshot:snapshot,to:URL(fileURLWithPath:arguments[2]),acceptLosses:accept)
+                    _ = try BlendSave.write(snapshot:snapshot,to:URL(fileURLWithPath:arguments[2]),acceptLosses:accept,editableMotion:editable)
                 }
                 return .ok
             }

@@ -28,6 +28,7 @@ struct BlendSchema: Sendable {
     /// weights, shape keys and constraints. The profiles above stay readable.
     static let current = BlendSchema(optics: true, animated: true, stack: true, textured: true, complete: true)
 
+    static let editableMotion = BlendSchema(optics:true, animated:true, stack:true, textured:true, complete:true, lens:true, power:true, nla:true)
     static let lightKeys = BlendSchema(optics:true, animated:true, stack:true, textured:true, complete:true, lens:true, power:true)
     static let zoom = BlendSchema(optics:true, animated:true, stack:true, textured:true, complete:true, lens:true)
 
@@ -47,7 +48,7 @@ struct BlendSchema: Sendable {
         return result
     }
 
-    private init(optics: Bool, animated: Bool = false, stack: Bool = false, textured: Bool = false, complete: Bool = false, lens: Bool = false, power: Bool = false) {
+    private init(optics: Bool, animated: Bool = false, stack: Bool = false, textured: Bool = false, complete: Bool = false, lens: Bool = false, power: Bool = false, nla: Bool = false) {
         var definitions = [
             ("raw_data",""),
             ("ListBase","void:*first void:*last"),
@@ -83,9 +84,15 @@ struct BlendSchema: Sendable {
                 ("ArrayModifierData","ModifierData:modifier Object:*start_cap Object:*end_cap Object:*curve_ob Object:*offset_ob float:offset[3] float:scale[3] float:merge_dist int:fit_type int:offset_type int:flags int:count float:uv_offset[2]")
             ]
         }
+        if nla {
+            definitions += [
+                ("NlaTrack","NlaTrack:*next NlaTrack:*prev ListBase:strips int:flag int:index char:name[64]"),
+                ("NlaStrip","NlaStrip:*next NlaStrip:*prev ListBase:strips bAction:*act int:action_slot_handle char:action_slot_name[258] ListBase:fcurves ListBase:modifiers char:name[64] float:influence float:strip_time float:start float:end float:actstart float:actend float:repeat float:scale float:blendin float:blendout short:blendmode short:extendmode short:type int:flag")
+            ]
+        }
         if animated {
             definitions += [
-                ("AnimData","bAction:*action int:slot_handle char:slot_name[258] ListBase:nla_tracks ListBase:drivers short:act_blendmode float:act_influence"),
+                ("AnimData","bAction:*action int:slot_handle char:slot_name[258] ListBase:nla_tracks ListBase:drivers short:act_blendmode float:act_influence" + (nla ? " int:flag" : "")),
                 ("bAction","ID:id ActionLayer:**layer_array int:layer_array_num ActionSlot:**slot_array int:slot_array_num int:last_slot_handle ActionStripKeyframeData:**strip_keyframe_data_array int:strip_keyframe_data_array_num ListBase:curves int:idroot"),
                 ("ActionSlot","char:name[258] short:idtype int:handle int8_t:slot_flags"),
                 ("ActionLayer","char:name[64] float:influence uchar:layer_flags int8_t:layer_mix_mode ActionStrip:**strip_array int:strip_array_num"),

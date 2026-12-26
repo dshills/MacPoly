@@ -10,7 +10,14 @@ extension BlendSavePlan {
         func fail(_ detail: String) -> ExchangeError { .invalidInput("\(detail) changed in Blender verification.") }
         let clip = motion?.clip
         let copy = check.renderSettings.activeClipID.flatMap { check.clips[$0] }
-        if let clip, let motion, !motion.isEmpty {
+        if let stack = projection?.stack {
+            guard let copy, check.clips.count == stack.addresses.count+1,
+                  copy.fps == stack.clip.fps, copy.startFrame == stack.clip.startFrame,
+                  copy.endFrame == stack.clip.endFrame,
+                  copy.action?.layers.map({ $0.strips.count }) == stack.layers.map({ $0.strips.count }) else {
+                throw fail("NLA layers or timing")
+            }
+        } else if let clip, let motion, !motion.isEmpty {
             guard check.clips.count == 1, let copy, copy.fps == clip.fps,
                   copy.startFrame == clip.startFrame, copy.endFrame == clip.endFrame else { throw fail("Animation timing") }
         }

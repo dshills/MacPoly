@@ -36,14 +36,17 @@ extension BlendWriter {
     private func armatureObject(_ rig: BlendArmature, object: Int, data: Int) throws {
         let id = rig.skeleton.id, count = rig.bones.count
         let identity = BlendAxes.columns(matrix_identity_double4x4)
-        let animated = plan.motion?.channels[.rig(id)] != nil
+        let stack = plan.projection?.stack
+        let layered = stack?.owner == .rig(id)
+        let animated = layered || plan.motion?.channels[.rig(id)] != nil
         try block("OB","Object",object,objectDefaults().merging([
             "id":try self.id("OB"+rig.objectName),"type":.i(25),"data":.i(data),"pose":.i(160),"adt":.i(animated ? 112 : 0),
             "size":.floats([1,1,1]),"dscale":.floats([1,1,1]),"quat":.floats([1,0,0,0]),"dquat":.floats([1,0,0,0]),
             "parentinv":.floats(identity),"constinv":.floats(identity),"flag":.i(2048),"dt":.i(5),
             "duplicator_visibility_flag":.i(3),"base_flag":.i(214),"base_local_view_bits":.i(-1),
             "col":.floats([1,1,1,1]),"empty_drawsize":.f(1),"empty_drawtype":.i(2)]) { $1 })
-        if animated {
+        if let stack, layered { try stack.write(to:self,slot:rig.objectName) }
+        else if animated {
             try block("DATA","AnimData",112,["action":.i(object+32),"slot_handle":.i(1),
                 "slot_name":.str("OB"+rig.objectName),"act_influence":.f(1)])
         }
@@ -65,18 +68,32 @@ extension BlendWriter {
             items[pin.joint,default:[]].append(.init(name:pin.name,kind:pin.kind,enabled:!solved,influence:pin.influence,
                                                      owner:pin.space,dna:dna,values:values))
         }
+        var bends = [Int:Quatd]()
         for reach in plan.projection?.reaches[id] ?? [] {
-            // The chain ends at the head of its joint, not at the tail. Always
-            // muted: an active goal means that the bones hold its sampled pose.
-            items[reach.joint,default:[]].append(.init(name:reach.name,kind:.ik,enabled:false,influence:reach.constraint.weight,
+            var name = reach.name, poleAngle = reach.poleAngle
+            if !solved, reach.constraint.weight > 0, let lower = rig.bones[reach.joint].parent,
+               let upper = rig.bones[lower].parent {
+                // A perfectly straight two-link chain is singular in Blender's
+                // iterative solver. Start it with a small bend toward local X.
+                let parent = rig.bones[upper].rest, child = rig.bones[lower].rest
+                if simd_distance(parent[1],child[1]) < 1e-6,
+                   rig.channel(lower,rig.rest(lower,skeleton)).rotation.angularDistanceRadians(to:.identity) < 1e-7 {
+                    bends[lower] = BlendProjection.bend
+                    name += BlendProjection.bendSuffix
+                    poleAngle = 0
+                }
+            }
+            // Keep solved channels free of a second solve. Editable IK drives
+            // the head of the tip joint directly from the unsolved channels.
+            items[reach.joint,default:[]].append(.init(name:name,kind:.ik,enabled:!solved && reach.constraint.weight > 0,influence:reach.constraint.weight,
                 dna:"bKinematicConstraint",values:["tar":.i(plan.addresses[reach.target] ?? 0),
-                    "poletar":.i(reach.pole.flatMap { plan.addresses[$0] } ?? 0),"poleangle":.f(reach.poleAngle),
+                    "poletar":.i(reach.pole.flatMap { plan.addresses[$0] } ?? 0),"poleangle":.f(poleAngle),
                     "iterations":.i(500),"flag":.i(48),"rootbone":.i(reach.constraint.chainLength),
                     "weight":.f(1),"orientweight":.f(1)]))
         }
         var spare = first+count*16
         for (i,bone) in rig.bones.enumerated() {
-            let pose = rig.channel(i,rig.rest(i,skeleton)), q = pose.rotation
+            let pose = rig.channel(i,rig.rest(i,skeleton)), q = bends[i] ?? pose.rotation
             let own = items[i] ?? []
             let place = bone.connected ? [0,0,0] : [pose.translation.x,pose.translation.y,pose.translation.z]
             try block("DATA","bPoseChannel",first+i*16,links(i,count,first:first,stride:16).merging([
@@ -214,7 +231,7 @@ extension BlendWriter {
     func spareActions() throws {
         var next = 10_000_000
         var used = Set<String>()
-        for motion in plan.projection?.motions.dropFirst() ?? [] {
+        for motion in plan.projection?.motions.dropFirst() ?? [] where plan.projection?.stack?.addresses[motion.clip.id] == nil {
             for (owner,curves) in motion.channels.sorted(by: { plan.title($0.key) < plan.title($1.key) }) {
                 let name = BlendAxes.unique(motion.clip.name+" "+plan.title(owner),&used,limit:240)
                 try action(name:name,address:next,curves:curves,slot:plan.title(owner),shapes:owner.isShapes,camera:owner.isLens,lamp:owner.isLamp,spare:true)
