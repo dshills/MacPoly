@@ -77,10 +77,19 @@ final class FigureReferenceSession: Identifiable {
     var look = Look()
     private(set) var beforeAlice: Look?
     var playing = false
+    var picking: CharacterBody.Part?
+
+    func pickColor(at point: SIMD2<Double>) {
+        guard !building, let part = picking, let color = fit?.color(at: point) else { return }
+        look.colors[part] = color
+        picking = nil
+    }
+
 
     func toggleAlice() {
         guard fit != nil, !building else { return }
         playing = false
+        picking = nil
         if let previous = beforeAlice {
             look = previous
             beforeAlice = nil
@@ -187,7 +196,7 @@ final class FigureReferenceSession: Identifiable {
     var title: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     func add(to editor: DocumentEditorState) async {
-        guard let fit, let image = resource, !building, !title.isEmpty, editor.personMayEdit() else { return }
+        guard let fit, let image = resource, picking == nil, !building, !title.isEmpty, editor.personMayEdit() else { return }
         playing = false
         building = true
         defer { building = false }
@@ -424,14 +433,20 @@ struct FigureReferenceSheet: View {
                     .accessibilityIdentifier("macpoly.figureReference.alice")
                     Button(session.look.portrait ? "Full figure" : "Compare faces",
                            systemImage: session.look.portrait ? "person" : "person.crop.square") {
+                        session.picking = nil
                         session.look.portrait.toggle()
                     }
                     .disabled(session.building)
                     .accessibilityIdentifier("macpoly.figureReference.portrait")
                 }
             }
-            Text("Start with the proportions and colors of your picture. Clothes, hair and facial features use editable presets.")
-                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let part = session.picking {
+                Label("Click the original to set \(swatchTitle(part)). Drag to check a color first. Press Esc to cancel.", systemImage: "eyedropper")
+                    .foregroundStyle(Color.accentColor)
+            } else {
+                Text("Start with the proportions and colors of your picture. Clothes, hair and facial features use editable presets.")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if session.fit != nil {
                 HStack(alignment: .top, spacing: 14) {
                     card("Original") {
@@ -442,7 +457,9 @@ struct FigureReferenceSheet: View {
                             } else {
                                 Image(nsImage: image).resizable().scaledToFit()
                                     .overlay {
-                                        if session.look.pose == .picture, let fit = session.fit {
+                                        if session.picking != nil {
+                                            PictureSampler(session: session)
+                                        } else if session.look.pose == .picture, let fit = session.fit {
                                             ArmHandles(session: session, fit: fit).disabled(session.building)
                                         }
                                     }
@@ -474,11 +491,13 @@ struct FigureReferenceSheet: View {
             HStack {
                 if session.building { ProgressView().controlSize(.small); Text("Preparing bones and moves…") }
                 Spacer()
-                Button("Cancel") { editor.figureReference = nil }
+                Button(session.picking == nil ? "Cancel" : "Cancel Sample") {
+                    if session.picking != nil { session.picking = nil } else { editor.figureReference = nil }
+                }
                     .keyboardShortcut(.cancelAction).disabled(session.building)
                 Button("Add Character") { Task { await session.add(to: editor) } }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                    .disabled(session.fit == nil || session.title.isEmpty || session.building)
+                    .disabled(session.fit == nil || session.title.isEmpty || session.building || session.picking != nil)
                     .accessibilityIdentifier("macpoly.figureReference.add")
             }
         }
@@ -496,8 +515,12 @@ struct FigureReferenceSheet: View {
             let width = height * image.size.width / image.size.height
             let x = min(width - tile.size.width / 2, max(tile.size.width / 2, width * eyes.x))
             let y = min(height - tile.size.height / 2, max(tile.size.height / 2, height * (eyes.y + 0.30 * head)))
+            let origin = CGPoint(x: tile.size.width / 2 - x, y: tile.size.height / 2 - y)
             Image(nsImage: image).resizable().frame(width: width, height: height)
-                .offset(x: tile.size.width / 2 - x, y: tile.size.height / 2 - y)
+                .offset(x: origin.x, y: origin.y)
+            if session.picking != nil {
+                PictureSampler(session: session, imageBounds: CGRect(origin: origin, size: CGSize(width: width, height: height)))
+            }
         }
     }
 
@@ -637,9 +660,23 @@ struct FigureReferenceSheet: View {
             }
             Divider()
             HStack {
-                Text(session.look.portrait ? "Portrait colors" : "Colors").font(.headline)
+                Text("Colors").font(.headline)
                 Spacer()
+                Menu {
+                    ForEach(palette, id: \.self) { part in
+                        Button(swatchTitle(part)) {
+                            session.playing = false
+                            session.picking = part
+                        }
+                    }
+                } label: {
+                    Label("Sample", systemImage: "eyedropper")
+                }
+                .fixedSize().controlSize(.small)
+                .accessibilityIdentifier("macpoly.figureReference.sample")
+                .help("Choose a color to take from the original picture.")
                 Button("Reset") {
+                    session.picking = nil
                     for part in palette { session.look.colors[part] = session.fit?.colors[part] }
                 }.controlSize(.small).help("Restore the colors shown here")
             }
@@ -690,6 +727,47 @@ struct FigureReferenceSheet: View {
         } set: { value in
             let c = value.resolve(in: .init())
             session.look.colors[part] = simd_clamp(SIMD3(Double(c.linearRed), Double(c.linearGreen), Double(c.linearBlue)), .zero, .one)
+        }
+    }
+}
+
+/// Both views sample the original bitmap. Limit the hit area to the card
+/// even when the portrait has been enlarged beyond it.
+private struct PictureSampler: View {
+    let session: FigureReferenceSession
+    var imageBounds: CGRect?
+    @State private var cursor: CGPoint?
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let tile = CGRect(origin: .zero, size: size)
+            let source = imageBounds ?? tile
+            let point: (CGPoint) -> SIMD2<Double> = { p in
+                [(p.x - source.minX) / max(1, source.width), (p.y - source.minY) / max(1, source.height)]
+            }
+            Color.clear.contentShape(Rectangle())
+                .onContinuousHover { phase in
+                    if case .active(let p) = phase { cursor = p } else { cursor = nil }
+                }
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { cursor = $0.location }
+                    .onEnded {
+                        cursor = nil
+                        if tile.contains($0.location) { session.pickColor(at: point($0.location)) }
+                    })
+            if let cursor {
+                let sample = session.fit?.color(at: point(cursor))
+                let color = sample.map { Color(.sRGBLinear, red: $0.x, green: $0.y, blue: $0.z) }
+                Circle()
+                    .fill(color ?? .clear)
+                    .overlay(Circle().strokeBorder(.white, lineWidth: 2))
+                    .overlay { if color == nil { Image(systemName: "nosign").foregroundStyle(.white) } }
+                    .frame(width: 30, height: 30)
+                    .shadow(radius: 3)
+                    .position(x: max(18, min(size.width - 18, cursor.x)), y: cursor.y < 44 ? cursor.y + 32 : cursor.y - 26)
+                    .allowsHitTesting(false)
+            }
         }
     }
 }

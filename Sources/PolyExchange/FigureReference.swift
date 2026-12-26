@@ -71,7 +71,10 @@ public struct FigureReference: Sendable {
             }
         }
         var result = try Self(points: points, aspect: Double(w)/Double(h))
-        result.colors = result.swatches(pixels)
+        if let palette = Palette(pixels) {
+            result.colors = result.swatches(palette)
+            result.palette = palette
+        }
         return result
     }
 
@@ -128,34 +131,54 @@ public struct FigureReference: Sendable {
         return nil
     }
 
-    /// Median in sRGB rejects individual highlights. Transparent swatches
-    /// leave the default material intact. Sample a bounded bitmap once.
-    func swatches(_ image: CGImage) -> [CharacterBody.Part: SIMD3<Double>] {
-        let scale = min(1, 1024/Double(max(image.width, image.height)))
-        let w = max(1, Int(Double(image.width)*scale)), h = max(1, Int(Double(image.height)*scale))
-        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 4*w,
-                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-              let data = context.data else { return [:] }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
-        var result = [CharacterBody.Part: SIMD3<Double>]()
-        func sample(_ part: CharacterBody.Part, _ p: SIMD2<Double>) {
-            let radius = max(1,h/140)
+    /// Retain the same color-managed bitmap for the sheet's eyedropper.
+    /// No image decoding or allocation of a new canvas on pointer movement.
+    struct Palette: Sendable {
+        let w: Int, h: Int
+        private let rgba: [UInt8]
+
+        init?(_ image: CGImage) {
+            let scale = min(1, 1024/Double(max(image.width, image.height)))
+            w = max(1, Int(Double(image.width)*scale))
+            h = max(1, Int(Double(image.height)*scale))
+            guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 4*w,
+                                          space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+                  let data = context.data else { return nil }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+            rgba = Array(UnsafeBufferPointer(start: data.assumingMemoryBound(to: UInt8.self), count: h*w*4))
+        }
+
+        /// A small median ignores hot pixels but fits inside a lip or an iris.
+        /// Never take a neighbor when a manual pick lands on clear pixels.
+        func sample(_ p: SIMD2<Double>, automatic: Bool = false) -> SIMD3<Double>? {
+            guard (0..<1.0).contains(p.x), (0..<1.0).contains(p.y) else { return nil }
+            let radius = automatic ? max(1, h/140) : 1
             let x = Int(p.x*Double(w)), y = Int(p.y*Double(h))
-            guard (0..<w).contains(x), (0..<h).contains(y) else { return }
+            guard automatic || rgba[(y*w+x)*4+3] >= 200 else { return nil }
             var color = SIMD3<Double>.zero
             for c in 0..<3 {
                 var values = [Float]()
                 for row in max(0,y-radius)...min(h-1,y+radius) {
                     for col in max(0,x-radius)...min(w-1,x+radius) {
-                        let i = (row*w+col)*4, alpha = data.load(fromByteOffset: i+3, as: UInt8.self)
-                        if alpha >= 200 { values.append(Float(data.load(fromByteOffset: i+c, as: UInt8.self))/Float(alpha)) }
+                        let i = (row*w+col)*4, alpha = rgba[i+3]
+                        if alpha >= 200 { values.append(Float(rgba[i+c])/Float(alpha)) }
                     }
                 }
-                guard !values.isEmpty else { return }
+                guard !values.isEmpty else { return nil }
                 color[c] = Double(ColorService.sRGBToLinear(values.sorted()[values.count/2]))
             }
-            result[part] = color
+            return color
+        }
+    }
+
+    private var palette: Palette?
+    public func color(at point: SIMD2<Double>) -> SIMD3<Double>? { palette?.sample(point) }
+
+    func swatches(_ palette: Palette) -> [CharacterBody.Part: SIMD3<Double>] {
+        var result = [CharacterBody.Part: SIMD3<Double>]()
+        func sample(_ part: CharacterBody.Part, _ p: SIMD2<Double>) {
+            result[part] = palette.sample(p, automatic: true)
         }
         let nose = marks[.nose]!, neck = marks[.neck]!, hip = marks[.rightHip]!
         let face = neck.y - nose.y

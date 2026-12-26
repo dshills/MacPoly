@@ -138,7 +138,7 @@ extension InterfacePicture {
     /// Opt in with a local standing figure. No user image ships with the checks.
     private static var figureChecks: [InterfacePicture] {
         guard let file = ProcessInfo.processInfo.environment["MACPOLY_FIGURE_REFERENCE"] else { return [] }
-        return ["figure-picture", "figure-walk", "figure-alice", "figure-alice-face", "figure-alice-check", "figure-match", "figure-match-check", "figure-match-hands", "figure-match-hands-check", "figure-match-storybook", "figure-match-storybook-check", "figure-match-storybook-face", "figure-match-storybook-face-check", "figure-palette", "figure-palette-natural", "figure-picture-check"].map { name in
+        return ["figure-picture", "figure-walk", "figure-alice", "figure-alice-face", "figure-alice-sample", "figure-alice-check", "figure-match", "figure-match-check", "figure-match-hands", "figure-match-hands-check", "figure-match-storybook", "figure-match-storybook-check", "figure-match-storybook-face", "figure-match-storybook-face-check", "figure-palette", "figure-palette-natural", "figure-picture-check"].map { name in
             InterfacePicture(name, size: NSSize(width: 1360, height: 900), settle: 700) { controller in
                 let editor = controller.macPolyDocument.editorState
                 let session = FigureReferenceSession(source: .file(URL(fileURLWithPath: file)))
@@ -168,9 +168,10 @@ extension InterfacePicture {
                     try check(session.look.carries && session.look.head == original.head &&
                               session.look.colors[.skin] == original.colors[.skin], "Alice changed the measurements or complexion.")
                     try check(editor.snapshot.revision == before.revision, "Trying Alice edited the document.")
-                    if name == "figure-alice-face" {
+                    if name == "figure-alice-face" || name == "figure-alice-sample" {
                         session.look.portrait = true
                         try await settle()
+                        if name == "figure-alice-sample" { session.picking = .lips }
                     }
                     if !name.hasSuffix("-check") {
                         guard let sheet = controller.window?.attachedSheet else { throw CheckFailure(description: "Missing Alice sheet.") }
@@ -203,6 +204,21 @@ extension InterfacePicture {
                         throw CheckFailure(description: "No carry walk preview.")
                     }
                     try check(!CFEqual(still, step), "The walk repeated the still.")
+                    let tint = ContinuousClock.now
+                    let old = session.look
+                    session.picking = .lips
+                    session.pickColor(at: [-0.1, 0])
+                    try check(session.look == old && session.picking == .lips, "Outside the image should change nothing.")
+                    guard let nose = session.fit?.marks[.nose], let color = session.fit?.color(at: nose) else {
+                        throw CheckFailure(description: "Missing sample from the face.")
+                    }
+                    session.pickColor(at: nose)
+                    try await settle()
+                    try check(session.look.colors[.lips] == color && session.picking == nil, "Sample did not reach the chosen swatch.")
+                    try check(editor.snapshot.revision == before.revision, "Sampling edited the document.")
+                    print("FIGURE eyedropper", tint.duration(to: .now))
+                    session.look = old
+                    try await settle()
                     let add = ContinuousClock.now
                     await session.add(to: editor)
                     editor.stopPlayback()

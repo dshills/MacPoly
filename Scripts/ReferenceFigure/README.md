@@ -8,7 +8,7 @@ Pick one upright, full-length person facing forward. Both eyes, shoulders,
 hips, knees and ankles need to be visible. A photo or a Veyra illustration
 works. Detection and preview run on this Mac.
 
-For an instant costume choice, click **Try Alice**. This keeps the source
+To preview a complete costume, click **Try Alice**. This keeps the source
 measurements, skin tone and arm marks. It applies the Resolute face, ribbon
 braids, a cream and burgundy dress, boots and a separate mallet. Switch
 between **Carry** and **Walk** to check the grip. Turn off **Mallet** to
@@ -19,13 +19,21 @@ Compare the original and the 3D preview. Adjust head size, height, face,
 hair and colors. Choose **Compare faces** to see the original beside a close-up of the
 actual 3D head. Try **Face → Anime · Resolute** for a firmer expression,
 then set the eye and lip colors. **Reset** only resets the visible swatches.
+To borrow a color directly from the drawing, open **Sample** beside
+**Colors**, choose a swatch and click the original. Drag to inspect a
+color before releasing. Press **Esc** to cancel sampling. Use **Compare
+faces** for small areas such as eyes and lips. Sampling updates the live
+3D preview and leaves the source picture untouched.
 Choose **Full figure** to return to arm handles and clothing colors.
 For a complete costume, try **Ribbon braids** and
 **Outfit → Storybook dress**. This fits a buttoned blouse, collar, puff sleeves, bodice,
 belt and hanging accessories, layered skirt and train, fingerless gloves
 and heeled lace-up boots. It turns on **Bare legs**, which you can change.
-After adding her, select the **Crown Bow** hair layer to adjust its width,
-thickness, twist and tail length or remove it. **Twin braids** keeps the
+After adding her, the **Temple Curls** layer controls the loose locks beside
+the face. Select **Crown Bow** to adjust the width, thickness, twist and
+tail length. **Fold** softens the loops and changes how the tails fall.
+The slider keeps the vertex count fixed. Existing bows open at zero.
+Agents can set `fold` between 0 and 1 on this layer with `character_hair`. **Twin braids** keeps the
 original cut. Agents can choose `hair: "ribbonBraids"` when adding a figure.
 Select the shirt in **Outfit** to change **Cut → Plain / Blouse**.
 The blouse has a shorter hem, a gathered front and buttons that bend

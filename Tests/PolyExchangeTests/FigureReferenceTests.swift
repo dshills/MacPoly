@@ -98,7 +98,15 @@ final class FigureReferenceTests: XCTestCase {
         canvas.fill(CGRect(x: 0, y: 0, width: 200, height: 50))
         // One hot pixel on the face should leave the swatch red.
         canvas.fill(CGRect(x: 100, y: 173, width: 1, height: 1))
-        let colors = fit.swatches(try XCTUnwrap(canvas.makeImage()))
+        let palette = try XCTUnwrap(FigureReference.Palette(try XCTUnwrap(canvas.makeImage())))
+        let colors = fit.swatches(palette)
+        XCTAssertEqual(palette.sample([0.5, 0.13]), [1, 0, 0])
+        XCTAssertEqual(palette.sample([0.5, 0.95]), [0, 0, 1])
+        XCTAssertNil(palette.sample([0.5, 0.30]))
+        XCTAssertNil(palette.sample([0.5, 0.6]))
+        for p: SIMD2<Double> in [[-0.0001, 0], [0, 1], [1, 0.5], [.nan, 0], [0.2, .infinity]] {
+            XCTAssertNil(palette.sample(p))
+        }
         XCTAssertEqual(colors[.skin], [1, 0, 0])
         XCTAssertEqual(colors[.top], [1, 0, 0])
         XCTAssertNil(colors[.bottom])
