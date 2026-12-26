@@ -1,0 +1,9 @@
+# Blender comparison, fourth pass
+
+These are scoped workflow checks against Blender 5.3.0 (02f0899d78e3).
+
+## 1. Independent rotation curves
+
+In Blender, key the individual Euler axes of an object on different frames. Convert the file to MacPoly to edit sampled quaternion keys. The [motion check](PARITY_BLEND.md) uses a moving pivot under a rotated parent. The first axis has a shorter keyed span, the second uses a different set of Bézier keys, and the third is linear. Each source curve is sampled on its own clock.
+
+Run `python3 Scripts/Parity/blend_motion.py --products <products> --output <motion.json>`. All six orders previously stopped at the alignment check. All six now reopen, with a maximum position error of 3.95 µm or less over 4,632 world matrices. The measurement samples four objects every eighth of a frame from 1 to 25. This is a fidelity check. Quaternion and axis-angle components still require aligned keys.

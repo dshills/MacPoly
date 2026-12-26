@@ -38,11 +38,15 @@ extension BlendRecord {
             try BlendLimits.check(lanes.allSatisfy { $0.axis == 0 || $0.isConstant },
                                   "Bake animated changes of the rotation axis to quaternion keys.")
         }
-        let times = lanes[0].keys.map(\.frame)
-        for lane in lanes {
-            try BlendLimits.check(lane.keys.map(\.frame) == times,
-                "Align rotation component key times before conversion.")
-        }
+        let reference = lanes[0].keys.map(\.frame)
+        let aligned = lanes.dropFirst().allSatisfy { $0.keys.map(\.frame) == reference }
+        try BlendLimits.check(aligned || (angular && (1...6).contains(order)),
+                              "Align quaternion and axis-angle component key times before conversion.")
+        // Preserve the original weighted curves. Splitting an Euler lane at
+        // another lane's key by linear interpolation changes the whole arc.
+        let times = aligned ? reference : Set(lanes.flatMap { $0.keys.map(\.frame) }).sorted()
+        try BlendLimits.check(times.count <= budget, "Rotation key budget exceeded.")
+        var segments = Array(repeating: 0, count: lanes.count)
         let rest = angles ?? .zero
         if !angular {
             try BlendLimits.check(lanes.count == 4,"Key all four quaternion components.")
@@ -70,9 +74,29 @@ extension BlendRecord {
         }
         for (i,frame) in times.enumerated() {
             var a = rest, b = rest
-            let step = lanes[0].keys[i].mode == .step
+            var step = aligned && lanes[0].keys[i].mode == .step
             var excursion = 0.0
-            for lane in lanes {
+            for (index, lane) in lanes.enumerated() {
+                if !aligned {
+                    while segments[index] + 1 < lane.keys.count && lane.keys[segments[index] + 1].frame <= frame {
+                        segments[index] += 1
+                    }
+                    let j = segments[index], key = lane.keys[j]
+                    a[lane.axis] = lane.value(at: frame)
+                    guard i+1 < times.count else { continue }
+                    b[lane.axis] = lane.value(at: times[i+1])
+                    guard frame >= key.frame && j+1 < lane.keys.count else { continue }
+                    let next = lane.keys[j+1]
+                    switch key.mode {
+                    case .step:
+                        if times[i+1] == next.frame && key.value != next.value { step = true }
+                    case .cubicHermite:
+                        excursion += abs(key.value-key.right.y)+abs(key.right.y-next.left.y)+abs(next.left.y-next.value)
+                    case .linear:
+                        excursion += abs(b[lane.axis] - a[lane.axis])
+                    }
+                    continue
+                }
                 let k = lane.keys[i]
                 a[lane.axis] = k.value
                 guard i+1 < times.count else { continue }
@@ -87,6 +111,8 @@ extension BlendRecord {
             if !angular {
                 try BlendLimits.check(abs(simd_length(a)-1) < 1e-4,"Normalize all quaternion key values.")
             }
+            try BlendLimits.check(aligned || !step || excursion == 0,
+                                  "Bake simultaneous rotation jumps and smooth motion before conversion.")
             let start = try quaternion(a)
             let mode: InterpolationMode = step ? .step : .linear
             if i+1 == times.count || step {
@@ -104,7 +130,7 @@ extension BlendRecord {
             func evaluate(_ t:Double) throws -> Quatd {
                 var v = a
                 for lane in lanes {
-                    v[lane.axis] = lane.sample(segment:i,t:t)
+                    v[lane.axis] = aligned ? lane.sample(segment:i,t:t) : lane.value(at:frame+span*t)
                 }
                 return try quaternion(v)
             }
@@ -165,7 +191,7 @@ extension BlendCurve {
             let mid = (lo+hi)/2
             if keys[mid].frame <= frame { lo = mid } else { hi = mid }
         }
-        if keys[lo].mode == .step { return keys[lo].value }
+        if keys[lo].frame == frame || keys[lo].mode == .step { return keys[lo].value }
         return sample(segment:lo,t:(frame-keys[lo].frame)/(keys[hi].frame-keys[lo].frame))
     }
 }

@@ -159,6 +159,21 @@ def author_orders():
         scene.frame_set(1)
         save(order)
         sample(order)
+    for order in ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"):
+        bpy.ops.wm.open_mainfile(filepath=str(root / (order + ".blend")), load_ui=False, use_scripts=False)
+        pivot = bpy.context.scene.objects["Pivot"]
+        for index, keys in [(0, [(3, -0.48), (8, 0.26), (19, -0.18)]),
+                            (2, [(1, 0.23), (10, -0.45), (16, 0.57), (25, 0.17)])]:
+            for frame, value in keys:
+                pivot.rotation_euler[index] = value
+                pivot.keyframe_insert(data_path="rotation_euler", index=index, frame=frame)
+        for curve in curves(pivot):
+            if curve.array_index == 2:
+                for key in curve.keyframe_points:
+                    key.interpolation = 'LINEAR'
+        name = "Stagger" + order
+        save(name)
+        sample(name)
 
 
 if mode == "orders":

@@ -19,6 +19,24 @@ final class BlendMotionTests: XCTestCase {
         XCTAssertThrowsError(try keys(1))
     }
 
+    func testStaggeredEulerKeepsKeysAndHoldsOutsideEachLane() throws {
+        var budget = 100_000
+        let x = BlendCurve(path:"rotation_euler", axis:0, keys:[.init(3,0.2,.linear), .init(9,0.5,.linear)])
+        let y = BlendCurve(path:"rotation_euler", axis:1, keys:[.init(1,0.0,.linear), .init(6,0.4,.linear), .init(11,0.8,.linear)])
+        let keys = try BlendRecord.rotations(lanes:[x,y],fps:24,rest:.zero,order:1,budget:&budget) { $0 }
+        for frame in [1.0,3,6,9,11] {
+            let key = try XCTUnwrap(keys.first { $0.tick == TimeClock.secondsToTicks(frame/24) })
+            guard case .quat(let q) = key.value else { return XCTFail() }
+            let expected = try BlendRecord.angularRotation(order:1,values:[x.value(at:frame),y.value(at:frame),0,0])
+            XCTAssertLessThan(q.angularDistanceRadians(to:expected),1e-6)
+        }
+        var jumps = x
+        jumps.keys[0].mode = .step
+        XCTAssertThrowsError(try BlendRecord.rotations(lanes:[jumps,y],fps:24,rest:.zero,budget:&budget) { $0 })
+        budget = 4
+        XCTAssertThrowsError(try BlendRecord.rotations(lanes:[x,y],fps:24,rest:.zero,budget:&budget) { $0 })
+    }
+
     private func source() -> (DocumentSnapshot,AnimationClip) {
         var doc = DocumentSnapshot.makeEmpty(name:"Swing")
         let collection = doc.rootCollectionID

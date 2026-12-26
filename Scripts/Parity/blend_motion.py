@@ -113,6 +113,9 @@ def main():
         log += blender("orders")
         for order in ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX", "AXIS_ANGLE"):
             comparisons[order] = compare(world(order), measured(read(order)))
+        for order in ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX"):
+            stagger = "Stagger" + order
+            comparisons[stagger] = compare(world(stagger), measured(read(stagger)))
         for name in ("Shift", "Fast", "Slow", "Reverse", "Loop", "ReverseLoop"):
             comparisons[name] = compare(world(name), measured(read(name)))
         blocked = ["PartialLoop", "JumpLoop", "MuteTrack", "AnimatedTime", "NoNLA"]
