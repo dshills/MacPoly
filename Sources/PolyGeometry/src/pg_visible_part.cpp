@@ -43,6 +43,7 @@ PGMeshRef follow(const PGMeshOpaque& mesh, const std::vector<uint8_t>& hidden, P
     }
     next->cachedBounds = bounds;
     next->folded = mesh.folded;
+    next->steadyCuts = mesh.steadyCuts;
     return next.release();
 }
 
@@ -117,6 +118,7 @@ PGStatus pg_mesh_visible_part(PGMeshRef mesh, const uint32_t* hiddenFaces, size_
         carryLayers(*mesh, *result, samples);
         result->tolerance = mesh->tolerance;
         result->folded = mesh->folded;
+        result->steadyCuts = mesh->steadyCuts;
         result->readOnlyPreview = mesh->readOnlyPreview;
         *outMesh = result.release();
         return PG_OK;

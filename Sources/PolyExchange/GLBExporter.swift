@@ -188,6 +188,17 @@ public enum GLBExporter {
         let evaluator = options.evaluator ?? SceneEvaluator()
         let convention = options.gameAssets ?? .gltf
         var scopeIDs = scope(snapshot, options)
+        if options.currentPoseFrame == nil {
+            do {
+                let baked = try SmoothMotion.prepare(snapshot, ids: scopeIDs)
+                snapshot = baked.scene
+                if !baked.names.isEmpty {
+                    losses.append(.init(code: .animation, message: SmoothMotion.loss, affectedEntities: baked.names))
+                }
+            } catch {
+                errors.append(.init(code: "GLB_SMOOTH_MOTION", severity: .error, message: error.localizedDescription))
+            }
+        }
         let owners = scopeIDs.filter { snapshot.objects[$0]?.gameAsset?.hasParts == true && snapshot.effectiveRenderVisible(objectID: $0) }
         let gameAssets = owners.isEmpty ? nil : GameAssetRealization(
             snapshot, owners: owners, collisionBesideOwner: convention.placesCollisionBesideOwner, evaluator: evaluator)

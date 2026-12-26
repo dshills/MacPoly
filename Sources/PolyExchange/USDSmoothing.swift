@@ -10,19 +10,21 @@ import simd
 struct USDSmoothing {
     /// Corners of the open border that belong to one face keep their place.
     let pinsCorners: Bool
+    let levels: Int
 
     /// Takes the Subdivide modifiers off the end of a stack. Nil if the last thing that changes the shape is something else.
     static func taken(from data: MeshObjectData) -> (smoothing: USDSmoothing, coarse: MeshObjectData)? {
         guard data.geometryGraph == nil else { return nil }
-        var coarse = data, pins: Bool?
+        var coarse = data, pins: Bool?, total = 0
         while let last = coarse.modifiers.lastIndex(where: \.enabled), case .subdivide(let levels, _, _, let pinned) = coarse.modifiers[last].kind {
             if levels > 0 {
                 guard pins == nil || pins == pinned else { return nil }
                 pins = pinned
+                total = min(MeshBudget.subdivisionLevels, total + levels)
             }
             coarse.modifiers.remove(at: last)
         }
-        return pins.map { (USDSmoothing(pinsCorners: $0), coarse) }
+        return pins.map { (USDSmoothing(pinsCorners: $0, levels: total), coarse) }
     }
 
     /// What the smoothing of USD would do in another way than the modifier.
@@ -55,6 +57,8 @@ struct USDSmoothing {
     func write(creases: [Int], indent: String, into lines: inout [String]) {
         lines.append("\(indent)uniform token subdivisionScheme = \"catmullClark\"")
         lines.append("\(indent)uniform token interpolateBoundary = \"\(pinsCorners ? "edgeAndCorner" : "edgeOnly")\"")
+        // USD defines the limit surface. Remember our discrete render level for a round trip.
+        lines.append("\(indent)custom int macpoly:subdivisionLevels = \(levels)")
         // Texture places are spread evenly here, without following the curve of the surface.
         lines.append("\(indent)uniform token faceVaryingLinearInterpolation = \"all\"")
         guard !creases.isEmpty else { return }

@@ -586,8 +586,10 @@ public extension DocumentSnapshot {
 }
 
 extension MeshHandle {
-    /// Whether this is a detail level with folded faces.
+    /// Whether this is a detail level, or a posed surface under Subdivide, with folded faces.
     public var hasFolds: Bool { pg_mesh_has_folds(rawRef) }
+    /// The same surface with folded faces split in two, for everything that edits it or keeps it in the document.
+    public var withoutFolds: MeshHandle { (try? splittingFolds()) ?? self }
 
     fileprivate func splittingFolds() throws -> MeshHandle {
         try hasFolds ? levelEdit("Cannot split the folded faces.") { pg_mesh_split_folds(rawRef, &$0, &$1) } : self

@@ -417,6 +417,21 @@ public struct ModifierStackEvaluator: Sendable {
         let reused: (Int) -> Void
     }
 
+    /// Only Subdivide on the whole mesh takes folded faces. It gives the same faces in every frame.
+    private static func takesFolds(_ modifier: ModifierSpec) -> Bool {
+        if modifier.reach == nil, case .subdivide = modifier.kind { true } else { false }
+    }
+
+    /// Whether the first modifier that works is Subdivide on the whole mesh.
+    static func startsWithSubdivide(_ modifiers: [ModifierSpec], quality: EvaluationQuality) -> Bool {
+        for modifier in modifiers where modifier.enabled {
+            guard takesFolds(modifier), case .subdivide(let levels, let viewport, _, _) = modifier.kind else { return false }
+            // Without a level at this quality it passes the mesh on as it is.
+            if quality.subdivisionLevel(levels, viewport: viewport) > 0 { return true }
+        }
+        return false
+    }
+
     static func evaluateStages(
         baseMesh: MeshHandle, modifiers: [ModifierSpec], quality: EvaluationQuality, maxTriangles: Int,
         sceneContext: ModifierSceneContext?, resourceBroker: ResourceBroker, priority: ResourcePriority,
@@ -462,6 +477,7 @@ public struct ModifierStackEvaluator: Sendable {
             fields = (try? ReachFields(sceneContext?.reach, sources: sources(after: -1), on: baseMesh)) ?? fields
         }
         for modifier in enabled.dropFirst(enabledStageIdx) {
+            if currentMesh.hasFolds, !Self.takesFolds(modifier) { currentMesh = currentMesh.withoutFolds }
             func run(_ mesh: MeshHandle) -> StageOutcome {
                 evaluateSingleStage(
                     mesh: mesh,
@@ -529,6 +545,8 @@ public struct ModifierStackEvaluator: Sendable {
             enabledStageIdx += 1
         }
 
+        // Where Subdivide could not run, for example at the triangle limit, the plain body has no reason to keep folded faces.
+        if !isValid || enabled.isEmpty { currentMesh = currentMesh.withoutFolds }
         let triangleCount = derivedTriangleCount(of: currentMesh)
 
         return EvaluatedStackResult(
@@ -649,7 +667,7 @@ public struct ModifierStackEvaluator: Sendable {
         }
 
         // Always produce a unique MeshHandle with a new MeshID so linked siblings remain unaffected.
-        let uniqueMesh = result.mesh.clone(withNewID: MeshID())
+        let uniqueMesh = result.mesh.withoutFolds.clone(withNewID: MeshID())
         return ApplyThroughResult(
             mesh: uniqueMesh,
             remainingModifiers: suffix,
@@ -1036,10 +1054,19 @@ public struct ModifierStackEvaluator: Sendable {
             switch mesh.applySubdivide(
                 levels: UInt32(effectiveLevels),
                 preserveBoundaries: preserveBoundaries, pinBoundaryCorners: pin,
-                maxTriangles: maxTriangles
+                maxTriangles: maxTriangles, keepsFolds: true
             ) {
             case .success(let output):
                 return .success(mesh: output.mesh, diagnostics: output.diagnostics)
+            case .failure(.geometryFailure(let status, _, let items)) where status == .degenerateGeometry:
+                // Folded faces are no obstacle. What is left has no area, or more than four corners and a tangled outline.
+                return .failure(makeDiagnostic(
+                    modifier: modifier,
+                    code: "MOD_STAGE_\(status.rawValue)",
+                    message: "Modifier '\(modifier.name)' failed: some faces are squeezed flat or tangled, so they cannot be smoothed.",
+                    suggestedAction: "Clean up the mesh, or move the corners of such faces apart. If this happens only in a pose, bend that joint a little less.",
+                    rawDetails: items.first?.rawDetails
+                ))
             case .failure(let err):
                 return .failure(makeErrorDiagnostic(modifier: modifier, error: err))
             }

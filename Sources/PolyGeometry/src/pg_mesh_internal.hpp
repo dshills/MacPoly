@@ -425,7 +425,10 @@ struct PGMeshOpaque {
     bool readOnlyPreview{false};
     std::atomic<bool> validated{false};
     uint64_t lineEnd{0}; // edges from this id on are not drawn as lines. 0 draws them all. Only moved copies keep it.
-    bool folded{false}; // a detail level with folded quads, see pg_folds.hpp. Never validated.
+    bool folded{false}; // a detail level or a moving surface with folded quads, see pg_folds.hpp. Never validated.
+    // The surface moves, so its folded quads are cut from their first corner in every frame. A stroke gets the smaller
+    // crease instead, which can change sides from one frame to the next.
+    bool steadyCuts{false};
     std::shared_ptr<const PGReplicaPlan> replicaPlan; // atomic_load / atomic_store
 
     std::vector<PGVertexRecord> vertices;

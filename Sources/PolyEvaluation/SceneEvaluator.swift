@@ -234,6 +234,7 @@ public final class SceneEvaluator: Sendable {
         let documentID: DocumentID
         let meshHash: String
         let directDisplay: Bool
+        let keepsFolds: Bool
         let shapeKeys: [ShapeKey]
         /// The keys only name their areas. Painting changes these.
         let shapeAreas: [String]
@@ -1298,6 +1299,7 @@ public final class SceneEvaluator: Sendable {
             let input = DeformationInput(
                 documentID: snapshot.documentID, meshHash: baseMesh.contentHashHex,
                 directDisplay: meshData.modifiers.isEmpty && meshData.geometryGraph == nil && snapshot.grooms[oid] == nil,
+                keepsFolds: meshData.geometryGraph == nil && ModifierStackEvaluator.startsWithSubdivide(meshData.modifiers, quality: quality),
                 shapeKeys: meshData.shapeKeys, shapeAreas: meshData.shapeAreaDigests,
                 weights: weights,
                 binding: meshData.skinBinding, joints: sourceSkeleton?.joints, jointMatrices: evalSkeleton?.jointWorldMatrices, rigPlace: evalSkeleton?.place,
@@ -1321,7 +1323,7 @@ public final class SceneEvaluator: Sendable {
                     baseMesh: baseMesh, meshWorldMatrix: worldMatrix,
                     shapeKeys: sculpt?.carrying(shownKeys, cage: cage, onto: baseMesh) ?? shownKeys,
                     skinBinding: meshData.skinBinding.map { sculpt?.carrying($0, cage: cage, onto: baseMesh) ?? $0 }, evaluatedSkeleton: evalSkeleton, pose: pose,
-                    skeleton: sourceSkeleton)
+                    skeleton: sourceSkeleton, keepsFolds: input.keepsFolds)
                 effectiveBaseMesh = deformed.mesh
                 if input.directDisplay, let source = deformed.source {
                     positionKey = Self.positionKey(source: source === baseMesh ? input.meshHash : source.contentHashHex, mesh: effectiveBaseMesh)
@@ -1568,7 +1570,7 @@ public final class SceneEvaluator: Sendable {
             }
             return .success(try GeometryNodeScene.resolve(graph: graph, host: host, snapshot: snapshot, matrices: matrices, finished: { id in
                 guard let source = branch(id), source.result.isValid, let data = snapshot.objects[id]?.kind.meshData else { return nil }
-                return .init(mesh: source.result.mesh, instanceSets: source.result.instanceSets,
+                return .init(mesh: source.result.mesh.withoutFolds, instanceSets: source.result.instanceSets,
                              slots: source.result.materialSlots ?? data.materialSlots, key: source.key)
             }, remap: { mesh, slots in
                 let key = scope + "slots:" + mesh.contentHashHex + ":" + slots.keys.sorted().map { "\($0)=\(slots[$0]!)" }.joined(separator: ",")

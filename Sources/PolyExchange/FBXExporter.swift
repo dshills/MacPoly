@@ -95,6 +95,12 @@ struct FBXExporter {
     private mutating func build(_ source: DocumentSnapshot) throws {
         var scope = options.selection ?? Set(source.objectOrder)
         if options.expandSelection, let selected = options.selection { scope = source.exportScope(selected) }
+        var source = source
+        if options.frame == nil {
+            let baked = try SmoothMotion.prepare(source, ids: scope)
+            source = baked.scene
+            if !baked.names.isEmpty { lose(.animation, SmoothMotion.loss, baked.names) }
+        }
         func exportable(_ id: ObjectID, _ scene: DocumentSnapshot) -> Bool {
             guard let object = scene.objects[id] else { return false }
             return scope.contains(id) && scene.effectiveRenderVisible(objectID: id) && !object.name.hasPrefix(StudioStageBuilder.objectNamePrefix)

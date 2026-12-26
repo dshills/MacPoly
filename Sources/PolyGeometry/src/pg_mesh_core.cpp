@@ -1,4 +1,5 @@
 #include "pg_mesh_internal.hpp"
+#include "pg_folds.hpp"
 #include <cmath>
 #include <exception>
 #include <array>
@@ -425,7 +426,7 @@ void TriangleBVH::build(const PGMeshOpaque& mesh) {
             tris.push_back(tr);
         } else {
             PGVec3d n = computeNewellNormal(fPts);
-            triangulateFaceLocal(fPts, n, localTris);
+            cutFace(mesh, fPts, n, localTris);
             for (uint32_t ti = 0; ti < localTris.size(); ++ti) {
                 TriRef tr{};
                 tr.faceIdx = fi;
@@ -957,6 +958,7 @@ PGMeshRef pg_mesh_clone(PGMeshRef mesh) {
         c->cachedBounds = mesh->cachedBounds;
         c->tolerance = mesh->tolerance;
         c->folded = mesh->folded;
+        c->steadyCuts = mesh->steadyCuts;
         return c.release();
     } catch (...) {
         return nullptr;
@@ -2099,7 +2101,7 @@ PGDisplayMeshRef pg_mesh_triangulate_display(PGMeshRef mesh, PGDiagnosticList* o
             }
             if (!ok) return;
 
-            triangulateFaceLocal(fPts, faceNormals[fi], localTris);
+            cutFace(*mesh, fPts, faceNormals[fi], localTris);
             for (const auto& lt : localTris) {
                 add(f.cornerStart + lt[0], f.cornerStart + lt[1], f.cornerStart + lt[2]);
             }
@@ -2454,7 +2456,7 @@ PGStatus pg_mesh_commit_triangulate(
                 fPts[k] = mesh->vertices[vi].position;
             }
             PGVec3d fn = computeNewellNormal(fPts);
-            triangulateFaceLocal(fPts, fn, localTris);
+            cutFace(*mesh, fPts, fn, localTris);
             remap.deletedFaces.push_back(f.id);
 
             for (const auto& lt : localTris) {

@@ -463,7 +463,9 @@ struct USDSceneBuilder {
         // USD smooths every mesh that does not say otherwise. Most programs do not mean that, so only a written wish counts.
         if !isShape, word(node, "subdivisionScheme") == "catmullClark", node.property("normals") == nil, node.property("primvars:normals") == nil {
             let corners = word(node, "interpolateBoundary") ?? "edgeAndCorner"
-            data.modifiers = [ModifierSpec(name: "Subdivision", kind: .subdivide(levels: 2, viewportLevels: 1, preserveBoundaries: true, pinBoundaryCorners: corners == "edgeAndCorner"))]
+            let written = number(node, "macpoly:subdivisionLevels").flatMap { Int(exactly: $0) }
+            let levels = written.flatMap { (1...MeshBudget.subdivisionLevels).contains($0) ? $0 : nil } ?? 2
+            data.modifiers = [ModifierSpec(name: "Subdivision", kind: .subdivide(levels: levels, viewportLevels: 1, preserveBoundaries: true, pinBoundaryCorners: corners == "edgeAndCorner"))]
         }
         return data
     }

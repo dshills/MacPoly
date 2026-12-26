@@ -35,6 +35,8 @@ inline int foldCut(const PGMeshOpaque& mesh, const PGFaceRecord& face, double ar
             edge |= (r.v0 == mesh.vertices[a].id ? r.v1 : r.v0) == mesh.vertices[c].id;
         }
         if (edge) continue;
+        // The other cut is only for a quad whose half would have no area at all.
+        if (mesh.steadyCuts) { best = k; break; }
         // The cut that leaves the smaller crease.
         if (const double score = dot(first, second); score > bestScore) { bestScore = score; best = k; }
     }
@@ -50,6 +52,17 @@ inline bool soundFace(const std::vector<PGVec3d>& points, double tol, double are
         if (0.5 * length(cross(sub(points[t[1]], points[t[0]]), sub(points[t[2]], points[t[0]]))) < areaTol) return false;
     }
     return true;
+}
+
+// Triangles of one face for drawing and measuring. A folded quad of a moving surface gets the same line in every frame.
+inline void cutFace(const PGMeshOpaque& mesh, const std::vector<PGVec3d>& points, const PGVec3d& normal, std::vector<std::array<uint32_t, 3>>& triangles) {
+    if (!(mesh.folded && mesh.steadyCuts && points.size() == 4 && (lengthSq(normal) < 0.5 || isPolygonSelfCrossing2D(points, normal, mesh.tolerance)))) {
+        triangulateFaceLocal(points, normal, triangles);
+        return;
+    }
+    const double areaTol = mesh.tolerance * mesh.tolerance;
+    if (soundTriangle(points[0], points[1], points[2], areaTol) && soundTriangle(points[0], points[2], points[3], areaTol)) triangles = {{0, 1, 2}, {0, 2, 3}};
+    else triangles = {{1, 2, 3}, {1, 3, 0}};
 }
 
 // The same surface with every folded quad split in two. Null when nothing is folded.

@@ -1794,16 +1794,20 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         Self.convertPreflight(pg_modifier_preflight_subdivide(rawRef, levels, maxTriangles))
     }
 
+    /// With `keepsFolds`, small faces that a pose folds over themselves stay whole, so every frame has the same faces.
+    /// Without it they come split in two, which everything that edits a mesh needs.
     public func applySubdivide(
         levels: UInt32,
         preserveBoundaries: Bool,
         pinBoundaryCorners: Bool = false,
-        maxTriangles: UInt64 = UInt64(MeshBudget.triangles)
+        maxTriangles: UInt64 = UInt64(MeshBudget.triangles),
+        keepsFolds: Bool = false
     ) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
         var outMesh: PGMeshRef?
         var diagList = PGDiagnosticList(items: nil, count: 0)
         defer { pg_diagnostic_list_free(&diagList) }
-        let st = pg_modifier_subdivide_with_corners(rawRef, levels, preserveBoundaries, pinBoundaryCorners, maxTriangles, &outMesh, &diagList)
+        let subdivide = keepsFolds ? pg_modifier_subdivide_keeping_folds : pg_modifier_subdivide_with_corners
+        let st = subdivide(rawRef, levels, preserveBoundaries, pinBoundaryCorners, maxTriangles, &outMesh, &diagList)
         let diags = extractDiagnostics(diagList)
         guard st == PG_OK, let ref = outMesh else {
             return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Subdivide modifier failed"))
@@ -2594,6 +2598,15 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
     public func deformed(to positions: [SIMD3<Double>]) -> MeshHandle? {
         var moved: PGMeshRef?
         let status = positions.map(\.pgVec3d).withUnsafeBufferPointer { pg_mesh_deform_positions(rawRef, $0.baseAddress, $0.count, &moved) }
+        guard status == PG_OK, let moved else { return nil }
+        return MeshHandle(takingOwnership: moved)
+    }
+
+    /// `deformed` for a surface that goes straight into Subdivide. Four-sided faces that fold over themselves stay, so that
+    /// the smooth surface comes from the same faces in every frame.
+    public func deformedKeepingFolds(to positions: [SIMD3<Double>]) -> MeshHandle? {
+        var moved: PGMeshRef?
+        let status = positions.map(\.pgVec3d).withUnsafeBufferPointer { pg_mesh_deform_positions_keeping_folds(rawRef, $0.baseAddress, $0.count, &moved) }
         guard status == PG_OK, let moved else { return nil }
         return MeshHandle(takingOwnership: moved)
     }

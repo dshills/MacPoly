@@ -151,7 +151,7 @@ public struct GameAssetRealization: Sendable {
         let packet = evaluator.evaluate(snapshot: rest, clipID: nil, frame: 0, quality: quality)
         var result = [ObjectID: MeshHandle]()
         for instance in packet.instances where needed.contains(instance.objectID) && !instance.hasInvalidModifier {
-            result[instance.objectID] = packet.meshes[instance.contentKey]?.meshHandle
+            result[instance.objectID] = packet.meshes[instance.contentKey]?.meshHandle.withoutFolds
         }
         return result
     }
