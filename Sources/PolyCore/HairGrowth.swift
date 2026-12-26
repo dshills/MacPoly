@@ -21,10 +21,16 @@ struct HairGrowth {
     let style: HairStyle
     let head: HairHead
     private var random: UInt64
+    private let hasCollar: Bool
 
     init(_ style: HairStyle, on head: HairHead) {
         self.style = style
         self.head = head
+        // Only garments near the shoulders should change the cut. Boots and trousers
+        // also have collision surfaces, but do not raise the hairline.
+        let neck = head.place.transformPoint([0, -0.65, 0])
+        let reach = simd_length(head.place.transformDirection([0, 0.85, 0]))
+        hasCollar = head.clothes.contains { $0.nearest(to: neck, maxDistance: reach) != nil }
         random = style.seed &* 0x9E37_79B9_7F4A_7C15 | 1
     }
 
@@ -50,6 +56,9 @@ struct HairGrowth {
         case .short, .curly, .bob, .long: max(Self.hairline(turn), forehead(turn))
         // Loose hair at the nape would stand off like a collar if it began at the very end of the paint.
         case .swept, .spiky: cos(turn) < -0.42 ? Self.hairline(turn) : head.hairline(turn)
+        case .ponytail where hasCollar && cos(turn) < -0.42:
+            // A high collar catches the low ends of the nape. Gather them into the knot from above the rim.
+            max(Self.hairline(turn), head.hairline(turn))
         case .ponytail, .bun, .braid: head.hairline(turn)
         }
     }
@@ -157,21 +166,34 @@ struct HairGrowth {
             if pass < 5 { moved = soft(moved) }
             for i in 1...last { lock.points[i] = plain[i] + moved[i] }
         }
+        // Relax sharp bends left by individual cloth contacts. Pin the roots and tips.
+        if hasCollar, style.cut == .long, last > 1 {
+            for _ in 0..<3 {
+                let old = lock.points
+                for i in 1..<last where old[i].y < -0.3 {
+                    lock.points[i] = old[i] / 2 + (old[i - 1] + old[i + 1]) / 4
+                }
+            }
+        }
         return lock
     }
 
     private func cutAboveTheShoulders(_ lock: HairLock) -> HairLock {
         var lock = lock
         let last = lock.points.count - 1, plain = lock, fine = 6
+        // Reserve room for the turned-in tips and the straight edges between samples.
+        // With a collar, stop half a segment before the first contact.
+
+        let clearance = hasCollar ? 0.04 : 0.012
         func at(_ line: [SIMD3<Double>], _ t: Double) -> SIMD3<Double> { let k = min(Int(t), last - 1); return line[k] + (line[k + 1] - line[k]) * (t - Double(k)) }
         func isFree(_ t: Double) -> Bool {
             let point = at(plain.points, t), k = min(Int(t), last - 1), way = simd_normalize(plain.points[k + 1] - plain.points[k]), up = at(plain.outs, t), raw = up - way * simd_dot(up, way)
             guard point.y < -0.3, simd_length(raw) > 1e-6 else { return true }
             let out = simd_normalize(raw), side = simd_cross(way, out) * lock.width
-            return [-1.0, -0.5, 0, 0.5, 1].allSatisfy { across in head.ground(point + side * across - out * lock.thickness * 0.45).map { $0.depth > 0.012 } ?? true }
+            return [-1.0, -0.5, 0, 0.5, 1].allSatisfy { across in head.ground(point + side * across - out * lock.thickness * 0.45).map { $0.depth > clearance } ?? true }
         }
         guard let stop = (1...(last * fine)).first(where: { !isFree(Double($0) / Double(fine)) }) else { return lock }
-        let end = max(Double(stop - 1) / Double(fine), 1)
+        let end = max(Double(stop - (hasCollar ? fine / 2 : 1)) / Double(fine), hasCollar ? 0.5 : 1)
         for i in 0...last {
             let t = Double(i) / Double(last) * end
             lock.points[i] = at(plain.points, t)

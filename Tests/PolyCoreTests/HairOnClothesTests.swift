@@ -46,6 +46,18 @@ final class HairOnClothesTests: XCTestCase {
         return angles.isEmpty ? (0, 0) : (angles.reduce(0, +) / Double(angles.count), angles[angles.count * 19 / 20])
     }
 
+    func testBootsDoNotRaiseTheHairlineOrShortenTheBob() throws {
+        let (bare, hero, _) = try figure(.lowPoly, HairStyle(.bob))
+        let scene = try run(bare.dressCommand([Garment(.boots)], on: hero).command, bare)
+        let head = try bare.hairHead(of: hero), dressed = try scene.dressedHead(of: hero)
+        XCTAssertFalse(dressed.clothes.isEmpty)
+        for cut in [HairStyle.Cut.long, .bob, .ponytail] {
+            var before = HairGrowth(HairStyle(cut), on: head)
+            var after = HairGrowth(HairStyle(cut), on: dressed)
+            XCTAssertEqual(before.locks().map(\.points), after.locks().map(\.points), cut.rawValue)
+        }
+    }
+
     func testLongHairFallsSoftlyOverTheShoulders() throws {
         for detail in [CharacterBody.Detail.lowPoly, .medium] {
             for cut in [HairStyle.Cut.long, .bob] {
