@@ -50,3 +50,23 @@ An object brings its children, meshes, materials, pictures, rig, modifiers, node
 ## Files
 
 Marks are stored in the project as `asset-marks.v1`, which needs reader 1.17.0. Groups of nodes in the library are stored as `geometry-group-assets.v1`, so versions that do not know them refuse the project instead of losing them. Projects without assets and without linked single assets are written as before. The list of libraries is in `~/Library/Application Support/MacPoly/AssetLibraries.json`.
+
+## NVIDIA SimReady
+
+Open **Library > SimReady**. The catalog ships with 88 models across 14 categories. Search by name, category, author or ID. Use **Longest side** to fit the model to a space. Dimensions are width × height × depth in metres. **Downloaded** shows just the models already available on this Mac.
+
+The list works offline. Opening the page loads visible previews from Hugging Face. A model transfers only when you click its picture or **Download**. The size on the button covers source layers and images. MacPoly checks the file list and each download, reads the scene and saves a verified native project locally. Canceling before publication leaves no partial library item. **Details** explains any import limitations.
+
+Click **Add to Scene** or drag the downloaded model to a surface. Even in Link mode this makes a local copy that can reuse existing data. A project keeps working if macOS clears the cache. A later revision of a catalog item downloads separately.
+
+### Sharing a model
+
+NVIDIA licenses this selection under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Use the information button to copy a credit or visit the versioned source. The project keeps the credit on each imported part. Exchange Studio and `macpoly exchange export` write a text file such as `room.glb.credits.txt` beside the exported model. Include it with the model and note your edits. Existing credit files are never overwritten. If one already exists, review the warning and update the credits before sharing. For renders or other delivery paths, use **Copy Credit**. Other catalogs can have different terms.
+
+### Adding a provider
+
+Implement `OnlineAssetProvider` in PolyJobs. Give it a stable ID, a display name and a local catalog of immutable `OnlineAsset` records. Each ID must be unique in its catalog. Supply dimensions in metres, transfer bytes, an optional HTTPS thumbnail, attribution, license and a revision. Change the revision whenever the source content changes. Register the provider in `OnlineAssets.providers`. The Library then shows an **Online** page with a provider picker.
+
+The provider owns network policy, authorization, manifest and file verification. Write only inside the supplied empty directory, support cancellation, report progress from zero to one and return the local entry scene in a supported exchange format. The shared store handles import, grouping, credits, verification and publication. Its cache key includes provider ID, asset ID and revision. No provider URL is taken from a scene.
+
+For NVIDIA, review the IDs and pinned revision in `Sources/PolyJobs/SimReadyCatalog.swift`, then run `python3 Scripts/simready_catalog.py` on macOS. The generator checks authorship, license, dimensions, file plan and thumbnails. Run `OnlineAssetTests` and `SimReadyProviderTests` in PolyJobsTests. Set `MACPOLY_SIMREADY_LIVE=storage_crate_plasticBlack_a01,warehouse_computer_keyboard_a01,warehouse_box_cube_a07` to also exercise real transfers into a disposable cache. The default suite works offline.

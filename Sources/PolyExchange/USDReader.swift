@@ -42,6 +42,7 @@ struct USDReader {
     private(set) var prims = [String: USDPrim]()
     /// Paths between single @ marks, in file order.
     private(set) var assets = [Range<Int>]()
+    private(set) var descriptiveAssets = Set<Range<Int>>()
     /// The layer needs opinions from other layers, or chooses between several.
     private(set) var isComposed = false
     /// Parts that come in several versions.
@@ -64,6 +65,7 @@ struct USDReader {
         isComposed = parser.isComposed
         variantSets = parser.variantSets
         assets = parser.assets
+        descriptiveAssets = parser.descriptiveAssets
     }
 
     // MARK: - Values
@@ -223,6 +225,7 @@ private struct Parser {
     var at = 0
     var prims = [String: USDPrim]()
     var assets = [Range<Int>]()
+    var descriptiveAssets = Set<Range<Int>>()
     var isComposed = false
     var variantSets = [(path: String, name: String, options: [String])]()
 
@@ -353,7 +356,23 @@ private struct Parser {
             guard next == 61 else { continue }
             at += 1
             space()
-            result[string(key)] = try value()
+            let name = string(key)
+            let firstAsset = assets.count
+            var range = try value()
+            // An assetInfo identifier often points back at the containing model.
+            // It is descriptive metadata, never a layer to open.
+            if name == "assetInfo" { descriptiveAssets.formUnion(assets[firstAsset...]) }
+            // A single external reference can select a prim below the file's root.
+            // Keep that target with the arc for variant discovery. Only the @file@
+            // portion is an asset to be staged under the authorized root.
+            if (name == "references" || name == "payload"), bytes[range.lowerBound] == 64 {
+                space(lines: false)
+                if next == 60 {
+                    try path()
+                    range = range.lowerBound..<at
+                }
+            }
+            result[name] = range
         }
     }
 

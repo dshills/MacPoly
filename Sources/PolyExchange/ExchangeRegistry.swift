@@ -175,11 +175,29 @@ public enum ExchangeRegistry {
                              overwrite: Bool = false, expandObjectSelection: Bool = true,
                              dracoBits: Int? = nil, gameAssets: GameAssetConvention? = nil, joinsColors: Bool = false, unlit: Bool = false,
                                  eightBones: Bool = false) throws -> ExchangeConversionReport {
-        try publish(format, snapshot: snapshot, to: url, selection: selection, frame: frame, approved: approved,
+        var result = try publish(format, snapshot: snapshot, to: url, selection: selection, frame: frame, approved: approved,
                     sidecars: sidecars, overwrite: overwrite, expandObjectSelection: expandObjectSelection,
                     dracoBits: dracoBits, gameAssets: gameAssets, joinsColors: joinsColors, unlit: unlit, eightBones: eightBones)
             .notingReferencePictures(in: snapshot)
             .notingHeldObjects(in: snapshot, selection: selection.map { Set($0.selectedObjectIDs) }, expands: expandObjectSelection)
+        let included = selection.map { snapshot.exportScope(Set($0.selectedObjectIDs), expands: expandObjectSelection) }
+        let credits = Set(snapshot.objects.values.compactMap { object -> String? in
+            guard included?.contains(object.id) != false else { return nil }
+            return object.importSource?.credit
+        })
+        if !credits.isEmpty {
+            let text = credits.sorted().joined(separator: "\n\n") + "\n"
+            let target = url.appendingPathExtension("credits.txt")
+            do {
+                // Overwriting a scene never grants permission to replace a neighbor's file.
+                try ExchangeFiles(target).publish(Data(text.utf8), overwrite: false)
+                result.informationalNotes.append("Include \(target.lastPathComponent) when sharing this file.")
+            } catch {
+                result.warnings.append(.init(code: "exchange.credits", severity: .warning,
+                    message: "The model was exported. Could not create \(target.lastPathComponent). Include these credits when sharing it.\n\(text)"))
+            }
+        }
+        return result
     }
 
     private static func publish(_ format: ExchangeFormat, snapshot: DocumentSnapshot, to url: URL,

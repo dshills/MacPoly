@@ -139,6 +139,68 @@ final class USDFilesTests: XCTestCase {
         XCTAssertTrue(clip.tracks.contains { $0.target == .objectTranslation(reset) }, "It stands still in the world, so it moves against its parent.")
     }
 
+    /// An external arc names one prim of a layer, which need not be its default prim.
+    /// SimReady uses both the reference and payload forms inside other references.
+    func testTargetedLayerArcsKeepChoicesAndRespectAuthorizedRoot() throws {
+        let directory = try sandbox(), folder = directory.appendingPathComponent("asset")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let instances = """
+        #usda 1.0
+        def Scope "Parts" {
+            def Cube "Crate" (
+                assetInfo = { asset identifier = @./product.usda@ }
+                variants = { string style = "Small" }
+                prepend variantSets = "style"
+            ) {
+                variantSet "style" = {
+                    "Small" {
+                        double size = 20
+                    }
+                    "Large" {
+                        double size = 40
+                    }
+                }
+            }
+        }
+        """
+        for destination in [folder, directory] {
+            try Data(instances.utf8).write(to: destination.appendingPathComponent("parts.usda"))
+        }
+        let url = folder.appendingPathComponent("product.usda")
+        for arc in ["references", "payload"] {
+            func write(_ file: String) throws {
+                let text = """
+                #usda 1.0
+                (
+                    metersPerUnit = 0.01
+                    upAxis = "Z"
+                )
+                def Xform "Assembly" {
+                    def "Bin" (
+                        prepend \(arc) = @\(file)@</Parts/Crate>
+                    ) {
+                        double3 xformOp:translate = (0, 0, 100)
+                        uniform token[] xformOpOrder = ["xformOp:translate"]
+                    }
+                }
+                """
+                try Data(text.utf8).write(to: url)
+            }
+            try write("./parts.usda")
+            XCTAssertThrowsError(try USDLayerExchange.read(from: url))
+            let result = try USDLayerExchange.read(from: url, authorizedRoot: folder, variants: ["/Assembly/Bin{style}": "Large"])
+            XCTAssertEqual(result.variants.first?.selected, "Large")
+            let scene = result.snapshot
+            let bin = try XCTUnwrap(scene.objects.values.first { $0.name == "Bin" })
+            XCTAssertEqual(bin.parentID.flatMap { scene.objects[$0]?.name }, "Assembly")
+            let bounds = try Self.bounds(scene)
+            XCTAssertLessThan(simd_distance(bounds.low, [-0.2, 0.8, -0.2]), 1e-6)
+            XCTAssertLessThan(simd_distance(bounds.high, [0.2, 1.2, 0.2]), 1e-6)
+            try write("../parts.usda")
+            XCTAssertThrowsError(try USDLayerExchange.read(from: url, authorizedRoot: folder))
+        }
+    }
+
     func testBinaryLayerThroughEveryEntry() throws {
         let folder = try sandbox(), scene = DocumentSnapshot.makeDefault()
         let options = USDExportOptions(approvedLosses: Set(ExchangeLossCode.allCases))

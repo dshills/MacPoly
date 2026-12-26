@@ -17,6 +17,8 @@ public struct ImportSource: Codable, Hashable, Sendable {
     public var shapes: [String: String]?
     /// Nil on objects without bones.
     public var figure: Figure?
+    /// Attribution travels with each part even if it leaves its original group.
+    public var credit: String?
 
     public static let maximumText = 1024, maximumSlots = 256, maximumShapes = 8192
 
@@ -34,7 +36,7 @@ public struct ImportSource: Codable, Hashable, Sendable {
     /// Why this cannot be stored, in one sentence.
     public var problem: String? {
         let texts = [file, place, part, mesh ?? ""] + materials
-        return texts.allSatisfy { $0.count <= Self.maximumText } && materials.count <= Self.maximumSlots && figure?.isInRange != false
+        return (credit?.utf8.count ?? 0) <= 2048 && texts.allSatisfy { $0.count <= Self.maximumText } && materials.count <= Self.maximumSlots && figure?.isInRange != false
             && (shapes ?? [:]).allSatisfy { $0.key.count <= Self.maximumText && $0.value.count <= Self.maximumText } && (shapes?.count ?? 0) <= Self.maximumShapes
             && transform.translation.isFinite && transform.rotation.isFinite && transform.scale.isFinite ? nil : "The note about the imported file is out of range."
     }

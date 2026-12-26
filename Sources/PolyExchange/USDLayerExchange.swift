@@ -139,8 +139,15 @@ public enum USDLayerExchange {
                 names[source] = filename
                 var text = Data(), last = 0, links = [String: String]()
                 for range in layer.assets {
-                    let token = layer.text(range), copy = try entry(token, from: source)
-                    links[token] = copy
+                    let token = layer.text(range)
+                    let copy: String
+                    if layer.descriptiveAssets.contains(range) {
+                        // Never expose an unstaged asset path to the system compositor.
+                        copy = "Omitted"
+                    } else {
+                        copy = try entry(token, from: source)
+                        links[token] = copy
+                    }
                     text += layer.data[last..<range.lowerBound] + Data(copy.utf8)
                     last = range.upperBound
                 }
@@ -200,7 +207,7 @@ public enum USDLayerExchange {
             _ = try USDVariantFinder.apply(variants, to: [], main: layer, file: "")
             active.insert(url)
             var found = [String: USDImage](), tried = Set<String>()
-            for range in layer.assets {
+            for range in layer.assets where !layer.descriptiveAssets.contains(range) {
                 let token = layer.text(range)
                 if tried.insert(token).inserted { found[token] = images[try entry(token, from: url)] }
             }
