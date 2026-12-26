@@ -124,6 +124,7 @@ final class SurfaceBinding: @unchecked Sendable {
             iridescenceFactor: Float(min(max(material.iridescenceFactor, 0.0), 1.0)),
             iridescenceThicknessNM: Float(min(max(material.iridescenceThicknessNM, 100.0), 1200.0)),
             patternScale: Float(max(0.05, min(100.0, material.patternScale))),
+            edgeTint: material.liveEdgeTint,
             subsurfaceColor: SIMD3<Float>(
                 Float(material.subsurfaceColor.x),
                 Float(material.subsurfaceColor.y),

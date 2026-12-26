@@ -251,6 +251,7 @@ struct LampSample {
 
 private struct Surface: Sendable {
     var tint = Pixel(0.5,0.5,0.5,1)
+    var edgeTint = Pixel.zero
     var light = RGB.zero
     var glass: Float = 0
     var eta: Float = 1.5
@@ -271,6 +272,7 @@ private struct Surface: Sendable {
     init() {}
     init(_ m: MaterialResource, _ id: UInt32) {
         tint = Pixel(m.baseColorFactor)
+        edgeTint = m.liveEdgeTint
         light = RGB(m.emissiveFactor)
         glass = Float(m.transmissionFactor)
         eta = max(1,Float(m.ior))
@@ -729,7 +731,7 @@ private struct CPUIntegrator: Sendable {
                 base = simd_clamp(base,.zero,.one)
                 m.rough = min(max(m.rough*own.roughness,0.035),1)
             }
-            let color = RGB(base.x,base.y,base.z)
+            var color = RGB(base.x,base.y,base.z)
             // The triangle decides which side of the interface we hit.
             // A smoothed normal can point below the facet near silhouettes.
             let face = calibrated && simd_length_squared(hit.geometric).isFinite ? hit.geometric : hit.normal
@@ -743,6 +745,10 @@ private struct CPUIntegrator: Sendable {
             } else {
                 let smooth = simd_dot(ng,hit.normal) < 0 ? -hit.normal : hit.normal
                 n = simd_dot(smooth,-d) < 1e-4 ? ng : smooth
+            }
+            if m.edgeTint.w > 0 {
+                let x = 1 - min(1, abs(simd_dot(hit.normal, d)))
+                color += (RGB(m.edgeTint.x, m.edgeTint.y, m.edgeTint.z) - color) * (x*x*x*x*x)
             }
             if bounce == 0 {
                 if waiting == nil { result.emission += throughput * m.light }
@@ -1129,6 +1135,7 @@ public struct CPUPathTracer: Sendable {
         if integrator.volumes != nil { engine += "-volumes-v1" }
         if !integrator.finishes.isEmpty { engine += "-finish-v1" }
         if integrator.surfaces.values.contains(where: { $0.shade != nil }) { engine += "-shade-v1" }
+        if integrator.surfaces.values.contains(where: { $0.edgeTint.w > 0 }) { engine += "-edge-tint-v1" }
         if integrator.panorama != nil { engine += "-hdri-v1" }
         if packet.materials.values.contains(where: { $0.realSize?.spread == .repeat }) { engine += "-repeat-v1" }
         return try plan.render(packet:packet,settings:settings,engine:engine,initialMetrics:metrics,

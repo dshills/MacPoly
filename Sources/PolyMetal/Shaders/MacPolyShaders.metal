@@ -717,6 +717,7 @@ struct MaterialUniforms {
     float iridescenceFactor;
     float iridescenceThicknessNM;
     float patternScale;
+    float4 edgeTint;
 };
 
 struct LightUniform {
@@ -4766,6 +4767,18 @@ fragment float4 pbr_fragment_instanced(
         N = applyProceduralSurfaceBump(procPatternCode, mat.patternScale, patternPos, inst.modelMatrix, N, geomN);
     }
 
+    // Camera is at origin in camera-relative world coordinates!
+    float3 V = safeNormalize(-in.worldPos, float3(0.0f, 0.0f, 1.0f));
+    // A flat view looks the same way everywhere. Otherwise mirrors, and what glass shows, would bend.
+    if (kMirrorsPicture || kSeesThrough || kShineOnly || mat.edgeTint.w > 0.0f) {
+        const float4x4 clip = frame.viewProjMatrix;
+        if (max3(abs(clip[0].w), abs(clip[1].w), abs(clip[2].w)) < 1e-6f) V = safeNormalize(float3(clip[0].z, clip[1].z, clip[2].z) * -1000.0f, V);
+    }
+    if (mat.edgeTint.w > 0.0f) {
+        float x = 1.0f - saturate(abs(dot(N, V)));
+        baseColor.rgb = mix(baseColor.rgb, mat.edgeTint.rgb, x*x*x*x*x);
+    }
+
     // 4. Unlit Diagnostic Modes (T13 exact linear verification)
     if (frame.diagnosticMode == 1u) {
         return float4(baseColor.rgb, 1.0f);
@@ -4778,14 +4791,6 @@ fragment float4 pbr_fragment_instanced(
     }
     if (frame.diagnosticMode == 4u) {
         return float4(in.uv.x, in.uv.y, 0.0f, 1.0f);
-    }
-
-    // Camera is at origin in camera-relative world coordinates!
-    float3 V = safeNormalize(-in.worldPos, float3(0.0f, 0.0f, 1.0f));
-    // A flat view looks the same way everywhere. Otherwise mirrors, and what glass shows, would bend.
-    if (kMirrorsPicture || kSeesThrough || kShineOnly) {
-        const float4x4 clip = frame.viewProjMatrix;
-        if (max3(abs(clip[0].w), abs(clip[1].w), abs(clip[2].w)) < 1e-6f) V = safeNormalize(float3(clip[0].z, clip[1].z, clip[2].z) * -1000.0f, V);
     }
 
     // 5. Solid Shading Mode (clean studio MatCap/headlamp shading)

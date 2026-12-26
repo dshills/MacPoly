@@ -737,6 +737,7 @@ struct PTMaterial {
     float  iridescenceFactor;        // V3.4 physical thin-film iridescence strength [0..1]
     float  iridescenceThicknessNM;   // V3.4 thin-film thickness in nanometers [100..1200]
     SurfaceMapUniforms maps;
+    float4 edgeTint;
 };
 
 // Matches LightUniform in ShaderTypes.swift (64 bytes)
@@ -4985,6 +4986,10 @@ kernel void pathtrace_rows_kernel(
                 slide + ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.base, tiles)
             : float4(1.0f);
         float3 baseColor = saturate(hitBaseColor.rgb * texSample.rgb);
+        if (mat.edgeTint.w > 0.0f) {
+            float x = 1.0f - saturate(abs(dot(N, V)));
+            baseColor = mix(baseColor, mat.edgeTint.rgb, x*x*x*x*x);
+        }
         // Painted shade holds back light from the surroundings and from other surfaces, never the sun, lamps or the surface's own glow.
         float surroundings = 1.0f;
         if (!covered && sized && (realSize(mat.maps.closure, tiles).flags & kRealPackedAO) != 0u) {
@@ -6843,6 +6848,10 @@ kernel void wf_bounce0(
                 slide + ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.base, tiles)
             : float4(1.0f);
         float3 baseColor = saturate(hitBaseColor.rgb * texSample.rgb);
+        if (mat.edgeTint.w > 0.0f) {
+            float x = 1.0f - saturate(abs(dot(N, V)));
+            baseColor = mix(baseColor, mat.edgeTint.rgb, x*x*x*x*x);
+        }
         float surroundings = 1.0f;
         if (mat.maps.occlusion.z > 0u || mat.maps.occlusion.w != 0xffffffffu) {
             float2 aoUV = slide + ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primitive_id, bary, vertices, indices);
@@ -7957,6 +7966,10 @@ kernel void wf_shade(
                 slide + ptInterpolateHitUV(mat.maps.base, coordinates, sm, hit.primId, bary, vertices, indices), mat.maps.base, tiles)
             : float4(1.0f);
         baseColor = saturate(hitBaseColor.rgb * texSample.rgb);
+        if (mat.edgeTint.w > 0.0f) {
+            float x = 1.0f - saturate(abs(dot(N, V)));
+            baseColor = mix(baseColor, mat.edgeTint.rgb, x*x*x*x*x);
+        }
 
         if (mat.maps.occlusion.z > 0u || mat.maps.occlusion.w != 0xffffffffu) {
             float2 aoUV = slide + ptInterpolateHitUV(mat.maps.occlusion, coordinates, sm, hit.primId, bary, vertices, indices);

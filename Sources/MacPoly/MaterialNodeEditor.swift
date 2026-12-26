@@ -80,6 +80,12 @@ struct MaterialNodeEditor: View {
 
     // MARK: - Bar
 
+    private func addFinish(_ finish: ShaderNodeGraph.EdgeFinish) {
+        guard let material else { return }
+        session.edit(material.id, label: "Add Edge Tint") { $0.addEdgeFinish(finish) }
+        board.fitted = nil
+    }
+
     private var bar: some View {
         let hasNodes = graph != nil && graph?.program == nil
         return HStack(spacing: 8) {
@@ -96,6 +102,26 @@ struct MaterialNodeEditor: View {
                 .help("Finished materials made of nodes that you can change")
                 .popover(isPresented: $showsReady, arrowEdge: .bottom) { MaterialStarterMenu { use($0) } }
                 .accessibilityIdentifier("macpoly.nodeEditor.ready")
+            if hasNodes {
+                Menu {
+                    Button("Pearl") { addFinish(.init(tint: [0.8, 0.91, 1, 1])) }
+                    Button("Amber") { addFinish(.init(tint: [1, 0.44, 0.085, 1], ior: 1.62)) }
+                    Button("Peacock") { addFinish(.init(tint: [0.04, 0.78, 0.66, 1], ior: 1.8)) }
+                    let sources = editor.snapshot.materials.values.filter { $0.shaderGraph?.edgeFinish != nil }
+                    if !sources.isEmpty {
+                        Section("Reuse from Material") {
+                            ForEach(sources.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { item in
+                                Button(item.name) {
+                                    if let finish = item.shaderGraph?.edgeFinish { addFinish(finish) }
+                                }
+                            }
+                        }
+                    }
+                } label: { Label("Edge Tint", systemImage: "circle.righthalf.filled") }
+                .disabled(graph?.edgeFinish != nil)
+                .help("Add an editable Fresnel and color mix. Orbit the model to see the edge change.")
+                .accessibilityIdentifier("macpoly.nodeEditor.edgeFinish")
+            }
             if graph?.program != nil {
                 Button("Make Images", systemImage: "wand.and.stars") { editor.bakeShaderGraphToActiveMaterial(resolution: 256) }
                     .help("Turns this surface into images that other apps can read")
@@ -135,6 +161,23 @@ struct MaterialNodeEditor: View {
 
     private func moreMenu(_ hasNodes: Bool) -> some View {
         Menu {
+            Menu("Reuse Color Nodes") {
+                ForEach(editor.snapshot.materials.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { source in
+                    if source.id != material?.id, let group = source.shaderGraph, group.program == nil,
+                       group.links.contains(where: { $0.toSocket == "BaseColor" }) {
+                        Button(source.name) {
+                            guard var target = graph, let material else { return }
+                            do {
+                                try target.reuseColorNodes(from: group)
+                                target.tidy(pictures: pictures)
+                                session.apply(target, to: material.id, label: "Reuse Color Nodes")
+                                board.fitted = nil
+                            } catch { editor.reportTransientError(error.localizedDescription) }
+                        }
+                    }
+                }
+            }
+            .disabled(!hasNodes)
             Button("Tidy Up", systemImage: "rectangle.3.group") {
                 guard let material else { return }
                 session.edit(material.id) { $0.tidy(pictures: pictures) }

@@ -172,6 +172,7 @@ internal struct PTMaterial: Sendable {
     var iridescenceFactor: Float = 0.0
     var iridescenceThicknessNM: Float = 420.0
     var maps = SurfaceMapUniforms()
+    var edgeTint: SIMD4<Float> = .zero
 
     static let flagDoubleSided: UInt32 = 1 << 0
     static let flagAlphaMask: UInt32 = 1 << 1
@@ -632,8 +633,9 @@ public final class MetalPathTracer: @unchecked Sendable {
         let motionKey = nextCameraViewProjMatrix.map { matrix in
             withUnsafeBytes(of: matrix) { Data($0).base64EncodedString() }
         } ?? "stationary"
+        let edgeKey = packet.materials.values.contains { $0.shaderGraph?.edgeFinish != nil } ? "-edge-tint-v1" : ""
         var result = try plan.render(packet: packet, settings: settings,
-            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v8" : (packet.realisticSurfaces ? "v8-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")\(prepared.skyAim == nil ? "" : "-sky-v2")", initialMetrics: metrics,
+            engine: "metal-visibility-\(packet.calibratedLighting || plan.calibrated ? "v8" : (packet.realisticSurfaces ? "v8-surfaces" : "v2"))-\(device.registryID)-\(packet.calibratedLighting)-\(motionKey)\(edgeKey)\(prepared.volumes == nil ? "" : "-volumes-v1")\(hasInk ? linesInColor ? "-ink-v2" : "-ink-v2-light" : "")\(packet.materials.values.contains { $0.occlusionTexture != nil } ? "-shade-v1" : "")\(cleaner == nil ? "" : "-film-v1")\(prepared.skyAim == nil ? "" : "-sky-v2")", initialMetrics: metrics,
             checkpointDirectory: checkpointDirectory, isCancelled: isCancelled,
             progress: progress, consume: consume) { work in
             let left = max(-plan.overscan, work.filmX - halo)
@@ -2034,7 +2036,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             materialFlags: matFlags,
             dispersion: Float(min(max(mat.dispersion, 0.0), 1.0)),
             iridescenceFactor: Float(min(max(mat.iridescenceFactor, 0.0), 1.0)),
-            iridescenceThicknessNM: Float(min(max(mat.iridescenceThicknessNM, 100.0), 1200.0))
+            iridescenceThicknessNM: Float(min(max(mat.iridescenceThicknessNM, 100.0), 1200.0)),
+            edgeTint: mat.liveEdgeTint
         )
     }
 

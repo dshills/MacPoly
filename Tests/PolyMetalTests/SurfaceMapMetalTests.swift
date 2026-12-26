@@ -6,6 +6,64 @@ import PolyEvaluation
 @testable import PolyMetal
 
 final class SurfaceMapMetalTests: XCTestCase {
+    func testReusableEdgeFinishKeepsTheExistingColorInput() throws {
+        let source = ShaderNodeKind.rgb.fresh(), output = ShaderNodeKind.principledOutput.fresh()
+        var graph = ShaderNodeGraph(nodes: [source, output], links: [
+            .init(fromNodeID: source.id, fromSocket: "Color", toNodeID: output.id, toSocket: "BaseColor")
+        ])
+        let finish = ShaderNodeGraph.EdgeFinish(tint: [0.04, 0.78, 0.66, 1], ior: 1.8)
+        graph.addEdgeFinish(finish)
+        graph.addEdgeFinish(finish)
+        try graph.validateNodes()
+        XCTAssertEqual(graph.nodes.count, 4)
+        XCTAssertEqual(graph.links.first { $0.fromNodeID == source.id }?.toSocket, "ColorA")
+        let reopened = try JSONDecoder().decode(ShaderNodeGraph.self, from: JSONEncoder().encode(graph))
+        XCTAssertEqual(reopened.edgeFinish, finish)
+        var other = ShaderNodeGraph(nodes: [ShaderNodeKind.principledOutput.fresh()])
+        let unused = ShaderNodeKind.noiseTexture.fresh()
+        graph.nodes.append(unused)
+        try other.reuseColorNodes(from: graph)
+        XCTAssertEqual(other.edgeFinish, finish)
+        XCTAssertEqual(other.nodes.count, 4)
+        XCTAssertFalse(other.nodes.contains { $0.kind == .noiseTexture })
+        try other.validateNodes()
+        XCTAssertTrue(Set(graph.nodes.map(\.id)).isDisjoint(with: other.nodes.map(\.id)))
+        let mix = try XCTUnwrap(other.nodes.firstIndex { $0.kind == .mixColor })
+        other.nodes[mix].parameters["mode"] = .string("multiply")
+        XCTAssertNil(other.edgeFinish)
+        XCTAssertEqual(graph.edgeFinish, finish)
+    }
+
+    func testFresnelMixChangesWithViewingAngle() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        var graph = ShaderNodeGraph(nodes: [ShaderNodeKind.principledOutput.fresh()])
+        graph.addEdgeFinish(.init(tint: [1, 0, 0, 1]))
+        let material = MaterialResource(name: "Ruby", baseColorFactor: [0, 0, 0, 1], shaderGraph: graph)
+        let renderer = try OffscreenRenderer(device: device)
+        func sample(_ z: Double) throws -> SIMD4<Float> {
+            let mesh = try MeshHandle.buildFromRaw(
+                positions: [SIMD3(-0.25, -1, -z), SIMD3(0.25, -1, z), SIMD3(0.25, 1, z), SIMD3(-0.25, 1, -z)],
+                faceCornerCounts: [4], faceVertexIndices: [0, 1, 2, 3],
+                cornerUVs: [SIMD2(0, 1), SIMD2(1, 1), SIMD2(1, 0), SIMD2(0, 0)]).get().mesh
+            let scene = packet(mesh, material, [])
+            let preview = try renderer.renderDiagnosticLinear(packet: scene, width: 64, height: 64, mode: .unlitBaseColor)[32 * 64 + 32]
+            let plan = PathTraceTilePlan(width: 32, height: 32, tileSize: 32)
+            let settings = PathTracerSettings(samplesPerPixel: 4, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+            func check(_ tile: PathTraceTile) {
+                XCTAssertEqual(tile.albedo[16 * 32 + 16].x, preview.x, accuracy: 0.015)
+            }
+            _ = try CPUPathTracer().renderTiles(packet: scene, settings: settings, plan: plan, consume: check)
+            if device.supportsRaytracing {
+                _ = try MetalPathTracer(device: device).renderTiles(packet: scene, settings: settings, plan: plan, consume: check)
+            }
+            return preview
+        }
+        XCTAssertEqual(try sample(0).x, 0, accuracy: 0.01)
+        let grazing = try sample(1)
+        XCTAssertEqual(grazing.x, pow(1 - 1 / sqrt(Float(17)), 5), accuracy: 0.015)
+        XCTAssertEqual(grazing.y, 0, accuracy: 0.01)
+    }
+
     func testPaintPreviewUpdatesOnlyChangedUDIMAndLeavesCacheUntouched() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
         let queue = try XCTUnwrap(device.makeCommandQueue())
@@ -243,7 +301,7 @@ final class SurfaceMapMetalTests: XCTestCase {
 
     func testSurfaceCoverageAndColorService() throws {
         XCTAssertEqual(MemoryLayout<SurfaceMapUniforms>.stride, 144)
-        XCTAssertEqual(MemoryLayout<PTMaterial>.stride, 272)
+        XCTAssertEqual(MemoryLayout<PTMaterial>.stride, 288)
         for byte in 0...255 {
             XCTAssertEqual(ColorService.linearToSRGB8(ColorService.sRGBToLinear(Float(byte) / 255)), UInt8(byte))
         }

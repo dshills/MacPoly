@@ -139,12 +139,20 @@ USD and OBJ hold one UV map for each mesh. MacPoly writes the one that the image
 
 A project with live nodes, a picture inside a node or one of the newer nodes needs MacPoly 1.14.0 or later to open. Other projects are unchanged.
 
+## Edge Tint and reusable colors
+
+In the material Node Editor choose **Edge Tint** on a visual graph. Pick Pearl, Amber, Peacock or the finish from another material. Orbit the shape. Color A keeps the original pattern, and Color B takes over near the silhouette. Adjust the Fresnel node’s IOR and Mix Colors’ Color B to change the effect. Each insertion has independent controls and undoes in one step.
+
+For a whole color network, open the More menu and choose **Reuse Color Nodes**. Pick a source material from the same scene. MacPoly copies the nodes feeding its surface color and reconnects them to this surface. Texture nodes keep their image references. Prior nodes stay available, and other channels keep their original connections.
+
+The viewport, CPU and Metal path tracers recognize Fresnel directly driving the amount of a regular Mix Colors connected to Base Color. Leave IOR and Normal unconnected and use a constant Color B or a Color node there. The baked texture holds the face-on result. The renderer blends that result toward Color B by the fifth power of one minus the absolute view cosine. Exported images and unsupported graph shapes retain the baked appearance.
+
 ## Limits
 
-- The result is a set of images. Effects that change with the viewing angle, volumes and real displacement are not included.
+- Except for Edge Tint, visual nodes produce images. Volumes and real displacement are outside this graph.
 - Up to 512 nodes and 2,048 connections in one material.
 - An Image node reads one picture, not a set of UDIM tiles.
-- Nodes cannot be grouped.
+- Reused color networks are independent copies. Changes do not propagate between materials.
 
 ## Automation
 

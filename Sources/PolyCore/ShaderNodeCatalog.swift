@@ -696,3 +696,95 @@ extension DocumentSnapshot {
         for id in stale where !used.contains(id) && !linked.contains(id.uuidString.uppercased()) { images[id] = nil }
     }
 }
+
+public extension ShaderNodeGraph {
+    /// A reusable finish over any base texture. Each insertion creates independent,
+    /// editable nodes, so changing one material never rewrites its source.
+    struct EdgeFinish: Sendable, Equatable {
+        public var tint: SIMD4<Double>
+        public var ior: Double
+        public init(tint: SIMD4<Double>, ior: Double = 1.45) {
+            self.tint = tint
+            self.ior = ior
+        }
+    }
+
+    /// The baked image already contains the normal-incidence term F0.
+    /// mix(mix(A, B, F0), B, (1 - N.V)^5) recovers the full Schlick blend.
+    /// Only a constant B and an unmodified Fresnel factor permit that identity.
+    var edgeFinish: EdgeFinish? {
+        func source(_ node: ShaderNode, _ socket: String) -> ShaderNode? {
+            guard let wire = links.first(where: { $0.toNodeID == node.id && $0.toSocket == socket }) else { return nil }
+            return nodes.first { $0.id == wire.fromNodeID }
+        }
+        guard program == nil, let surface = nodes.first(where: { $0.kind == .principledOutput }),
+              let mix = source(surface, "BaseColor"), mix.kind == .mixColor,
+              mix.setting("mode").stringValue == "mix",
+              let edge = source(mix, "Fac"), edge.kind == .fresnel,
+              source(edge, "Normal") == nil, source(edge, "IOR") == nil else { return nil }
+        let tint: SIMD4<Double>?
+        if let color = source(mix, "ColorB") {
+            guard color.kind == .rgb else { return nil }
+            tint = color.setting("color").colorValue
+        } else {
+            tint = mix.setting("colorB").colorValue
+        }
+        guard let tint, tint.isFinite, let ior = edge.setting("ior").floatValue, ior.isFinite else { return nil }
+        return EdgeFinish(tint: tint, ior: ior)
+    }
+
+    /// Insert the two nodes between the current color and the output without
+    /// disturbing the other channels or any of the existing source nodes.
+    mutating func addEdgeFinish(_ finish: EdgeFinish) {
+        guard program == nil, edgeFinish == nil, let index = nodes.firstIndex(where: { $0.kind == .principledOutput }) else { return }
+        let surface = nodes[index]
+        var edge = ShaderNodeKind.fresnel.fresh(at: surface.canvasPosition + [-260, -240])
+        edge.parameters["ior"] = .float(finish.ior)
+        var blend = ShaderNodeKind.mixColor.fresh(at: surface.canvasPosition)
+        blend.name = "Edge Tint"
+        blend.parameters["colorA"] = surface.setting("baseColor")
+        blend.parameters["colorB"] = .color(finish.tint)
+        if let input = links.firstIndex(where: { $0.toNodeID == surface.id && $0.toSocket == "BaseColor" }) {
+            links[input].toNodeID = blend.id
+            links[input].toSocket = "ColorA"
+        }
+        nodes[index].canvasPosition.x += 300
+        nodes += [edge, blend]
+        links.append(NodeLink(fromNodeID: edge.id, fromSocket: "Fac", toNodeID: blend.id, toSocket: "Fac"))
+        links.append(NodeLink(fromNodeID: blend.id, fromSocket: "Color", toNodeID: surface.id, toSocket: "BaseColor"))
+    }
+}
+
+public extension ShaderNodeGraph {
+    /// Copy only the nodes upstream of another surface's Color input. Keep
+    /// image bindings, but never copy its baked maps, output or unrelated nodes.
+    mutating func reuseColorNodes(from source: ShaderNodeGraph) throws {
+        guard program == nil, source.program == nil,
+              let target = nodes.first(where: { $0.kind == .principledOutput }),
+              let surface = source.nodes.first(where: { $0.kind == .principledOutput }),
+              let output = source.links.first(where: { $0.toNodeID == surface.id && $0.toSocket == "BaseColor" })
+        else { throw PolyCoreError.invalidOperation("Choose a material with nodes connected to Color.") }
+        try source.validateNodes()
+        var pending = [output.fromNodeID], copied = [NodeID: NodeID]()
+        let inputs = Dictionary(grouping: source.links, by: \.toNodeID)
+        while let id = pending.popLast() {
+            guard copied[id] == nil else { continue }
+            copied[id] = NodeID()
+            pending += (inputs[id] ?? []).map(\.fromNodeID)
+        }
+        var result = self
+        result.links.removeAll { $0.toNodeID == target.id && $0.toSocket == "BaseColor" }
+        for node in source.nodes {
+            guard let id = copied[node.id] else { continue }
+            result.nodes.append(ShaderNode(id: id, name: node.name, kind: node.kind,
+                                           canvasPosition: node.canvasPosition - surface.canvasPosition + target.canvasPosition,
+                                           parameters: node.parameters, texture: node.texture))
+        }
+        for link in source.links {
+            guard let start = copied[link.fromNodeID], let end = link.id == output.id ? target.id : copied[link.toNodeID] else { continue }
+            result.links.append(NodeLink(fromNodeID: start, fromSocket: link.fromSocket, toNodeID: end, toSocket: link.toSocket))
+        }
+        try result.validateNodes()
+        self = result
+    }
+}

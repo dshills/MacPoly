@@ -127,9 +127,11 @@ final class PolyMetalTests: XCTestCase {
     func testVersionAndStructLayouts() throws {
         XCTAssertEqual(PolyMetalModule.version, PolyCoreModule.version)
         XCTAssertEqual(MemoryLayout<PGDisplayVertex>.stride, 72)
-        XCTAssertEqual(MemoryLayout<FrameUniforms>.stride, 448)
+        XCTAssertEqual(MemoryLayout<FrameUniforms>.offset(of: \.waterLight), 448)
+        XCTAssertEqual(MemoryLayout<FrameUniforms>.stride, 464)
+        XCTAssertEqual(MemoryLayout<MaterialUniforms>.offset(of: \.edgeTint), 112)
         XCTAssertEqual(MemoryLayout<InstanceUniforms>.stride, 144)
-        XCTAssertEqual(MemoryLayout<MaterialUniforms>.stride, 112)
+        XCTAssertEqual(MemoryLayout<MaterialUniforms>.stride, 128)
         XCTAssertEqual(MemoryLayout<LightUniform>.stride, 64)
         XCTAssertEqual(MemoryLayout<ResolveUniforms>.stride, 16)
         XCTAssertEqual(MemoryLayout<OverlayVertex>.stride, 32)

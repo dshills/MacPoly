@@ -617,7 +617,7 @@ public struct InstanceUniforms: Sendable {
     }
 }
 
-/// Per-material PBR 2.0 uniforms (112 bytes).
+/// Per-material PBR 2.0 uniforms (128 bytes).
 public struct MaterialUniforms: Sendable {
     public var baseColorFactor: SIMD4<Float>
     /// rgb = linear emissive factor, w = alphaCutoff.
@@ -637,6 +637,7 @@ public struct MaterialUniforms: Sendable {
     public var iridescenceThicknessNM: Float
     /// V3.8 procedural surface pattern spatial scale.
     public var patternScale: Float
+    public var edgeTint: SIMD4<Float>
 
     public static let flagHasBaseColorTex: UInt32 = 1 << 0
     public static let flagHasMetallicRoughnessTex: UInt32 = 1 << 1
@@ -665,6 +666,7 @@ public struct MaterialUniforms: Sendable {
         iridescenceFactor: Float = 0.0,
         iridescenceThicknessNM: Float = 420.0,
         patternScale: Float = 2.5,
+        edgeTint: SIMD4<Float> = .zero,
         subsurfaceColor: SIMD3<Float> = SIMD3<Float>(1.0, 0.42, 0.22),
         subsurfaceFactor: Float = 0.0,
         flags: UInt32 = 0
@@ -679,6 +681,7 @@ public struct MaterialUniforms: Sendable {
         self.iridescenceFactor = iridescenceFactor
         self.iridescenceThicknessNM = iridescenceThicknessNM
         self.patternScale = patternScale
+        self.edgeTint = edgeTint
     }
 }
 
@@ -800,5 +803,14 @@ public struct OverlayVertex: Sendable {
     public init(position: SIMD3<Float>, color: SIMD4<Float>, pointSize: Float = 6.0) {
         self.position = SIMD4<Float>(position, pointSize)
         self.color = color
+    }
+}
+
+extension MaterialResource {
+    /// RGB is the grazing endpoint. The fourth component enables the blend.
+    var liveEdgeTint: SIMD4<Float> {
+        guard let finish = shaderGraph?.edgeFinish else { return .zero }
+        let c = finish.tint
+        return simd_clamp(SIMD4(Float(c.x), Float(c.y), Float(c.z), 1), .zero, .one)
     }
 }
