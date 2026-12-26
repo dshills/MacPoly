@@ -116,10 +116,10 @@ def stand(s, name="Hammer Alice", clip="Hammer Stand"):
         moves = [
             {"bone": "Hips", "offset": [-.046 + .007 * settle, -.049 + .003 * breath, .01]},
             *F.turns("Hips", 0, 10, -8 + .7 * settle), *F.turns("Spine", 0, -6, 8 - .7 * settle),
-            *F.turns("Chest", -2 - breath, -5, 5), *F.turns("Head", -11 + .8 * breath, 3, -11),
-            {"bone": "Foot.L", "offset": [.156, 0, -.086]},
+            *F.turns("Chest", -2 - breath, -5, 5), *F.turns("Head", -2 + .8 * breath, 1, -6),
+            {"bone": "Foot.L", "offset": [.195, 0, -.086]},
             {"bone": "Foot.L", "flat": True, "axis": [0, 1, 0], "degrees": 20},
-            {"bone": "Foot.R", "offset": [-.152, 0, .135]},
+            {"bone": "Foot.R", "offset": [-.181, 0, .135]},
             {"bone": "Foot.R", "flat": True, "axis": [0, 1, 0], "degrees": -6},
             *F.grab(F.add(grip, (0, .003 * breath, 0)), along, (.05, .92, .24)),
             {"bone": "Hand.L", "offset": list(F.sub((.151 + .007 * settle, .964 + F.LEG + F.ARM, .081), wrist))},

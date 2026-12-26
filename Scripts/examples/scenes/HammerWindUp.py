@@ -35,7 +35,7 @@ def wind_up(s, name="Hammer Alice", clip=CLIP):
         *F.turns("Hips", 2, -12, -4),
         *F.turns("Spine", 1, -14, -8),
         *F.turns("Chest", -2, -21, -6),
-        *F.turns("Head", 6, 73, 10),
+        *F.turns("Head", 17, 77, 12),
         {"bone": "Foot.L", "offset": [.479, 0, -.04]},
         {"bone": "Foot.L", "flat": True, "axis": [0, 1, 0], "degrees": 42},
         {"bone": "Foot.R", "offset": [-.479, 0, .12]},

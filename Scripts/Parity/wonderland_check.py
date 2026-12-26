@@ -42,9 +42,9 @@ class WonderlandTests(unittest.TestCase):
                 self.assertLess(math.dist(p, parts_fighter.face_at(p[0], y)), 1e-10)
 
     def test_expressions_fit_the_same_head(self):
-        # Keep a common topology for the face and both eyes in all three poses.
+        # Keep a common topology for the face and both eyes across poses.
         original = parts_fighter.head("calm")
-        for expression in ("focused", "playful"):
+        for expression in ("defiant", "focused", "playful"):
             other = parts_fighter.head(expression)
             self.assertEqual(other.faces, original.faces)
             self.assertEqual(other.slots, original.slots)
@@ -55,7 +55,7 @@ class WonderlandTests(unittest.TestCase):
     def test_alice_uses_a_continuous_warm_wash_under_the_jaw(self):
         # Both poses use the painted face material on the neck, without
         # changing the shared head topology or recoloring the trickster.
-        for expression in ("calm", "focused"):
+        for expression in ("calm", "defiant", "focused"):
             head = parts_fighter.head(expression, alice=True)
             neck = {i for face, slot in zip(head.faces, head.slots)
                     if max(head.points[i][1] for i in face) < 1.39
@@ -75,8 +75,24 @@ class WonderlandTests(unittest.TestCase):
         self.assertFalse(any(slot == parts_fighter.FACE_ and max(other.points[i][1] for i in face) < 1.39
                              for face, slot in zip(other.faces, other.slots)))
 
+    def test_alice_narrows_both_eyes_for_the_swing(self):
+        for side in (-1, 1):
+            heights = []
+            for expression in ("calm", "defiant", "focused"):
+                eye = parts_fighter.Paint()
+                parts_fighter.eye(eye, side, expression)
+                # Sample the white at the center of the opening, before the iris.
+                white = {i for face in eye.faces[:48 * 16] for i in face}
+                center = [eye.points[i][1] for i in white
+                          if abs(eye.points[i][0] - side * parts_fighter.EYE_X) < .0005]
+                heights.append(max(center) - min(center))
+            calm, guard, swing = heights
+            self.assertGreater(calm, guard)
+            self.assertGreater(guard, swing)
+            self.assertGreater(swing, .5 * calm)
+
     def test_iris_chords_follow_the_lids_without_collapsing(self):
-        for expression in ("calm", "focused", "playful"):
+        for expression in ("calm", "defiant", "focused", "playful"):
             for side in (-1, 1):
                 mesh = parts_fighter.Paint()
                 parts_fighter.eye(mesh, side, expression)

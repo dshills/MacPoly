@@ -247,11 +247,13 @@ def stroke(m, line, thick, color, at, lift, slot=EYE):
 
 def mouth(m, expression, *, red=False):
     """Keep the line light, with a hint of reflected light on the lower lip."""
-    W, Y = (.0118 if expression == "focused" else .0165 if expression == "playful" else .0145), 1.4296
+    W, Y = (.0140 if expression == "focused" else .0165 if expression == "playful" else .0145), 1.4296
     us = [i / 18 - 1 for i in range(37)]
-    corners = {"calm": .0037, "focused": -.0025, "playful": .0054}[expression]
-    line = [(u * W, Y + corners * abs(u) ** 2 + .0008 * u - .00028 * exp(-(u / .22) ** 2)) for u in us]
-    # Keep the smile and its corners fixed. The darker upper lip curves around
+    corners = {"calm": .0037, "defiant": .0012, "focused": -.0016, "playful": .0054}[expression]
+    # A single lifted corner in guard, lips pressed level for the strike.
+    skew = -.0026 if expression == "defiant" else .0002 if expression == "focused" else .0008
+    line = [(u * W, Y + corners * abs(u) ** 2 + skew * u - .00028 * exp(-(u / .22) ** 2)) for u in us]
+    # The darker upper lip follows the expression and curves around
     # the cupid's bow, with a small reflection on the fuller lower lip.
     height, depth = (.0029, .0045) if red else (.0019, .0034)
     upper = [(x, y + height * (1 - abs(u) ** 1.7) * (1 - .30 * exp(-(u / .17) ** 2))) for (x, y), u in zip(line, us)]
@@ -271,11 +273,14 @@ def eye(m, s, expression):
     here = lambda x, y, lift=0.0: face_at(s * x, y, lift)
     part = Paint()
     focus = expression == "focused"
-    slope = .18 if focus else .090 if expression == "playful" else .087
+    guard = expression == "defiant"
+    slope = .192 if focus else .137 if guard else .090 if expression == "playful" else .087
+    lid = .252 if focus else .324 if guard else .459
+    lower_lid = .324 if focus else .347 if guard else .384
     # A single continuous almond with closed corners. The iris is clipped to
     # this aperture, so the line of sight stays consistent in three-quarter view.
-    up = lambda u: H * ((.349 if focus else .459) * max(0, 1 - u*u) ** .63 + slope * u + .018)
-    low = lambda u: H * (-.384 * max(0, 1 - u*u) ** .71 + slope * u + .018)
+    up = lambda u: H * (lid * max(0, 1 - u*u) ** .63 + slope * u + .018)
+    low = lambda u: H * (-lower_lid * max(0, 1 - u*u) ** .71 + slope * u + .018)
     us = [i / 24 - 1 for i in range(49)]
     # The white, with the shadow of the lid across its upper part.
     rows = []
@@ -297,7 +302,11 @@ def eye(m, s, expression):
             part.face((a[i], a[i + 1], b[i + 1], b[i]), EYE, True)
         part.face((a[47], a[48], b[47]), EYE, True)
     # The iris: deep blue above, bright below, darker at its rim, cut off by the lids.
-    cx, cy, rx, ry = -.0011 + s * (.0022 if focus else -.0036), .0012, .0124, .0137
+    if focus or guard:
+        # Keep both irises under the lowered lids as her chin tucks down.
+        cx, cy, rx, ry = -.0009 + s * (.0031 if focus else -.0034), .0006, .0112, .0124
+    else:
+        cx, cy, rx, ry = -.0011 - s * .0036, .0012, .0124, .0137
     night, deep, blue, sky_, ice = (rgb(c) for c in ("#1c1933", "#252958", "#39529d", "#729fd9", "#d7f4ff"))
     def iris(x, y):
         d, h = sqrt(x * x + y * y), y
@@ -328,6 +337,8 @@ def eye(m, s, expression):
     if s < 0: part.faces = [f[::-1] for f in part.faces]
     # Lights in the eye fall on the same side in both.
     for dx, dy, w, h in ((-.0055, .0033, .0025, .0026), (.0052, -.0068, .0016, .0011), (.0074, .0019, .0009, .0009)):
+        if focus or guard:
+            dx, dy, w, h = .9 * dx, .72 * dy, .8 * w, .8 * h
         patch(part, (X + cx + s * dx, Y + cy + dy), [(w * cos(a), h * sin(a)) for a in (tau * i / 28 for i in range(28))], (1, 1, 1), here, .0024, 3)
     # Lashes: a heavy line above that runs out in a wing, with a few long tapered lashes.
     ink, soft = rgb("#291523"), rgb("#673231")
@@ -345,12 +356,17 @@ def eye(m, s, expression):
         stroke(part, [(X + u * W + dx * q, Y + low(u) + dy * q) for q in (i / 6 for i in range(7))], lambda q: .0013 * (1 - q), mix(ink, soft, .4), here, .0018)
     fold = [lerp(-.80, 1.10, i / 30) for i in range(31)]  # the fold of the lid
     stroke(part, [(X + u * W, Y + up(min(u, .93)) + lash(u) + .0024 + .0010 * u) for u in fold], lambda q: .00093 * sin(pi * q) ** .6, rgb("#b8604f"), here, .0007)
-    # The inner ends lift in repose. A furrow belongs to the wind-up.
-    tilt = .011 if focus else .0008
-    brow = [(lerp(.0125, .0615, q), 1.4992 + .0042 * sin(pi * q) + tilt * (q - .52)
-             - .003 * q ** 3 + .0008 * s) for q in (i / 32 for i in range(33))]
-    stroke(part, brow, lambda q: .0029 * smoothstep(-.15, .16, q) * (1 - q) ** .6 + .0002,
-           lambda t, q: mix(rgb("#76432f"), rgb("#a2643b"), t), here, .0012)
+    # Draw the brow down toward the bridge. Let one brow lift slightly
+    # while the hammer rests on the shoulder, then level both for the swing.
+    tilt = .021 if focus else .015 if guard else .0008
+    base = 1.4920 if focus else 1.4950 if guard else 1.4992
+    lift = 0 if focus else -.0016 * s if guard else .0008 * s
+    weight = .0043 if focus else .0038 if guard else .0029
+    brow = [(lerp(.0125, .0615, q), base + .0042 * sin(pi * q) + tilt * (q - .52)
+             - .003 * q ** 3 + lift) for q in (i / 32 for i in range(33))]
+    root = rgb("#512732" if focus or guard else "#76432f")
+    stroke(part, brow, lambda q: weight * smoothstep(-.15, .16, q) * (1 - q) ** .6 + .0002,
+           lambda t, q: mix(root, rgb("#a2643b"), t), here, .0012)
     m.join(part)
 
 
@@ -1483,7 +1499,7 @@ def fighter(s, name="Hammer Alice", moves=("idle",), swinging=False, two_hands=F
         s.tool("material_assign", object=name, material=f"Anime Body {part}", slot=slot)
     s.tool("rig_animate", skeleton=f"{name} Rig", clip="At Rest", keys=[{"frame": 0, "moves": [{"bone": "Hips", "axis": [0, 1, 0], "degrees": .001}]}])
     n = lambda part: f"{name} {part}"
-    for part, m, bone in (("Head", head("focused" if two_hands else "calm", alice=True), "Head"), ("Hair", hair(), "Head"), ("Ribbon", big_bow(), "Head"), ("Blouse", blouse(), "Chest"), ("Corset", corset(), "Spine"), ("Straps", shoulder_straps(), "Chest"),
+    for part, m, bone in (("Head", head("focused" if two_hands else "defiant", alice=True), "Head"), ("Hair", hair(), "Head"), ("Ribbon", big_bow(), "Head"), ("Blouse", blouse(), "Chest"), ("Corset", corset(), "Spine"), ("Straps", shoulder_straps(), "Chest"),
                           *((f"Skirt {k + 1}", fit_skirt(skirt(k), k), "Hips") for k in range(4)), ("Overskirt", overskirt(bool(places)), "Hips"), ("Belt", belt(), "Hips"), *((f"Braid {q}", braid(k, braid_path(FLYING if two_hands else BEHIND) if k > 0 else FALLING if two_hands else BRAID), "Head" if two_hands else "Chest") for k, q in ((1, "L"), (-1, "R"))),
                           ("Sleeve L", sleeve(1), "Upper Arm.L"), ("Sleeve R", sleeve(-1), "Upper Arm.R"), ("Bracer L", bracer(1), "Forearm.L"), ("Bracer R", bracer(-1), "Forearm.R"), *((("Glove L", palm(1), "Hand.L"), ("Glove R", palm(-1), "Hand.R"), ("Fist", fist(), "Hand.R")) if not places else ()), *((("Fist L", mirrored(fist()), "Hand.L"),) if two_hands and not places else ()), ("Thigh Pouch", thigh_pouch(), "Thigh.L"), ("Boot L", boots(1, "shaft", ankle=True), "Shin.L"), ("Boot R", boots(-1, "shaft", ankle=True), "Shin.R"), ("Sole L", boots(1, "sole"), "Foot.L"), ("Sole R", boots(-1, "sole"), "Foot.R")):
         if places and part == "Blouse": m.points = [(x, y, z - .030 * smoothstep(1.322, 1.346, y) * smoothstep(.020, -.040, z)) for x, y, z in m.points]  # the collar goes round the back of her neck
