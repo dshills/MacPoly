@@ -166,6 +166,12 @@ Drop pictures, models or projects on the window, or use the **File** menu.
 - **Reference pictures:** choose **File → Add Reference Pictures…** to model over a drawing or photo. They never appear in renders or exports. See [Reference pictures](REFERENCE_PICTURES.md).
 - **Scenes from other programs:** **File → Import…** opens FBX, USD, Alembic, glTF, OBJ, STL and PLY files. It shows a picture, what comes in and what stays behind before anything changes. See [Bring in scenes from other programs](OPEN_MORE_FILES.md).
 
+### Draw ropes, vines and fences
+
+Open **Add**, search for **Draw Things**, then choose **Rope**, **Vine** or **Fence**. Drag across a visible model and watch the stroke follow its surface. Lift to keep it, or press Escape during the drag to discard it. Choose **Done** when you finish.
+
+Use **Size** for larger or smaller parts. Increase **Steady** to smooth a shaky stroke. The triangle count turns orange when even the simplest version exceeds your budget. Shorten the stroke or raise the budget. Each stroke has its own editable curve and undo step.
+
 ### Bend and repeat along a curve
 
 Add the **Curve** modifier to bend a mesh along a curve. To repeat it, add **Array** and set **Arrange** to **Along a curve**. **Add Curve** makes a guide if the scene has none. See [Curve tools](CURVE_TOOLS.md).
@@ -276,6 +282,7 @@ Select a shape, open **Physics** in the Object tab and choose what it does: **Fa
 - **Settings, joints and pinned points:** [Physics controls](PHYSICS_CONTROLS.md). Joints hold two objects together or hang one on a point: Fixed, Hinge, Ball, Slider, Spring and Distance.
 - **On the canvas:** Click a joint to select it, place it with Move (W) and Rotate (E), and remove it with Delete. See [Physics on the canvas](PHYSICS_CANVAS.md).
 - **How things behave:** [Rigid bodies and joints](RIGID_BODIES.md), [Cloth and soft bodies](CLOTH.md) and [Collision shapes](COLLISION_SHAPES.md).
+- To break a model into pieces, choose **Shatter** in the Object tab. If the pieces separate under their own weight, use **Make It Firm Enough** to apply a tested strength. Check for a gap above the floor if the model cracks when the simulation starts. See [Forces and shattering](FORCES_AND_SHATTERING.md).
 - **Saving and exporting:** The motion is stored in the project. Other formats take what they can hold, and the export window lists the rest. See [Physics in files](PHYSICS_FILES.md).
 - **From tools:** Physics can also be set up and run through MCP or with `macpoly physics`. See [Physics from tools and the command line](PHYSICS_AUTOMATION.md).
 

@@ -109,6 +109,17 @@ extension InterfacePicture {
                 (.shatter, { state in
                     try commit(.shatter(Shatter.result(state.snapshot, object: state.activeObject!.id)), state)
                 })
+            ]) + effectsBoard("stands", height: 760, [
+                // Too weak for its own weight, and after the button.
+                (.shatter, { state in
+                    try commit(.shatter(Shatter.result(state.snapshot, object: state.activeObject!.id, settings: ShatterSettings(strength: 100))), state)
+                }),
+                (.shatter, { state in
+                    try commit(.shatter(Shatter.result(state.snapshot, object: state.activeObject!.id, settings: ShatterSettings(strength: 100))), state)
+                    let group = state.snapshot.shatterGroups[0]
+                    guard let footing = try Shatter.footing(of: group, in: state.snapshot), !footing.stands, let enough = footing.enough else { throw CheckFailure(description: "100 N/m² should be too little") }
+                    try commit(.setShatterStrength(group: group.id, strength: enough), state)
+                })
             ]) + [StudioAppearance.dark, .light].flatMap { look -> [InterfacePicture] in
                 let suffix = look == .light ? "-light" : ""
                 return [

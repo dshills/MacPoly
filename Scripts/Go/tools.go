@@ -487,6 +487,31 @@ func (t Tools) GeoGroupUngroup(settings GeoGroupUngroupTool) (*ToolReply, error)
 	return t.scene.Tool("geo_group_ungroup", settings)
 }
 
+// DrawPieceTool holds the settings of Tools.DrawPiece.
+type DrawPieceTool struct {
+	// rope, vine, wooden fence, or a group from geo_group_list that takes one curve.
+	Piece string `json:"piece"`
+	// 2 to 1000 places in order. Each moves to the nearest surface, and so does the line between them.
+	Points []Vector `json:"points"`
+	// 0 goes through the places closely (default 0.2), 1 draws long, quiet bends.
+	Calm *float64 `json:"calm,omitempty"`
+	// Triangle budget. Parts get simpler to stay below it, and the answer says when that is not enough.
+	MaxTriangles *int `json:"maxTriangles,omitempty"`
+	// Name of the new object. Default: the name of the piece.
+	Name *string `json:"name,omitempty"`
+	// Objects to draw on. Default: everything visible. Name the ground for a fence beside a wall.
+	On []string `json:"on,omitempty"`
+	// 1 is the real size (default), 2 is twice as large in every part.
+	Size *float64 `json:"size,omitempty"`
+	// Setting ID or name of the group to value, such as {"leafSize": 0.2}.
+	Values map[string]any `json:"values,omitempty"`
+}
+
+// DrawPiece: Draw a finished rope, vine or wooden fence along a few places on a model. It lies on the surface and stays an editable curve.
+func (t Tools) DrawPiece(settings DrawPieceTool) (*ToolReply, error) {
+	return t.scene.Tool("draw_piece", settings)
+}
+
 // BuildingAddTool holds the settings of Tools.BuildingAdd.
 type BuildingAddTool struct {
 	// Share of the upper windows with a balcony, 0 to 1. By default 0.3.
@@ -3332,11 +3357,11 @@ type ObjectShatterTool struct {
 	Pieces *int `json:"pieces,omitempty"`
 	// Another seed breaks along other lines.
 	Seed *int `json:"seed,omitempty"`
-	// How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue.
+	// How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default, or more if the object needs more to stand) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue.
 	Strength *float64 `json:"strength,omitempty"`
 }
 
-// ObjectShatter: Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. On failure nothing changes.
+// ObjectShatter: Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. Without a strength, run picks one with which the object can stand. When a strength is too low to carry the object's own weight, the reply has a warning, and neededStrength with a strength that is enough. On failure nothing changes.
 func (t Tools) ObjectShatter(settings ObjectShatterTool) (*ToolReply, error) {
 	return t.scene.Tool("object_shatter", settings)
 }

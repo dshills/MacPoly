@@ -844,6 +844,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         volumePicture: Int? = nil,
         volumeRest: VolumeRest? = nil,
         closeShadow: CloseShadow? = nil,
+        quickVolumes: Bool = false,
         ordersGlassLater: Bool = false,
         reflections: ScreenMirror.Frame? = nil,
         clearMirrors: Bool = false,
@@ -1254,7 +1255,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if volumes == nil, let smoke {
             encodeVolumes(smoke, commandBuffer: commandBuffer, packet: packet, frameUniforms: frameUniforms, lights: lights,
                           colorTarget: colorTarget, depthTarget: depthTarget, shadowMap: shadowMap, sky: hdriTex, forRender: forRender,
-                          picture: volumePicture, rest: volumeRest)
+                          picture: volumePicture, rest: volumeRest, quick: quickVolumes)
         }
         return metrics
     }
@@ -1319,11 +1320,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
     /// Draws the volumes over a finished scene pass, for all rows or for a band of them.
     func encodeVolumes(_ scene: VolumeScene, commandBuffer: any MTLCommandBuffer, packet: RenderPacket, frameUniforms: FrameUniforms,
                        lights: [LightUniform], colorTarget: any MTLTexture, depthTarget: any MTLTexture, shadowMap: (any MTLTexture)?,
-                       sky: (any MTLTexture)? = nil, forRender: Bool, picture: Int? = nil, rest: VolumeRest? = nil, rows: Range<Int>? = nil) {
+                       sky: (any MTLTexture)? = nil, forRender: Bool, picture: Int? = nil, rest: VolumeRest? = nil, rows: Range<Int>? = nil, quick: Bool = false) {
         volumes.encode(scene, commandBuffer: commandBuffer, packet: packet, frame: frameUniforms, lights: lights, color: colorTarget,
                        depth: depthTarget, sky: sky ?? cache.hdriTexture(for: packet.environment, images: packet.images),
                        shadowMap: (shadowMap ?? fallbackShadowTexture).asShadows(layered: false), shadowSampler: pipelines.shadowCompareSampler,
-                       forRender: forRender, picture: picture, rest: rest, rows: rows)
+                       forRender: forRender, picture: picture, rest: rest, rows: rows, quick: quick)
     }
 
     // MARK: - Pass 3a: Linear Accumulation (4x Spatial Supersampling)

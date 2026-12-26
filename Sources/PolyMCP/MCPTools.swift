@@ -109,7 +109,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private static let groupedSchemas: [MCPToolSchema] = [
         sessionSchemas, poseToolSchemas, insideOutSchemas, footageSchemas, fewerBonesSchemas, cadLinkSchemas, scriptSchemas,
-        MCPToolGuide.schemas, buildStepSchemas, geometryFieldSchemas, geometryGraphSchemas, geometryGroupSchemas,
+        MCPToolGuide.schemas, buildStepSchemas, geometryFieldSchemas, geometryGraphSchemas, geometryGroupSchemas, drawnPieceSchemas,
         buildingSchemas, groomingSchemas, curveSchemas, wearSchemas, realisticSchemas,
         realSizeSchemas, copyVarietySchemas, reliefSchemas, animeSchemas, materialNodeSchemas,
         paintSchemas, sculptSchemas, knifeSchemas, everydaySchemas, sharingSchemas,
@@ -4758,6 +4758,7 @@ internal struct MCPToolRegistry: Sendable {
             case "building_add": return try await handleBuilding(arguments)
             case "geo_group_list", "geo_group_get", "geo_group_create", "geo_group_edit", "geo_group_use", "geo_group_ungroup":
                 return try await handleGeometryGroup(name, arguments)
+            case "draw_piece": return try await handleDrawPiece(arguments)
             case "geo_nodes_create_scatter": return try await handleGeoNodesCreateScatter(arguments)
             case "geo_nodes_create_noise_displace": return try await handleGeoNodesCreateNoiseDisplace(arguments)
             case "geo_nodes_clear": return try await handleGeoNodesClear(arguments)

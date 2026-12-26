@@ -1024,6 +1024,12 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        // A piece in the hand is a preview of its own: Escape drops it, other keys wait for the hand.
+        if editorState.curve.pieces.isHolding {
+            _ = editorState.curve.pieces.key(keyCode, editor: editorState)
+            return
+        }
+
         if keyCode == 53, editorState.isPlacingAnchor {
             editorState.isPlacingAnchor = false
             editorState.statusBannerMessage = nil
@@ -1730,8 +1736,7 @@ public final class ViewportMTKView: MTKView {
             case "5": editorState.closePieMenu(); editorState.shadingMode = .pathTraced; editorState.reevaluateScene(); return true
             case "a":
                 editorState.closePieMenu()
-                let defaultMat = editorState.snapshot.materials.keys.sorted().first
-                _ = editorState.commit(.addPrimitive(kind: editorState.fitting(.cube()), materialID: defaultMat))
+                _ = editorState.addShape(editorState.fitting(.cube()))
                 return true
             case "f": editorState.closePieMenu(); editorState.frameSelection(); return true
             case "t": editorState.closePieMenu(); editorState.toggleTurntable(); return true

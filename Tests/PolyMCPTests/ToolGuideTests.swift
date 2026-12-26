@@ -70,6 +70,9 @@ final class ToolGuideTests: XCTestCase {
     /// Every new feature adds a sentence here, and the words a person would use to `sayings` in MCPToolGuide.
     func testWhatPeopleSayFindsTheTool() {
         for (sentence, tool) in [
+            ("draw a wooden fence", "draw_piece"),
+            ("draw a vine on the wall", "draw_piece"),
+            ("lay a rope along the surface", "draw_piece"),
             ("make it more realistic", "make_realistic"),
             ("make this look real", "make_realistic"),
             ("can you make it look more photorealistic", "make_realistic"),

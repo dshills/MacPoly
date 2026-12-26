@@ -1,6 +1,7 @@
 import PolyCore
 import PolyEvaluation
 @testable import PolyMCP
+import os
 import simd
 import XCTest
 
@@ -23,7 +24,7 @@ final class EffectToolTests: XCTestCase {
         func object(_ name: String) async -> SceneObject? { await host.readSnapshot().objects.values.first { $0.name == name } }
     }
 
-    private func stage() -> Stage {
+    private func stage(_ change: (inout EffectsService) -> Void = { _ in }) -> Stage {
         var doc = DocumentSnapshot.makeEmpty()
         for (name, x) in [("Box", 0.0), ("Ball", 4.0)] {
             let mesh = MeshHandle.cube(), object = SceneObject(name: name, collectionID: doc.rootCollectionID, transform: Transform(translation: [x, 1, 0]), kind: .mesh(.init(meshID: mesh.meshID)))
@@ -40,6 +41,7 @@ final class EffectToolTests: XCTestCase {
         let host = InMemoryMCPDocumentHost(initialSnapshot: doc)
         var registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
         registry.effects = Self.fake
+        change(&registry.effects)
         return Stage(host: host, registry: registry)
     }
 
@@ -103,6 +105,61 @@ final class EffectToolTests: XCTestCase {
         }
         doc = await stage.host.readSnapshot()
         XCTAssertEqual(doc.shatterGroups.first?.strength, 7)
+    }
+
+    /// Each trial takes time, and the agent waits for it.
+    func testAnAgentWaitsForOneTrialOnly() async throws {
+        let trials = OSAllocatedUnfairLock(initialState: 0), stage = stage { service in
+            service.stand = { group, _ in
+                trials.withLock { $0 += 1 }
+                return ShatterFooting(strength: group.strength, enough: group.strength)
+            }
+        }
+        _ = await stage.call("object_shatter", "run", ["object": .string("Box"), "pieces": .int(4)])
+        XCTAssertEqual(trials.withLock { $0 }, 0, "breaking it already told")
+        _ = await stage.call("object_shatter", "run", ["object": .string("Ball"), "pieces": .int(4), "strength": .int(500)])
+        XCTAssertEqual(trials.withLock { $0 }, 1, "a chosen strength is tried once")
+    }
+
+    func testCancellingTheStandingCheckLeavesTheOriginalAlone() async throws {
+        let started = OSAllocatedUnfairLock(initialState: false)
+        let stage = stage { service in
+            service.stand = { _, _ in
+                started.withLock { $0 = true }
+                for _ in 0..<5_000 {
+                    try Task.checkCancellation()
+                    usleep(1_000)
+                }
+                return nil
+            }
+        }
+        let before = await stage.host.readSnapshot()
+        let job = Task { await stage.call("object_shatter", "run", ["object": .string("Box"), "pieces": .int(4), "strength": .int(100)]) }
+        for _ in 0..<1_000 {
+            if started.withLock({ $0 }) { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        job.cancel()
+        let result = await job.value
+        XCTAssertTrue(started.withLock { $0 })
+        XCTAssertTrue(result.isError, "\(result)")
+        let after = await stage.host.readSnapshot()
+        XCTAssertEqual(before.revision, after.revision)
+        XCTAssertEqual(before.semanticHash(), after.semanticHash())
+    }
+
+    func testShatterWarnsWhenItIsTooWeakToStand() async throws {
+        let stage = stage()
+        var result = await stage.call("object_shatter", "run", ["object": .string("Box"), "pieces": .int(8), "strength": .int(1)])
+        XCTAssertTrue(String(describing: result).contains("own weight"), "\(result)")
+        XCTAssertTrue(String(describing: result).contains("neededStrength"))
+        result = await stage.call("object_shatter", "strength", ["object": .string("Box"), "strength": .int(2)])
+        XCTAssertTrue(String(describing: result).contains("own weight"), "\(result)")
+        result = await stage.call("object_shatter", "strength", ["object": .string("Box"), "strength": .int(1_000_000)])
+        XCTAssertFalse(result.isError)
+        XCTAssertFalse(String(describing: result).contains("own weight"))
+        result = await stage.call("object_shatter", "run", ["object": .string("Ball"), "pieces": .int(8)])
+        XCTAssertFalse(result.isError || String(describing: result).contains("own weight"), "by default it stands")
     }
 
     func testShatterMass() async throws {

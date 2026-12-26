@@ -56,6 +56,7 @@ struct AddPanel: View {
 
     private static let curves: [Entry] = [
         Entry(id: "curve.draw", title: "Draw", symbol: "scribble.variable", keywords: "curve freehand pen bezier line path") { $0.executeCommand(id: "curve.draw") },
+        Entry(id: "curve.drawPiece", title: "Draw Things", symbol: "paintbrush.pointed", keywords: "rope vine fence ivy cable draw paint surface finished") { $0.executeCommand(id: "curve.drawPiece") },
         source("Curve", "point.topleft.down.to.point.bottomright.curvepath", name: "Curve", keywords: "bezier path line",
                .curve(smooth([[-1.5, 0.3, 0], [-0.5, 1.3, 0], [0.5, 0.3, 0], [1.5, 1.3, 0]], radius: 0.14))),
         source("Circle", "circle", name: "Curve Circle", keywords: "curve ring bezier loop", .curve({

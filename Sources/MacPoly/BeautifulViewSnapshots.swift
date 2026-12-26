@@ -75,8 +75,8 @@ extension InterfacePicture {
         }
     }
 
-    private typealias Paint = (_ name: String, _ color: SIMD3<Double>, _ roughness: Double) -> MaterialID
-    private typealias Add = (_ name: String, _ kind: PrimitiveKind, _ material: MaterialID, _ at: SIMD3<Double>, _ turn: SIMD3<Double>) -> Void
+    typealias Paint = (_ name: String, _ color: SIMD3<Double>, _ roughness: Double) -> MaterialID
+    typealias Add = (_ name: String, _ kind: PrimitiveKind, _ material: MaterialID, _ at: SIMD3<Double>, _ turn: SIMD3<Double>) -> Void
 
     /// Dark things and a thin wire, the hardest test for a canvas that is no longer bright.
     private static func darkThings() -> DocumentSnapshot {
@@ -90,7 +90,7 @@ extension InterfacePicture {
     }
 
     /// The usual new project with these shapes instead of its own.
-    private static func shapes(_ name: String, _ fill: (Paint, Add) -> Void) -> DocumentSnapshot {
+    static func shapes(_ name: String, _ fill: (Paint, Add) -> Void) -> DocumentSnapshot {
         var scene = DocumentSnapshot.makeDefault(name: name)
         for object in scene.objects.values where object.kind.meshData != nil { scene.objects[object.id] = nil }
         scene.objectOrder.removeAll { scene.objects[$0] == nil }
@@ -181,7 +181,7 @@ extension InterfacePicture {
             },
             picture("added", scene: { try StarterScene.make(look: look) }) { state in
                 // The finish follows the object's identity. A fixed one looks the same in every picture.
-                _ = state.commit(.addPrimitive(kind: state.fitting(.cube()), materialID: nil, objectID: ObjectID(rawValue: UUID(uuidString: "5B0A7C1E-3D52-4F0B-9A61-2C7E8D4F1A36")!)))
+                _ = state.addShape(state.fitting(.cube()), objectID: ObjectID(rawValue: UUID(uuidString: "5B0A7C1E-3D52-4F0B-9A61-2C7E8D4F1A36")!))
                 state.setSelectionDirectly(SelectionState())
                 state.frameNewScene(margin: 0.12)
             },

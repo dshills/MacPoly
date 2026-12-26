@@ -254,7 +254,8 @@ final class VolumeLightTests: XCTestCase {
     }
 
     /// One picture of a canvas in front of an even backdrop, before and after it is made ready for the screen.
-    private func still(_ packet: RenderPacket, mode: ShadingMode, backdrop: Float, shaders: VolumePipelines? = nil, side: Int = 128) throws -> (linear: [SIMD4<Float16>], screen: [UInt8]) {
+    private func still(_ packet: RenderPacket, mode: ShadingMode, backdrop: Float, shaders: VolumePipelines? = nil, side: Int = 128,
+                       quick: Bool = false, smoky: Bool = true) throws -> (linear: [SIMD4<Float16>], screen: [UInt8]) {
         let offscreen = try OffscreenRenderer(), encoder = offscreen.sceneEncoder
         encoder.volumes.replacement = shaders
         func texture(_ format: MTLPixelFormat) throws -> any MTLTexture {
@@ -268,7 +269,7 @@ final class VolumeLightTests: XCTestCase {
         let command = try XCTUnwrap(offscreen.commandQueue.makeCommandBuffer()), even = SIMD3<Float>(repeating: backdrop)
         _ = encoder.encodeScenePass(commandBuffer: command, packet: packet, frameUniforms: setup.frame, lights: setup.lights, colorTarget: linear, depthTarget: depth,
                                     shadowMap: nil, shadingMode: mode, xRay: false, forRender: false, includeSelectionTint: false,
-                                    backdrop: ViewportBackdrop(top: even, bottom: even), showsVolumes: true, volumePicture: 7, volumeRest: nil)
+                                    backdrop: ViewportBackdrop(top: even, bottom: even), showsVolumes: smoky, volumePicture: 7, volumeRest: nil, quickVolumes: quick)
         encoder.encodeResolvePass(commandBuffer: command, linearSource: linear, outputTarget: screen, exposureStops: 0, transparentBackground: false, applyToneMap: true, encodeSRGB: true)
         command.commit()
         command.waitUntilCompleted()
@@ -277,6 +278,43 @@ final class VolumeLightTests: XCTestCase {
         linear.getBytes(&values, bytesPerRow: side * 8, from: MTLRegionMake2D(0, 0, side, side), mipmapLevel: 0)
         screen.getBytes(&pixels, bytesPerRow: side * 4, from: MTLRegionMake2D(0, 0, side, side), mipmapLevel: 0)
         return (values, pixels)
+    }
+
+    /// While the view moves, large smoke and fire are drawn with a quarter of the pixels. They may not change their brightness or
+    /// their place, only lose a little sharpness.
+    func testQuickSmokeAndFireLookTheSame() throws {
+        let side = 512
+        for (name, solved) in [("smoke", nil), ("fire", try solve(.fire)), ("mist", try mist())] as [(String, (volume: SceneVolume, bake: VolumeBake)?)] {
+            let packet = try scene(golden: nil, solved: solved)
+            func light(_ quick: Bool, side: Int, smoky: Bool = true) throws -> [Float] {
+                let picture = try still(packet, mode: .sceneLit, backdrop: 0.2, side: side, quick: quick, smoky: smoky)
+                if side > 200, smoky, let folder = ProcessInfo.processInfo.environment["MACPOLY_VOLUME_PICTURES"] {
+                    var rgba = picture.screen
+                    for i in stride(from: 0, to: rgba.count, by: 4) { rgba.swapAt(i, i + 2); rgba[i + 3] = 255 }
+                    try OffscreenRenderer.encodeSRGBPNG(rgba8Bytes: rgba, width: side, height: side, transparentBackground: false)
+                        .write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name)-\(quick ? "quick" : "full").png"))
+                }
+                return picture.linear.map { 0.2126 * Float($0.x) + 0.7152 * Float($0.y) + 0.0722 * Float($0.z) }
+            }
+            let full = try light(false, side: side), quick = try light(true, side: side), empty = try light(false, side: side, smoky: false)
+            XCTAssertFalse(full == quick, "\(name): the quick way was used")
+            // Blocks of eight pixels, because single pixels have grain in both. Only those that the smoke changes count.
+            var apart: Float = 0, worst: Float = 0, shown = 0, light_: (Float, Float) = (0, 0)
+            for y in stride(from: 0, to: side, by: 8) {
+                for x in stride(from: 0, to: side, by: 8) {
+                    func block(_ values: [Float]) -> Float { (0..<64).reduce(0) { $0 + values[(y + $1 / 8) * side + x + $1 % 8] } / 64 }
+                    let a = block(full), b = block(quick), none = block(empty)
+                    guard abs(a - none) > 0.02 * max(none, 0.02) else { continue }
+                    let off = abs(a - b) / max(a, 0.05)
+                    (apart, worst, shown, light_) = (apart + off, max(worst, off), shown + 1, (light_.0 + a, light_.1 + b))
+                }
+            }
+            XCTAssertEqual(light_.1, light_.0, accuracy: 0.01 * light_.0, name)
+            print("QUICK \(name): \(shown) blocks, \(apart / Float(max(shown, 1)) * 100) % apart, at most \(worst * 100) %")
+            XCTAssertGreaterThan(shown, 100, name)
+            XCTAssertLessThan(apart / Float(max(shown, 1)), 0.03, name)
+            XCTAssertTrue(try light(false, side: 160) == light(true, side: 160), "\(name): small smoke is drawn in full")
+        }
     }
 
     /// Fog in the shape of the plume, with the look that a mesh gets when it becomes fog.

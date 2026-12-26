@@ -13,9 +13,11 @@ extension InterfacePicture {
         guard condition else { throw CheckFailure(description: "Check failed: \(what)") }
     }
 
-    /// One canvas and the document behind it.
+    private typealias Canvas = DrivenCanvas
+
+    /// One canvas and the document behind it. Presses and keys reach it as they do from an artist.
     @MainActor
-    private struct Canvas {
+    struct DrivenCanvas {
         let state: DocumentEditorState
         let view: ViewportMTKView
         /// Presses then count only when macOS has reported the frame, as for an artist.

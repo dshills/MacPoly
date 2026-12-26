@@ -159,7 +159,8 @@ enum MCPToolGuide {
         "material_anime": ["cartoon", "anime", "drawn", "comic", "ghibli", "toon", "cel"],
         "animation_create_turntable": ["spin", "spinning"],
         "render_movie": ["movie", "video", "film"],
-        "curve_draw": ["fence", "rope", "vine", "path"],
+        "curve_draw": ["path", "freehand", "spline"],
+        "draw_piece": ["rope", "vine", "ivy", "fence", "wooden", "draw", "surface"],
         "scene_summary_stats": ["many", "count", "triangles", "statistics"],
         "object_duplicate": ["copy", "clone", "copies", "another", "twice", "row", "several"],
         "scene_undo": ["undo", "back", "wrong", "revert", "before", "mistake", "oops"],
@@ -361,7 +362,7 @@ enum MCPToolGuide {
         ("Whole surroundings at once", ["scene_create_", "scene_add_", "studio_", "building_"]),
         ("Ready things, each made in one step", ["object_add_"]),
         ("Place, copy, scatter and tidy", ["object_", "objects_", "scene_", "selection_", "group_", "visibility_", "clipboard_"]),
-        ("Shape and model by hand", ["mesh_", "modifier_", "curve_", "edge_", "sculpt_"]),
+        ("Shape and model by hand", ["mesh_", "modifier_", "curve_", "draw_piece", "edge_", "sculpt_"]),
         ("Rules that build shapes", ["geo_", "geonodes_", "node_"])
     ]
 

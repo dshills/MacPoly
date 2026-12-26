@@ -244,6 +244,8 @@ public final class GPUResourceCache: @unchecked Sendable {
         let generation: UInt64
     }
 
+    private struct LiveTexture { weak var texture: (any MTLTexture)? }
+
     private let emptyMapArray: any MTLTexture
 
     private struct State: @unchecked Sendable {
@@ -256,6 +258,9 @@ public final class GPUResourceCache: @unchecked Sendable {
         var meshCache: [String: MeshEntry] = [:]
         var textureCache: [TextureCacheKey: TextureEntry] = [:]
         var hdriCache: [String: TextureEntry] = [:]
+        /// Arrays of material pictures that something still draws with, also those the cache let go because they exceed its limit.
+        /// Making one again would take longer and hold the same pictures twice.
+        var liveMapArrays: [TextureCacheKey: LiveTexture] = [:]
         var samplerCache: [SamplerCacheKey: SamplerBox] = [:]
 
         var meshHits: Int = 0
@@ -638,6 +643,7 @@ public final class GPUResourceCache: @unchecked Sendable {
             s.residentMeshBytes = 0
             s.surfaceMaps = nil
             s.textureCache.removeAll()
+            s.liveMapArrays.removeAll()
             s.hdriCache.removeAll()
         }
     }
@@ -1139,6 +1145,9 @@ public final class GPUResourceCache: @unchecked Sendable {
         return buffer
     }
 
+    /// How much memory pictures may take on their way into an array.
+    private static let openPictureBytes = 192 << 20
+
     /// Arrays are keyed by ordered decoded-image identities, independent of
     /// view, material factors, placement count, selection or UV layer.
     /// `smaller` adds half, quarter and smaller copies, which only materials with a real size read.
@@ -1149,18 +1158,23 @@ public final class GPUResourceCache: @unchecked Sendable {
         guard (1...8192).contains(width), (1...8192).contains(height) else {
             throw PolyMetalError.unsupportedFeature("Texture array dimensions must be within 1...8192.")
         }
-        let key = TextureCacheKey(sha256: (smaller ? "sized:" : "tiles:") + images.map(\.sha256).joined(separator: ","), isSRGB: srgb)
-        if let found = lock.withLock({ state -> TextureEntry? in
+        let key = TextureCacheKey(sha256: (smaller ? "sized:" : "tiles:") + "\(width)x\(height):" + images.map(\.sha256).joined(separator: ","), isSRGB: srgb)
+        let (found, epoch) = lock.withLock { state -> (TextureBox?, UInt64) in
             if var value = state.textureCache[key] {
                 state.accessClock &+= 1
                 value.lastAccess = state.accessClock
                 state.textureCache[key] = value
                 state.textureHits += 1
-                return value
+                return (TextureBox(texture: value.texture), state.epoch)
+            }
+            if let alive = state.liveMapArrays[key]?.texture {
+                state.textureHits += 1
+                return (TextureBox(texture: alive), state.epoch)
             }
             state.textureMisses += 1
-            return nil
-        }) { return found.texture }
+            return (nil, state.epoch)
+        }
+        if let found { return found.texture }
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: srgb ? .rgba8Unorm_srgb : .rgba8Unorm,
                                                            width: width, height: height, mipmapped: smaller)
         desc.textureType = .type2DArray
@@ -1171,17 +1185,35 @@ public final class GPUResourceCache: @unchecked Sendable {
             throw PolyMetalError.commandExecutionFailed("Not enough GPU memory for \(images.count) texture slices.")
         }
         array.label = srgb ? "MacPoly.SurfaceColor" : "MacPoly.SurfaceData"
-        for (slice, image) in images.enumerated() {
-            try autoreleasepool {
-                guard let decoded = ColorService.decodeRGBA8(data: image.encodedBytes, isSRGB: srgb,
-                                                             width: width, height: height) else {
-                    throw PolyMetalError.commandExecutionFailed("Cannot decode texture \(image.name).")
-                }
-                decoded.bytes.withUnsafeBytes { pixels in
-                    array.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, slice: slice,
-                                  withBytes: pixels.baseAddress!, bytesPerRow: width * 4, bytesPerImage: width * height * 4)
+        // Budget a source and a destination RGBA buffer per worker, with at least one worker for large images.
+        // Serialize writes into the shared texture and release each decoded slice before taking the next.
+        let bytesPerPicture = width * height * 4
+        let workers = min(max(Self.openPictureBytes / (bytesPerPicture * 2), 1), ProcessInfo.processInfo.activeProcessorCount, images.count)
+        let target = TextureBox(texture: array)
+        let progress = OSAllocatedUnfairLock(initialState: (next: 0, failed: nil as Int?))
+        let upload = NSLock()
+        DispatchQueue.concurrentPerform(iterations: workers) { _ in
+            while let slice = progress.withLock({ state -> Int? in
+                guard state.failed == nil, state.next < images.count else { return nil }
+                defer { state.next += 1 }
+                return state.next
+            }) {
+                autoreleasepool {
+                    guard let bytes = ColorService.decodeRGBA8(data: images[slice].encodedBytes, isSRGB: srgb, width: width, height: height)?.bytes else {
+                        progress.withLock { $0.failed = min($0.failed ?? slice, slice) }
+                        return
+                    }
+                    upload.withLock {
+                        bytes.withUnsafeBytes { pixels in
+                            target.texture.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0, slice: slice,
+                                                   withBytes: pixels.baseAddress!, bytesPerRow: width * 4, bytesPerImage: bytesPerPicture)
+                        }
+                    }
                 }
             }
+        }
+        if let failed = progress.withLock({ $0.failed }) {
+            throw PolyMetalError.commandExecutionFailed("Cannot decode texture \(images[failed].name).")
         }
         if smaller {
             guard let commands = device.makeCommandQueue()?.makeCommandBuffer(), let blit = commands.makeBlitCommandEncoder() else {
@@ -1195,12 +1227,15 @@ public final class GPUResourceCache: @unchecked Sendable {
                 throw PolyMetalError.commandExecutionFailed("Cannot prepare material pictures for the distance.")
             }
         }
-        let box = TextureBox(texture: array)
-        let bytes = width * height * 4 * images.count * (smaller ? 4 : 3) / 3
+        let bytes = bytesPerPicture * images.count * (smaller ? 4 : 3) / 3
         lock.withLock { state in
-            state.accessClock &+= 1
             state.textureUploadBytes &+= UInt64(bytes)
-            state.textureCache[key] = TextureEntry(texture: box.texture, byteSize: bytes, lastAccess: state.accessClock)
+            // A clear during this upload invalidates both strong and weak entries.
+            guard epoch == state.epoch else { return }
+            state.accessClock &+= 1
+            state.textureCache[key] = TextureEntry(texture: target.texture, byteSize: bytes, lastAccess: state.accessClock)
+            state.liveMapArrays = state.liveMapArrays.filter { $0.value.texture != nil }
+            state.liveMapArrays[key] = LiveTexture(texture: target.texture)
             Self.evictTexturesLRU(state: &state, protectedKeys: [key])
         }
         return array

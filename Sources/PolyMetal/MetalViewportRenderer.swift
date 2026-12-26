@@ -1056,6 +1056,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     volumePicture: averagedPicture,
                     volumeRest: restsVolumes ? volumeRest : nil,
                     closeShadow: closeShadow,
+                    quickVolumes: isReduced && moves,
                     ordersGlassLater: true,
                     reflections: reflection,
                     clearMirrors: mirror != nil,

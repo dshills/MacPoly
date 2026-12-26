@@ -1003,7 +1003,7 @@ public final class DocumentEditorState {
         }
 
         var gizmo: GizmoOverlayState? = nil
-        if shownOverlays.showGizmos && selection.mode != .sculpt && !isTexturePaintModeEnabled && !curve.draw.isActive && !boneAttach.owns(self) && !hairDraw.owns(self) && !hairShape.owns(self) && !volumeCanvas.isDragging && volumeCanvas.picking == nil {
+        if shownOverlays.showGizmos && selection.mode != .sculpt && !isTexturePaintModeEnabled && !curve.isDrawing && !boneAttach.owns(self) && !hairDraw.owns(self) && !hairShape.owns(self) && !volumeCanvas.isDragging && volumeCanvas.picking == nil {
             let effectiveTool: GizmoToolKind
             if case .transform(let kind, _, _, _, _, _, _, _, _, _) = modalSession {
                 switch kind {
@@ -1196,7 +1196,8 @@ public final class DocumentEditorState {
             return false
         }
 
-        guard let command = redirectingToShape(settled(command)) else { return false }
+        let settled = HairMotion.settling(releasing(command), in: committedSnapshot)
+        guard let command = redirectingToShape(settled) else { return false }
         let result = history.commit(command: command, policy: policy)
         guard handleHistoryCommitResult(result, retryCommand: command) else { return false }
         lastAction.remember(LastAction(command), step: history.newestStep)
@@ -1438,7 +1439,7 @@ public final class DocumentEditorState {
     public func performUndo() {
         guard personMayEdit() else { return }
         paint.finish()
-        if curve.draw.removeLast(editor: self) { return }
+        if curve.pieces.drop(editor: self) || curve.draw.removeLast(editor: self) { return }
         if hasActivePreview {
             reportTransientError("Apply or cancel the active preview before undoing.")
             return
@@ -1644,7 +1645,7 @@ public final class DocumentEditorState {
             next.clearComponentSelection()
         }
         history.updateSelection(next)
-        curve.draw.stop(editor: self)
+        curve.stopDrawing(editor: self)
         lattice.stop(editor: self)
         if newMode != .edit { knife.stop(editor: self) }
         if newMode != .sculpt { sculptTool.stop(editor: self) }

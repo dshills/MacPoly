@@ -638,6 +638,9 @@ mp_shatter_break__result mp_cmd_shatter_break_(mp_scene *scene, mp_shatter_break
     if (!reply) return result;
     result.pieces = mp_take_texts(scene, mp_get(reply, "pieces"));
     result.mass = (double)mp_value(mp_get(reply, "mass"));
+    if (mp_get(reply, "strength")) { result.strength.value = (double)mp_value(mp_get(reply, "strength")); result.strength.set = true; }
+    if (mp_get(reply, "neededStrength")) { result.needed_strength.value = (double)mp_value(mp_get(reply, "neededStrength")); result.needed_strength.set = true; }
+    result.warning = mp_text(mp_get(reply, "warning"));
     return result;
 }
 

@@ -368,8 +368,7 @@ public struct RadialPieMenuView: View {
             editorState.shadingMode = .pathTraced
             editorState.reevaluateScene()
         case "obj.addCube":
-            let defaultMat = editorState.snapshot.materials.keys.sorted().first
-            _ = editorState.commit(.addPrimitive(kind: editorState.fitting(.cube()), materialID: defaultMat))
+            _ = editorState.addShape(editorState.fitting(.cube()))
         case "obj.frameSelection":
             editorState.frameSelection()
         case "obj.toggleEdit":

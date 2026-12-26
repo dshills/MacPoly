@@ -207,6 +207,24 @@ final class EffectsEditingTests: XCTestCase {
 
     // MARK: - Shattering
 
+    func testAutomaticTrialIsReusedOnlyForThatCommit() async throws {
+        let (doc, ids) = try scene(), host = Host(doc), effects = controller()
+        effects.shatter.pieces = 4
+        effects.shatter(ids[0], in: host)
+        try await wait("the pieces") { effects.breaking == nil }
+        var after = host.effectsDocument
+        let group = try XCTUnwrap(after.shatterGroups.first)
+        let trial = try XCTUnwrap(effects.initialFooting(of: group, in: after))
+        XCTAssertEqual(trial.strength, group.strength)
+        after.revision += 1
+        XCTAssertNil(effects.initialFooting(of: group, in: after))
+        after = host.effectsDocument
+        after.documentID = DocumentID()
+        XCTAssertNil(effects.initialFooting(of: group, in: after))
+        effects.close()
+        XCTAssertNil(effects.initialFooting(of: group, in: host.effectsDocument))
+    }
+
     func testShatteringIsOneUndoStep() async throws {
         let (doc, ids) = try scene(), host = Host(doc), effects = controller()
         effects.shatter.strength = 5_000

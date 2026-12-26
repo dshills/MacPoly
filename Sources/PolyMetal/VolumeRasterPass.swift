@@ -12,7 +12,7 @@ final class VolumePipelines: @unchecked Sendable {
     /// The same on the canvas's stage.
     let stage: SurfacePipelines
     let shade, open: any MTLComputePipelineState
-    let volumes, averaged, rested: any MTLRenderPipelineState
+    let volumes, averaged, rested, quick: any MTLRenderPipelineState
     let pointColors: PointColorPipelines
     let glass: LiveGlass
 
@@ -71,6 +71,8 @@ final class VolumePipelines: @unchecked Sendable {
         descriptor.fragmentFunction = try function("smoke_rest_fragment")
         Self.target(descriptor, blends: true)
         rested = try device.makeRenderPipelineState(descriptor: descriptor)
+        descriptor.fragmentFunction = try function("smoke_quick_fragment")
+        quick = try device.makeRenderPipelineState(descriptor: descriptor)
         surfaces = (try usual.0.value(), try usual.1.value(), try usual.2.value(), try usual.3.value())
         stage = (try onStage.0.value(), try onStage.1.value(), try onStage.2.value(), try onStage.3.value())
     }
@@ -210,6 +212,8 @@ final class VolumeRasterPass: @unchecked Sendable {
 
     private let cache: GPUResourceCache
     private let last = OSAllocatedUnfairLock<VolumeOpenness?>(uncheckedState: nil)
+    /// Small volumes take less time to draw in full than to composite.
+    private static let quickPixels = 60_000
     /// Other shaders than the shared ones, so that tests can compare two versions.
     var replacement: VolumePipelines?
     init(cache: GPUResourceCache) { self.cache = cache }
@@ -324,10 +328,11 @@ final class VolumeRasterPass: @unchecked Sendable {
     }
 
     /// `picture` counts the pictures of an average, which each start their steps elsewhere. With `rest` the pass keeps that average itself.
+    /// A `quick` picture belongs to a view that moves. Large smoke then gets a quarter of the pixels.
     /// `sky` lights the smoke from all around. `rows` limits the work of one command buffer. The depth of the surfaces is read as a texture.
     func encode(_ scene: VolumeScene, commandBuffer: any MTLCommandBuffer, packet: RenderPacket, frame: FrameUniforms, lights: [LightUniform],
                 color: any MTLTexture, depth: any MTLTexture, sky: any MTLTexture, shadowMap: any MTLTexture, shadowSampler: any MTLSamplerState,
-                forRender: Bool, picture: Int? = nil, rest: VolumeRest? = nil, rows: Range<Int>? = nil) {
+                forRender: Bool, picture: Int? = nil, rest: VolumeRest? = nil, rows: Range<Int>? = nil, quick: Bool = false) {
         let rows = rows ?? 0..<color.height
         guard let area = Self.area(scene.binding.volumes, camera: packet.activeCamera, width: color.width, rows: rows, height: color.height) else { return }
         let descriptor = MTLRenderPassDescriptor()
@@ -335,8 +340,9 @@ final class VolumeRasterPass: @unchecked Sendable {
         let average = resting?.average, drawn = resting?.sent ?? 0
         defer { if let average { lay(average, over: color, area: area, pipelines: scene.pipelines, commandBuffer: commandBuffer) } }
         if average != nil, drawn >= VolumeRest.pictures { return }
-        descriptor.colorAttachments[0].texture = average ?? color
-        descriptor.colorAttachments[0].loadAction = average != nil && drawn == 0 ? .clear : .load
+        let small = quick && !forRender && rest == nil && area.width * area.height > Self.quickPixels ? quickTarget(for: color) : nil
+        descriptor.colorAttachments[0].texture = average ?? small ?? color
+        descriptor.colorAttachments[0].loadAction = small != nil || average != nil && drawn == 0 ? .clear : .load
         descriptor.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         descriptor.colorAttachments[0].storeAction = .store
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return }
@@ -347,7 +353,7 @@ final class VolumeRasterPass: @unchecked Sendable {
             let weight = 1 / Float(max(1, drawn))
             encoder.setBlendColor(red: weight, green: weight, blue: weight, alpha: weight)
         }
-        encoder.setScissorRect(area)
+        encoder.setScissorRect(small.map { Self.half(area, in: $0) } ?? area)
         // The first picture of a view may be one of many while it moves. Those that follow it have time for smooth smoke.
         let number = resting?.sent ?? picture
         let steps = forRender ? Self.renderSteps : Self.viewportSteps
@@ -358,7 +364,7 @@ final class VolumeRasterPass: @unchecked Sendable {
         let jitter = SIMD2(frame.viewportParams.z * frame.viewportParams.x, frame.viewportParams.w * frame.viewportParams.y)
         let shift = number.map { Float($0) * 0.618034 } ?? simd_dot(jitter, SIMD2(0.75, 1.75))
         var pass = (info: SIMD4<UInt32>(Self.clear(lights, packet: packet, frame: frame, forRender: forRender), UInt32(steps), forRender ? 48 : 24, 0),
-                    shift: SIMD4<Float>(shift - floor(shift), 0, 0, 0))
+                    shift: SIMD4<Float>(shift - floor(shift), small == nil ? 1 : 2, 0, 0))
         encoder.setFragmentBytes(&set, length: MemoryLayout<VolumeSet>.stride, index: 0)
         encoder.setFragmentBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: 1)
         encoder.setFragmentBytes(&shade, length: MemoryLayout<VolumeLightMap>.stride, index: 2)
@@ -377,22 +383,43 @@ final class VolumeRasterPass: @unchecked Sendable {
         encoder.setVertexSamplerState(cache.hdriSampler, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
+        if let small { lay(small, over: color, area: area, pipelines: scene.pipelines, commandBuffer: commandBuffer, depth: depth) }
         if average != nil, let rest {
             let run = rest.send()
             commandBuffer.addCompletedHandler { rest.done(run, finished: $0.status == .completed) }
         }
     }
 
-    private func lay(_ average: any MTLTexture, over color: any MTLTexture, area: MTLScissorRect, pipelines: VolumePipelines, commandBuffer: any MTLCommandBuffer) {
+    private func quickTarget(for color: any MTLTexture) -> (any MTLTexture)? {
+        // This target is private to one command buffer. A second view can be drawing on another queue.
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: (color.width + 1) / 2,
+                                                                  height: (color.height + 1) / 2, mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        descriptor.storageMode = .private
+        let target = color.device.makeTexture(descriptor: descriptor)
+        target?.label = "MacPoly.Smoke.Quick"
+        return target
+    }
+
+    /// The same area in a picture of half the width and height, with room for the pixels that `smoke_quick_fragment` reads beside it.
+    private static func half(_ area: MTLScissorRect, in small: any MTLTexture) -> MTLScissorRect {
+        let x = max(0, area.x / 2 - 1), y = max(0, area.y / 2 - 1)
+        return MTLScissorRect(x: x, y: y, width: min(small.width, (area.x + area.width) / 2 + 2) - x, height: min(small.height, (area.y + area.height) / 2 + 2) - y)
+    }
+
+    /// Lays a finished average, or with `depth` a quick picture, over the scene.
+    private func lay(_ average: any MTLTexture, over color: any MTLTexture, area: MTLScissorRect, pipelines: VolumePipelines,
+                     commandBuffer: any MTLCommandBuffer, depth: (any MTLTexture)? = nil) {
         let descriptor = MTLRenderPassDescriptor()
         descriptor.colorAttachments[0].texture = color
         descriptor.colorAttachments[0].loadAction = .load
         descriptor.colorAttachments[0].storeAction = .store
         guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: descriptor) else { return }
         encoder.label = "MacPoly.Volumes.Rest"
-        encoder.setRenderPipelineState(pipelines.rested)
+        encoder.setRenderPipelineState(depth == nil ? pipelines.rested : pipelines.quick)
         encoder.setScissorRect(area)
         encoder.setFragmentTexture(average, index: 0)
+        if let depth { encoder.setFragmentTexture(depth, index: 1) }
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
     }

@@ -95,6 +95,15 @@ final class EffectsController {
         shatter.focus = point
     }
 
+    // The inspector opens on the just-created pieces. Reuse the trial only for that commit.
+    @ObservationIgnored private var lastTrial: (document: DocumentID, revision: UInt64, group: UUID, result: ShatterFooting)?
+
+    func initialFooting(of group: ShatterGroup, in document: DocumentSnapshot) -> ShatterFooting? {
+        guard let lastTrial, lastTrial.document == document.documentID, lastTrial.revision == document.revision,
+              lastTrial.group == group.id, lastTrial.result.strength == group.strength else { return nil }
+        return lastTrial.result
+    }
+
     private(set) var breaking: ObjectID?
     private(set) var failure: PhysicsFailure?
     @ObservationIgnored private var job: Task<ShatterResult, any Error>?
@@ -129,6 +138,11 @@ final class EffectsController {
                 guard host.applyEffects(.shatter(pieces)) else {
                     return self.failure = .init(message: "The pieces could not be added to the scene.", objectID: id)
                 }
+                self.lastTrial = nil
+                if let group = pieces.group, let footing = pieces.footing {
+                    let committed = host.effectsDocument
+                    self.lastTrial = (committed.documentID, committed.revision, group.id, footing)
+                }
                 // The point belonged to the object that is hidden now.
                 self.aim(at: nil, on: id)
             }
@@ -144,6 +158,7 @@ final class EffectsController {
     /// Ends all work for a document that closes.
     func close() {
         cancelShatter()
+        lastTrial = nil
         if let host { service.cancel(host.effectsDocument.documentID) }
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil

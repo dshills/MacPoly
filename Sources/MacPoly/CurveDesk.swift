@@ -34,7 +34,7 @@ final class CurveDesk {
 
     func situation(_ editor: DocumentEditorState) -> CurveSituation {
         var now = CurveSituation()
-        now.isDrawing = editor.curve.draw.isActive
+        now.isDrawing = editor.curve.isDrawing
         now.selectedCurves = curves(in: editor).count
         now.selectedTexts = editor.selection.selectedObjectIDs.count { text($0, editor) != nil }
         guard let (_, curve) = active(editor) else { return now }

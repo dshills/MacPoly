@@ -1166,6 +1166,9 @@ typedef struct {
 typedef struct {
     mp_texts pieces;
     double mass;
+    mp_number strength; /* optional */
+    mp_number needed_strength; /* optional */
+    const char *warning; /* optional */
 } mp_shatter_break__result;
 /* Breaks a closed mesh into solid pieces that are ready for physics, and hides the original. */
 mp_shatter_break__result mp_cmd_shatter_break_(mp_scene *scene, mp_shatter_break__fields fields);

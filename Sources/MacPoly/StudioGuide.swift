@@ -22,7 +22,7 @@ struct StudioGuide: Equatable {
 
     enum Rig: Equatable { case pose(bones: Int), weights(gradient: Bool), area(gradient: Bool), human }
 
-    enum Curve: Equatable { case drawing(points: Int, freehand: Bool), adjusting, editing(CurveSituation) }
+    enum Curve: Equatable { case pieces(name: String, holding: Bool), drawing(points: Int, freehand: Bool), adjusting, editing(CurveSituation) }
 
     struct Situation {
         var workspace: WorkspaceKind = .model
@@ -192,6 +192,8 @@ struct StudioGuide: Equatable {
     private static func curving(_ curve: Curve, _ now: Situation, _ command: (String, String) -> Step) -> [Step] {
         switch curve {
         case .adjusting: return [Step("Move the pointer, or type a number"), Step("Apply", key: "↩"), Step("Cancel", key: "⎋")]
+        case .pieces(let name, true): return [Step("Lift to keep the \(name.lowercased())"), Step("Drop It", key: "⎋")]
+        case .pieces(let name, false): return [Step("Drag across a model to draw a \(name.lowercased())"), Step("Done", key: "⎋")]
         case .drawing(_, true): return [Step("Drag to draw. Every line becomes a curve"), Step("Done", key: "⎋")]
         case .drawing(let points, false):
             if points == 0 { return [Step("Click where the curve starts. Drag while you click to bend it"), Step("Cancel", key: "⎋")] }

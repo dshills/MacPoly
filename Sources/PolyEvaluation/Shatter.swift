@@ -92,6 +92,9 @@ public enum Shatter {
         var objects = [SceneObject](), meshes = [MeshHandle]()
         // An object can be shattered again, and its first pieces may still be there.
         var names = Set(snapshot.objects.values.map(\.name))
+        // PhysicsSetup visits bodies in ID order. Assign fresh IDs in cut order so a new
+        // fracture with the same seed sees the same contact order during calibration and playback.
+        let pieceIDs = centers.map { _ in ObjectID() }.sorted()
         for (index, center) in centers.enumerated() {
             let name = NumberedName.unused("\(object.name) Piece \(index + 1)", among: names)
             names.insert(name)
@@ -109,14 +112,25 @@ public enum Shatter {
             physics.startsAsleep = settings.holds && old?.startsAsleep ?? true
             let place = inverse * SIMD4(center, 1)
             meshes.append(own)
-            objects.append(SceneObject(name: name, collectionID: object.collectionID,
+            objects.append(SceneObject(id: pieceIDs[index], name: name, collectionID: object.collectionID,
                                        transform: Transform(translation: SIMD3(place.x, place.y, place.z), rotation: .identity, scale: .one),
                                        kind: .mesh(MeshObjectData(meshID: own.meshID, materialSlots: materials)), physics: physics))
         }
-        let group = settings.holds && !bonds.isEmpty ? ShatterGroup(original: id, bonds: bonds.map {
+        var group = settings.holds && !bonds.isEmpty ? ShatterGroup(original: id, bonds: bonds.map {
             .init(a: objects[$0.0].id, b: objects[$0.1].id, area: $0.2)
         }, strength: settings.strength, sizeFactor: ShatterWeight.sizeFactor(mass: mass, volume: total)) : nil
-        return ShatterResult(original: id, pieces: objects, meshes: meshes, group: group, insideMaterial: inside)
+        var footing: ShatterFooting?
+        if settings.standsByItself, let own = group {
+            var broken = snapshot
+            for piece in objects { broken.objects[piece.id] = piece }
+            for mesh in meshes { broken.meshes[mesh.meshID] = mesh }
+            // An object that cannot be tried out keeps the usual strength.
+            do {
+                footing = try ownFooting(of: own, in: broken)
+                if let footing { group?.strength = footing.strength }
+            } catch is CancellationError { throw CancellationError() } catch {}
+        }
+        return ShatterResult(original: id, pieces: objects, meshes: meshes, group: group, insideMaterial: inside, footing: footing)
     }
 
     /// The semaphore orders the write before the read.

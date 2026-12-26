@@ -26,6 +26,7 @@ public struct CurveSituation: Sendable, Hashable {
 
 public enum CurveCommand: String, CaseIterable, Sendable {
     case draw = "curve.draw"
+    case drawPiece = "curve.drawPiece"
     case extend = "curve.extrude"
     case insert = "curve.insert"
     case delete = "curve.delete"
@@ -45,6 +46,7 @@ public enum CurveCommand: String, CaseIterable, Sendable {
     public var title: String {
         switch self {
         case .draw: "Draw Curve"
+        case .drawPiece: "Draw Things"
         case .extend: "Extend Curve"
         case .insert: "Insert Curve Point"
         case .delete: "Delete Curve Points"
@@ -65,6 +67,7 @@ public enum CurveCommand: String, CaseIterable, Sendable {
 
     public var tooltip: String {
         switch self {
+        case .drawPiece: "Drag across a model, and a rope, a vine or a fence grows on it."
         case .draw: "Draw a new curve in the canvas, point by point or freehand."
         case .extend: "Pull a new point out of the chosen end."
         case .insert: "Add a point after the chosen one, or between two neighbours, without changing the shape."
@@ -105,9 +108,9 @@ public enum CurveCommand: String, CaseIterable, Sendable {
 
     /// Why the command cannot run now, with what to do about it. Nil when it can.
     public func obstacle(_ now: CurveSituation) -> String? {
-        if now.isDrawing { return self == .draw ? nil : "Finish the drawing first." }
+        if now.isDrawing { return [.draw, .drawPiece].contains(self) ? nil : "Finish the drawing first." }
         switch self {
-        case .draw: return nil
+        case .draw, .drawPiece: return nil
         case .useAsProfile:
             return now.isCurve && now.selectedCurves == 2 ? nil
                 : "Select two curves: first the one with the shape, then the one that gets it."

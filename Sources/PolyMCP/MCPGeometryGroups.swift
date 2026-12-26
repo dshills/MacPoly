@@ -126,17 +126,7 @@ extension MCPToolRegistry {
                 guard let known = GeometryGroupPlacement(rawValue: text) else { throw graphProblem("Placements are through, add and replace.") }
                 return known
             }
-            let body = group.body(with: GeometryNodeGraph(groups: source).groupsNeeded(by: group.id))
-            var values: [String: NodeValue] = [:]
-            for (key, raw) in args["values"]?.objectValue ?? [:] {
-                let matches = body.inputs.filter { $0.id == key }.isEmpty ? body.inputs.filter { $0.name == key } : body.inputs.filter { $0.id == key }
-                guard let input = matches.first, matches.count == 1 else {
-                    throw graphProblem("“\(group.name)” has no single setting “\(key)”. Settings: \(body.inputs.map(\.id).joined(separator: ", ")).")
-                }
-                let value = try nodeValue(raw, like: input.value, reference: body.reference(of: input), name: input.name, in: snapshot)
-                try checkGraphRange(value, of: input, in: body)
-                values[input.id] = value
-            }
+            let values = try geometryGroupValues(args["values"], for: group, from: source, in: snapshot)
             var graphs: [(id: ObjectID, graph: GeometryNodeGraph?)] = [], nodes: [(SceneObject, NodeID)] = []
             for item in names {
                 guard let text = item.stringValue else { throw graphProblem("Objects are names or UUIDs.") }
@@ -160,6 +150,22 @@ extension MCPToolRegistry {
             let after = try await commit(try snapshot.ungroupingGeometry(found.id, on: object.id), label: "Ungroup", checking: [object.id], since: snapshot)
             return .json(after.objects[object.id]?.kind.meshData?.geometryGraph.map { reportGraph($0, in: after) } ?? .null)
         }
+    }
+
+    /// Settings by ID or name, each checked against what the group accepts.
+    func geometryGroupValues(_ given: JSONValue?, for group: GeometryNodeGroup, from source: [GeometryNodeGroup], in snapshot: DocumentSnapshot) throws -> [String: NodeValue] {
+        let body = group.body(with: GeometryNodeGraph(groups: source).groupsNeeded(by: group.id))
+        var values: [String: NodeValue] = [:]
+        for (key, raw) in given?.objectValue ?? [:] {
+            let matches = body.inputs.filter { $0.id == key }.isEmpty ? body.inputs.filter { $0.name == key } : body.inputs.filter { $0.id == key }
+            guard let input = matches.first, matches.count == 1 else {
+                throw graphProblem("“\(group.name)” has no single setting “\(key)”. Settings: \(body.inputs.map(\.id).joined(separator: ", ")).")
+            }
+            let value = try nodeValue(raw, like: input.value, reference: body.reference(of: input), name: input.name, in: snapshot)
+            try checkGraphRange(value, of: input, in: body)
+            values[input.id] = value
+        }
+        return values
     }
 
     /// Try the change on a copy first. One that cannot run on an object is refused whole.

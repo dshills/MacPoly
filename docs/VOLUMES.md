@@ -51,7 +51,17 @@ This is a cautious guess. It stays quiet for ordinary boxes, so it also misses s
 
 2,097,152 cells, 256 along a side, 2,000 frames, 480 MiB for one bake and 1 GiB for all bakes of a project. One bake has to fit into the undo history, which holds 512 MiB. `VolumeRun.estimate` gives the largest size a bake can have before it starts. Empty blocks are not stored, so most bakes are far smaller. A bake that outgrows the room left in the project stops with a message.
 
-On an M4 Pro a bake of 96 × 96 × 96 cells and 120 frames took 30 seconds in a release build and used 436 MB of memory at most.
+These historical measurements cover 120 frames in a release build on an M4 Pro. The first 96³ smoke bake used an earlier build on a quieter machine. The other measurements include background work.
+
+| Cells | Kind | Bake time | Stored size |
+| --- | --- | --- | --- |
+| 96 × 96 × 96 | smoke | 30 s | 126 MB |
+| 64 × 64 × 64 | smoke | 20 s | 46 MB |
+| 64 × 64 × 64 | fire | 26 s | 64 MB |
+| 96 × 96 × 96 | smoke | 38 s | 127 MB |
+| 128 × 128 × 128 | smoke | 136 s | 282 MB |
+
+Peak memory was 436 MB for the 96³ bake and about 1.2 GB for the 128³ bake.
 
 A mesh smaller than a cell still counts as one cell. Two walls closer than a cell leave no room for gas between them.
 

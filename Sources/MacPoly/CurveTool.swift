@@ -28,6 +28,9 @@ final class CurveTool: PointTool {
     }
 
     let draw = CurveDrawTool()
+    let pieces = PieceDrawTool()
+    /// A curve or a finished thing is being drawn, so the canvas belongs to the pointer.
+    var isDrawing: Bool { draw.isActive || pieces.isActive }
     /// Shows the handles of every point. Otherwise only chosen points show theirs.
     var showsAllHandles = false
     /// What a radius, tilt or taper change stands at, for the canvas.
@@ -112,12 +115,13 @@ final class CurveTool: PointTool {
 
     // MARK: - Commands
 
-    static let commands: Set<String> = ["curve.draw", "curve.extrude", "curve.insert", "curve.delete", "curve.split", "curve.join",
+    static let commands: Set<String> = ["curve.draw", "curve.drawPiece", "curve.extrude", "curve.insert", "curve.delete", "curve.split", "curve.join",
                                         "curve.toggleClosed", "curve.reverse", "curve.radius", "curve.tilt", "curve.handles.free",
                                         "curve.handles.aligned", "curve.handles.smooth", "curve.handles.straight"]
 
     func run(_ command: String, editor: DocumentEditorState) {
         switch command {
+        case "curve.drawPiece": pieces.isActive ? pieces.stop(editor: editor) : pieces.start(editor: editor)
         case "curve.draw": draw.isActive ? draw.stop(editor: editor) : startDrawing(editor: editor)
         case "curve.extrude": extrude(editor: editor)
         case "curve.insert": insertPoint(editor: editor)
@@ -140,7 +144,15 @@ final class CurveTool: PointTool {
     }
 
     /// Continues the end that is chosen alone, or starts a new curve.
-    func startDrawing(editor: DocumentEditorState) { draw.start(curve: self, editor: editor) }
+    func startDrawing(editor: DocumentEditorState) {
+        pieces.stop(editor: editor)
+        draw.start(curve: self, editor: editor)
+    }
+
+    func stopDrawing(editor: DocumentEditorState) {
+        draw.stop(editor: editor)
+        pieces.stop(editor: editor)
+    }
 
     /// Stores one change of the curve as one undo step. False when nothing changed.
     @discardableResult
@@ -448,7 +460,7 @@ final class CurveTool: PointTool {
     // MARK: - Pointer
 
     /// True while a button holds the ring, a taper grip or the drawing.
-    var isHolding: Bool { adjust?.isHeld == true || draw.isHolding }
+    var isHolding: Bool { adjust?.isHeld == true || draw.isHolding || pieces.isHolding }
 
     private func picker(_ view: QuadDrawTool.Lens?, _ editor: DocumentEditorState) -> CurvePicker? {
         guard let view, let curve = source(in: editor) else { return nil }
@@ -457,6 +469,7 @@ final class CurveTool: PointTool {
     }
 
     func hover(_ p: NSPoint, view: QuadDrawTool.Lens?, surface: () -> CurveDrawing.Hit?, editor: DocumentEditorState) -> Bool {
+        if pieces.owns(editor) { return true }
         if draw.owns(editor) { draw.hover(p, view: view, surface: surface, editor: editor); return true }
         guard let adjust, !adjust.isHeld else { return false }
         follow(place(p), editor: editor)
@@ -465,6 +478,7 @@ final class CurveTool: PointTool {
 
     /// Drawing and the small grips come before the gizmo.
     func pressGrip(_ p: NSPoint, pressure: Double, view: QuadDrawTool.Lens?, surface: () -> CurveDrawing.Hit?, editor: DocumentEditorState) -> Bool {
+        if pieces.owns(editor) { pieces.press(p, view: view, editor: editor); return true }
         if draw.owns(editor) { draw.press(p, pressure: pressure, view: view, surface: surface, editor: editor); return true }
         if adjust != nil { finishAdjusting(editor: editor); return true }
         guard owns(editor), !editor.hasActivePreview, let lens = view?.canvas, let curve = source(in: editor) else { return false }
@@ -515,12 +529,14 @@ final class CurveTool: PointTool {
     }
 
     func drag(_ p: NSPoint, pressure: Double, view: QuadDrawTool.Lens?, surface: () -> CurveDrawing.Hit?, editor: DocumentEditorState) {
-        if draw.isHolding { draw.drag(p, pressure: pressure, view: view, surface: surface, editor: editor) }
+        if pieces.isHolding { pieces.drag(p, view: view, editor: editor) }
+        else if draw.isHolding { draw.drag(p, pressure: pressure, view: view, surface: surface, editor: editor) }
         else { follow(place(p), editor: editor) }
     }
 
     func release(_ p: NSPoint, view: QuadDrawTool.Lens?, editor: DocumentEditorState) {
-        if draw.isHolding { draw.release(p, view: view, editor: editor) } else { finishAdjusting(editor: editor) }
+        if pieces.isHolding { pieces.release(p, view: view, editor: editor) }
+        else if draw.isHolding { draw.release(p, view: view, editor: editor) } else { finishAdjusting(editor: editor) }
     }
 
     func select(in areas: [ScreenRegion], _ way: SelectionCombine, view: QuadDrawTool.Lens?, editor: DocumentEditorState) {
@@ -541,6 +557,7 @@ final class CurveTool: PointTool {
 
     /// Keys while points or a drawing own the canvas. Everything else stays with the canvas.
     func key(_ code: UInt16, _ characters: String, _ flags: NSEvent.ModifierFlags, pointer: NSPoint?, editor: DocumentEditorState) -> Bool {
+        if pieces.isActive, flags.isEmpty, pieces.key(code, editor: editor) { return true }
         if draw.isActive, flags.isEmpty, draw.key(code, editor: editor) { return true }
         guard owns(editor), !editor.hasActivePreview else { return false }
         switch (characters, flags) {

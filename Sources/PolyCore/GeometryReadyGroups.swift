@@ -4,6 +4,9 @@ import simd
 /// Groups that come with MacPoly. Each has the same identity everywhere, so using one twice shares it.
 public enum GeometryReadyGroup: String, CaseIterable, Sendable, Identifiable {
     case fence, roof
+    /// Made to be drawn with. See DrawnGroups.swift.
+    case rope, vine
+    case woodFence = "wooden fence"
 
     public var id: String { rawValue }
 
@@ -11,6 +14,9 @@ public enum GeometryReadyGroup: String, CaseIterable, Sendable, Identifiable {
         switch self {
         case .fence: "Fence"
         case .roof: "Gable Roof"
+        case .rope: "Rope"
+        case .vine: "Vine"
+        case .woodFence: "Wooden Fence"
         }
     }
 
@@ -18,12 +24,27 @@ public enum GeometryReadyGroup: String, CaseIterable, Sendable, Identifiable {
         switch self {
         case .fence: "Sets posts and two rails along a path."
         case .roof: "Puts a roof with two slopes on an object and starts at its size."
+        case .rope: "Twists three strands along a path."
+        case .vine: "Grows a stem with folded leaves along a path. The leaves turn away from the wall."
+        case .woodFence: "Sets upright posts along a path, with two boards from post to post."
         }
     }
 
-    public var groupID: NodeGroupID { .init(rawValue: UUID(uuid: (0x4D, 0x50, 0x47, 0x52, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 1, self == .fence ? 1 : 2))) }
+    /// The last part but one of every fixed identity. 3 belongs to the window of the building.
+    var mark: UInt8 {
+        switch self {
+        case .fence: 1
+        case .roof: 2
+        case .rope: 4
+        case .vine: 5
+        case .woodFence: 6
+        }
+    }
+
+    public var groupID: NodeGroupID { .init(rawValue: UUID(uuid: (0x4D, 0x50, 0x47, 0x52, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 1, mark))) }
 
     public func group() throws -> GeometryNodeGroup {
+        if let drawn = DrawnGroups.make(self) { return drawn }
         var graph = self == .fence ? GeometryStarter.fence.graph(path: .line) : roof()
         // The path stays outside, so that the group takes any curve.
         let inside = graph.nodes.filter { $0.kind != .groupOutput && $0.name != "Path" }.map(\.id)

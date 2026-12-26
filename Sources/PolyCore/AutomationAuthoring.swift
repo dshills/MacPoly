@@ -55,6 +55,8 @@ public struct AutomationServices: Sendable {
     /// Breaks a mesh object into pieces.
     public typealias Shattering = @Sendable (ObjectID, ShatterSettings, DocumentSnapshot) throws -> ShatterResult
     public var shatter: Shattering?
+    /// What shattered pieces need to carry themselves.
+    public var footing: (@Sendable (ShatterGroup, DocumentSnapshot) throws -> ShatterFooting?)?
 
     /// Brings a clip of one armature to another.
     public typealias MoveTransfer = @Sendable (_ clip: ClipID, _ source: SkeletonID, _ target: SkeletonID, MoveTransferOptions, DocumentSnapshot) throws -> (command: DocumentCommand, output: [String: Any])

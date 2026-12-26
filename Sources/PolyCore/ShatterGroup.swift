@@ -117,13 +117,18 @@ public struct ShatterResult: Sendable {
     public var group: ShatterGroup?
     /// The material of the broken faces, when it is a new one.
     public var insideMaterial: MaterialResource?
+    /// Whether the pieces can stand, when that was tried out to choose the strength. Saves whoever reports it a second trial.
+    /// It does not go into the document.
+    public var footing: ShatterFooting?
 
-    public init(original: ObjectID, pieces: [SceneObject], meshes: [MeshHandle], group: ShatterGroup? = nil, insideMaterial: MaterialResource? = nil) {
+    public init(original: ObjectID, pieces: [SceneObject], meshes: [MeshHandle], group: ShatterGroup? = nil, insideMaterial: MaterialResource? = nil,
+                footing: ShatterFooting? = nil) {
         self.original = original
         self.pieces = pieces
         self.meshes = meshes
         self.group = group
         self.insideMaterial = insideMaterial
+        self.footing = footing
     }
 }
 

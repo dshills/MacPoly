@@ -507,11 +507,13 @@ enum VolumeShaderSource {
                                    texture3d<float> openSides [[texture(36)]],
                                    texture3d<float> openDepths [[texture(37)]],
                                    sampler shadowSampler [[sampler(0)]]) {
-        float2 ndc = float2(in.position.x / frame.viewportParams.x * 2.0f - 1.0f, 1.0f - in.position.y / frame.viewportParams.y * 2.0f)
+        // A quick picture has a quarter of the pixels. Each stands for the first of its four.
+        float2 at = pass.shift.y > 1.5f ? in.position.xy * 2.0f - 0.5f : in.position.xy;
+        float2 ndc = float2(at.x / frame.viewportParams.x * 2.0f - 1.0f, 1.0f - at.y / frame.viewportParams.y * 2.0f)
             - frame.viewportParams.zw;
         float4 a = frame.invViewProjMatrix * float4(ndc, 0.0f, 1.0f), b = frame.invViewProjMatrix * float4(ndc, 1.0f, 1.0f);
         float3 origin = a.xyz / a.w, direction = safeNormalize(b.xyz / b.w - origin, float3(0, 0, -1));
-        float surface = depthMap.read(uint2(in.position.xy)), limit = 1e6f;
+        float surface = depthMap.read(uint2(at)), limit = 1e6f;
         if (surface < 1.0f) {
             float4 p = frame.invViewProjMatrix * float4(ndc, surface, 1.0f);
             limit = max(0.0f, dot(p.xyz / p.w - origin, direction));
@@ -638,6 +640,25 @@ enum VolumeShaderSource {
 
     fragment float4 smoke_rest_fragment(float4 position [[position]], texture2d<float, access::read> average [[texture(0)]]) {
         return average.read(uint2(position.xy));
+    }
+
+    // Lays a quick picture over the scene. Of the four places around a pixel, those at another distance hardly count, so smoke
+    // behind an edge does not run over it.
+    fragment float4 smoke_quick_fragment(float4 position [[position]], texture2d<float, access::read> quick [[texture(0)]],
+                                         depth2d<float, access::read> depthMap [[texture(1)]]) {
+        float2 place = (position.xy - 0.5f) * 0.5f, part = fract(place);
+        uint2 base = uint2(place), last = uint2(quick.get_width(), quick.get_height()) - 1u;
+        float own = 1.0f - depthMap.read(uint2(position.xy)), weights = 0.0f;
+        float4 sum = 0.0f;
+        for (uint k = 0u; k < 4u; ++k) {
+            uint2 step = uint2(k & 1u, k >> 1u), cell = min(base + step, last);
+            float other = 1.0f - depthMap.read(cell * 2u);
+            float2 near = select(1.0f - part, part, step == 1u);
+            float weight = near.x * near.y * exp(-32.0f * abs(own - other) / max(max(own, other), 1e-7f)) + 1e-5f;
+            sum += quick.read(cell) * weight;
+            weights += weight;
+        }
+        return sum / weights;
     }
     """#
 }

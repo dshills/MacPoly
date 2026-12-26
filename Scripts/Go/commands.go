@@ -870,8 +870,11 @@ type ShatterBreakFields struct {
 
 // ShatterBreakResult is what shatter.break returns.
 type ShatterBreakResult struct {
-	Pieces []string `json:"pieces"`
-	Mass   float64  `json:"mass"`
+	Pieces         []string `json:"pieces"`
+	Mass           float64  `json:"mass"`
+	Strength       *float64 `json:"strength,omitempty"`
+	NeededStrength *float64 `json:"neededStrength,omitempty"`
+	Warning        *string  `json:"warning,omitempty"`
 }
 
 // ShatterBreak: Breaks a closed mesh into solid pieces that are ready for physics, and hides the original.
