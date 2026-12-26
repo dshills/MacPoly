@@ -59,6 +59,7 @@ final class ToolGuideTests: XCTestCase {
     func testGameWordsFindTheToolFirst() {
         for (words, tool) in [("level of detail for games", "game_asset_set"), ("collision for unreal", "game_asset_set"), ("impostor cards for distant trees", "game_asset_far_picture"), ("check game ready", "game_asset_check"),
                               ("export fbx", "game_asset_export"), ("palette texture atlas", "game_asset_palette"), ("import a picture", "image_add"), ("low poly character", "character_add"), ("feet sliding", "motion_check"), ("put bones in a standing person", "rig_add_human"),
+                              ("rig this human", "rig_add_human"), ("add a skeleton to a biped", "rig_add_human"),
                               ("idle walk animation cycle", "character_moves"), ("animate with whole poses", "rig_animate"), ("retarget animation to another skeleton", "move_transfer"), ("mocap bvh onto my character", "move_transfer"), ("copy a move from a video", "move_transfer"), ("style theme", "scene_palette_harmonize"),
                               ("make it rain", "weather"), ("snow", "weather"), ("storm", "weather"), ("weather", "weather"), ("wet street", "weather"), ("stop the rain", "weather")] {
             XCTAssertEqual(MCPToolGuide.search(words).first?.name, tool, "\(words): \(MCPToolGuide.search(words).prefix(4).map(\.name))")

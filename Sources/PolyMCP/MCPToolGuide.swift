@@ -290,6 +290,7 @@ enum MCPToolGuide {
         ("camera_frame_subject", ["fit", "everything", "frame", "squeeze"], ["shot", "picture", "camera", "view", "photo"]),
         ("cad_link_studio", ["photo", "photograph", "studio", "lighting", "light"], ["assembly", "linked", "maccad", "cad"]),
         ("character_add", ["human", "humanoid", "person"], ["figure", "character", "body"]),
+        ("rig_add_human", ["rig", "rigging", "bones", "skeleton"], ["person", "human", "humanoid", "biped"]),
         ("animal_moves", ["walk", "run", "idle", "turn", "locomotion", "walking", "running", "gallop", "trot"], ["horse", "deer", "dog", "animal", "pony", "fox", "wolf"]),
         ("animal_shape", ["ears", "antlers", "mane", "tail", "longer", "shorter", "taller"], ["horse", "deer", "dog", "animal", "pony", "fox", "wolf"]),
         ("mesh_boolean", ["hole", "holes", "opening"], ["cut", "through", "punch", "drill"]),

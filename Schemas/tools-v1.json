@@ -11862,6 +11862,10 @@
             "description" : "For the pathtracer, the same as samples, which wins.",
             "type" : "integer"
           },
+          "tameDots" : {
+            "description" : "Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting.",
+            "type" : "number"
+          },
           "transparent" : {
             "description" : "For render: see-through background. Default false.",
             "type" : "boolean"

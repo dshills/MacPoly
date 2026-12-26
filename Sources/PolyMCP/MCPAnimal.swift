@@ -58,15 +58,29 @@ extension MCPToolRegistry {
         }
         let snapshot = await host.readSnapshot()
         do {
-            var settings = AnimalMoveSettings(replaces: args["replace"]?.boolValue ?? false)
-            if let list = args["moves"]?.arrayValue { settings.moves = try list.compactMap { try Self.pick(AnimalMove.self, $0, "moves") } }
-            if let speed = args["speed"]?.doubleValue { settings.speed = speed }
-            if let fps = args["fps"]?.intValue { settings.fps = Int(clamping: fps) }
-            if tool == "animal_shape" { return try await animalShape(args, snapshot) }
-            return tool == "animal_add" ? try await animalAdd(args, settings, snapshot) : try await animalMoves(args, settings, snapshot)
+            switch tool {
+            case "animal_shape":
+                return try await animalShape(args, snapshot)
+            case "animal_add":
+                let settings = try animalMoveSettings(args)
+                return try await animalAdd(args, settings, snapshot)
+            case "animal_moves":
+                var settings = try animalMoveSettings(args)
+                settings.replaces = args["replace"]?.boolValue ?? false
+                return try await animalMoves(args, settings, snapshot)
+            default: throw MCPToolError(code: "UNKNOWN_TOOL", message: "Unknown animal tool.")
+            }
         } catch let error as PolyCoreError {
             throw MCPToolError(code: "ANIMAL_REFUSED", message: error.localizedDescription + " Nothing was changed.")
         }
+    }
+
+    private func animalMoveSettings(_ args: [String: JSONValue]) throws -> AnimalMoveSettings {
+        var settings = AnimalMoveSettings(replaces: false)
+        if let list = args["moves"]?.arrayValue { settings.moves = try list.compactMap { try Self.pick(AnimalMove.self, $0, "moves") } }
+        if let speed = args["speed"]?.doubleValue { settings.speed = speed }
+        if let fps = args["fps"]?.intValue { settings.fps = Int(clamping: fps) }
+        return settings
     }
 
     private static func pick<T: RawRepresentable & CaseIterable>(_ type: T.Type, _ value: JSONValue?, _ setting: String) throws -> T? where T.RawValue == String {

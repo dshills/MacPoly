@@ -5479,6 +5479,8 @@ pub struct CompositeGraphTool<'a> {
     pub shutter: Option<f64>,
     /// For the pathtracer, the same as samples, which wins.
     pub spp: Option<i64>,
+    /// Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting.
+    pub tame_dots: Option<f64>,
     /// For render: see-through background. Default false.
     pub transparent: Option<bool>,
     /// For render. Default is the render width of the project.
@@ -5526,6 +5528,7 @@ impl Fields for CompositeGraphTool<'_> {
         out.optional("settings", &self.settings);
         out.optional("shutter", &self.shutter);
         out.optional("spp", &self.spp);
+        out.optional("tameDots", &self.tame_dots);
         out.optional("transparent", &self.transparent);
         out.optional("width", &self.width);
         out.optional("x", &self.x);

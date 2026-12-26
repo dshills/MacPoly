@@ -55,6 +55,7 @@ extension MCPToolRegistry {
                     "bounces": S.integer("Path tracer maximum bounces for render (1-16, default 6)."),
                     "denoise": S.boolean("Remove path tracer noise for render (default true)."),
                     "sceneGlow": S.boolean("Path tracer: the scene's glow. Default from the project, or true."),
+                    "tameDots": tameDotsProperty,
                     "shutter": shutterProperty, "region": regionProperty,
                     "transparent": S.boolean("For render: see-through background. Default false."),
                     "draft": S.boolean("For render: coarser surfaces, as the canvas shows while something is dragged. Default false.")

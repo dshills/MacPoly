@@ -4737,6 +4737,8 @@ type CompositeGraphTool struct {
 	Shutter *float64 `json:"shutter,omitempty"`
 	// For the pathtracer, the same as samples, which wins.
 	Spp *int `json:"spp,omitempty"`
+	// Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting.
+	TameDots *float64 `json:"tameDots,omitempty"`
 	// For render: see-through background. Default false.
 	Transparent *bool `json:"transparent,omitempty"`
 	// For render. Default is the render width of the project.

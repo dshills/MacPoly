@@ -3938,6 +3938,7 @@ typedef struct {
     const char *settings; /* JSON. */
     mp_number shutter; /* Path tracer motion blur: open part of a frame, 0.1 to 1. 0 is off. Default from the project. */
     mp_integer spp; /* For the pathtracer, the same as samples, which wins. */
+    mp_number tame_dots; /* Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting. */
     mp_flag transparent; /* For render: see-through background. Default false. */
     mp_integer width; /* For render. Default is the render width of the project. */
     mp_number x; /* Place of the card. For pick: place in the picture, 0 at the left to 1. */
@@ -3982,6 +3983,7 @@ static inline mp_tool_reply mp_tool_composite_graph(mp_scene *scene, mp_tool_com
     mp_set_json(&w, "settings", settings.settings);
     mp_set_number(&w, "shutter", settings.shutter);
     mp_set_integer(&w, "spp", settings.spp);
+    mp_set_number(&w, "tameDots", settings.tame_dots);
     mp_set_flag(&w, "transparent", settings.transparent);
     mp_set_integer(&w, "width", settings.width);
     mp_set_number(&w, "x", settings.x);

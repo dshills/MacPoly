@@ -3258,6 +3258,8 @@ export interface CompositeGraphTool {
   readonly shutter?: number;
   /** For the pathtracer, the same as samples, which wins. */
   readonly spp?: number;
+  /** Path tracer, 0 to 1000. Cap each bounce in multiples of white to reduce stray bright dots without denoising. Try 2, or 0 for no limit. Defaults to the project setting. */
+  readonly tameDots?: number;
   /** For render: see-through background. Default false. */
   readonly transparent?: boolean;
   /** For render. Default is the render width of the project. */
