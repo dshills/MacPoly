@@ -1,21 +1,21 @@
 <h1 align="center">MacPoly · Make Beautiful Things Move</h1>
 
 <p align="center">
-  <a href="docs/milestones/P16-Showcase.mp4">
+  <a href="https://dshills.github.io/MacPoly/motion/MacPoly.mp4">
     <picture>
-      <source media="(prefers-reduced-motion: reduce)" srcset="docs/milestones/P16-Slate.png">
-      <img width="100%" src="docs/assets/macpoly-showcase.webp" alt="The MacPoly clapperboard opens a reel featuring a film projector, Hazel the hedgehog, mountain cable cars and a clockwork solar system.">
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/Hummingbird.webp">
+      <img width="100%" src="docs/assets/reel/MacPoly.webp" alt="Watch the MacPoly reel. A hummingbird hovers at a flower, gears turn inside a watch, a turtle glides over coral, a girl carries a lantern, a dragon breathes fire and a whale carries a village through the clouds.">
     </picture>
   </a>
 </p>
 
 <p align="center">
-  <strong><a href="docs/milestones/P16-Showcase.mp4">Watch the MacPoly film with sound</a></strong> &nbsp; · &nbsp; 16 shots &nbsp; · &nbsp; 24 seconds &nbsp; · &nbsp; 1280 × 800 MP4
+  <strong><a href="https://dshills.github.io/MacPoly/motion/MacPoly.mp4">Watch the reel with sound</a></strong> &nbsp; · &nbsp; 28 seconds &nbsp; · &nbsp; <a href="#inside-the-reel">Open the six scenes</a>
 </p>
 
 <p align="center">
   <strong><a href="#build-macpoly">Build MacPoly</a></strong> &nbsp; · &nbsp;
-  <a href="docs/README.md">Studio guide</a> &nbsp; · &nbsp;
+  <a href="https://dshills.github.io/MacPoly/">Studio guide</a> &nbsp; · &nbsp;
   <a href="https://dshills.github.io/MacPoly/MacPoly-Studio-Guide.pdf">Printable book</a> &nbsp; · &nbsp;
   <a href="Examples/README.md">73 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/HELP.md#bring-a-maccad-assembly-into-macpoly">MacCad Live Link</a> &nbsp; · &nbsp;
@@ -26,13 +26,11 @@
 
 [Make your first picture in five minutes](docs/studio/start.md) · [Illustrated reference](docs/studio/reference/README.md) · [Try nine Academy projects](docs/studio/academy/README.md) · [Browse scenes by technique](Examples/README.md)
 
-At **frame 144**, [Hazel](docs/milestones/P08-Hazel.macpoly) gets just a second and a half on screen. [Watch her full four-second turntable](docs/milestones/P08-Hazel.mp4) and pick a different moment for the cut.
+## Inside the reel
 
-To [recut the film](docs/PARITY_SEQUENCER.md), go to **Render → Finish the Footage → Edit Video and Audio…** and choose **Open…**. Load [the original sequence](docs/milestones/P16-Showcase.mpsequence) from the [folder with its footage and score](docs/milestones/).
+Each shot started with an editable MacPoly example. The reel uses new camera moves and timing, with all six scenes rendered in MacPoly’s path tracer.
 
-## Catch a hummingbird in flight
-
-[![A hummingbird with emerald feathers hovers at a red trumpet flower](docs/assets/Hummingbird.webp)](Examples/Hummingbird.macpoly)
+[Hummingbird](Examples/Hummingbird.macpoly) · [Watch](Examples/CinematicWatchMacro.macpoly) · [Sea turtle](Examples/TurtleReef.macpoly) · [Lantern explorer](Examples/LanternExplorer.macpoly) · [Dragon](Examples/EmberDragon.macpoly) · [Sky whale](Examples/SkyWhale.macpoly)
 
 Open **Library → Examples → Hummingbird at a Flower**. In **Animate**, step through the first **15 frames** of *Hover*. That’s one wingbeat. Play the whole three-second loop and watch the bird’s bill stay close to the flower through six beats.
 
@@ -90,6 +88,23 @@ Follow one of the three small gears in [Clockwork](docs/milestones/Clockwork.mac
 </table>
 
 Find all six in **Library → Examples**. Browse [all 73 projects](Examples/README.md) for the full-size pictures and editable `.macpoly` files.
+
+## Recut a short film in MacPoly
+
+<p align="center">
+  <a href="docs/milestones/P16-Showcase.mp4">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/milestones/P16-Slate.png">
+      <img width="100%" src="docs/assets/macpoly-showcase.webp" alt="The MacPoly clapperboard opens a reel featuring a film projector, Hazel the hedgehog, mountain cable cars and a clockwork solar system.">
+    </picture>
+  </a>
+</p>
+
+[Watch the original 24-second showcase with sound](docs/milestones/P16-Showcase.mp4). Its 16 shots come with the footage, score and editable timeline.
+
+At **frame 144**, [Hazel](docs/milestones/P08-Hazel.macpoly) gets just a second and a half on screen. [Watch her full four-second turntable](docs/milestones/P08-Hazel.mp4) and pick a different moment for the cut.
+
+To [recut the film](docs/PARITY_SEQUENCER.md), go to **Render → Finish the Footage → Edit Video and Audio…** and choose **Open…**. Load [the original sequence](docs/milestones/P16-Showcase.mpsequence) from the [folder with its footage and score](docs/milestones/).
 
 ## Bring a MacCad assembly into the studio
 
