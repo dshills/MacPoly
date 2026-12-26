@@ -71,7 +71,7 @@ public actor OnlineAssetStore {
     private let root: URL
     private var preparing = Set<URL>()
 
-    public init(root: URL = URL.cachesDirectory.appending(path: "MacPoly/OnlineAssets/v2")) {
+    public init(root: URL = URL.cachesDirectory.appending(path: "MacPoly/OnlineAssets/v3")) {
         self.root = root
     }
 

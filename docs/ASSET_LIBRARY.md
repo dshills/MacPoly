@@ -78,3 +78,11 @@ SimReady downloads use the default USD choices. See the chosen variants under **
 The USD importer uses the connected preview surface. It bakes supported 2D texture transforms into UVs and packs roughness and metal channels as needed. Images with incompatible coordinate transforms on the same material use the first map and produce a warning. Mesh repair can split warped faces or discard faces with zero area.
 
 For visible static meshes of at least 2,000 triangles with one compatible UV map or none, the online importer sets up two editable **Game Asset** detail levels targeting 50% and 25% of the original triangles. The native render mesh stays intact. Game export realizes the reductions and preserves boundaries, so the actual triangle counts can be higher. Meshes with authored game settings, skinning, shape keys or modifiers keep their original settings. For meshes with vertex colors, reductions require a base color texture on every slot. Vertex colors stay on the original mesh.
+
+### Physics and AI placement
+
+MacPoly reads supported USD rigid bodies, collisions and physical materials into native object settings. Check **Physics** on the mesh, which can be a child of the placed model. A body on a parent with a single collider can transfer to that mesh. Dynamic bodies use the authored mass in kilograms where available. MacPoly prefers dynamic friction over static friction and maps restitution to bounce. Static and kinematic colliders become obstacles.
+
+Primitive shapes, bounding boxes, bounding spheres and convex hulls map to their native counterparts. Moving triangle meshes and complex moving collisions use convex hulls. For example, the opening of a crate may behave as if it were closed. For a hollow collider, review the object's collision settings before simulation. Compound rigid bodies with multiple colliders keep their geometry with a warning. This import does not run PhysX, MuJoCo or Newton, or recreate engine-specific joints and inertia tensors.
+
+The [MCP guide](MCP.md#online-asset-placement) shows how an agent can search the same catalog and position several models in one undoable operation.

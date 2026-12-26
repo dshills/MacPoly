@@ -123,10 +123,15 @@ final class OnlineAssetTests: XCTestCase {
             let scene = try DocumentReducer.apply(command: use.command, to: room, selection: .init()).get().snapshot
             XCTAssertTrue(scene.objects.values.contains { $0.kind.meshData != nil && scene.effectiveRenderVisible(objectID: $0.id) }, "\(asset.id) has no visible model")
             XCTAssertTrue(scene.objects.values.contains { $0.importSource?.credit == asset.credit })
+            XCTAssertEqual(PhysicsRun.problems(in: scene).filter { !$0.isWarning }, [], asset.id)
             print("SimReady \(asset.id), meshes \(scene.meshes.count), images \(scene.images.count), warnings \(prepared.warnings)")
             if id == "storage_crate_plasticBlack_a01" {
                 XCTAssertTrue(prepared.entry.summary.contains("/RootNode{PhysX}=Disabled"))
                 XCTAssertEqual(scene.images.count, 3)
+                let body = try XCTUnwrap(scene.objects.values.compactMap(\.physics).first)
+                XCTAssertEqual(body.mass, 2.80534, accuracy: 1e-4)
+                XCTAssertEqual(body.friction, 0.4, accuracy: 1e-4)
+                XCTAssertEqual(body.bounce, 0.4, accuracy: 1e-4)
                 XCTAssertTrue(scene.objects.values.contains { $0.gameAsset?.levels.count == 2 })
                 XCTAssertFalse(prepared.warnings.contains { $0.contains("Texture offsets") })
             }

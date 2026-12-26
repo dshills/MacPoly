@@ -4509,37 +4509,53 @@ impl Fields for MotionCacheTool<'_> {
 /// The settings of `Tools::asset_library`.
 #[derive(Clone, Copy, Default)]
 pub struct AssetLibraryTool<'a> {
-    /// list finds assets, use adds one here, mark offers something of this project, unmark takes that back. One of: list, use, mark, unmark.
+    /// list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded models. One of: list, use, mark, unmark, onlineSearch, onlineUse.
     pub action: &'a str,
-    /// use: name or ID from list. Required for use.
+    /// use: name or ID from list. onlineUse: exact asset ID from onlineSearch.
     pub asset: Option<&'a str>,
     /// mark: who made it.
     pub author: Option<&'a str>,
     /// list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs.
     pub catalog: Option<&'a str>,
+    /// onlineSearch: exact category from the catalog.
+    pub category: Option<&'a str>,
     /// mark and unmark: name or ID of a collection.
     pub collection: Option<&'a str>,
+    /// onlineUse: allow downloading missing models after checking size and license. Default false.
+    pub download: Option<bool>,
+    /// onlineSearch: list only models already on this Mac.
+    pub downloaded_only: Option<bool>,
     /// mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it.
     pub group: Option<&'a str>,
     /// Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
     pub library: Option<&'a str>,
+    /// onlineSearch: 1 to 50 results, default 20.
+    pub limit: Option<i64>,
     /// mark and unmark: name or ID of a material.
     pub material: Option<&'a str>,
+    /// onlineSearch: maximum length in meters of the model’s longest side.
+    pub max_size: Option<f64>,
     /// use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. One of: reuse, append, link.
     pub method: Option<&'a str>,
     /// mark and unmark: object whose geometry nodes are meant.
     pub nodes: Option<&'a str>,
-    /// use: direction the surface there faces. Default is up.
+    /// use or onlineUse: direction the surface there faces. Default is up.
     pub normal: Option<Vector>,
     /// use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.
     pub object: Option<&'a str>,
+    /// onlineSearch: skip this many matches, default 0.
+    pub offset: Option<i64>,
     /// mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
     pub picture: Option<bool>,
+    /// onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets.
+    pub placements: Option<&'a Json>,
     /// mark and unmark: name or ID of a saved pose of an armature.
     pub pose: Option<&'a str>,
-    /// use: point in world meters that a model stands on. Default is the middle of the ground.
+    /// use or onlineUse: point in world meters that a model stands on. Default is the middle of the ground.
     pub position: Option<Vector>,
-    /// list: words that all have to appear in the name, tags, catalog, author or project.
+    /// Provider ID. Defaults to the first provider. onlineSearch lists all providers.
+    pub provider: Option<&'a str>,
+    /// list or onlineSearch: match all words.
     pub search: Option<&'a str>,
     /// use: armature that gets a pose, by name or ID. Otherwise the one that moves object.
     pub skeleton: Option<&'a str>,
@@ -4558,17 +4574,25 @@ impl Fields for AssetLibraryTool<'_> {
         out.optional("asset", &self.asset);
         out.optional("author", &self.author);
         out.optional("catalog", &self.catalog);
+        out.optional("category", &self.category);
         out.optional("collection", &self.collection);
+        out.optional("download", &self.download);
+        out.optional("downloadedOnly", &self.downloaded_only);
         out.optional("group", &self.group);
         out.optional("library", &self.library);
+        out.optional("limit", &self.limit);
         out.optional("material", &self.material);
+        out.optional("maxSize", &self.max_size);
         out.optional("method", &self.method);
         out.optional("nodes", &self.nodes);
         out.optional("normal", &self.normal);
         out.optional("object", &self.object);
+        out.optional("offset", &self.offset);
         out.optional("picture", &self.picture);
+        out.optional("placements", &self.placements);
         out.optional("pose", &self.pose);
         out.optional("position", &self.position);
+        out.optional("provider", &self.provider);
         out.optional("search", &self.search);
         out.optional("skeleton", &self.skeleton);
         out.optional("slot", &self.slot);
@@ -15152,7 +15176,7 @@ impl Tools<'_> {
         self.0.tool("motion_cache", &settings)
     }
 
-    /// Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step.
+    /// Find real materials (oak, brick, marble, rust, leather, snow, car paint) and project assets, or search and place SimReady models with onlineSearch and onlineUse. One undo step per edit.
     pub fn asset_library(&self, settings: AssetLibraryTool) -> Result<ToolReply> {
         self.0.tool("asset_library", &settings)
     }

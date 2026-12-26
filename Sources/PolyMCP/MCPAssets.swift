@@ -10,16 +10,16 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         return [MCPToolSchema(
             name: "asset_library",
-            description: "Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step.",
+            description: "Find real materials (oak, brick, marble, rust, leather, snow, car paint) and project assets, or search and place SimReady models with onlineSearch and onlineUse. One undo step per edit.",
             inputSchema: S.object(properties: [
-                "action": S.string("list finds assets, use adds one here, mark offers something of this project, unmark takes that back.", enumValues: ["list", "use", "mark", "unmark"]),
+                "action": S.string("list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded models.", enumValues: ["list", "use", "mark", "unmark", "onlineSearch", "onlineUse"]),
                 "library": S.string("Project or folder on disk to look in. Leave it out for this project and the artist's own libraries."),
-                "search": S.string("list: words that all have to appear in the name, tags, catalog, author or project."),
+                "search": S.string("list or onlineSearch: match all words."),
                 "catalog": S.string("list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs."),
-                "asset": S.string("use: name or ID from list. Required for use."),
+                "asset": S.string("use: name or ID from list. onlineUse: exact asset ID from onlineSearch."),
                 "method": S.string("use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse.", enumValues: AssetMethod.allCases.map(\.rawValue)),
-                "position": S.vec3("use: point in world meters that a model stands on. Default is the middle of the ground."),
-                "normal": S.vec3("use: direction the surface there faces. Default is up."),
+                "position": S.vec3("use or onlineUse: point in world meters that a model stands on. Default is the middle of the ground."),
+                "normal": S.vec3("use or onlineUse: direction the surface there faces. Default is up."),
                 "object": S.string("use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object."),
                 "slot": S.integer("use: material slot of the object, from 0. Default 0."),
                 "collection": S.string("mark and unmark: name or ID of a collection."),
@@ -33,14 +33,21 @@ extension MCPToolRegistry {
                 "author": S.string("mark: who made it."),
                 "summary": S.string("mark: a short description."),
                 "picture": S.boolean("mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.")
-            ], required: ["action"]))]
+            ].merging(MCPOnlineAssets.settings) { existing, _ in existing }, required: ["action"]))]
     }()
 
-    func handleAssetLibrary(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+    func handleAssetLibrary(_ args: [String: JSONValue], online: MCPOnlineAssets = .init()) async throws -> MCPToolCallResult {
         func fail(_ message: String, _ next: String) -> MCPToolError { MCPToolError(code: "ASSET_LIBRARY", message: message, suggestedAction: next) }
         let known = Self.assetSchemas[0].inputSchema.objectValue?["properties"]?.objectValue ?? [:]
         if let stray = args.keys.sorted().first(where: { known[$0] == nil }) {
             throw fail("asset_library has no setting '\(stray)'. Nothing was changed.", "Use \(known.keys.sorted().joined(separator: ", ")).")
+        }
+        let action = try requireString("action", in: args)
+        if action == "onlineSearch" || action == "onlineUse" {
+            return try await online.run(action, settings: args, host: host)
+        }
+        if let extra = args.keys.sorted().first(where: { MCPOnlineAssets.settings[$0] != nil && args[$0] != .null }) {
+            throw fail("'\(extra)' belongs to the online library.", "Use onlineSearch or onlineUse.")
         }
         func text(_ key: String) throws -> String? {
             guard let raw = args[key], !raw.isNull else { return nil }
@@ -68,7 +75,7 @@ extension MCPToolRegistry {
             }.value
         }
 
-        switch try requireString("action", in: args) {
+        switch action {
         case "list":
             let found = try await find(), search = try text("search") ?? "", catalog = try text("catalog").map(AssetMark.catalog(from:))
             let shown = found.entries.filter { $0.matches(search) && (catalog.map($0.isIn(catalog:)) ?? true) }
@@ -196,7 +203,7 @@ extension MCPToolRegistry {
                                                "next": .string("Save the project. Other projects can use the asset from then on.")]
             if let trouble { result["notes"] = .array([.string("The asset is kept, but its picture could not be drawn: \(trouble) Use mark with picture true to try again.")]) }
             return .json(.object(result))
-        default: throw fail("There is no such action.", "Use list, use, mark or unmark.")
+        default: throw fail("There is no such action.", "Use list, use, mark or unmark for local assets, or onlineSearch and onlineUse for provider models.")
         }
     }
 

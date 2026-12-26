@@ -134,15 +134,26 @@ struct USDSceneBuilder {
         for prim in layer.root.children { collectMaterials(prim) }
         let turned = layer.root.metadata["upAxis"].flatMap { layer.enclosed($0, "\"", "\"") } == "Z"
         if turned { up = simd_double4x4(Quatd(axis: [1, 0, 0], angleRadians: -.pi / 2).toMatrix3x3()) }
+        var bodies = [Int: [ObjectID]]()
         for child in children(Node(prims: [layer.root])) {
             // MacPoly and many others put everything inside one plain group.
-            if child.prim.name == "Scene", ["Xform", "Scope", ""].contains(child.type), case let place = placement(child), place.matrix == matrix_identity_double4x4, !place.moves, child.isDrawn, !isHidden(child), !isInactive(child) {
-                for inner in children(child) { try add(inner, parent: nil, binding: binding(child), skin: SkinSource().below(child, layer), hidden: false, depth: 0) }
-            } else { try add(child, parent: nil, binding: nil, skin: SkinSource(), hidden: false, depth: 0) }
+            if child.prim.name == "Scene", ["Xform", "Scope", ""].contains(child.type),
+               !uses("PhysicsRigidBodyAPI", on: child), child.property("material:binding:physics") == nil,
+               case let place = placement(child), place.matrix == matrix_identity_double4x4,
+               !place.moves, child.isDrawn, !isHidden(child), !isInactive(child) {
+                for inner in children(child) { try add(inner, parent: nil, binding: binding(child), skin: SkinSource().below(child, layer), hidden: false, depth: 0, bodies: &bodies) }
+            } else { try add(child, parent: nil, binding: nil, skin: SkinSource(), hidden: false, depth: 0, bodies: &bodies) }
+        }
+        // MacPoly attaches one rigid body to one mesh. An inherited body is safe
+        // only when it describes a single collider, not a whole articulated group.
+        for index in bodies.keys.sorted() where (bodies[index]?.count ?? 0) > 1 {
+            for id in bodies[index] ?? [] { snapshot.objects[id]?.physics = nil }
+            omit("Compound rigid bodies keep only their geometry", places[index].node.prim.name)
         }
         try addRigs()
         for item in skinned { try finish(item) }
         try addMotion()
+        applyRigidParentScales()
         report()
         return USDImportResult(snapshot: snapshot, importedObjectCount: snapshot.objects.count, importedMeshCount: drawnMeshes,
                                importedMaterialCount: snapshot.materials.count, importedImageCount: snapshot.images.count, warnings: warnings)
@@ -162,7 +173,7 @@ struct USDSceneBuilder {
     private static func isContent(_ type: String) -> Bool { isSurface(type) || type == "Camera" || lights.contains(type) }
     private static func isSurface(_ type: String) -> Bool { type == "Mesh" || type == "BasisCurves" || USDShapes.types.contains(type) }
 
-    private mutating func add(_ node: Node, parent: Int?, binding inherited: String?, skin inheritedSkin: SkinSource, hidden: Bool, depth: Int) throws {
+    private mutating func add(_ node: Node, parent: Int?, binding inherited: String?, skin inheritedSkin: SkinSource, hidden: Bool, depth: Int, bodies: inout [Int: [ObjectID]]) throws {
         visits += 1
         guard visits <= 1_000_000 else { throw ExchangeError.invalidInput("The USD file repeats too many parts.") }
         guard node.isDrawn, !isInactive(node) else { return }
@@ -230,8 +241,12 @@ struct USDSceneBuilder {
         case let light?: kind = .light(self.light(content!, light, title: title))
         case nil: kind = .empty
         }
-        let object = SceneObject(name: title, collectionID: snapshot.rootCollectionID, parentID: parent.flatMap { places[$0].object }, childOrder: snapshot.objectOrder.count,
+        var object = SceneObject(name: title, collectionID: snapshot.rootCollectionID, parentID: parent.flatMap { places[$0].object }, childOrder: snapshot.objectOrder.count,
                                  transform: transform, viewportVisible: !hidden, renderVisible: !hidden, kind: kind)
+        if kind.meshData != nil, let content {
+            object.physics = physics(of: object.id, at: index, geometry: content, binding: contentBinding,
+                                     title: title, bodies: &bodies)
+        }
         snapshot.objects[object.id] = object
         snapshot.objectOrder.append(object.id)
         snapshot.collections[snapshot.rootCollectionID]?.objectIDs.append(object.id)
@@ -245,7 +260,7 @@ struct USDSceneBuilder {
         }
         if waits { skinned.append(Skinned(place: index, content: content!, title: title, binding: contentBinding, source: skin)) }
         if content != nil, kind.cameraData != nil || kind.lightData != nil { settings.append(Setting(object: object.id, content: content!)) }
-        for child in rest { try add(child, parent: index, binding: binding, skin: skin, hidden: hidden, depth: depth + 1) }
+        for child in rest { try add(child, parent: index, binding: binding, skin: skin, hidden: hidden, depth: depth + 1, bodies: &bodies) }
     }
 
     struct Placement {
@@ -621,6 +636,124 @@ struct USDSceneBuilder {
         return try finish(geometry, slotCount: coordinates.count, matrix: matrix, tint: tint, title: title)
     }
 
+    // MARK: - USD Physics
+
+    private func uses(_ schema: String, on node: Node) -> Bool {
+        node.prims.contains { prim in
+            guard let range = prim.metadata["apiSchemas"] else { return false }
+            return layer.all(range, "\"", "\"").contains(schema)
+        }
+    }
+
+    /// Static USD groups sometimes scale a collider and its sibling markers by
+    /// slightly different amounts along each axis. Pass that scale to all children
+    /// so the body can rotate freely. Preserve every world transform, or do nothing.
+    private mutating func applyRigidParentScales() {
+        let parents = Set(snapshot.objects.values.compactMap { $0.physics?.kind == .rigid ? $0.parentID : nil })
+        guard !parents.isEmpty else { return }
+        let animated = Set(places.compactMap { $0.moves ? $0.object : nil })
+        let groups = Dictionary(grouping: snapshot.objectOrder, by: { snapshot.objects[$0]?.parentID })
+        for id in snapshot.objectOrder where parents.contains(id) {
+            guard let parent = snapshot.objects[id], case .empty = parent.kind, !animated.contains(id),
+                  let children = groups[id] else { continue }
+            let scale = parent.transform.scale
+            guard scale.x != scale.y || scale.y != scale.z else { continue }
+            var changes = [ObjectID: Transform]()
+            for child in children {
+                guard var local = snapshot.objects[child]?.transform, local.rotation == .identity,
+                      !animated.contains(child) else { break }
+                local.scale *= scale
+                local.translation *= scale
+                guard (try? local.validate()) != nil else { break }
+                changes[child] = local
+            }
+            guard changes.count == children.count else {
+                omit("Apply uneven group scale before simulating", parent.name)
+                continue
+            }
+            snapshot.objects[id]?.transform.scale = .one
+            for (child, transform) in changes { snapshot.objects[child]?.transform = transform }
+        }
+    }
+
+    /// A mesh and its surrounding transform can each carry part of a rigid body.
+    /// Ancestors can bind a physical material independently of the preview shader.
+    private mutating func physics(of id: ObjectID, at index: Int, geometry: Node, binding: String?,
+                                  title: String, bodies: inout [Int: [ObjectID]]) -> ObjectPhysics? {
+        func materialPath(_ node: Node) -> String? {
+            node.property("material:binding:physics")?.value.flatMap { layer.enclosed($0, "<", ">") }
+        }
+        let owner = places[index].node
+        var nodes = owner.prim === geometry.prim ? [owner] : [owner, geometry]
+        var body = nodes.contains { uses("PhysicsRigidBodyAPI", on: $0) } ? index : nil
+        let collision = nodes.contains { uses("PhysicsCollisionAPI", on: $0) }
+        guard body != nil || collision else { return nil }
+        var path = materialPath(geometry) ?? materialPath(owner)
+        var ancestor = places[index].parent
+        while let place = ancestor {
+            let group = places[place].node
+            if body == nil, uses("PhysicsRigidBodyAPI", on: group) {
+                body = place
+                nodes.insert(group, at: 0)
+            }
+            if path == nil { path = materialPath(group) }
+            ancestor = places[place].parent
+        }
+        func flag(_ name: String, fallback: Bool) -> Bool {
+            for node in nodes {
+                if let value = node.property(name).flatMap(current) { return ["true", "1"].contains(layer.text(value)) }
+            }
+            return fallback
+        }
+        // MacPoly does not have a collision-free rigid body.
+        guard flag("physics:collisionEnabled", fallback: true) else {
+            if body != nil { omit("Bodies with collisions disabled keep only their geometry", title) }
+            return nil
+        }
+        let active = body != nil && flag("physics:rigidBodyEnabled", fallback: true)
+        guard active || collision else { return nil }
+        if let body, active { bodies[body, default: []].append(id) }
+        let dynamic = active && !flag("physics:kinematicEnabled", fallback: false)
+        var result = ObjectPhysics(kind: dynamic ? .rigid : .obstacle)
+        if !collision { omit("Rigid bodies without a collider use their mesh to build one", title) }
+        let shape = word(geometry, "physics:approximation") ?? word(owner, "physics:approximation")
+        switch geometry.type {
+        case "Cube": result.shape = .box
+        case "Sphere": result.shape = .sphere
+        case "Capsule": result.shape = .capsule
+        case "Cylinder": result.shape = .cylinder
+        default:
+            switch shape {
+            case "boundingCube": result.shape = .box
+            case "boundingSphere": result.shape = .sphere
+            case "convexHull": result.shape = .hull
+            case "none", nil:
+                result.shape = dynamic ? .hull : .mesh
+                if dynamic { omit("Moving triangle meshes use a convex hull", title) }
+            default:
+                result.shape = dynamic ? .hull : .mesh
+                omit(dynamic ? "Complex collisions use a convex hull" : "Complex collisions use the mesh", title)
+            }
+        }
+
+        let material = path.flatMap(locate) ?? binding.flatMap(locate)
+        if let mass = nodes.compactMap({ number($0, "physics:mass") }).first
+            ?? nodes.compactMap({ number($0, "pxr:usd:physics_mass") }).first {
+            let kilograms = layer.root.metadata["kilogramsPerUnit"].flatMap { layer.numbers($0, limit: 1).first } ?? 1
+            if kilograms > 0, ObjectPhysics.massRange.contains(mass * kilograms) { result.mass = mass * kilograms }
+            else { omit("Missing or unsupported mass uses the default", title) }
+        }
+        if let material {
+            let sliding = number(material, "physics:dynamicFriction") ?? number(material, "pxr:usd:physics_dynamicFriction")
+            let resting = number(material, "physics:staticFriction") ?? number(material, "pxr:usd:physics_staticFriction")
+            if let friction = sliding ?? resting { result.friction = min(10, max(0, friction)) }
+            if let bounce = number(material, "physics:restitution") ?? number(material, "pxr:usd:physics_restitution") {
+                result.bounce = min(1, max(0, bounce))
+            }
+        }
+        return result
+    }
+
     // MARK: - Materials
 
     private func binding(_ node: Node) -> String? {
@@ -631,7 +764,12 @@ struct USDSceneBuilder {
     }
 
     private mutating func collectMaterials(_ prim: USDPrim) {
-        if prim.type == "Material" { _ = material(prim.path) }
+        if prim.type == "Material" {
+            // Physics-only materials have no surface and need no gray placeholder.
+            if prim.properties["outputs:surface"] != nil || !uses("PhysicsMaterialAPI", on: node([prim])) {
+                _ = material(prim.path)
+            }
+        }
         if prim.type == "Shader", prim.properties.values.contains(where: samples.varies) { omit("Materials that change over time keep their first look", prim.parent?.name ?? prim.name) }
         for child in prim.children { collectMaterials(child) }
     }

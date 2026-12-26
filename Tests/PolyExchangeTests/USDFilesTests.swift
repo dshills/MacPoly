@@ -482,6 +482,128 @@ final class USDFilesTests: XCTestCase {
         XCTAssertEqual(ColorService.decodeRGBA8(data: converted.encodedBytes, isSRGB: false)?.bytes, [42,42,255,255])
     }
 
+    func testPhysicsComesThroughTheLibraryWithTheModel() throws {
+        let text = """
+        #usda 1.0
+        (
+            metersPerUnit = 0.01
+            kilogramsPerUnit = 0.001
+        )
+        def Xform "Crate" (
+            apiSchemas = ["PhysicsRigidBodyAPI"]
+            variants = { string size = "Small" }
+            prepend variantSets = "size"
+        ) {
+            rel material:binding:physics = </Plastic>
+            def Cube "Mesh" (
+                apiSchemas = ["PhysicsCollisionAPI", "PhysicsMassAPI"]
+            ) {
+                float physics:mass = 2800
+            }
+            variantSet "size" = {
+                "Small" {}
+                "Large" {
+                    over "Mesh" {
+                        double size = 40
+                    }
+                }
+            }
+        }
+        def Material "Plastic" (apiSchemas = ["PhysicsMaterialAPI"]) {
+            float physics:dynamicFriction = 0.3
+            float physics:staticFriction = 0.6
+            float physics:restitution = 0.4
+        }
+        """
+        let result = try USDImporter.importUSD(data: Data(text.utf8), variants: ["/Crate{size}": "Large"])
+        XCTAssertEqual(result.warnings, [])
+        let scene = result.snapshot
+        XCTAssertTrue(scene.materials.isEmpty)
+        let root = try XCTUnwrap(scene.objectOrder.first)
+        let body = try XCTUnwrap(scene.objects[root]?.physics)
+        XCTAssertEqual(body.kind, .rigid)
+        XCTAssertEqual(body.shape, .box)
+        XCTAssertEqual(body.mass, 2.8, accuracy: 1e-6)
+        XCTAssertEqual(body.friction, 0.3, accuracy: 1e-6)
+        XCTAssertEqual(body.bounce, 0.4, accuracy: 1e-6)
+        let room = DocumentSnapshot.makeEmpty()
+        let asset = try AssetImport(.object(root), from: scene, path: "Crate.macpoly", method: .reuse, into: room)
+        let placed = try DocumentReducer.apply(command: asset.command, to: room, selection: .init()).get().snapshot
+        XCTAssertEqual(placed.objects.values.compactMap(\.physics), [body])
+        try placed.validatePhysics()
+    }
+
+    func testScaledBodyPreservesColliderAndSiblingWorldPositions() throws {
+        let text = """
+        #usda 1.0
+        def Xform "Box" (apiSchemas = ["PhysicsRigidBodyAPI"]) {
+            float3 xformOp:scale = (2, 3, 4)
+            uniform token[] xformOpOrder = ["xformOp:scale"]
+            def Cube "Body" (apiSchemas = ["PhysicsCollisionAPI"]) {
+                double3 xformOp:translate = (1, 2, 3)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+            def Xform "Marker" {
+                double3 xformOp:translate = (4, 5, 6)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+        }
+        """
+        let scene = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+        let parts = Dictionary(uniqueKeysWithValues: scene.objects.values.map { ($0.name, $0) })
+        XCTAssertEqual(parts["Box"]?.transform.scale, .one)
+        XCTAssertEqual(parts["Body"]?.physics?.kind, .rigid)
+        XCTAssertEqual(parts["Body"]?.transform.translation, [2, 6, 12])
+        XCTAssertEqual(parts["Body"]?.transform.scale, [2, 3, 4])
+        XCTAssertEqual(parts["Marker"]?.transform.translation, [8, 15, 24])
+        XCTAssertEqual(parts["Marker"]?.transform.scale, [2, 3, 4])
+    }
+
+    func testCollisionFlagsAndUnsupportedShapes() throws {
+        let text = """
+        #usda 1.0
+        def Sphere "Kinematic" (apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsCollisionAPI"]) {
+            bool physics:kinematicEnabled = true
+        }
+        def Cube "Disabled" (apiSchemas = ["PhysicsCollisionAPI"]) {
+            bool physics:collisionEnabled = false
+        }
+        def Xform "Scene" (apiSchemas = ["PhysicsRigidBodyAPI"]) {
+            float physics:mass = 5
+            def Xform "Single" {
+                def Cube "Collider" (apiSchemas = ["PhysicsCollisionAPI"]) {}
+            }
+        }
+        def Xform "Compound" (apiSchemas = ["PhysicsRigidBodyAPI"]) {
+            def Cube "A" (apiSchemas = ["PhysicsCollisionAPI"]) {}
+            def Cube "B" (apiSchemas = ["PhysicsCollisionAPI"]) {}
+        }
+        def Mesh "Hull" (apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsCollisionAPI"]) {
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0,1,2]
+            point3f[] points = [(0,0,0), (1,0,0), (0,1,0)]
+            token physics:approximation = "convexDecomposition"
+            float physics:mass = -4
+        }
+        """
+        let result = try USDImporter.importUSD(data: Data(text.utf8))
+        let scene = result.snapshot
+        func body(_ name: String) -> ObjectPhysics? { scene.objects.values.first { $0.name == name }?.physics }
+        XCTAssertEqual(body("Kinematic")?.kind, .obstacle)
+        XCTAssertEqual(body("Kinematic")?.shape, .sphere)
+        XCTAssertNil(body("Disabled"))
+        XCTAssertEqual(body("Single")?.kind, .rigid)
+        XCTAssertEqual(body("Single")?.mass, 5)
+        XCTAssertNil(body("A"))
+        XCTAssertNil(body("B"))
+        XCTAssertTrue(result.warnings.contains { $0.contains("Compound rigid bodies") })
+        XCTAssertEqual(body("Hull")?.shape, .hull)
+        XCTAssertEqual(body("Hull")?.mass, 1)
+        XCTAssertTrue(result.warnings.contains { $0.contains("convex hull") })
+        XCTAssertTrue(result.warnings.contains { $0.contains("mass") })
+        try scene.validatePhysics()
+    }
+
     func testMissingImageIsNamedAndTheRestOpens() throws {
         let text = Self.triangle + """
         def Material "Paint" {

@@ -316,3 +316,31 @@ For square and profile shots use 1800 × 1800 and 48 samples. Save the staged
 scene with `scene_save` to retain the lighting. Begin each composition from the
 original link or undo the previous setup first. Staging older flat-shaded
 projects also upgrades their CAD normals without changing review geometry.
+
+## Online asset placement
+
+Use `asset_library` with `onlineSearch` to discover registered providers and models. Search reads the local catalog and cache. It never fetches a thumbnail or a model. Results include source credit, license, download bytes, width × height × depth in metres and whether the model is cached.
+
+```json
+{"action":"onlineSearch","provider":"simready","search":"crate","category":"Storage","maxSize":0.7,"limit":10}
+```
+
+Use the returned `nextOffset` as `offset` for more results. Add `"downloadedOnly":true` to restrict results to this Mac.
+
+Use `onlineUse` with a returned asset ID to add a model at a world point in metres. Its base rests on the point and its up axis follows the optional surface normal. Omit `download` to use the cache only. Set it to true to fetch missing models after reviewing size and license. For example, these placements make one undoable edit.
+
+```json
+{
+  "action": "onlineUse",
+  "provider": "simready",
+  "download": true,
+  "placements": [
+    {"asset": "storage_crate_plasticBlack_a01", "position": [0.3, 0, 0]},
+    {"asset": "warehouse_box_cube_a07", "position": [-0.3, 0, 0], "normal": [0, 1, 0]}
+  ]
+}
+```
+
+A single model can instead use top-level `asset`, `position` and `normal`. Inputs accept catalog IDs only. A batch allows 16 placements and 512 MiB of distinct source files, subject to geometry and project limits. Repeated models reuse compatible meshes and materials. The result includes the new root IDs, physical body counts and IDs, credits and conversion notes. Downloaded models can remain cached if a later step fails. A failed batch leaves the scene unchanged.
+
+See [Asset library](ASSET_LIBRARY.md) for attribution, conversion limits and the local cache.
