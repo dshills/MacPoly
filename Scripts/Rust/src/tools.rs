@@ -14988,7 +14988,7 @@ impl Tools<'_> {
         self.0.tool("game_set_check", &settings)
     }
 
-    /// Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
+    /// Pass only character to read its face settings, matching preset, look and amount without editing. Shape an anime face, jaw, eyes, lashes, brows, nose and mouth or give it a look. Changes made by hand stay. One undo step per edit.
     pub fn character_face(&self, settings: CharacterFaceTool) -> Result<ToolReply> {
         self.0.tool("character_face", &settings)
     }

@@ -2680,7 +2680,7 @@ type CharacterFaceTool struct {
 	UpperLid *float64 `json:"upperLid,omitempty"`
 }
 
-// CharacterFace: Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
+// CharacterFace: Pass only character to read its face settings, matching preset, look and amount without editing. Shape an anime face, jaw, eyes, lashes, brows, nose and mouth or give it a look. Changes made by hand stay. One undo step per edit.
 func (t Tools) CharacterFace(settings CharacterFaceTool) (*ToolReply, error) {
 	return t.scene.Tool("character_face", settings)
 }

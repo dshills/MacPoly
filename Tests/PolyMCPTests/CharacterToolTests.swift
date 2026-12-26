@@ -110,6 +110,28 @@ final class CharacterToolTests: XCTestCase {
         XCTAssertEqual(restored.semanticHash(), before.semanticHash())
     }
 
+    func testPartialExpressionReportsItsStrengthAndSurvivesReshaping() async throws {
+        try await call("character_add", #"{"name":"Alice","facePreset":"defiant","detail":"medium","hair":"none","moves":[]}"#)
+        let smile = try await call("character_face", #"{"character":"Alice","look":"smirk","amount":0.48}"#)
+        XCTAssertEqual(smile["look"]?.stringValue, "smirk")
+        XCTAssertEqual(smile["amount"]?.doubleValue, 0.48)
+        let before = await host.readSnapshot()
+        let state = try await call("character_face", #"{"character":"Alice"}"#)
+        XCTAssertEqual(state["look"]?.stringValue, "smirk")
+        XCTAssertEqual(state["amount"]?.doubleValue, 0.48)
+        XCTAssertEqual(state["preset"]?.stringValue, "defiant")
+        try await call("character_face", #"{"character":"Alice","amount":0.7}"#, fails: true)
+        let after = await host.readSnapshot()
+        XCTAssertEqual(before.revision, after.revision)
+        let edited = try await call("character_face", #"{"character":"Alice","eyeWidth":-0.5}"#)
+        XCTAssertNil(edited["preset"]?.stringValue)
+        XCTAssertEqual(edited["look"]?.stringValue, "smirk")
+        XCTAssertEqual(edited["amount"]?.doubleValue, 0.48)
+        let rest = try await call("character_face", #"{"character":"Alice","look":"calm"}"#)
+        XCTAssertEqual(rest["look"]?.stringValue, "calm")
+        XCTAssertEqual(rest["amount"]?.doubleValue, 0)
+    }
+
     func testMissingPictureCannotSilentlyCreateAnUnfittedFigure() async throws {
         let before = await host.readSnapshot()
         try await call("character_add", #"{"name":"Figure","matchPose":true}"#, fails: true)

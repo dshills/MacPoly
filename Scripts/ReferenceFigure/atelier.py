@@ -76,23 +76,27 @@ def review(source, out, checks):
             scene.tool("scene_open", path=str(out / (title + ".macpoly")))
             scene.tool("scene_validate")
             scene.tool("motion_check", skeleton="Alice")
+            scene.tool("character_face", character="Alice")
             for clip in clips:
                 scene.tool("object_attach_to_bone", action="list", character="Alice", clip="Alice " + clip, frame=0)
         replies = scene._run(scene.calls, 360)
         evidence = {}
         for index, title in enumerate(projects):
-            start = index * (3 + len(clips))
-            actual, motion = replies[start + 1:start + 3]
+            start = index * (4 + len(clips))
+            actual, motion, face = replies[start + 1:start + 4]
             held = {}
             for i, clip in enumerate(clips):
-                items = replies[start + 3 + i]["attached"]
+                items = replies[start + 4 + i]["attached"]
                 held[clip] = [a["bone"] for a in items if a["object"] == "Alice Mallet" and a["bone"]]
-            evidence[title] = dict(validation=actual, motion=motion, mallet=held)
+            evidence[title] = dict(validation=actual, motion=motion, mallet=held, face=face)
         (out / "Resume.json").write_text(json.dumps(evidence, indent=2))
         for i, title in enumerate(projects):
             saved = evidence[title]
             if not saved["validation"]["isValid"] or saved["validation"]["semanticHash"] != checks[i]["semanticHash"]:
                 raise RuntimeError(f"Reopening {title} changed the scene. See Resume.json.")
+            face = saved["face"]
+            if (face.get("preset"), face.get("look"), face.get("amount")) != ("defiant", "smirk", .48):
+                raise RuntimeError(f"Reopening {title} lost the face or expression. See Resume.json.")
             expected = {clip: ["Hand.R"] if "Carry" in clip else [] for clip in clips}
             if not saved["motion"]["ok"] or saved["mallet"] != expected:
                 raise RuntimeError(f"Check the motion or grip in {title}. See Resume.json.")

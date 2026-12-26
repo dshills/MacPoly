@@ -63,11 +63,16 @@ struct FaceSection: View {
     }
 
     private func look(_ look: FaceLook) -> some View {
-        let isOn = editor.snapshot.faceLook(of: object.id) == look
+        let state = editor.snapshot.faceExpression(of: object.id)
+        let isOn = state?.look == look
+        var title = look.title
+        if isOn, look != .calm, let amount = state?.amount, amount < 1 {
+            title += " " + amount.formatted(.percent.precision(.fractionLength(0)))
+        }
         return Button {
             do { _ = editor.commit(try editor.snapshot.faceLookCommand(look, on: object.id)) } catch { editor.reportTransientError(error.localizedDescription) }
         } label: {
-            Text(look.title).font(.system(size: 12, weight: .medium)).frame(maxWidth: .infinity).frame(height: 26)
+            Text(title).lineLimit(1).minimumScaleFactor(0.85).font(.system(size: 12, weight: .medium)).frame(maxWidth: .infinity).frame(height: 26)
                 .background(isOn ? Color.accentColor.opacity(0.28) : Color.primary.opacity(0.06), in: Capsule()).contentShape(Capsule())
         }
         .buttonStyle(.plain).help(look == .calm ? "Bring every face slider back to its middle" : "Give the face this look. Its slider beside the face makes it weaker or animates it.")

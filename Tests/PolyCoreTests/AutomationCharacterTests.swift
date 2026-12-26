@@ -10,6 +10,17 @@ final class AutomationCharacterTests: XCTestCase {
         return (after, try XCTUnwrap(reply["results"] as? [[String: Any]]))
     }
 
+    func testScriptReportsBlendedExpressionOnADrawnFace() throws {
+        let scene = DocumentSnapshot.makeEmpty(), id = ObjectID()
+        let body = CharacterBody(.hero, detail: .medium, face: FaceShape.Preset.defiant.face)
+        let made = try scene.characterCommand(body, name: "Alice", objectID: id, moves: .init(moves: []))
+        let start = try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot
+        let result = try run([["op": "character.face", "id": id.uuidString, "look": "fierce", "amount": 0.8]], on: start)
+        XCTAssertEqual(result.results[0]["look"] as? String, "fierce")
+        XCTAssertEqual(result.results[0]["amount"] as? Double, 0.8)
+        XCTAssertEqual(result.scene.faceExpression(of: id)?.amount, 0.8)
+    }
+
     func testAScriptAddsACharacterAndGivesItMoves() throws {
         let id = UUID().uuidString, rig = UUID().uuidString
         let made = try run([["op": "character.add", "id": id, "skeletonID": rig, "name": "Hero", "build": "tall", "top": [0.1, 0.4, 0.2, 1], "moves": ["idle"]],

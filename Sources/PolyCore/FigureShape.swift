@@ -79,12 +79,21 @@ public extension DocumentSnapshot {
         return .batch(commands: commands, label: "Shape Face")
     }
 
-    /// The look that a face has now, if its sliders show exactly one.
-    func faceLook(of id: ObjectID) -> FaceLook? {
+    /// Read the base sliders, including partial expressions. A mixed set of
+    /// controls has no single look. Animated overrides belong to the clip.
+    func faceExpression(of id: ObjectID) -> (look: FaceLook, amount: Double)? {
         guard let controls = objects[id]?.kind.meshData?.faceControls, FaceLook.allCases.dropFirst().allSatisfy({ look in controls.contains { $0.name == look.title } }) else { return nil }
         let on = controls.filter { $0.value != .zero }
-        if on.isEmpty { return .calm }
-        return on.count == 1 && on[0].value.y == 1 ? FaceLook.allCases.dropFirst().first { $0.title == on[0].name } : nil
+        if on.isEmpty { return (.calm, 0) }
+        guard on.count == 1, on[0].value.x == 0, on[0].value.y > 0,
+              let look = FaceLook.allCases.dropFirst().first(where: { $0.title == on[0].name }) else { return nil }
+        return (look, on[0].value.y)
+    }
+
+    /// An exact ready look, without blending.
+    func faceLook(of id: ObjectID) -> FaceLook? {
+        guard let state = faceExpression(of: id), state.look == .calm || state.amount == 1 else { return nil }
+        return state.look
     }
 
     /// Gives a face a look. The other sliders go back to their middle. `amount` is 0 to 1.

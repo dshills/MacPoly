@@ -59,7 +59,7 @@ class AtelierTests(TestCase):
         checks = [{"semanticHash": str(i), "isValid": True} for i in range(2)]
         replies = []
         for check in checks:
-            replies.extend([{}, check, {"ok": True}])
+            replies.extend([{}, check, {"ok": True}, dict(preset="defiant", look="smirk", amount=.48)])
             for bone in ["Hand.R", "Hand.R", None, None, None]:
                 replies.append({"attached": [{"object": "Alice Mallet", "bone": bone}]})
         with patch.object(atelier, "Scene") as factory, patch.object(atelier.shutil, "rmtree"):
@@ -72,6 +72,10 @@ class AtelierTests(TestCase):
                 atelier.review(self.art, self.out, checks)
             self.assertFalse((self.out / "Compare.html").exists())
             replies[-1]["attached"][0]["bone"] = None
+            replies[3]["amount"] = 1
+            with self.assertRaisesRegex(RuntimeError, "lost the face"):
+                atelier.review(self.art, self.out, checks)
+            replies[3]["amount"] = .48
             atelier.review(self.art, self.out, checks)
         result = json.loads((self.out / "Resume.json").read_text())
         self.assertEqual(result["Alice"]["mallet"]["Carry Walk"], ["Hand.R"])

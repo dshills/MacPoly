@@ -148,6 +148,10 @@ For agents, add a reference with `scene_reference_picture` and give
 start with that face in the same undo step. Presets imply anime and need
 at least medium detail. To match Try Alice, call `character_face` after insertion
 with the character name, `look: "smirk"` and `amount: 0.48`.
+Call `character_face` with only `character` to inspect the saved settings,
+preset and base expression without editing. A customized face may have no
+matching preset. Mixed sliders have no single look or amount. A clip can
+animate the sliders beyond these base values.
 The `character_add` reply includes
 `picturePose.name` and `picturePose.clipID` alongside the requested moves.
 Omit matchPose for a normal fit. If the arm marks are uncertain, that

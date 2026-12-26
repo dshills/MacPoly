@@ -31,7 +31,9 @@ enum AutomationFace {
                 try add(try now.faceLookCommand(look, amount: a.amount ?? 1, on: id))
             }
             let face = now.objects[id]?.figure?.face
-            return .init(output: ["id": id.uuidString, "look": now.faceLook(of: id)?.rawValue ?? "",
+            let expression = now.faceExpression(of: id)
+            return .init(output: ["id": id.uuidString, "look": expression?.look.rawValue ?? "",
+                                  "amount": expression?.amount ?? 0,
                                   "settings": Dictionary(uniqueKeysWithValues: face.map { face in FaceShape.Setting.allCases.map { ($0.rawValue, face[$0]) } } ?? [])],
                          command: .batch(commands: commands, label: "Shape Face"))
         } catch let error as PolyCoreError { throw AutomationError("\(a.op): \(error.localizedDescription)") }
