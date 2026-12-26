@@ -48,6 +48,12 @@ final class FigureReferenceSession: Identifiable {
             copy.walking = false
             return copy
         }
+
+        var rig: Self {
+            var copy = geometry
+            copy.colors = [:]
+            return copy
+        }
     }
     let source: Source
     var name: String
@@ -170,11 +176,45 @@ private actor FigurePreview {
     private var angle: Int?
     private var frames: [Int: CGImage] = [:]
 
+    /// These temporary scenes contain one generated character. Repaint its
+    /// sources and let the reducer follow the links for brows, roots and shine.
+    /// No document materials or user-edited names enter this cache.
+    private func recolored(_ scene: DocumentSnapshot, body: CharacterBody) throws -> DocumentSnapshot {
+        var commands = [DocumentCommand]()
+        func tint(_ id: MaterialID?, _ part: CharacterBody.Part) {
+            guard let id, let color = body.colors[part], var material = scene.materials[id],
+                  material.colorLink == nil, material.baseColorFactor != SIMD4(color, 1) else { return }
+            material.baseColorFactor = SIMD4(color, 1)
+            commands.append(.updateMaterial(material: material))
+        }
+        for object in scene.objects.values {
+            guard let slots = object.kind.meshData?.materialSlots else { continue }
+            if object.hair != nil { tint(slots.first ?? nil, .hair) }
+            else if object.ruffle != nil { tint(slots.first ?? nil, .bottom) }
+            else {
+                // characterCommand names each material with the body and part.
+                // Natural and illustrated faces have different slot orders.
+                for id in slots.compactMap({ $0 }) {
+                    guard let name = scene.materials[id]?.name,
+                          let part = CharacterBody.Part.allCases.first(where: { name == "\(object.name) \($0.title)" }) else { continue }
+                    tint(id, part)
+                }
+            }
+        }
+        guard !commands.isEmpty else { return scene }
+        let change = DocumentCommand.batch(commands: commands, label: "Preview Colors")
+        return try DocumentReducer.apply(command: change, to: scene, selection: .init()).get().snapshot
+    }
+
     func draw(_ look: Look, body: CharacterBody) async throws -> CGImage? {
         try Task.checkCancellation()
         if geometry != look.geometry {
+            if geometry?.rig == look.rig {
+                scenes = try scenes.mapValues { try recolored($0, body: body) }
+            } else {
+                scenes.removeAll()
+            }
             geometry = look.geometry
-            scenes.removeAll()
             frames.removeAll()
         }
         if angle != look.angle {

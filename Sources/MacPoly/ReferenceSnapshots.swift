@@ -137,7 +137,7 @@ extension InterfacePicture {
     /// Opt in with a local standing figure. No user image ships with the checks.
     private static var figureChecks: [InterfacePicture] {
         guard let file = ProcessInfo.processInfo.environment["MACPOLY_FIGURE_REFERENCE"] else { return [] }
-        return ["figure-picture", "figure-walk", "figure-picture-check"].map { name in
+        return ["figure-picture", "figure-walk", "figure-palette", "figure-palette-natural", "figure-picture-check"].map { name in
             InterfacePicture(name, size: NSSize(width: 1360, height: 900), settle: 700) { controller in
                 let editor = controller.macPolyDocument.editorState
                 let session = FigureReferenceSession(source: .file(URL(fileURLWithPath: file)))
@@ -152,6 +152,7 @@ extension InterfacePicture {
                 try check(editor.snapshot.revision == before.revision, "Preview edited the project.")
                 print("FIGURE initial", start.duration(to: .now))
                 let change = ContinuousClock.now
+                if name == "figure-palette-natural" { session.look.style = .natural }
                 session.look.hair = .twinBraids
                 session.look.bareLegs = true
                 session.look.skirt = .cardSkirt
@@ -169,6 +170,7 @@ extension InterfacePicture {
                         }
                         try check(session.showing == session.look, session.error ?? "The preview stopped updating.")
                     }
+                    let standing = session.preview
                     let pose = ContinuousClock.now
                     session.look.walking = true
                     session.look.angle = 90
@@ -198,6 +200,38 @@ extension InterfacePicture {
                     session.look.step = 0
                     session.look.angle = 30
                     try await waitForImage()
+                    if name.hasPrefix("figure-palette") {
+                        let saved = session.look.colors
+                        guard let original = session.preview?.dataProvider?.data else { throw CheckFailure(description: "Missing original picture.") }
+                        let change = ContinuousClock.now
+                        session.look.colors[.bottom] = [0.012, 0.17, 0.22]
+                        session.look.colors[.top] = [0.83, 0.78, 0.64]
+                        session.look.colors[.hair] = [0.14, 0.032, 0.016]
+                        session.look.colors[.shoes] = [0.07, 0.02, 0.01]
+                        session.look.colors[.skin] = [0.68, 0.30, 0.18]
+                        try await waitForImage()
+                        print("FIGURE recolor", change.duration(to: .now))
+                        guard let painted = session.preview?.dataProvider?.data else { throw CheckFailure(description: "Missing recolored picture.") }
+                        try check(!CFEqual(original, painted), "Changing the swatches did not update the walk.")
+                        let changed = session.look.colors
+                        let reset = ContinuousClock.now
+                        session.look.colors = saved
+                        try await waitForImage()
+                        print("FIGURE reset", reset.duration(to: .now))
+                        guard let restored = session.preview?.dataProvider?.data else { throw CheckFailure(description: "Missing reset picture.") }
+                        try check(CFEqual(original, restored), "Reset did not restore the original frame.")
+                        session.look.colors = changed
+                        session.look.walking = false
+                        try await waitForImage()
+                        guard let before = standing?.dataProvider?.data, let after = session.preview?.dataProvider?.data else {
+                            throw CheckFailure(description: "Missing standing comparison.")
+                        }
+                        try check(!CFEqual(before, after), "Standing character kept the old colors.")
+                        session.look.walking = true
+                        try await waitForImage()
+                        guard let again = session.preview?.dataProvider?.data else { throw CheckFailure(description: "Missing walk comparison.") }
+                        try check(CFEqual(painted, again), "Switching back to the walk lost the chosen colors.")
+                    }
                     try check(editor.snapshot.revision == before.revision, "Scrubbing the walk edited the document.")
                 }
                 if name != "figure-picture-check" {
