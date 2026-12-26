@@ -55,6 +55,8 @@ public struct OutfitProbe: Sendable {
                 tall = (min(tall.low, layer.rest.last!.y), max(tall.high, layer.rest.last!.y))
             }
             let corners = mesh.corners
+            let fabricSlots = scene.objects[object]?.garment?.tints.count
+            var skinIndex = [Int: Int]()
             for face in mesh.faces {
                 let ids = (0..<Int(face.cornerCount)).map { corners[Int(face.cornerStart) + $0].vertexID }
                 if layers.isEmpty { skin.append(ids.compactMap { place[$0] }) }
@@ -62,7 +64,28 @@ public struct OutfitProbe: Sendable {
                     if layers.isEmpty { left.append(ids.compactMap { place[$0] }) }
                     continue
                 }
-                layer.faces.append(ids.compactMap { place[$0] })
+                let ring = ids.compactMap { place[$0] }
+                // Coarse body faces are clipped at hems and stored with the garment,
+                // after its fabric materials. Test these patches as exposed skin.
+                // Treating them as a second collar makes a shirt hit its wearer's neck.
+                if let fabricSlots, face.materialSlot >= fabricSlots, !layers.isEmpty {
+                    var patch = [Int]()
+                    for i in ring {
+                        if let previous = skinIndex[i] {
+                            patch.append(previous)
+                        } else {
+                            let index = layers[0].rest.count
+                            skinIndex[i] = index
+                            patch.append(index)
+                            layers[0].rest.append(layer.rest[i])
+                            layers[0].bones.append(layer.bones[i])
+                            layers[0].share.append(layer.share[i])
+                        }
+                    }
+                    layers[0].faces.append(patch)
+                } else {
+                    layer.faces.append(ring)
+                }
             }
             layers.append(layer)
         }
@@ -101,11 +124,14 @@ public struct OutfitProbe: Sendable {
     }
 
     /// Whether a face of the cloth belongs to this place at rest. An arm that rests against the neck brings its sleeve along, which is no hole.
-    private func isNear(_ face: Int, _ spot: Spot, _ over: Int) -> Bool {
-        let layer = layers[spot.layer], p = spot.point.map { layer.rest[$0] } ?? Self.middle(layer.faces[spot.face], layer.rest).0, cloth = layers[over], ring = cloth.faces[face]
+    private func isNear(_ hit: ClothSearch.Hit, _ spot: Spot, _ over: Int) -> Bool {
+        let layer = layers[spot.layer], p = spot.point.map { layer.rest[$0] } ?? Self.middle(layer.faces[spot.face], layer.rest).0, cloth = layers[over], ring = cloth.faces[hit.face]
         // The underside of a cuff is seen on purpose.
         guard simd_dot(Self.middle(ring, cloth.rest).1, spot.normal) > 0.35 else { return false }
-        return ring.contains { simd_distance(cloth.rest[$0], p) < height * 0.09 } || simd_distance(Self.middle(ring, cloth.rest).0, p) < height * 0.09
+        // Locate the actual hit on the undeformed triangle. A long sleeve
+        // triangle can have a corner near the collar even when the hit is on the arm.
+        let restHit = hit.position(on: ring, in: cloth.rest)
+        return simd_distance(restHit, p) < height * 0.09
     }
 
     private func search(_ layer: Int, _ points: [[SIMD3<Double>]]) -> ClothSearch { ClothSearch([(points[layer], layers[layer].faces)], cell: height * 0.025) }

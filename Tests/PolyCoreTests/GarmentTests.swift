@@ -41,6 +41,20 @@ final class GarmentTests: XCTestCase {
         XCTAssertNoThrow(try fit.mesh(id: MeshID(), smooth: true))
     }
 
+    func testClothContactFollowsTheHitOnTheSecondTriangle() throws {
+        let ring = [0, 1, 2, 3]
+        let posed: [SIMD3<Double>] = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]
+        let rest: [SIMD3<Double>] = [[0, 0, 0], [1, 0, 0], [2, 1, 0], [0, 3, 0]]
+        let cloth = ClothSearch([(posed, [ring])], cell: 0.5)
+        var location: SIMD3<Double>?
+        let depth = cloth.nearest(from: [0.25, 0.75, 1], along: [0, 0, -1], within: 2) { hit in
+            location = hit.position(on: ring, in: rest)
+            return true
+        }
+        XCTAssertEqual(depth, 1)
+        XCTAssertEqual(location, [0.5, 1.75, 0])
+    }
+
     func testAlternatingTrimCoversEachPointOnlyOnce() throws {
         let pull = VertexSkinInfluence(jointIndices: [0, 0, 0, 0], weights: [1, 0, 0, 0])
         for values in [[-1.0, 1, -1, 1], [1, -2, 1, -2], [-1, 2, -1, 2]] {

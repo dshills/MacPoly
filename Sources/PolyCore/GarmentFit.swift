@@ -331,7 +331,11 @@ extension Garment {
                 // The hem rises a little at the sides and falls at the back.
                 let flat = p - body.neck, x = simd_dot(flat, body.across), z = simd_dot(flat, body.forward), wide = max(x * x + z * z, 1e-18)
                 let beside = x * x / wide, back = z < 0 ? z * z / wide : 0, line = hem + body.trunk * (0.035 * beside * beside - 0.025 * back * back)
-                return max(sleeve, high < 0 && !isHead ? -(high * high + out * out).squareRoot() : high, line - tall(p))
+                // The chin limits the height of the collar, but the shoulder extends
+                // well beyond it. Measure the overlap across that surface too.
+                let shoulder = coveringSkin ? max(0, abs(aside) - collar.size * 1.15) : 0
+                let span = isHead ? shoulder : out
+                return max(sleeve, high < 0 ? -hypot(high, span) : high, line - tall(p))
             }
         case .trousers:
             let waist = body.crotch + body.trunk * 0.27, reach = 0.02 + length * 1.80
@@ -1005,7 +1009,18 @@ extension FittedGarment {
 /// Finds how far clothes reach out from a point of the skin.
 struct ClothSearch {
     private typealias V = SIMD3<Double>
-    private var triangles = [(SIMD3<Double>, SIMD3<Double>, SIMD3<Double>)](), cells = [SIMD3<Int32>: [Int32]](), owners = [Int]()
+    struct Hit {
+        let face: Int, corner: Int
+        let u: Double, v: Double
+
+        /// The same location on the original fan triangle, before it was posed.
+        func position(on ring: [Int], in points: [SIMD3<Double>]) -> SIMD3<Double> {
+            points[ring[0]] * (1 - u - v) + points[ring[corner]] * u + points[ring[corner + 1]] * v
+        }
+    }
+
+    private var triangles = [(V, V, V)](), cells = [SIMD3<Int32>: [Int32]]()
+    private var owners = [(face: Int, corner: Int)]()
     private let cell: Double
 
     init(_ worn: [(points: [SIMD3<Double>], faces: [[Int]])], cell: Double) {
@@ -1015,7 +1030,7 @@ struct ClothSearch {
                 for k in 1..<(face.count - 1) {
                     let t = (piece.points[face[0]], piece.points[face[k]], piece.points[face[k + 1]]), index = Int32(triangles.count)
                     triangles.append(t)
-                    owners.append(f)
+                    owners.append((f, k))
                     let low = place(simd_min(t.0, simd_min(t.1, t.2))), high = place(simd_max(t.0, simd_max(t.1, t.2)))
                     for x in low.x...high.x { for y in low.y...high.y { for z in low.z...high.z { cells[[x, y, z], default: []].append(index) } } }
                 }
@@ -1033,13 +1048,15 @@ struct ClothSearch {
     }
 
     /// The nearest crossing with cloth that faces the other way, which means that it is seen from its inside.
-    func nearest(from p: SIMD3<Double>, along way: SIMD3<Double>, within limit: Double, where fits: (Int) -> Bool) -> Double? {
+    func nearest(from p: SIMD3<Double>, along way: SIMD3<Double>, within limit: Double, where fits: (Hit) -> Bool) -> Double? {
         var best: Double?
-        crossings(p, way, limit) { t, n, face in if simd_dot(n, way) < -0.35 * simd_length(n), t < best ?? .infinity, fits(face) { best = t } }
+        crossings(p, way, limit) { t, n, hit in
+            if simd_dot(n, way) < -0.35 * simd_length(n), t < best ?? .infinity, fits(hit) { best = t }
+        }
         return best
     }
 
-    private func crossings(_ p: SIMD3<Double>, _ way: SIMD3<Double>, _ limit: Double, _ hit: (Double, SIMD3<Double>, Int) -> Void) {
+    private func crossings(_ p: SIMD3<Double>, _ way: SIMD3<Double>, _ limit: Double, _ hit: (Double, SIMD3<Double>, Hit) -> Void) {
         guard !triangles.isEmpty else { return }
         let end = p + way * limit, low = place(simd_min(p, end)), high = place(simd_max(p, end))
         for x in low.x...high.x { for y in low.y...high.y { for z in low.z...high.z {
@@ -1047,7 +1064,10 @@ struct ClothSearch {
                 let (a, b, c) = triangles[Int(i)], e = b - a, f = c - a, h = simd_cross(way, f), d = simd_dot(e, h)
                 guard abs(d) > 1e-18 else { continue }
                 let s = p - a, u = simd_dot(s, h) / d, q = simd_cross(s, e), v = simd_dot(way, q) / d, t = simd_dot(f, q) / d
-                if u >= -1e-6, v >= -1e-6, u + v <= 1 + 1e-6, t > 0, t <= limit { hit(t, simd_cross(e, f), owners[Int(i)]) }
+                if u >= -1e-6, v >= -1e-6, u + v <= 1 + 1e-6, t > 0, t <= limit {
+                    let owner = owners[Int(i)]
+                    hit(t, simd_cross(e, f), Hit(face: owner.face, corner: owner.corner, u: u, v: v))
+                }
             }
         } } }
     }
@@ -1100,9 +1120,22 @@ struct CoveredBody {
             part.faces = part.faces.map { $0.map { into[$0] } }
             let share = part.pulls.map(body.shares)
             func off(_ p: SIMD3<Double>, _ arm: Double, _ leg: Double) -> Double { -tuck - fields.map { $0(p, arm, leg) }.min()! }
+            let cutStart = part.points.count
             part.keep(part.points.indices.map { off(part.points[$0], share[$0].arm, share[$0].leg) }) { a, b, one, two, even in
                 let first = body.shares(one), second = body.shares(two)
                 return Garment.crossing(even, within: u * 0.02) { off(a + (b - a) * $0, first.arm * (1 - $0) + second.arm * $0, first.leg * (1 - $0) + second.leg * $0) }
+            }
+            // Clipping a broad shoulder leaves a free edge under the collar.
+            // Turn just that new edge inward by half the overlap to give it room
+            // when the arm lifts. The original skin and its weights stay intact.
+            if pieces[owner].kind == .shirt || pieces[owner].kind == .jacket {
+                let normals = FittingBody.normals(part.points, part.faces)
+                for i in cutStart..<part.points.count {
+                    let p = part.points[i] - body.neck
+                    if simd_dot(p, body.up) > -u * 0.08 && abs(simd_dot(p, body.across)) < u * 0.15 {
+                        part.points[i] -= normals[i] * (tuck / 2)
+                    }
+                }
             }
             part.dropLoosePoints()
             skin[owner] = part
