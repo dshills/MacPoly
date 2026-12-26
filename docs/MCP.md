@@ -13,6 +13,14 @@ Ask the agent to “make it look realistic”. Call `make_realistic` with no arg
 
 For a rainy shot, call `make_realistic` with `{"weather":"rain"}`. Snow works the same way. The separate `weather` tool takes `kind` of `inspect`, `rain`, `snow`, `storm` or `stop`. It can change the wind, wetness or amount without changing any materials.
 
+## Check a modeling step
+
+After `build_steps`, `automation_run`, mesh edits, primitive creation, transforms, copies and modifier changes, a successful reply may include `stepNotes`. Each note gives a `kind`, a short `summary`, plain-language `advice` and the relevant `objectIDs`. MacPoly evaluates the finished batch once and leaves the project and its undo history alone. Review the advice against the artist’s intent before making a correction.
+
+For example, a 10 cm gap between a shelf and a stand can produce advice to move the shelf by `[0, -0.1, 0]` in world meters. For an unparented shelf, call `object_transform` with `{"object":"Shelf","relative":true,"translation":[0,-0.1,0]}`. A rotated or scaled parent requires conversion to its local space. Check the next picture.
+
+The checks cover near misses, floating or half-buried parts, tiny or disproportionately large objects, coincident copies, openings in solids, reversed components and missed Boolean cuts. A warning is normally shown once until a later edit clears it. Replies show at most six new notes. Checks are best effort on visible static geometry, with a short time budget, a limit of 2,048 scene objects and a limit of 50,000 faces per mesh. Complex modifier stacks and deformed geometry can be skipped. Use `scene_validate` and visual checks before delivery.
+
 ## 1. Two Operating Modes
 
 | Mode | Command | GUI Required | Live Metal Viewport | `Cmd-Z` Undo | Best For |

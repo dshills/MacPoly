@@ -29,6 +29,7 @@ internal struct MCPToolRegistry: Sendable {
 
     /// Whether this agent has seen the map of all tools. Copies of the registry share it.
     let mapShown = OSAllocatedUnfairLock(initialState: false)
+    private let stepNotes = MCPStepNotes()
 
     init(host: any MCPDocumentHost, renderEngine: MCPRenderEngine, kept: KeptWork = KeptWork()) {
         self.kept = kept
@@ -4562,7 +4563,18 @@ internal struct MCPToolRegistry: Sendable {
     /// Every picture a tool makes says when the graphics chip was reset meanwhile, whatever the tool.
     func callTool(name: String, arguments: [String: JSONValue]) async -> MCPToolCallResult {
         let count = GraphicsResetCount()
-        let result = await GraphicsResetReport.listening({ count.hear($0) }) { await runTool(name: name, arguments: arguments) }
+        let before = MCPStepNotes.checks(name, settings: arguments) ? await host.readSnapshot() : nil
+        var result = await GraphicsResetReport.listening({ count.hear($0) }) { await runTool(name: name, arguments: arguments) }
+        if let before, !result.isError {
+            var cut: (target: ObjectID, cutter: ObjectID)?
+            if name == "mesh_boolean", let operation = arguments["operation"]?.stringValue?.lowercased(),
+               ["difference", "subtract"].contains(operation),
+               let a = arguments["objectA"]?.stringValue, let b = arguments["objectB"]?.stringValue,
+               let target = try? resolveObject(a, in: before), let cutter = try? resolveObject(b, in: before) {
+                cut = (target.id, cutter.id)
+            }
+            result = stepNotes.annotate(result, from: before, to: await host.readSnapshot(), cut: cut)
+        }
         return count.summary(of: "this").map { result.adding(note: $0) } ?? result
     }
 
