@@ -19,6 +19,9 @@ public struct CharacterBody: Sendable, Equatable {
     public var detail: Detail
     /// Expose the knees and calves between shorts and ankle shoes on a detailed figure.
     public var bareLegs = false
+    /// Additional surface relief on the limbs and hands, with pose-driven joint volume.
+    /// Zero keeps the original surface and omits the corrective shape keys.
+    public var muscleTone = 0.0
     /// Only a detailed body has a face that can be shaped.
     public var face: FaceShape
     /// Linear colors.
@@ -98,6 +101,8 @@ public struct CharacterBody: Sendable, Equatable {
         guard (0.25...0.60).contains(legs) else { return "The legs take 0.25 to 0.60 of the height." }
         guard head + legs <= 0.78 else { return "Head and legs together take more than 0.78 of the height, which leaves no room for a chest." }
         guard (0.6...1.8).contains(width) else { return "The width goes from 0.6 to 1.8." }
+        guard (0...1).contains(muscleTone) else { return "Muscle tone goes from 0 to 1." }
+        if muscleTone > 0, detail == .lowPoly { return "Muscle tone needs medium, high or highest detail." }
         if bareLegs, detail == .lowPoly { return "Bare legs need medium, high or highest detail." }
         if face.style == .anime, detail == .lowPoly { return "An anime face needs the detail medium, high or highest." }
         if let problem = face.problem { return problem }

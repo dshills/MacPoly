@@ -17,9 +17,14 @@ extension CharacterBody {
     /// The clothed person with a face and separate fingers. Its bones are those of the low-poly body, with two more for each thumb.
     func makeDetailed(name: String, meshID: MeshID) throws -> Made {
         var plain = self
-        plain.detail = .lowPoly; plain.face = .init(); plain.bareLegs = false
+        plain.detail = .lowPoly; plain.face = .init(); plain.bareLegs = false; plain.muscleTone = 0
         var rig = try plain.make(name: name).skeleton
-        let full = hasFullHands ? hand.map { HandModel($0) } : nil
+        let full = hasFullHands ? hand.map { look in
+            var shaped = look
+            // Keep explicitly smooth hands smooth. The same fingers and nails still fit the rig.
+            shaped.knuckles = min(2, look.knuckles * (1 + 0.48 * muscleTone))
+            return HandModel(shaped)
+        } : nil
         let shape = DetailedBody.Shape(.init(h: height, head: head, legs: legs, w: width, slim: face.style == .anime, bareLegs: bareLegs), face: .init(face), hand: full), levels = detail.levels
         for side in ["L", "R"] {
             if let full {
@@ -39,6 +44,7 @@ extension CharacterBody {
         if bareLegs { figure.exposeLegs(shape.s) }
         figure.closeLips(shape)
         try figure.shapeLids(shape)
+        if muscleTone > 0 { figure.defineLimbs(shape.s, tone: muscleTone) }
         if let full { figure.formHands(full, shape.s) }
         guard let skull = rig.joints.firstIndex(where: { $0.name == "Head" }) else { throw PolyCoreError.invalidOperation("The skeleton has no head.") }
         let skin = figure.points.count

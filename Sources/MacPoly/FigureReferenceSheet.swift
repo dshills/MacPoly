@@ -48,6 +48,7 @@ final class FigureReferenceSession: Identifiable {
         var head = 0.135
         var legs = 0.5
         var width = 1.0
+        var muscleTone = 0.55
         var preset: FaceShape.Preset? = .classic
         var landmarks: FaceLandmarks?
         var face: FaceShape {
@@ -226,6 +227,7 @@ final class FigureReferenceSession: Identifiable {
         var body = CharacterBody(.realistic, height: look.height, head: look.head, legs: look.legs,
                                  width: look.width, detail: .medium, face: look.face, colors: look.colors)
         body.bareLegs = look.bareLegs
+        body.muscleTone = look.muscleTone
         return body
     }
 
@@ -598,7 +600,7 @@ struct FigureReferenceSheet: View {
                             ProgressView().controlSize(.small).padding(10).background(.regularMaterial, in: Circle())
                         }
                     }
-                    settings.frame(width: 236).disabled(session.building)
+                    ScrollView { settings.padding(.trailing, 6) }.frame(width: 246, height: 392).disabled(session.building)
                 }.task(id: session.look) { await session.draw() }
                 previewControls.disabled(session.building)
                 if session.look.portrait && session.look.preset != nil {
@@ -629,7 +631,7 @@ struct FigureReferenceSheet: View {
                     .accessibilityIdentifier("macpoly.figureReference.add")
             }
         }
-        .padding(22).frame(width: 792)
+        .padding(22).frame(width: 810)
         .background(colors.window)
         .interactiveDismissDisabled(session.building)
         .task { await session.read() }
@@ -804,6 +806,11 @@ struct FigureReferenceSheet: View {
                 Text("Build")
                 Slider(value: $session.look.width, in: 0.60...1.8).accessibilityLabel("Body width")
                 Text(session.look.width.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
+            }
+            HStack {
+                Text("Muscle tone")
+                Slider(value: $session.look.muscleTone, in: 0...1).accessibilityLabel("Muscle tone")
+                Text(session.look.muscleTone.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
             }
             // Apply this default only to a new picker choice. Restoring
             // a previous look must preserve the user's Bare legs override.
