@@ -137,7 +137,7 @@ extension InterfacePicture {
     /// Opt in with a local standing figure. No user image ships with the checks.
     private static var figureChecks: [InterfacePicture] {
         guard let file = ProcessInfo.processInfo.environment["MACPOLY_FIGURE_REFERENCE"] else { return [] }
-        return ["figure-picture", "figure-picture-check"].map { name in
+        return ["figure-picture", "figure-walk", "figure-picture-check"].map { name in
             InterfacePicture(name, size: NSSize(width: 1360, height: 900), settle: 700) { controller in
                 let editor = controller.macPolyDocument.editorState
                 let session = FigureReferenceSession(source: .file(URL(fileURLWithPath: file)))
@@ -161,7 +161,46 @@ extension InterfacePicture {
                 }
                 try check(session.showing == session.look, session.error ?? "Changing the hair failed.")
                 print("FIGURE updated", change.duration(to: .now))
-                if name == "figure-picture" {
+                if name != "figure-picture" {
+                    @MainActor func waitForImage() async throws {
+                        for _ in 0..<900 {
+                            if session.error != nil || session.showing == session.look { break }
+                            try await Task.sleep(for: .milliseconds(20))
+                        }
+                        try check(session.showing == session.look, session.error ?? "The preview stopped updating.")
+                    }
+                    let pose = ContinuousClock.now
+                    session.look.walking = true
+                    session.look.angle = 90
+                    try await waitForImage()
+                    let first = session.preview
+                    print("FIGURE walk", pose.duration(to: .now))
+                    let scrub = ContinuousClock.now
+                    session.look.step = 12
+                    try await waitForImage()
+                    print("FIGURE scrub", scrub.duration(to: .now))
+                    guard let still = first?.dataProvider?.data, let stride = session.preview?.dataProvider?.data else {
+                        throw CheckFailure(description: "Could not read the preview images.")
+                    }
+                    try check(!CFEqual(still, stride), "Changing the stride did not change the rendered pixels.")
+                    let repeatFrame = ContinuousClock.now
+                    session.look.step = 3
+                    try await waitForImage()
+                    try check(session.preview === first, "Revisiting a frame rebuilt the preview.")
+                    print("FIGURE cached", repeatFrame.duration(to: .now))
+                    session.playing = true
+                    for _ in 0..<300 {
+                        if session.look.step != 3 { break }
+                        try await Task.sleep(for: .milliseconds(20))
+                    }
+                    session.playing = false
+                    try check(session.look.step != 3, "The walk did not advance.")
+                    session.look.step = 0
+                    session.look.angle = 30
+                    try await waitForImage()
+                    try check(editor.snapshot.revision == before.revision, "Scrubbing the walk edited the document.")
+                }
+                if name != "figure-picture-check" {
                     guard let sheet = controller.window?.attachedSheet else { throw CheckFailure(description: "Missing character sheet") }
                     InterfaceSnapshots.subject = sheet
                     return
@@ -175,6 +214,8 @@ extension InterfacePicture {
                 try check(editor.snapshot.referencePictures.count == before.referencePictures.count+1, "Missing source image.")
                 try check(editor.snapshot.objects.values.contains { $0.ruffle?.print == .cardSuits }, "Missing card skirt.")
                 try check(editor.snapshot.clips.count >= 5, "Moves missing.")
+                let playing = editor.snapshot.renderSettings.activeClipID.flatMap { editor.snapshot.clips[$0]?.name }
+                try check(playing?.hasSuffix(" Walk") == true, "The selected walk was not active.")
                 try await Task.sleep(for: .milliseconds(500))
                 editor.performUndo()
                 try await Task.sleep(for: .milliseconds(500))

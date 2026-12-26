@@ -17,7 +17,7 @@ public enum PictureSubject: Sendable {
     case world(EnvironmentSettings, images: [ImageID: ImageResource])
     case scene(@Sendable () throws -> DocumentSnapshot)
     /// A scene that fills a tile of this shape, width by height, such as a standing person on a tall one.
-    case filling(@Sendable () throws -> DocumentSnapshot, aspect: Double)
+    case filling(@Sendable () throws -> DocumentSnapshot, aspect: Double, frame: Int = 0, azimuth: Double? = nil)
     /// A scene through its own camera, in evening light.
     case photo(@Sendable () throws -> DocumentSnapshot, aspect: Double)
     /// A scene with one ball, seen as closely as a material.
@@ -50,6 +50,7 @@ public actor PictureArtist {
         var margin = 1.02
         var transparent = true
         var part: BoundingBox3d?
+        var frame = 0
 
         func add(_ mesh: MeshHandle, _ material: MaterialResource) {
             let object = SceneObject(name: "Subject", collectionID: scene.rootCollectionID,
@@ -88,9 +89,13 @@ public actor PictureArtist {
             margin = 0.66 // Bounds are a box around the ball, so the ball itself is smaller.
         case .scene(let make): scene = try make()
         case .photo: return nil // Drawn above.
-        case .filling(let make, let shape):
+        case .filling(let make, let shape, let sample, let azimuth):
             scene = try make()
-            eye = SIMD3(0.30, 0.16, 1)
+            frame = sample
+            if let azimuth, azimuth.isFinite {
+                let angle = azimuth * .pi / 180
+                eye = SIMD3(sin(angle), 0.08, cos(angle))
+            } else { eye = SIMD3(0.30, 0.16, 1) }
             size = shape < 1 ? (Int(Double(side) * shape), side) : (side, Int(Double(side) / shape))
         case .ball(let make):
             scene = try make()
@@ -125,6 +130,7 @@ public actor PictureArtist {
         }
         let aspect = Double(size.width) / Double(size.height)
         if case .sky = subject {} else {
+            // Keep the camera still across all frames of a preview.
             let bounds = part ?? evaluator.evaluate(snapshot: scene, frame: 0).sceneBounds
             guard bounds.isValid else { return nil }
             target = bounds.center
@@ -142,7 +148,7 @@ public actor PictureArtist {
         let distance = simd_length(eye - target)
         let camera = CameraOverride.lookAt(eye: eye, target: target, projection: .perspective(focalLengthMM: lens),
                                            near: max(distance * 0.01, 0.01), far: distance * 4 + 100, aspectRatio: aspect)
-        let packet = evaluator.evaluate(snapshot: scene, frame: 0, quality: .full, cameraOverride: camera, aspectRatio: aspect)
+        let packet = evaluator.evaluate(snapshot: scene, frame: frame, quality: .full, cameraOverride: camera, aspectRatio: aspect)
         let output = try renderer.renderFrame(
             packet: packet,
             settings: RenderSettings(width: size.width, height: size.height, transparentBackground: transparent),

@@ -11,7 +11,16 @@ works. Detection and preview run on this Mac.
 Compare the original and the 3D preview. Adjust head size, height, face,
 hair and colors. Try **Twin braids**, **Cards** and **Bare legs** for the
 storybook look. **Skirt** changes the silhouette and the bottom swatch dyes
-the cloth. Its bones follow the hips with editable keys. Choose **Add Character** when ready. The figure includes
+the cloth. Its bones follow the hips with editable keys.
+
+Choose **Front**, **¾**, **Side** or **Back** to turn the preview, then
+switch from **Stand** to **Walk**. Drag the slider to inspect a step or
+press Play to loop it. The first pass renders the poses on demand. The
+sheet reuses them for the next pass at that angle. Changing the angle
+keeps the rig, while changing a character setting refreshes the fit.
+
+Choose **Add Character** when ready. In a scene without clips, playback
+starts with the selected move. The figure includes
 editable bones, expressions and five moves. Use **Pose Bones** to change the
 stance. Undo removes the entire addition in one step. For a new picture,
 turn off **Keep reference in project** to leave the source out of the file.
@@ -22,8 +31,9 @@ are a separate scripted study.
 
 For local verification, give the Debug snapshot harness an absolute
 `MACPOLY_FIGURE_REFERENCE` file path, a fresh `MACPOLY_SNAPSHOT_DIR` and
-`MACPOLY_SNAPSHOT_ONLY=figure-picture,figure-picture-check`. The checks
-cover changing the preview, adding the rig and undoing the import.
+`MACPOLY_SNAPSHOT_ONLY=figure-picture,figure-walk,figure-picture-check`. The checks
+cover changing the preview, scrubbing and playing the walk, reusing frames,
+adding the rig and undoing the import.
 
 To compare a starter with a separately built costume, put the native
 `figure-picture.png` snapshot in a `UI` subfolder of the starter directory

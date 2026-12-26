@@ -49,6 +49,28 @@ final class MeshMotionRenderTests: XCTestCase {
         XCTAssertGreaterThan(zip(first, moved).filter { abs(Int($0) - Int($1)) > 16 }.count, 500)
     }
 
+    func testFigurePreviewUsesItsFrameAndViewWithOneArtist() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("Metal unavailable") }
+        let motion = try scene()
+        var doc = motion.moved
+        doc.renderSettings.activeClipID = motion.clip
+        let source = doc, artist = PictureArtist()
+        func render(_ frame: Int, _ angle: Double) async throws -> Data {
+            let image = try await artist.draw(.filling({ source }, aspect: 0.75, frame: frame, azimuth: angle), side: 160)
+            let view = try XCTUnwrap(image)
+            XCTAssertEqual(view.width, 120)
+            XCTAssertEqual(view.height, 160)
+            return try XCTUnwrap(view.dataProvider?.data) as Data
+        }
+        let start = try await render(0, 0)
+        let stride = try await render(1, 0)
+        let side = try await render(1, 90)
+        let again = try await render(0, 0)
+        XCTAssertEqual(start, again)
+        XCTAssertNotEqual(start, stride)
+        XCTAssertNotEqual(stride, side)
+    }
+
     func testPathTracersDrawTheMovedMesh() throws {
         let scene = try scene(), settings = PathTracerSettings(samplesPerPixel: 4, maxBounces: 2, enableDenoiser: false)
         let moved = packet(scene.moved, scene.clip, 1), placed = packet(scene.placed, nil, 0)
