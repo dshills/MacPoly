@@ -285,16 +285,17 @@ final class WeatherPass: @unchecked Sendable {
         _ = encoder.encodeDepth(commandBuffer: commandBuffer, packet: packet, frame: frame, texture: depth, clear: false, windowed: false, forRender: forRender, table: nil)
         draw(scene, over: color, depth: depth, packet: packet, frame: setup.frame, lights: setup.lights,
              sky: encoder.cache.hdriTexture(for: packet.environment, images: packet.images), sampler: encoder.cache.hdriSampler, height: part.fullHeight,
-             crop: part.crop, depthState: encoder.pipelines.depthLessEqualNoWrite, commandBuffer: commandBuffer)
+             part: part, depthState: encoder.pipelines.depthLessEqualNoWrite, commandBuffer: commandBuffer)
         return color
     }
 
     /// Draws the drops over `color`, behind everything in `depth`. `height` is that of the whole picture, of which this may be a part.
     func draw(_ scene: Scene, over color: any MTLTexture, depth: any MTLTexture, packet: RenderPacket, frame: FrameUniforms, lights: [LightUniform],
-              sky: any MTLTexture, sampler: any MTLSamplerState, height: Int, crop: simd_float4x4 = matrix_identity_float4x4,
+              sky: any MTLTexture, sampler: any MTLSamplerState, height: Int, part: InkPart? = nil,
               depthState: any MTLDepthStencilState, commandBuffer: any MTLCommandBuffer) {
         guard let pipelines = try? SharedShaders.weather(device: commandBuffer.device) else { return }
         let camera = packet.activeCamera, view = camera.cameraRelativeViewMatrix, projection = camera.projMatrixFloat
+        let crop = part?.crop ?? matrix_identity_float4x4
         let real = frame.flags & FrameUniforms.flagCalibrated != 0
         var uniforms = WeatherFrameUniforms(
             viewProj: crop * frame.viewProjMatrix,
@@ -303,7 +304,7 @@ final class WeatherPass: @unchecked Sendable {
                          scene.field.seconds, Float(scene.settings.scale)),
             sky: SIMD4(frame.hdriParams.x, max(frame.hdriParams.w, 0), real ? 1 : 0, Float(min(lights.count, Int(frame.lightCount)))),
             fog: frame.fogColorAndDensity, fogMore: SIMD4(frame.fogHeightParams.z, frame.fogHeightParams.w, 0, 0), cover: scene.uniforms,
-            toWorld: (crop * frame.viewProjMatrix).inverse, veil: SIMD4(scene.field.veil, Float(140 * scene.settings.scale), 0, 0))
+            toWorld: (crop * frame.viewProjMatrix).inverse, veil: SIMD4(scene.field.veil, Float(140 * scene.settings.scale), Float(part?.left ?? 0), Float(part?.top ?? 0)))
         let wide = color.pixelFormat == .rgba32Float
         let lamps = lights.isEmpty ? [LightUniform(position: .zero, kind: 0, direction: SIMD3(0, -1, 0), range: 0, color: .zero, intensity: 0, castsShadows: false)] : lights
         if uniforms.veil.x > 0 {

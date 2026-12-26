@@ -207,9 +207,27 @@ extension MetalPathTracer {
             )
         }
 
+        // Match the striped path. Precipitation must survive denoising and
+        // receive the same glow and lens treatment as the rest of the scene.
+        let developed: any MTLTexture
+        if packet.environment.weather != nil {
+            developed = try recovery.run(cancelled: isCancelled) {
+                guard let commands = commandQueue.makeCommandBuffer() else {
+                    throw PolyMetalError.commandExecutionFailed("Could not start drawing the weather.")
+                }
+                commands.label = "MacPoly.PT.Weather"
+                let picture = try drawWeather(over: denoisedTex, part: InkPart(denoisedTex), packet: packet,
+                                              commands: commands, forRender: forRender)
+                commands.commit()
+                try finish(commands) { $0 }
+                return picture
+            }
+        } else {
+            developed = denoisedTex
+        }
         // The glow lies under the lines, and the separate passes stay without it.
-        let shining = try glow.map { try glowing(denoisedTex, $0) } ?? denoisedTex
-        var linearSource: any MTLTexture = shining, plainSource: any MTLTexture = denoisedTex
+        let shining = try glow.map { try glowing(developed, $0) } ?? developed
+        var linearSource: any MTLTexture = shining, plainSource: any MTLTexture = developed
         var light: (any MTLTexture)?
         if hasInk || targetSRGB != nil || aovTextures != nil {
             (linearSource, plainSource, light) = try recovery.run(cancelled: isCancelled) {
@@ -217,7 +235,7 @@ extension MetalPathTracer {
                     throw PolyMetalError.commandExecutionFailed("Failed to create command buffer for lens effects.")
                 }
                 commands.label = "MacPoly.PT.Large.Lens"
-                var src: any MTLTexture = shining, plain: any MTLTexture = denoisedTex
+                var src: any MTLTexture = shining, plain: any MTLTexture = developed
                 var light: (any MTLTexture)?
                 if let ink {
                     let part = InkPart(left: 0, top: 0, width: width, height: height, fullWidth: width, fullHeight: height)

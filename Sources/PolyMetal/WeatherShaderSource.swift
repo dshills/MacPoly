@@ -250,7 +250,9 @@ enum WeatherShaderSource {
         float3 ray = (to - from) / max(far, 1e-6f);
         far = z >= 1.0f ? f.veil.y : min(far, f.veil.y);
         // No rain hangs in a room or below a roof. Close places count more often, and each pixel looks a little further than its neighbor.
-        float open = 0.0f, shift = fract(52.9829189f * fract(dot(in.position.xy, float2(0.06711056f, 0.00583715f))));
+        // Dither in full image coordinates so each strip uses the same
+        // shelter samples as a single render of the whole frame.
+        float open = 0.0f, shift = fract(52.9829189f * fract(dot(in.position.xy + f.veil.zw, float2(0.06711056f, 0.00583715f))));
         for (uint k = 0u; k < 12u; ++k) {
             float u = (float(k) + shift) / 12.0f;
             if (!underCover(f.cover, shelter, from + ray * (far * u * u))) open += u / 6.0f;
