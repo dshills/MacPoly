@@ -7,18 +7,14 @@ import Vision
 /// Measurements from a standing figure. Image coordinates start at the upper left.
 /// Depth and hidden surfaces come from CharacterBody, never from the pixels.
 public struct FigureReference: Sendable {
-    public enum Mark: CaseIterable, Sendable {
+    public enum Mark: String, CaseIterable, Sendable {
         case nose, neck, hips, leftEye, rightEye, leftShoulder, rightShoulder
         case leftHip, rightHip, leftKnee, rightKnee, leftAnkle, rightAnkle
 
         case leftElbow, rightElbow, leftWrist, rightWrist
 
-        var required: Bool {
-            switch self {
-            case .leftElbow, .rightElbow, .leftWrist, .rightWrist: false
-            default: true
-            }
-        }
+        public static let armHandles: [Mark] = [.leftElbow, .leftWrist, .rightElbow, .rightWrist]
+        var required: Bool { !Self.armHandles.contains(self) }
 
         var joint: VNHumanBodyPoseObservation.JointName {
             switch self {
@@ -46,7 +42,8 @@ public struct FigureReference: Sendable {
     public static let defaultHeight = 1.72
     public let head: Double, legs: Double, width: Double
     public let span: Double, sole: Double
-    public let pose: PicturePose?
+    private let aspect: Double
+    public var pose: PicturePose? { pose(moving: [:]) }
     public let marks: [Mark: SIMD2<Double>]
     public private(set) var colors: [CharacterBody.Part: SIMD3<Double>] = [:]
 
@@ -87,6 +84,7 @@ public struct FigureReference: Sendable {
             }
             marks[mark] = [p.x, p.y]
         }
+        self.aspect = aspect
         self.marks = marks
         func mid(_ a: Mark, _ b: Mark) -> Double { (marks[a]!.y + marks[b]!.y)/2 }
         let eyes = mid(.leftEye, .rightEye), neck = marks[.neck]!.y, hip = marks[.hips]!.y
@@ -106,9 +104,16 @@ public struct FigureReference: Sendable {
         head = min(0.23, max(0.10, 2*(eyes-crown)/span))
         legs = min(0.60, 0.779-head, max(0.25, (sole-hip)/span))
         width = min(1.80, max(0.60, shoulders/span/0.206))
+    }
 
-        // A missing, crossed-view or implausible observation must never
-        // prevent a normal proportions and color fit.
+    /// Only the four arm handles may move. A correction must not change
+    /// the fitted proportions, colors or original observations.
+    public func pose(moving corrections: [Mark: SIMD2<Double>]) -> PicturePose? {
+        var marks = self.marks
+        for (key, p) in corrections {
+            guard Mark.armHandles.contains(key), (0...1).contains(p.x), (0...1).contains(p.y) else { return nil }
+            marks[key] = p
+        }
         let scale = SIMD2(aspect, -1) / span
         func arm(_ shoulder: Mark, _ elbow: Mark, _ wrist: Mark) -> PicturePose.Arm? {
             guard let e = marks[elbow], let w = marks[wrist] else { return nil }
@@ -118,8 +123,9 @@ public struct FigureReference: Sendable {
         if gaze.x > 0.01, marks[.leftShoulder]!.x > marks[.rightShoulder]!.x,
            let l = arm(.leftShoulder, .leftElbow, .leftWrist), let r = arm(.rightShoulder, .rightElbow, .rightWrist) {
             let feet = (marks[.leftAnkle]!.x - marks[.rightAnkle]!.x) * scale.x
-            pose = PicturePose(left: l, right: r, tiltDegrees: atan2(gaze.y, gaze.x) * 180 / .pi, stanceWidth: feet)
-        } else { pose = nil }
+            return PicturePose(left: l, right: r, tiltDegrees: atan2(gaze.y, gaze.x) * 180 / .pi, stanceWidth: feet)
+        }
+        return nil
     }
 
     /// Median in sRGB rejects individual highlights. Transparent swatches

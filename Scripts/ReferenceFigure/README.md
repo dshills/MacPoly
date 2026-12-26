@@ -22,6 +22,10 @@ keeps the rig, while changing a character setting refreshes the fit.
 
 When both arms are clear, select **Picture** to match the head tilt,
 arm bends and stance. Try **Front** to compare the two silhouettes.
+Drag the four dots on the original to line the elbows and wrists up
+with the drawing. The preview follows each adjustment. **Reset** beside
+the pose controls restores the detected joints and leaves colors alone.
+Corrections stay with the preview when switching views and poses.
 Select **Add Character** with Picture showing to keep **Picture Pose**
 as a separate editable key at frame zero. In a scene without clips it
 opens on that still. Stand and Walk start playback instead. The figure includes
@@ -34,6 +38,19 @@ For agents, add a reference with `scene_reference_picture` and give
 `picturePose.name` and `picturePose.clipID` alongside the requested moves.
 Omit matchPose for a normal fit. If the arm marks are uncertain, that
 fit still works and `pictureFit.poseAvailable` is false.
+
+For a correction, also pass `armMarks` with the joints to move. Names
+are anatomical left and right. Each coordinate is a fraction of the
+original width and height, measured from the upper left. For example
+
+```json
+{"name":"Alice","picture":"Atelier","matchPose":true,
+ "armMarks":{"leftWrist":[0.665,0.352],"rightWrist":[0.225,0.182]},
+ "hair":"twinBraids","skirt":"cardSkirt","bareLegs":true}
+```
+
+You can also supply `leftElbow` and `rightElbow`. To pose the fingers,
+use `character_hands` with `clip` set to the returned Picture Pose ID.
 
 The fit estimates proportions and samples color swatches. Depth is
 inferred. Wrist placement can need adjustment and grips are separate. The rig, face

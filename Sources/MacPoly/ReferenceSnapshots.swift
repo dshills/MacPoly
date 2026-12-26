@@ -188,6 +188,21 @@ extension InterfacePicture {
                     try await waitForImage()
                     guard let again = session.preview?.dataProvider?.data else { throw CheckFailure(description: "Missing cached pose.") }
                     try check(CFEqual(posed, again), "Switching poses lost the picture match.")
+                    let tweak = ContinuousClock.now
+                    guard let wrist = session.fit?.marks[.leftWrist] else { throw CheckFailure(description: "Missing wrist.") }
+                    session.move(.leftWrist, to: [-1, 0])
+                    try check(session.look.corrections.isEmpty, "Accepted a point outside the image.")
+                    // Nudge the wrist toward the middle of the body.
+                    session.move(.leftWrist, to: [wrist.x - 0.045, wrist.y + 0.04])
+                    try await waitForImage()
+                    guard let moved = session.preview?.dataProvider?.data else { throw CheckFailure(description: "Missing corrected pose.") }
+                    try check(!CFEqual(posed, moved), "Moving the wrist did not move the arm.")
+                    print("FIGURE adjusted", tweak.duration(to: .now))
+                    session.look.corrections = [:]
+                    try await waitForImage()
+                    guard let reset = session.preview?.dataProvider?.data else { throw CheckFailure(description: "Missing reset pose.") }
+                    try check(CFEqual(posed, reset), "Reset lost the original pose.")
+                    session.move(.leftWrist, to: [wrist.x - 0.045, wrist.y + 0.04])
                     session.look.angle = 0
                     try await waitForImage()
                     try check(editor.snapshot.revision == before.revision, "Matching edited the document.")

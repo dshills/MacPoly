@@ -32,6 +32,7 @@ final class FigureReferenceSession: Identifiable {
     struct Look: Equatable, Sendable {
         enum Pose: Sendable { case stand, picture, walk }
         var pose = Pose.stand
+        var corrections = [FigureReference.Mark: SIMD2<Double>]()
         var walking: Bool { pose == .walk }
         var angle = 30
         var step = 3
@@ -48,6 +49,7 @@ final class FigureReferenceSession: Identifiable {
             copy.step = 0
             copy.angle = 0
             copy.pose = .stand
+            copy.corrections = [:]
             return copy
         }
 
@@ -107,6 +109,13 @@ final class FigureReferenceSession: Identifiable {
         return body
     }
 
+    func move(_ mark: FigureReference.Mark, to point: SIMD2<Double>) {
+        guard !building, look.pose == .picture, let fit else { return }
+        var next = look.corrections
+        next[mark] = point
+        if fit.pose(moving: next) != nil { look.corrections = next }
+    }
+
     func draw() async {
         guard let fit, look != showing else { return }
         let selection = look, body = body(fit)
@@ -114,8 +123,10 @@ final class FigureReferenceSession: Identifiable {
         do {
             if showing?.geometry != selection.geometry {
                 try await Task.sleep(for: .milliseconds(180))
+            } else if selection.pose == .picture, selection.corrections != showing?.corrections {
+                try await Task.sleep(for: .milliseconds(70))
             }
-            let picture = try await previewer.draw(selection, body: body, picture: fit.pose)
+            let picture = try await previewer.draw(selection, body: body, picture: fit.pose(moving: selection.corrections))
             guard !Task.isCancelled, selection == look else { return }
             preview = picture
             showing = selection
@@ -133,7 +144,7 @@ final class FigureReferenceSession: Identifiable {
         let scene = editor.committedSnapshot, label = editor.uniqueObjectName(title), id = ObjectID()
         let body = body(fit), place = editor.freePlace(height: look.height), hair = look.hair, skirt = look.skirt
         let first = scene.clips.isEmpty
-        let picturePose = look.pose == .picture ? fit.pose : nil
+        let picturePose = look.pose == .picture ? fit.pose(moving: look.corrections) : nil
         do {
             var picture: DocumentCommand?
             if case .file = source, keepPicture {
@@ -177,6 +188,7 @@ private actor FigurePreview {
     private var geometry: Look?
     private var scenes: [Look.Pose: DocumentSnapshot] = [:]
     private var angle: Int?
+    private var match: PicturePose?
     private var frames: [Int: CGImage] = [:]
 
     /// These temporary scenes contain one generated character. Repaint its
@@ -220,6 +232,11 @@ private actor FigurePreview {
             geometry = look.geometry
             frames.removeAll()
         }
+        if match != picture {
+            match = picture
+            scenes[.picture] = nil
+            frames[-2] = nil
+        }
         if angle != look.angle {
             angle = look.angle
             frames.removeAll()
@@ -227,44 +244,46 @@ private actor FigurePreview {
         let index = look.walking ? look.step : (look.pose == .picture ? -2 : -1)
         if let frame = frames[index] { return frame }
 
+        // Keep a clean base even when the user changes the haircut
+        // in Picture mode. A drag then only needs to solve one key.
+        if scenes[.stand] == nil {
+            let base = DocumentSnapshot.makeEmpty(name: "Preview")
+            let moves: [HumanMove] = look.style == .anime ? [] : [.idle]
+            let made = try NewFigure.add(body, name: "Preview", expressions: false, blinks: false,
+                                         moves: .init(moves: moves), hair: look.hair, skirt: look.skirt, to: base)
+            var result = try DocumentReducer.apply(command: made.command, to: base, selection: .init()).get().snapshot
+            result.renderSettings.activeClipID = made.moves.first?.clipID
+            scenes[.stand] = result
+        }
         let scene: DocumentSnapshot
         if let cached = scenes[look.pose] {
             scene = cached
-        } else if look.pose == .picture, let picture, let standing = scenes[.stand], let id = standing.skeletons.keys.first {
-            let pose = try standing.picturePoseCommand(picture, skeletonID: id, height: body.height, name: "Preview")
-            var result = try DocumentReducer.apply(command: pose.command, to: standing, selection: .init()).get().snapshot
-            result.renderSettings.activeClipID = pose.clipID
-            scene = result
-            scenes[.picture] = result
-        } else if look.walking, let standing = scenes[.stand], let id = standing.skeletons.keys.first {
-            // The standing preview is an isolated single rig. Add a clip to
-            // a copy so the body, fitted clothes and hair stay exactly alike.
-            let walk = try standing.humanMovesCommand(.init(moves: [.walk]), skeletonID: id, name: "Preview")
-            let animated = try HairMotion.adding(to: walk.command, of: id, in: standing)
-            var result = try DocumentReducer.apply(command: animated, to: standing, selection: .init()).get().snapshot
-            result.renderSettings.activeClipID = walk.moves.first?.clipID
-            scene = result
-            scenes[.walk] = result
         } else {
-            let base = DocumentSnapshot.makeEmpty(name: "Preview")
-            let moves: [HumanMove] = look.walking ? [.walk] : (look.style == .anime || look.pose == .picture ? [] : [.idle])
-            let made = try NewFigure.add(body, name: "Preview", expressions: false, blinks: false,
-                                         moves: .init(moves: moves), hair: look.hair, skirt: look.skirt,
-                                         picturePose: look.pose == .picture ? picture : nil, to: base)
-            var result = try DocumentReducer.apply(command: made.command, to: base, selection: .init()).get().snapshot
-            result.renderSettings.activeClipID = made.pictureClipID ?? made.moves.first?.clipID
+            guard let standing = scenes[.stand], let id = standing.skeletons.keys.first else { return nil }
+            let command: DocumentCommand, clipID: ClipID?
+            if look.pose == .picture {
+                guard let picture else { return nil }
+                let pose = try standing.picturePoseCommand(picture, skeletonID: id, height: body.height, name: "Preview")
+                (command, clipID) = (pose.command, pose.clipID)
+            } else {
+                let walk = try standing.humanMovesCommand(.init(moves: [.walk]), skeletonID: id, name: "Preview")
+                command = try HairMotion.adding(to: walk.command, of: id, in: standing)
+                clipID = walk.moves.first?.clipID
+            }
+            var result = try DocumentReducer.apply(command: command, to: standing, selection: .init()).get().snapshot
+            result.renderSettings.activeClipID = clipID
             scene = result
             scenes[look.pose] = result
         }
         try Task.checkCancellation()
         let clip = scene.renderSettings.activeClipID.flatMap { scene.clips[$0] }
         let sample = look.walking ? look.step * (clip?.endFrame ?? 0) / 24 : 0
-        let picture = try await artist.draw(.filling({
+        let frame = try await artist.draw(.filling({
             try Task.checkCancellation()
             return scene
         }, aspect: 0.64, frame: sample, azimuth: Double(look.angle)), side: 760)
-        if geometry == look.geometry, angle == look.angle { frames[index] = picture }
-        return picture
+        if geometry == look.geometry, angle == look.angle, look.pose != .picture || picture == match { frames[index] = frame }
+        return frame
     }
 }
 
@@ -283,6 +302,11 @@ struct FigureReferenceSheet: View {
                     card("Original") {
                         if let image = session.illustration {
                             Image(nsImage: image).resizable().scaledToFit()
+                                .overlay {
+                                    if session.look.pose == .picture, let fit = session.fit {
+                                        ArmHandles(session: session, fit: fit).disabled(session.building)
+                                    }
+                                }
                         }
                     }
                     card("3D preview") {
@@ -345,9 +369,12 @@ struct FigureReferenceSheet: View {
             }.pickerStyle(.segmented).frame(width: 236)
                 .onChange(of: session.look.pose) { _, _ in session.playing = false }
             if session.look.pose == .picture {
-                Text("Adds an editable Picture Pose clip")
-                    .font(.callout).foregroundStyle(.secondary)
-                    .help("Estimates arm bends, head tilt and stance from the picture. Hand grips and props are separate.")
+                HStack {
+                    Text("Drag elbows and wrists").font(.callout)
+                    Button("Reset") { session.look.corrections = [:] }
+                        .controlSize(.small).disabled(session.look.corrections.isEmpty)
+                        .help("Reset arm positions from the picture")
+                }.frame(width: 236)
             } else if session.look.walking {
                 HStack {
                     Button(session.playing ? "Pause" : "Play", systemImage: session.playing ? "pause.fill" : "play.fill") {
@@ -418,7 +445,7 @@ struct FigureReferenceSheet: View {
                 }
             }
             if case .file = session.source { Toggle("Keep reference in project", isOn: $session.keepPicture) }
-            Text("Five moves included. Use Pose Bones to change the stance.")
+            Text(session.look.pose == .picture ? "Adds Picture Pose and five moves. Edit with Pose Bones." : "Five moves included. Use Pose Bones to change the stance.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -431,5 +458,36 @@ struct FigureReferenceSheet: View {
             let c = value.resolve(in: .init())
             session.look.colors[part] = simd_clamp(SIMD3(Double(c.linearRed), Double(c.linearGreen), Double(c.linearBlue)), .zero, .one)
         }
+    }
+}
+
+/// The overlay gets the aspect-fitted image bounds, excluding any padding.
+/// Coordinates stay normalized to the original, independent of Retina scale.
+private struct ArmHandles: View {
+    let session: FigureReferenceSession
+    let fit: FigureReference
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            ForEach(FigureReference.Mark.armHandles, id: \.self) { mark in
+                if let point = session.look.corrections[mark] ?? fit.marks[mark] {
+                    Circle()
+                        .fill(session.look.corrections[mark] == nil ? Color.black.opacity(0.45) : Color.accentColor)
+                        .overlay(Circle().strokeBorder(.white, lineWidth: 1.5))
+                        .frame(width: 11, height: 11)
+                        .shadow(color: .black, radius: 1)
+                        .frame(width: 24, height: 24)
+                        .contentShape(Circle())
+                        .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .named("figureReference"))
+                            .onChanged { drag in
+                                guard size.width > 0, size.height > 0 else { return }
+                                session.move(mark, to: [drag.location.x / size.width, drag.location.y / size.height])
+                            })
+                        .accessibilityLabel(mark.rawValue)
+                        .position(x: point.x * size.width, y: point.y * size.height)
+                }
+            }
+        }.coordinateSpace(name: "figureReference")
     }
 }

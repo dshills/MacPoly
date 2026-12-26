@@ -35,6 +35,9 @@ final class CharacterToolTests: XCTestCase {
         let before = await host.readSnapshot()
         try await call("character_add", #"{"name":"Figure","matchPose":true}"#, fails: true)
         try await call("character_add", #"{"name":"Figure","matchPose":"true"}"#, fails: true)
+        try await call("character_add", #"{"name":"Figure","armMarks":{"leftWrist":[0.3,0.5]}}"#, fails: true)
+        try await call("character_add", #"{"name":"Figure","matchPose":true,"armMarks":{"nose":[0.3,0.5]}}"#, fails: true)
+        try await call("character_add", #"{"name":"Figure","matchPose":true,"armMarks":{"leftElbow":[1.2,0.5]}}"#, fails: true)
         for key in ["Missing", "/tmp/illustration.png", UUID().uuidString] {
             try await call("character_add", #"{"name":"Figure","picture":"\#(key)"}"#, fails: true)
         }

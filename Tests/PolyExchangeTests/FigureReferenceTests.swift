@@ -38,6 +38,14 @@ final class FigureReferenceTests: XCTestCase {
         XCTAssertEqual(read.right.lower.y, 0.07 / fit.span, accuracy: 1e-8)
         XCTAssertEqual(read.stanceWidth, 0.34 * 2 / 3 / fit.span, accuracy: 1e-8)
         XCTAssertEqual(read.tiltDegrees, atan(0.25) * 180 / .pi, accuracy: 1e-8)
+        let adjusted = try XCTUnwrap(fit.pose(moving: [.leftWrist: [0.58, 0.33]]))
+        XCTAssertEqual(adjusted.right, read.right)
+        XCTAssertEqual(adjusted.left.upper, read.left.upper)
+        XCTAssertLessThan(adjusted.left.lower.x, read.left.lower.x)
+        XCTAssertEqual(fit.pose, read)
+        XCTAssertNil(fit.pose(moving: [.nose: [0.5, 0.2]]))
+        XCTAssertNil(fit.pose(moving: [.leftWrist: [.nan, 0.31]]))
+        XCTAssertNil(fit.pose(moving: [.leftWrist: [0.7, 0.27]]))
         for key in FigureReference.Mark.allCases where !key.required {
             for invalid: SIMD3<Double>? in [nil, [0.35, 0.32, 0.3], [.nan, 0.31, 0.9], [0.1, 0.99, 1]] {
                 var edited = pose
