@@ -401,3 +401,75 @@ public extension SkeletonResource {
         self = next
     }
 }
+
+public extension SkeletonResource {
+    /// Copy static FK rotations across different rest axes (including bone roll).
+    /// Only the target's selected branch participates when branch is present.
+    /// Remains a pure edit so dragging a mix slider always starts from the original pose.
+    func matchingPoseAxes(from source: SkeletonResource, amount: Double = 1, branch: JointID? = nil,
+                          mapping: [JointID: JointID] = [:]) throws -> (rig: SkeletonResource, matched: Set<JointID>) {
+        guard (0...1).contains(amount) else {
+            throw PolyCoreError.invalidOperation("Choose a pose strength between 0 and 100%.")
+        }
+        try source.validateRig()
+        try validateRig()
+        let sources = Dictionary(uniqueKeysWithValues: source.joints.map { ($0.id, $0) })
+        let targets = Dictionary(uniqueKeysWithValues: joints.map { ($0.id, $0) })
+        guard branch.map({ targets[$0] != nil }) ?? true else {
+            throw PolyCoreError.invalidOperation("Choose an existing bone to start the branch.")
+        }
+        let order = try jointOrder()
+        var scope = Set<JointID>()
+        for i in order {
+            let joint = joints[i]
+            if branch == nil || joint.id == branch || joint.parentJointID.map(scope.contains) == true {
+                scope.insert(joint.id)
+            }
+        }
+        var table = mapping
+        if table.isEmpty {
+            let byName = Dictionary(grouping: joints.filter { scope.contains($0.id) }, by: \.name)
+            for joint in source.joints {
+                guard let candidates = byName[joint.name] else { continue }
+                guard candidates.count == 1 else { throw PolyCoreError.invalidOperation("Ambiguous bone ‘\(joint.name)’.") }
+                table[joint.id] = candidates[0].id
+            }
+        }
+        guard Set(table.values).count == table.count, table.keys.allSatisfy({ sources[$0] != nil }),
+              table.values.allSatisfy({ targets[$0] != nil }) else {
+            throw PolyCoreError.invalidOperation("Each rotation needs a unique source and destination bone.")
+        }
+        let matched = Set(table.values).intersection(scope)
+        guard !matched.isEmpty else { throw PolyCoreError.invalidOperation("No matching bones in the chosen scope.") }
+        guard amount > 0 else { return (self, matched) }
+
+        // Orientations, not inverse binds, define the rest bases. Include all ancestors
+        // even when the branch begins in the middle of an arm or a leg.
+        func axes(_ rig: SkeletonResource, order: [Int]) -> [JointID: Quatd] {
+            var result: [JointID: Quatd] = [:]
+            for i in order {
+                let joint = rig.joints[i]
+                let parent = joint.parentJointID.flatMap { result[$0] } ?? .identity
+                result[joint.id] = (parent * joint.restLocalTransform.rotation).normalized()
+            }
+            return result
+        }
+        let ownAxes = axes(self, order: order)
+        let theirAxes = axes(source, order: try source.jointOrder())
+        var next = self
+        for (from, to) in table where matched.contains(to) {
+            guard let a = sources[from], let b = targets[to], let input = theirAxes[from], let output = ownAxes[to] else {
+                throw PolyCoreError.invalidOperation("The rest axes of this bone cannot be matched.")
+            }
+            let local = source.poseOverrides[from] ?? a.restLocalTransform
+            let delta = a.restLocalTransform.rotation.inverse * local.rotation
+            let basis = output.inverse * input
+            let goal = b.restLocalTransform.rotation * (basis * delta * basis.inverse)
+            var pose = poseOverrides[to] ?? b.restLocalTransform
+            pose.rotation = Quatd.slerp(pose.rotation, goal, t: amount)
+            next.poseOverrides[to] = pose
+        }
+        try next.validateRig()
+        return (next, matched)
+    }
+}

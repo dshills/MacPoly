@@ -10,6 +10,31 @@ Open **Edit Rig, Poses & Weights** in the armature inspector. Each applied edit 
 * **GLB** exports frame-sampled IK, action and corrective motion on a copy. Preflight requests approval for the loss of editable controls and for dual-quaternion conversion to linear skinning. Unbound vertices, unknown joints, mismatched topology and undeclared losses block delivery. The importer rejects extra influence sets and a skin shared across incompatible bind spaces. **USD** exports evaluated geometry and reports lost skin and morph data. Animated IK requires a single evaluated USD pose or a baked GLB.
 * **Blender** files keep editable bones, weights, poses, shape keys and constraints. See [characters and constraints](PARITY_BLEND.md#characters-and-constraints).
 
+## Transfer a pose across different bone rolls
+
+When a copied elbow bends sideways, the rigs may use different local axes. In **Pose**, select the destination bone, open **Retarget From** and choose the source rig under **Match armature axes…**. The preview draws the original skeleton in gray. Switch between front and side, drag **Strength**, or limit the transfer to the selected bone and its descendants. **Apply Pose** makes one undoable edit. **Cancel** leaves the skeleton untouched.
+
+Names must match exactly and be unique within the chosen scope. The core method `matchingPoseAxes(from:amount:branch:mapping:)` also accepts explicit source-to-target joint IDs. MacPoly expresses each source rotation relative to rest and converts it through both armature-space rest orientations, including ancestors above a selected branch. Strength blends from the existing destination pose. The operation preserves target locations, scales, lengths and bind matrices. **Copy bone-local transforms** retains the original transfer, including length-adjusted offsets, for rigs authored with matching local axes.
+
+Use **Match to FK** first if IK drives the source. Transfer reads static FK overrides. It does not bake keyframes, copy constraints, solve foot contacts or compensate for shear or reflected scales. Target constraints and animation can change the final evaluated pose.
+
+### Check against Blender
+
+After building Release, run this comparison from the repository root.
+
+```sh
+out=$(mktemp -d)
+p=.build/DerivedData/Build/Products/Release
+xcrun --sdk macosx swiftc -O -parse-as-library -swift-version 6 -target arm64-apple-macos15.0 \
+  -I "$p" -L "$p" -I Sources/PolyGeometry/include -lPolyEvaluation -lPolyCore -lPolyGeometry \
+  -lc++ -lz Scripts/Parity/pose_axes.swift -o "$out/axes"
+"$out/axes" "$out/poses.json"
+/Applications/Blender.app/Contents/MacOS/Blender --background --factory-startup \
+  --disable-autoexec --python-exit-code 1 --python Scripts/Parity/pose_axes.py -- "$out/poses.json"
+```
+
+The probe samples 121 poses on three connected bones with target rolls of 45°, −55° and 15°. Blender applies **Copy Rotation** from **Local Space (Owner Orientation)** to **Local Space**. The check compares all 363 endpoints in armature coordinates and fails if the maximum difference exceeds 0.01 mm. The original local transfer intentionally uses a different convention and serves as a control. Reported timings cover native transfer plus forward kinematics and Blender dependency graph evaluation plus endpoint reads, respectively.
+
 ## Independent playback
 
 From the repository root after building Debug, run the following commands.

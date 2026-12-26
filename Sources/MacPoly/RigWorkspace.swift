@@ -24,6 +24,7 @@ struct RigWorkspace: View {
     @State private var length = 1.0
     @State private var collectionName = ""
     @State private var poseName = ""
+    @State private var poseSource: SkeletonID?
     @State private var channel = BoneConstraint.Channel.location
     @State private var space = BoneSpace.world
     @State private var influence = 1.0
@@ -308,10 +309,27 @@ struct RigWorkspace: View {
                 .buttonStyle(.studioPrimary)
             Button("Clear Pose") { update { $0.poseOverrides[bone.id] = nil } }
             Menu("Retarget From") {
-                ForEach(editor.snapshot.skeletons.values.filter { $0.id != rig.id }.sorted { $0.name < $1.name }) { source in
-                    Button(source.name) { update { try $0.retargetPose(from: source) } }
+                let others = editor.snapshot.skeletons.values.filter { $0.id != rig.id }.sorted { $0.name < $1.name }
+                Section("Match armature axes…") {
+                    ForEach(others) { source in
+                        Button(source.name) { poseSource = source.id }
+                    }
+                }
+                Section("Copy bone-local transforms") {
+                    ForEach(others) { source in
+                        Button(source.name) { poseSource = nil; update { try $0.retargetPose(from: source) } }
+                    }
                 }
             }.disabled(editor.snapshot.skeletons.count < 2)
+        }
+        if let poseSource, let source = editor.snapshot.skeletons[poseSource], source.id != skeletonID {
+            PoseAxisPreview(source: source, target: rig, bone: bone, worlds: worlds, curves: editor.snapshot.rigCurves) { next in
+                if editor.commit(.updateSkeleton(skeleton: next)) {
+                    self.poseSource = nil
+                    message = ""
+                } else { message = editor.statusBannerMessage ?? "Could not apply this pose." }
+            } cancel: { self.poseSource = nil }
+            .id(poseSource)
         }
         Divider()
         Text("Constraint target").font(.headline)
@@ -543,5 +561,101 @@ private struct BoneExtrusionPreview: View {
                     .font(.caption.monospacedDigit())
             }.frame(width: 155)
         }
+    }
+}
+
+/// A non-destructive, static pose preview. Dragging Strength recomputes from
+/// the same unmodified target, then Apply records one skeleton edit.
+private struct PoseAxisPreview: View {
+    let source: SkeletonResource
+    let target: SkeletonResource
+    let bone: JointNode
+    let worlds: [ObjectID: simd_double4x4]
+    let curves: [ObjectID: CurveSource]
+    let commit: (SkeletonResource) -> Void
+    let cancel: () -> Void
+    @State private var amount = 1.0
+    @State private var branchOnly = false
+    @State private var side = false
+
+    var body: some View {
+        let result = Result {
+            try target.matchingPoseAxes(from: source, amount: amount, branch: branchOnly ? bone.id : nil)
+        }
+        GroupBox {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    Label("Match pose from \(source.name)", systemImage: "figure.arms.open")
+                        .font(.headline).lineLimit(1)
+                    Spacer()
+                    Button("Cancel", action: cancel)
+                }
+                Toggle("Only \(bone.name) and its children", isOn: $branchOnly)
+                HStack {
+                    Slider(value: $amount, in: 0...1) { Text("Strength") }
+                    Text(amount.formatted(.percent.precision(.fractionLength(0))))
+                        .monospacedDigit().frame(width: 46, alignment: .trailing)
+                }
+                switch result {
+                case .success(let edit):
+                    let before = SkinningEvaluator.evaluateSkeleton(target, objectWorldMatrices: worlds, curves: curves, inOwnSpace: true)
+                    let after = SkinningEvaluator.evaluateSkeleton(edit.rig, objectWorldMatrices: worlds, curves: curves, inOwnSpace: true)
+                    if let issue = after.failure ?? before.failure {
+                        Text(issue.message).foregroundStyle(.orange)
+                    } else {
+                        drawing(before.bones, after.bones, matched: edit.matched)
+                        HStack {
+                            Text("\(edit.matched.count) matched • Gray shows the original pose.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Button(side ? "Front View" : "Side View") { side.toggle() }
+                            Button("Apply Pose") { commit(edit.rig) }
+                                .buttonStyle(.studioPrimary)
+                                .disabled(amount == 0 || edit.rig == target)
+                                .accessibilityIdentifier("macpoly.rig.applyMatchedPose")
+                        }
+                    }
+                case .failure(let error):
+                    Text(error.localizedDescription).foregroundStyle(.orange)
+                }
+                Text("Copies static rotations by name, correcting for bone roll. Use Match to FK for IK first. Keys and constraints can override the result.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.padding(6)
+        }
+    }
+
+    private func drawing(_ before: [EvaluatedBoneSegment], _ after: [EvaluatedBoneSegment],
+                         matched: Set<JointID>) -> some View {
+        Canvas { [side] context, size in
+            func project(_ v: SIMD3<Double>) -> SIMD2<Double> { [side ? -v.z : v.x, -v.y] }
+            var lo = SIMD2<Double>(repeating: .infinity), hi = -lo
+            for bone in before + after {
+                for end in [project(bone.headWorld), project(bone.tailWorld)] {
+                    lo = simd_min(lo, end)
+                    hi = simd_max(hi, end)
+                }
+            }
+            guard lo.x.isFinite else { return }
+            let range = hi - lo
+            let scale = min((size.width - 28) / max(1e-6, range.x), (size.height - 28) / max(1e-6, range.y))
+            func point(_ p: SIMD3<Double>) -> CGPoint {
+                let q = (project(p) - (lo + hi) / 2) * scale
+                return CGPoint(x: q.x + size.width / 2, y: q.y + size.height / 2)
+            }
+            for old in [true, false] {
+                for b in old ? before : after {
+                    let a = point(b.headWorld), z = point(b.tailWorld)
+                    var line = Path()
+                    line.move(to: a)
+                    line.addLine(to: z)
+                    let color: Color = old ? .secondary.opacity(0.45) : matched.contains(b.jointID) ? .accentColor : .primary.opacity(0.6)
+                    context.stroke(line, with: .color(color), style: .init(lineWidth: old ? 2 : 3, lineCap: .round))
+                    context.fill(Path(ellipseIn: CGRect(x: a.x-2.5, y: a.y-2.5, width: 5, height: 5)), with: .color(color))
+                }
+            }
+        }
+        .frame(height: 148)
+        .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityLabel("Current and blended pose, \(side ? "side" : "front") view")
     }
 }
