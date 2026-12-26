@@ -1,5 +1,5 @@
 import CryptoKit
-import PolyCore
+@testable import PolyCore
 import XCTest
 import simd
 
@@ -116,15 +116,24 @@ final class SculptStrokeFixTests: XCTestCase {
 
     func testALongSegmentCanBeCancelled() async throws {
         let mesh = try plate()
-        let task = Task.detached {
+        try await Task.detached {
             let stroke = try SculptStroke(.mesh(mesh), brush: MultiresBrush(kind: .layer, radius: 4e-5, strength: 1))
-            try stroke.run([V(-0.5, 0, 0), V(0.5, 0, 0)].map { SculptSample(position: $0, normal: V(0, 1, 0)) }, view: nil)
-        }
-        try await Task.sleep(for: .milliseconds(100))
-        let clock = ContinuousClock.now
-        task.cancel()
-        do { try await task.value; XCTFail("The stroke ran to its end") } catch { XCTAssertTrue(error is CancellationError, "\(error)") }
-        XCTAssertLessThan(clock.duration(to: .now), .seconds(1))
+            let samples = [V(-0.5, 0, 0), V(0.5, 0, 0)].map { SculptSample(position: $0, normal: V(0, 1, 0)) }
+            // A fast machine can finish the entire stroke before a timer fires.
+            // Cancel inside the segment, after it has actually done some work.
+            var cancelledAt: ContinuousClock.Instant?
+            do {
+                try stroke.run(samples, view: nil) {
+                    guard cancelledAt == nil else { return XCTFail("Another batch ran after cancellation") }
+                    cancelledAt = .now
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+                XCTFail("The stroke ran to its end")
+            } catch is CancellationError {
+                let clock = try XCTUnwrap(cancelledAt)
+                XCTAssertLessThan(clock.duration(to: .now), .seconds(1))
+            }
+        }.value
     }
 
     // MARK: 3. Dabs on the plane of symmetry

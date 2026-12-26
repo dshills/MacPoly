@@ -283,6 +283,12 @@ public final class SculptStroke {
 
     /// Runs a whole stroke of samples, as a script or tool gives it.
     public func run(_ samples: [SculptSample], view: SIMD3<Double>?) throws {
+        try run(samples, view: view, didFinishBatch: {})
+    }
+
+    /// Report progress between bounded batches, even for a single long segment.
+    func run(_ samples: [SculptSample], view: SIMD3<Double>?, didFinishBatch: () -> Void) throws {
+        try Task.checkCancellation()
         guard let first = samples.first, samples.count <= 65536 else { throw PolyCoreError.invalidOperation("Give a stroke 1 to 65,536 points.") }
         func look(_ s: SculptSample) -> SIMD3<Double> { view ?? -simd_normalize(s.normal) }
         if brush.options?.stamp?.placement == .drag {
@@ -321,6 +327,7 @@ public final class SculptStroke {
                     try dab(next, view: look(next))
                     last = next
                 }
+                if more { didFinishBatch() }
             }
         }
     }
