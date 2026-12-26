@@ -136,6 +136,28 @@ final class BlendSaveTests: XCTestCase {
         XCTAssertEqual(try point(half),(a+b)/2)
     }
 
+    func testThreeMirrorPlanesExpandInBlenderOrder() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.objectOrder.first)
+        var mesh = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        mesh.modifiers = [.init(name:"Symmetry",enabled:false,kind:.mirror(axis:.x,weldCenter:false,weldTolerance:0.125,bisect:false))]
+        scene.objects[id]?.kind = .mesh(mesh)
+        var bytes = try BlendWriter(plan:.init(scene)).encode()
+        let url = try scratch().appendingPathComponent("Octants.blend")
+        let a = try BlendProject(source:url,data:bytes).archive
+        let block = try XCTUnwrap(a.blocks.first { a.layouts[$0.schema].name == "MirrorModifierData" })
+        let offset = try a.record(block).field("flag",size:2)
+        bytes[offset] |= 16 | 32
+        let converted = try BlendProject(source:url,data:bytes).convert(acceptLosses:true)
+        let stack = try XCTUnwrap(converted.objects.values.compactMap { $0.kind.meshData?.modifiers }.first)
+        XCTAssertEqual(stack.map(\.kind), [Axis3D.x,.z,.y].map {
+            .mirror(axis:$0,weldCenter:false,weldTolerance:0.125,bisect:false)
+        })
+        XCTAssertEqual(Set(stack.map(\.name)).count,3)
+        XCTAssertTrue(stack.allSatisfy { !$0.enabled })
+        XCTAssertFalse(BlendSave.preflight(snapshot:converted).isBlocked)
+    }
+
     func testLiveStackKeepsOrderVisibilityAndSettings() throws {
         var scene = DocumentSnapshot.makeDefault()
         let id = try XCTUnwrap(scene.objectOrder.first)

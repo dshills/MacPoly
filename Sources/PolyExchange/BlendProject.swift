@@ -139,10 +139,10 @@ public struct BlendProject {
             case "Key":
                 if try record.byte("type") != 1 { losses.insert("Absolute shape keys stay in the Blender copy.") }
             case "MirrorModifierData", "ArrayModifierData":
-                if try record.editableModifier() == nil {
+                if try record.editableModifiers().isEmpty {
                     losses.insert("\(type) with unsupported settings stays in the Blender copy.")
                 } else if type == "MirrorModifierData" {
-                    losses.insert("Mirror merge behavior and vertex ordering can differ.")
+                    losses.insert("Multi-axis Mirror becomes one modifier per plane. Merge behavior and vertex ordering can differ.")
                 }
             case "SubsurfModifierData":
                 let name = try record.nested("modifier").string("name")

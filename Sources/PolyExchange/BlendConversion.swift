@@ -197,7 +197,7 @@ extension BlendRecord {
 
     func modifiers() throws -> [ModifierSpec] {
         var next = try nested("modifiers").pointer("first"), seen = Set<UInt64>()
-        var output = [ModifierSpec]()
+        var output = [ModifierSpec](), names = Set<String>()
         while next != 0 {
             try BlendLimits.check(seen.count < 256 && seen.insert(next).inserted,"Invalid modifier list.")
             let block = try archive.target(next,scope:scope)
@@ -205,15 +205,21 @@ extension BlendRecord {
             let base = item.layout.name == "ModifierData" ? item : try item.nested("modifier")
             try BlendLimits.check(base.layout.name == "ModifierData")
             next = try base.pointer("next")
-            if let kind = try item.editableModifier() {
-                output.append(try .init(name:base.string("name"),enabled:base.int("mode") & 3 != 0,kind:kind))
+            let parts = try item.editableModifiers()
+            try BlendLimits.check(output.count + parts.count <= 256, "Reduce the expanded modifier stack to 256 entries.")
+            for kind in parts {
+                var name = try base.string("name")
+                if parts.count > 1, case .mirror(let axis,_,_,_) = kind {
+                    name = axis.rawValue.uppercased() + " · " + name
+                }
+                output.append(try .init(name:BlendAxes.unique(name,&names),enabled:base.int("mode") & 3 != 0,kind:kind))
             }
         }
         return output
     }
 
-    func editableModifier() throws -> ModifierKind? {
-        guard ["SubsurfModifierData","MirrorModifierData","ArrayModifierData"].contains(layout.name) else { return nil }
+    func editableModifiers() throws -> [ModifierKind] {
+        guard ["SubsurfModifierData","MirrorModifierData","ArrayModifierData"].contains(layout.name) else { return [] }
         let mode = try nested("modifier").int("mode") & 3
         func zeroUV(_ fieldName: String) throws -> Bool {
             let p = try field(fieldName,size:8)
@@ -221,29 +227,27 @@ extension BlendRecord {
         }
         switch layout.name {
         case "SubsurfModifierData":
-            guard try short("subdivType") == 0 else { return nil }
+            guard try short("subdivType") == 0 else { return [] }
             let viewport = try short("levels"), render = try short("renderLevels")
             try BlendLimits.check((0...6).contains(viewport) && (0...6).contains(render),"Unsafe subdivision count.")
-            return try .subdivide(levels:mode == 1 ? 0 : render,viewportLevels:mode == 2 ? 0 : viewport,
-                preserveBoundaries:true,pinBoundaryCorners:short("boundary_smooth") != 0)
+            return try [.subdivide(levels:mode == 1 ? 0 : render,viewportLevels:mode == 2 ? 0 : viewport,
+                preserveBoundaries:true,pinBoundaryCorners:short("boundary_smooth") != 0)]
         case "MirrorModifierData":
             let flags = try short("flag"), tolerance = try float("tolerance")
             guard mode == 0 || mode == 3, (0...1).contains(tolerance), flags & ~(8|16|32|64|128) == 0,
-                  try pointer("mirror_ob") == 0, try zeroUV("uv_offset"), try zeroUV("uv_offset_copy") else { return nil }
-            let axis: Axis3D
-            switch flags & (8|16|32) {
-            case 8: axis = .x
-            case 16: axis = .z
-            case 32: axis = .y
-            default: return nil
+                  try pointer("mirror_ob") == 0, try zeroUV("uv_offset"), try zeroUV("uv_offset_copy") else { return [] }
+            // Blender visits X, Y, Z in order. Y-up swaps the last two local planes.
+            let axes: [(Int, Axis3D)] = [(8, .x), (16, .z), (32, .y)]
+            return axes.compactMap { bit, axis in
+                guard flags & bit != 0 else { return nil }
+                return .mirror(axis:axis,weldCenter:flags & 128 == 0,weldTolerance:tolerance,bisect:false)
             }
-            return .mirror(axis:axis,weldCenter:flags & 128 == 0,weldTolerance:tolerance,bisect:false)
         case "ArrayModifierData":
             let count = try int("count")
             guard mode == 0 || mode == 3, (1...1000).contains(count), try int("fit_type") == 0,
                   try (1...3).contains(int("offset_type")), try int("flags") == 0, try zeroUV("uv_offset"),
                   try pointer("start_cap") == 0, try pointer("end_cap") == 0, try pointer("curve_ob") == 0,
-                  try pointer("offset_ob") == 0 else { return nil }
+                  try pointer("offset_ob") == 0 else { return [] }
             let flags = try int("offset_type")
             func step(_ key: String) throws -> SIMD3<Double> {
                 let v = try vector(key)
@@ -251,9 +255,9 @@ extension BlendRecord {
             }
             let offset = flags & 1 != 0 ? try step("offset") : .zero
             let relative = flags & 2 != 0 ? try step("scale") : nil
-            guard (0..<3).allSatisfy({ abs(offset[$0]) <= 1e7 && abs(relative?[$0] ?? 0) <= 1e7 }) else { return nil }
-            return .array(count:count,offset:offset,rotationDegrees:.zero,scale:SIMD3(repeating:1),relativeOffset:relative)
-        default: return nil
+            guard (0..<3).allSatisfy({ abs(offset[$0]) <= 1e7 && abs(relative?[$0] ?? 0) <= 1e7 }) else { return [] }
+            return [.array(count:count,offset:offset,rotationDegrees:.zero,scale:SIMD3(repeating:1),relativeOffset:relative)]
+        default: return []
         }
     }
 
