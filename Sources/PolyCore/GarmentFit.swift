@@ -282,9 +282,12 @@ struct FittedGarment {
 extension Garment {
     typealias V = SIMD3<Double>
 
+    /// Width of the lower trim on a shirt or jacket, relative to figure height.
+    private static let hemWidth = 0.014
+
     /// How far outside the piece a place lies, in units of the body. Zero is the edge, and less is under the cloth.
     /// It takes the place and how much of it follows an arm and a leg.
-    func cut(_ body: FittingBody) -> (V, Double, Double) -> Double {
+    func cut(_ body: FittingBody, coveringSkin: Bool = false) -> (V, Double, Double) -> Double {
         let u = body.height, up = body.up
         func tall(_ p: V) -> Double { simd_dot(p, up) }
         func nearest(_ limbs: [[V]], _ p: V) -> [V] { simd_distance(p, limbs[0][1]) < simd_distance(p, limbs[1][1]) ? limbs[0] : limbs[1] }
@@ -305,7 +308,11 @@ extension Garment {
             var reach = 0.16 + sleeves * (isJacket ? 1.75 : 1.72)
             // The figure's own sleeve does not look out below this one.
             if let own = body.ownSleeve, own + 0.05 > reach, own - reach < 0.22 { reach = own + 0.05 }
-            let hem = body.crotch + body.trunk * ((isJacket ? 0.115 : 0.12) - (isJacket ? 0.20 : 0.10) * (length - 1))
+            // A broad face can span the entire waist. Measure coverage to the
+            // middle of the turned hem so removing trousers doesn't expose the
+            // next row of chest vertices. The outer half still overlaps skin.
+            let allowance = coveringSkin && body.hasBroadFaces ? u * Self.hemWidth / 2 : 0
+            let hem = body.crotch - allowance + body.trunk * ((isJacket ? 0.115 : 0.12) - (isJacket ? 0.20 : 0.10) * (length - 1))
             return { p, arm, _ in
                 let limb = nearest(body.arms, p), size = simd_distance(limb[0], limb[1])
                 var t = FittingBody.along(limb, p)
@@ -704,7 +711,7 @@ extension Garment {
     /// A band around an edge, thicker than the cloth, that turns inward and ends just above the skin.
     private func finish(_ loop: [Int], _ way: V, skin: [V], normals: [V], height u: Double, body: FittingBody, into cloth: inout FittedGarment) {
         let n = loop.count
-        let isGlove = kind == .gloves, thick = u * (isGlove ? isWrist(loop, skin, body) ? 0.0012 : 0.0004 : 0.0035), wide = u * (isGlove ? isWrist(loop, skin, body) ? 0.006 : 0.0016 : simd_dot(way, body.up) > 0.5 ? kind == .shirt ? 0.018 : kind == .jacket ? 0.011 : 0.014 : 0.014), inside = u * (isGlove ? 0.0003 : 0.0015)
+        let isGlove = kind == .gloves, thick = u * (isGlove ? isWrist(loop, skin, body) ? 0.0012 : 0.0004 : 0.0035), wide = u * (isGlove ? isWrist(loop, skin, body) ? 0.006 : 0.0016 : simd_dot(way, body.up) > 0.5 ? kind == .shirt ? 0.018 : kind == .jacket ? 0.011 : 0.014 : Self.hemWidth), inside = u * (isGlove ? 0.0003 : 0.0015)
         // The far end of the band bends with the skin that it lies over, not with the skin at the cut.
         let ends = loop.map { skin[$0] + way * wide }, near = body.faces(around: ends)
         let further = Dictionary(uniqueKeysWithValues: zip(loop, ends).map { ($0, body.pull(near: $1, among: near) ?? cloth.pulls[$0]) })
@@ -1018,7 +1025,7 @@ struct CoveredBody {
 
     init(_ body: FittingBody, slots: [UInt32], pieces: [Garment]) {
         guard !pieces.isEmpty else { return }
-        let u = body.height, fields = pieces.map { $0.cut(body) }, all = body.points.indices
+        let u = body.height, fields = pieces.map { $0.cut(body, coveringSkin: true) }, all = body.points.indices
         let sides = fields.map { field in all.map { field(body.points[$0], body.arm[$0], body.leg[$0]) } }
         let side = all.map { i in sides.map { $0[i] }.min()! }
         let long = body.skin.flatMap { f in f.indices.map { simd_distance(body.points[f[$0]], body.points[f[($0 + 1) % f.count]]) } }.sorted()
