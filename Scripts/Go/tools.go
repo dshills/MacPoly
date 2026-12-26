@@ -3849,7 +3849,7 @@ type AssetLibraryPlacements struct {
 
 // AssetLibraryTool holds the settings of Tools.AssetLibrary.
 type AssetLibraryTool struct {
-	// list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets, credits for imported models. One of: list, use, mark, unmark, onlineSearch, onlineUse, credits.
+	// list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets, credits for imported models, discover across providers, planScene and buildScene. One of: list, use, mark, unmark, onlineSearch, onlineUse, credits, discover, planScene, buildScene.
 	Action string `json:"action"`
 	// use: name or ID from list. onlineUse: exact asset ID from onlineSearch.
 	Asset *string `json:"asset,omitempty"`
@@ -3869,6 +3869,8 @@ type AssetLibraryTool struct {
 	Download *bool `json:"download,omitempty"`
 	// onlineSearch: list only models already on this Mac.
 	DownloadedOnly *bool `json:"downloadedOnly,omitempty"`
+	// buildScene: frame placed models with a new active camera. Default true.
+	FrameScene *bool `json:"frameScene,omitempty"`
 	// mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it.
 	Group *string `json:"group,omitempty"`
 	// Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
@@ -3899,6 +3901,8 @@ type AssetLibraryTool struct {
 	Picture *bool `json:"picture,omitempty"`
 	// onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets.
 	Placements []AssetLibraryPlacements `json:"placements,omitempty"`
+	// buildScene: reviewed plan ID from planScene with the same text and license.
+	PlanID *string `json:"planID,omitempty"`
 	// mark and unmark: name or ID of a saved pose of an armature.
 	Pose *string `json:"pose,omitempty"`
 	// use or onlineUse: point in world meters that a model stands on. Default is the middle of the ground.
@@ -3907,7 +3911,7 @@ type AssetLibraryTool struct {
 	Provider *string `json:"provider,omitempty"`
 	// Online texture resolution in K. Omit to use the recommended size. Only applies to assets with resolution choices.
 	ResolutionK *int `json:"resolutionK,omitempty"`
-	// list or onlineSearch: match all words.
+	// list or onlineSearch: match words. discover: semantic query. planScene and buildScene: same scene description in English.
 	Search *string `json:"search,omitempty"`
 	// onlineUse: retarget an animation to this armature. use: armature that gets a pose, by name or ID. Otherwise the one that moves object.
 	Skeleton *string `json:"skeleton,omitempty"`
@@ -3921,7 +3925,7 @@ type AssetLibraryTool struct {
 	World *bool `json:"world,omitempty"`
 }
 
-// AssetLibrary: Find materials and project assets. Use onlineSearch and onlineUse for models, materials and HDR environments from providers such as SimReady and Poly Haven. Each edit is undoable.
+// AssetLibrary: Find and place assets. Search SimReady, Poly Haven and more with discover. Preview with planScene and apply a reviewed layout with buildScene in one edit.
 func (t Tools) AssetLibrary(settings AssetLibraryTool) (*ToolReply, error) {
 	return t.scene.Tool("asset_library", settings)
 }

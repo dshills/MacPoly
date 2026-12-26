@@ -327,6 +327,14 @@ Use `asset_library` with `onlineSearch` to discover registered providers and mod
 
 The default provider is `simready`. Select `polyhaven` for models, materials or environments, or `ambientcg` for surface materials. The `tileSizeMeters` array gives the physical width and height for measured materials. Use the returned provider IDs for other catalogs. Filter by `assetType` or `resolutionK`. The recommended resolution is usually 2K. A null byte count means the transfer list is fetched on demand. Unknown sizes reserve 256 MiB of the batch budget. A cached size is independent of other resolutions.
 
+Use `discover` to rank related assets across local provider catalogs. For a layout, use `planScene` to inspect matches, positions, license credits, notes and omissions before downloading. To accept the plan, pass the returned `planID` with the same `search` and `license` to `buildScene`. An outdated plan is rejected. A null byte count indicates an on-demand file list. New transfers are capped at 512 MiB. Building adds a single undoable edit and leaves existing objects in place. Set `frameScene` to false to preserve the current active camera. For an image, render the resulting camera with `render_frame`.
+
+```json
+{"action":"discover","search":"low poly vehicles","assetType":"model","limit":8}
+{"action":"planScene","search":"two plants, oak floor and an afternoon sky","license":"cc0"}
+{"action":"buildScene","search":"two plants, oak floor and an afternoon sky","license":"cc0","planID":"<reviewed plan ID>","download":true}
+```
+
 Use `license` with `onlineSearch` and `onlineUse` to limit eligible results and enforce that choice when placing assets. The values are `all`, `commercial`, `cc0` and `attribution`. Always carry the returned credits into shared work. The `credits` action lists the open project's imported model credits.
 
 ```json

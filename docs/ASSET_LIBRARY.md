@@ -57,6 +57,16 @@ Open **Library > Online**. Search all providers together or choose one. Filter b
 
 Click a picture to download. Click it again to use the downloaded asset or drag it into the scene. Models stand on the drop point. A material applies to the selection or to a mesh you drop it onto. **Set Environment** lights the scene with the downloaded panorama. Each action is undoable and the project stores its own copy. Opening the page can load previews, but searching the bundled catalog and using downloaded assets work offline.
 
+### Semantic search and scene planning
+
+Turn on **Semantic Search** in **Library > Online** to find related terms across providers, for example “low poly vehicles” or “running animation”. The library ranks up to 200 matches using catalog text, synonyms and, where installed, English word embeddings. This uses the local catalogs and installed Sketchfab metadata. A live Sketchfab page uses its own search order.
+
+Choose **Plan Scene** to arrange models together. Start from an empty project for a clear stage. Enter a short English description such as “Scandinavian living room with oak flooring, a cream sofa, two plants, a reading lamp and soft afternoon lighting”. **Try Living Room** fills in an example. If the on-device Apple language model is available, **Suggest Props** turns a general idea into an editable list. Use **Restore Text** to get the original back. You can also enter a list yourself.
+
+**Preview Plan** works offline. It shows the selected assets, positions in metres, source links, licenses, suggested supports, unmatched items and unverified finishes. The planner searches all local catalogs with the selected license filter. It estimates spacing from model bounds. Check fits and materials after placement. A lamp contributes a model, while a sky supplies lighting. A color in the description helps rank assets. For seating with one opaque material and no confirmed color match, the preview can propose replacing the base color on an independent copy while retaining surface relief.
+
+**Download & Build** fetches missing assets, adds up to 16 models and can add a floor and set the environment. It prefers 1K files and checks a 512 MiB transfer budget. Turn off the camera option to keep the current camera. Existing objects remain in the project. A scene change during preparation stops the edit. Undo removes the whole layout in one step. Completed downloads remain in the cache after cancellation or failure.
+
 ### Licenses and model credits
 
 Use **All Licenses**, **Commercial Use**, **CC0 Only** or **CC BY Only** to filter the catalog. Commercial Use includes the recognized CC0 and CC BY licenses. CC BY requires attribution. Check the source for other conditions, such as rights in a depicted design. Open the information button for the license, original URL and a copyable credit.

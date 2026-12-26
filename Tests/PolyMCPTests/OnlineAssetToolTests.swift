@@ -113,6 +113,55 @@ final class OnlineAssetToolTests: XCTestCase {
         XCTAssertEqual(Set(all.keys), ["small", "large"])
     }
 
+    func testPlanReviewAssemblyPersistenceAndUndo() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = OnlineAssetStore(root: root)
+        let online = MCPOnlineAssets(providers: [Fixtures()], store: store)
+        let start = DocumentSnapshot.makeEmpty()
+        let host = InMemoryMCPDocumentHost(initialSnapshot: start)
+        let tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        func request(_ action: String, _ extra: [String: JSONValue] = [:]) async throws -> JSONValue {
+            let args: [String: JSONValue] = ["action": .string(action), "search": .string("two small boxes")]
+            return try read(await tools.handleAssetLibrary(args.merging(extra) { _, v in v }, online: online))
+        }
+        for action in ["discover", "planScene", "buildScene"] {
+            XCTAssertEqual(MCPToolGuide.onlyLooks("asset_library", ["action": .string(action)]), action != "buildScene")
+        }
+        let results = try await request("discover")
+        XCTAssertEqual(results["assets"]?.arrayValue?.first?["asset"], .string("small"))
+        let preview = try await request("planScene")
+        XCTAssertEqual(preview["placements"]?.arrayValue?.count, 2)
+        let id = try XCTUnwrap(preview["planID"])
+        for args: [String: JSONValue] in [["planID": .string("wrong"), "download": .bool(true)], ["planID": id]] {
+            do { _ = try await request("buildScene", args); XCTFail("Unreviewed or uncached assembly succeeded.") }
+            catch { XCTAssertFalse(FileManager.default.fileExists(atPath: root.path)) }
+        }
+        let before = await host.readSnapshot()
+        XCTAssertEqual(before.semanticHash(), start.semanticHash())
+        let built = try await request("buildScene", ["planID": id, "download": .bool(true)])
+        let result = await host.readSnapshot()
+        let models = try XCTUnwrap(built["objectIDs"]?.arrayValue)
+        XCTAssertEqual(models.count, 2)
+        XCTAssertEqual(Set(models.compactMap(\.stringValue)).count, 2)
+        XCTAssertEqual(result.objects.count, 3)
+        XCTAssertEqual(result.meshes.count, 1)
+        XCTAssertNotNil(result.renderSettings.activeCameraID)
+        XCTAssertEqual(ModelCredits.inScene(result).count, 1)
+        let file = root.appending(path: "Example.macpoly")
+        try PackageWriter().publishImport(result, to: file)
+        let reopened = try PackageReader().read(at: file).snapshot
+        XCTAssertEqual(result.semanticHash(), reopened.semanticHash())
+        let history = await host.readHistorySummary()
+        XCTAssertEqual(history.undoCount, 1)
+        let undone = try await host.undo()
+        XCTAssertEqual(undone.snapshot.semanticHash(), start.semanticHash())
+        _ = try await request("buildScene", ["planID": id, "frameScene": .bool(false)])
+        let cached = await host.readSnapshot()
+        XCTAssertNil(cached.renderSettings.activeCameraID)
+        XCTAssertEqual(cached.objects.count, 2)
+    }
+
     func testProviderLicensesAndLiveOptIn() async throws {
         let host = InMemoryMCPDocumentHost(), tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
         let input: [String: JSONValue] = ["action": .string("onlineSearch"), "provider": .string("simready")]

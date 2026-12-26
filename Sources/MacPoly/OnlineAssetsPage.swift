@@ -129,6 +129,9 @@ struct OnlineAssetsPage: View {
     @State private var sketchfab = SketchfabBrowser()
     @State private var license = OnlineLicenseFilter.all
     @State private var showCredits = false
+    @State private var semantic = false
+    @State private var showPlanner = false
+    @State private var index: AssetDiscovery?
     @State private var providerID: String?
     @State private var selectedPack: String?
     @State private var confirmPack = false
@@ -237,12 +240,12 @@ struct OnlineAssetsPage: View {
     private struct Query: Equatable {
         let license: OnlineLicenseFilter
         let remote: [String]?
-        let local: Bool
+        let local: Bool, semantic: Bool, cacheCount: Int
         let provider: String?, pack: String?, kind: OnlineAssetKind?, category: String?, limit: Double?, resolution: Int?, search: String
     }
 
     var body: some View {
-        let query = Query(license: license, remote: sketchfab.page?.catalog.map { $0.id + $0.revision }, local: localOnly, provider: providerID, pack: selectedPack, kind: kind, category: category, limit: limit, resolution: resolution, search: search)
+        let query = Query(license: license, remote: sketchfab.page?.catalog.map { $0.id + $0.revision }, local: localOnly, semantic: semantic, cacheCount: localOnly && semantic ? downloads.entries.count : 0, provider: providerID, pack: selectedPack, kind: kind, category: category, limit: limit, resolution: resolution, search: search)
         let shown = localOnly ? matches.filter { downloads.entries[$0.id] != nil } : matches
         VStack(alignment: .leading, spacing: 10) {
             filters
@@ -267,6 +270,11 @@ struct OnlineAssetsPage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             HStack(spacing: 10) {
+                Button("Plan Scene", systemImage: "square.3.layers.3d") { showPlanner = true }
+                    .disabled(downloads.current != nil)
+                    .sheet(isPresented: $showPlanner) {
+                        LibraryScenePanel(editor: editor, chrome: chrome, providers: catalog, license: license, prompt: search)
+                    }
                 Button("Model Credits", systemImage: "person.text.rectangle") { showCredits = true }
                     .sheet(isPresented: $showCredits) { ModelCreditsPanel(snapshot: editor.snapshot) }
                 Text(shown.count == 1 ? "1 asset" : "\(shown.count) assets").foregroundStyle(.secondary).fixedSize()
@@ -284,7 +292,10 @@ struct OnlineAssetsPage: View {
                         }
                     Button("Dismiss", systemImage: "xmark.circle.fill") { downloads.notice = nil }.labelStyle(.iconOnly).buttonStyle(.plain)
                 } else {
-                    Label("Credits and license terms on each asset", systemImage: "info.circle").foregroundStyle(.secondary)
+                    if sketchfab.page == nil || providerID != "sketchfab" || localOnly {
+                        Toggle("Semantic Search", isOn: $semantic).toggleStyle(.checkbox)
+                            .help("Find related words in local catalogs. Shows the 200 closest matches.")
+                    }
                 }
             }
             .font(.system(size: 12)).controlSize(.small).frame(height: 22)
@@ -292,9 +303,30 @@ struct OnlineAssetsPage: View {
         .task(id: query) {
             let list = providers
             let live = providerID == "sketchfab" && !localOnly && sketchfab.page != nil
+            let ranked = query.semantic && !live && !query.search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if ranked {
+                try? await Task.sleep(for: .milliseconds(170))
+                guard !Task.isCancelled else { return }
+                if index == nil {
+                    let all = catalog
+                    let prepared = await Task.detached(priority: .userInitiated) { AssetDiscovery(providers: all) }.value
+                    guard !Task.isCancelled else { return }
+                    index = prepared
+                }
+            }
+            let engine = ranked ? index : nil
+            let cached = query.local ? Set(downloads.entries.keys) : nil
             let results = await Task.detached(priority: .userInitiated) {
-                OnlineRow.results(list, query: live ? "" : query.search, kind: query.kind, category: live ? nil : query.category,
+                let rows = OnlineRow.results(list, query: live || ranked ? "" : query.search, kind: query.kind, category: live ? nil : query.category,
                                   limit: query.limit, resolution: query.resolution).filter { query.license.allows($0.asset) && (query.pack == nil || $0.asset.pack == query.pack) }
+                guard let engine else { return rows }
+                let scores = engine.search(query.search, kind: query.kind, providerID: query.provider,
+                                           license: query.license, limit: list.reduce(0) { $0 + $1.catalog.count })
+                var byID = [String: OnlineRow]()
+                for row in rows where cached?.contains(row.id) != false { byID[row.id] = row }
+                return Array(scores.lazy.compactMap { match in
+                    byID[OnlineRow.key(match.providerID, match.asset.id, query.resolution ?? match.asset.defaultResolution)]
+                }.prefix(200))
             }.value
             guard !Task.isCancelled else { return }
             matches = results
@@ -316,6 +348,7 @@ struct OnlineAssetsPage: View {
         .onChange(of: category) { _, _ in sketchfab.reset() }
         .onChange(of: downloads.current?.id) { old, new in
             if new == nil, let old, downloads.entries[old] != nil, old.hasPrefix("9:sketchfab-") {
+                index = nil
                 catalog = OnlineAssets.providers
             }
         }

@@ -2654,8 +2654,8 @@ export interface MotionCacheTool {
 }
 
 export interface AssetLibraryTool {
-  /** list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets, credits for imported models. */
-  readonly action: "list" | "use" | "mark" | "unmark" | "onlineSearch" | "onlineUse" | "credits";
+  /** list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets, credits for imported models, discover across providers, planScene and buildScene. */
+  readonly action: "list" | "use" | "mark" | "unmark" | "onlineSearch" | "onlineUse" | "credits" | "discover" | "planScene" | "buildScene";
   /** use: name or ID from list. onlineUse: exact asset ID from onlineSearch. */
   readonly asset?: string;
   /** onlineSearch: filter by the asset type reported by the catalog. */
@@ -2674,6 +2674,8 @@ export interface AssetLibraryTool {
   readonly download?: boolean;
   /** onlineSearch: list only models already on this Mac. */
   readonly downloadedOnly?: boolean;
+  /** buildScene: frame placed models with a new active camera. Default true. */
+  readonly frameScene?: boolean;
   /** mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it. */
   readonly group?: string;
   /** Project or folder on disk to look in. Leave it out for this project and the artist's own libraries. */
@@ -2704,6 +2706,8 @@ export interface AssetLibraryTool {
   readonly picture?: boolean;
   /** onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets. */
   readonly placements?: readonly ({ readonly asset: string; readonly normal?: Vector; readonly position?: Vector; })[];
+  /** buildScene: reviewed plan ID from planScene with the same text and license. */
+  readonly planID?: string;
   /** mark and unmark: name or ID of a saved pose of an armature. */
   readonly pose?: string;
   /** use or onlineUse: point in world meters that a model stands on. Default is the middle of the ground. */
@@ -2712,7 +2716,7 @@ export interface AssetLibraryTool {
   readonly provider?: string;
   /** Online texture resolution in K. Omit to use the recommended size. Only applies to assets with resolution choices. */
   readonly resolutionK?: number;
-  /** list or onlineSearch: match all words. */
+  /** list or onlineSearch: match words. discover: semantic query. planScene and buildScene: same scene description in English. */
   readonly search?: string;
   /** onlineUse: retarget an animation to this armature. use: armature that gets a pose, by name or ID. Otherwise the one that moves object. */
   readonly skeleton?: string;
@@ -9089,7 +9093,7 @@ export class Tools {
     return this.session.tool("motion_cache", settings);
   }
 
-  /** Find materials and project assets. Use onlineSearch and onlineUse for models, materials and HDR environments from providers such as SimReady and Poly Haven. Each edit is undoable. */
+  /** Find and place assets. Search SimReady, Poly Haven and more with discover. Preview with planScene and apply a reviewed layout with buildScene in one edit. */
   assetLibrary(settings: AssetLibraryTool): Promise<ToolReply> {
     return this.session.tool("asset_library", settings);
   }

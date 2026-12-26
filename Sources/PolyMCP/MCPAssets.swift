@@ -10,11 +10,11 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         return [MCPToolSchema(
             name: "asset_library",
-            description: "Find materials and project assets. Use onlineSearch and onlineUse for models, materials and HDR environments from providers such as SimReady and Poly Haven. Each edit is undoable.",
+            description: "Find and place assets. Search SimReady, Poly Haven and more with discover. Preview with planScene and apply a reviewed layout with buildScene in one edit.",
             inputSchema: S.object(properties: [
-                "action": S.string("list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets, credits for imported models.", enumValues: ["list", "use", "mark", "unmark", "onlineSearch", "onlineUse", "credits"]),
+                "action": S.string("list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets, credits for imported models, discover across providers, planScene and buildScene.", enumValues: ["list", "use", "mark", "unmark", "onlineSearch", "onlineUse", "credits", "discover", "planScene", "buildScene"]),
                 "library": S.string("Project or folder on disk to look in. Leave it out for this project and the artist's own libraries."),
-                "search": S.string("list or onlineSearch: match all words."),
+                "search": S.string("list or onlineSearch: match words. discover: semantic query. planScene and buildScene: same scene description in English."),
                 "catalog": S.string("list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs."),
                 "asset": S.string("use: name or ID from list. onlineUse: exact asset ID from onlineSearch."),
                 "method": S.string("use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse.", enumValues: AssetMethod.allCases.map(\.rawValue)),
@@ -43,7 +43,7 @@ extension MCPToolRegistry {
             throw fail("asset_library has no setting '\(stray)'. Nothing was changed.", "Use \(known.keys.sorted().joined(separator: ", ")).")
         }
         let action = try requireString("action", in: args)
-        if ["onlineSearch", "onlineUse", "credits"].contains(action) {
+        if ["onlineSearch", "onlineUse", "credits", "discover", "planScene", "buildScene"].contains(action) {
             return try await online.run(action, settings: args, host: host, registry: self)
         }
         if let extra = args.keys.sorted().first(where: { MCPOnlineAssets.settings[$0] != nil && args[$0] != .null }) {

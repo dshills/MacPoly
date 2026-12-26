@@ -58,7 +58,7 @@ enum MCPToolGuide {
 
     /// Tools that look or change, depending on their action. Stopping one's own bake leaves the project as it is.
     private static let lookingActions: [String: Set<String>] = [
-        "asset_library": ["list", "onlineSearch", "credits"],
+        "asset_library": ["list", "onlineSearch", "credits", "discover", "planScene"],
         "scene_volume": ["inspect"], "volume_bake": ["status", "cancel"],
         "object_physics": ["inspect"], "physics_joint": ["list"], "physics_scene": ["inspect"], "physics_simulate": ["status"],
         "motion_to_keys": ["list", "preview"], "key_set": ["list"]
@@ -169,7 +169,7 @@ enum MCPToolGuide {
         "render_frame": ["picture", "photo", "image", "render", "quality", "final", "photorealistic", "poster", "wallpaper", "grainy", "noisy", "show", "see"],
         "camera_frame_subject": ["zoom", "closer", "closeup", "above", "below", "behind", "angle", "view", "side", "see", "shoot", "camera", "frame"],
         "camera_edit": ["blur", "blurry", "background", "lens", "focus"],
-        "asset_library": ["simready", "nvidia", "smithsonian", "museum", "sketchfab", "attribution", "polyhaven", "haven", "ambientcg", "kenney", "quaternius", "props", "catalog", "online", "download", "workshop", "fake", "plastic", "texture", "textures", "materials", "wood", "wooden", "oak", "walnut", "pine", "planks", "stone", "brick", "bricks",
+        "asset_library": ["simready", "nvidia", "smithsonian", "museum", "semantic", "furnish", "layout", "sofa", "sketchfab", "attribution", "polyhaven", "haven", "ambientcg", "kenney", "quaternius", "props", "catalog", "online", "download", "workshop", "fake", "plastic", "texture", "textures", "materials", "wood", "wooden", "oak", "walnut", "pine", "planks", "stone", "brick", "bricks",
                           "marble", "concrete", "plaster", "tiles", "metal", "steel", "copper", "gold", "golden", "rust", "rusty", "leather", "linen", "wool", "velvet", "fabric", "water", "sea", "ice", "sand", "soil", "grass", "moss",
                           "bark", "glass", "wax", "skin", "paper", "shiny", "shinier", "worn", "weathered", "dirty", "old"],
         "material_create": ["red", "blue", "green", "yellow", "orange", "purple", "pink", "black", "white", "brown", "gray", "gold", "golden", "silver", "paint", "shiny", "shinier", "matte", "glow", "glowing", "transparent", "color", "mirror", "reflect", "reflective", "chrome"],

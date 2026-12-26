@@ -31,7 +31,7 @@ struct MCPOnlineAssets: Sendable {
                 "position": S.vec3("World point in meters for the base of the model. Default [0, 0, 0]."),
                 "normal": S.vec3("Direction the model stands along. Default [0, 1, 0].")
             ], required: ["asset"]), description: "onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets.")
-        ]
+        ].merging(discoverySettings) { existing, _ in existing }
     }()
 
     private func fail(_ message: String) -> MCPToolError {
@@ -49,6 +49,9 @@ struct MCPOnlineAssets: Sendable {
         let filter = input.removeValue(forKey: "license") ?? .string("all")
         guard let license = filter.stringValue.flatMap(OnlineLicenseFilter.init(rawValue:)) else {
             throw fail("Choose all, commercial, cc0 or attribution for license.")
+        }
+        if ["discover", "planScene", "buildScene"].contains(action) {
+            return try await discover(action, input: input, license: license, host: host)
         }
         let id = input.removeValue(forKey: "provider") ?? .string(providers.first?.id ?? "")
         guard var provider = providers.first(where: { $0.id == id.stringValue }) else { throw fail("Unknown provider. Choose from \(providers.map(\.id).joined(separator: ", ")).") }

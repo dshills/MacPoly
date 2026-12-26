@@ -4509,7 +4509,7 @@ impl Fields for MotionCacheTool<'_> {
 /// The settings of `Tools::asset_library`.
 #[derive(Clone, Copy, Default)]
 pub struct AssetLibraryTool<'a> {
-    /// list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets, credits for imported models. One of: list, use, mark, unmark, onlineSearch, onlineUse, credits.
+    /// list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets, credits for imported models, discover across providers, planScene and buildScene. One of: list, use, mark, unmark, onlineSearch, onlineUse, credits, discover, planScene, buildScene.
     pub action: &'a str,
     /// use: name or ID from list. onlineUse: exact asset ID from onlineSearch.
     pub asset: Option<&'a str>,
@@ -4529,6 +4529,8 @@ pub struct AssetLibraryTool<'a> {
     pub download: Option<bool>,
     /// onlineSearch: list only models already on this Mac.
     pub downloaded_only: Option<bool>,
+    /// buildScene: frame placed models with a new active camera. Default true.
+    pub frame_scene: Option<bool>,
     /// mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it.
     pub group: Option<&'a str>,
     /// Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
@@ -4559,6 +4561,8 @@ pub struct AssetLibraryTool<'a> {
     pub picture: Option<bool>,
     /// onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets.
     pub placements: Option<&'a Json>,
+    /// buildScene: reviewed plan ID from planScene with the same text and license.
+    pub plan_id: Option<&'a str>,
     /// mark and unmark: name or ID of a saved pose of an armature.
     pub pose: Option<&'a str>,
     /// use or onlineUse: point in world meters that a model stands on. Default is the middle of the ground.
@@ -4567,7 +4571,7 @@ pub struct AssetLibraryTool<'a> {
     pub provider: Option<&'a str>,
     /// Online texture resolution in K. Omit to use the recommended size. Only applies to assets with resolution choices.
     pub resolution_k: Option<i64>,
-    /// list or onlineSearch: match all words.
+    /// list or onlineSearch: match words. discover: semantic query. planScene and buildScene: same scene description in English.
     pub search: Option<&'a str>,
     /// onlineUse: retarget an animation to this armature. use: armature that gets a pose, by name or ID. Otherwise the one that moves object.
     pub skeleton: Option<&'a str>,
@@ -4592,6 +4596,7 @@ impl Fields for AssetLibraryTool<'_> {
         out.optional("cursor", &self.cursor);
         out.optional("download", &self.download);
         out.optional("downloadedOnly", &self.downloaded_only);
+        out.optional("frameScene", &self.frame_scene);
         out.optional("group", &self.group);
         out.optional("library", &self.library);
         out.optional("license", &self.license);
@@ -4607,6 +4612,7 @@ impl Fields for AssetLibraryTool<'_> {
         out.optional("pack", &self.pack);
         out.optional("picture", &self.picture);
         out.optional("placements", &self.placements);
+        out.optional("planID", &self.plan_id);
         out.optional("pose", &self.pose);
         out.optional("position", &self.position);
         out.optional("provider", &self.provider);
@@ -15197,7 +15203,7 @@ impl Tools<'_> {
         self.0.tool("motion_cache", &settings)
     }
 
-    /// Find materials and project assets. Use onlineSearch and onlineUse for models, materials and HDR environments from providers such as SimReady and Poly Haven. Each edit is undoable.
+    /// Find and place assets. Search SimReady, Poly Haven and more with discover. Preview with planScene and apply a reviewed layout with buildScene in one edit.
     pub fn asset_library(&self, settings: AssetLibraryTool) -> Result<ToolReply> {
         self.0.tool("asset_library", &settings)
     }

@@ -9722,7 +9722,7 @@
       "settings" : {
         "properties" : {
           "action" : {
-            "description" : "list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets, credits for imported models.",
+            "description" : "list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets, credits for imported models, discover across providers, planScene and buildScene.",
             "enum" : [
               "list",
               "use",
@@ -9730,7 +9730,10 @@
               "unmark",
               "onlineSearch",
               "onlineUse",
-              "credits"
+              "credits",
+              "discover",
+              "planScene",
+              "buildScene"
             ],
             "type" : "string"
           },
@@ -9776,6 +9779,10 @@
           },
           "downloadedOnly" : {
             "description" : "onlineSearch: list only models already on this Mac.",
+            "type" : "boolean"
+          },
+          "frameScene" : {
+            "description" : "buildScene: frame placed models with a new active camera. Default true.",
             "type" : "boolean"
           },
           "group" : {
@@ -9884,6 +9891,10 @@
             },
             "type" : "array"
           },
+          "planID" : {
+            "description" : "buildScene: reviewed plan ID from planScene with the same text and license.",
+            "type" : "string"
+          },
           "pose" : {
             "description" : "mark and unmark: name or ID of a saved pose of an armature.",
             "type" : "string"
@@ -9906,7 +9917,7 @@
             "type" : "integer"
           },
           "search" : {
-            "description" : "list or onlineSearch: match all words.",
+            "description" : "list or onlineSearch: match words. discover: semantic query. planScene and buildScene: same scene description in English.",
             "type" : "string"
           },
           "skeleton" : {
@@ -9939,7 +9950,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Find materials and project assets. Use onlineSearch and onlineUse for models, materials and HDR environments from providers such as SimReady and Poly Haven. Each edit is undoable."
+      "summary" : "Find and place assets. Search SimReady, Poly Haven and more with discover. Preview with planScene and apply a reviewed layout with buildScene in one edit."
     },
     {
       "changes" : true,
