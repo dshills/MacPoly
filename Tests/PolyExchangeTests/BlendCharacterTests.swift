@@ -9,6 +9,25 @@ import simd
 /// Scripts/Parity/blend_character.py compares the same data in Blender. These
 /// tests cover the mapping rules, the reported losses and damaged files.
 final class BlendCharacterTests: XCTestCase {
+    func testRetopoCageAndWeightedShapesRemainEditableInBlend() throws {
+        var (scene, _, id) = try rigged()
+        var source = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        let mesh = try XCTUnwrap(scene.meshes[source.meshID])
+        source.skinBinding?.vertexWeights[mesh.vertices[3].id] = .init()
+        scene.objects[id]?.kind = .mesh(source)
+        let edit = try SceneEvaluator(particles: .hidden).prepareQuadRemesh(
+            objectID: id, in: scene, settings: .init(targetFaces: 180))
+        let live = try DocumentReducer.apply(command: edit.command, to: scene, selection: .init()).get().snapshot
+        let (plan, bytes) = try write(live)
+        let copy = try read(bytes)
+        XCTAssertNoThrow(try plan.verifyCharacters(source: live, reopened: copy))
+        let cage = try XCTUnwrap(copy.objects.values.first { $0.name == "Skin Retopo" }?.kind.meshData)
+        XCTAssertEqual(cage.skinBinding?.vertexWeights.count, edit.result.mesh.vertexCount)
+        XCTAssertEqual(cage.skinBinding?.useDualQuaternion, true)
+        XCTAssertEqual(cage.shapeKeys.map(\.name), ["Bulge"])
+        XCTAssertGreaterThan(try XCTUnwrap(cage.shapeKeys.first).vertexDeltas.count, 1)
+    }
+
     private func empty() -> DocumentSnapshot { .makeEmpty(name:"Cast") }
 
     @discardableResult

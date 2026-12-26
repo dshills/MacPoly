@@ -169,6 +169,12 @@ public enum QuadRemeshDestination: String, CaseIterable, Sendable, Identifiable 
 
     /// One undo step that publishes `mesh`.
     public func command(for mesh: MeshHandle, objectID: ObjectID, in scene: DocumentSnapshot) throws -> DocumentCommand {
+        try publication(for: mesh, objectID: objectID, in: scene).command
+    }
+
+    /// Pass the undeformed cage for a live rig, or the evaluated mesh for a baked copy.
+    public func publication(for mesh: MeshHandle, objectID: ObjectID, in scene: DocumentSnapshot,
+                            transferRig: Bool = true) throws -> (command: DocumentCommand, rig: QuadRemeshRig?) {
         try check(objectID, in: scene)
         guard let source = scene.objects[objectID], case .mesh(let data) = source.kind else {
             throw PolyCoreError.objectNotFound(objectID)
@@ -176,19 +182,173 @@ public enum QuadRemeshDestination: String, CaseIterable, Sendable, Identifiable 
         if self == .replace {
             var selection = SelectionState()
             selection.selectSingleObject(objectID)
-            return .replaceMesh(meshID: data.meshID, newMesh: mesh, label: "Quad Remesh", newSelection: selection)
+            return (.replaceMesh(meshID: data.meshID, newMesh: mesh, label: "Quad Remesh", newSelection: selection), nil)
         }
         let id = MeshID(), names = Set(scene.objects.values.map(\.name))
         var name = source.name + " Retopo", suffix = 1
         while names.contains(name) { name = source.name + String(format: " Retopo.%03d", suffix); suffix += 1 }
-        let object = SceneObject(name: name, collectionID: source.collectionID, parentID: source.parentID,
-            childOrder: scene.objectOrder.count, transform: source.transform,
-            kind: .mesh(MeshObjectData(meshID: id, materialSlots: data.materialSlots)))
+        let transfer: QuadRemeshRig?
+        if transferRig, let skin = data.skinBinding {
+            guard let rig = scene.skeletons[skin.skeletonID], let base = scene.meshes[data.meshID] else {
+                throw PolyCoreError.invalidOperation("Restore the original armature and its rest mesh, or turn off Transfer rig.")
+            }
+            transfer = try QuadRemeshRig(source: data, skin: skin, rig: rig, from: base, to: mesh, id: id, document: scene.documentID)
+        } else { transfer = nil }
+        // Keep the animated transform and bone attachment on the source. A child
+        // at identity inherits both, even when the old skin itself is hidden.
+        let object = SceneObject(name: name, collectionID: source.collectionID, parentID: transfer == nil ? source.parentID : objectID,
+            childOrder: scene.objectOrder.count, transform: transfer == nil ? source.transform : .identity,
+            renderVisible: transfer == nil || source.renderVisible,
+            kind: .mesh(transfer?.data ?? MeshObjectData(meshID: id, materialSlots: data.materialSlots)))
         var commands = [DocumentCommand.addObject(object: object, mesh: mesh.clone(withNewID: id), meshName: name)]
+        if let transfer {
+            if transfer.correctiveCount > 0 { commands.append(.updateSkeleton(skeleton: transfer.skeleton)) }
+            commands += transfer.animation(from: objectID, to: object.id, in: scene)
+        }
         if !scene.effectiveLocked(objectID: objectID) {
             commands.append(.setVisibility(objectIDs: [objectID], viewportVisible: false))
+            if transfer != nil { commands.append(.setRenderIncluded(objectIDs: [objectID], renderVisible: false)) }
         }
         commands.append(.selectObjects(ids: [object.id]))
-        return .batch(commands: commands, label: "Quad Remesh")
+        return (.batch(commands: commands, label: "Quad Remesh"), transfer)
+    }
+}
+
+/// The rig channels transferred to a new cage. Every channel samples the same triangle,
+/// so a face control, its soft limit and the skin underneath stay registered.
+public struct QuadRemeshRig: Sendable {
+    public let data: MeshObjectData
+    public let skeleton: SkeletonResource
+    public let keyIDs: [ShapeKeyID: ShapeKeyID]
+    public let correctiveCount: Int
+
+    fileprivate init(source: MeshObjectData, skin: MeshSkinBinding, rig: SkeletonResource,
+                     from base: MeshHandle, to cage: MeshHandle, id: MeshID, document: DocumentID) throws {
+        try source.shapeKeys.validateShapeKeys()
+        try VertexGroup.validate(source.vertexGroups)
+        try source.validateShapeAreas()
+        try source.validateFaceControls()
+        guard skin.weightReport(mesh: base, skeleton: rig).isValid else {
+            throw PolyCoreError.invalidOperation("Repair missing or invalid skin weights, or turn off Transfer rig.")
+        }
+        // The remesher has released its lease by now. Account for the triangle
+        // index, projected bindings and worst case growth of nonempty channels.
+        let shapes = source.shapeKeys.count { !$0.vertexDeltas.isEmpty }
+        let groupsCount = source.vertexGroups.count { !$0.weights.isEmpty }
+        let bytes = base.cornerCount * 128 + cage.vertexCount * (256 + 96 * shapes + 24 * groupsCount)
+        let lease = try ResourceBroker.shared.acquire(ResourceRequest(cpuScratchBytes: bytes), documentID: document)
+        defer { lease.release() }
+        let index = try base.makeSurfaceIndex().get()
+        let vertices = Dictionary(uniqueKeysWithValues: base.corners.map { ($0.id, $0.vertexID) })
+        var binding = MeshSkinBinding(skeletonID: rig.id, useDualQuaternion: skin.useDualQuaternion)
+        binding.vertexWeights.reserveCapacity(cage.vertexCount)
+        // Only keep correspondences when extra channels use them. Walk one
+        // sparse group or shape at a time instead of making a dense matrix.
+        struct Mapping {
+            let vertex: UInt64
+            let ids: SIMD3<UInt64>
+            let shares: SIMD3<Double>
+        }
+        let saveMapping = !source.shapeKeys.isEmpty || !source.vertexGroups.isEmpty
+        var samples = [Mapping]()
+        if saveMapping { samples.reserveCapacity(cage.vertexCount) }
+        for (i, vertex) in cage.vertices.enumerated() {
+            if i % 512 == 0 { try Task.checkCancellation() }
+            guard let hit = index.nearest(to: SIMD3(pgVec3d: vertex.position)) else {
+                throw PolyCoreError.invalidOperation("No skin surface was found for vertex \(vertex.id).")
+            }
+            var ids = SIMD3<UInt64>.zero, scores = [UInt16: Float]()
+            let shares = simd_max(.zero, hit.barycentric)
+            for k in 0..<3 {
+                guard let id = vertices[hit.cornerIDs[k]], let influence = skin.vertexWeights[id] else {
+                    throw PolyCoreError.invalidOperation("The source triangle is missing skin weights.")
+                }
+                ids[k] = id
+                for j in influence.slots where influence.share(j) > 0 {
+                    scores[influence.joint(j), default: 0] += influence.share(j) * Float(shares[k])
+                }
+            }
+            // These are new vertices. Locked source bones contribute normally.
+            binding.vertexWeights[vertex.id] = try MeshSkinBinding.pack(scores, original: nil, locked: [], room: VertexSkinInfluence.most)
+            if saveMapping { samples.append(.init(vertex: vertex.id, ids: ids, shares: shares)) }
+        }
+        guard binding.weightReport(mesh: cage, skeleton: rig).isValid else {
+            throw PolyCoreError.invalidOperation("The projected skin contains invalid weights.")
+        }
+        let groups = try source.vertexGroups.map { group -> VertexGroup in
+            var projected = [UInt64: Float]()
+            let weights = group.weights.dictionary
+            if !weights.isEmpty {
+                for (i, sample) in samples.enumerated() {
+                    if i % 2048 == 0 { try Task.checkCancellation() }
+                    var value: Float = 0
+                    for k in 0..<3 { value += Float(sample.shares[k]) * (weights[sample.ids[k]] ?? 0) }
+                    if value > 0 { projected[sample.vertex] = value }
+                }
+            }
+            return VertexGroup(name: group.name, weights: VertexWeights(projected))
+        }
+        let groupIDs = Dictionary(uniqueKeysWithValues: zip(source.vertexGroups, groups).map { ($0.id, $1.id) })
+        var data = MeshObjectData(meshID: id, materialSlots: source.materialSlots, skinBinding: binding,
+                                  shapeKeys: source.shapeKeys, faceControls: source.faceControls, blinking: source.blinking,
+                                  vertexGroups: groups)
+        keyIDs = data.renewShapeKeys()
+        for (keyIndex, key) in source.shapeKeys.enumerated() {
+            var changes = [UInt64: SIMD3<Double>]()
+            if !key.vertexDeltas.isEmpty {
+                for (i, sample) in samples.enumerated() {
+                    if i % 2048 == 0 { try Task.checkCancellation() }
+                    var delta = SIMD3<Double>.zero
+                    for k in 0..<3 {
+                        if let d = key.vertexDeltas[sample.ids[k]] { delta += d * sample.shares[k] }
+                    }
+                    if delta != .zero { changes[sample.vertex] = delta }
+                }
+            }
+            data.shapeKeys[keyIndex].vertexDeltas = changes
+            if let area = key.area {
+                guard let group = groupIDs[area.group] else { throw PolyCoreError.invalidOperation("A shape key has no matching vertex group.") }
+                data.shapeKeys[keyIndex].area = ShapeKeyArea(group, inverted: area.inverted)
+            }
+        }
+        try data.shapeKeys.validateShapeKeys()
+        self.data = data
+        var copy = rig
+        copy.copyCorrectives(keyIDs)
+        skeleton = copy
+        correctiveCount = (copy.rigAuthoring?.correctives.count ?? 0) - (rig.rigAuthoring?.correctives.count ?? 0)
+    }
+
+    fileprivate func animation(from source: ObjectID, to target: ObjectID, in scene: DocumentSnapshot) -> [DocumentCommand] {
+        guard !keyIDs.isEmpty else { return [] }
+        var result = [DocumentCommand]()
+        for clip in scene.clips.values.sorted(by: { $0.id < $1.id }) {
+            var tracks = [AnimationTrack](), action = clip.action
+            for track in clip.tracks {
+                guard case .shapeKeyWeight(source, let old) = track.target, let new = keyIDs[old], !track.keyframes.isEmpty else { continue }
+                let mapped = track.copied(to: .shapeKeyWeight(target, new), channel: clip.action?.channels.first { $0.trackID == track.id }) { _ in .zero }
+                tracks.append(mapped.track)
+                if let channel = mapped.channel { action?.channels.append(channel) }
+            }
+            if !tracks.isEmpty { result.append(.setMotionKeys(clipID: clip.id, tracks: tracks)) }
+            if action != clip.action { result.append(.setAction(clipID: clip.id, settings: action)) }
+        }
+        if let animation = scene.propertyAnimation, let old = scene.objects[source]?.kind.meshData {
+            let sliders = Dictionary(uniqueKeysWithValues: zip(old.faceControls, data.faceControls).map { ($0.id, $1.id) })
+            let face = FigureCopies.Face(copy: target, shapes: keyIDs, sliders: sliders)
+            var mapping = FigureCopies(), edited = scene
+            mapping.faces[source] = face
+            for clip in scene.clips.keys { mapping.clips[clip] = clip }
+            edited.copyFaceMotion(of: mapping, from: scene)
+            for driver in animation.drivers where driver.target.owner == source.rawValue {
+                guard let path = face.path(driver.target) else { continue }
+                let variables = driver.variables.mapValues { input in
+                    input.owner == source.rawValue ? (face.path(input) ?? input) : input
+                }
+                edited.propertyAnimation?.drivers.append(.init(target: path, expression: driver.expression, variables: variables))
+            }
+            if edited.propertyAnimation != animation { result.append(.setPropertyAnimation(edited.propertyAnimation)) }
+        }
+        return result
     }
 }

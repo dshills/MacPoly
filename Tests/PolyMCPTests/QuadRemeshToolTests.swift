@@ -3,6 +3,39 @@ import PolyCore
 @testable import PolyMCP
 
 final class QuadRemeshToolTests: XCTestCase {
+    func testLiveRemeshReportsTheRequestedFrameAndCanBakeInstead() async throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let root = scene.rootCollectionID, id = ObjectID(), cube = MeshHandle.cube()
+        let rig = SkeletonResource.makeTwoBoneRig()
+        let skin = MeshSkinBinding(skeletonID: rig.id, vertexWeights: Dictionary(uniqueKeysWithValues:
+            cube.vertices.map { ($0.id, VertexSkinInfluence()) }))
+        scene.skeletons[rig.id] = rig
+        scene.objects[id] = SceneObject(id: id, name: "Hand", collectionID: root, kind: .mesh(.init(meshID: cube.meshID, skinBinding: skin)))
+        scene.objectOrder = [id]
+        scene.collections[root]?.objectIDs = [id]
+        scene.meshes[cube.meshID] = cube
+        let host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+        let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let args: [String: JSONValue] = ["object": .string("Hand"), "targetFaces": .int(120), "inspectFrame": .int(18)]
+        let result = await registry.callTool(name: "mesh_quad_remesh", arguments: args)
+        XCTAssertFalse(result.isError)
+        guard case .text(let text)? = result.content.first,
+              case .object(let output) = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)),
+              case .object(let report)? = output["rig"] else { return XCTFail("Missing rig report.") }
+        let after = await host.readSnapshot()
+        let bound = try XCTUnwrap(after.objects.values.first { $0.name == "Hand Retopo" }?.kind.meshData?.skinBinding)
+        XCTAssertEqual(bound.skeletonID, rig.id)
+        XCTAssertEqual(report["boundVertices"]?.intValue, bound.vertexWeights.count)
+        XCTAssertEqual(report["frame"]?.intValue, 18)
+        XCTAssertLessThan(try XCTUnwrap(report["maximumSkinGapMeters"]?.doubleValue), 0.001)
+        _ = try await host.undo()
+        let baked = await registry.callTool(name: "mesh_quad_remesh", arguments: args.merging(["transferRig": .bool(false)]) { _, b in b })
+        XCTAssertFalse(baked.isError)
+        let still = await host.readSnapshot()
+        let unbound = try XCTUnwrap(still.objects.values.first { $0.name == "Hand Retopo" }?.kind.meshData)
+        XCTAssertNil(unbound.skinBinding)
+    }
+
     func testRemeshWithPaintAndAnEditableCurve() async throws {
         var scene = DocumentSnapshot.makeEmpty()
         let root = scene.rootCollectionID, id = ObjectID(), path = ObjectID()
@@ -47,7 +80,8 @@ final class QuadRemeshToolTests: XCTestCase {
         let host = InMemoryMCPDocumentHost(initialSnapshot: scene)
         let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
         for bad in [["symmetry": JSONValue.string("q")], ["faces": .string("hex")], ["targetFaces": .int(1)],
-                    ["flowGuide": .string("Bust")], ["maskStrength": .int(2)]] {
+                    ["flowGuide": .string("Bust")], ["maskStrength": .int(2)],
+                    ["inspectFrame": .int(1_000_001)], ["transferRig": .string("no")]] {
             let refused = await registry.callTool(name: "mesh_quad_remesh", arguments: bad.merging(["object": .string("Bust")]) { a, _ in a })
             XCTAssertTrue(refused.isError)
         }

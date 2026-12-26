@@ -11,6 +11,7 @@ struct QuadRemeshSheet: View {
     let request: QuadRemeshRequest
     @Environment(\.dismiss) private var dismiss
     @State private var settings: QuadRemeshSettings
+    @State private var transferRig = true
     @State private var guideID: ObjectID?
     @State private var destination = QuadRemeshDestination.newObject
     @State private var progress: Double?
@@ -26,6 +27,10 @@ struct QuadRemeshSheet: View {
 
     private var name: String { editor.snapshot.objects[request.id]?.name ?? "" }
 
+    private var canTransfer: Bool {
+        destination == .newObject && editor.snapshot.objects[request.id]?.kind.meshData?.skinBinding != nil
+    }
+
     private var guides: [SceneObject] {
         let scene = editor.snapshot
         return scene.objectOrder.compactMap { id in
@@ -38,6 +43,7 @@ struct QuadRemeshSheet: View {
     private func start() {
         issue = nil
         let scene = editor.snapshot, id = request.id, guideID = guideID, destination = destination
+        let transfer = transferRig, frame = editor.currentFrame
         var prepared = self.settings
         do {
             if let guideID { prepared.flowGuide = try QuadRemeshSettings.guide(guideID, for: id, in: scene) }
@@ -49,12 +55,9 @@ struct QuadRemeshSheet: View {
         let (steps, report) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
         let work = Task.detached(priority: .userInitiated) {
             defer { report.finish() }
-            let source = destination == .newObject
-                ? try SceneEvaluator(particles: .hidden).evaluatedMesh(objectID: id, in: scene)
-                : scene.objects[id]?.kind.meshData.flatMap { scene.meshes[$0.meshID] }
-            guard let source else { throw PolyCoreError.objectNotFound(id) }
-            try Task.checkCancellation()
-            return try source.quadRemesh(settings, documentID: scene.documentID) { report.yield($0); return true }
+            return try SceneEvaluator(particles: .hidden).prepareQuadRemesh(
+                objectID: id, in: scene, settings: settings, destination: destination, transferRig: transfer, frame: frame
+            ) { report.yield($0); return true }
         }
         job = Task {
             await withTaskCancellationHandler {
@@ -70,13 +73,13 @@ struct QuadRemeshSheet: View {
                         issue = "The flow guide moved while remeshing. Run it again."
                         return
                     }
-                    guard now.documentID == scene.documentID, now.objects[id] == scene.objects[id],
+                    guard now.documentID == scene.documentID, now.revision == scene.revision, now.objects[id] == scene.objects[id],
                           let data = now.objects[id]?.kind.meshData,
                           now.meshes[data.meshID] == scene.meshes[data.meshID] else {
                         issue = "The object changed while remeshing. Run it again."
                         return
                     }
-                    if editor.commit(try destination.command(for: output.mesh, objectID: id, in: now)) {
+                    if editor.commit(output.command) {
                         editor.statusBannerMessage = "Quad Remesh: \(output.summary)."
                         dismiss()
                     } else { issue = editor.statusBannerMessage }
@@ -125,6 +128,9 @@ struct QuadRemeshSheet: View {
                 Toggle("Keep sharp and creased edges", isOn: $settings.keepMarkedEdges)
                 Toggle("Keep material borders", isOn: $settings.keepMaterialBorders)
                 Toggle("Transfer UV maps", isOn: $settings.transferUVs)
+                if canTransfer {
+                    Toggle("Transfer rig and shape keys", isOn: $transferRig)
+                }
                 Picker("Result", selection: $destination) {
                     Text("New object, hide the source").tag(QuadRemeshDestination.newObject)
                     Text("Replace the mesh").tag(QuadRemeshDestination.replace)
@@ -133,7 +139,9 @@ struct QuadRemeshSheet: View {
             .formStyle(.grouped)
             .frame(height: 470)
             .disabled(progress != nil)
-            Text(destination == .newObject
+            Text(canTransfer && transferRig
+                ? "Rebuilds the rest surface before modifiers and checks the current pose. The new cage follows the original object and its armature. Turn off for a baked copy."
+                : destination == .newObject
                 ? "Uses the shape with modifiers applied. Materials, vertex colors and masks carry over. UV maps are left unmapped unless you transfer them."
                 : "Uses the mesh before modifiers. Materials, vertex colors and masks carry over. UV maps are left unmapped unless you transfer them.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

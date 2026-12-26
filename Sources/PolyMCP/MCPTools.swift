@@ -824,7 +824,7 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "mesh_quad_remesh",
-            description: "Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. UV maps come out unmapped unless transferUVs is true.",
+            description: "Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. Skinned meshes keep their rig by default. UV maps come out unmapped unless transferUVs is true.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
                     "object": MCPSchemaBuilder.string("Mesh object name or UUID."),
@@ -836,6 +836,8 @@ internal struct MCPToolRegistry: Sendable {
                     "maskStrength": MCPSchemaBuilder.number("Use the painted sculpt mask to concentrate faces (0...1, default 0, up to four times the density)."),
                     "flowGuide": MCPSchemaBuilder.string("Editable curve object name or UUID to steer nearby edges along its path."),
                     "transferUVs": MCPSchemaBuilder.boolean("Resample all UV maps and keep their seams as edge lines (default false)."),
+                    "transferRig": MCPSchemaBuilder.boolean("On a skinned mesh, remesh the rest surface before modifiers and carry skin, shape keys and corrective bends onto the new object (default true). False bakes a static copy."),
+                    "inspectFrame": MCPSchemaBuilder.integer("Clip frame for the transferred skin gap check (-1000000...1000000, default 0)."),
                     "replace": MCPSchemaBuilder.boolean("Replace the source mesh in place of creating a new object. Refused for skinned meshes, shape keys and multires (default false).")
                 ],
                 required: ["object"]
@@ -7573,7 +7575,7 @@ internal struct MCPToolRegistry: Sendable {
 
     private func handleMeshQuadRemesh(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
-        let (obj, _, mesh) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
+        let (obj, _, _) = try resolveMeshObject(try requireString("object", in: args), in: snapshot)
         var settings = QuadRemeshSettings(targetFaces: args["targetFaces"]?.intValue ?? 5_000)
         if let name = args["faces"]?.stringValue {
             guard let faces = QuadRemeshSettings.Faces(rawValue: name) else {
@@ -7596,17 +7598,20 @@ internal struct MCPToolRegistry: Sendable {
         }
         settings.transferUVs = args["transferUVs"]?.boolValue ?? false
         let destination: QuadRemeshDestination = args["replace"]?.boolValue == true ? .replace : .newObject
-        try destination.check(obj.id, in: snapshot)
-        let source = destination == .replace ? mesh
-            : try renderEngine.evaluator.evaluatedMesh(objectID: obj.id, in: snapshot)
-        let result = try source.quadRemesh(settings, documentID: snapshot.documentID)
-        let command = try destination.command(for: result.mesh, objectID: obj.id, in: snapshot)
+        if args["transferRig"] != nil && args["transferRig"]?.boolValue == nil {
+            throw PolyCoreError.invalidOperation("Use true or false for transferRig.")
+        }
+        let frame = args["inspectFrame"] == nil ? 0 : try requireInt("inspectFrame", in: args)
+        guard (-1_000_000...1_000_000).contains(frame) else { throw PolyCoreError.invalidOperation("Choose a frame within one million frames of zero.") }
+        let edit = try renderEngine.evaluator.prepareQuadRemesh(objectID: obj.id, in: snapshot, settings: settings,
+            destination: destination, transferRig: args["transferRig"]?.boolValue ?? true, frame: frame)
+        let result = edit.result
         let outcome = try await host.applyCommand(.batch(commands: [
-            .requireRevision(documentID: snapshot.documentID, revision: snapshot.revision), command,
+            .requireRevision(documentID: snapshot.documentID, revision: snapshot.revision), edit.command,
         ], label: "Quad Remesh"), label: "Quad Remesh")
         let target = destination == .replace ? obj.id
             : outcome.snapshot.objects.keys.first { snapshot.objects[$0] == nil } ?? obj.id
-        return .json(.object([
+        var answer: [String: JSONValue] = [
             "objectID": .string(target.uuidString),
             "name": .string(outcome.snapshot.objects[target]?.name ?? obj.name),
             "sourceObjectID": .string(obj.id.uuidString),
@@ -7617,7 +7622,15 @@ internal struct MCPToolRegistry: Sendable {
             "cutEdgeCount": .int(Int64(result.cutEdgeCount)),
             "edgeLength": .double(result.edgeLength),
             "bounds": .from(result.mesh.bounds)
-        ]))
+        ]
+        if let pose = edit.pose {
+            answer["rig"] = .object([
+                "boundVertices": .int(Int64(pose.vertices)), "shapeKeys": .int(Int64(pose.shapeKeys)),
+                "correctives": .int(Int64(pose.correctives)), "frame": .int(Int64(pose.frame)),
+                "maximumSkinGapMeters": .double(pose.maximumDistance)
+            ])
+        }
+        return .json(.object(answer))
     }
 
     private func handleMeshDecimate(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {

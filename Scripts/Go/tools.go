@@ -6431,6 +6431,8 @@ type MeshQuadRemeshTool struct {
 	Faces *string `json:"faces,omitempty"`
 	// Editable curve object name or UUID to steer nearby edges along its path.
 	FlowGuide *string `json:"flowGuide,omitempty"`
+	// Clip frame for the transferred skin gap check (-1000000...1000000, default 0).
+	InspectFrame *int `json:"inspectFrame,omitempty"`
 	// Use the painted sculpt mask to concentrate faces (0...1, default 0, up to four times the density).
 	MaskStrength *float64 `json:"maskStrength,omitempty"`
 	// Replace the source mesh in place of creating a new object. Refused for skinned meshes, shape keys and multires (default false).
@@ -6441,11 +6443,13 @@ type MeshQuadRemeshTool struct {
 	Symmetry *string `json:"symmetry,omitempty"`
 	// Approximate face count of the whole result (4...2000000, default 5000).
 	TargetFaces *int `json:"targetFaces,omitempty"`
+	// On a skinned mesh, remesh the rest surface before modifiers and carry skin, shape keys and corrective bends onto the new object (default true). False bakes a static copy.
+	TransferRig *bool `json:"transferRig,omitempty"`
 	// Resample all UV maps and keep their seams as edge lines (default false).
 	TransferUVs *bool `json:"transferUVs,omitempty"`
 }
 
-// MeshQuadRemesh: Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. UV maps come out unmapped unless transferUVs is true.
+// MeshQuadRemesh: Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. Skinned meshes keep their rig by default. UV maps come out unmapped unless transferUVs is true.
 func (t Tools) MeshQuadRemesh(settings MeshQuadRemeshTool) (*ToolReply, error) {
 	return t.scene.Tool("mesh_quad_remesh", settings)
 }

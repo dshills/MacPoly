@@ -4,6 +4,88 @@ import PolyCore
 import PolyEvaluation
 
 final class RiggingSkinningTests: XCTestCase {
+    func testRetopoKeepsCorrectivesFaceKeysAndAnimatedParentInOneUndoStep() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let root = scene.rootCollectionID, id = ObjectID(), cube = MeshHandle.cube()
+        var rig = SkeletonResource.makeTwoBoneRig()
+        let joint = rig.joints[0].id, rotation = Quatd(axis: [0, 0, 1], angleDegrees: 35)
+        rig.poseOverrides[joint] = Transform(rotation: rotation)
+        let points = cube.vertices.map(\.id)
+        let skin = MeshSkinBinding(skeletonID: rig.id, vertexWeights: Dictionary(uniqueKeysWithValues:
+            points.map { ($0, VertexSkinInfluence()) }), useDualQuaternion: true)
+        let area = VertexGroup(name: "Fold", weights: VertexWeights(Dictionary(uniqueKeysWithValues: points.map { ($0, Float(0.5)) })))
+        let bulge = ShapeKey(name: "Bulge", vertexDeltas: Dictionary(uniqueKeysWithValues:
+            points.map { ($0, SIMD3<Double>(0, 0, 0.04)) }), area: ShapeKeyArea(area.id))
+        let expression = ShapeKey(name: "Expression", vertexDeltas: [points[0]: [0, 0.01, 0]])
+        let slider = FaceControl(name: "Raise", position: .zero, links: [.init(expression.id, .up)])
+        rig.rigAuthoring = .init(lockedJoints: [joint], correctives: [.init(shapeKeyID: bulge.id, jointID: joint, rotation: rotation)])
+        let clip = AnimationClip(name: "Move", fps: 24, startFrame: 0, endFrame: 24, tracks: [
+            .init(target: .shapeKeyWeight(id, expression.id), keyframes: [.init(tick: 0, value: .scalar(0.25))]),
+            .init(target: .objectTranslation(id), keyframes: [.init(tick: 0, value: .vec3([1, 0, 0]))])
+        ])
+        scene.clips[clip.id] = clip
+        scene.renderSettings.activeClipID = clip.id
+        scene.skeletons[rig.id] = rig
+        scene.objects[id] = SceneObject(id: id, name: "Arm", collectionID: root, kind: .mesh(.init(
+            meshID: cube.meshID, skinBinding: skin, shapeKeys: [bulge, expression], faceControls: [slider], vertexGroups: [area])))
+        scene.objectOrder = [id]
+        scene.collections[root]?.objectIDs = [id]
+        scene.meshes[cube.meshID] = cube
+        let key = try scene.movingFaceControl(slider.id, of: id, to: [0, 0.5], key: (clip.id, 10))
+        scene = try DocumentReducer.apply(command: key, to: scene, selection: .init()).get().snapshot
+        let prop = SceneObject(name: "Grip", collectionID: root, kind: .empty)
+        scene.objects[prop.id] = prop
+        scene.objectOrder.append(prop.id)
+        scene.collections[root]?.objectIDs.append(prop.id)
+        let link = try BoneAttachmentMotion.link(rig.id, rig.joints[1].id, in: scene)
+        let attach = try BoneAttachmentMotion.attach([prop.id], to: link, in: scene, at: .init(clipID: clip.id, frame: 0))
+        scene = try DocumentReducer.apply(command: .changeAttachments(attach), to: scene, selection: .init()).get().snapshot
+        let edit = try SceneEvaluator(particles: .hidden).prepareQuadRemesh(
+            objectID: id, in: scene, settings: .init(targetFaces: 240), frame: 12)
+        let check = try XCTUnwrap(edit.pose)
+        XCTAssertEqual(check.frame, 12)
+        XCTAssertEqual(check.vertices, edit.result.mesh.vertexCount)
+        XCTAssertEqual(check.correctives, 1)
+        XCTAssertLessThan(check.maximumDistance, 0.01)
+        let history = TransactionHistory(initialSnapshot: scene)
+        let outcome = history.commit(command: edit.command)
+        guard case .committed = outcome else { return XCTFail("Remesh failed \(outcome)") }
+        let after = history.currentSnapshot
+        let target = try XCTUnwrap(history.currentSelection.activeObjectID)
+        XCTAssertNotEqual(target, id)
+        XCTAssertEqual(after.objects[target]?.parentID, id)
+        XCTAssertFalse(after.effectiveViewportVisible(objectID: id))
+        XCTAssertFalse(after.effectiveRenderVisible(objectID: id))
+        XCTAssertTrue(after.effectiveViewportVisible(objectID: target))
+        XCTAssertTrue(after.effectiveRenderVisible(objectID: target))
+        let copy = try XCTUnwrap(after.objects[target]?.kind.meshData)
+        let mesh = try XCTUnwrap(after.meshes[copy.meshID])
+        XCTAssertEqual(copy.skinBinding?.useDualQuaternion, true)
+        XCTAssertTrue(try XCTUnwrap(copy.skinBinding).weightReport(mesh: mesh, skeleton: rig).isValid)
+        let folded = try XCTUnwrap(copy.shapeKeys.first), region = try XCTUnwrap(copy.vertexGroups.first)
+        XCTAssertNotEqual(folded.id, bulge.id)
+        XCTAssertNotEqual(region.id, area.id)
+        XCTAssertEqual(folded.area?.group, region.id)
+        XCTAssertEqual(folded.vertexDeltas.count, mesh.vertexCount)
+        XCTAssertTrue(folded.vertexDeltas.values.allSatisfy { abs($0.z - 0.04) < 1e-8 })
+        XCTAssertTrue(region.weights.values.allSatisfy { abs($0 - 0.5) < 1e-6 })
+        XCTAssertEqual(after.skeletons[rig.id]?.rigAuthoring?.correctives.map(\.shapeKeyID), [bulge.id, folded.id])
+        let control = try XCTUnwrap(copy.faceControls.first), shape = try XCTUnwrap(copy.shapeKeys.last)
+        XCTAssertEqual(control.links.first?.shapeKeyID, shape.id)
+        XCTAssertTrue(after.isFaceControlKeyed(control.id, of: target, clip: clip.id, tick: 10))
+        XCTAssertTrue(after.clips[clip.id]?.tracks.contains { $0.target == .shapeKeyWeight(target, shape.id) } == true)
+        XCTAssertEqual(scene.objects[prop.id], after.objects[prop.id])
+        func worlds(_ snapshot: DocumentSnapshot) throws -> [ObjectID: simd_double4x4] {
+            let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: snapshot, clipID: clip.id, frame: 12).pose
+            return try AnimationEvaluator.evaluatedWorldMatrices(snapshot: snapshot, pose: pose)
+        }
+        let original = try worlds(scene), changed = try worlds(after)
+        XCTAssertEqual(try XCTUnwrap(original[prop.id]), try XCTUnwrap(changed[prop.id]))
+        XCTAssertEqual(try XCTUnwrap(original[id]), try XCTUnwrap(changed[target]))
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), scene.semanticHash())
+    }
+
     func testGuidedElbowTransfersWeightsAndFollowsABend() throws {
         // A two-metre tubular sleeve with a painted band at the joint.
         let sides = 48, rows = 64, radius = 0.12

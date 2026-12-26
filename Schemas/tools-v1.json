@@ -15817,6 +15817,10 @@
             "description" : "Editable curve object name or UUID to steer nearby edges along its path.",
             "type" : "string"
           },
+          "inspectFrame" : {
+            "description" : "Clip frame for the transferred skin gap check (-1000000...1000000, default 0).",
+            "type" : "integer"
+          },
           "maskStrength" : {
             "description" : "Use the painted sculpt mask to concentrate faces (0...1, default 0, up to four times the density).",
             "type" : "number"
@@ -15841,6 +15845,10 @@
             "description" : "Approximate face count of the whole result (4...2000000, default 5000).",
             "type" : "integer"
           },
+          "transferRig" : {
+            "description" : "On a skinned mesh, remesh the rest surface before modifiers and carry skin, shape keys and corrective bends onto the new object (default true). False bakes a static copy.",
+            "type" : "boolean"
+          },
           "transferUVs" : {
             "description" : "Resample all UV maps and keep their seams as edge lines (default false).",
             "type" : "boolean"
@@ -15851,7 +15859,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. UV maps come out unmapped unless transferUVs is true."
+      "summary" : "Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. Skinned meshes keep their rig by default. UV maps come out unmapped unless transferUVs is true."
     },
     {
       "changes" : true,

@@ -4381,6 +4381,8 @@ export interface MeshQuadRemeshTool {
   readonly faces?: "pure" | "dominant";
   /** Editable curve object name or UUID to steer nearby edges along its path. */
   readonly flowGuide?: string;
+  /** Clip frame for the transferred skin gap check (-1000000...1000000, default 0). */
+  readonly inspectFrame?: number;
   /** Use the painted sculpt mask to concentrate faces (0...1, default 0, up to four times the density). */
   readonly maskStrength?: number;
   /** Replace the source mesh in place of creating a new object. Refused for skinned meshes, shape keys and multires (default false). */
@@ -4391,6 +4393,8 @@ export interface MeshQuadRemeshTool {
   readonly symmetry?: string;
   /** Approximate face count of the whole result (4...2000000, default 5000). */
   readonly targetFaces?: number;
+  /** On a skinned mesh, remesh the rest surface before modifiers and carry skin, shape keys and corrective bends onto the new object (default true). False bakes a static copy. */
+  readonly transferRig?: boolean;
   /** Resample all UV maps and keep their seams as edge lines (default false). */
   readonly transferUVs?: boolean;
 }
@@ -9478,7 +9482,7 @@ export class Tools {
     return this.session.tool("mesh_voxel_remesh", settings);
   }
 
-  /** Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. UV maps come out unmapped unless transferUVs is true. */
+  /** Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. Skinned meshes keep their rig by default. UV maps come out unmapped unless transferUVs is true. */
   meshQuadRemesh(settings: MeshQuadRemeshTool): Promise<ToolReply> {
     return this.session.tool("mesh_quad_remesh", settings);
   }

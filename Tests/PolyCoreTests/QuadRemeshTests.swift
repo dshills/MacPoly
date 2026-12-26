@@ -4,6 +4,32 @@ import PolyGeometry
 @testable import PolyCore
 
 final class QuadRemeshTests: XCTestCase {
+    func testRemeshPreservesEightWeightsAndRefusesIncompleteBinding() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let root = scene.rootCollectionID, id = ObjectID(), mesh = MeshHandle.cube()
+        var rig = SkeletonResource.makeTwoBoneRig()
+        for i in 3..<8 {
+            rig.joints.append(JointNode(name: "Extra \(i)", parentJointID: rig.joints[0].id,
+                                        restLocalTransform: Transform(translation: [Double(i), 0, 0]), boneLength: 1))
+        }
+        scene.skeletons[rig.id] = rig
+        scene.meshes[mesh.meshID] = mesh
+        let weights = VertexSkinInfluence(exactly: [0, 1, 2, 3, 4, 5, 6, 7], weights: .init(repeating: 0.125))
+        var skin = MeshSkinBinding(skeletonID: rig.id, vertexWeights: Dictionary(uniqueKeysWithValues:
+            mesh.vertices.map { ($0.id, weights) }))
+        let cage = try mesh.quadRemesh(.init(targetFaces: 120)).mesh
+        func bind() throws -> MeshSkinBinding? {
+            scene.objects[id] = SceneObject(id: id, name: "Arm", collectionID: root,
+                kind: .mesh(.init(meshID: mesh.meshID, skinBinding: skin)))
+            return try QuadRemeshDestination.newObject.publication(for: cage, objectID: id, in: scene).rig?.data.skinBinding
+        }
+        let transfer = try XCTUnwrap(bind())
+        XCTAssertEqual(transfer.vertexWeights.count, cage.vertexCount)
+        XCTAssertTrue(transfer.vertexWeights.values.allSatisfy { $0 == weights })
+        skin.vertexWeights[mesh.vertices[0].id] = nil
+        XCTAssertThrowsError(try bind())
+    }
+
     private struct Quality {
         var open = 0, overloaded = 0, irregular = 0, interior = 0
         var maxDistance = 0.0

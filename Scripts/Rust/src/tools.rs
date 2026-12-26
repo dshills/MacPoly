@@ -7417,6 +7417,8 @@ pub struct MeshQuadRemeshTool<'a> {
     pub faces: Option<&'a str>,
     /// Editable curve object name or UUID to steer nearby edges along its path.
     pub flow_guide: Option<&'a str>,
+    /// Clip frame for the transferred skin gap check (-1000000...1000000, default 0).
+    pub inspect_frame: Option<i64>,
     /// Use the painted sculpt mask to concentrate faces (0...1, default 0, up to four times the density).
     pub mask_strength: Option<f64>,
     /// Replace the source mesh in place of creating a new object. Refused for skinned meshes, shape keys and multires (default false).
@@ -7427,6 +7429,8 @@ pub struct MeshQuadRemeshTool<'a> {
     pub symmetry: Option<&'a str>,
     /// Approximate face count of the whole result (4...2000000, default 5000).
     pub target_faces: Option<i64>,
+    /// On a skinned mesh, remesh the rest surface before modifiers and carry skin, shape keys and corrective bends onto the new object (default true). False bakes a static copy.
+    pub transfer_rig: Option<bool>,
     /// Resample all UV maps and keep their seams as edge lines (default false).
     pub transfer_uvs: Option<bool>,
 }
@@ -7436,11 +7440,13 @@ impl Fields for MeshQuadRemeshTool<'_> {
         out.optional("curvatureAlignment", &self.curvature_alignment);
         out.optional("faces", &self.faces);
         out.optional("flowGuide", &self.flow_guide);
+        out.optional("inspectFrame", &self.inspect_frame);
         out.optional("maskStrength", &self.mask_strength);
         out.optional("replace", &self.replace);
         out.optional("sharpAngleDegrees", &self.sharp_angle_degrees);
         out.optional("symmetry", &self.symmetry);
         out.optional("targetFaces", &self.target_faces);
+        out.optional("transferRig", &self.transfer_rig);
         out.optional("transferUVs", &self.transfer_uvs);
     }
 }
@@ -15605,7 +15611,7 @@ impl Tools<'_> {
         self.0.tool("mesh_voxel_remesh", &settings)
     }
 
-    /// Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. UV maps come out unmapped unless transferUVs is true.
+    /// Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. Skinned meshes keep their rig by default. UV maps come out unmapped unless transferUVs is true.
     pub fn mesh_quad_remesh(&self, settings: MeshQuadRemeshTool) -> Result<ToolReply> {
         self.0.tool("mesh_quad_remesh", &settings)
     }

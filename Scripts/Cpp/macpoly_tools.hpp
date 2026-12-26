@@ -397,7 +397,7 @@ public:
     mp_tool_reply mesh_bisect(mp_tool_mesh_bisect_settings settings) const { auto reply = mp_tool_mesh_bisect(raw, settings); check(raw); return reply; }
     /// Rebuild a mesh into a clean watertight manifold using SDF Surface Nets voxel remeshing.
     mp_tool_reply mesh_voxel_remesh(mp_tool_mesh_voxel_remesh_settings settings) const { auto reply = mp_tool_mesh_voxel_remesh(raw, settings); check(raw); return reply; }
-    /// Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. UV maps come out unmapped unless transferUVs is true.
+    /// Retopologize a dense mesh into quads that follow curvature, sharp edges and open borders. Creates a new object and hides the source unless replace is true. Works in local space, so apply non-uniform scale first. Skinned meshes keep their rig by default. UV maps come out unmapped unless transferUVs is true.
     mp_tool_reply mesh_quad_remesh(mp_tool_mesh_quad_remesh_settings settings) const { auto reply = mp_tool_mesh_quad_remesh(raw, settings); check(raw); return reply; }
     /// Reduce triangle/face count using topology-preserving Garland-Heckbert Quadric Error Metrics (QEM) decimation.
     mp_tool_reply mesh_decimate(mp_tool_mesh_decimate_settings settings) const { auto reply = mp_tool_mesh_decimate(raw, settings); check(raw); return reply; }

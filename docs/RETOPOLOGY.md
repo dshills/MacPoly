@@ -13,9 +13,10 @@ Turn a dense sculpt into a clean quad mesh. **Mesh → Quad Remesh…** does it 
 | Follow curvature | 0 gives the smoothest flow, 1 the strongest pull toward curvature. |
 | Density in mask | Give painted areas more of the target faces. Off keeps spacing uniform. At 4× a fully painted patch asks for four times the face density of an unpainted patch. |
 | Flow guide | Choose one editable curve in the scene to turn nearby edges along its path. None uses the usual curvature and feature lines. |
+| Transfer rig and shape keys | On a bound mesh, keep the original skeleton and give the new cage editable weights and shape keys. On by default. |
 | Result | A new object that hides the source, or the same mesh. Replacing is refused for skinned meshes, shape keys, multires and generated meshes. |
 
-Open borders keep their outline. A new object uses the shape with modifiers applied. Replacing uses the mesh before modifiers. Either result is one undo step.
+Open borders keep their outline. A static copy uses the shape with modifiers applied at frame 0. A live rig uses the rest surface before modifiers. Replacing uses the base mesh. Each operation is one undo step.
 
 What happens to the data on the source:
 
@@ -35,18 +36,18 @@ The mask redistributes a fixed budget. A uniform mask has no effect. On a mirror
 
 ### Bend the new cage
 
-Start with the figure in its rest pose. Choose **New object** so the original rigged mesh stays available. The new cage has independent vertices and starts unbound.
+1. Go to a frame where the joint bends. Choose **New object** and leave **Transfer rig and shape keys** on.
+2. Run **Quad Remesh**. The result shows how many points were bound and the maximum skin gap in millimetres. This measures each new vertex’s distance to the old skin at that frame in world space, before modifiers. Check the inside crease and outside silhouette at other frames too. A small gap at one frame can miss pinching elsewhere.
+3. For a tighter bend, undo and paint a wider band or try a larger face budget. You can also refine weights on the new cage in **Edit Rig, Poses & Weights**.
 
-1. Select the new cage. In the armature inspector select the original skeleton, then choose **Bind Automatic Weights**.
-2. To reuse painted weights, open **Edit Rig, Poses & Weights → Weight → Transfer From** and choose the original mesh. Both objects must use the same armature. MacPoly interpolates the weights from nearby triangles in world space.
-3. Choose **Inspect** and check for missing weights. Bend the joint in stages, checking the inside crease and outside silhouette. Adjust the weights or paint a wider band and remesh again if the surface pinches.
+MacPoly builds the cage on the rest surface. A multires sculpt supplies the detailed outline. Each new vertex samples one triangle on the original base mesh for its skin weights, vertex groups and shape offsets. Up to eight bones contribute to each point. Face controls, keyed expressions and corrective shapes follow the new vertex IDs. Compare close surfaces such as lips and eyelids carefully because a nearby triangle may be on the opposite side.
 
-The original shape keys and multiresolution details remain with the source. See [Character rigs and exchange](PARITY_RIGGING.md) for weight and pose tools.
+The new cage stays on the same armature. The original object remains its parent so object motion and attached props stay in place. Keep that parent, even when hidden. MacPoly hides an unlocked source in the viewport and in renders. A locked source stays visible. Modifiers and multires levels remain on the original. To get a static copy instead, turn **Transfer rig and shape keys** off. See [Character rigs and exchange](PARITY_RIGGING.md) for weight and pose tools.
 
-For automation, pass the same controls to `mesh_quad_remesh`. A `maskStrength` from 0 to 1 maps to a density request from 1× to 4×. Use the curve’s object name or UUID as `flowGuide`.
+For automation, pass the same controls to `mesh_quad_remesh`. A `maskStrength` from 0 to 1 maps to a density request from 1× to 4×. Use the curve’s object name or UUID as `flowGuide`. For a skinned source, `transferRig` defaults to true. Set `inspectFrame` to the frame to compare (default 0). The `rig` result gives counts for bound vertices, shape keys and pose correctives, the frame, and `maximumSkinGapMeters`.
 
 ```json
-{"object":"Arm","targetFaces":5000,"maskStrength":1,"flowGuide":"Elbow crease"}
+{"object":"Arm","targetFaces":5000,"maskStrength":1,"flowGuide":"Elbow crease","inspectFrame":24}
 ```
 
 Edges shared by more than two faces are cut open, and the result reports how many. Sizes are measured in local space, so apply a non-uniform object scale first. Small details such as eyelids need a high target or hand work.
