@@ -29,9 +29,13 @@ enum DetailedBody {
             if flat != 1 { let s = simd_dot(q, side); q += side * (s / flat - s); let l = simd_length(q); return (l - r) * (l > 1e-9 ? min(1, max(flat, 0.35 + 0.65 * flat)) : 1) }
             return simd_length(q) - r
         } }
-    struct Egg { var c: V, r: V, turn = simd_quatd(angle: 0, axis: [0, 0, 1])
+    struct Egg {
+        // Most ellipsoids are axis-aligned. Rotate only the ones that tilt.
+        var c: V, r: V, turn: simd_quatd? = nil
         func d(_ p: V) -> Double {
-            let q = turn.inverse.act(p - c), k0 = simd_length(q / r), k1 = simd_length(q / (r * r))
+            let delta = p - c
+            let q = turn?.inverse.act(delta) ?? delta
+            let k0 = simd_length(q / r), k1 = simd_length(q / (r * r))
             return k1 > 1e-9 ? k0 * (k0 - 1) / k1 : -r.min()
         } }
 

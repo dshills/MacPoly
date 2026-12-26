@@ -324,6 +324,10 @@ extension DetailedBody {
                 try Task.checkCancellation()
                 let from = points
                 points = each { i in
+                    // The full hand, ear rims and inner lips have their own
+                    // surface. Both relaxation and projection have zero weight
+                    // here. Keep fractional weights at the seams untouched.
+                    if hold[i] == 1 { return from[i] }
                     var p = from[i]
                     if round > 0 { p += (beside[i].reduce(V.zero) { $0 + from[$1] } / Double(beside[i].count) - p) * 0.55 * (1 - hold[i]) }
                     return p + (shape.pull(p, far: far) - p) * (1 - hold[i])
@@ -422,9 +426,16 @@ extension DetailedBody {
         func triangles(around middle: V, within reach: Double, before end: Int, _ into: (V) -> V) -> [(V, V, V)] {
             var result = [(V, V, V)]()
             for face in faces where face[0] < end {
-                let ring = face.map { into(points[$0]) }
-                guard simd_distance(ring[0], middle) < reach else { continue }
-                for k in 1..<(ring.count - 1) { result.append((ring[0], ring[k], ring[k + 1])) }
+                // Each fingertip reaches only a few faces. Reject the rest
+                // before transforming every corner into finger space.
+                let first = into(points[face[0]])
+                guard simd_distance(first, middle) < reach else { continue }
+                var prior = into(points[face[1]])
+                for k in 2..<face.count {
+                    let next = into(points[face[k]])
+                    result.append((first, prior, next))
+                    prior = next
+                }
             }
             return result
         }
