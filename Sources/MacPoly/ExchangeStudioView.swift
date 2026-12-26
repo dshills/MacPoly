@@ -20,6 +20,9 @@ struct ExchangeStudioView: View {
     @State private var draco = false
     @State private var joins = false
     @State private var keepsLight = false
+    @State private var keepsBones = false
+    /// The last export check found points with more than four bones. It stays while the next check runs.
+    @State private var hasMoreBones = false
     @State private var engine: GameAssetConvention?
     @State private var precision = 14
     @State private var svgCurves = false
@@ -72,9 +75,11 @@ struct ExchangeStudioView: View {
     }
     private var joinsColors: Bool { joins && canJoin }
     private var unlit: Bool { keepsLight && canBeUnlit }
+    private var eightBones: Bool { keepsBones && canKeepBones }
+    private var canKeepBones: Bool { direction == .write && [.glb, .gltf, .fbx].contains(format) }
     private var canBeUnlit: Bool { direction == .write && (format == .glb || format == .gltf) && snapshot.hasPointLight }
     private var canJoin: Bool { direction == .write && !GameAssetConvention.supported(by: format).isEmpty }
-    private var reviewKey: String { "\(joinsColors)/\(unlit)/\(includesBlinking)/\(gameAssets?.rawValue ?? "")/\(profile.id)/\(importCurves)/\(needsMTL)/\(dracoBits ?? 0)/\(selected)/\(pose)/\(root?.path ?? "")" }
+    private var reviewKey: String { "\(joinsColors)/\(unlit)/\(eightBones)/\(includesBlinking)/\(gameAssets?.rawValue ?? "")/\(profile.id)/\(importCurves)/\(needsMTL)/\(dracoBits ?? 0)/\(selected)/\(pose)/\(root?.path ?? "")" }
     private var showsBlinking: Bool { !pose && [.glb, .gltf, .fbx].contains(format) && snapshot.hasBlinking && !snapshot.clips.isEmpty }
     private var scene: DocumentSnapshot { showsBlinking && !includesBlinking ? snapshot.withoutBlinking() : snapshot }
 
@@ -121,6 +126,7 @@ struct ExchangeStudioView: View {
                 }
                 if canJoin { JoinColorsOption(isOn: $joins, report: check?.materialJoin) }
                 if canBeUnlit { UnlitOption(isOn: $keepsLight) }
+                if canKeepBones, hasMoreBones { EightBonesOption(isOn: $keepsBones) }
                 if showsBlinking {
                     Toggle("Include automatic blinking", isOn: $includesBlinking)
                         .help("Turn this off when your game blinks the eyes itself")
@@ -198,11 +204,14 @@ struct ExchangeStudioView: View {
                 }
                 return
             }
-            let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits, assets = gameAssets, joined = joinsColors, plain = unlit
+            let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits, assets = gameAssets, joined = joinsColors, plain = unlit, bones = eightBones
             let report = await Task.detached { [snapshot = scene] in
-                ExchangeRegistry.preflight(target, snapshot: snapshot, selection: ids, frame: current, sidecars: mtl, dracoBits: bits, gameAssets: assets, joinsColors: joined, unlit: plain)
+                ExchangeRegistry.preflight(target, snapshot: snapshot, selection: ids, frame: current, sidecars: mtl, dracoBits: bits, gameAssets: assets, joinsColors: joined, unlit: plain, eightBones: bones)
             }.value
-            if !Task.isCancelled { check = report }
+            if !Task.isCancelled {
+                check = report
+                hasMoreBones = report.pointsWithMoreBones != nil
+            }
         }
         .sheet(isPresented: $showBatch) {
             CollectionExportSheet(snapshot: snapshot, selection: selection, frame: frame)
@@ -262,7 +271,7 @@ struct ExchangeStudioView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         busy = true
         failure = nil
-        let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits, assets = gameAssets, joined = joinsColors, plain = unlit
+        let target = format, ids = selected ? selection : nil, current = pose ? frame : nil, mtl = needsMTL, bits = dracoBits, assets = gameAssets, joined = joinsColors, plain = unlit, bones = eightBones
         let approved = approvals, copy = imported?.snapshot
         Task {
             defer { busy = false }
@@ -272,7 +281,7 @@ struct ExchangeStudioView: View {
                         try PackageWriter().publishImport(copy, to: url)
                     } else {
                         try ExchangeRegistry.write(target, snapshot: snapshot, to: url, selection: ids, frame: current,
-                            approved: approved, sidecars: mtl, overwrite: true, dracoBits: bits, gameAssets: assets, joinsColors: joined, unlit: plain)
+                            approved: approved, sidecars: mtl, overwrite: true, dracoBits: bits, gameAssets: assets, joinsColors: joined, unlit: plain, eightBones: bones)
                     }
                 }.value
                 close()

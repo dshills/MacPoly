@@ -89,4 +89,41 @@ final class USDMotionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(pose.objectTransforms[box.id]).translation.x, 7, accuracy: 1e-5)
         XCTAssertEqual(result.snapshot.clips.values.first?.startFrame, 5)
     }
+
+    /// Up to eight bones stay on a point, and the import says when it had more.
+    func testPointsKeepUpToEightBones() throws {
+        for count in [6, 10] {
+            let shares = (0..<count).map { Double($0 + 1) / Double(count * (count + 1) / 2) }, unit = "( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) )"
+            let list = { (values: [String]) in values.joined(separator: ", ") }
+            let text = """
+            #usda 1.0
+            ( metersPerUnit = 1 upAxis = "Y" )
+            def SkelRoot "Root"
+            {
+                def Mesh "Skin" (prepend apiSchemas = ["SkelBindingAPI"])
+                {
+                    int[] faceVertexCounts = [3]
+                    int[] faceVertexIndices = [0, 1, 2]
+                    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+                    int[] primvars:skel:jointIndices = [\(list((0..<3).flatMap { _ in (0..<count).map(String.init) }))] (elementSize = \(count) interpolation = "vertex")
+                    float[] primvars:skel:jointWeights = [\(list((0..<3).flatMap { _ in shares.map { "\($0)" } }))] (elementSize = \(count) interpolation = "vertex")
+                    rel skel:skeleton = </Root/Bones>
+                }
+                def Skeleton "Bones"
+                {
+                    uniform token[] joints = [\(list((0..<count).map { "\"b\($0)\"" }))]
+                    uniform matrix4d[] bindTransforms = [\(list((0..<count).map { _ in unit }))]
+                    uniform matrix4d[] restTransforms = [\(list((0..<count).map { _ in unit }))]
+                }
+            }
+
+            """
+            let result = try USDImporter.importUSD(data: Data(text.utf8))
+            let skin = try XCTUnwrap(result.snapshot.objects.values.compactMap { $0.kind.meshData?.skinBinding }.first, "\(result.warnings)")
+            let point = try XCTUnwrap(skin.vertexWeights.values.first)
+            XCTAssertEqual(point.shares.map { Int($0.bone) }, (0..<count).reversed().prefix(8).map { $0 })
+            XCTAssertEqual(point.shares.reduce(0) { $0 + $1.share }, 1, accuracy: 1e-6)
+            XCTAssertEqual(result.warnings.contains { $0.contains("3 points of ‘Skin’ followed more than eight bones. The eight strongest were kept.") }, count > 8, "\(result.warnings)")
+        }
+    }
 }

@@ -528,7 +528,13 @@ public struct FBXImporter {
             for (vertex, point) in built.points.enumerated() {
                 let all = influences[point].sorted { ($1.weight, $0.joint) < ($0.weight, $1.joint) }, total = all.reduce(0) { $0 + $1.weight }
                 if total <= 1e-6 { loose += 1 }
-                if all.dropFirst(4).contains(where: { $0.weight > total * 0.001 }) { trimmed += 1 }
+                let counts = { (kept: Int) in all.dropFirst(kept).contains { $0.weight > total * 0.001 } }
+                if counts(VertexSkinInfluence.most) { trimmed += 1 }
+                // Traces behind the fourth bone do not make a point one that follows more.
+                if counts(4), let more = VertexSkinInfluence(shares: all.map { (bone: $0.joint, share: Float($0.weight / total)) }, limit: VertexSkinInfluence.most) {
+                    weights[vertices[vertex]] = more
+                    continue
+                }
                 var joints = SIMD4<UInt16>.zero, values = SIMD4<Float>(1, 0, 0, 0)
                 if total > 1e-6 {
                     values = .zero
@@ -537,7 +543,7 @@ public struct FBXImporter {
                 weights[vertices[vertex]] = VertexSkinInfluence(jointIndices: joints, weights: values)
             }
             if loose > 0 { note("\(loose) vertices of ‘\(model.name)’ had no bone. They now follow the first bone.") }
-            if trimmed > 0 { note("\(trimmed) vertices of ‘\(model.name)’ followed more than four bones. The four strongest were kept.") }
+            if trimmed > 0 { note("\(trimmed) vertices of ‘\(model.name)’ followed more than eight bones. The eight strongest were kept.") }
             data.skinBinding = MeshSkinBinding(skeletonID: armatures[skin.armature].rigs[skin.rig].id, vertexWeights: weights, useDualQuaternion: geometry.dualQuaternion)
         }
         object.kind = .mesh(data)

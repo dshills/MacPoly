@@ -254,6 +254,8 @@ public enum MainMenuBuilder {
         let item = NSMenuItem()
         let menu = NSMenu(title: "Add")
 
+        menu.addItem(withTitle: "Game Set…", action: #selector(StudioWindowController.assetCommand(_:)), keyEquivalent: "").representedObject = "add.gameSet"
+        menu.addItem(.separator())
         menu.addItem(withTitle: "Cube", action: #selector(StudioWindowController.addCubeAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Plane", action: #selector(StudioWindowController.addPlaneAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Sphere", action: #selector(StudioWindowController.addUVSphereAction(_:)), keyEquivalent: "")

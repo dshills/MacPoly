@@ -47,7 +47,7 @@ public struct OutfitProbe: Sendable {
             let world = scene.matrix(of: object, asSeenBy: rig), hidden = [data.covered, data.covered(under: MeshObjectData.bloomersTitle)].filter { !$0.isEmpty }
             var layer = Layer(id: object), place = [UInt64: Int]()
             for vertex in mesh.vertices {
-                guard let pull = binding.vertexWeights[vertex.id] else { continue }
+                guard let pull = binding.vertexWeights[vertex.id]?.four else { continue }
                 place[vertex.id] = layer.rest.count
                 layer.rest.append(world.transformPoint(SIMD3(pgVec3d: vertex.position)))
                 layer.bones.append(SIMD4<Int>((0..<4).map { min(Int(pull.jointIndices[$0]), rig.joints.count - 1) }))

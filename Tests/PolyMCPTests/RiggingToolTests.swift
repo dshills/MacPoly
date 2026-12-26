@@ -62,6 +62,27 @@ final class RiggingToolTests: XCTestCase {
         XCTAssertEqual(after, revision)
     }
 
+    func testExactWeightsTakeUpToEightBones() async throws {
+        var (registry, host, rig) = try setup()
+        var doc = await host.readSnapshot()
+        for i in 0..<7 { rig.joints.append(JointNode(name: "Face \(i)", parentJointID: rig.joints[0].id, restLocalTransform: Transform(translation: [0, 0.1 * Double(i + 1), 0]), boneLength: 0.1)) }
+        rig.recomputeInverseBindMatrices()
+        doc.skeletons[rig.id] = rig
+        host = InMemoryMCPDocumentHost(initialSnapshot: doc)
+        registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        func weights(_ count: Int) -> [String: JSONValue] {
+            let bones = Dictionary(uniqueKeysWithValues: rig.joints.prefix(count).enumerated().map { ($1.name, JSONValue.double(Double($0 + 1))) })
+            return ["object": .string("Arm"), "skeleton": .string(rig.name), "weights": .array([.object(["bones": .object(bones)])])]
+        }
+        await refused(registry, "rig_set_weights", weights(9))
+        _ = try await call(registry, "rig_set_weights", weights(8))
+        // The weakest bone is in the second half. It is found, and every share is told.
+        let weakest = rig.joints[0].name, read = try await call(registry, "rig_get_weights", ["object": .string("Arm"), "bone": .string(weakest)])
+        XCTAssertEqual(read["matching"]?.intValue, 8)
+        let first = try XCTUnwrap(read["points"]?.arrayValue?.first?["bones"])
+        for (i, bone) in rig.joints.prefix(8).enumerated() { XCTAssertEqual(first[bone.name]?.doubleValue ?? 0, Double(i + 1) / 36, accuracy: 1e-5, bone.name) }
+    }
+
     func testFewerBones() async throws {
         let (registry, host, rig) = try setup(), last = rig.joints.last!.name, start = await host.readSnapshot()
         _ = try await call(registry, "rig_shape_weights", ["object": .string("Arm"), "skeleton": .string(rig.name)])

@@ -75,7 +75,7 @@ extension MeshSkinBinding {
         var digest = Digest()
         for (vertex, skin) in vertexWeights.sorted(by: { $0.key < $1.key }) {
             digest.add(Int64(bitPattern: vertex))
-            let pulls = (0..<4).filter { skin.weights[$0] > 0 }.map { (bones.indices.contains(Int(skin.jointIndices[$0])) ? bones[Int(skin.jointIndices[$0])] : "", skin.weights[$0]) }
+            let pulls = skin.shares.map { (bones.indices.contains(Int($0.bone)) ? bones[Int($0.bone)] : "", $0.share) }
             for (bone, weight) in pulls.sorted(by: { $0 < $1 }) {
                 digest.add(bone)
                 digest.add(Double(weight))
@@ -286,12 +286,7 @@ struct ImportedRig {
     /// Weights of the file, counted by the bones of the scene.
     func binding(_ skin: MeshSkinBinding, like old: MeshSkinBinding?) -> MeshSkinBinding {
         let weights = skin.vertexWeights.mapValues { pull in
-            var pull = pull
-            for i in 0..<4 {
-                let bone = Int(pull.jointIndices[i])
-                pull.jointIndices[i] = places.indices.contains(bone) ? places[bone] : 0
-            }
-            return pull
+            pull.renumbered { places.indices.contains(Int($0)) ? places[Int($0)] : 0 }
         }
         return MeshSkinBinding(skeletonID: mine.id, vertexWeights: weights, useDualQuaternion: old?.useDualQuaternion ?? skin.useDualQuaternion)
     }

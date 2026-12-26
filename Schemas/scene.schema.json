@@ -1788,6 +1788,30 @@
         }
       ]
     },
+    "gameSet": {
+      "description": "The rule for regenerating one matching game piece. Requires game-sets.v1.",
+      "type": "object",
+      "required": ["piece", "theme", "seed", "look", "shape"],
+      "properties": {
+        "piece": { "enum": ["tree", "pine", "palm", "cactus", "bareTree", "rock", "crystal", "chest", "lantern", "barrel", "crate", "mushroom", "signpost", "fence", "hut", "dome", "antenna", "coral", "column"] },
+        "theme": { "enum": ["forest", "desert", "pirate", "snow", "spooky", "castle", "farm", "magic", "space", "sea"] },
+        "seed": { "type": "integer" },
+        "look": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "glow": { "type": "number", "minimum": 0, "maximum": 20 },
+        "shape": {
+          "type": "object",
+          "required": ["chunk", "tall", "soft", "crooked", "sides", "pointed"],
+          "properties": {
+            "chunk": { "type": "number", "minimum": 0.4, "maximum": 2.5 },
+            "tall": { "type": "number", "minimum": 0.5, "maximum": 2 },
+            "soft": { "type": "number", "minimum": 0, "maximum": 2 },
+            "crooked": { "type": "number", "minimum": 0, "maximum": 2 },
+            "sides": { "type": "integer", "minimum": 5, "maximum": 16 },
+            "pointed": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        }
+      }
+    },
     "gameAsset": {
       "description": "Detail levels and collision for game engines on a mesh object. Requires the game-assets.v1 package feature. Omitted on ordinary objects.",
       "type": "object",
@@ -2394,6 +2418,7 @@
         },
         "geometryGraph": { "$ref": "#/$defs/geometryGraph" },
         "gameAsset": { "$ref": "#/$defs/gameAsset" },
+        "gameSet": { "$ref": "#/$defs/gameSet" },
         "surfaceWear": { "$ref": "#/$defs/surfaceWear" },
         "importSource": { "$ref": "#/$defs/importSource" },
         "physics": { "$ref": "#/$defs/objectPhysics" },

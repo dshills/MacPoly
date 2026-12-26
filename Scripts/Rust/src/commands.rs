@@ -1631,6 +1631,8 @@ pub struct RigGetWeightsResult {
     pub bones: Vec<String>,
     pub joints: Vec<u32>,
     pub weights: Vec<f32>,
+    pub more_joints: Option<Vec<u32>>,
+    pub more_weights: Option<Vec<f32>>,
 }
 
 impl FromJson for RigGetWeightsResult {
@@ -1640,6 +1642,8 @@ impl FromJson for RigGetWeightsResult {
             bones: needed(json, "bones")?,
             joints: needed(json, "joints")?,
             weights: needed(json, "weights")?,
+            more_joints: maybe(json, "moreJoints")?,
+            more_weights: maybe(json, "moreWeights")?,
         })
     }
 }
@@ -1652,6 +1656,8 @@ pub struct RigSetWeightsFields<'a> {
     pub bones: &'a [&'a str],
     pub joints: &'a [u32],
     pub weights: &'a [f32],
+    pub more_joints: Option<&'a [u32]>,
+    pub more_weights: Option<&'a [f32]>,
     pub indices: Option<&'a [u32]>,
 }
 
@@ -1662,6 +1668,8 @@ impl Fields for RigSetWeightsFields<'_> {
         out.field("bones", &self.bones);
         out.field("joints", &self.joints);
         out.field("weights", &self.weights);
+        out.optional("moreJoints", &self.more_joints);
+        out.optional("moreWeights", &self.more_weights);
         out.optional("indices", &self.indices);
     }
 }
@@ -3870,12 +3878,12 @@ impl Scene {
         self.command("rig.lockBone", &fields).map(|_: Json| ())
     }
 
-    /// Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0.
+    /// Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0. When points follow more than four bones, moreJoints and moreWeights hold four more numbers for each point.
     pub fn rig_get_weights(&self, fields: RigGetWeightsFields) -> Result<RigGetWeightsResult> {
         self.command("rig.getWeights", &fields)
     }
 
-    /// Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point.
+    /// Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point. moreJoints and moreWeights are for points with five to eight bones, and leaving them out gives each point up to four.
     pub fn rig_set_weights(&self, fields: RigSetWeightsFields) -> Result<RigSetWeightsResult> {
         self.command("rig.setWeights", &fields)
     }

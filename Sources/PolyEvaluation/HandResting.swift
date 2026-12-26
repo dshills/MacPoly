@@ -36,7 +36,7 @@ struct HandResting {
                 for vertex in mesh.vertices {
                     guard let pull = skin.vertexWeights[vertex.id] else { continue }
                     let p = place.transformPoint(V(pgVec3d: vertex.position)), up = simd_dot(p - hips, body.up)
-                    guard up > -1.6 * long, up < 1.6 * long, (0..<4).reduce(0, { $0 + (isArm[Int(pull.jointIndices[$1])] ? Double(pull.weights[$1]) : 0) }) < 0.3 else { continue }
+                    guard up > -1.6 * long, up < 1.6 * long, pull.slots.reduce(0, { $0 + (isArm[Int(pull.joint($1))] ? Double(pull.share($1)) : 0) }) < 0.3 else { continue }
                     at[vertex.id] = layer.points.count
                     layer.points.append(p)
                     layer.pulls.append(pull)
@@ -93,7 +93,7 @@ struct HandResting {
                 points = layer.points.map(m.transformPoint)
             } else {
                 points = zip(layer.points, layer.pulls).map { p, pull in
-                    (0..<4).reduce(V.zero) { sum, k in pull.weights[k] > 0 ? sum + bones[Int(pull.jointIndices[k])].transformPoint(p) * Double(pull.weights[k]) : sum }
+                    pull.slots.reduce(V.zero) { sum, k in pull.share(k) > 0 ? sum + bones[Int(pull.joint(k))].transformPoint(p) * Double(pull.share(k)) : sum }
                 }
             }
             return (layer.isSkin, layer.faces.map { (points[$0.x], points[$0.y], points[$0.z]) })

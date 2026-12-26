@@ -346,7 +346,7 @@ private struct Shape: Sendable {
             let world = scene.matrix(of: object.id, asSeenBy: rig), base = points.count
             var place = [UInt64: Int]()
             for vertex in mesh.vertices {
-                guard let pull = skin.vertexWeights[vertex.id] else { continue }
+                guard let pull = skin.vertexWeights[vertex.id]?.four else { continue }
                 var bones = SIMD4<Int>.zero, share = SIMD4<Double>.zero
                 for i in 0..<4 where Int(pull.jointIndices[i]) < rig.joints.count { bones[i] = Int(pull.jointIndices[i]); share[i] = max(0, Double(pull.weights[i])) }
                 let sum = share.sum()

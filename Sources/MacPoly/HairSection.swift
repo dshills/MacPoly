@@ -194,7 +194,7 @@ enum HairSample {
         // Only the head stays, seen from close by.
         guard var data = scene.objects[id]?.kind.meshData, let mesh = scene.meshes[data.meshID], let binding = data.skinBinding, let rig = scene.skeletons[binding.skeletonID],
               let head = rig.joints.firstIndex(where: { $0.name == "Head" }) else { return scene }
-        let isHead = Set(binding.vertexWeights.filter { pull in (0..<4).contains { Int(pull.value.jointIndices[$0]) == head && pull.value.weights[$0] > 0.6 } }.keys)
+        let isHead = Set(binding.vertexWeights.filter { pull in pull.value.slots.contains { Int(pull.value.joint($0)) == head && pull.value.share($0) > 0.6 } }.keys)
         let faces = mesh.faces.filter { face in mesh.corners[Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)].allSatisfy { isHead.contains($0.vertexID) } }
         let numbers = Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { ($1.id, UInt32($0)) })
         let corners = faces.flatMap { face in mesh.corners[Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)].compactMap { numbers[$0.vertexID] } }, used = Array(Set(corners)).sorted()

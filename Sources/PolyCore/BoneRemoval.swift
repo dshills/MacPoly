@@ -58,7 +58,7 @@ public struct BoneRemoval: Sendable {
         if let reason = scene.bonesInUse(by: before).first(where: { gone.contains($0.key) }) { throw PolyCoreError.invalidOperation(reason.value) }
         for clip in clips { if let reason = scene.keyEditRefusal(clipID: clip.id) { throw PolyCoreError.invalidOperation(reason) } }
         for (id, binding) in bindings {
-            guard binding.skeletonID == after.id, binding.vertexWeights.values.allSatisfy({ one in (0..<4).allSatisfy { Int(one.jointIndices[$0]) < after.joints.count } }) else {
+            guard binding.skeletonID == after.id, binding.vertexWeights.values.allSatisfy({ one in one.slots.allSatisfy { Int(one.joint($0)) < after.joints.count } }) else {
                 throw PolyCoreError.invalidOperation("The weights do not fit the bones that stay.")
             }
             guard var object = scene.objects[id], case .mesh(var data) = object.kind else { throw PolyCoreError.objectNotFound(id) }

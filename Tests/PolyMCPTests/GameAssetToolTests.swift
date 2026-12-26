@@ -135,6 +135,23 @@ final class GameAssetToolTests: XCTestCase {
         XCTAssertEqual(after, before)
     }
 
+    func testFilesKeepFourBonesUnlessEightAreChosen() async throws {
+        try await call("character_add", #"{"name":"Hero"}"#)
+        let scene = await host.readSnapshot()
+        let hero = try XCTUnwrap(scene.objects.values.first { ($0.kind.meshData?.skinBinding?.vertexWeights.count ?? 0) > 8 }), binding = try XCTUnwrap(hero.kind.meshData?.skinBinding)
+        let id = try XCTUnwrap(binding.vertexWeights.keys.min())
+        let point = try XCTUnwrap(VertexSkinInfluence(shares: (0..<6).map { (UInt16($0), Float($0 + 1)) }, limit: 8))
+        var changed = binding
+        changed.vertexWeights[id] = point
+        _ = try await host.applyCommand(.batch(commands: [.bindMeshToSkeleton(objectID: hero.id, binding: changed)], label: "Weights"), label: nil)
+        for eight in [false, true] {
+            let made = try await call("game_asset_export", #"{"objects":["Hero"],"engine":"godot","outputDirectory":"\#(folder.path)","eightBones":\#(eight),"overwrite":true,"allowLoss":["materials","animation"]}"#)
+            let path = try XCTUnwrap(made["files"]?.arrayValue?.first?.objectValue?["path"]?.stringValue)
+            XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: path)).range(of: Data("JOINTS_1".utf8)) != nil, eight)
+            XCTAssertEqual(made["warnings"]?.arrayValue?.contains { $0.stringValue?.contains("keeps the four strongest") == true } ?? false, !eight, "\(made)")
+        }
+    }
+
     /// FBX has no slot for a picture of roughness and metal, so the reply names the file beside it and the step in the engine.
     func testPicturesBesideAnFBXAreNamedWithTheStepThatIsLeft() async throws {
         try await pack()

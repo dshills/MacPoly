@@ -67,9 +67,9 @@ extension DocumentSnapshot {
         func moved(_ point: SIMD3<Double>, _ pull: VertexSkinInfluence) -> SIMD3<Double> {
             let place = into.transformPoint(point)
             var sum = SIMD3<Double>.zero, whole = 0.0
-            for k in 0..<4 where pull.weights[k] > 0 && joints.indices.contains(Int(pull.jointIndices[k])) {
-                sum += carry.point(place, on: joints[Int(pull.jointIndices[k])].id) * Double(pull.weights[k])
-                whole += Double(pull.weights[k])
+            for (bone, share) in pull.shares where joints.indices.contains(Int(bone)) {
+                sum += carry.point(place, on: joints[Int(bone)].id) * Double(share)
+                whole += Double(share)
             }
             return whole > 0 ? back.transformPoint(sum / whole) : point
         }

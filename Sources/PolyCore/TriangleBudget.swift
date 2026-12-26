@@ -184,7 +184,7 @@ extension DocumentSnapshot {
         for (i, vertex) in mesh.vertices.enumerated() {
             guard let influence = binding.vertexWeights[vertex.id] else { continue }
             var sum: Float = 0
-            for k in 0..<4 where Int(influence.jointIndices[k]) < chosen.count && chosen[Int(influence.jointIndices[k])] { sum += influence.weights[k] }
+            for k in influence.slots where Int(influence.joint(k)) < chosen.count && chosen[Int(influence.joint(k))] { sum += influence.share(k) }
             out[i] = max(out[i], min(1, sum))
         }
         return out
@@ -206,7 +206,7 @@ extension DocumentSnapshot {
             boneCount = skeleton.joints.count
             var joints = [UInt16](), shares = [Float]()
             for vertex in mesh.vertices {
-                let influence = binding.vertexWeights[vertex.id]
+                let influence = binding.vertexWeights[vertex.id]?.four
                 for k in 0..<4 {
                     let bone = influence?.jointIndices[k] ?? 0, known = Int(bone) < boneCount
                     joints.append(known ? bone : 0)

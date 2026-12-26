@@ -393,6 +393,13 @@ public enum GLBImporter {
                     if let rawWeights = mInfo.vertexSkinInfluences {
                         bound.reserveCapacity(rawWeights.count)
                         for (vid, inf) in rawWeights {
+                            if inf.usesMore {
+                                let known = inf.shares.filter { Int($0.bone) < use.places.count }
+                                rejectedInfluences += inf.shares.count - known.count
+                                bound[vid] = VertexSkinInfluence(shares: known.map { (bone: use.places[Int($0.bone)], share: $0.share) },
+                                                                 limit: VertexSkinInfluence.most) ?? VertexSkinInfluence()
+                                continue
+                            }
                             var j = inf.jointIndices
                             var w = inf.weights
                             for c in 0..<4 {
@@ -1717,6 +1724,8 @@ public enum GLBImporter {
         var looseVertices = 0, trimmedVertices = 0
         var combinedJointIndices: [SIMD4<UInt16>] = []
         var combinedSkinWeights: [SIMD4<Float>] = []
+        /// Points with more than four bones, by their place in the lists above.
+        var crowded: [Int: VertexSkinInfluence] = [:]
         var morphTargetCount = 0
         var combinedMorphDeltas: [[SIMD3<Double>]] = []
         var totalTriangles = 0
@@ -1854,7 +1863,10 @@ public enum GLBImporter {
                         var strengths = [UInt16: Float]()
                         for (joints, weights) in [(j[i], w[i])] + more.map({ ($0.0[i], $0.1[i]) }) { for c in 0..<4 where weights[c] > 0 { strengths[joints[c], default: 0] += weights[c] } }
                         let strongest = strengths.sorted { ($0.value, $1.key) > ($1.value, $0.key) }
-                        if strongest.count > 4 { trimmedVertices += 1 }
+                        if strongest.count > VertexSkinInfluence.most { trimmedVertices += 1 }
+                        if strongest.count > 4 {
+                            crowded[combinedPositions.count + i] = VertexSkinInfluence(shares: strongest.map { (bone: $0.key, share: $0.value) }, limit: VertexSkinInfluence.most)
+                        }
                         (j[i], w[i]) = (.zero, .zero)
                         for (c, item) in strongest.prefix(4).enumerated() { (j[i][c], w[i][c]) = (item.key, item.value) }
                     }
@@ -2063,7 +2075,7 @@ public enum GLBImporter {
         }
         if trimmedVertices > 0 {
             warnings.append(DiagnosticItem(code: "GLB_EXTRA_INFLUENCES", severity: .warning,
-                                           message: "\(trimmedVertices) vertices of ‘\(meshName)’ followed more than four bones. The four strongest were kept."))
+                                           message: "\(trimmedVertices) vertices of ‘\(meshName)’ followed more than eight bones. The eight strongest were kept."))
         }
 
         let meshID = MeshID()
@@ -2104,6 +2116,9 @@ public enum GLBImporter {
             if hasAnySkinWeights, combinedJointIndices.count == combinedPositions.count, combinedSkinWeights.count == combinedPositions.count {
                 combinedJointIndices = sources.map { combinedJointIndices[$0] }
                 combinedSkinWeights = sources.map { combinedSkinWeights[$0] }
+                if !crowded.isEmpty {
+                    crowded = Dictionary(uniqueKeysWithValues: sources.enumerated().compactMap { place, source in crowded[source].map { (place, $0) } })
+                }
             }
             combinedMorphDeltas = combinedMorphDeltas.map { deltas in sources.map { $0 < deltas.count ? deltas[$0] : .zero } }
             combinedPositions = sources.map { combinedPositions[$0] }
@@ -2133,7 +2148,7 @@ public enum GLBImporter {
                 var map: [UInt64: VertexSkinInfluence] = [:]
                 map.reserveCapacity(vertCount)
                 for i in 0..<vertCount {
-                    map[verts[i].id] = VertexSkinInfluence(
+                    map[verts[i].id] = crowded[i] ?? VertexSkinInfluence(
                         jointIndices: combinedJointIndices[i],
                         weights: combinedSkinWeights[i]
                     )

@@ -819,6 +819,11 @@ public final class CommandRegistry: @unchecked Sendable {
             }
         }
 
+        reg.register(CommandDescriptor(id: "add.gameSet", title: "Game Set", category: "Add", tooltip: "Describe a game and get matching pieces in the look you pick.", scope: .viewport, menuPath: "Add > Game Set")) { ctx in
+            if case .disabled(let r) = requireEditable(ctx) { return .disabled(reason: r) }
+            return .enabled
+        }
+
         for choice in ObjectRuleChoice.allCases {
             reg.register(CommandDescriptor(id: choice.commandID, title: choice.title, category: "Animation",
                                            tooltip: "\(choice.help) Also known as: \(choice.otherNames).", scope: .viewport)) { ctx in

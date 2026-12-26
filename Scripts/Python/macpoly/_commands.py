@@ -17,8 +17,8 @@ BUFFERS = {
     ('mesh.replace', 'fields'): {'positions': 'f64x3', 'counts': 'u32', 'indices': 'u32', 'uvs': 'f32x2', 'colors': 'f32x4', 'materials': 'u32'},
     ('mesh.positions', 'fields'): {'positions': 'f64x3'},
     ('mesh.paintColors', 'fields'): {'positions': 'f64x3'},
-    ('rig.getWeights', 'result'): {'joints': 'u32', 'weights': 'f32x4'},
-    ('rig.setWeights', 'fields'): {'joints': 'u32', 'weights': 'f32x4', 'indices': 'u32'},
+    ('rig.getWeights', 'result'): {'joints': 'u32', 'weights': 'f32x4', 'moreJoints': 'u32', 'moreWeights': 'f32x4'},
+    ('rig.setWeights', 'fields'): {'joints': 'u32', 'weights': 'f32x4', 'moreJoints': 'u32', 'moreWeights': 'f32x4', 'indices': 'u32'},
 }
 
 
@@ -273,12 +273,12 @@ class Commands:
         return self.command('rig.lockBone', **{"skeletonID": skeleton_id, "boneID": bone_id, "locked": locked})
 
     def rig_get_weights(self, *, id: str) -> dict:
-        """Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0."""
+        """Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0. When points follow more than four bones, moreJoints and moreWeights hold four more numbers for each point."""
         return self.command('rig.getWeights', **{"id": id})
 
-    def rig_set_weights(self, *, id: str, skeleton_id: str, bones: Sequence[str], joints: Sequence[int], weights: Sequence[float], indices: Sequence[int] | None = None) -> dict:
-        """Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point."""
-        return self.command('rig.setWeights', **{"id": id, "skeletonID": skeleton_id, "bones": bones, "joints": joints, "weights": weights, "indices": indices})
+    def rig_set_weights(self, *, id: str, skeleton_id: str, bones: Sequence[str], joints: Sequence[int], weights: Sequence[float], more_joints: Sequence[int] | None = None, more_weights: Sequence[float] | None = None, indices: Sequence[int] | None = None) -> dict:
+        """Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point. moreJoints and moreWeights are for points with five to eight bones, and leaving them out gives each point up to four."""
+        return self.command('rig.setWeights', **{"id": id, "skeletonID": skeleton_id, "bones": bones, "joints": joints, "weights": weights, "moreJoints": more_joints, "moreWeights": more_weights, "indices": indices})
 
     def rig_reduce_bones(self, *, skeleton_id: str, bones: Sequence[str], count: int | None = None) -> dict:
         """Takes bones away for a game, in one undo step. What they pulled on goes to the bones around them that move most alike, and every clip keeps its look. Without count, all the bones that are named go. With count, at most that many of them stay, and MacPoly removes the ones that show the least. shift says how far the surface moves at most, in meters, and is missing when no clip moves the armature. Bones that a goal, a grip or an attached object needs are refused."""

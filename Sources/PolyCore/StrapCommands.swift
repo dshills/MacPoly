@@ -42,7 +42,7 @@ public extension DocumentSnapshot {
                 continue
             }
             // A hat, a bow or long hair moves with the head and not with what a strap lies on.
-            let head = vertices.map { vertex in weights[vertex.id].map { pull in (0..<4).reduce(0.0) { body.headBones.contains(Int(pull.jointIndices[$1])) ? $0 + Double(pull.weights[$1]) : $0 } } ?? 0 }
+            let head = vertices.map { vertex in weights[vertex.id].map { pull in pull.slots.reduce(0.0) { body.headBones.contains(Int(pull.joint($1))) ? $0 + Double(pull.share($1)) : $0 } } ?? 0 }
             guard id == wearer || head.reduce(0, +) < 0.5 * Double(max(1, head.count)) else {
                 ground?.keep(nil, of: object, mesh)
                 continue

@@ -358,7 +358,7 @@ public struct PartWords {
             guard let skin = data.skinBinding, let joint = scene.skeletons[skin.skeletonID]?.joints.firstIndex(where: { $0.name == name }) else { return Found(domain: .face, ids: []) }
             return Found(domain: .face, ids: shape.faces(where: { id in
                 guard let own = skin.vertexWeights[id] else { return 0 }
-                return (0..<4).reduce(0.0) { Int(own.jointIndices[$1]) == joint ? $0 + Double(own.weights[$1]) : $0 }
+                return own.slots.reduce(0.0) { Int(own.joint($1)) == joint ? $0 + Double(own.share($1)) : $0 }
             }))
         }
     }

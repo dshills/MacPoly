@@ -186,6 +186,10 @@ struct USDCharacters {
             losses.append(.init(code: .animation, message: "These are written as coarse meshes that keep their bones and shape keys. The program that opens the file smooths them, by the same rules as MacPoly (Catmull-Clark). Some programs show only the coarse mesh. If yours does, apply the Subdivide modifier before you bind the mesh.",
                                 affectedEntities: smoothed))
         }
+        let crowded = figures.values.compactMap { figure in scene.objects[figure.object].flatMap { ($0.kind.meshData?.skinBinding?.usesMoreBones ?? false) ? $0.name : nil } }.sorted()
+        if !crowded.isEmpty {
+            losses.append(.init(code: .animation, message: "Some points follow more than four bones. The USD file keeps the four strongest of each.", affectedEntities: crowded))
+        }
         let talking = faces.filter { figures[$0] != nil }
         if !talking.isEmpty { notes.append("Moving shape keys are written for \(talking.compactMap { scene.objects[$0]?.name }.sorted().joined(separator: ", ")).") }
         if figures.count > talking.count {
@@ -296,7 +300,7 @@ struct USDCharacters {
         joints.reserveCapacity(points.count * 4)
         weights.reserveCapacity(points.count * 4)
         if let skin { for id in ids {
-            guard let influence = skin.binding.vertexWeights[id] else { throw Obstacle(cause: "some of its points follow no bone", remedy: "paint weights for them") }
+            guard let influence = skin.binding.vertexWeights[id]?.four else { throw Obstacle(cause: "some of its points follow no bone", remedy: "paint weights for them") }
             for k in 0..<4 {
                 let weight = influence.weights[k], joint = Int(influence.jointIndices[k])
                 joints.append(weight > 0 && skin.skeleton.joints.indices.contains(joint) ? slots[skin.skeleton.joints[joint].id] ?? 0 : 0)

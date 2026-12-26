@@ -1912,7 +1912,7 @@ func (t Tools) RigGetWeights(settings RigGetWeightsTool) (*ToolReply, error) {
 
 // RigSetWeightsWeights is one part of RigSetWeightsWeights.
 type RigSetWeightsWeights struct {
-	// One to four bone names or UUIDs with their shares, such as {"Hand.L": 0.7, "Forearm.L": 0.3}. They are brought to a sum of 1.
+	// One to eight bone names or UUIDs with their shares, such as {"Hand.L": 0.7, "Forearm.L": 0.3}. They are brought to a sum of 1. More than four suit faces, and a project with them needs MacPoly 1.17 or newer.
 	Bones map[string]any `json:"bones"`
 	// Points that get these weights. IDs start at 1. Leave out for all points.
 	VertexIDs []int `json:"vertexIDs,omitempty"`
@@ -2240,6 +2240,108 @@ type CharacterDressTool struct {
 // CharacterDress: Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
 func (t Tools) CharacterDress(settings CharacterDressTool) (*ToolReply, error) {
 	return t.scene.Tool("character_dress", settings)
+}
+
+// GameSetLooksTool holds the settings of Tools.GameSetLooks.
+type GameSetLooksTool struct {
+	// The game in a sentence, such as "a cozy pirate island with barrels".
+	Game *string `json:"game,omitempty"`
+	// Exactly these ready pieces, repeats allowed. Default: five that suit the place.
+	Pieces []string `json:"pieces,omitempty"`
+	// The kind of place. Default: what the sentence says. One of: forest, desert, pirate, snow, spooky, castle, farm, magic, space, sea.
+	Theme *string `json:"theme,omitempty"`
+	// Width of each picture, 160 to 1024. Default 480.
+	Width *int `json:"width,omitempty"`
+}
+
+// GameSetLooks: Start here for a whole set of matching game assets. Give the game in one sentence and get the same five pieces drawn in three looks, to show to the person and let them choose. Changes nothing. Then build with game_set_build.
+func (t Tools) GameSetLooks(settings GameSetLooksTool) (*ToolReply, error) {
+	return t.scene.Tool("game_set_looks", settings)
+}
+
+// GameSetBuildStyleColors is one part of GameSetBuildStyleColors.
+type GameSetBuildStyleColors struct {
+	// Such as #6b4a2f.
+	Accent *string `json:"accent,omitempty"`
+	// Such as #6b4a2f.
+	Bark *string `json:"bark,omitempty"`
+	// Such as #6b4a2f.
+	DarkWood *string `json:"darkWood,omitempty"`
+	// Such as #6b4a2f.
+	Glow *string `json:"glow,omitempty"`
+	// Such as #6b4a2f.
+	Ground *string `json:"ground,omitempty"`
+	// Such as #6b4a2f.
+	Leaves *string `json:"leaves,omitempty"`
+	// Such as #6b4a2f.
+	Light *string `json:"light,omitempty"`
+	// Such as #6b4a2f.
+	LightLeaves *string `json:"lightLeaves,omitempty"`
+	// Such as #6b4a2f.
+	LightStone *string `json:"lightStone,omitempty"`
+	// Such as #6b4a2f.
+	Metal *string `json:"metal,omitempty"`
+	// Such as #6b4a2f.
+	Snow *string `json:"snow,omitempty"`
+	// Such as #6b4a2f.
+	Stone *string `json:"stone,omitempty"`
+	// Such as #6b4a2f.
+	Wood *string `json:"wood,omitempty"`
+}
+
+// GameSetBuildStyle is one part of GameSetBuildStyle.
+type GameSetBuildStyle struct {
+	// Thickness of posts, trunks and beams, 0.4 to 2.5. 1 is usual.
+	Chunk  *float64                 `json:"chunk,omitempty"`
+	Colors *GameSetBuildStyleColors `json:"colors,omitempty"`
+	// How far things lean and wobble, 0 to 2.
+	Crooked *float64 `json:"crooked,omitempty"`
+	// Strength of glowing parts, 0 to 20.
+	Glow *float64 `json:"glow,omitempty"`
+	// A name of its own, such as Neon Noir.
+	Name *string `json:"name,omitempty"`
+	// 0 blunt to 1 pointed tops.
+	Pointed *float64 `json:"pointed,omitempty"`
+	// Sides of round things, 5 to 16.
+	Sides *int `json:"sides,omitempty"`
+	// How far edges are cut off, 0 (sharp) to 2.
+	Soft *float64 `json:"soft,omitempty"`
+	// Height for the same width, 0.5 to 2.
+	Tall *float64 `json:"tall,omitempty"`
+}
+
+// GameSetBuildTool holds the settings of Tools.GameSetBuild.
+type GameSetBuildTool struct {
+	// The game in a sentence, such as "a cozy pirate island with barrels".
+	Game *string `json:"game,omitempty"`
+	// Stand a new set on a small island with a camera, for a good picture, and at sea with water and sky. It has a collection of its own. Default false.
+	Island *bool `json:"island,omitempty"`
+	// storybook: round and chunky. clean: few crisp faces. tale: tall, thin and crooked. Default storybook, or the look the set has. One of: storybook, clean, tale.
+	Look *string `json:"look,omitempty"`
+	// Exactly these ready pieces, repeats allowed. Default: five that suit the place.
+	Pieces []string `json:"pieces,omitempty"`
+	// Another number gives other variants of the same pieces. Default 1.
+	Seed *int `json:"seed,omitempty"`
+	// Your own changes to the look. What you leave out stays.
+	Style *GameSetBuildStyle `json:"style,omitempty"`
+	// The kind of place. Default: what the sentence says. One of: forest, desert, pirate, snow, spooky, castle, farm, magic, space, sea.
+	Theme *string `json:"theme,omitempty"`
+}
+
+// GameSetBuild: Build a matching set in the chosen look: separate objects that share materials and a palette, with detail levels and collision. Replies with the game check and the rules of the look, so that you can build more pieces that fit. With only look or style, the set that is there changes. Works for any theme: give style your own colors and proportions, and add pieces of your own with the set's materials. One undo step.
+func (t Tools) GameSetBuild(settings GameSetBuildTool) (*ToolReply, error) {
+	return t.scene.Tool("game_set_build", settings)
+}
+
+// GameSetCheckTool holds the settings of Tools.GameSetCheck.
+type GameSetCheckTool struct {
+	// Default: the set and everything in its collection.
+	Objects []string `json:"objects,omitempty"`
+}
+
+// GameSetCheck: Read the look of the set as rules (materials, colors, thickness, edge widths, triangle budget) and see which pieces don't fit it and why. Call it before you build a piece of your own, and again afterwards.
+func (t Tools) GameSetCheck(settings GameSetCheckTool) (*ToolReply, error) {
+	return t.scene.Tool("game_set_check", settings)
 }
 
 // CharacterFaceTool holds the settings of Tools.CharacterFace.
@@ -3694,6 +3796,8 @@ type GameAssetExportTool struct {
 	Blinking *bool `json:"blinking,omitempty"`
 	// Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
 	Clips []string `json:"clips,omitempty"`
+	// Write up to eight bones for each point instead of the four strongest. For GLB, glTF and FBX, and only for engines that read eight. An engine that reads four bends those points differently. Default false.
+	EightBones *bool `json:"eightBones,omitempty"`
 	// File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf.
 	Format *string `json:"format,omitempty"`
 	// Freeze this frame instead of including the clips.

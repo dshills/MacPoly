@@ -3921,9 +3921,19 @@
           "name" : "weights",
           "required" : true,
           "type" : "f32x4"
+        },
+        {
+          "name" : "moreJoints",
+          "required" : false,
+          "type" : "u32"
+        },
+        {
+          "name" : "moreWeights",
+          "required" : false,
+          "type" : "f32x4"
         }
       ],
-      "summary" : "Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0."
+      "summary" : "Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0. When points follow more than four bones, moreJoints and moreWeights hold four more numbers for each point."
     },
     {
       "changes" : true,
@@ -3951,6 +3961,16 @@
         {
           "name" : "weights",
           "required" : true,
+          "type" : "f32x4"
+        },
+        {
+          "name" : "moreJoints",
+          "required" : false,
+          "type" : "u32"
+        },
+        {
+          "name" : "moreWeights",
+          "required" : false,
           "type" : "f32x4"
         },
         {
@@ -3982,6 +4002,14 @@
             "contentEncoding" : "base64",
             "type" : "string"
           },
+          "moreJoints" : {
+            "contentEncoding" : "base64",
+            "type" : "string"
+          },
+          "moreWeights" : {
+            "contentEncoding" : "base64",
+            "type" : "string"
+          },
           "skeletonID" : {
             "format" : "uuid",
             "type" : "string"
@@ -4009,7 +4037,7 @@
           "type" : "integer"
         }
       ],
-      "summary" : "Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point."
+      "summary" : "Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point. moreJoints and moreWeights are for points with five to eight bones, and leaving them out gives each point up to four."
     },
     {
       "changes" : true,

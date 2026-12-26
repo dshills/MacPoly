@@ -103,6 +103,10 @@ extension BlendRecord {
         guard let shares = try boneShares(rig,points:mesh.vertexCount) else { return nil }
         var weights = [UInt64:VertexSkinInfluence]()
         for (index,ranked) in shares.enumerated() where !ranked.isEmpty {
+            if ranked.count > 4, let more = VertexSkinInfluence(shares:ranked.map { (bone:$0.0,share:$0.1) },limit:VertexSkinInfluence.most) {
+                weights[mesh.vertices[index].id] = more
+                continue
+            }
             var joints = SIMD4<UInt16>(), values = SIMD4<Float>()
             for (i,influence) in ranked.prefix(4).enumerated() {
                 joints[i] = influence.0
@@ -132,9 +136,9 @@ extension BlendArchive {
             let rig = host.code == "OB" ? try? record(target(record(host).pointer("data"),scope:-1)).rig() : nil
             guard rig != nil || host.code == "ID", let mesh = try? record(target(object.pointer("data"),scope:-1)),
                   let shares = try? mesh.boneShares(rig,points:mesh.int("totvert")) else { continue }
-            let count = shares.count { $0.count > 4 }
+            let count = shares.count { $0.count > VertexSkinInfluence.most }
             if count > 0 {
-                losses.insert("\(count) vertices of ‘\(try object.nested("id").string("name").dropFirst(2))’ \(rig == nil ? "may " : "")follow more than four bones. The four strongest are kept.")
+                losses.insert("\(count) vertices of ‘\(try object.nested("id").string("name").dropFirst(2))’ \(rig == nil ? "may " : "")follow more than eight bones. The eight strongest are kept.")
             }
         }
         return losses

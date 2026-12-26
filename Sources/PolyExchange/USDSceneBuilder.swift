@@ -98,6 +98,10 @@ struct USDSceneBuilder {
         return current
     }
 
+    func authoredName(_ node: Node) -> String {
+        node.metadata("displayName").flatMap { layer.enclosed($0, "\"", "\"") }.flatMap { $0.isEmpty ? nil : $0 } ?? node.prim.name
+    }
+
     func number(_ node: Node, _ key: String) -> Double? {
         node.property(key).flatMap(current).flatMap { layer.numbers($0, limit: 1).first }.flatMap { $0.isFinite ? $0 : nil }
     }
@@ -195,7 +199,7 @@ struct USDSceneBuilder {
             }
         }
 
-        let title = node.metadata("displayName").flatMap { layer.enclosed($0, "\"", "\"") }.flatMap { $0.isEmpty ? nil : $0 } ?? node.prim.name
+        let title = authoredName(node)
         let index = places.count
         places.append(Place(node: node, parent: parent))
         let local = self.local(index, at: nil, worlds: &restWorlds)

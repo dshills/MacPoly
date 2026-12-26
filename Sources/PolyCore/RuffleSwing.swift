@@ -64,7 +64,7 @@ extension Ruffle {
         guard !places.isEmpty else { return [] }
         for i in points.indices {
             var free = 0.0, parts = [(Int, Double)]()
-            for k in 0..<4 where pulls[i].weights[k] > 0 { if Int(pulls[i].jointIndices[k]) == hips { free += Double(pulls[i].weights[k]) } else { parts.append((Int(pulls[i].jointIndices[k]), Double(pulls[i].weights[k]))) } }
+            for one in pulls[i].shares { if Int(one.bone) == hips { free += Double(one.share) } else { parts.append((Int(one.bone), Double(one.share))) } }
             let k = Int(turns[i]) % directions, t = turns[i] - turns[i].rounded(.down), ease = t * t * (3 - 2 * t)
             let next = (k + 1) % directions
             switch (places[k], places[next]) {
@@ -76,7 +76,7 @@ extension Ruffle {
                 let near = places.min { a, b in func far(_ j: Int) -> Double { let d = abs(turns[i] - Double(j)); return min(d, count - d) }; return (far(a.key), a.key) < (far(b.key), b.key) }
                 parts += near.map { hung($0.key, free, at: heights[i]) } ?? [(hips, free)]
             }
-            pulls[i] = influence(parts)
+            pulls[i] = influence(parts, room: VertexSkinInfluence.room([pulls[i]]))
         }
         return order.flatMap { bones[$0]! }
     }
@@ -98,13 +98,14 @@ extension Ruffle {
             }
             if near.isEmpty { near = [layer.indices.map { (simd_distance_squared(p, layer[$0].point), $0) }.min { $0.0 < $1.0 }!] }
             let best = near.map(\.far).min()!, soft = reach * reach * 0.04
-            var shares = [Int: Double]()
+            var shares = [Int: Double](), room = 4
             for (far, k) in near where far < best * 1.6 + soft * 2 {
                 let weight = 1 / (far - best + soft), pull = layer[k].pull
-                for j in 0..<4 where pull.weights[j] > 0 { shares[Int(pull.jointIndices[j]), default: 0] += Double(pull.weights[j]) * weight }
+                if pull.usesMore { room = VertexSkinInfluence.most }
+                for one in pull.shares { shares[Int(one.bone), default: 0] += Double(one.share) * weight }
             }
-            let most = shares.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(4), whole = most.reduce(0) { $0 + $1.value }
-            return influence(most.map { ($0.key, $0.value / whole) })
+            let most = shares.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(room), whole = most.reduce(0) { $0 + $1.value }
+            return influence(most.map { ($0.key, $0.value / whole) }, room: room)
         }
     }
 
@@ -185,7 +186,7 @@ public extension DocumentSnapshot {
         let lining = Set(data.vertexGroups.first { $0.name == MeshObjectData.bloomersGroup }?.weights.ids ?? [])
         return mesh.vertices.compactMap { vertex in
             // The seam counts too, though it hangs on the hips alone. Without it, the belt of what lies over it would leave its place.
-            guard let pull = pulls[vertex.id], all || (0..<4).contains(where: { pull.weights[$0] > 0 && own.contains(Int(pull.jointIndices[$0])) || pull.weights[$0] > 0.999 && Int(pull.jointIndices[$0]) == hips }) else { return nil }
+            guard let pull = pulls[vertex.id], all || pull.shares.contains(where: { own.contains(Int($0.bone)) || $0.share > 0.999 && Int($0.bone) == hips }) else { return nil }
             return (into.transformPoint(SIMD3(pgVec3d: vertex.position)), pull, lining.contains(vertex.id))
         }
     }
@@ -193,7 +194,7 @@ public extension DocumentSnapshot {
     /// The bones of skirts that this ruffle follows.
     internal func ruffleBones(of id: ObjectID, on rig: SkeletonResource) -> Set<JointID> {
         guard objects[id]?.ruffle != nil, let binding = objects[id]?.kind.meshData?.skinBinding, binding.skeletonID == rig.id else { return [] }
-        let used = binding.vertexWeights.values.reduce(into: Set<Int>()) { all, pull in for k in 0..<4 where pull.weights[k] > 0 { all.insert(Int(pull.jointIndices[k])) } }
+        let used = binding.vertexWeights.values.reduce(into: Set<Int>()) { all, pull in for one in pull.shares { all.insert(Int(one.bone)) } }
         return Set(used.filter { rig.joints.indices.contains($0) && rig.joints[$0].name.hasPrefix(HairSwing.clothName) }.map { rig.joints[$0].id })
     }
 

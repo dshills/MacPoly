@@ -442,12 +442,17 @@ extension DocumentSnapshot {
                 binding.vertexWeights = before.filter { final.contains($0.key) }
                 for (vertex, blend) in blends where final.contains(vertex) {
                     var joints: [UInt16: Double] = [:]
+                    let room = VertexSkinInfluence.room(blend.lazy.compactMap { before[$0.sourceID] })
                     for source in blend {
                         guard let influence = before[source.sourceID] else { continue }
-                        for k in 0..<4 where influence.weights[k] > 0 { joints[influence.jointIndices[k], default: 0] += source.weight * Double(influence.weights[k]) }
+                        for k in influence.slots where influence.share(k) > 0 { joints[influence.joint(k), default: 0] += source.weight * Double(influence.share(k)) }
                     }
-                    let top = joints.filter { $0.value > 0 }.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(4)
+                    let top = joints.filter { $0.value > 0 }.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(room)
                     guard !top.isEmpty else { continue }
+                    if top.count > 4 {
+                        binding.vertexWeights[vertex] = VertexSkinInfluence(shares: top.map { ($0.key, Float($0.value)) }, limit: room)
+                        continue
+                    }
                     var indices = SIMD4<UInt16>.zero, weights = SIMD4<Float>.zero
                     for (k, joint) in top.enumerated() { indices[k] = joint.key; weights[k] = Float(joint.value) }
                     binding.vertexWeights[vertex] = VertexSkinInfluence(jointIndices: indices, weights: weights)

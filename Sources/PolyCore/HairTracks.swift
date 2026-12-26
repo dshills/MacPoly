@@ -42,7 +42,7 @@ public extension DocumentSnapshot {
                 return chain
             }
             let numbers = Dictionary(uniqueKeysWithValues: rig.joints.enumerated().map { ($1.id, UInt16(clamping: $0)) }), mine = Set(chains.flatMap { $0.bones.compactMap { numbers[$0.id] } })
-            guard binding.vertexWeights.values.contains(where: { pull in (0..<4).contains { pull.weights[$0] > 0 && mine.contains(pull.jointIndices[$0]) } }) else { continue }
+            guard binding.vertexWeights.values.contains(where: { pull in pull.shares.contains { mine.contains($0.bone) } }) else { continue }
             return HangingHair(hair: hair, wearer: wearer, swing: swing, chains: chains, head: body.head, obstacles: HairSwing.obstacles(body, place: place, skin: solidPoints(on: rig, body)))
         }
         return nil
@@ -57,7 +57,7 @@ public extension DocumentSnapshot {
             guard let object = objects[id], object.viewportVisible, object.hair == nil, let data = object.kind.meshData, let skin = data.skinBinding, skin.skeletonID == rig.id, let mesh = meshes[data.meshID] else { return [] }
             let world = matrix(of: id, asSeenBy: rig)
             return mesh.vertices.compactMap { vertex in
-                if let pull = skin.vertexWeights[vertex.id], (0..<4).reduce(0, { $0 + (numbers.contains(pull.jointIndices[$1]) ? Double(pull.weights[$1]) : 0) }) > 0.5 { return nil }
+                if let pull = skin.vertexWeights[vertex.id], pull.slots.reduce(0, { $0 + (numbers.contains(pull.joint($1)) ? Double(pull.share($1)) : 0) }) > 0.5 { return nil }
                 return world.transformPoint(SIMD3<Double>(pgVec3d: vertex.position))
             }
         }

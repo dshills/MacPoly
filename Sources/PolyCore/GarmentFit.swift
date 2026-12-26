@@ -73,7 +73,7 @@ struct FittingBody {
         faces = Self.paired(skin, points, slots: mesh.faces.map(\.materialSlot))
         normals = Self.normals(points, faces)
         sizes = faces.map { [points] face in face.reduce(0) { max($0, simd_distance(points[$1], points[face[0]])) } }
-        func share(_ set: Set<Int>) -> [Double] { pulls.map { pull in (0..<4).reduce(0) { set.contains(Int(pull.jointIndices[$1])) ? $0 + Double(pull.weights[$1]) : $0 } } }
+        func share(_ set: Set<Int>) -> [Double] { pulls.map { pull in pull.slots.reduce(0) { set.contains(Int(pull.joint($1))) ? $0 + Double(pull.share($1)) : $0 } } }
         armBones = below([bones.left.upperArm, bones.right.upperArm])
         legBones = below([bones.left.thigh, bones.right.thigh])
         legSides = [below([bones.left.thigh]), below([bones.right.thigh])]
@@ -135,8 +135,7 @@ struct FittingBody {
         var open = [SIMD2<Int>: [SIMD2<Int>]]()
         for edge in edges where !edges.contains([edge.y, edge.x]) { open[[spot[edge.x], spot[edge.y]], default: []].append(edge) }
         func areAlike(_ a: Int, _ b: Int) -> Bool {
-            func share(_ pull: VertexSkinInfluence, _ bone: UInt32) -> Float { (0..<4).reduce(0) { UInt32(pull.jointIndices[$1]) == bone ? $0 + pull.weights[$1] : $0 } }
-            return [pulls[a], pulls[b]].allSatisfy { pull in (0..<4).allSatisfy { let bone = UInt32(pull.jointIndices[$0]); return abs(share(pulls[a], bone) - share(pulls[b], bone)) < 0.01 } }
+            [pulls[a], pulls[b]].allSatisfy { pull in pull.slots.allSatisfy { let bone = pull.joint($0); return abs(pulls[a].total(of: bone) - pulls[b].total(of: bone)) < 0.01 } }
         }
         var leader = Array(points.indices)
         func top(_ i: Int) -> Int { var i = i; while leader[i] != i { leader[i] = leader[leader[i]]; i = leader[i] }; return i }
@@ -153,9 +152,9 @@ struct FittingBody {
 
     /// How much a point of a garment follows an arm, and a leg.
     func shares(_ pull: VertexSkinInfluence) -> (arm: Double, leg: Double) {
-        (0..<4).reduce(into: (0, 0)) { sum, k in
-            if armBones.contains(Int(pull.jointIndices[k])) { sum.0 += Double(pull.weights[k]) }
-            if legBones.contains(Int(pull.jointIndices[k])) { sum.1 += Double(pull.weights[k]) }
+        pull.slots.reduce(into: (0, 0)) { sum, k in
+            if armBones.contains(Int(pull.joint(k))) { sum.0 += Double(pull.share(k)) }
+            if legBones.contains(Int(pull.joint(k))) { sum.1 += Double(pull.share(k)) }
         }
     }
 
@@ -176,10 +175,8 @@ struct FittingBody {
         }
         guard !best.1.isEmpty else { return nil }
         var pull = DetailedBody.Pull()
-        for (n, i) in best.1.enumerated() where best.2[n] > 1e-9 {
-            for k in 0..<4 where pulls[i].weights[k] > 0 { pull.add(.init(bones: [Int(pulls[i].jointIndices[k])], shares: [Double(pulls[i].weights[k])]), best.2[n]) }
-        }
-        return pull.influence
+        for (n, i) in best.1.enumerated() where best.2[n] > 1e-9 { pull.add(pulls[i], best.2[n]) }
+        return pull.influence(limit: VertexSkinInfluence.room(best.1.lazy.map { pulls[$0] }))
     }
 
     /// The faces in and around the box of these places.
@@ -632,8 +629,8 @@ extension Garment {
     static func mix(_ a: VertexSkinInfluence, _ b: VertexSkinInfluence, _ t: Double) -> VertexSkinInfluence {
         guard t > 0 else { return a }
         var pull = DetailedBody.Pull()
-        for (part, amount) in [(a, 1 - t), (b, t)] { for k in 0..<4 where part.weights[k] > 0 { pull.add(.init(bones: [Int(part.jointIndices[k])], shares: [Double(part.weights[k])]), amount) } }
-        return pull.influence
+        for (part, amount) in [(a, 1 - t), (b, t)] { pull.add(part, amount) }
+        return pull.influence(limit: VertexSkinInfluence.room([a, b]))
     }
 }
 
@@ -770,20 +767,22 @@ extension FittedGarment {
     /// The same piece with fewer triangles, or the least that it can have.
     func reduced(to triangles: Int, bones count: Int, poses: [Double]) -> (fit: FittedGarment?, least: Int?) {
         guard let mesh = try? mesh(id: MeshID(), smooth: false) else { return (nil, nil) }
-        let joints = pulls.flatMap { pull in (0..<4).map { pull.jointIndices[$0] } }, shares = pulls.flatMap { pull in (0..<4).map { pull.weights[$0] } }
+        // The reduction weighs the four strongest bones. The finished points keep all of theirs.
+        let four = pulls.map(\.four), joints = four.flatMap { pull in (0..<4).map { pull.jointIndices[$0] } }, shares = four.flatMap { pull in (0..<4).map { pull.weights[$0] } }
         let made = mesh.reduce(to: triangles, symmetric: true, bones: (joints, shares), poses: poses, poseCount: poses.count / (16 * max(count, 1)), boneCount: count)
         guard let small = made.mesh else { return (nil, Int(made.report.after)) }
         let place = Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { ($1.id, $0) })
         var mixed = [UInt64: DetailedBody.Pull]()
+        let room = VertexSkinInfluence.room(pulls)
         for source in made.sources {
             guard let i = place[source.sourceID] else { continue }
-            for k in 0..<4 where pulls[i].weights[k] > 0 { mixed[source.vertexID, default: .init()].add(.init(bones: [Int(pulls[i].jointIndices[k])], shares: [Double(pulls[i].weights[k])]), source.weight) }
+            mixed[source.vertexID, default: .init()].add(pulls[i], source.weight)
         }
         let vertices = small.vertices, index = Dictionary(uniqueKeysWithValues: vertices.enumerated().map { ($1.id, $0) }), corners = small.corners
         var fit = FittedGarment()
         fit.points = vertices.map { SIMD3(pgVec3d: $0.position) }
         // A point without sources is one that stayed as it was.
-        fit.pulls = vertices.compactMap { vertex in mixed[vertex.id]?.influence ?? place[vertex.id].map { pulls[$0] } }
+        fit.pulls = vertices.compactMap { vertex in mixed[vertex.id]?.influence(limit: room) ?? place[vertex.id].map { pulls[$0] } }
         guard fit.pulls.count == fit.points.count else { return (nil, triangleCount) }
         fit.faces = small.faces.map { face in (0..<Int(face.cornerCount)).map { index[corners[Int(face.cornerStart) + $0].vertexID]! } }
         fit.slots = small.faces.map(\.materialSlot)

@@ -97,6 +97,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case importSources = "import-sources.v1"
     case importFigures = "import-figures.v1"
     case faceShapes = "face-shapes.v1"
+    case gameSets = "game-sets.v1"
     case ruffles = "ruffles.v1"
     case colorLinks = "color-links.v1"
     case groomShape = "groom-shape.v1"
@@ -112,12 +113,13 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case sunShafts = "sun-shafts.v1"
     case weather = "weather.v1"
     case boneGroups = "bone-groups.v1"
+    case eightWeights = "eight-weights.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .largePictures: return "1.17.0"
+        case .largePictures, .eightWeights, .gameSets: return "1.17.0"
         case .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .sunShafts, .fullSkyLight, .weather, .viewLight, .bounceLimit, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .bootShapes, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .softEdges, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
@@ -170,6 +172,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .sunShafts: return "Keep the sunbeams in haze and fog."
         case .weather: return "Show the rain or snow of the scene."
         case .faceShapes: return "Keep faces adjustable."
+        case .gameSets: return "Keep the shared style of matching game assets."
         case .ruffles: return "Keep ruffles adjustable."
         case .groomShape: return "Curl, fray and braid groomed hair."
         case .hairLayers: return "Keep hair drawn in layers of locks and braids, and its tones."
@@ -203,6 +206,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .largePictures: return "Render pictures of more than 4,096 pixels a side."
         case .movingPoles: return "Aim elbows and knees at objects that move."
         case .boneGroups: return "Keep the colors of bone groups, and which groups are hidden."
+        case .eightWeights: return "Let points of a mesh follow up to eight bones."
         case .tiltingFeet: return "Tilt feet with the ground they stand on."
         case .carriedRigs: return "Take bones along when their figure is moved, turned or resized."
         case .ownClips: return "Keep every figure moving with its own clip."
@@ -315,6 +319,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.objects.values.contains(where: { $0.importSource != nil }) { features.append(.importSources) }
         if snapshot.objects.values.contains(where: { $0.importSource?.figure != nil || $0.importSource?.shapes != nil }) { features.append(.importFigures) }
         if snapshot.objects.values.contains(where: { $0.figure != nil }) { features.append(.faceShapes) }
+        if snapshot.objects.values.contains(where: { $0.gameSet != nil }) { features.append(.gameSets) }
         if snapshot.objects.values.contains(where: { $0.ruffle != nil }) { features.append(.ruffles) }
         if try snapshot.validateSurfaceWear() { features.append(.surfaceWear) }
         if snapshot.objects.values.contains(where: { $0.surfaceWear?.recipe.weathers == true }) { features.append(.surfaceAging) }
@@ -406,6 +411,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             try animation.validate(in: snapshot)
             features.append(.propertyAnimation)
         }
+        if snapshot.objects.values.contains(where: { $0.kind.meshData?.skinBinding?.usesMoreBones == true }) { features.append(.eightWeights) }
         if snapshot.skeletons.values.contains(where: { $0.rigAuthoring != nil }) {
             for rig in snapshot.skeletons.values where rig.rigAuthoring != nil { try rig.validateRig() }
             features.append(.rigAuthoring)

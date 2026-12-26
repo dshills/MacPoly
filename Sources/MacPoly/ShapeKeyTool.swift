@@ -329,7 +329,7 @@ final class ShapeKeyTool {
         for link in shown.control.links {
             for id in keys.key(link.shapeKeyID)?.vertexDeltas.keys ?? [:].keys {
                 guard let skin = binding.vertexWeights[id] else { continue }
-                for i in 0..<4 { pull[Int(skin.jointIndices[i]), default: 0] += Double(skin.weights[i]) }
+                for i in skin.slots { pull[Int(skin.joint(i)), default: 0] += Double(skin.share(i)) }
             }
         }
         guard let index = pull.max(by: { ($0.value, $1.key) < ($1.value, $0.key) })?.key, joints.indices.contains(index) else { return nil }

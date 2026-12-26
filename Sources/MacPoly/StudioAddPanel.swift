@@ -216,6 +216,20 @@ struct AddPanel: View {
                             }
                             group("Smooth Surfaces", matching(Self.surfaces), columns: 6, height: 56)
                             group("Curves and Text", matching(Self.curves), columns: 6, height: 56).id(Part.curves)
+                            if findsGameSet {
+                                Button { close(); editor.beginGameSet() } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "sparkles.rectangle.stack").font(.system(size: 18)).frame(width: 30)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text("Game Set…").font(.system(size: 13, weight: .semibold))
+                                            Text("Describe a game and get matching pieces in the look you pick").font(.callout).foregroundStyle(.secondary)
+                                        }
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(10).background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 9, style: .continuous)).contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain).accessibilityIdentifier("macpoly.add.gameSet")
+                            }
                             group("Characters That Move", matching(Self.characters), columns: 5, height: 84).id(Part.characters)
                             group("Detailed Characters That Move", matching(Self.detailed), columns: 5, height: 84)
                             group("Lights and Camera", matching(Self.lights), columns: 4, height: 48).id(Part.lights)
@@ -225,7 +239,7 @@ struct AddPanel: View {
                                   hint: "Smoke and fire rise from the selected shape, or from a small source of their own.")
                             group("Pictures to Model From", matching(Self.pictures), columns: 3, height: 48)
                             group("Ready-Made Models", matching(Self.models), columns: 5, height: 68)
-                            if [Self.shapes, Self.curves, Self.surfaces, Self.characters, Self.detailed, Self.lights, Self.particles, Self.forces, Self.volumes, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }) {
+                            if [Self.shapes, Self.curves, Self.surfaces, Self.characters, Self.detailed, Self.lights, Self.particles, Self.forces, Self.volumes, Self.pictures, Self.models].allSatisfy({ matching($0).isEmpty }), !findsGameSet {
                                 Text("Nothing matches “\(search)”. The Library has more models.")
                                     .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
                             }
@@ -236,6 +250,8 @@ struct AddPanel: View {
             }
         }
     }
+
+    private var findsGameSet: Bool { search.isEmpty || "game set matching assets theme look pirate forest space castle".hasWords(of: search) }
 
     @ViewBuilder
     private func group(_ title: String, _ entries: [Entry], columns: Int, height: CGFloat, hint: String? = nil) -> some View {

@@ -152,6 +152,15 @@ extension DetailedBody {
             }
         }
 
+        /// The strongest, four unless more are allowed.
+        func influence(limit: Int) -> VertexSkinInfluence {
+            limit > 4 && bones.count > 4 ? VertexSkinInfluence(shares: zip(bones, shares).map { (UInt16($0), Float($1)) }, limit: limit) ?? influence : influence
+        }
+
+        mutating func add(_ point: VertexSkinInfluence, _ amount: Double) {
+            for k in point.slots where point.share(k) > 0 { add(.init(bones: [Int(point.joint(k))], shares: [Double(point.share(k))]), amount) }
+        }
+
         /// The four strongest.
         var influence: VertexSkinInfluence {
             let best = bones.indices.sorted { (shares[$0], bones[$1]) > (shares[$1], bones[$0]) }.prefix(4), sum = best.reduce(0) { $0 + shares[$1] }

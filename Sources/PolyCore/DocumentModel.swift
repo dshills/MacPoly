@@ -167,6 +167,7 @@ private struct RareParts: Sendable, Hashable {
     var garment: Apart<Garment> = .none
     var source: Apart<ImportSource> = .none
     var figure: Apart<FigureShape> = .none
+    var gameSet: Apart<GameSetMember> = .none
     var strap: Apart<Strap> = .none
     var ruffle: Apart<Ruffle> = .none
 }
@@ -240,6 +241,11 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         get { rare.figure.value }
         set { rare.figure = Apart(newValue) }
     }
+    /// What this piece of a game set was built from, so that another look can build it again. Nil on everything else.
+    public var gameSet: GameSetMember? {
+        get { rare.gameSet.value }
+        set { rare.gameSet = Apart(newValue) }
+    }
     /// The settings that made this strap or lacing, so that it can be laid again. Nil on everything else.
     public var strap: Strap? {
         get { rare.strap.value }
@@ -274,7 +280,8 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         strap: Strap? = nil,
         importSource: ImportSource? = nil,
         figure: FigureShape? = nil,
-        ruffle: Ruffle? = nil
+        ruffle: Ruffle? = nil,
+        gameSet: GameSetMember? = nil
     ) {
         self.id = id
         self.name = name
@@ -294,13 +301,13 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         self.particlesApart = Apart(particles)
         self.rareApart = .none
         rare = RareParts(force: Apart(forceField), hair: Apart(hair), garment: Apart(garment), source: Apart(importSource),
-                         figure: Apart(figure), strap: Apart(strap), ruffle: Apart(ruffle))
+                         figure: Apart(figure), gameSet: Apart(gameSet), strap: Apart(strap), ruffle: Apart(ruffle))
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, collectionID, parentID, childOrder, transform
         case viewportVisible, renderVisible, locked, kind, constraints, gameAsset, surfaceWear, physics, volume
-        case particles, forceField, hair, garment, strap, importSource, figure, ruffle
+        case particles, forceField, hair, garment, strap, importSource, figure, gameSet, ruffle
     }
 
     public init(from decoder: any Decoder) throws {
@@ -327,6 +334,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
                          garment: Apart(try c.decodeIfPresent(Garment.self, forKey: .garment)),
                          source: Apart(try c.decodeIfPresent(ImportSource.self, forKey: .importSource)),
                          figure: Apart(try c.decodeIfPresent(FigureShape.self, forKey: .figure)),
+                         gameSet: Apart(try c.decodeIfPresent(GameSetMember.self, forKey: .gameSet)),
                          strap: Apart(try c.decodeIfPresent(Strap.self, forKey: .strap)),
                          ruffle: Apart(try c.decodeIfPresent(Ruffle.self, forKey: .ruffle)))
     }
@@ -355,6 +363,7 @@ public struct SceneObject: Sendable, Hashable, Codable, Identifiable {
         try c.encodeIfPresent(strap, forKey: .strap)
         try c.encodeIfPresent(importSource, forKey: .importSource)
         try c.encodeIfPresent(figure, forKey: .figure)
+        try c.encodeIfPresent(gameSet, forKey: .gameSet)
         try c.encodeIfPresent(ruffle, forKey: .ruffle)
     }
 }
@@ -1242,6 +1251,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 feedTag("figure")
                 if let data = try? LibraryCoding.data(figure) { feedJSON(data) }
             }
+            if let piece = o.gameSet {
+                feedTag("gameSet")
+                if let data = try? LibraryCoding.data(piece) { feedJSON(data) }
+            }
             if let ruffle = o.ruffle {
                 feedTag("ruffle")
                 if let data = try? LibraryCoding.data(ruffle) { feedJSON(data) }
@@ -1281,6 +1294,10 @@ public struct DocumentSnapshot: Sendable, Equatable {
                         withUnsafeBytes(of: id.littleEndian) { packed.append(contentsOf: $0) }
                         withUnsafeBytes(of: vertex.jointIndices) { packed.append(contentsOf: $0) }
                         withUnsafeBytes(of: vertex.weights) { packed.append(contentsOf: $0) }
+                        if vertex.usesMore {
+                            withUnsafeBytes(of: vertex.moreJoints) { packed.append(contentsOf: $0) }
+                            withUnsafeBytes(of: vertex.moreWeights) { packed.append(contentsOf: $0) }
+                        }
                     }
                     hasher.update(data: packed)
                 }

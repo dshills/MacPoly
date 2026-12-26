@@ -42,7 +42,7 @@ public struct StrapArmCheck: Sendable {
             var own = [Int: Piece]()
             withExtendedLifetime(mesh) {
                 for vertex in mesh.vertices {
-                    guard let pull = skin.vertexWeights[vertex.id] else { continue }
+                    guard let pull = skin.vertexWeights[vertex.id]?.four else { continue }
                     let rest = place.transformPoint(SIMD3(pgVec3d: vertex.position)), bones = SIMD4<Int>((0..<4).map { min(Int(pull.jointIndices[$0]), rig.joints.count - 1) }), share = SIMD4<Double>(pull.weights)
                     if object.strap != nil, let hook = (0..<4).first(where: { share[$0] > 0 && rig.joints[bones[$0]].name.hasPrefix("Hook ") }) {
                         own[bones[hook], default: Piece(name: rig.joints[bones[hook]].name, bones: bones, share: share)].rest.append(rest)

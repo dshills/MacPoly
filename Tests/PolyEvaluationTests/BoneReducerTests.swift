@@ -72,6 +72,29 @@ final class BoneReducerTests: XCTestCase {
         do { try body(); XCTFail("This should be refused.", file: file, line: line); return "" } catch { return error.localizedDescription }
     }
 
+    /// Points that follow six bones keep more than four when a bone goes, and nothing else changes for the others.
+    func testPointsWithMoreThanFourBonesKeepThem() throws {
+        var ribbon = try Ribbon()
+        var binding = try XCTUnwrap(ribbon.scene.objects[ribbon.object]?.kind.meshData?.skinBinding)
+        let crowded = Set(binding.vertexWeights.keys.sorted().suffix(6)), wide = try XCTUnwrap(VertexSkinInfluence(shares: (2...7).map { (bone: UInt16($0), share: Float(1) / 6) }, limit: 8))
+        for id in crowded { binding.vertexWeights[id] = wide }
+        try ribbon.run(.bindMeshToSkeleton(objectID: ribbon.object, binding: binding))
+        XCTAssertTrue(wide.usesMore)
+
+        let made = try BoneReducer(ribbon.rig.id, in: ribbon.scene).reduce(.init(remove: [ribbon.bone("Ribbon.3")]))
+        let after = try applied(made, to: ribbon.scene), rig = try XCTUnwrap(after.skeletons[ribbon.rig.id])
+        let left = try XCTUnwrap(after.objects[ribbon.object]?.kind.meshData?.skinBinding)
+        for id in crowded {
+            let one = try XCTUnwrap(left.vertexWeights[id])
+            XCTAssertGreaterThan(one.shares.count, 4)
+            XCTAssertEqual(one.shares.reduce(0) { $0 + $1.share }, 1, accuracy: 1e-5)
+            XCTAssertTrue(one.shares.allSatisfy { Int($0.bone) < rig.joints.count })
+        }
+        for (id, one) in left.vertexWeights where !crowded.contains(id) { XCTAssertFalse(one.usesMore) }
+        // One of seven bones hardly shows.
+        XCTAssertLessThan(try shift(ribbon.scene, after, ribbon.clip), 0.05)
+    }
+
     func testABoneThatNeverMovesLeavesNoTrace() throws {
         let one = try Ribbon(), made = try BoneReducer(one.rig.id, in: one.scene).reduce(.init(remove: [one.bone("Ribbon.0")]))
         XCTAssertEqual(made.gone.first?.heirs.first?.name, "Root")

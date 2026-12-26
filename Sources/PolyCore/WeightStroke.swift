@@ -75,10 +75,8 @@ public final class WeightStroke {
     public func hasOpposite(_ joint: Int) -> Bool { opposite.indices.contains(joint) && opposite[joint] != nil }
 
     public func weight(node: Int, joint: Int) -> Float {
-        guard let value = nodes[node] else { return 0 }
-        var total: Float = 0
-        for k in 0..<4 where Int(value.jointIndices[k]) == joint { total += value.weights[k] }
-        return min(1, total)
+        guard let value = nodes[node], let bone = UInt16(exactly: joint) else { return 0 }
+        return min(1, value.total(of: bone))
     }
 
     /// Paints once and returns the nodes that changed, or nothing when the bone is locked.

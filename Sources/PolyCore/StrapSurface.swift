@@ -317,12 +317,13 @@ struct StrapSurface {
             if best.map({ away < $0.away }) ?? true { best = (away, hit, i) }
         }
         guard let best else { return nil }
-        var pull = DetailedBody.Pull()
+        var pull = DetailedBody.Pull(), room = 4
         for n in 0..<3 where best.hit.barycentric[n] > 1e-9 {
             guard let own = layers[best.layer].pulls[best.hit.cornerIDs[n]] else { return nil }
-            for k in 0..<4 where own.weights[k] > 0 { pull.add(.init(bones: [Int(own.jointIndices[k])], shares: [Double(own.weights[k])]), best.hit.barycentric[n]) }
+            if own.usesMore { room = VertexSkinInfluence.most }
+            pull.add(own, best.hit.barycentric[n])
         }
-        return pull.influence
+        return pull.influence(limit: room)
     }
 
     /// Which leg a part belongs to, left before right.
@@ -339,13 +340,13 @@ struct StrapSurface {
         let other = body.legSides[1 - side]
         func without(_ pull: VertexSkinInfluence) -> VertexSkinInfluence? {
             var kept = DetailedBody.Pull(), share = 0.0
-            for k in 0..<4 where pull.weights[k] > 0 && !other.contains(Int(pull.jointIndices[k])) {
-                kept.add(.init(bones: [Int(pull.jointIndices[k])], shares: [Double(pull.weights[k])]), 1)
-                share += Double(pull.weights[k])
+            for one in pull.shares where !other.contains(Int(one.bone)) {
+                kept.add(.init(bones: [Int(one.bone)], shares: [Double(one.share)]), 1)
+                share += Double(one.share)
             }
-            return share > 0.5 ? kept.influence : nil
+            return share > 0.5 ? kept.influence(limit: VertexSkinInfluence.room([pull])) : nil
         }
-        guard (0..<4).contains(where: { pull.weights[$0] > 0 && other.contains(Int(pull.jointIndices[$0])) }) else { return pull }
+        guard pull.shares.contains(where: { other.contains(Int($0.bone)) }) else { return pull }
         if let kept = without(pull) { return kept }
         return body.pull(near: p, among: faces()) ?? pull
     }
@@ -353,7 +354,7 @@ struct StrapSurface {
     /// The faces of the body that only this leg moves.
     func legFaces(_ side: Int) -> [Int] {
         let other = body.legSides[1 - side], isOwn = body.pulls.indices.map { i in
-            body.leg[i] > 0.5 && (0..<4).allSatisfy { body.pulls[i].weights[$0] <= 0 || !other.contains(Int(body.pulls[i].jointIndices[$0])) }
+            body.leg[i] > 0.5 && body.pulls[i].shares.allSatisfy { !other.contains(Int($0.bone)) }
         }
         return body.faces.indices.filter { body.faces[$0].allSatisfy { isOwn[$0] } }
     }

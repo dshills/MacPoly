@@ -231,7 +231,7 @@ public extension MeshSkinBinding {
                 }
                 // A bone that owns a vertex alone keeps it, and so do locked bones. Say so instead of hiding it.
                 let old = weight(forVertexID: vertex.id, jointIndex: index), wanted = Float(1 - min(1, max(0, t)))
-                let new = (0..<4).reduce(Float(0)) { $0 + (value.jointIndices[$1] == joint ? value.weights[$1] : 0) }
+                let new = value.total(of: joint)
                 if abs(new - old) <= 1e-6, abs(new - wanted) > 1e-3 { skipped.append(vertex.id); continue }
                 store(value, vertex.id)
             }
@@ -253,16 +253,17 @@ public extension MeshSkinBinding {
                 receivers += 1
                 guard let hit = index.nearest(to: [2 * plane - p.x, p.y, p.z], maxDistance: reach) else { skipped.append(vertex.id); continue }
                 across += 1
-                var scores = [UInt16: Float](), lost = false
+                var scores = [UInt16: Float](), lost = false, room = 4
                 for k in 0..<3 where hit.barycentric[k] > 1e-9 {
                     guard let id = vertexOfCorner[hit.cornerIDs[k]], let old = try? vertexWeights[id]?.scores(jointCount: count) else { lost = true; break }
+                    if vertexWeights[id]?.usesMore == true { room = VertexSkinInfluence.most }
                     for (joint, value) in old {
                         guard let other = opposite[Int(joint)] else { lost = true; continue }
                         scores[other, default: 0] += value * Float(hit.barycentric[k])
                         if abs(p.x - plane) <= center { scores[joint, default: 0] += value * Float(hit.barycentric[k]) }
                     }
                 }
-                if !lost, let value = try? Self.pack(scores, original: vertexWeights[vertex.id], locked: locks) { store(value, vertex.id) }
+                if !lost, let value = try? Self.pack(scores, original: vertexWeights[vertex.id], locked: locks, room: room) { store(value, vertex.id) }
                 else { skipped.append(vertex.id) }
             }
             guard receivers > 0 else {
@@ -298,16 +299,17 @@ extension VertexSkinInfluence {
     /// Moves toward the average of the neighbors, or away from it for a negative share.
     func blended(with others: some Sequence<VertexSkinInfluence>, share: Float, locked: Set<UInt16>) -> VertexSkinInfluence {
         guard var scores = try? scores(jointCount: 65_536) else { return self }
-        var average = [UInt16: Float](), count: Float = 0
+        var average = [UInt16: Float](), count: Float = 0, room = 4
         for other in others {
             count += 1
-            for k in 0..<4 where other.weights[k] > 0 { average[other.jointIndices[k], default: 0] += other.weights[k] }
+            if other.usesMore { room = Self.most }
+            for k in other.slots where other.share(k) > 0 { average[other.joint(k), default: 0] += other.share(k) }
         }
         guard count > 0 else { return self }
         for key in Set(scores.keys).union(average.keys) {
             let old = scores[key] ?? 0
             scores[key] = max(0, old + ((average[key] ?? 0) / count - old) * share)
         }
-        return (try? MeshSkinBinding.pack(scores, original: self, locked: locked)) ?? self
+        return (try? MeshSkinBinding.pack(scores, original: self, locked: locked, room: room)) ?? self
     }
 }

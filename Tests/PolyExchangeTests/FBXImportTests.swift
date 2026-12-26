@@ -422,19 +422,28 @@ final class FBXImportTests: XCTestCase {
         XCTAssertEqual(messages(result), "")
     }
 
-    func testFourStrongestWeightsAndLooseVertices() throws {
+    func testManyWeightsAndLooseVertices() throws {
         let (file, _, _) = skinned(weights: [[(0, 0.1)], [(0, 0.3)], [(0, 0.2)], [(0, 0.05)], [(0, 0.25)], [(0, 0.1), (1, 3)]], boneCount: 6)
         let result = try file.imported(), doc = result.snapshot
         let mesh = try XCTUnwrap(doc.meshes.values.first), skin = try XCTUnwrap(only(doc, "Skin").kind.meshData?.skinBinding)
         let first = try XCTUnwrap(skin.vertexWeights[mesh.vertices[0].id])
-        let pairs = Dictionary(uniqueKeysWithValues: (0..<4).map { (Int(first.jointIndices[$0]), first.weights[$0]) })
-        XCTAssertEqual(Set(pairs.keys), [1, 4, 2, 0])
-        XCTAssertEqual(pairs[1] ?? 0, 0.3 / 0.85, accuracy: 1e-6)
+        let pairs = Dictionary(uniqueKeysWithValues: first.shares.map { (Int($0.bone), $0.share) })
+        XCTAssertEqual(first.jointIndices, [1, 4, 2, 0], "The strongest come first.")
+        XCTAssertEqual(pairs.count, 6, "Up to eight are kept.")
+        XCTAssertEqual(pairs[1] ?? 0, 0.3, accuracy: 1e-6)
         XCTAssertEqual(pairs.values.reduce(0, +), 1, accuracy: 1e-6)
         XCTAssertEqual(skin.vertexWeights[mesh.vertices[1].id]?.weights, [1, 0, 0, 0])
-        XCTAssertTrue(messages(result).contains("The four strongest were kept"))
+        XCTAssertFalse(messages(result).contains("strongest were kept"))
         XCTAssertTrue(messages(result).contains("2 vertices of ‘Skin’ had no bone"))
         XCTAssertTrue(skin.weightReport(mesh: mesh, skeleton: try XCTUnwrap(doc.skeletons.values.first)).isValid)
+
+        // Ten bones on one point. The eight strongest stay, and the import says so.
+        let (many, _, _) = skinned(weights: [[(0, 0.05), (1, 1), (2, 1), (3, 1)]] + [0.3, 0.1, 0.2, 0.1, 0.05, 0.04, 0.06, 0.07, 0.03].map { [(0, $0)] }, boneCount: 10)
+        let ten = try many.imported(), tenMesh = try XCTUnwrap(ten.snapshot.meshes.values.first)
+        let kept = try XCTUnwrap(only(ten.snapshot, "Skin").kind.meshData?.skinBinding?.vertexWeights[tenMesh.vertices[0].id])
+        XCTAssertEqual(Set(kept.shares.map { Int($0.bone) }), [0, 1, 2, 3, 4, 5, 7, 8])
+        XCTAssertEqual(kept.weights.x, 0.3 / 0.93, accuracy: 1e-6)
+        XCTAssertTrue(messages(ten).contains("1 vertices of ‘Skin’ followed more than eight bones. The eight strongest were kept."), messages(ten))
     }
 
     func testSparseShapeKeysAndTheirAnimation() throws {

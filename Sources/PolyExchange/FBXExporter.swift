@@ -14,6 +14,7 @@ struct FBXExporter {
         var frame: Int?
         var convention = GameAssetConvention.unreal
         var joinsColors = false
+        var eightBones = false
     }
 
     private(set) var report = ExchangeConversionReport()
@@ -31,6 +32,8 @@ struct FBXExporter {
     /// Objects below a bone.
     private var held = [ObjectID: (bone: AttachmentExport.Holder, transform: Transform)]()
     private var materialIndex = [MaterialID: Int]()
+    /// How many points of an object follow more than four bones.
+    private var crowdedPoints = [String: Int]()
     private var plainMaterial: Int?
     private var imageIndex = [ImageID: Int]()
     private var turnedIndex = [ImageID: Int]()
@@ -419,11 +422,13 @@ struct FBXExporter {
         try addSkeleton(skeleton)
         result.bind = world
         skinned.append((object.id, world))
-        var influence = [Int: [(Int, Double)]]()
+        var influence = [Int: [(Int, Double)]](), crowded = 0
         for (id, vertex) in binding.vertexWeights {
             guard let point = points[id] else { continue }
-            for k in 0..<4 where vertex.weights[k] > 0 { influence[Int(vertex.jointIndices[k]), default: []].append((point, Double(vertex.weights[k]))) }
+            if vertex.usesMore { crowded += 1 }
+            for (bone, share) in (options.eightBones ? vertex : vertex.four).shares { influence[Int(bone), default: []].append((point, Double(share))) }
         }
+        if crowded > 0 { crowdedPoints[object.name, default: 0] += crowded }
         for joint in influence.keys.sorted() {
             guard let node = jointIndex[skeleton.joints[joint].id] else { continue }
             // One vertex may name a joint twice.
@@ -675,6 +680,7 @@ struct FBXExporter {
              (lossy["Materials with pictures"] ?? []).sorted())
         lose(.materials, "HDR and UDIM textures omitted.", (lossy["HDR and UDIM textures"] ?? []).sorted())
         lose(.materials, "Placement tints omitted.", (lossy["Placement tints"] ?? []).sorted())
+        report.noteBones(crowdedPoints, eight: options.eightBones, format: "FBX")
         lose(.animation, "FBX skinning is linear here. Dual-quaternion twisting may differ.", lossy["Dual-quaternion skinning"] ?? [])
         if let frame = options.frame {
             let deformed = order.compactMap { id -> String? in

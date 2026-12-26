@@ -63,7 +63,7 @@ private struct GLBCharacter {
     private func binds(_ skin: Skin) -> [simd_double4x4] { skin.binds ?? skin.joints.map { world($0, nodes).inverse } }
 
     /// Where every point has to be.
-    func points(_ time: Double, move: Int = 0) -> [String: [SIMD3<Double>]] {
+    func points(_ time: Double, move: Int = 0, boneLimit: Int = 8) -> [String: [SIMD3<Double>]] {
         let now = moves.isEmpty ? nodes : pose(moves[move], time)
         var result = [String: [SIMD3<Double>]]()
         for (i, node) in nodes.enumerated() {
@@ -72,8 +72,8 @@ private struct GLBCharacter {
             guard let skin = node.skin.map({ skins[$0] }) else { result[node.name] = part.points.map { world(i, now).transformPoint($0 + lift) }; continue }
             let bones = zip(skin.joints, binds(skin)).map { world($0, now) * $1 }
             result[node.name] = zip(part.points, part.weights).map { point, weights in
-                // A loose point follows the first bone, and only the four strongest count.
-                let strong = weights.enumerated().sorted { $0.element > $1.element }.prefix(4).filter { $0.element > 0 }, total = strong.reduce(0) { $0 + $1.element }
+                // A loose point follows the first bone, and only the strongest supported weights count.
+                let strong = weights.enumerated().sorted { $0.element > $1.element }.prefix(boneLimit).filter { $0.element > 0 }, total = strong.reduce(0) { $0 + $1.element }
                 return strong.isEmpty ? bones[0].transformPoint(point + lift) : strong.reduce(.zero) { $0 + bones[$1.offset].transformPoint(point + lift) * ($1.element / total) }
             }
             // The copy of the shared point moves with it.
@@ -300,8 +300,106 @@ final class GLBCharacterTests: XCTestCase {
         character.parts[0].weights[9] = [0.3, 0.25, 0.2, 0.15, 0.1]
         character.parts[0].weights[5] = [0, 0, 0, 0, 0]
         let result = try check(character)
-        XCTAssertEqual(codes(result), ["GLB_EXTRA_INFLUENCES", "GLB_LOOSE_VERTICES"])
+        XCTAssertEqual(codes(result), ["GLB_LOOSE_VERTICES"], "Five bones are all kept.")
         XCTAssertTrue(result.report.warnings.contains { $0.message.hasPrefix("1 vertices of ‘Body’ had no bone") })
+        XCTAssertEqual(crowded(result.snapshot), 1, "Only the point with five shares above zero follows more than four.")
+
+        let ten = try check(face(bones: 10))
+        XCTAssertEqual(codes(ten), ["GLB_EXTRA_INFLUENCES"])
+        XCTAssertTrue(ten.report.warnings.contains { $0.message.contains("followed more than eight bones. The eight strongest were kept.") }, "\(ten.report.warnings)")
+    }
+
+    /// A body whose points follow many bones, as on a face. No two shares of a point are equal.
+    private func face(bones: Int) -> GLBCharacter {
+        var character = GLBCharacter()
+        for i in 4..<bones {
+            character.nodes.append(.init(name: "Face \(i)", parent: 3, move: [0.03 * Double(i - 7), 0.05, 0.1]))
+            character.moves[0].poses[character.nodes.count - 1] = { $0.turn = Quatd(axis: [1, 0.3, 0], angleDegrees: Double(12 * i) * sin(5 * $1)) }
+        }
+        character.skins[0].joints = [1, 2, 3, 4] + (0..<(bones - 4)).map { 6 + $0 }
+        character.parts[0].weights = character.parts[0].points.indices.map { p in
+            let raw = (0..<bones).map { 1 + Double(($0 * 7 + p * 3) % 11) * 0.3 + Double($0) * 0.01 }, sum = raw.reduce(0, +)
+            return raw.map { $0 / sum }
+        }
+        return character
+    }
+    private func crowded(_ doc: DocumentSnapshot) -> Int { doc.objects.values.reduce(0) { $0 + ($1.kind.meshData?.skinBinding?.pointsWithMoreBones ?? 0) } }
+
+    /// Every point is compared with the file it came from, after reading it and after writing it again.
+    func testEightBonesComeInAndGoOutOnlyWhenChosen() throws {
+        let character = face(bones: 8), doc = try check(character).snapshot, count = character.parts[0].points.count
+        XCTAssertEqual(crowded(doc), count)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "eight-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func worst(_ copy: DocumentSnapshot, eight: Bool) throws -> Double {
+            let clip = try XCTUnwrap(copy.clips.values.first)
+            let body = try XCTUnwrap(copy.objects.values.first { $0.name == "Body" }?.kind.meshData)
+            let skin = try XCTUnwrap(body.skinBinding), rig = try XCTUnwrap(copy.skeletons[skin.skeletonID])
+            // FBX reorders control points. glTF can split a point across corners with different normals or UVs.
+            // The fixture has distinct bind positions. Match once at frame zero and hold that mapping for every pose.
+            let rest = try XCTUnwrap(FBXFixture.points(copy, clip: clip.id, frame: 0)["Body"])
+            let original = character.parts[0]
+            let sources = try rest.map { point in
+                let matches = original.points.indices.filter { simd_distance(original.points[$0], point) < 1e-4 }
+                XCTAssertEqual(matches.count, 1)
+                return try XCTUnwrap(matches.first)
+            }
+            XCTAssertEqual(Set(sources), Set(original.points.indices))
+            XCTAssertEqual(crowded(copy), eight ? sources.count : 0)
+            // Check every split corner too, including the normalized strongest four in compatibility mode.
+            let weights = skin.vertexWeights.sorted { $0.key < $1.key }
+            XCTAssertEqual(weights.count, sources.count)
+            for (entry, source) in zip(weights, sources) {
+                let expected = original.weights[source].enumerated().sorted { $0.element > $1.element }.prefix(eight ? 8 : 4)
+                let total = expected.reduce(0) { $0 + $1.element }
+                let actual = entry.value.shares.sorted { $0.share > $1.share }
+                XCTAssertEqual(actual.count, expected.count)
+                for (got, want) in zip(actual, expected) {
+                    guard rig.joints.indices.contains(Int(got.bone)) else { XCTFail("Missing bone"); continue }
+                    XCTAssertEqual(rig.joints[Int(got.bone)].name, character.nodes[character.skins[0].joints[want.offset]].name)
+                    XCTAssertEqual(Double(got.share), want.element / total, accuracy: 1e-5)
+                }
+            }
+            return try [0, 6, 15, 27].map { frame in
+                let time = Double(frame) / Double(clip.fps)
+                let got = try XCTUnwrap(FBXFixture.points(copy, clip: clip.id, frame: frame)["Body"])
+                if !eight {
+                    let reduced = try XCTUnwrap(character.points(time, boneLimit: 4)["Body"])
+                    XCTAssertLessThan(FBXFixture.distance(sources.map { reduced[$0] }, got), 1e-3)
+                }
+                let expected = try XCTUnwrap(character.points(time)["Body"])
+                return FBXFixture.distance(sources.map { expected[$0] }, got)
+            }.max()!
+        }
+        for format in [ExchangeFormat.glb, .gltf, .fbx] {
+            for eight in [false, true] {
+                let url = folder.appending(path: "\(eight).\(format.rawValue)")
+                let report = try ExchangeRegistry.write(format, snapshot: doc, to: url, approved: Set(ExchangeLossCode.allCases), eightBones: eight)
+                XCTAssertEqual(report.pointsWithMoreBones, count)
+                let said = report.warnings.filter { $0.code == "SKIN_FOUR_BONES" }.map(\.message)
+                XCTAssertEqual(said.count, eight ? 0 : 1, "\(format)")
+                if !eight { XCTAssertTrue(said[0].contains("\(count) points follow more than four bones (Body)") && said[0].contains("keeps the four strongest"), said[0]) }
+                XCTAssertEqual(report.informationalNotes.contains { $0.contains("keeps up to eight") }, eight)
+                if format == .glb { XCTAssertEqual(try Data(contentsOf: url).range(of: Data("JOINTS_1".utf8)) != nil, eight) }
+                let copy = try ExchangeRegistry.read(format, from: url, authorizedRoot: folder).snapshot, error = try worst(copy, eight: eight)
+                print("Exchange \(format.rawValue) eight \(eight): largest error \(error * 1000) mm")
+                if eight { XCTAssertLessThan(error, 1e-3, "\(format)") } else { XCTAssertGreaterThan(error, 1e-3, "Four bones cannot be the same here.") }
+            }
+        }
+        XCTAssertTrue(ExchangeRegistry.preflight(.obj, snapshot: doc, eightBones: true).isBlocked)
+    }
+
+    /// The choice changes nothing for a character that needs only four.
+    func testTheChoiceLeavesOtherCharactersAlone() throws {
+        let doc = try check(GLBCharacter()).snapshot, all = Set(ExchangeLossCode.allCases)
+        var options = GLBExportOptions(approvedLosses: all)
+        let plain = try GLBExporter.exportGLB(snapshot: doc, options: options)
+        options.eightBones = true
+        let chosen = try GLBExporter.exportGLB(snapshot: doc, options: options)
+        XCTAssertEqual(plain.data, chosen.data)
+        XCTAssertNil(plain.report.pointsWithMoreBones)
+        XCTAssertNil(chosen.report.pointsWithMoreBones)
     }
 
     func testFansThatShareAPointComeApart() throws {

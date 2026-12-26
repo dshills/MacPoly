@@ -165,8 +165,8 @@ extension BlendWriter {
             var entry = Data(), count = 0
             if let item = skin.vertexWeights[id] {
                 var sums = [Int:Double]()
-                for k in 0..<4 where item.weights[k] > 0 && Int(item.jointIndices[k]) < rig.bones.count {
-                    sums[Int(item.jointIndices[k]),default:0] += Double(item.weights[k])
+                for (bone,share) in item.shares where Int(bone) < rig.bones.count {
+                    sums[Int(bone),default:0] += Double(share)
                 }
                 for (joint,value) in sums.sorted(by: { $0.key < $1.key }) {
                     entry.append(try schema.record("MDeformWeight",["def_nr":.i(joint),"weight":.f(min(1,value))]))

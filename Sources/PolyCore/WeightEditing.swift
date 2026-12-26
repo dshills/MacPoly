@@ -28,9 +28,9 @@ public extension MeshSkinBinding {
             guard let inf = vertexWeights[vertex.id] else { unbound += 1; continue }
             var sum = 0.0
             var valid = skeletonID == skeleton.id
-            for i in 0..<4 {
-                let weight = Double(inf.weights[i])
-                valid = valid && (0...1).contains(weight) && (weight == 0 || Int(inf.jointIndices[i]) < count)
+            for i in inf.slots {
+                let weight = Double(inf.share(i))
+                valid = valid && (0...1).contains(weight) && (weight == 0 || Int(inf.joint(i)) < count)
                 sum += weight
             }
             if !valid { invalid += 1 }
@@ -77,16 +77,17 @@ public extension MeshSkinBinding {
             guard let hit = index.nearest(to: [p.x,p.y,p.z], maxDistance: maxDistance) else {
                 throw PolyCoreError.invalidOperation("No source within the transfer radius for vertex \(v.id).")
             }
-            var scores = [UInt16: Float]()
+            var scores = [UInt16: Float](), room = 4
             for k in 0..<3 {
                 guard let id = cornerToVertex[hit.cornerIDs[k]], let inf = source.vertexWeights[id] else {
                     throw PolyCoreError.invalidOperation("Missing weight at the source surface.")
                 }
-                for j in 0..<4 where inf.weights[j] > 0 {
-                    scores[inf.jointIndices[j],default: 0] += inf.weights[j] * Float(max(0,hit.barycentric[k]))
+                if inf.usesMore { room = VertexSkinInfluence.most }
+                for j in inf.slots where inf.share(j) > 0 {
+                    scores[inf.joint(j),default: 0] += inf.share(j) * Float(max(0,hit.barycentric[k]))
                 }
             }
-            updated.vertexWeights[v.id] = try Self.pack(scores, original: vertexWeights[v.id], locked: locks)
+            updated.vertexWeights[v.id] = try Self.pack(scores, original: vertexWeights[v.id], locked: locks, room: room)
         }
         guard updated.weightReport(mesh: mesh, skeleton: skeleton).isValid else {
             throw PolyCoreError.invalidOperation("Transfer would produce invalid weights.")
@@ -95,24 +96,31 @@ public extension MeshSkinBinding {
     }
 
     /// Reserve locked influences first, then choose strongest candidates deterministically.
+    /// A point keeps up to four bones, or up to eight when it had more than four or `room` allows them.
     internal static func pack(_ scores: [UInt16: Float], original: VertexSkinInfluence?, locked: Set<UInt16>,
-                              painted: UInt16? = nil, requested: Float = 0) throws -> VertexSkinInfluence {
+                              painted: UInt16? = nil, requested: Float = 0, room: Int = 4) throws -> VertexSkinInfluence {
+        let limit = original?.usesMore == true ? VertexSkinInfluence.most : room
         let current = try original?.scores(jointCount: 65536) ?? [:]
         var fixed = current.filter { locked.contains($0.key) && $0.value > 0 }.sorted { $0.key < $1.key }
         var available = 1 - fixed.reduce(Float(0)) { $0 + $1.value }
         guard available >= -1e-6 else { throw PolyCoreError.invalidOperation("Locked weights exceed one.") }
-        if let painted, available > 1e-6, !locked.contains(painted), requested > 0, fixed.count < 4 {
-            let amount = fixed.count == 3 ? available : min(requested, available)
+        if let painted, available > 1e-6, !locked.contains(painted), requested > 0, fixed.count < limit {
+            let amount = fixed.count == limit - 1 ? available : min(requested, available)
             fixed.append((painted, amount))
             available -= amount
         }
         let free = scores.filter { !locked.contains($0.key) && $0.key != painted && $0.value > 0 }
             .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
-            .prefix(4 - fixed.count)
+            .prefix(max(0, limit - fixed.count))
         if available > 1e-6 {
             let sum = free.reduce(Float(0)) { $0 + $1.value }
             guard sum.isFinite, sum > 0 else { throw PolyCoreError.invalidOperation("No unlocked influence can take the remaining weight.") }
             for pair in free { fixed.append((pair.key, available * pair.value / sum)) }
+        }
+        if fixed.count > 4 {
+            var joints = SIMD8<UInt16>.zero, values = SIMD8<Float>.zero
+            for (i,pair) in fixed.sorted(by: { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }).enumerated() { joints[i] = pair.key; values[i] = pair.value }
+            return VertexSkinInfluence(exactly: joints, weights: values)
         }
         var inf = VertexSkinInfluence()
         inf.weights = .zero
@@ -127,11 +135,11 @@ public extension MeshSkinBinding {
 extension VertexSkinInfluence {
     func scores(jointCount: Int) throws -> [UInt16: Float] {
         var result = [UInt16:Float]()
-        for i in 0..<4 where weights[i] != 0 {
-            guard weights[i].isFinite, weights[i] >= 0, Int(jointIndices[i]) < jointCount else {
+        for i in slots where share(i) != 0 {
+            guard share(i).isFinite, share(i) >= 0, Int(joint(i)) < jointCount else {
                 throw PolyCoreError.invalidOperation("Invalid skin weight or joint index.")
             }
-            result[jointIndices[i],default: 0] += weights[i]
+            result[joint(i),default: 0] += share(i)
         }
         return result
     }

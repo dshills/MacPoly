@@ -50,7 +50,7 @@ enum MCPToolGuide {
         "scene_blender_parity_report", "scene_v7_grand_showcase_audit", "scene_v8_milestone_report", "scene_compare_render_modes",
         "mesh_inspect", "pose_evaluate", "animation_curves", "constraint_list", "node_graph_validate", "material_list_patterns", "shader_nodes_inspect_msl",
         "material_nodes_catalog", "material_nodes_get", "geo_nodes_spreadsheet", "deliver_asset_package", "collection_export_all",
-        "game_asset_check", "game_asset_export", "motion_check",
+        "game_asset_check", "game_asset_export", "game_set_looks", "game_set_check", "motion_check",
         "geo_nodes_catalog", "geo_nodes_get", "geo_group_list", "geo_group_get", "rig_get_weights", "motion_trails", "mesh_points",
         "cad_link_status", "cad_link_return", "deliver_shots"
     ]
@@ -106,6 +106,9 @@ enum MCPToolGuide {
         "rig_reduce_bones": ["bones", "joints", "fewer", "reduce", "remove", "game", "optimize", "budget", "skeleton"],
         "character_hair": ["hair", "hairstyle", "haircut", "ponytail", "braid", "bun", "curls", "curly", "spiky", "bob", "wig", "blond", "cards", "strands", "fringe", "anime", "locks", "plaits", "pigtails", "ribbon"],
         "character_face": ["face", "anime", "eyes", "eyelashes", "lashes", "jaw", "chin", "cheeks", "brows", "eyebrows", "nose", "mouth", "lips", "expression", "smirk", "fierce", "iris", "manga"],
+        "game_set_looks": ["set", "sets", "assets", "matching", "low", "poly", "kit", "pack", "props", "forest", "pirate", "space", "castle", "game"],
+        "game_set_build": ["set", "sets", "assets", "matching", "low", "poly", "kit", "pack", "props", "restyle", "game"],
+        "game_set_check": ["set", "matching", "fit", "consistent", "rules", "guide", "game"],
         "rig_set_weights": ["weights", "exact", "skin", "vertex", "bone", "influence", "bind"], "rig_get_weights": ["weights", "skin", "vertex", "bone", "influence"],
         "character_hands": ["hand", "hands", "finger", "fingers", "thumb", "fist", "grip", "hold", "grab", "point", "pointing", "wave", "hip", "gesture", "hammer", "handle"],
         "character_ruffle": ["ruffle", "ruffles", "frill", "frills", "skirt", "overskirt", "petticoat", "gown", "lace", "collar", "cuffs", "pleats", "gathers", "folds", "cloth", "anime", "costume"],
@@ -493,6 +496,9 @@ enum MCPToolGuide {
         case "build_steps": return settings["label"]?.stringValue.map { "Building \($0.prefix(80))" } ?? "Building"
         case "build_commands": return "Looking up commands"
         case "game_asset_set", "game_asset_check", "game_asset_hollow", "game_asset_textures", "game_asset_far_picture": return "Preparing game assets"
+        case "game_set_looks": return "Drawing three looks for a game set"
+        case "game_set_build": return "Building a game set"
+        case "game_set_check": return "Checking what fits the set"
         case "character_add": return "Bringing \(name ?? "a character") to life"
         case "character_strap": return "Buckling straps on \(settings["character"]?.stringValue ?? "a character")"
         case "character_ruffle": return "Gathering cloth for \(settings["character"]?.stringValue ?? "a character")"

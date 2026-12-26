@@ -1054,13 +1054,15 @@ type RigGetWeightsFields struct {
 
 // RigGetWeightsResult is what rig.getWeights returns.
 type RigGetWeightsResult struct {
-	SkeletonID string   `json:"skeletonID"`
-	Bones      []string `json:"bones"`
-	Joints     Uint32s  `json:"joints"`
-	Weights    Float32s `json:"weights"`
+	SkeletonID  string   `json:"skeletonID"`
+	Bones       []string `json:"bones"`
+	Joints      Uint32s  `json:"joints"`
+	Weights     Float32s `json:"weights"`
+	MoreJoints  Uint32s  `json:"moreJoints,omitempty"`
+	MoreWeights Float32s `json:"moreWeights,omitempty"`
 }
 
-// RigGetWeights: Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0.
+// RigGetWeights: Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0. When points follow more than four bones, moreJoints and moreWeights hold four more numbers for each point.
 func (s *Scene) RigGetWeights(fields RigGetWeightsFields) (RigGetWeightsResult, error) {
 	var result RigGetWeightsResult
 	err := s.Command("rig.getWeights", fields, &result)
@@ -1069,12 +1071,14 @@ func (s *Scene) RigGetWeights(fields RigGetWeightsFields) (RigGetWeightsResult, 
 
 // RigSetWeightsFields are the fields of rig.setWeights.
 type RigSetWeightsFields struct {
-	ID         string   `json:"id"`
-	SkeletonID string   `json:"skeletonID"`
-	Bones      []string `json:"bones"`
-	Joints     Uint32s  `json:"joints"`
-	Weights    Float32s `json:"weights"`
-	Indices    Uint32s  `json:"indices,omitempty"`
+	ID          string   `json:"id"`
+	SkeletonID  string   `json:"skeletonID"`
+	Bones       []string `json:"bones"`
+	Joints      Uint32s  `json:"joints"`
+	Weights     Float32s `json:"weights"`
+	MoreJoints  Uint32s  `json:"moreJoints,omitempty"`
+	MoreWeights Float32s `json:"moreWeights,omitempty"`
+	Indices     Uint32s  `json:"indices,omitempty"`
 }
 
 // RigSetWeightsResult is what rig.setWeights returns.
@@ -1082,7 +1086,7 @@ type RigSetWeightsResult struct {
 	Changed int `json:"changed"`
 }
 
-// RigSetWeights: Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point.
+// RigSetWeights: Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point. moreJoints and moreWeights are for points with five to eight bones, and leaving them out gives each point up to four.
 func (s *Scene) RigSetWeights(fields RigSetWeightsFields) (RigSetWeightsResult, error) {
 	var result RigSetWeightsResult
 	err := s.Command("rig.setWeights", fields, &result)

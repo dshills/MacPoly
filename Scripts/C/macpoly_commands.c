@@ -771,6 +771,8 @@ mp_rig_get_weights_result mp_cmd_rig_get_weights(mp_scene *scene, mp_rig_get_wei
     result.bones = mp_take_texts(scene, mp_get(reply, "bones"));
     result.joints.items = mp_take_buffer(scene, mp_get(reply, "joints"), sizeof(uint32_t), &result.joints.count);
     result.weights.items = mp_take_buffer(scene, mp_get(reply, "weights"), sizeof(float), &result.weights.count);
+    result.more_joints.items = mp_take_buffer(scene, mp_get(reply, "moreJoints"), sizeof(uint32_t), &result.more_joints.count);
+    result.more_weights.items = mp_take_buffer(scene, mp_get(reply, "moreWeights"), sizeof(float), &result.more_weights.count);
     return result;
 }
 
@@ -783,6 +785,8 @@ mp_rig_set_weights_result mp_cmd_rig_set_weights(mp_scene *scene, mp_rig_set_wei
     mp_put_texts(&w, "bones", fields.bones, true);
     mp_put_buffer(&w, "joints", fields.joints.items, fields.joints.count * sizeof(uint32_t), true);
     mp_put_buffer(&w, "weights", fields.weights.items, fields.weights.count * sizeof(float), true);
+    mp_put_buffer(&w, "moreJoints", fields.more_joints.items, fields.more_joints.count * sizeof(uint32_t), false);
+    mp_put_buffer(&w, "moreWeights", fields.more_weights.items, fields.more_weights.count * sizeof(float), false);
     mp_put_buffer(&w, "indices", fields.indices.items, fields.indices.count * sizeof(uint32_t), false);
     const mp_json *reply = mp_command(scene, "rig.setWeights", mp_end(&w));
     if (!reply) return result;

@@ -365,7 +365,8 @@ extension USDSceneBuilder {
         var points = [Int]()
         guard var data = try mesh(node, title: item.title, binding: item.binding, matrix: matrix, points: &points), let handle = snapshot.meshes[data.meshID] else { return }
         let vertices = handle.vertices.map(\.id)
-        if hasWeights, !rig.isStandIn { data.skinBinding = binding(node, rig, points, vertices, title: item.title) }
+        // A group and its only mesh may share one scene object. Diagnose the prim that authored the weights.
+        if hasWeights, !rig.isStandIn { data.skinBinding = binding(node, rig, points, vertices, title: authoredName(node)) }
         try addShapes(node, rig, points, vertices, linear: matrix.upperLeft3x3, object: object.id, title: item.title, to: &data)
         snapshot.objects[object.id]?.kind = .mesh(data)
     }
@@ -399,7 +400,13 @@ extension USDSceneBuilder {
             }
             all.sort { ($1.weight, $0.joint) < ($0.weight, $1.joint) }
             let total = all.reduce(0) { $0 + $1.weight }, strongest = all.prefix(4), sum = strongest.reduce(0) { $0 + $1.weight }
-            if total - sum > total * 0.001 { trimmed.insert(source) }
+            if total - all.prefix(VertexSkinInfluence.most).reduce(0, { $0 + $1.weight }) > total * 0.001 { trimmed.insert(source) }
+            // Traces behind the fourth bone do not make a point one that follows more.
+            if total - sum > total * 0.001, let more = VertexSkinInfluence(shares: all.map { (bone: UInt16($0.joint), share: Float($0.weight / total)) }, limit: VertexSkinInfluence.most) {
+                known[source] = more
+                result[vertices[vertex]] = more
+                continue
+            }
             var joint = SIMD4<UInt16>.zero, weight = SIMD4<Float>(1, 0, 0, 0)
             if sum > 1e-9 {
                 weight = .zero
@@ -410,7 +417,7 @@ extension USDSceneBuilder {
             result[vertices[vertex]] = influence
         }
         if !loose.isEmpty { warn("\(loose.count) points of ‘\(title)’ had no bone. They now follow the first bone.") }
-        if !trimmed.isEmpty { warn("\(trimmed.count) points of ‘\(title)’ followed more than four bones. The four strongest were kept.") }
+        if !trimmed.isEmpty { warn("\(trimmed.count) points of ‘\(title)’ followed more than eight bones. The eight strongest were kept.") }
         return MeshSkinBinding(skeletonID: rig.id, vertexWeights: result, useDualQuaternion: word(node, "primvars:skel:skinningMethod") == "dualQuaternion")
     }
 

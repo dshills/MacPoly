@@ -86,8 +86,8 @@ public extension DocumentSnapshot {
                 guard let rig = skeletons[skin.skeletonID] else { throw LibraryError("Missing skeleton for \(object.name).") }
                 for (vertex,influence) in skin.vertexWeights {
                     guard mesh.findVertex(id:vertex) != nil else { throw LibraryError("Removed skinned vertex on \(object.name).") }
-                    for i in 0..<4 where influence.weights[i] > 0 {
-                        guard Int(influence.jointIndices[i]) < rig.joints.count else {
+                    for i in influence.slots where influence.share(i) > 0 {
+                        guard Int(influence.joint(i)) < rig.joints.count else {
                             throw LibraryError("Removed joint in \(rig.name). Rebind weights before loading the update.")
                         }
                     }

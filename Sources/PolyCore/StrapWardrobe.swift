@@ -18,7 +18,7 @@ public extension DocumentSnapshot {
         func hooks(_ ids: [ObjectID], in rig: SkeletonResource) -> Set<JointID> {
             ids.reduce(into: []) { all, id in
                 guard let skin = objects[id]?.kind.meshData?.skinBinding, skin.skeletonID == rig.id else { return }
-                for pull in skin.vertexWeights.values { for k in 0..<4 where pull.weights[k] > 0 && rig.joints.indices.contains(Int(pull.jointIndices[k])) { all.insert(rig.joints[Int(pull.jointIndices[k])].id) } }
+                for pull in skin.vertexWeights.values { for one in pull.shares where rig.joints.indices.contains(Int(one.bone)) { all.insert(rig.joints[Int(one.bone)].id) } }
             }
         }
         for id in Set(gone.compactMap { objects[$0]?.kind.meshData?.skinBinding?.skeletonID }) {

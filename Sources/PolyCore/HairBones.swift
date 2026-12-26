@@ -15,7 +15,7 @@ extension DocumentSnapshot {
         /// The bones that a piece of hair has now, which are those of its layers that its skin follows.
         func bones(of id: ObjectID, _ style: HairStyle?) -> Set<JointID> {
             guard let style, style.moving != nil, let binding = objects[id]?.kind.meshData?.skinBinding, binding.skeletonID == rig.id else { return [] }
-            let used = binding.vertexWeights.values.reduce(into: Set<Int>()) { all, pull in for k in 0..<4 where pull.weights[k] > 0 { all.insert(Int(pull.jointIndices[k])) } }
+            let used = binding.vertexWeights.values.reduce(into: Set<Int>()) { all, pull in for one in pull.shares { all.insert(Int(one.bone)) } }
             let mine = names(style)
             return used.contains { rig.joints.indices.contains($0) && mine.contains(rig.joints[$0].name) } ? Set(rig.joints.filter { mine.contains($0.name) }.map(\.id)) : []
         }
@@ -55,9 +55,7 @@ extension DocumentSnapshot {
             guard var object = next.objects[id] else { continue }
             if isShifted, id != owner, case .mesh(var data) = object.kind, var binding = data.skinBinding, binding.skeletonID == rig.id {
                 for (vertex, pull) in binding.vertexWeights {
-                    var pull = pull
-                    for k in 0..<4 where Int(pull.jointIndices[k]) < numbers.count { pull.jointIndices[k] = numbers[Int(pull.jointIndices[k])] }
-                    binding.vertexWeights[vertex] = pull
+                    binding.vertexWeights[vertex] = pull.renumbered { Int($0) < numbers.count ? numbers[Int($0)] : $0 }
                 }
                 data.skinBinding = binding
                 object.kind = .mesh(data)

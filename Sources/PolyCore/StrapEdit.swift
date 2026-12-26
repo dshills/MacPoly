@@ -146,7 +146,7 @@ public extension DocumentSnapshot {
         ids.compactMap { id in
             guard let object = objects[id], let strap = object.strap, let data = object.kind.meshData, let mesh = meshes[data.meshID] else { return nil }
             var bones = Set<Int>()
-            for pull in data.skinBinding?.vertexWeights.values.map({ $0 }) ?? [] { for k in 0..<4 where pull.weights[k] > 0 { bones.insert(Int(pull.jointIndices[k])) } }
+            for pull in data.skinBinding?.vertexWeights.values.map({ $0 }) ?? [] { for one in pull.shares { bones.insert(Int(one.bone)) } }
             let joints = data.skinBinding.flatMap { skeletons[$0.skeletonID]?.joints } ?? []
             return (id, object.name, mesh.triangleCount, strap, bones.sorted().filter(joints.indices.contains).map { joints[$0].name }.filter { $0.hasPrefix(Self.hookPrefix) })
         }

@@ -99,7 +99,7 @@ The hulls that pieces collide with can reach into each other when the pieces are
 
 ## For developers
 
-`pg_mesh_shatter` in `Sources/PolyGeometry/src/pg_shatter.cpp` cuts the mesh into Voronoi cells. Each cell starts from the whole mesh and loses what lies beyond one plane after another, nearest first. A point has one side for each plane, shared by all faces around it, so the border that a plane leaves is always made of closed loops and filling them closes the piece again. When a plane runs through an existing point, the cell is cut again with its planes moved by about a ten-millionth of the size. Every piece is checked to be closed, and all volumes must sum to that of the original within 0.01 %. The boolean and bisect operations are not used, because both can leave open edges.
+`pg_mesh_shatter` in `Sources/PolyGeometry/src/pg_shatter.cpp` cuts the mesh into Voronoi cells. Each cell starts from the whole mesh and loses what lies beyond one plane after another, nearest first. A point has one side for each plane, shared by all faces around it, so the border that a plane leaves is always made of closed loops and filling them closes the piece again. When a plane runs through an existing point, the cell is cut again with its planes moved by about a ten-millionth of the size. Every piece is checked to be closed, and all volumes must sum to that of the original within 0.01 %. The bisect operation is not used, because it can leave open edges.
 
 The work happens on a background queue. The calling thread only asks whether to go on, so cancelling does not wait for a long step.
 

@@ -59,6 +59,39 @@ final class ExactWeightTests: XCTestCase {
         XCTAssertEqual(second?.weight(forVertexID: point, jointIndex: 0), 0)
     }
 
+    /// Bones five to eight have fields of their own, so scripts that know four numbers for each point keep working.
+    func testAScriptReadsAndSetsEightBones() throws {
+        var (scene, id, rig) = arm()
+        for i in 0..<6 { rig.joints.append(JointNode(name: "Face \(i)", parentJointID: rig.joints[0].id, restLocalTransform: Transform(translation: [0, 0.1 * Double(i + 1), 0]), boneLength: 0.1)) }
+        rig.recomputeInverseBindMatrices()
+        scene.skeletons[rig.id] = rig
+        let bones = rig.joints.map(\.id.uuidString), count = 8
+        func every(_ values: [UInt32]) -> [UInt32] { (0..<count).flatMap { _ in values } }
+        let base: [String: Any] = ["op": "rig.setWeights", "id": id.uuidString, "skeletonID": rig.id.uuidString, "bones": bones,
+                                   "joints": words(every([0, 1, 2, 3])), "weights": shares(every([1, 2, 3, 4]).map { Float($0) })]
+        let more: [String: Any] = ["moreJoints": words(every([4, 5, 6, 0])), "moreWeights": shares(every([5, 6, 7, 0]).map { Float($0) })]
+        let bound = try run([base.merging(more) { $1 }], on: scene), binding = try XCTUnwrap(bound.scene.objects[id]?.kind.meshData?.skinBinding)
+        XCTAssertEqual(binding.pointsWithMoreBones, count)
+        for point in binding.vertexWeights.values {
+            XCTAssertEqual(point.shares.map(\.bone), [6, 5, 4, 3, 2, 1, 0], "The strongest come first, whichever field they came in.")
+            XCTAssertEqual(point.total(of: 6), 7 / 28, accuracy: 1e-6)
+        }
+        // What was read goes back as it was.
+        let read = try run([["op": "rig.getWeights", "id": id.uuidString]], on: bound.scene).results[0]
+        var again: [String: Any] = ["op": "rig.setWeights", "id": id.uuidString, "skeletonID": rig.id.uuidString]
+        for field in ["bones", "joints", "weights", "moreJoints", "moreWeights"] { again[field] = try XCTUnwrap(read[field], field) }
+        let back = try run([again], on: bound.scene)
+        XCTAssertEqual(back.results[0]["changed"] as? Int, 0)
+        // Without the second half a point follows four again, and the reply has no second half either.
+        let four = try run([base, ["op": "rig.getWeights", "id": id.uuidString]], on: bound.scene)
+        XCTAssertEqual(four.scene.objects[id]?.kind.meshData?.skinBinding?.usesMoreBones, false)
+        XCTAssertNil(four.results[1]["moreJoints"])
+        for wrong: [String: Any] in [["moreJoints": more["moreJoints"]!], ["moreWeights": more["moreWeights"]!], ["moreJoints": words([4, 5, 6, 0]), "moreWeights": shares([1, 1, 1, 0])],
+                                     ["moreJoints": words(every([9, 0, 0, 0])), "moreWeights": shares(every([1, 0, 0, 0]).map { Float($0) })]] {
+            XCTAssertThrowsError(try run([base.merging(wrong) { $1 }], on: scene), "\(wrong.keys)")
+        }
+    }
+
     func testLockedBonesKeepTheirShare() throws {
         var (scene, id, rig) = arm()
         let all = [VertexSkinInfluence](repeating: .init(jointIndices: [0, 1, 0, 0], weights: [0.5, 0.5, 0, 0]), count: 8)

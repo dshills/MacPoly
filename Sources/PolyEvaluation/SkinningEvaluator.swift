@@ -372,7 +372,7 @@ public enum SkinningEvaluator {
         }
     }
 
-    private static func applyLBS(
+    static func applyLBS(
         point: SIMD3<Double>,
         influence: VertexSkinInfluence,
         skinMatrices: [simd_double4x4]
@@ -390,6 +390,16 @@ public enum SkinningEvaluator {
             let tp = skinMatrices[jIdx] * p4
             accum += SIMD3<Double>(tp.x, tp.y, tp.z) * w
             totalW += w
+        }
+        // Few points follow more than four bones. The others skip this.
+        if influence.usesMore {
+            for k in 0..<4 {
+                let w = Double(influence.moreWeights[k]), jIdx = Int(influence.moreJoints[k])
+                guard w > 1e-7, jIdx < count else { continue }
+                let tp = skinMatrices[jIdx] * p4
+                accum += SIMD3<Double>(tp.x, tp.y, tp.z) * w
+                totalW += w
+            }
         }
 
         if totalW > 1e-7 {
@@ -438,6 +448,17 @@ public enum SkinningEvaluator {
             realSum += dq.real.xyzw * sw
             dualSum += dq.dual.xyzw * sw
             totalW += w
+        }
+        // The strongest bone is among the first four, so it stays the one that the others turn toward.
+        if influence.usesMore {
+            for k in 0..<4 {
+                let w = Double(influence.moreWeights[k]), jIdx = Int(influence.moreJoints[k])
+                guard w > 1e-7, jIdx < count else { continue }
+                let dq = dualQuats[jIdx], sw = Quatd.dot(dq.real, pivot) < 0.0 ? -w : w
+                realSum += dq.real.xyzw * sw
+                dualSum += dq.dual.xyzw * sw
+                totalW += w
+            }
         }
 
         guard totalW > 1e-7 else { return point }

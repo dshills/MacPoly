@@ -104,7 +104,7 @@ public enum AutomationRegistry {
         let groupColor: String?
         let shapeKeyID: ShapeKeyID?
         let falloffDegrees: Double?
-        let joints, weights: Data?
+        let joints, weights, moreJoints, moreWeights: Data?
         // Characters
         let build, style: String?
         let height, head, legs, width, turnDegrees, speed: Double?

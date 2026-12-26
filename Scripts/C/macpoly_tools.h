@@ -1896,6 +1896,54 @@ static inline mp_tool_reply mp_tool_character_dress(mp_scene *scene, mp_tool_cha
 }
 
 typedef struct {
+    const char *game; /* The game in a sentence, such as "a cozy pirate island with barrels". */
+    mp_texts pieces; /* Exactly these ready pieces, repeats allowed. Default: five that suit the place. */
+    const char *theme; /* The kind of place. Default: what the sentence says. One of: forest, desert, pirate, snow, spooky, castle, farm, magic, space, sea. */
+    mp_integer width; /* Width of each picture, 160 to 1024. Default 480. */
+} mp_tool_game_set_looks_settings;
+/* Start here for a whole set of matching game assets. Give the game in one sentence and get the same five pieces drawn in three looks, to show to the person and let them choose. Changes nothing. Then build with game_set_build. */
+static inline mp_tool_reply mp_tool_game_set_looks(mp_scene *scene, mp_tool_game_set_looks_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "game", settings.game);
+    mp_set_texts(&w, "pieces", settings.pieces);
+    mp_set_text(&w, "theme", settings.theme);
+    mp_set_integer(&w, "width", settings.width);
+    return mp_tool(scene, "game_set_looks", mp_end(&w));
+}
+
+typedef struct {
+    const char *game; /* The game in a sentence, such as "a cozy pirate island with barrels". */
+    mp_flag island; /* Stand a new set on a small island with a camera, for a good picture, and at sea with water and sky. It has a collection of its own. Default false. */
+    const char *look; /* storybook: round and chunky. clean: few crisp faces. tale: tall, thin and crooked. Default storybook, or the look the set has. One of: storybook, clean, tale. */
+    mp_texts pieces; /* Exactly these ready pieces, repeats allowed. Default: five that suit the place. */
+    mp_integer seed; /* Another number gives other variants of the same pieces. Default 1. */
+    const char *style; /* JSON. Your own changes to the look. What you leave out stays. */
+    const char *theme; /* The kind of place. Default: what the sentence says. One of: forest, desert, pirate, snow, spooky, castle, farm, magic, space, sea. */
+} mp_tool_game_set_build_settings;
+/* Build a matching set in the chosen look: separate objects that share materials and a palette, with detail levels and collision. Replies with the game check and the rules of the look, so that you can build more pieces that fit. With only look or style, the set that is there changes. Works for any theme: give style your own colors and proportions, and add pieces of your own with the set's materials. One undo step. */
+static inline mp_tool_reply mp_tool_game_set_build(mp_scene *scene, mp_tool_game_set_build_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "game", settings.game);
+    mp_set_flag(&w, "island", settings.island);
+    mp_set_text(&w, "look", settings.look);
+    mp_set_texts(&w, "pieces", settings.pieces);
+    mp_set_integer(&w, "seed", settings.seed);
+    mp_set_json(&w, "style", settings.style);
+    mp_set_text(&w, "theme", settings.theme);
+    return mp_tool(scene, "game_set_build", mp_end(&w));
+}
+
+typedef struct {
+    mp_texts objects; /* Default: the set and everything in its collection. */
+} mp_tool_game_set_check_settings;
+/* Read the look of the set as rules (materials, colors, thickness, edge widths, triangle budget) and see which pieces don't fit it and why. Call it before you build a piece of your own, and again afterwards. */
+static inline mp_tool_reply mp_tool_game_set_check(mp_scene *scene, mp_tool_game_set_check_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_texts(&w, "objects", settings.objects);
+    return mp_tool(scene, "game_set_check", mp_end(&w));
+}
+
+typedef struct {
     const char *character; /* Required. Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime. */
     mp_number amount; /* How strong the look is, 0 to 1. Default 1. */
     mp_number blush; /* -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks. */
@@ -3169,6 +3217,7 @@ typedef struct {
     mp_flag at_origin; /* Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false. */
     mp_flag blinking; /* Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true. */
     mp_texts clips; /* Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none. */
+    mp_flag eight_bones; /* Write up to eight bones for each point instead of the four strongest. For GLB, glTF and FBX, and only for engines that read eight. An engine that reads four bends those points differently. Default false. */
     const char *format; /* File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf. */
     mp_integer frame; /* Freeze this frame instead of including the clips. */
     mp_flag join_colors; /* Put all plain colors into one small picture, so that they share one material and a game draws an object with fewer calls. The scene stays as it is. Glass, glow, textures and painted parts keep their own material, and FBX only joins equal roughness and metal. Objects stay separate. Default false. */
@@ -3187,6 +3236,7 @@ static inline mp_tool_reply mp_tool_game_asset_export(mp_scene *scene, mp_tool_g
     mp_set_flag(&w, "atOrigin", settings.at_origin);
     mp_set_flag(&w, "blinking", settings.blinking);
     mp_set_texts(&w, "clips", settings.clips);
+    mp_set_flag(&w, "eightBones", settings.eight_bones);
     mp_set_text(&w, "format", settings.format);
     mp_set_integer(&w, "frame", settings.frame);
     mp_set_flag(&w, "joinColors", settings.join_colors);

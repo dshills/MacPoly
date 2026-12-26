@@ -1111,6 +1111,36 @@ class Tools:
         """
         return self._run('character_dress', {"character": character, "bootShape": boot_shape, "color": color, "length": length, "looseness": looseness, "outfit": outfit, "pieces": pieces, "replace": replace, "sleeves": sleeves, "takeOff": take_off, "triangles": triangles, "trim": trim})
 
+    def game_set_looks(self, *, game: str | None = None, pieces: Sequence[Literal["tree", "pine", "palm", "cactus", "bareTree", "rock", "crystal", "chest", "lantern", "barrel", "crate", "mushroom", "signpost", "fence", "hut", "dome", "antenna", "coral", "column"]] | None = None, theme: Literal["forest", "desert", "pirate", "snow", "spooky", "castle", "farm", "magic", "space", "sea"] | None = None, width: int | None = None) -> Any:
+        """Start here for a whole set of matching game assets. Give the game in one sentence and get the same five pieces drawn in three looks, to show to the person and let them choose. Changes nothing. Then build with game_set_build.
+
+        game: The game in a sentence, such as "a cozy pirate island with barrels".
+        pieces: Exactly these ready pieces, repeats allowed. Default: five that suit the place.
+        theme: The kind of place. Default: what the sentence says.
+        width: Width of each picture, 160 to 1024. Default 480.
+        """
+        return self._run('game_set_looks', {"game": game, "pieces": pieces, "theme": theme, "width": width})
+
+    def game_set_build(self, *, game: str | None = None, island: bool | None = None, look: Literal["storybook", "clean", "tale"] | None = None, pieces: Sequence[Literal["tree", "pine", "palm", "cactus", "bareTree", "rock", "crystal", "chest", "lantern", "barrel", "crate", "mushroom", "signpost", "fence", "hut", "dome", "antenna", "coral", "column"]] | None = None, seed: int | None = None, style: Mapping[str, Any] | None = None, theme: Literal["forest", "desert", "pirate", "snow", "spooky", "castle", "farm", "magic", "space", "sea"] | None = None) -> Any:
+        """Build a matching set in the chosen look: separate objects that share materials and a palette, with detail levels and collision. Replies with the game check and the rules of the look, so that you can build more pieces that fit. With only look or style, the set that is there changes. Works for any theme: give style your own colors and proportions, and add pieces of your own with the set's materials. One undo step.
+
+        game: The game in a sentence, such as "a cozy pirate island with barrels".
+        island: Stand a new set on a small island with a camera, for a good picture, and at sea with water and sky. It has a collection of its own. Default false.
+        look: storybook: round and chunky. clean: few crisp faces. tale: tall, thin and crooked. Default storybook, or the look the set has.
+        pieces: Exactly these ready pieces, repeats allowed. Default: five that suit the place.
+        seed: Another number gives other variants of the same pieces. Default 1.
+        style: Your own changes to the look. What you leave out stays.
+        theme: The kind of place. Default: what the sentence says.
+        """
+        return self._run('game_set_build', {"game": game, "island": island, "look": look, "pieces": pieces, "seed": seed, "style": style, "theme": theme})
+
+    def game_set_check(self, *, objects: Sequence[str] | None = None) -> Any:
+        """Read the look of the set as rules (materials, colors, thickness, edge widths, triangle budget) and see which pieces don't fit it and why. Call it before you build a piece of your own, and again afterwards.
+
+        objects: Default: the set and everything in its collection.
+        """
+        return self._run('game_set_check', {"objects": objects})
+
     def character_face(self, *, character: str, amount: float | None = None, blush: float | None = None, brow_arch: float | None = None, brow_height: float | None = None, brow_thickness: float | None = None, brow_tilt: float | None = None, cheeks: float | None = None, chin: float | None = None, eye_height: float | None = None, eye_level: float | None = None, eye_spacing: float | None = None, eye_tilt: float | None = None, eye_width: float | None = None, face_length: float | None = None, face_width: float | None = None, highlight: float | None = None, iris: float | None = None, jaw: float | None = None, lash_tips: float | None = None, lashes: float | None = None, lip_color: float | None = None, lips: float | None = None, look: Literal["calm", "smirk", "fierce"] | None = None, lower_lashes: float | None = None, mouth_level: float | None = None, mouth_width: float | None = None, nose_level: float | None = None, nose_shade: float | None = None, nose_size: float | None = None, preset: Literal["classic", "fighter", "gentle"] | None = None, reset: bool | None = None, upper_lid: float | None = None) -> Any:
         """Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.
 
@@ -1816,7 +1846,7 @@ class Tools:
         """
         return self._run('game_asset_check', {"clips": clips, "engine": engine, "format": format, "objects": objects})
 
-    def game_asset_export(self, *, engine: Literal["gltf", "unreal", "unity", "godot"], objects: Sequence[str], all_or_nothing: bool | None = None, allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, at_origin: bool | None = None, blinking: bool | None = None, clips: Sequence[str] | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, frame: int | None = None, join_colors: bool | None = None, output_directory: str | None = None, output_path: str | None = None, overwrite: bool | None = None, unlit: bool | None = None) -> Any:
+    def game_asset_export(self, *, engine: Literal["gltf", "unreal", "unity", "godot"], objects: Sequence[str], all_or_nothing: bool | None = None, allow_loss: Sequence[Literal["lighting", "optics", "materials", "animation", "hierarchy"]] | None = None, at_origin: bool | None = None, blinking: bool | None = None, clips: Sequence[str] | None = None, eight_bones: bool | None = None, format: Literal["fbx", "glb", "gltf"] | None = None, frame: int | None = None, join_colors: bool | None = None, output_directory: str | None = None, output_path: str | None = None, overwrite: bool | None = None, unlit: bool | None = None) -> Any:
         """Export props and characters for a game engine such as Unreal, Unity or Godot, with materials, detail levels (LODs), collision, bones and clips, as FBX, GLB or glTF. Give outputDirectory for one file per object, named after it, which engines like best, or outputPath for everything in one file. An object that cannot be exported is listed in 'refused' with its reason, and the others are still written. Lights and cameras stay out unless they are below a named object.
 
         engine: The engine that will read the file. gltf keeps to the open glTF extensions.
@@ -1826,6 +1856,7 @@ class Tools:
         at_origin: Put each object's pivot at the origin of its file, wherever it stands in the scene. Needs outputDirectory. Default false.
         blinking: Write the automatic blinking of characters into the clips. Use false when the game blinks the eyes itself. Default true.
         clips: Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none.
+        eight_bones: Write up to eight bones for each point instead of the four strongest. For GLB, glTF and FBX, and only for engines that read eight. An engine that reads four bends those points differently. Default false.
         format: File format. By default fbx for unreal and unity, glb for godot and gltf.
         frame: Freeze this frame instead of including the clips.
         join_colors: Put all plain colors into one small picture, so that they share one material and a game draws an object with fewer calls. The scene stays as it is. Glass, glow, textures and painted parts keep their own material, and FBX only joins equal roughness and metal. Objects stay separate. Default false.
@@ -1834,7 +1865,7 @@ class Tools:
         overwrite: Replace files that are already there. Default false.
         unlit: Give objects with light in their points (light_bake) unlit materials, so that lamps in the engine do not light them twice. GLB and glTF only. Glowing and glass materials stay as they are. Default false.
         """
-        return self._run('game_asset_export', {"engine": engine, "objects": objects, "allOrNothing": all_or_nothing, "allowLoss": allow_loss, "atOrigin": at_origin, "blinking": blinking, "clips": clips, "format": format, "frame": frame, "joinColors": join_colors, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite, "unlit": unlit})
+        return self._run('game_asset_export', {"engine": engine, "objects": objects, "allOrNothing": all_or_nothing, "allowLoss": allow_loss, "atOrigin": at_origin, "blinking": blinking, "clips": clips, "eightBones": eight_bones, "format": format, "frame": frame, "joinColors": join_colors, "outputDirectory": output_directory, "outputPath": output_path, "overwrite": overwrite, "unlit": unlit})
 
     def game_asset_far_picture(self, *, objects: Sequence[str], below: float | None = None, cards: int | None = None, from_above: bool | None = None) -> Any:
         """Draw props from several sides onto a few flat cards that replace them far away (impostors, billboards). Suits trees, rocks, houses and other props that stay still. The cards become the last detail level and go into every game engine export that has detail levels. Their images hold color, outline, roughness, metal, bumps and glow but no light, so the game lights them. Run it again after the prop changes, and the same cards are drawn anew with the settings they had. Parts that are separate objects are not drawn, so join them first. Replies with triangles and image sizes. One undo step.

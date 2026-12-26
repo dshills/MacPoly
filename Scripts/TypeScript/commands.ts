@@ -677,6 +677,8 @@ export interface RigGetWeightsResult {
   bones: string[];
   joints: Uint32Array;
   weights: Float32Array;
+  moreJoints?: Uint32Array;
+  moreWeights?: Float32Array;
 }
 
 /** The fields of rig.setWeights. */
@@ -686,6 +688,8 @@ export interface RigSetWeightsFields {
   bones: readonly string[];
   joints: Uint32Array;
   weights: Float32Array;
+  moreJoints?: Uint32Array;
+  moreWeights?: Float32Array;
   indices?: Uint32Array;
 }
 
@@ -2292,17 +2296,19 @@ export class Commands extends Session {
     await this.command("rig.lockBone", fields);
   }
 
-  /** Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0. */
+  /** Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0. When points follow more than four bones, moreJoints and moreWeights hold four more numbers for each point. */
   async rigGetWeights(fields: RigGetWeightsFields): Promise<RigGetWeightsResult> {
     const result = await this.command("rig.getWeights", fields);
     return {
       ...result,
       joints: decode(result.joints, "u32"),
       weights: decode(result.weights, "f32"),
+      moreJoints: decode(result.moreJoints, "u32"),
+      moreWeights: decode(result.moreWeights, "f32"),
     } as unknown as RigGetWeightsResult;
   }
 
-  /** Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point. */
+  /** Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point. moreJoints and moreWeights are for points with five to eight bones, and leaving them out gives each point up to four. */
   async rigSetWeights(fields: RigSetWeightsFields): Promise<RigSetWeightsResult> {
     return (await this.command("rig.setWeights", fields)) as unknown as RigSetWeightsResult;
   }

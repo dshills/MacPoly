@@ -7,21 +7,21 @@ extension StrapMesh {
         hooks.map { hook in
             let down = hook.end - hook.place, long = simd_length(down), up = surface.body.up, legs = surface.body.legSides.reduce(into: Set<Int>()) { $0.formUnion($1) }
             // What hangs from a strap around a leg goes with that leg anyway.
-            let held = (0..<4).reduce(0.0) { legs.contains(Int(hook.pull.jointIndices[$1])) ? $0 + Double(hook.pull.weights[$1]) : $0 }
+            let held = hook.pull.slots.reduce(0.0) { legs.contains(Int(hook.pull.joint($1))) ? $0 + Double(hook.pull.share($1)) : $0 }
             guard long > 1e-9, held < 0.9, let out = (hook.out - up * simd_dot(hook.out, up)).normalized() else { return nil }
             var shares = [Int: Double]()
             for share in [0.5, 0.9] {
                 let p = hook.place + down * share
                 guard let away = surface.outward(from: p, along: out, within: long * 2) else { continue }
                 let behind = surface.pull(near: p + out * away)
-                for k in 0..<4 where behind.weights[k] > 0 && legs.contains(Int(behind.jointIndices[k])) { shares[Int(behind.jointIndices[k]), default: 0] += Double(behind.weights[k]) / 2 }
+                for one in behind.shares where legs.contains(Int(one.bone)) { shares[Int(one.bone), default: 0] += Double(one.share) / 2 }
             }
             guard let most = shares.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }), most.value > 0.02 else { return nil }
             return (most.key, most.value)
         }
     }
 
-    static func share(of bone: Int, in pull: VertexSkinInfluence) -> Double { (0..<4).reduce(0.0) { Int(pull.jointIndices[$1]) == bone ? $0 + Double(pull.weights[$1]) : $0 } }
+    static func share(of bone: Int, in pull: VertexSkinInfluence) -> Double { pull.slots.reduce(0.0) { Int(pull.joint($1)) == bone ? $0 + Double(pull.share($1)) : $0 } }
 
     /// Lets every hanging piece follow the bone at its own hook as one stiff thing. Where a leg moves the strap at the hook, the piece goes the same way.
     mutating func hang(on bones: [Int], with swings: [(leg: Int, share: Double)?]) {
@@ -48,7 +48,7 @@ extension DocumentSnapshot {
         var made = rig, indices = [Int](), taken = Set<Int>()
         func used(by object: SceneObject) -> Set<Int> {
             guard let skin = object.kind.meshData?.skinBinding, skin.skeletonID == rig.id else { return [] }
-            return skin.vertexWeights.values.reduce(into: []) { all, pull in for k in 0..<4 where pull.weights[k] > 0 { all.insert(Int(pull.jointIndices[k])) } }
+            return skin.vertexWeights.values.reduce(into: []) { all, pull in for one in pull.shares { all.insert(Int(one.bone)) } }
         }
         let own = strap.map(used) ?? [], others = objects.values.filter { $0.id != strap?.id }.reduce(into: Set<Int>()) { $0.formUnion(used(by: $1)) }
         let old = rig.joints.indices.filter { rig.joints[$0].name.hasPrefix(Self.hookPrefix) && !others.contains($0) }.sorted { (own.contains($0) ? 0 : 1, $0) < (own.contains($1) ? 0 : 1, $1) }

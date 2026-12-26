@@ -100,9 +100,8 @@ extension BlendSavePlan {
                   copy.useDualQuaternion == skin.useDualQuaternion else { throw fail("Skin on \(object.name)") }
             func named(_ item: VertexSkinInfluence?, _ names: [String]) -> [String:Float] {
                 var result = [String:Float]()
-                for k in 0..<4 where (item?.weights[k] ?? 0) > 0 {
-                    let j = Int(item?.jointIndices[k] ?? 0)
-                    if names.indices.contains(j) { result[names[j],default:0] += item?.weights[k] ?? 0 }
+                for (bone,share) in item?.shares ?? [] where names.indices.contains(Int(bone)) {
+                    result[names[Int(bone)],default:0] += share
                 }
                 return result
             }

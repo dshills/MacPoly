@@ -530,7 +530,7 @@ MacPoly never silently drops scene features on export. Every export runs a prefl
 | `hierarchy` | Parent-child transform hierarchy is flattened into baked world geometry. | `.obj` |
 
 - **Informational Conversions** (modifier evaluation, stripping UV pins/edit cages) do not require loss approval.
-- **Game engines:** add detail levels and collision under **Game Asset** in the Object inspector (**Keep Openings Free** suits arches, huts and chairs), then export GLB or FBX from File → Exchange Profiles. **Join plain colors into one material** in the export window gives the game less to draw. See [Game assets](PARITY_GAME_ASSETS.md).
+- **Game engines:** add detail levels and collision under **Game Asset** in the Object inspector (**Keep Openings Free** suits arches, huts and chairs), then export GLB or FBX from File → Exchange Profiles. **Join plain colors into one material** in the export window gives the game less to draw. A face from another app can have points that follow up to eight bones. Files keep the four strongest, unless you turn on **Keep up to eight bones for each point** for an engine that reads eight. See [Game assets](PARITY_GAME_ASSETS.md).
 - **Draco mesh compression** is optional in File → Exchange Profiles for glTF and GLB. Review [precision and supported streams](PARITY_EXCHANGE.md#draco-mesh-compression) before delivery.
 - **Unsupported imports** such as Draco Edgebreaker streams, unauthorized external references, cubic quaternion tracks and malformed OBJ indices produce diagnostics and leave your active document unchanged.
 - See [COMPATIBILITY.md](COMPATIBILITY.md) for the complete `.glb` and `.obj` feature tables.

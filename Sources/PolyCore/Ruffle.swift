@@ -860,10 +860,11 @@ extension Ruffle {
         }
     }
 
-    static func influence(_ shares: [(Int, Double)]) -> VertexSkinInfluence {
+    /// Four bones, unless `room` allows more because the wearer uses them.
+    static func influence(_ shares: [(Int, Double)], room: Int = 4) -> VertexSkinInfluence {
         var pull = DetailedBody.Pull()
         for (bone, share) in shares where share > 1e-6 { pull.add(.init(bones: [bone], shares: [share]), 1) }
-        return pull.influence
+        return pull.influence(limit: room)
     }
 }
 
@@ -932,7 +933,7 @@ public extension DocumentSnapshot {
             let pulls = own.skinBinding?.vertexWeights ?? [:]
             let into = world.inverse * matrix(of: id, asSeenBy: rig), corners = cloth.corners, places = Dictionary(uniqueKeysWithValues: cloth.vertices.enumerated().map { ($1.id, $0) })
             // Sleeves hang beside the hips and belong to the arms.
-            let isSleeve = cloth.vertices.map { vertex in pulls[vertex.id].map { pull in (0..<4).reduce(Float(0)) { arms.contains(Int(pull.jointIndices[$1])) ? $0 + pull.weights[$1] : $0 } > 0.3 } ?? false }
+            let isSleeve = cloth.vertices.map { vertex in pulls[vertex.id].map { pull in pull.slots.reduce(Float(0)) { arms.contains(Int(pull.joint($1))) ? $0 + pull.share($1) : $0 } > 0.3 } ?? false }
             let faces = cloth.faces.map { f in (0..<Int(f.cornerCount)).map { places[corners[Int(f.cornerStart) + $0].vertexID]! } }
             return (cloth.vertices.map { into.transformPoint(SIMD3(pgVec3d: $0.position)) }, ruffle.place == .waist ? faces.filter { !$0.contains { isSleeve[$0] } } : faces)
         }
@@ -999,7 +1000,7 @@ public extension DocumentSnapshot {
             bare.joints = rig.joints.filter { !kept.contains($0.id) }
             let lining = min(made.lining, made.garment.points.count), top = bare.joints.firstIndex { $0.id == rig.joints[hips].id } ?? 0
             let before = Dictionary(uniqueKeysWithValues: bare.joints.enumerated().map { ($1.id, $0) })
-            func moved(_ pull: VertexSkinInfluence, _ way: (Int) -> Int) -> VertexSkinInfluence { var pull = pull; for k in 0..<4 { pull.jointIndices[k] = UInt16(way(Int(pull.jointIndices[k]))) }; return pull }
+            func moved(_ pull: VertexSkinInfluence, _ way: (Int) -> Int) -> VertexSkinInfluence { pull.renumbered { UInt16(way(Int($0))) } }
             made.garment.pulls = made.garment.pulls.map { moved($0) { rig.joints.indices.contains($0) ? before[rig.joints[$0].id] ?? top : top } }
             var fresh = [JointNode]()
             if !below.isEmpty {

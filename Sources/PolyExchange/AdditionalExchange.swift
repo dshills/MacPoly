@@ -68,7 +68,7 @@ public enum AdditionalExchange {
             return .init(format: format, direction: direction, units: "UnitScaleFactor", axes: "Any, converted to right handed +Y up",
                          native: [.geometry, .normals, .uvSets, .colors, .hierarchy, .skin, .morph, .instances, .compressed],
                          partial: [.animation, .timing, .materials, .alpha, .visibility, .cameras, .lights],
-                         notes: ["Binary FBX 7.3 to 7.7 with hierarchy, pivots, materials, skeletons, the four strongest skin weights, shape keys, cameras, lights and one clip per animation stack with its layers blended. Curves are sampled at every frame.",
+                         notes: ["Binary FBX 7.3 to 7.7 with hierarchy, pivots, materials, skeletons, up to eight bones for each point, shape keys, cameras, lights and one clip per animation stack with its layers blended. Curves are sampled at every frame.",
                                  "PNG and JPEG textures are read from inside the file, or from a folder you choose. Lower detail levels and engine collision meshes are skipped."])
         }
         var note: String, units = "m", axes = "Right handed, +Y up"
@@ -242,15 +242,15 @@ public enum AdditionalExchange {
     }
 
     private static func fbx(_ snapshot: DocumentSnapshot, _ selection: SelectionState?, _ frame: Int?, _ expand: Bool,
-                            _ convention: GameAssetConvention?, _ joins: Bool) -> FBXExporter {
+                            _ convention: GameAssetConvention?, _ joins: Bool, _ eightBones: Bool) -> FBXExporter {
         FBXExporter(snapshot, options: .init(selection: selection.map { Set($0.selectedObjectIDs) }, expandSelection: expand, frame: frame,
-                                             convention: convention ?? .unreal, joinsColors: joins))
+                                             convention: convention ?? .unreal, joinsColors: joins, eightBones: eightBones))
     }
 
     public static func preflight(_ format: ExchangeFormat, snapshot: DocumentSnapshot, selection: SelectionState?,
                                  frame: Int?, expandObjectSelection: Bool = true, gameAssets: GameAssetConvention? = nil,
-                                 joinsColors: Bool = false) -> ExchangeConversionReport {
-        if format == .fbx { return fbx(snapshot, selection, frame, expandObjectSelection, gameAssets, joinsColors).report }
+                                 joinsColors: Bool = false, eightBones: Bool = false) -> ExchangeConversionReport {
+        if format == .fbx { return fbx(snapshot, selection, frame, expandObjectSelection, gameAssets, joinsColors, eightBones).report }
         if format == .abc { return alembic(snapshot, selection, frame, expandObjectSelection).report }
         return plan(format, snapshot, selection, frame).report
     }
@@ -258,9 +258,9 @@ public enum AdditionalExchange {
     public static func write(_ format: ExchangeFormat, snapshot: DocumentSnapshot, to url: URL, selection: SelectionState?,
                              frame: Int?, approved: Set<ExchangeLossCode>, overwrite: Bool = false,
                              expandObjectSelection: Bool = true, gameAssets: GameAssetConvention? = nil,
-                             joinsColors: Bool = false) throws -> ExchangeConversionReport {
+                             joinsColors: Bool = false, eightBones: Bool = false) throws -> ExchangeConversionReport {
         if format == .fbx {
-            var export = fbx(snapshot, selection, frame, expandObjectSelection, gameAssets, joinsColors)
+            var export = fbx(snapshot, selection, frame, expandObjectSelection, gameAssets, joinsColors, eightBones)
             if export.report.isBlocked { throw ExchangeError.blocked(export.report) }
             let missing = export.report.requiredLossCodes.subtracting(approved)
             if !missing.isEmpty { throw ExchangeError.unapprovedLosses(missing, export.report) }

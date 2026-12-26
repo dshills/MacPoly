@@ -2585,6 +2585,69 @@ impl Fields for CharacterDressTool<'_> {
     }
 }
 
+/// The settings of `Tools::game_set_looks`.
+#[derive(Clone, Copy, Default)]
+pub struct GameSetLooksTool<'a> {
+    /// The game in a sentence, such as "a cozy pirate island with barrels".
+    pub game: Option<&'a str>,
+    /// Exactly these ready pieces, repeats allowed. Default: five that suit the place.
+    pub pieces: Option<&'a [&'a str]>,
+    /// The kind of place. Default: what the sentence says. One of: forest, desert, pirate, snow, spooky, castle, farm, magic, space, sea.
+    pub theme: Option<&'a str>,
+    /// Width of each picture, 160 to 1024. Default 480.
+    pub width: Option<i64>,
+}
+impl Fields for GameSetLooksTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("game", &self.game);
+        out.optional("pieces", &self.pieces);
+        out.optional("theme", &self.theme);
+        out.optional("width", &self.width);
+    }
+}
+
+/// The settings of `Tools::game_set_build`.
+#[derive(Clone, Copy, Default)]
+pub struct GameSetBuildTool<'a> {
+    /// The game in a sentence, such as "a cozy pirate island with barrels".
+    pub game: Option<&'a str>,
+    /// Stand a new set on a small island with a camera, for a good picture, and at sea with water and sky. It has a collection of its own. Default false.
+    pub island: Option<bool>,
+    /// storybook: round and chunky. clean: few crisp faces. tale: tall, thin and crooked. Default storybook, or the look the set has. One of: storybook, clean, tale.
+    pub look: Option<&'a str>,
+    /// Exactly these ready pieces, repeats allowed. Default: five that suit the place.
+    pub pieces: Option<&'a [&'a str]>,
+    /// Another number gives other variants of the same pieces. Default 1.
+    pub seed: Option<i64>,
+    /// Your own changes to the look. What you leave out stays.
+    pub style: Option<&'a Json>,
+    /// The kind of place. Default: what the sentence says. One of: forest, desert, pirate, snow, spooky, castle, farm, magic, space, sea.
+    pub theme: Option<&'a str>,
+}
+impl Fields for GameSetBuildTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("game", &self.game);
+        out.optional("island", &self.island);
+        out.optional("look", &self.look);
+        out.optional("pieces", &self.pieces);
+        out.optional("seed", &self.seed);
+        out.optional("style", &self.style);
+        out.optional("theme", &self.theme);
+    }
+}
+
+/// The settings of `Tools::game_set_check`.
+#[derive(Clone, Copy, Default)]
+pub struct GameSetCheckTool<'a> {
+    /// Default: the set and everything in its collection.
+    pub objects: Option<&'a [&'a str]>,
+}
+impl Fields for GameSetCheckTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("objects", &self.objects);
+    }
+}
+
 /// The settings of `Tools::character_face`.
 #[derive(Clone, Copy, Default)]
 pub struct CharacterFaceTool<'a> {
@@ -4393,6 +4456,8 @@ pub struct GameAssetExportTool<'a> {
     pub blinking: Option<bool>,
     /// Animation clips to include, such as \["Idle", "Walk"\]. The first one becomes the main clip. By default all clips, and \[\] includes none.
     pub clips: Option<&'a [&'a str]>,
+    /// Write up to eight bones for each point instead of the four strongest. For GLB, glTF and FBX, and only for engines that read eight. An engine that reads four bends those points differently. Default false.
+    pub eight_bones: Option<bool>,
     /// File format. By default fbx for unreal and unity, glb for godot and gltf. One of: fbx, glb, gltf.
     pub format: Option<&'a str>,
     /// Freeze this frame instead of including the clips.
@@ -4417,6 +4482,7 @@ impl Fields for GameAssetExportTool<'_> {
         out.optional("atOrigin", &self.at_origin);
         out.optional("blinking", &self.blinking);
         out.optional("clips", &self.clips);
+        out.optional("eightBones", &self.eight_bones);
         out.optional("format", &self.format);
         out.optional("frame", &self.frame);
         out.optional("joinColors", &self.join_colors);
@@ -14564,6 +14630,21 @@ impl Tools<'_> {
     /// Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step.
     pub fn character_dress(&self, settings: CharacterDressTool) -> Result<ToolReply> {
         self.0.tool("character_dress", &settings)
+    }
+
+    /// Start here for a whole set of matching game assets. Give the game in one sentence and get the same five pieces drawn in three looks, to show to the person and let them choose. Changes nothing. Then build with game_set_build.
+    pub fn game_set_looks(&self, settings: GameSetLooksTool) -> Result<ToolReply> {
+        self.0.tool("game_set_looks", &settings)
+    }
+
+    /// Build a matching set in the chosen look: separate objects that share materials and a palette, with detail levels and collision. Replies with the game check and the rules of the look, so that you can build more pieces that fit. With only look or style, the set that is there changes. Works for any theme: give style your own colors and proportions, and add pieces of your own with the set's materials. One undo step.
+    pub fn game_set_build(&self, settings: GameSetBuildTool) -> Result<ToolReply> {
+        self.0.tool("game_set_build", &settings)
+    }
+
+    /// Read the look of the set as rules (materials, colors, thickness, edge widths, triangle budget) and see which pieces don't fit it and why. Call it before you build a piece of your own, and again afterwards.
+    pub fn game_set_check(&self, settings: GameSetCheckTool) -> Result<ToolReply> {
+        self.0.tool("game_set_check", &settings)
     }
 
     /// Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step.

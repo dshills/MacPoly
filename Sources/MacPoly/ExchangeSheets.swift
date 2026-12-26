@@ -24,6 +24,7 @@ public struct ExchangeSheetContainerView: View {
     @State private var useMotionPivots = false
     @State private var joinsColors = false
     @State private var unlit = false
+    @State private var eightBones = false
     @State private var includesBlinking = true
     @State private var currentPoseFrame: Int = 0
     @State private var approvedLosses: Set<ExchangeLossCode> = []
@@ -133,6 +134,9 @@ public struct ExchangeSheetContainerView: View {
                     .onChange(of: joinsColors) { _, _ in runPreflight() }
                 if editorState.committedSnapshot.hasPointLight {
                     UnlitOption(isOn: $unlit).onChange(of: unlit) { _, _ in runPreflight() }
+                }
+                if preflightReport.pointsWithMoreBones != nil {
+                    EightBonesOption(isOn: $eightBones).onChange(of: eightBones) { _, _ in runPreflight() }
                 }
                 if !currentPose, editorState.committedSnapshot.hasBlinking, !editorState.committedSnapshot.clips.isEmpty {
                     Toggle("Include automatic blinking", isOn: $includesBlinking)
@@ -326,6 +330,7 @@ public struct ExchangeSheetContainerView: View {
         )
         options.joinsColors = joinsColors
         options.unlit = unlit
+        options.eightBones = eightBones
         return options
     }
 

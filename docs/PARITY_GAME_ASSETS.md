@@ -113,6 +113,12 @@ A game draws an object once for every material on it. A low-poly figure with nin
 
 From the command line, add `--join-colors` to `exchange preflight` or `exchange export`. There, `--unlit` gives objects with [light in their points](BAKED_LIGHT.md) unlit materials in GLB and glTF files, as `unlit` does for `game_asset_export`. Agents and scripts pass `joinColors` to `game_asset_export`, and `game_asset_check` with an engine or format tells the saving. To share one material inside the project itself, use `game_asset_palette` or [shared textures](TEXTURE_SETS.md).
 
+## Eight bones for each point
+
+A point of a mesh can follow up to eight bones, which faces from other apps often use. GLB, glTF and FBX files keep the four strongest by default, because every engine reads four, and the review says how many points that changes. **Keep up to eight bones for each point** in the export window writes all of them. It only appears when the scene has such points. An engine that reads only four bends those points differently, so check its import settings first.
+
+From the command line, add `--eight-bones` to `exchange preflight` or `exchange export`. Agents and scripts pass `eightBones` to `game_asset_export`. A project with such points needs MacPoly 1.17 or newer. Automatic weights still use up to four bones.
+
 ## Lights in GLB
 
 `KHR_lights_punctual` uses lux for directional lights and candela for point and spot lights. Scenes with default lighting units already use those. Calibrated scenes store W/m² and total watts, converted at 683 lm/W, with point watts spread over the full sphere and spot watts over the cone. Area lights have no glTF form and stay a named `lighting` loss. Spot falloff differs slightly between renderers.

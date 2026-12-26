@@ -95,7 +95,7 @@ public struct BoneReducer {
             for vertex in mesh.vertices {
                 ids.append(vertex.id)
                 points.append(world.transformPoint(V(pgVec3d: vertex.position)))
-                if let one = binding.vertexWeights[vertex.id] { for k in 0..<4 where one.weights[k] > 0 && Int(one.jointIndices[k]) < rig.joints.count { bones.insert(Int(one.jointIndices[k])) } }
+                if let one = binding.vertexWeights[vertex.id] { for pull in one.shares where Int(pull.bone) < rig.joints.count { bones.insert(Int(pull.bone)) } }
             }
             skins.append(Skin(object: object.id, name: object.name, binding: binding, world: world, ids: ids, points: points, bones: bones))
         }
@@ -243,26 +243,29 @@ public struct BoneReducer {
     private func influences(_ skin: Skin, _ point: Int) -> [(bone: Int, weight: Double)] {
         guard let one = skin.binding.vertexWeights[skin.ids[point]] else { return [] }
         var result = [(bone: Int, weight: Double)]()
-        for k in 0..<4 where one.weights[k] > 0 {
-            let bone = Int(one.jointIndices[k])
+        for k in one.slots where one.share(k) > 0 {
+            let bone = Int(one.joint(k))
             guard bone < rig.joints.count else { continue }
-            if let i = result.firstIndex(where: { $0.bone == bone }) { result[i].weight += Double(one.weights[k]) } else { result.append((bone, Double(one.weights[k]))) }
+            if let i = result.firstIndex(where: { $0.bone == bone }) { result[i].weight += Double(one.share(k)) } else { result.append((bone, Double(one.share(k)))) }
         }
         let sum = result.reduce(0) { $0 + $1.weight }
         return sum > 0 ? result.map { ($0.bone, $0.weight / sum) } : []
     }
+
+    /// A point that follows more than four bones may go on doing so.
+    private func limit(_ skin: Skin, _ point: Int) -> Int { skin.binding.vertexWeights[skin.ids[point]]?.usesMore == true ? VertexSkinInfluence.most : 4 }
 
     /// New weights for one point, and how far they leave it from its place in the moments that were chosen.
     private func refit(_ skin: Skin, _ point: Int, heirs: [Int: Heirs], locked: Set<Int>) -> (shares: Heirs, error: Double)? {
         let old = influences(skin, point), p = skin.points[point]
         guard old.contains(where: { heirs[$0.bone] != nil }) else { return nil }
         var wish = [Int: Double](), kept = 0.0
-        let held = old.filter { locked.contains($0.bone) }
+        let held = old.filter { locked.contains($0.bone) }, most = limit(skin, point)
         for (bone, weight) in old where !locked.contains(bone) {
             kept += weight
             if let next = heirs[bone] { for heir in next { wish[heir.bone, default: 0] += weight * heir.share } } else { wish[bone, default: 0] += weight }
         }
-        var bones = wish.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(8).map(\.key)
+        var bones = wish.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.prefix(most * 2).map(\.key)
         let places = fitting.map { m in old.reduce(V.zero) { $0 + m[$1.bone].transformPoint(p) * $1.weight } }
         func way(_ bone: Int) -> [V] { fitting.indices.map { fitting[$0][bone].transformPoint(p) - places[$0] } }
         let fixed: [V]? = held.isEmpty ? nil : { let ways = held.map { way($0.bone) }; return fitting.indices.map { f in zip(held, ways).reduce(V.zero) { $0 + $1.1[f] * $1.0.weight } } }()
@@ -270,7 +273,7 @@ public struct BoneReducer {
         for round in 0..<2 {
             let sum = bones.reduce(0) { $0 + (wish[$1] ?? 0) }
             result = Self.shares(ways, wish: bones.map { (wish[$0] ?? 0) * kept / max(sum, 1e-12) }, total: kept, fixed: fixed, ease: ease)
-            let room = 4 - held.count, order = bones.indices.sorted { (result[$0], bones[$1]) > (result[$1], bones[$0]) }.filter { result[$0] > 1e-3 }
+            let room = most - held.count, order = bones.indices.sorted { (result[$0], bones[$1]) > (result[$1], bones[$0]) }.filter { result[$0] > 1e-3 }
             guard round == 0, order.count > room || order.count < bones.count, let first = order.first else { break }
             let stay = room > 0 ? Array(order.prefix(room)) : [first]
             bones = stay.map { bones[$0] }
@@ -479,7 +482,7 @@ public struct BoneReducer {
                             if i % 256 == 0, work.cancelled() { return }
                             guard let old = skin.binding.vertexWeights[skin.ids[i]] else { continue }
                             if let fit = work.refit(skin, i, heirs: state.heirs, locked: locked) {
-                                made[i] = Self.packed(fit.shares, renumbered)
+                                made[i] = Self.packed(fit.shares, renumbered, limit: old.usesMore ? VertexSkinInfluence.most : 4)
                                 touched[i] = true
                             } else { made[i] = Self.packed(old, renumbered) }
                         }
@@ -511,7 +514,9 @@ public struct BoneReducer {
         return ReducedBones(command: command, skeletonID: rig.id, before: rig.joints.count, after: after.joints.count, gone: heirs, points: points, shift: shift, notes: notes)
     }
 
-    private static func packed(_ shares: Heirs, _ renumbered: [Int?]) -> VertexSkinInfluence {
+    private static func packed(_ shares: Heirs, _ renumbered: [Int?], limit: Int) -> VertexSkinInfluence {
+        let known = shares.filter { $0.share > 1e-4 && renumbered[$0.bone] != nil }
+        if limit > 4, known.count > 4, let more = VertexSkinInfluence(shares: known.map { (bone: UInt16(renumbered[$0.bone]!), share: Float($0.share)) }, limit: limit) { return more }
         var indices = SIMD4<UInt16>.zero, weights = SIMD4<Float>.zero, slot = 0
         for one in shares.sorted(by: { ($0.share, $1.bone) > ($1.share, $0.bone) }) where slot < 4 && one.share > 1e-4 {
             guard let number = renumbered[one.bone] else { continue }
@@ -524,6 +529,12 @@ public struct BoneReducer {
 
     /// The same weights under new numbers, to the last bit.
     private static func packed(_ old: VertexSkinInfluence, _ renumbered: [Int?]) -> VertexSkinInfluence {
+        if old.usesMore {
+            func number(_ bone: UInt16) -> UInt16? { renumbered.indices.contains(Int(bone)) ? renumbered[Int(bone)].map { UInt16($0) } : nil }
+            let left = old.shares.compactMap { one in number(one.bone).map { (bone: $0, share: one.share) } }
+            if left.count == old.shares.count { return old.renumbered { number($0) ?? 0 } }
+            return VertexSkinInfluence(shares: left, limit: VertexSkinInfluence.most) ?? VertexSkinInfluence()
+        }
         var one = old
         for k in 0..<4 {
             let bone = Int(old.jointIndices[k]), number = renumbered.indices.contains(bone) ? renumbered[bone] : nil

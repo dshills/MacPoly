@@ -18,6 +18,8 @@ public enum PictureSubject: Sendable {
     case scene(@Sendable () throws -> DocumentSnapshot)
     /// A scene that fills a tile of this shape, width by height, such as a standing person on a tall one.
     case filling(@Sendable () throws -> DocumentSnapshot, aspect: Double)
+    /// A scene through its own camera, in evening light.
+    case photo(@Sendable () throws -> DocumentSnapshot, aspect: Double)
     /// A scene with one ball, seen as closely as a material.
     case ball(@Sendable () throws -> DocumentSnapshot)
 }
@@ -32,6 +34,13 @@ public actor PictureArtist {
     public func draw(_ subject: PictureSubject, side: Int = 224) throws -> CGImage? {
         let renderer = try self.renderer ?? OffscreenRenderer()
         self.renderer = renderer
+        if case .photo(let make, let shape) = subject {
+            let plain = try make(), scene = ViewLight.lit(plain, named: "goldenHour") ?? plain
+            let width = 560, height = Int(560 / shape)
+            let packet = evaluator.evaluate(snapshot: scene, frame: 0, quality: .full, cameraObjectID: scene.renderSettings.activeCameraID, aspectRatio: shape)
+            let output = try renderer.renderFrame(packet: packet, settings: RenderSettings(width: width, height: height, samplesPerPixel: 4), shadingMode: .sceneLit)
+            return CGImageSourceCreateWithData(output.pngData as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+        }
         var scene = DocumentSnapshot.makeEmpty(name: "Picture")
         var size = (width: side, height: side)
         var shading = ShadingMode.materialPreview
@@ -78,6 +87,7 @@ public actor PictureArtist {
             lens = 70
             margin = 0.66 // Bounds are a box around the ball, so the ball itself is smaller.
         case .scene(let make): scene = try make()
+        case .photo: return nil // Drawn above.
         case .filling(let make, let shape):
             scene = try make()
             eye = SIMD3(0.30, 0.16, 1)

@@ -18,7 +18,7 @@ extension MCPToolRegistry {
                     "weights": S.array(items: S.object(properties: [
                         "vertexIDs": ids("Points that get these weights. IDs start at 1. Leave out for all points."),
                         "bones": .object(["type": .string("object"), "additionalProperties": .object(["type": .string("number")]),
-                                          "description": .string("One to four bone names or UUIDs with their shares, such as {\"Hand.L\": 0.7, \"Forearm.L\": 0.3}. They are brought to a sum of 1.")])
+                                          "description": .string("One to eight bone names or UUIDs with their shares, such as {\"Hand.L\": 0.7, \"Forearm.L\": 0.3}. They are brought to a sum of 1. More than four suit faces, and a project with them needs MacPoly 1.17 or newer.")])
                     ], required: ["bones"]), description: "Groups of points. A later group wins.")
                 ], required: ["object", "weights"]))
         ]
@@ -50,13 +50,13 @@ extension MCPToolRegistry {
             let wanted = try (args["vertexIDs"].map(points) ?? mesh.vertices.map(\.id)).filter { id in
                 guard id > UInt64(after) else { return false }
                 guard let only else { return true }
-                return binding.vertexWeights[id].map { one in (0..<4).contains { Int(one.jointIndices[$0]) == only && one.weights[$0] > 0 } } ?? false
+                return binding.vertexWeights[id]?.shares.contains { Int($0.bone) == only } ?? false
             }.sorted()
             var reply: [String: JSONValue] = [
                 "object": .string(object.name), "skeleton": .string(rig.name), "matching": .int(Int64(wanted.count)),
                 "points": .array(wanted.prefix(Int(limit)).map { id in
                     var bones = [String: JSONValue]()
-                    if let one = binding.vertexWeights[id] { for j in 0..<4 where one.weights[j] > 0 { bones[Self.boneName(Int(one.jointIndices[j]), in: rig)] = .double((Double(one.weights[j]) * 1e5).rounded() / 1e5) } }
+                    for one in binding.vertexWeights[id]?.shares ?? [] { bones[Self.boneName(Int(one.bone), in: rig)] = .double((Double(one.share) * 1e5).rounded() / 1e5) }
                     return .object(["vertexID": .int(Int64(id)), "bones": .object(bones)])
                 })
             ]
@@ -70,16 +70,14 @@ extension MCPToolRegistry {
             }
             var given = [Int: VertexSkinInfluence]()
             for group in args["weights"]?.arrayValue ?? [] {
-                guard case .object(let fields) = group, case .object(let bones)? = fields["bones"], (1...4).contains(bones.count) else { throw refused("A point follows one to four bones.") }
-                // A new entry gives everything to the first bone, so it is emptied first.
-                var one = VertexSkinInfluence()
-                one.weights = .zero
+                guard case .object(let fields) = group, case .object(let bones)? = fields["bones"], (1...VertexSkinInfluence.most).contains(bones.count) else { throw refused("A point follows one to eight bones.") }
+                var numbered = SIMD8<UInt16>.zero, shares = SIMD8<Float>.zero
                 for (j, (name, share)) in bones.sorted(by: { $0.key < $1.key }).enumerated() {
                     let bone = try resolveJoint(name, in: rig).id
                     guard let number = rig.joints.firstIndex(where: { $0.id == bone }).flatMap({ UInt16(exactly: $0) }), let share = share.doubleValue, share.isFinite, share >= 0 else { throw refused("The share of ‘\(name)’ must be 0 or more.") }
-                    one.jointIndices[j] = number
-                    one.weights[j] = Float(share)
+                    (numbered[j], shares[j]) = (number, Float(share))
                 }
+                let one = VertexSkinInfluence(exactly: numbered, weights: shares)
                 for id in try fields["vertexIDs"].map(points) ?? mesh.vertices.map(\.id) { given[numbers[id]!] = one }
             }
             let order = given.keys.sorted()

@@ -306,7 +306,7 @@ public enum LibraryService {
             .init("scale",\.object.transform.scale),.init("parent",\.object.parentID),.init("collection",\.object.collectionID),
             .init("order",\.object.childOrder),.init("viewport",\.object.viewportVisible),.init("render",\.object.renderVisible),
             .init("locked",\.object.locked),.init("constraints",\.object.constraints),.init("game asset",\.object.gameAsset),.init(optional:"physics",\.object.physics),
-            .init(optional:"hairstyle",\.object.hair),.init(optional:"clothes",\.object.garment),.init(optional:"strap",\.object.strap),.init(optional:"ruffle",\.object.ruffle),.init(optional:"face settings",\.object.figure),.init(optional:"imported file",\.object.importSource),.init(optional:"particles",\.object.particles),.init(optional:"force",\.object.forceField),
+            .init(optional:"hairstyle",\.object.hair),.init(optional:"clothes",\.object.garment),.init(optional:"strap",\.object.strap),.init(optional:"ruffle",\.object.ruffle),.init(optional:"face settings",\.object.figure),.init(optional:"game set",\.object.gameSet),.init(optional:"imported file",\.object.importSource),.init(optional:"particles",\.object.particles),.init(optional:"force",\.object.forceField),
             .init(optional:"smoke, fire or fog",\.object.volume),.init(optional:"baked smoke",hash:{ ($0.bake?.digest).map { LibraryCoding.digest(Data($0.utf8)) } },retain:{ $0.bake = $1.bake }),
             objectData
         ],name:{ $0.object.name }) { value,key in
@@ -672,8 +672,8 @@ private func validateSkinOrders(local: DocumentSnapshot, source: DocumentSnapsho
             // reordered rig. Require a rebind before accepting that update.
             if let oldOrder, here == skin, oldOrder != joints {
                 for influence in skin.vertexWeights.values {
-                    for index in 0..<4 where influence.weights[index] > 0 {
-                        let joint = Int(influence.jointIndices[index])
+                    for index in influence.slots where influence.share(index) > 0 {
+                        let joint = Int(influence.joint(index))
                         guard oldOrder.indices.contains(joint), joints.indices.contains(joint),
                               oldOrder[joint] == joints[joint] else {
                             throw LibraryError("Joint order changed under existing weights for \(object.name). Rebind the upstream rig.")

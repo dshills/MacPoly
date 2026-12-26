@@ -53,6 +53,8 @@ public struct ExchangeConversionReport: Sendable, Hashable, Codable {
     public var engineStep: String?
     /// Files written next to an FBX file, as paths seen from it.
     public var filesBeside: [String]?
+    /// How many exported points follow more than four bones. Only for GLB, glTF and FBX, and nil without any.
+    public var pointsWithMoreBones: Int?
     public var losses: [ExchangeLossItem]
     public var informationalNotes: [String]
     public var warnings: [DiagnosticItem]
@@ -74,6 +76,24 @@ public struct ExchangeConversionReport: Sendable, Hashable, Codable {
         self.errors = errors
         self.requiredLossCodes = requiredLossCodes ?? Set(losses.map(\.code))
         self.isBlocked = isBlocked ?? errors.contains { $0.severity == .error }
+    }
+}
+
+extension ExchangeConversionReport {
+    /// Says what happens to points that follow more than four bones, by the names of their objects.
+    mutating func noteBones(_ points: [String: Int], eight: Bool, format: String) {
+        let count = points.values.reduce(0, +)
+        guard count > 0 else { return }
+        pointsWithMoreBones = count
+        let names = points.keys.sorted(), shown = names.prefix(8).joined(separator: ", ") + (names.count > 8 ? " and \(names.count - 8) more" : "")
+        let subject = count == 1 ? "1 point follows" : "\(count) points follow"
+        if eight {
+            informationalNotes.append("\(subject) more than four bones (\(shown)), and the \(format) file keeps up to eight. An engine that reads only four bends these points differently.")
+        } else {
+            warnings.append(.init(code: "SKIN_FOUR_BONES", severity: .warning,
+                                  message: "\(subject) more than four bones (\(shown)). The \(format) file keeps the four strongest.",
+                                  suggestedAction: "Choose eight bones for each point if your game engine reads them."))
+        }
     }
 }
 
@@ -144,6 +164,8 @@ public struct GLBExportOptions: Sendable {
     public var joinsColors = false
     /// Give objects with light in their points a material that lamps in the engine do not change.
     public var unlit = false
+    /// Write up to eight bones for each point. Otherwise the file keeps the four strongest, which every engine reads.
+    public var eightBones = false
 
     public init(
         selectedObjectIDs: Set<ObjectID>? = nil,

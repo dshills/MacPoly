@@ -247,30 +247,9 @@ public struct SkeletonResource: Sendable, Hashable, Codable, Identifiable {
     }
 }
 
-public struct VertexSkinInfluence: Sendable, Hashable, Codable {
-    public var jointIndices: SIMD4<UInt16>
-    public var weights: SIMD4<Float>
-
-    public init(jointIndices: SIMD4<UInt16> = .zero, weights: SIMD4<Float> = SIMD4<Float>(1, 0, 0, 0)) {
-        self.jointIndices = jointIndices
-        let clamped = SIMD4<Float>(
-            max(0, weights.x),
-            max(0, weights.y),
-            max(0, weights.z),
-            max(0, weights.w)
-        )
-        let sum = clamped.x + clamped.y + clamped.z + clamped.w
-        if sum > 1e-6 {
-            self.weights = clamped / sum
-        } else {
-            self.weights = SIMD4<Float>(1, 0, 0, 0)
-        }
-    }
-}
-
 public struct MeshSkinBinding: Sendable, Hashable, Codable {
     public var skeletonID: SkeletonID
-    /// Normalized 4-influence skin weights keyed by persistent 64-bit vertex ID.
+    /// Normalized skin weights, up to eight bones for a point, keyed by persistent 64-bit vertex ID.
     public var vertexWeights: [UInt64: VertexSkinInfluence]
     /// When true, uses Dual-Quaternion Skinning; otherwise Linear Blend Skinning.
     public var useDualQuaternion: Bool
@@ -350,17 +329,10 @@ public struct MeshSkinBinding: Sendable, Hashable, Codable {
     /// Returns the normalized influence weight [0, 1] of `jointIndex` on `vertexID`.
     public func weight(forVertexID vertexID: UInt64, jointIndex: Int) -> Float {
         guard let inf = vertexWeights[vertexID], (0...Int(UInt16.max)).contains(jointIndex) else { return 0.0 }
-        let target = UInt16(jointIndex)
-        var total: Float = 0.0
-        for k in 0..<4 {
-            if inf.jointIndices[k] == target {
-                total += inf.weights[k]
-            }
-        }
-        return min(max(total, 0.0), 1.0)
+        return min(max(inf.total(of: UInt16(jointIndex)), 0.0), 1.0)
     }
 
-    /// Applies a 3D spherical weight-paint brush dab to `jointIndex`, preserving normalized top-4 influences.
+    /// Applies a 3D spherical weight-paint brush dab to `jointIndex`, preserving normalized weights.
     public func paintingWeights(
         mesh: MeshHandle,
         worldMatrix: simd_double4x4,

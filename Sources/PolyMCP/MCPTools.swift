@@ -113,7 +113,7 @@ internal struct MCPToolRegistry: Sendable {
         realSizeSchemas, copyVarietySchemas, reliefSchemas, animeSchemas, materialNodeSchemas,
         paintSchemas, sculptSchemas, knifeSchemas, everydaySchemas, sharingSchemas,
         uvEditingSchemas, textureSetSchemas, referencePictureSchemas, riggingSchemas, exactWeightSchemas,
-        characterSchemas, hairSchemas, outfitSchemas, faceSchemas, moveTransferSchemas,
+        characterSchemas, hairSchemas, outfitSchemas, gameSetSchemas, faceSchemas, moveTransferSchemas,
         poseKeySchemas, motionKeySchemas, animationSchemas, addImageSchemas, physicsSchemas,
         effectSchemas, weatherSchemas, lightSchemas, lightMixSchemas, volumeSchemas,
         volumeConvertSchemas, cameraSchemas, shapeKeySchemas, colorPaintSchemas, sceneFileSchemas,
@@ -4714,6 +4714,9 @@ internal struct MCPToolRegistry: Sendable {
             case "character_hair": return try await handleHair(arguments)
             case "character_hands": return try await handleHands(arguments)
             case "character_dress": return try await handleDress(arguments)
+            case "game_set_looks": return try await handleGameSetLooks(arguments)
+            case "game_set_build": return try await handleGameSetBuild(arguments)
+            case "game_set_check": return try await handleGameSetCheck(arguments)
             case "character_strap": return try await handleStrap(arguments)
             case "character_ruffle": return try await handleRuffle(arguments)
             case "character_face": return try await handleFace(arguments)

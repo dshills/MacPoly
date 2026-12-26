@@ -4867,7 +4867,7 @@
                   "additionalProperties" : {
                     "type" : "number"
                   },
-                  "description" : "One to four bone names or UUIDs with their shares, such as {\"Hand.L\": 0.7, \"Forearm.L\": 0.3}. They are brought to a sum of 1.",
+                  "description" : "One to eight bone names or UUIDs with their shares, such as {\"Hand.L\": 0.7, \"Forearm.L\": 0.3}. They are brought to a sum of 1. More than four suit faces, and a project with them needs MacPoly 1.17 or newer.",
                   "type" : "object"
                 },
                 "vertexIDs" : {
@@ -5686,6 +5686,258 @@
         "type" : "object"
       },
       "summary" : "Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step."
+    },
+    {
+      "changes" : false,
+      "name" : "game_set_looks",
+      "settings" : {
+        "properties" : {
+          "game" : {
+            "description" : "The game in a sentence, such as \"a cozy pirate island with barrels\".",
+            "type" : "string"
+          },
+          "pieces" : {
+            "description" : "Exactly these ready pieces, repeats allowed. Default: five that suit the place.",
+            "items" : {
+              "description" : "A piece.",
+              "enum" : [
+                "tree",
+                "pine",
+                "palm",
+                "cactus",
+                "bareTree",
+                "rock",
+                "crystal",
+                "chest",
+                "lantern",
+                "barrel",
+                "crate",
+                "mushroom",
+                "signpost",
+                "fence",
+                "hut",
+                "dome",
+                "antenna",
+                "coral",
+                "column"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "theme" : {
+            "description" : "The kind of place. Default: what the sentence says.",
+            "enum" : [
+              "forest",
+              "desert",
+              "pirate",
+              "snow",
+              "spooky",
+              "castle",
+              "farm",
+              "magic",
+              "space",
+              "sea"
+            ],
+            "type" : "string"
+          },
+          "width" : {
+            "description" : "Width of each picture, 160 to 1024. Default 480.",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Start here for a whole set of matching game assets. Give the game in one sentence and get the same five pieces drawn in three looks, to show to the person and let them choose. Changes nothing. Then build with game_set_build."
+    },
+    {
+      "changes" : true,
+      "name" : "game_set_build",
+      "settings" : {
+        "properties" : {
+          "game" : {
+            "description" : "The game in a sentence, such as \"a cozy pirate island with barrels\".",
+            "type" : "string"
+          },
+          "island" : {
+            "description" : "Stand a new set on a small island with a camera, for a good picture, and at sea with water and sky. It has a collection of its own. Default false.",
+            "type" : "boolean"
+          },
+          "look" : {
+            "description" : "storybook: round and chunky. clean: few crisp faces. tale: tall, thin and crooked. Default storybook, or the look the set has.",
+            "enum" : [
+              "storybook",
+              "clean",
+              "tale"
+            ],
+            "type" : "string"
+          },
+          "pieces" : {
+            "description" : "Exactly these ready pieces, repeats allowed. Default: five that suit the place.",
+            "items" : {
+              "description" : "A piece.",
+              "enum" : [
+                "tree",
+                "pine",
+                "palm",
+                "cactus",
+                "bareTree",
+                "rock",
+                "crystal",
+                "chest",
+                "lantern",
+                "barrel",
+                "crate",
+                "mushroom",
+                "signpost",
+                "fence",
+                "hut",
+                "dome",
+                "antenna",
+                "coral",
+                "column"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "seed" : {
+            "description" : "Another number gives other variants of the same pieces. Default 1.",
+            "type" : "integer"
+          },
+          "style" : {
+            "description" : "Your own changes to the look. What you leave out stays.",
+            "properties" : {
+              "chunk" : {
+                "description" : "Thickness of posts, trunks and beams, 0.4 to 2.5. 1 is usual.",
+                "type" : "number"
+              },
+              "colors" : {
+                "properties" : {
+                  "accent" : {
+                    "description" : "Such as #6b4a2f.",
+                    "type" : "string"
+                  },
+                  "bark" : {
+                    "description" : "Such as #6b4a2f.",
+                    "type" : "string"
+                  },
+                  "darkWood" : {
+                    "description" : "Such as #6b4a2f.",
+                    "type" : "string"
+                  },
+                  "glow" : {
+                    "description" : "Such as #6b4a2f.",
+                    "type" : "string"
+                  },
+                  "ground" : {
+                    "description" : "Such as #6b4a2f.",
+                    "type" : "string"
+                  },
+                  "leaves" : {
+                    "description" : "Such as #6b4a2f.",
+                    "type" : "string"
+                  },
+                  "light" : {
+                    "description" : "Such as #6b4a2f.",
+                    "type" : "string"
+                  },
+                  "lightLeaves" : {
+                    "description" : "Such as #6b4a2f.",
+                    "type" : "string"
+                  },
+                  "lightStone" : {
+                    "description" : "Such as #6b4a2f.",
+                    "type" : "string"
+                  },
+                  "metal" : {
+                    "description" : "Such as #6b4a2f.",
+                    "type" : "string"
+                  },
+                  "snow" : {
+                    "description" : "Such as #6b4a2f.",
+                    "type" : "string"
+                  },
+                  "stone" : {
+                    "description" : "Such as #6b4a2f.",
+                    "type" : "string"
+                  },
+                  "wood" : {
+                    "description" : "Such as #6b4a2f.",
+                    "type" : "string"
+                  }
+                },
+                "type" : "object"
+              },
+              "crooked" : {
+                "description" : "How far things lean and wobble, 0 to 2.",
+                "type" : "number"
+              },
+              "glow" : {
+                "description" : "Strength of glowing parts, 0 to 20.",
+                "type" : "number"
+              },
+              "name" : {
+                "description" : "A name of its own, such as Neon Noir.",
+                "type" : "string"
+              },
+              "pointed" : {
+                "description" : "0 blunt to 1 pointed tops.",
+                "type" : "number"
+              },
+              "sides" : {
+                "description" : "Sides of round things, 5 to 16.",
+                "type" : "integer"
+              },
+              "soft" : {
+                "description" : "How far edges are cut off, 0 (sharp) to 2.",
+                "type" : "number"
+              },
+              "tall" : {
+                "description" : "Height for the same width, 0.5 to 2.",
+                "type" : "number"
+              }
+            },
+            "type" : "object"
+          },
+          "theme" : {
+            "description" : "The kind of place. Default: what the sentence says.",
+            "enum" : [
+              "forest",
+              "desert",
+              "pirate",
+              "snow",
+              "spooky",
+              "castle",
+              "farm",
+              "magic",
+              "space",
+              "sea"
+            ],
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Build a matching set in the chosen look: separate objects that share materials and a palette, with detail levels and collision. Replies with the game check and the rules of the look, so that you can build more pieces that fit. With only look or style, the set that is there changes. Works for any theme: give style your own colors and proportions, and add pieces of your own with the set's materials. One undo step."
+    },
+    {
+      "changes" : false,
+      "name" : "game_set_check",
+      "settings" : {
+        "properties" : {
+          "objects" : {
+            "description" : "Default: the set and everything in its collection.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Read the look of the set as rules (materials, colors, thickness, edge widths, triangle budget) and see which pieces don't fit it and why. Call it before you build a piece of your own, and again afterwards."
     },
     {
       "changes" : true,
@@ -9395,6 +9647,10 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "eightBones" : {
+            "description" : "Write up to eight bones for each point instead of the four strongest. For GLB, glTF and FBX, and only for engines that read eight. An engine that reads four bends those points differently. Default false.",
+            "type" : "boolean"
           },
           "engine" : {
             "description" : "The engine that will read the file. gltf keeps to the open glTF extensions.",

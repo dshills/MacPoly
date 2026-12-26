@@ -10,7 +10,7 @@ public extension DocumentSnapshot {
 
     func wearer(following rig: SkeletonID) -> ObjectID? {
         objectOrder.filter { objects[$0]?.hair == nil && objects[$0]?.garment == nil && objects[$0]?.strap == nil && objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig }
-            .map { id in (id, Set((objects[id]?.kind.meshData?.skinBinding?.vertexWeights.values).map { $0.flatMap { w in (0..<4).filter { w.weights[$0] > 0 }.map { w.jointIndices[$0] } } } ?? []).count) }
+            .map { id in (id, Set((objects[id]?.kind.meshData?.skinBinding?.vertexWeights.values).map { $0.flatMap { w in w.shares.map(\.bone) } } ?? []).count) }
             .max { $0.1 < $1.1 }?.0
     }
 
@@ -40,7 +40,7 @@ public extension DocumentSnapshot {
         let raising = data.shapeKeys.filter { [.browInnerUp, .browOuterUpLeft, .browOuterUpRight].contains(FaceExpression(rawValue: $0.name)) }
         func follows(_ bones: Set<Int>, _ vertex: UInt64) -> Bool {
             guard let pull = binding.vertexWeights[vertex] else { return false }
-            return (0..<4).reduce(Float(0)) { bones.contains(Int(pull.jointIndices[$1])) ? $0 + pull.weights[$1] : $0 } > 0.6
+            return pull.slots.reduce(Float(0)) { bones.contains(Int(pull.joint($1))) ? $0 + pull.share($1) : $0 } > 0.6
         }
         // In files from other programs the neck often holds the jaw, and the head bone only the crown. Then the neck counts from the head bone up.
         var upper = Set<UInt64>()

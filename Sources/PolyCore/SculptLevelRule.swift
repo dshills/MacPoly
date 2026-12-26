@@ -61,11 +61,12 @@ public struct SculptLevelRule: Sendable {
         return result
     }
 
-    /// Bone weights. A point keeps its four strongest bones.
+    /// Bone weights. A point keeps its four strongest bones, or eight when the cage has points that use more than four.
     public func carry(_ weights: [UInt64: VertexSkinInfluence]) -> [UInt64: VertexSkinInfluence] {
+        let room = VertexSkinInfluence.room(weights.values)
         let fine = carry(cageIDs.map { weights[$0].map(Pull.init) ?? Pull() }, zero: Pull()) { $0.add($1, $2) }
         var result = [UInt64: VertexSkinInfluence](minimumCapacity: fine.count)
-        for i in fine.indices { result[pointIDs[i]] = fine[i].influence }
+        for i in fine.indices { result[pointIDs[i]] = fine[i].influence(room) }
         return result
     }
 
@@ -162,7 +163,7 @@ public struct SculptLevelRule: Sendable {
 
         init() {}
         init(_ given: VertexSkinInfluence) {
-            for k in 0..<4 where given.weights[k] > 0 { var one = Pull(); one.bones[0] = Int32(given.jointIndices[k]); one.shares[0] = Double(given.weights[k]); add(one, 1) }
+            for k in given.slots where given.share(k) > 0 { var one = Pull(); one.bones[0] = Int32(given.joint(k)); one.shares[0] = Double(given.share(k)); add(one, 1) }
         }
 
         mutating func add(_ other: Pull, _ scale: Double) {
@@ -179,7 +180,11 @@ public struct SculptLevelRule: Sendable {
             }
         }
 
-        var influence: VertexSkinInfluence? {
+        func influence(_ room: Int) -> VertexSkinInfluence? {
+            if room > 4 {
+                let used = (0..<8).filter { shares[$0] > 1e-5 }
+                if used.count > 4 { return VertexSkinInfluence(shares: used.map { (UInt16(bones[$0]), Float(shares[$0])) }, limit: room) }
+            }
             var kept = SIMD4<UInt16>.zero, weights = SIMD4<Float>.zero, rest = shares, sum = 0.0
             for k in 0..<4 {
                 var best = 0

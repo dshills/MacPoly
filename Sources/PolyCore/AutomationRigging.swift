@@ -9,7 +9,7 @@ enum AutomationRigging {
     static let fields: [String: Set<String>] = [
         "rigs.list": [], "rig.get": ["skeletonID"], "rig.remove": ["skeletonID"],
         "rig.lockBone": ["skeletonID", "boneID", "locked"], "rig.parentBone": ["skeletonID", "boneID", "parentBoneID"],
-        "rig.getWeights": ["id"], "rig.setWeights": ["id", "skeletonID", "bones", "joints", "weights", "indices"],
+        "rig.getWeights": ["id"], "rig.setWeights": ["id", "skeletonID", "bones", "joints", "weights", "moreJoints", "moreWeights", "indices"],
         "rig.mirrorBone": ["skeletonID", "boneID"], "rig.removePose": ["skeletonID", "poseID"],
         "rig.group": ["skeletonID", "operation", "groupID", "name", "bones", "groupColor", "visible"],
         "rig.reduceBones": ["skeletonID", "bones", "count"], "rig.matchIK": ["skeletonID", "ikID", "value"], "rig.removeIK": ["skeletonID", "ikID"],

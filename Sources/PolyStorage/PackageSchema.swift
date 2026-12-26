@@ -1528,7 +1528,7 @@ public enum PackageCodec {
         "id", "name", "kind", "collectionID", "parentID", "childOrder",
         "transform", "viewportVisible", "renderEnabled", "locked",
         "meshID", "materialSlots", "modifiers", "skinBinding", "shapeKeys", "faceControls", "blinking",
-        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField", "hair", "garment", "strap", "importSource", "figure", "ruffle"
+        "geometryGraph", "camera", "light", "constraints", "gameAsset", "surfaceWear", "physics", "volume", "vertexGroups", "particles", "forceField", "hair", "garment", "strap", "importSource", "figure", "ruffle", "gameSet"
     ]
 
     private static let environmentKnownKeys: Set<String> = [
@@ -1636,6 +1636,7 @@ public enum PackageCodec {
             if let force = o.forceField { oObj["forceField"] = try encodeEffect(force, member: member, limits: limits) }
             if let hair = o.hair { oObj["hair"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(hair), memberName: member, limits: limits) }
             if let figure = o.figure { oObj["figure"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(figure), memberName: member, limits: limits) }
+            if let piece = o.gameSet { oObj["gameSet"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(piece), memberName: member, limits: limits) }
             if let garment = o.garment { oObj["garment"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(garment), memberName: member, limits: limits) }
             if let strap = o.strap { oObj["strap"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(strap), memberName: member, limits: limits) }
             if let ruffle = o.ruffle { oObj["ruffle"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(ruffle), memberName: member, limits: limits) }
@@ -1712,6 +1713,8 @@ public enum PackageCodec {
                 oObj["light"] = .object(lObj)
             }
 
+            // A setting that is missing in that list would be read twice: once as itself and once as something unknown, and the old copy could come back.
+            assert(oObj.keys.allSatisfy(objectKnownKeys.contains), "Add these to objectKnownKeys: \(oObj.keys.filter { !objectKnownKeys.contains($0) })")
             try mergeUnknownKeys(prefix: "scene.object:\(o.id.uuidString):", from: snapshot.unknownOptionalJSON, into: &oObj, limits: limits)
             return .object(oObj)
         }
@@ -2426,6 +2429,18 @@ public enum PackageCodec {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Malformed face settings on \(oName).")
                 }
             }
+            let gameSet = try oObj["gameSet"].map { value in
+                do {
+                    let piece = try JSONDecoder().decode(GameSetMember.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
+                    let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(piece), memberName: member, limits: limits)
+                    if !value.hasOnlyKeys(of: known) { lossless = false }
+                    guard piece.problem == nil else { throw StorageError.schemaValidationFailed(member: member, detail: "Game set settings out of range.") }
+                    return piece
+                } catch {
+                    throw StorageError.schemaValidationFailed(member: member, detail: "Malformed game set settings on \(oName).")
+                }
+            }
+
             let ruffle = try oObj["ruffle"].map { value in
                 do {
                     let ruffle = try JSONDecoder().decode(Ruffle.self, from: CanonicalJSONEncoder.encode(value, memberName: member, limits: limits))
@@ -2473,7 +2488,8 @@ public enum PackageCodec {
                 strap: strap,
                 importSource: importSource,
                 figure: figure,
-                ruffle: ruffle
+                ruffle: ruffle,
+                gameSet: gameSet
             )
             objectOrder.append(oid)
 
@@ -3641,6 +3657,10 @@ public enum PackageCodec {
         weightsObj.reserveCapacity(binding.vertexWeights.count)
         for vid in binding.vertexWeights.keys.sorted() {
             if let inf = binding.vertexWeights[vid] {
+                if inf.usesMore {
+                    weightsObj[String(vid)] = .object(["jointIndices": .array(inf.slots.map { .int64(Int64(inf.joint($0))) }), "weights": .array(inf.slots.map { .double(Double(inf.share($0))) })])
+                    continue
+                }
                 weightsObj[String(vid)] = .object([
                     "jointIndices": .array([
                         .int64(Int64(inf.jointIndices.x)),
@@ -3686,6 +3706,10 @@ public enum PackageCodec {
                 guard let vid = CanonicalJSONValue.parseUInt64DecimalString(k) else {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Invalid UInt64 vertex key '\(k)' in skinBinding.")
                 }
+                if let fields = v.objectValue, let joints = fields["jointIndices"]?.arrayValue, joints.count == VertexSkinInfluence.most {
+                    vertexWeights[vid] = try decodeEightBones(joints, fields["weights"]?.arrayValue ?? [], vertex: k, member: member)
+                    continue
+                }
                 guard let infObj = v.objectValue,
                       let jArr = infObj["jointIndices"]?.arrayValue, jArr.count == 4,
                       let wArr = infObj["weights"]?.arrayValue, wArr.count == 4 else {
@@ -3721,6 +3745,21 @@ public enum PackageCodec {
             vertexWeights: vertexWeights,
             useDualQuaternion: useDualQuaternion
         )
+    }
+
+    /// A point with more than four bones. The values are kept as they are, because bringing them to a sum of one again could change them.
+    private static func decodeEightBones(_ bones: [CanonicalJSONValue], _ shares: [CanonicalJSONValue], vertex: String, member: String) throws -> VertexSkinInfluence {
+        func invalid() -> StorageError { .schemaValidationFailed(member: member, detail: "Invalid skin influence for vertex \(vertex).") }
+        var joints = SIMD8<UInt16>.zero, weights = SIMD8<Float>.zero
+        guard shares.count == bones.count else { throw invalid() }
+        for k in bones.indices {
+            guard let joint = bones[k].intValue.flatMap({ UInt16(exactly: $0) }), let share = shares[k].doubleValue.map({ Float($0) }), (0...1).contains(share) else { throw invalid() }
+            joints[k] = joint
+            weights[k] = share
+        }
+        let point = VertexSkinInfluence(exactly: joints, weights: weights)
+        guard point.usesMore, abs(weights.sum() - 1) <= 1e-5 else { throw invalid() }
+        return point
     }
 
     private static func encodeShapeKey(_ key: ShapeKey) -> CanonicalJSONValue {

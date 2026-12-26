@@ -41,7 +41,7 @@ public extension DocumentSnapshot {
               !skins.contains(where: { effectiveLocked(objectID: $0) }) else { return nil }
         func bones(_ id: ObjectID) -> Int {
             var found = Set<UInt16>()
-            for pull in objects[id]?.kind.meshData?.skinBinding?.vertexWeights.values ?? [UInt64: VertexSkinInfluence]().values { for k in 0..<4 where pull.weights[k] > 0 { found.insert(pull.jointIndices[k]) } }
+            for pull in objects[id]?.kind.meshData?.skinBinding?.vertexWeights.values ?? [UInt64: VertexSkinInfluence]().values { for k in pull.slots where pull.share(k) > 0 { found.insert(pull.joint(k)) } }
             return found.count
         }
         // The body bends with the most bones.

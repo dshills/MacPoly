@@ -1278,8 +1278,10 @@ typedef struct {
     mp_texts bones;
     mp_uints joints;
     mp_floats weights;
+    mp_uints more_joints; /* optional */
+    mp_floats more_weights; /* optional */
 } mp_rig_get_weights_result;
-/* Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0. */
+/* Reads which bones move each point of a mesh. joints and weights hold four numbers for each point, in the order of mesh.read, and joints counts the bones from 0. When points follow more than four bones, moreJoints and moreWeights hold four more numbers for each point. */
 mp_rig_get_weights_result mp_cmd_rig_get_weights(mp_scene *scene, mp_rig_get_weights_fields fields);
 
 typedef struct {
@@ -1288,12 +1290,14 @@ typedef struct {
     mp_texts bones;
     mp_uints joints;
     mp_floats weights;
+    mp_uints more_joints; /* optional */
+    mp_floats more_weights; /* optional */
     mp_uints indices; /* optional */
 } mp_rig_set_weights_fields;
 typedef struct {
     long changed;
 } mp_rig_set_weights_result;
-/* Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point. */
+/* Sets exact weights in the form that rig.getWeights gives. indices names some points, counted from 0, and the others keep theirs. Without it there are weights for every point. moreJoints and moreWeights are for points with five to eight bones, and leaving them out gives each point up to four. */
 mp_rig_set_weights_result mp_cmd_rig_set_weights(mp_scene *scene, mp_rig_set_weights_fields fields);
 
 typedef struct {

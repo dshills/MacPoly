@@ -1491,6 +1491,39 @@ export interface CharacterDressTool {
   readonly trim?: string;
 }
 
+export interface GameSetLooksTool {
+  /** The game in a sentence, such as "a cozy pirate island with barrels". */
+  readonly game?: string;
+  /** Exactly these ready pieces, repeats allowed. Default: five that suit the place. */
+  readonly pieces?: readonly ("tree" | "pine" | "palm" | "cactus" | "bareTree" | "rock" | "crystal" | "chest" | "lantern" | "barrel" | "crate" | "mushroom" | "signpost" | "fence" | "hut" | "dome" | "antenna" | "coral" | "column")[];
+  /** The kind of place. Default: what the sentence says. */
+  readonly theme?: "forest" | "desert" | "pirate" | "snow" | "spooky" | "castle" | "farm" | "magic" | "space" | "sea";
+  /** Width of each picture, 160 to 1024. Default 480. */
+  readonly width?: number;
+}
+
+export interface GameSetBuildTool {
+  /** The game in a sentence, such as "a cozy pirate island with barrels". */
+  readonly game?: string;
+  /** Stand a new set on a small island with a camera, for a good picture, and at sea with water and sky. It has a collection of its own. Default false. */
+  readonly island?: boolean;
+  /** storybook: round and chunky. clean: few crisp faces. tale: tall, thin and crooked. Default storybook, or the look the set has. */
+  readonly look?: "storybook" | "clean" | "tale";
+  /** Exactly these ready pieces, repeats allowed. Default: five that suit the place. */
+  readonly pieces?: readonly ("tree" | "pine" | "palm" | "cactus" | "bareTree" | "rock" | "crystal" | "chest" | "lantern" | "barrel" | "crate" | "mushroom" | "signpost" | "fence" | "hut" | "dome" | "antenna" | "coral" | "column")[];
+  /** Another number gives other variants of the same pieces. Default 1. */
+  readonly seed?: number;
+  /** Your own changes to the look. What you leave out stays. */
+  readonly style?: { readonly chunk?: number; readonly colors?: { readonly accent?: string; readonly bark?: string; readonly darkWood?: string; readonly glow?: string; readonly ground?: string; readonly leaves?: string; readonly light?: string; readonly lightLeaves?: string; readonly lightStone?: string; readonly metal?: string; readonly snow?: string; readonly stone?: string; readonly wood?: string; }; readonly crooked?: number; readonly glow?: number; readonly name?: string; readonly pointed?: number; readonly sides?: number; readonly soft?: number; readonly tall?: number; };
+  /** The kind of place. Default: what the sentence says. */
+  readonly theme?: "forest" | "desert" | "pirate" | "snow" | "spooky" | "castle" | "farm" | "magic" | "space" | "sea";
+}
+
+export interface GameSetCheckTool {
+  /** Default: the set and everything in its collection. */
+  readonly objects?: readonly string[];
+}
+
 export interface CharacterFaceTool {
   /** Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime. */
   readonly character: string;
@@ -2592,6 +2625,8 @@ export interface GameAssetExportTool {
   readonly blinking?: boolean;
   /** Animation clips to include, such as ["Idle", "Walk"]. The first one becomes the main clip. By default all clips, and [] includes none. */
   readonly clips?: readonly string[];
+  /** Write up to eight bones for each point instead of the four strongest. For GLB, glTF and FBX, and only for engines that read eight. An engine that reads four bends those points differently. Default false. */
+  readonly eightBones?: boolean;
   /** File format. By default fbx for unreal and unity, glb for godot and gltf. */
   readonly format?: "fbx" | "glb" | "gltf";
   /** Freeze this frame instead of including the clips. */
@@ -8630,6 +8665,21 @@ export class Tools {
   /** Dress a character in clothes that fit its body, bend with it and go out to games with it. Call it again to change them. Replies where skin shows in its clips. One undo step. */
   characterDress(settings: CharacterDressTool): Promise<ToolReply> {
     return this.session.tool("character_dress", settings);
+  }
+
+  /** Start here for a whole set of matching game assets. Give the game in one sentence and get the same five pieces drawn in three looks, to show to the person and let them choose. Changes nothing. Then build with game_set_build. */
+  gameSetLooks(settings: GameSetLooksTool = {}): Promise<ToolReply> {
+    return this.session.tool("game_set_looks", settings);
+  }
+
+  /** Build a matching set in the chosen look: separate objects that share materials and a palette, with detail levels and collision. Replies with the game check and the rules of the look, so that you can build more pieces that fit. With only look or style, the set that is there changes. Works for any theme: give style your own colors and proportions, and add pieces of your own with the set's materials. One undo step. */
+  gameSetBuild(settings: GameSetBuildTool = {}): Promise<ToolReply> {
+    return this.session.tool("game_set_build", settings);
+  }
+
+  /** Read the look of the set as rules (materials, colors, thickness, edge widths, triangle budget) and see which pieces don't fit it and why. Call it before you build a piece of your own, and again afterwards. */
+  gameSetCheck(settings: GameSetCheckTool = {}): Promise<ToolReply> {
+    return this.session.tool("game_set_check", settings);
   }
 
   /** Shape the face of an anime character after it was added: face, jaw, eyes, lashes, brows, nose and mouth, or give it a look. Changes made by hand stay. One undo step. */

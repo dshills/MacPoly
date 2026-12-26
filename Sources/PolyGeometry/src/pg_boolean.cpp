@@ -1,7 +1,10 @@
+#include "pg_bake_internal.hpp"
+#include "pg_cut_triangles.hpp"
 #include "pg_layer_sources.hpp"
 #include "pg_mesh_internal.hpp"
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <limits>
 #include <map>
 #include <numeric>
@@ -319,21 +322,20 @@ struct SpatialVertexPool {
     std::unordered_map<GridKey, std::vector<uint32_t>, GridKeyHash> grid;
 
     explicit SpatialVertexPool(double eps)
-        : weldEps(eps), cellSize(std::max(eps * 4.0, 1e-6)) {}
+        : weldEps(eps), cellSize(eps * 4.0) {}
 
     uint32_t addOrFind(const PGVec3d& p, float mask = 0.0f) {
-        int64_t gx = static_cast<int64_t>(std::floor(p.x / cellSize));
-        int64_t gy = static_cast<int64_t>(std::floor(p.y / cellSize));
-        int64_t gz = static_cast<int64_t>(std::floor(p.z / cellSize));
+        const auto cell = [&](double x) { return static_cast<int64_t>(std::floor(x / cellSize)); };
         double epsSq = weldEps * weldEps;
 
         uint32_t bestIdx = kInvalidIdx;
         double bestD2 = epsSq;
 
-        for (int64_t dx = -1; dx <= 1; ++dx) {
-            for (int64_t dy = -1; dy <= 1; ++dy) {
-                for (int64_t dz = -1; dz <= 1; ++dz) {
-                    auto it = grid.find({gx + dx, gy + dy, gz + dz});
+        // Only the cells that a point this near can lie in, mostly one.
+        for (int64_t x = cell(p.x - weldEps); x <= cell(p.x + weldEps); ++x) {
+            for (int64_t y = cell(p.y - weldEps); y <= cell(p.y + weldEps); ++y) {
+                for (int64_t z = cell(p.z - weldEps); z <= cell(p.z + weldEps); ++z) {
+                    auto it = grid.find({x, y, z});
                     if (it == grid.end()) continue;
                     for (uint32_t idx : it->second) {
                         double d2 = distSq(verts[idx].position, p);
@@ -349,7 +351,7 @@ struct SpatialVertexPool {
 
         uint32_t idx = static_cast<uint32_t>(verts.size());
         verts.push_back({nextID++, p, mask});
-        grid[{gx, gy, gz}].push_back(idx);
+        grid[{cell(p.x), cell(p.y), cell(p.z)}].push_back(idx);
         return idx;
     }
 };
@@ -399,6 +401,7 @@ public:
         const std::vector<PGVertexRecord>& verts,
         const PGVec3d& orig,
         const PGVec3d& dir,
+        double size,
         bool& outAmbiguous
     ) const {
         outAmbiguous = false;
@@ -429,7 +432,7 @@ public:
                     PGVec3d e2 = sub(p2, p0);
                     PGVec3d pvec = cross(dir, e2);
                     double det = dot(e1, pvec);
-                    if (std::abs(det) < 1e-12) continue;
+                    if (std::abs(det) < 1e-16 * size * size) continue;
                     double invDet = 1.0 / det;
                     PGVec3d tvec = sub(orig, p0);
                     double u = dot(tvec, pvec) * invDet;
@@ -438,7 +441,7 @@ public:
                     double v = dot(dir, qvec) * invDet;
                     if (v < -1e-7 || u + v > 1.0 + 1e-7) continue;
                     double t = dot(e2, qvec) * invDet;
-                    if (t > 1e-9) {
+                    if (t > 1e-12 * size) {
                         if (u < 1e-5 || v < 1e-5 || u + v > 1.0 - 1e-5) {
                             outAmbiguous = true;
                         }
@@ -521,7 +524,7 @@ double computeGeneralizedWindingNumber(
         double la = length(a);
         double lb = length(b);
         double lc = length(c);
-        if (la < 1e-14 || lb < 1e-14 || lc < 1e-14) continue;
+        if (la == 0.0 || lb == 0.0 || lc == 0.0) continue;
         double num = dot(a, cross(b, c));
         double den = la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb;
         totalOmega += 2.0 * std::atan2(num, den);
@@ -536,764 +539,364 @@ enum class TriClass {
     CoplanarOpp
 };
 
-// Closest point on triangle & barycentrics
-double pointToTriangleDistSq(
-    const PGVec3d& p,
-    const PGVec3d& a, const PGVec3d& b, const PGVec3d& c,
-    PGVec3d& outClosest
-) {
-    PGVec3d ab = sub(b, a);
-    PGVec3d ac = sub(c, a);
-    PGVec3d ap = sub(p, a);
-    double d1 = dot(ab, ap);
-    double d2 = dot(ac, ap);
-    if (d1 <= 0.0 && d2 <= 0.0) { outClosest = a; return distSq(p, a); }
-
-    PGVec3d bp = sub(p, b);
-    double d3 = dot(ab, bp);
-    double d4 = dot(ac, bp);
-    if (d3 >= 0.0 && d4 <= d3) { outClosest = b; return distSq(p, b); }
-
-    double vc = d1 * d4 - d3 * d2;
-    if (vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0) {
-        double v = d1 / (d1 - d3);
-        outClosest = add(a, mul(ab, v));
-        return distSq(p, outClosest);
+double windingClass(const PGVec3d& p, const std::vector<CSGTri>& tris, const CSGBVH& bvh, const std::vector<PGVertexRecord>& verts, double size) {
+    // Direct solid angle for small and medium meshes, rays with the solid angle as a tiebreaker for large ones.
+    if (tris.size() > 1024) {
+        static const PGVec3d dirs[3] = {
+            normalize({0.8731, 0.3412, 0.3489}),
+            normalize({-0.4127, 0.8219, -0.3924}),
+            normalize({0.2519, -0.4712, 0.8453})
+        };
+        int insideVotes = 0;
+        bool unsure = false;
+        for (const auto& dir : dirs) {
+            bool ambiguous = false;
+            if (bvh.countRayHits(tris, verts, p, dir, size, ambiguous) & 1) ++insideVotes;
+            unsure = unsure || ambiguous;
+        }
+        if (!unsure && (insideVotes == 0 || insideVotes == 3)) return insideVotes == 3 ? 1.0 : 0.0;
     }
-
-    PGVec3d cp = sub(p, c);
-    double d5 = dot(ab, cp);
-    double d6 = dot(ac, cp);
-    if (d6 >= 0.0 && d5 <= d6) { outClosest = c; return distSq(p, c); }
-
-    double vb = d5 * d2 - d1 * d6;
-    if (vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0) {
-        double w = d2 / (d2 - d6);
-        outClosest = add(a, mul(ac, w));
-        return distSq(p, outClosest);
-    }
-
-    double va = d3 * d6 - d5 * d4;
-    if (va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0) {
-        double w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
-        outClosest = add(b, mul(sub(c, b), w));
-        return distSq(p, outClosest);
-    }
-
-    double denom = 1.0 / (va + vb + vc);
-    double v = vb * denom;
-    double w = vc * denom;
-    outClosest = add(a, add(mul(ab, v), mul(ac, w)));
-    return distSq(p, outClosest);
+    return computeGeneralizedWindingNumber(p, tris, verts);
 }
 
-TriClass classifyPointAgainstMesh(
-    const PGVec3d& p,
-    const PGVec3d& nSelf,
-    const std::vector<CSGTri>& otherTris,
-    const CSGBVH& otherBVH,
-    const std::vector<PGVertexRecord>& verts,
-    double coplanarEps
-) {
-    // 1. Check coplanarity against nearby triangles of other mesh
-    AABB3d qBox;
-    qBox.min = sub(p, {coplanarEps, coplanarEps, coplanarEps});
-    qBox.max = add(p, {coplanarEps, coplanarEps, coplanarEps});
-    std::vector<uint32_t> cands;
-    otherBVH.queryAABB(qBox, coplanarEps, cands);
-    double bestD2 = coplanarEps * coplanarEps;
-    uint32_t bestTri = kInvalidIdx;
-    for (uint32_t ti : cands) {
-        const auto& tr = otherTris[ti];
-        PGVec3d cl;
-        double d2 = pointToTriangleDistSq(p, verts[tr.v[0]].position, verts[tr.v[1]].position, verts[tr.v[2]].position, cl);
-        if (d2 <= bestD2) {
-            bestD2 = d2;
-            bestTri = ti;
-        }
-    }
-    if (bestTri != kInvalidIdx) {
-        double nd = dot(nSelf, otherTris[bestTri].normal);
-        if (std::abs(nd) > 0.5) {
-            return (nd > 0.0) ? TriClass::CoplanarSame : TriClass::CoplanarOpp;
-        }
-    }
-
-    // 2. Fast exact classification: direct solid angle for small/medium meshes,
-    //    multi-ray BVH parity with solid-angle tiebreaker for large meshes.
-    if (otherTris.size() <= 1024) {
-        double w = computeGeneralizedWindingNumber(p, otherTris, verts);
-        return (w > 0.5) ? TriClass::Inside : TriClass::Outside;
-    }
-
-    static const PGVec3d dirs[3] = {
-        normalize({0.8731, 0.3412, 0.3489}),
-        normalize({-0.4127, 0.8219, -0.3924}),
-        normalize({0.2519, -0.4712, 0.8453})
-    };
-    int insideVotes = 0;
-    bool anyAmbig = false;
-    for (int r = 0; r < 3; ++r) {
-        bool ambig = false;
-        int hits = otherBVH.countRayHits(otherTris, verts, p, dirs[r], ambig);
-        if (ambig) anyAmbig = true;
-        if (hits & 1) ++insideVotes;
-    }
-    if (!anyAmbig && (insideVotes == 0 || insideVotes == 3)) {
-        return (insideVotes == 3) ? TriClass::Inside : TriClass::Outside;
-    }
-    double w = computeGeneralizedWindingNumber(p, otherTris, verts);
-    return (w > 0.5) ? TriClass::Inside : TriClass::Outside;
-}
-
-// Compute 3D segment intersection between a triangle (v0,v1,v2) and plane (pOrig, pNorm).
-// Returns number of unique intersection points (0, 1, or 2) in outPts.
-int intersectTriangleWithPlane(
-    const PGVec3d v[3],
-    const PGVec3d& pOrig,
-    const PGVec3d& pNorm,
-    double eps,
-    PGVec3d outPts[2]
-) {
-    double d[3];
-    for (int i = 0; i < 3; ++i) {
-        d[i] = dot(sub(v[i], pOrig), pNorm);
-        if (std::abs(d[i]) <= eps) d[i] = 0.0;
-    }
-    if ((d[0] > 0.0 && d[1] > 0.0 && d[2] > 0.0) ||
-        (d[0] < 0.0 && d[1] < 0.0 && d[2] < 0.0)) {
-        return 0;
-    }
-
-    std::vector<PGVec3d> pts;
-    pts.reserve(4);
-    auto addUnique = [&](const PGVec3d& p) {
-        for (const auto& q : pts) {
-            if (distSq(p, q) <= eps * eps * 4.0) return;
-        }
-        pts.push_back(p);
-    };
-
-    for (int i = 0; i < 3; ++i) {
-        if (d[i] == 0.0) addUnique(v[i]);
-    }
-    for (int i = 0; i < 3; ++i) {
-        int j = (i + 1) % 3;
-        if ((d[i] > 0.0 && d[j] < 0.0) || (d[i] < 0.0 && d[j] > 0.0)) {
-            double t = d[i] / (d[i] - d[j]);
-            addUnique(lerp(v[i], v[j], t));
-        }
-    }
-    if (pts.empty()) return 0;
-    if (pts.size() == 1) {
-        outPts[0] = pts[0];
-        return 1;
-    }
-    // Keep the two most distant points
-    double maxD2 = -1.0;
-    for (size_t i = 0; i < pts.size(); ++i) {
-        for (size_t j = i + 1; j < pts.size(); ++j) {
-            double d2 = distSq(pts[i], pts[j]);
-            if (d2 > maxD2) {
-                maxD2 = d2;
-                outPts[0] = pts[i];
-                outPts[1] = pts[j];
-            }
-        }
-    }
-    return 2;
-}
-
-// Clip a 2D segment (p0, p1) against a CCW 2D triangle (a, b, c).
-bool clipSegmentToTriangle2D(
-    const Vec2d& p0, const Vec2d& p1,
-    const Vec2d tri[3],
-    double eps,
-    double& outT0, double& outT1
-) {
-    double tMin = 0.0, tMax = 1.0;
-    Vec2d d = p1 - p0;
-    for (int i = 0; i < 3; ++i) {
-        Vec2d e = tri[(i + 1) % 3] - tri[i];
-        // Inside half-space: e.cross(x - tri[i]) >= -eps
-        double num = e.cross(p0 - tri[i]);
-        double den = e.cross(d);
-        if (std::abs(den) < 1e-14) {
-            if (num < -eps) return false;
-        } else if (den > 0.0) {
-            double t = -num / den;
-            tMin = std::max(tMin, t);
-        } else {
-            double t = -num / den;
-            tMax = std::min(tMax, t);
-        }
-        if (tMin > tMax + 1e-10) return false;
-    }
-    if (tMax - tMin <= 1e-9) return false;
-    outT0 = std::clamp(tMin, 0.0, 1.0);
-    outT1 = std::clamp(tMax, 0.0, 1.0);
-    return outT1 - outT0 > 1e-9;
-}
-
-// Compute exact intersection segment(s) between two 3D triangles.
-// Non-coplanar: adds at most 1 shared segment to both outSegsA and outSegsB.
-// Coplanar: clips B's edges into A (outSegsA) and A's edges into B (outSegsB).
-void computeTrianglePairSegments(
-    const PGVec3d a[3], const PGVec3d& na,
-    const PGVec3d b[3], const PGVec3d& nb,
-    double eps,
-    std::vector<std::pair<PGVec3d, PGVec3d>>& outSegsA,
-    std::vector<std::pair<PGVec3d, PGVec3d>>& outSegsB
-) {
-    // Check coplanarity
-    double daMax = 0.0;
-    for (int i = 0; i < 3; ++i) {
-        daMax = std::max(daMax, std::abs(dot(sub(b[i], a[0]), na)));
-    }
-    double nDot = std::abs(dot(na, nb));
-    if (daMax <= eps * 10.0 && nDot > 1.0 - 1e-6) {
-        int uAxis = 0, vAxis = 1;
-        double signFlip = 1.0;
-        buildProjectionBasis(na, uAxis, vAxis, signFlip);
-        Vec2d a2[3], b2[3];
-        for (int i = 0; i < 3; ++i) {
-            a2[i] = project2D(a[i], uAxis, vAxis, signFlip);
-            b2[i] = project2D(b[i], uAxis, vAxis, signFlip);
-        }
-        // Ensure both 2D triangles are CCW for clipping
-        double areaA = (a2[1] - a2[0]).cross(a2[2] - a2[0]);
-        Vec2d aCCW[3] = {a2[0], a2[1], a2[2]};
-        if (areaA < 0.0) std::swap(aCCW[1], aCCW[2]);
-        double areaB = (b2[1] - b2[0]).cross(b2[2] - b2[0]);
-        Vec2d bCCW[3] = {b2[0], b2[1], b2[2]};
-        if (areaB < 0.0) std::swap(bCCW[1], bCCW[2]);
-
-        for (int e = 0; e < 3; ++e) {
-            int e1 = (e + 1) % 3;
-            double t0 = 0.0, t1 = 1.0;
-            if (clipSegmentToTriangle2D(b2[e], b2[e1], aCCW, eps * 4.0, t0, t1)) {
-                PGVec3d p0 = lerp(b[e], b[e1], t0);
-                PGVec3d p1 = lerp(b[e], b[e1], t1);
-                if (dist(p0, p1) > eps * 2.0) {
-                    outSegsA.push_back({p0, p1});
-                    outSegsB.push_back({p0, p1});
-                }
-            }
-            if (clipSegmentToTriangle2D(a2[e], a2[e1], bCCW, eps * 4.0, t0, t1)) {
-                PGVec3d p0 = lerp(a[e], a[e1], t0);
-                PGVec3d p1 = lerp(a[e], a[e1], t1);
-                if (dist(p0, p1) > eps * 2.0) {
-                    outSegsB.push_back({p0, p1});
-                    outSegsA.push_back({p0, p1});
-                }
-            }
-        }
-        return;
-    }
-
-    // Non-coplanar: intersect A with plane(B) and B with plane(A)
-    PGVec3d segA[2], segB[2];
-    int nA = intersectTriangleWithPlane(a, b[0], nb, eps, segA);
-    if (nA < 2) return;
-    int nB = intersectTriangleWithPlane(b, a[0], na, eps, segB);
-    if (nB < 2) return;
-
-    PGVec3d lineDir = normalize(cross(na, nb));
-    if (lengthSq(lineDir) < 0.5) return;
-    PGVec3d lineOrig = segA[0];
-
-    double a0 = dot(sub(segA[0], lineOrig), lineDir);
-    double a1 = dot(sub(segA[1], lineOrig), lineDir);
-    if (a0 > a1) std::swap(a0, a1);
-
-    double b0 = dot(sub(segB[0], lineOrig), lineDir);
-    double b1 = dot(sub(segB[1], lineOrig), lineDir);
-    if (b0 > b1) std::swap(b0, b1);
-
-    double lo = std::max(a0, b0);
-    double hi = std::min(a1, b1);
-    if (hi - lo <= eps * 2.0) return;
-
-    // Pick exact endpoints on the line (using exact endpoint from whichever interval bounds it)
-    auto pickEndpoint = [&](double t) -> PGVec3d {
-        if (std::abs(t - dot(sub(segA[0], lineOrig), lineDir)) <= eps) return segA[0];
-        if (std::abs(t - dot(sub(segA[1], lineOrig), lineDir)) <= eps) return segA[1];
-        if (std::abs(t - dot(sub(segB[0], lineOrig), lineDir)) <= eps) return segB[0];
-        if (std::abs(t - dot(sub(segB[1], lineOrig), lineDir)) <= eps) return segB[1];
-        return add(lineOrig, mul(lineDir, t));
-    };
-
-    PGVec3d pLo = pickEndpoint(lo);
-    PGVec3d pHi = pickEndpoint(hi);
-    if (dist(pLo, pHi) <= eps * 2.0) return;
-
-    outSegsA.push_back({pLo, pHi});
-    outSegsB.push_back({pLo, pHi});
-}
-
-// Point-to-segment distance in 2D
-double pointToSegmentDist2D(const Vec2d& p, const Vec2d& a, const Vec2d& b, double& outT) {
-    Vec2d ab = b - a;
-    double l2 = ab.lengthSq();
-    if (l2 <= 1e-24) { outT = 0.0; return (p - a).length(); }
-    outT = std::clamp((p - a).dot(ab) / l2, 0.0, 1.0);
-    Vec2d proj = a + ab * outT;
-    return (p - proj).length();
-}
-
-// Compute barycentric coordinates of 2D point p in triangle (a, b, c)
-void computeBarycentric2D(const Vec2d& p, const Vec2d& a, const Vec2d& b, const Vec2d& c,
-                          double& w0, double& w1, double& w2) {
-    Vec2d v0 = b - a;
-    Vec2d v1 = c - a;
-    Vec2d v2 = p - a;
-    double den = v0.cross(v1);
-    if (std::abs(den) < 1e-24) {
-        w0 = 1.0; w1 = 0.0; w2 = 0.0;
-        return;
-    }
-    double inv = 1.0 / den;
-    w1 = v2.cross(v1) * inv;
-    w2 = v0.cross(v2) * inv;
+// Barycentric coordinates of a 2D point in triangle (a, b, c)
+void computeBarycentric2D(const Vec2d& p, const Vec2d& a, const Vec2d& b, const Vec2d& c, double& w0, double& w1, double& w2) {
+    const Vec2d v0 = b - a, v1 = c - a, v2 = p - a;
+    const double den = v0.cross(v1);
+    if (den == 0.0) { w0 = 1.0; w1 = 0.0; w2 = 0.0; return; }
+    w1 = v2.cross(v1) / den;
+    w2 = v0.cross(v2) / den;
     w0 = 1.0 - w1 - w2;
 }
 
-// Subdivide a single CSGTri using constrained 2D triangulation (planar segment arrangement +
-// incremental point insertion + constraint edge recovery via cavity ear-clipping).
-void subdivideTriangleWithConstraints(
-    const CSGTri& tri,
-    const std::vector<std::pair<uint32_t, uint32_t>>& constraintSegs,
-    const std::vector<uint32_t>& extraVerts,
-    SpatialVertexPool& pool,
-    std::vector<CSGTri>& outSubTris
-) {
-    if (constraintSegs.empty() && extraVerts.empty()) {
-        outSubTris.push_back(tri);
-        return;
-    }
+/// All triangles of both meshes and the lines between them. A line is an edge of a mesh or a place where the meshes meet.
+/// Every line has one list of the points on it, and all triangles that touch the line use that list, so no seam can open.
+class CutLines {
+public:
+    CutLines(SpatialVertexPool& pool, const std::vector<CSGTri>& trisA, const std::vector<CSGTri>& trisB, double near)
+        : pool_(pool), a_(trisA), b_(trisB), near_(near), of_(trisA.size() + trisB.size()), waiting_(of_.size(), 0), partners_(of_.size()) {}
 
-    int uAxis = 0, vAxis = 1;
-    double signFlip = 1.0;
-    buildProjectionBasis(tri.normal, uAxis, vAxis, signFlip);
+    const CSGTri& tri(uint32_t t) const { return t < a_.size() ? a_[t] : b_[t - a_.size()]; }
+    const std::vector<uint32_t>& partners(uint32_t t) const { return partners_[t]; }
+    bool isCut(uint32_t t) const { return !of_[t].empty(); }
 
-    auto proj = [&](const PGVec3d& p) -> Vec2d {
-        return project2D(p, uAxis, vAxis, signFlip);
-    };
+    /// Points that a thin triangle, which is left out, had on the edge of its neighbor.
+    void addThin(uint32_t from, uint32_t to, uint32_t middle) { thin_.push_back({from, to, middle}); }
 
-    const PGVec3d pA = pool.verts[tri.v[0]].position;
-    const PGVec3d pB = pool.verts[tri.v[1]].position;
-    const PGVec3d pC = pool.verts[tri.v[2]].position;
-    Vec2d t2[3] = {proj(pA), proj(pB), proj(pC)};
-    bool flip2D = ((t2[1] - t2[0]).cross(t2[2] - t2[0]) < 0.0);
-    auto to2D = [&](const PGVec3d& p) -> Vec2d {
-        Vec2d q = proj(p);
-        if (flip2D) q.x = -q.x;
-        return q;
-    };
-    t2[0] = to2D(pA);
-    t2[1] = to2D(pB);
-    t2[2] = to2D(pC);
-
-    double triArea2D = (t2[1] - t2[0]).cross(t2[2] - t2[0]);
-    if (triArea2D <= 1e-16) {
-        outSubTris.push_back(tri);
-        return;
-    }
-
-    // Local vertex table: maps local index -> global vertex pool index
-    std::vector<uint32_t> localToGlobal;
-    std::vector<Vec2d> localPts;
-    std::unordered_map<uint32_t, uint32_t> globalToLocal;
-
-    auto addLocalVert = [&](uint32_t gIdx) -> uint32_t {
-        auto it = globalToLocal.find(gIdx);
-        if (it != globalToLocal.end()) return it->second;
-        uint32_t li = static_cast<uint32_t>(localToGlobal.size());
-        localToGlobal.push_back(gIdx);
-        localPts.push_back(to2D(pool.verts[gIdx].position));
-        globalToLocal[gIdx] = li;
-        return li;
-    };
-
-    addLocalVert(tri.v[0]);
-    addLocalVert(tri.v[1]);
-    addLocalVert(tri.v[2]);
-
-    // Collect raw constraint segments (including triangle boundary edges)
-    std::vector<std::pair<uint32_t, uint32_t>> rawSegs;
-    rawSegs.push_back({0, 1});
-    rawSegs.push_back({1, 2});
-    rawSegs.push_back({2, 0});
-    for (const auto& seg : constraintSegs) {
-        if (seg.first == seg.second) continue;
-        uint32_t a = addLocalVert(seg.first);
-        uint32_t b = addLocalVert(seg.second);
-        if (a != b) rawSegs.push_back({a, b});
-    }
-    for (uint32_t gv : extraVerts) {
-        addLocalVert(gv);
-    }
-
-    // 1. Planar arrangement: split all raw segments at pairwise 2D intersections & lying points
-    double snapEps = std::max(pool.weldEps * 2.0, 1e-7);
-    std::vector<std::vector<std::pair<double, uint32_t>>> segSplits(rawSegs.size());
-    for (size_t i = 0; i < rawSegs.size(); ++i) {
-        segSplits[i].push_back({0.0, rawSegs[i].first});
-        segSplits[i].push_back({1.0, rawSegs[i].second});
-    }
-
-    // Add pairwise crossing points into pool & segSplits
-    for (size_t i = 0; i < rawSegs.size(); ++i) {
-        const Vec2d a0 = localPts[rawSegs[i].first];
-        const Vec2d a1 = localPts[rawSegs[i].second];
-        Vec2d da = a1 - a0;
-        for (size_t j = i + 1; j < rawSegs.size(); ++j) {
-            if (rawSegs[i].first == rawSegs[j].first || rawSegs[i].first == rawSegs[j].second ||
-                rawSegs[i].second == rawSegs[j].first || rawSegs[i].second == rawSegs[j].second) {
-                continue;
-            }
-            const Vec2d b0 = localPts[rawSegs[j].first];
-            const Vec2d b1 = localPts[rawSegs[j].second];
-            Vec2d db = b1 - b0;
-            double denom = da.cross(db);
-            if (std::abs(denom) <= 1e-14) continue;
-            Vec2d diff = b0 - a0;
-            double ta = diff.cross(db) / denom;
-            double tb = diff.cross(da) / denom;
-            if (ta > 1e-7 && ta < 1.0 - 1e-7 && tb > 1e-7 && tb < 1.0 - 1e-7) {
-                Vec2d ip2 = a0 + da * ta;
-                double w0, w1, w2;
-                computeBarycentric2D(ip2, t2[0], t2[1], t2[2], w0, w1, w2);
-                PGVec3d ip3 = add(add(mul(pA, w0), mul(pB, w1)), mul(pC, w2));
-                uint32_t gIdx = pool.addOrFind(ip3);
-                uint32_t lIdx = addLocalVert(gIdx);
-                segSplits[i].push_back({ta, lIdx});
-                segSplits[j].push_back({tb, lIdx});
-            }
-        }
-    }
-
-    // Snap any local vertex lying on any raw segment into that segment's split list
-    for (size_t i = 0; i < rawSegs.size(); ++i) {
-        const Vec2d a0 = localPts[rawSegs[i].first];
-        const Vec2d a1 = localPts[rawSegs[i].second];
-        for (uint32_t lv = 0; lv < localPts.size(); ++lv) {
-            if (lv == rawSegs[i].first || lv == rawSegs[i].second) continue;
-            double t = 0.0;
-            double d = pointToSegmentDist2D(localPts[lv], a0, a1, t);
-            if (d <= snapEps && t > 1e-6 && t < 1.0 - 1e-6) {
-                segSplits[i].push_back({t, lv});
-            }
-        }
-    }
-
-    // Build deduplicated elementary constraint segments
-    std::set<std::pair<uint32_t, uint32_t>> elemSegSet;
-    for (size_t i = 0; i < rawSegs.size(); ++i) {
-        auto& sp = segSplits[i];
-        std::sort(sp.begin(), sp.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
-        for (size_t k = 0; k + 1 < sp.size(); ++k) {
-            uint32_t u = sp[k].second;
-            uint32_t v = sp[k + 1].second;
-            if (u == v) continue;
-            if (u > v) std::swap(u, v);
-            elemSegSet.insert({u, v});
-        }
-    }
-
-    // 2. Incremental triangulation starting from root triangle (0, 1, 2)
-    struct Tri2D {
-        uint32_t v[3];
-        bool alive{true};
-    };
-    std::vector<Tri2D> tris;
-    tris.push_back({{0, 1, 2}, true});
-
-    auto triCross = [&](uint32_t a, uint32_t b, uint32_t c) -> double {
-        return (localPts[b] - localPts[a]).cross(localPts[c] - localPts[a]);
-    };
-
-    // Insert every non-corner vertex lv >= 3
-    for (uint32_t lv = 3; lv < localPts.size(); ++lv) {
-        const Vec2d& p = localPts[lv];
-        // Check if p lies on an edge of any alive triangle first
-        int edgeHitTri = -1;
-        int edgeHitK = -1;
-        double bestEdgeDist = snapEps;
-
-        for (size_t ti = 0; ti < tris.size(); ++ti) {
-            if (!tris[ti].alive) continue;
+    /// Finds where two triangles meet. A point closer to the other plane than the tolerance lies in it, for both questions:
+    /// where the triangles cross, and whether they lie in one plane.
+    void meet(uint32_t ta, uint32_t tb) {
+        const CSGTri &one = tri(ta), &two = tri(tb);
+        double da[3], db[3];
+        distances(one, two, da);
+        if ((da[0] > 0 && da[1] > 0 && da[2] > 0) || (da[0] < 0 && da[1] < 0 && da[2] < 0)) return;
+        distances(two, one, db);
+        if ((db[0] > 0 && db[1] > 0 && db[2] > 0) || (db[0] < 0 && db[1] < 0 && db[2] < 0)) return;
+        const bool flatA = da[0] == 0 && da[1] == 0 && da[2] == 0, flatB = db[0] == 0 && db[1] == 0 && db[2] == 0;
+        if (flatA || flatB) {
+            partners_[ta].push_back(tb);
+            partners_[tb].push_back(ta);
             for (int k = 0; k < 3; ++k) {
-                uint32_t a = tris[ti].v[k];
-                uint32_t b = tris[ti].v[(k + 1) % 3];
-                if (a == lv || b == lv) { edgeHitTri = -2; break; }
-                double t = 0.0;
-                double d = pointToSegmentDist2D(p, localPts[a], localPts[b], t);
-                if (d < bestEdgeDist && t > 1e-6 && t < 1.0 - 1e-6) {
-                    bestEdgeDist = d;
-                    edgeHitTri = static_cast<int>(ti);
-                    edgeHitK = k;
-                }
+                clipEdge(two.v[k], two.v[(k + 1) % 3], one, ta, tb);
+                clipEdge(one.v[k], one.v[(k + 1) % 3], two, ta, tb);
             }
-            if (edgeHitTri == -2) break;
+            return;
         }
-        if (edgeHitTri == -2) continue; // already inserted
+        PGVec3d pa[2], pb[2];
+        if (!crossing(one, da, pa) || !crossing(two, db, pb)) return;
+        PGVec3d dir = cross(one.normal, two.normal);
+        const double l = length(dir);
+        if (l < 1e-300) return;
+        dir = mul(dir, 1.0 / l);
+        double a0 = dot(sub(pa[0], pb[0]), dir), a1 = dot(sub(pa[1], pb[0]), dir), b0 = 0.0, b1 = dot(sub(pb[1], pb[0]), dir);
+        if (a0 > a1) { std::swap(a0, a1); std::swap(pa[0], pa[1]); }
+        if (b0 > b1) { std::swap(b0, b1); std::swap(pb[0], pb[1]); }
+        const double lo = std::max(a0, b0), hi = std::min(a1, b1);
+        if (hi < lo) return;
+        const uint32_t u = pool_.addOrFind(a0 >= b0 ? pa[0] : pb[0]), v = pool_.addOrFind(a1 <= b1 ? pa[1] : pb[1]);
+        addCut(u, v, ta, tb);
+    }
 
-        if (edgeHitTri >= 0) {
-            uint32_t ea = tris[static_cast<size_t>(edgeHitTri)].v[edgeHitK];
-            uint32_t eb = tris[static_cast<size_t>(edgeHitTri)].v[(edgeHitK + 1) % 3];
-            // Split all alive triangles sharing edge (ea, eb)
-            size_t curSize = tris.size();
-            for (size_t ti = 0; ti < curSize; ++ti) {
-                if (!tris[ti].alive) continue;
+    /// Shares points between lines and triangles until nothing changes. False if that has no end: two lines that are nearly
+    /// one can cross again after every new point, because each point bends them a little.
+    bool settle() {
+        most_ = pool_.verts.size() + pool_.verts.size() / 8 + 64;
+        for (const auto& [from, to, middle] : thin_) {
+            const uint32_t s = line(from, to);
+            putOn(s, middle, kInvalidIdx);
+        }
+        for (uint32_t t = 0; t < of_.size(); ++t) if (!of_[t].empty()) wake(t);
+        for (;;) {
+            while (!queue_.empty()) {
+                if (pool_.verts.size() > most_) return false;
+                const uint32_t t = queue_.front();
+                queue_.pop_front();
+                waiting_[t] = 0;
+                settle(t);
+            }
+            // A whole triangle beside a line that now has points on it needs them too.
+            bool more = false;
+            if (split_.empty()) return true;
+            for (uint32_t t = 0; t < of_.size(); ++t) {
+                if (!of_[t].empty()) continue;
+                const auto& tr = tri(t);
                 for (int k = 0; k < 3; ++k) {
-                    uint32_t u = tris[ti].v[k];
-                    uint32_t v = tris[ti].v[(k + 1) % 3];
-                    uint32_t w = tris[ti].v[(k + 2) % 3];
-                    if ((u == ea && v == eb) || (u == eb && v == ea)) {
-                        tris[ti].alive = false;
-                        if (triCross(u, lv, w) > 1e-14) tris.push_back({{u, lv, w}, true});
-                        if (triCross(lv, v, w) > 1e-14) tris.push_back({{lv, v, w}, true});
-                        break;
-                    }
-                }
-            }
-            continue;
-        }
-
-        // Otherwise find triangle strictly containing p
-        for (size_t ti = 0; ti < tris.size(); ++ti) {
-            if (!tris[ti].alive) continue;
-            uint32_t a = tris[ti].v[0], b = tris[ti].v[1], c = tris[ti].v[2];
-            if (pointInTriangle2D(p, localPts[a], localPts[b], localPts[c], 1e-10)) {
-                tris[ti].alive = false;
-                if (triCross(a, b, lv) > 1e-14) tris.push_back({{a, b, lv}, true});
-                if (triCross(b, c, lv) > 1e-14) tris.push_back({{b, c, lv}, true});
-                if (triCross(c, a, lv) > 1e-14) tris.push_back({{c, a, lv}, true});
-                break;
-            }
-        }
-    }
-
-    // 3. Enforce every elementary constraint segment (cu, cv) via cavity re-triangulation
-    auto hasEdge = [&](uint32_t u, uint32_t v) -> bool {
-        for (const auto& t : tris) {
-            if (!t.alive) continue;
-            for (int k = 0; k < 3; ++k) {
-                uint32_t a = t.v[k], b = t.v[(k + 1) % 3];
-                if ((a == u && b == v) || (a == v && b == u)) return true;
-            }
-        }
-        return false;
-    };
-
-    auto strictCross = [&](const Vec2d& a, const Vec2d& b, const Vec2d& c, const Vec2d& d) -> bool {
-        auto orient = [](const Vec2d& p, const Vec2d& q, const Vec2d& r) {
-            return (q - p).cross(r - p);
-        };
-        double o1 = orient(a, b, c);
-        double o2 = orient(a, b, d);
-        double o3 = orient(c, d, a);
-        double o4 = orient(c, d, b);
-        constexpr double kE = 1e-12;
-        return ((o1 > kE && o2 < -kE) || (o1 < -kE && o2 > kE)) &&
-               ((o3 > kE && o4 < -kE) || (o3 < -kE && o4 > kE));
-    };
-
-    auto earClipLocalPoly = [&](std::vector<uint32_t> poly) {
-        if (poly.size() < 3) return;
-        // Verify CCW
-        double area = 0.0;
-        for (size_t i = 0; i < poly.size(); ++i) {
-            const auto& p = localPts[poly[i]];
-            const auto& q = localPts[poly[(i + 1) % poly.size()]];
-            area += p.x * q.y - q.x * p.y;
-        }
-        if (area < 0.0) std::reverse(poly.begin(), poly.end());
-
-        size_t guard = poly.size() * poly.size() + 16;
-        while (poly.size() > 3 && guard-- > 0) {
-            size_t m = poly.size();
-            size_t bestIdx = m;
-            double bestScore = -1.0;
-            for (size_t i = 0; i < m; ++i) {
-                uint32_t a = poly[(i + m - 1) % m];
-                uint32_t b = poly[i];
-                uint32_t c = poly[(i + 1) % m];
-                double cr = triCross(a, b, c);
-                if (cr <= 1e-13) continue;
-                bool ok = true;
-                for (size_t k = 0; k < m; ++k) {
-                    uint32_t w = poly[k];
-                    if (w == a || w == b || w == c) continue;
-                    if (pointInTriangle2D(localPts[w], localPts[a], localPts[b], localPts[c], 1e-12)) {
-                        ok = false; break;
-                    }
-                }
-                if (!ok) continue;
-                double per = (localPts[b] - localPts[a]).length() +
-                             (localPts[c] - localPts[b]).length() +
-                             (localPts[a] - localPts[c]).length();
-                double sc = (per > 1e-15) ? (cr / (per * per)) : 0.0;
-                if (bestIdx == m || sc > bestScore) { bestScore = sc; bestIdx = i; }
-            }
-            if (bestIdx < m) {
-                uint32_t a = poly[(bestIdx + m - 1) % m];
-                uint32_t b = poly[bestIdx];
-                uint32_t c = poly[(bestIdx + 1) % m];
-                tris.push_back({{a, b, c}, true});
-                poly.erase(poly.begin() + static_cast<ptrdiff_t>(bestIdx));
-            } else {
-                // Fallback ear
-                bool did = false;
-                for (size_t i = 0; i < m; ++i) {
-                    uint32_t a = poly[(i + m - 1) % m];
-                    uint32_t b = poly[i];
-                    uint32_t c = poly[(i + 1) % m];
-                    if (triCross(a, b, c) > 1e-14) {
-                        tris.push_back({{a, b, c}, true});
-                        poly.erase(poly.begin() + static_cast<ptrdiff_t>(i));
-                        did = true;
-                        break;
-                    }
-                }
-                if (!did) break;
-            }
-        }
-        if (poly.size() == 3 && triCross(poly[0], poly[1], poly[2]) > 1e-14) {
-            tris.push_back({{poly[0], poly[1], poly[2]}, true});
-        }
-    };
-
-    for (const auto& [cu, cv] : elemSegSet) {
-        if (hasEdge(cu, cv)) continue;
-        // Find all alive triangles with an edge strictly crossing segment (cu, cv)
-        std::vector<size_t> crossingTris;
-        for (size_t ti = 0; ti < tris.size(); ++ti) {
-            if (!tris[ti].alive) continue;
-            bool crosses = false;
-            for (int k = 0; k < 3; ++k) {
-                uint32_t a = tris[ti].v[k];
-                uint32_t b = tris[ti].v[(k + 1) % 3];
-                if (a == cu || a == cv || b == cu || b == cv) continue;
-                if (strictCross(localPts[cu], localPts[cv], localPts[a], localPts[b])) {
-                    crosses = true;
+                    if (!hasSplit(tr.v[k]) || !hasSplit(tr.v[(k + 1) % 3])) continue;
+                    const auto it = index_.find(EdgeKey(tr.v[k], tr.v[(k + 1) % 3]));
+                    if (it == index_.end() || lines_[it->second].on.empty()) continue;
+                    ownEdges(t);
+                    wake(t);
+                    more = true;
                     break;
                 }
             }
-            if (crosses) crossingTris.push_back(ti);
+            if (!more) return true;
         }
-        if (crossingTris.empty()) continue;
+    }
 
-        // Collect directed boundary edges of the cavity
-        std::map<std::pair<uint32_t, uint32_t>, int> edgeCount;
-        for (size_t ti : crossingTris) {
-            tris[ti].alive = false;
-            for (int k = 0; k < 3; ++k) {
-                uint32_t a = tris[ti].v[k];
-                uint32_t b = tris[ti].v[(k + 1) % 3];
-                auto revIt = edgeCount.find({b, a});
-                if (revIt != edgeCount.end() && revIt->second > 0) {
-                    revIt->second--;
-                    if (revIt->second == 0) edgeCount.erase(revIt);
-                } else {
-                    edgeCount[{a, b}]++;
-                }
+    /// Splits a triangle along its lines. Points are named as in the pool, and the pieces face the same way as the triangle.
+    bool split(uint32_t t, std::vector<std::array<uint32_t, 3>>& pieces) {
+        const auto& tr = tri(t);
+        pieces.clear();
+        points_.clear();
+        for (uint32_t s : of_[t]) {
+            points_.push_back(lines_[s].a);
+            points_.push_back(lines_[s].b);
+            points_.insert(points_.end(), lines_[s].on.begin(), lines_[s].on.end());
+        }
+        std::sort(points_.begin(), points_.end());
+        points_.erase(std::unique(points_.begin(), points_.end()), points_.end());
+        const auto local = [&](uint32_t v) { return uint32_t(std::lower_bound(points_.begin(), points_.end(), v) - points_.begin()); };
+        flat_.clear();
+        for (uint32_t v : points_) flat_.push_back(flatten(tr, v));
+        ends_.clear();
+        kinds_.clear();
+        for (size_t i = 0; i < of_[t].size(); ++i) {
+            const auto& s = lines_[of_[t][i]];
+            uint32_t from = s.a;
+            for (size_t k = 0; k <= s.on.size(); ++k) {
+                const uint32_t to = k < s.on.size() ? s.on[k] : s.b;
+                ends_.push_back({local(from), local(to)});
+                kinds_.push_back(i < 3 ? CutTriangles::kBorder : CutTriangles::kCut);
+                from = to;
             }
         }
-        // Trace boundary cycle of cavity
-        std::unordered_map<uint32_t, uint32_t> nextOf;
-        for (const auto& [e, cnt] : edgeCount) {
-            if (cnt > 0) nextOf[e.first] = e.second;
-        }
-        if (nextOf.find(cu) == nextOf.end() || nextOf.find(cv) == nextOf.end()) {
-            // Restore triangles if cavity disconnected
-            for (size_t ti : crossingTris) tris[ti].alive = true;
-            continue;
-        }
-        // Path 1: cu -> ... -> cv
-        std::vector<uint32_t> poly1;
-        uint32_t cur = cu;
-        size_t guard = nextOf.size() + 4;
-        while (guard-- > 0) {
-            poly1.push_back(cur);
-            if (cur == cv) break;
-            auto it = nextOf.find(cur);
-            if (it == nextOf.end()) break;
-            cur = it->second;
-        }
-        // Path 2: cv -> ... -> cu
-        std::vector<uint32_t> poly2;
-        cur = cv;
-        guard = nextOf.size() + 4;
-        while (guard-- > 0) {
-            poly2.push_back(cur);
-            if (cur == cu) break;
-            auto it = nextOf.find(cur);
-            if (it == nextOf.end()) break;
-            cur = it->second;
-        }
-        if (poly1.back() == cv && poly2.back() == cu) {
-            earClipLocalPoly(poly1);
-            earClipLocalPoly(poly2);
-        } else {
-            for (size_t ti : crossingTris) tris[ti].alive = true;
-        }
+        if (!triangles_.build(flat_, ends_, kinds_, pieces)) return false;
+        for (auto& piece : pieces) for (auto& v : piece) v = points_[v];
+        return true;
     }
 
-    // 4. Emit CSGTri for each surviving sub-triangle with interpolated UVs
-    for (const auto& t : tris) {
-        if (!t.alive) continue;
-        uint32_t gv[3] = {
-            localToGlobal[t.v[0]],
-            localToGlobal[t.v[1]],
-            localToGlobal[t.v[2]]
-        };
-        if (gv[0] == gv[1] || gv[1] == gv[2] || gv[2] == gv[0]) continue;
-        const PGVec3d& q0 = pool.verts[gv[0]].position;
-        const PGVec3d& q1 = pool.verts[gv[1]].position;
-        const PGVec3d& q2 = pool.verts[gv[2]].position;
-        PGVec3d n = cross(sub(q1, q0), sub(q2, q0));
-        double area2 = length(n);
-        if (area2 <= 1e-14) continue;
-        // Preserve original triangle orientation!
-        if (dot(n, tri.normal) < 0.0) {
-            std::swap(gv[1], gv[2]);
-            n = neg(n);
+    /// The pieces of all lines where the meshes meet. What lies on one side of them is all inside or all outside.
+    std::unordered_set<EdgeKey, EdgeKeyHash> cuts() const {
+        std::unordered_set<EdgeKey, EdgeKeyHash> all;
+        for (const auto& s : lines_) {
+            if (!s.cut) continue;
+            uint32_t from = s.a;
+            for (uint32_t to : s.on) { all.insert(EdgeKey(from, to)); from = to; }
+            all.insert(EdgeKey(from, s.b));
         }
+        return all;
+    }
 
-        CSGTri st{};
-        st.v[0] = gv[0];
-        st.v[1] = gv[1];
-        st.v[2] = gv[2];
-        st.materialSlot = tri.materialSlot;
-        st.flags = tri.flags;
-        st.normal = mul(n, 1.0 / area2);
+    Vec2d flatten(const CSGTri& tr, uint32_t v) const {
+        int uAxis = 0, vAxis = 1;
+        double sign = 1.0;
+        buildProjectionBasis(tr.normal, uAxis, vAxis, sign);
+        return project2D(pool_.verts[v].position, uAxis, vAxis, sign);
+    }
+
+private:
+    struct Line {
+        uint32_t a, b;
+        bool cut = false;
+        std::vector<uint32_t> on;    // from a to b
+        std::vector<uint32_t> tris;
+    };
+    SpatialVertexPool& pool_;
+    const std::vector<CSGTri>&a_, &b_;
+    const double near_;
+    size_t most_ = 0;
+    std::vector<Line> lines_;
+    std::unordered_map<EdgeKey, uint32_t, EdgeKeyHash> index_;
+    std::vector<std::vector<uint32_t>> of_;  // the lines of each triangle, its own three edges first
+    std::vector<uint8_t> waiting_;
+    std::vector<std::vector<uint32_t>> partners_;  // triangles of the other mesh in the same plane
+    std::vector<std::array<uint32_t, 3>> thin_;
+    std::vector<uint8_t> split_;  // points at the end of a line with points on it
+    std::deque<uint32_t> queue_;
+    std::vector<uint32_t> points_;
+    std::vector<Vec2d> flat_;
+    std::vector<std::array<uint32_t, 2>> ends_;
+    std::vector<uint8_t> kinds_;
+    CutTriangles triangles_;
+
+    const PGVec3d& at(uint32_t v) const { return pool_.verts[v].position; }
+    bool hasSplit(uint32_t v) const { return v < split_.size() && split_[v]; }
+    void wake(uint32_t t) { if (!waiting_[t]) { waiting_[t] = 1; queue_.push_back(t); } }
+
+    void distances(const CSGTri& from, const CSGTri& to, double (&d)[3]) const {
         for (int k = 0; k < 3; ++k) {
-            double w0, w1, w2;
-            Vec2d pk = to2D(pool.verts[gv[k]].position);
-            computeBarycentric2D(pk, t2[0], t2[1], t2[2], w0, w1, w2);
-            st.uv[k] = {
-                static_cast<float>(w0 * tri.uv[0].x + w1 * tri.uv[1].x + w2 * tri.uv[2].x),
-                static_cast<float>(w0 * tri.uv[0].y + w1 * tri.uv[1].y + w2 * tri.uv[2].y)
-            };
-            st.corner[k] = tri.corner[k];
-            st.weight[k] = {float(w0), float(w1), float(w2)};
-            st.bounds.expand(pool.verts[gv[k]].position);
+            d[k] = dot(sub(at(from.v[k]), at(to.v[0])), to.normal);
+            if (std::abs(d[k]) <= near_ || from.v[k] == to.v[0] || from.v[k] == to.v[1] || from.v[k] == to.v[2]) d[k] = 0.0;
         }
-        st.centroid = mul(add(add(pool.verts[gv[0]].position,
-                                  pool.verts[gv[1]].position),
-                              pool.verts[gv[2]].position), 1.0 / 3.0);
-        outSubTris.push_back(st);
     }
-}
+
+    /// Always from the same end, so that both triangles at an edge find the same point.
+    PGVec3d between(uint32_t u, uint32_t v, double du, double dv) const {
+        if (u > v) { std::swap(u, v); std::swap(du, dv); }
+        return lerp(at(u), at(v), du / (du - dv));
+    }
+
+    bool crossing(const CSGTri& tr, const double (&d)[3], PGVec3d (&out)[2]) const {
+        int n = 0;
+        for (int k = 0; k < 3 && n < 2; ++k) if (d[k] == 0.0) out[n++] = at(tr.v[k]);
+        for (int k = 0; k < 3 && n < 2; ++k) {
+            const int j = (k + 1) % 3;
+            if ((d[k] > 0 && d[j] < 0) || (d[k] < 0 && d[j] > 0)) out[n++] = between(tr.v[k], tr.v[j], d[k], d[j]);
+        }
+        return n == 2;
+    }
+
+    /// The part of an edge that lies in a triangle of the same plane.
+    void clipEdge(uint32_t u, uint32_t v, const CSGTri& in, uint32_t ta, uint32_t tb) {
+        double from = 0.0, to = 1.0;
+        for (int k = 0; k < 3; ++k) {
+            const PGVec3d& p = at(in.v[k]);
+            const PGVec3d side = normalize(cross(in.normal, sub(at(in.v[(k + 1) % 3]), p)));
+            double du = dot(sub(at(u), p), side), dv = dot(sub(at(v), p), side);
+            if (std::abs(du) <= near_) du = 0.0;
+            if (std::abs(dv) <= near_) dv = 0.0;
+            if (du <= 0 && dv <= 0 && (du < 0 || dv < 0)) return;
+            if (du < 0) from = std::max(from, du / (du - dv));
+            else if (dv < 0) to = std::min(to, du / (du - dv));
+        }
+        if (from >= to) return;
+        const auto place = [&](double x) {
+            return x <= 0.0 ? u : x >= 1.0 ? v : pool_.addOrFind(u < v ? lerp(at(u), at(v), x) : lerp(at(v), at(u), 1.0 - x));
+        };
+        const uint32_t first = place(from), second = place(to);
+        addCut(first, second, ta, tb);
+    }
+
+    uint32_t line(uint32_t u, uint32_t v) {
+        const auto [it, fresh] = index_.try_emplace(EdgeKey(u, v), uint32_t(lines_.size()));
+        if (fresh) lines_.push_back({u, v, false, {}, {}});
+        return it->second;
+    }
+
+    void attach(uint32_t s, uint32_t t) {
+        if (std::find(of_[t].begin(), of_[t].end(), s) != of_[t].end()) return;
+        of_[t].push_back(s);
+        lines_[s].tris.push_back(t);
+    }
+
+    void ownEdges(uint32_t t) {
+        if (!of_[t].empty()) return;
+        const auto& tr = tri(t);
+        for (int k = 0; k < 3; ++k) attach(line(tr.v[k], tr.v[(k + 1) % 3]), t);
+    }
+
+    void addCut(uint32_t u, uint32_t v, uint32_t ta, uint32_t tb) {
+        if (u == v) return;
+        const uint32_t s = line(u, v);
+        lines_[s].cut = true;
+        for (uint32_t t : {ta, tb}) { ownEdges(t); attach(s, t); }
+    }
+
+    bool isOn(const Line& s, uint32_t v) const { return v == s.a || v == s.b || std::find(s.on.begin(), s.on.end(), v) != s.on.end(); }
+
+    bool putOn(uint32_t index, uint32_t v, uint32_t self) {
+        Line& s = lines_[index];
+        if (isOn(s, v)) return false;
+        const PGVec3d along = sub(at(s.b), at(s.a));
+        const auto place = [&](uint32_t p) { return dot(sub(at(p), at(s.a)), along); };
+        const double x = place(v);
+        if (x <= 0.0 || x >= dot(along, along)) return false;
+        s.on.insert(std::upper_bound(s.on.begin(), s.on.end(), x, [&](double y, uint32_t p) { return y < place(p); }), v);
+        if (split_.size() < pool_.verts.size()) split_.resize(pool_.verts.size(), 0);
+        split_[s.a] = split_[s.b] = 1;
+        for (uint32_t t : s.tris) if (t != self) wake(t);
+        return true;
+    }
+
+    void settle(uint32_t t) {
+        struct Piece { uint32_t line, a, b; Vec2d p, q, low, high; };
+        std::vector<Piece> pieces;
+        std::vector<uint32_t> points;
+        for (int round = 0; round < 24 && pool_.verts.size() <= most_; ++round) {
+            bool changed = false;
+            points.clear();
+            for (uint32_t s : of_[t]) {
+                points.push_back(lines_[s].a);
+                points.push_back(lines_[s].b);
+                points.insert(points.end(), lines_[s].on.begin(), lines_[s].on.end());
+            }
+            std::sort(points.begin(), points.end());
+            points.erase(std::unique(points.begin(), points.end()), points.end());
+            // In order of x, so that a line only looks at the points beside it.
+            std::sort(points.begin(), points.end(), [&](uint32_t a, uint32_t b) { return at(a).x != at(b).x ? at(a).x < at(b).x : a < b; });
+            for (uint32_t s : of_[t]) {
+                AABB3d box;
+                box.expand(at(lines_[s].a));
+                box.expand(at(lines_[s].b));
+                const PGVec3d from = at(lines_[s].a), along = sub(at(lines_[s].b), from);
+                const double l2 = dot(along, along);
+                const auto begin = std::lower_bound(points.begin(), points.end(), box.min.x - near_, [&](uint32_t v, double x) { return at(v).x < x; });
+                for (auto it = begin; it != points.end(); ++it) {
+                    const uint32_t v = *it;
+                    const PGVec3d& p = at(v);
+                    if (p.x > box.max.x + near_) break;
+                    if (p.y < box.min.y - near_ || p.y > box.max.y + near_ ||
+                        p.z < box.min.z - near_ || p.z > box.max.z + near_) continue;
+                    const PGVec3d d = sub(p, from);
+                    const double x = dot(d, along) / l2;
+                    if (x <= 0.0 || x >= 1.0 || lengthSq(sub(d, mul(along, x))) > near_ * near_) continue;
+                    changed = putOn(s, v, t) || changed;
+                }
+            }
+            pieces.clear();
+            const auto& tr = tri(t);
+            for (uint32_t s : of_[t]) {
+                uint32_t a = lines_[s].a;
+                for (size_t k = 0; k <= lines_[s].on.size(); ++k) {
+                    const uint32_t b = k < lines_[s].on.size() ? lines_[s].on[k] : lines_[s].b;
+                    const Vec2d p = flatten(tr, a), q = flatten(tr, b);
+                    pieces.push_back({s, a, b, p, q, {std::min(p.x, q.x), std::min(p.y, q.y)}, {std::max(p.x, q.x), std::max(p.y, q.y)}});
+                    a = b;
+                }
+            }
+            std::sort(pieces.begin(), pieces.end(), [](const Piece& m, const Piece& n) {
+                return m.low.x != n.low.x ? m.low.x < n.low.x : m.line != n.line ? m.line < n.line : m.a < n.a;
+            });
+            for (size_t i = 0; i < pieces.size(); ++i) {
+                const Piece& m = pieces[i];
+                for (size_t j = i + 1; j < pieces.size(); ++j) {
+                    const Piece& n = pieces[j];
+                    if (n.low.x > m.high.x) break;
+                    if (m.high.y < n.low.y || n.high.y < m.low.y) continue;
+                    if (m.line == n.line || m.a == n.a || m.a == n.b || m.b == n.a || m.b == n.b) continue;
+                    const double na = sideOf(m.p, m.q, n.p), nb = sideOf(m.p, m.q, n.q);
+                    if (!((na > 0 && nb < 0) || (na < 0 && nb > 0))) continue;
+                    const double ma = sideOf(n.p, n.q, m.p), mb = sideOf(n.p, n.q, m.q);
+                    if (!((ma > 0 && mb < 0) || (ma < 0 && mb > 0))) continue;
+                    const uint32_t v = pool_.addOrFind(lerp(at(m.a), at(m.b), ma / (ma - mb)));
+                    const uint32_t lineM = m.line, lineN = n.line;
+                    changed = putOn(lineM, v, t) || changed;
+                    changed = putOn(lineN, v, t) || changed;
+                }
+            }
+            if (!changed) return;
+        }
+    }
+};
 
 void extractMeshCSGTris(
     const PGMeshOpaque& mesh,
     const PGMat4d* transform,
     bool reverseWinding,
     SpatialVertexPool& pool,
-    std::vector<CSGTri>& outTris
+    std::vector<CSGTri>& outTris,
+    std::vector<std::array<uint32_t, 3>>& outThin
 ) {
     outTris.clear();
     std::vector<PGVec3d> fPts;
@@ -1342,7 +945,14 @@ void extractMeshCSGTris(
             const PGVec3d& p2 = pool.verts[v2].position;
             PGVec3d n = cross(sub(p1, p0), sub(p2, p0));
             double l = length(n);
-            if (l <= 1e-14) continue;
+            // A triangle thinner than the tolerance is a line. Its middle point goes onto the edge of the neighbor.
+            const double e0 = dist(p0, p1), e1 = dist(p1, p2), e2 = dist(p2, p0), longest = std::max({e0, e1, e2});
+            if (l <= pool.weldEps * longest) {
+                if (longest == e0) outThin.push_back({v0, v1, v2});
+                else if (longest == e1) outThin.push_back({v1, v2, v0});
+                else outThin.push_back({v2, v0, v1});
+                continue;
+            }
 
             CSGTri tr{};
             tr.v[0] = v0; tr.v[1] = v1; tr.v[2] = v2;
@@ -1745,6 +1355,434 @@ PGStatus pg_mesh_bisect(
 // C API: pg_mesh_boolean
 // ============================================================================
 
+namespace {
+
+/// Every edge has a face on both sides.
+bool isClosed(const PGMeshOpaque& mesh) {
+    for (uint32_t e = 0; e < mesh.edges.size(); ++e) if (mesh.edgeCorners[e].size() & 1) return false;
+    return !mesh.faces.empty();
+}
+
+double volumeOf(const std::vector<CSGTri>& tris, const std::vector<PGVertexRecord>& verts) {
+    if (tris.empty()) return 0.0;
+    const PGVec3d o = verts[tris[0].v[0]].position;
+    double six = 0.0;
+    for (const auto& t : tris) {
+        six += dot(sub(verts[t.v[0]].position, o), cross(sub(verts[t.v[1]].position, o), sub(verts[t.v[2]].position, o)));
+    }
+    return six / 6.0;
+}
+
+struct Cut {
+    SpatialVertexPool pool;
+    std::vector<CSGTri> kept;
+    double volumeA = 0.0, volumeB = 0.0;
+    explicit Cut(double near) : pool(near) {}
+};
+
+/// Right at a cut, the angles around the line tell which pieces are inside the other mesh. A gap in a cut line gives
+/// a whole area the wrong side, and shows up here.
+bool sidesAgree(const std::vector<PGVertexRecord>& verts, const std::vector<CSGTri> (&pieces)[2], const std::vector<TriClass> (&classes)[2],
+                const std::unordered_set<EdgeKey, EdgeKeyHash>& cuts, double near) {
+    struct Use { uint32_t tri = kInvalidIdx; int k = 0; };
+    struct Uses { Use use[2][2]; int count[2] = {0, 0}; };
+    std::unordered_map<EdgeKey, Uses, EdgeKeyHash> at;
+    at.reserve(cuts.size());
+    for (int side = 0; side < 2; ++side) {
+        for (uint32_t i = 0; i < pieces[side].size(); ++i) {
+            const auto& v = pieces[side][i].v;
+            for (int k = 0; k < 3; ++k) {
+                const EdgeKey key(v[k], v[(k + 1) % 3]);
+                if (!cuts.count(key)) continue;
+                auto& uses = at[key];
+                if (uses.count[side] < 2) uses.use[side][uses.count[side]] = {i, k};
+                ++uses.count[side];
+            }
+        }
+    }
+    constexpr double turn = 6.283185307179586;
+    for (const auto& [key, uses] : at) {
+        if (uses.count[0] != 2 || uses.count[1] != 2) continue;
+        const PGVec3d from = verts[key.a].position, axis = normalize(sub(verts[key.b].position, from));
+        const PGVec3d u = normalize(cross(axis, std::abs(axis.x) < 0.6 ? PGVec3d{1, 0, 0} : PGVec3d{0, 1, 0})), w = cross(axis, u);
+        double angle[2][2], blur[2][2];
+        bool along[2][2];
+        for (int side = 0; side < 2; ++side) {
+            for (int n = 0; n < 2; ++n) {
+                const auto [tri, k] = uses.use[side][n];
+                const auto& v = pieces[side][tri].v;
+                const PGVec3d d = sub(verts[v[(k + 2) % 3]].position, from);
+                const double x = dot(d, u), y = dot(d, w);
+                angle[side][n] = std::atan2(y, x);
+                // The line's own direction is vague where it is short.
+                const double vague = 1.0 + length(d) / dist(from, verts[key.b].position);
+                blur[side][n] = 4.0 * near * vague / std::max(std::hypot(x, y), 1e-300);
+                along[side][n] = v[k] == key.a;
+            }
+        }
+        for (int side = 0; side < 2; ++side) {
+            const int other = 1 - side;
+            if (along[other][0] == along[other][1]) continue;
+            // The solid lies between the face that runs along the line and, turning back, the other one.
+            const int start = along[other][0] ? 0 : 1, stop = 1 - start;
+            const auto back = [&](double a) { return std::fmod(angle[other][start] - a + 2.0 * turn, turn); };
+            const double width = back(angle[other][stop]);
+            for (int n = 0; n < 2; ++n) {
+                const TriClass c = classes[side][uses.use[side][n].tri];
+                if (c != TriClass::Inside && c != TriClass::Outside) continue;
+                const double x = back(angle[side][n]), unsure = blur[side][n] + blur[other][0] + blur[other][1];
+                if (unsure > 0.5 || x < unsure || turn - x < unsure || std::abs(x - width) < unsure) continue;
+                if ((x < width) != (c == TriClass::Inside)) return false;
+            }
+        }
+    }
+    return true;
+}
+
+/// One try with one tolerance. False when a face could not be split along its cuts.
+bool cutMeshes(const PGMeshOpaque& meshA, const PGMeshOpaque& meshB, const PGMat4d& place, bool mirrored, PGBooleanOp op,
+               double near, double size, bool closed, Cut& result) {
+    auto& pool = result.pool;
+    std::vector<CSGTri> trisA, trisB;
+    std::vector<std::array<uint32_t, 3>> thin;
+    extractMeshCSGTris(meshA, nullptr, false, pool, trisA, thin);
+    extractMeshCSGTris(meshB, &place, mirrored, pool, trisB, thin);
+    result.volumeA = volumeOf(trisA, pool.verts);
+    result.volumeB = volumeOf(trisB, pool.verts);
+
+    CSGBVH bvhA, bvhB;
+    bvhA.build(trisA);
+    bvhB.build(trisB);
+
+    // 1. Where the meshes meet
+    const uint32_t countA = uint32_t(trisA.size());
+    CutLines lines(pool, trisA, trisB, near);
+    for (const auto& [from, to, middle] : thin) lines.addThin(from, to, middle);
+    std::vector<uint32_t> found;
+    for (uint32_t ia = 0; ia < countA; ++ia) {
+        bvhB.queryAABB(trisA[ia].bounds, near * 2.0, found);
+        for (uint32_t ib : found) {
+            if (trisA[ia].bounds.overlaps(trisB[ib].bounds, near * 2.0)) lines.meet(ia, countA + ib);
+        }
+    }
+    if (!lines.settle() && closed) return false;
+
+    // 2. Split the triangles along the lines
+    std::vector<CSGTri> pieces[2];
+    std::vector<uint32_t> owner[2];
+    std::vector<std::array<uint32_t, 3>> parts;
+    for (int side = 0; side < 2; ++side) {
+        const auto& tris = side == 0 ? trisA : trisB;
+        pieces[side].reserve(tris.size() * 2);
+        for (uint32_t i = 0; i < tris.size(); ++i) {
+            const uint32_t t = i + (side == 0 ? 0 : countA);
+            const CSGTri& whole = tris[i];
+            if (!lines.isCut(t) || !lines.split(t, parts)) {
+                if (closed && lines.isCut(t)) return false;
+                pieces[side].push_back(whole);
+                owner[side].push_back(t);
+                continue;
+            }
+            const Vec2d corner[3] = {lines.flatten(whole, whole.v[0]), lines.flatten(whole, whole.v[1]), lines.flatten(whole, whole.v[2])};
+            for (const auto& part : parts) {
+                CSGTri piece = whole;
+                piece.bounds = AABB3d{};
+                for (int k = 0; k < 3; ++k) {
+                    double w0, w1, w2;
+                    computeBarycentric2D(lines.flatten(whole, part[k]), corner[0], corner[1], corner[2], w0, w1, w2);
+                    piece.v[k] = part[k];
+                    piece.uv[k] = {float(w0 * whole.uv[0].x + w1 * whole.uv[1].x + w2 * whole.uv[2].x),
+                                   float(w0 * whole.uv[0].y + w1 * whole.uv[1].y + w2 * whole.uv[2].y)};
+                    piece.weight[k] = {float(w0), float(w1), float(w2)};
+                    piece.bounds.expand(pool.verts[part[k]].position);
+                }
+                piece.centroid = mul(add(add(pool.verts[part[0]].position, pool.verts[part[1]].position), pool.verts[part[2]].position), 1.0 / 3.0);
+                pieces[side].push_back(piece);
+                owner[side].push_back(t);
+            }
+        }
+    }
+
+    // 3. Which pieces are inside the other mesh, outside, or in the plane of one of its faces
+    const auto cuts = closed ? lines.cuts() : std::unordered_set<EdgeKey, EdgeKeyHash>{};
+    std::vector<TriClass> classes[2];
+    for (int side = 0; side < 2; ++side) {
+        const auto& own = pieces[side];
+        const auto& other = side == 0 ? trisB : trisA;
+        const auto& bvh = side == 0 ? bvhB : bvhA;
+        const auto classify = [&](uint32_t i, const PGVec3d& at) {
+            const auto& piece = own[i];
+            for (uint32_t partner : lines.partners(owner[side][i])) {
+                const auto& tr = lines.tri(partner);
+                bool inside = true;
+                for (int k = 0; k < 3 && inside; ++k) {
+                    const PGVec3d& p = pool.verts[tr.v[k]].position;
+                    const PGVec3d edge = sub(pool.verts[tr.v[(k + 1) % 3]].position, p);
+                    inside = dot(cross(tr.normal, edge), sub(at, p)) >= 0.0;
+                }
+                if (inside) return dot(piece.normal, tr.normal) > 0.0 ? TriClass::CoplanarSame : TriClass::CoplanarOpp;
+            }
+            if (other.empty()) return TriClass::Outside;
+            return windingClass(at, other, bvh, pool.verts, size) > 0.5 ? TriClass::Inside : TriClass::Outside;
+        };
+        classes[side].resize(own.size());
+        if (!closed) {
+            // Around an open mesh, inside fades into outside, so every piece is asked by itself.
+            for (uint32_t i = 0; i < own.size(); ++i) classes[side][i] = classify(i, own[i].centroid);
+            continue;
+        }
+        // Pieces belong together across every edge that is not a cut. The largest one answers for all.
+        std::vector<uint32_t> root(own.size());
+        std::iota(root.begin(), root.end(), 0u);
+        const auto find = [&](uint32_t i) {
+            while (root[i] != i) i = root[i] = root[root[i]];
+            return i;
+        };
+        std::unordered_map<EdgeKey, uint32_t, EdgeKeyHash> first;
+        first.reserve(own.size() * 3 / 2);
+        for (uint32_t i = 0; i < own.size(); ++i) {
+            for (int k = 0; k < 3; ++k) {
+                const EdgeKey key(own[i].v[k], own[i].v[(k + 1) % 3]);
+                const auto [it, fresh] = first.try_emplace(key, i);
+                if (!fresh && !cuts.count(key)) root[find(i)] = find(it->second);
+            }
+        }
+        // Its largest piece and some others spread over it answer for the whole area, and they have to agree.
+        constexpr uint32_t kSamples = 7;
+        struct Area { uint32_t count = 0, seen = 0, largest = kInvalidIdx, sample[kSamples] = {}; double size = -1.0; };
+        std::vector<Area> areas(own.size());
+        for (uint32_t i = 0; i < own.size(); ++i) {
+            const auto& a = pool.verts[own[i].v[0]].position;
+            const double s = lengthSq(cross(sub(pool.verts[own[i].v[1]].position, a), sub(pool.verts[own[i].v[2]].position, a)));
+            Area& area = areas[find(i)];
+            ++area.count;
+            if (s > area.size) { area.size = s; area.largest = i; }
+        }
+        for (uint32_t i = 0; i < own.size(); ++i) {
+            Area& area = areas[find(i)];
+            const uint32_t n = std::min(area.count, kSamples), slot = uint32_t(uint64_t(area.seen) * n / area.count);
+            area.sample[slot] = i;
+            ++area.seen;
+        }
+        // A point on the surface of the other mesh is neither inside nor outside.
+        std::vector<uint32_t> around;
+        const auto isClear = [&](const PGVec3d& p) {
+            AABB3d box;
+            box.expand(p);
+            bvh.queryAABB(box, near * 2.0, around);
+            for (uint32_t k : around) {
+                const auto& v = other[k].v;
+                double x, y;
+                PGVec3d on;
+                if (pg::bake::closestPointOnTriBary(p, pool.verts[v[0]].position, pool.verts[v[1]].position, pool.verts[v[2]].position, x, y, on) < near * near * 4.0) return false;
+            }
+            return true;
+        };
+        for (uint32_t i = 0; i < own.size(); ++i) {
+            if (root[i] != i) continue;
+            const Area& area = areas[i];
+            const uint32_t n = std::min(area.count, kSamples);
+            bool known = false;
+            for (uint32_t k = 0; k <= n; ++k) {
+                const uint32_t piece = k == 0 ? area.largest : area.sample[k - 1];
+                TriClass c = classify(piece, own[piece].centroid);
+                if (c == TriClass::Inside || c == TriClass::Outside) {
+                    // The middle first, then points towards the corners.
+                    PGVec3d at = own[piece].centroid;
+                    bool clear = isClear(at);
+                    for (int corner = 0; corner < 3 && !clear; ++corner) {
+                        at = lerp(own[piece].centroid, pool.verts[own[piece].v[corner]].position, 0.5);
+                        clear = isClear(at);
+                        if (clear) c = classify(piece, at);
+                    }
+                    if (!clear) continue;
+                }
+                if (known && c != classes[side][i]) return false;
+                classes[side][i] = c;
+                known = true;
+            }
+            if (!known) classes[side][i] = classify(area.largest, own[area.largest].centroid);
+        }
+        for (uint32_t i = 0; i < own.size(); ++i) classes[side][i] = classes[side][find(i)];
+    }
+
+    if (closed && !sidesAgree(pool.verts, pieces, classes, cuts, near)) return false;
+
+    // 4. Keep what belongs to the result. Where faces lie in one plane, those of A stay.
+    auto& kept = result.kept;
+    kept.reserve(pieces[0].size() + pieces[1].size());
+    for (size_t i = 0; i < pieces[0].size(); ++i) {
+        const TriClass c = classes[0][i];
+        const bool keep = op == PG_BOOL_UNION ? c == TriClass::Outside || c == TriClass::CoplanarSame
+                        : op == PG_BOOL_DIFFERENCE ? c == TriClass::Outside || c == TriClass::CoplanarOpp
+                        : c == TriClass::Inside || c == TriClass::CoplanarSame;
+        if (keep) kept.push_back(pieces[0][i]);
+    }
+    for (size_t i = 0; i < pieces[1].size(); ++i) {
+        const TriClass c = classes[1][i];
+        if (c != (op == PG_BOOL_UNION ? TriClass::Outside : TriClass::Inside)) continue;
+        CSGTri t = pieces[1][i];
+        for (auto& corner : t.corner) corner += uint32_t(meshA.corners.size());
+        if (op == PG_BOOL_DIFFERENCE) {
+            std::swap(t.v[1], t.v[2]);
+            std::swap(t.uv[1], t.uv[2]);
+            std::swap(t.weight[1], t.weight[2]);
+            t.normal = neg(t.normal);
+        }
+        kept.push_back(t);
+    }
+
+    // 5. Two faces on the same three points cancel each other when they look opposite ways, and count once otherwise.
+    std::map<std::array<uint32_t, 3>, uint32_t> seen;
+    std::vector<uint8_t> gone(kept.size(), 0);
+    for (uint32_t i = 0; i < kept.size(); ++i) {
+        std::array<uint32_t, 3> key = {kept[i].v[0], kept[i].v[1], kept[i].v[2]};
+        std::sort(key.begin(), key.end());
+        const auto [it, fresh] = seen.try_emplace(key, i);
+        if (fresh) continue;
+        gone[i] = 1;
+        if (dot(kept[i].normal, kept[it->second].normal) < 0.0) { gone[it->second] = 1; seen.erase(it); }
+    }
+    size_t n = 0;
+    for (size_t i = 0; i < kept.size(); ++i) if (!gone[i]) kept[n++] = kept[i];
+    kept.resize(n);
+    return true;
+}
+
+/// Is every edge used as often in one direction as in the other?
+bool isBalanced(const std::vector<CSGTri>& tris) {
+    std::unordered_map<EdgeKey, int, EdgeKeyHash> sum;
+    sum.reserve(tris.size() * 3 / 2);
+    for (const auto& t : tris) {
+        for (int k = 0; k < 3; ++k) sum[EdgeKey(t.v[k], t.v[(k + 1) % 3])] += t.v[k] < t.v[(k + 1) % 3] ? 1 : -1;
+    }
+    return std::all_of(sum.begin(), sum.end(), [](const auto& e) { return e.second == 0; });
+}
+
+/// A face with next to no area gets its long edge turned, and the neighbor across that edge takes in its point.
+void turnThinFaces(const SpatialVertexPool& pool, std::vector<CSGTri>& tris) {
+    const auto at = [&](uint32_t v) { return pool.verts[v].position; };
+    for (int round = 0; round < 4; ++round) {
+        std::unordered_map<EdgeKey, std::array<uint32_t, 3>, EdgeKeyHash> uses;  // two faces, and how many there are
+        uses.reserve(tris.size() * 3 / 2);
+        for (uint32_t i = 0; i < tris.size(); ++i) {
+            for (int k = 0; k < 3; ++k) {
+                auto& use = uses[EdgeKey(tris[i].v[k], tris[i].v[(k + 1) % 3])];
+                if (use[2] < 2) use[use[2]] = i;
+                ++use[2];
+            }
+        }
+        std::vector<uint8_t> touched(tris.size(), 0);
+        bool turned = false;
+        for (uint32_t i = 0; i < tris.size(); ++i) {
+            auto& thin = tris[i];
+            int k = 0;
+            double longest = 0.0;
+            for (int n = 0; n < 3; ++n) {
+                const double l = dist(at(thin.v[n]), at(thin.v[(n + 1) % 3]));
+                if (l > longest) { longest = l; k = n; }
+            }
+            const uint32_t u = thin.v[k], v = thin.v[(k + 1) % 3], w = thin.v[(k + 2) % 3];
+            if (touched[i] || length(cross(sub(at(v), at(u)), sub(at(w), at(u)))) > pool.weldEps * 1e-3 * longest) continue;
+            const auto& use = uses[EdgeKey(u, v)];
+            if (use[2] != 2) continue;
+            const uint32_t j = use[0] == i ? use[1] : use[0];
+            auto& wide = tris[j];
+            int m = 0;
+            while (m < 3 && wide.v[m] != v) ++m;
+            if (j == i || touched[j] || m == 3 || wide.v[(m + 1) % 3] != u) continue;
+            const uint32_t far = wide.v[(m + 2) % 3];
+            if (far == w || uses.count(EdgeKey(w, far))) continue;
+            // The neighbor (v, u, far) becomes (v, w, far) and (w, u, far).
+            const double x = std::clamp(dot(sub(at(w), at(v)), sub(at(u), at(v))) / (longest * longest), 0.0, 1.0);
+            const int n = (m + 1) % 3;
+            const PGVec2f uv = {float(wide.uv[m].x + x * (wide.uv[n].x - wide.uv[m].x)), float(wide.uv[m].y + x * (wide.uv[n].y - wide.uv[m].y))};
+            std::array<float, 3> weight;
+            for (int q = 0; q < 3; ++q) weight[q] = float(wide.weight[m][q] + x * (wide.weight[n][q] - wide.weight[m][q]));
+            thin = wide;
+            wide.v[n] = w; wide.uv[n] = uv; wide.weight[n] = weight;
+            thin.v[m] = w; thin.uv[m] = uv; thin.weight[m] = weight;
+            touched[i] = touched[j] = 1;
+            uses[EdgeKey(w, far)] = {i, j, 2};
+            turned = true;
+        }
+        if (!turned) return;
+    }
+}
+
+/// Where a closed result touches itself along a line or at a point, each part gets points of its own there.
+void separateTouchingParts(SpatialVertexPool& pool, std::vector<CSGTri>& tris) {
+    struct Use { uint32_t tri; int k; };
+    std::unordered_map<EdgeKey, std::vector<Use>, EdgeKeyHash> uses;
+    uses.reserve(tris.size() * 3 / 2);
+    for (uint32_t i = 0; i < tris.size(); ++i) {
+        for (int k = 0; k < 3; ++k) uses[EdgeKey(tris[i].v[k], tris[i].v[(k + 1) % 3])].push_back({i, k});
+    }
+    std::vector<uint32_t> root(tris.size() * 3);
+    std::iota(root.begin(), root.end(), 0u);
+    const auto find = [&](uint32_t i) {
+        while (root[i] != i) i = root[i] = root[root[i]];
+        return i;
+    };
+    const auto join = [&](const Use& a, const Use& b) {
+        // The edge runs the other way in the second face.
+        root[find(a.tri * 3 + a.k)] = find(b.tri * 3 + (b.k + 1) % 3);
+        root[find(a.tri * 3 + (a.k + 1) % 3)] = find(b.tri * 3 + b.k);
+    };
+    for (auto& [key, all] : uses) {
+        if (all.size() == 1) continue;
+        if (all.size() == 2) {
+            // Around open shapes, two faces can look opposite ways. They stay apart.
+            if (tris[all[0].tri].v[all[0].k] != tris[all[1].tri].v[all[1].k]) join(all[0], all[1]);
+            continue;
+        }
+        // Around the edge, the solid lies behind a face that runs along it. The next face that way closes the same part.
+        const PGVec3d from = pool.verts[key.a].position, axis = normalize(sub(pool.verts[key.b].position, from));
+        PGVec3d u = std::abs(axis.x) < 0.6 ? PGVec3d{1, 0, 0} : PGVec3d{0, 1, 0};
+        u = normalize(cross(axis, u));
+        const PGVec3d w = cross(axis, u);
+        struct Around { double angle; bool along; Use use; };
+        std::vector<Around> ring;
+        std::vector<uint8_t> done(all.size(), 0);
+        for (const auto& use : all) {
+            const auto& t = tris[use.tri];
+            const PGVec3d d = sub(pool.verts[t.v[(use.k + 2) % 3]].position, from);
+            ring.push_back({std::atan2(dot(d, w), dot(d, u)), t.v[use.k] == key.a, use});
+        }
+        std::sort(ring.begin(), ring.end(), [](const Around& a, const Around& b) {
+            return a.angle != b.angle ? a.angle > b.angle : a.use.tri < b.use.tri;
+        });
+        // Like brackets, so that all faces find a partner even where some lie on each other.
+        std::vector<size_t> open;
+        for (size_t i = 0; i < ring.size() * 2 && !(i >= ring.size() && open.empty()); ++i) {
+            const auto& now = ring[i % ring.size()];
+            if (now.along) { if (i < ring.size()) open.push_back(i); continue; }
+            if (open.empty() || done[i % ring.size()]) continue;
+            join(ring[open.back()].use, now.use);
+            open.pop_back();
+            done[i % ring.size()] = 1;
+        }
+    }
+    std::unordered_map<uint32_t, uint32_t> firstPart;   // the part that keeps the point
+    std::unordered_map<uint32_t, uint32_t> own;         // the other parts' own points
+    for (uint32_t i = 0; i < tris.size(); ++i) {
+        for (int k = 0; k < 3; ++k) {
+            const uint32_t part = find(i * 3 + uint32_t(k)), v = tris[i].v[k];
+            const auto [it, fresh] = firstPart.try_emplace(v, part);
+            if (fresh || it->second == part) continue;
+            const auto [mine, made] = own.try_emplace(part, uint32_t(pool.verts.size()));
+            if (made) {
+                PGVertexRecord copy = pool.verts[v];
+                copy.id = pool.nextID++;
+                pool.verts.push_back(copy);
+            }
+            tris[i].v[k] = mine->second;
+        }
+    }
+}
+
+} // namespace
+
 PGStatus pg_mesh_boolean(
     PGMeshRef meshA,
     PGMeshRef meshB,
@@ -1771,217 +1809,15 @@ PGStatus pg_mesh_boolean(
     }
 
     try {
-        // Compute combined scale for tolerances
-        AABB3d combinedBounds;
-        if (meshA->cachedBounds.valid) {
-            combinedBounds.expand(meshA->cachedBounds.min);
-            combinedBounds.expand(meshA->cachedBounds.max);
-        }
-        for (const auto& v : meshB->vertices) {
-            combinedBounds.expand(mat4TransformPoint(bToATransform, v.position));
-        }
-        double diag = combinedBounds.valid() ? length(sub(combinedBounds.max, combinedBounds.min)) : 1.0;
-        double weldEps = std::max(1e-7, diag * 1e-8);
-        double coplanarEps = std::max(1e-6, diag * 1e-6);
-
-        SpatialVertexPool pool(weldEps);
-
-        std::vector<CSGTri> trisA, trisB;
-        extractMeshCSGTris(*meshA, nullptr, false, pool, trisA);
-        extractMeshCSGTris(*meshB, &bToATransform, det3 < 0.0, pool, trisB);
-
-        if (trisA.empty() && trisB.empty()) {
-            PGMeshOpaque* empty = buildMeshFromSpecs(meshA->uuid, 1, {}, {}, nullptr, true);
-            return validateAndPublish(empty, outMesh, outDiagnostics);
-        }
-
-        CSGBVH bvhA, bvhB;
-        bvhA.build(trisA);
-        bvhB.build(trisB);
-
-        // 1. Collect all triangle-triangle intersection segments
-        std::vector<std::vector<std::pair<uint32_t, uint32_t>>> segsA(trisA.size());
-        std::vector<std::vector<std::pair<uint32_t, uint32_t>>> segsB(trisB.size());
-
-        std::vector<uint32_t> candB;
-        std::vector<std::pair<PGVec3d, PGVec3d>> pairSegsA, pairSegsB;
-
-        for (size_t ia = 0; ia < trisA.size(); ++ia) {
-            const auto& ta = trisA[ia];
-            bvhB.queryAABB(ta.bounds, weldEps * 8.0, candB);
-            if (candB.empty()) continue;
-
-            PGVec3d aPts[3] = {
-                pool.verts[ta.v[0]].position,
-                pool.verts[ta.v[1]].position,
-                pool.verts[ta.v[2]].position
-            };
-
-            for (uint32_t ib : candB) {
-                const auto& tb = trisB[ib];
-                if (!ta.bounds.overlaps(tb.bounds, weldEps * 4.0)) continue;
-                PGVec3d bPts[3] = {
-                    pool.verts[tb.v[0]].position,
-                    pool.verts[tb.v[1]].position,
-                    pool.verts[tb.v[2]].position
-                };
-                pairSegsA.clear();
-                pairSegsB.clear();
-                computeTrianglePairSegments(aPts, ta.normal, bPts, tb.normal, weldEps, pairSegsA, pairSegsB);
-                for (const auto& s : pairSegsA) {
-                    uint32_t u = pool.addOrFind(s.first);
-                    uint32_t v = pool.addOrFind(s.second);
-                    if (u != v) segsA[ia].push_back({u, v});
-                }
-                for (const auto& s : pairSegsB) {
-                    uint32_t u = pool.addOrFind(s.first);
-                    uint32_t v = pool.addOrFind(s.second);
-                    if (u != v) segsB[ib].push_back({u, v});
-                }
-            }
-        }
-
-        // 2. Propagate edge-lying split vertices across adjacent triangles in A and in B
-        //    so shared edges NEVER suffer T-junctions!
-        auto buildExtraVertsPerTri = [&](const std::vector<CSGTri>& tris,
-                                         const std::vector<std::vector<std::pair<uint32_t, uint32_t>>>& segs) {
-            std::unordered_map<EdgeKey, std::vector<uint32_t>, EdgeKeyHash> edgeSplits;
-            auto pointOnSeg3D = [&](const PGVec3d& p, const PGVec3d& a, const PGVec3d& b) -> bool {
-                PGVec3d ab = sub(b, a);
-                double l2 = lengthSq(ab);
-                if (l2 <= 1e-24) return false;
-                double t = dot(sub(p, a), ab) / l2;
-                if (t <= 1e-6 || t >= 1.0 - 1e-6) return false;
-                PGVec3d proj = add(a, mul(ab, t));
-                return distSq(p, proj) <= weldEps * weldEps * 9.0;
-            };
-
-            for (size_t ti = 0; ti < tris.size(); ++ti) {
-                if (segs[ti].empty()) continue;
-                const auto& tr = tris[ti];
-                for (const auto& s : segs[ti]) {
-                    uint32_t pts[2] = {s.first, s.second};
-                    for (uint32_t pv : pts) {
-                        for (int k = 0; k < 3; ++k) {
-                            uint32_t eu = tr.v[k];
-                            uint32_t ev = tr.v[(k + 1) % 3];
-                            if (pv == eu || pv == ev) continue;
-                            if (pointOnSeg3D(pool.verts[pv].position, pool.verts[eu].position, pool.verts[ev].position)) {
-                                edgeSplits[EdgeKey(eu, ev)].push_back(pv);
-                            }
-                        }
-                    }
-                }
-            }
-
-            std::vector<std::vector<uint32_t>> extra(tris.size());
-            for (size_t ti = 0; ti < tris.size(); ++ti) {
-                const auto& tr = tris[ti];
-                for (int k = 0; k < 3; ++k) {
-                    EdgeKey ek(tr.v[k], tr.v[(k + 1) % 3]);
-                    auto it = edgeSplits.find(ek);
-                    if (it != edgeSplits.end()) {
-                        for (uint32_t pv : it->second) {
-                            extra[ti].push_back(pv);
-                        }
-                    }
-                }
-            }
-            return extra;
-        };
-
-        auto extraA = buildExtraVertsPerTri(trisA, segsA);
-        auto extraB = buildExtraVertsPerTri(trisB, segsB);
-
-        // 3. Subdivide every intersected triangle cleanly into matching sub-triangles
-        std::vector<CSGTri> subA, subB;
-        subA.reserve(trisA.size() * 2);
-        subB.reserve(trisB.size() * 2);
-        for (size_t ia = 0; ia < trisA.size(); ++ia) {
-            subdivideTriangleWithConstraints(trisA[ia], segsA[ia], extraA[ia], pool, subA);
-        }
-        for (size_t ib = 0; ib < trisB.size(); ++ib) {
-            subdivideTriangleWithConstraints(trisB[ib], segsB[ib], extraB[ib], pool, subB);
-        }
-
-        // 4. Classify each sub-triangle against the opposite original solid
-        std::vector<CSGTri> kept;
-        kept.reserve(subA.size() + subB.size());
-
-        for (const auto& t : subA) {
-            TriClass cls = classifyPointAgainstMesh(t.centroid, t.normal, trisB, bvhB, pool.verts, coplanarEps);
-            bool keep = false;
-            switch (op) {
-                case PG_BOOL_UNION:
-                    keep = (cls == TriClass::Outside || cls == TriClass::CoplanarSame);
-                    break;
-                case PG_BOOL_DIFFERENCE:
-                    keep = (cls == TriClass::Outside || cls == TriClass::CoplanarOpp);
-                    break;
-                case PG_BOOL_INTERSECTION:
-                    keep = (cls == TriClass::Inside || cls == TriClass::CoplanarSame);
-                    break;
-            }
-            if (keep) kept.push_back(t);
-        }
-
-        for (const auto& t : subB) {
-            TriClass cls = classifyPointAgainstMesh(t.centroid, t.normal, trisA, bvhA, pool.verts, coplanarEps);
-            bool keep = false;
-            bool flip = false;
-            switch (op) {
-                case PG_BOOL_UNION:
-                    keep = (cls == TriClass::Outside);
-                    break;
-                case PG_BOOL_DIFFERENCE:
-                    keep = (cls == TriClass::Inside);
-                    flip = true;
-                    break;
-                case PG_BOOL_INTERSECTION:
-                    keep = (cls == TriClass::Inside);
-                    break;
-            }
-            if (keep) {
-                CSGTri outT = t;
-                for (auto& corner : outT.corner) corner += uint32_t(meshA->corners.size());
-                if (flip) {
-                    std::swap(outT.v[1], outT.v[2]);
-                    std::swap(outT.uv[1], outT.uv[2]);
-                    std::swap(outT.weight[1], outT.weight[2]);
-                    outT.normal = neg(outT.normal);
-                }
-                kept.push_back(outT);
-            }
-        }
-
-        // 5. Deduplicate identical or mutually cancelling opposite faces & degenerate slivers
-        double tol = std::max(1e-9, diag * 1e-10);
-        double areaTol = tol * tol;
-
-        struct SortedTri {
-            uint32_t a, b, c;
-            bool operator<(const SortedTri& o) const {
-                if (a != o.a) return a < o.a;
-                if (b != o.b) return b < o.b;
-                return c < o.c;
-            }
-        };
-
-        std::map<SortedTri, std::vector<size_t>> triGroups;
-        for (size_t i = 0; i < kept.size(); ++i) {
-            const auto& t = kept[i];
-            if (t.v[0] == t.v[1] || t.v[1] == t.v[2] || t.v[2] == t.v[0]) continue;
-            const auto& p0 = pool.verts[t.v[0]].position;
-            const auto& p1 = pool.verts[t.v[1]].position;
-            const auto& p2 = pool.verts[t.v[2]].position;
-            double area = 0.5 * length(cross(sub(p1, p0), sub(p2, p0)));
-            if (area < areaTol * 4.0) continue;
-            if (dist(p0, p1) < tol * 2.0 || dist(p1, p2) < tol * 2.0 || dist(p2, p0) < tol * 2.0) continue;
-
-            uint32_t s[3] = {t.v[0], t.v[1], t.v[2]};
-            std::sort(s, s + 3);
-            triGroups[{s[0], s[1], s[2]}].push_back(i);
-        }
+        AABB3d bounds;
+        for (const auto& v : meshA->vertices) bounds.expand(v.position);
+        for (const auto& v : meshB->vertices) bounds.expand(mat4TransformPoint(bToATransform, v.position));
+        const double size = bounds.valid() ? length(sub(bounds.max, bounds.min)) : 1.0;
+        const double away = bounds.valid() ? std::max(length(bounds.max), length(bounds.min)) : 1.0;
+        // The one tolerance: a ten-millionth of the size of both shapes together, as fine as positions in game files.
+        // Numbers far from the middle are coarser.
+        const double near = std::max({size * 1e-7, away * 1e-13, 1e-300});
+        const bool closed = isClosed(*meshA) && isClosed(*meshB);
 
         // Joining lines up the maps of both meshes, with the corners of A first.
         std::unique_ptr<PGMeshOpaque, decltype(&pg_mesh_release)> joined(nullptr, pg_mesh_release);
@@ -1991,38 +1827,87 @@ PGStatus pg_mesh_boolean(
             joined.reset(both);
             if (status != PG_OK && meshA->layers) return status;
         }
-        LayerSources sources(joined ? *joined : *meshA);
 
-        std::vector<FaceSpec> faceSpecs;
-        faceSpecs.reserve(triGroups.size());
-        uint64_t nextFaceID = pool.nextID + 1;
-
-        for (const auto& [st, idxs] : triGroups) {
-            (void)st;
-            // Cancel opposite-winding pairs; keep single surviving orientation if odd
-            if (idxs.size() == 2) {
-                const auto& t0 = kept[idxs[0]];
-                const auto& t1 = kept[idxs[1]];
-                if (dot(t0.normal, t1.normal) < 0.0) {
-                    continue; // opposite faces cancel cleanly
-                }
+        const auto build = [&](Cut& cut) {
+            LayerSources sources(joined ? *joined : *meshA);
+            std::vector<FaceSpec> faces;
+            faces.reserve(cut.kept.size());
+            uint64_t nextFaceID = cut.pool.nextID + 1;
+            for (const auto& t : cut.kept) {
+                FaceSpec face;
+                face.id = nextFaceID++;
+                face.vertexIDs = {cut.pool.verts[t.v[0]].id, cut.pool.verts[t.v[1]].id, cut.pool.verts[t.v[2]].id};
+                face.uvs = {t.uv[0], t.uv[1], t.uv[2]};
+                for (const auto& w : t.weight) sources.add(sources.inside(t.corner, w));
+                face.materialSlot = t.materialSlot;
+                face.flags = t.flags;
+                faces.push_back(std::move(face));
             }
-            const auto& t = kept[idxs[0]];
-            FaceSpec fs;
-            fs.id = nextFaceID++;
-            fs.vertexIDs = {pool.verts[t.v[0]].id, pool.verts[t.v[1]].id, pool.verts[t.v[2]].id};
-            fs.uvs = {t.uv[0], t.uv[1], t.uv[2]};
-            for (const auto& w : t.weight) sources.add(sources.inside(t.corner, w));
-            fs.materialSlot = t.materialSlot;
-            fs.flags = t.flags;
-            faceSpecs.push_back(std::move(fs));
+            std::unique_ptr<PGMeshOpaque> made(buildMeshFromSpecs(meshA->uuid, nextFaceID, cut.pool.verts, faces, nullptr, true));
+            sources.carry(*made);
+            return made;
+        };
+
+        // The mesh of a cut, with hair-thin faces turned away and own points for parts that only touch.
+        const auto finish = [&](Cut& cut, PGStatus& status) {
+            auto made = build(cut);
+            status = pg_mesh_validate(made.get(), nullptr);
+            if (status == PG_ERR_DEGENERATE_GEOMETRY) {
+                turnThinFaces(cut.pool, cut.kept);
+                made = build(cut);
+                status = pg_mesh_validate(made.get(), nullptr);
+            }
+            if (status == PG_ERR_NON_MANIFOLD) {
+                separateTouchingParts(cut.pool, cut.kept);
+                made = build(cut);
+                status = pg_mesh_validate(made.get(), nullptr);
+            }
+            return made;
+        };
+        const double finest = std::max(away * 1e-13, 1e-300);
+
+        if (!closed) {
+            // An open shape has no inside to check against, so the first valid mesh is the result.
+            std::unique_ptr<PGMeshOpaque> made;
+            for (const double now : {near, std::max(near * 0.1, finest), std::max(near * 0.01, finest), near * 10.0}) {
+                Cut cut(now);
+                PGStatus status = PG_OK;
+                cutMeshes(*meshA, *meshB, bToATransform, det3 < 0.0, op, now, size, false, cut);
+                made = finish(cut, status);
+                if (status == PG_OK) break;
+            }
+            return validateAndPublish(made.release(), outMesh, outDiagnostics);
         }
 
-        std::unique_ptr<PGMeshOpaque> candidate(buildMeshFromSpecs(
-            meshA->uuid, nextFaceID, pool.verts, faceSpecs, nullptr, true
-        ));
-        sources.carry(*candidate);
-        return validateAndPublish(candidate.release(), outMesh, outDiagnostics);
+        // Closed shapes must give a closed shape with a possible volume. If not, try finer tolerances, which tell nearly
+        // parallel faces apart, then a coarser one, and then move the second shape by less than anyone can see.
+        struct Try { double near, nudge; };
+        for (const Try& now : {Try{near, 0.0}, Try{std::max(near * 0.1, finest), 0.0}, Try{std::max(near * 0.01, finest), 0.0}, Try{near * 10.0, 0.0},
+                               Try{std::max(near * 0.1, finest), near * 3.0}, Try{std::max(near * 0.1, finest), near * -3.0}}) {
+            PGMat4d place = bToATransform;
+            place.m[12] += now.nudge * 0.8731;
+            place.m[13] += now.nudge * 0.6412;
+            place.m[14] += now.nudge * 0.7489;
+            Cut cut(now.near);
+            if (!cutMeshes(*meshA, *meshB, place, det3 < 0.0, op, now.near, size, true, cut) || !isBalanced(cut.kept)) continue;
+            const double made = volumeOf(cut.kept, cut.pool.verts), a = cut.volumeA, b = cut.volumeB;
+            if (a >= 0.0 && b >= 0.0) {
+                const double slack = 1e-6 * (a + b) + 1e-6 * size * size * size;
+                const double least = op == PG_BOOL_UNION ? std::max(a, b) : op == PG_BOOL_DIFFERENCE ? std::max(0.0, a - b) : 0.0;
+                const double most = op == PG_BOOL_UNION ? a + b : op == PG_BOOL_DIFFERENCE ? a : std::min(a, b);
+                if (made < least - slack || made > most + slack) continue;
+            }
+            PGStatus status = PG_OK;
+            auto candidate = finish(cut, status);
+            if (status != PG_OK || !(cut.kept.empty() || isClosed(*candidate))) continue;
+            if (outMesh) *outMesh = candidate.release();
+            return PG_OK;
+        }
+        DiagBuilder db;
+        db.add(PG_ERR_NON_MANIFOLD, PG_DOMAIN_FACE, 0,
+               "These two shapes meet in a way that leaves no clean result. Move or turn one of them a little and try again.");
+        db.flush(outDiagnostics);
+        return PG_ERR_NON_MANIFOLD;
     } catch (const std::exception& e) {
         return handleStdException(e, outDiagnostics);
     } catch (...) {

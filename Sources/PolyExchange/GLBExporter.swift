@@ -370,6 +370,8 @@ public enum GLBExporter {
         var portals: [String] = []
         var shadowlessLights: [String] = []
         var shapedLights: [String] = []
+        /// How many points of an object follow more than four bones.
+        var crowdedPoints = [String: Int]()
         var projectedMaterials: [String] = []
         var checkedMeshPinIDs = Set<String>()
         var referencedSkeletonIDs: [SkeletonID] = []
@@ -626,6 +628,8 @@ public enum GLBExporter {
                                         message: "glTF skinning uses linear blending. Dual-quaternion twisting may differ.",
                                         affectedEntities: [obj.name]))
                                 }
+                                let crowded = sb.pointsWithMoreBones
+                                if crowded > 0 { crowdedPoints[obj.name, default: 0] += crowded }
                                 skinBinding = sb
                                 if seenSkeletonIDs.insert(sb.skeletonID).inserted {
                                     referencedSkeletonIDs.append(sb.skeletonID)
@@ -1209,6 +1213,7 @@ public enum GLBExporter {
             errors: errors
         )
         report.materialJoin = materialJoin
+        report.noteBones(crowdedPoints, eight: options.eightBones, format: "glTF")
         if !pivots.isEmpty && !report.isBlocked {
             // RigidMotionPivot accepts only roots. Use the actual allocated
             // names so collisions match both ordinary and pivot GLB files.
@@ -2599,7 +2604,7 @@ public enum GLBExporter {
                         normalMaps: nodePlan.materialSlots.map { $0.flatMap { plan.snapshot.materials[$0]?.normalTexture?.uvLayerID } },
                         resolvedMaterials: resolvedSlotMaterials,
                         skinBinding: nodePlan.skinBinding,
-                        jointCount: jointCount,
+                        jointCount: jointCount, eightBones: plan.options.eightBones,
                         shapeKeys: nodePlan.shapeKeys, quantizer: plan.quantizers[contentKey], lightScale: lightScale,
                         builder: &builder
                     )
@@ -2743,7 +2748,7 @@ public enum GLBExporter {
             if prototypes[layout] == nil {
                 prototypes[layout] = try buildPrimitives(
                     mesh: mesh.meshHandle, displayMesh: mesh.displayMesh, maps: maps, normalMaps: normalMaps, resolvedMaterials: [], skinBinding: nil,
-                    jointCount: 0, shapeKeys: [], quantizer: plan.quantizers[host.contentKey], lightScale: lightScale, builder: &builder)
+                    jointCount: 0, eightBones: false, shapeKeys: [], quantizer: plan.quantizers[host.contentKey], lightScale: lightScale, builder: &builder)
             }
             guard let primitives = prototypes[layout], primitives.count == slots.count else {
                 throw ExchangeError.invalidInput("Cannot attach all prototype materials on '\(host.name)'.")
@@ -3047,6 +3052,7 @@ public enum GLBExporter {
         resolvedMaterials: [Int?],
         skinBinding: MeshSkinBinding?,
         jointCount: Int,
+        eightBones: Bool,
         shapeKeys: [ShapeKey],
         quantizer: DracoMesh.Quantizer?, lightScale: Float,
         builder: inout BufferBuilder
@@ -3063,6 +3069,8 @@ public enum GLBExporter {
         guard !vertices.isEmpty && !indices.isEmpty else { return [] }
 
         let emitSkin = (skinBinding != nil && jointCount > 0)
+        /// The second set of bones, for a mesh that has points with more than four.
+        let emitMore = emitSkin && eightBones && skinBinding?.usesMoreBones == true
         let emitMorphs = !shapeKeys.isEmpty
 
         var submeshSpecs: [(materialSlot: Int, offset: Int, count: Int)] = []
@@ -3098,6 +3106,7 @@ public enum GLBExporter {
             }
             var primJoints: [SIMD4<UInt16>] = []
             var primWeights: [SIMD4<Float>] = []
+            var moreJoints: [SIMD4<UInt16>] = [], moreWeights: [SIMD4<Float>] = []
             var primTargetDeltas: [[SIMD3<Float>]] = emitMorphs
                 ? Array(repeating: [], count: shapeKeys.count)
                 : []
@@ -3139,12 +3148,21 @@ public enum GLBExporter {
                     if !extraUVs.isEmpty || !colors.isEmpty { sourceIndices.append(Int(srcIdx)) }
 
                     if emitSkin, let sb = skinBinding {
-                        let (jIdx, jW) = sanitizeSkinInfluence(
-                            sb.vertexWeights[v.vertexID],
-                            jointCount: jointCount
-                        )
-                        primJoints.append(jIdx)
-                        primWeights.append(jW)
+                        let influence = sb.vertexWeights[v.vertexID]
+                        // Shares of bones that are not there go before the second half is split off.
+                        let more = emitMore ? influence.flatMap { $0.usesMore ? VertexSkinInfluence(shares: $0.shares.filter { $0.bone < jointCount }, limit: VertexSkinInfluence.most) : nil } : nil
+                        if let more, more.usesMore {
+                            primJoints.append(more.jointIndices)
+                            primWeights.append(more.weights)
+                        } else {
+                            let (jIdx, jW) = sanitizeSkinInfluence((more ?? influence)?.four, jointCount: jointCount)
+                            primJoints.append(jIdx)
+                            primWeights.append(jW)
+                        }
+                        if emitMore {
+                            moreJoints.append(more?.moreJoints ?? .zero)
+                            moreWeights.append(more?.moreWeights ?? .zero)
+                        }
                     }
 
                     if emitMorphs {
@@ -3203,6 +3221,10 @@ public enum GLBExporter {
             if emitSkin {
                 attributes["JOINTS_0"] = builder.appendVec4UInt16Accessor(primJoints, target: 34962)
                 attributes["WEIGHTS_0"] = builder.appendVec4Accessor(primWeights, target: 34962)
+                if emitMore {
+                    attributes["JOINTS_1"] = builder.appendVec4UInt16Accessor(moreJoints, target: 34962)
+                    attributes["WEIGHTS_1"] = builder.appendVec4Accessor(moreWeights, target: 34962)
+                }
             }
 
             var prim: [String: Any] = [
