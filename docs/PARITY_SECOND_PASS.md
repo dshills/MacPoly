@@ -37,3 +37,16 @@ The [1,024-column comparison](PARITY_GEOMETRY_SOCKETS.md#compare-the-stepped-hei
 ## 4. Contact between moving fabric edges
 
 A falling ribbon can miss all the opposite corners and still land on another strip. [Crossed ribbons](CLOTH.md#crossed-ribbons) measured −2,421.46 mm before, +20.00 mm after and +19.73 mm in Blender at frame 19. The target gap is 20 mm. Across 30 trials the median cost went from 0.700 to 0.948 ms, with 6.556 ms in single-threaded Blender. The denser control went from 102.89 to 113.41 ms, with 159.00 ms in Blender. The two solvers record motion differently. Run physics again to update existing bakes. Near-parallel edges and multiple crossings within a substep remain limitations.
+
+## 5. Bring Blender strip timing into editable keys
+
+Run `python3 Scripts/Parity/blend_motion.py --products <products> --output <report.json>` with Blender 5.3. The [import profile](PARITY_BLEND.md) covers one untrimmed Replace strip per object with Hold extrapolation. The four files move a pendulum on an animated rail. Each contains a parent, a pivot and two children. The reference samples every eighth of a frame from frames 1 through 25. The native sampler reopens each saved project. This is a fidelity benchmark. The old reader declined every file, so there is no successful baseline import time to compare.
+
+| Timing | Before | Maximum position difference from Blender |
+|---|---|---:|
+| Start frame 4 | Refused | 3.74 µm |
+| 75% duration | Refused | 3.43 µm |
+| 150% duration | Refused | 3.66 µm |
+| Reverse | Refused | 3.74 µm |
+
+Across 3,088 sampled transforms, the largest absolute matrix component difference was 0.00000335. This checks the sampled scene interval only. The comparison also checks that repeating, muted, time-animated and disabled strips produce no output. It does not recreate Blender’s track editor.

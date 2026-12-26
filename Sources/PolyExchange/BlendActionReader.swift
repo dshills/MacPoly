@@ -2,6 +2,81 @@ import Foundation
 import PolyCore
 import simd
 
+/// A single full-strength, untrimmed strip can use the existing editable
+/// action reader. Remap its time and handles before building native curves.
+private struct StripTime {
+    let start: Double
+    let scale: Double
+    let sourceStart: Double
+    let sourceEnd: Double
+    let reverse: Bool
+
+    init(_ strip: BlendRecord) throws {
+        start = try strip.float("start")
+        scale = try strip.float("scale")
+        sourceStart = try strip.float("actstart")
+        sourceEnd = try strip.float("actend")
+        let flags = try strip.int("flag")
+        reverse = flags & 2048 != 0
+        // Selection, active state, sync length and reverse are orthogonal
+        // to blending. Reject mute, animated time/influence and auto blend.
+        let supported = 1 | 2 | 512 | 2048
+        try BlendLimits.check(try flags & ~supported == 0 && strip.short("type") == 0 &&
+            strip.short("blendmode") == 0 && strip.short("extendmode") == 0 &&
+            strip.float("repeat") == 1 && strip.float("blendin") == 0 && strip.float("blendout") == 0 &&
+            strip.nested("fcurves").pointer("first") == 0 && strip.nested("modifiers").pointer("first") == 0 &&
+            strip.nested("strips").pointer("first") == 0,
+            "Use a single Replace strip with Hold extrapolation. Bake repeats, blending and animated strip settings.")
+        let length = (sourceEnd - sourceStart) * scale
+        let end = try strip.float("end")
+        try BlendLimits.check(start.isFinite && end.isFinite && scale > 0 && length > 0 &&
+                              abs(end - start - length) <= max(0.00001, Double(Float(end).ulp) * 2),
+                              "Invalid or trimmed NLA timing.")
+    }
+
+    func remap(_ curve: BlendCurve) throws -> BlendCurve {
+        guard let first = curve.keys.first, let last = curve.keys.last,
+              first.frame >= sourceStart, last.frame <= sourceEnd else {
+            throw ExchangeError.unsupportedFeature("Bake trimmed NLA actions before conversion.")
+        }
+        if reverse && curve.keys.dropLast().contains(where: { $0.mode == .step }) {
+            throw ExchangeError.unsupportedFeature("Bake reversed stepped keys before conversion.")
+        }
+        func frame(_ x: Double) -> Double {
+            start + (reverse ? sourceEnd - x : x - sourceStart) * scale
+        }
+        func handle(_ p: SIMD2<Double>) -> SIMD2<Double> { [frame(p.x),p.y] }
+        var result = BlendCurve(path:curve.path,axis:curve.axis)
+        result.keys.reserveCapacity(curve.keys.count)
+        for j in curve.keys.indices {
+            let i = reverse ? curve.keys.count - 1 - j : j
+            let k = curve.keys[i]
+            let mode = reverse && i > 0 ? curve.keys[i - 1].mode : k.mode
+            var key = BlendCurve.Key(frame(k.frame), k.value, mode)
+            key.left = handle(reverse ? k.right : k.left)
+            key.right = handle(reverse ? k.left : k.right)
+            result.keys.append(key)
+        }
+        try result.validate()
+        return result
+    }
+}
+
+private extension BlendRecord {
+    func objectAction() throws -> (address: UInt64, slot: Int, time: StripTime?) {
+        let direct = try pointer("action")
+        let tracks = try list("nla_tracks",expected:"NlaTrack",limit:2)
+        if tracks.isEmpty { return try (direct,int("slot_handle"),nil) }
+        let track = tracks[0].1
+        let strips = try track.list("strips",expected:"NlaStrip",limit:2)
+        try BlendLimits.check(try direct == 0 && tracks.count == 1 && strips.count == 1 &&
+            int("flag") == 0 && track.int("flag") & ~(65536 | 1 | 2 | 16) == 0,
+            "Use one enabled NLA track with a single action strip and no active action. Bake layered motion.")
+        let strip = strips[0].1
+        return try (strip.pointer("act"),strip.int("action_slot_handle"),StripTime(strip))
+    }
+}
+
 extension BlendArchive {
     func convertMotion(scene:BlendRecord, users:[(ObjectID,BlendRecord)], hosts:[ObjectID:SkeletonID],
                        shapes:[(ObjectID,BlendRecord)], document:inout DocumentSnapshot) throws {
@@ -16,14 +91,15 @@ extension BlendArchive {
         for (id,object) in users {
             try Task.checkCancellation()
             let adt = try record(object.target("adt"))
-            let block = try target(adt.pointer("action"),scope:-1)
+            let source = try adt.objectAction()
+            let block = try target(source.address,scope:-1)
             let action = try record(block)
             try BlendLimits.check(block.code == "AC" && action.layout.name == "bAction" && block.count == 1 &&
-                adt.nested("nla_tracks").pointer("first") == 0 && adt.nested("drivers").pointer("first") == 0 &&
+                adt.nested("drivers").pointer("first") == 0 &&
                 adt.short("act_blendmode") == 0 && adt.float("act_influence") == 1 &&
                 object.nested("constraints").listCount() == (document.objects[id]?.constraints.count ?? 0) &&
                 object.vector("size").min() > 1e-5,
-                "Use object actions with positive scale, convertible constraints and no drivers or NLA.")
+                "Use object actions with positive scale, convertible constraints and no drivers.")
             if users.count+shapes.count == 1 {
                 clip.name = String(try action.nested("id").string("name").dropFirst(2))
             }
@@ -37,12 +113,13 @@ extension BlendArchive {
             let optical = try [10,11].contains(object.short("type"))
             let mode = try object.short("rotmode")
             let rotation = mode == 0 ? "rotation_quaternion" : mode == -1 ? "rotation_axis_angle" : "rotation_euler"
-            let bag = try action.channelBag(handle:adt.int("slot_handle"))
+            let bag = try action.channelBag(handle:source.slot)
             let channels = try bag.array("fcurve_array","FCurve",limit:curvesLeft)
             curvesLeft -= channels.count
             var lanes = [BlendCurve](), unique = Set<String>(), bones = [String:[String:[BlendCurve]]]()
             for channel in channels {
-                let curve = try channel.readCurve(keysLeft:&keysLeft)
+                let raw = try channel.readCurve(keysLeft:&keysLeft)
+                let curve = try source.time?.remap(raw) ?? raw
                 try BlendLimits.check(unique.insert(curve.path+String(curve.axis)).inserted,"Duplicate transform curve.")
                 switch curve.path {
                 case "location","scale":

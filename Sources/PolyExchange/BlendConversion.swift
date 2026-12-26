@@ -87,9 +87,9 @@ extension BlendProject {
             if try r.pointer("adt") != 0 {
                 let animation = try a.record(r.target("adt"))
                 try BlendLimits.check(try animation.layout.name == "AnimData" &&
-                    animation.nested("nla_tracks").pointer("first") == 0 && animation.nested("drivers").pointer("first") == 0,
-                    "Bake object drivers and NLA strips before conversion.")
-                if try animation.pointer("action") != 0 {
+                    animation.nested("drivers").pointer("first") == 0,
+                    "Bake object drivers before conversion.")
+                if try animation.pointer("action") != 0 || animation.nested("nla_tracks").pointer("first") != 0 {
                     try BlendLimits.check(!opticalAxes.contains(parent),"Bake animation below an optical parent first.")
                     actionUsers.append((id,r))
                 }

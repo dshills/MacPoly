@@ -113,9 +113,16 @@ def main():
         log += blender("orders")
         for order in ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX", "AXIS_ANGLE"):
             comparisons[order] = compare(world(order), measured(read(order)))
+        for name in ("Shift", "Fast", "Slow", "Reverse"):
+            comparisons[name] = compare(world(name), measured(read(name)))
+        blocked = ["RepeatStrip", "MuteTrack", "AnimatedTime", "NoNLA"]
+        for name in blocked:
+            rejected = root / (name + ".macpoly")
+            native("convert", root / (name + ".blend"), rejected, "--accept-losses", code=3)
+            assert not rejected.exists()
         result = dict(build=(root / "build").read_text(), comparisons=comparisons, pendulum=native_file,
                       milestone=full, returned=returned, editMeters=0.125, repeatIdentical=True,
-                      refused=["no loss approval", "cycles modifier"],
+                      refused=["no loss approval", "cycles modifier", *blocked],
                       warnings=sorted(set(x for x in log.splitlines() if x.startswith("Warning:"))))
         args.output.write_text(json.dumps(result, indent=2, sort_keys=True)+"\n")
 

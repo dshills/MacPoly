@@ -87,6 +87,33 @@ def author():
     save("Cycle")
 
 
+def author_strips():
+    # Each object has its own action. Move them onto the same scene clock.
+    for name, start, scale in (("Shift", 4, 1.0), ("Fast", 4, 0.75), ("Slow", 1, 1.5), ("Reverse", 1, 1.0)):
+        bpy.ops.wm.open_mainfile(filepath=str(root / "Foreign.blend"), load_ui=False, use_scripts=False)
+        for item in ("Rail", "Pivot", "Bob"):
+            adt = bpy.context.scene.objects[item].animation_data
+            action = adt.action
+            adt.action = None
+            track = adt.nla_tracks.new()
+            strip = track.strips.new(item, start, action)
+            strip.scale = scale
+            strip.extrapolation = 'HOLD'
+            strip.use_reverse = name == 'Reverse'
+        save(name)
+        sample(name)
+    for name, target, attribute, value in (
+            ("RepeatStrip", "strip", "repeat", 2),
+            ("MuteTrack", "track", "mute", True),
+            ("AnimatedTime", "strip", "use_animated_time", True),
+            ("NoNLA", "animation", "use_nla", False)):
+        bpy.ops.wm.open_mainfile(filepath=str(root / "Fast.blend"), load_ui=False, use_scripts=False)
+        animation = bpy.context.scene.objects["Pivot"].animation_data
+        track = animation.nla_tracks[0]
+        setattr({"strip": track.strips[0], "track": track, "animation": animation}[target], attribute, value)
+        save(name)
+
+
 def author_orders():
     for order in ("XYZ", "XZY", "YXZ", "YZX", "ZXY", "ZYX", "AXIS_ANGLE"):
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -136,6 +163,7 @@ elif mode == "first":
     sample("Edited")
     author()
     sample("Foreign")
+    author_strips()
 elif mode == "return":
     sample("Returned")
     (root / "build").write_text(bpy.app.version_string + " " + bpy.app.build_hash.decode())
