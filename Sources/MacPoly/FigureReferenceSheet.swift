@@ -187,6 +187,15 @@ private actor FigurePreview {
         let scene: DocumentSnapshot
         if let cached = scenes[look.walking] {
             scene = cached
+        } else if look.walking, let standing = scenes[false], let id = standing.skeletons.keys.first {
+            // The standing preview is an isolated single rig. Add a clip to
+            // a copy so the body, fitted clothes and hair stay exactly alike.
+            let walk = try standing.humanMovesCommand(.init(moves: [.walk]), skeletonID: id, name: "Preview")
+            let animated = try HairMotion.adding(to: walk.command, of: id, in: standing)
+            var result = try DocumentReducer.apply(command: animated, to: standing, selection: .init()).get().snapshot
+            result.renderSettings.activeClipID = walk.moves.first?.clipID
+            scene = result
+            scenes[true] = result
         } else {
             let base = DocumentSnapshot.makeEmpty(name: "Preview")
             let moves: [HumanMove] = look.walking ? [.walk] : (look.style == .anime ? [] : [.idle])
