@@ -218,6 +218,8 @@ final class SculptStrokeFixTests: XCTestCase {
 
     func testOtherStrokesKeepTheirResult() throws {
         let ball = try MeshHandle.uvSphere(id: Self.id, radius: 1, segments: 40, rings: 24).commitTriangulate().get().mesh
+        XCTAssertEqual(ball.contentHashHex, "0d8476a015b6dcd58c0be5dec0582412d69ab26c9a5cd661354f30bfd8428e31",
+                       "The starting sphere changed before any brush ran")
         let mesh = try ball.rebuildingWithPositions(positions(ball).map { $0 * (1 + 0.04 * sin(9 * $0.y) * cos(7 * $0.z)) }).get()
         let cage = MeshHandle.cube(id: Self.id, size: V(2, 2, 2)), sculpt = try MultiresSculpt(cage: cage, levels: 4)
         let sided = (0..<5).map { i in simd_normalize(V(0.2 + 0.06 * Double(i), 0.3 + 0.05 * Double(i), 0.9)) }

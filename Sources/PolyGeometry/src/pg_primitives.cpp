@@ -102,6 +102,11 @@ PGMeshRef pg_mesh_create_cube(const uint8_t uuid[16], double sizeX, double sizeY
     }
 }
 
+// On Apple silicon the optimized sincos pair can differ from scalar sin/cos
+// by one ULP. Keep sphere vertices and downstream sculpt hashes reproducible.
+#if __has_cpp_attribute(clang::no_builtin)
+[[clang::no_builtin("sin", "cos")]]
+#endif
 PGMeshRef pg_mesh_create_uv_sphere(const uint8_t uuid[16], double radius, uint32_t segments, uint32_t rings) {
     if (!isFinite(radius) || radius <= 1e-9 || segments < 3 || rings < 2) {
         return nullptr;
