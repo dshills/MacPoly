@@ -267,6 +267,24 @@ final class NewFigureTests: XCTestCase {
                 return surface.nearest(to: point, maxDistance: 0.005) != nil
             }
             XCTAssertFalse(touches, "Hand within 5 mm of train at frame \(frame)")
+
+            let mallet = try XCTUnwrap(packet.instances.first { $0.objectID == made.malletID })
+            let handle = try XCTUnwrap(packet.meshes[mallet.contentKey]).meshHandle.makeSurfaceIndex(targetToSource: mallet.worldMatrix).get()
+            let right = try XCTUnwrap(human.right.fullHand)
+            var nearest = [Double](repeating: .infinity, count: 5)
+            for vertex in try XCTUnwrap(packet.meshes[visible.contentKey]).meshHandle.vertices {
+                guard let w = skin.vertexWeights[vertex.id],
+                      let k = (0..<4).max(by: { w.weights[$0] < w.weights[$1] }),
+                      let i = right.digits.firstIndex(where: { $0.contains(rig.joints[Int(w.jointIndices[k])].id) }) else { continue }
+                let point = visible.worldMatrix.transformPoint(SIMD3(pgVec3d: vertex.position))
+                if let hit = handle.nearest(to: point, maxDistance: 0.006) {
+                    nearest[i] = min(nearest[i], simd_dot(point - hit.point, hit.normal) < 0 ? -hit.distance : hit.distance)
+                }
+            }
+            for gap in nearest {
+                XCTAssertGreaterThan(gap, 0, "A gloved finger penetrated the handle at frame \(frame)")
+                XCTAssertLessThan(gap, 0.001, "A gloved finger floats away from the handle at frame \(frame)")
+            }
         }
     }
 

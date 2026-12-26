@@ -7,6 +7,10 @@ import Synchronization
 public enum HandPosing {
     /// Works out a request as one undo step.
     public static func command(for request: HandRequest, in start: DocumentSnapshot) throws -> HandResult {
+        try command(for: request, in: start, carriedMesh: nil)
+    }
+
+    static func command(for request: HandRequest, in start: DocumentSnapshot, carriedMesh: MeshHandle?) throws -> HandResult {
         var scene = start
         if let problem = request.problem { throw PolyCoreError.invalidOperation(problem) }
         guard let rig = scene.skeletons[request.skeletonID] else { throw PolyCoreError.invalidOperation("The armature is missing.") }
@@ -101,7 +105,11 @@ public enum HandPosing {
                 if !obstacle.isEmpty {
                     let start = request.pose == .relaxed || request.pose == .rest ? HandPose.Ready.hold.pose.adjusted(curl: request.curl, spread: request.spread, thumb: request.thumb) : request.plain
                     let closed = HandGrip(fitted.model, distance: { p in isFirst ? obstacle.distance(p) : obstacle.distance(fitted.inward(back.transformPoint(fitted.outward(p)))) })
-                    let done = closed.closed(from: start, last: isFirst || felt!.pose == request.plain ? nil : felt!.pose), touch = closed.touching(done)
+                    var done = closed.closed(from: start, last: isFirst || felt!.pose == request.plain ? nil : felt!.pose)
+                    let touch = closed.touching(done)
+                    if let carriedMesh, touch > 0 {
+                        done = try settleGlove(done, hand: fitted, rig: rig, scene: scene, mesh: carriedMesh, place: place)
+                    }
                     if touch > 0 { found = (done, touch); felt!.pose = done }
                 }
                 known.append((place, found.0, found.1))
@@ -168,6 +176,94 @@ public enum HandPosing {
         }
         let label = request.gripID == nil ? "Pose Hand" : "Close Hand"
         return HandResult(command: .batch(commands: commands, label: label), touching: touching.filter { $0.value > 0 }, clips: clips, notes: notes)
+    }
+
+    /// The initial grip solves for round finger segments. A glove's seams and
+    /// shared knuckle vertices need a final fit against the actual handle.
+    /// Both the hand and prop stay in the wrist's rest space throughout a carry.
+    private static func settleGlove(_ pose: HandPose, hand: HandBones, rig: SkeletonResource,
+                                    scene: DocumentSnapshot, mesh: MeshHandle, place: simd_double4x4) throws -> HandPose {
+        guard let glove = scene.objectOrder.compactMap({ scene.objects[$0] }).first(where: {
+            $0.garment?.kind == .gloves && ($0.garment?.sleeves ?? 0) > 0.95 &&
+            $0.kind.meshData?.skinBinding?.skeletonID == rig.id
+        }), let data = glove.kind.meshData, let binding = data.skinBinding, !binding.useDualQuaternion,
+              let leather = scene.meshes[data.meshID] else { return pose }
+        let digit = Dictionary(uniqueKeysWithValues: hand.digits.enumerated().flatMap { f, row in row.map { ($0, f) } })
+        let world = scene.matrix(of: glove.id, asSeenBy: rig)
+        let surface = try mesh.makeSurfaceIndex(targetToSource: place).get()
+        var samples = [(Int, SIMD3<Double>, VertexSkinInfluence)]()
+        for vertex in leather.vertices {
+            guard let pull = binding.vertexWeights[vertex.id],
+                  let strongest = (0..<4).max(by: { pull.weights[$0] < pull.weights[$1] }) else { continue }
+            let index = Int(pull.jointIndices[strongest])
+            guard rig.joints.indices.contains(index), let finger = digit[rig.joints[index].id] else { continue }
+            samples.append((finger, world.transformPoint(SIMD3(pgVec3d: vertex.position)), pull))
+        }
+        let order = try rig.jointOrder()
+        func distances(_ test: HandPose) -> [Double] {
+            let locals = hand.locals(test, in: rig)
+            var joints = [JointID: simd_double4x4]()
+            var skin = [simd_double4x4](repeating: matrix_identity_double4x4, count: rig.joints.count)
+            for i in order {
+                let joint = rig.joints[i]
+                let parent = joint.parentJointID.flatMap { joints[$0] } ?? matrix_identity_double4x4
+                let matrix = parent * (locals[joint.id] ?? joint.restLocalTransform).matrix
+                joints[joint.id] = matrix
+                skin[i] = matrix * joint.inverseBindMatrix
+            }
+            var minimum = [Double](repeating: 1, count: 5)
+            for (finger, point, pull) in samples {
+                let q = SkinningEvaluator.applyLBS(point: point, influence: pull, skinMatrices: skin)
+                if let hit = surface.nearest(to: q, maxDistance: hand.unit * 0.18) {
+                    let d = simd_dot(q - hit.point, hit.normal) < 0 ? -hit.distance : hit.distance
+                    minimum[finger] = min(minimum[finger], d / hand.unit)
+                }
+            }
+            return minimum
+        }
+        func angles(_ p: HandPose, _ i: Int) -> SIMD4<Double> { i == 0 ? p.thumb : p.fingers[i-1] }
+        func set(_ p: inout HandPose, _ i: Int, _ value: SIMD4<Double>) {
+            if i == 0 { p.thumb = value } else { p.fingers[i-1] = value }
+        }
+        // Leave roughly half a millimeter at adult hand scale for the edges
+        // between samples. Probe the four angle derivatives for all digits at
+        // once, then recheck the combined pose because vertices share bones.
+        let target = 0.014
+        var result = pose, current = distances(pose)
+        let initial = current
+        for _ in 0..<6 {
+            try Task.checkCancellation()
+            if current.allSatisfy({ $0 >= target - 0.002 }) { break }
+            var gradients = [SIMD4<Double>](repeating: .zero, count: 5)
+            for k in 0..<4 {
+                var test = result
+                for i in 0..<5 {
+                    var v = angles(result, i)
+                    v[k] -= 0.25
+                    set(&test, i, v)
+                }
+                let d = distances(test)
+                for i in 0..<5 { gradients[i][k] = (current[i] - d[i]) / 0.25 }
+            }
+            var trial = result
+            for i in 0..<5 where current[i] < target {
+                let g = gradients[i]
+                let delta = g * min(5 / max(simd_length(g), 1e-6), (target - current[i]) / max(1e-8, simd_length_squared(g)))
+                let next = angles(result, i) + delta
+                if simd_length(next - angles(pose, i)) <= 15 { set(&trial, i, next) }
+            }
+            let d = distances(trial)
+            for i in 0..<5 where d[i] <= current[i] || d[i] > 2 * target { set(&trial, i, angles(result, i)) }
+            guard trial != result else { break }
+            let combined = distances(trial)
+            guard (combined.min() ?? 0) >= (current.min() ?? 0) else { break }
+            result = trial
+            current = combined
+        }
+        // The capsule estimate can report a gap even when the actual
+        // glove is touching. Keep each digit that was already in reach.
+        for i in 0..<5 where current[i] > max(initial[i], 2 * target) { return pose }
+        return result
     }
 
     /// Brings one palm and the thing together in the still pose and in each clip.

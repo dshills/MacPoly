@@ -249,7 +249,7 @@ public enum CarryMotion {
         return (scene.change(to: fit.scene, label: "Carry \(fit.name)"), fit.contacts)
     }
 
-    private static func fitted(_ object: ObjectID, after command: DocumentCommand? = nil, moves: [MadeMove],
+    private static func fitted(_ object: ObjectID, after command: DocumentCommand? = nil, carriedMesh: MeshHandle? = nil, moves: [MadeMove],
                                of id: SkeletonID, in scene: DocumentSnapshot) throws -> (scene: DocumentSnapshot, name: String, contacts: [String: Int]) {
         let carrying = moves.filter { $0.motion.move.isCarry }
         guard !carrying.isEmpty else { throw PolyCoreError.invalidOperation("Choose Shoulder Carry or Carry Walk for a prop.") }
@@ -274,7 +274,7 @@ public enum CarryMotion {
             // wrist keys alone and fit only the individual finger joints.
             if right.fullHand != nil {
                 let request = HandRequest(skeletonID: id, side: .right, gripID: object, movesWrist: false, clipID: move.clipID)
-                let grip = try HandPosing.command(for: request, in: result)
+                let grip = try HandPosing.command(for: request, in: result, carriedMesh: carriedMesh)
                 let count = grip.touching[.right] ?? 0
                 guard count > 0 else { throw PolyCoreError.invalidOperation("No fingers reached the handle. Move the origin to the grip or choose a thinner handle.") }
                 try apply(grip.command)
@@ -314,7 +314,7 @@ public extension CarryMotion {
         commands.append(.addObject(object: object, mesh: mesh, meshName: title))
         let made = try DocumentReducer.apply(command: .batch(commands: commands, label: "Make Mallet"),
                                              to: scene, selection: .init(), nextRevision: scene.revision).get().snapshot
-        return try fitted(prop, moves: moves, of: id, in: made).scene
+        return try fitted(prop, carriedMesh: mesh, moves: moves, of: id, in: made).scene
     }
 }
 
