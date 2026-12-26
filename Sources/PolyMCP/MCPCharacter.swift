@@ -33,6 +33,7 @@ extension MCPToolRegistry {
                     "detail": S.string("lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.", enumValues: CharacterBody.Detail.allCases.map(\.rawValue)),
                     "skirt": S.string("Add a skirt with editable swing in every move. storybook includes sleeves, gloves, a bodice, belt, overskirt and laced boots. For storybook, top tints the train, bottom the dress and shoes the leather. Requires full hands.", enumValues: NewFigure.Skirt.allCases.map(\.rawValue)),
                     "bareLegs": S.boolean("Shape exposed knees and calves between shorts and ankle shoes. Requires medium or higher detail. Default false."),
+                    "facePreset": S.string("Start with an editable anime face. Use resolute for focused eyes and defined lips. Requires medium detail or above. Omit faceStyle or choose anime.", enumValues: FaceShape.Preset.allCases.map(\.rawValue)),
                     "faceStyle": S.string("natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural.", enumValues: FaceShape.Style.allCases.map(\.rawValue)),
                     "hair": S.string("Hair that an anime figure starts with. Change it later with character_hair. Default \(NewFigure.usualHair.rawValue); none leaves it out.", enumValues: LayeredCut.allCases.map(\.rawValue) + ["none"]),
                     "hands": S.object(properties: [
@@ -231,11 +232,17 @@ extension MCPToolRegistry {
             if let text = value.stringValue { colors[part] = try Self.color(text, key) }
         }
         let skirt = try Self.choice(NewFigure.Skirt.self, args["skirt"], "skirt")
-        let face = FaceShape(try Self.choice(FaceShape.Style.self, args["faceStyle"], "faceStyle") ?? (fit != nil && args["detail"]?.stringValue != "lowPoly" ? .anime : .natural))
+        let requestedDetail = try Self.choice(CharacterBody.Detail.self, args["detail"], "detail")
+        let style = try Self.choice(FaceShape.Style.self, args["faceStyle"], "faceStyle")
+        let preset = try Self.choice(FaceShape.Preset.self, args["facePreset"], "facePreset")
+        if args["facePreset"] != nil, preset == nil || style == .natural || requestedDetail == .lowPoly {
+            throw Self.refused("Choose an anime facePreset with medium or higher detail, or omit facePreset.")
+        }
+        let face = preset?.face ?? FaceShape(style ?? (fit != nil && requestedDetail != .lowPoly ? .anime : .natural))
         let height = args["height"]?.doubleValue ?? (fit == nil ? nil : FigureReference.defaultHeight)
         // The picture and face can both supply an implicit detail level.
         // Resolve it once so the hands and the body always use the same one.
-        let detail = try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? (fit != nil || skirt == .storybook ? .medium : face.style == .anime ? .high : .lowPoly)
+        let detail = requestedDetail ?? (fit != nil || skirt == .storybook ? .medium : face.style == .anime ? .high : .lowPoly)
         var body = CharacterBody(build, height: height, head: args["head"]?.doubleValue ?? fit?.head,
                                  legs: args["legs"]?.doubleValue ?? fit?.legs, width: args["width"]?.doubleValue ?? fit?.width,
                                  detail: detail, face: face, hand: try Self.hands(args, detail: detail), colors: colors)
@@ -265,6 +272,7 @@ extension MCPToolRegistry {
             "gunGrip": try Self.gunGrip(made.moves, made.skeletonID, in: done) ?? .null,
             "next": .string("Look at it with render_frame. Change the feel with character_moves and replace, and write the file for your engine with game_asset_export.")
         ]
+        if let preset { reply["facePreset"] = .string(preset.rawValue) }
         if let id = made.pictureClipID, let clip = done.clips[id] {
             reply["picturePose"] = .object(["name": .string(clip.name), "clipID": .string(id.uuidString)])
         }

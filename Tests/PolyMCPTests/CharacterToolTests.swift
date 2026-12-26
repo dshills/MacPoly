@@ -31,6 +31,27 @@ final class CharacterToolTests: XCTestCase {
         XCTAssertEqual(before.semanticHash(), after.semanticHash())
     }
 
+    func testFacePresetIsEditableAndUndoableFromCreation() async throws {
+        let before = await host.readSnapshot()
+        for invalid in [#""facePreset":false"#, #""facePreset":"unknown""#, #""facePreset":"classic","faceStyle":"natural""#, #""facePreset":"gentle","detail":"lowPoly""#] {
+            try await call("character_add", #"{"name":"Alice",\#(invalid)}"#, fails: true)
+        }
+        let reply = try await call("character_add", #"{"name":"Alice","facePreset":"resolute","detail":"medium","hair":"none","moves":[]}"#)
+        XCTAssertEqual(reply["facePreset"]?.stringValue, "resolute")
+        let scene = await host.readSnapshot()
+        let alice = try XCTUnwrap(scene.objects.values.first { $0.name == "Alice" })
+        XCTAssertEqual(alice.figure?.face, FaceShape.Preset.resolute.face)
+        try await call("character_face", #"{"character":"Alice","browTilt":0.1}"#)
+        let edited = await host.readSnapshot()
+        var expected = FaceShape.Preset.resolute.face
+        expected[.browTilt] = 0.1
+        XCTAssertEqual(edited.objects[alice.id]?.figure?.face, expected)
+        _ = try await host.undo()
+        _ = try await host.undo()
+        let restored = await host.readSnapshot()
+        XCTAssertEqual(restored.semanticHash(), before.semanticHash())
+    }
+
     func testMissingPictureCannotSilentlyCreateAnUnfittedFigure() async throws {
         let before = await host.readSnapshot()
         try await call("character_add", #"{"name":"Figure","matchPose":true}"#, fails: true)
