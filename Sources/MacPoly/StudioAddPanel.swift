@@ -151,6 +151,9 @@ struct AddPanel: View {
         Entry(id: "detailed.\(build.rawValue)", title: build.title, symbol: "figure.walk", keywords: "detailed character person hero game rig walk run animated figure face fingers high resolution",
               picture: { try CharacterBody(build, detail: .medium).make(name: build.title).mesh }) { $0.addCharacter(build, detail: .high) }
     } + [
+        Entry(id: "detailed.picture", title: "From Picture", symbol: "person.crop.rectangle.badge.plus",
+              keywords: "character picture photo illustration image veyra figure reference rig animated",
+              help: "Fit an editable character to a standing person in an illustration or photo") { $0.chooseFigureReference() },
         Entry(id: "detailed.anime", title: "Anime", symbol: "figure.walk", keywords: "anime manga cartoon drawn detailed character person hero woman girl game rig walk run face eyes",
               help: "A grown-up figure with a drawn face. Shape the face in the inspector.",
               picture: { try CharacterBody(.hero, detail: .medium, face: .init(.anime)).make(name: "Anime").mesh }) { $0.addAnimeFigure() }

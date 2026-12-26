@@ -1,6 +1,7 @@
 import Foundation
 import PolyCore
 import PolyEvaluation
+import PolyExchange
 import simd
 
 /// Game characters that move well, in one or two calls: a body with bones, ready moves for any human armature, and a check of the motion.
@@ -16,9 +17,11 @@ extension MCPToolRegistry {
                 name: "character_add",
                 description: "Add a game character that is ready to move, low-poly or with a face, clothes and separate fingers: bones, weights, colors and clips for idle, walk, run, jump and attack, in one undo step. "
                     + "The moves are worked out for the legs and shoes of this body, so feet stay flat and do not slide. The reply gives the speed in meters per second at which the game has to move the character in each clip. "
+                    + "For a standing illustration, add it with scene_reference_picture and pass its pictureID as picture to estimate proportions and colors on this Mac. "
                     + "It faces +Z and stands on the floor. Give it hair with character_hair and clothes with character_dress. Add props as objects of their own, and give them bones with rig_bind_automatic_weights.",
                 inputSchema: S.object(properties: [
                     "name": S.string("Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on."),
+                    "picture": S.string("Existing reference picture name or UUID. One front-facing person, head to boots. Creates a fitted starter rig with a preset wardrobe. Defaults to medium detail and anime. Explicit proportions and colors override the estimates."),
                     "build": S.string("Proportions to begin with. Default hero.", enumValues: CharacterBody.Build.allCases.map(\.rawValue)),
                     "detail": S.string("lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.", enumValues: CharacterBody.Detail.allCases.map(\.rawValue)),
                     "bareLegs": S.boolean("Shape exposed knees and calves between shorts and ankle shoes. Requires medium or higher detail. Default false."),
@@ -29,7 +32,7 @@ extension MCPToolRegistry {
                         "size": S.number("The whole hand, 0.6 to 1.6. Default 1."), "fingerLength": S.number("0.7 to 1.4. Default 1."), "fingerThickness": S.number("0.7 to 1.4. Lower is more slender. Default 1."),
                         "knuckles": S.number("How clearly knuckles and sinews show, 0 to 2. Default 1."), "nailLength": S.number("0 without nails, 1 short, up to 3 long.")
                     ]),
-                    "height": S.number("Meters from the soles to the crown, 0.1 to 20. Default from the build, such as 1.5 for hero."),
+                    "height": S.number("Meters from the soles to the crown, 0.1 to 20. Defaults to 1.72 with a picture, otherwise from the build, such as 1.5 for hero."),
                     "head": S.number("Head as a share of the height, 0.10 to 0.42. Bigger looks younger and cuter. Default from the build."),
                     "legs": S.number("Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build."),
                     "width": S.number("0.6 is thin, 1 ordinary, 1.8 very broad. Default from the build."),
@@ -177,15 +180,26 @@ extension MCPToolRegistry {
     }
 
     private func characterAdd(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
-        let name = makeUniqueName(base: try requireString("name", in: args), in: snapshot), build = try Self.choice(CharacterBody.Build.self, args["build"], "build") ?? .hero
-        var colors = [CharacterBody.Part: SIMD3<Double>]()
+        let name = makeUniqueName(base: try requireString("name", in: args), in: snapshot)
+        var fit: FigureReference?
+        if let key = args["picture"]?.stringValue {
+            let pictures = snapshot.referencePictures.filter { $0.name == key || $0.id.uuidString.caseInsensitiveCompare(key) == .orderedSame }
+            guard pictures.count == 1, let picture = pictures.first, let image = snapshot.images[picture.imageID] else {
+                throw Self.refused("Choose a single existing reference picture. Use scene_reference_picture to add one or list its ID.")
+            }
+            fit = try await Task.detached(priority: .userInitiated) { try FigureReference.read(image) }.value
+        }
+        let build = try Self.choice(CharacterBody.Build.self, args["build"], "build") ?? (fit == nil ? .hero : .realistic)
+        var colors = fit?.colors ?? [:]
         for (key, value) in args["colors"]?.objectValue ?? [:] {
             guard let part = CharacterBody.Part(rawValue: key) else { throw Self.refused("There is no color for '\(key)'. Use \(CharacterBody.Part.allCases.map(\.rawValue).joined(separator: ", ")).") }
             if let text = value.stringValue { colors[part] = try Self.color(text, key) }
         }
-        let face = FaceShape(try Self.choice(FaceShape.Style.self, args["faceStyle"], "faceStyle") ?? .natural)
-        var body = CharacterBody(build, height: args["height"]?.doubleValue, head: args["head"]?.doubleValue, legs: args["legs"]?.doubleValue, width: args["width"]?.doubleValue,
-                                 detail: try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? (face.style == .anime ? .high : .lowPoly), face: face, hand: try Self.hands(args), colors: colors)
+        let face = FaceShape(try Self.choice(FaceShape.Style.self, args["faceStyle"], "faceStyle") ?? (fit != nil && args["detail"]?.stringValue != "lowPoly" ? .anime : .natural))
+        let height = args["height"]?.doubleValue ?? (fit == nil ? nil : FigureReference.defaultHeight)
+        var body = CharacterBody(build, height: height, head: args["head"]?.doubleValue ?? fit?.head,
+                                 legs: args["legs"]?.doubleValue ?? fit?.legs, width: args["width"]?.doubleValue ?? fit?.width,
+                                 detail: try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? (fit != nil ? .medium : face.style == .anime ? .high : .lowPoly), face: face, hand: try Self.hands(args), colors: colors)
         if let value = args["bareLegs"] {
             guard let bare = value.boolValue else { throw Self.refused("Give bareLegs as true or false.") }
             body.bareLegs = bare
@@ -200,7 +214,7 @@ extension MCPToolRegistry {
                                      moves: try Self.moveSettings(args), hair: hair, to: snapshot)
         let done = try await applyRigging(made.command, from: snapshot, label: "Add \(name)")
         let mesh = done.objects[objectID]?.kind.meshData.flatMap { done.meshes[$0.meshID] }
-        return .json(.object([
+        var reply: [String: JSONValue] = [
             "object": .string(done.objects[objectID]?.name ?? name), "objectID": .string(objectID.uuidString),
             "skeleton": .string(done.skeletons[made.skeletonID]?.name ?? ""), "skeletonID": .string(made.skeletonID.uuidString),
             "hair": made.hairID.flatMap { done.objects[$0]?.name }.map { .string($0) } ?? .null,
@@ -210,7 +224,12 @@ extension MCPToolRegistry {
             "grip": try Self.grip(made.moves, made.skeletonID, in: done) ?? .null, "bowGrip": try Self.grip(made.moves, made.skeletonID, isBow: true, in: done) ?? .null,
             "gunGrip": try Self.gunGrip(made.moves, made.skeletonID, in: done) ?? .null,
             "next": .string("Look at it with render_frame. Change the feel with character_moves and replace, and write the file for your engine with game_asset_export.")
-        ]))
+        ]
+        if let fit {
+            reply["pictureFit"] = .object(["head": .double(body.head), "legs": .double(body.legs),
+                                          "width": .double(body.width), "landmarks": .int(Int64(fit.marks.count))])
+        }
+        return .json(.object(reply))
     }
 
     /// An armature by its own name, or by the name of a mesh that follows it.

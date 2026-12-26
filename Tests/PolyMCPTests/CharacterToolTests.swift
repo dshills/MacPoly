@@ -19,6 +19,16 @@ final class CharacterToolTests: XCTestCase {
         return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
     }
 
+    func testMissingPictureCannotSilentlyCreateAnUnfittedFigure() async throws {
+        let before = await host.readSnapshot()
+        for key in ["Missing", "/tmp/illustration.png", UUID().uuidString] {
+            try await call("character_add", #"{"name":"Figure","picture":"\#(key)"}"#, fails: true)
+        }
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.semanticHash(), before.semanticHash())
+        XCTAssertEqual(after.revision, before.revision)
+    }
+
     func testAutomaticPlacementKeepsTheStarterCubeAndHonorsExplicitCoordinates() async throws {
         try await call("scene_new", #"{"template":"default"}"#)
         let before = await host.readSnapshot()

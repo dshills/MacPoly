@@ -1,5 +1,28 @@
 # Character reference study
 
+## Start in MacPoly
+
+Open **Add → Detailed Characters That Move → From Picture**. If the image
+is already in the scene, select the reference and choose **Make Character…**.
+Pick one upright, full-length person facing forward. Both eyes, shoulders,
+hips, knees and ankles need to be visible. A photo or a Veyra illustration
+works. Detection and preview run on this Mac.
+
+Compare the original and the 3D preview. Adjust head size, height, face,
+hair and colors. Choose **Add Character** when ready. The figure includes
+editable bones, expressions and five moves. Use **Pose Bones** to change the
+stance. Undo removes the entire addition in one step. For a new picture,
+turn off **Keep reference in project** to leave the source out of the file.
+
+The fit estimates proportions and samples color swatches. The rig, face
+and wardrobe use presets. The custom Alice costume, props and stage below
+are a separate scripted study.
+
+For local verification, give the Debug snapshot harness an absolute
+`MACPOLY_FIGURE_REFERENCE` file path, a fresh `MACPOLY_SNAPSHOT_DIR` and
+`MACPOLY_SNAPSHOT_ONLY=figure-picture,figure-picture-check`. The checks
+cover changing the preview, adding the rig and undoing the import.
+
 ## Optional local illustration
 
 Use a built Veyra checkout with a working local FLUX.2 klein 4B installation.

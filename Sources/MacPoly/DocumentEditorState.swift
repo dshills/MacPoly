@@ -467,6 +467,7 @@ public final class DocumentEditorState {
     // Sheets / overlays driven by document state
     var deletionReview: ObjectDeletion?
     var motionKeys: MotionKeysRequest?
+    var figureReference: FigureReferenceSession?
     var showGameSet = false
     var collectionMove: CollectionMove?
     var arrangeSelection: ArrangeSelection?

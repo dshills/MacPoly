@@ -1,0 +1,265 @@
+import simd
+import AppKit
+import PolyCore
+import PolyEvaluation
+import PolyExchange
+import PolyMetal
+import PolyStorage
+import SwiftUI
+
+@MainActor
+extension DocumentEditorState {
+    func chooseFigureReference() {
+        guard personMayEdit() else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Character from Picture"
+        panel.prompt = "Preview"
+        panel.message = "Choose a full-length illustration or photo of one person facing forward."
+        panel.allowedContentTypes = ReferenceImageFile.types
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        figureReference = FigureReferenceSession(source: .file(url))
+    }
+}
+
+/// The preview has its own scene and renderer. Closing the sheet discards
+/// both, and even a failed import leaves the open document unchanged.
+@MainActor @Observable
+final class FigureReferenceSession: Identifiable {
+    enum Source: Sendable {
+        case file(URL)
+        case reference(ReferencePicture, PolyCore.ImageResource)
+    }
+    struct Look: Equatable, Sendable {
+        var height = FigureReference.defaultHeight
+        var head = 0.135
+        var style = FaceShape.Style.anime
+        var hair = LayeredCut.layered
+        var bareLegs = false
+        var colors = [CharacterBody.Part: SIMD3<Double>]()
+    }
+    let source: Source
+    var name: String
+    var look = Look()
+    var keepPicture = true
+    private(set) var fit: FigureReference?
+    private(set) var resource: PolyCore.ImageResource?
+    private(set) var illustration: NSImage?
+    private(set) var preview: CGImage?
+    private(set) var showing: Look?
+    private(set) var building = false
+    var error: String?
+    @ObservationIgnored private let artist = PictureArtist()
+
+    init(source: Source) {
+        self.source = source
+        switch source {
+        case .file(let url): name = String(url.deletingPathExtension().lastPathComponent.prefix(40))
+        case .reference(let picture, _): name = String(picture.name.prefix(40))
+        }
+    }
+
+    func read() async {
+        guard fit == nil else { return }
+        let source = self.source
+        do {
+            let (image, result) = try await Task.detached(priority: .userInitiated) {
+                let image: PolyCore.ImageResource
+                switch source {
+                case .file(let url): image = try ReferenceImageFile.load(from: url)
+                case .reference(_, let original): image = original
+                }
+                return (image, try FigureReference.read(image))
+            }.value
+            try Task.checkCancellation()
+            resource = image
+            illustration = NSImage(data: image.encodedBytes)
+            look.colors = result.colors
+            look.head = result.head
+            fit = result
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+
+    private func body(_ fit: FigureReference) -> CharacterBody {
+        var body = CharacterBody(.realistic, height: look.height, head: look.head, legs: fit.legs,
+                                 width: fit.width, detail: .medium, face: .init(look.style), colors: look.colors)
+        body.bareLegs = look.bareLegs
+        return body
+    }
+
+    func draw() async {
+        guard let fit, look != showing else { return }
+        let selection = look, body = body(fit)
+        error = nil
+        do {
+            try await Task.sleep(for: .milliseconds(180))
+            let picture = try await artist.draw(.filling({
+                try Task.checkCancellation()
+                let scene = DocumentSnapshot.makeEmpty(name: "Preview")
+                let made = try NewFigure.add(body, name: "Preview", expressions: false, blinks: false,
+                                             moves: .init(moves: selection.style == .anime ? [] : [.idle]), hair: selection.hair, to: scene)
+                return try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot
+            }, aspect: 0.64), side: 760)
+            guard !Task.isCancelled, selection == look else { return }
+            preview = picture
+            showing = selection
+            if picture == nil { error = "Could not draw the preview." }
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+
+    var title: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    func add(to editor: DocumentEditorState) async {
+        guard let fit, let image = resource, !building, !title.isEmpty, editor.personMayEdit() else { return }
+        building = true
+        defer { building = false }
+        let scene = editor.committedSnapshot, label = editor.uniqueObjectName(title), id = ObjectID()
+        let body = body(fit), place = editor.freePlace(height: look.height), hair = look.hair
+        let first = scene.clips.isEmpty
+        do {
+            var picture: DocumentCommand?
+            if case .file = source, keepPicture {
+                let h = body.height/fit.span
+                let size = ReferencePicture.size(imageWidth: image.width, imageHeight: image.height, height: h)
+                let position = place + SIMD3(-size.x/2 - body.height*0.61, (fit.sole-0.5)*h, -0.25)
+                let reference = ReferencePicture(name: String(label.prefix(40)), imageID: image.id, position: position,
+                                                 size: size, opacity: 0.9, isLocked: true)
+                picture = try ReferencePicture.add([(reference, image)], in: scene)
+            }
+            let made = try await Task.detached(priority: .userInitiated) {
+                try NewFigure.add(body, name: label, objectID: id, at: place, hair: hair, to: scene)
+            }.value
+            guard !Task.isCancelled, editor.figureReference === self, editor.personMayEdit() else { return }
+            let commands: [DocumentCommand] = [.requireRevision(documentID: scene.documentID, revision: scene.revision),
+                                                made.command, picture, .selectObjects(ids: [id])].compactMap { $0 }
+            guard editor.commit(.batch(commands: commands, label: "Add Character from Picture")) else {
+                error = "Could not add the figure. Check the document and try again."
+                return
+            }
+            editor.references.deselect()
+            if editor.shadingMode == .solid { editor.shadingMode = .materialPreview; editor.reevaluateScene() }
+            editor.frameSelection()
+            editor.figureReference = nil
+            if first, !editor.isPlaying { editor.startPlayback() }
+        } catch { self.error = error.localizedDescription }
+    }
+}
+
+struct FigureReferenceSheet: View {
+    let editor: DocumentEditorState
+    @Bindable var session: FigureReferenceSession
+    @Environment(\.studioColors) private var colors
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Character from Picture").font(.title2.weight(.semibold))
+            Text("Start with the proportions and colors of your picture. Clothes, hair and facial features use editable presets.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if session.fit != nil {
+                HStack(alignment: .top, spacing: 14) {
+                    card("Original") {
+                        if let image = session.illustration {
+                            Image(nsImage: image).resizable().scaledToFit()
+                        }
+                    }
+                    card("3D preview") {
+                        if let image = session.preview {
+                            Image(decorative: image, scale: 2).resizable().scaledToFit()
+                        }
+                        if session.showing != session.look && session.error == nil {
+                            ProgressView().controlSize(.small).padding(10).background(.regularMaterial, in: Circle())
+                        }
+                    }
+                    settings.frame(width: 236).disabled(session.building)
+                }.task(id: session.look) { await session.draw() }
+            } else if session.error == nil {
+                ProgressView("Reading the figure on this Mac…").frame(maxWidth: .infinity, minHeight: 200)
+            }
+            if let error = session.error {
+                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Divider()
+            HStack {
+                if session.building { ProgressView().controlSize(.small); Text("Preparing bones and moves…") }
+                Spacer()
+                Button("Cancel") { editor.figureReference = nil }
+                    .keyboardShortcut(.cancelAction).disabled(session.building)
+                Button("Add Character") { Task { await session.add(to: editor) } }
+                    .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    .disabled(session.fit == nil || session.title.isEmpty || session.building)
+                    .accessibilityIdentifier("macpoly.figureReference.add")
+            }
+        }
+        .padding(22).frame(width: 792)
+        .background(colors.window)
+        .interactiveDismissDisabled(session.building)
+        .task { await session.read() }
+    }
+
+    private func card<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text(label).font(.headline)
+            ZStack { Color.primary.opacity(0.045); content() }
+                .frame(width: 236, height: 367).clipShape(RoundedRectangle(cornerRadius: 12))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.primary.opacity(0.09)))
+        }
+    }
+
+    private var settings: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Figure").font(.headline)
+            TextField("Name", text: $session.name).accessibilityLabel("Character name")
+            Picker("Face", selection: $session.look.style) {
+                ForEach(FaceShape.Style.allCases) { Text($0.title).tag($0) }
+            }.pickerStyle(.segmented)
+            if session.look.style == .anime {
+                Picker("Hair", selection: $session.look.hair) {
+                    Text("Layered").tag(LayeredCut.layered)
+                    Text("Twin braids").tag(LayeredCut.twinBraids)
+                    Text("Flowing").tag(LayeredCut.flowing)
+                    Text("High ponytail").tag(LayeredCut.highPonytail)
+                }
+            }
+            HStack {
+                Text("Height")
+                Spacer()
+                Text("\(session.look.height, specifier: "%.2f") m").monospacedDigit()
+                Stepper("Height", value: $session.look.height, in: 1.2...2.4, step: 0.01).labelsHidden()
+            }
+            HStack {
+                Text("Head")
+                Slider(value: $session.look.head, in: 0.10...min(0.23, 0.779-(session.fit?.legs ?? 0.5)))
+                    .accessibilityLabel("Head size")
+                Text(session.look.head.formatted(.percent.precision(.fractionLength(1)))).monospacedDigit()
+            }
+            Toggle("Bare legs", isOn: $session.look.bareLegs)
+            Divider()
+            HStack {
+                Text("Colors").font(.headline)
+                Spacer()
+                Button("Reset") { session.look.colors = session.fit?.colors ?? [:] }.controlSize(.small)
+            }
+            HStack(spacing: 6) {
+                ForEach([CharacterBody.Part.skin, .hair, .top, .bottom, .shoes], id: \.self) { part in
+                    VStack {
+                        ColorPicker(part.title, selection: swatch(part), supportsOpacity: false).labelsHidden()
+                        Text(part.title).font(.caption).foregroundStyle(.secondary)
+                    }.frame(width: 41)
+                }
+            }
+            if case .file = session.source { Toggle("Keep reference in project", isOn: $session.keepPicture) }
+            Text("Five moves included. Use Pose Bones to change the stance.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func swatch(_ part: CharacterBody.Part) -> Binding<Color> {
+        Binding {
+            let rgb = session.look.colors[part] ?? CharacterBody(detail: .medium, face: .init(session.look.style)).colors[part] ?? .zero
+            return Color(.sRGBLinear, red: rgb.x, green: rgb.y, blue: rgb.z)
+        } set: { value in
+            let c = value.resolve(in: .init())
+            session.look.colors[part] = simd_clamp(SIMD3(Double(c.linearRed), Double(c.linearGreen), Double(c.linearBlue)), .zero, .one)
+        }
+    }
+}

@@ -132,7 +132,55 @@ extension InterfacePicture {
         },
         showcase("reference-dragging", .dark) { controller, _ in controller.chrome.isDropTarget = true },
         InterfacePicture("reference-check", settle: 1200) { controller in try await runChecks(controller) }
-    ] }
+    ] + figureChecks }
+
+    /// Opt in with a local standing figure. No user image ships with the checks.
+    private static var figureChecks: [InterfacePicture] {
+        guard let file = ProcessInfo.processInfo.environment["MACPOLY_FIGURE_REFERENCE"] else { return [] }
+        return ["figure-picture", "figure-picture-check"].map { name in
+            InterfacePicture(name, size: NSSize(width: 1360, height: 900), settle: 700) { controller in
+                let editor = controller.macPolyDocument.editorState
+                let session = FigureReferenceSession(source: .file(URL(fileURLWithPath: file)))
+                let before = editor.snapshot
+                let start = ContinuousClock.now
+                editor.figureReference = session
+                for _ in 0..<600 {
+                    if session.error != nil || (session.preview != nil && session.showing == session.look) { break }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                try check(session.preview != nil, session.error ?? "The native character preview never appeared.")
+                try check(editor.snapshot.revision == before.revision, "Preview edited the project.")
+                print("FIGURE initial", start.duration(to: .now))
+                let change = ContinuousClock.now
+                session.look.hair = .twinBraids
+                session.look.bareLegs = true
+                for _ in 0..<600 {
+                    if session.error != nil || session.showing == session.look { break }
+                    try await Task.sleep(for: .milliseconds(100))
+                }
+                try check(session.showing == session.look, session.error ?? "Changing the hair failed.")
+                print("FIGURE updated", change.duration(to: .now))
+                if name == "figure-picture" {
+                    guard let sheet = controller.window?.attachedSheet else { throw CheckFailure(description: "Missing character sheet") }
+                    InterfaceSnapshots.subject = sheet
+                    return
+                }
+                let add = ContinuousClock.now
+                await session.add(to: editor)
+                print("FIGURE inserted", add.duration(to: .now))
+                try check(editor.figureReference == nil, session.error ?? "Add did not finish.")
+                editor.stopPlayback()
+                try check(editor.snapshot.skeletons.count == before.skeletons.count+1, "Missing figure.")
+                try check(editor.snapshot.referencePictures.count == before.referencePictures.count+1, "Missing source image.")
+                try check(editor.snapshot.clips.count >= 5, "Moves missing.")
+                try await Task.sleep(for: .milliseconds(500))
+                editor.performUndo()
+                try await Task.sleep(for: .milliseconds(500))
+                try check(editor.snapshot.skeletons.count == before.skeletons.count && editor.snapshot.referencePictures == before.referencePictures &&
+                          editor.snapshot.images == before.images && editor.snapshot.objects == before.objects, "Undo did not remove the entire import.")
+            }
+        }
+    }
 
     private static func runChecks(_ controller: StudioWindowController) async throws {
         let state = controller.macPolyDocument.editorState, tool = state.references

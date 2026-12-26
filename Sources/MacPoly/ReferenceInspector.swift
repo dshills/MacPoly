@@ -24,6 +24,13 @@ struct ReferenceInspector: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
+            if let image = editor.snapshot.images[picture.imageID], !image.isMissingOrCorrupt {
+                Button("Make Character…", systemImage: "figure.walk") {
+                    editor.figureReference = FigureReferenceSession(source: .reference(picture, image))
+                }
+                .help("Use the proportions and colors of a standing person in this picture")
+                .accessibilityIdentifier("macpoly.reference.makeCharacter")
+            }
             placeSection
             sizeSection.disabled(picture.isLocked)
             lookSection.disabled(picture.isLocked)
