@@ -84,6 +84,12 @@ final class NewFigureTests: XCTestCase {
             return result.jointWorldMatrices.mapValues { $0.transformPoint(.zero) }
         }
         let still = try positions(clip.id), walk = try positions(made.moves[0].clipID)
+        let preview = rig.applying(try pose.change(body, height: CharacterBody(.realistic).height, size: BodyMeasure(body, in: scene)))
+        let direct = SkinningEvaluator.evaluateSkeleton(preview, inOwnSpace: true).jointWorldMatrices
+        for joint in rig.joints {
+            let point = try XCTUnwrap(direct[joint.id]?.transformPoint(.zero))
+            XCTAssertLessThan(simd_distance(point, still[joint.id]!), 1e-5, joint.name)
+        }
         let left = body.left, right = body.right
         XCTAssertGreaterThan(still[right.hand]!.y, still[right.forearm]!.y + 0.08)
         XCTAssertLessThan(still[left.hand]!.y, still[left.forearm]!.y - 0.08)

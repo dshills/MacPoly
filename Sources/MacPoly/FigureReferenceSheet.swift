@@ -189,6 +189,7 @@ private actor FigurePreview {
     private var scenes: [Look.Pose: DocumentSnapshot] = [:]
     private var angle: Int?
     private var match: PicturePose?
+    private var measure: BodyMeasure?
     private var frames: [Int: CGImage] = [:]
 
     /// These temporary scenes contain one generated character. Repaint its
@@ -227,6 +228,7 @@ private actor FigurePreview {
             if geometry?.rig == look.rig {
                 scenes = try scenes.mapValues { try recolored($0, body: body) }
             } else {
+                measure = nil
                 scenes.removeAll()
             }
             geometry = look.geometry
@@ -260,18 +262,23 @@ private actor FigurePreview {
             scene = cached
         } else {
             guard let standing = scenes[.stand], let id = standing.skeletons.keys.first else { return nil }
-            let command: DocumentCommand, clipID: ClipID?
+            var result = standing
             if look.pose == .picture {
-                guard let picture else { return nil }
-                let pose = try standing.picturePoseCommand(picture, skeletonID: id, height: body.height, name: "Preview")
-                (command, clipID) = (pose.command, pose.clipID)
+                // Solve the same pose as the saved key. During dragging the
+                // disposable preview needs neither tracks nor undo history.
+                guard let picture, let rig = standing.skeletons[id] else { return nil }
+                let bones = try HumanBones(rig)
+                let size = measure ?? BodyMeasure(bones, in: standing)
+                measure = size
+                let change = try picture.change(bones, height: body.height, size: size)
+                result.skeletons[id] = rig.applying(change)
+                result.renderSettings.activeClipID = nil
             } else {
                 let walk = try standing.humanMovesCommand(.init(moves: [.walk]), skeletonID: id, name: "Preview")
-                command = try HairMotion.adding(to: walk.command, of: id, in: standing)
-                clipID = walk.moves.first?.clipID
+                let command = try HairMotion.adding(to: walk.command, of: id, in: standing)
+                result = try DocumentReducer.apply(command: command, to: standing, selection: .init()).get().snapshot
+                result.renderSettings.activeClipID = walk.moves.first?.clipID
             }
-            var result = try DocumentReducer.apply(command: command, to: standing, selection: .init()).get().snapshot
-            result.renderSettings.activeClipID = clipID
             scene = result
             scenes[look.pose] = result
         }

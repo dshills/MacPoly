@@ -693,7 +693,8 @@ public struct PicturePose: Sendable, Equatable {
     /// Preserve the rig's actual lengths. A short projection can mean depth
     /// or a misplaced wrist, so limit foreshortening. Bend toward the viewer
     /// and keep the feet planted even in a wide stance.
-    func change(_ body: HumanBones, height: Double, size: BodyMeasure) throws -> PoseChange {
+    public func change(_ body: HumanBones, height: Double, size: BodyMeasure) throws -> PoseChange {
+        guard height.isFinite, height > 0 else { throw PolyCoreError.invalidOperation("Choose a positive standing height.") }
         var mover = try Mover(body, size)
         mover.aims = true
         var m = body.ready(.natural, mover)
@@ -734,7 +735,7 @@ public struct PicturePose: Sendable, Equatable {
 
 public extension DocumentSnapshot {
     func picturePoseCommand(_ pose: PicturePose, skeletonID: SkeletonID, height: Double, name: String) throws -> (command: DocumentCommand, clipID: ClipID) {
-        guard let rig = skeletons[skeletonID], height.isFinite, height > 0 else { throw PolyCoreError.invalidOperation("Choose a figure and its standing height.") }
+        guard let rig = skeletons[skeletonID] else { throw PolyCoreError.invalidOperation("Choose a figure.") }
         let body = try HumanBones(rig)
         let change = try pose.change(body, height: height, size: BodyMeasure(body, in: self))
         let keys = PoseKeys(poses: [(frame: 0, change: change)])
