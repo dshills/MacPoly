@@ -96,7 +96,7 @@ A project with physics settings, joints or a solved motion has the required feat
 
 - MacPoly has its own solver. The same project gives exactly the same motion each time, but not the motion that Blender would give.
 - Moving objects collide as a hull of at most 128 corners, or as the simpler shape you choose. Only obstacles can use their exact surface.
-- Joints cannot hold cloth or soft bodies. Cloth and soft bodies do not push solids or collide with other cloth objects.
+- Joints cannot hold cloth or soft bodies. Released cloth and soft bodies push each other when their collision groups overlap. They cannot push solids.
 - Falling and joined bodies export as keys to USD, GLB, glTF, FBX and Blender. The motion of cloth, soft bodies and motion caches exports to USD and Alembic. OBJ, STL, PLY and SVG hold one frame. Settings, joints, gravity and wind stay in MacPoly. See [Physics in files](PHYSICS_FILES.md).
 - Collision outlines, joint symbols and pins appear only on the canvas, never in renders or exports.
 - `macpoly physics` always writes a new project and leaves the original as it is.

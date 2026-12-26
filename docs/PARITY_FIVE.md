@@ -31,3 +31,7 @@ The new first-picture cost includes generating the tile. All nine outputs exactl
 ## 3. Geometry Nodes selection and depth
 
 In Realize Instances, use the field editor to select copies and vary how many nesting levels to realize. The spreadsheet previews the incoming placements. For every fourth cube out of 256, evaluation fell from 6.006 ms with 64 range nodes to 1.432 ms with one field. Blender 5.3 took 0.402 ms. Both native workflows ran in the same optimized build. Selection addresses flattened placements, so a nested parent group cannot be picked as one unit. See the [geometry probe and controls](PARITY_GEOMETRY_SOCKETS.md#measure-field-selection).
+
+## 4. Cloth and soft-body contact
+
+Released deformable bodies in overlapping collision groups now share loads. In the two-sheet drop, 169 of 169 upper vertices passed through the canvas before the change, zero afterward, and one in Blender at frame 19. The updated MacPoly bake took 140.28 ms versus 104.80 ms before. Blender evaluated its version in 160.26 ms. These are medians across 15 trials. The solvers and motion recording differ. Long edges can still cross between vertices. The [cloth guide](CLOTH.md#reproduce-the-layer-benchmark) describes the settings and reproduction steps.

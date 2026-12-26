@@ -347,6 +347,32 @@ struct PhysicsRunner {
         }
     }
 
+    /// Sweep and prune. Keep the order deterministic even when bounds coincide.
+    private mutating func couple(_ active: [Int], _ previous: [[SIMD3<Double>]]) throws {
+        // A load can push the middle sheet through a third one in the same substep.
+        // Revisit stacks after the other pairs have taken their share of the load.
+        let passes = active.count > 2 ? min(3, setup.world.iterations) : 1
+        for _ in 0..<passes {
+            let boxes = active.map { (index: $0, bounds: deformables[$0].body.sweptBounds(from: previous[$0])) }
+                .sorted { $0.bounds.lower.x < $1.bounds.lower.x }
+            var overlaps = 0
+            for (offset, a) in boxes.enumerated() {
+                try Task.checkCancellation()
+                for b in boxes.dropFirst(offset + 1) {
+                    if b.bounds.lower.x > a.bounds.upper.x { break }
+                    guard a.bounds.overlaps(b.bounds) else { continue }
+                    overlaps += 1
+                    // These are distinct elements. Avoid copying either body's mutable buffers.
+                    try deformables.withUnsafeMutableBufferPointer { bodies in
+                        let p = bodies.baseAddress!
+                        try p[a.index].body.couple(with: &p[b.index].body, from: previous[a.index], otherFrom: previous[b.index])
+                    }
+                }
+            }
+            if overlaps < 2 { break }
+        }
+    }
+
     // MARK: Solving
 
     mutating func bake(_ progress: (Double) -> Void) throws -> PhysicsBake {
@@ -416,16 +442,23 @@ struct PhysicsRunner {
                 // While it is held its keys are exact. The solver runs one step ahead at the moment of release.
                 append(solid.isHeld(at: frame) ? own : solid.local(poses[index], placed: placed, by: own), at: frame, to: &motions[i].motion)
             }
-            for i in deformables.indices {
-                if frame > deformables[i].heldUntil {
-                    let target: ForceField.Target = setup.physics(deformables[i].id).kind == .soft ? .soft : .cloth
-                    for step in 0..<world.substeps {
-                        let time = TimeClock.ticksToSeconds(from + (length * Int64(step + 1)) / Int64(world.substeps))
+            // Step all released fabrics together so each sees the other's actual motion.
+            let active = deformables.indices.filter { frame > deformables[$0].heldUntil }
+            if !active.isEmpty {
+                for step in 0..<world.substeps {
+                    let previous = active.count > 1 ? deformables.map { $0.body.positions } : []
+                    let time = TimeClock.ticksToSeconds(from + (length * Int64(step + 1)) / Int64(world.substeps))
+                    for i in active {
+                        let target: ForceField.Target = setup.physics(deformables[i].id).kind == .soft ? .soft : .cloth
                         let air = airs[step].flatMap { $0.affects(target) ? $0 : nil }
                         try drape(i, dt, from: places[step], to: places[step + 1], path[step], path[step + 1],
                                   forces: air.map { air in { air.at($0, time: time, for: target) } })
                     }
-                } else if frame == deformables[i].heldUntil {
+                    if active.count > 1 { try couple(active, previous) }
+                }
+            }
+            for i in deformables.indices {
+                if frame == deformables[i].heldUntil {
                     let item = deformables[i]
                     (deformables[i].body, deformables[i].pins) = try cloth(item.id, item.mesh, item.rest, pinned: item.pinned, holder: item.holder,
                                                                            at: now, before: (places[world.substeps - 1], dt))

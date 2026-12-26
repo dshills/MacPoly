@@ -2,6 +2,15 @@
 
 Cloth is a surface that folds, such as a tablecloth, a flag or a curtain. A soft body is a closed mesh that keeps its volume, such as jelly, a cushion or a ball. Both fall, drape over the solids in the scene and follow obstacles that move or turn. They do not push solids.
 
+## Stack two fabrics
+
+Give each sheet its own mesh and set both to **Cloth**. Pin two opposite edges of the lower sheet and start the other a little above it. Run physics. As the top sheet lands, its weight pulls the lower sheet down. Try placing a **Soft Body** on top to press both sheets into a sling.
+
+- Released cloth and soft bodies interact when they share a collision group. Put them in separate groups to pass through each other. **Self Collision** controls folds within one object independently.
+- Leave room for both thicknesses. Two sheets set to 1 cm each try to keep a 2 cm gap. Avoid starting inside another surface.
+- Increase substeps for fast movement and stacks. Contact tests follow vertices against moving triangles in both directions. Long edges can still cross between vertices. Subdivide the base mesh if that happens.
+- Re-run older scenes with several cloth or soft objects to see the new interaction. Their saved motion stays playable until you replace it.
+
 ## Settings
 
 - **Stretch, Shear and Bend** run from 0, loose, to 1, as firm as possible. They mean the same on a coarse and a fine mesh, and at every quality setting. Shear decides how easily a square of fabric leans over, and Bend how large the folds are.
@@ -22,3 +31,19 @@ Pinned points go exactly where they are held, also through obstacles. A sudden p
 - **"A soft body needs a closed mesh."** Fill the holes, and merge points that lie on top of each other.
 - **Too many points lie closer together than the thickness.** Lower Thickness.
 - **A solid shows through a coarse cloth.** Check that the faces are flat, or use triangles. The cloth collides with the triangles that each face is split into.
+
+## Reproduce the layer benchmark
+
+After a Release build, run `bash Scripts/Parity/layers.sh .build/layer-check` with a fresh output directory. Set `MACPOLY_DERIVED_DATA` to the build folder and `BLENDER` to the Blender executable if needed.
+
+Both runs drop a 0.9 m square sheet 45 cm onto a 2 × 1.5 m canvas pinned at its ends. Both use 24 fps, gravity of 9.81 m/s², an eight-step quality setting, 1 cm contact distances and no self-collision. Blender uses a Collision modifier after the lower Cloth modifier. MacPoly transfers the load in both directions. The solvers have different stiffness models and internal update rates.
+
+Discard trial 0 and compare the median of the other five trials. Timings cover MacPoly’s physics bake including motion recording and Blender’s single-threaded scene evaluation through frame 19. Startup and validation are excluded. The last three columns count upper vertices below the deformed canvas at that frame, the total number of vertices tested, and the smallest vertical gap in metres. Negative means penetration.
+
+The December 26 comparison used optimized Swift builds and Blender 5.3.0. Background load varied during the first two batches. The final five trials ran in reverse order. These times describe only this fixture, with a different solver and recording path in each application.
+
+| Solver | Below canvas at frame 19 | Minimum gap | Median, 15 trials | Median, final 5 |
+| --- | ---: | ---: | ---: | ---: |
+| MacPoly before | 169 / 169 | −2,256.3 mm | 104.80 ms | 91.35 ms |
+| MacPoly with contact | 0 / 169 | +20.0 mm | 140.28 ms | 101.60 ms |
+| Blender 5.3.0 | 1 / 169 | −15.3 mm | 160.26 ms | 155.49 ms |

@@ -339,6 +339,57 @@ final class PhysicsRunTests: XCTestCase {
         return try XCTUnwrap(bake.motions[id]).positions(at: Double(frame)).map { let p = matrix * SIMD4($0, 1); return [p.x, p.y, p.z] }
     }
 
+    func testSweptClothContactsRespectPinsGroupsAndThickness() throws {
+        // The four falling vertices travel right through one large face in a single step.
+        var scene = Scene(.init(gravity: .zero, groundHeight: nil, endFrame: 2, substeps: 1))
+        let mesh = MeshHandle.plane(width: 3, depth: 2)
+        let base = scene.add("Support", mesh, .init(kind: .cloth, fabric: .init(thickness: 0.02, selfCollision: false,
+                                                                               pinnedVertexIDs: mesh.vertices.map(\.id).sorted())))
+        let load = scene.add("Load", .plane(width: 0.7, depth: 0.5), .init(kind: .cloth, velocity: [0, -24, 0],
+                                                                         fabric: .init(selfCollision: false, airDrag: 0)), at: at(0, 0.3, 0))
+        let bake = try PhysicsRun.bake(scene.doc), doc = try applying(bake, to: scene.doc)
+        for point in try points(doc, bake, load, 2) { XCTAssertEqual(point.y, 0.03, accuracy: 1e-3) }
+        for point in try points(doc, bake, base, 2) { XCTAssertEqual(point.y, 0, accuracy: 1e-6) }
+        XCTAssertEqual(PhysicsRun.status(of: doc), .current)
+
+        scene.doc.objects[load]?.physics?.collisionGroups = 2
+        let free = try PhysicsRun.bake(scene.doc)
+        XCTAssertLessThan(try points(applying(free, to: scene.doc), free, load, 2)[0].y, -1)
+    }
+
+    func testSoftBodyLoadsASuspendedCloth() throws {
+        var scene = Scene(.init(groundHeight: nil, endFrame: 12))
+        let mesh = MeshHandle.plane(width: 2, depth: 2, segX: 8, segZ: 8)
+        let pins = mesh.vertices.filter { abs($0.position.x) > 0.99 }.map(\.id).sorted()
+        let base = scene.add("Sling", mesh, .init(kind: .cloth, fabric: .init(selfCollision: false, pinnedVertexIDs: pins)))
+        let load = scene.add("Cushion", .cube(size: [0.5, 0.5, 0.5]), .init(kind: .soft, mass: 0.6), at: at(0, 0.5, 0))
+        let bake = try PhysicsRun.bake(scene.doc), doc = try applying(bake, to: scene.doc)
+        let bottom = try points(doc, bake, base, 12).map(\.y).min()!
+        XCTAssertGreaterThan(try points(doc, bake, load, 12).map(\.y).min()!, bottom)
+        scene.doc.objects[load]?.physics?.collisionGroups = 2
+        let empty = try PhysicsRun.bake(scene.doc)
+        // Compare the two trajectories through impact. A single sample can catch a rebound.
+        let extraSag = (1...12).map { frame in
+            empty.motions[base]!.positions(at: Double(frame)).map(\.y).min()! -
+            bake.motions[base]!.positions(at: Double(frame)).map(\.y).min()!
+        }
+        XCTAssertGreaterThan(extraSag.max()!, 0.01)
+    }
+
+    func testStackSettlesInLayerOrderAndReplaysExactly() throws {
+        var scene = Scene(.init(groundHeight: nil, endFrame: 14))
+        let mesh = MeshHandle.plane(width: 2, depth: 2)
+        let pins = mesh.vertices.map(\.id).sorted()
+        scene.add("Floor cloth", mesh, .init(kind: .cloth, fabric: .init(pinnedVertexIDs: pins)))
+        let settings = ObjectPhysics(kind: .cloth, fabric: .init(selfCollision: false))
+        let top = scene.add("Top", .plane(width: 0.6, depth: 0.6, segX: 4, segZ: 4), settings, at: at(0, 0.4, 0))
+        let middle = scene.add("Middle", .plane(width: 1.2, depth: 1.2, segX: 6, segZ: 6), settings, at: at(0, 0.15, 0))
+        let bake = try PhysicsRun.bake(scene.doc), doc = try applying(bake, to: scene.doc)
+        XCTAssertEqual(try PhysicsRun.bake(scene.doc), bake)
+        for point in try points(doc, bake, middle, 14) { XCTAssertEqual(point.y, 0.02, accuracy: 0.003) }
+        for point in try points(doc, bake, top, 14) { XCTAssertEqual(point.y, 0.04, accuracy: 0.003) }
+    }
+
     func testPinnedPointsHoldFollowTheClothOrAnotherObject() throws {
         let mesh = MeshHandle.plane(width: 2, depth: 2, segX: 2, segZ: 2)
         defer { withExtendedLifetime(mesh) {} }

@@ -580,3 +580,112 @@ struct ClothBody: Sendable {
         for (i, position, velocity) in caught { x[i] = position; v[i] = velocity }
     }
 }
+
+// MARK: Contacts between distinct deformables
+
+extension ClothBody {
+    /// Enclose the complete motion of every vertex since the last shared substep.
+    func sweptBounds(from old: [SIMD3<Double>]) -> PhysicsBounds {
+        var bounds = PhysicsBounds(lower: old[0], upper: old[0])
+        for i in positions.indices {
+            bounds.lower = simd_min(bounds.lower, simd_min(old[i], positions[i]))
+            bounds.upper = simd_max(bounds.upper, simd_max(old[i], positions[i]))
+        }
+        return bounds.expanded(by: settings.fabric.thickness)
+    }
+
+    /// Test both meshes as the finer one may be either the support or the load.
+    mutating func couple(with other: inout ClothBody, from old: [SIMD3<Double>], otherFrom prior: [SIMD3<Double>]) throws {
+        guard settings.collisionGroups & other.settings.collisionGroups != 0 else { return }
+        let gap = settings.fabric.thickness + other.settings.fabric.thickness
+        try press(on: &other, from: old, otherFrom: prior, gap: gap)
+        try other.press(on: &self, from: prior, otherFrom: old, gap: gap)
+    }
+
+    private struct LayerHit {
+        let triangle: SIMD3<Int32>
+        let shares: SIMD3<Double>
+        let normal: SIMD3<Double>
+        /// Crossings have priority, then the nearest surface.
+        let rank: Double
+    }
+
+    /// Select one contact per vertex. Shared edges must not multiply the reaction.
+    private mutating func press(on sheet: inout ClothBody, from old: [SIMD3<Double>], otherFrom prior: [SIMD3<Double>], gap: Double) throws {
+        var travel = 0.0
+        for i in positions.indices { travel = max(travel, simd_distance_squared(positions[i], old[i])) }
+        let reach = gap + travel.squareRoot()
+        let grid = ClothGrid(positions.count, width: max(topology.spacing, reach)) { positions[$0] }
+        var hits = [LayerHit?](repeating: nil, count: positions.count)
+        for (index, tri) in sheet.topology.triangles.enumerated() {
+            if index % 256 == 0 { try Task.checkCancellation() }
+            let i = Int(tri.x), j = Int(tri.y), k = Int(tri.z)
+            let a = sheet.positions[i], b = sheet.positions[j], c = sheet.positions[k]
+            let u = prior[i], v = prior[j], w = prior[k]
+            let lower = simd_min(simd_min(a, simd_min(b, c)), simd_min(u, simd_min(v, w))) - reach
+            let upper = simd_max(simd_max(a, simd_max(b, c)), simd_max(u, simd_max(v, w))) + reach
+            let n = simd_cross(b - a, c - a), before = simd_cross(v - u, w - u)
+            guard simd_length_squared(n) > 1e-24 else { continue }
+            grid.visit(lower, upper) { point in
+                let p = positions[point], q = old[point]
+                guard all(p .>= lower), all(p .<= upper) else { return }
+                let start = simd_dot(q - u, before), end = simd_dot(p - a, n)
+                if start * end < 0 {
+                    // Bisect on the moving triangle, using the original side even when the point
+                    // has gone farther through the surface than either material's thickness.
+                    var lo = 0.0, hi = 1.0
+                    for _ in 0..<14 {
+                        let t = (lo + hi) * 0.5
+                        let x = u + (a - u) * t, y = v + (b - v) * t, z = w + (c - w) * t
+                        let side = simd_dot(q + (p - q) * t - x, simd_cross(y - x, z - x))
+                        if side * start > 0 { lo = t } else { hi = t }
+                    }
+                    let t = (lo + hi) * 0.5
+                    let x = u + (a - u) * t, y = v + (b - v) * t, z = w + (c - w) * t
+                    let hit = q + (p - q) * t
+                    let s = ClothMath.closest(hit, x, y, z)
+                    if simd_distance(hit, x * s.x + y * s.y + z * s.z) < gap, t - 1 < hits[point]?.rank ?? .infinity {
+                        hits[point] = .init(triangle: tri, shares: s, normal: simd_normalize(n) * (start < 0 ? -1 : 1), rank: t - 1)
+                    }
+                }
+                let s = ClothMath.closest(p, a, b, c)
+                let delta = p - (a * s.x + b * s.y + c * s.z), distance = simd_length(delta)
+                guard distance < gap, distance < hits[point]?.rank ?? .infinity else { return }
+                let normal = distance > 1e-12 ? delta / distance : simd_normalize(n) * (start < 0 ? -1 : 1)
+                hits[point] = .init(triangle: tri, shares: s, normal: normal, rank: distance)
+            }
+        }
+        let friction = sqrt(settings.friction * sheet.settings.friction)
+        for (point, hit) in hits.enumerated() {
+            guard let hit else { continue }
+            let i = Int(hit.triangle.x), j = Int(hit.triangle.y), k = Int(hit.triangle.z)
+            let s = hit.shares, n = hit.normal
+            let surface = sheet.positions[i] * s.x + sheet.positions[j] * s.y + sheet.positions[k] * s.z
+            let depth = gap - simd_dot(positions[point] - surface, n)
+            guard depth > 0 else { continue }
+            // Topology weights are inverse areas. Convert to inverse kilograms before
+            // sharing momentum between different densities. Pins always have zero weight.
+            let wp = topology.weight[point] / topology.density
+            let weights = SIMD3(sheet.topology.weight[i], sheet.topology.weight[j], sheet.topology.weight[k])
+            let w = weights * s / sheet.topology.density
+            // A pin brushing a fixed edge can give the free corner vanishing
+            // leverage. Limit the correction there instead of launching that corner.
+            let total = max(wp + simd_dot(w, s), w.max() * 0.25)
+            guard total > 0 else { continue }
+            let push = n * (depth / total)
+            positions[point] += push * wp
+            sheet.positions[i] -= push * w.x
+            sheet.positions[j] -= push * w.y
+            sheet.positions[k] -= push * w.z
+            let relative = velocities[point] - (sheet.velocities[i] * s.x + sheet.velocities[j] * s.y + sheet.velocities[k] * s.z)
+            let speed = simd_dot(relative, n)
+            guard speed < 0 else { continue }
+            let slip = relative - speed * n
+            let impulse = (-speed * n - slip * min(1, -speed * friction / max(1e-12, simd_length(slip)))) / total
+            velocities[point] += impulse * wp
+            sheet.velocities[i] -= impulse * w.x
+            sheet.velocities[j] -= impulse * w.y
+            sheet.velocities[k] -= impulse * w.z
+        }
+    }
+}
