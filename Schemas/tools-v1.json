@@ -15813,6 +15813,14 @@
             ],
             "type" : "string"
           },
+          "flowGuide" : {
+            "description" : "Editable curve object name or UUID to steer nearby edges along its path.",
+            "type" : "string"
+          },
+          "maskStrength" : {
+            "description" : "Use the painted sculpt mask to concentrate faces (0...1, default 0, up to four times the density).",
+            "type" : "number"
+          },
           "object" : {
             "description" : "Mesh object name or UUID.",
             "type" : "string"

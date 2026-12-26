@@ -470,17 +470,19 @@ void markFeatures(Shell& shell, const PGMeshOpaque& mesh, const Options& options
 }
 
 /// Halve edges until none is longer than `limit`.
-void refine(Shell& shell, double limit, size_t triangleLimit, const Checkpoint& checkpoint) {
+void refine(Shell& shell, std::vector<double>& size, double limit, size_t triangleLimit, const Checkpoint& checkpoint) {
     for (int pass = 0; pass < 40; ++pass) {
         checkpoint(std::min(0.9, pass / 8.0));
         std::unordered_map<uint64_t, uint32_t> middle;
         for (const auto& t : shell.tris) for (int k = 0; k < 3; ++k) {
             const uint32_t a = t[k], b = t[(k + 1) % 3];
-            if (dist(shell.p[a], shell.p[b]) <= limit) continue;
+            const double scale = size.empty() ? 1.0 : 0.5 * (size[a] + size[b]);
+            if (dist(shell.p[a], shell.p[b]) <= limit * scale) continue;
             auto [it, inserted] = middle.try_emplace(edgeKey(a, b), static_cast<uint32_t>(shell.p.size()));
             if (!inserted) continue;
             const uint32_t m = it->second;
             shell.p.push_back(lerp(shell.p[std::min(a, b)], shell.p[std::max(a, b)], 0.5));
+            if (!size.empty()) size.push_back(scale);
             const uint64_t mark = shell.marks.get(a, b);
             // Only boundary edges lie in a symmetry plane. An interior chord leaves it.
             shell.plane.push_back(mark & kMarkBoundary ? shell.plane[a] & shell.plane[b] : 0);
@@ -534,7 +536,7 @@ void refine(Shell& shell, double limit, size_t triangleLimit, const Checkpoint& 
 
 /// An interior edge between two plane vertices would become an edge with four
 /// faces once mirrored. Give it a free vertex in the middle.
-void splitPlaneChords(Shell& shell) {
+void splitPlaneChords(Shell& shell, std::vector<double>& size) {
     std::vector<uint64_t> chords;
     forEachEdge(edgeUses(shell.tris), [&](std::span<const EdgeUse> e) {
         const uint32_t a = uint32_t(e[0].key >> 32), b = uint32_t(e[0].key);
@@ -543,6 +545,7 @@ void splitPlaneChords(Shell& shell) {
     for (uint64_t key : chords) {
         const uint32_t a = uint32_t(key >> 32), b = uint32_t(key), m = static_cast<uint32_t>(shell.p.size());
         shell.p.push_back(lerp(shell.p[a], shell.p[b], 0.5));
+        if (!size.empty()) size.push_back(0.5 * (size[a] + size[b]));
         shell.plane.push_back(0);
         if (const uint64_t mark = shell.marks.get(a, b)) { shell.marks.add(a, m, mark); shell.marks.add(m, b, mark); }
         shell.marks.map.erase(key);
@@ -732,6 +735,71 @@ Metric measure(const Shell& shell) {
     return m;
 }
 
+// Sample on the retained half after symmetry clipping. Normalize by area so
+// that the mask redistributes the face budget rather than growing it.
+std::vector<double> paintedSizes(const Shell& shell, const Metric& metric, const Surface& surface,
+                                 const Shell& original, const PGMeshOpaque& source, double strength) {
+    if (strength == 0) return {};
+    std::vector<double> sizes(shell.p.size(), 1);
+    forAll(shell.p.size(), [&](uint32_t i) {
+        const auto hit = surface.closest(shell.p[i], metric.normal[i]);
+        if (hit.tri == kInvalidIdx) return;
+        const auto& corners = original.corner[surface.triangle(hit.tri).triInFace];
+        double mask = 0;
+        for (int k = 0; k < 3; ++k)
+            mask += getCoord(hit.weights, k) * source.vertices[source.cornerVert[corners[k]]].mask;
+        sizes[i] += 3 * strength * std::clamp(mask, 0.0, 1.0);
+    });
+    const auto [low, high] = std::minmax_element(sizes.begin(), sizes.end());
+    if (*high - *low < 1e-6) return {};
+    const double mean = std::inner_product(sizes.begin(), sizes.end(), metric.area.begin(), 0.0) / metric.total;
+    for (double& d : sizes) d = std::sqrt(mean / d);
+    return sizes;
+}
+
+// The closest segment supplies a cross-field tangent. Fade it over four
+// cells, leaving sharp edges, borders and symmetry planes locked.
+bool followCurve(const PGVec3d* points, size_t count, double spacing, FieldInput& input) {
+    constexpr size_t batch = 16;
+    const double radius = 4 * spacing;
+    std::vector<AABB3d> boxes;
+    for (size_t i = 1; i < count; ++i) {
+        if ((i - 1) % batch == 0) boxes.emplace_back();
+        boxes.back().expand(points[i - 1]);
+        boxes.back().expand(points[i]);
+    }
+    std::vector<uint8_t> guided(input.position.size(), 0);
+    forAll(input.position.size(), [&](uint32_t i) {
+        if (input.lock[i] != Lock::free) return;
+        const auto p = input.position[i], n = input.normal[i];
+        double best = radius * radius;
+        for (size_t j = 0; j < boxes.size(); ++j) {
+            const auto& box = boxes[j];
+            if (p.x < box.min.x - radius || p.x > box.max.x + radius ||
+                p.y < box.min.y - radius || p.y > box.max.y + radius ||
+                p.z < box.min.z - radius || p.z > box.max.z + radius) continue;
+            for (size_t k = j * batch; k < std::min((j + 1) * batch, count - 1); ++k) {
+                const auto edge = sub(points[k + 1], points[k]);
+                const double square = lengthSq(edge);
+                if (!(square > 0)) continue;
+                const double t = std::clamp(dot(sub(p, points[k]), edge) / square, 0.0, 1.0);
+                const double d = distSq(p, lerp(points[k], points[k + 1], t));
+                if (!(d < best)) continue;
+                const auto tangent = sub(edge, mul(n, dot(n, edge)));
+                if (lengthSq(tangent) < square * 1e-6) continue;
+                best = d;
+                input.guide[i] = normalize(tangent, 0);
+                guided[i] = 1;
+            }
+        }
+        if (guided[i]) {
+            const double pull = 1 - best / (radius * radius);
+            input.guideWeight[i] = 4 * pull * pull;
+        }
+    });
+    return std::find(guided.begin(), guided.end(), 1) != guided.end();
+}
+
 PGAdjacency vertexNeighbors(size_t count, const std::vector<Tri>& tris) {
     const auto uses = edgeUses(tris);
     std::vector<uint64_t> keys;
@@ -821,9 +889,10 @@ struct Coarse {
 class Contraction {
 public:
     Contraction(const Shell& shell, const Metric& metric, const Features& features,
-                const std::vector<PGVec3d>& orientation, const std::vector<PGVec3d>& lattice, double spacing)
+                const std::vector<PGVec3d>& orientation, const std::vector<PGVec3d>& lattice,
+                const std::vector<double>& relativeSize, double spacing)
         : shell_(shell), normal_(metric.normal), features_(features), q_(orientation), goal_(lattice),
-          weight_(metric.area), h_(spacing), tris_(shell.tris), alive_(shell.tris.size(), 1),
+          weight_(metric.area), size_(relativeSize), h_(spacing), tris_(shell.tris), alive_(shell.tris.size(), 1),
           around_(shell.p.size()), stamp_(shell.p.size(), 0) {
         for (uint32_t t = 0; t < tris_.size(); ++t) for (uint32_t v : tris_[t]) around_[v].push_back(t);
         for (const auto& [key, mark] : shell.marks.map) if (mark & kMarkFeature) marked_.insert(key);
@@ -851,7 +920,8 @@ private:
                 double area = 0;
                 for (uint32_t t : around_[v])
                     area += 0.5 * length(cross(sub(goal_[tris_[t][1]], goal_[tris_[t][0]]), sub(goal_[tris_[t][2]], goal_[tris_[t][0]])));
-                if (valence > 3 && area > (valence == 4 ? 1.3 : 1.0) * h_ * h_) continue;
+                const double h = size_.empty() ? h_ : h_ * size_[v];
+                if (valence > 3 && area > (valence == 4 ? 1.3 : 1.0) * h * h) continue;
                 std::vector<uint32_t> ring;
                 neighbors(v, ring);
                 std::stable_sort(ring.begin(), ring.end(), [&](uint32_t a, uint32_t b) { return cost(v, a) < cost(v, b); });
@@ -872,7 +942,10 @@ private:
         }
     };
 
-    double cost(uint32_t a, uint32_t b) const { return dist(goal_[a], goal_[b]) / h_; }
+    double cost(uint32_t a, uint32_t b) const {
+        const double h = size_.empty() ? h_ : h_ * 0.5 * (size_[a] + size_[b]);
+        return dist(goal_[a], goal_[b]) / h;
+    }
 
     void neighbors(uint32_t v, std::vector<uint32_t>& out) const {
         out.clear();
@@ -1017,6 +1090,7 @@ private:
     const std::vector<PGVec3d>& q_;
     std::vector<PGVec3d> goal_;
     std::vector<double> weight_;
+    const std::vector<double>& size_;
     double h_;
     std::vector<Tri> tris_;
     std::vector<uint8_t> alive_;
@@ -1467,6 +1541,13 @@ struct Prepared {
 PGStatus pg_mesh_quad_remesh(PGMeshRef mesh, const PGQuadRemeshOptions* options,
                              PGQuadRemeshProgress progress, void* context,
                              PGMeshRef* outMesh, PGQuadRemeshReport* outReport, PGDiagnosticList* outDiagnostics) {
+    return pg_mesh_quad_remesh_guided(mesh, options, 0, nullptr, 0, progress, context, outMesh, outReport, outDiagnostics);
+}
+
+PGStatus pg_mesh_quad_remesh_guided(PGMeshRef mesh, const PGQuadRemeshOptions* options,
+                                    double maskStrength, const PGVec3d* guide, size_t guideCount,
+                                    PGQuadRemeshProgress progress, void* context,
+                                    PGMeshRef* outMesh, PGQuadRemeshReport* outReport, PGDiagnosticList* outDiagnostics) {
     if (outMesh) *outMesh = nullptr;
     if (outReport) *outReport = {};
     auto refuse = [&](PGStatus status, const char* message) {
@@ -1477,6 +1558,12 @@ PGStatus pg_mesh_quad_remesh(PGMeshRef mesh, const PGQuadRemeshOptions* options,
     };
     if (!mesh || !options || !outMesh || mesh->faces.empty())
         return refuse(PG_ERR_INVALID_ARGUMENT, "Quad remeshing needs a mesh with faces.");
+    if (!isFinite(maskStrength) || maskStrength < 0 || maskStrength > 1)
+        return refuse(PG_ERR_INVALID_ARGUMENT, "Choose a mask strength from 0 to 1.");
+    if (guideCount == 1 || guideCount > 1025 || (guideCount && !guide))
+        return refuse(PG_ERR_INVALID_ARGUMENT, "Choose a guide with 2 to 1025 points.");
+    for (size_t i = 0; i < guideCount; ++i) if (!isFinite(guide[i]))
+        return refuse(PG_ERR_INVALID_ARGUMENT, "The flow guide contains invalid coordinates.");
     if (options->targetFaces < 4 || options->targetFaces > 2000000)
         return refuse(PG_ERR_INVALID_ARGUMENT, "Choose a target between 4 and 2,000,000 faces.");
     if (options->mode != PG_QUAD_PURE && options->mode != PG_QUAD_DOMINANT)
@@ -1528,18 +1615,25 @@ PGStatus pg_mesh_quad_remesh(PGMeshRef mesh, const PGQuadRemeshOptions* options,
         if (base.tris.empty())
             return refuse(PG_ERR_EMPTY_RESULT, "Symmetry copies the positive side, and this mesh has nothing there.");
         if (options->symmetryAxes) makeManifold(base);
-        h = std::sqrt(measure(base).total * copies / cells);
+        std::vector<double> sizes;
+        {
+            const auto metric = measure(base);
+            if (!(metric.total > 0)) return refuse(PG_ERR_EMPTY_RESULT, "No usable surface on the retained side.");
+            h = std::sqrt(metric.total * copies / cells);
+            sizes = paintedSizes(base, metric, surface, original, *mesh, maskStrength);
+        }
         const size_t budget = options->triangleLimit ? options->triangleLimit : 6000000;
 
         auto prepare = [&](double spacing, const Checkpoint& step) {
             Prepared out;
             out.shell = base;
             out.limit = 0.6 * spacing;
-            refine(out.shell, out.limit, budget, step);
-            if (options->symmetryAxes) splitPlaneChords(out.shell);
+            FieldInput input;
+            input.relativeSize = sizes;
+            refine(out.shell, input.relativeSize, out.limit, budget, step);
+            if (options->symmetryAxes) splitPlaneChords(out.shell, input.relativeSize);
             out.features = traceFeatures(out.shell, spacing);
             out.metric = measure(out.shell);
-            FieldInput input;
             input.position = out.shell.p;
             input.normal = out.metric.normal;
             input.area = out.metric.area;
@@ -1548,6 +1642,7 @@ PGStatus pg_mesh_quad_remesh(PGMeshRef mesh, const PGQuadRemeshOptions* options,
             for (uint8_t rank : out.features.rank)
                 input.lock.push_back(rank == 0 ? Lock::free : (rank == 1 ? Lock::line : Lock::point));
             curvatureGuide(out.shell, out.metric, out.features, spacing, options->curvatureAlignment, input);
+            if (guideCount && !followCurve(guide, guideCount, spacing, input)) return out;
             out.field = std::make_unique<FieldSolver>(std::move(input), step);
             return out;
         };
@@ -1562,11 +1657,15 @@ PGStatus pg_mesh_quad_remesh(PGMeshRef mesh, const PGQuadRemeshOptions* options,
             const double from = 0.02 + 0.8 * attempt / attempts, span = 0.8 / attempts;
             if (!work.field || work.limit > 0.66 * h) {
                 work = prepare(h, stage(from, from + 0.2 * span));
+                if (!work.field) {
+                    if (!poly.faces.empty()) break;
+                    return refuse(PG_ERR_INVALID_ARGUMENT, "Place the guide curve closer to the surface and along it.");
+                }
                 work.field->solveOrientation(stage(from + 0.2 * span, from + 0.4 * span));
             }
             work.field->solvePosition(h, stage(from + 0.4 * span, from + 0.7 * span));
             Coarse coarse = Contraction(work.shell, work.metric, work.features, work.field->orientation(),
-                                 work.field->latticePoint(), h).run(stage(from + 0.7 * span, from + span));
+                                 work.field->latticePoint(), work.field->relativeSize(), h).run(stage(from + 0.7 * span, from + span));
             Poly candidate = toPoly(std::move(coarse), work.features);
             double count = 0;
             for (const auto& f : candidate.faces) count += pure ? sides(f) : 1;

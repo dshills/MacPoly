@@ -4,6 +4,61 @@ import PolyCore
 import PolyEvaluation
 
 final class RiggingSkinningTests: XCTestCase {
+    func testGuidedElbowTransfersWeightsAndFollowsABend() throws {
+        // A two-metre tubular sleeve with a painted band at the joint.
+        let sides = 48, rows = 64, radius = 0.12
+        var points = [SIMD3<Double>](), corners = [UInt32]()
+        for row in 0...rows {
+            for i in 0..<sides {
+                let a = 2 * Double.pi * Double(i) / Double(sides)
+                points.append([radius * cos(a), 2 * Double(row) / Double(rows), radius * sin(a)])
+                if row == rows { continue }
+                let v = row * sides + i, next = row * sides + (i + 1) % sides
+                corners += [v, v + sides, next + sides, next].map { UInt32($0) }
+            }
+        }
+        let sleeve = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: Array(repeating: 4, count: sides * rows),
+                                                 faceVertexIndices: corners).get().mesh
+        let source = try XCTUnwrap(sleeve.withMask(sleeve.vertices.map { abs($0.position.y - 1) < 0.25 ? 1 : 0 }))
+        var settings = QuadRemeshSettings(targetFaces: 1200)
+        settings.maskStrength = 1
+        settings.flowGuide = Array(points[(rows / 2 * sides)..<(rows / 2 * sides + sides)])
+        settings.flowGuide.append(settings.flowGuide[0])
+        let mesh = try source.quadRemesh(settings).mesh
+        let joint = mesh.vertices.count { abs($0.position.y - 1) < 0.2 }
+        let wrist = mesh.vertices.count { abs($0.position.y - 1.7) < 0.2 }
+        XCTAssertGreaterThan(joint, wrist * 2)
+        var rig = SkeletonResource.makeTwoBoneRig()
+        var skin = MeshSkinBinding(skeletonID: rig.id, useDualQuaternion: true)
+        for v in source.vertices {
+            let t = Float(min(1, max(0, (v.position.y - 0.65) / 0.70)))
+            skin.vertexWeights[v.id] = VertexSkinInfluence(jointIndices: [0, 1, 0, 0], weights: [1 - t, t, 0, 0])
+        }
+        let world = matrix_identity_double4x4
+        let bound = try MeshSkinBinding.computeAutomaticWeights(mesh: mesh, meshWorldMatrix: world, skeleton: rig, useDualQuaternion: true)
+            .transferringWeights(from: skin, sourceMesh: source, sourceWorld: world, to: mesh, world: world, skeleton: rig)
+        XCTAssertTrue(bound.weightReport(mesh: mesh, skeleton: rig).isValid)
+        for angle in [30.0, 60.0, 90.0] {
+            rig.poseOverrides[rig.joints[1].id] = Transform(translation: [0, 1, 0], rotation: Quatd(axis: [0, 0, 1], angleDegrees: angle))
+            let pose = EvaluatedPose()
+            let solved = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: [:])
+            func bent(_ flat: MeshHandle, _ binding: MeshSkinBinding) -> MeshHandle {
+                SkinningEvaluator.deformMesh(baseMesh: flat, meshWorldMatrix: world, shapeKeys: [],
+                    skinBinding: binding, evaluatedSkeleton: solved, pose: pose, skeleton: rig)
+            }
+            let reference = try bent(source, skin).makeSurfaceIndex().get()
+            let posed = bent(mesh, bound)
+            XCTAssertTrue(posed.validate().isValid)
+            XCTAssertLessThan(posed.bounds.min.x, -0.9 * sin(angle * .pi / 180))
+            var maximum = 0.0
+            for v in posed.vertices {
+                let p = v.position
+                maximum = max(maximum, try XCTUnwrap(reference.nearest(to: [p.x, p.y, p.z])).distance)
+            }
+            print("GUIDED_ELBOW", angle, "joint", joint, "wrist", wrist, "maximum_m", maximum)
+            XCTAssertLessThan(maximum, 0.005)
+        }
+    }
 
     // MARK: - 1. 2-Bone Analytic IK & Arm Bend Deformation
 

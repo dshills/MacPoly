@@ -28,6 +28,10 @@ public struct QuadRemeshSettings: Sendable, Hashable {
     public var transferUVs = false
     /// 0 gives the smoothest flow, 1 the strongest pull toward curvature.
     public var curvatureAlignment = 0.25
+    /// Give painted areas up to four times as many faces per unit area.
+    public var maskStrength = 0.0
+    /// Optional polyline in the mesh's local frame.
+    public var flowGuide: [SIMD3<Double>] = []
 
     public init(targetFaces: Int = 5_000) { self.targetFaces = targetFaces }
 
@@ -38,12 +42,31 @@ public struct QuadRemeshSettings: Sendable, Hashable {
         guard (0...180).contains(sharpAngleDegrees), (0...1).contains(curvatureAlignment) else {
             throw PolyCoreError.invalidOperation("Use a sharp angle from 0° to 180° and a curvature strength from 0 to 1.")
         }
+        guard (0...1).contains(maskStrength) else {
+            throw PolyCoreError.invalidOperation("Choose a mask strength from 0 to 1.")
+        }
+        if !flowGuide.isEmpty {
+            guard (2...1025).contains(flowGuide.count), flowGuide.allSatisfy({ $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }),
+                  flowGuide.dropFirst().contains(where: { $0 != flowGuide[0] }) else {
+                throw PolyCoreError.invalidOperation("Choose a curve with 2 to 1025 samples and at least one nonzero segment.")
+            }
+        }
+    }
+
+    /// Match the editable curve in scene space, including both parent chains.
+    public static func guide(_ id: ObjectID, for target: ObjectID, in scene: DocumentSnapshot) throws -> [SIMD3<Double>] {
+        guard id != target, scene.objects[target] != nil, let mesh = scene.objects[id]?.kind.meshData?.meshID,
+              case .curve(let curve) = scene.geometrySources[mesh] else {
+            throw PolyCoreError.invalidOperation("Select an editable curve to guide the edge flow.")
+        }
+        let local = scene.worldMatrix(objectID: target).inverse * scene.worldMatrix(objectID: id)
+        return try curve.evaluatedVertices().map { local.transformPoint($0.position) }
     }
 
     /// Scratch memory for admission, from measured peaks.
     func scratchBytes(sourceTriangles: Int) -> Int {
         let cells = faces == .pure ? targetFaces / 4 : targetFaces
-        return (sourceTriangles + 20 * cells) * 900
+        return (sourceTriangles + 20 * cells) * (maskStrength > 0 || !flowGuide.isEmpty ? 950 : 900)
     }
 
     fileprivate var raw: PGQuadRemeshOptions {
@@ -95,11 +118,13 @@ public extension MeshHandle {
         let status = withExtendedLifetime(self) {
             withoutActuallyEscaping(progress ?? { _ in true }) { report_ in
                 var step = report_
-                return withUnsafeMutablePointer(to: &step) { context in
-                    pg_mesh_quad_remesh(rawRef, &options, { context, fraction in
-                        guard !Task.isCancelled else { return false }
-                        return context!.assumingMemoryBound(to: ((Double) -> Bool).self).pointee(fraction)
-                    }, context, &output, &report, &diagnostics)
+                return settings.flowGuide.map { PGVec3d($0) }.withUnsafeBufferPointer { guide in
+                    withUnsafeMutablePointer(to: &step) { context in
+                        pg_mesh_quad_remesh_guided(rawRef, &options, settings.maskStrength, guide.baseAddress, guide.count, { context, fraction in
+                            guard !Task.isCancelled else { return false }
+                            return context!.assumingMemoryBound(to: ((Double) -> Bool).self).pointee(fraction)
+                        }, context, &output, &report, &diagnostics)
+                    }
                 }
             }
         }

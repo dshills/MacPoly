@@ -114,6 +114,7 @@ FieldSolver::Level FieldSolver::coarsen(Level& fine) {
             coarse.area.push_back(fine.area[a]); coarse.lock.push_back(fine.lock[a]);
             coarse.tangent.push_back(fine.tangent[a]); coarse.anchor.push_back(fine.anchor[a]);
             coarse.guide.push_back(fine.guide[a]); coarse.guideWeight.push_back(fine.guideWeight[a]);
+            if (!fine.relativeSize.empty()) coarse.relativeSize.push_back(fine.relativeSize[a]);
             return;
         }
         fine.parent[b] = id;
@@ -123,6 +124,8 @@ FieldSolver::Level FieldSolver::coarsen(Level& fine) {
                                        : lerp(fine.p[a], fine.p[b], 0.5));
         coarse.n.push_back(lengthSq(normal) > 0.5 ? normal : fine.n[a]);
         coarse.area.push_back(wa + wb);
+        if (!fine.relativeSize.empty())
+            coarse.relativeSize.push_back(wa + wb > 0 ? (wa * fine.relativeSize[a] + wb * fine.relativeSize[b]) / sum : 1);
 
         // Locks survive as guidance. Exact points only matter on the finest level.
         const bool la = fine.lock[a] == Lock::line, lb = fine.lock[b] == Lock::line;
@@ -183,6 +186,7 @@ FieldSolver::FieldSolver(FieldInput input, const Checkpoint& checkpoint) {
     base.anchor = base.p;
     base.guide = std::move(input.guide);
     base.guideWeight = std::move(input.guideWeight);
+    base.relativeSize = std::move(input.relativeSize);
     levels_.push_back(std::move(base));
     while (levels_.back().p.size() > 1 && levels_.size() < 32) {
         checkpoint(std::min(1.0, levels_.size() / 20.0));
@@ -236,6 +240,7 @@ void FieldSolver::solvePosition(double h, const Checkpoint& checkpoint) {
     for (size_t depth = levels_.size(); depth-- > 0;) {
         auto& level = levels_[depth];
         level.o.resize(level.p.size());
+        const auto spacing = [&](uint32_t v) { return level.relativeSize.empty() ? h : h * level.relativeSize[v]; };
         auto constrain = [&](uint32_t v, PGVec3d o) {
             if (level.lock[v] == Lock::point) return level.anchor[v];
             if (level.lock[v] == Lock::line) {
@@ -258,8 +263,8 @@ void FieldSolver::solvePosition(double h, const Checkpoint& checkpoint) {
                 for (size_t k = level.adjacency.offsets[v]; k < level.adjacency.offsets[v + 1]; ++k) {
                     const uint32_t w = level.adjacency.items[k];
                     const auto middle = middlePoint(p, n, level.p[w], level.n[w]);
-                    const auto mine = Lattice(sum, q, n, h).around(middle);
-                    const auto other = Lattice(level.o[w], level.q[w], level.n[w], h).around(middle);
+                    const auto mine = Lattice(sum, q, n, spacing(v)).around(middle);
+                    const auto other = Lattice(level.o[w], level.q[w], level.n[w], spacing(w)).around(middle);
                     double best = INFINITY;
                     size_t bi = 0, bj = 0;
                     for (size_t i = 0; i < 4; ++i) for (size_t j = 0; j < 4; ++j) {
@@ -271,7 +276,7 @@ void FieldSolver::solvePosition(double h, const Checkpoint& checkpoint) {
                     total += weight;
                     sum = sub(sum, mul(n, dot(n, sub(sum, p))));
                 }
-                if (total > 0) level.o[v] = constrain(v, Lattice(sum, q, n, h).nearest(p));
+                if (total > 0) level.o[v] = constrain(v, Lattice(sum, q, n, spacing(v)).nearest(p));
             });
         }
     }

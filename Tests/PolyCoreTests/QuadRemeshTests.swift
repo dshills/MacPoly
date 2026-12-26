@@ -39,6 +39,89 @@ final class QuadRemeshTests: XCTestCase {
 
     private func positions(_ mesh: MeshHandle) -> [SIMD3<Double>] { mesh.vertices.map { SIMD3(pgVec3d: $0.position) } }
 
+    func testPaintAndCurveRedistributeTheSameQuadBudget() throws {
+        let plane = MeshHandle.plane(segX: 64, segZ: 64)
+        let mask: [Float] = plane.vertices.map { $0.position.x < 0 ? 1 : 0 }
+        let source = try XCTUnwrap(plane.withMask(mask))
+        var settings = QuadRemeshSettings(targetFaces: 800)
+        settings.curvatureAlignment = 0
+        let uniform = try source.quadRemesh(settings).mesh
+        settings.maskStrength = 1
+        settings.flowGuide = [[-0.85, 0, -0.85], [0.85, 0, 0.85]]
+        let guided = try source.quadRemesh(settings).mesh
+        XCTAssertTrue(guided.validate().isValid)
+        XCTAssertTrue(guided.faces.allSatisfy { $0.cornerCount == 4 })
+        XCTAssertEqual(Double(guided.faceCount), 800, accuracy: 120)
+        func density(_ mesh: MeshHandle) -> Double {
+            let left = mesh.vertices.count { $0.position.x < -0.25 }
+            let right = mesh.vertices.count { $0.position.x > 0.25 }
+            return Double(left) / Double(max(right, 1))
+        }
+        func diagonalFraction(_ mesh: MeshHandle) -> Double {
+            let points = positions(mesh), lookup = order(mesh)
+            var total = 0, aligned = 0
+            for edge in mesh.edges {
+                let a = points[lookup[edge.v0]!], b = points[lookup[edge.v1]!]
+                guard abs(a.x) <= 0.65, abs(a.z) <= 0.65, abs(a.x - a.z) <= 0.24 else { continue }
+                total += 1
+                // Within 15 degrees of either the guide or its perpendicular.
+                if abs(cos(2 * atan2(a.x - b.x, a.z - b.z))) < 0.5 { aligned += 1 }
+            }
+            XCTAssertGreaterThan(total, 100)
+            return Double(aligned) / Double(max(total, 1))
+        }
+        XCTAssertEqual(density(uniform), 1, accuracy: 0.25)
+        XCTAssertGreaterThan(density(guided), 1.8)
+        XCTAssertGreaterThan(diagonalFraction(guided), diagonalFraction(uniform) + 0.5)
+        XCTAssertEqual(source.vertices.map(\.mask), mask)
+        XCTAssertEqual(try source.quadRemesh(settings).mesh.contentHashHex, guided.contentHashHex)
+    }
+
+    func testFlowGuideUsesBothObjectTransformsAndRejectsMisses() throws {
+        let history = TransactionHistory(initialSnapshot: DocumentSnapshot.makeEmpty())
+        let id = ObjectID(), path = ObjectID(), meshID = MeshID()
+        _ = history.commit(command: .addPrimitive(name: "Surface", kind: .uvSphere(), objectID: id, meshID: MeshID()))
+        _ = history.commit(command: .addPrimitive(name: "Guide", kind: .uvSphere(), objectID: path, meshID: meshID))
+        var scene = history.committedSnapshot
+        scene.objects[id]?.transform.translation = [2, 0, 0]
+        scene.objects[path]?.transform.translation = [1, 0, 0]
+        scene.geometrySources[meshID] = .curve(CurveSource(points: [CurvePoint([0, 0, 0]), CurvePoint([2, 0, 0])]))
+        XCTAssertEqual(try QuadRemeshSettings.guide(path, for: id, in: scene), [[-1, 0, 0], [1, 0, 0]])
+        XCTAssertThrowsError(try QuadRemeshSettings.guide(id, for: path, in: scene))
+        var settings = QuadRemeshSettings(targetFaces: 400)
+        settings.flowGuide = [[0, 20, 0], [1, 20, 0]]
+        XCTAssertThrowsError(try MeshHandle.plane().quadRemesh(settings))
+        settings.flowGuide = [.zero, .zero]
+        XCTAssertThrowsError(try settings.validate())
+        settings.flowGuide = []
+        settings.maskStrength = .nan
+        XCTAssertThrowsError(try settings.validate())
+    }
+
+    func testGuidedHousingKeepsItsCircularSilhouette() throws {
+        let casing = MeshHandle.cylinder(radius: 1, height: 2, segments: 96)
+        let painted = try XCTUnwrap(casing.withMask(casing.vertices.map { $0.position.y > 0 ? 1 : 0 }))
+        var settings = QuadRemeshSettings(targetFaces: 1600)
+        settings.maskStrength = 0.5
+        settings.symmetry = [.x]
+        settings.flowGuide = [[1, -0.8, 0], [1, 0.8, 0]]
+        let mesh = try painted.quadRemesh(settings).mesh
+        let quality = try measure(mesh, against: casing)
+        XCTAssertEqual(quality.open, 0)
+        XCTAssertEqual(quality.overloaded, 0)
+        XCTAssertLessThan(quality.maxDistance, 0.005)
+        let points = positions(mesh)
+        for sign in [-1.0, 1.0] {
+            let rim = points.filter { abs($0.y - sign) < 0.001 }
+            XCTAssertFalse(rim.isEmpty)
+            for i in 0..<64 {
+                let angle = Double(i) * .pi / 32
+                let extent = rim.reduce(0.0) { max($0, $1.x * cos(angle) + $1.z * sin(angle)) }
+                XCTAssertEqual(extent, 1, accuracy: 0.015)
+            }
+        }
+    }
+
     func testPureQuadsOnClosedSurface() throws {
         let source = MeshHandle.torus(majorRadius: 1, minorRadius: 0.35, majorSegments: 96, minorSegments: 48)
         let result = try source.quadRemesh(QuadRemeshSettings(targetFaces: 2_000))

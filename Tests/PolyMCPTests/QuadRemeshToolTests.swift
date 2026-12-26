@@ -3,6 +3,39 @@ import PolyCore
 @testable import PolyMCP
 
 final class QuadRemeshToolTests: XCTestCase {
+    func testRemeshWithPaintAndAnEditableCurve() async throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        let root = scene.rootCollectionID, id = ObjectID(), path = ObjectID()
+        let plane = MeshHandle.plane(segX: 64, segZ: 64)
+        let mesh = try XCTUnwrap(plane.withMask(plane.vertices.map { $0.position.x < 0 ? 1 : 0 }))
+        let curve = CurveSource(points: [CurvePoint([-0.85, 0, -0.85]), CurvePoint([0.85, 0, 0.85])])
+        let guide = try CurveSweep.mesh(curve, id: MeshID())
+        scene.objects[id] = SceneObject(id: id, name: "Panel", collectionID: root, kind: .mesh(.init(meshID: mesh.meshID)))
+        scene.objects[path] = SceneObject(id: path, name: "Diagonal", collectionID: root, kind: .mesh(.init(meshID: guide.meshID)))
+        scene.objectOrder = [id, path]
+        scene.collections[root]?.objectIDs = scene.objectOrder
+        scene.meshes = [mesh.meshID: mesh, guide.meshID: guide]
+        scene.geometrySources[guide.meshID] = .curve(curve)
+        let host = InMemoryMCPDocumentHost(initialSnapshot: scene)
+        let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let response = await registry.callTool(name: "mesh_quad_remesh", arguments: [
+            "object": .string("Panel"), "targetFaces": .int(800), "maskStrength": .int(1), "flowGuide": .string("Diagonal")
+        ])
+        XCTAssertFalse(response.isError)
+        let after = await host.readSnapshot()
+        let target = try XCTUnwrap(after.objects.values.first { $0.name == "Panel Retopo" }?.kind.meshData)
+        let made = try XCTUnwrap(after.meshes[target.meshID])
+        var settings = QuadRemeshSettings(targetFaces: 800)
+        settings.maskStrength = 1
+        settings.flowGuide = try curve.evaluatedVertices().map(\.position)
+        // A new-object command gives the mesh an independent UUID. Compare
+        // the entire serialized mesh after assigning that same identity.
+        let expected = try mesh.quadRemesh(settings).mesh.clone(withNewID: made.meshID)
+        XCTAssertNotEqual(made.meshID, mesh.meshID)
+        XCTAssertEqual(made.contentHashHex, expected.contentHashHex)
+        XCTAssertEqual(after.geometrySources[guide.meshID], .curve(curve))
+    }
+
     func testRemeshToNewObjectUsesModifiersAndUndoes() async throws {
         var scene = DocumentSnapshot.makeEmpty()
         let root = scene.rootCollectionID, id = ObjectID(), mesh = MeshHandle.cube()
@@ -13,7 +46,8 @@ final class QuadRemeshToolTests: XCTestCase {
         scene.meshes = [mesh.meshID: mesh]
         let host = InMemoryMCPDocumentHost(initialSnapshot: scene)
         let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
-        for bad in [["symmetry": JSONValue.string("q")], ["faces": .string("hex")], ["targetFaces": .int(1)]] {
+        for bad in [["symmetry": JSONValue.string("q")], ["faces": .string("hex")], ["targetFaces": .int(1)],
+                    ["flowGuide": .string("Bust")], ["maskStrength": .int(2)]] {
             let refused = await registry.callTool(name: "mesh_quad_remesh", arguments: bad.merging(["object": .string("Bust")]) { a, _ in a })
             XCTAssertTrue(refused.isError)
         }

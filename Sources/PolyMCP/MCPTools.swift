@@ -833,6 +833,8 @@ internal struct MCPToolRegistry: Sendable {
                     "symmetry": MCPSchemaBuilder.string("Local axes to mirror from the positive side, such as 'x' or 'xz'. Default none."),
                     "sharpAngleDegrees": MCPSchemaBuilder.number("Folds steeper than this become edge lines (0...180, default 40, 0 turns it off)."),
                     "curvatureAlignment": MCPSchemaBuilder.number("0 smoothest flow, 1 strongest pull toward curvature (default 0.25)."),
+                    "maskStrength": MCPSchemaBuilder.number("Use the painted sculpt mask to concentrate faces (0...1, default 0, up to four times the density)."),
+                    "flowGuide": MCPSchemaBuilder.string("Editable curve object name or UUID to steer nearby edges along its path."),
                     "transferUVs": MCPSchemaBuilder.boolean("Resample all UV maps and keep their seams as edge lines (default false)."),
                     "replace": MCPSchemaBuilder.boolean("Replace the source mesh in place of creating a new object. Refused for skinned meshes, shape keys and multires (default false).")
                 ],
@@ -7587,6 +7589,11 @@ internal struct MCPToolRegistry: Sendable {
         }
         settings.sharpAngleDegrees = args["sharpAngleDegrees"]?.doubleValue ?? settings.sharpAngleDegrees
         settings.curvatureAlignment = args["curvatureAlignment"]?.doubleValue ?? settings.curvatureAlignment
+        if args["maskStrength"] != nil { settings.maskStrength = try requireDouble("maskStrength", in: args) }
+        if args["flowGuide"] != nil {
+            let curve = try resolveObject(requireString("flowGuide", in: args), in: snapshot)
+            settings.flowGuide = try QuadRemeshSettings.guide(curve.id, for: obj.id, in: snapshot)
+        }
         settings.transferUVs = args["transferUVs"]?.boolValue ?? false
         let destination: QuadRemeshDestination = args["replace"]?.boolValue == true ? .replace : .newObject
         try destination.check(obj.id, in: snapshot)

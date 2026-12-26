@@ -1511,6 +1511,13 @@ PGStatus pg_mesh_quad_remesh(PGMeshRef mesh, const PGQuadRemeshOptions* options,
                              PGQuadRemeshProgress progress, void* context,
                              PGMeshRef* outMesh, PGQuadRemeshReport* outReport,
                              PGDiagnosticList* outDiagnostics);
+// Optional artist controls. A mask strength of 1 requests up to four times
+// the face density. Flow follows a local-space polyline of 2 to 1025 points.
+PGStatus pg_mesh_quad_remesh_guided(PGMeshRef mesh, const PGQuadRemeshOptions* options,
+                                    double maskStrength, const PGVec3d* guide, size_t guideCount,
+                                    PGQuadRemeshProgress progress, void* context,
+                                    PGMeshRef* outMesh, PGQuadRemeshReport* outReport,
+                                    PGDiagnosticList* outDiagnostics);
 
 // Add loose points and faces, keeping all existing elements and attributes. New
 // point i receives the ID pg_mesh_get_next_element_id(mesh) + i, so faces can use

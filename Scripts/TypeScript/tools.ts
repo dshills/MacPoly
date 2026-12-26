@@ -4379,6 +4379,10 @@ export interface MeshQuadRemeshTool {
   readonly curvatureAlignment?: number;
   /** 'pure' (default) gives quads only. 'dominant' gives fewer irregular vertices and a few percent triangles. */
   readonly faces?: "pure" | "dominant";
+  /** Editable curve object name or UUID to steer nearby edges along its path. */
+  readonly flowGuide?: string;
+  /** Use the painted sculpt mask to concentrate faces (0...1, default 0, up to four times the density). */
+  readonly maskStrength?: number;
   /** Replace the source mesh in place of creating a new object. Refused for skinned meshes, shape keys and multires (default false). */
   readonly replace?: boolean;
   /** Folds steeper than this become edge lines (0...180, default 40, 0 turns it off). */

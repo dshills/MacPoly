@@ -11,6 +11,7 @@ struct QuadRemeshSheet: View {
     let request: QuadRemeshRequest
     @Environment(\.dismiss) private var dismiss
     @State private var settings: QuadRemeshSettings
+    @State private var guideID: ObjectID?
     @State private var destination = QuadRemeshDestination.newObject
     @State private var progress: Double?
     @State private var job: Task<Void, Never>?
@@ -25,13 +26,25 @@ struct QuadRemeshSheet: View {
 
     private var name: String { editor.snapshot.objects[request.id]?.name ?? "" }
 
+    private var guides: [SceneObject] {
+        let scene = editor.snapshot
+        return scene.objectOrder.compactMap { id in
+            guard id != request.id, let object = scene.objects[id], let mesh = object.kind.meshData?.meshID,
+                  case .curve = scene.geometrySources[mesh] else { return nil }
+            return object
+        }
+    }
+
     private func start() {
         issue = nil
-        let scene = editor.snapshot, id = request.id, settings = settings, destination = destination
+        let scene = editor.snapshot, id = request.id, guideID = guideID, destination = destination
+        var prepared = self.settings
         do {
-            try settings.validate()
+            if let guideID { prepared.flowGuide = try QuadRemeshSettings.guide(guideID, for: id, in: scene) }
+            try prepared.validate()
             try destination.check(id, in: scene)
         } catch { issue = error.localizedDescription; return }
+        let settings = prepared
         progress = 0
         let (steps, report) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
         let work = Task.detached(priority: .userInitiated) {
@@ -53,6 +66,10 @@ struct QuadRemeshSheet: View {
                 do {
                     let output = try result.get(), now = editor.snapshot
                     // Automation can edit the document while the sheet is open.
+                    if let guideID, try QuadRemeshSettings.guide(guideID, for: id, in: now) != settings.flowGuide {
+                        issue = "The flow guide moved while remeshing. Run it again."
+                        return
+                    }
                     guard now.documentID == scene.documentID, now.objects[id] == scene.objects[id],
                           let data = now.objects[id]?.kind.meshData,
                           now.meshes[data.meshID] == scene.meshes[data.meshID] else {
@@ -93,6 +110,18 @@ struct QuadRemeshSheet: View {
                 LabeledContent("Follow curvature") {
                     Slider(value: $settings.curvatureAlignment, in: 0...1).accessibilityLabel("Curvature alignment")
                 }
+                LabeledContent("Density in mask") {
+                    Slider(value: $settings.maskStrength, in: 0...1, step: 1.0 / 6).accessibilityLabel("Density in mask")
+                    Text(settings.maskStrength == 0 ? "Off" : String(format: "%.2g×", 1 + 3 * settings.maskStrength))
+                        .monospacedDigit().frame(width: 44, alignment: .trailing)
+                }
+                .help("Paint a sculpt mask first. A stronger mask concentrates more of the target faces there.")
+                Picker("Flow guide", selection: $guideID) {
+                    Text("None").tag(ObjectID?.none)
+                    ForEach(guides) { curve in Text(curve.name).tag(Optional(curve.id)) }
+                }
+                Text("Paint a sculpt mask for finer quads. Draw a curve along the surface to steer nearby edges.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Toggle("Keep sharp and creased edges", isOn: $settings.keepMarkedEdges)
                 Toggle("Keep material borders", isOn: $settings.keepMaterialBorders)
                 Toggle("Transfer UV maps", isOn: $settings.transferUVs)
@@ -102,7 +131,7 @@ struct QuadRemeshSheet: View {
                 }
             }
             .formStyle(.grouped)
-            .frame(height: 400)
+            .frame(height: 470)
             .disabled(progress != nil)
             Text(destination == .newObject
                 ? "Uses the shape with modifiers applied. Materials, vertex colors and masks carry over. UV maps are left unmapped unless you transfer them."

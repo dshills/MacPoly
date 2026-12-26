@@ -6429,6 +6429,10 @@ type MeshQuadRemeshTool struct {
 	CurvatureAlignment *float64 `json:"curvatureAlignment,omitempty"`
 	// 'pure' (default) gives quads only. 'dominant' gives fewer irregular vertices and a few percent triangles. One of: pure, dominant.
 	Faces *string `json:"faces,omitempty"`
+	// Editable curve object name or UUID to steer nearby edges along its path.
+	FlowGuide *string `json:"flowGuide,omitempty"`
+	// Use the painted sculpt mask to concentrate faces (0...1, default 0, up to four times the density).
+	MaskStrength *float64 `json:"maskStrength,omitempty"`
 	// Replace the source mesh in place of creating a new object. Refused for skinned meshes, shape keys and multires (default false).
 	Replace *bool `json:"replace,omitempty"`
 	// Folds steeper than this become edge lines (0...180, default 40, 0 turns it off).

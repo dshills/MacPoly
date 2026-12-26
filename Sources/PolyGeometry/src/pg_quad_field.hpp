@@ -4,7 +4,7 @@
 // remesher. The formulation follows Jakob, Tarini, Panozzo and
 // Sorkine-Hornung, "Instant Field-Aligned Meshes" (2015): an extrinsically
 // smoothed 4-RoSy orientation field, followed by a 4-PoSy position field with
-// a fixed lattice spacing. Written from the paper.
+// optional, spatially varying lattice spacing. Written from the paper.
 
 #include "pg_mesh_internal.hpp"
 #include <functional>
@@ -32,6 +32,7 @@ struct FieldInput {
     std::vector<PGVec3d> tangent;    // unit, only read for Lock::line
     std::vector<PGVec3d> guide;      // preferred direction, zero when there is none
     std::vector<double> guideWeight; // relative to one neighbor
+    std::vector<double> relativeSize; // local spacing multiplier, empty for uniform density
 };
 
 /// Coarse-to-fine solver. Output is identical for any number of workers: each
@@ -46,11 +47,12 @@ public:
     const std::vector<PGVec3d>& orientation() const { return levels_.front().q; }
     /// The lattice point nearest to each vertex.
     const std::vector<PGVec3d>& latticePoint() const { return levels_.front().o; }
+    const std::vector<double>& relativeSize() const { return levels_.front().relativeSize; }
 
 private:
     struct Level {
         std::vector<PGVec3d> p, n, q, o, tangent, anchor, guide;
-        std::vector<double> area, guideWeight;
+        std::vector<double> area, guideWeight, relativeSize;
         std::vector<Lock> lock;
         PGAdjacency adjacency;
         std::vector<float> weight;                 // parallel to adjacency.items

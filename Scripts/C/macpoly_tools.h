@@ -5344,6 +5344,8 @@ typedef struct {
     const char *object; /* Required. Mesh object name or UUID. */
     mp_number curvature_alignment; /* 0 smoothest flow, 1 strongest pull toward curvature (default 0.25). */
     const char *faces; /* 'pure' (default) gives quads only. 'dominant' gives fewer irregular vertices and a few percent triangles. One of: pure, dominant. */
+    const char *flow_guide; /* Editable curve object name or UUID to steer nearby edges along its path. */
+    mp_number mask_strength; /* Use the painted sculpt mask to concentrate faces (0...1, default 0, up to four times the density). */
     mp_flag replace; /* Replace the source mesh in place of creating a new object. Refused for skinned meshes, shape keys and multires (default false). */
     mp_number sharp_angle_degrees; /* Folds steeper than this become edge lines (0...180, default 40, 0 turns it off). */
     const char *symmetry; /* Local axes to mirror from the positive side, such as 'x' or 'xz'. Default none. */
@@ -5356,6 +5358,8 @@ static inline mp_tool_reply mp_tool_mesh_quad_remesh(mp_scene *scene, mp_tool_me
     mp_set_text(&w, "object", settings.object);
     mp_set_number(&w, "curvatureAlignment", settings.curvature_alignment);
     mp_set_text(&w, "faces", settings.faces);
+    mp_set_text(&w, "flowGuide", settings.flow_guide);
+    mp_set_number(&w, "maskStrength", settings.mask_strength);
     mp_set_flag(&w, "replace", settings.replace);
     mp_set_number(&w, "sharpAngleDegrees", settings.sharp_angle_degrees);
     mp_set_text(&w, "symmetry", settings.symmetry);
