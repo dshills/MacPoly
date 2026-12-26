@@ -6025,6 +6025,10 @@
                   "description" : "How tall the band of light across the locks is. 0 leaves it out. 0 to 1.",
                   "type" : "number"
                 },
+                "smoothing" : {
+                  "description" : "Round the turns of a lock and add detail along its curve. 0 follows the original guide. The root and tip stay in place. 0 to 1.",
+                  "type" : "number"
+                },
                 "split" : {
                   "description" : "Into how many points the tip of a lock divides. 1 to 6.",
                   "type" : "integer"

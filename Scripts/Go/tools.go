@@ -2391,6 +2391,8 @@ type CharacterHairLayers struct {
 	Seed *int `json:"seed,omitempty"`
 	// How tall the band of light across the locks is. 0 leaves it out. 0 to 1.
 	Shine *float64 `json:"shine,omitempty"`
+	// Round the turns of a lock and add detail along its curve. 0 follows the original guide. The root and tip stay in place. 0 to 1.
+	Smoothing *float64 `json:"smoothing,omitempty"`
 	// Into how many points the tip of a lock divides. 1 to 6.
 	Split *int `json:"split,omitempty"`
 	// How far the locks of a guide lie apart at the root. 0 to 0.4.

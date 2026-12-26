@@ -251,6 +251,53 @@ final class HairLayerTests: XCTestCase {
         XCTAssertEqual(scene.objects[made.objectID]?.kind.meshData?.materialSlots.first ?? nil, hair.id)
     }
 
+    func testAtelierFringeLeavesBothIrisesVisible() throws {
+        let body = CharacterBody(.realistic, height: 1.72, head: 0.124, legs: 0.60,
+                                 width: 0.818, detail: .medium, face: FaceShape.Preset.atelier.face)
+        let (scene, id) = try hero(body), head = try scene.hairHead(of: id)
+        let style = try scene.drawnStyle(.ribbonBraids, on: id)
+        let hair = try style.make(on: head)
+        XCTAssertLessThan(hair.triangles, 20_000)
+        XCTAssertEqual(head.eyes.count, 2)
+        let surface = try hair.mesh.makeSurfaceIndex().get()
+        let way = simd_normalize(head.place.transformDirection([0, 0, -1]))
+        for eye in head.eyes {
+            for x in [0.35, 0.5, 0.65] {
+                for y in [0.35, 0.5, 0.65] {
+                    let at = eye.low + (eye.high - eye.low) * SIMD2(x, y)
+                    let origin = head.place.transformPoint([at.x, at.y, 3])
+                    if let hit = surface.raycast(origin: origin, direction: way) {
+                        XCTAssertLessThan(head.place.inverse.transformPoint(hit.point).z, 0.1)
+                    }
+                }
+            }
+        }
+    }
+
+    func testSmoothBendsKeepsHandlesAndLegacyLayers() throws {
+        let points: [SIMD3<Double>] = [[0, 0.3, 0.3], [0.19, 0.42, 0.35], [0.25, 0.02, 0.4]]
+        var layer = HairLayer("Fringe", guides: [points])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let original = try encoder.encode(layer)
+        XCTAssertFalse(String(decoding: original, as: UTF8.self).contains("smoothingShare"))
+        XCTAssertEqual(try JSONDecoder().decode(HairLayer.self, from: original).smoothing, 0)
+        layer.smoothing = 1
+        let curve = try XCTUnwrap(layer.laid.first)
+        XCTAssertEqual(layer.guides, [points])
+        XCTAssertEqual(curve.first, points.first)
+        XCTAssertEqual(curve.last, points.last)
+        XCTAssertLessThan(HairCurve(curve).turning, HairCurve(points).turning)
+        let encoded = try encoder.encode(layer)
+        XCTAssertEqual(try JSONDecoder().decode(HairLayer.self, from: encoded), layer)
+        layer.smoothing = 0
+        XCTAssertEqual(try encoder.encode(layer), original)
+        XCTAssertEqual(layer.laid, [points])
+        layer.smoothing = 1
+        layer.guides = [[points[0], points[0], points[0]], [points[0], points[1]]]
+        XCTAssertEqual(layer.laid, layer.guides)
+    }
+
     func testLengthShortensAndLengthensTheGuides() throws {
         var layer = HairLayer("Lock", guides: [[[0, 0.4, 0.3], [0, 0, 0.45], [0, -0.6, 0.4]]])
         let whole = HairCurve(layer.guides[0]).length
@@ -328,7 +375,7 @@ final class HairLayerTests: XCTestCase {
         // A new number of a layer needs a row in HairLayerSetting.all.
         let stored = Set(Mirror(reflecting: HairLayer("Test", guides: [])).children.compactMap(\.label)), other: Set = ["id", "name", "kind", "guides", "isMirrored", "hasRibbon", "seed"]
         // The share that is shown of a guide is called length outside.
-        XCTAssertEqual(Set(stored.subtracting(other).map { ["lengthShare": "length", "gapShare": "gaps", "lineBands": "lines", "roundShare": "roundness", "bowFold": "fold"][$0] ?? $0 }), Set(HairLayerSetting.all.map(\.key)))
+        XCTAssertEqual(Set(stored.subtracting(other).map { ["lengthShare": "length", "gapShare": "gaps", "lineBands": "lines", "roundShare": "roundness", "bowFold": "fold", "smoothingShare": "smoothing"][$0] ?? $0 }), Set(HairLayerSetting.all.map(\.key)))
     }
 
     func testOneUndoStepAndBackToAnOrdinaryStyle() throws {

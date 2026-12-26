@@ -79,7 +79,17 @@ the face. Select **Crown Bow** to adjust the width, thickness, twist and
 tail length. **Fold** softens the loops and changes how the tails fall.
 The slider keeps the vertex count fixed. Existing bows open at zero.
 Agents can set `fold` between 0 and 1 on this layer with `character_hair`. **Twin braids** keeps the
-original cut. Agents can choose `hair: "ribbonBraids"` when adding a figure.
+original cut.
+
+In **Hair → Layers**, select a layer of locks such as **Fringe** or
+**Temple Curls**. Increase **Smooth Bends** for softer arcs in close-ups.
+The artist’s guide points stay editable. The smoothing pass adds mesh detail
+and preserves each guide’s root and tip. Set it to zero for the previous
+interpolation and triangle budget. Older files use zero automatically.
+Agents can pass `layers: [{"name":"Fringe","smoothing":0.9}]` to
+`character_hair`. Braids and bows keep their own controls.
+
+Agents can choose `hair: "ribbonBraids"` when adding a figure.
 Select the shirt in **Outfit** to change **Cut → Plain / Blouse**.
 The blouse has a shorter hem, a gathered front and buttons that bend
 with the cloth. Adjust the sleeves, fit and trim independently of the skirt.

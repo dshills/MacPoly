@@ -68,6 +68,28 @@ public struct HairLayer: Sendable, Hashable, Codable, Identifiable {
         set { bowFold = newValue == 0 ? nil : newValue }
     }
 
+    private var smoothingShare: Double?
+    /// Soften guide corners while retaining the artist's handles and endpoints.
+    public var smoothing: Double {
+        get { smoothingShare ?? 0 }
+        set { smoothingShare = newValue == 0 ? nil : newValue }
+    }
+
+    /// A single length-weighted fairing pass. The shorter adjacent segment
+    /// limits drift even if two handles are very close together.
+    private func softened(_ guide: [SIMD3<Double>]) -> [SIMD3<Double>] {
+        guard kind == .locks, smoothing > 0, guide.count >= 3 else { return guide }
+        var result = guide
+        for i in 1..<(guide.count - 1) {
+            let a = guide[i - 1] - guide[i], b = guide[i + 1] - guide[i]
+            let left = simd_length(a), right = simd_length(b)
+            if left + right > 1e-9 {
+                result[i] += (a * right + b * left) * (0.42 * smoothing / (left + right))
+            }
+        }
+        return result
+    }
+
     private var roundShare: Double?
     /// How round the links of a braid are. 0 takes the fewest triangles.
     public var roundness: Double {
@@ -77,8 +99,9 @@ public struct HairLayer: Sendable, Hashable, Codable, Identifiable {
 
     /// The guides as long as the hair is. The swing reads them too, so that bones reach as far as the hair.
     var laid: [[SIMD3<Double>]] {
-        guard kind != .bow, let lengthShare else { return guides }
-        return guides.map { guide in
+        let curves = kind == .locks && smoothing > 0 ? guides.map(softened) : guides
+        guard kind != .bow, let lengthShare else { return curves }
+        return curves.map { guide in
             guard guide.count > 1 else { return guide }
             let curve = HairCurve(guide), last = guide.count - 1
             guard lengthShare > 1 else { return (0...last).map { curve.at(lengthShare * Double($0) / Double(last)) } }
