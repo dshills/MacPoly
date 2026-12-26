@@ -111,7 +111,7 @@ extension StudioWindowController {
             return
         }
         notice.messageText = "Blender Geometry Nodes"
-        notice.informativeText = "Adjust Fence, Scatter and Building starter sliders in Blender. Keep this project unchanged. Bringing back edits creates a new project with just those slider changes. Other geometry is a preview."
+        notice.informativeText = "Adjust Cable or Vine, Fence, Scatter and Building controls in Blender. Keep this project unchanged. Bringing back edits creates a new project with just those slider changes. Other geometry is a preview."
         notice.addButton(withTitle: "Send a Copy…")
         notice.addButton(withTitle: "Bring Edits Back…")
         notice.addButton(withTitle: "Cancel")

@@ -385,6 +385,37 @@ final class GeometrySceneNodeTests: XCTestCase {
         XCTAssertEqual(table.rows.compactMap { $0.values["position"]?.vec3Value?.x }.max() ?? 0, 4, accuracy: 1e-9)
     }
 
+    func testCurveGrowthBakesAndScrubsInEitherDirection() throws {
+        let host = try add("Plant", .cube())
+        var graph = GeometryStarter.vine.graph(path: .line)
+        let node = try XCTUnwrap(graph.nodes.first { $0.kind == .instanceOnPoints })
+        let starter = try XCTUnwrap(node.kind.fieldStarters.first { $0.title == "Grow Along Curve" })
+        graph = try graph.replacingFields(of: node.id, with: starter.program)
+        try apply(.setGeometryGraph(objectID: host, graph: graph))
+        let base = try XCTUnwrap(scene.objects[host]?.kind.meshData.flatMap { scene.meshes[$0.meshID] })
+        let surroundings = try SceneEvaluator().geometryScene(for: host, graph: graph, snapshot: scene)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cache = try SimulationCache(directory: folder)
+        func page(_ frame: Int, _ cache: SimulationCache?) throws -> GeometrySpreadsheet {
+            try .inspect(graph: graph, input: base, nodeID: node.id, domain: .point, frame: frame,
+                         simulationCache: cache, scene: surroundings)
+        }
+        for frame in [12, 49, 4, 12] {
+            let live = try page(frame, nil)
+            XCTAssertEqual(try page(frame, cache).rows, live.rows)
+            let sizes = live.rows.compactMap { $0.values["field.scale"]?.floatValue }
+            XCTAssertEqual(sizes.count, 21)
+            XCTAssertTrue(sizes.allSatisfy { (0...1).contains($0) })
+            if frame == 49 {
+                XCTAssertTrue(sizes.allSatisfy { $0 == 1 })
+            } else {
+                XCTAssertTrue(sizes.contains(0))
+                XCTAssertTrue(sizes.contains { $0 > 0 && $0 < 1 })
+            }
+        }
+    }
+
     func testASimulationBakeReadsOtherObjectsAndCurves() throws {
         let wall = try add("Wall", .cube(size: .one), at: [0, 3, 0]), host = try add("Host", .cube(size: .one))
         let grow = GeometryFieldGroup(id: "grow", name: "Grow", sockets: [.init(id: "state", name: "State", value: .float(0)), .init(id: "step", name: "Step", value: .int(0)),

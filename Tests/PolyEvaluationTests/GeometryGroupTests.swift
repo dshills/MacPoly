@@ -16,6 +16,26 @@ final class GeometryGroupTests: XCTestCase {
          ("forest", .makeForestPreset(seed: 9, count: 40)), ("scatter", .makeScatterPreset())]
     }
 
+    func testSpiralStepTurnsLeavesWithoutChangingStemOrCount() throws {
+        var graph = GeometryStarter.vine.graph(path: .line)
+        func leaves() throws -> [RenderPlacement] {
+            try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: .plane()).get()
+                .instanceSets.flatMap(\.placements)
+        }
+        let stem = try look(graph)[0]
+        let first = try leaves()
+        graph.inputValues["leaf-spiral"] = .float(137.5)
+        let spiral = try leaves()
+        XCTAssertEqual(stem, try look(graph)[0])
+        XCTAssertEqual(spiral.count, 21)
+        // Distribution hashes cover the source points before the rotation node.
+        XCTAssertEqual(first.map { $0.localMatrix.columns.3 }, spiral.map { $0.localMatrix.columns.3 })
+        XCTAssertNotEqual(first.map { $0.localMatrix.columns.0 }, spiral.map { $0.localMatrix.columns.0 })
+        XCTAssertEqual(spiral.map { $0.localMatrix.columns.0 }, try leaves().map { $0.localMatrix.columns.0 })
+        graph.inputValues["leaf-spiral"] = .float(0)
+        XCTAssertEqual(first.map { $0.localMatrix.columns.0 }, try leaves().map { $0.localMatrix.columns.0 })
+    }
+
     private struct Dice: RandomNumberGenerator {
         var state: UInt64 = 7
         mutating func next() -> UInt64 { state = state &* 6364136223846793005 &+ 1442695040888963407; return state ^ (state >> 31) }

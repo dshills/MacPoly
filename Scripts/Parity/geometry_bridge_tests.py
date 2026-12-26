@@ -8,8 +8,10 @@ import subprocess
 import sys
 
 
-NODES = {"Scatter": "Stones", "Fence": "Posts", "Tower": "Window for Every Cell"}
-CHANGES = {"Scatter": {"count": 120, "clearance": 1.2, "smallest": .1, "largest": .15},
+NODES = {"Ivy": "Group Output", "Cable": "Group Output", "Scatter": "Stones", "Fence": "Posts", "Tower": "Window for Every Cell"}
+CHANGES = {"Ivy": {"leaf-spacing": .1, "leaf-lean": 20., "taper": .3, "seed": 42, "leaf-spiral": 137.5},
+           "Cable": {"leaves": True, "thickness": .05, "leaf-spacing": .4},
+           "Scatter": {"count": 120, "clearance": 1.2, "smallest": .1, "largest": .15},
            "Fence": {"spacing": .4, "height": 1.6, "rail": .04},
            "Tower": {"floors": 6, "height": 4., "width": 16., "front": 4}}
 
@@ -28,7 +30,16 @@ def edit_in_blender(root):
             counts[name] = sum(i.is_instance and i.parent == obj for i in graph.object_instances)
         return counts
 
+    assert bpy.data.objects["Ivy"].modifiers[0].node_group == bpy.data.objects["Cable"].modifiers[0].node_group
     before = measure()
+    assert before["Cable"] == 0
+    def section():
+        cable = bpy.data.objects["Cable"].evaluated_get(bpy.context.evaluated_depsgraph_get())
+        # Straight four-metre path along X, profile perpendicular to X.
+        verts = cable.data.vertices
+        return [max(math.hypot(p.co.y, p.co.z) for p in verts if abs(p.co.x - x) < 1.e-4)
+                for x in [min(p.co.x for p in verts), max(p.co.x for p in verts)]]
+    assert all(math.isclose(a, b, abs_tol=.0001) for a, b in zip(section(), [.04, .02])), section()
     for name, edits in CHANGES.items():
         obj = bpy.data.objects[name]
         modifier, = [m for m in obj.modifiers if m.type == "NODES"]
@@ -52,6 +63,10 @@ def fixture(call, source):
     call("building_add", name="Tower", floors=3, position=[0, 0, -10])
     call("geo_nodes_apply_starter", object="Fence", starter="fence")
     call("geo_nodes_apply_starter", object="Scatter", starter="scatterAvoiding", source="Obstacle")
+    for i, name in enumerate(["Ivy", "Cable"]):
+        call("object_add_primitive", kind="cube", name=name, translation=[0, 0, 6+i])
+        call("geo_nodes_apply_starter", object=name, starter="vine")
+    call("geo_nodes_set_inputs", object="Cable", values={"leaves": False})
     call("scene_save", path=str(source))
 
 
@@ -86,6 +101,7 @@ def check(root):
     subprocess.run(command + [old, new] + edited, check=True)
     with bridge.macpoly(cli) as call:
         returned, after = snapshot(call, new)
+    assert after["Cable"] == 11 and after["Ivy"] == 41
     assert [before, after] == json.loads((root / "Blender.json").read_text())
     for name, inputs in CHANGES.items():
         source, result = original[name], returned[name]
@@ -95,7 +111,10 @@ def check(root):
         for entry in result["inputs"]:
             key = entry["id"]
             if key in inputs:
-                assert math.isclose(entry["value"], inputs[key], rel_tol=1e-6)
+                if entry["kind"] == "bool":
+                    assert entry["value"] is inputs[key]
+                else:
+                    assert math.isclose(entry["value"], inputs[key], rel_tol=1e-6)
             else:
                 assert entry["value"] == values[key]
     refused = root / "Stale.macpoly"

@@ -137,7 +137,7 @@ public extension GeometryNodeKind {
                 N("length", .multiply, inputs: ["a": "height", "b": "rise"]),
                 N("turn", .combine, inputs: ["x": "zero", "y": "zero", "z": "angle"]),
                 N("size", .combine, inputs: ["x": "width", "y": "length", "z": "width"])
-            ], ["rotation": "turn", "axes": "size"])]
+            ], ["rotation": "turn", "axes": "size"]), .init(title: "Grow Along Curve", program: .growingAlongCurve())]
         case .distributePointsOnFaces: return [.init(title: "Seeded Scatter", program: .scatter())]
         default: return []
         }
@@ -152,6 +152,34 @@ public extension GeometryNodeKind {
             .init("gap", .nearestDistance, inputs: ["vector": "place"], key: object?.uuidString),
             .init("clear", .greaterThan, inputs: ["a": "gap", "b": "clearance"])
         ], outputs: ["selection": "clear"]))
+    }
+}
+
+public extension GeometryFieldProgram {
+    /// A moving front measured in fractions of the path. Each point keeps its
+    /// own age so baking and seeking can reuse the existing field checkpoints.
+    static func growingAlongCurve() -> Self {
+        let advance = GeometryFieldGroup(id: "advance", name: "Advance Growth", sockets: [
+            .init(id: "state", name: "Prior Age", value: .float(0)),
+            .init(id: "step", name: "Step", value: .int(0)),
+            .init(id: "speed", name: "Speed", value: .float(0.025))
+        ], nodes: [
+            .init("state", .input, key: "state"), .init("speed", .input, key: "speed"),
+            .init("next", .add, inputs: ["a": "state", "b": "speed"])
+        ], output: "next")
+        return .init(sockets: [
+            .init(id: "speed", name: "Path Fraction per Frame", value: .float(0.025)),
+            .init(id: "fade", name: "Growth Distance", value: .float(0.15))
+        ], nodes: [
+            .init("zero", .constant, value: .float(0)), .init("one", .constant, value: .float(1)),
+            .init("speed", .input, key: "speed"), .init("fade", .input, key: "fade"),
+            .init("along", .curveParameter),
+            .init("start", .subtract, inputs: ["a": "zero", "b": "along"]),
+            .init("age", .simulationZone, inputs: ["initial": "start", "speed": "speed"], key: "advance"),
+            .init("grown", .mapRange, inputs: ["value": "age", "fromLow": "zero", "fromHigh": "fade",
+                                              "toLow": "zero", "toHigh": "one"], key: "smooth"),
+            .init("visible", .greaterThan, inputs: ["a": "grown", "b": "zero"])
+        ], groups: [advance], outputs: ["scale": "grown", "selection": "visible"])
     }
 }
 
@@ -240,11 +268,16 @@ public enum GeometryStarter: String, CaseIterable, Sendable, Identifiable {
             let place = build.add("Leaves", .instanceOnPoints, 2, 1, ["seed": .int(3), "minScale": .float(0.08), "maxScale": .float(0.14), "alignNormal": .bool(true)])
             let turn = build.add("Turn Leaves", .rotateInstances, 3, 1, ["local": .bool(true)], .init(sockets: [
                 .init(id: "seed", name: "Seed", value: .int(5)), .init(id: "circle", name: "Around", value: .float(360)),
+                .init(id: "spiral", name: "Spiral Step", value: .float(0)),
                 .init(id: "lean", name: "Lean", value: .float(55)), .init(id: "zero", name: "Zero", value: .float(0))
             ], nodes: [
                 .init("seed", .input, key: "seed"), .init("circle", .input, key: "circle"), .init("lean", .input, key: "lean"),
                 .init("zero", .input, key: "zero"), .init("chance", .random, inputs: ["seed": "seed"]),
-                .init("around", .multiply, inputs: ["a": "chance", "b": "circle"]),
+                .init("randomAngle", .multiply, inputs: ["a": "chance", "b": "circle"]),
+                .init("step", .input, key: "spiral"), .init("number", .index),
+                .init("angle", .multiply, inputs: ["a": "number", "b": "step"]),
+                .init("ordered", .greaterThan, inputs: ["a": "step", "b": "zero"]),
+                .init("around", .select, inputs: ["condition": "ordered", "a": "angle", "b": "randomAngle"]),
                 .init("rotation", .combine, inputs: ["x": "lean", "y": "around", "z": "zero"])
             ], outputs: ["rotation": "rotation"]))
             let both = build.add("Stem and Leaves", .joinGeometry, 4, 1)
@@ -266,6 +299,7 @@ public enum GeometryStarter: String, CaseIterable, Sendable, Identifiable {
             build.offer("taper", "Taper", .float(0.5), 0...0.95, [.init(thick, .field, key: "taper")])
             build.offer("leaves", "Leaves", .bool(true), nil, [.init(choice, key: "switch")])
             build.offer("leaf-spacing", "Leaf Spacing", .float(0.2), 0.02...5, [.init(spots, key: "length")])
+            build.offer("leaf-spiral", "Spiral Step (°)", .float(0), 0...360, [.init(turn, .field, key: "spiral")])
             build.offer("leaf-lean", "Leaf Lean", .float(55), 0...90, [.init(turn, .field, key: "lean")])
             build.offer("seed", "Seed", .int(5), 0...9999, [.init(turn, .field, key: "seed"), .init(place, key: "seed")])
 

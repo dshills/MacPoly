@@ -123,12 +123,18 @@ For groups there are `geo_group_list`, `geo_group_get`, `geo_group_create`, `geo
 `building_add` adds a building in one step, with the same sliders as in the app. In `geo_nodes_edit_graph`, the step `addForEach` adds a group that runs for each part, and `forEach` chooses the parts and what differs. `geo_nodes_spreadsheet` shows stored values in columns that start with `stored.`.
 
 
+## Grow a spiral of leaves
+
+Select a curve and choose **Procedural Shape → Cable or Vine**. Leave **Spiral Step** at zero for random angles or set it to 137.5° for a spiral. Try 180° for alternating leaves. The angle is calculated from each instance index, so changing leaf spacing adds or removes leaves without changing the step. The control can be animated like the other scalar inputs. Turn **Leaves** off to keep only the tapered cable. Existing saved graphs retain their original controls.
+
+For animated growth, select the **Leaves** node. Open **Fields & Spreadsheet → Presets → Grow Along Curve** and switch the table to points. Play or scrub from frame 0 to 48. Each leaf grows as the front reaches it. **Path Fraction per Frame** sets the speed and **Growth Distance** controls how gradually leaves open. The preset uses the simulation cache. Use an unmodified starter for the Blender bridge, which transfers the constant controls but leaves this simulation in MacPoly.
+
 ## Edit starter controls in Blender
 
-Use the Geometry bridge when a collaborator wants to adjust a fence, scattering or building in Blender. Keep the original MacPoly project. The bridge creates a separate Blender project with standard Geometry Nodes modifiers. Opening the result needs no add-on or embedded script.
+Use the Geometry bridge when a collaborator wants to adjust a vine, cable, fence, scattering or building in Blender. Keep the original MacPoly project. The bridge creates a separate Blender project with standard Geometry Nodes modifiers. Opening the result needs no add-on or embedded script.
 
 1. Start with the ready graphs in a saved project. Use unique, short object names. With Blender 5.3 installed in Applications, choose **File → Blender Geometry Nodes → Send a Copy**. Choose a fresh file name. The commands below also work from the MacPoly source folder.
-2. Open `Garden.blend` in Blender 5.3. Select the fence, building or scatter surface and open **Modifiers**. Adjust the **MacPoly** sliders. For example, change **Post Spacing** from 0.8 m to 0.4 m on a four-metre fence and watch the post count go from six to eleven.
+2. Open `Garden.blend` in Blender 5.3. Select the vine, cable, fence, building or scatter surface and open **Modifiers**. Adjust the **MacPoly** sliders. For example, change **Post Spacing** from 0.8 m to 0.4 m on a four-metre fence and watch the post count go from six to eleven.
 3. Save as `Garden-edited.blend`. From the unchanged original project, choose **File → Blender Geometry Nodes → Bring Edits Back** and select the edited Blender file. Choose a new MacPoly file name. Open `Garden-returned.macpoly` and adjust the same values under **Procedural Shape**.
 
 ```sh
@@ -140,12 +146,13 @@ The commands use Python 3, MacPoly's local MCP server and Blender in background 
 
 | Starter | Controls that return | Blender preview |
 | --- | --- | --- |
+| Cable or Vine | Thickness, taper, leaves switch, leaf spacing, lean, seed and spiral step when available | An open path sampled every 5 cm. Compatible objects share a Blender node group with independent modifier values. Individual leaf rotations, colors and random sizes are approximate. |
 | Fence along a Curve | Height, post spacing, post and rail thickness | Posts and two rails follow a single open path sampled every 5 cm. Tight bends may differ. |
 | Scatter around an Object | Count, clearance, smallest and largest sizes | MacPoly supplies ordered sites with a fixed seed. Blender measures clearance to the original obstacle and places instances on the surviving sites. Count is capped at twice the original or 512, whichever is higher, up to the MacPoly limit. |
 | Building | Width, depth, floors, floor height, front and side window counts, window width and height | A simplified shell with a roof and framed windows shows the changing size and layout. The original graph rebuilds the door, balconies, lighting and fine trim in MacPoly. |
 
-Use visible starter meshes with unmodified graphs and constant controls. The scene must support a temporary GLB export. The command prints conversion warnings for the preview. Scattering requires a separate, uniquely named obstacle and a surface that yields all candidate sites at zero clearance. Keep the seed and obstacle fixed. The bridge transfers the listed slider values only. Blender edits to wiring, paths, materials, animation and object transforms stay in Blender.
+Use visible starter meshes with unmodified graphs and constant controls. The scene must support a temporary GLB export. The command prints conversion warnings for the preview. Scattering requires a separate, uniquely named obstacle and a surface that yields all candidate sites at zero clearance. Keep the seed and obstacle fixed. The bridge transfers the listed controls only. Blender edits to wiring, paths, materials, animation and object transforms stay in Blender.
 
 Both commands require fresh output paths. Returning edits checks the original project revision and graph IDs, applies changes in a temporary MacPoly session, saves a new package and verifies the changed inputs after reopening. A changed source, missing modifier or duplicated procedural object stops the return.
 
-For a worked example, run `python3 Scripts/Parity/geometry_bridge_tests.py .build/Garden-check` with a new destination. It creates the two projects in both formats, edits eleven controls in Blender, compares all three instance counts with MacPoly and checks rejection of stale changes.
+For a worked example, run `python3 Scripts/Parity/geometry_bridge_tests.py .build/Garden-check` with a new destination. It creates the two projects in both formats, edits the modifiers in Blender, checks cable radii and compares all five instance counts with MacPoly and checks rejection of stale changes.

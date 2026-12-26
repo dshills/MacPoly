@@ -14,6 +14,7 @@ import tempfile
 # The module running inside Blender never invokes MacPoly or interprets project scripts.
 BLENDER_SCRIPT = Path(__file__).resolve().with_name("Parity") / "geometry_bridge_blender.py"
 PROFILES = {
+    "Cable or Vine": ("vine", "thickness taper leaves leaf-spacing leaf-lean seed"),
     "Fence along a Curve": ("fence", "height spacing post rail"),
     "Scatter around an Object": ("scatter", "count smallest largest clearance"),
     "Building": ("building", "width depth floors height front side windowWidth windowHeight"),
@@ -72,8 +73,11 @@ def profiles(call, source, choices):
         if list(names.values()).count(host["name"]) != 1 or len(host["name"].encode()) > 63:
             raise ValueError("Use unique object names up to 63 UTF-8 bytes: " + host["name"])
         inputs = {i["id"]: i for i in graph["inputs"]}
+        if kind == "vine" and "leaf-spiral" in inputs:
+            keys += " leaf-spiral"
         if (any(n["muted"] for n in graph["nodes"]) or any(k not in inputs for k in keys.split())
-                or any(inputs[k]["kind"] not in ("int", "float") for k in keys.split())):
+                or any(inputs[k]["kind"] not in (("bool",) if k == "leaves" else ("int", "float"))
+                       for k in keys.split())):
             raise ValueError(f"{host['name']} needs the unmodified {kind} starter interface")
         row = dict(kind=kind, name=host["name"], graph=graph["graphID"],
                    controls={k: inputs[k] for k in keys.split()})
@@ -90,7 +94,7 @@ def profiles(call, source, choices):
         records[key] = row
     missing = set(choices) - {r["name"] for r in records.values()}
     if not records or missing:
-        raise ValueError(f"Select a Building, Fence or Scatter starter. Missing: {sorted(missing)}")
+        raise ValueError(f"Select a Building, Fence, Cable or Vine, or Scatter starter. Missing: {sorted(missing)}")
     return records
 
 
@@ -101,6 +105,9 @@ def prepare(call, records, folder):
         if row["kind"] == "scatter":
             call("geo_nodes_set_inputs", object=key, values=dict(
                 count=row["controls"]["count"]["maximum"], clearance=0, smallest=1, largest=2))
+        elif row["kind"] == "vine":
+            # Even a bare cable needs ordered samples to reconstruct its path.
+            call("geo_nodes_set_inputs", object=key, values={"leaves": True, "leaf-spacing": 0.05})
         elif row["kind"] == "fence":
             call("geo_nodes_set_inputs", object=key, values={"spacing": 0.05})
     result = call("export_glb", outputPath=str(folder / "stage.glb"), allowLoss=["all"])
@@ -120,6 +127,12 @@ def apply(call, records, replies):
         edits = {}
         for k, value in reply["values"].items():
             control = controls[k]
+            if control["kind"] == "bool":
+                if type(value) is not bool:
+                    raise ValueError(f"{k} must be a switch")
+                if control["value"] != value:
+                    edits[k] = value
+                continue
             if type(value) not in (int, float) or not math.isfinite(value):
                 raise ValueError(f"Invalid value for {k}")
             if control["kind"] == "int" and type(value) is not int:

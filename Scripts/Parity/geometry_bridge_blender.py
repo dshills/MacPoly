@@ -20,12 +20,13 @@ class Modifier:
         interface.new_socket(name="Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
         sockets = {}
         for key, c in row["controls"].items():
-            integer = c["kind"] == "int"
+            socket = {"int": "NodeSocketInt", "float": "NodeSocketFloat", "bool": "NodeSocketBool"}[c["kind"]]
             s = interface.new_socket(name=c["name"], in_out="INPUT",
-                                     socket_type="NodeSocketInt" if integer else "NodeSocketFloat")
+                                     socket_type=socket)
             s.force_non_field = True
             s.description = f"MacPoly • {key}"
-            s.min_value, s.max_value = c["minimum"], c["maximum"]
+            if c["kind"] != "bool":
+                s.min_value, s.max_value = c["minimum"], c["maximum"]
             s.default_value = c["value"]
             sockets[key] = s.identifier
         self.mod.node_group = self.tree
@@ -93,6 +94,49 @@ class Modifier:
                     s.hide = True
             offsets[x] = y - 160 - 24 * (sum(s.is_linked for s in n.inputs) + len(n.outputs))
         self.host.update_tag()
+
+
+def vine(g):
+    # All host-specific geometry lives on the object. Sharing the modifier
+    # tree lets artists edit the field network once and vary each instance.
+    v = g.inputs
+    path = g.node("MeshToCurve", {"Mesh": g.base})
+    length = g.node("CurveLength", {"Curve": path})
+    def count(spacing):
+        steps = g.calc("ROUND", g.calc("DIVIDE", length, spacing))
+        return g.calc("MAXIMUM", 2, g.calc("ADD", steps, 1))
+    even = g.node("ResampleCurve", {"Curve": path, "Count": count(.1)})
+    t = g.node("SplineParameter", {}, "Factor")
+    smooth = g.mul(g.mul(t, t), g.calc("SUBTRACT", 3, g.mul(2, t)))
+    radius = g.mul(v["thickness"], g.calc("SUBTRACT", 1, g.mul(v["taper"], smooth)))
+    profile = g.node("CurvePrimitiveCircle", {"Resolution": 10, "Radius": 1.})
+    tube = g.node("CurveToMesh", {"Curve": even, "Profile Curve": profile, "Scale": radius, "Fill Caps": True})
+    tube = g.paint(tube, "Stem", (.105, .235, .067, 1))
+    points = g.node("CurveToPoints", {"Curve": path, "Count": count(v["leaf-spacing"])})
+    ball = g.node("MeshUVSphere", {"Segments": 8, "Rings": 6})
+    leaf = g.node("Transform", {"Geometry": ball, "Translation": (0, .95, 0), "Scale": (.42, 1, .08)})
+    leaf = g.paint(leaf, "Leaves", (.27, .53, .073, 1))
+    def random(low, high, channel):
+        n = g.tree.nodes.new("FunctionNodeRandomValue")
+        n.data_type = 'FLOAT'
+        for key, value in [("Min", low), ("Max", high), ("Seed", v["seed"])]:
+            g.plug(next(s for s in n.inputs if s.enabled and s.name == key), value)
+        # Keep random size independent of the azimuth.
+        g.plug(n.inputs["ID"], g.calc("ADD", g.node("InputIndex", {}), channel))
+        return next(s for s in n.outputs if s.enabled)
+    size = random(.08, .14, 0)
+    leaves = g.node("InstanceOnPoints", {"Points": points, "Instance": leaf,
+                  "Rotation": points.node.outputs["Rotation"], "Scale": g.xyz(size, size, size)})
+    angle = random(0, math.tau, 941)
+    if "leaf-spiral" in v:
+        step = v["leaf-spiral"]
+        ordered = g.mul(g.node("InputIndex", {}), g.mul(step, math.pi / 180))
+        angle = g.node("Switch", {"Switch": g.calc("GREATER_THAN", step, 0),
+                                  "False": angle, "True": ordered}, input_type="FLOAT")
+    rotation = g.xyz(g.mul(v["leaf-lean"], math.pi / 180), 0, angle)
+    leaves = g.node("RotateInstances", {"Instances": leaves, "Rotation": rotation, "Local Space": True})
+    g.finish(g.node("Switch", {"Switch": v["leaves"], "False": tube, "True": g.join(tube, leaves)},
+                    input_type="GEOMETRY"))
 
 
 def fence(g, posts):
@@ -205,6 +249,7 @@ def build(folder, request):
     bpy.ops.import_scene.gltf(filepath=str(stage))
     bpy.context.scene["mp_source"] = request["source"]
     bpy.ops.object.select_all(action="DESELECT")
+    vine_trees = {}
     for key, row in request["objects"].items():
         obj = bpy.data.objects[row["name"]]
         if obj.type != "MESH":
@@ -214,12 +259,33 @@ def build(folder, request):
         copies = [by_id[n["extras"]["macpolyStableID"]] for i in parent.get("children", [])
                   if "macpolyStableID" in (n := nodes[i]).get("extras", {})]
         obj["mp_object"] = key
-        g = Modifier(obj, row)
+        if row["kind"] == "vine":
+            if len(copies) < 2:
+                raise ValueError("Cable or Vine needs an open path with at least two samples")
+            mesh = bpy.data.meshes.new(obj.name + " path")
+            mesh.from_pydata([p.location[:] for p in copies], [(i, i+1) for i in range(len(copies)-1)], [])
+            obj.data = mesh
+            obj["mp_graph"] = row["graph"]
+            interface = tuple(row["controls"])
+            vine_tree = vine_trees.get(interface)
+            if vine_tree is None:
+                g = Modifier(obj, row)
+                vine(g)
+                vine_trees[interface] = vine_tree = g.tree
+                vine_tree.name = "MacPoly • Cable or Vine"
+            else:
+                mod = obj.modifiers.new("MacPoly • Vine", "NODES")
+                mod.node_group = vine_tree
+                for name, slot in json.loads(vine_tree["mp_interface"]).items():
+                    mod.properties.inputs[slot]["value"] = row["controls"][name]["value"]
+                obj.update_tag()
+        else:
+            g = Modifier(obj, row)
         if row["kind"] == "fence":
             fence(g, copies)
         elif row["kind"] == "scatter":
             scatter(g, copies, row)
-        else:
+        elif row["kind"] == "building":
             building(g, row)
         for child in copies:
             bpy.data.objects.remove(child, do_unlink=True)
@@ -266,7 +332,11 @@ def extract(folder, request, edited):
             if setting["type"] != 1:
                 raise ValueError(f"{name} requires a constant modifier value")
             values[name] = setting["value"]
-        edits[key] = {"graph": tree["mp_graph"], "values": values}
+        graph = tree["mp_graph"]
+        if request["objects"].get(key, {}).get("kind") == "vine":
+            # The same network can serve several original graph identities.
+            graph = host["mp_graph"]
+        edits[key] = {"graph": graph, "values": values}
     (folder / "changes.json").write_text(json.dumps(edits, allow_nan=False))
 
 
