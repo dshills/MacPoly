@@ -37,8 +37,8 @@ final class SkyAim: @unchecked Sendable {
             let center = (m * SIMD4(SIMD3<Float>(box.center), 1)).xyz
             guard center.x.isFinite, center.y.isFinite, center.z.isFinite else { continue }
             area = a
-            // A zero sky weight keeps glossy sampling on the BSDF. Word 7 selects the
-            // aperture proposal for diffuse rays. Words 8 and 9 form a valid 1x1 CDF.
+            // A zero sky weight disables HDR sampling. Word 7 selects the
+            // aperture proposal for diffuse and rough glossy rays. Words 8 and 9 form a valid 1x1 CDF.
             words = [1, 1, 0, 1, 0, 0, 0, a, 1, 1, center.x, center.y, center.z,
                      x.x, x.y, x.z, y.x, y.y, y.z]
         }

@@ -3969,6 +3969,19 @@ inline float ptSkyShareGloss(device const float* sky, float3 normal, float3 view
     return min(bright / max(bright + sky[3], 1e-9f), 0.7f);
 }
 
+// Uniform area transformed to a density per steradian, including rays
+// drawn from the competing distribution that also pass through this pane.
+inline float ptPaneDensity(float3 direction, float3 axis, float depth, float3 center, float3 x, float3 y, float area) {
+    float projected = dot(axis, direction), density = 0.0f;
+    if (depth * projected > 0.0f) {
+        float distance = depth / projected;
+        float3 offset = distance * direction - center;
+        if (abs(dot(offset, x)) <= 0.5f * dot(x, x) && abs(dot(offset, y)) <= 0.5f * dot(y, y))
+            density = distance * distance / (area * abs(projected));
+    }
+    return density;
+}
+
 // Mix a uniform point on a clear pane with cosine scattering. The density of
 // points per steradian is distance² / (area * projected cosine). Evaluate both
 // proposals even for a ray drawn from the BSDF so sky light is never added twice.
@@ -3990,13 +4003,7 @@ inline bool ptAimMatte(device const float* sky, float3 position, float turn, flo
         } else {
             direction = T * local.x + B * local.y + normal * local.z;
         }
-        float projected = dot(axis, direction), density = 0.0f;
-        if (depth * projected > 0.0f) {
-            float distance = depth / projected;
-            float3 offset = distance * direction - center;
-            if (abs(dot(offset, x)) <= 0.5f * dot(x, x) && abs(dot(offset, y)) <= 0.5f * dot(y, y))
-                density = distance * distance / (sky[7] * abs(projected));
-        }
+        float density = ptPaneDensity(direction, axis, depth, center, x, y, sky[7]);
         float own = local.z * kPTInvPi;
         aimed = own / max(mixWeight * density + (1.0f - mixWeight) * own, 1e-12f);
         return true;
@@ -4017,11 +4024,29 @@ inline bool ptAimMatte(device const float* sky, float3 position, float turn, flo
 }
 
 // Picks the next direction of a shiny surface, by its own gloss or toward the bright parts.
-inline bool ptAimGloss(device const float* sky, float turn, float3 T, float3 B, float3 N, float3 Ng, float3 V, float3 Ve, float alpha,
+inline bool ptAimGloss(device const float* sky, float3 position, float turn, float3 T, float3 B, float3 N, float3 Ng, float3 V, float3 Ve, float alpha,
                        float2 u, thread uint& rng, thread float3& H, thread float3& next, thread float& aimed) {
-    float aim = ptSkyShareGloss(sky, ptIntoSky(N, turn), ptIntoSky(V, turn), Ve.z, alpha);
+    // A broad reflection may see only a tiny patch of sky through a pane.
+    // Sample that aperture as well as the visible normals. Leave sharp mirror
+    // lobes alone, since their own sampler is narrower than the pane.
+    bool pane = sky[7] > 0.0f;
+    float aim = 0.0f;
+    float3 center = float3(0.0f), x = center, y = center, axis = center;
+    float depth = 0.0f;
+    if (pane) {
+        center = float3(sky[10], sky[11], sky[12]) - position;
+        x = float3(sky[13], sky[14], sky[15]);
+        y = float3(sky[16], sky[17], sky[18]);
+        axis = normalize(cross(x, y));
+        depth = dot(center, axis);
+        if (abs(depth) > 1e-4f && dot(center, N) > 0.0f) {
+            aim = 0.50f * smoothstep(0.04f, 0.20f, alpha);
+        }
+    } else {
+        aim = ptSkyShareGloss(sky, ptIntoSky(N, turn), ptIntoSky(V, turn), Ve.z, alpha);
+    }
     if (aim > 0.0f && rngNextFloat(rng) < aim) {
-        next = ptOutOfSky(ptSkyDraw(sky, u), turn);
+        next = pane ? normalize(center + (u.x - 0.5f) * x + (u.y - 0.5f) * y) : ptOutOfSky(ptSkyDraw(sky, u), turn);
         H = ptSafeNormalize(V + next, N);
     } else {
         float3 local = sampleGGXVNDF(Ve, alpha, u.x, u.y);
@@ -4031,7 +4056,9 @@ inline bool ptAimGloss(device const float* sky, float turn, float3 T, float3 B, 
     if (dot(N, next) <= 1e-4f || dot(Ng, next) <= 0.0f) return false;
     if (aim > 0.0f) {
         float own = ptGlossPDF(dot(N, H), Ve.z, alpha);
-        aimed = own / max(aim * ptSkyDensity(sky, ptIntoSky(next, turn)) + (1.0f - aim) * own, 1e-12f);
+        float proposal = pane ? ptPaneDensity(next, axis, depth, center, x, y, sky[7])
+                              : ptSkyDensity(sky, ptIntoSky(next, turn));
+        aimed = own / max(aim * proposal + (1.0f - aim) * own, 1e-12f);
     }
     return true;
 }
@@ -5823,25 +5850,17 @@ kernel void pathtrace_rows_kernel(
                     if (kHasEnvEffects) starWay = ptStarWay(starWay, roughness, reflect(-V, N));
                     matte = max(matte, smoothstep(0.3f, 0.7f, roughness));
                     float alpha = max(roughness * roughness, 0.0025f);
-                    float aim = kAimedSky ? ptSkyShareGloss(skyAim, ptIntoSky(N, hdriRot), ptIntoSky(V, hdriRot), Ve.z, alpha) : 0.0f;
                     float3 H;
-                    if (kAimedSky && aim > 0.0f && rngNextFloat(rng) < aim) {
-                        nextDir = ptOutOfSky(ptSkyDraw(skyAim, float2(u1, u2)), hdriRot);
-                        H = ptSafeNormalize(V + nextDir, N);
+                    if (kAimedSky) {
+                        if (!ptAimGloss(skyAim, worldP, hdriRot, T, B, N, Ng, V, Ve, alpha, float2(u1, u2), rng, H, nextDir, aimed)) break;
+                        throughput *= aimed;
                     } else {
                         float3 Hlocal = sampleGGXVNDF(Ve, alpha, u1, u2);
                         H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
                         nextDir = reflect(-V, H);
                     }
                     float NdotL = dot(N, nextDir);
-                    if (NdotL <= 1e-4f || dot(Ng, nextDir) <= 0.0f) {
-                        break;
-                    }
-                    if (kAimedSky && aim > 0.0f) {
-                        float own = ptGlossPDF(dot(N, H), Ve.z, alpha);
-                        aimed = own / max(aim * ptSkyDensity(skyAim, ptIntoSky(nextDir, hdriRot)) + (1.0f - aim) * own, 1e-12f);
-                        throughput *= aimed;
-                    }
+                    if (NdotL <= 1e-4f || dot(Ng, nextDir) <= 0.0f) break;
                     float VdotH = max(dot(V, H), 0.0f);
                     float3 Fh = calibrated && iridFactor == 0.0f
                         ? ptSurfaceFresnel(VdotH, baseColor, metallic, ior) : ptFresnelSchlick(VdotH, F0);
@@ -7338,7 +7357,7 @@ kernel void wf_bounce0(
                     float alphaM = max(roughness * roughness, 0.0025f);
                     float3 H;
                     if (kAimedSky) {
-                        validNext = ptAimGloss(skyAim, hdriRot, T, B, N, Ng, V, Ve, alphaM, float2(u1, u2), rng, H, nextDir, aimed);
+                        validNext = ptAimGloss(skyAim, worldP, hdriRot, T, B, N, Ng, V, Ve, alphaM, float2(u1, u2), rng, H, nextDir, aimed);
                     } else {
                         float3 Hlocal = sampleGGXVNDF(Ve, alphaM, u1, u2);
                         H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);
@@ -8484,7 +8503,7 @@ kernel void wf_shade(
                     float alpha = max(roughness * roughness, 0.0025f);
                     float3 H;
                     if (kAimedSky) {
-                        validNext = ptAimGloss(skyAim, hdriRot, T, B, N, Ng, V, Ve, alpha, float2(u1, u2), rng, H, nextDir, aimed);
+                        validNext = ptAimGloss(skyAim, worldP, hdriRot, T, B, N, Ng, V, Ve, alpha, float2(u1, u2), rng, H, nextDir, aimed);
                     } else {
                         float3 Hlocal = sampleGGXVNDF(Ve, alpha, u1, u2);
                         H = ptSafeNormalize(T * Hlocal.x + B * Hlocal.y + N * Hlocal.z, N);

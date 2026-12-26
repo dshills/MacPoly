@@ -58,3 +58,24 @@ The shutter opens on the requested frame and closes after the selected fraction 
 The middle stratum supplies the IDs and position used for motion. Vector XY is the pixel displacement to shutter close, ZW the displacement to shutter open. For deforming geometry the renderer projects the same barycentric material location using persistent vertex IDs. A vanished correspondence yields a zero vector. The vector approximation is for rectilinear camera projection. Very thin surfaces, changing topology and disocclusions cannot guarantee exact correspondence. Temporal rendering uses the configured display processor, or a straight sRGB preview if none is installed.
 
 The hardware tests cover unit irradiance at a rough dielectric, inverse-square falloff, four emitter kinds, stereo separation and convergence, panorama coverage, light exclusion, HDR values of 64, both pass identities, exact integer IDs, cancellation, and the combined displacement of camera, object and shape motion.
+
+## Window reflections on rough surfaces
+
+With Full sunlight from the sky enabled, the Metal tracer can aim broad glossy reflections through the largest clear rectangular pane. It mixes uniform samples on the pane with visible GGX normals. Both distributions contribute to the weight for either draw, including when a reflected ray misses the aperture. A ray still has to pass through the glass. Narrow mirror lobes keep the original sampler. The same code runs in the main, tile and wavefront kernels. CPU rendering keeps its original sampler.
+
+Run `PolyMetalTests.SkyAimTests/testGlossThroughGlassKeepsEnergyAndLowersGrain` with `MACPOLY_WINDOW_BENCH=1` for the warm timing trials. For a separate reference, use Blender in background mode with the same room and a fresh output directory.
+
+```sh
+blender -b --factory-startup --disable-autoexec --python-exit-code 1 --python Scripts/Parity/window_gloss_blender.py -- .build/WindowReference
+```
+
+The fixture looks at metal through an orthographic camera inside a dark room. A glass pane admits light from a neutral sky. Grain is the RMS horizontal difference of adjacent linear pixel averages divided by the square root of two. At 48 × 48 with 64 samples, the original Metal window sampler measured 0.002569 grain. The new sampler measured 0.000868 with the same sample range. Mean brightness moved from 0.006825 to 0.006724.
+
+Three warm trials on one M4 Pro targeted approximately one second at 256 × 256, with four bounces and no denoising. These are medians.
+
+| Renderer | Samples | Seconds | Linear mean | Grain |
+|---|---:|---:|---:|---:|
+| MacPoly Debug, Metal | 352 | 0.990 | 0.006733 | 0.000363 |
+| Blender 5.3.0, Cycles CPU | 95 | 0.917 | 0.005231 | 0.003205 |
+
+This comparison uses different processors, filters and sky representations. MacPoly averages 16-sample blocks, while Cycles uses a box filter. MacPoly uses a sampled HDR sky with a dark disk away from the window and Cycles uses a uniform world. The 29% mean brightness difference remains open. Use the within-MacPoly comparison to evaluate the sampling change.

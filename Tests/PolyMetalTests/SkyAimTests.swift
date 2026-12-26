@@ -168,7 +168,7 @@ final class SkyAimTests: XCTestCase {
 
     /// The camera looks at a matte wall. A small glazed opening *behind* the camera
     /// is the room's only light. Compare independent blocks so no dark pixel exits early.
-    func testWindowProposalReducesNoiseWithoutAddingLight() throws {
+    private func windowRoom(metallic: Double, roughness: Double) throws -> RenderPacket {
         var scene = DocumentSnapshot.makeEmpty()
         scene.calibratedLighting = true
         let image = try sky(sun: 0, degrees: 10, level: 0.4)
@@ -179,7 +179,7 @@ final class SkyAimTests: XCTestCase {
             transform: CameraMath.cameraWorldTransform(eye: [0, 0, 1], target: .zero),
             kind: .camera(CameraData(projection: .orthographic(width: 0.5))))
         scene.renderSettings.activeCameraID = camera.id
-        let chalk = MaterialResource(name: "Chalk", baseColorFactor: [0.45, 0.45, 0.45, 1], metallicFactor: 0, roughnessFactor: 1)
+        let chalk = MaterialResource(name: "Chalk", baseColorFactor: [0.45, 0.45, 0.45, 1], metallicFactor: metallic, roughnessFactor: roughness)
         let black = MaterialResource(name: "Dark", baseColorFactor: [0, 0, 0, 1], metallicFactor: 0, roughnessFactor: 1)
         var glass = MaterialResource(name: "Window", baseColorFactor: [1, 1, 1, 1], metallicFactor: 0, roughnessFactor: 0.02)
         glass.transmissionFactor = 1
@@ -202,7 +202,74 @@ final class SkyAimTests: XCTestCase {
         scene.objects = Dictionary(uniqueKeysWithValues: objects.map { ($0.id, $0) })
         scene.objectOrder = objects.map(\.id)
         scene.collections[root]?.objectIDs = objects.map(\.id)
-        let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
+        return SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full, aspectRatio: 1)
+    }
+
+    func testGlossThroughGlassKeepsEnergyAndLowersGrain() throws {
+        let scene = try windowRoom(metallic: 1, roughness: 0.65)
+        // Compare the same view and filter. The unassisted distribution hits
+        // the pane rarely, so check the mean separately from high-frequency noise.
+        func measure(_ useWindow: Bool) throws -> (light: Double, grain: Double) {
+            let start = Date()
+            let picture = try renderInBlocks(scene, aims: useWindow, samples: 64)
+            let pixels = picture.map { $0.sum() / 3 }
+            var differences = 0.0
+            for i in pixels.indices where i % 48 > 0 {
+                let step = pixels[i] - pixels[i - 1]
+                differences += step * step
+            }
+            let light = mean(picture[...]), grain = sqrt(differences / (2 * 47 * 48))
+            print("GLOSS_WINDOW aimed=\(useWindow) mean=\(light) grain=\(grain) seconds=\(Date().timeIntervalSince(start))")
+            return (light, grain)
+        }
+        let reference = try measure(false), window = try measure(true)
+        XCTAssertGreaterThan(reference.light, 0.001)
+        XCTAssertEqual(window.light, reference.light, accuracy: reference.light * 0.08)
+        XCTAssertLessThan(window.grain, reference.grain * 0.75)
+        if ProcessInfo.processInfo.environment["MACPOLY_WINDOW_BENCH"] == "1" { try benchmarkWindow(scene) }
+    }
+
+    /// Optional warm render comparison with Scripts/Parity/window_gloss_blender.py.
+    private func benchmarkWindow(_ scene: RenderPacket) throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let tracer = try MetalPathTracer(device: device)
+        // Keep blocks small to avoid biasing the comparison with early stopping.
+        func run(side: Int, blocks: Int, start: Int) throws -> Double {
+            let settings = PathTracerSettings(samplesPerPixel: 16, maxBounces: 4, enableDenoiser: false)
+            var pixels = [Double](repeating: 0, count: side * side)
+            let begin = ProcessInfo.processInfo.systemUptime
+            for b in 0..<blocks {
+                let plan = PathTraceTilePlan(width: side, height: side, tileSize: side, sampleStart: start + b * 16, calibrated: false)
+                _ = try tracer.renderTiles(packet: scene, settings: settings, plan: plan) { tile in
+                    for (i, color) in tile.beauty.enumerated() {
+                        pixels[i] += Double(color.x + color.y + color.z) / Double(3 * blocks)
+                    }
+                }
+            }
+            let seconds = ProcessInfo.processInfo.systemUptime - begin
+            let light = pixels.reduce(0, +) / Double(pixels.count)
+            var total = 0.0
+            for i in pixels.indices where i % side != 0 {
+                let delta = pixels[i] - pixels[i - 1]
+                total += delta * delta
+            }
+            let grain = sqrt(total / Double(2 * side * (side - 1)))
+            print("WINDOW_BENCH device=\(device.name) size=\(side) spp=\(blocks * 16) start=\(start) seconds=\(seconds) mean=\(light) grain=\(grain)")
+            return seconds
+        }
+        _ = try run(side: 48, blocks: 1, start: 0)
+        for i in 0..<3 { _ = try run(side: 48, blocks: 4, start: i * 64) }
+        var blocks = 2
+        for _ in 0..<3 {
+            let elapsed = try run(side: 256, blocks: blocks, start: 0)
+            if abs(1 - elapsed) < 0.05 { break }
+            blocks = min(256, max(1, Int((Double(blocks) / max(elapsed, 0.001)).rounded())))
+        }
+        for i in 0..<3 { _ = try run(side: 256, blocks: blocks, start: i * 16 * blocks) }
+    }
+
+    func testWindowProposalReducesNoiseWithoutAddingLight() throws {
+        let packet = try windowRoom(metallic: 0, roughness: 1)
         let chance = try renderInBlocks(packet, aims: false, samples: 64)
         let aimed = try renderInBlocks(packet, aims: true, samples: 64)
         let target = mean(chance[...])
