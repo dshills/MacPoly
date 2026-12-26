@@ -1538,6 +1538,8 @@ extension GeometryNodeEvaluator {
                                        budget: inout Int) throws -> [GeometryInstanceSet] {
         let selected = fields?.selection
         let scales = fields?.scale
+        let rotations = fields?.vectors("rotation")
+        let axes = fields?.vectors("axes")
         let colors = fields?.color
         let count = selected?.reduce(into: 0) { if $1 { $0 += 1 } } ?? points.count
         let multiplier = instances.reduce(mesh.faceCount > 0 ? 1 : 0) { $0 + $1.placements.count }
@@ -1557,9 +1559,12 @@ extension GeometryNodeEvaluator {
             }
             scale *= scales?[i] ?? 1
             let tilt = align ? shortestArcQuaternion(from: up, to: point.normal.normalized() ?? up) : .identity
-            let rotation = align ? point.curve?.turn ?? tilt * Quatd(axis: up, angleRadians: point.rotationY)
+            var rotation = align ? point.curve?.turn ?? tilt * Quatd(axis: up, angleRadians: point.rotationY)
                 : tilt * Quatd(axis: up, angleRadians: point.rotationY)
-            let transform = Transform(translation: point.position, rotation: rotation, scale: .init(repeating: scale))
+            // Match a local Rotate Instances followed by a local Scale Instances.
+            // Evaluate on the original points before selection or nested expansion.
+            if let rotations { rotation = rotation * Quatd.fromEulerXYZDegrees(rotations[i]) }
+            let transform = Transform(translation: point.position, rotation: rotation, scale: (axes?[i] ?? .one) * scale)
             try transform.validate()
             let color = colors.map { SIMD4<Float>($0[i]) } ?? .one
             outer.append(RenderPlacement(localMatrix: simd_float4x4(placement: transform.matrix),

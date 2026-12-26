@@ -11,3 +11,7 @@ Run `python3 Scripts/Parity/blend_motion.py --products <products> --output <moti
 ## 2. Checker Deselect
 
 Use **Edit → Mesh Selection → Checker Deselect** on a connected region. Skip and Keep count steps from the active element. Offset shifts the pattern. The [comparison](PARITY_CHECKER.md) matched all nine Blender selections. The prior shortest-path workaround matched none. The 128² grid query took 0.715 ms for 8,192 selected faces versus 1.105 ms for the prior 129-face path and 2.299 ms for Blender’s 8,192-face operator. This compares different operations and excludes display.
+
+## 3. Place, rotate and scale on points
+
+The **Twisting Blades** preset on Instance on Points uses XYZ rotation in degrees and a separate scale factor for each axis. The [point transform probe](PARITY_GEOMETRY_SOCKETS.md#compare-point-transforms) took 0.454 ms previously, 0.343 ms with a single node and 0.397 ms in Blender. All 1,024 matrices per evaluation matched the expected transforms within 0.0002. These are median graph evaluation times without drawing. For nested geometry the fields apply to the whole incoming prototype.

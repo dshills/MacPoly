@@ -190,6 +190,12 @@ extension GeometryGraphMCPTests {
             let text = try XCTUnwrap(result.content.first?.jsonValue.objectValue?["text"]?.stringValue)
             return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
         }
+        let points = try await call("geo_nodes_catalog", ["search": "instance on points"])
+        let scatter = try XCTUnwrap(points["nodes"]?.arrayValue?.first { $0["kind"]?.stringValue == "instanceOnPoints" })
+        XCTAssertNotNil(scatter["fields"]?["rotation"])
+        XCTAssertNotNil(scatter["fields"]?["axes"])
+        let blades = try XCTUnwrap(scatter["fieldStarters"]?.arrayValue?.first { $0["title"]?.stringValue == "Twisting Blades" })
+        XCTAssertNotNil(blades["programJSON"]?.stringValue)
         let translations = try await call("geo_nodes_catalog", ["search": "translate"])
         let move = try XCTUnwrap(translations["nodes"]?.arrayValue?.first { $0["kind"]?.stringValue == "translateInstances" })
         XCTAssertNotNil(move["fields"]?["local"])
@@ -207,6 +213,17 @@ extension GeometryGraphMCPTests {
         let starter = try XCTUnwrap(realization["fieldStarters"]?.arrayValue?.first { $0["title"]?.stringValue == "Every Nth Copy" })
         let program = try XCTUnwrap(starter["programJSON"])
         _ = try await call("geo_nodes_create_forest", ["object": .string(object), "count": .int(16), "coverage": .double(1)])
+        let transformed = try await call("geo_nodes_edit_fields", [
+            "object": .string(object), "node": "Forest", "programJSON": try XCTUnwrap(blades["programJSON"]),
+            "socket": "angle", "value": .double(9)
+        ])
+        XCTAssertEqual(transformed["instanceCount"]?.intValue, 16)
+        let inspected = try await call("geo_nodes_spreadsheet", [
+            "object": .string(object), "node": "Forest", "domain": "point"
+        ])
+        let values = try XCTUnwrap(inspected["rows"]?.arrayValue?.first?["values"])
+        XCTAssertEqual(values["field.axes"]?.arrayValue?.count, 3)
+        XCTAssertEqual(values["field.rotation"]?.arrayValue?.count, 3)
         _ = try await call("geo_nodes_realize", ["object": .string(object)])
         let changed = try await call("geo_nodes_edit_fields", [
             "object": .string(object), "node": "Realize Instances", "programJSON": program, "socket": "step", "value": .int(4)

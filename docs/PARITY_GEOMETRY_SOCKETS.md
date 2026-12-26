@@ -120,3 +120,23 @@ Run `bash Scripts/Parity/instance_space.sh <new-directory> <release-products>`. 
 | Blender 5.3.0 with a space field | 0.523 ms |
 
 These are medians over six interleaved blocks of eleven timed evaluations each, after one warm-up per block, alternating MacPoly run order. The comparison used optimized Swift libraries before and after the change. The script reruns both graph variants on the supplied build. Blender used one thread and a dependency graph update. MacPoly timed the graph evaluator. Both exclude placement checks, display and drawing.
+
+## Rotate and stretch copies on the source points
+
+Choose **Instance on Points** and open its field presets. Use **Twisting Blades** on a line of cubes running along X. Adjust **Degrees per Point** to control the twist and **Scale XYZ** to shape each blade. With **Swaying Reeds**, a seed controls the lean and height. Change **Width** to vary both horizontal dimensions together. Both use the prototype origin as the center. Place the origin at the foot of a reed to keep its base on the surface.
+
+The `rotation` vector supplies local XYZ Euler angles in degrees after the point’s existing orientation. The `axes` vector multiplies the existing uniform scale, including the seed range and `scale` field. Keep all resulting scale magnitudes at least 0.000001. A negative component reflects that axis. The fields read original point indices before selection. A nested prototype receives the transform as a whole. Applying a later field on its flattened leaves can give a different result.
+
+Search `geo_nodes_catalog` for `instance on points` and use a preset’s `programJSON` with `geo_nodes_edit_fields`. For Twisting Blades the sockets are `angle` and `axes`. Inspect the Point spreadsheet for `field.rotation` and `field.axes`. Only graphs using these new point outputs request `point-transforms.v1`. Existing scalar-only graphs retain their reader requirements.
+
+### Compare point transforms
+
+Run `bash Scripts/Parity/point_transforms.sh <new-directory> <release-products>`. The graph places 1,024 cubes on a 2,046 m line, turning 15 degrees farther per point around X with local scale (0.35, 2, 0.6). The tests check every world matrix element against the analytical result in each application’s coordinate system, accounting for the change of up axis. They use an absolute tolerance of 0.0002. At the far end of the line one 32-bit position increment exceeds 0.0001 m.
+
+| Workflow | Median evaluation | Largest matrix component error |
+|---|---:|---:|
+| MacPoly with separate local rotation and scale | 0.454 ms | 0.0000292 |
+| MacPoly with both fields on Instance on Points | 0.343 ms | 0.0000292 |
+| Blender 5.3.0 with both inputs on Instance on Points | 0.397 ms | 0.0001221 |
+
+Six interleaved blocks each measured eleven updates after one warm-up. MacPoly order alternated. The local run linked the optimized geometry evaluator before and after the change. The script repeats both workflows on the supplied build. Timings cover the MacPoly graph evaluator and Blender’s single-threaded dependency graph update. They exclude rendering and matrix verification.

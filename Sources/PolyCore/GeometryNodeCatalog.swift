@@ -139,7 +139,7 @@ public extension GeometryNodeKind {
         case .mergeByDistance: "Joins points that nearly touch."
         case .hairStrands: "Grows strands from the surface."
         case .distributePointsOnFaces: "Scatters points over a surface."
-        case .instanceOnPoints: "Puts a copy of a shape on every point."
+        case .instanceOnPoints: "Place copies with individual rotation, scale axes and color on selected points."
         case .realizeInstances: "Choose which copies become editable mesh. Other copies keep sharing their source."
         case .joinGeometry: "Puts two results together."
         case .booleanOp: "Adds, cuts or intersects two solids."
@@ -179,7 +179,7 @@ public extension GeometryNodeKind {
     var fieldOutputs: [String: GeometryFieldType] {
         switch self {
         case .distributePointsOnFaces: ["selection": .bool, "density": .float, "scale": .float, "color": .color]
-        case .instanceOnPoints: ["selection": .bool, "scale": .float, "color": .color]
+        case .instanceOnPoints: ["selection": .bool, "scale": .float, "color": .color, "rotation": .vec3, "axes": .vec3]
         case .setPosition: ["selection": .bool, "position": .vec3, "offset": .vec3]
         case .extrudeMesh: ["selection": .bool, "distance": .float]
         case .deleteGeometry, .separateGeometry, .meshEdgesToCurve, .flipFaces, .shadeSmooth: ["selection": .bool]

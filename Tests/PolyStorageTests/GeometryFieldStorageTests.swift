@@ -107,6 +107,25 @@ extension GeometryFieldStorageTests {
 }
 
 extension GeometryFieldStorageTests {
+    func testPointTransformMarkerAndRoundTrip() throws {
+        let scene = DocumentSnapshot.makeDefault()
+        let object = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
+        let history = TransactionHistory(initialSnapshot: scene)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var graph = GeometryNodeGraph.makeForestPreset()
+        let index = try XCTUnwrap(graph.nodes.firstIndex { $0.kind == .instanceOnPoints })
+        for key in ["axes", "rotation", "scale"] {
+            let value: NodeValue = key == "scale" ? .float(1) : .vec3(.one)
+            graph.nodes[index].fields = .init(nodes: [.init("amount", .constant, value: value)], outputs: [key: "amount"])
+            XCTAssertTrue(history.commit(command: .setGeometryGraph(objectID: object.id, graph: graph)).isCommitted)
+            let saved = try PackageWriter().write(snapshot: history.currentSnapshot, to: url)
+            XCTAssertEqual(saved.manifest.requiredFeatures.contains("point-transforms.v1"), key != "scale")
+            let read = try PackageReader().read(at: url)
+            XCTAssertEqual(read.snapshot.objects[object.id]?.kind.meshData?.geometryGraph, graph)
+        }
+    }
+
     func testPerCopyAxesRequireCapableReaderOnlyWhenUsed() throws {
         let scene = DocumentSnapshot.makeDefault()
         let object = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })

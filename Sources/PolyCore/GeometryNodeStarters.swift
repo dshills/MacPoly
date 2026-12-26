@@ -115,7 +115,29 @@ public extension GeometryNodeKind {
                 N("chance", .random, inputs: ["seed": "seed"]), N("lift", .multiply, inputs: ["a": "chance", "b": "most"]),
                 N("translation", .combine, inputs: ["x": "zero", "y": "lift", "z": "zero"])
             ], ["translation": "translation"]), alternateSpace(), share]
-        case .instanceOnPoints: return [Self.keepClear(of: nil), above, share]
+        case .instanceOnPoints:
+            return [Self.keepClear(of: nil), above, share, make("Twisting Blades", [
+                S(id: "angle", name: "Degrees per Point", value: .float(15)),
+                S(id: "axes", name: "Scale XYZ", value: .vec3([0.35, 2, 0.6]))
+            ], [
+                N("index", .index), N("zero", .constant, value: .float(0)),
+                N("twist", .multiply, inputs: ["a": "index", "b": "angle"]),
+                N("turn", .combine, inputs: ["x": "twist", "y": "zero", "z": "zero"])
+            ], ["rotation": "turn", "axes": "axes"]), make("Swaying Reeds", [
+                S(id: "lean", name: "Lean in Degrees", value: .float(18)),
+                S(id: "height", name: "Height", value: .float(2)),
+                S(id: "width", name: "Width", value: .float(0.25)), seeded
+            ], [
+                N("random", .random, inputs: ["seed": "seed"]), N("zero", .constant, value: .float(0)),
+                N("half", .constant, value: .float(0.5)), N("two", .constant, value: .float(2)),
+                N("center", .subtract, inputs: ["a": "random", "b": "half"]),
+                N("span", .multiply, inputs: ["a": "center", "b": "two"]),
+                N("angle", .multiply, inputs: ["a": "span", "b": "lean"]),
+                N("rise", .add, inputs: ["a": "half", "b": "random"]),
+                N("length", .multiply, inputs: ["a": "height", "b": "rise"]),
+                N("turn", .combine, inputs: ["x": "zero", "y": "zero", "z": "angle"]),
+                N("size", .combine, inputs: ["x": "width", "y": "length", "z": "width"])
+            ], ["rotation": "turn", "axes": "size"])]
         case .distributePointsOnFaces: return [.init(title: "Seeded Scatter", program: .scatter())]
         default: return []
         }

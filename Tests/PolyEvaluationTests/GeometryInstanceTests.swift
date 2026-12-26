@@ -10,6 +10,70 @@ final class GeometryInstanceTests: XCTestCase {
         .makeForestPreset(seed: 421, count: count, coverage: 1, density: density)
     }
 
+    func testPointAxesComposeWithSeededScaleAndLocalRotationBeforeFiltering() throws {
+        var graph = forest(8)
+        let index = try XCTUnwrap(graph.nodes.firstIndex { $0.kind == .instanceOnPoints })
+        let id = graph.nodes[index].id
+        func placements() throws -> [RenderPlacement] {
+            let evaluated = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get()
+            return try XCTUnwrap(evaluated.instanceSets.first).placements
+        }
+        let original = try placements()
+        var field = try XCTUnwrap(GeometryNodeKind.instanceOnPoints.fieldStarters.first { $0.title == "Twisting Blades" }).program
+        try field.editSocket(id: "angle", value: .float(30))
+        try field.editSocket(id: "axes", value: .vec3([2, -1, 0.5]))
+        field.nodes += [
+            .init("threshold", .constant, value: .float(2)),
+            .init("take", .greaterThan, inputs: ["a": "index", "b": "threshold"]),
+            .init("factor", .constant, value: .float(0.5))
+        ]
+        field.outputs["selection"] = "take"
+        field.outputs["scale"] = "factor"
+        graph.nodes[index].fields = field
+        let kept = try placements()
+        XCTAssertEqual(kept.map(\.stableID), original.dropFirst(3).map(\.stableID))
+        for (i, p) in kept.enumerated() {
+            let turn = Quatd.fromEulerXYZDegrees([Double(i + 3) * 30, 0, 0])
+            let change = Transform(rotation: turn, scale: [1, -0.5, 0.25])
+            let expected = original[i + 3].localMatrix.placementMatrix * change.matrix
+            let actual = p.localMatrix.placementMatrix
+            for c in 0..<4 { XCTAssertLessThan(simd_distance(expected[c], actual[c]), 1e-5) }
+        }
+        let sheet = try GeometrySpreadsheet.inspect(graph: graph, input: terrain, nodeID: id, domain: .point)
+        XCTAssertEqual(sheet.total, 8)
+        XCTAssertTrue(sheet.columns.contains("field.rotation") && sheet.columns.contains("field.axes"))
+        try field.editSocket(id: "axes", value: .vec3([0, 1, 1]))
+        graph.nodes[index].fields = field
+        XCTAssertThrowsError(try placements())
+    }
+
+    func testPointReedsRepeatAndAffectWholeNestedPrototypes() throws {
+        var graph = forest(6)
+        let inner = try XCTUnwrap(graph.nodes.first { $0.kind == .instanceOnPoints })
+        let points = try XCTUnwrap(graph.nodes.first { $0.kind == .distributePointsOnFaces })
+        let starter = try XCTUnwrap(GeometryNodeKind.instanceOnPoints.fieldStarters.first { $0.title == "Swaying Reeds" })
+        let outer = GeometryNode(name: "Reeds", kind: .instanceOnPoints, fields: starter.program)
+        let link = try XCTUnwrap(graph.links.firstIndex { $0.fromNodeID == inner.id })
+        graph.links[link].fromNodeID = outer.id
+        graph.nodes.append(outer)
+        graph.links += [
+            NodeLink(fromNodeID: inner.id, fromSocket: "Geometry", toNodeID: outer.id, toSocket: "Instance"),
+            NodeLink(fromNodeID: points.id, fromSocket: "Points", toNodeID: outer.id, toSocket: "Points")
+        ]
+        func evaluate() throws -> GeometryInstanceSet {
+            let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get()
+            return try XCTUnwrap(result.instanceSets.first)
+        }
+        let reeds = try evaluate()
+        XCTAssertEqual(reeds.depth, 2)
+        XCTAssertEqual(reeds.placements.count, 36)
+        XCTAssertEqual(reeds.placements, try evaluate().placements)
+        try graph.editNode(outer.id) { $0.fields = nil }
+        let plain = try evaluate()
+        XCTAssertEqual(reeds.placements.map(\.stableID), plain.placements.map(\.stableID))
+        XCTAssertNotEqual(reeds.placements.first?.localMatrix, plain.placements.first?.localMatrix)
+    }
+
     func testSeedReplayDensityAndBoundedRealization() throws {
         let a = try GeometryNodeEvaluator.evaluate(graph: forest(), inputMesh: terrain).get()
         let b = try GeometryNodeEvaluator.evaluate(graph: forest(32, 0.5), inputMesh: terrain).get()
