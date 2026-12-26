@@ -50,6 +50,22 @@ def gallery(reference, out, starter=None, previous=None, *, compare_art=False, c
         if starter is None or not (starter/"Picture Pose.png").is_file():
             raise ValueError("The starter comparison needs a saved Picture Pose.png.")
         target = starter/"Picture Pose.png"
+    return render(views, target, out, reference, starter, previous, compare_art, compare_starter)
+
+
+def carry_gallery(reference, out):
+    views = [
+        ("Stand", out/"Stand.png", "Shoulder Carry · Editable 3D figure"),
+        ("Art", reference, "Original illustration"),
+        ("Fit", out/"Original.png", "Picture Pose · Before adding the carry clips"),
+        ("Grip", out/"Portrait.png", "Right hand · Handle and fingers"),
+        ("Idle", out/"Stand.mp4", "Shoulder Carry · Breathing loop"),
+        ("Walk", out/"Walk.mp4", "Carry Walk · Moving with the mallet"),
+    ]
+    return render(views, out/"Stand.png", out, reference, compare_starter=True)
+
+
+def render(views, target, out, reference, starter=None, previous=None, compare_art=False, compare_starter=False):
     tabs, frames = [], []
     for label, path, caption in views:
         tabs.append(label)

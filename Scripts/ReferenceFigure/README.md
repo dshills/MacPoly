@@ -50,6 +50,39 @@ editable bones, expressions and five moves. Use **Pose Bones** to change the
 stance. Undo removes the entire addition in one step. For a new picture,
 turn off **Keep reference in project** to leave the source out of the file.
 
+### Put a prop in her hand
+
+Choose **Walks and Other Moves…** for the figure. Deselect any basic
+moves you want to keep unchanged. Choose **Carry** and **Carry Walk**
+together. Use the **Carry** picker to choose a loose mesh with its
+origin at the grip, then **Add Moves**. Choose **Pose only** to try
+just the stance. The handle should run along the longest axis of
+the object. Keep its far end clear of the head. Check the side and
+back views for clearance, especially with wide or curved props.
+
+Agents can call `character_moves` once with
+`{"skeleton":"Alice Rig","moves":["shoulderCarry","carryWalk"],"carryObject":"Alice Mallet"}`.
+The prop needs to be in the scene and free of bone attachments. Only
+these two moves pick it up. For a hand with articulated fingers the
+reply reports contact counts under `carry.fingersTouching`. Undo
+removes the move and its grip together.
+
+For the native Alice study, use the **Starter.macpoly** that has
+**Alice Rig**, **Alice Picture Pose** and a **Hero** camera. Point
+`MACPOLY_BIN` at the local CLI build and choose a new folder.
+
+```sh
+python3 Scripts/ReferenceFigure/carry.py Starter.macpoly Carry --hip --review Atelier.png
+```
+
+This builds the mallet, saves a separate **Carry.macpoly** with both
+loops and renders two stills. **--hip** fits the free hand to the
+waist throughout Shoulder Carry. **--review** reopens the saved model,
+checks it and renders both movies for an offline **Compare.html**.
+Open **Art** to slide between the original PNG and the 3D pose.
+
+### Fit the figure from an agent
+
 For agents, add a reference with `scene_reference_picture` and give
 `character_add` its `picture` ID and `matchPose: true`. Set `facePreset: "resolute"` to
 start with that face in the same undo step. Presets imply anime and need
