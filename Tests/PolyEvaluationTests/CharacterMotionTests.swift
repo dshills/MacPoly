@@ -127,6 +127,43 @@ final class CharacterMotionTests: XCTestCase {
         }
     }
 
+    func testShoulderCarryBalancesTheHandleBehindTheNeckThroughoutEachLoop() throws {
+        let builds = CharacterBody.Build.allCases.map { CharacterBody($0) } +
+            [CharacterBody(.realistic, detail: .medium, face: FaceShape.Preset.resolute.face)]
+        for build in builds {
+            let (scene, id, moves) = try made(build, moves: .init(moves: [.shoulderCarry, .carryWalk]))
+            let rig = try XCTUnwrap(scene.skeletons[id]), body = try HumanBones(rig), size = BodyMeasure(body, in: scene)
+            let rest = rig.restWorldMatrices(), grip = try body.handle(size)
+            for move in moves {
+                let label = "\(build.height) \(move.name)"
+                XCTAssertEqual(move.motion.move.handsOnWeapon, 1)
+                XCTAssertTrue(move.motion.move.loops)
+                XCTAssertEqual(move.motion.speed > 0, move.motion.move == .carryWalk)
+                XCTAssertEqual(try check(move.clipID, id, scene).findings.map(\.message), [], label)
+                var clearance = Double.infinity, lowest = Double.infinity, highest = -Double.infinity
+                for frame in stride(from: 0, through: move.motion.frames, by: 3) {
+                    let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: move.clipID, frame: frame).pose
+                    let worlds = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)).jointWorldMatrices
+                    func point(_ id: JointID) throws -> SIMD3<Double> { try XCTUnwrap(worlds[id]).transformPoint(.zero) }
+                    let hand = try XCTUnwrap(worlds[body.right.hand]) * (try XCTUnwrap(rest[body.right.hand])).inverse
+                    let along = simd_normalize(hand.transformDirection(grip.blade))
+                    let palm = hand.transformPoint(grip.place)
+                    let center = try (point(body.left.upperArm) + point(body.right.upperArm)) / 2
+                    let across = simd_dot(along, body.side)
+                    XCTAssertGreaterThan(across, 0.65, label)
+                    let offset = (palm + along * (simd_dot(center - palm, body.side) / across) - center) / size.arm
+                    let up = simd_dot(offset, body.up)
+                    clearance = min(clearance, -simd_dot(offset, body.forward))
+                    lowest = min(lowest, up)
+                    highest = max(highest, up)
+                }
+                XCTAssertGreaterThan(clearance, 0.12, label)
+                XCTAssertGreaterThan(lowest, 0.08, label)
+                XCTAssertLessThan(highest, 0.52, label)
+            }
+        }
+    }
+
     /// Both hands stay on one handle, and what follows the right hand from the grip stays in the fist.
     func testBothHandsStayOnTheHandle() throws {
         for build in CharacterBody.Build.allCases {

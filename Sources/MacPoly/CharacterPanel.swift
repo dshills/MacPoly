@@ -221,6 +221,8 @@ private extension HumanMove {
         case .frontFlip: "arrow.clockwise"
         case .backFlip: "arrow.counterclockwise"
         case .sideFlip: "figure.gymnastics"
+        case .shoulderCarry: "hammer"
+        case .carryWalk: "figure.walk"
         case .swordReady: "figure.martial.arts"
         case .swordSlash: "figure.fencing"
         case .twoHandReady: "figure.hockey"
@@ -246,6 +248,8 @@ private extension HumanMove {
         case .frontFlip: "Leap, tuck and turn over forward"
         case .backFlip: "Leap, tuck and turn over backward"
         case .sideFlip: "Leap, tuck and turn over to the side"
+        case .shoulderCarry: "Balance a long tool across the right shoulder"
+        case .carryWalk: "Walk with a long tool across the right shoulder"
         case .swordReady: "Stand ready with a sword in the right hand"
         case .swordSlash: "Slash across with a sword in the right hand"
         case .twoHandReady: "Stand ready with a long sword in both hands"
@@ -269,6 +273,8 @@ private extension HumanMove {
     /// The title where there is little room.
     var short: String {
         switch self {
+        case .shoulderCarry: "Carry"
+        case .carryWalk: "Carry Walk"
         case .swordReady: "Sword"
         case .swordSlash: "Slash"
         case .twoHandReady: "Two Hands"

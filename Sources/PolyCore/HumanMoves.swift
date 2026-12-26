@@ -7,6 +7,7 @@ public enum HumanMove: String, Sendable, CaseIterable, Codable, Identifiable {
     case idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip
     case swordReady, swordSlash, twoHandReady, twoHandChop
     case bowReady, bowShot, staffReady, staffStrike
+    case shoulderCarry, carryWalk
     case rifleReady, rifleAim, rifleFire, rifleReload, rifleRun
     case pistolReady, pistolAim, pistolFire, pistolReload, pistolRun
     public var id: String { rawValue }
@@ -15,11 +16,11 @@ public enum HumanMove: String, Sendable, CaseIterable, Codable, Identifiable {
     /// What a new character gets when nothing else is asked for.
     public static let basic: [HumanMove] = [.idle, .walk, .run, .jump, .attack]
     public var isFlip: Bool { self == .frontFlip || self == .backFlip || self == .sideFlip }
-    public var loops: Bool { [.idle, .walk, .run, .swordReady, .twoHandReady, .bowReady, .staffReady, .rifleReady, .rifleAim, .rifleRun, .pistolReady, .pistolAim, .pistolRun].contains(self) }
+    public var loops: Bool { [.idle, .walk, .run, .swordReady, .twoHandReady, .bowReady, .staffReady, .shoulderCarry, .carryWalk, .rifleReady, .rifleAim, .rifleRun, .pistolReady, .pistolAim, .pistolRun].contains(self) }
     /// The moves that hold something, and in how many hands.
     public var handsOnWeapon: Int {
         switch self {
-        case .swordReady, .swordSlash, .bowReady, .bowShot: 1
+        case .swordReady, .swordSlash, .bowReady, .bowShot, .shoulderCarry, .carryWalk: 1
         case .twoHandReady, .twoHandChop, .staffReady, .staffStrike: 2
         case .pistolRun: 1
         default: gun == nil ? 0 : 2
@@ -79,8 +80,8 @@ struct Moment {
     var handle = 0.0
     /// How far each elbow is lifted out and back, from 0 to 1, as when a bow is drawn.
     var elbows = [0.0, 0.0]
-    /// A measured bend overrides the automatic pole for a picture pose.
-    var armPoles: (left: SIMD3<Double>, right: SIMD3<Double>)?
+    /// Override either elbow while the other can still follow the gait.
+    var armPoles: (left: SIMD3<Double>?, right: SIMD3<Double>?) = (nil, nil)
     /// Where the barrel of a gun in the right hand points: to the left, up and forward. Zero means there is no gun.
     var barrel = SIMD3<Double>.zero
     /// How far the gun leans over to the left, in degrees.
@@ -291,8 +292,8 @@ struct Mover {
                     let hand = m.hands[i] * size.arm
                     let goal = (isLeft ? left : nil) ?? at[id]! + world([hand.x * out, hand.y, hand.z])
                     let bent = pole(side.hand, far), aim: SIMD3<Double>
-                    if let poles = m.armPoles {
-                        aim = at[id]! + world(isLeft ? poles.left : poles.right)
+                    if let pole = isLeft ? m.armPoles.left : m.armPoles.right {
+                        aim = at[id]! + world(pole)
                     } else {
                         aim = aims ? at[id]! + (elbow(goal - at[id]!, out: out) * (1 - m.elbows[i]) + (chest.rotate(body.side) * out - body.up * 0.12) * m.elbows[i]) * size.arm * 5 : bent
                     }
@@ -415,7 +416,11 @@ public extension HumanBones {
         mover.aims = move == .jump || move == .attack || move.isFlip || move.handsOnWeapon > 0
         switch move {
         case .walk, .run: return try gait(move, move == .walk ? .walk(style) : .run(style), speed, mover, fps)
-        case .idle: return idle(style, speed, mover, fps)
+        case .idle, .shoulderCarry: return idle(move, style, speed, mover, fps)
+        case .carryWalk:
+            return try gait(move, .walk(style), speed, mover, fps) { moment, phase in
+                carry(&moment, phase: phase, walking: true)
+            }
         case .jump: return jump(style, speed, mover, fps)
         case .attack: return attack(style, speed, mover, fps)
         case .frontFlip, .backFlip, .sideFlip: return try flip(move, style, speed, mover, fps)
@@ -528,7 +533,31 @@ public extension HumanBones {
         return mover.change(m)
     }
 
-    private func idle(_ style: HumanMove.Style, _ speed: Double, _ mover: Mover, _ fps: Int) -> HumanMotion {
+    /// Balance a long tool over the right shoulder. Hand positions are
+    /// measured from the shoulder in arm lengths, so this also fits a
+    /// smaller rig. Leave the legs and the free arm on their usual gait.
+    private func carry(_ m: inout Moment, phase: Double, walking: Bool) {
+        let sway = wave(phase, peak: 0.13)
+        let rise = walking ? 0.012 * wave(2 * phase, peak: 0.08) : 0.006 * sway
+        m.hands[1] = [0.43, 0.012 + rise, 0.10]
+        m.blades[1] = [1, 0.225 - rise, -0.57]
+        m.grips[1] = 1
+        m.armPoles.right = [-0.10, -1, 0.16]
+        if !walking {
+            m.feet[0].ankle.x = 0.15
+            m.feet[1].ankle.x = 0.27
+            m.feet[1].out = 20
+            m.hips.x = 0.054 + 0.33 * m.hips.x
+            m.hipTurn.z -= 4
+            m.chestTurn.z += 4
+            m.headTurn.z = 7
+            m.headTurn.x += 4
+            m.hands[0] = [0.10, -0.53, 0.195]
+            m.armPoles.left = [0.85, -0.36, -0.16]
+        }
+    }
+
+    private func idle(_ move: HumanMove, _ style: HumanMove.Style, _ speed: Double, _ mover: Mover, _ fps: Int) -> HumanMotion {
         let frames = max(12, 2 * Int((2.4 / speed * Double(fps) / 2).rounded())), big = style == .bouncy ? 1.8 : style == .heavy ? 1.4 : 1
         let start = ready(style, mover), breaths = style == .bouncy ? 2.0 : 1
         let poses = (0..<frames).map { frame -> (frame: Int, change: PoseChange) in
@@ -541,9 +570,13 @@ public extension HumanBones {
             m.chestTurn += [-2.2 * big * breath(0.10) + 1, 1.5 * sin(2 * .pi * t - 0.5), 0.8 * sin(2 * .pi * t)]
             m.headTurn = [1.6 * big * (breath(0.2) - 0.5), 3 * sin(2 * .pi * t - 0.9), 0]
             for i in 0..<2 { m.hands[i] += [0.012 * big * breath(0.15), 0.018 * big * breath(0.15), 0.012 * sin(2 * .pi * t - 0.7) * (i == 0 ? 1 : -1)] }
+            if move == .shoulderCarry {
+                carry(&m, phase: t, walking: false)
+                m.hips.y -= max(0, mover.lack(m))
+            }
             return (frame, mover.change(m))
         }
-        return HumanMotion(move: .idle, fps: fps, frames: frames, speed: 0, hitFrame: nil, height: nil, poses: poses)
+        return HumanMotion(move: move, fps: fps, frames: frames, speed: 0, hitFrame: nil, height: nil, poses: poses)
     }
 
     /// Runs smoothly through moments without swinging past any of them.
