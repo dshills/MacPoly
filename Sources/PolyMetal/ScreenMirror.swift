@@ -14,7 +14,7 @@ public final class ScreenMirror: @unchecked Sendable {
         /// One search for this many pixels across and down.
         let divisor: Int
 
-        func pipelines(stage: Bool, painted: Bool, soft: Bool = false, varied: Bool = false, rippled: Bool = false, wet: Bool = false) -> SurfacePipelines? { try? mirror.pipelines(stage: stage, painted: painted, soft: soft, varied: varied, rippled: rippled, wet: wet) }
+        func pipelines(stage: Bool, painted: Bool, soft: Bool = false, varied: Bool = false, rippled: Bool = false, wet: Bool = false, softSun: Bool = false, lamps: Bool = false) -> SurfacePipelines? { try? mirror.pipelines(stage: stage, painted: painted, soft: soft, varied: varied, rippled: rippled, wet: wet, softSun: softSun, lamps: lamps) }
     }
 
     /// Mirrors fade out between these. Rougher surfaces blur so widely that the sky's own reflection does as well.
@@ -28,7 +28,7 @@ public final class ScreenMirror: @unchecked Sendable {
         private struct Kind: Hashable { let soft, varied, rippled, wet: Bool }
         private var directions: [Kind: MaterialBinder.Choice] = [:]
 
-        func shine(_ catalog: PipelineCatalog, soft: Bool = false, varied: Bool = false, rippled: Bool = false, wet: Bool = false) throws -> MaterialBinder.Choice {
+        func shine(_ catalog: PipelineCatalog, soft: Bool = false, varied: Bool = false, rippled: Bool = false, wet: Bool = false, softSun: Bool = false, lamps: Bool = false) throws -> MaterialBinder.Choice {
             let key = Kind(soft: soft, varied: varied, rippled: rippled, wet: wet)
             if let known = lock.withLock({ directions[key] }) { return known }
             let result = try MirrorSearch.pipelines(catalog, soft: soft, varied: varied, rippled: rippled, wet: wet)
@@ -49,8 +49,8 @@ public final class ScreenMirror: @unchecked Sendable {
 
     init(catalog: PipelineCatalog, cache: GPUResourceCache) { (self.catalog, self.cache) = (catalog, cache) }
 
-    func pipelines(stage: Bool, painted: Bool, soft: Bool = false, varied: Bool = false, rippled: Bool = false, wet: Bool = false) throws -> SurfacePipelines {
-        try catalog.pointColors.pipelines(stage: stage, colors: painted, soft: soft, varied: varied, rippled: rippled, wet: wet, mirrors: true)
+    func pipelines(stage: Bool, painted: Bool, soft: Bool = false, varied: Bool = false, rippled: Bool = false, wet: Bool = false, softSun: Bool = false, lamps: Bool = false) throws -> SurfacePipelines {
+        try catalog.pointColors.pipelines(stage: stage, colors: painted, soft: soft, varied: varied, rippled: rippled, wet: wet, mirrors: true, softSun: softSun, lamps: lamps)
     }
 
     /// The remembered picture for a frame seen from `camera`. Nil when there is none, and then the frame shows only the sky's reflections.

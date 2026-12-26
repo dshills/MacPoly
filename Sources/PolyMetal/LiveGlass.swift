@@ -32,19 +32,19 @@ final class LiveGlass: @unchecked Sendable {
         let surface, plain, exit: any MTLRenderPipelineState
         let painted: (any MTLRenderPipelineState)?
 
-        init?(_ kind: LiveGlass, like target: any MTLTexture, stage: Bool, colors: Bool, soft: Bool = false, varied: Bool = false, rippled: Bool = false, mirrors: Bool = false) {
-            guard let surface = try? kind.surface(stage: stage, colors: false, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors), let plain = try? kind.surface(stage: stage, colors: false, plain: true, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors), let exit = try? kind.exit(),
+        init?(_ kind: LiveGlass, like target: any MTLTexture, stage: Bool, colors: Bool, soft: Bool = false, varied: Bool = false, rippled: Bool = false, mirrors: Bool = false, softSun: Bool = false, lamps: Bool = false) {
+            guard let surface = try? kind.surface(stage: stage, colors: false, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps), let plain = try? kind.surface(stage: stage, colors: false, plain: true, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps), let exit = try? kind.exit(),
                   let pictures = kind.pictures(like: target) else { return nil }
             self.kind = kind
             self.surface = surface
             self.plain = plain
             self.exit = exit
             self.pictures = pictures
-            painted = colors ? try? kind.surface(stage: stage, colors: true, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors) : nil
+            painted = colors ? try? kind.surface(stage: stage, colors: true, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps) : nil
         }
     }
 
-    private struct Kind: Hashable { let stage, colors, plain, soft, varied, rippled, mirrors: Bool }
+    private struct Kind: Hashable { let stage, colors, plain, soft, varied, rippled, mirrors, softSun, lamps: Bool }
     private let library: any MTLLibrary
     private let lock = NSLock()
     private var surfaces: [Kind: any MTLRenderPipelineState] = [:]
@@ -55,11 +55,11 @@ final class LiveGlass: @unchecked Sendable {
 
     init(library: any MTLLibrary) { self.library = library }
 
-    func surface(stage: Bool, colors: Bool, plain: Bool = false, soft: Bool = false, varied: Bool = false, rippled: Bool = false, mirrors: Bool = false) throws -> any MTLRenderPipelineState {
-        let kind = Kind(stage: stage, colors: colors, plain: plain, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors)
+    func surface(stage: Bool, colors: Bool, plain: Bool = false, soft: Bool = false, varied: Bool = false, rippled: Bool = false, mirrors: Bool = false, softSun: Bool = false, lamps: Bool = false) throws -> any MTLRenderPipelineState {
+        let kind = Kind(stage: stage, colors: colors, plain: plain, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps)
         if let ready = lock.withLock({ surfaces[kind] }) { return ready }
         let constants = MTLFunctionConstantValues()
-        var cutout = !plain, stage = stage, colors = colors, plain = plain, clear = true, soft = soft, varied = varied, rippled = rippled, mirrors = mirrors
+        var cutout = !plain, stage = stage, colors = colors, plain = plain, clear = true, soft = soft, varied = varied, rippled = rippled, mirrors = mirrors, softSun = softSun, lamps = lamps
         constants.setConstantValue(&cutout, type: .bool, index: 0)
         constants.setConstantValue(&stage, type: .bool, index: 1)
         constants.setConstantValue(&colors, type: .bool, index: 2)
@@ -68,6 +68,8 @@ final class LiveGlass: @unchecked Sendable {
         constants.setConstantValue(&clear, type: .bool, index: 6)
         constants.setConstantValue(&varied, type: .bool, index: 11)
         constants.setConstantValue(&soft, type: .bool, index: 14)
+        constants.setConstantValue(&lamps, type: .bool, index: 15)
+        constants.setConstantValue(&softSun, type: .bool, index: 16)
         constants.setConstantValue(&rippled, type: .bool, index: 12)
         let descriptor = MTLRenderPipelineDescriptor()
         descriptor.label = "MacPoly.PBR.Clear"

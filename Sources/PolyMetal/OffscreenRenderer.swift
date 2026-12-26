@@ -320,6 +320,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
             closeShadow = CloseShadow(texture: texture, area: area)
         }
 
+        let lampShadows = try drawLampShadows(packet, frame: baseSetup.frame, shadingMode: shadingMode, forRender: forRender, commandBuffer: commands.buffer)
+
         // Volumes take the longest, so each band of them has a command buffer of its own.
         let smoke = sceneEncoder.volumes.prepare(commandBuffer: commands.buffer, packet: packet, frame: baseSetup.frame, lights: baseSetup.lights, forRender: forRender, shadingMode: shadingMode)
         func drawVolumes(_ frame: FrameUniforms, _ lights: [LightUniform]) throws {
@@ -340,7 +342,7 @@ public final class OffscreenRenderer: @unchecked Sendable {
                     shadowMap: shadowMap, shadingMode: shadingMode, xRay: false, forRender: forRender, includeSelectionTint: false,
                     volumes: smoke, closeShadow: closeShadow, ordersGlassLater: ordersGlassLikeLiveView,
                     reflections: mirror?.frame(camera: packet.cameraPositionWorld, picture: picture), clearMirrors: mirror != nil,
-                    flat: flatMirror)
+                    flat: flatMirror, lampShadows: lampShadows, turn: Float(picture) * 0.25)
             }
             func remember() {
                 mirror?.remember(color: hdrTex, depth: depthTex, frame: frame, packet: packet, commandBuffer: commands.buffer)
@@ -369,7 +371,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
                     transparentBackground: transparentBackground,
                     xRay: false,
                     jitterPixels: jitter,
-                    forRender: forRender
+                    forRender: forRender,
+                    turn: Float(idx) * 0.25
                 )
                 drawScene(sampleSetup.frame, sampleSetup.lights, picture: idx)
                 try drawVolumes(sampleSetup.frame, sampleSetup.lights)
@@ -602,7 +605,8 @@ public final class OffscreenRenderer: @unchecked Sendable {
             shadingMode: shadingMode,
             xRay: false,
             forRender: true,
-            includeSelectionTint: false
+            includeSelectionTint: false,
+            lampShadows: mode == .none ? try drawLampShadows(packet, frame: setup.frame, shadingMode: shadingMode, forRender: true, commandBuffer: cmdBuf) : nil
         )
 
         cmdBuf.commit()
@@ -807,5 +811,17 @@ public final class OffscreenRenderer: @unchecked Sendable {
         }
         tex.label = label
         return tex
+    }
+}
+
+extension OffscreenRenderer {
+    /// What the strongest lamps see, for one finished picture. Nil when none of them throws a shadow.
+    private func drawLampShadows(_ packet: RenderPacket, frame: FrameUniforms, shadingMode: ShadingMode, forRender: Bool,
+                                 commandBuffer: any MTLCommandBuffer) throws -> LampShadows? {
+        guard shadingMode == .sceneLit || shadingMode == .pathTraced, !packet.environment.studioPreviewOverride,
+              let plan = LampShadowPlan(packet, forRender: forRender) else { return nil }
+        let texture = try makeTexture(plan.descriptor(), label: "MacPoly.Offscreen.LampShadows")
+        sceneEncoder.encodeLampShadows(plan, texture: texture, commandBuffer: commandBuffer, packet: packet, frameUniforms: frame)
+        return LampShadows(plan: plan, texture: texture)
     }
 }

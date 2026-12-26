@@ -257,7 +257,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         jitterPixels: SIMD2<Float> = .zero,
         forRender: Bool = false,
         highContrast: Bool = false,
-        keptShadows: KeptShadows? = nil
+        keptShadows: KeptShadows? = nil,
+        turn: Float = 0,
+        fewerSamples: Bool = false
     ) -> (frame: FrameUniforms, lights: [LightUniform], hasShadowLight: Bool) {
         let env = packet.environment
         let useStudioRig = (shadingMode == .materialPreview) || env.studioPreviewOverride
@@ -265,7 +267,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         var gpuLights: [LightUniform] = []
         gpuLights.reserveCapacity(ShaderConstants.maxLights)
 
-        var shadowLightDir: SIMD3<Double>? = nil
+        var shadowLightDir: SIMD3<Double>? = nil, sunWidth = 0.0
 
         if useStudioRig {
             // Deterministic 3-point studio preview lighting rig (SURF-03)
@@ -331,6 +333,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
                 let castsShadow = (kindCode == 0) && light.castsShadows && (shadowLightDir == nil)
                 if castsShadow {
                     shadowLightDir = light.worldDirection
+                    sunWidth = light.shaping.sunAngleDegrees
                 }
 
                 gpuLights.append(LightUniform(
@@ -519,7 +522,14 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         )
 
         if let dir = shadowLightDir, enableShadows {
-            frame.placeShadows(ShadowSpace(direction: dir, bounds: packet.sceneBounds), packet: packet, forRender: forRender, kept: keptShadows)
+            let space = ShadowSpace(direction: dir, bounds: packet.sceneBounds)
+            frame.placeShadows(space, packet: packet, forRender: forRender, kept: keptShadows)
+            if sunWidth > 0, packet.sceneBounds.isValid {
+                frame.shadowUse.w = Float(tan(min(sunWidth, 90) * .pi / 360) * space.depth / space.width)
+                frame.shadowParams.w = Float(packet.sceneBounds.max.y - packet.cameraPositionWorld.y)
+                // As on the stage: 3 asks for fewer samples, and the rest turns their pattern.
+                frame.shadowParams.x = (fewerSamples ? 3 : 2) + turn
+            }
         }
         frame.shadowUse.z = packet.materials.values.contains(where: ClearShadows.lets) ? 1 : 0
         let water = FrameUniforms.waterLight(packet)
@@ -690,7 +700,8 @@ public final class SceneRenderEncoder: @unchecked Sendable {
 
     /// Draws everything that stops light, or with `clear` everything that takes only some of it.
     private func drawCasters(_ encoder: any MTLRenderCommandEncoder, packet: RenderPacket, frame: FrameUniforms, clear: Bool, windowed: Bool, bothSides: Bool = false,
-                             forRender: Bool, table: ViewportDrawTable?, binder: MaterialBinder, meshes: inout [String: PassMesh]) -> Bool {
+                             forRender: Bool, table: ViewportDrawTable?, binder: MaterialBinder, meshes: inout [String: PassMesh],
+                             reaches: ((RenderInstance) -> Bool)? = nil) -> Bool {
         var complete = true, frame = frame
         Self.bindOrdinary(encoder)
         encoder.setVertexBytes(&frame, length: MemoryLayout<FrameUniforms>.stride, index: ShaderBufferIndex.frameUniforms)
@@ -698,6 +709,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         let reach = simd_length(SIMD3(light[0][0], light[1][0], light[2][0]))
         for instance in packet.instances {
             guard forRender ? instance.renderVisible : instance.viewportVisible else { continue }
+            if let reaches, !reaches(instance) { continue }
             if windowed {
                 // A sharper picture needs only what throws a shadow into it.
                 let at = light * SIMD4(SIMD3<Float>(instance.worldBounds.center - packet.cameraPositionWorld), 1)
@@ -760,6 +772,41 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         return complete
     }
 
+    // MARK: - Shadows of Lamps
+
+    /// Draws what each lamp of the plan sees. Clear and see-through things throw no shadow here. Returns false when something was missing.
+    @discardableResult
+    func encodeLampShadows(_ plan: LampShadowPlan, only: [Int]? = nil, texture: any MTLTexture, commandBuffer: any MTLCommandBuffer, packet: RenderPacket,
+                           frameUniforms: FrameUniforms, viewportTable: ViewportDrawTable? = nil) -> Bool {
+        let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
+        guard let maps = table?.paintMaps ?? cache.maps(packet) else { return false }
+        var meshes: [String: PassMesh] = [:], complete = true
+        for index in only ?? Array(plan.lamps.indices) {
+            let lamp = plan.lamps[index]
+            for side in lamp.pictures.indices where lamp.pictures[side] != LampShadowPlan.empty {
+                let pass = MTLRenderPassDescriptor()
+                pass.depthAttachment.texture = texture
+                pass.depthAttachment.slice = Int(lamp.pictures[side])
+                pass.depthAttachment.loadAction = .clear
+                pass.depthAttachment.storeAction = .store
+                pass.depthAttachment.clearDepth = 1
+                guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else { return false }
+                encoder.label = "MacPoly.LampShadow"
+                encoder.setRenderPipelineState(pipelines.shadowPipeline)
+                encoder.setDepthStencilState(pipelines.depthLessWrite)
+                encoder.setDepthBias(1, slopeScale: 1, clamp: 0.002)
+                let binder = MaterialBinder(encoder: encoder, maps: maps, cache: cache)
+                binder.pipelines = (pipelines.shadowOpaquePipeline, pipelines.shadowOpaquePipeline, pipelines.shadowPipeline)
+                var frame = frameUniforms
+                frame.lightViewProjMatrix = lamp.matrix(side, from: packet.cameraPositionWorld)
+                complete = drawCasters(encoder, packet: packet, frame: frame, clear: false, windowed: false, forRender: plan.forRender, table: table,
+                                       binder: binder, meshes: &meshes, reaches: { lamp.sees($0.worldBounds, side: side) }) && complete
+                encoder.endEncoding()
+            }
+        }
+        return complete
+    }
+
     /// Fills the close map with the part of the scene that throws shadows into `area`.
     @discardableResult
     func encodeCloseShadow(_ area: CloseShadow.Area, commandBuffer: any MTLCommandBuffer, packet: RenderPacket, frameUniforms: FrameUniforms,
@@ -803,7 +850,9 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         turns: Bool = false,
         flat: FlatMirror? = nil,
         showsGlass: Bool = true,
-        shows: ((RenderInstance) -> Bool)? = nil
+        shows: ((RenderInstance) -> Bool)? = nil,
+        lampShadows: LampShadows? = nil,
+        turn: Float = 0
     ) -> PassMetrics {
         let table = viewportTable?.packetIdentity == packet.packetIdentity ? viewportTable : nil
         guard let maps = table?.paintMaps ?? cache.maps(packet) else { return PassMetrics() }
@@ -969,15 +1018,19 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if maps.hasInk, let drawn = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: true, soft: soft) {
             surface = (drawn.opaque, surface.plain, drawn.cutout, drawn.blended)
         }
+        let softSun = stage == nil && !studio && shadowMap != nil && frame.shadowUse.w > 0
+        // Lamps throw shadows only in the light of the project itself.
+        let castLamps = stage == nil && !studio && frame.diagnosticMode == 0 ? lampShadows : nil
+        let lights = castLamps?.mark(lights) ?? lights
         // The same for sunlight under water and for ground wet with rain. If that fails, the light falls evenly and the ground stays dry.
         let rippled = !studio && frame.waterLight.w > 0
         let wet = !studio && falling?.isWet == true
-        if rippled || wet, let made = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: maps.hasInk, soft: soft, rippled: rippled, wet: wet) {
+        if rippled || wet || softSun || castLamps != nil, let made = try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: maps.hasInk, soft: soft, rippled: rippled, wet: wet, softSun: softSun, lamps: castLamps != nil) {
             surface = made
         }
         // And for copies that differ. If that fails, they look alike.
         let varied = studio || !maps.hasVariedCopies ? nil
-            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: maps.hasInk, varied: true, rippled: rippled)
+            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, colors: false, drawn: maps.hasInk, soft: soft, varied: true, rippled: rippled, wet: wet, softSun: softSun, lamps: castLamps != nil)
         if let varied { surface.blended = varied.blended }
         encoder.setRenderPipelineState(studio ? pipelines.studioPipeline : (xRay ? surface.blended : surface.opaque))
         encoder.setDepthStencilState(xRay ? pipelines.depthLessEqualNoWrite : pipelines.depthLessWrite)
@@ -994,6 +1047,11 @@ public final class SceneRenderEncoder: @unchecked Sendable {
             encoder.setFragmentBytes(&close, length: MemoryLayout<CloseShadowUniforms>.stride, index: 19)
             encoder.setFragmentTexture(closeShadow?.texture ?? fallbackShadowTexture, index: 18)
             if wet, let falling { falling.bindCover(to: encoder) }
+            if let castLamps {
+                var shadows = castLamps.uniforms(from: packet.cameraPositionWorld, turn: turn)
+                encoder.setFragmentBytes(&shadows, length: MemoryLayout<LampShadowUniforms>.stride, index: 21)
+                encoder.setFragmentTexture(castLamps.texture, index: 20)
+            }
             encoder.setFragmentSamplerState(cache.hdriSampler, index: ShaderTextureIndex.hdriEnv)
             lights.withUnsafeBytes { raw in
                 if let base = raw.baseAddress {
@@ -1010,16 +1068,16 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // Compiled the first time a scene has painted points. If that fails, the shapes appear without their colors.
         let showsPointLight = frame.flags & FrameUniforms.flagBakedLight != 0 && !maps.pointLights.isEmpty
         let painted = studio || maps.pointColors.isEmpty && !showsPointLight ? nil
-            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, drawn: maps.hasInk, soft: soft, varied: maps.hasVariedCopies, rippled: rippled, wet: wet)
+            : try? (smoke?.pipelines.pointColors ?? pipelines.pointColors).pipelines(stage: stage != nil, drawn: maps.hasInk, soft: soft, varied: maps.hasVariedCopies, rippled: rippled, wet: wet, softSun: softSun, lamps: castLamps != nil)
         if !xRay && !studio {
             binder.pipelines = (surface.opaque, surface.plain, surface.cutout)
             binder.varied = varied.map { ($0.opaque, $0.plain, $0.cutout) }
             binder.painted = painted.map { ($0.opaque, $0.plain, $0.cutout) }
             binder.looksForShine = smoke == nil && (look != nil || clearMirrors)
             if solidMirror != nil, let mirrors = look?.pipelines(stage: stage != nil, painted: false, soft: soft,
-                                                                 varied: maps.hasVariedCopies, rippled: rippled, wet: wet) {
+                                                                 varied: maps.hasVariedCopies, rippled: rippled, wet: wet, softSun: softSun, lamps: castLamps != nil) {
                 let colored = painted == nil ? nil : look?.pipelines(stage: stage != nil, painted: true, soft: soft,
-                                                                      varied: maps.hasVariedCopies, rippled: rippled, wet: wet)
+                                                                      varied: maps.hasVariedCopies, rippled: rippled, wet: wet, softSun: softSun, lamps: castLamps != nil)
                 binder.mirrors = ((mirrors.opaque, mirrors.plain, mirrors.cutout), colored.map { ($0.opaque, $0.plain, $0.cutout) })
             }
         } else if let painted {
@@ -1029,7 +1087,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         // Glass and water wait until everything they may show is drawn.
         let glass = showsGlass && maps.hasClear && !xRay && !studio && frame.diagnosticMode == 0
             && (shadingMode == .sceneLit || shadingMode == .materialPreview || shadingMode == .pathTraced)
-            ? LiveGlass.Pass(smoke?.pipelines.glass ?? pipelines.glass, like: colorTarget, stage: stage != nil, colors: painted != nil, soft: soft, varied: maps.hasVariedCopies, rippled: rippled, mirrors: clearMirrors && smoke == nil) : nil
+            ? LiveGlass.Pass(smoke?.pipelines.glass ?? pipelines.glass, like: colorTarget, stage: stage != nil, colors: painted != nil, soft: soft, varied: maps.hasVariedCopies, rippled: rippled, mirrors: clearMirrors && smoke == nil, softSun: softSun, lamps: castLamps != nil) : nil
         var meshes: [String: PassMesh] = [:]
         func draw(_ list: [RenderInstance], _ part: SurfacePart, exits: Bool = false, batches: Bool = true) {
             var cursor = 0
