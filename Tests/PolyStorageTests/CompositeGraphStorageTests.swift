@@ -66,6 +66,28 @@ extension CompositeGraphStorageTests {
 }
 
 extension CompositeGraphStorageTests {
+    func testGaussianBlurRequestsAReaderOnlyForTheNewFilter() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let canvas = CompositeCanvas(width: 120, height: 72)
+        let source = CompositeNode(.input(.init("Render")))
+        for name in ["blur", "gaussianBlur"] {
+            var op = try XCTUnwrap(CompositeOperation.named(name, canvas: canvas))
+            if name == "gaussianBlur" { try op.set("radiusY", .float(2.75)) }
+            let node = CompositeNode(op)
+            var doc = DocumentSnapshot.makeDefault()
+            doc.compositeGraph = CompositeGraph(canvas: canvas, nodes: [source, node], links: [source.link(to: node)],
+                                                outputs: [.init("Beauty", node: node.id)])
+            let file = folder.appendingPathComponent(name + ".macpoly")
+            let manifest = try PackageWriter().write(snapshot: doc, to: file).manifest
+            XCTAssertEqual(manifest.requiredFeatures.contains("gaussian-blur.v1"), name == "gaussianBlur")
+            let loaded = try PackageReader().read(at: file).snapshot
+            XCTAssertEqual(loaded.compositeGraph, doc.compositeGraph)
+            XCTAssertFalse(loaded.isReadOnly)
+        }
+    }
+
     func testCanvasFeatureIsAskedForOnlyWhereItIsUsed() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

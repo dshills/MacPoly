@@ -15,3 +15,7 @@ Use **Alternate Local Space** in the field editor to change which axes each copy
 ## 3. Spin a profile into connected geometry
 
 Select an open chain in Edit mode and use **Mesh → Spin Profile…**. The [vase probe](PARITY_SPIN_PROFILE.md#blender-comparison) now matches Blender's topology counts on three sweeps within 0.50 µm of each reference vertex. For 360°, the previous strip-copy command took 11.865 ms and left 2,400 boundary edges. Connected Spin took 0.508 ms with 96 boundary edges. Blender BMesh took 7.464 ms with 96. These commands do different work. The new result is a separate mesh and retains neither the source modifiers nor its custom layer data.
+
+## 4. Gaussian Blur on CPU and Metal
+
+In the compositor, select **Light and Blur → Gaussian Blur**. Set each axis from 0 to 128 pixels. The [HDR comparison](PARITY_COMPOSITOR.md#gaussian-blur) measures mean absolute error in linear RGBA against Blender. At 16 pixels it fell from 0.0363272 with the existing box filter to 0.0000000695 with the new filter. The largest absolute channel error across three sizes was 0.00000143. Canvas size stays fixed. The optional contact sheet now accommodates the source and all nine current looks.

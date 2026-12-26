@@ -72,6 +72,9 @@ final class CompositeEffectsTests: XCTestCase {
         for hue in [-170.0, -60, 20, 120] { add(.hueSaturation, ["hue": .float(hue), "saturation": .float(1.7), "brightness": .float(1.3), "amount": .float(0.7)]) }
         for contrast in [-1.0, 0.6, 1] { add(.brightnessContrast, ["contrast": .float(contrast), "brightness": .float(-1.5)]) }
         for mode in PaintBlend.allCases { add(.blend, ["mode": .string(mode.rawValue), "amount": .float(0.8)]) }
+        for (x, y) in [(12.5, 3.25), (9, 0), (0, 17), (128, 128)] {
+            add(.gaussianBlur, ["radiusX": .float(x), "radiusY": .float(y)])
+        }
         add(.sharpen, ["strength": .float(4), "radius": .float(9)])
         add(.vignette, ["strength": .float(1), "softness": .float(0), "centerX": .float(0.2), "roundness": .float(1)])
         for bend in [-1.0, 1] { for fit in [true, false] { add(.lens, ["distortion": .float(bend), "fringing": .float(1), "fit": .bool(fit)]) } }
@@ -135,6 +138,7 @@ final class CompositeEffectsTests: XCTestCase {
     func testSettingsThatChangeNothingKeepEveryBit() throws {
         let neutral: [CompositeEffect] = [.init(.colorBalance), .init(.hueSaturation), .init(.brightnessContrast), .init(.curves), .init(.glare, ["strength": .float(0)]),
             .init(.lens, ["fringing": .float(0)]), .init(.defocus, ["blur": .float(0)]), .init(.vignette, ["strength": .float(0)]), .init(.sharpen, ["strength": .float(0)]),
+            .init(.gaussianBlur, ["radiusX": .float(0), "radiusY": .float(0)]),
             .init(.filmGrain, ["strength": .float(0)])]
         // Black masks and an Amount of 0 stop every limited effect.
         for effect in neutral + CompositeEffectKind.allCases.filter(\.isLimited).map({ CompositeEffect($0, ["amount": .float(0)]) }) {
@@ -160,6 +164,24 @@ final class CompositeEffectsTests: XCTestCase {
         let effect = CompositeEffect(kind, values)
         let white = tile(first.region.width, first.region.height) { _, _ in .one }
         return try run(effect, [first] + more + (kind.isLimited || kind == .blend ? [white] : []))
+    }
+
+    func testGaussianImpulseAndClampedEdge() throws {
+        // Blender 5.3.0 CPU compositor, Separable Gaussian, Extend Bounds off.
+        let chart = tile(31, 31) { x, y in
+            let impulse: Float = x == 15 && y == 15 ? 1 : 0
+            return Pixel(impulse, x == 0 ? 1 : 0, 2 * impulse, 0.5 * impulse)
+        }
+        let round = try plain(.gaussianBlur, ["radiusX": .float(3), "radiusY": .float(3)], chart)
+        let mid = 31 * 15 + 15
+        near(round[mid], Pixel(1, 0, 2, 0.5) * 0.159241155, 1e-6)
+        XCTAssertEqual(round[mid + 1].x, 0.159241155 * 0.60653065, accuracy: 1e-6)
+        XCTAssertEqual(round[mid + 4].x, 0)
+        XCTAssertEqual(round[0].y, 0.69952524, accuracy: 1e-6)
+        let line = try plain(.gaussianBlur, ["radiusX": .float(8.7), "radiusY": .float(0)], chart)
+        XCTAssertEqual(line[mid + 9].x / line[mid].x, 0.00810159, accuracy: 1e-6)
+        XCTAssertEqual(line[mid + 10].x, 0)
+        XCTAssertEqual(line[mid + 31].x, 0)
     }
 
     func testColorOperations() throws {

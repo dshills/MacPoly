@@ -8,6 +8,21 @@ A pixel sits at its center in a top-left canvas. Coordinates increase right and 
 
 `CompositeGraph.shot(canvas:)` binds SceneA and SceneB to ViewLayer Combined and Depth passes. Plate supplies Combined. A moving feathered matte isolates SceneA before depth comparison and a box filter. Beauty and Preview share the composited result. Named outputs can instead address distinct branches. Write EXR for linear delivery or PNG for a display transform. A graph input's frame offset is relative to the requested frame. Movie decoding expects an explicit presentation time and preserves orientation. The caller supplies the time base.
 
+## Gaussian Blur
+
+On the compositing canvas, open **Light and Blur → Gaussian Blur**. Increase **Horizontal Size** and **Vertical Size** together for softer highlights. Set one to zero to soften along the other axis only. **Amount** mixes the original back in. A connected mask limits where the filtered image appears. The separate **Blur** node retains its box filter.
+
+Each size is a three-sigma radius from 0 through 128 pixels. CPU and Metal share normalized weights with one pass per active axis. The kernel clamps edges, keeps the original canvas and filters premultiplied linear RGBA. The optional mask applies after filtering. This corresponds to Blender's Separable Gaussian with Extend Bounds off. The filter accepts fixed radii, including fractional values. It does not support per-pixel radii or expanding the canvas. Projects using the node require `gaussian-blur.v1` and reader 1.17.0.
+
+Run `bash Scripts/Parity/gaussian.sh <new-directory> <build-products>` on a Mac with Metal and Blender 5.3. The probe reads a 576 × 320 HDR light chart and Blender's 32-bit OpenEXR results. Each measurement compares 737,280 linear RGBA channel values against Blender 5.3.0. The original box result compares the closest previous node at the same radius with the requested Gaussian. The benchmark measures fidelity.
+
+| MacPoly filter | CPU mean absolute error | Metal mean absolute error | Largest absolute difference |
+|---|---:|---:|---:|
+| Previous box, 16 × 16 | 0.0363272 | 0.0363272 | 1.840735 |
+| Gaussian, 16 × 16 | 6.95e-8 | 6.95e-8 | 9.54e-7 |
+| Gaussian, 12.5 × 3.25 | 4.55e-8 | 4.55e-8 | 1.43e-6 |
+| Gaussian, 9 × 0 | 5.24e-8 | 5.24e-8 | 1.43e-6 |
+
 ## Denoise a render
 
 Open **Lighting and film → Linear compositor…**. To preserve an existing graph, select a color operation and choose **Insert after this node → Denoise**. To start a new draft, choose **Graph → Denoise image** for an ordinary image or **Denoise with render passes** for a multilayer EXR. Choose a source matching the canvas dimensions.

@@ -71,6 +71,12 @@ struct CompositeEffectProgram {
         case .blend:
             let mode = PaintBlend.allCases.firstIndex { $0.rawValue == effect.text("mode") } ?? 0
             result = add(.blend, [image, 1] + (mask.map { [$0] } ?? []), mode: [Int32(mode), mask == nil ? 0 : 1], p: [[number("amount"), 0, 0, 0]])
+        case .gaussianBlur:
+            let x = effect.number("radiusX"), y = effect.number("radiusY")
+            // A disabled direction needs no pass. A fully disabled node still produces an output.
+            let across = gaussian(image, radius: x, axis: [1, 0])
+            let down = gaussian(across, radius: y, axis: [0, 1])
+            result = down == image ? add(.copy, [image]) : down
         case .sharpen:
             let soft = blur(image, size: effect.number("radius"))
             result = add(.sharpen, [image, soft], p: [[number("strength"), 0, 0, 0]])
@@ -177,15 +183,33 @@ struct CompositeEffectProgram {
         return line(soft, sigma: (sigma * sigma - small * small).squareRoot(), count: (reach - first) / step, step: step)
     }
 
+    /// Blender's separable Gaussian uses a three-sigma radius. Fractional sizes
+    /// extend to the next whole pixel while retaining the original sigma.
+    private mutating func gaussian(_ source: Int, radius: Double, axis: SIMD2<Int32>) -> Int {
+        let count = CompositeEffect.blurReach(radius)
+        guard count > 0 else { return source }
+        var weights = [1.0]
+        for i in 1...count {
+            let z = Double(i) * 3 / radius
+            weights.append(exp(-0.5 * z * z))
+        }
+        let entries = normalizedTable(weights)
+        return add(.blurLine, [source], halo: count, mode: axis, table: entries)
+    }
+
+    private mutating func normalizedTable(_ weights: [Double]) -> Range<Int> {
+        let total = weights[0] + 2 * weights.dropFirst().reduce(0, +)
+        let first = table.count
+        table += weights.map { [Float($0 / total), 0, 0, 0] }
+        return first..<table.count
+    }
+
     private mutating func line(_ source: Int, sigma: Double, count: Int, step: Int) -> Int {
         func bell(_ i: Int) -> Double { exp(-pow(Double(i * step), 2) / (2 * sigma * sigma)) }
-        var weights = (0...count).map { max(0, bell($0) - bell(count + 1)) }
-        let total = weights[0] + 2 * weights.dropFirst().reduce(0, +)
-        weights = weights.map { $0 / total }
-        let first = table.count, n = Int32(step)
-        table += weights.map { [Float($0), 0, 0, 0] }
-        let across = add(.blurLine, [source], halo: count * step, mode: [n, 0], table: first..<table.count)
-        return add(.blurLine, [across], halo: count * step, mode: [0, n], table: first..<table.count)
+        let weights = (0...count).map { max(0, bell($0) - bell(count + 1)) }
+        let entries = normalizedTable(weights), n = Int32(step)
+        let across = add(.blurLine, [source], halo: count * step, mode: [n, 0], table: entries)
+        return add(.blurLine, [across], halo: count * step, mode: [0, n], table: entries)
     }
 
     /// Light that runs out along one direction. Every step reaches four times as far as the one before.

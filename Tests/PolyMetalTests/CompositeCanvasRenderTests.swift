@@ -240,9 +240,10 @@ final class CompositeCanvasRenderTests: XCTestCase {
             let graph = try look.graph(canvas: canvas, options: .init(distance: look == .shallowFocus ? 6 : 4, objects: [near]))
             tiles.append(try pixels(XCTUnwrap(processor.render(graph: graph, frame: 0, inputs: [CompositeInput("Render"): film])[CompositeGraph.outputName])))
         }
-        let W = 3 * w + 2 * gap, H = 3 * h + 2 * gap
+        let columns = 2, rows = (tiles.count + columns - 1) / columns
+        let W = columns * w + (columns - 1) * gap, H = rows * h + (rows - 1) * gap
         var sheet = [SIMD4<Float>](repeating: .one, count: W * H)
-        for (n, tile) in tiles.enumerated() { for y in 0..<h { for x in 0..<w { sheet[((n / 3) * (h + gap) + y) * W + (n % 3) * (w + gap) + x] = SIMD4(simd_min(SIMD3(tile[y * w + x].x, tile[y * w + x].y, tile[y * w + x].z), .one), 1) } } }
+        for (n, tile) in tiles.enumerated() { for y in 0..<h { for x in 0..<w { sheet[((n / columns) * (h + gap) + y) * W + (n % columns) * (w + gap) + x] = SIMD4(simd_min(SIMD3(tile[y * w + x].x, tile[y * w + x].y, tile[y * w + x].z), .one), 1) } } }
         try CompositeIO.png(CompositeTile(region: .init(x: 0, y: 0, width: W, height: H), pixels: sheet)).write(to: URL(fileURLWithPath: folder).appendingPathComponent("looks.png"))
     }
 }
