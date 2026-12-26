@@ -109,14 +109,24 @@ extension CharacterBody {
             let f = shape.face, lipSlot = place[.lips]!, line = shape.s.chin + f.mouth.y * u, middle = SIMD2(f.eye.x + 0.020, f.eye.y - f.eye.low - 0.048)
             let tones = measured.enumerated().map { i, p -> SIMD4<Float> in
                 if let tone = figure.tones[i] { return SIMD4(Float(tone.x), Float(tone.y), Float(tone.z), 1) }
-                guard shape.face.isAnime, i < skin, p.z > u * 0.1 else { return .one }
+                guard shape.face.isAnime, i < skin, p.z > u * 0.1, p.y > shape.s.chin else { return .one }
                 let q = SIMD2(abs(p.x) / u, (p.y - shape.s.chin) / u)
                 func spot(_ x: Double, _ y: Double, _ wide: Double, _ high: Double) -> Double { exp(-pow((q.x - x) / wide, 2) - pow((q.y - y) / high, 2)) }
                 let blush = spot(middle.x, middle.y, 0.100, 0.052)
                 // Beside the bridge of the nose, between lid and brow, and under the lower lip.
                 let shade = min(1, 0.40 * spot(0.040, f.eye.y + 0.020, 0.024, 0.050) + 0.45 * spot(f.eye.x + 0.012, f.eye.y + f.eye.high + 0.034, 0.090, 0.020) + 0.55 * f.lipColor * spot(0, f.mouth.y - f.lipLow - 0.022, 0.034, 0.009))
-                guard blush + shade > 0.02 else { return .one }
-                return SIMD4(Float(1 - 0.08 * shade), Float((1 - 0.36 * f.blush * blush) * (1 - 0.30 * shade)), Float((1 - 0.35 * f.blush * blush) * (1 - 0.36 * shade)), 1)
+                // Stronger lashes cast a soft painted shadow along the tilted
+                // upper lid. The nose setting carries the bridge tone into
+                // the inner socket and just below the tip.
+                let lid = f.eye.y + f.eye.high + (q.x - f.eye.x) * f.eye.tilt / f.eye.wide
+                let socket = DetailedBody.ease(1, 2.1, f.lash) * spot(f.eye.x, lid + 0.013, 0.110, 0.046)
+                let bridge = DetailedBody.ease(0.5, 1, f.noseShade) * (
+                    spot(0.036, f.noseY + 0.034, 0.025, 0.064) + spot(0, f.noseY - 0.020, 0.040, 0.015))
+                guard blush + shade + socket + bridge > 0.02 else { return .one }
+                let depth = min(1.0, 0.76 * socket + 0.52 * bridge)
+                return SIMD4(Float((1 - 0.08 * shade) * (1 - 0.36 * depth)),
+                             Float((1 - 0.36 * f.blush * blush) * (1 - 0.30 * shade) * (1 - 0.60 * depth)),
+                             Float((1 - 0.35 * f.blush * blush) * (1 - 0.36 * shade) * (1 - 0.51 * depth)), 1)
             }
             let tone = Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), tones))
             var corners = [SIMD4<Float>](repeating: .one, count: mesh.corners.count)

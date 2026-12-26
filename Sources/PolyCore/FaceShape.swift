@@ -347,7 +347,10 @@ extension DetailedBody {
             let x = mixd(mixd(-0.007, 0.001, bare), mixd(0.021, 0.015, bare), t) * big, y = tip - 0.019 + mixd(0.012 * pow(t, 3), 0.015 * t, bare), half = 0.0017 * lens(t)
             return (SIMD2(x, y - half), SIMD2(x, y + half))
         }
-        mark(.glints, bare > 0.95 ? -0.004 : 0.0022) { t in
+        // Muting the eye highlights should also soften the white marks on
+        // skin and lipstick, while retaining their distinct warm hues.
+        let soft = 1 - ease(0.05, 1, f.glint)
+        mark(.glints, bare > 0.95 ? -0.004 : 0.0022, tone: V.one - V(0.16, 0.54, 0.68) * soft) { t in
             let y = tip + mixd(0.004, 0.022, t), half = 0.0040 * lens(t) * big * (1 - bare) + 0.0001
             return (SIMD2(-0.004 - half, y), SIMD2(-0.004 + half, y))
         }
@@ -356,7 +359,7 @@ extension DetailedBody {
             let s = 2 * t - 1, y = f.mouth.y + 0.0012 + (0.0035 + 0.0030 * f.lipColor) * pow(abs(s), 2.2) - 0.0022 * exp(-pow(s / 0.24, 2)), half = 0.0025 * (0.30 + 0.70 * lens(t)) * (1 - 0.30 * f.lipColor) * (1 + 0.8 * f.lipColor * exp(-pow(s / 0.30, 2))) + 0.0017 * exp(-pow((abs(s) - 0.94) / 0.05, 2))
             return (SIMD2(s * f.mouth.x * 1.08, y - half), SIMD2(s * f.mouth.x * 1.08, y + half))
         }
-        mark(.glints, f.lipColor > 0.25 && f.lipLow > 0.011 ? 0.0034 : -0.006) { t in
+        mark(.glints, f.lipColor > 0.25 && f.lipLow > 0.011 ? 0.0034 : -0.006, tone: V.one - V(0.41, 0.90, 0.88) * soft) { t in
             let x = mixd(-0.34, 0.16, t) * f.mouth.x, half = f.lipLow * 0.13 * f.lipColor * lens(t) + 0.0001
             return (SIMD2(x, f.mouth.y - f.lipLow * 0.52 - half), SIMD2(x, f.mouth.y - f.lipLow * 0.52 + half))
         }

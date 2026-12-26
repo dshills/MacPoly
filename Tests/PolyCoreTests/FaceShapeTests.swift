@@ -178,6 +178,37 @@ final class FaceShapeTests: XCTestCase {
         XCTAssertLessThan(try paint([.lipColor: -1], .lips), 0.02)
     }
 
+    func testDefiantPaintTracksHighlightsAndShading() throws {
+        let face = FaceShape.Preset.defiant.face
+        var bare = face
+        bare[.highlight] = 0
+        bare[.noseShade] = 0
+        bare[.lashes] = 0
+        func tones(_ shape: FaceShape) throws -> (skin: Float, glints: [SIMD4<Float>]) {
+            let made = try CharacterBody(.hero, detail: .medium, face: shape).make(name: "A")
+            let mesh = made.mesh
+            let colors = try XCTUnwrap(mesh.cornerColors())
+            let skin = try XCTUnwrap(made.slots.firstIndex(of: .skin))
+            let glints = try XCTUnwrap(made.slots.firstIndex(of: .glints))
+            var darkest: Float = 1
+            var highlights = [SIMD4<Float>]()
+            for face in mesh.faces {
+                let start = Int(face.cornerStart), end = start + Int(face.cornerCount)
+                if face.materialSlot == skin {
+                    for i in start..<end { darkest = min(darkest, colors[i].x) }
+                } else if face.materialSlot == glints {
+                    highlights.append(contentsOf: colors[start..<end])
+                }
+            }
+            return (darkest, highlights)
+        }
+        let painted = try tones(face), plain = try tones(bare)
+        XCTAssertLessThan(painted.skin, plain.skin)
+        XCTAssertTrue(plain.glints.allSatisfy { $0 == .one })
+        XCTAssertTrue(painted.glints.contains { $0.x > $0.y && $0.y < 0.7 })
+        XCTAssertTrue(painted.glints.contains(.one), "Keep the catchlights in the eyes.")
+    }
+
     func testLooksAreSliders() throws {
         let (scene, id) = try figure()
         XCTAssertEqual(scene.faceLook(of: id), .calm)

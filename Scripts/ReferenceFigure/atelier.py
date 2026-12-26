@@ -27,7 +27,7 @@ def build(scene, source, out, marks=False, movie=False):
     scene.tool("character_add", name="Alice", picture="Atelier", matchPose=True,
                mallet=True, pictureHands={"left": "hip", "right": "hold"}, moves=["idle", "walk"],
                facePreset="defiant", hair="ribbonBraids", skirt="storybook", bareLegs=True,
-               colors={"shoes": "#512c22", "lips": "#a51a2e", "eyes": "#42698a", "hair": "#cc894b",
+               colors={"shoes": "#512c22", "lips": "#a51a2e", "eyes": "#88b9d0", "hair": "#cc894b",
                        "skin": "#ecb08d", "top": "#70182b", "bottom": "#f2cfad"}, **settings)
     scene.tool("character_face", character="Alice", look="smirk", amount=.48)
     scene.tool("character_hands", character="Alice", side="left", pose="hip", clip="Alice Shoulder Carry")

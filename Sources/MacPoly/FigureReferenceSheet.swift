@@ -118,7 +118,7 @@ final class FigureReferenceSession: Identifiable {
         next.colors[.top] = [0.162, 0.009, 0.024]
         next.colors[.bottom] = [0.888, 0.624, 0.418]
         next.colors[.shoes] = [0.082, 0.025, 0.016]
-        next.colors[.eyes] = [0.055, 0.14, 0.25]
+        next.colors[.eyes] = [0.246, 0.485, 0.631]
         next.colors[.lips] = [0.38, 0.01, 0.027]
         next.colors[.hair] = [0.604, 0.25, 0.07]
         look = next
