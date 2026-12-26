@@ -31,6 +31,20 @@ class ReviewTests(TestCase):
             self.assertIn("Blink", expressive)
             self.assertEqual(gallery(out/"Art.png", out, starter).count("<video "), 3)
 
+    def test_picture_pose_can_show_fingers_before_and_after(self):
+        with TemporaryDirectory() as root:
+            out = Path(root)
+            starter = out/"Fit"
+            (starter/"UI").mkdir(parents=True)
+            for file in ("Garden.png", "Portrait.png", "Art.png", "Fit/UI/figure-match.png", "Fit/Walk.mp4", "Fit/Picture Pose.png"):
+                (out/file).write_bytes(file.encode())
+            self.assertNotIn('type="range"', gallery(out/"Art.png", out, starter))
+            (starter/"Adjusted.png").write_bytes(b"arms")
+            page = gallery(out/"Art.png", out, starter, compare_art=True)
+            self.assertEqual(page.count('type="range"'), 2)
+            self.assertIn("Compare Arms and Hands", page)
+            self.assertNotIn(root, page)
+
     def test_sliders_only_for_matching_camera_stills(self):
         with TemporaryDirectory() as root:
             out = Path(root)

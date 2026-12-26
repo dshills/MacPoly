@@ -66,7 +66,10 @@ include `figure-match,figure-match-check` for pose fitting and undo.
 
 To compare a starter with a separately built costume, put the native
 `figure-picture.png` snapshot in a `UI` subfolder of the starter directory
-and a render of the starter walk in `Walk.mp4` at its root. Run
+and a render of the starter walk in `Walk.mp4` at its root. For a posed
+starter, use `UI/figure-match.png` instead and include `Picture Pose.png`.
+An optional `Adjusted.png` from the same camera before finger posing
+enables a comparison slider in the Pose tab. Run
 `python3 Scripts/ReferenceFigure/review.py original.png /tmp/Alice --starter /tmp/Starter`.
 This creates a standalone `Compare.html` in the starter directory, leaving
 the original pose review untouched.

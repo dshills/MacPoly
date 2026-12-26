@@ -25,13 +25,18 @@ def gallery(reference, out, starter=None, previous=None, *, compare_art=False):
         ("Stride", out/"March.png", "Hammer Walk · March camera"),
         ("Art", reference, "Original illustration")]
     if starter is not None:
+        preview = starter/"UI/figure-match.png"
+        if not preview.is_file():
+            preview = starter/"UI/figure-picture.png"
         views = [
             ("Art", reference, "Original illustration"),
-            ("Fit", starter/"UI/figure-picture.png", "From Picture · MacPoly preview"),
+            ("Fit", preview, "From Picture · MacPoly preview"),
             ("Rig", starter/"Walk.mp4", "Fitted starter · Saved rig in motion"),
             ("Dress", out/"Garden.png", "Custom costume and garden · MacPoly"),
             ("Face", out/"Portrait.png", "Custom model · Portrait"),
         ]
+        if (starter/"Picture Pose.png").is_file():
+            views.insert(2, ("Pose", starter/"Picture Pose.png", "Picture Pose · Editable starter"))
     if (out/"Expression.mp4").is_file():
         views.append(("Blink", out/"Expression.mp4", "Hammer Stand · Eyelids, brows and smile"))
     if (out/"Walk.mp4").is_file():
@@ -49,7 +54,9 @@ def gallery(reference, out, starter=None, previous=None, *, compare_art=False):
         else:
             marker = " data-stand" if path == out/"Garden.png" else ""
             element = f'<img{marker} alt="{caption}" src="{media(path,"image/png")}">'
-            if previous is not None and path.parent == out and path != reference:
+            if label == "Pose" and (starter/"Adjusted.png").is_file():
+                element = pair(element, starter/"Adjusted.png", "Arms", "Hands", caption)
+            elif previous is not None and path.parent == out and path != reference:
                 element = pair(element, previous/path.name, "Earlier", "Latest", caption)
         frames.append(f'<figure>{element}<figcaption>{caption}</figcaption></figure>')
     buttons = "".join(f'<button aria-pressed="{str(i==0).lower()}">{name}</button>' for i,name in enumerate(tabs))
