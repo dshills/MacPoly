@@ -25,6 +25,13 @@ For local verification, give the Debug snapshot harness an absolute
 `MACPOLY_SNAPSHOT_ONLY=figure-picture,figure-picture-check`. The checks
 cover changing the preview, adding the rig and undoing the import.
 
+To compare a starter with a separately built costume, put the native
+`figure-picture.png` snapshot in a `UI` subfolder of the starter directory
+and a render of the starter walk in `Walk.mp4` at its root. Run
+`python3 Scripts/ReferenceFigure/review.py original.png /tmp/Alice --starter /tmp/Starter`.
+This creates a standalone `Compare.html` in the starter directory, leaving
+the original pose review untouched.
+
 ## Optional local illustration
 
 Use a built Veyra checkout with a working local FLUX.2 klein 4B installation.

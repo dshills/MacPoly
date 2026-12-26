@@ -8,7 +8,7 @@ def media(path, kind):
     return "data:" + kind + ";base64," + b64encode(path.read_bytes()).decode("ascii")
 
 
-def gallery(reference, out):
+def gallery(reference, out, starter=None):
     # All images are unaltered. Only fixed strings go into HTML.
     views = [
         ("Stand", out/"Garden.png", "Hammer Stand · Garden camera"),
@@ -16,14 +16,24 @@ def gallery(reference, out):
         ("Guard", out/"Duel.png", "Challenge · Duel camera"),
         ("Stride", out/"March.png", "Hammer Walk · March camera"),
         ("Art", reference, "Original illustration")]
+    if starter is not None:
+        views = [
+            ("Art", reference, "Original illustration"),
+            ("Fit", starter/"UI/figure-picture.png", "From Picture · MacPoly preview"),
+            ("Rig", starter/"Walk.mp4", "Fitted starter · Saved rig in motion"),
+            ("Dress", out/"Garden.png", "Custom costume and garden · MacPoly"),
+            ("Face", out/"Portrait.png", "Custom model · Portrait"),
+        ]
+    if (out/"Walk.mp4").is_file():
+        views.append(("Walk", out/"Walk.mp4", "Hammer Walk · 3D motion loop"))
     tabs, frames = [], []
     for label, path, caption in views:
         tabs.append(label)
-        frames.append(f'<figure><img alt="{caption}" src="{media(path,"image/png")}"><figcaption>{caption}</figcaption></figure>')
-    if (out/"Walk.mp4").is_file():
-        tabs.append("Walk")
-        movie = media(out/"Walk.mp4", "video/mp4")
-        frames.append(f'<figure><video playsinline loop muted controls src="{movie}"></video><figcaption>Hammer Walk · 3D motion loop</figcaption></figure>')
+        if path.suffix == ".mp4":
+            element = f'<video playsinline loop muted controls aria-label="{caption}" src="{media(path,"video/mp4")}"></video>'
+        else:
+            element = f'<img alt="{caption}" src="{media(path,"image/png")}">'
+        frames.append(f'<figure>{element}<figcaption>{caption}</figcaption></figure>')
     buttons = "".join(f'<button aria-pressed="{str(i==0).lower()}">{name}</button>' for i,name in enumerate(tabs))
     return '''<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -65,7 +75,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path, help="Directory produced by fit.py --alice")
+    parser.add_argument("--starter", type=Path, help="Include a native preview and walk from this directory in a separate Compare.html.")
     args = parser.parse_args()
-    html = gallery(args.source, args.output)
-    with (args.output/"Alice.html").open("x", encoding="utf-8") as file:
+    html = gallery(args.source, args.output, args.starter)
+    destination = args.starter/"Compare.html" if args.starter is not None else args.output/"Alice.html"
+    with destination.open("x", encoding="utf-8") as file:
         file.write(html)
