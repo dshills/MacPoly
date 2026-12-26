@@ -325,7 +325,7 @@ Use `asset_library` with `onlineSearch` to discover registered providers and mod
 {"action":"onlineSearch","provider":"simready","search":"crate","category":"Storage","maxSize":0.7,"limit":10}
 ```
 
-The default provider is `simready`. Select `polyhaven` for models, materials or environments. Use the returned provider IDs for other catalogs. Filter by `assetType` or `resolutionK`. The recommended resolution is usually 2K. A null byte count means the transfer list is fetched on demand. Unknown sizes reserve 256 MiB of the batch budget. A cached size is independent of other resolutions.
+The default provider is `simready`. Select `polyhaven` for models, materials or environments, or `ambientcg` for surface materials. The `tileSizeMeters` array gives the physical width and height for measured materials. Use the returned provider IDs for other catalogs. Filter by `assetType` or `resolutionK`. The recommended resolution is usually 2K. A null byte count means the transfer list is fetched on demand. Unknown sizes reserve 256 MiB of the batch budget. A cached size is independent of other resolutions.
 
 Apply one material to an unlocked mesh (optional zero-based `slot`) or set an HDR environment with a single `onlineUse`. For example, the following calls explicitly allow downloads.
 

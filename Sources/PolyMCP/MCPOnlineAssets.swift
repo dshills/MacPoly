@@ -65,7 +65,7 @@ struct MCPOnlineAssets: Sendable {
             let prepared = try await load(asset, provider, resolution: resolution, download: allowed)
             guard let url = prepared.entry.url else { throw fail("The downloaded project is missing.") }
             let source = try LibraryArchive.read(url)
-            let edit = try AssetImport(prepared.entry.target, from: source, path: source.name, method: .reuse, into: initial, slot: slot)
+            let edit = try AssetImport(prepared.entry.target, from: source, path: source.name, method: .reuse, into: initial, slot: slot, skyOnly: asset.kind == .environment)
             var detail: [String: JSONValue] = ["asset": .string(key), "assetType": .string(asset.kind.rawValue), "credit": .string(asset.credit)]
             if let slot { detail["objectID"] = .string(slot.objectID.uuidString) }
             if let material = edit.materialID { detail["materialID"] = .string(material.uuidString) }

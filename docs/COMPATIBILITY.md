@@ -181,6 +181,7 @@ A project where a Bevel modifier uses a profile, a corner shape, rounded corners
 
 A project with a [material that keeps its real size](REAL_MATERIALS.md) has the required feature `real-size.v1`, and one with dust, drips, fingerprints or wetness has `surface-aging.v1`. Earlier versions of MacPoly refuse to open them. Projects without these are written as before.
 
+- A rectangular tile also needs `rectangular-tiles.v1`. Its material stores the height divided by the width as `realSize.heightToWidth`. Older projects and square tiles omit this field and use equal sides.
 - Exported files lay the pictures out by the UV map, and the report names those materials. Wear on top of them stays in MacPoly.
 
 ### 2.10 Vertex groups and newer modifiers need reader 1.17.0

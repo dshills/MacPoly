@@ -65,6 +65,14 @@ Models use glTF with local dependencies. Materials use the available color, Open
 
 Regenerate the catalog with `python3 Scripts/polyhaven_catalog.py`. Run the opt-in `OnlineAssetToolTests.testLivePolyHaven` with `MACPOLY_LIVE_PROVIDERS=1` to check all three types against the service.
 
+### ambientCG materials
+
+Choose **ambientCG** under **Provider**. The [v3 catalog](https://docs.ambientcg.com/api/v3/assets/) includes 2,072 [CC0](https://docs.ambientcg.com/license/) materials with downloadable color maps. Pick **1K**, **2K** or **4K** before downloading to choose a texture size. The button shows the published archive size. Changing the resolution does not modify materials already applied to a scene.
+
+MacPoly reads the color and OpenGL normal maps and packs available roughness, metallic and ambient occlusion channels. It checks archive size, member paths, expansion limits and ZIP checksums. For the 527 materials with published dimensions, a tile repeats at its real size. For unmeasured materials, use the object's UVs or set the physical width in the material inspector. The same sizing rules apply to Poly Haven materials. See [Real materials](REAL_MATERIALS.md).
+
+Run `python3 Scripts/ambientcg_catalog.py` to refresh the bundled metadata. Use `MACPOLY_LIVE_PROVIDERS=1` to exercise `OnlineAssetToolTests.testLiveAmbientMaterials` with three sample archives.
+
 ## NVIDIA SimReady
 
 Choose **SimReady** in **Library > Online**. The catalog ships with 88 models across 14 categories. Search by name, category, author or ID. Use **Longest side** to fit the model to a space. Dimensions are width × height × depth in metres. **Downloaded** shows just the models already available on this Mac.

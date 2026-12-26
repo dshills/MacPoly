@@ -106,11 +106,15 @@ public enum OnlineSurfaces {
             material.occlusionTexture = texture
         } else if let packed = try pack(maps, read: image) {
             let texture = bind(packed)
-            if maps.roughness != nil || maps.metallic != nil { material.metallicRoughnessTexture = texture }
+            material.metallicRoughnessTexture = texture
             if maps.occlusion != nil { material.occlusionTexture = texture }
         }
         if maps.packed != nil || maps.metallic != nil { material.metallicFactor = 1 }
         if maps.packed != nil || maps.roughness != nil { material.roughnessFactor = 1 }
+        if maps.tileSize.count == 2 {
+            let width = maps.tileSize[0], height = maps.tileSize[1]
+            material.realSize = RealSize(meters: width, heightToWidth: height == width ? nil : height / width)
+        }
         scene.materials[material.id] = material
         return (scene, .material(material.id))
     }

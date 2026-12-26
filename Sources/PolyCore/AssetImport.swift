@@ -66,7 +66,8 @@ public struct AssetImport: Sendable {
 
     /// `placement` moves the asset from where its extract holds it. `path` is where a link finds the library again.
     public init(_ target: AssetTarget, from source: DocumentSnapshot, path: String, method: AssetMethod, into destination: DocumentSnapshot,
-                placement: simd_double4x4 = matrix_identity_double4x4, slot: Slot? = nil, skeleton: SkeletonID? = nil) throws {
+                placement: simd_double4x4 = matrix_identity_double4x4, slot: Slot? = nil, skeleton: SkeletonID? = nil,
+                skyOnly: Bool = false) throws {
         switch target.kind {
         case .pose:
             try self.init(pose: target.id, from: source, into: destination,
@@ -86,7 +87,7 @@ public struct AssetImport: Sendable {
             return
         }
         if target.kind == .world {
-            try self.init(worldOf: AssetExtract(target, from: source), into: destination, notes: method == .link ? ["A world always comes in as a copy."] : [])
+            try self.init(worldOf: AssetExtract(target, from: source), into: destination, skyOnly: skyOnly, notes: method == .link ? ["A world always comes in as a copy."] : [])
             return
         }
         var before = destination, notes = [String]()
@@ -175,9 +176,19 @@ public struct AssetImport: Sendable {
     }
 
     /// Replaces the sky, light and finish. The picture of the sky is shared when the project already has it.
-    private init(worldOf extract: AssetExtract, into destination: DocumentSnapshot, notes: [String]) throws {
+    private init(worldOf extract: AssetExtract, into destination: DocumentSnapshot, skyOnly: Bool, notes: [String]) throws {
         var after = destination
-        after.environment = extract.snapshot.environment
+        if skyOnly {
+            // A downloaded panorama replaces the sky without overwriting the project's
+            // exposure, rotation, weather, grading or other finishing choices.
+            guard extract.snapshot.environment.hdriImageID != nil else { throw LibraryError("The sky has no panorama.") }
+            after.environment.sunSky = nil
+            after.environment.studioPreviewOverride = false
+            after.environment.hdriVisibleInBackground = true
+            after.environment.ambientIntensity = extract.snapshot.environment.ambientIntensity
+        } else {
+            after.environment = extract.snapshot.environment
+        }
         if let id = extract.snapshot.environment.hdriImageID {
             guard let sky = extract.snapshot.images[id] else { throw LibraryError("The sky picture of this world is missing.") }
             if let same = destination.images.values.filter({ $0.sha256 == sky.sha256 }).min(by: { $0.id < $1.id }) {

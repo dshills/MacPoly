@@ -14,7 +14,7 @@ final class RealMaterialStorageTests: XCTestCase {
 
     func testRealSizeSurvivesSavingAndOnlyItNeedsTheNewReader() throws {
         let root = try temp()
-        for (n, size) in [RealSize(meters: 1.2, spread: .boards, count: 8, along: 3, followsLength: true, turn: 90),
+        for (n, size) in [RealSize(meters: 1, heightToWidth: 2), RealSize(meters: 1.2, spread: .boards, count: 8, along: 3, followsLength: true, turn: 90),
                           RealSize(meters: 0.05, unwrapped: 1.8, covered: true), RealSize(meters: 2, spread: .rows, count: 26, along: 8)].enumerated() {
             var scene = DocumentSnapshot.makeDefault()
             let id = try XCTUnwrap(scene.materials.keys.first)
@@ -22,6 +22,7 @@ final class RealMaterialStorageTests: XCTestCase {
             let url = root.appending(path: "\(n).macpoly"), manifest = try PackageWriter().write(snapshot: scene, to: url).manifest
             XCTAssertEqual(manifest.minimumReaderVersion, "1.17.0")
             XCTAssertTrue(manifest.requiredFeatures.contains("real-size.v1"))
+            XCTAssertEqual(manifest.requiredFeatures.contains("rectangular-tiles.v1"), size.heightToWidth != nil)
             let back = try PackageReader().read(at: url).snapshot
             XCTAssertEqual(back.materials[id]?.realSize, size)
             XCTAssertEqual(back.semanticHash(), scene.semanticHash())
@@ -49,7 +50,8 @@ final class RealMaterialStorageTests: XCTestCase {
     }
 
     func testImpossibleSizesAreRefused() throws {
-        for size in [RealSize(meters: 0), RealSize(meters: .nan), RealSize(meters: 1, count: 0), RealSize(meters: 1, turn: 400),
+        for size in [RealSize(meters: 1, heightToWidth: 0), RealSize(meters: 1, heightToWidth: .nan),
+                     RealSize(meters: 0), RealSize(meters: .nan), RealSize(meters: 1, count: 0), RealSize(meters: 1, turn: 400),
                      RealSize(meters: 1, unwrapped: -1), RealSize(meters: 1, spread: .rows, count: 3), RealSize(meters: 1, along: 5000)] {
             XCTAssertThrowsError(try size.validate(), "\(size)")
         }

@@ -339,6 +339,7 @@ private struct CPUIntegrator: Sendable {
     let scene: CPURayScene
     let inverse: simd_double4x4
     let surfaces: [MaterialID:Surface]
+    let panorama: CPUSky?
     let maps: [ImageID:TexturePaintCanvas]
     let finishes: [ImageID:SurfaceDataMap]
     /// Real-world light units, which always come with realistic surfaces.
@@ -361,6 +362,14 @@ private struct CPUIntegrator: Sendable {
         lightGroups = LightGroupPasses(packet: packet, enabled: settings.enableAOVExport)
         self.packet = packet
         self.settings = settings
+        let world = packet.environment
+        if world.sunSky == nil, let id = world.hdriImageID, let image = packet.images[id], !image.isMissingOrCorrupt,
+           let sky = try? HDRILoader.decodeRadianceHDR(data: image.encodedBytes) {
+            panorama = CPUSky(width: sky.width, height: sky.height, values: sky.float32RGBA, strength: 1,
+                              turn: Float(world.hdriRotationDegrees * .pi / 180))
+        } else {
+            panorama = nil
+        }
         self.plan = plan
         volumes = try CPUVolumeTracer(packet: packet)
         units = packet.calibratedLighting || plan.calibrated
@@ -655,7 +664,9 @@ private struct CPUIntegrator: Sendable {
                     if scatter() { continue }
                     break
                 }
-                let sky = RGB(packet.environment.backgroundColor)
+                let background = RGB(packet.environment.backgroundColor)
+                let sky = bounce == 0 && !packet.environment.hdriVisibleInBackground
+                    ? background : (panorama?.light(d) ?? background)
                 if bounce == 0 {
                     if !plan.transparentBackground {
                         result.alpha = 1
@@ -1114,7 +1125,13 @@ public struct CPUPathTracer: Sendable {
                                            liveMaterials: liveMaterials, isCancelled: isCancelled)
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
-        return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? (integrator.units ? "cpu-v8" : "cpu-v8-surfaces") : "cpu-v4") + (integrator.volumes == nil ? "" : "-volumes-v1") + (integrator.finishes.isEmpty ? "" : "-finish-v1") + (integrator.surfaces.values.contains { $0.shade != nil } ? "-shade-v1" : ""),initialMetrics:metrics,
+        var engine = integrator.calibrated ? (integrator.units ? "cpu-v8" : "cpu-v8-surfaces") : "cpu-v4"
+        if integrator.volumes != nil { engine += "-volumes-v1" }
+        if !integrator.finishes.isEmpty { engine += "-finish-v1" }
+        if integrator.surfaces.values.contains(where: { $0.shade != nil }) { engine += "-shade-v1" }
+        if integrator.panorama != nil { engine += "-hdri-v1" }
+        if packet.materials.values.contains(where: { $0.realSize?.spread == .repeat }) { engine += "-repeat-v1" }
+        return try plan.render(packet:packet,settings:settings,engine:engine,initialMetrics:metrics,
                                checkpointDirectory:checkpointDirectory,isCancelled:isCancelled,
                                progress:progress,consume:consume) { work in
             let extra = 16 * (integrator.shaderPasses.outputs.count + integrator.lightGroups.names.count)

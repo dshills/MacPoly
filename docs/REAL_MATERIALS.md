@@ -35,6 +35,8 @@ Open **UV & Materials**, choose **Materials**, and open **Real Size**.
 | Run along the longer side | Lets wood grain follow the length of a beam or a board |
 | Move with the shape | Follows the UV map instead, for characters and other shapes that bend. **UV map width** then sets the scale |
 
+Downloaded materials use the tile dimensions supplied by the provider. For example, a tile that measures 1 m across and 2 m high repeats twice across a 2 m wall and once up it. Changing **Picture width** keeps those proportions. If the provider gives no dimensions, the pictures follow the UV map until you turn on **Real Size**.
+
 It works with your own pictures too. Turn it on for any material that has a color picture.
 
 So that a large wall does not show the same knot again and again, stone, plaster and concrete are mixed from overlapping places, boards each come from another part of the wood, and rows of bricks trade places. Woven cloth and other regular patterns simply repeat.
@@ -42,6 +44,7 @@ So that a large wall does not show the same knot again and again, stone, plaster
 ## Limits
 
 - [Texture painting](TEXTURE_PAINTING.md) needs the real size turned off first, because paint follows the UV map.
+- On curved surfaces, the CPU renderer uses the nearest-facing side for repeating tiles. Metal blends the projections where sides meet.
 - Other apps lay the pictures out by the UV map, so the pattern can change size in exported files. The export report names the materials.
 - Projects that use a real size need MacPoly 1.17.0 or later to open.
 

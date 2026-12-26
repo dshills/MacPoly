@@ -22,10 +22,14 @@ final class OnlineSurfaceTests: XCTestCase {
         _ = try PackageWriter().publishImport(source, to: entry)
         let read = try PackageReader().read(at: entry).snapshot
         XCTAssertEqual(read.assets.first?.target, target)
-        let start = DocumentSnapshot.makeDefault()
+        var start = DocumentSnapshot.makeDefault()
+        start.environment.exposureStops = 0.75
+        start.environment.hdriRotationDegrees = 35
+        start.environment.hdriBackgroundBlur = 0.25
         let cube = try XCTUnwrap(start.objects.values.first { $0.kind.meshData != nil }?.id)
         let result = try AssetImport(target, from: read, path: entry.path, method: .reuse, into: start,
-                                     slot: target.kind == .material ? .init(objectID: cube, index: 0) : nil)
+                                     slot: target.kind == .material ? .init(objectID: cube, index: 0) : nil,
+                                     skyOnly: target.kind == .world)
         let history = TransactionHistory(initialSnapshot: start)
         XCTAssertTrue(history.commit(command: result.command).isCommitted)
         let applied = history.currentSnapshot
@@ -60,6 +64,9 @@ final class OnlineSurfaceTests: XCTestCase {
         XCTAssertEqual(prepared.1, .world)
         let reopened = try apply(prepared, cache: folder)
         XCTAssertTrue(reopened.environment.hdriVisibleInBackground)
+        XCTAssertEqual(reopened.environment.exposureStops, 0.75)
+        XCTAssertEqual(reopened.environment.hdriRotationDegrees, 35)
+        XCTAssertEqual(reopened.environment.hdriBackgroundBlur, 0.25)
         let sky = try XCTUnwrap(reopened.images[try XCTUnwrap(reopened.environment.hdriImageID)])
         XCTAssertEqual(sky.format, .hdr)
         XCTAssertEqual(sky.encodedBytes, data)
@@ -75,11 +82,12 @@ final class OnlineSurfaceTests: XCTestCase {
         try png([22, 22, 22, 255], to: folder.appendingPathComponent("rough.png"))
         try png([33, 33, 33, 255], to: folder.appendingPathComponent("metal.png"))
         let maps = OnlineMaterialMaps(color: "base.png", normal: "normal.png", roughness: "rough.png",
-                                      metallic: "metal.png", occlusion: "ao.png", tileSize: [2, 2])
+                                      metallic: "metal.png", occlusion: "ao.png", tileSize: [2, 1])
         let prepared = try OnlineSurfaces.material(at: maps.write(to: folder), in: folder, name: "Brass")
         XCTAssertEqual(prepared.1.kind, .material)
         let reopened = try apply(prepared, cache: folder)
         let brass = try XCTUnwrap(reopened.materials.values.first { $0.name == "Brass" })
+        XCTAssertEqual(brass.realSize, RealSize(meters: 2, heightToWidth: 0.5))
         XCTAssertEqual(brass.metallicFactor, 1)
         XCTAssertEqual(brass.roughnessFactor, 1)
         XCTAssertEqual(try bytes(brass.baseColorTexture, in: reopened), [120, 130, 140, 255])
@@ -99,6 +107,7 @@ final class OnlineSurfaceTests: XCTestCase {
         XCTAssertEqual(try bytes(metal.metallicRoughnessTexture, in: scene), [7, 8, 9, 255])
         XCTAssertEqual(metal.occlusionTexture, metal.metallicRoughnessTexture)
         XCTAssertNil(metal.normalTexture)
+        XCTAssertNil(metal.realSize)
     }
 
     func testCorruptAndEscapingInputsCannotBePublished() throws {

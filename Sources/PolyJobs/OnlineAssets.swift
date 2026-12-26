@@ -87,7 +87,7 @@ public extension OnlineAssetProvider {
 }
 
 public enum OnlineAssets {
-    public static let providers: [any OnlineAssetProvider] = [SimReadyProvider(), PolyHavenProvider()]
+    public static let providers: [any OnlineAssetProvider] = [SimReadyProvider(), PolyHavenProvider(), AmbientCGProvider()]
 
     public static func search(_ provider: any OnlineAssetProvider, query: String,
                               category: String? = nil, maxSize: Double? = nil, kind: OnlineAssetKind? = nil) -> [OnlineAsset] {
@@ -122,6 +122,7 @@ public actor OnlineAssetStore {
 
     private func directory(_ asset: OnlineAsset, from provider: any OnlineAssetProvider, resolution: Int?) -> URL {
         var parts = [provider.id, asset.id, asset.revision]
+        if asset.kind == .material { parts.append("tile-v1") }
         if let k = resolution ?? asset.defaultResolution { parts.append("\(k)k") }
         let key = parts.map { "\($0.utf8.count):\($0)" }.joined()
         return root.appendingPathComponent(ImageResource.computeSHA256Hex(Data(key.utf8)), isDirectory: true)

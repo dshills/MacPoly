@@ -1538,6 +1538,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             if let size = mat.realSize {
                 feedTag("real size \(size.spread.rawValue) \(size.count) \(size.along) \(size.followsLength) \(size.covered)")
                 feedDouble(size.meters)
+                if let ratio = size.heightToWidth { feedTag("heightToWidth"); feedDouble(ratio) }
                 feedDouble(size.turn)
                 feedDouble(size.unwrapped ?? 0)
             }

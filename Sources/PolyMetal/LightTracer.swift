@@ -5,6 +5,18 @@ import simd
 
 private typealias RGB = SIMD3<Float>
 
+struct CPUSky: Sendable {
+    let width: Int, height: Int, values: [Float], strength: Float, turn: Float
+
+    func light(_ d: SIMD3<Float>) -> SIMD3<Float> {
+        guard strength > 0 else { return .zero }
+        let c = cos(turn), s = sin(turn), x = d.x * c - d.z * s, z = d.x * s + d.z * c
+        let u = atan2(z, x) / (2 * .pi) + 0.5, v = acos(min(1, max(-1, d.y))) / .pi
+        let i = (min(height - 1, Int(v * Float(height))) * width + min(width - 1, max(0, Int(u * Float(width))))) * 4
+        return SIMD3<Float>(values[i], values[i + 1], values[i + 2]) * strength
+    }
+}
+
 /// Follows light to the surfaces of a scene on the processor, for images of baked light. It needs no Metal device.
 /// Surfaces pass light on evenly in all directions, as light in games usually does. Glass lets it through in its color.
 public struct LightTracer: Sendable {
@@ -12,18 +24,6 @@ public struct LightTracer: Sendable {
         var color = RGB(repeating: 0.5), alpha: Float = 1, metal: Float = 0, glow = RGB.zero, glass: Float = 0
         var mode = AlphaMode.opaque
         var colorMap, metalMap, glowMap: ImageID?
-    }
-
-    private struct Sky: Sendable {
-        let width: Int, height: Int, values: [Float], strength: Float, turn: Float
-
-        func light(_ d: RGB) -> RGB {
-            guard strength > 0 else { return .zero }
-            let c = cos(turn), s = sin(turn), x = d.x * c - d.z * s, z = d.x * s + d.z * c
-            let u = atan2(z, x) / (2 * .pi) + 0.5, v = acos(min(1, max(-1, d.y))) / .pi
-            let i = (min(height - 1, Int(v * Float(height))) * width + min(width - 1, max(0, Int(u * Float(width))))) * 4
-            return RGB(values[i], values[i + 1], values[i + 2]) * strength
-        }
     }
 
     private let scene: CPURayScene
@@ -36,7 +36,7 @@ public struct LightTracer: Sendable {
     private let surfaces: [MaterialID: Surface]
     private let maps: [ImageID: TexturePaintCanvas]
     private let finishes: [ImageID: SurfaceDataMap]
-    private let sky: Sky
+    private let sky: CPUSky
     private let calibrated: Bool
     private static let near: Float = 0.00005
 
@@ -89,7 +89,7 @@ public struct LightTracer: Sendable {
         } else {
             dome = HDRILoader.generateProceduralHDRI(preset: environment.preset, softAurora: environment.softAurora)
         }
-        sky = Sky(width: dome.width, height: dome.height, values: dome.float32RGBA, strength: Float(environment.ambientIntensity * environment.nightLift),
+        sky = CPUSky(width: dome.width, height: dome.height, values: dome.float32RGBA, strength: Float(environment.ambientIntensity * environment.nightLift),
                   turn: Float(environment.hdriRotationDegrees * .pi / 180))
     }
 

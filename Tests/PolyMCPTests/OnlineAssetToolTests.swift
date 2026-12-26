@@ -88,6 +88,35 @@ final class OnlineAssetToolTests: XCTestCase {
         XCTAssertEqual(history.undoCount, 0)
     }
 
+    func testLiveAmbientMaterials() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["MACPOLY_LIVE_PROVIDERS"] == "1", "Opt in to live asset downloads.")
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let provider = AmbientCGProvider(), store = OnlineAssetStore(root: folder)
+        let online = MCPOnlineAssets(providers: [provider], store: store)
+        let start = DocumentSnapshot.makeDefault()
+        let mesh = try XCTUnwrap(start.objects.values.first { $0.kind.meshData != nil }?.id)
+        let host = InMemoryMCPDocumentHost(initialSnapshot: start)
+        let tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        for key in ["Rubber001", "Metal001", "PavingStones036"] {
+            let args: [String: JSONValue] = ["action": .string("onlineUse"), "asset": .string(key),
+                                            "resolutionK": .int(1), "object": .string(mesh.uuidString), "download": .bool(true)]
+            _ = try read(await tools.handleAssetLibrary(args, online: online))
+            let snapshot = await host.readSnapshot()
+            let id = try XCTUnwrap(snapshot.objects[mesh]?.kind.meshData?.materialSlots.first ?? nil)
+            let material = try XCTUnwrap(snapshot.materials[id])
+            XCTAssertNotNil(material.baseColorTexture)
+            XCTAssertNotNil(material.normalTexture)
+            XCTAssertNotNil(material.metallicRoughnessTexture)
+            if key == "Rubber001" { XCTAssertEqual(material.realSize?.meters, 0.75) }
+            if key == "Metal001" { XCTAssertEqual(material.metallicFactor, 1) }
+            if key == "PavingStones036" { XCTAssertNotNil(material.occlusionTexture) }
+            _ = try await host.undo()
+        }
+        let scene = await host.readSnapshot()
+        XCTAssertEqual(scene.semanticHash(), start.semanticHash())
+    }
+
     func testLivePolyHaven() async throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["MACPOLY_LIVE_PROVIDERS"] == "1", "Opt in to live asset downloads.")
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
