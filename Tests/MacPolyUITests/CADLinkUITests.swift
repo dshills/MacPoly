@@ -25,7 +25,7 @@ private struct LinkPair {
     let before, later: Data
     let first, next: Snapshot
     let fixed, sculptable: Snapshot.Part
-    let updatedMetallic: String
+    let originalMetallic, updatedMetallic: String
 
     init(camera: Bool) throws {
         let folder: URL
@@ -45,6 +45,7 @@ private struct LinkPair {
         sculptable = try first.part(camera ? "Palm rest" : "Pad")
         let updated = try next.part(fixed.name)
         let percent = FloatingPointFormatStyle<Double>.Percent().precision(.fractionLength(0))
+        originalMetallic = fixed.finish.metallic.formatted(percent)
         updatedMetallic = updated.finish.metallic.formatted(percent)
         XCTAssertEqual(first.linkID, next.linkID, "Use two revisions of the same assembly.")
         XCTAssertNotEqual(first.revision.uuidString.prefix(8), next.revision.uuidString.prefix(8))
@@ -52,7 +53,7 @@ private struct LinkPair {
         XCTAssertTrue(sculptable.editable)
         XCTAssertEqual(fixed.id, updated.id)
         XCTAssertEqual(sculptable.id, try next.part(sculptable.name).id)
-        XCTAssertNotEqual(fixed.finish.metallic.formatted(percent), updatedMetallic)
+        XCTAssertNotEqual(originalMetallic, updatedMetallic)
     }
 }
 
@@ -307,11 +308,22 @@ final class CADLinkUITests: XCTestCase {
         defer { app.terminate() }
         let source = folder.appendingPathComponent("test.cadlink")
         let desk = link(source, pair: pair, in: app)
+        // Watch a part already on screen. The incoming revision must update its
+        // finish in place, without reselecting it while the menu is rebuilding.
+        let selected = desk.popUpButtons["macpoly.cadlink.part"].firstMatch
+        enabled(selected, true, "The list of parts must be ready.")
+        selected.click()
+        // Typing into a very large menu can exceed AppKit's type-ahead interval.
+        let item = app.menuItems[pair.fixed.name].firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 20), pair.fixed.name)
+        item.click()
+        expect(pair.originalMetallic, in: desk)
+        XCTAssertEqual(selected.value as? String, pair.fixed.name)
         desk.switches.firstMatch.click()
         try pair.later.write(to: source, options: .atomic)
         expect(pair.next.summary, in: desk, timeout: 60)
-        pick(pair.fixed.name, in: desk, app: app)
         expect(pair.updatedMetallic, in: desk)
+        XCTAssertEqual(selected.value as? String, pair.fixed.name)
         picture("6 new revision", app)
     }
 
