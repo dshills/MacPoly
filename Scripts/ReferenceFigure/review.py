@@ -16,7 +16,7 @@ def pair(element, original, left, right, caption):
             f'aria-label="Compare {left} and {right} · {caption}">{right}</label></div>')
 
 
-def gallery(reference, out, starter=None, previous=None, *, compare_art=False):
+def gallery(reference, out, starter=None, previous=None, *, compare_art=False, compare_starter=False):
     # All images are unaltered. Only fixed strings go into HTML.
     views = [
         ("Stand", out/"Garden.png", "Hammer Stand · Garden camera"),
@@ -43,18 +43,26 @@ def gallery(reference, out, starter=None, previous=None, *, compare_art=False):
         views.append(("Blink", out/"Expression.mp4", "Hammer Stand · Eyelids, brows and smile"))
     if (out/"Walk.mp4").is_file():
         views.append(("Walk", out/"Walk.mp4", "Hammer Walk · 3D motion loop"))
+    target = out/"Garden.png"
+    if compare_starter:
+        if compare_art:
+            raise ValueError("Choose one model to compare with the illustration.")
+        if starter is None or not (starter/"Picture Pose.png").is_file():
+            raise ValueError("The starter comparison needs a saved Picture Pose.png.")
+        target = starter/"Picture Pose.png"
     tabs, frames = [], []
     for label, path, caption in views:
         tabs.append(label)
         if path.suffix == ".mp4":
             element = f'<video playsinline loop muted controls aria-label="{caption}" src="{media(path,"video/mp4")}"></video>'
-        elif label == "Art" and compare_art:
-            caption = "Original illustration and fitted 3D character"
-            # The stand is already embedded in another tab. Reuse those
+        elif label == "Art" and (compare_art or compare_starter):
+            caption = ("Original illustration and editable starter" if compare_starter
+                       else "Original illustration and fitted 3D character")
+            # The model is already embedded in another tab. Reuse those
             # exact pixels and keep the source illustration untouched.
             element = pair('<img data-model alt="Fitted 3D character">', path, "Art", "3D", caption)
         else:
-            marker = " data-stand" if path == out/"Garden.png" else ""
+            marker = " data-stand" if path == target else ""
             element = f'<img{marker} alt="{caption}" src="{media(path,"image/png")}">'
             if label == "Pose" and (starter/"Base.png").is_file():
                 element = pair(element, starter/"Base.png", "Base", "Outfit", caption)
@@ -127,10 +135,15 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path, help="Directory produced by fit.py --alice")
     parser.add_argument("--starter", type=Path, help="Include a native preview and walk from this directory in a separate Compare.html.")
     parser.add_argument("--previous", type=Path, help="Compare matched still cameras with an earlier Alice fit using a slider.")
-    parser.add_argument("--compare-art", action="store_true", help="Slide from the source illustration to the fitted Garden pose on the Art tab.")
+    comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--compare-starter", action="store_true", help="Compare the illustration directly to the native Picture Pose.")
+    comparison.add_argument("--compare-art", action="store_true", help="Slide from the source illustration to the fitted Garden pose on the Art tab.")
     parser.add_argument("--save-as", type=Path, help="Write a new offline review here instead of the default location.")
     args = parser.parse_args()
-    html = gallery(args.source, args.output, args.starter, args.previous, compare_art=args.compare_art)
+    if args.compare_starter and (args.starter is None or not (args.starter/"Picture Pose.png").is_file()):
+        parser.error("--compare-starter needs --starter with a saved Picture Pose.png")
+    html = gallery(args.source, args.output, args.starter, args.previous,
+                   compare_art=args.compare_art, compare_starter=args.compare_starter)
     destination = args.save_as or (args.starter/"Compare.html" if args.starter is not None else args.output/"Alice.html")
     with destination.open("x", encoding="utf-8") as file:
         file.write(html)

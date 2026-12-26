@@ -39,6 +39,14 @@ class ReviewTests(TestCase):
             for file in ("Garden.png", "Portrait.png", "Art.png", "Fit/UI/figure-match.png", "Fit/Walk.mp4", "Fit/Picture Pose.png"):
                 (out/file).write_bytes(file.encode())
             self.assertNotIn('type="range"', gallery(out/"Art.png", out, starter))
+            direct = gallery(out/"Art.png", out, starter, compare_starter=True)
+            self.assertIn('data-stand alt="Picture Pose', direct)
+            self.assertNotIn('data-stand alt="Custom costume', direct)
+            self.assertIn("Original illustration and editable starter", direct)
+            with self.assertRaises(ValueError):
+                gallery(out/"Art.png", out, compare_starter=True)
+            with self.assertRaises(ValueError):
+                gallery(out/"Art.png", out, starter, compare_art=True, compare_starter=True)
             (starter/"Adjusted.png").write_bytes(b"arms")
             page = gallery(out/"Art.png", out, starter, compare_art=True)
             self.assertEqual(page.count('type="range"'), 2)

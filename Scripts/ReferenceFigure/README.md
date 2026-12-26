@@ -293,3 +293,8 @@ On the **Art** tab, drag left for the illustration and right for the
 standing model. The review preserves both aspect ratios and uses the
 same full-size image as the **Stand** tab. Combine this with `--previous`
 to compare the four rendered views with an earlier fit in the same file.
+
+To put the editable starter directly beside its source on **Art**, use
+`--starter /tmp/Starter --compare-starter`. The comparison reuses the
+full-resolution `Picture Pose.png` from the **Pose** tab. The custom
+garden model stays available under **Dress**.
