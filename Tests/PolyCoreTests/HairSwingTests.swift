@@ -116,6 +116,24 @@ final class HairSwingTests: XCTestCase {
         XCTAssertLessThan((0..<90).map { apart(fixed, $0) }.max()!, 4)
     }
 
+    func testRepeatingBodySamplesMatchStreamedBraidAndLooseEnds() throws {
+        let f = try figure(), chain = f.chains[0]
+        XCTAssertFalse(chain.fans.isEmpty)
+        let loop = f.frames(65) { simd_quatd(angle: sin($0 * .pi / 32) * 0.55, axis: [0, 1, 0]) }
+        // Remote capsules are never contacted but put these inputs above
+        // the per-chain cache budget. Both paths must agree at every frame.
+        let far = HairSwing.Obstacle(bone: f.body.head, a: [10, 10, 10], b: [10, 10, 11], radius: 0.1)
+        let obstacles = f.obstacles + Array(repeating: far, count: 64)
+        // 24 fps aligns both time grids, 27 fps needs separate fan samples.
+        for fps in [24.0, 27.0] {
+            let cached = f.move(chain, loop, loops: true, fps: fps)
+            let streamed = HairSwing().motion(of: chain, head: f.body.head, frames: loop, fps: fps, loops: true,
+                                              rest: f.rest, obstacles: obstacles)
+            XCTAssertEqual(cached.points.count, loop.count)
+            XCTAssertTrue(cached == streamed, "Different braid motion at \(fps) fps")
+        }
+    }
+
     func testALoopHasNoJump() throws {
         let f = try figure(), n = 24.0
         for travel in [0.0, 1.4] {

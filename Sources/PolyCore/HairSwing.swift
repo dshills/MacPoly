@@ -321,6 +321,27 @@ public struct HairSwing: Sendable, Hashable, Codable {
             if chain.lean != nil { pose.legs = zip(legs, stations).map { leg, own in let m = world(leg.bone); return own.map { m.transformPoint($0.place) } } }
             return pose
         }
+        // An in-place loop visits exactly the same body poses on every
+        // settling pass. Keep only those inputs, never the simulated strand.
+        // Bound storage per worker and stream long or traveling clips.
+        let vectors = 10 + own.count + 2 * shapes.count + stations.reduce(0) { $0 + $1.count + 2 }
+        let budget = min(2048, 65536 / vectors)
+        let repeats = isRound && step == .zero && last <= budget / parts
+        var cycle = [Pose]()
+        if repeats { cycle.reserveCapacity(last * parts) }
+        func sample(_ frame: Int, _ part: Int, of steps: Int, travel: SIMD3<Double>) -> Pose {
+            if repeats, parts.isMultiple(of: steps) {
+                // The loose ends use a coarser clock. Share a pose only if
+                // the two substep grids coincide exactly.
+                let index = frame * parts + part * (parts / steps) - 1
+                if index < cycle.count { return cycle[index] }
+                let input = pose(frame, Double(part) / Double(steps), travel: travel)
+                cycle.append(input)
+                return input
+            }
+            return pose(frame, Double(part) / Double(steps), travel: travel)
+        }
+
         /// Keeps the length of each bone and stays out of the body.
         func fit(_ p: inout [SIMD3<Double>], _ now: Pose) {
             p[0] = now.goal[0]
@@ -389,7 +410,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
                 if round > 0 { v[0] = .zero }
                 places = [shown().map { $0 - step * trip }]
                 for frame in 0..<last {
-                    for part in 1...parts { advance(to: pose(frame, Double(part) / Double(parts), travel: step * trip)) }
+                    for part in 1...parts { advance(to: sample(frame, part, of: parts, travel: step * trip)) }
                     places.append(shown().map { $0 - step * trip })
                 }
                 trip += 1
@@ -474,7 +495,8 @@ public struct HairSwing: Sendable, Hashable, Codable {
             }
             let steps = max(3, parts / 2), dt = 1 / (fps * Double(steps))
             var here = carried(0, 0), goal = here.turn.act([0, 1, 0]), way = held(goal, goal, at: here.at, pose(0, 0, travel: .zero).ends), tip = here.at + way * long, v = SIMD3<Double>.zero, open = 0.0, spread = goal
-            func advance(_ frame: Int, _ t: Double, _ travel: SIMD3<Double>) {
+            func advance(_ frame: Int, _ part: Int, _ travel: SIMD3<Double>) {
+                let t = Double(part) / Double(steps)
                 var next = carried(frame, t)
                 next.at += travel
                 let old = tip, moved = (next.at - here.at) / dt, fast = min(1, simd_length(moved) / (max(size, 1e-9) * 7))
@@ -484,7 +506,8 @@ public struct HairSwing: Sendable, Hashable, Codable {
                 let aim = next.at + spread * long
                 v += ((aim - tip) * free * free - (v - moved * 0.8) * (free * 0.8) + weight - (next.turn * still.inverse).act(weight)) * dt
                 tip += v * dt
-                way = held(tip - next.at, spread, at: next.at, pose(frame, t, travel: travel).ends)
+                let ends = part == 0 ? pose(frame, 0, travel: travel).ends : sample(frame, part, of: steps, travel: travel).ends
+                way = held(tip - next.at, spread, at: next.at, ends)
                 tip = next.at + way * long
                 v = (tip - old) / dt
                 here = next
@@ -497,7 +520,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
                     let travel = step * Double(round)
                     ways = [shown(0)]
                     for frame in 0..<last {
-                        for part in 1...steps { advance(frame, Double(part) / Double(steps), travel) }
+                        for part in 1...steps { advance(frame, part, travel) }
                         ways.append(shown(frame + 1))
                     }
                 }
@@ -511,7 +534,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
                 for _ in 0..<Int(2 / dt) { advance(0, 0, .zero) }
                 ways = [shown(0)]
                 for frame in 0..<last {
-                    for part in 1...steps { advance(frame, Double(part) / Double(steps), .zero) }
+                    for part in 1...steps { advance(frame, part, .zero) }
                     ways.append(shown(frame + 1))
                 }
             }
