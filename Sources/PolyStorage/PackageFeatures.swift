@@ -67,6 +67,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case assetMarks = "asset-marks.v1"
     case geometryGroupAssets = "geometry-group-assets.v1"
     case meshCaches = "mesh-cache.v1"
+    case blenderVoronoi = "blender-voronoi.v1"
     case blenderWave = "blender-wave.v1"
     case materialNodes = "material-nodes.v1"
     case realSize = "real-size.v1"
@@ -136,7 +137,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .vertexGroups, .shapedFog, .firelight: return "1.17.0"
         case .modelingTools, .geometryGroups, .geometryValues, .hollowCollision, .followingCollision, .screenSize, .farPictures, .pointLight: return "1.17.0"
         case .geometryScene, .paintLayers, .sculptTools, .boneRelations, .materialNodes: return "1.14.0"
-        case .blenderWave, .relativeArrays, .pointTransforms, .instanceSpace, .instanceAxes, .realizationFields: return "1.17.0"
+        case .blenderVoronoi, .blenderWave, .relativeArrays, .pointTransforms, .instanceSpace, .instanceAxes, .realizationFields: return "1.17.0"
         case .curveModifiers: return "1.13.0"
         case .surfaceWear: return "1.13.0"
         case .edgeCreases, .childOf, .gameAssets, .geometrySockets: return "1.12.0"
@@ -224,6 +225,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .ownClips: return "Keep every figure moving with its own clip."
         case .animals: return "Keep the settings of animals, so that their shape can be changed."
         case .physics: return "Keep physics settings, joints and solved mesh motion."
+        case .blenderVoronoi: return "Evaluate 3D Voronoi cells with Blender sampling."
         case .blenderWave: return "Evaluate wave bands and rings with Blender spacing."
         case .materialNodes: return "Keep live material nodes, their pictures and the images made from them."
         case .geometryValues: return "Keep the named values that geometry nodes store on points, faces and copies."
@@ -519,6 +521,9 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         if snapshot.materials.values.contains(where: { material in
             material.shaderGraph?.nodes.contains { $0.kind == .waveTexture && $0.parameters["spacing"] == .string("blender") } == true
         }) { features.append(.blenderWave) }
+        if snapshot.materials.values.contains(where: { material in
+            material.shaderGraph?.nodes.contains { $0.kind == .voronoiTexture && $0.parameters["sampling"] == .string("blender") } == true
+        }) { features.append(.blenderVoronoi) }
         if snapshot.materials.values.contains(where: { $0.shaderGraph?.needsMaterialNodes == true }) { features.append(.materialNodes) }
         if snapshot.materials.values.contains(where: { $0.realSize != nil }) { features.append(.realSize) }
         if snapshot.materials.values.contains(where: { $0.tintDepth != 0 }) { features.append(.tintDepth) }

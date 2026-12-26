@@ -412,9 +412,12 @@ private final class NodeProgramBuilder {
 
         case .voronoiTexture:
             let feature = choice(node, "feature", Pattern.Feature.f1), metric = choice(node, "metric", Pattern.Metric.euclidean)
-            let softness = value(node, "smoothness")
+            let softness = value(node, "smoothness"), blender = node.setting("sampling").stringValue == "blender"
             return combine([vector(node, spot, .shape), number(node, spot, "Scale"), number(node, spot, "Randomness")], outputs: 3) { x, out in
-                let scale = x[1].x, cell = Pattern.cells(xyz(x[0]) * scale, feature: feature, metric: metric, randomness: Pattern.unit(x[2].x), softness: softness)
+                let scale = x[1].x, p = xyz(x[0]) * scale, randomness = Pattern.unit(x[2].x)
+                let cell = blender
+                    ? Pattern.blenderCells(p, feature: feature, metric: metric, randomness: randomness, softness: softness)
+                    : Pattern.cells(p, feature: feature, metric: metric, randomness: randomness, softness: softness)
                 out[0] = Lane(Point(repeating: cell.distance), 1)
                 out[1] = Lane(cell.color, 1)
                 out[2] = Lane(scale != 0 ? cell.position / scale : .zero, 1)

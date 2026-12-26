@@ -17,3 +17,9 @@ Use **Edit → Mesh Selection → Select Similar**. Compare the perimeter, area,
 ## 4. Compositor Filter
 
 Choose **Light and Blur → Filter** and adjust Amount or connect a mask. The [filter comparison](PARITY_COMPOSITOR.md#filter) evaluates all eight modes on a 576 × 320 linear HDR chart with partial coverage and negative samples. The prior workflow used Sharpen, Blur or the unchanged image where there was no equivalent. Mean absolute RGBA error against Blender was 0.301826. The new CPU output matched all 5,898,240 channel values. The Metal mean error was 8.47 × 10⁻⁹ and peak error was 0.00001526 with no CPU fallback. Amount and mask behavior have separate native tests.
+
+## 5. Voronoi materials and Lapis Mosaic
+
+Choose **Ready Materials → Lapis Mosaic** or **Voronoi Cells → Sampling → Blender**. The [26 Cycles charts](MATERIAL_NODES.md#match-voronoi-cells-from-blender) gave mean absolute sRGB error of 37.081 levels out of 255 with the old sampler. With Blender sampling, one channel differed by one level across 1,277,952 channels. Existing materials retain their original sampling.
+
+An additional local Swift microbenchmark timed 256 × 256 Euclidean samples at 0.65 randomness. Median time over seven runs after warmup was 9.22 → 6.63 ms for F1, 9.43 → 6.64 ms for F2 and 31.13 → 9.04 ms for Distance to Edge. Smooth F1 increased from 20.40 to 35.86 ms because the Blender mode considers 125 neighbors instead of 27. These are MacPoly sampler timings without encoding. The Cycles comparison measures image fidelity.

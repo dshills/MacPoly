@@ -5,7 +5,7 @@ import simd
 /// Finished materials to start from. Each is an ordinary graph that can be changed in every detail.
 /// Patterns that suit any shape leave Vector free, so they can follow an object.
 public enum MaterialNodeStarter: String, CaseIterable, Sendable, Identifiable {
-    case marble, oak, bricks, tiles, concrete, rust, hammeredCopper, leather, fabric, lava, ice, camouflage, rippleEnamel
+    case marble, oak, bricks, tiles, concrete, rust, hammeredCopper, leather, fabric, lava, ice, camouflage, rippleEnamel, lapisMosaic
 
     public var id: String { rawValue }
 
@@ -24,6 +24,7 @@ public enum MaterialNodeStarter: String, CaseIterable, Sendable, Identifiable {
         case .ice: "Cracked Ice"
         case .camouflage: "Camouflage"
         case .rippleEnamel: "Ripple Enamel"
+        case .lapisMosaic: "Lapis Mosaic"
         }
     }
 
@@ -42,6 +43,7 @@ public enum MaterialNodeStarter: String, CaseIterable, Sendable, Identifiable {
         case .ice: "Pale blue ice with white fractures."
         case .camouflage: "Flat patches in four forest colors."
         case .rippleEnamel: "Raised gold rings on polished teal enamel."
+        case .lapisMosaic: "Cobalt tiles with raised golden borders and deep blue centers."
         }
     }
 
@@ -140,6 +142,18 @@ public enum MaterialNodeStarter: String, CaseIterable, Sendable, Identifiable {
             g.wire(cracks, "Distance", lines, "Value"); g.wire(frost, "Fac", body, "Fac"); g.wire(body, "Color", color, "ColorA")
             g.wire(lines, "Value", color, "ColorB"); g.wire(frost, "Fac", finish, "Value"); g.wire(lines, "Value", bumps, "Height")
             g.wire(color, "Color", surface, "BaseColor"); g.wire(finish, "Value", surface, "Roughness"); g.wire(bumps, "Normal", surface, "Normal")
+        case .lapisMosaic:
+            let uv = g.add(.texCoord, 0, 0)
+            let tile = g.add(.voronoiTexture, 1, 0, ["sampling": .string("blender"), "feature": .string("edge"),
+                                                    "scale": .float(7), "randomness": .float(0.86)])
+            let color = g.ramp(2, 0, [(0, [1, 0.74, 0.32]), (0.013, [0.83, 0.39, 0.08]), (0.021, [0.05, 0.016, 0.012]),
+                                      (0.042, [0.02, 0.14, 0.48]), (0.18, [0.006, 0.035, 0.21]), (0.46, [0.006, 0.01, 0.056])])
+            let metal = g.range(2, 1, 0.012, 0.022, 0.92, 0.11)
+            let relief = g.bump(3, 1, 0.0014), surface = g.surface(4, ["roughness": .float(0.21)])
+            g.wire(uv, "UV", tile, "Vector"); g.wire(tile, "Distance", color, "Fac")
+            g.wire(tile, "Distance", metal, "Value"); g.wire(metal, "Value", relief, "Height")
+            g.wire(color, "Color", surface, "BaseColor"); g.wire(metal, "Value", surface, "Metallic")
+            g.wire(relief, "Normal", surface, "Normal")
         case .rippleEnamel:
             let uv = g.add(.texCoord, 0, 0)
             let center = g.add(.mapping, 1, 0, ["location": .vec3([-0.5, -0.5, 0])])

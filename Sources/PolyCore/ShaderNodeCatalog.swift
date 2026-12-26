@@ -266,7 +266,9 @@ public extension ShaderNodeKind {
                     .number("lacunarity", "Fineness", 2.02, 1...4, help: "How much finer each layer is than the one before."),
                     .number("distortion", "Distortion", 0, 0...10, socket: "Distortion")]
         case .voronoiTexture:
-            return [.choice("feature", "Shows", "f1", [("f1", "Cells"), ("f2", "Second Nearest"), ("smooth", "Soft Cells"), ("edge", "Cell Borders")]),
+            return [.choice("sampling", "Sampling", "native", [("native", "MacPoly"), ("blender", "Blender")],
+                            help: "Blender 5.3 uses different cell centers and colors. Match 3D Voronoi at Detail 0, with Normalize off."),
+                    .choice("feature", "Shows", "f1", [("f1", "Cells"), ("f2", "Second Nearest"), ("smooth", "Soft Cells"), ("edge", "Cell Borders")]),
                     .choice("metric", "Shape", "euclidean", [("euclidean", "Round"), ("manhattan", "Diamond"), ("chebychev", "Square")])
                         .when("feature", "f1", "f2", "smooth"),
                     scale(5), .number("randomness", "Randomness", 1, 0...1, socket: "Randomness"),

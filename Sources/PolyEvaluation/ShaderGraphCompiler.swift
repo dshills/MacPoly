@@ -510,7 +510,7 @@ private extension ShaderNode {
         guard !kind.isRecent, texture == nil, parameters["stopCount"] == nil else { return false }
         let added: Set<String> = switch kind {
         case .noiseTexture: ["type", "roughness", "lacunarity", "distortion"]
-        case .voronoiTexture: ["feature", "metric", "randomness", "smoothness"]
+        case .voronoiTexture: ["sampling", "feature", "metric", "randomness", "smoothness"]
         case .waveTexture: ["type", "spacing", "direction", "profile", "detail", "phase"]
         case .colorRamp: ["interpolation"]
         default: []

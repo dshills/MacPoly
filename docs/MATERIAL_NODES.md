@@ -14,6 +14,16 @@ You can also start from a ready material and change it. Each is an ordinary set 
 
 Every change is one undo step. An input of the Surface node without a connection stays a plain value and makes no image.
 
+## Match Voronoi cells from Blender
+
+Choose **Lapis Mosaic** in **Ready Materials** or pass `lapisMosaic` to `material_nodes_apply_ready`. The UV map places cobalt tiles on the surface. The distance to each border controls color, metallic reflectance and raised gold inlays. Increase Scale for smaller tiles. Lower Randomness to make them more regular.
+
+In **Voronoi Cells**, choose **Sampling → Blender**. Use the same vector, scale and randomness as Blender 5.3 with **3D**, **Detail 0** and **Normalize** off. Cells, Second Nearest, Soft Cells and Cell Borders correspond to F1, F2, Smooth F1 and Distance to Edge. Round, Diamond and Square correspond to Euclidean, Manhattan and Chebychev distance. Softness maps to Smoothness. Cell Borders measures Euclidean distance. Its extra Color and Position sockets provide the nearest cell, a MacPoly extension.
+
+Older materials retain MacPoly sampling unless you opt in. Blender sampling requires `blender-voronoi.v1` and uses the baked maps for Metal. Standalone Metal source export is unavailable for these nodes.
+
+Run `bash Scripts/Parity/voronoi.sh <new-directory> <built-products-directory>` on Apple silicon. This compares 26 UV sheets against Blender 5.3.0 Cycles. The test includes negative coordinates, a nonzero Z coordinate, two randomness levels and three distance metrics. It checks the distance output and, for round cells, RGB colors. At 128 × 128 pixels per sheet, mean absolute error in 8-bit sRGB fell from 37.081 levels to below 0.000001 across 1,277,952 channels. The largest difference fell from 238 levels to one. This comparison covers the baked color map, excluding shader lighting and geometry.
+
 ## Match waves from Blender
 
 Choose **Ripple Enamel** in **Ready Materials** or pass `rippleEnamel` to `material_nodes_apply_ready`. The graph uses the same wave to place raised rings, mix gold with teal enamel and vary metallic reflectance. Move the Mapping node’s offset to change the center or adjust Scale for more rings.

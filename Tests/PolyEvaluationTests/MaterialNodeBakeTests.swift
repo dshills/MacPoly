@@ -91,6 +91,41 @@ final class MaterialNodeBakeTests: XCTestCase {
         }
     }
 
+    func testBlenderVoronoiMatchesCycles() throws {
+        // First texel in the 128² Cycles references in Scripts/Parity/voronoi_blender.py.
+        let p = SIMD3<Float>(-0.49609375, -0.49609375, 0.17) * 3.7
+        let cases: [(NodePattern.Feature, NodePattern.Metric, Float, Float)] = [
+            (.f1, .euclidean, 1, 0.72640651), (.f1, .manhattan, 1, 1.03829396),
+            (.f2, .chebychev, 0.65, 0.58798641), (.f2, .euclidean, 1, 0.73275644),
+            (.edge, .euclidean, 1, 0.00416211), (.edge, .euclidean, 0.65, 0.17020646),
+            (.smooth, .euclidean, 1, 0.66529685), (.smooth, .manhattan, 0.65, 0.80924708)
+        ]
+        for (feature, metric, amount, expected) in cases {
+            let sample = NodePattern.blenderCells(p, feature: feature, metric: metric, randomness: amount, softness: 0.5)
+            XCTAssertEqual(sample.distance, expected, accuracy: 0.000005)
+        }
+        let nearest = NodePattern.blenderCells(p, feature: .f1, metric: .euclidean, randomness: 1, softness: 0)
+        XCTAssertLessThan(simd_distance(nearest.color, [0.49246633, 0.28048876, 0.87927157]), 0.000005)
+        XCTAssertEqual(simd_distance(nearest.position, p), nearest.distance, accuracy: 0.000005)
+        let sharp = NodePattern.blenderCells(p, feature: .smooth, metric: .euclidean, randomness: 1, softness: 0)
+        XCTAssertEqual(sharp.position, nearest.position)
+        let lattice = NodePattern.blenderCells([0.1, 0.1, 0.1], feature: .f1, metric: .euclidean, randomness: 0, softness: 0)
+        XCTAssertEqual(lattice.position, .zero)
+    }
+
+    func testVoronoiSamplingUsesBakedMetalMaps() throws {
+        func graph(_ style: String) -> ShaderNodeGraph {
+            let cells = node(.voronoiTexture, ["sampling": .string(style)]), surface = node(.principledOutput)
+            return ShaderNodeGraph(name: "Cells", nodes: [cells, surface], links: [wire(cells, "Color", surface, "BaseColor")])
+        }
+        let blender = graph("blender")
+        XCTAssertThrowsError(try ShaderGraphCompiler.compileToMSL(graph: blender).get())
+        let baked = try ShaderGraphCompiler.bakeProceduralMaps(graph: blender, width: 16, height: 16).get()
+        let other = try ShaderGraphCompiler.bakeProceduralMaps(graph: graph("native"), width: 16, height: 16).get()
+        XCTAssertTrue(baked.compiledMSL.isEmpty)
+        XCTAssertNotEqual(baked.baseColorPNG, other.baseColorPNG)
+    }
+
     func testBlenderWaveSpacingMatchesCycles() throws {
         // First texel of the independent 128² Cycles sheets in Scripts/Parity/waves_blender.py.
         let cases: [(String, String, String, Float)] = [

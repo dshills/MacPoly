@@ -75,6 +75,92 @@ enum NodePattern {
         var position: Point
     }
 
+    // Signed PCG3D with wrapping arithmetic. Blender 5.3 uses the lattice
+    // sample for both the point's jitter and the color of the cell.
+    @inline(__always)
+    private static func cellSeed(_ index: SIMD3<Int32>) -> Point {
+        @inline(__always) func mix(_ v: SIMD3<Int32>) -> SIMD3<Int32> {
+            let x = v.x &+ v.y &* v.z
+            let y = v.y &+ v.z &* x
+            return SIMD3(x, y, v.z &+ x &* y)
+        }
+        let v = mix(index &* 1_664_525 &+ 1_013_904_223)
+        return Point(mix(v ^ (v &>> 16)) & Int32.max) / Float(Int32.max)
+    }
+
+    static func blenderCells(_ p: Point, feature: Feature, metric: Metric, randomness: Float, softness: Float) -> Cell {
+        let base = floor(p), fraction = p - base
+        guard let ix = Int32(exactly: base.x), let iy = Int32(exactly: base.y), let iz = Int32(exactly: base.z) else {
+            return Cell(distance: 0, color: .zero, position: .zero)
+        }
+        let index = SIMD3(ix, iy, iz)
+        if feature == .edge {
+            // The nearest point determines the first side of every candidate
+            // bisector. Keep the 27 vectors on the stack for the second pass.
+            return withUnsafeTemporaryAllocation(of: Point.self, capacity: 27) { offsets in
+                var best = Cell(distance: .infinity, color: .zero, position: .zero)
+                var i = 0
+                for z in -1...1 {
+                    for y in -1...1 {
+                        for x in -1...1 {
+                            let offset = SIMD3(Int32(x), Int32(y), Int32(z))
+                            let seed = cellSeed(index &+ offset)
+                            let r = Point(offset) + seed * randomness - fraction
+                            offsets[i] = r
+                            i += 1
+                            let d = simd_length_squared(r)
+                            if d < best.distance { best = Cell(distance: d, color: seed, position: r) }
+                        }
+                    }
+                }
+                var edge = Float.infinity
+                for other in offsets {
+                    let across = other - best.position, squared = simd_length_squared(across)
+                    if squared > 0.0001 {
+                        edge = min(edge, simd_dot((best.position + other) * 0.5, across / sqrtf(squared)))
+                    }
+                }
+                return Cell(distance: edge, color: best.color, position: p + best.position)
+            }
+        }
+        let width = min(0.5, softness * 0.5)
+        let smooth = feature == .smooth && width > 0
+        let radius = smooth ? 2 : 1
+        var first = Cell(distance: .infinity, color: .zero, position: .zero), second = first
+        for z in -radius...radius {
+            for y in -radius...radius {
+                for x in -radius...radius {
+                    let offset = SIMD3(Int32(x), Int32(y), Int32(z))
+                    let grid = Point(offset), color = cellSeed(index &+ offset)
+                    let site = grid + color * randomness, r = site - fraction
+                    let d: Float = switch metric {
+                    case .euclidean: simd_length(r)
+                    case .manhattan: abs(r.x) + abs(r.y) + abs(r.z)
+                    case .chebychev: max(abs(r.x), abs(r.y), abs(r.z))
+                    }
+                    let sample = Cell(distance: d, color: color, position: site)
+                    if smooth && first.distance.isFinite {
+                        let t = 0.5 + 0.5 * (first.distance - d) / width
+                        if t <= 0 { continue }
+                        if t >= 1 { first = sample; continue }
+                        let h = t * t * (3 - 2 * t), correction = width * h * (1 - h)
+                        first.distance = first.distance * (1 - h) + d * h - correction
+                        first.color = first.color * (1 - h) + color * h - correction / (1 + 3 * width)
+                        first.position = first.position * (1 - h) + site * h - correction / (1 + 3 * width)
+                    } else if d < first.distance {
+                        second = first
+                        first = sample
+                    } else if d < second.distance {
+                        second = sample
+                    }
+                }
+            }
+        }
+        var result = feature == .f2 ? second : first
+        result.position += base
+        return result
+    }
+
     static func cells(_ p: Point, feature: Feature, metric: Metric, randomness: Float, softness: Float) -> Cell {
         let n = Point(floorf(p.x), floorf(p.y), floorf(p.z)), f = p - n
         @inline(__always) func offset(_ cell: Point) -> Point {
