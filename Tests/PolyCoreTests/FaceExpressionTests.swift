@@ -17,6 +17,15 @@ final class FaceExpressionTests: XCTestCase {
         return Set(made.mesh.faces.filter { Int($0.materialSlot) == slot }.flatMap { made.mesh.corners[Int($0.cornerStart)..<Int($0.cornerStart + $0.cornerCount)].map(\.vertexID) })
     }
 
+    func testNaturalSmilePreservesLipQuadsAtHighestDetail() throws {
+        let made = try CharacterBody(.hero, detail: .highest, hand: nil).make(name: "Smile")
+        let lips = try XCTUnwrap(made.slots.firstIndex(of: .lips))
+        let skin = try XCTUnwrap(made.slots.firstIndex(of: .skin))
+        let faces = made.mesh.faces.filter { Int($0.materialSlot) == lips || Int($0.materialSlot) == skin }
+        XCTAssertFalse(faces.isEmpty)
+        XCTAssertTrue(faces.allSatisfy { $0.cornerCount == 4 }, "The resting smile should not split quads around the mouth.")
+    }
+
     func testEveryBuildAndDetailHasTheExpressions() throws {
         for build in CharacterBody.Build.allCases {
             for detail in [CharacterBody.Detail.lowPoly, .medium] {
