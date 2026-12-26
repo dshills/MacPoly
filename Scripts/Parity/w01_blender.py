@@ -1,5 +1,6 @@
 """Blender worker for materialized W01 with downstream readback."""
 import csv
+import os
 import sys
 from time import perf_counter_ns as now
 
@@ -63,6 +64,10 @@ def run(writer, n, op, profile):
         base = grid(n, op == "STACK")
         obj = create(base, op)
         collection.objects.link(obj)
+    if profile == "pose":
+        obj.shape_key_add(name="Basis")
+        shape = obj.shape_key_add(name="Lift")
+        shape.data[len(base.vertices)//2].co.y += 1/64
     for trial in range(-2, 9):
         if profile == "disabled":
             # New object, mesh and modifier stack ensure no evaluated result can be reused.
@@ -71,6 +76,8 @@ def run(writer, n, op, profile):
         start = now()
         if profile == "disabled":
             collection.objects.link(obj)
+        elif profile == "pose":
+            shape.value = (trial + 3)/16
         elif profile == "dirty":
             if op == "STACK":
                 obj.modifiers[0].constant_offset_displace.x = 3 + (trial + 3)/64
@@ -101,5 +108,5 @@ with open(output, "w", newline="") as stream:
     writer = csv.writer(stream)
     for size in sizes:
         for op in ("MIRROR", "ARRAY", "SUBSURF", "STACK"):
-            for profile in ("disabled", "dirty", "resident"):
+            for profile in (("pose",) if os.getenv("W01_POSE") == "1" else ("disabled", "dirty", "resident")):
                 run(writer, int(size), op, profile)

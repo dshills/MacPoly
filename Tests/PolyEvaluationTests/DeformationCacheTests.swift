@@ -46,8 +46,19 @@ final class DeformationCacheTests: XCTestCase {
         data.modifiers = [.init(kind: .array(count: 2, offset: SIMD3(10, 0, 0),
                                             rotationDegrees: .zero, scale: SIMD3(repeating: 1)))]
         let stacked = try packet(mesh)
-        XCTAssertEqual(stacked.renderCacheKey, stacked.evaluatedMeshHash)
+        XCTAssertEqual(stacked.renderCacheKey, EvaluatedRenderMesh.stackNamespace + stacked.contentKey)
         XCTAssertEqual(stacked.meshHandle.vertexCount, mesh.vertexCount * 2)
+        XCTAssertTrue(try packet(mesh).displayMesh === stacked.displayMesh)
+        data.shapeKeys[0].weight = 0.4
+        let bent = try packet(mesh)
+        XCTAssertNotEqual(stacked.renderCacheKey, bent.renderCacheKey)
+        XCTAssertNotEqual(stacked.evaluatedMeshHash, bent.evaluatedMeshHash)
+        data.modifiers.append(.init(kind: .subdivide(levels: 1, viewportLevels: nil, preserveBoundaries: true)))
+        let refined = try packet(mesh)
+        XCTAssertNotEqual(bent.renderCacheKey, refined.renderCacheKey)
+        XCTAssertEqual(refined.triangleCount, bent.triangleCount * 4)
+        XCTAssertNotEqual(try packet(layer).renderCacheKey, refined.renderCacheKey)
+        data.shapeKeys[0].weight = 0.8
         data.modifiers = []
         XCTAssertEqual(try packet(mesh).renderCacheKey, second.renderCacheKey)
     }

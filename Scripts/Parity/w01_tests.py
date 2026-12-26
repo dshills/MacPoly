@@ -4,6 +4,7 @@ import csv
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from w01 import OPERATIONS, PROFILES, TRIALS, check_pair, samples
 
@@ -30,6 +31,17 @@ class ReadbackTests(unittest.TestCase):
         with self.path.open("w", newline="") as stream:
             csv.writer(stream).writerows(self.rows)
         return samples(self.path, "macpoly", [32])
+
+    def test_pose_detects_a_stale_stack(self):
+        self.rows = [r for r in self.rows if r[2] == "dirty"]
+        for r in self.rows:
+            r[2] = "pose"
+            r[11] = (r[3] + 3) * {"MIRROR": 2, "ARRAY": 4, "SUBSURF": 4, "STACK": 8}[r[1]] / 1024
+        with patch("w01.PROFILES", ("pose",)):
+            self.read()
+            self.rows[-1][11] = self.rows[-2][11]
+            with self.assertRaisesRegex(ValueError, "stale pose"):
+                self.read()
 
     def test_reject_missing_or_cached_trial(self):
         self.rows[0][-4:] = [1, 1, 0, 0]

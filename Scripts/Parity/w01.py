@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 RELEASE = ROOT / ".build/DerivedData/Build/Products/Release"
 OPERATIONS = ("MIRROR", "ARRAY", "SUBSURF", "STACK")
-PROFILES = ("disabled", "dirty", "resident")
+PROFILES = ("pose",) if os.getenv("W01_POSE") == "1" else ("disabled", "dirty", "resident")
 COLUMNS = ("size operation profile trial evaluation_ns read_ns vertices faces corners triangles "
            "sum_x sum_y sum_z sum_xyz2 sum_u sum_v sum_uv2 mesh_hits display_hits mesh_solves triangulations").split()
 
@@ -61,6 +61,14 @@ def samples(path, product, sizes):
                     actual = moments[1]
                     target = (trial + 3)/2048 * (2 if op == "MIRROR" else 4)
                 require(abs(actual-target) < 1e-5, f"{path}: stale edit {key}: {actual} vs {target}")
+            if profile == "pose":
+                # Center control has unit total influence per copy before subdivision,
+                # and four after a single Catmull-Clark refinement on the interior.
+                influence = {"MIRROR": 2, "ARRAY": 4, "SUBSURF": 4, "STACK": 8}[op]
+                previous = result.get((n, op, profile, trial - 1))
+                if previous:
+                    require(abs(moments[1] - previous[1][1] - influence / 1024) < 1e-5,
+                            f"{path}: stale pose {key}")
             result[key] = ((evaluation, read, evaluation + read), moments)
     expected = {(n, op, p, t) for n in sizes for op in OPERATIONS for p in PROFILES for t in range(-2, TRIALS)}
     require(set(result) == expected, f"{path}: incorrect trial set")
@@ -111,7 +119,7 @@ def main():
     build = ["swiftc", "-swift-version", "6", "-target", "arm64-apple-macos15.0", "-O",
              "-module-cache-path", ROOT / ".build/parity/swift-cache", "-I", release, "-L", release,
              "-I", ROOT / "Sources/PolyGeometry/include", "-lPolyEvaluation", "-lPolyCore", "-lPolyGeometry",
-             "-lc++", HERE / "w01.swift", "-o", binary]
+             "-lc++", "-lz", HERE / "w01.swift", "-o", binary]
     subprocess.run(build, check=True)
     inputs = [binary, blender, Path(__file__), HERE/"w01.swift", HERE/"w01_blender.py", HERE/"verify.py"]
     inputs += [release/f"libPoly{library}.a" for library in ("Core", "Evaluation", "Geometry")]
@@ -122,6 +130,7 @@ def main():
           blender="5.3.0 02f0899d78e3", cache_counters_unavailable=-1,
           disabled="MacPoly reference mode and fresh mesh. Blender fresh mesh, stack and object linked at start.",
           dirty="Center vertex Y on planar cages or first Array X interval of the curved UV-split stack.",
+          pose="W01_POSE=1 animates the center shape key before the live modifier stack.",
           resident="No edits after first warmup. Both products still read every position and corner UV.",
           instrumentation="MacPoly display packet, Blender loop triangulation, then full coordinate and UV moments.",
           status="Diagnostic only. No cross-machine or editability qualification."))

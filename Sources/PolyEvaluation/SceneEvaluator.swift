@@ -1556,7 +1556,11 @@ public final class SceneEvaluator: Sendable {
             // Keep diagnostics, external dependencies and partial output on
             // the canonical path. Disk and differential checks still request
             // the actual output digest through EvaluatedRenderMesh.
-            let canDeferDigest = meshData.geometryGraph == nil && !hasActiveShapeKeys && !hasActiveSkinning &&
+            // With live modifiers, baseMeshHash already hashes the *deformed*
+            // cage, including any split folds. A different pose therefore
+            // invalidates both the stack and the display without a second
+            // full traversal of the much larger output.
+            let canDeferDigest = meshData.geometryGraph == nil &&
                 snapshot.grooms[oid] == nil && evaluated.isValid && evaluated.allDiagnostics.isEmpty &&
                 evaluated.mesh !== effectiveBaseMesh && meshData.modifiers.contains(where: { $0.enabled }) &&
                 meshData.modifiers.allSatisfy { stage in

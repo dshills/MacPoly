@@ -65,14 +65,20 @@ func run(_ n: Int, _ op: String, _ profile: String) throws {
         meshes: [id: try grid(n, id, curved: curved)]
     )
     let evaluator = SceneEvaluator(mode: profile == "disabled" ? .reference : .incremental)
+    let mid = scene.meshes[id]!.vertices[(n + 1) * (n + 1) / 2].id
+    var shape = ShapeKey(name: "Lift", weight: 0, vertexDeltas: [mid: SIMD3(0, 1.0 / 64, 0)])
     for trial in -2..<9 {
         let edit = Double(trial + 3)
         let parameter = profile == "dirty" && curved
         let height = profile == "dirty" ? edit / 2048 : 0
-        let replace = profile != "resident" && !parameter
+        let replace = profile != "resident" && profile != "pose" && !parameter
         let candidate = replace ? try grid(n, id, curved: curved, height: height) : nil
         let start = DispatchTime.now().uptimeNanoseconds
-        if let candidate {
+        if profile == "pose" {
+            shape.weight = edit / 16
+            scene.objects[object.id]?.kind = .mesh(MeshObjectData(meshID: id, modifiers: stack, shapeKeys: [shape]))
+            scene.revision += 1
+        } else if let candidate {
             scene.meshes[id] = candidate
             scene.revision += 1
         } else if parameter {
@@ -97,6 +103,6 @@ func run(_ n: Int, _ op: String, _ profile: String) throws {
 
 for size in CommandLine.arguments.dropFirst() {
     for op in ["MIRROR", "ARRAY", "SUBSURF", "STACK"] {
-        for profile in ["disabled", "dirty", "resident"] { try run(Int(size)!, op, profile) }
+        for profile in (ProcessInfo.processInfo.environment["W01_POSE"] == "1" ? ["pose"] : ["disabled", "dirty", "resident"]) { try run(Int(size)!, op, profile) }
     }
 }
