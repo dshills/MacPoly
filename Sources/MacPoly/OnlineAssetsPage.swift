@@ -5,49 +5,84 @@ import PolyJobs
 import PolyStorage
 import SwiftUI
 
-/// The Library's online tab. Each provider has its own search results and download state.
-struct OnlineAssetsPage: View {
-    let editor: DocumentEditorState
-    let chrome: StudioChrome
-    let search: String
-    @State private var selected = OnlineAssets.providers.first?.id ?? ""
+private extension OnlineAssetKind {
+    var label: String {
+        switch self {
+        case .model: "Models"
+        case .material: "Materials"
+        case .environment: "Environments"
+        case .character: "Characters"
+        case .animation: "Animations"
+        case .pack: "Packs"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .model: "cube"
+        case .material: "paintpalette"
+        case .environment: "sun.horizon"
+        case .character: "figure.stand"
+        case .animation: "figure.walk.motion"
+        case .pack: "shippingbox"
+        }
+    }
+}
 
-    var body: some View {
-        let providers = OnlineAssets.providers
-        if providers.count > 1 {
-            Picker("Provider", selection: $selected) {
-                ForEach(providers, id: \.id) { Text($0.name).tag($0.id) }
-            }.fixedSize()
+private struct OnlineRow: Identifiable, Sendable {
+    let provider: any OnlineAssetProvider
+    let asset: OnlineAsset
+    let resolution: Int?
+    var id: String { Self.key(provider.id, asset.id, resolution) }
+    static func key(_ provider: String, _ asset: String, _ resolution: Int?) -> String {
+        "\(provider.utf8.count):\(provider)-\(resolution ?? 0)-\(asset)"
+    }
+
+    // Alternate providers and kinds so that a small window also shows the range of results.
+    static func results(_ providers: [any OnlineAssetProvider], query: String, kind: OnlineAssetKind?,
+                        category: String?, limit: Double?, resolution: Int?) -> [Self] {
+        var groups = [[Self]]()
+        for provider in providers {
+            let matches = OnlineAssets.search(provider, query: query, category: category, maxSize: limit, kind: kind)
+            let grouped = Dictionary(grouping: matches, by: \.kind)
+            for type in OnlineAssetKind.allCases {
+                guard let items = grouped[type] else { continue }
+                groups.append(items.compactMap { asset in
+                    if let resolution, !asset.resolutions.contains(resolution) { return nil }
+                    return Self(provider: provider, asset: asset, resolution: resolution ?? asset.defaultResolution)
+                })
+            }
         }
-        if let provider = providers.first(where: { $0.id == selected }) {
-            ProviderBrowser(editor: editor, chrome: chrome, provider: provider, search: search)
-                .id(provider.id)
+        var rows = [Self]()
+        for index in 0..<(groups.map(\.count).max() ?? 0) {
+            for group in groups where index < group.count { rows.append(group[index]) }
         }
+        return rows
     }
 }
 
 @MainActor @Observable private final class ModelDownloads {
     var entries = [String: AssetEntry]()
-    var current: OnlineAsset?
+    var current: OnlineRow?
     var fraction = 0.0
     var notice: String?
     @ObservationIgnored var task: Task<Void, Never>?
 
-    func download(_ asset: OnlineAsset, from provider: any OnlineAssetProvider) {
+    func download(_ row: OnlineRow) {
+        let asset = row.asset
         guard current == nil else { return }
-        current = asset
+        current = row
         fraction = 0
         notice = nil
         task = Task {
             defer { current = nil; task = nil }
             do {
-                let result = try await OnlineAssetStore.shared.prepare(asset, from: provider) { value in
+                let result = try await OnlineAssetStore.shared.prepare(asset, from: row.provider, resolution: row.resolution) { value in
                     Task { @MainActor in
-                        guard self.current?.id == asset.id else { return }
+                        guard self.current?.id == row.id else { return }
                         self.fraction = max(self.fraction, min(value, 1))
                     }
                 }
-                entries[asset.id] = result.entry
+                entries[row.id] = result.entry
                 if !result.warnings.isEmpty {
                     notice = (["“\(asset.name)” is ready with some changes."] + result.warnings).joined(separator: "\n\n")
                 }
@@ -58,64 +93,105 @@ struct OnlineAssetsPage: View {
     }
 }
 
-private struct ProviderBrowser: View {
+struct OnlineAssetsPage: View {
     let editor: DocumentEditorState
     let chrome: StudioChrome
-    let provider: any OnlineAssetProvider
     let search: String
+    @State private var providerID: String?
+    @State private var kind: OnlineAssetKind?
+    @State private var resolution: Int?
+    @State private var matches = [OnlineRow]()
+    @State private var loading = true
     @State private var category: String?
     @State private var limit: Double?
     @State private var localOnly = false
     @State private var downloads = ModelDownloads()
     @State private var showNotice = false
 
+    private var providers: [any OnlineAssetProvider] {
+        OnlineAssets.providers.filter { providerID == nil || $0.id == providerID }
+    }
+
     private var filters: some View {
-        HStack(spacing: 12) {
-            Picker("Category", selection: $category) {
-                Text("All Categories").tag(nil as String?)
-                ForEach(Set(provider.catalog.map(\.category)).sorted(), id: \.self) { Text($0).tag(Optional($0)) }
-            }
-            .labelsHidden().accessibilityLabel("Category")
-            Picker("Longest side", selection: $limit) {
-                Text("Any Size").tag(nil as Double?)
-                ForEach([0.1, 0.25, 0.5, 1, 2, 5], id: \.self) { length in
-                    Text("Up to \(length.formatted()) m").tag(Optional(length))
+        let catalog = providers.flatMap(\.catalog)
+        let kinds = Set(catalog.map(\.kind))
+        let relevant = catalog.filter { kind == nil || kind == $0.kind }
+        let resolutions = Set(relevant.flatMap(\.resolutions)).sorted()
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Picker("Provider", selection: $providerID) {
+                    Text("All Providers").tag(nil as String?)
+                    ForEach(OnlineAssets.providers, id: \.id) { Text($0.name).tag(Optional($0.id)) }
                 }
+                .onChange(of: providerID) { _, _ in kind = nil; category = nil; resolution = nil; limit = nil }
+                Picker("Type", selection: $kind) {
+                    Text("All Types").tag(nil as OnlineAssetKind?)
+                    ForEach(OnlineAssetKind.allCases.filter(kinds.contains), id: \.self) { type in
+                        Text(type.label).tag(Optional(type))
+                    }
+                }
+                .onChange(of: kind) { _, _ in category = nil; resolution = nil; limit = nil }
+                Picker("Category", selection: $category) {
+                    Text("All Categories").tag(nil as String?)
+                    ForEach(Set(relevant.map(\.category)).sorted(), id: \.self) { Text($0).tag(Optional($0)) }
+                }
+            }.labelsHidden()
+            HStack(spacing: 12) {
+                if !resolutions.isEmpty {
+                    Picker("Resolution", selection: $resolution) {
+                        Text("Auto").tag(nil as Int?)
+                        ForEach(resolutions, id: \.self) { Text("\($0)K").tag(Optional($0)) }
+                    }.fixedSize().help("Auto prefers 2K. Choosing a size filters to assets that offer it.")
+                }
+                if relevant.contains(where: { $0.dimensions.count == 3 }) {
+                    Picker("Longest side", selection: $limit) {
+                        Text("Any Size").tag(nil as Double?)
+                        ForEach([0.1, 0.25, 0.5, 1, 2, 5], id: \.self) { length in
+                            Text("Up to \(length.formatted()) m").tag(Optional(length))
+                        }
+                    }.fixedSize().help("Assets without known three-dimensional bounds are excluded when a limit is set.")
+                }
+                Spacer(minLength: 2)
+                Toggle("Downloaded", isOn: $localOnly).toggleStyle(.checkbox).fixedSize()
             }
-            .labelsHidden().accessibilityLabel("Longest side").help("Limit the model’s longest side. Models with unknown sizes are excluded.")
-            Toggle("Downloaded", isOn: $localOnly).toggleStyle(.checkbox).fixedSize()
-        }
-        .controlSize(.small)
+        }.controlSize(.small)
+    }
+
+    private struct Query: Equatable {
+        let provider: String?, kind: OnlineAssetKind?, category: String?, limit: Double?, resolution: Int?, search: String
     }
 
     var body: some View {
-        let matches = OnlineAssets.search(provider, query: search, category: category, maxSize: limit)
+        let query = Query(provider: providerID, kind: kind, category: category, limit: limit, resolution: resolution, search: search)
         let shown = localOnly ? matches.filter { downloads.entries[$0.id] != nil } : matches
         VStack(alignment: .leading, spacing: 10) {
             filters
             ScrollView {
-                if shown.isEmpty {
-                    ContentUnavailableView(localOnly ? "No matching downloads" : "No matching models",
+                if loading && shown.isEmpty {
+                    ProgressView().padding()
+                } else if shown.isEmpty {
+                    ContentUnavailableView(localOnly ? "No matching downloads" : "No matching assets",
                                            systemImage: localOnly ? "arrow.down.circle" : "magnifyingglass",
                                            description: Text(localOnly ? "Turn off Downloaded to browse the catalog." : "Try another search, category or size."))
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 174), spacing: 14)], spacing: 16) {
-                        ForEach(shown) { asset in
-                            OnlineModelTile(provider: provider, asset: asset, entry: downloads.entries[asset.id], editor: editor, chrome: chrome,
-                                            isBusy: downloads.current != nil) { downloads.download(asset, from: provider) }
+                        ForEach(shown) { row in
+                            OnlineModelTile(provider: row.provider, asset: row.asset, resolution: row.resolution, entry: downloads.entries[row.id], editor: editor, chrome: chrome,
+                                            isBusy: downloads.current != nil) { downloads.download(row) }
                         }
                     }
                     .padding(2)
                 }
             }
+            .id(String(describing: query))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
             HStack(spacing: 10) {
-                Text(shown.count == 1 ? "1 model" : "\(shown.count) models").foregroundStyle(.secondary).fixedSize()
+                Text(shown.count == 1 ? "1 asset" : "\(shown.count) assets").foregroundStyle(.secondary).fixedSize()
                 Spacer(minLength: 6)
                 if let current = downloads.current {
-                    Text(current.name).lineLimit(1)
-                    ProgressView(value: downloads.fraction).frame(width: 110).accessibilityLabel("Preparing \(current.name)")
+                    Text(current.asset.name).lineLimit(1)
+                    ProgressView(value: downloads.fraction).frame(width: 110).accessibilityLabel("Preparing \(current.asset.name)")
                     Button("Cancel") { downloads.task?.cancel() }
                 } else if let notice = downloads.notice {
                     Label(notice.components(separatedBy: "\n").first ?? notice, systemImage: "exclamationmark.triangle").lineLimit(1)
@@ -126,14 +202,32 @@ private struct ProviderBrowser: View {
                         }
                     Button("Dismiss", systemImage: "xmark.circle.fill") { downloads.notice = nil }.labelStyle(.iconOnly).buttonStyle(.plain)
                 } else {
-                    Label("Credits and license terms on each model", systemImage: "info.circle").foregroundStyle(.secondary)
+                    Label("Credits and license terms on each asset", systemImage: "info.circle").foregroundStyle(.secondary)
                 }
             }
             .font(.system(size: 12)).controlSize(.small).frame(height: 22)
         }
-        .task {
-            let cached = await OnlineAssetStore.shared.cachedEntries(from: provider)
-            if !Task.isCancelled { downloads.entries.merge(cached) { current, _ in current } }
+        .task(id: query) {
+            let list = providers
+            let results = await Task.detached(priority: .userInitiated) {
+                OnlineRow.results(list, query: query.search, kind: query.kind, category: query.category,
+                                  limit: query.limit, resolution: query.resolution)
+            }.value
+            guard !Task.isCancelled else { return }
+            matches = results
+            loading = false
+        }
+        .task(id: resolution) {
+            let selected = resolution
+            for provider in OnlineAssets.providers {
+                let cached = await OnlineAssetStore.shared.cachedEntries(from: provider, resolution: selected)
+                guard !Task.isCancelled else { return }
+                for asset in provider.catalog {
+                    if let entry = cached[asset.id] {
+                        downloads.entries[OnlineRow.key(provider.id, asset.id, selected ?? asset.defaultResolution)] = entry
+                    }
+                }
+            }
         }
         .onDisappear { downloads.task?.cancel() }
         .accessibilityElement(children: .contain)
@@ -144,26 +238,39 @@ private struct ProviderBrowser: View {
 private struct OnlineModelTile: View {
     let provider: any OnlineAssetProvider
     let asset: OnlineAsset
+    let resolution: Int?
     let entry: AssetEntry?
     let editor: DocumentEditorState
     let chrome: StudioChrome
     let isBusy: Bool
     let download: () -> Void
     @State private var showInfo = false
+    @State private var transferSize: Int64?
     @State private var notes: [String] = []
     @State private var image: NSImage?
     @State private var hovering = false
 
     private var dimensions: String {
-        guard asset.dimensions.count == 3 else { return "Size unknown" }
+        let prefix = resolution.map { "\($0)K · " } ?? ""
+        if asset.tileSize.count == 2 {
+            return prefix + asset.tileSize.map { $0.formatted(.number.precision(.fractionLength(0...2))) }.joined(separator: " × ") + " m"
+        }
+        guard asset.dimensions.count == 3 else { return prefix + (asset.pack ?? asset.category) }
         let lengths = asset.dimensions.map { $0.formatted(.number.precision(.fractionLength(0...3))) }
-        return lengths.joined(separator: " × ") + " m"
+        return prefix + lengths.joined(separator: " × ") + " m"
     }
 
     private var action: String {
-        if entry != nil { return "Add to Scene" }
-        if asset.bytes <= 0 { return "Download" }
-        return "Download " + ByteCountFormatter.string(fromByteCount: asset.bytes, countStyle: .file)
+        if let entry {
+            switch entry.target.kind {
+            case .world: return "Set Environment"
+            case .material: return "Apply Material"
+            default: return "Add to Scene"
+            }
+        }
+        let bytes = transferSize ?? asset.byteCount(at: resolution)
+        if bytes <= 0 { return "Download" }
+        return "Download " + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     private var picture: some View {
@@ -174,7 +281,7 @@ private struct OnlineModelTile: View {
                 if let image {
                     Image(nsImage: image).resizable().interpolation(.high).scaledToFit().padding(3)
                 } else {
-                    Image(systemName: "cube").font(.title).foregroundStyle(.tertiary)
+                    Image(systemName: asset.kind.symbol).font(.title).foregroundStyle(.tertiary)
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -192,14 +299,18 @@ private struct OnlineModelTile: View {
                 let item = LibraryItem(title: asset.name, kind: entry.target.kind, origin: .downloaded(entry))
                 picture.accessibilityHidden(true).overlay {
                     AssetDragSource(item: item, picture: { image }, editor: editor, chrome: chrome,
-                                    hint: "Click to add, or drag onto a surface.") { use(item) }
+                                    hint: entry.target.kind == .material ? "Apply to the selected mesh or drag onto another." : "Click to use, or drag into the scene.") { use(item) }
                 }
             } else {
                 Button(action: download) { picture }.buttonStyle(.plain).disabled(isBusy)
                     .accessibilityLabel("\(action) • \(asset.name)")
             }
             Text(asset.name).font(.system(size: 12, weight: .medium)).lineLimit(1).help(asset.name)
-            Text(dimensions).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).help("Width × height × depth")
+            HStack(spacing: 4) {
+                Image(systemName: asset.kind.symbol).accessibilityLabel(asset.kind.rawValue)
+                Text(provider.name).fixedSize()
+                Text("· " + dimensions).lineLimit(1)
+            }.font(.system(size: 11)).foregroundStyle(.secondary).help("\(provider.name) · \(asset.kind.rawValue) · \(dimensions)")
             HStack {
                 Button(action, systemImage: entry == nil ? "icloud.and.arrow.down" : "plus") {
                     if let entry { use(LibraryItem(title: asset.name, kind: entry.target.kind, origin: .downloaded(entry))) }
@@ -208,7 +319,7 @@ private struct OnlineModelTile: View {
                 .disabled(isBusy && entry == nil)
                 .accessibilityLabel("\(action) • \(asset.name)")
                 Spacer(minLength: 0)
-                Button("Model Information", systemImage: "info.circle") { showInfo = true }
+                Button("Asset Information", systemImage: "info.circle") { showInfo = true }
                     .labelStyle(.iconOnly).buttonStyle(.plain).help("Credits, license and source")
                     .accessibilityLabel("Information for \(asset.name)")
                     .popover(isPresented: $showInfo) { information }
@@ -226,6 +337,9 @@ private struct OnlineModelTile: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(asset.name).font(.headline)
             Text("\(asset.category)  ·  \(dimensions)").foregroundStyle(.secondary)
+            if let bytes = transferSize ?? (asset.byteCount(at: resolution) > 0 ? asset.byteCount(at: resolution) : nil), bytes > 0 {
+                Text("Source download · " + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+            }
             Text(entry?.summary ?? asset.credit).textSelection(.enabled).font(.callout)
             if !notes.isEmpty {
                 Label("Import Notes", systemImage: "exclamationmark.triangle").font(.headline)
@@ -246,8 +360,13 @@ private struct OnlineModelTile: View {
         }
         .padding().frame(width: 360)
         .task(id: entry?.id) {
-            guard entry != nil else { return }
-            notes = await OnlineAssetStore.shared.cachedResult(asset, from: provider)?.warnings ?? []
+            guard entry != nil else {
+                if asset.byteCount(at: resolution) == 0 {
+                    transferSize = try? await provider.downloadSize(asset, resolution: resolution)
+                }
+                return
+            }
+            notes = await OnlineAssetStore.shared.cachedResult(asset, from: provider, resolution: resolution)?.warnings ?? []
         }
     }
 
@@ -268,7 +387,8 @@ private struct OnlineModelTile: View {
 
     /// Request only the thumbnails in view. Keep scrolling responsive even with oversized source pictures.
     private nonisolated static func preview(_ url: URL) async -> CGImage? {
-        let request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 20)
+        var request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 20)
+        request.setValue("MacPoly/\(PolyCoreModule.version) (3D asset library)", forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await previews.data(for: request), !Task.isCancelled,
               (response as? HTTPURLResponse)?.statusCode == 200, data.count <= 8 << 20,
               let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }

@@ -1,6 +1,7 @@
 import Foundation
 import PolyCore
 import PolyJobs
+import PolyStorage
 import XCTest
 @testable import PolyMCP
 
@@ -58,6 +59,66 @@ final class OnlineAssetToolTests: XCTestCase {
         XCTAssertEqual(report["nextOffset"], .int(1))
         let history = await host.readHistorySummary()
         XCTAssertEqual(history.undoCount, 0)
+    }
+
+    func testCatalogKindsAndResolutionGuards() async throws {
+        let host = InMemoryMCPDocumentHost()
+        let tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let report = try read(await tools.callTool(name: "asset_library", arguments: [
+            "action": .string("onlineSearch"), "provider": .string("polyhaven"), "assetType": .string("material"),
+            "resolutionK": .int(1), "search": .string("concrete_floor_01")
+        ]))
+        let match = try XCTUnwrap(report["assets"]?.arrayValue?.first)
+        XCTAssertEqual(match["assetType"], .string("material"))
+        XCTAssertEqual(match["resolutionK"], .int(1))
+        XCTAssertEqual(match["tileSizeMeters"]?.arrayValue?.first?.doubleValue, 2)
+        for extra: [String: JSONValue] in [
+            ["asset": .string("concrete_floor_01")],
+            ["asset": .string("sunset_jhbcentral"), "position": .array([])],
+            ["asset": .string("dirty_football"), "resolutionK": .int(13)],
+            ["placements": .array([.object(["asset": .string("concrete_floor_01")])])]
+        ] {
+            var input = extra
+            input["provider"] = .string("polyhaven")
+            input["action"] = .string("onlineUse")
+            let result = await tools.callTool(name: "asset_library", arguments: input)
+            XCTAssertTrue(result.isError)
+        }
+        let history = await host.readHistorySummary()
+        XCTAssertEqual(history.undoCount, 0)
+    }
+
+    func testLivePolyHaven() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["MACPOLY_LIVE_PROVIDERS"] == "1", "Opt in to live asset downloads.")
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let provider = PolyHavenProvider(), store = OnlineAssetStore(root: folder)
+        let online = MCPOnlineAssets(providers: [provider], store: store)
+        let start = DocumentSnapshot.makeDefault()
+        let mesh = try XCTUnwrap(start.objects.values.first { $0.kind.meshData != nil }?.id)
+        let host = InMemoryMCPDocumentHost(initialSnapshot: start)
+        let tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        for key in ["dirty_football", "concrete_floor_01", "sunset_jhbcentral"] {
+            let asset = try XCTUnwrap(provider.catalog.first { $0.id == key })
+            var args: [String: JSONValue] = ["action": .string("onlineUse"), "asset": .string(key), "resolutionK": .int(1), "download": .bool(true)]
+            if asset.kind == .material { args["object"] = .string(mesh.uuidString) }
+            let result = try read(await tools.handleAssetLibrary(args, online: online))
+            XCTAssertEqual(result["placements"]?.arrayValue?.count, 1)
+            let cached = await store.cached(asset, from: provider, resolution: 1)
+            XCTAssertNotNil(cached)
+            let separate = await store.cached(asset, from: provider, resolution: 2)
+            XCTAssertNil(separate)
+        }
+        let scene = await host.readSnapshot()
+        XCTAssertGreaterThan(scene.meshes.count, start.meshes.count)
+        XCTAssertNotNil(scene.environment.hdriImageID)
+        let material = try XCTUnwrap(scene.objects[mesh]?.kind.meshData?.materialSlots.first ?? nil)
+        XCTAssertNotNil(scene.materials[material]?.baseColorTexture)
+        XCTAssertNotNil(scene.materials[material]?.normalTexture)
+        XCTAssertFalse(scene.images.values.contains(where: \.isMissingOrCorrupt))
+        for _ in 0..<3 { _ = try await host.undo() }
+        let undone = await host.readSnapshot()
+        XCTAssertEqual(start.semanticHash(), undone.semanticHash())
     }
 
     func testBatchReusesMeshesAndUndoesAsOneEdit() async throws {

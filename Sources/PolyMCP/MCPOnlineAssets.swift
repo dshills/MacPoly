@@ -14,12 +14,14 @@ struct MCPOnlineAssets: Sendable {
         typealias S = MCPSchemaBuilder
         return [
             "provider": S.string("Provider ID. Defaults to the first provider. onlineSearch lists all providers."),
+            "assetType": S.string("onlineSearch: filter by the asset type reported by the catalog.", enumValues: OnlineAssetKind.allCases.map(\.rawValue)),
+            "resolutionK": S.integer("Online texture resolution in K. Omit to use the recommended size. Only applies to assets with resolution choices."),
             "category": S.string("onlineSearch: exact category from the catalog."),
             "maxSize": S.number("onlineSearch: maximum length in meters of the model’s longest side."),
             "downloadedOnly": S.boolean("onlineSearch: list only models already on this Mac."),
             "limit": S.integer("onlineSearch: 1 to 50 results, default 20."),
             "offset": S.integer("onlineSearch: skip this many matches, default 0."),
-            "download": S.boolean("onlineUse: allow downloading missing models after checking size and license. Default false."),
+            "download": S.boolean("onlineUse: allow downloading missing assets after checking size and license. Default false."),
             "placements": S.array(items: S.object(properties: [
                 "asset": S.string("Exact asset ID from onlineSearch."),
                 "position": S.vec3("World point in meters for the base of the model. Default [0, 0, 0]."),
@@ -32,31 +34,66 @@ struct MCPOnlineAssets: Sendable {
         MCPToolError(code: "ONLINE_ASSET", message: message, suggestedAction: "Use onlineSearch for provider and asset IDs, sizes and licenses.")
     }
 
-    func run(_ action: String, settings: [String: JSONValue], host: any MCPDocumentHost) async throws -> MCPToolCallResult {
+    func run(_ action: String, settings: [String: JSONValue], host: any MCPDocumentHost, registry: MCPToolRegistry) async throws -> MCPToolCallResult {
         var input = settings.filter { !$0.value.isNull }
         input["action"] = nil
         let id = input.removeValue(forKey: "provider") ?? .string(providers.first?.id ?? "")
         guard let provider = providers.first(where: { $0.id == id.stringValue }) else { throw fail("Unknown provider. Choose from \(providers.map(\.id).joined(separator: ", ")).") }
-        if action == "onlineSearch" { return try await search(input, provider) }
+        let size = input.removeValue(forKey: "resolutionK")
+        let resolution = size?.intValue
+        guard size == nil || (1...32).contains(resolution ?? 0) else { throw fail("Use a resolution listed by onlineSearch, in K.") }
+        if action == "onlineSearch" { return try await search(input, provider, resolution: resolution) }
         let download = input.removeValue(forKey: "download") ?? .bool(false)
         guard let allowed = download.boolValue else { throw fail("Give download as true or false.") }
-        let plans = try placements(input, provider)
         let initial = await host.readSnapshot()
         guard !initial.isReadOnly else { throw fail("The project is read-only.") }
-        let made = try await prepare(plans, provider, download: allowed, into: initial)
+        let made: Batch
+        if let key = input["asset"]?.stringValue, let asset = provider.catalog.first(where: { $0.id == key }),
+           asset.kind == .material || asset.kind == .environment {
+            let valid = asset.kind == .material ? ["asset", "object", "slot"] : ["asset"]
+            guard input.keys.allSatisfy(valid.contains) else { throw fail("Unexpected setting for this asset. Use \(valid.joined(separator: ", ")).") }
+            var slot: AssetImport.Slot?
+            if asset.kind == .material {
+                guard let name = input["object"]?.stringValue else { throw fail("Give the target mesh as object.") }
+                let object = try registry.resolveMeshObject(name, in: initial).0
+                guard let index = (input["slot"] ?? .int(0)).intValue, index >= 0,
+                      index < max(1, object.kind.meshData?.materialSlots.count ?? 0), !initial.effectiveLocked(objectID: object.id) else {
+                    throw fail("Choose an unlocked mesh and a valid material slot.")
+                }
+                slot = .init(objectID: object.id, index: index)
+            }
+            let prepared = try await load(asset, provider, resolution: resolution, download: allowed)
+            guard let url = prepared.entry.url else { throw fail("The downloaded project is missing.") }
+            let source = try LibraryArchive.read(url)
+            let edit = try AssetImport(prepared.entry.target, from: source, path: source.name, method: .reuse, into: initial, slot: slot)
+            var detail: [String: JSONValue] = ["asset": .string(key), "assetType": .string(asset.kind.rawValue), "credit": .string(asset.credit)]
+            if let slot { detail["objectID"] = .string(slot.objectID.uuidString) }
+            if let material = edit.materialID { detail["materialID"] = .string(material.uuidString) }
+            made = Batch(commands: [edit.command], reports: [.object(detail)], notes: prepared.warnings + edit.notes)
+        } else {
+            let plans = try placements(input, provider, resolution: resolution)
+            made = try await prepare(plans, provider, resolution: resolution, download: allowed, into: initial)
+        }
         try Task.checkCancellation()
         guard await host.sceneMark() == SceneMark(initial) else {
-            throw MCPToolError(code: "PROJECT_CHANGED", message: "The project changed while preparing the models. No models were added.",
+            throw MCPToolError(code: "PROJECT_CHANGED", message: "The project changed while preparing the assets. Nothing was applied.",
                                suggestedAction: "Review the current scene, then try again. Completed downloads remain cached.")
         }
         // Each library transition checks the exact snapshot again inside the reducer.
-        let after = try await host.applyCommand(.batch(commands: made.commands, label: "Add \(provider.name) Models"), label: nil).snapshot
+        let after = try await host.applyCommand(.batch(commands: made.commands, label: "Use \(provider.name) Assets"), label: nil).snapshot
         return .json(.object(["provider": id, "revision": .int(Int64(after.revision)), "placements": .array(made.reports),
                              "notes": .array(made.notes.map(JSONValue.string))]))
     }
 
-    private func search(_ input: [String: JSONValue], _ provider: any OnlineAssetProvider) async throws -> MCPToolCallResult {
-        let allowed = ["search", "category", "maxSize", "downloadedOnly", "limit", "offset"]
+    private func load(_ asset: OnlineAsset, _ provider: any OnlineAssetProvider, resolution: Int?, download: Bool) async throws -> PreparedOnlineAsset {
+        if let resolution, !asset.resolutions.contains(resolution) { throw fail("Choose a resolution listed by onlineSearch.") }
+        if let cached = await store.cachedResult(asset, from: provider, resolution: resolution) { return cached }
+        guard download else { throw fail("“\(asset.name)” isn’t cached at this size. To fetch it, set download to true.") }
+        return try await store.prepare(asset, from: provider, resolution: resolution)
+    }
+
+    private func search(_ input: [String: JSONValue], _ provider: any OnlineAssetProvider, resolution: Int?) async throws -> MCPToolCallResult {
+        let allowed = ["search", "assetType", "category", "maxSize", "downloadedOnly", "limit", "offset"]
         if let extra = input.keys.sorted().first(where: { !allowed.contains($0) }) { throw fail("onlineSearch has no setting '\(extra)'.") }
         guard let words = (input["search"] ?? .string("")).stringValue, words.count <= 256,
               input["category"] == nil || input["category"]?.stringValue != nil,
@@ -66,12 +103,18 @@ struct MCPOnlineAssets: Sendable {
               let offset = (input["offset"] ?? .int(0)).intValue, offset >= 0 else {
             throw fail("Use up to 256 characters of search text, a category name, positive maxSize, true or false for downloadedOnly, limit 1–50 and offset 0 or higher.")
         }
-        let cache = await store.cachedEntries(from: provider)
-        let matches = OnlineAssets.search(provider, query: words, category: input["category"]?.stringValue, maxSize: input["maxSize"]?.doubleValue)
-            .filter { !local || cache[$0.id] != nil }
+        let kind = input["assetType"]?.stringValue.flatMap(OnlineAssetKind.init(rawValue:))
+        guard input["assetType"] == nil || kind != nil else { throw fail("Choose a valid assetType.") }
+        let cache = await store.cachedEntries(from: provider, resolution: resolution)
+        let matches = OnlineAssets.search(provider, query: words, category: input["category"]?.stringValue, maxSize: input["maxSize"]?.doubleValue, kind: kind)
+            .filter { asset in (!local || cache[asset.id] != nil) && (resolution.map { asset.resolutions.contains($0) } ?? true) }
         let shown: [JSONValue] = matches.dropFirst(min(offset, matches.count)).prefix(limit).map { asset in
-            .object(["asset": .string(asset.id), "name": .string(asset.name), "category": .string(asset.category),
-                     "widthHeightDepthMeters": .array(asset.dimensions.map(JSONValue.double)), "bytes": .int(asset.bytes),
+            let bytes = asset.byteCount(at: resolution)
+            return .object(["asset": .string(asset.id), "name": .string(asset.name), "category": .string(asset.category),
+                     "widthHeightDepthMeters": .array(asset.dimensions.map(JSONValue.double)), "bytes": bytes > 0 ? .int(bytes) : .null,
+                     "assetType": .string(asset.kind.rawValue), "tileSizeMeters": .array(asset.tileSize.map(JSONValue.double)),
+                     "resolutionsK": .array(asset.resolutions.map { .int(Int64($0)) }),
+                     "resolutionK": (resolution ?? asset.defaultResolution).map { .int(Int64($0)) } ?? .null,
                      "downloaded": .bool(cache[asset.id] != nil), "license": .string(asset.license), "credit": .string(asset.credit)])
         }
         let next = min(offset, matches.count) + shown.count
@@ -89,7 +132,7 @@ struct MCPOnlineAssets: Sendable {
     }
 
     /// Validate the entire request, including the transfer budget, before fetching the first model.
-    private func placements(_ input: [String: JSONValue], _ provider: any OnlineAssetProvider) throws -> [Placement] {
+    private func placements(_ input: [String: JSONValue], _ provider: any OnlineAssetProvider, resolution: Int?) throws -> [Placement] {
         let rows: [JSONValue]
         if let group = input["placements"] {
             guard input.count == 1, let items = group.arrayValue, (1...16).contains(items.count) else {
@@ -111,9 +154,16 @@ struct MCPOnlineAssets: Sendable {
                   let normal = (row["normal"] ?? up).vec3Value, simd_length(normal).isFinite, simd_length(normal) > 1e-9 else {
                 throw fail("Give [x, y, z] coordinates within a billion meters of the origin and a nonzero normal.")
             }
+            guard asset.kind != .material && asset.kind != .environment else {
+                throw fail("Apply a material or environment as a single asset outside placements.")
+            }
+            if let resolution, !asset.resolutions.contains(resolution) { throw fail("Use an available resolution.") }
             if seen.insert(key).inserted {
-                guard asset.bytes > 0, asset.bytes <= remaining else { throw fail("Choose models with known source sizes totaling at most 512 MiB.") }
-                remaining -= asset.bytes
+                let bytes = asset.byteCount(at: resolution)
+                // Providers with on-demand file lists enforce a 256 MiB limit per request.
+                let reserved: Int64 = bytes == 0 ? 256 << 20 : bytes
+                guard reserved > 0, reserved <= remaining else { throw fail("Choose assets totaling at most 512 MiB. An unknown size reserves 256 MiB.") }
+                remaining -= reserved
             }
             return Placement(asset: asset, position: point, normal: simd_normalize(normal))
         }
@@ -144,7 +194,7 @@ struct MCPOnlineAssets: Sendable {
     }
 
     /// Plan in an isolated snapshot. Nothing on the canvas changes if a later model is unavailable.
-    private func prepare(_ plans: [Placement], _ provider: any OnlineAssetProvider, download: Bool,
+    private func prepare(_ plans: [Placement], _ provider: any OnlineAssetProvider, resolution: Int?, download: Bool,
                          into initial: DocumentSnapshot) async throws -> Batch {
         var scene = initial, batch = Batch()
         var sources = [String: (AssetEntry, DocumentSnapshot, BoundingBox3d)]()
@@ -157,10 +207,7 @@ struct MCPOnlineAssets: Sendable {
                 (entry, source, bounds) = known
                 try budget.consume(source)
             } else {
-                let prepared: PreparedOnlineAsset
-                if let cached = await store.cachedResult(asset, from: provider) { prepared = cached }
-                else if download { prepared = try await store.prepare(asset, from: provider) }
-                else { throw fail("“\(asset.name)” hasn’t been downloaded. To fetch it, set download to true.") }
+                let prepared = try await load(asset, provider, resolution: resolution, download: download)
                 guard let url = prepared.entry.url else { throw fail("The downloaded project is missing.") }
                 entry = prepared.entry
                 source = try LibraryArchive.read(url)

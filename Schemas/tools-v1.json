@@ -9722,7 +9722,7 @@
       "settings" : {
         "properties" : {
           "action" : {
-            "description" : "list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded models.",
+            "description" : "list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets.",
             "enum" : [
               "list",
               "use",
@@ -9735,6 +9735,18 @@
           },
           "asset" : {
             "description" : "use: name or ID from list. onlineUse: exact asset ID from onlineSearch.",
+            "type" : "string"
+          },
+          "assetType" : {
+            "description" : "onlineSearch: filter by the asset type reported by the catalog.",
+            "enum" : [
+              "model",
+              "material",
+              "environment",
+              "character",
+              "animation",
+              "pack"
+            ],
             "type" : "string"
           },
           "author" : {
@@ -9754,7 +9766,7 @@
             "type" : "string"
           },
           "download" : {
-            "description" : "onlineUse: allow downloading missing models after checking size and license. Default false.",
+            "description" : "onlineUse: allow downloading missing assets after checking size and license. Default false.",
             "type" : "boolean"
           },
           "downloadedOnly" : {
@@ -9804,7 +9816,7 @@
             "type" : "array"
           },
           "object" : {
-            "description" : "use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.",
+            "description" : "use or onlineUse: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.",
             "type" : "string"
           },
           "offset" : {
@@ -9866,6 +9878,10 @@
             "description" : "Provider ID. Defaults to the first provider. onlineSearch lists all providers.",
             "type" : "string"
           },
+          "resolutionK" : {
+            "description" : "Online texture resolution in K. Omit to use the recommended size. Only applies to assets with resolution choices.",
+            "type" : "integer"
+          },
           "search" : {
             "description" : "list or onlineSearch: match all words.",
             "type" : "string"
@@ -9875,7 +9891,7 @@
             "type" : "string"
           },
           "slot" : {
-            "description" : "use: material slot of the object, from 0. Default 0.",
+            "description" : "use or onlineUse: material slot of the object, from 0. Default 0.",
             "type" : "integer"
           },
           "summary" : {
@@ -9900,7 +9916,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Find real materials (oak, brick, marble, rust, leather, snow, car paint) and project assets, or search and place SimReady models with onlineSearch and onlineUse. One undo step per edit."
+      "summary" : "Find materials and project assets. Use onlineSearch and onlineUse for models, materials and HDR environments from providers such as SimReady and Poly Haven. Each edit is undoable."
     },
     {
       "changes" : true,

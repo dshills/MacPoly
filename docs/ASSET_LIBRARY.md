@@ -51,9 +51,23 @@ An object brings its children, meshes, materials, pictures, rig, modifiers, node
 
 Marks are stored in the project as `asset-marks.v1`, which needs reader 1.17.0. Groups of nodes in the library are stored as `geometry-group-assets.v1`, so versions that do not know them refuse the project instead of losing them. Projects without assets and without linked single assets are written as before. The list of libraries is in `~/Library/Application Support/MacPoly/AssetLibraries.json`.
 
+## Online assets
+
+Open **Library > Online**. Search all providers together or choose one. Filter by type, category, longest side in metres or texture resolution. **Auto** prefers 2K where available. Choosing a specific resolution shows assets offered at that size. **Downloaded** reflects the chosen size. A different resolution gets a separate cache entry. Switching between sizes leaves earlier downloads intact.
+
+Click a picture to download. Click it again to use the downloaded asset or drag it into the scene. Models stand on the drop point. A material applies to the selection or to a mesh you drop it onto. **Set Environment** lights the scene with the downloaded panorama. Each action is undoable and the project stores its own copy. Opening the page can load previews, but searching the bundled catalog and using downloaded assets work offline.
+
+### Poly Haven
+
+[Poly Haven](https://polyhaven.com/) provides CC0 models, materials and photographic environments. This catalog snapshot lists 522 models, 878 materials and 1,087 environments. Browse up to 4K. The information button requests the exact transfer size from the [Poly Haven API](https://polyhaven.com/our-api). The download plan is checked against the catalog revision, with a 256 MiB limit. If a resolution is too large or unavailable, try a smaller one. If the source revision has changed, the catalog must be refreshed.
+
+Models use glTF with local dependencies. Materials use the available color, OpenGL normal and packed or individual surface maps. Environments retain Radiance HDR lighting data. MacPoly identifies the provider in the Library. These [CC0 assets](https://polyhaven.com/license) require no credit in your work.
+
+Regenerate the catalog with `python3 Scripts/polyhaven_catalog.py`. Run the opt-in `OnlineAssetToolTests.testLivePolyHaven` with `MACPOLY_LIVE_PROVIDERS=1` to check all three types against the service.
+
 ## NVIDIA SimReady
 
-Open **Library > SimReady**. The catalog ships with 88 models across 14 categories. Search by name, category, author or ID. Use **Longest side** to fit the model to a space. Dimensions are width × height × depth in metres. **Downloaded** shows just the models already available on this Mac.
+Choose **SimReady** in **Library > Online**. The catalog ships with 88 models across 14 categories. Search by name, category, author or ID. Use **Longest side** to fit the model to a space. Dimensions are width × height × depth in metres. **Downloaded** shows just the models already available on this Mac.
 
 The list works offline. Opening the page loads visible previews from Hugging Face. A model transfers only when you click its picture or **Download**. The size on the button covers source layers and images. MacPoly checks the file list and each download, reads the scene and saves a verified native project locally. Canceling before publication leaves no partial library item. **Details** explains any import limitations.
 
@@ -65,9 +79,9 @@ NVIDIA licenses this selection under [CC BY 4.0](https://creativecommons.org/lic
 
 ### Adding a provider
 
-Implement `OnlineAssetProvider` in PolyJobs. Give it a stable ID, a display name and a local catalog of immutable `OnlineAsset` records. Each ID must be unique in its catalog. Supply dimensions in metres, transfer bytes, an optional HTTPS thumbnail, attribution, license and a revision. Change the revision whenever the source content changes. Register the provider in `OnlineAssets.providers`. The Library then shows an **Online** page with a provider picker.
+Implement `OnlineAssetProvider` in PolyJobs. Give it a stable ID, a display name and a local catalog of immutable `OnlineAsset` records. Each ID must be unique in its catalog. Supply dimensions in metres, transfer bytes, an optional HTTPS thumbnail, attribution, license and a revision. Change the revision whenever the source content changes. Register the provider in `OnlineAssets.providers`. Use a unique provider ID. The Library and scripting tools share the registry.
 
-The provider owns network policy, authorization, manifest and file verification. Write only inside the supplied empty directory, support cancellation, report progress from zero to one and return the local entry scene in a supported exchange format. The shared store handles import, grouping, credits, verification and publication. Its cache key includes provider ID, asset ID and revision. No provider URL is taken from a scene.
+The provider owns network policy, authorization, manifest and file verification. Write only inside the supplied empty directory, support cancellation, report progress from zero to one and return the local entry scene, an OnlineMaterialMaps manifest with local filenames, or a Radiance HDR file. List available resolutions in K and implement the resolution-aware download method when there are multiple options. For unknown transfer sizes, return zero bytes in the catalog, implement downloadSize and enforce a 256 MiB limit per asset. The shared store handles import, grouping, credits, verification and publication. Its cache key includes provider ID, asset ID and revision. No provider URL is taken from a scene.
 
 For NVIDIA, review the IDs and pinned revision in `Sources/PolyJobs/SimReadyCatalog.swift`, then run `python3 Scripts/simready_catalog.py` on macOS. The generator checks authorship, license, dimensions, file plan and thumbnails. Run `OnlineAssetTests` and `SimReadyProviderTests` in PolyJobsTests. Set `MACPOLY_SIMREADY_LIVE=storage_crate_plasticBlack_a01,warehouse_computer_keyboard_a01,warehouse_box_cube_a07` to also exercise real transfers into a disposable cache. The default suite works offline.
 

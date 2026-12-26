@@ -2654,10 +2654,12 @@ export interface MotionCacheTool {
 }
 
 export interface AssetLibraryTool {
-  /** list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded models. */
+  /** list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets. */
   readonly action: "list" | "use" | "mark" | "unmark" | "onlineSearch" | "onlineUse";
   /** use: name or ID from list. onlineUse: exact asset ID from onlineSearch. */
   readonly asset?: string;
+  /** onlineSearch: filter by the asset type reported by the catalog. */
+  readonly assetType?: "model" | "material" | "environment" | "character" | "animation" | "pack";
   /** mark: who made it. */
   readonly author?: string;
   /** list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs. */
@@ -2666,7 +2668,7 @@ export interface AssetLibraryTool {
   readonly category?: string;
   /** mark and unmark: name or ID of a collection. */
   readonly collection?: string;
-  /** onlineUse: allow downloading missing models after checking size and license. Default false. */
+  /** onlineUse: allow downloading missing assets after checking size and license. Default false. */
   readonly download?: boolean;
   /** onlineSearch: list only models already on this Mac. */
   readonly downloadedOnly?: boolean;
@@ -2686,7 +2688,7 @@ export interface AssetLibraryTool {
   readonly nodes?: string;
   /** use or onlineUse: direction the surface there faces. Default is up. */
   readonly normal?: Vector;
-  /** use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object. */
+  /** use or onlineUse: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object. */
   readonly object?: string;
   /** onlineSearch: skip this many matches, default 0. */
   readonly offset?: number;
@@ -2700,11 +2702,13 @@ export interface AssetLibraryTool {
   readonly position?: Vector;
   /** Provider ID. Defaults to the first provider. onlineSearch lists all providers. */
   readonly provider?: string;
+  /** Online texture resolution in K. Omit to use the recommended size. Only applies to assets with resolution choices. */
+  readonly resolutionK?: number;
   /** list or onlineSearch: match all words. */
   readonly search?: string;
   /** use: armature that gets a pose, by name or ID. Otherwise the one that moves object. */
   readonly skeleton?: string;
-  /** use: material slot of the object, from 0. Default 0. */
+  /** use or onlineUse: material slot of the object, from 0. Default 0. */
   readonly slot?: number;
   /** mark: a short description. */
   readonly summary?: string;
@@ -9077,7 +9081,7 @@ export class Tools {
     return this.session.tool("motion_cache", settings);
   }
 
-  /** Find real materials (oak, brick, marble, rust, leather, snow, car paint) and project assets, or search and place SimReady models with onlineSearch and onlineUse. One undo step per edit. */
+  /** Find materials and project assets. Use onlineSearch and onlineUse for models, materials and HDR environments from providers such as SimReady and Poly Haven. Each edit is undoable. */
   assetLibrary(settings: AssetLibraryTool): Promise<ToolReply> {
     return this.session.tool("asset_library", settings);
   }
