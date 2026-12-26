@@ -162,7 +162,7 @@ NOSE = ((1.439, .0002), (1.4415, .0030), (1.4445, .0056), (1.449, .0052), (1.456
 PEACH, SIENNA = rgb("#ffcaaf"), rgb("#ce775d")
 
 
-def head(expression="calm", *, alice=False):
+def head(expression="calm", *, alice=False, determined=False):
     """A smooth face whose finer shadows are painted, as in a drawing: under the fringe, beside the nose, under the lip."""
     base, shadow = (PEACH, SIENNA) if alice else (rgb("#ffdbc7"), WARM)
     blush, amount = (rgb("#ff896d"), .23) if alice else (rgb("#fd8884"), .34)
@@ -200,8 +200,8 @@ def head(expression="calm", *, alice=False):
     m.paint(tint)
     orient(m)
     m.sure(0)
-    for s in (-1, 1): eye(m, s, expression)
-    mouth(m, expression, red=alice)
+    for s in (-1, 1): eye(m, s, "focused" if determined else expression)
+    mouth(m, expression, red=alice, full=determined)
     # Fine strokes of blush bend across the cheekbone below each eye.
     for side in (-1, 1):
         for j in range(5):
@@ -245,9 +245,10 @@ def stroke(m, line, thick, color, at, lift, slot=EYE):
     band(m, low, high, color, at, lift, slot)
 
 
-def mouth(m, expression, *, red=False):
+def mouth(m, expression, *, red=False, full=False):
     """Keep the line light, with a hint of reflected light on the lower lip."""
     W, Y = (.0140 if expression == "focused" else .0165 if expression == "playful" else .0145), 1.4296
+    if full: W *= 1.20
     us = [i / 18 - 1 for i in range(37)]
     corners = {"calm": .0037, "defiant": .0012, "focused": -.0016, "playful": .0054}[expression]
     # A single lifted corner in guard, lips pressed level for the strike.
@@ -256,6 +257,7 @@ def mouth(m, expression, *, red=False):
     # The darker upper lip follows the expression and curves around
     # the cupid's bow, with a small reflection on the fuller lower lip.
     height, depth = (.0029, .0045) if red else (.0019, .0034)
+    if full: height, depth = .0039, .0056
     upper = [(x, y + height * (1 - abs(u) ** 1.7) * (1 - .30 * exp(-(u / .17) ** 2))) for (x, y), u in zip(line, us)]
     lower = [(x * .80, y - depth * (1 - abs(u) ** 2.2) ** .8) for (x, y), u in zip(line, us)]
     palette = ("#93132a", "#d72339", "#ed3542", "#b81227", "#ffa49a") if red else (
@@ -1482,7 +1484,8 @@ def fitted(part, m, bent=False):
 
 
 def fighter(s, name="Hammer Alice", moves=("idle",), swinging=False, two_hands=False, body=None, places=None,
-            braid_path=lambda line: line, fit_skirt=lambda m, tier: m, hair_colors=(BLOND, HONEY, PALE)):
+            braid_path=lambda line: line, fit_skirt=lambda m, tier: m, hair_colors=(BLOND, HONEY, PALE),
+            tailor=None, determined=False):
     """Add her, facing +Z with her feet on the ground at the origin. A body with hands of its own comes with the points of its head, waist and chest."""
     s.tool("character_add", name=name, moves=list(moves), blinks=False, expressions=False, **BODY, **(body or {}))
     head_points, waist_points, chest_points = places or (BODY_HEAD, BODY_WAIST, ())
@@ -1499,7 +1502,7 @@ def fighter(s, name="Hammer Alice", moves=("idle",), swinging=False, two_hands=F
         s.tool("material_assign", object=name, material=f"Anime Body {part}", slot=slot)
     s.tool("rig_animate", skeleton=f"{name} Rig", clip="At Rest", keys=[{"frame": 0, "moves": [{"bone": "Hips", "axis": [0, 1, 0], "degrees": .001}]}])
     n = lambda part: f"{name} {part}"
-    for part, m, bone in (("Head", head("focused" if two_hands else "defiant", alice=True), "Head"), ("Hair", hair(), "Head"), ("Ribbon", big_bow(), "Head"), ("Blouse", blouse(), "Chest"), ("Corset", corset(), "Spine"), ("Straps", shoulder_straps(), "Chest"),
+    for part, m, bone in (("Head", head("focused" if two_hands else "defiant", alice=True, determined=determined), "Head"), ("Hair", hair(), "Head"), ("Ribbon", big_bow(), "Head"), ("Blouse", blouse(), "Chest"), ("Corset", corset(), "Spine"), ("Straps", shoulder_straps(), "Chest"),
                           *((f"Skirt {k + 1}", fit_skirt(skirt(k), k), "Hips") for k in range(4)), ("Overskirt", overskirt(bool(places)), "Hips"), ("Belt", belt(), "Hips"), *((f"Braid {q}", braid(k, braid_path(FLYING if two_hands else BEHIND) if k > 0 else FALLING if two_hands else BRAID), "Head" if two_hands else "Chest") for k, q in ((1, "L"), (-1, "R"))),
                           ("Sleeve L", sleeve(1), "Upper Arm.L"), ("Sleeve R", sleeve(-1), "Upper Arm.R"), ("Bracer L", bracer(1), "Forearm.L"), ("Bracer R", bracer(-1), "Forearm.R"), *((("Glove L", palm(1), "Hand.L"), ("Glove R", palm(-1), "Hand.R"), ("Fist", fist(), "Hand.R")) if not places else ()), *((("Fist L", mirrored(fist()), "Hand.L"),) if two_hands and not places else ()), ("Thigh Pouch", thigh_pouch(), "Thigh.L"), ("Boot L", boots(1, "shaft", ankle=True), "Shin.L"), ("Boot R", boots(-1, "shaft", ankle=True), "Shin.R"), ("Sole L", boots(1, "sole"), "Foot.L"), ("Sole R", boots(-1, "sole"), "Foot.R")):
         if places and part == "Blouse": m.points = [(x, y, z - .030 * smoothstep(1.322, 1.346, y) * smoothstep(.020, -.040, z)) for x, y, z in m.points]  # the collar goes round the back of her neck
@@ -1511,6 +1514,7 @@ def fighter(s, name="Hammer Alice", moves=("idle",), swinging=False, two_hands=F
                 green = m.colors[i][1]
                 m.colors[i] = (mix(dark, light, smoothstep(HONEY[1], BLOND[1], green)) if green <= BLOND[1]
                                else mix(light, gleam, smoothstep(BLOND[1], PALE[1], green)))
+        if tailor: tailor(part, m)
         set_head(part, m)
         if two_hands and part.startswith(("Skirt", "Overskirt")): thrown(m)
         fitted(part, m, bent=two_hands)
@@ -1550,8 +1554,8 @@ def elbows(s, name, right, left):
         s.tool("rig_add_ik", skeleton=f"{name} Rig", endEffectorJoint=f"Hand.{q}", targetObject=f"Hand IK.{q} Goal", polePosition=list(at))
 
 
-def take_mallet(s, name, *, splashed=False):
-    piece(s, f"{name} Mallet", mallet(splashed=splashed), KNUCKLES, (90, 0, 0))
+def take_mallet(s, name, *, splashed=False, mesh=None):
+    piece(s, f"{name} Mallet", mesh if mesh is not None else mallet(splashed=splashed), KNUCKLES, (90, 0, 0))
     hold(s, name, "Hand.R", f"{name} Mallet")
 
 

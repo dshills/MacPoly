@@ -57,11 +57,15 @@ def illustrate(s):
 ALICE_FACE = dict(CALM["face"], glow=.15)
 
 
+def palette(hair):
+    return HAIR_COLORS[hair] if isinstance(hair, str) else hair
+
+
 def materials(s, hair="honey"):
     for name, kind in (*KIND.items(), *((f"Anime Body {part}", kind) for part, kind in BODY_KIND.items())):
         color = F.rgb(F.BODY["colors"][name.split()[-1]]) if name.startswith("Anime Body") else (1, 1, 1)
         if name == "Anime Body skin": color = F.rgb("#ffcfb6")
-        if name == "Anime Body hair": color = F.rgb(HAIR_COLORS[hair][0])
+        if name == "Anime Body hair": color = F.rgb(palette(hair)[0])
         s.material(name, color, .8, 0)
         s.tool("material_anime", materials=[name], action="set", preset=kind, **(ALICE_FACE if kind == "face" else CALM.get(kind, {})))
     illustrate(s)
@@ -90,7 +94,7 @@ def inward(line, by=.016):
 def fighter(s, name="Hammer Alice", hair="honey", **options):
     """Add her, facing +Z with her feet on the ground at the origin. Call materials first, then stand or wind_up."""
     F.fighter(s, name, body=dict(hands=HANDS, bareLegs=True), places=(HEAD, WAIST, CHEST),
-              braid_path=inward, fit_skirt=longer, hair_colors=tuple(map(F.rgb, HAIR_COLORS[hair])), **options)
+              braid_path=inward, fit_skirt=longer, hair_colors=tuple(map(F.rgb, palette(hair))), **options)
     gloves(s, name)
     return name
 
@@ -101,10 +105,11 @@ def gloves(s, name="Hammer Alice"):
     for part in ("Gloves", "Gloves Trim"): s.tool("material_anime", materials=[f"{name} {part}"], action="set", preset="leather", contact=.5, contactSize=.01, wear=.35, wearSize=.006)
 
 
-def stand(s, name="Hammer Alice", clip="Hammer Stand"):
+def stand(s, name="Hammer Alice", clip="Hammer Stand", *, across=ACROSS,
+          feet=(.195, -.181), tilt=-6, mallet=None, left_pole=(.90, 1.28, -.16)):
     """Balance the mallet on the nape, with the free elbow outside the silhouette."""
-    F.take_mallet(s, name, splashed=True)
-    grip, nape = ACROSS
+    F.take_mallet(s, name, splashed=True, mesh=mallet)
+    grip, nape = across
     along = F.unit(F.sub(nape, grip))
     axis, angle, _ = F.turn_of((1, 0, 0), (0, -1, 0), F.unit((-.60, -.26, .68)), F.unit((-.86, .06, -.50)))
     wrist = (-F.WRIST[0], F.WRIST[1], 0)
@@ -116,17 +121,17 @@ def stand(s, name="Hammer Alice", clip="Hammer Stand"):
         moves = [
             {"bone": "Hips", "offset": [-.046 + .007 * settle, -.049 + .003 * breath, .01]},
             *F.turns("Hips", 0, 10, -8 + .7 * settle), *F.turns("Spine", 0, -6, 8 - .7 * settle),
-            *F.turns("Chest", -2 - breath, -5, 5), *F.turns("Head", -2 + .8 * breath, 1, -6),
-            {"bone": "Foot.L", "offset": [.195, 0, -.086]},
+            *F.turns("Chest", -2 - breath, -5, 5), *F.turns("Head", -2 + .8 * breath, 1, tilt),
+            {"bone": "Foot.L", "offset": [feet[0], 0, -.086]},
             {"bone": "Foot.L", "flat": True, "axis": [0, 1, 0], "degrees": 20},
-            {"bone": "Foot.R", "offset": [-.181, 0, .135]},
+            {"bone": "Foot.R", "offset": [feet[1], 0, .135]},
             {"bone": "Foot.R", "flat": True, "axis": [0, 1, 0], "degrees": -6},
             *F.grab(F.add(grip, (0, .003 * breath, 0)), along, (.05, .92, .24)),
             {"bone": "Hand.L", "offset": list(F.sub((.151 + .007 * settle, .964 + F.LEG + F.ARM, .081), wrist))},
             {"bone": "Hand.L", "flat": True, "axis": list(axis), "degrees": angle},
         ]
         keys.append({"frame": k, "moves": moves})
-    F.elbows(s, name, (-.24, .38, -.24), (.90, 1.28, -.16))
+    F.elbows(s, name, (-.24, .38, -.24), left_pole)
     s.tool("rig_animate", skeleton=f"{name} Rig", clip=clip, keys=keys, loopFrame=96)
     s.tool("character_hands", character=name, side="right", grip=f"{name} Mallet", clip=clip, wrist=False)
     s.tool("character_hands", character=name, side="left", pose="hip", spread=.15, curl=.06, clip=clip, wrist=False)
@@ -136,7 +141,18 @@ def stand(s, name="Hammer Alice", clip="Hammer Stand"):
 SHOULDER = ((-.215, 1.185 + F.LEG, .250), (-.150, 1.350 + F.LEG, -.040))
 
 
-def stride(s, name="Hammer Alice", clip="Hammer Walk", long=32, across=SHOULDER, step=.25, reuse_rig=False):
+def planted_step(u, step):
+    """Constant ground speed for nine keys, then lift before rolling off the toe."""
+    contact = 9 / 16
+    if u <= contact:
+        return F.lerp(step, -step, u/contact), 0, 0
+    t = (u-contact)/(1-contact)
+    lift = F.sin(F.pi*t)
+    return (F.lerp(-step, step, F.smoothstep(0, 1, t)), .104*lift,
+            lift * (24 - 34*F.smoothstep(.24, .85, t)))
+
+
+def stride(s, name="Hammer Alice", clip="Hammer Walk", long=32, across=SHOULDER, step=.25, reuse_rig=False, hand_drop=0, planted=False):
     """She walks on the spot with the hammer on her right shoulder, one hand on the handle, and the left arm swings."""
     if not reuse_rig: F.take_mallet(s, name, splashed=True)
     grip, rest = across
@@ -148,7 +164,8 @@ def stride(s, name="Hammer Alice", clip="Hammer Walk", long=32, across=SHOULDER,
         moves = [{"bone": "Hips", "offset": [sway, -.040 - bob, 0]}, *F.turns("Hips", 2, -7 * twist, -3 * F.sin(a)), *F.turns("Spine", 1, 5 * twist, 2 * F.sin(a)),
                  *F.turns("Chest", 0, 5 * twist, 1.5 * F.sin(a) - 2), *F.turns("Head", 2, -3 * twist, 0)]
         for q, side, u in (("L", 1, t), ("R", -1, (t + .5) % 1)):
-            if u < .6: z, y, pitch = F.lerp(step, -step, u / .6), .075 * F.smoothstep(.42, .6, u), F.lerp(-16, 0, F.smoothstep(0, .09, u)) + 38 * F.smoothstep(.40, .6, u)
+            if planted: z, y, pitch = planted_step(u, step)
+            elif u < .6: z, y, pitch = F.lerp(step, -step, u / .6), .075 * F.smoothstep(.42, .6, u), F.lerp(-16, 0, F.smoothstep(0, .09, u)) + 38 * F.smoothstep(.40, .6, u)
             else:
                 v = (u - .6) / .4
                 z, y, pitch = F.lerp(-step, step, F.smoothstep(0, 1, v)), .075 * (1 - v) + .055 * F.sin(F.pi * v), F.lerp(38, -16, F.smoothstep(0, .85, v))
@@ -156,7 +173,7 @@ def stride(s, name="Hammer Alice", clip="Hammer Walk", long=32, across=SHOULDER,
         moves += F.grab(F.add(grip, (sway * .8, -bob * .8, .006 * twist)), d, (.25, .85, .45))
         swing = -.17 * twist                            # the free arm goes against its leg
         axis, angle, _ = F.turn_of((1, 0, 0), (0, -1, 0), F.unit((.10, -1, .12 + swing)), (-1, 0, 0))
-        moves += [{"bone": "Hand.L", "offset": list(F.sub((.300 + sway, .905 + F.LEG + F.ARM + .5 * abs(swing) * .3, .045 + swing), (-F.WRIST[0], F.WRIST[1], 0)))}, {"bone": "Hand.L", "flat": True, "axis": list(axis), "degrees": angle}]
+        moves += [{"bone": "Hand.L", "offset": list(F.sub((.300 + sway, .905 + F.LEG + F.ARM - hand_drop + .5 * abs(swing) * .3, .045 + swing), (-F.WRIST[0], F.WRIST[1], 0)))}, {"bone": "Hand.L", "flat": True, "axis": list(axis), "degrees": angle}]
         keys.append({"frame": k * long // count, "moves": moves})
     if not reuse_rig: F.elbows(s, name, (-.42, 1.02, -.12), (.42, 1.15, -.60))
     s.tool("rig_animate", skeleton=f"{name} Rig", clip=clip, keys=keys, loopFrame=long)

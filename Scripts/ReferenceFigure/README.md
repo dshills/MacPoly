@@ -18,3 +18,41 @@ The result includes Stand.png and References.veyraproject with the attempt
 history. Edit a copy of Alice.json to try other prompts and seeds. Each run
 can have one to eight requests with distinct names. Inspect the picture
 before using it. A model can draw an impossible grip or a hidden joint.
+
+## Fit and pose
+
+Use Python 3.10 or later, Xcode with Vision, and a MacPoly command-line
+build from this checkout. Use an upright, opaque PNG of a single adult
+standing toward the viewer in a relaxed stance, both feet visible. Each
+output directory must be new.
+
+```sh
+export MACPOLY_BIN=/path/to/macpoly
+python3 Scripts/ReferenceFigure/fit.py /tmp/MyReferences/Stand.png /tmp/Alice --alice --movie
+python3 Scripts/ReferenceFigure/review.py /tmp/MyReferences/Stand.png /tmp/Alice
+python3 Scripts/ReferenceFigure/pose.py /tmp/Alice/Alice.macpoly /tmp/Challenge
+python3 Scripts/ReferenceFigure/test_fit.py
+```
+
+The image can come from any source. Vision estimates 2D joints locally.
+Measurements.json includes the estimates, confidence, colors and fit. The
+picture stays alongside the figure as a locked viewport reference. It never
+appears in the rendered image. The program rejects ambiguous or incomplete
+poses. A foreshortened view or shadows on the hair can still skew a fit.
+
+* With --alice, put the mallet hand near shoulder height on the viewer's
+  left. The script adjusts the head scale and tilt, hair palette, hand
+  target and foot spacing on the existing Hammer Alice rig. Costume,
+  expression, back of the figure, depth and motion are artist-authored.
+  Alice Rig.macpoly omits the garden for easier editing. Alice.macpoly has
+  cameras and scenery. Hammer Stand, Hammer Walk and Challenge use one skeleton.
+  In the editor use Pose Bones and the hand goals to adjust the figure.
+  review.py makes a standalone Alice.html to compare the art, poses and
+  walk on a phone. pose.py reopens the staged file, changes the direction
+  of her gaze and saves a separate document with an additional clip.
+* Without --alice, use a front view with arms down for the Rowan courier.
+  Shoulder span, head and leg proportions and sampled colors drive a
+  generic dressed rig. Use --height to set its height in meters.
+* --movie also renders a short walk, and run and jump for Rowan. Look at
+  Validation.json for the scene check and export information. Check the
+  output visually before relying on grip contact or foot placement.

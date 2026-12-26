@@ -1,0 +1,71 @@
+"""Standalone, offline review of the original and the native MacPoly renders."""
+import argparse
+from base64 import b64encode
+from pathlib import Path
+
+
+def media(path, kind):
+    return "data:" + kind + ";base64," + b64encode(path.read_bytes()).decode("ascii")
+
+
+def gallery(reference, out):
+    # All images are unaltered. Only fixed strings go into HTML.
+    views = [
+        ("Stand", out/"Garden.png", "Hammer Stand · Garden camera"),
+        ("Face", out/"Portrait.png", "Hammer Stand · Portrait camera"),
+        ("Guard", out/"Duel.png", "Challenge · Duel camera"),
+        ("Stride", out/"March.png", "Hammer Walk · March camera"),
+        ("Art", reference, "Original illustration")]
+    tabs, frames = [], []
+    for label, path, caption in views:
+        tabs.append(label)
+        frames.append(f'<figure><img alt="{caption}" src="{media(path,"image/png")}"><figcaption>{caption}</figcaption></figure>')
+    if (out/"Walk.mp4").is_file():
+        tabs.append("Walk")
+        movie = media(out/"Walk.mp4", "video/mp4")
+        frames.append(f'<figure><video playsinline loop muted controls src="{movie}"></video><figcaption>Hammer Walk · 3D motion loop</figcaption></figure>')
+    buttons = "".join(f'<button aria-pressed="{str(i==0).lower()}">{name}</button>' for i,name in enumerate(tabs))
+    return '''<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Alice · MacPoly</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#1c121b;color:#fff3dc;font:15px system-ui}
+main{margin:auto;max-width:920px;text-align:center;padding:14px 8px}
+header{display:flex;align-items:center;justify-content:space-between;padding:0 8px 12px}
+h1{font:italic 32px Georgia,serif;margin:0}span{font-size:11px;text-transform:uppercase;letter-spacing:.15em;color:#eebc94}
+figure{margin:0}figure:not(:first-of-type){display:none}
+img,video{width:100%;object-fit:contain;height:calc(100vh - 178px);height:calc(100svh - 178px);min-height:245px}
+figcaption{color:#debfb5;padding:8px;font-size:13px}
+nav{display:flex;gap:3px;max-width:540px;margin:4px auto}
+button{flex:1;color:#f6d9c2;background:#3a2734;border:0;border-radius:7px;font:inherit;font-size:clamp(12px,3.3vw,15px);padding:0 2px;min-height:44px;cursor:pointer}
+[aria-pressed=true]{background:#f2c995;color:#3a1d27}
+</style>
+<main><header><h1>Alice</h1><span>MacPoly · Pose study</span></header>
+''' + "".join(frames) + '<nav aria-label="View">' + buttons + '''</nav></main>
+<script>
+const buttons=[...document.querySelectorAll("button")],figures=[...document.querySelectorAll("figure")];
+let current=0;
+function show(i){
+current=(i+buttons.length)%buttons.length;
+figures.forEach((f,k)=>{
+const active=k===current;f.style.display=active?"block":"none";
+buttons[k].setAttribute("aria-pressed",String(active));
+const video=f.querySelector("video");
+if(video){if(active)video.play().catch(()=>{});else video.pause()}
+})}
+buttons.forEach((b,i)=>b.onclick=()=>show(i));
+document.addEventListener("keydown",e=>{
+if(e.target.tagName==="VIDEO")return;
+if(e.key==="ArrowLeft"||e.key==="ArrowRight"){show(current+(e.key==="ArrowLeft"?-1:1));buttons[current].focus()}
+});
+</script></html>'''
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("output", type=Path, help="Directory produced by fit.py --alice")
+    args = parser.parse_args()
+    html = gallery(args.source, args.output)
+    with (args.output/"Alice.html").open("x", encoding="utf-8") as file:
+        file.write(html)
