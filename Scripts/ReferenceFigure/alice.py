@@ -2,6 +2,7 @@
 from math import atan2, degrees, sin, cos, tau
 from random import Random
 
+import costume
 import drape
 import portrait
 from measure import measure
@@ -62,18 +63,18 @@ def style(part, m, head_scale):
             return x*k, 1.396+(y-1.396)*k, (z+.008)*k-.008
         m.points = [adjust(*point) for point in m.points]
     elif part.startswith("Braid"):
-        # Keep the loose ends above the waistband even when the hips rise.
-        m.points = [(x, 1.415+(y-1.415)*.69, z+.016*F.smoothstep(1.35, 1.21, y)) for x, y, z in m.points]
+        # Keep the roots on the shoulders. A crosswind pulls the loose
+        # ends past the ribbons, leaving the hand on her hip clear.
+        def flow(x, y, z):
+            loose = F.smoothstep(.995, .785, y)
+            swing = F.smoothstep(1.35, .99, y)
+            return (x-.024*swing-.066*loose if x < 0 else x+.012*swing-.028*loose,
+                    1.415+(y-1.415)*.69+.026*loose, z+.016*F.smoothstep(1.35, 1.21, y)+.022*loose)
+        m.points = [flow(*p) for p in m.points]
     elif part.startswith("Sleeve"):
         m.points = [(x, 1.283+(y-1.283)*.85, z*.85) for x, y, z in m.points]
-    elif part == "Overskirt":
-        # The long train catches a crosswind behind her, leaving the front clear.
-        def sweep(x, y, z):
-            t = F.smoothstep(.96, .31, y)
-            return x-.195*t, y+.026*t, z-.105*t
-        m.points = [sweep(*point) for point in m.points]
-    elif part.startswith("Skirt"):
-        m.points = [(x*.91, .955+(y-.955)*.78, z*.96) for x, y, z in m.points]
+    elif part.startswith("Skirt "):
+        m.points = [costume.dress(*p) for p in m.points]
 
 
 def hammer():
@@ -91,7 +92,7 @@ def hammer():
     return m
 
 
-def challenge(s, name="Hammer Alice", clip="Challenge", yaw=33, wind=0):
+def challenge(s, name="Hammer Alice", clip="Challenge", yaw=33, wind=0, hem=0):
     # The right hand carries the hammer. Aim the free hand past the camera.
     wrist = (-F.WRIST[0], F.WRIST[1], 0)
     axis, angle, _ = F.turn_of((1, 0, 0), (0, -1, 0), F.unit((.36, .21, .92)), (0, 1, 0))
@@ -107,7 +108,7 @@ def challenge(s, name="Hammer Alice", clip="Challenge", yaw=33, wind=0):
         {"bone": "Hand.L", "offset": list(F.sub((.31, 1.33, .51), wrist))},
         {"bone": "Hand.L", "flat": True, "axis": list(axis), "degrees": angle}
     ]
-    moves += drape.breeze(wind)
+    moves += drape.breeze(wind, hem)
     s.tool("rig_animate", skeleton=name+" Rig", clip=clip, keys=[dict(frame=0, moves=moves)])
     s.tool("character_hands", character=name, side="right", grip=name+" Mallet", clip=clip, wrist=False)
     s.tool("character_hands", character=name, side="left", pose="relaxed", spread=.48, curl=-.12, clip=clip)
@@ -122,7 +123,8 @@ def build(s, file, out, report, movie, *, rig_only=False):
     s.tool("scene_reference_picture", action="add", name="Alice illustration", path=str(file),
            height=h, position=[-1.6, (fit["sole"]-.5)*h, -.3], facing="front", locked=True)
     alice.materials(s, hair)
-    alice.fighter(s, hair=hair, determined=True, bind_piece=drape.bind, tailor=lambda part, m: style(part, m, fit["headScale"]))
+    alice.fighter(s, hair=hair, determined=True, bind_piece=drape.bind,
+                  make_train=costume.train, make_belt=costume.accessories, tailor=lambda part, m: style(part, m, fit["headScale"]))
     portrait.controls(s, "Hammer Alice Head")
     alice.stand(s, across=(fit["grip"], alice.ACROSS[1]), feet=fit["feet"], tilt=fit["tilt"],
                 mallet=hammer(), secondary=drape.movement, left_pole=(.53, 1.02, -.46))

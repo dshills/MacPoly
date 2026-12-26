@@ -670,7 +670,7 @@ def cloth_grid(m, rows, closed=True, slot=CLOTH, color=None, lining=None, thick=
                 u, v = rows[i][(j + 1) % n] if closed or j < n - 1 else p, rows[i][j - 1] if closed or j else p
                 f, g = rows[min(len(rows) - 1, i + 1)][j], rows[max(0, i - 1)][j]
                 q = unit(cross(sub(u, v), sub(f, g)))
-                m.now = lining
+                m.now = lining(i / (len(rows) - 1), j / len(row), p) if callable(lining) else lining
                 r.append(m.point(add(p, mul(q, -thick * way))))
             back.append(r)
         for a, b in zip(back, back[1:]):
@@ -1054,7 +1054,7 @@ def overskirt(loose=False):
 def ring_at(y, r, tilt=0.0, high=0.0): return [(r * sin(a), y + high * sin(a) + tilt * cos(a), r * cos(a) * (.90 if cos(a) > 0 else .79) - .004) for a in (tau * i / 72 for i in range(73))]
 
 
-def belt():
+def belt(*, pouch=(-84, (-.182, .862, .028)), trinkets=(0, 0, 0)):
     """A broad belt that hangs lower on her right, with everything a traveler in Wonderland needs."""
     m = Paint(BROWN)
     line = ring_at(.945, .139, -.012, .022)
@@ -1086,8 +1086,8 @@ def belt():
             c = part.point(mul(tuple(map(sum, zip(*(part.points[v] for v in row)))), 1 / 28))
             for k in range(28): part.face((c, row[k], row[(k + 1) % 28]), LEATHER, True)
         m.join(orient(part), at, rot)
-    turn = -84
-    side = lambda x, y, z: add(rotate((x, y, z), (0, turn, 0)), (-.182, .862, .028))
+    turn, anchor = pouch
+    side = lambda x, y, z: add(rotate((x, y, z), (0, turn, 0)), anchor)
     box_(.112, .096, .046, rgb("#6b3f2a"), side(0, 0, .030), (0, turn, 0))
     box_(.118, .054, .052, rgb("#4c2a1d"), side(0, .026, .031), (0, turn, 0), .05)
     m.now = rgb("#3a2018")
@@ -1097,14 +1097,14 @@ def belt():
     w = watch(.029)
     a = -.52
     p = (.170 * sin(a), .912, .170 * cos(a) * .9 + .016)
-    m.join(w, add(p, (0, -.012, .012)), (-14, -20, 0))
+    m.join(w, add(add(p, (0, -.012, .012)), trinkets), (-14, -20, 0))
     a = -.27
     p = (.170 * sin(a), .912, .170 * cos(a) * .9 + .020)
     key = Paint(GILT_)
     for x, y in ((0, .0), (-.0085, -.013), (.0085, -.013)): key.join(torus(.0070, .0022, 16, 6), (x, y, 0), (90, 0, 0), slot=GOLD)
     key.join(tube([(0, -.018, 0), (0, -.075, 0)], .0026, 8), slot=GOLD)
     for y in (-.060, -.072): key.join(tube([(0, y, 0), (.012, y, 0)], .0024, 6), slot=GOLD)
-    m.join(key, add(p, (0, -.018, .010)), (-14, -6, 8))
+    m.join(key, add(add(p, (0, -.018, .010)), trinkets), (-14, -6, 8))
     return m
 
 
@@ -1497,7 +1497,7 @@ def fitted(part, m, bent=False):
 
 def fighter(s, name="Hammer Alice", moves=("idle",), swinging=False, two_hands=False, body=None, places=None,
             braid_path=lambda line: line, fit_skirt=lambda m, tier: m, hair_colors=(BLOND, HONEY, PALE),
-            tailor=None, determined=False, bind_piece=None):
+            tailor=None, determined=False, bind_piece=None, make_train=overskirt, make_belt=belt):
     """Add her, facing +Z with her feet on the ground at the origin. A body with hands of its own comes with the points of its head, waist and chest."""
     s.tool("character_add", name=name, moves=list(moves), blinks=False, expressions=False, **BODY, **(body or {}))
     head_points, waist_points, chest_points = places or (BODY_HEAD, BODY_WAIST, ())
@@ -1515,7 +1515,7 @@ def fighter(s, name="Hammer Alice", moves=("idle",), swinging=False, two_hands=F
     s.tool("rig_animate", skeleton=f"{name} Rig", clip="At Rest", keys=[{"frame": 0, "moves": [{"bone": "Hips", "axis": [0, 1, 0], "degrees": .001}]}])
     n = lambda part: f"{name} {part}"
     for part, m, bone in (("Head", head("focused" if two_hands else "defiant", alice=True, determined=determined), "Head"), ("Hair", hair(), "Head"), ("Ribbon", big_bow(), "Head"), ("Blouse", blouse(), "Chest"), ("Corset", corset(), "Spine"), ("Straps", shoulder_straps(), "Chest"),
-                          *((f"Skirt {k + 1}", fit_skirt(skirt(k), k), "Hips") for k in range(4)), ("Overskirt", overskirt(bool(places)), "Hips"), ("Belt", belt(), "Hips"), *((f"Braid {q}", braid(k, braid_path(FLYING if two_hands else BEHIND) if k > 0 else FALLING if two_hands else BRAID), "Head" if two_hands else "Chest") for k, q in ((1, "L"), (-1, "R"))),
+                          *((f"Skirt {k + 1}", fit_skirt(skirt(k), k), "Hips") for k in range(4)), ("Overskirt", make_train(bool(places)), "Hips"), ("Belt", make_belt(), "Hips"), *((f"Braid {q}", braid(k, braid_path(FLYING if two_hands else BEHIND) if k > 0 else FALLING if two_hands else BRAID), "Head" if two_hands else "Chest") for k, q in ((1, "L"), (-1, "R"))),
                           ("Sleeve L", sleeve(1), "Upper Arm.L"), ("Sleeve R", sleeve(-1), "Upper Arm.R"), ("Bracer L", bracer(1), "Forearm.L"), ("Bracer R", bracer(-1), "Forearm.R"), *((("Glove L", palm(1), "Hand.L"), ("Glove R", palm(-1), "Hand.R"), ("Fist", fist(), "Hand.R")) if not places else ()), *((("Fist L", mirrored(fist()), "Hand.L"),) if two_hands and not places else ()), ("Thigh Pouch", thigh_pouch(), "Thigh.L"), ("Boot L", boots(1, "shaft", ankle=True), "Shin.L"), ("Boot R", boots(-1, "shaft", ankle=True), "Shin.R"), ("Sole L", boots(1, "sole"), "Foot.L"), ("Sole R", boots(-1, "sole"), "Foot.R")):
         if places and part == "Blouse": m.points = [(x, y, z - .030 * smoothstep(1.322, 1.346, y) * smoothstep(.020, -.040, z)) for x, y, z in m.points]  # the collar goes round the back of her neck
         if part == "Hair" or part.startswith("Braid"):

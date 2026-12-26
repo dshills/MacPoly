@@ -17,7 +17,7 @@ class Drape(unittest.TestCase):
         for seconds, walking in ((4, False), (32/24, True)):
             first, last = sample(0), sample(1)
             self.assertEqual(set(name for name, _ in first), {
-                "Plait.L", "Plait.R", "Tassel.L", "Tassel.R", "Petticoat", "Train"})
+                "Plait.L", "Plait.R", "Tassel.L", "Tassel.R", "Petticoat", "Train", "Train Hem"})
             h = .000001
             left, right = sample(1-h), sample(h)
             for axis, angle in first.items():
@@ -52,7 +52,8 @@ class Drape(unittest.TestCase):
         self.assertEqual(skirt[1], train[1])
         self.assertEqual(skirt[1], {"Hips":256})
         self.assertEqual(skirt[5], {"Petticoat":256})
-        self.assertEqual(train[5], {"Train":256})
+        self.assertEqual(train[5], {"Train Hem":256})
+        self.assertEqual(set(train[4]), {"Train", "Train Hem"})
 
     def test_pose_controls(self):
         self.assertEqual(drape.breeze(0), [])  # Works on an older rig too.

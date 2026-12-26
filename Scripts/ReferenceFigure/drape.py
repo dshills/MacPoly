@@ -38,8 +38,9 @@ def bind(s, name, part):
         chain = [("Head", "Chest", 1.555, 1.486), ("Chest", plait, 1.486, 1.38),
                  (plait, tip, 1.38, 1.20)]
     elif part == "Overskirt":
-        child("Hips", "Train", [-.21, -.67, -.24])
-        chain = [("Hips", "Train", 1.025, .61)]
+        child("Hips", "Train", [-.12, -.31, -.32])
+        child("Train", "Train Hem", [-.18, -.27, -.12])
+        chain = [("Hips", "Train", 1.025, .81), ("Train", "Train Hem", .81, .49)]
     elif part.startswith("Skirt "):
         if part == "Skirt 1":
             child("Hips", "Petticoat", [0, -.52, .10])
@@ -81,11 +82,13 @@ def movement(t, seconds, walking):
     twist = response(phase+pi/2, f, 1.18, .64)
     trail = response(phase+pi/2, f, .85, .56)
     moves += turns("Petticoat", x=-.48*bob, y=(3.4 if walking else .6)*twist, z=.4*sway)
-    moves += turns("Train", x=.6*bob, y=(6 if walking else 1.7)*trail, z=.96*end)
+    hem = response(phase+pi/2, f, .65, .63)
+    moves += turns("Train", x=.6*bob, y=(5 if walking else 1.7)*trail, z=.76*end)
+    moves += turns("Train Hem", x=(4 if walking else 1.8)*hem, z=(8 if walking else 2.5)*hem)
     return moves
 
 
-def breeze(amount):
+def breeze(amount, hem=0):
     """Art direction for a single posed frame. Positive blows toward +X."""
     from scenes.parts_fighter import turns
     if not -1 <= amount <= 1:
@@ -96,4 +99,7 @@ def breeze(amount):
         moves += turns("Tassel."+side, x=-3*abs(amount), z=9*amount)
     moves += turns("Petticoat", z=3*amount)
     moves += turns("Train", x=5*abs(amount), y=-8*amount, z=10*amount)
+    if not -1 <= hem <= 1:
+        raise ValueError("Hem must be between -1 and 1.")
+    moves += turns("Train Hem", z=-18*hem)
     return moves

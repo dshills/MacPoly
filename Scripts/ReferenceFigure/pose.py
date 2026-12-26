@@ -15,10 +15,13 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--look", type=float, default=19, help="Head turn relative to chest in degrees (0 to 55)")
     parser.add_argument("--wind", type=float, default=0, help="Sweep braids and clothes left (-1) or right (+1)")
+    parser.add_argument("--hem", type=float, default=0, help="Lower (-1) or lift (+1) the train tip independently")
     parser.add_argument("--smirk", type=float, help="Lift a corner of the mouth (0 to 1)")
     parser.add_argument("--arch", type=float, help="Raise her right brow (-1) or left brow (+1)")
     parser.add_argument("--wink", choices=["left", "right"], help="Close one eye, from her point of view")
     args = parser.parse_args()
+    if not -1 <= args.hem <= 1:
+        parser.error("Use --hem from -1 to 1.")
     if args.smirk is not None and not 0 <= args.smirk <= 1:
         parser.error("Use --smirk from 0 to 1.")
     if args.arch is not None and not -1 <= args.arch <= 1:
@@ -33,7 +36,7 @@ def main():
     s = Scene("Challenge")
     try:
         s.tool("scene_open", path=str(source))
-        challenge(s, clip="Challenge variation", yaw=args.look, wind=args.wind)
+        challenge(s, clip="Challenge variation", yaw=args.look, wind=args.wind, hem=args.hem)
         expression(s, "Challenge variation", smirk=args.smirk, arch=args.arch, wink=args.wink)
         s.tool("object_add_camera", name="Challenge view", position=[.52,.84,4.35],
                target=[0,1,0], focalLengthMM=97, setActive=True)

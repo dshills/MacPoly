@@ -11,7 +11,8 @@ works. Detection and preview run on this Mac.
 Compare the original and the 3D preview. Adjust head size, height, face,
 hair and colors. Try **Twin braids**, **Cards** and **Bare legs** for the
 storybook look. **Skirt** changes the silhouette and the bottom swatch dyes
-the cloth. Its bones follow the hips with editable keys.
+the cloth. Its bones follow the hips with editable keys. A color change
+repaints both cached poses. Reset brings back the original swatches.
 
 Choose **Front**, **¾**, **Side** or **Back** to turn the preview, then
 switch from **Stand** to **Walk**. Drag the slider to inspect a step or
@@ -122,12 +123,26 @@ With `--movie`, the Alice fit also writes `Expression.mp4`. The offline
 review includes it when available. Pass `--save-as /tmp/NewReview.html`
 to review.py to keep earlier comparisons intact.
 
+For a direct comparison, use two sets of renders with the same cameras.
+Drag the divider on a still to reveal the earlier or latest image.
+Arrow keys move the divider when it has focus. Outside the slider and
+movie controls, they switch views. The HTML file embeds the pictures
+and clips, so it can be large.
+
+```sh
+python3 Scripts/ReferenceFigure/review.py /tmp/Art.png /tmp/Alice \
+    --previous /tmp/EarlierAlice --save-as /tmp/Compare.html
+```
+
 ## Adjusting the braids and dress
 
-New Alice documents include six extra bones. In **Pose Bones**, turn
+New Alice documents include seven extra bones. In **Pose Bones**, turn
 **Plait.L** or **Plait.R** at the shoulder, then adjust the loose ends
 with **Tassel.L** or **Tassel.R**. **Petticoat** moves the four lace
 layers together. **Train** moves the long burgundy fabric separately.
+Rotate **Train Hem** to raise or lower its trailing edge. The two bones
+have independent timing in the walk so the velvet follows the turn of
+the hips and the edge catches up a little later.
 
 The stand and walk clips carry ordinary editable rotation keys. A damped
 response to the rhythm of the step gives the longer pieces a delay.
@@ -139,12 +154,13 @@ For a quick comparison, change the head angle and sweep the costume to
 the left in a new copy. The head angle is relative to the chest.
 
 ```sh
-python3 Scripts/ReferenceFigure/pose.py /tmp/Alice/Alice.macpoly /tmp/Breeze --look 32 --wind -0.8
+python3 Scripts/ReferenceFigure/pose.py /tmp/Alice/Alice.macpoly /tmp/Breeze --look 32 --wind -0.8 --hem 0.6
 python3 -B -m unittest discover -s Scripts/ReferenceFigure
 ```
 
-Wind is a pose control from -1 to 1. Leave it at zero on earlier rigs
-that predate the six new bones.
+Wind runs from -1 to 1. Leave it at zero on rigs without the plait and
+cloth bones. The optional hem control runs from -1 (lower) to 1 (lift).
+Leave it at zero on earlier rigs without **Train Hem**.
 
 For an edit-first workflow, add `--rig-only` to `fit.py --alice`. The result
 is Alice Rig.macpoly, Measurements.json and Validation.json. This saves all
