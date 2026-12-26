@@ -111,6 +111,11 @@ class Mesh:
         self.points = [tuple(map(float, function(*p))) for p in self.points]
         return self
 
+    def turned(self):
+        """Turn every face to its other side, for shapes whose faces came out facing inward."""
+        self.faces = [tuple(f[::-1]) for f in self.faces]
+        return self
+
     def set(self, slot=None, smooth=None):
         if slot is not None: self.slots = [slot] * len(self.faces)
         if smooth is not None: self.smooth = [smooth] * len(self.faces)

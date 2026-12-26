@@ -2,6 +2,7 @@ import Metal
 import PolyCore
 import PolyEvaluation
 import XCTest
+import simd
 @testable import PolyMetal
 
 final class NightStarsTests: XCTestCase {
@@ -127,6 +128,93 @@ final class NightStarsTests: XCTestCase {
     private static func project(_ way: SIMD3<Double>, _ packet: RenderPacket) -> SIMD2<Double> {
         let eye = packet.activeCamera.viewMatrix.transformDirection(way), clip = packet.activeCamera.projMatrix.transformPoint(eye * 100)
         return SIMD2(clip.x * 0.5 + 0.5, 0.5 - clip.y * 0.5)
+    }
+
+    func testNightSkiesLightObjectsMoreStronglyAndOtherSkiesStayAsTheyWere() {
+        func glow(_ ambient: Double, _ change: (inout EnvironmentSettings) -> Void) -> Double {
+            var environment = EnvironmentSettings(ambientIntensity: ambient)
+            change(&environment)
+            return environment.forRendering.ambientIntensity
+        }
+        func angle(_ elevation: Double, starry: Bool = true) -> (inout EnvironmentSettings) -> Void {
+            { $0.sunSky = SunSky(placement: .angles(elevation: elevation, azimuth: 40), starryNight: starry) }
+        }
+        let aurora: (inout EnvironmentSettings) -> Void = { $0.preset = .auroraNight; $0.softAurora = true }
+        for deep in [angle(-40), aurora] {
+            XCTAssertEqual(glow(0.35, deep), 0.875, accuracy: 1e-9)
+            XCTAssertEqual(glow(0.6, deep), 1, accuracy: 1e-9)
+            XCTAssertEqual(glow(1.7, deep), 1.7, accuracy: 1e-9)
+            XCTAssertEqual(glow(0, deep), 0)
+        }
+        XCTAssertEqual(glow(0.35, angle(-8)), 0.6125, accuracy: 1e-9)
+        XCTAssertEqual(glow(0.35, angle(-40, starry: false)), 0.35)
+        XCTAssertEqual(glow(0.35, angle(20)), 0.35)
+        XCTAssertEqual(glow(0.35) { $0.preset = .auroraNight }, 0.35, "Projects from before the gentle aurora keep their light.")
+        XCTAssertEqual(glow(0.35) { $0.preset = .daylight }, 0.35)
+        func lift(_ ambient: Double, _ change: (inout EnvironmentSettings) -> Void) -> Double {
+            var environment = EnvironmentSettings(ambientIntensity: ambient)
+            change(&environment)
+            return environment.forRendering.nightLift
+        }
+        for deep in [angle(-40), aurora] {
+            XCTAssertEqual(lift(0.35, deep), 4, accuracy: 1e-9)
+            XCTAssertEqual(lift(14, deep), 1, accuracy: 1e-9)
+            XCTAssertEqual(lift(0, deep), 1)
+        }
+        for other in [angle(20), angle(-40, starry: false), { $0.preset = .daylight }, { $0.preset = .auroraNight }] { XCTAssertEqual(lift(0.35, other), 1) }
+    }
+
+    /// White, gray and orange balls whose dark sides face the camera. Set MACPOLY_NIGHT_PICTURES to a folder to keep the pictures.
+    func testTheDarkSidesOfObjectsShowTheGlowOfTheNightSky() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let folder = ProcessInfo.processInfo.environment["MACPOLY_NIGHT_PICTURES"].map { URL(fileURLWithPath: $0) }
+        let width = folder == nil ? 192 : 480, height = width * 9 / 16
+        let raster = try OffscreenRenderer(device: device), tracer = device.supportsRaytracing ? try MetalPathTracer(device: device) : nil
+        // A new project has calibrated light, an older one may not have it.
+        let colors: [SIMD4<Double>] = [[0.8, 0.8, 0.8, 1], [0.2, 0.2, 0.2, 1], [0.8, 0.28, 0.06, 1]]
+        for name in ["moon", "aurora"] {
+            let scene = sky(.auroraNight) { scene in
+                if name == "moon" {
+                    scene.environment.sunSky = SunSky(placement: .angles(elevation: -40, azimuth: 197), starryNight: true)
+                } else {
+                    scene.environment.softAurora = true
+                }
+                let ball = MeshHandle.uvSphere(radius: 0.55, segments: 64, rings: 32)
+                scene.meshes[ball.meshID] = ball
+                for (n, color) in colors.enumerated() {
+                    let material = MaterialResource(name: "Ball \(n)", baseColorFactor: color, roughnessFactor: 0.6)
+                    scene.materials[material.id] = material
+                    let object = SceneObject(name: "Ball \(n)", collectionID: scene.rootCollectionID,
+                                             transform: Transform(translation: [Double(n) * 1.35 - 1.35 + 0.3 * 4, 0.75 * 4, -4]),
+                                             kind: .mesh(.init(meshID: ball.meshID, materialSlots: [material.id])))
+                    scene.objects[object.id] = object
+                    scene.objectOrder.append(object.id)
+                    scene.collections[scene.rootCollectionID]?.objectIDs.append(object.id)
+                }
+            }
+            let shot = packet(scene, width, height)
+            let live = try raster.renderFrame(packet: shot, settings: RenderSettings(width: width, height: height))
+            var frames = [(kind: "live", png: live.pngData, bytes: live.rgba8SRGBBytes)]
+            if let tracer {
+                let final = try tracer.renderFrame(packet: shot, width: width, height: height,
+                                                   settings: PathTracerSettings(samplesPerPixel: 64, maxBounces: 3, enableDenoiser: false))
+                frames.append((kind: "final", png: final.pngData, bytes: final.rgba8SRGBBytes))
+            }
+            for (kind, png, bytes) in frames {
+                if let folder { try png.write(to: folder.appendingPathComponent("\(name)-\(kind).png")) }
+                let light = brightness(bytes)
+                let balls = shot.instances.map { instance -> Int in
+                    let p = Self.project(simd_normalize(SIMD3<Double>(instance.worldMatrix.columns.3.x, instance.worldMatrix.columns.3.y, instance.worldMatrix.columns.3.z)), shot)
+                    return light[Int(p.y * Double(height)) * width + Int(p.x * Double(width))]
+                }
+                print("NIGHT \(name) \(kind): balls \(balls)")
+                XCTAssertEqual(balls.count, 3)
+                // Red, green and blue together.
+                // Before the night light the gray ball measured 8 to 14 and could not be seen. It is about 57 to 60 now.
+                XCTAssertGreaterThan(balls.min() ?? 0, 45, "\(name) \(kind) has a black object: \(balls)")
+                XCTAssertLessThan(balls.max() ?? 0, 420, "\(name) \(kind) looks like day: \(balls)")
+            }
+        }
     }
 
     func testOnlyNightSkiesHaveStars() {

@@ -158,7 +158,11 @@ final class CompositedRenderTests: XCTestCase {
             request.needs = needs
             let film = try films.film(request) { false }
             for pass in needs { XCTAssertTrue(film.channels.keys.contains { $0.hasPrefix("ViewLayer.\(pass).") }, pass) }
-            XCTAssertEqual(try films.png(film, packet: packet, transparent: false, region: nil), expected, "\(needs)")
+            // Extra passes need the full kernel, and it rounds a little differently from the quick one of the normal render.
+            let steps = try zip(CompositeFixture.pixels(films.png(film, packet: packet, transparent: false, region: nil)), CompositeFixture.pixels(expected))
+                .flatMap { a, b in (0..<4).map { abs(Int(a[$0]) - Int(b[$0])) } }
+            print("QUICK extra passes \(needs.sorted()): most \(steps.max() ?? 0) of 255, \(steps.filter { $0 > 0 }.count) of \(steps.count) values")
+            XCTAssertLessThanOrEqual(steps.max() ?? 0, 1, "\(needs)")
         }
     }
 

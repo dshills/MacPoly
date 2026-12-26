@@ -28,6 +28,46 @@ final class AnimeLookToolTests: XCTestCase {
         XCTAssertTrue(now.materials.values.allSatisfy { $0.anime == nil }, "One undo takes it all back.")
     }
 
+    /// The lace of a skirt is drawn along with its cloth. One with a look of its own keeps it, and other objects are left alone.
+    func testLaceAndStitchesAreDrawnWithTheirCloth() async throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        var cloth = MaterialResource(name: "Cloth"), lace = MaterialResource(name: "Lace"), stitches = MaterialResource(name: "Stitches")
+        let buckle = MaterialResource(name: "Buckle")
+        stitches.anime = AnimeLook(.flat)
+        scene.materials = [cloth.id: cloth, lace.id: lace, stitches.id: stitches, buckle.id: buckle]
+        let mesh = MeshHandle.cube(size: .one)
+        scene.meshes[mesh.meshID] = mesh
+        func add(_ name: String, _ slots: [MaterialID?], ruffle: Bool) {
+            var object = SceneObject(name: name, collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID, materialSlots: slots)))
+            if ruffle { object.ruffle = Ruffle(.waist) }
+            scene.objects[object.id] = object
+            scene.objectOrder.append(object.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(object.id)
+        }
+        add("Skirt", [cloth.id, lace.id, stitches.id], ruffle: true)
+        add("Belt", [cloth.id, buckle.id], ruffle: false)
+        let host = InMemoryMCPDocumentHost(initialSnapshot: scene), registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        func call(_ action: String) async -> MCPToolCallResult {
+            await registry.callTool(name: "material_anime", arguments: ["materials": .array([.string("Cloth")]), "action": .string(action), "rim": .double(0.7)])
+        }
+        let done = await call("set")
+        XCTAssertFalse(done.isError)
+        XCTAssertTrue("\(done)".contains("alsoDrawn"))
+        XCTAssertFalse("\(done)".contains("Buckle"))
+        let now = await host.readSnapshot()
+        cloth = try XCTUnwrap(now.materials[cloth.id])
+        lace = try XCTUnwrap(now.materials[lace.id])
+        XCTAssertEqual(cloth.anime?.rim, 0.7)
+        XCTAssertEqual(lace.anime, cloth.anime)
+        XCTAssertEqual(now.materials[stitches.id]?.anime, AnimeLook(.flat), "A look that is there stays.")
+        XCTAssertNil(now.materials[buckle.id]?.anime)
+        XCTAssertTrue(now.undrawnTrim(of: [cloth.id]).isEmpty, "Nothing is left to draw.")
+        _ = try await host.undo()
+        let back = await host.readSnapshot()
+        XCTAssertNil(back.materials[cloth.id]?.anime)
+        XCTAssertNil(back.materials[lace.id]?.anime, "One undo takes back both.")
+    }
+
     func testSetInspectUndoAndRemove() async throws {
         var scene = DocumentSnapshot.makeEmpty()
         let skin = MaterialResource(name: "Skin"), boots = MaterialResource(name: "Boots")

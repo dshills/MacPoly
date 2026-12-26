@@ -7,13 +7,29 @@ final class TracingKernel: @unchecked Sendable {
     struct Needs: OptionSet, Hashable, Sendable {
         let rawValue: Int
         /// Surfaces lie in the same place.
-        static let settlingTies = Needs(rawValue: 1)
+        static let settlingTies = Needs(rawValue: 1 << 0)
         /// Lights have a size, an outline or a pattern, or there are many.
-        static let shapedLights = Needs(rawValue: 2)
+        static let shapedLights = Needs(rawValue: 1 << 1)
         /// The picture records its light groups. Only together with `shapedLights`.
-        static let lightGroups = Needs(rawValue: 4)
+        static let lightGroups = Needs(rawValue: 1 << 2)
+        /// At least one material uses a procedural surface pattern.
+        static let patterns = Needs(rawValue: 1 << 3)
+        /// At least one material uses real-world tiled surface relief.
+        static let realSize = Needs(rawValue: 1 << 4)
+        /// At least one material uses the anime / drawn look.
+        static let drawn = Needs(rawValue: 1 << 5)
+        /// Transport / shader AOV planes are being recorded.
+        static let passes = Needs(rawValue: 1 << 6)
+        /// Scene has alpha-masked, alpha-blended, or legacy stained-glass shadow surfaces.
+        static let alphaShadow = Needs(rawValue: 1 << 7)
+        /// Scene uses clearcoat, transmission, sheen, iridescence, subsurface, dispersion, anisotropy, or portals.
+        static let extendedBSDF = Needs(rawValue: 1 << 8)
+        /// Scene uses fog, night stars, motion blur shutter, panoramic/stereo camera, or thin-lens DoF.
+        static let envEffects = Needs(rawValue: 1 << 9)
+        /// Primary visibility audit is active.
+        static let audit = Needs(rawValue: 1 << 10)
         /// Parts of the sky are far brighter than the rest.
-        static let aimedSky = Needs(rawValue: 8)
+        static let aimedSky = Needs(rawValue: 1 << 11)
     }
 
     let plain: any MTLComputePipelineState
@@ -37,13 +53,31 @@ final class TracingKernel: @unchecked Sendable {
     }
 
     private static func make(in library: any MTLLibrary, for needs: Needs) throws -> any MTLComputePipelineState {
-        var settlingTies = needs.contains(.settlingTies), shapedLights = needs.contains(.shapedLights), lightGroups = needs.contains(.lightGroups)
+        var settlingTies = needs.contains(.settlingTies)
+        var shapedLights = needs.contains(.shapedLights)
+        var lightGroups = needs.contains(.lightGroups)
+        var patterns = needs.contains(.patterns)
+        var realSize = needs.contains(.realSize)
+        var drawn = needs.contains(.drawn)
+        var passes = needs.contains(.passes)
+        var alphaShadow = needs.contains(.alphaShadow)
+        var extendedBSDF = needs.contains(.extendedBSDF)
+        var envEffects = needs.contains(.envEffects)
+        var audit = needs.contains(.audit)
         var aimedSky = needs.contains(.aimedSky)
         let constants = MTLFunctionConstantValues()
         constants.setConstantValue(&settlingTies, type: .bool, index: 0)
         constants.setConstantValue(&shapedLights, type: .bool, index: 1)
         constants.setConstantValue(&lightGroups, type: .bool, index: 2)
         constants.setConstantValue(&aimedSky, type: .bool, index: 3)
+        constants.setConstantValue(&realSize, type: .bool, index: 4)
+        constants.setConstantValue(&drawn, type: .bool, index: 5)
+        constants.setConstantValue(&passes, type: .bool, index: 6)
+        constants.setConstantValue(&alphaShadow, type: .bool, index: 7)
+        constants.setConstantValue(&extendedBSDF, type: .bool, index: 8)
+        constants.setConstantValue(&envEffects, type: .bool, index: 9)
+        constants.setConstantValue(&audit, type: .bool, index: 10)
+        constants.setConstantValue(&patterns, type: .bool, index: 20)
         guard let function = try? library.makeFunction(name: "pathtrace_rows_kernel", constantValues: constants) else {
             throw PolyMetalError.shaderFunctionNotFound("pathtrace_rows_kernel")
         }
@@ -55,9 +89,122 @@ final class TracingKernel: @unchecked Sendable {
     }
 }
 
+/// Compiled wavefront path-tracing pipelines, specialized per active feature set.
+final class WavefrontPipelines: @unchecked Sendable {
+    let initStrip: any MTLComputePipelineState
+    let prepTies: any MTLComputePipelineState
+    let prepNext: any MTLComputePipelineState
+    let scatter: any MTLComputePipelineState
+    let accumulate: any MTLComputePipelineState
+
+    private let library: any MTLLibrary
+    private let bounce0Cache = OSAllocatedUnfairLock<[TracingKernel.Needs: any MTLComputePipelineState]>(uncheckedState: [:])
+    private let intersectCache = OSAllocatedUnfairLock<[TracingKernel.Needs: any MTLComputePipelineState]>(uncheckedState: [:])
+    private let settleTiesCache = OSAllocatedUnfairLock<[TracingKernel.Needs: any MTLComputePipelineState]>(uncheckedState: [:])
+    private let shadeCache = OSAllocatedUnfairLock<[TracingKernel.Needs: any MTLComputePipelineState]>(uncheckedState: [:])
+    private let shadowCache = OSAllocatedUnfairLock<[TracingKernel.Needs: any MTLComputePipelineState]>(uncheckedState: [:])
+
+    init?(library: any MTLLibrary) throws {
+        guard let fInit = library.makeFunction(name: "wf_init_strip"),
+              let fPrepTies = library.makeFunction(name: "wf_prep_ties"),
+              let fPrepNext = library.makeFunction(name: "wf_prep_next"),
+              let fScatter = library.makeFunction(name: "wf_scatter"),
+              let fAccum = library.makeFunction(name: "wf_accumulate") else {
+            return nil
+        }
+        self.library = library
+        do {
+            initStrip = try library.device.makeComputePipelineState(function: fInit)
+            prepTies = try library.device.makeComputePipelineState(function: fPrepTies)
+            prepNext = try library.device.makeComputePipelineState(function: fPrepNext)
+            scatter = try library.device.makeComputePipelineState(function: fScatter)
+            accumulate = try library.device.makeComputePipelineState(function: fAccum)
+        } catch {
+            throw PolyMetalError.pipelineCreationFailed("Wavefront compute pipeline: \(error.localizedDescription)")
+        }
+    }
+
+    func bounce0(for needs: TracingKernel.Needs) throws -> any MTLComputePipelineState {
+        let key = needs.intersection([.settlingTies, .shapedLights, .patterns, .alphaShadow, .extendedBSDF, .envEffects, .aimedSky])
+        return try lookup(name: "wf_bounce0", key: key, cache: bounce0Cache)
+    }
+
+    func intersect(for needs: TracingKernel.Needs) throws -> any MTLComputePipelineState {
+        let key = needs.intersection([.settlingTies, .alphaShadow])
+        return try lookup(name: "wf_intersect", key: key, cache: intersectCache)
+    }
+
+    func settleTies(for needs: TracingKernel.Needs) throws -> any MTLComputePipelineState {
+        let key = needs.intersection([.alphaShadow])
+        return try lookup(name: "wf_settle_ties", key: key, cache: settleTiesCache)
+    }
+
+    func shade(for needs: TracingKernel.Needs) throws -> any MTLComputePipelineState {
+        let key = needs.intersection([.shapedLights, .patterns, .extendedBSDF, .envEffects, .aimedSky])
+        return try lookup(name: "wf_shade", key: key, cache: shadeCache)
+    }
+
+    func shadow(for needs: TracingKernel.Needs) throws -> any MTLComputePipelineState {
+        let key = needs.intersection([.settlingTies, .alphaShadow, .patterns])
+        return try lookup(name: "wf_shadow", key: key, cache: shadowCache)
+    }
+
+    private func lookup(
+        name: String,
+        key: TracingKernel.Needs,
+        cache: OSAllocatedUnfairLock<[TracingKernel.Needs: any MTLComputePipelineState]>
+    ) throws -> any MTLComputePipelineState {
+        try cache.withLockUnchecked { ready in
+            if let known = ready[key] { return known }
+            let constants = Self.functionConstants(for: key)
+            guard let fn = try? library.makeFunction(name: name, constantValues: constants) else {
+                throw PolyMetalError.shaderFunctionNotFound(name)
+            }
+            let pso: any MTLComputePipelineState
+            do {
+                pso = try library.device.makeComputePipelineState(function: fn)
+            } catch {
+                throw PolyMetalError.pipelineCreationFailed("Wavefront \(name): \(error.localizedDescription)")
+            }
+            ready[key] = pso
+            return pso
+        }
+    }
+
+    private static func functionConstants(for needs: TracingKernel.Needs) -> MTLFunctionConstantValues {
+        var settlingTies = needs.contains(.settlingTies)
+        var shapedLights = needs.contains(.shapedLights)
+        var lightGroups = needs.contains(.lightGroups)
+        var patterns = needs.contains(.patterns)
+        var realSize = needs.contains(.realSize)
+        var drawn = needs.contains(.drawn)
+        var passes = needs.contains(.passes)
+        var alphaShadow = needs.contains(.alphaShadow)
+        var extendedBSDF = needs.contains(.extendedBSDF)
+        var envEffects = needs.contains(.envEffects)
+        var audit = needs.contains(.audit)
+        var aimedSky = needs.contains(.aimedSky)
+        let constants = MTLFunctionConstantValues()
+        constants.setConstantValue(&settlingTies, type: .bool, index: 0)
+        constants.setConstantValue(&shapedLights, type: .bool, index: 1)
+        constants.setConstantValue(&lightGroups, type: .bool, index: 2)
+        constants.setConstantValue(&aimedSky, type: .bool, index: 3)
+        constants.setConstantValue(&realSize, type: .bool, index: 4)
+        constants.setConstantValue(&drawn, type: .bool, index: 5)
+        constants.setConstantValue(&passes, type: .bool, index: 6)
+        constants.setConstantValue(&alphaShadow, type: .bool, index: 7)
+        constants.setConstantValue(&extendedBSDF, type: .bool, index: 8)
+        constants.setConstantValue(&envEffects, type: .bool, index: 9)
+        constants.setConstantValue(&audit, type: .bool, index: 10)
+        constants.setConstantValue(&patterns, type: .bool, index: 20)
+        return constants
+    }
+}
+
 /// The path tracer's compiled kernels. They hold no scene data, so any number of tracers can share them.
 final class TracerPipelines: @unchecked Sendable {
     let rows: TracingKernel
+    let wavefront: WavefrontPipelines?
     let denoise: any MTLComputePipelineState
     let resolve: any MTLComputePipelineState
     let depthProject: any MTLRenderPipelineState
@@ -69,6 +216,7 @@ final class TracerPipelines: @unchecked Sendable {
         let library = try supplied ?? Self.compileLibrary(device: device)
 
         rows = try TracingKernel(library: library)
+        wavefront = try WavefrontPipelines(library: library)
         guard let denoiseFn = library.makeFunction(name: "atrous_denoise_kernel") else {
             throw PolyMetalError.shaderFunctionNotFound("atrous_denoise_kernel")
         }

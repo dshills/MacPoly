@@ -82,11 +82,12 @@ struct RuffleSection: View {
         if ruffle.print == .cardSuits { symbols(piece, ruffle, wearer) }
         DisclosureGroup("More", isExpanded: $showsMore) {
             VStack(alignment: .leading, spacing: 8) {
-                sliders(["evenness", "rise", "opening", "points", "facing", "slit", "spread", "top", "start", "over"] + (isSkirt ? ["gathers", "stiffness", "lift", "swirl"] : ruffle.place == .sleeves ? ["creases", "gathers"] : []) + (ruffle.edge == .lace ? ["laceDepth"] : []), piece, ruffle, wearer)
+                sliders(["evenness", "rise", "opening", "points", "facing", "slit", "spread", "top", "start", "over"] + (isSkirt ? (ruffle.layers == 1 ? ["tails"] : []) + ["gathers", "stiffness", "lift", "swirl"] : ruffle.place == .sleeves ? ["creases", "gathers"] : []) + ["border"] + (ruffle.edge == .lace ? ["laceDepth"] : []), piece, ruffle, wearer)
                 Toggle("Stitches", isOn: Binding(get: { ruffle.isStitched }, set: { value in change(piece, wearer) { $0.isStitched = value } })).font(.system(size: 12))
                 if ruffle.place == .waist {
                     Toggle("Bloomers", isOn: Binding(get: { ruffle.hasBloomers }, set: { value in change(piece, wearer) { $0.hasBloomers = value } })).font(.system(size: 12))
                         .help("Short bloomers under the skirt keep hips and upper thighs covered in every pose.")
+                    if ruffle.hasBloomers { sliders(["bloomersLength"], piece, ruffle, wearer) }
                 }
             }
             .padding(.top, 6)
@@ -150,6 +151,7 @@ struct RuffleSection: View {
                     let own = ruffle.symbols[i]
                     part("Around", own.angle, -180...180, "°", 1, piece, wearer) { $0.symbols[i].angle = $1 }
                     part("Height", own.height, 0...1, "%", 100, piece, wearer) { $0.symbols[i].height = $1 }
+                    part("Width", own.width, 0.4...1.5, "%", 100, piece, wearer) { $0.symbols[i].width = $1 }
                     part("Size", own.size, 0.3...2, "%", 100, piece, wearer) { $0.symbols[i].size = $1 }
                 } else { StudioHint("Drag a symbol to its place on the unrolled cloth. The middle is in front.") }
             }

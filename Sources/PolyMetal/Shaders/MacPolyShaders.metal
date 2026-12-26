@@ -50,7 +50,7 @@ struct FrameUniforms {
     float4x4 invViewProjMatrix;
     float4x4 lightViewProjMatrix;
     float4 backgroundColor;
-    float4 envSkyColor;
+    float4 envSkyColor; // x = how much more of a night sky reaches matte surfaces, 1 = no more, w = ambientIntensity
     float4 envGroundColor;
     float4 viewportParams;
     float4 shadowParams;
@@ -83,8 +83,8 @@ struct InstanceUniforms {
 struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion, light;
     float4 closure;
-    uint4 pointColor; // x = offset of the corner colors, two entries each; z = one more than that of baked light, or 0
-    uint4 drawn;      // x = one more than the index of an anime record, or 0; y = offset of the painted line weights
+    uint4 pointColor; // x = offset of the corner colors, two entries each; z = one more than that of baked light, or 0; w = offset of the roundness of flat facets
+    uint4 drawn;      // x = one more than the index of an anime record, or 0; y = offset of the painted line weights; z = how copies differ, or 0; w = free
 };
 
 inline float4 pointColorAt(uint4 binding, uint vid, device const float2* coordinates) {
@@ -699,11 +699,40 @@ constant uint kResolveFlagEncodeSRGB       = 1u << 2;
 // Affine columns store the placement color in their unused fourth lanes.
 struct Placement {
     float4 basisX, basisY, basisZ, translation;
-    uint pickID, selected, unused0, unused1;
+    uint pickID, selected, copy, unused1;
 };
 constant uint kInstFlagProcedural = 1u << 5;
 constant uint kInstFlagSelectionTint = 1u << 6;
 constant uint kInstFlagOutlineOnly = 1u << 7;
+
+// ---- Copies that differ ----
+// Copies that share a material each get their own tone, shine and part of the pictures. `copy` is the fixed number of the copy, 0 for none.
+// `settings` holds tone and shine in 8 bits each, then whether pictures move. The same text is in both renderers.
+struct CopyLook { float3 color; float roughness; float3 slide; };
+
+inline CopyLook copyLook(uint copy, uint settings) {
+    CopyLook look = { float3(1.0f), 1.0f, float3(0.0f) };
+    if (copy == 0u || settings == 0u) return look;
+    uint a = copy * 747796405u + 2891336453u;
+    a = ((a >> ((a >> 28u) + 4u)) ^ a) * 277803737u;
+    a ^= a >> 22u;
+    float3 r = float3((uint3(a) >> uint3(0u, 10u, 20u)) & 1023u) / 511.5f - 1.0f;
+    float tone = float(settings & 255u) / 255.0f, shine = float((settings >> 8u) & 255u) / 255.0f;
+    look.color = exp2(0.9f * tone * r.x) * float3(1.0f + 0.10f * tone * r.y, 1.0f, 1.0f - 0.10f * tone * r.y);
+    look.roughness = exp2(1.2f * shine * r.z);
+    if ((settings & 65536u) != 0u) {
+        uint b = (a ^ 0x9E3779B9u) * 2654435769u;
+        b ^= b >> 15u;
+        look.slide = float3((uint3(b) >> uint3(0u, 10u, 20u)) & 1023u) / 1024.0f;
+    }
+    return look;
+}
+
+constant float kCopySlide = 16.0f; // Pictures of a real size, and patterns, move by up to this many pictures. They never look the same twice
+// ---- End of copies that differ ----
+
+// Bits 8 to 31 of the flags hold the fixed number of the copy.
+inline uint copyNumber(thread const InstanceUniforms& inst) { return inst.flags >> 8u; }
 
 inline float4 placementColor(thread const InstanceUniforms& inst) {
     if ((inst.flags & kInstFlagProcedural) == 0u) return float4(1);
@@ -729,7 +758,7 @@ inline InstanceUniforms instanceAt(constant InstanceUniforms* hosts, device cons
     result.normalMatrixCol2 = float4(cross(a, b) * inverse, p.basisZ.w);
     result.pad0 = as_type<uint>(p.translation.w);
     result.pickID = p.pickID;
-    result.flags = (result.flags & ~kInstFlagNegativeScale) | (determinant < 0.0f ? kInstFlagNegativeScale : 0u);
+    result.flags = (result.flags & 0xFEu) | (determinant < 0.0f ? kInstFlagNegativeScale : 0u) | (p.copy << 8u);
     if (p.selected != 0u && (result.flags & kInstFlagSelected) == 0u) {
         result.flags |= kInstFlagSelected;
         if ((result.flags & kInstFlagSelectionTint) != 0u) {
@@ -3714,6 +3743,9 @@ constant bool kAlphaCutout [[function_constant(0)]];
 constant bool kPlain [[function_constant(4)]];
 constant bool kPlainSurface = is_function_constant_defined(kPlain) && kPlain;
 
+constant bool kVaried [[function_constant(11)]]; // some materials give each copy a look of its own
+constant bool kVariedCopies = is_function_constant_defined(kVaried) && kVaried;
+
 // Set while glass and water are drawn, after everything solid. They then show what lies behind them. See LiveGlass.
 constant bool kClear [[function_constant(6)]];
 constant bool kSeesThrough = is_function_constant_defined(kClear) && kClear;
@@ -4022,6 +4054,8 @@ fragment float4 pbr_fragment_instanced(
     InstanceUniforms inst = instanceAt(instances, placements, in.instanceIndex);
     // 1. Sample base color & evaluate alpha cutoff
     float4 baseColor = mat.baseColorFactor * placementColor(inst);
+    const CopyLook own = copyLook(kVariedCopies ? copyNumber(inst) : 0u, maps.drawn.z);
+    baseColor.rgb *= own.color;
     const bool sized = !kPlainSurface && maps.closure.w > 0.0f && (mat.flags & kMatFlagMissingTexture) == 0u;
     RealSurface real;
     RealCover cover = { float4(0.0f, 0.0f, 0.0f, 1.0f), float3(0.0f) };
@@ -4035,8 +4069,9 @@ fragment float4 pbr_fragment_instanced(
         float turn = abs(det) > 1e-14f ? 1.0f / det : 0.0f;
         const RealSize size = realSize(maps.closure, tiles);
         real = realSurface(size, maps, baseColorTex, metallicRoughnessTex, normalTex,
-                           in.localPos, dfdx(in.localPos), dfdy(in.localPos),
-                           normalize(transpose(axes) * in.worldNormal), axes, scale, in.uv, ux, uy,
+                           in.localPos + own.slide * (kCopySlide * size.meters), dfdx(in.localPos), dfdy(in.localPos),
+                           normalize(transpose(axes) * in.worldNormal), axes, scale,
+                           in.uv + own.slide.xy * (kCopySlide * size.meters / max(size.unwrapped, 1e-6f)), ux, uy,
                            safeNormalize((wx * uy.y - wy * ux.y) * turn, axes[0]),
                            safeNormalize((wy * ux.x - wx * uy.x) * turn, axes[1]), -1.0f);
         if ((size.flags & kRealCovered) != 0u) {
@@ -4044,6 +4079,13 @@ fragment float4 pbr_fragment_instanced(
             cover.film = sampleSurfaceMap(occlusionTex, occlusionSampler, in.occlusionUV, maps.occlusion, tiles).rgb;
             realCoverRelief(real, cover);
         }
+    }
+    if (kVariedCopies && !sized) {
+        in.uv += own.slide.xy;
+        in.normalUV += own.slide.xy;
+        in.combinedUV += own.slide.xy;
+        in.emissionUV += own.slide.xy;
+        in.occlusionUV += own.slide.xy;
     }
     if (kPointColors) baseColor *= in.pointColor;
     if ((mat.flags & kMatFlagMissingTexture) != 0u) {
@@ -4083,13 +4125,18 @@ fragment float4 pbr_fragment_instanced(
         realCoverLook(cover, covered, roughness, metallic);
         baseColor.rgb = covered;
     }
+    if (kVariedCopies && maps.drawn.z != 0u) {
+        baseColor.rgb = saturate(baseColor.rgb);
+        roughness = saturate(roughness * own.roughness);
+    }
     float ao = mix(1.0f, occlusionRaw, saturate(mat.pbrParams.w));
 
+    const float3 patternPos = in.localPos + own.slide * (kCopySlide / max(mat.patternScale, 0.01f));
     uint procPatternCode = kPlainSurface ? 0u : (mat.flags >> 8u) & 0xFFu;
     float3 procEmissive = float3(0.0f);
     if (procPatternCode != 0u) {
         float3 procAlbedo = baseColor.rgb;
-        procEmissive = applyProceduralSurfacePattern(procPatternCode, mat.patternScale, in.localPos, procAlbedo, roughness);
+        procEmissive = applyProceduralSurfacePattern(procPatternCode, mat.patternScale, patternPos, procAlbedo, roughness);
         baseColor.rgb = procAlbedo;
     }
 
@@ -4125,7 +4172,7 @@ fragment float4 pbr_fragment_instanced(
         geomN = -geomN;
     }
     if (procPatternCode != 0u) {
-        N = applyProceduralSurfaceBump(procPatternCode, mat.patternScale, in.localPos, inst.modelMatrix, N, geomN);
+        N = applyProceduralSurfaceBump(procPatternCode, mat.patternScale, patternPos, inst.modelMatrix, N, geomN);
     }
 
     // 4. Unlit Diagnostic Modes (T13 exact linear verification)
@@ -4424,10 +4471,12 @@ fragment float4 pbr_fragment_instanced(
             soft = soft * fibers.y + sheenColor * (fibers.z * (1.0f - transmissionFactor));
             share.rgb *= fibers.y;
         }
-        float3 iblBase = (soft * envDiff + envSpec * share.rgb) * (ambientIntensity * ao);
+        // Eyes used to the dark see matte things by a night sky's light. Mirrors go on showing the sky as it is.
+        const float night = frame.envSkyColor.x;
+        float3 iblBase = (soft * envDiff * night + envSpec * share.rgb * mix(1.0f, night, smoothstep(0.3f, 0.7f, clampedRoughness))) * (ambientIntensity * ao);
         if (sssFactor > 1e-4f && ambientIntensity > 0.0f) {
             float3 envBack = skyDiffuse(hdriTex, skyLightTex, hdriSampler, -N, rotRad);
-            iblBase += sssColor * envBack * (sssFactor * 0.24f * ambientIntensity);
+            iblBase += sssColor * envBack * (sssFactor * 0.24f * ambientIntensity * night);
         }
 
         // Fresnel-weighted transmission / glass blend with refracted HDRI environment lookup
@@ -4465,7 +4514,7 @@ fragment float4 pbr_fragment_instanced(
             float coatShade = fresnelSchlick(NdotV_cc, float3(0.04f)).r * clearcoatFactor;
             float3 Rcc = reflect(-V, geomN);
             float3 envSpecCC = skyReflection(hdriTex, skyLightTex, hdriSampler, skyLean(Rcc, geomN, NdotV_cc, clearcoatRoughness), clearcoatRoughness, rotRad);
-            iblBase = iblBase * (1.0f - coatShade) + envSpecCC * (coatShare * ambientIntensity * ao);
+            iblBase = iblBase * (1.0f - coatShade) + envSpecCC * (coatShare * ambientIntensity * ao * mix(1.0f, night, smoothstep(0.3f, 0.7f, clearcoatRoughness)));
         }
 
         Lo += iblBase;
@@ -4711,6 +4760,135 @@ vertex FullscreenVaryings fullscreen_vertex(uint vid [[vertex_id]]) {
     out.position = float4(positions[vid], 0.0f, 1.0f);
     out.uv = uvs[vid];
     return out;
+}
+
+// ============================================================================
+// Sunbeams in haze and fog
+// ============================================================================
+
+struct ShaftUniforms {
+    float4 sun;    // rgb = light of the sun, w = strength of the beams
+    float4 toSun;  // xyz = direction to the sun, w = 1 when an empty background stays clear
+};
+
+// How strongly haze sends sunlight on toward the eye: half evenly, half forward. Realistic uses the same rule (ptHazePhase).
+inline float hazePhase(float cosine) {
+    const float g = 0.6f;
+    return (0.5f + 0.5f * (1.0f - g * g) / pow(max(1.0f + g * g - 2.0f * g * cosine, 1e-3f), 1.5f)) / (4.0f * kPI);
+}
+
+// Half the size of the picture. Walks along the view through the haze and asks the shadow pictures where the sun gets in.
+// rgb = what the haze gains or loses, w = how far the view goes.
+kernel void shaft_gather_kernel(
+    uint2 gid [[thread_position_in_grid]],
+    constant FrameUniforms& frame [[buffer(0)]],
+    constant ShaftUniforms& shaft [[buffer(1)]],
+    texture2d<float, access::read> depthIn [[texture(0)]],
+    texture2d<float, access::write> out [[texture(1)]],
+    depth2d_array<float> shadowMap [[texture(2)]],
+    texture2d_array<float> clearLight [[texture(14)]],
+    texture2d_array<float> clearDepth [[texture(15)]],
+    sampler shadowSampler [[sampler(0)]]
+) {
+    if (gid.x >= out.get_width() || gid.y >= out.get_height()) return;
+    const uint2 full = uint2(depthIn.get_width(), depthIn.get_height());
+    const uint2 pixel = min(gid * 2u, full - 1u);
+    const float z = depthIn.read(pixel).r;
+    const bool sky = z >= 1.0f;
+    const float3 place = clearToWorld(frame, (float2(pixel) + 0.5f) / float2(full), sky ? 0.5f : z);
+    const float3 ray = safeNormalize(place, float3(0.0f, 0.0f, -1.0f));
+    // The haze in front of the sky counts as this deep everywhere.
+    const float reach = sky ? 60.0f : length(place);
+    const float total = computeHeightFogFactor(float3(0.0f), ray, reach, frame.fogColorAndDensity, frame.fogHeightParams);
+    if (total < 1e-4f || (sky && shaft.toSun.w > 0.5f)) {
+        out.write(float4(0.0f, 0.0f, 0.0f, reach), gid);
+        return;
+    }
+    // Only this part of the way lies in the shadow pictures. The sun shines everywhere else.
+    const float3 start = shadowPlace(frame, float3(0.0f)), step = shadowPlace(frame, ray) - start;
+    const float3 inverse = 1.0f / select(step, float3(1e-9f), abs(step) < 1e-9f);
+    const float3 a = -start * inverse, b = (1.0f - start) * inverse, low = min(a, b), high = max(a, b);
+    const float from = clamp(max(low.x, max(low.y, low.z)), 0.0f, reach), to = clamp(min(high.x, min(high.y, high.z)), from, reach);
+    float3 lit = float3(total);
+    if (to - from > 1e-4f * reach) {
+        float before = computeHeightFogFactor(float3(0.0f), ray, from, frame.fogColorAndDensity, frame.fogHeightParams);
+        lit = float3(before + total - computeHeightFogFactor(float3(0.0f), ray, to, frame.fogColorAndDensity, frame.fogHeightParams));
+        // Neighbors look at different places, and the next step takes their average. Pictures that are averaged look at other places
+        // again. They differ by a part of a pixel, which picks these.
+        const float shift = fract(dot(float2(gid), float2(0.7548777f, 0.5698403f)) + 0.5f * frame.viewportParams.z * frame.viewportParams.x);
+        const uint looks = 14u;
+        for (uint i = 0u; i < looks; ++i) {
+            // Shorter steps near the eye, where beams are thin in the picture.
+            const float next = from + (to - from) * pow(float(i + 1u) / float(looks), 1.4f);
+            const float upTo = computeHeightFogFactor(float3(0.0f), ray, next, frame.fogColorAndDensity, frame.fogHeightParams);
+            const float share = upTo - before;
+            before = upTo;
+            if (share <= 0.0f) continue;
+            const float3 p = start + step * (from + (to - from) * pow((float(i) + shift) / float(looks), 1.4f));
+            float2 uv = p.xy;
+            uint layer = 0u;
+            for (uint k = 0u; k < 2u; ++k) {
+                const float4 one = frame.shadowWindows[k];
+                if (one.z > 0.0f && all(abs((p.xy - one.xy) * one.z - 0.5f) < 0.495f)) {
+                    uv = (p.xy - one.xy) * one.z;
+                    layer = k + 1u;
+                    break;
+                }
+            }
+            float3 sun = float3(shadowMap.sample_compare(shadowSampler, uv, layer, p.z - frame.shadowParams.z, level(0)));
+            if (frame.shadowUse.z > 0.5f && sun.x > 0.0f) sun *= clearShadow(clearLight, clearDepth, uv, p.z - frame.shadowParams.z, layer);
+            lit += sun * share;
+        }
+    }
+    const float3 gain = shaft.sun.rgb * hazePhase(dot(ray, shaft.toSun.xyz)) * lit;
+    const float3 loss = 0.5f * frame.fogColorAndDensity.rgb * max(total - lit, 0.0f);
+    out.write(float4(clamp((gain - loss) * shaft.sun.w, -6e4f, 6e4f), min(reach, 6e4f)), gid);
+}
+
+// How much two places count as neighbors by their distance. Never quite zero, so that thin things take the nearest there is.
+inline float shaftNear(float one, float other) { return exp(-10.0f * abs(one - other) / max(min(one, other), 1e-3f)) + 1e-4f; }
+
+// The average of the neighbors, with less of the outer ones. An even one leaves stripes on walls that run away from the eye.
+kernel void shaft_soft_kernel(
+    uint2 gid [[thread_position_in_grid]],
+    texture2d<float, access::read> in [[texture(0)]],
+    texture2d<float, access::write> out [[texture(1)]]
+) {
+    if (gid.x >= out.get_width() || gid.y >= out.get_height()) return;
+    const int2 last = int2(out.get_width() - 1u, out.get_height() - 1u);
+    const float away = in.read(gid).w;
+    float4 sum = float4(0.0f);
+    for (int y = -2; y <= 2; ++y) {
+        for (int x = -2; x <= 2; ++x) {
+            const float4 one = in.read(uint2(clamp(int2(gid) + int2(x, y), int2(0), last)));
+            const float share = (abs(x) == 2 ? 0.5f : 1.0f) * (abs(y) == 2 ? 0.5f : 1.0f);
+            sum += float4(one.rgb, 1.0f) * (share * shaftNear(one.w, away));
+        }
+    }
+    out.write(float4(sum.rgb / sum.w, away), gid);
+}
+
+// Lays the beams over the picture at full size. The pipeline adds them.
+fragment float4 shaft_fragment(
+    FullscreenVaryings in [[stage_in]],
+    constant FrameUniforms& frame [[buffer(0)]],
+    texture2d<float, access::read> depthIn [[texture(0)]],
+    texture2d<float, access::read> beams [[texture(1)]]
+) {
+    const uint2 pixel = uint2(in.position.xy);
+    const float z = depthIn.read(min(pixel, uint2(depthIn.get_width(), depthIn.get_height()) - 1u)).r;
+    const float2 full = float2(depthIn.get_width(), depthIn.get_height());
+    const float away = z >= 1.0f ? 60.0f : length(clearToWorld(frame, (float2(pixel) + 0.5f) / full, z));
+    const float2 at = float2(pixel) * 0.5f, corner = floor(at), part = at - corner;
+    const int2 last = int2(beams.get_width() - 1u, beams.get_height() - 1u);
+    float4 sum = float4(0.0f);
+    for (uint k = 0u; k < 4u; ++k) {
+        const int2 next = int2(int(k & 1u), int(k >> 1u));
+        const float4 one = beams.read(uint2(clamp(int2(corner) + next, int2(0), last)));
+        const float2 weight = mix(1.0f - part, part, float2(next));
+        sum += float4(one.rgb, 1.0f) * ((weight.x * weight.y + 1e-4f) * shaftNear(one.w, away));
+    }
+    return float4(sum.rgb / sum.w, 0.0f);
 }
 
 fragment float4 accumulate_linear_fragment(
@@ -5073,12 +5251,17 @@ kernel void post_ssao_kernel(
     float rotAngle = (postHash21(gid) + pp.params1.w) * 2.0f * kPI;
     float occluded = 0.0f;
     const uint kSamples = (pp.flags & kPostFlagFewer) != 0u ? 6u : 12u;
-    const float kGoldenAngle = 2.39996323f;
+    const float kCosGA = -0.73736888f; // cos(2.39996323f)
+    const float kSinGA =  0.67549029f; // sin(2.39996323f)
+    float sSin = sin(rotAngle), sCos = cos(rotAngle);
+    float2 rotDir = float2(sCos, sSin);
+    float invSamples = 1.0f / float(kSamples);
+    float invRange = 1.0f / (radiusMeters * 1.8f);
 
     for (uint s = 0u; s < kSamples; ++s) {
-        float rFrac = sqrt((float(s) + 0.5f) / float(kSamples));
-        float theta = float(s) * kGoldenAngle + rotAngle;
-        float2 offsetPx = float2(cos(theta), sin(theta)) * (rFrac * pixelRadius);
+        float rFrac = sqrt((float(s) + 0.5f) * invSamples);
+        float2 offsetPx = rotDir * (rFrac * pixelRadius);
+        rotDir = float2(rotDir.x * kCosGA - rotDir.y * kSinGA, rotDir.x * kSinGA + rotDir.y * kCosGA);
         int2 sampleCoord = int2(round(float2(gid) + offsetPx));
         if (sampleCoord.x < 0 || sampleCoord.y < 0 || sampleCoord.x >= int(pp.width) || sampleCoord.y >= int(pp.height)) {
             continue;
@@ -5093,10 +5276,11 @@ kernel void post_ssao_kernel(
         if (distSq < 1e-6f) {
             continue;
         }
-        float dist = sqrt(distSq);
-        float3 dir = diff / dist;
-        float horizon = max(dot(viewN, dir) - 0.12f - 2.0f * depthStep / dist, 0.0f);
-        float rangeFalloff = saturate(1.0f - (dist / (radiusMeters * 1.8f)));
+        float invDist = rsqrt(distSq);
+        float dist = distSq * invDist;
+        float3 dir = diff * invDist;
+        float horizon = max(dot(viewN, dir) - 0.12f - 2.0f * depthStep * invDist, 0.0f);
+        float rangeFalloff = saturate(1.0f - dist * invRange);
         occluded += horizon * rangeFalloff * rangeFalloff;
     }
 
@@ -5108,7 +5292,7 @@ kernel void post_ssao_kernel(
         float4 lifted = frame.invViewProjMatrix * float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, centerDepth, 1.0f);
         float3 N = safeNormalize(float3(dot(frame.viewMatrix[0].xyz, viewN), dot(frame.viewMatrix[1].xyz, viewN), dot(frame.viewMatrix[2].xyz, viewN)), float3(0.0f, 1.0f, 0.0f));
         const float3 eye = float3(0.2126f, 0.7152f, 0.0722f);
-        float sky = dot(skyDiffuse(skyTex, skyLightTex, skySampler, N, frame.hdriParams.x), eye) * max(frame.hdriParams.w, 0.0f);
+        float sky = dot(skyDiffuse(skyTex, skyLightTex, skySampler, N, frame.hdriParams.x), eye) * max(frame.hdriParams.w * frame.envSkyColor.x, 0.0f);
         float lamps = lampLight(lifted.xyz / lifted.w, N, float2(gid) + 0.5f, frame, lights, shadowMapTex, clearShadowLight, clearShadowDepth, shadowSampler);
         ao = 1.0f - (1.0f - ao) * min(sky / max(sky + lamps, 1e-6f), sky / max(dot(src.rgb, eye), 1e-6f));
     }

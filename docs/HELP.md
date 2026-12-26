@@ -168,6 +168,8 @@ Add the **Curve** modifier to bend a mesh along a curve. To repeat it, add **Arr
 
 **Real Size** keeps a material true to life on every object: a brick stays as long as a brick. See [Real materials](REAL_MATERIALS.md).
 
+**Vary the Copies** gives bricks, planks and stones that share a material a slightly different tone and shine each, so a wall does not look stamped.
+
 ### Build shapes from nodes
 
 Geometry nodes can follow curves, read other objects and show their settings in the Inspector. Select an object, open **Procedural Shape** and pick a ready graph. See [Geometry nodes](GEOMETRY_NODES.md).

@@ -357,7 +357,7 @@ extension MCPToolRegistry {
         }
 
         // Look at everything first, so that allOrNothing leaves no half set of files behind.
-        var ready = [(job: (url: URL, scene: DocumentSnapshot, ids: [ObjectID]), warnings: [String], isSampled: Bool)]()
+        var lost = [String](), ready = [(job: (url: URL, scene: DocumentSnapshot, ids: [ObjectID]), warnings: [String], isSampled: Bool)]()
         for job in jobs {
             guard overwrite || !FileManager.default.fileExists(atPath: job.url.path) else {
                 refuse(job.ids, MCPToolError(code: "FILE_EXISTS", message: "\(job.url.path) is already there.", suggestedAction: "Pass overwrite, or choose another place."))
@@ -376,6 +376,7 @@ extension MCPToolRegistry {
                 continue
             }
             notes += Self.held(report)
+            lost += report.losses.filter { !$0.isSampledMotion }.map(\.message)
             ready.append((job, report.warnings.map(Self.sentence), report.losses.contains(where: \.isSampledMotion)))
         }
         if ready.isEmpty || args["allOrNothing"]?.boolValue == true, !refused.isEmpty { throw Self.nothingExported(refused) }
@@ -413,7 +414,7 @@ extension MCPToolRegistry {
         if !refused.isEmpty { notes.insert("\(refused.count) of \(ids.count) objects were not exported. See 'refused'.", at: 0) }
         // Every other loss of motion was refused above, so this is the only one left.
         return .json(.object(["files": .array(files), "refused": .array(refused.map(\.jsonValue)), "notes": .array(Self.unique(notes + (isSampled ? [Self.sampledNote] : [])).map { .string($0) }), "clips": .array(clips.map { .string($0) }), "loopingClips": .array(loops.map { .string($0) }), "engine": .string(engine.rawValue), "format": .string(format.rawValue),
-                              "warnings": .array(Self.unique(warnings).map { .string($0) })]))
+                              "lost": .array(Self.unique(lost).prefix(12).map { .string($0) }), "warnings": .array(Self.unique(warnings).map { .string($0) })]))
     }
 
     private static func describe(_ join: MaterialJoinReport, name: String? = nil) -> JSONValue {

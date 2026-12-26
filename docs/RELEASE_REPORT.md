@@ -99,6 +99,11 @@ The entries below describe each scene as first released. On 2026-12-22 every sce
 - `Examples/MoonlitDuel.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): Two sword fighters in flowing robes cross their blades in tall grass, in front of a huge full moon.
 - `Examples/TurtleReef.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A green sea turtle glides over colorful coral, with small fish and sun rays falling through clear blue water.
 - `Examples/SnowFox.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A red fox with thick fur walks through fresh snow between birch trees in warm winter light.
+- `Examples/LeafKnight.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A small forest hero in bronze armor and a cloak of leaves, who can stand, walk, run and swing his sword. Ready for a game.
+- `Examples/CrystalDungeonKit.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A treasure hall between glowing crystals, built from 24 parts that snap together, with a door and a chest that open.
+- `Examples/RuneArmory.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): Eight weapons with glowing signs, a quiver and a shield on a wooden rack beside a forge. Each one is its own game part.
+- `Examples/CanyonBuggy.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A desert buggy with wheels that turn and steer and springs that work, on a dune in a red canyon. Ready for a game.
+- `Examples/MossGolem.macpoly` (+ `.usdz` + ray traced `.png`, 1600 pixels wide): A gentle giant of river stones and moss with a snail for a friend. He can walk, and he is ready for a game.
 - `Examples/Windmill.macpoly` — Built deterministically from empty via normal editor commands (`WindmillBuilder`), relocated and verified offline with embedded 4-quadrant blade texture and 4 linked blades.
 - `Examples/StarterProp.macpoly` — Guided 5-minute crate prop with inset, extrude, bevel, Mirror modifier, and LSCM UVs.
 - `Examples/MechanicalShowcase.macpoly` (+ `.usdz` + 64-spp Path-Traced `.png`) — Parametric Rounded Titanium Chassis, 18-Tooth Machined Gold Spur Gear, Clearcoat Crimson Helical Coil Spring, Twisted Sapphire Crystal (`Subdivide` + `SimpleDeform` Twist), `Auto Studio Stage (darkDramatic)`, and 360° Gear Drive Turntable clip.

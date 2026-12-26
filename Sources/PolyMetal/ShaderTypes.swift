@@ -415,10 +415,12 @@ struct GPUPlacement {
     var matrix: simd_float4x4
     var pickID: UInt32
     var selected: UInt32
-    var unused0: UInt32 = 0
+    /// See `CopyLooks.number`.
+    var copy: UInt32
     var unused1: UInt32 = 0
 
-    init(_ placement: RenderPlacement) {
+    init(_ placement: RenderPlacement, of host: ObjectID? = nil) {
+        copy = host.map { CopyLooks.number($0, piece: placement.stableID) } ?? 0
         matrix = placement.localMatrix
         matrix.columns.0.w = placement.color.x
         matrix.columns.1.w = placement.color.y
@@ -534,7 +536,7 @@ public struct FrameUniforms: Sendable {
         invViewProjMatrix: simd_float4x4 = matrix_identity_float4x4,
         lightViewProjMatrix: simd_float4x4 = matrix_identity_float4x4,
         backgroundColor: SIMD4<Float> = SIMD4<Float>(0.12, 0.125, 0.135, 0.0),
-        envSkyColor: SIMD4<Float> = SIMD4<Float>(0.95, 0.97, 1.0, 0.35),
+        envSkyColor: SIMD4<Float> = SIMD4<Float>(1.0, 0.97, 1.0, 0.35),
         envGroundColor: SIMD4<Float> = SIMD4<Float>(0.22, 0.21, 0.20, 1.0),
         viewportParams: SIMD4<Float> = SIMD4<Float>(1920, 1080, 0, 0),
         shadowParams: SIMD4<Float> = SIMD4<Float>(0, 1.0 / 2048.0, 0.0015, 0.01),
@@ -579,6 +581,7 @@ public struct InstanceUniforms: Sendable {
     public var selectionTint: SIMD4<Float>
     public var pickID: UInt32
     /// bit0 = hasNegativeScale, bit1 = isSelected, bit2 = isActive, bit3 = hasInvalidModifier, bit4 = xRay.
+    /// Bits 8 to 31 are taken: they hold the fixed number of the copy, see `CopyLooks.number`.
     public var flags: UInt32
     /// 0 = write pickID, 1 = write faceIDLo, 2 = write vertexIDLo.
     public var pickMode: UInt32

@@ -127,7 +127,7 @@ public enum AutomationRegistry {
         let swing, stiffness, overEyes: Double?
         let ribbonColor: [Double]?
         let seed: Int?
-        let outfit: String?
+        let outfit, bootShape: String?
         let strapSet: String?
         let strap: StrapEdit?
         let pieces, takeOff: [String]?

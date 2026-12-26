@@ -491,6 +491,9 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     /// Final pictures get all the light of a sun in the sky, with less grain. New scenes have it. Projects from before lost
     /// a part of that light and keep their look.
     public var fullSkyLight: Bool
+    /// How clearly the sun draws beams in haze and fog, and things throw shadows into it, from 0 to 1. New scenes start with 1.
+    /// Projects from before this existed have 0 and look as they did.
+    public var sunShafts: Double
 
     public init(
         preset: EnvironmentPreset = .studio,
@@ -507,8 +510,10 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         sunSky: SunSky? = nil,
         softAurora: Bool = false,
         waterLight: Double = 0,
-        fullSkyLight: Bool = false
+        fullSkyLight: Bool = false,
+        sunShafts: Double = 0
     ) {
+        self.sunShafts = sunShafts
         self.waterLight = waterLight
         self.sunSky = sunSky
         self.softAurora = softAurora
@@ -529,7 +534,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
     private enum CodingKeys: String, CodingKey {
         case preset, backgroundColor, exposureStops, ambientIntensity, studioPreviewOverride
         case hdriImageID, hdriRotationDegrees, hdriBackgroundBlur, hdriVisibleInBackground
-        case postProcess, atmosphere, sunSky, softAurora, waterLight, fullSkyLight
+        case postProcess, atmosphere, sunSky, softAurora, waterLight, fullSkyLight, sunShafts
     }
 
     public init(from decoder: any Decoder) throws {
@@ -549,6 +554,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         softAurora = try c.decodeIfPresent(Bool.self, forKey: .softAurora) ?? false
         waterLight = try c.decodeIfPresent(Double.self, forKey: .waterLight) ?? 0
         fullSkyLight = try c.decodeIfPresent(Bool.self, forKey: .fullSkyLight) ?? false
+        sunShafts = try c.decodeIfPresent(Double.self, forKey: .sunShafts) ?? 0
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -572,6 +578,7 @@ public struct EnvironmentSettings: Sendable, Hashable, Codable {
         if softAurora { try c.encode(true, forKey: .softAurora) }
         if waterLight != 0 { try c.encode(waterLight, forKey: .waterLight) }
         if fullSkyLight { try c.encode(true, forKey: .fullSkyLight) }
+        if sunShafts != 0 { try c.encode(sunShafts, forKey: .sunShafts) }
     }
 }
 

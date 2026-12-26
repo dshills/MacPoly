@@ -12,7 +12,7 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         let operationHelp = "Operation type from the operations action, such as glare or colorBalance."
         return [
-            MCPToolSchema(name: "composite_graph", description: "Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look replaces the graph with a ready look. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render writes the picture of any node to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.",
+            MCPToolSchema(name: "composite_graph", description: "Edit the project's compositing graph, which finishes renders after the image is made: color, glow, blur by distance, masks, blending and more. operations lists every operation with inputs and settings. look finishes the shot in a ready look, such as cinema, noir or dreamy, uses it in renders and returns a quick picture; light and objects stay as they are. It replaces the graph. build replaces it with your own nodes. add, set, connect, disconnect, remove, duplicate, mute, output, source and tidy change it. activate uses it in renders or not. render returns the picture of any node, or writes it to a PNG file. clear removes the graph. Every change is one undo step. insert puts an operation into the chain after a node and wires what it needs. pick adds the object or material at a place in the picture to a mask, or takes it out.",
                 inputSchema: S.object(properties: [
                     "action": S.string("What to do", enumValues: compositeActions),
                     "node": S.string("Node name or UUID."),
@@ -36,19 +36,22 @@ extension MCPToolRegistry {
                     "materials": S.array(items: S.string("Material name or UUID"), description: "Materials of a materialMask."),
                     "look": S.string("Ready look", enumValues: CompositeLook.allCases.map(\.rawValue)),
                     "distance": S.number("For looks with distance: meters from the camera to the subject. Default is measured to objects, or to the middle of the picture."),
-                    "on": S.boolean("For activate and mute. Default true."),
+                    "on": S.boolean("For activate and mute, default true. For look: whether renders use it. Default is yes, unless activate switched the graph off."),
                     "colors": S.string("For output, with or without node: scene gives the finished picture the exposure and tone mapping of the scene, file leaves the colors of images as they are. Default is file when nothing in the graph is a render.", enumValues: CompositeTone.allCases.map(\.rawValue)),
                     "scene": S.string("For source: scene name or UUID."),
                     "layer": S.string("For source: view layer name or UUID."),
                     "camera": S.string("For source: camera object name or UUID."),
                     "picture": S.string("For source: project image name or UUID, instead of a render. With node, that node reads the source; without it, the source called name changes for every node that reads it."),
                     "x": S.number("Place of the card. For pick: place in the picture, 0 at the left to 1."), "y": S.number("Place of the card. For pick: place in the picture, 0 at the top to 1."),
-                    "path": S.string("PNG file to write, for render."),
+                    "path": S.string("PNG file to write, for render. Without it the picture comes back in the reply."),
+                    "includeImage": S.boolean("Put the picture in the reply. For look the default is true, for render only without path."),
                     "width": S.integer("For render. Default is the render width of the project."),
                     "height": S.integer("For render. Default follows the width."),
                     "frame": S.integer("For render, pick and look. Default 0."),
                     "samples": S.integer("For render. Path tracing samples, 1 to 1024, default 32. For raster 1 or 4, default 4."),
                     "engine": S.string("For render: raster is Quick, pathtracer is Realistic. Default pathtracer.", enumValues: ["raster", "pathtracer"]),
+                    "spp": S.integer("For the pathtracer, the same as samples, which wins."),
+                    "quality": tracingProperties["quality"]!, "apertureFStop": tracingProperties["apertureFStop"]!, "focusDistance": tracingProperties["focusDistance"]!,
                     "bounces": S.integer("Path tracer maximum bounces for render (1-16, default 6)."),
                     "denoise": S.boolean("Remove path tracer noise for render (default true)."),
                     "sceneGlow": S.boolean("Path tracer: the scene's glow. Default from the project, or true."),
@@ -141,7 +144,9 @@ extension MCPToolRegistry {
         default: break
         }
         let edit = try snapshot.prepare(request)
-        return try await applyComposite(edit.graph, label: edit.label, from: snapshot)
+        let report = try await applyComposite(edit.graph, label: edit.label, from: snapshot)
+        guard kind == .look, args["includeImage"]?.boolValue != false else { return report }
+        return withPicture(report, args, of: await host.readSnapshot())
     }
 
     private func built(_ args: [String: JSONValue], on old: CompositeGraph, snapshot: DocumentSnapshot,
@@ -365,18 +370,31 @@ extension MCPToolRegistry {
         ]))
     }
 
+    /// The reply to a new look, with a quick picture of it. The look is in the project already, so a picture that fails is only told.
+    private func withPicture(_ report: MCPToolCallResult, _ args: [String: JSONValue], of snapshot: DocumentSnapshot) -> MCPToolCallResult {
+        var settings = args.filter { ["frame", "width", "height", "samples", "engine", "bounces", "denoise"].contains($0.key) }
+        settings["engine"] = settings["engine"] ?? .string("raster")
+        do {
+            let picture = try renderComposite(settings, snapshot: snapshot).content.filter { if case .image = $0 { true } else { false } }
+            return MCPToolCallResult(content: report.content + picture)
+        } catch {
+            return MCPToolCallResult(content: report.content + [.text("The look is set. Its picture could not be drawn: \(error.localizedDescription)")])
+        }
+    }
+
     private func renderComposite(_ args: [String: JSONValue], snapshot: DocumentSnapshot) throws -> MCPToolCallResult {
         guard let graph = snapshot.compositeGraph else { throw compositeError("The project has no compositing graph. Apply a look or build one first.") }
-        let path = try requireString("path", in: args), url = URL(fileURLWithPath: path)
-        guard url.pathExtension.lowercased() == "png" else { throw compositeError("path must end in .png.") }
-        let width = args["width"]?.intValue.flatMap { Int(exactly: $0) } ?? graph.canvas.width
+        let url = args["path"] == nil ? nil : URL(fileURLWithPath: try requireString("path", in: args))
+        guard url == nil || url?.pathExtension.lowercased() == "png" else { throw compositeError("path must end in .png.") }
+        // A picture in the reply is for looking at. One in a file has the size of a render.
+        let width = args["width"]?.intValue.flatMap { Int(exactly: $0) } ?? (url == nil ? min(960, graph.canvas.width) : graph.canvas.width)
         let limits = RenderSettings.minDimension...RenderSettings.maxDimension
         guard limits.contains(width) else { throw compositeError("Pictures can be \(limits.lowerBound) to \(limits.upperBound) pixels wide here.") }
         let height = args["height"]?.intValue.flatMap { Int(exactly: $0) } ?? max(1, Int((Double(width) * Double(graph.canvas.height) / Double(graph.canvas.width)).rounded()))
         guard limits.contains(height) else { throw compositeError("Pictures can be \(limits.lowerBound) to \(limits.upperBound) pixels high here.") }
         let engine = try renderEngineKind(args, or: .pathTracer), isTraced = engine == .pathTracer
         try refuseMotionBlur(args, on: engine)
-        let samples = args["samples"]?.intValue.flatMap { Int(exactly: $0) } ?? (isTraced ? 32 : 4)
+        let samples = (args["samples"] ?? (isTraced ? args["spp"] : nil))?.intValue.flatMap { Int(exactly: $0) } ?? (isTraced ? 32 : 4)
         guard isTraced ? (1...1024).contains(samples) : samples == 1 || samples == 4 else { throw compositeError(isTraced ? "samples goes from 1 to 1024." : "samples is 1 or 4 for raster.") }
         var node = graph.outputs[0].node
         if let text = args["node"]?.stringValue {
@@ -394,9 +412,11 @@ extension MCPToolRegistry {
         request.region = try renderRegion(args, width: width, height: height)
         request.isTransparent = args["transparent"]?.boolValue ?? false
         if args["draft"]?.boolValue == true { request.quality = .viewport }
-        try renderEngine.compositor.png(graph, of: request, showing: node) { Task.isCancelled }.write(to: url, options: .atomic)
-        return .json(.object(["path": .string(url.path), "node": .string(node.uuidString), "width": .int(Int64(width)), "height": .int(Int64(height)), "samples": .int(Int64(samples)), "engine": .string(isTraced ? "pathtracer" : "raster"),
+        let picture = try renderEngine.compositor.png(graph, of: request, showing: node) { Task.isCancelled }
+        try url.map { try picture.write(to: $0, options: .atomic) }
+        let shown: [MCPContent] = args["includeImage"]?.boolValue ?? (url == nil) ? [.image(base64Data: picture.base64EncodedString(), mimeType: "image/png")] : []
+        return .json(.object(["path": url.map { .string($0.path) } ?? .null, "node": .string(node.uuidString), "width": .int(Int64(width)), "height": .int(Int64(height)), "samples": .int(Int64(samples)), "engine": .string(isTraced ? "pathtracer" : "raster"),
                               "note": .string("Colors look as in a render of the project. Masks and distances are shown plainly, without exposure and tone mapping."
-                                                 + (request.region.flatMap { _ in isTraced ? glowRegionNote(snapshot, request.tracing).map { " " + $0 } : nil } ?? ""))]))
+                                                 + (request.region.flatMap { _ in isTraced ? glowRegionNote(snapshot, request.tracing).map { " " + $0 } : nil } ?? ""))]), extraContent: shown)
     }
 }

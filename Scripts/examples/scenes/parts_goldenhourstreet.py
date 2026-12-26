@@ -423,7 +423,7 @@ def roof_strip(width=2.0, slope=4.3, columns=8, courses=10, seed=3):
             rows = [[(x + w * .54 * f * cos(pi - pi * i / 4), lift + w * .44 * f * sin(pi * i / 4), z) for i in range(5)] for z, lift, f in ((z0, 0, .84), (z1, .028, 1))]
             m.grid(rows, slot=0, flip=True)
             outer = [m.point(p) for p in rows[1]]
-            m.face(outer, 0)
+            m.face(outer[::-1], 0)
     m.join(box(width, .045, slope - .03), (0, -.045, slope / 2), slot=0, ink=(.20, .085, .045))
     for i in range(4): m.join(box(.085, .11, 1.2), (-width / 2 + (i + .5) * width / 4, -.155, slope - .68), slot=1, ink=(.11, .065, .038))
     return m

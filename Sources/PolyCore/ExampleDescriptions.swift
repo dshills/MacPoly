@@ -1,12 +1,34 @@
 import Foundation
 
 /// What the example projects show, in the words a person would search for. Each text describes the picture beside the project.
-enum ExampleDescriptions {
-    typealias Entry = (title: String, detail: String)
+public enum ExampleDescriptions {
+    public typealias Entry = (title: String, detail: String)
 
-    static func entry(for name: String) -> Entry { all[name] ?? (name, "An example project") }
+    public static func entry(for name: String) -> Entry { all[name] ?? (name, "An example project") }
 
-    static let all: [String: Entry] = [
+    /// The file names of the examples that a person or an agent may mean by a few words, such as "the blacksmith's forge".
+    /// One name when it is clear, several when the words fit more than one, and none when they fit nothing.
+    public static func names(for words: String) -> [String] {
+        let small: Set<String> = ["the", "a", "an", "of", "in", "on", "at", "with", "and", "my", "example", "project", "scene", "macpoly"]
+        func parts(_ text: String) -> [String] {
+            // Apostrophes belong to their word: blacksmith's is blacksmiths. BlacksmithForge is two words.
+            var spaced = ""
+            for letter in text.filter({ !"'’‘".contains($0) }) {
+                if letter.isUppercase, spaced.last?.isLowercase == true { spaced.append(" ") }
+                spaced.append(letter)
+            }
+            return spaced.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { !small.contains($0) }
+        }
+        let wanted = parts(words)
+        guard !wanted.isEmpty else { return [] }
+        let known = all.keys.sorted().map { (name: $0, title: parts(all[$0]!.title), file: parts($0)) }
+        let same = known.filter { $0.title == wanted || $0.file == wanted || $0.file.joined() == wanted.joined() }
+        if !same.isEmpty { return same.map(\.name) }
+        func fits(_ word: String, _ other: String) -> Bool { word == other || word + "s" == other || word == other + "s" }
+        return known.filter { example in wanted.allSatisfy { word in (example.title + example.file).contains { fits(word, $0) } } }.map(\.name)
+    }
+
+    public static let all: [String: Entry] = [
         "AlhambraZelligeCourtyard": ("Alhambra Courtyard", "A Moorish palace courtyard at dusk, with a green dome, colorful tiles, orange trees and a red bridge over a pool"),
         "AlpineExpressViaduct": ("Steam Train on a Viaduct", "A steam locomotive with red carriages crosses a stone bridge over a lake at sunset"),
         "AlpineLandscape": ("Mountain Lake", "Snowy mountains, dark pine trees and grass around a clear blue lake"),
@@ -17,10 +39,12 @@ enum ExampleDescriptions {
         "BlacksmithForge": ("Blacksmith’s Forge", "A glowing sword on an anvil with flying sparks, in front of a brick hearth with a real fire"),
         "BoraBoraCoralAtollBungalows": ("Bora Bora Bungalows", "Thatched bungalows on stilts along a wooden pier, above a turquoise lagoon with a sailboat and a green island"),
         "BotanicalConservatory": ("Botanical Garden", "A marble fountain and potted orange trees under a glass dome"),
+        "CanyonBuggy": ("Canyon Buggy, Low Poly", "A desert buggy with wheels that turn and steer and springs that work, on a dune in a red canyon. Ready for a game"),
         "CappadociaSunriseBalloons": ("Balloons at Sunrise", "Colorful hot-air balloons float over the rock towers of Cappadocia and a quiet river"),
         "CinematicWatchMacro": ("Watch Close-Up", "A steel wristwatch with a leather strap, so close that you see its gears and jewels"),
         "CoastalLighthouseStorm": ("Lighthouse on the Rocks", "A red and white lighthouse and a small cottage on dark stone columns in the evening sea"),
         "ConcertGrandPiano": ("Grand Piano on Stage", "A black grand piano with an open lid on a wooden stage, in front of a red velvet curtain"),
+        "CrystalDungeonKit": ("Crystal Dungeon, Low Poly", "A treasure hall between glowing crystals, built from 24 parts that snap together, with a door and a chest that open"),
         "CyberRainStormSkyline": ("City in the Rain", "A neon city at night in the rain, with a monorail, a hover bike and a small ramen shop"),
         "DeepSeaBathysphere": ("Yellow Submarine", "A small yellow submarine explores coral, jellyfish and an old stone window under the sea"),
         "DutchWindmillTulipCanals": ("Windmills and Tulips", "Dutch windmills beside a canal, with rows of red, yellow and purple tulips and a stone bridge"),
@@ -37,6 +61,7 @@ enum ExampleDescriptions {
         "KyotoAutumnTemple": ("Pagoda in Autumn", "A red Japanese pagoda with a torii gate and a bridge, mirrored in a pond among orange maple trees"),
         "KyotoSakuraTeahouseKoiBridge": ("Teahouse in Spring", "A Japanese teahouse and a red bridge between pink cherry trees, with stepping stones and koi in the pond"),
         "LanternExplorer": ("Girl with a Lantern", "A girl in a yellow coat walks through an old mossy forest with her lantern. She can also stand still and run"),
+        "LeafKnight": ("Leaf Knight, Low Poly", "A small forest hero in bronze armor and a cloak of leaves, who can stand, walk, run and swing his sword. Ready for a game"),
         "LowPolyIsland": ("Low-Poly Island in Three Seasons", "A little island with a house, trees and a sailboat. Its palette has a spring, an autumn and a winter look, ready for a game"),
         "LunarCraterOutpost": ("Moon Base", "An astronaut with a rover, a glass dome and a satellite on the Moon, with the Earth in the black sky"),
         "MachuPicchuAndeanCondorTemple": ("Temple in the Andes", "Stone terraces and a sun temple like Machu Picchu, with a rope bridge and a flying condor"),
@@ -45,6 +70,7 @@ enum ExampleDescriptions {
         "MidCenturyLounge": ("Living Room from the Fifties", "An orange and a green armchair, a round rug, a brass lamp and an arched bookshelf"),
         "MistyLanternGarden": ("Torii Gates in the Mist", "Red Japanese gates in a misty pond with stone lanterns, water lilies and dark red trees"),
         "MoonlitDuel": ("Duel under the Moon", "Two sword fighters in flowing robes cross their blades in tall grass, in front of a huge full moon"),
+        "MossGolem": ("Moss Golem, Low Poly", "A gentle giant of river stones and moss with a snail for a friend. He can walk, and he is ready for a game"),
         "NeoTokyoCyberAlley": ("Neon Alley in Tokyo", "A narrow street at night with neon signs, a ramen bar, a red drinks machine and a hover bike"),
         "NeuschwansteinWinterFairytale": ("Fairytale Castle in Winter", "A white castle on a snowy rock under northern lights, with a stone bridge and a timbered house"),
         "NonDestructiveModifierAtelier": ("Sculptures in the Sun", "Five modern sculptures on white blocks in the sun: a cut cube, a wire ball, a twisted column, a green stone and a blue knot"),
@@ -55,6 +81,7 @@ enum ExampleDescriptions {
         "PirateCoveGameSet": ("Pirate Cove, Low Poly", "A pirate ship, a harbor hut, palms, a cannon and a treasure chest on a sunny beach, all made as separate game parts"),
         "RainyLibrary": ("Cat in the Library", "A ginger cat sleeps on a window seat between bookshelves while rain runs down the window"),
         "RedPlanetColonyOutpost": ("Mars Base", "An astronaut, a rover and a big orange walking robot beside a round house on Mars"),
+        "RuneArmory": ("Rune Weapons, Low Poly", "Eight weapons with glowing signs, a quiver and a shield on a wooden rack beside a forge. Each one is its own game part"),
         "SaharaOasisTwilight": ("Pyramid at the Oasis", "An Egyptian pyramid with two obelisks and painted columns, mirrored in a pond with reeds and torches"),
         "SamuraiDojoArmory": ("Samurai Room", "A samurai sword and armor in a Japanese room, with candles, a green teapot and an old globe"),
         "SantoriniSunsetVilla": ("Santorini at Sunset", "White Greek houses with a blue dome above the sea, flower pots and a red and golden carriage"),

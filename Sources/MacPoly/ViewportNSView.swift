@@ -42,6 +42,7 @@ public final class ViewportMTKView: MTKView {
     private var dragMode: DragMode = .none
     private var boxContext: SelectionScene?
     private var navigationPending = false
+    private var viewKeeper: Task<Void, Never>?
     private var lastMousePoint: NSPoint = .zero
     private var lastHoverPoint: NSPoint? = nil
     private var optionPress: NSPoint?
@@ -335,10 +336,19 @@ public final class ViewportMTKView: MTKView {
         DispatchQueue.main.async { [weak self] in self?.flushNavigation() }
     }
 
+    /// Saving the view writes to the settings, which every open section of the interface listens to. So it waits until the view rests.
+    private func keepViewSoon() {
+        viewKeeper?.cancel()
+        viewKeeper = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            self?.editorState.persistEditorCamera()
+        }
+    }
+
     private func flushNavigation() {
         guard navigationPending else { return }
         navigationPending = false
-        editorState.persistEditorCamera()
+        keepViewSoon()
         editorState.reevaluateNavigation(lastPresentation: renderer.lastPresentation)
     }
 

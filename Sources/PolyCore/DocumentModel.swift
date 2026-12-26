@@ -622,6 +622,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         if scene.environment.postProcess == PostProcessSettings() { scene.environment.postProcess = .newScene }
         scene.environment.waterLight = 1
         scene.environment.fullSkyLight = true
+        scene.environment.sunShafts = 1
         guard !imported else { return scene }
         for (id, object) in scene.objects {
             guard let light = object.kind.lightData else { continue }
@@ -1506,6 +1507,11 @@ public struct DocumentSnapshot: Sendable, Equatable {
                 for setting in AnimeLook.settings { feedDouble(look[keyPath: setting.path]) }
                 for tint in AnimeLook.tints { for axis in 0..<3 { feedDouble(look[keyPath: tint.path][axis]) } }
             }
+            if let variety = mat.copyVariety {
+                feedTag("copy variety \(variety.shift)")
+                feedDouble(variety.tone)
+                feedDouble(variety.shine)
+            }
             if let size = mat.realSize {
                 feedTag("real size \(size.spread.rawValue) \(size.count) \(size.along) \(size.followsLength) \(size.covered)")
                 feedDouble(size.meters)
@@ -1615,6 +1621,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
         if environment.softAurora { feedTag("soft-aurora.v1") }
         if environment.waterLight != 0 { feedTag("water-light.v1"); feedDouble(environment.waterLight) }
         if environment.fullSkyLight { feedTag("full-sky-light.v1") }
+        if environment.sunShafts != 0 { feedTag("sun-shafts.v1"); feedDouble(environment.sunShafts) }
         if environment.atmosphere != AtmosphereSettings() {
             let haze = environment.atmosphere
             feedTag("haze.v1")

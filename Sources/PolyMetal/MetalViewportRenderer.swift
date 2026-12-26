@@ -422,6 +422,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private var awaitsShadows = false
     private var closeShadow: CloseShadow?
     private var drawnCloseShadow: ShadowScene?
+    private var cachedShadowSigKey: (UUID, Bool)?
+    private var cachedShadowSigValue: UInt64 = 0
     private(set) var shadowPassCount = 0
 
     /// Draws fewer pixels while the camera moves, if that is needed to keep up, and all of them when it stops.
@@ -972,7 +974,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             // 1. Directional Shadow Map
             // The first picture covers the whole scene from the light's side, so moving only the camera cannot change it.
             // The sharper ones are drawn again when the view has left them.
-            let shadowScene = ShadowScene(scene: packet.sceneIdentity, forRender: isShotPreview, light: stageFrame?.light.toKey,
+            let shadowScene = ShadowScene(scene: shadowCasterSignature(packet: packet, forRender: isShotPreview),
+                                          forRender: isShotPreview, light: stageFrame?.light.toKey,
                                           windows: setup.frame.shadowWindows)
             if setup.hasShadowLight, let shadowTex = ensureShadowMap(setup.frame),
                drawnShadow != shadowScene || drawing?.paintMaps != nil {
@@ -1022,6 +1025,11 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 closeShadow: closeShadow,
                 ordersGlassLater: true
             )
+            // 2.4 Sunbeams in the haze, under corners and glow like the haze itself
+            if diagnosticMode == .none, effectiveRasterMode == .sceneLit, stageFrame == nil, !xRay, setup.hasShadowLight {
+                encoder.encodeSunShafts(commandBuffer: cmdBuf, packet: packet, frame: setup.frame, lights: setup.lights, shadowMap: shadowMapTexture,
+                                        color: sceneColor, depth: sceneDepth)
+            }
             var drawnParts: (any MTLTexture)?
             if diagnosticMode == .none, effectiveRasterMode == .sceneLit || effectiveRasterMode == .materialPreview {
                 do { drawnParts = try prepareInk() } catch { encoder.cache.recordFailure("Ink lines cannot be drawn: \(error.localizedDescription)") }
@@ -1717,7 +1725,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     }
 
     private struct ShadowScene: Equatable {
-        let scene: UUID
+        let scene: UInt64
         let forRender: Bool
         /// The stage's key light, or nil for the project's own.
         let light: SIMD3<Float>?
@@ -1730,9 +1738,60 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
     }
 
+    /// What the shadow pictures of this scene depend on, so that a new color or a brighter lamp does not draw them again.
+    private func shadowCasterSignature(packet: RenderPacket, forRender: Bool) -> UInt64 {
+        if let key = cachedShadowSigKey, key.0 == packet.sceneIdentity, key.1 == forRender { return cachedShadowSigValue }
+        cachedShadowSigKey = (packet.sceneIdentity, forRender)
+        cachedShadowSigValue = Self.shadowCasters(packet, forRender: forRender)
+        return cachedShadowSigValue
+    }
+
+    /// Only for scenes in which everything visible is solid. Glass, cutouts and see-through surfaces shade by color, metal, pictures and
+    /// painted transparency, and smoke by its content. Such a scene counts as new after every change.
+    nonisolated static func shadowCasters(_ packet: RenderPacket, forRender: Bool) -> UInt64 {
+        var h = Hasher()
+        func changesEveryTime() -> UInt64 {
+            var h = Hasher()
+            h.combine(packet.sceneIdentity)
+            return UInt64(bitPattern: Int64(h.finalize()))
+        }
+        /// False when something here is not plainly solid.
+        func add(_ instance: RenderInstance) -> Bool {
+            h.combine(instance.contentKey)
+            let m = instance.worldMatrix
+            for column in [m.columns.0, m.columns.1, m.columns.2, m.columns.3] { h.combine(column) }
+            for slot in instance.materialSlots {
+                guard let id = slot, let material = packet.materials[id] else { h.combine(0); continue }
+                guard case .opaque = material.alphaMode, material.transmissionFactor <= 0, material.shaderGraph == nil else { return false }
+                h.combine(material.doubleSided)
+            }
+            return true
+        }
+        guard packet.volumes.isEmpty, !packet.awaitsParticles else { return changesEveryTime() }
+        // The light's own space is fitted around the whole scene.
+        h.combine(packet.sceneBounds.min)
+        h.combine(packet.sceneBounds.max)
+        for instance in packet.instances where forRender ? instance.renderVisible : instance.viewportVisible {
+            guard add(instance) else { return changesEveryTime() }
+        }
+        for batch in packet.instanceBatches where forRender ? batch.prototype.renderVisible : batch.prototype.viewportVisible {
+            guard add(batch.prototype) else { return changesEveryTime() }
+            h.combine(batch.placements.count)
+            h.combine(batch.generation)
+        }
+        // The first lit sun throws the shadow, as in `buildLightingAndFrame`.
+        let suns = packet.lights.filter { light in
+            guard case .directional = light.kind else { return false }
+            return light.intensity > 0 && light.castsShadows && (forRender ? light.renderVisible : light.viewportVisible)
+        }
+        for sun in suns { h.combine(sun.worldDirection) }
+        h.combine(packet.lights.count)
+        return UInt64(bitPattern: Int64(h.finalize()))
+    }
+
     /// The sharper shadow pictures that already show this scene in this light.
     private func keptShadows(_ packet: RenderPacket, light: SIMD3<Float>?, at time: Double) -> KeptShadows? {
-        guard let drawnShadow, drawnShadow.scene == packet.sceneIdentity, drawnShadow.forRender == isShotPreview, drawnShadow.light == light else { return nil }
+        guard let drawnShadow, drawnShadow.scene == shadowCasterSignature(packet: packet, forRender: isShotPreview), drawnShadow.forRender == isShotPreview, drawnShadow.light == light else { return nil }
         return KeptShadows(windows: drawnShadow.windows, waits: time - shadowsDrawnAt < KeptShadows.time)
     }
 

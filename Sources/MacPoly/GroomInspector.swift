@@ -46,7 +46,7 @@ final class GroomTool {
         guard let host = activeHost, host == editor.selection.activeObjectID, let groom = editor.snapshot.grooms[host],
               planting || !groom.guides.isEmpty,
               !editor.hasActivePreview, !editor.snapshot.effectiveLocked(objectID: host),
-              let packet = editor.currentPacket, packet.documentRevision == editor.snapshot.revision,
+              let packet = editor.scenePacket, packet.documentRevision == editor.snapshot.revision,
               let instance = packet.instances.first(where: { $0.objectID == host }), !instance.hasInvalidModifier,
               let mesh = packet.meshes[instance.contentKey]?.meshHandle else { return }
         self.editor = editor

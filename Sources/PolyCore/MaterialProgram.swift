@@ -221,6 +221,7 @@ public extension MaterialResource {
         }
         try detailBake?.validate()
         try realSize?.validate()
+        try copyVariety?.validate()
         try colorLink?.validate()
         for binding in allTextureBindings {
             if let tiles = binding.udimTiles {

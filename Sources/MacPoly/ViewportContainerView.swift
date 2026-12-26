@@ -70,6 +70,7 @@ struct ViewportContainerView: View {
 
     private var editingCanvas: some View {
         GeometryReader { geo in
+            let _ = RefreshCount.add("canvas")
             ZStack(alignment: .topTrailing) {
                 if editorState.isMetalAvailable {
                     ViewportMTKRepresentable(
@@ -188,7 +189,7 @@ struct ViewportContainerView: View {
     @ViewBuilder
     private var statusBadges: some View {
         // The camera's own bar says so where it shows.
-        if let id = editorState.editorCamera.activeSceneCameraID, let name = editorState.snapshot.objects[id]?.name,
+        if let id = editorState.viewedCameraID, let name = editorState.snapshot.objects[id]?.name,
            editorState.cameraView.active(in: editorState) == nil {
             notice("Looking through \(name)", "video.fill", help: "Click to look around freely") { editorState.toggleActiveSceneCameraView() }
                 .accessibilityIdentifier("macpoly.viewport.activeCameraBadge")

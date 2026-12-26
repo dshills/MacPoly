@@ -71,6 +71,9 @@ public actor PictureArtist {
             part = region
         case .material(let material, let images):
             scene.images = images
+            // The picture stands for all copies, not for one that happens to be dark.
+            var material = material
+            material.copyVariety = nil
             add(MeshHandle.uvSphere(radius: 1, segments: 64, rings: 32), material)
             lens = 70
             margin = 0.66 // Bounds are a box around the ball, so the ball itself is smaller.

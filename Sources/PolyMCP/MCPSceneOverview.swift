@@ -5,9 +5,9 @@ extension MCPToolRegistry {
     static let sceneInspectSchema = MCPToolSchema(
         name: "scene_inspect",
         description: "See what is in the scene: counts, bounds, objects, materials, cameras, lights, clips, environment and selection. "
-            + "Large scenes come back as an overview with short lines. Use match to see chosen objects in full.",
+            + "Large scenes come as an overview. Use match to see chosen objects in full.",
         inputSchema: MCPSchemaBuilder.object(properties: [
-            "match": MCPSchemaBuilder.string("Show only objects whose name contains this text, or that have this id or kind (mesh, light, camera, empty)."),
+            "match": MCPSchemaBuilder.string("Only objects with this text in their name, or this id or kind (mesh, light, camera, empty)."),
             "limit": MCPSchemaBuilder.integer("Most objects to return (1-200, default 40)."),
             "offset": MCPSchemaBuilder.integer("Objects to skip, to read on (default 0).")
         ])

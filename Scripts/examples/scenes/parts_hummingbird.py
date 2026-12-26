@@ -37,8 +37,11 @@ class Sheet:
         base = len(self.points)
         own = getattr(mesh, "uvs", None)
         for i, p in enumerate(mesh.points): self.point(place(p), own[i] if own else uv)
+        o, x, y, z = (place(p) for p in ((0, 0, 0), (1e-3, 0, 0), (0, 1e-3, 0), (0, 0, 1e-3)))
+        mirrored = dot(cross(sub(x, o), sub(y, o)), sub(z, o)) < 0  # such a place turns the faces inside out
         for f, k in zip(mesh.faces, mesh.slots):
-            self.faces.append(tuple(base + i for i in f))
+            f = tuple(base + i for i in f)
+            self.faces.append(f[::-1] if mirrored else f)
             self.slots.append(slot if slot is not None else k)
         return self
 

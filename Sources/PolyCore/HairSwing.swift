@@ -57,6 +57,10 @@ public struct HairSwing: Sendable, Hashable, Codable {
         }
         /// The way in which each loose end leaves the others in the wind, in the space of its own bone.
         public var fans: [SIMD3<Double>] = []
+        /// Which of a braid's loose ends have bones, by their numbers. Empty when all of them do.
+        public var loose: [Int] = []
+        /// Where the next point lies from each bone at rest, in the space of that bone. Empty when every bone points at it, as usual. After bones were taken away between two others, it does not.
+        public var aims: [SIMD3<Double>] = []
         /// How many bones run along the braid or lock itself.
         public var line: Int { points.count - 1 }
 
@@ -64,7 +68,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
         /// `end` is the number of the loose end that the place belongs to.
         public func pulls(at share: Double, end: Int? = nil) -> [(bone: Int?, weight: Double)] {
             let own = along(share)
-            guard let end, fans.indices.contains(end), let far = marks.last, far > 1 else { return own }
+            guard let end = end.flatMap({ loose.isEmpty ? $0 : loose.firstIndex(of: $0) }), fans.indices.contains(end), let far = marks.last, far > 1 else { return own }
             // Below the ribbon the end takes over from the braid, all of it after a third of the way.
             let t = min(1, max(0, (share - 1) / ((far - 1) * 0.35))), more = t * t * (3 - 2 * t)
             return (more < 1 ? own.map { ($0.bone, $0.weight * (1 - more)) } : []) + (more > 0 ? [(line + end, more)] : [])
@@ -112,7 +116,8 @@ public struct HairSwing: Sendable, Hashable, Codable {
     /// Bones for every braid and every lock that hangs down far enough. `place` leads from the measure of the head to the space of the armature.
     /// Bones of the same name that the armature already has keep their identity, so that clips made before still fit after a change of the hair.
     /// With `skull` they run where the hair lies on that head and its clothes. Their names and number stay the same whatever is worn.
-    public static func chains(for layers: [HairLayer], place: simd_double4x4, head: JointID, in rig: SkeletonResource, lying skull: HairHead? = nil) -> [Chain] {
+    /// Of the braids and locks in `lighter` only the bones named there are made, each as long as it takes to reach the next one.
+    public static func chains(for layers: [HairLayer], place: simd_double4x4, head: JointID, in rig: SkeletonResource, lying skull: HairHead? = nil, lighter: [ChainPlace: KeptBones] = [:]) -> [Chain] {
         guard let base = rig.restWorldMatrices()[head] else { return [] }
         let known = Dictionary(rig.joints.map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a })
         var out: [Chain] = [], names = Set<String>()
@@ -144,15 +149,18 @@ public struct HairSwing: Sendable, Hashable, Codable {
                     let count = isBraid ? min(4, max(3, Int((long / 0.45).rounded()))) : long < 1.2 ? 2 : 3
                     if laid.count > 1 { curve = HairCurve(laid) }
                     func at(_ share: Double) -> SIMD3<Double> { share <= 1 ? curve.at(share) : curve.at(1) + curve.way(1) * ((share - 1) * curve.length) }
-                    let marks = (0...count).map { start + (end - start) * Double($0) / Double(count) }, points = marks.map { place.transformPoint(at($0)) }
+                    let less = lighter[ChainPlace(layer: layer.id, guide: number, isFlipped: flip < 0)], stays = less?.line(of: count) ?? Array(0..<count)
+                    let marks = (stays + [count]).map { start + (end - start) * Double($0) / Double(count) }, points = marks.map { place.transformPoint(at($0)) }
                     guard zip(points, points.dropFirst()).allSatisfy({ simd_distance($0, $1) > 1e-6 }) else { continue }
 
                     let middle = curve.at((start + 1) / 2).x, side = abs(middle) < 0.02 ? "" : middle > 0 ? ".L" : ".R"
                     var title = "Hair \(layer.name) \(number + 1)", again = 2
                     while !names.insert(title + side).inserted { title = "Hair \(layer.name) \(number + 1) (\(again))"; again += 1 }
                     var bones: [JointNode] = [], above = base, parent = head, turn = turning(base)
-                    for i in 0..<count {
-                        let way = simd_normalize(points[i + 1] - points[i]), name = "\(title) \(i + 1)\(side)", id = known[name] ?? JointID()
+                    // Nothing is left of this one, so it follows the head.
+                    guard !stays.isEmpty else { continue }
+                    for i in stays.indices {
+                        let way = simd_normalize(points[i + 1] - points[i]), name = "\(title) \(stays[i] + 1)\(side)", id = known[name] ?? JointID()
                         // The bone points along its own Y, as all bones do. The first takes the shortest turn from the head, the others from the bone before.
                         let own = (arc(turn.act([0, 1, 0]), way) * turn).normalized, local = (turn.inverse * own).normalized
                         let rest = Transform(translation: above.inverse.transformPoint(points[i]), rotation: Quatd(local), scale: [1, 1, 1])
@@ -164,13 +172,14 @@ public struct HairSwing: Sendable, Hashable, Codable {
                     var chain = Chain(bones: bones, points: points, marks: marks, layer: layer.id, guide: number, isFlipped: flip < 0,
                                       room: (isBraid ? layer.width * 0.5 : layer.thickness * 0.5) * simd_length(place.transformDirection([0, 1, 0])))
                     if isBraid, layer.tuft > 0.05 {
-                        let from = place.transformPoint(at(1)), way = simd_normalize(points[count] - from), long = simd_distance(points[count], from)
-                        for (i, off) in HairLayerMesh.loose(at: curve.at(1), way: curve.way(1), turn: layer.twist * flip).enumerated() {
+                        let from = place.transformPoint(at(1)), tip = points[stays.count], way = simd_normalize(tip - from), long = simd_distance(tip, from)
+                        for (i, off) in HairLayerMesh.loose(at: curve.at(1), way: curve.way(1), turn: layer.twist * flip).enumerated() where less?.ends.contains(i) ?? true {
                             let name = "\(title) End \(i + 1)\(side)", id = known[name] ?? JointID()
                             let own = (arc(turn.act([0, 1, 0]), way) * turn).normalized, rest = Transform(translation: above.inverse.transformPoint(from), rotation: Quatd((turn.inverse * own).normalized), scale: [1, 1, 1])
                             let world = above * rest.matrix, scale = simd_length(world.transformDirection([0, 1, 0]))
                             chain.bones.append(JointNode(id: id, name: name, parentJointID: parent, restLocalTransform: rest, inverseBindMatrix: world.inverse, boneLength: long / max(scale, 1e-9)))
                             chain.fans.append(own.inverse.act(simd_normalize(place.transformDirection(off))))
+                            if less != nil { chain.loose.append(i) }
                         }
                     }
                     out.append(chain)
@@ -417,7 +426,7 @@ public struct HairSwing: Sendable, Hashable, Codable {
             var above = Self.turning(frames[frame][head] ?? base), row: [Quatd] = []
             for (i, bone) in chain.bones.prefix(count).enumerated() {
                 let local = simd_quatd(bone.restLocalTransform.rotation), carried = (above * local).normalized
-                let turn = (Self.arc(carried.act([0, 1, 0]), simd_normalize(place[i + 1] - place[i])) * carried).normalized
+                let turn = (Self.arc(carried.act(chain.aims.isEmpty ? [0, 1, 0] : chain.aims[i]), simd_normalize(place[i + 1] - place[i])) * carried).normalized
                 let value = Quatd((above.inverse * turn).normalized)
                 row.append(turns.last.map { value.ensuredSignContinuity(relativeTo: $0[i]) } ?? value)
                 above = turn

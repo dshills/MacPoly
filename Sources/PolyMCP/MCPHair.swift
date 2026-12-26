@@ -108,7 +108,8 @@ extension MCPToolRegistry {
                 let swing = style.swing ?? HairSwing()
                 (reply["layers"], reply["swing"], reply["stiffness"], reply["overEyes"]) = (layers, .double(swing.swing), .double(swing.stiffness), .double(style.overEyes))
             }
-            if style.finish == .strands { reply["note"] = .string("Game files contain only the scalp of this hair. Use the finish cards or locks for a game.") }
+            let notes = [made.newBones.note, style.finish == .strands ? "Game files contain only the scalp of this hair. Use the finish cards or locks for a game." : nil].compactMap { $0 }
+            if !notes.isEmpty { reply["note"] = .string(notes.joined(separator: " ")) }
             return .json(.object(reply))
         } catch let error as PolyCoreError { throw MCPToolError(code: "HAIR_REFUSED", message: error.localizedDescription + " Nothing was changed.") }
         catch let error as AutomationError { throw refused(error.localizedDescription) }
