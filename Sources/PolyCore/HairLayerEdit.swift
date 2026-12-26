@@ -125,6 +125,7 @@ public extension DocumentSnapshot {
         var style = HairStyle(.long, color: old?.color ?? hairColor(of: wearer) ?? HairStyle().color, seed: old?.seed ?? 1)
         (style.swing, style.ribbonColor) = (old?.swing ?? HairSwing(), old?.ribbonColor)
         style.overEyes = old?.layers == nil ? HairStyle.usualOverEyes : old?.overEyes ?? HairStyle.usualOverEyes
+        style.tones = old?.layers == nil ? HairStyle.usualTones : old?.tones ?? HairStyle.usualTones
         (style.drawn, style.layers) = (cut, cut.layers(on: try hairHead(of: wearer)))
         return style
     }

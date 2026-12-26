@@ -964,6 +964,9 @@ mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hai
     if (fields.swing.set) mp_put_double(&w, "swing", fields.swing.value);
     if (fields.stiffness.set) mp_put_double(&w, "stiffness", fields.stiffness.value);
     if (fields.over_eyes.set) mp_put_double(&w, "overEyes", fields.over_eyes.value);
+    if (fields.shine_height.set) mp_put_double(&w, "shineHeight", fields.shine_height.value);
+    if (fields.shine_strength.set) mp_put_double(&w, "shineStrength", fields.shine_strength.value);
+    if (fields.darkness.set) mp_put_double(&w, "darkness", fields.darkness.value);
     if (fields.ribbon_color.set) mp_put_numbers(&w, "ribbonColor", (double[]){fields.ribbon_color.red, fields.ribbon_color.green, fields.ribbon_color.blue, fields.ribbon_color.opacity}, 4);
     const mp_json *reply = mp_command(scene, "character.hair", mp_end(&w));
     if (!reply) return result;
@@ -973,6 +976,9 @@ mp_character_hair_result mp_cmd_character_hair(mp_scene *scene, mp_character_hai
     if (mp_get(reply, "swing")) { result.swing.value = (double)mp_value(mp_get(reply, "swing")); result.swing.set = true; }
     if (mp_get(reply, "stiffness")) { result.stiffness.value = (double)mp_value(mp_get(reply, "stiffness")); result.stiffness.set = true; }
     if (mp_get(reply, "overEyes")) { result.over_eyes.value = (double)mp_value(mp_get(reply, "overEyes")); result.over_eyes.set = true; }
+    if (mp_get(reply, "shineHeight")) { result.shine_height.value = (double)mp_value(mp_get(reply, "shineHeight")); result.shine_height.set = true; }
+    if (mp_get(reply, "shineStrength")) { result.shine_strength.value = (double)mp_value(mp_get(reply, "shineStrength")); result.shine_strength.set = true; }
+    if (mp_get(reply, "darkness")) { result.darkness.value = (double)mp_value(mp_get(reply, "darkness")); result.darkness.set = true; }
     return result;
 }
 

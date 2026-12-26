@@ -49,6 +49,7 @@ public struct HairLayerSetting: Sendable, Identifiable {
         .init("bunch", "Bunch", 0...1, \.bunch, for: [.locks], "How far the locks of a guide come together at the tip."),
         .init("mess", "Mess", 0...1, \.mess, for: [.locks], "How far the locks differ in length and place."),
         .init("depth", "Depth", 0...1, \.depth, "How much of the hair takes the darker tone: roots, undersides and locks below others."),
+        .init("gaps", "Gaps", 0...1, \.gaps, for: [.locks], "How wide the dark gaps between locks are. They begin wide at the root and run out toward the tip."),
         .init("shine", "Shine", 0...1, \.shine, "How tall the band of light across the locks is. 0 leaves it out."),
         .init("plaits", "Plaits", 1...30, \.plaits, for: [.braid], "How often the strands of a braid cross."),
         .init("lines", "Fine Lines", count: 1...4, \.lines, for: [.braid], "How densely fine drawn lines run along each strand of a braid. They add no triangles."),

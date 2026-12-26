@@ -176,7 +176,8 @@ final class HairLayerTests: XCTestCase {
         var scene = try run(made.command, start)
         let hair = try material("Hero Drawn Hair", scene), tie = try material("Hero Hair Tie", scene)
         XCTAssertNotNil(hair.anime)
-        XCTAssertNotEqual(hair.anime?.shine, AnimeLook.Shine.none)
+        XCTAssertEqual(hair.anime?.shine, AnimeLook.Shine.none, "A band painted across the locks needs no second shader highlight")
+        XCTAssertNotNil(try material("Hero Hair Shine", scene))
         XCTAssertNotNil(tie.anime)
         XCTAssertEqual(SIMD3(tie.baseColorFactor.x, tie.baseColorFactor.y, tie.baseColorFactor.z), [0.02, 0.05, 0.40])
         let picture = try XCTUnwrap(hair.baseColorTexture.flatMap { scene.images[$0.imageID] })
@@ -269,7 +270,7 @@ final class HairLayerTests: XCTestCase {
         // A new number of a layer needs a row in HairLayerSetting.all.
         let stored = Set(Mirror(reflecting: HairLayer("Test", guides: [])).children.compactMap(\.label)), other: Set = ["id", "name", "kind", "guides", "isMirrored", "hasRibbon", "seed"]
         // The share that is shown of a guide is called length outside.
-        XCTAssertEqual(Set(stored.subtracting(other).map { ["lengthShare": "length", "lineBands": "lines", "roundShare": "roundness"][$0] ?? $0 }), Set(HairLayerSetting.all.map(\.key)))
+        XCTAssertEqual(Set(stored.subtracting(other).map { ["lengthShare": "length", "gapShare": "gaps", "lineBands": "lines", "roundShare": "roundness"][$0] ?? $0 }), Set(HairLayerSetting.all.map(\.key)))
     }
 
     func testOneUndoStepAndBackToAnOrdinaryStyle() throws {

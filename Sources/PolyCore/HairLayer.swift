@@ -40,6 +40,13 @@ public struct HairLayer: Sendable, Hashable, Codable, Identifiable {
     public var hasRibbon = false
     public var seed: UInt64 = 1
 
+    private var gapShare: Double?
+    /// How wide the dark gap beside each lock is at its root. It runs out toward the tip.
+    public var gaps: Double {
+        get { gapShare ?? 0 }
+        set { gapShare = newValue == 0 ? nil : newValue }
+    }
+
     private var lengthShare: Double?
     /// How long the hair is, as a share of its guides. Shorter hair ends on the way, longer hair runs on.
     public var length: Double {

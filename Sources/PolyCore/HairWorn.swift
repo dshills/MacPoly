@@ -17,8 +17,9 @@ extension HairHead {
     func laying(_ line: [SIMD3<Double>], wide: Double, thick: Double, isBraid: Bool) -> [SIMD3<Double>] {
         let line = hasHat ? line.map { fromHat($0) } : line, last = line.count - 1
         guard !clothes.isEmpty, last > 0, line.contains(where: { $0.y < Self.shoulders }) else { return line }
-        // The back of a braid may sink into the cloth a little, which makes it look heavy.
-        return isBraid ? resting(line, wide: wide * 0.5, room: thick * 0.85 + 0.01, weight: 0.014) : resting(line, wide: wide, room: 0.012 + thick * 0.35)
+        // A braid needs room for the outer plaits as they turn around its guide.
+        // Without that extra clearance the guide can slip under a jacket lapel.
+        return isBraid ? resting(line, wide: wide * 0.5, room: thick * 1.35 + 0.01, weight: 0.014) : resting(line, wide: wide, room: 0.012 + thick * 0.35)
     }
 
     private static func course(_ line: [SIMD3<Double>], _ i: Int) -> SIMD3<Double> {

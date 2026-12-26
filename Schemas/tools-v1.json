@@ -5784,6 +5784,10 @@
             "description" : "0 straight to 1 curly.",
             "type" : "number"
           },
+          "darkness" : {
+            "description" : "For drawn styles: how dark the gaps between locks, roots and undersides are, from 0 like the hair to 1 black. A new drawn style has 0.55.",
+            "type" : "number"
+          },
           "density" : {
             "description" : "0.3 to 4, where 1 is usual. More locks need more triangles.",
             "type" : "number"
@@ -5815,6 +5819,10 @@
                 },
                 "depth" : {
                   "description" : "How much of the hair takes the darker tone: roots, undersides and locks below others. 0 to 1.",
+                  "type" : "number"
+                },
+                "gaps" : {
+                  "description" : "How wide the dark gaps between locks are. They begin wide at the root and run out toward the tip. 0 to 1.",
                   "type" : "number"
                 },
                 "guides" : {
@@ -6012,6 +6020,14 @@
           "seed" : {
             "description" : "Another number lays the locks a little differently.",
             "type" : "integer"
+          },
+          "shineHeight" : {
+            "description" : "For drawn styles: how high the band of light runs, from 0 over the fringe to 1 near the top of the head. A new drawn style has 0.25. Each layer says with shine how wide it is there.",
+            "type" : "number"
+          },
+          "shineStrength" : {
+            "description" : "For drawn styles: how bright the band of light is, from 0 like the hair to 1 white. A new drawn style has 0.65.",
+            "type" : "number"
           },
           "stiffness" : {
             "description" : "For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.",

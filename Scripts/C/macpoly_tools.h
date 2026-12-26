@@ -1989,6 +1989,7 @@ typedef struct {
     const char *character; /* Required. Name or UUID of the character, its armature or its hair. */
     const char *color; /* Such as #6b3a1e. It also colors the painted scalp and, unless they have a color of their own, the brows. Default: the hair color of the character. */
     mp_number curl; /* 0 straight to 1 curly. */
+    mp_number darkness; /* For drawn styles: how dark the gaps between locks, roots and undersides are, from 0 like the hair to 1 black. A new drawn style has 0.55. */
     mp_number density; /* 0.3 to 4, where 1 is usual. More locks need more triangles. */
     const char *finish; /* Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands. */
     const char *layers; /* JSON. Changes the layers of a drawn style, in this order. What you leave out stays. Call the tool with only character to list all layers with their guides. */
@@ -1999,6 +2000,8 @@ typedef struct {
     const char *picture; /* JSON. */
     const char *ribbon_color; /* For drawn styles: the color of the ribbons, such as #8c0f1e. */
     mp_integer seed; /* Another number lays the locks a little differently. */
+    mp_number shine_height; /* For drawn styles: how high the band of light runs, from 0 over the fringe to 1 near the top of the head. A new drawn style has 0.25. Each layer says with shine how wide it is there. */
+    mp_number shine_strength; /* For drawn styles: how bright the band of light is, from 0 like the hair to 1 white. A new drawn style has 0.65. */
     mp_number stiffness; /* For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35. */
     const char *style; /* The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid, twin_braids, flowing, layered, high_ponytail. */
     mp_number swing; /* For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7. */
@@ -2010,6 +2013,7 @@ static inline mp_tool_reply mp_tool_character_hair(mp_scene *scene, mp_tool_char
     mp_set_text(&w, "character", settings.character);
     mp_set_text(&w, "color", settings.color);
     mp_set_number(&w, "curl", settings.curl);
+    mp_set_number(&w, "darkness", settings.darkness);
     mp_set_number(&w, "density", settings.density);
     mp_set_text(&w, "finish", settings.finish);
     mp_set_json(&w, "layers", settings.layers);
@@ -2020,6 +2024,8 @@ static inline mp_tool_reply mp_tool_character_hair(mp_scene *scene, mp_tool_char
     mp_set_json(&w, "picture", settings.picture);
     mp_set_text(&w, "ribbonColor", settings.ribbon_color);
     mp_set_integer(&w, "seed", settings.seed);
+    mp_set_number(&w, "shineHeight", settings.shine_height);
+    mp_set_number(&w, "shineStrength", settings.shine_strength);
     mp_set_number(&w, "stiffness", settings.stiffness);
     mp_set_text(&w, "style", settings.style);
     mp_set_number(&w, "swing", settings.swing);

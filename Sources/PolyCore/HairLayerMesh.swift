@@ -104,17 +104,29 @@ struct HairLayerMesh {
     /// The same for the darker root.
     private static let rootTeeth = [0.02, 0.5, 0.05, 0.65, 0.1, 0.45, 0.0]
 
+    /// The lines of a lock with gaps. The second line from each edge moves: everything outside of it is dark. It begins far inside at the root and reaches the edge toward the tip.
+    /// One side is darker than the other, as on a lock that light falls on from one side.
+    private static func beside(_ j: Int, gap: Double, at t: Double, isLeft: Bool) -> (Double, Double, SIMD2<Double>) {
+        guard j == 1 || j == 5 else { return front[j] }
+        let isFull = (j == 1) == isLeft, wide = 0.03 + 0.55 * gap * (isFull ? 1 : 0.55) * pow(1 - t, 1.4), across = j == 1 ? wide - 1 : 1 - wide
+        let i = front.indices.dropLast().first { across <= front[$0 + 1].0 } ?? 5, a = front[i], b = front[i + 1], share = (across - a.0) / (b.0 - a.0)
+        return (across, a.1 + (b.1 - a.1) * share, a.2 + (b.2 - a.2) * share)
+    }
+
     /// `width` and `thickness` are those of the widest place, `glow` the middle of the band of light and half its height.
-    mutating func add(_ curve: HairCurve, width: Double, thickness: Double, taper: Double, steps: Int, slot: UInt32 = hair, root: Double = 0.45, glow: (at: Double, half: Double)? = nil, twist: Double = 0, dark: Double = 0, isFine: Bool = false,
+    mutating func add(_ curve: HairCurve, width: Double, thickness: Double, taper: Double, steps: Int, slot: UInt32 = hair, root: Double = 0.45, glow: (at: Double, half: Double)? = nil, twist: Double = 0, dark: Double = 0, gap: Double = 0, isFine: Bool = false,
                       out own: ((SIMD3<Double>) -> SIMD3<Double>)? = nil, roundness: Double = 0.38) {
         // Narrow locks need fewer lines to look round.
-        let lines = isFine ? [0, 3, 6] : width < 0.2 ? [0, 2, 3, 4, 6] : Array(Self.front.indices), count = lines.count, power = 1.25 + 5 * pow(1 - taper, 2)
+        let hasGaps = gap > 0 && !isFine && slot == Self.hair
+        let lines = isFine ? [0, 3, 6] : width < 0.2 && !hasGaps ? [0, 2, 3, 4, 6] : Array(Self.front.indices), count = lines.count, power = 1.25 + 5 * pow(1 - taper, 2)
+        // The lower side is the dark one, because light comes from above.
+        let isLeft = hasGaps && { let at = curve.at(0.4), way = curve.way(0.4); return simd_cross(way, own?(at) ?? Self.round(at)).y > 0 }()
         func size(_ t: Double) -> Double {
             let grow = min(1, t / 0.3), smooth = grow * grow * (3 - 2 * grow)
             return (root + (1 - root) * smooth) * max(0, 1 - pow(t, power))
         }
         func spot(_ t: Double, _ j: Int) -> (Int, SIMD3<Double>, SIMD2<Float>) {
-            let at = curve.at(t), way = curve.way(t), raw = own?(at) ?? Self.round(at), k = size(t), line = Self.front[lines[j]]
+            let at = curve.at(t), way = curve.way(t), raw = own?(at) ?? Self.round(at), k = size(t), line = hasGaps ? Self.beside(lines[j], gap: gap, at: t, isLeft: isLeft) : Self.front[lines[j]]
             var out = raw - way * simd_dot(raw, way)
             out = simd_length(out) > 1e-4 ? simd_normalize(out) : simd_normalize(simd_cross(way, [0.31, 0.2, 0.9]))
             if twist != 0 { out = simd_quatd(angle: twist * 2 * .pi * t * t, axis: way).act(out) }
@@ -149,7 +161,7 @@ struct HairLayerMesh {
                 let back = -curve.way(0)
                 face(row.reversed().map { ($0.0, back, $0.2) }, slot)
             } else {
-                for j in 0..<(count - 1) { face([before[j], before[j + 1], row[j + 1], row[j]], i == lit + 1 && lit >= 0 ? Self.shine : i <= deep ? Self.shade : slot) }
+                for j in 0..<(count - 1) { face([before[j], before[j + 1], row[j + 1], row[j]], hasGaps && (j == 0 || j == count - 2) ? Self.shade : i == lit + 1 && lit >= 0 ? Self.shine : i <= deep ? Self.shade : slot) }
                 let inner = -Self.round(curve.at(ring[0]))
                 face([before[count - 1], before[0], row[0], row[count - 1]].map { ($0.0, inner, $0.2) }, slot == Self.hair ? Self.shade : slot)
             }
@@ -157,7 +169,7 @@ struct HairLayerMesh {
         }
         let end = curve.at(1), facing = own?(end) ?? Self.round(end)
         let tip = (put(end, at: 1), facing, mark(0.5, 1))
-        for j in 0..<(count - 1) { face([before[j], before[j + 1], tip], slot) }
+        for j in 0..<(count - 1) { face([before[j], before[j + 1], tip], hasGaps && (j == 0 || j == count - 2) ? Self.shade : slot) }
         let inner = -facing
         face([(before[count - 1].0, inner, before[count - 1].2), (before[0].0, inner, before[0].2), (tip.0, inner, tip.2)], slot)
     }
@@ -190,6 +202,8 @@ struct HairLayerGrowth {
     var mesh = HairLayerMesh()
     /// How much of the eyes the locks may cover.
     var overEyes = 1.0
+    /// How high the band of light runs, see `HairTones`.
+    var ring = HairTones().ring
     private var random: UInt64 = 1
 
     init(_ head: HairHead) { self.head = head }
@@ -225,7 +239,7 @@ struct HairLayerGrowth {
     /// Where a lock passes the ring of light around the head.
     private mutating func glow(_ curve: HairCurve, _ layer: HairLayer) -> (at: Double, half: Double)? {
         // Every lock breaks the ring a little, and some do not catch the light.
-        let ring = 0.66 + next() * 0.016, tall = next(0.8...1.25), isDull = next(0...1) < 0.06
+        let ring = self.ring + next() * 0.016, tall = next(0.8...1.25), isDull = next(0...1) < 0.06
         guard layer.shine > 0, curve.length > 0.1, !isDull else { return nil }
         var last = 1.0
         for i in 0...40 {
@@ -282,9 +296,9 @@ struct HairLayerGrowth {
         mesh.strip = ((strip + 0.03 + next(0...1) * (0.94 - part)) / count, part / count)
         if !isFree { (mesh.span.start, mesh.span.end) = (from * share, share) }
         // What leaves a lock on its way begins as a point, and has no root of its own to darken.
-        let dark = isFree || isUnder ? 0 : layer.depth * next(0.05...0.16)
+        let dark = isFree || isUnder ? 0 : (layer.depth + layer.gaps * 0.6) * next(0.05...0.16)
         mesh.add(curve, width: wide, thickness: layer.thickness * (wide < layer.width * 0.6 && wide > 0.03 ? 0.7 : 1), taper: layer.taper, steps: min(40, max(5, Int(long * 4.3 + curve.turning * (wide < 0.03 ? 2.5 : 1.95)))) , slot: isUnder ? HairLayerMesh.shade : HairLayerMesh.hair, root: from > 0 ? 0.04 : 0.45,
-                 glow: isFree || isUnder || wide < layer.width * 0.6 ? nil : glow(curve, layer), twist: hand * layer.twist, dark: from > 0 ? 0 : dark, isFine: wide < layer.width * 0.6 || wide < 0.03)
+                 glow: isFree || isUnder || wide < layer.width * 0.6 ? nil : glow(curve, layer), twist: hand * layer.twist, dark: from > 0 ? 0 : dark, gap: layer.gaps, isFine: wide < layer.width * 0.6 || wide < 0.03)
     }
 
     /// The places along one lock, from its root to its tip.

@@ -27,19 +27,19 @@ BODY_KIND = dict(skin="skin", top="cloth", bottom="skin", shoes="leather", hair=
 # The handle rests behind her neck, below the hair: the middle of her hand, then a point at the nape.
 ACROSS = ((-.318, 1.292 + F.LEG, .012), (.02, 1.352 + F.LEG, -.109))
 # One skin from face to hands, with only a soft shadow under the chin, and hair as one pale mass.
-CALM = dict(face=dict(line=.68, rim=0, bounce=.07, paper=0, gradient=.56, receivedShadow=.21, softness=.45,
-                      inkColor=[.19, .058, .045], shadowColor=[.91, .70, .65]),
+CALM = dict(face=dict(tones=1, line=.83, rim=.03, bounce=.13, paper=.06, gradient=.45, receivedShadow=0, softness=.66,
+                      inkColor=[.19, .058, .045], shadowColor=[.92, .77, .75]),
             skin=dict(rim=0, bounce=0, paper=0, gradient=.4, receivedShadow=.5, shadowColor=[.93, .76, .71]),
             cloth=dict(line=.62, innerLine=.33, rim=.10, bounce=.23, gradient=.70, softness=.13,
                        receivedShadow=.57, shadowColor=[.78, .59, .52], inkColor=[.22, .11, .08]),
             leather=dict(line=.61, innerLine=.28, rim=.12, bounce=.16, shineStrength=.35, inkColor=[.14, .07, .05]),
-            hair=dict(line=.33, innerLine=.04, innerTint=1, inkColor=[.39, .21, .12],
+            hair=dict(line=.83, innerLine=.28, innerTint=.88, inkColor=[.18, .073, .040],
                       accentColor=[.80, .62, .42], shadowColor=[.86, .70, .50],
-                      contact=.025, rim=.10, bounce=.15, softness=.19, shineStrength=.21, receivedShadow=.14, speckle=0, paper=0))
+                      contact=.09, rim=.12, bounce=.17, softness=.29, shineStrength=.05, receivedShadow=.20, speckle=0, paper=.17))
 
 
 HAIR_COLORS = {
-    "honey": ("#e3aa65", "#ab673f", "#ffe4b8"),
+    "honey": ("#e7b676", "#8c4a32", "#ffedbd"),
     "copper": ("#ca5937", "#863628", "#ffb577"),
     "walnut": ("#714036", "#412532", "#bf7750"),
     "midnight": ("#413455", "#261d3c", "#8471a5"),

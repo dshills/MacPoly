@@ -44,6 +44,8 @@ public struct HairStyle: Sendable, Hashable, Codable {
     public var ribbonColor: SIMD3<Double>?
     /// See `overEyes`.
     var eyeShare: Double?
+    /// See `tones`.
+    var ownTones: HairTones?
 
     public init(_ cut: Cut = .short, finish: Finish = .locks, length: Double = 1, volume: Double = 1, part: Double? = nil, curl: Double? = nil, mess: Double? = nil,
                 color: SIMD3<Double> = [0.13, 0.055, 0.03], density: Double = 1, seed: UInt64 = 1) {
@@ -80,6 +82,7 @@ public struct HairStyle: Sendable, Hashable, Codable {
             guard finish == .locks else { return "Drawn hair is made of locks. Choose another style for cards or strands." }
             if let problem = swing?.problem { return problem }
             guard (0...1).contains(overEyes) else { return "Over the Eyes goes from 0, where the eyes stay free, to 1, where hair falls as drawn." }
+            if let problem = tones.problem { return problem }
             if let ribbonColor, !ribbonColor.isFinite || ribbonColor.min() < 0 || ribbonColor.max() > 1 { return "Color values go from 0 to 1." }
             return Self.problem(of: layers)
         }

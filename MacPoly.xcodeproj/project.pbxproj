@@ -749,6 +749,7 @@
 		5046EF10052EC03E3F146040 /* CloseShadow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81C311816CBA0BC3559C5461 /* CloseShadow.swift */; };
 		5067E03C221C6851C09781D9 /* PondEdgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE314ADF69DF5430A363F78B /* PondEdgeTests.swift */; };
 		506D4BD7F7E84E14CFBAEC7E /* TextureSetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 843207E1BA418784413C2506 /* TextureSetTests.swift */; };
+		50798ACA00304F147C579E78 /* HairToneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 115A168FDA38F48C386F8038 /* HairToneTests.swift */; };
 		507B1B35F4F0EA892B102FDC /* ColorCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A064B5310FD5F9094733E53 /* ColorCommands.swift */; };
 		508AB997B7D1C448AC788F46 /* CompareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E64E764FC3C9C7FF0730D17 /* CompareView.swift */; };
 		50A907BDECA8EDDB3E6F8EEE /* TerrainGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BCA173B3B65399A63A01B96 /* TerrainGenerator.swift */; };
@@ -2166,6 +2167,7 @@
 		E352146BB9B4692534161C5E /* CanvasRaster.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E939A33DDBF77F51628E367 /* CanvasRaster.swift */; };
 		E36499ABC5F3C9E30240E3F2 /* CurveInterfaceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 314739A82A9B14110CC22D9C /* CurveInterfaceTests.swift */; };
 		E385B395E3FA35C31C404581 /* LightShapeRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7856F0805AF57EDB9A0D4556 /* LightShapeRenderTests.swift */; };
+		E3B55977B06D231EB015CB6A /* HairTones.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DC5DFD4171C2B9F45BAAB44 /* HairTones.swift */; };
 		E3ED4D314E2A6F4EB2F530F2 /* MeshEditOperation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8063F851B25625048663D2B9 /* MeshEditOperation.swift */; };
 		E3FDDA6475AD95FE0F5FF64B /* FigureReplacementTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D395F79CDA34FC0FD129596B /* FigureReplacementTests.swift */; };
 		E440409AFF62355D72D139A0 /* SurfaceMaps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1959285C56A0544FD708D4B8 /* SurfaceMaps.swift */; };
@@ -3228,6 +3230,7 @@
 		111E487F138C4844204FFC66 /* pg_uv.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_uv.cpp; sourceTree = "<group>"; };
 		112890775FF07EDACEBD2FDC /* ColorService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorService.swift; sourceTree = "<group>"; };
 		11588AF4722C66A7F16D34E1 /* ArtistToolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtistToolTests.swift; sourceTree = "<group>"; };
+		115A168FDA38F48C386F8038 /* HairToneTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HairToneTests.swift; sourceTree = "<group>"; };
 		1166C5852F8B77EB4E0D364E /* OutfitCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutfitCheck.swift; sourceTree = "<group>"; };
 		116DA96673578D1135BD3848 /* MeshLayers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeshLayers.swift; sourceTree = "<group>"; };
 		11A948F210E235B419706F83 /* PhysicsJointTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicsJointTests.swift; sourceTree = "<group>"; };
@@ -4374,6 +4377,7 @@
 		8D2EE4EA44035DDC68239A15 /* ScreenRegionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenRegionTests.swift; sourceTree = "<group>"; };
 		8D3948CF11AD485EF000785F /* InsideOutToolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InsideOutToolTests.swift; sourceTree = "<group>"; };
 		8D41D47F9281782118AB3CC6 /* MaterialNodeLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaterialNodeLayout.swift; sourceTree = "<group>"; };
+		8DC5DFD4171C2B9F45BAAB44 /* HairTones.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HairTones.swift; sourceTree = "<group>"; };
 		8DD37D4D4F56C1A71B89C1DF /* ClothPrint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClothPrint.swift; sourceTree = "<group>"; };
 		8DEB271811AE21172193A7A2 /* DressImportedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DressImportedTests.swift; sourceTree = "<group>"; };
 		8DED9EBF5A313FD5642123A6 /* AttachmentExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentExport.swift; sourceTree = "<group>"; };
@@ -6949,6 +6953,7 @@
 				19FF74FDA761C3B39AB80D33 /* HairPaletteTests.swift */,
 				7497BC8806DAE01AFCDCD2A9 /* HairStyleTests.swift */,
 				FFAEE7A5BCD242F7B793A9A0 /* HairSwingTests.swift */,
+				115A168FDA38F48C386F8038 /* HairToneTests.swift */,
 				7C2A7C346799D33BF08618AB /* HideAndIsolateTests.swift */,
 				C08194107CFA4E538AE15C0F /* IndividualExtrudeTests.swift */,
 				0C64960CDEF15F09D5118CAA /* InsetEachFaceTests.swift */,
@@ -7482,6 +7487,7 @@
 				8FCADCFF9D28757305754C91 /* HairStroke.swift */,
 				9C3F13BFF236049EEAFD7663 /* HairStyle.swift */,
 				AC27B02119D31124C5665660 /* HairSwing.swift */,
+				8DC5DFD4171C2B9F45BAAB44 /* HairTones.swift */,
 				AAD7DDF23CCBED01701D4091 /* HairTrace.swift */,
 				AF66C4755016420BB38C3AA3 /* HairTracks.swift */,
 				61959DD68DA339727A173F68 /* HairWorn.swift */,
@@ -9587,6 +9593,7 @@
 				1134A6DCC67B4717CB66E0E0 /* HairStroke.swift in Sources */,
 				C37D28B955A932D7A977CA45 /* HairStyle.swift in Sources */,
 				45B039EB472C6DB2A2925E39 /* HairSwing.swift in Sources */,
+				E3B55977B06D231EB015CB6A /* HairTones.swift in Sources */,
 				9198FB29708E20A15CEFC422 /* HairTrace.swift in Sources */,
 				D6101E9E6C4184DA9082308A /* HairTracks.swift in Sources */,
 				4C5DBBBE4C4B4CF45F767060 /* HairWorn.swift in Sources */,
@@ -10392,6 +10399,7 @@
 				12BA51E12F9C065AD73BD7DC /* HairPaletteTests.swift in Sources */,
 				C08F4CCB54E82B548E2B00F4 /* HairStyleTests.swift in Sources */,
 				272366D260908FAABE0AD87A /* HairSwingTests.swift in Sources */,
+				50798ACA00304F147C579E78 /* HairToneTests.swift in Sources */,
 				2B567CAD322018D2D45102F1 /* HelpManual.swift in Sources */,
 				DD26810A71E223FF24BDE0B7 /* HideAndIsolateTests.swift in Sources */,
 				4B7C23CA794FBCCA15EEBFF5 /* IndividualExtrudeTests.swift in Sources */,

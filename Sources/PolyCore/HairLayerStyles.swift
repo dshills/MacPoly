@@ -97,13 +97,21 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
         (loose.isMirrored, loose.locks, loose.width, loose.thickness, loose.spread, loose.bunch, loose.taper, loose.mess, loose.shine) = (true, 1, 0.026, 0.026, 0.0, 0, 0.6, 0.4, 0)
         loose.bend = 0.35
 
-        // The band of light comes from the look of the material, so no layer paints one.
-        func plain(_ layers: [HairLayer]) -> [HairLayer] { layers.map { var layer = $0; layer.shine = 0; return layer } }
+        /// Wide locks on top carry a band of light and part in dark gaps. The rows below them and single hairs stay calm.
+        func toned(_ layers: [HairLayer]) -> [HairLayer] {
+            layers.map {
+                var layer = $0
+                let isOnTop = layer.shine > 0 && layer.width >= 0.06
+                layer.shine = isOnTop ? 0.6 : 0
+                if isOnTop { (layer.gaps, layer.depth) = (0.5, max(layer.depth, 0.3)) }
+                return layer
+            }
+        }
         switch self {
         case .twinBraids:
             var braid = HairLayer("Braids", kind: .braid, guides: [[[0.318, -0.30, -0.205], [0.330, -0.42, -0.135], [0.345, -0.58, 0.07], [0.355, -0.84, 0.38], [0.335, -1.16, 0.50], [0.33, -1.55, 0.50]]])
             (braid.isMirrored, braid.width, braid.thickness, braid.plaits, braid.tuft) = (true, 0.118, 0.095, 4.2, 0.58)
-            return plain([wisps, nape, crown, sides, cover, swept, below, fringe, small, loose, braid])
+            return toned([wisps, nape, crown, sides, cover, swept, below, fringe, small, loose, braid])
         case .flowing:
             // Long locks fall behind the shoulders and spread toward their tips.
             var long = HairLayer("Long Locks", guides: [100.0, 121, 142, 162, 180].enumerated().map { i, turn in
@@ -126,7 +134,7 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
             // The locks of the neck only close the gaps between the long ones, so they lie close to the skin and never come through.
             nape.guides = [128.0, 146, 163, 180].map { turn in [over(turn, 22, 0.03), over(turn, -2, 0.04), over(turn, -24, 0.03), over(turn, -42, 0.02), over(turn, -56, 0.02)] }
             (nape.bend, nape.split, nape.mess) = (0.1, 1, 0.1)
-            return plain([nape, under, long, sides, cover, swept, below, fringe, small, loose])
+            return toned([nape, under, long, sides, cover, swept, below, fringe, small, loose])
         case .layered:
             // Short locks lie over each other from the crown down and flick out at the ends.
             func row(_ name: String, _ turns: [Double], _ top: Double, _ end: Double, _ lift: Double, _ seed: UInt64) -> HairLayer {
@@ -145,7 +153,13 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
                 return [over(turn, 20, 0.05), over(turn, -6, 0.075), over(turn, -28, 0.055), [sin(a) * 0.27, -0.56, cos(a) * 0.25 - 0.11], [sin(a) * 0.30, low + 0.10, cos(a) * 0.27 - 0.15], [sin(a - 0.1) * 0.40, low, cos(a - 0.1) * 0.34 - 0.19]]
             }
             (nape.width, nape.thickness, nape.taper, nape.bend, nape.mess) = (0.105, 0.045, 0.68, 0.2, 0.4)
-            return plain([nape, row("Lower Row", [80, 95, 110, 125, 140, 155, 170, 180], 60, -30, -0.04, 6), row("Middle Row", [88, 103, 119, 134, 150, 165, 180], 64, -14, -0.005, 9), row("Upper Row", [84, 100, 116, 132, 148, 164, 180], 70, 12, 0.03, 7), sides, cover, swept, below, fringe, small, loose])
+            // Slim locks of many lengths lie between the wide ones, so that the ends run out softly.
+            var slim = HairLayer("Slim Ends", guides: [92.0, 107, 117, 131, 143, 158, 168, 177].enumerated().map { i, turn in
+                let end = [-24.0, 2, -46, -12, -38, 8, -30, -52][i]
+                return [over(turn, 62, 0.10), over(turn, 34, 0.135), over(turn + 2, (34 + end) / 2, 0.13), over(turn + 1, end + 12, 0.115), over(turn - 7, end, 0.145)]
+            })
+            (slim.isMirrored, slim.locks, slim.width, slim.thickness, slim.taper, slim.bend, slim.shine, slim.mess, slim.seed) = (true, 1, 0.055, 0.03, 0.8, 0.3, 0, 0.35, 31)
+            return toned([nape, row("Lower Row", [80, 95, 110, 125, 140, 155, 170, 180], 60, -30, -0.04, 6), row("Middle Row", [88, 103, 119, 134, 150, 165, 180], 64, -14, -0.005, 9), row("Upper Row", [84, 100, 116, 132, 148, 164, 180], 70, 12, 0.03, 7), slim, sides, cover, swept, below, fringe, small, loose])
         case .highPonytail:
             // All hair runs up into one place high at the back, and falls from there.
             let knot = over(180, 46, 0.09), away = simd_normalize(knot)
@@ -163,7 +177,13 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
                 return [knot + [x * 0.3, y * 0.3, 0], knot + away * 0.17 + [x * 0.6, 0.03 + y, 0], [x * 1.3, knot.y + 0.02 + y, back], [x * 1.9, -0.05, back - 0.07], [x * 2.1, -0.60, back - 0.02], [x * 2.4 + 0.03, -1.08 - 0.12 * Double(i % 3), back - 0.09]]
             })
             (tail.locks, tail.width, tail.thickness, tail.spread, tail.bunch, tail.taper, tail.bend, tail.split, tail.strays, tail.shine, tail.seed, tail.hasRibbon) = (2, 0.095, 0.075, 0.05, 0.1, 0.5, 0.3, 3, 1, 0.9, 8, true)
-            return plain([pulled, top, tail, sides, cover, below, fringe, small])
+            // Slim strands end above and below the wide ones, so that the tail runs out softly.
+            var ends = HairLayer("Tail Strands", guides: [(-0.13, -0.86), (0.14, -0.98), (0.02, -1.44), (-0.07, -1.30), (0.09, -0.74), (-0.02, -1.12)].enumerated().map { i, way in
+                let (x, low) = way, back = knot.z - 0.30 + [0.06, -0.05, 0.0, -0.08, 0.03, 0.08][i]
+                return [knot + [x * 0.3, 0, 0], knot + away * 0.17 + [x * 0.6, 0.03, 0], [x * 1.4, knot.y + 0.02, back], [x * 2.0, -0.05, back - 0.07], [x * 2.2, low * 0.55, back - 0.03], [x * 2.7, low, back - 0.13]]
+            })
+            (ends.locks, ends.width, ends.thickness, ends.taper, ends.bend, ends.shine, ends.mess, ends.seed) = (1, 0.050, 0.04, 0.8, 0.35, 0, 0.3, 14)
+            return toned([pulled, top, tail, ends, sides, cover, below, fringe, small])
         }
     }
 }

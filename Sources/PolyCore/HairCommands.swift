@@ -205,8 +205,8 @@ public extension DocumentSnapshot {
         }
         // Roots are matt, or lamps glint through the hair as white flecks. They hardly bend light, so they mirror almost nothing.
         if made.hasRoots { tone(2, "Hair Roots", ColorLink.roots, ior: 1.05) }
-        if made.hasShine { tone(3, "Hair Shine", ColorLink.hairShine, ior: Self.hairShine) }
-        if made.hasShade { tone(4, "Hair Shade", ColorLink.hairShade, ior: Self.hairShine, texture: isDrawn ? lines : nil) }
+        if made.hasShine { tone(3, "Hair Shine", style.tones.bandShade, ior: Self.hairShine) }
+        if made.hasShade { tone(4, "Hair Shade", style.tones.darkShade, ior: Self.hairShine, texture: isDrawn ? lines : nil) }
         let weights = MeshSkinBinding(skeletonID: rig.id, vertexWeights: pulls, useDualQuaternion: same?.useDualQuaternion ?? binding.useDualQuaternion)
         if let before, let meshID = before.kind.meshData?.meshID {
             if grooms[id] != nil { commands.append(.setGroom(objectID: id, groom: nil)) }

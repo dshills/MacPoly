@@ -6,6 +6,7 @@ Set `MACPOLY_BIN` to the path of your MacPoly CLI. If unset, the script uses the
 
 ```sh
 python3 Scripts/examples/wonderland.py alice .build/wonderland/garden --width 1600 --draft --samples 4
+python3 Scripts/examples/wonderland.py alice .build/wonderland/portrait --portrait --width 1120 --draft --samples 4
 python3 Scripts/examples/wonderland.py alice .build/wonderland/swing --pose windup --width 1680 --draft --samples 4
 python3 Scripts/examples/wonderland.py trickster .build/wonderland/sable --width 1560 --draft --samples 4
 python3 Scripts/examples/wonderland.py trickster .build/wonderland/seat --pose seated --width 1600 --draft --samples 4

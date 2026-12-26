@@ -11,8 +11,8 @@ def _brush(m, path, width, depth, outward, seed, shade=0):
     """
     from scenes.parts_fighter import HONEY, BLOND, PALE
     fine = width < .008
-    sides = 8 if fine else 16
-    n = max(16, (len(path) - 1) * (8 if fine else 6))
+    sides = 8 if fine else 20
+    n = max(16, (len(path) - 1) * 7)
     line = curve(path, n)
     last = None
     phase = seed * 2.4
@@ -35,15 +35,18 @@ def _brush(m, path, width, depth, outward, seed, shade=0):
             x, y = cos(a), sin(a)
             fluting = cos(6 * a + phase + .75 * t)
             # The darkest amber runs along the thin edges, not across the whole lock.
-            shade_edge = smoothstep(.41, 1, abs(x)) * .78
-            groove = .19 * (.5 + .5 * fluting) ** 2
-            root = .70 * (1 - smoothstep(.04, .33, t))
+            shade_edge = smoothstep(.56, .99, abs(x)) * .78
+            groove = .39 * (.5 + .5 * fluting) ** 3
+            root = .60 * (1 - smoothstep(.01, .25, t))
             ink = shade + root + groove + shade_edge + .35 * max(0, -y)
             if fine:
                 ink = shade + .29 * (1 - y)
-            light = .34 + .14 * sin(phase + 2 * a) + .10 * t
-            band = exp(-((t - .33 - .035 * fluting - .024 * sin(phase)) / .064) ** 2)
-            pearl = (light + .83 * band + .35 * t ** 3) * smoothstep(0, .76, y)
+            light = .21 + .15 * sin(phase + 2 * a) + .11 * t
+            # Anchor the highlight to the crown, so neighboring locks catch one
+            # broken arc of light even though their lengths differ.
+            arc = p[1] - 1.595 + .006 * fluting + .004 * sin(phase) + .37 * abs(p[0]) ** 1.5
+            band = exp(-(arc / .008) ** 2)
+            pearl = (light + 1.00 * band + .35 * t ** 3) * smoothstep(0, .76, y)
             tone = clamp(ink - pearl)
             m.now = mix(mix(BLOND, HONEY, tone), PALE, clamp(pearl - ink))
             taper = k * (1 - .035 * fluting)
@@ -83,13 +86,25 @@ def swept_locks(m, out):
     for j, (w, points) in enumerate(_FRINGE):
         _brush(m, [(x/1000, 1.5 + y/1000, z/1000) for x, y, z in points],
                w/1000, min(w * .62, 19)/1000, out, j + 2, -.08 if j % 3 != 1 else .06)
+    for j, path in enumerate(_SILKS):
+        _brush(m, [(x/1000, 1.5 + y/1000, z/1000) for x, y, z in path], .0025, .0016, out, j + 90, -.12)
     return m
+
+
+_SILKS = (
+    [(19,126,65),(-9,129,108),(-34,103,127),(-62,70,130),(-79,42,132),(-106,21,119),(-145,21,89),(-167,33,65)],
+    [(19,129,65),(26,100,110),(17,68,137),(-4,38,138),(-28,13,134),(-61,-3,125)],
+    [(29,127,55),(54,113,93),(72,81,108),(80,46,112),(103,18,103),(140,24,87)],
+    [(17,126,32),(-23,132,62),(-62,118,84),(-85,91,88),(-101,62,101),(-130,41,85),(-162,51,63)],
+)
 
 
 def tendrils(m, side, out):
     """Downward curls follow the cheek, upward curls fan away above the braid."""
     paths = [
-        (23, [(60,92,57),(79,41,83),(88,-1,86),(78,-44,84),(87,-78,86),(104,-91,83)]),
+        (25, [(60,92,57),(79,41,83),(88,-1,86),(78,-44,84),(87,-78,86),(104,-91,83)]),
+        (13, [(74,78,42),(89,39,61),(89,6,65),(87,-38,71),(93,-66,73),(104,-73,75)]),
+        (3, [(67,89,62),(85,48,86),(90,12,94),(82,-40,94),(94,-87,98),(119,-87,77)]),
         (8, [(82,55,69),(95,9,80),(83,-36,88),(76,-65,83),(86,-82,88)]),
         (4, [(88,49,37),(118,-4,35),(149,-37,27),(166,-42,19),(184,-38,13),(193,-30,9)]),
         (4, [(89,12,61),(105,-36,56),(127,-72,54),(148,-80,52),(160,-77,53)]),

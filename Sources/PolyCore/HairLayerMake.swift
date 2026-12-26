@@ -7,6 +7,7 @@ extension HairStyle {
         var cap = HairMesh(), growth = HairLayerGrowth(head)
         cap.addCap(on: head, above: { min(HairGrowth.hairline($0), head.paint($0)) }, gap: 0.022, turns: 36, rings: 7, uneven: 0, slot: HairLayerMesh.shade)
         growth.overEyes = overEyes
+        growth.ring = tones.ring
         for (number, var layer) in layers.enumerated() {
             // Shuffle moves the locks of every layer.
             layer.seed = layer.seed &+ (seed &- 1) &* 7919

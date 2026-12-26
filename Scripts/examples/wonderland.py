@@ -12,6 +12,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("character", choices=["alice", "cheshire", "trickster"])
     parser.add_argument("folder", type=Path)
+    parser.add_argument("--portrait", action="store_true", help="Render Alice’s face and braids with the Mirror camera")
     parser.add_argument("--morning", action="store_true", help="Use Alice’s original garden in daylight")
     parser.add_argument("--pose", choices=["stand", "walk", "windup", "leap", "seated"], default="stand",
                         help="Alice can walk or wind up. The trickster can sit or leap.")
@@ -24,6 +25,8 @@ def main():
         parser.error("Choose a width from 320 to 3000 pixels.")
     if args.character != "alice" and (args.morning or args.hair != "honey"):
         parser.error("--morning and --hair are for Alice only.")
+    if args.portrait and (args.character != "alice" or args.pose not in ("walk", "stand")):
+        parser.error("--portrait uses Alice's standing or walking pose.")
     if args.pose in ("walk", "windup") and args.character != "alice":
         parser.error("Choose alice for walk or windup.")
     if args.pose in ("seated", "leap") and args.character != "trickster":
@@ -45,6 +48,8 @@ def main():
             HammerWindUp.build(s, quick=args.draft, hair=args.hair)
         elif alice:
             QueenGarden.build(s, pose=args.pose, hair=args.hair, quick=args.draft, morning=args.morning)
+            if args.portrait:
+                s.camera, s.width, s.height = "Mirror", 1120, 1160
         elif args.character == "trickster":
             parts_trickster.build(s, quick=args.draft, pose=args.pose)
         else:

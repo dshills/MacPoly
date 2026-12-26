@@ -16,6 +16,21 @@ final class HairToolTests: XCTestCase {
         return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
     }
 
+    func testReadingDrawnHairKeepsTheArtistsTonesAndMesh() async throws {
+        try await call("character_add", #"{"name":"Hero","moves":["idle"]}"#)
+        let made = try await call("character_hair", #"{"character":"Hero","style":"layered","shineHeight":0.4,"shineStrength":0.61,"darkness":0.37}"#)
+        let before = await host.readSnapshot()
+        let read = try await call("character_hair", #"{"character":"Hero"}"#)
+        XCTAssertEqual(read["shineHeight"]?.doubleValue, 0.4)
+        XCTAssertEqual(read["shineStrength"]?.doubleValue, 0.61)
+        XCTAssertEqual(read["darkness"]?.doubleValue, 0.37)
+        XCTAssertEqual(read["layers"], made["layers"])
+        try await call("character_hair", #"{"character":"Hero","shineHeight":1.1}"#, fails: true)
+        let after = await host.readSnapshot()
+        XCTAssertEqual(before.revision, after.revision)
+        XCTAssertEqual(before.objects, after.objects)
+    }
+
     func testHairInOneCallThenChangedAndTheMotionStaysGood() async throws {
         try await call("character_add", #"{"name":"Hero","moves":["walk","run"]}"#)
         let before = try await call("motion_check", #"{"skeleton":"Hero"}"#)

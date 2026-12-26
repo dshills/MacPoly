@@ -27,6 +27,9 @@ extension MCPToolRegistry {
                 "swing": S.number("For drawn styles: how far braids and long locks swing behind the head. 0 keeps them fixed to it and gives them no bones, 1 swings freely. Default 0.7."),
                 "stiffness": S.number("For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35."),
                 "overEyes": S.number("For drawn styles: how much of the eyes the hair may cover. 0 ends every lock above them or bends it around them, 1 lets it fall as drawn. Default 0.3."),
+                "shineHeight": S.number("For drawn styles: how high the band of light runs, from 0 over the fringe to 1 near the top of the head. A new drawn style has 0.25. Each layer says with shine how wide it is there."),
+                "shineStrength": S.number("For drawn styles: how bright the band of light is, from 0 like the hair to 1 white. A new drawn style has 0.65."),
+                "darkness": S.number("For drawn styles: how dark the gaps between locks, roots and undersides are, from 0 like the hair to 1 black. A new drawn style has 0.55."),
                 "ribbonColor": S.string("For drawn styles: the color of the ribbons, such as #8c0f1e.")
             ], required: ["character"]))]
     }()
@@ -79,7 +82,9 @@ extension MCPToolRegistry {
             try style.layers.map { try JSONDecoder().decode(JSONValue.self, from: JSONSerialization.data(withJSONObject: $0.map(\.report))) }
         }
         if Set(args.keys) == ["character"], let old, let object = scene.objects[old], let now, let layers = try listed(now), let mesh = object.kind.meshData.flatMap({ scene.meshes[$0.meshID] }) {
-            return .json(.object(["object": .string(object.name), "objectID": .string(old.uuidString), "triangles": .int(Int64(mesh.cornerCount - 2 * mesh.faceCount)), "layers": layers]))
+            return .json(.object(["object": .string(object.name), "objectID": .string(old.uuidString), "triangles": .int(Int64(mesh.cornerCount - 2 * mesh.faceCount)), "layers": layers,
+                                  "shineHeight": .double(now.tones.shineHeight), "shineStrength": .double(now.tones.shineStrength),
+                                  "darkness": .double(now.tones.darkness)]))
         }
         let drawn = args["style"]?.stringValue.flatMap(LayeredCut.init(toolName:))
         if let text = args["style"]?.stringValue, drawn == nil, HairStyle.Cut(rawValue: text.lowercased()) == nil { throw refused("'\(text)' is not a choice for style. Use \(HairStyle.styleNames.joined(separator: ", ")).") }
@@ -99,6 +104,7 @@ extension MCPToolRegistry {
                 style = try style.applying(HairLayerEdit.laid(JSONDecoder().decode([HairLayerEdit].self, from: JSONEncoder().encode(edits)), from: picture) { try scene.hairHead(of: wearer) })
             }
             style = try style.swinging(args["swing"]?.doubleValue, args["stiffness"]?.doubleValue).covering(args["overEyes"]?.doubleValue)
+                .toned(shineHeight: args["shineHeight"]?.doubleValue, shineStrength: args["shineStrength"]?.doubleValue, darkness: args["darkness"]?.doubleValue)
             if let color = args["ribbonColor"]?.stringValue { style = try style.tied(with: Self.color(color, "ribbon")) }
             let made = try scene.hairCommand(style, on: wearer, replacing: old)
             let command = try scene.objects[wearer]?.kind.meshData?.skinBinding.map { try HairMotion.adding(to: made.command, of: $0.skeletonID, in: scene) } ?? made.command
@@ -107,6 +113,7 @@ extension MCPToolRegistry {
             if let layers = try listed(style) {
                 let swing = style.swing ?? HairSwing()
                 (reply["layers"], reply["swing"], reply["stiffness"], reply["overEyes"]) = (layers, .double(swing.swing), .double(swing.stiffness), .double(style.overEyes))
+                (reply["shineHeight"], reply["shineStrength"], reply["darkness"]) = (.double(style.tones.shineHeight), .double(style.tones.shineStrength), .double(style.tones.darkness))
             }
             let notes = [made.newBones.note, style.finish == .strands ? "Game files contain only the scalp of this hair. Use the finish cards or locks for a game." : nil].compactMap { $0 }
             if !notes.isEmpty { reply["note"] = .string(notes.joined(separator: " ")) }

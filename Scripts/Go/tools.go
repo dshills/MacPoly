@@ -2321,6 +2321,8 @@ type CharacterHairLayers struct {
 	Curl *float64 `json:"curl,omitempty"`
 	// How much of the hair takes the darker tone: roots, undersides and locks below others. 0 to 1.
 	Depth *float64 `json:"depth,omitempty"`
+	// How wide the dark gaps between locks are. They begin wide at the root and run out toward the tip. 0 to 1.
+	Gaps *float64 `json:"gaps,omitempty"`
 	// Curves that the locks follow. Replaces all guides of the layer.
 	Guides [][]Vector `json:"guides,omitempty"`
 	// locks are solid pointed locks. braid is a plaited braid along each guide. One of: locks, braid.
@@ -2393,6 +2395,8 @@ type CharacterHairTool struct {
 	Color *string `json:"color,omitempty"`
 	// 0 straight to 1 curly.
 	Curl *float64 `json:"curl,omitempty"`
+	// For drawn styles: how dark the gaps between locks, roots and undersides are, from 0 like the hair to 1 black. A new drawn style has 0.55.
+	Darkness *float64 `json:"darkness,omitempty"`
 	// 0.3 to 4, where 1 is usual. More locks need more triangles.
 	Density *float64 `json:"density,omitempty"`
 	// Default locks: solid forms of 900 to 2,600 triangles for low-poly characters. cards: strips with a picture of strands, for detailed game characters. strands: fine hairs for close-ups, which game files do not contain. One of: locks, cards, strands.
@@ -2412,6 +2416,10 @@ type CharacterHairTool struct {
 	RibbonColor *string `json:"ribbonColor,omitempty"`
 	// Another number lays the locks a little differently.
 	Seed *int `json:"seed,omitempty"`
+	// For drawn styles: how high the band of light runs, from 0 over the fringe to 1 near the top of the head. A new drawn style has 0.25. Each layer says with shine how wide it is there.
+	ShineHeight *float64 `json:"shineHeight,omitempty"`
+	// For drawn styles: how bright the band of light is, from 0 like the hair to 1 white. A new drawn style has 0.65.
+	ShineStrength *float64 `json:"shineStrength,omitempty"`
 	// For drawn styles: 0 is loose and slow, 1 springy and quick. Default 0.35.
 	Stiffness *float64 `json:"stiffness,omitempty"`
 	// The cut. Default short. Another style brings its own curl, mess and part. twin_braids, flowing, layered, high_ponytail are drawn in layers of pointed locks and braids, for anime and game characters. One of: short, swept, spiky, curly, bob, long, ponytail, bun, braid, twin_braids, flowing, layered, high_ponytail.
