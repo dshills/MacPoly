@@ -50,6 +50,9 @@ struct ClothTopology: Sendable {
     var rest: [SIMD3<Double>]
     var triangles: [SIMD3<Int32>] = []
     var triangleAreas: [Double] = []
+    /// Fourth recipient of each air impulse when a quad's mass is shared
+    /// equally among four corners. Other triangles have three recipients.
+    var airFourth: [Int32] = []
     var mass: [Double]
     /// Zero for pinned points.
     var weight: [Double]
@@ -126,6 +129,12 @@ struct ClothTopology: Sendable {
             for tri in triangles[first...] {
                 let value = Self.area(tri, positions)
                 triangleAreas.append(value)
+                if n == 4 && !isSoft {
+                    let other = ids.first { $0 != tri.x && $0 != tri.y && $0 != tri.z }
+                    airFourth.append(other.map(Int32.init) ?? -1)
+                } else {
+                    airFourth.append(-1)
+                }
                 area += value
             }
             // A quad has four corners. Assigning its mass after triangulation

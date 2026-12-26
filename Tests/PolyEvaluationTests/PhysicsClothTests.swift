@@ -387,6 +387,37 @@ final class PhysicsClothTests: XCTestCase {
 
     // MARK: Air and pins
 
+    /// A flat sheet with every vertex free should only translate. Assigning
+    /// triangle loads to quad masses used to pull ripples into the corners.
+    func testUniformWindDoesNotWrinkleAFreeSheet() throws {
+        var settings = ObjectPhysics(kind: .cloth, mass: 0.1)
+        settings.fabric.airDrag = 0.8
+        settings.fabric.selfCollision = false
+        settings.linearDamping = 0
+        var heights = [Double]()
+        for triangles in [false, true] {
+            let mesh = sheet(6, triangles: triangles) { [$0, 0, $1] }
+            var body = try cloth(mesh, settings)
+            try run(&body, frames: 6, steps: 1, wind: [0, 6, 0])
+            let y = body.positions.map(\.y)
+            XCTAssertGreaterThan(y.min()!, 0.5)
+            XCTAssertEqual(y.min()!, y.max()!, accuracy: 1e-7)
+            heights.append(y[0])
+        }
+        XCTAssertEqual(heights[0], heights[1], accuracy: 1e-7)
+    }
+
+    func testWindLeavesPinsAndUnusedPointsAlone() throws {
+        var mesh = sheet(4) { [$0, 0, $1] }
+        mesh.points.append([3, 0, 2])
+        let pins = Array(0...4)
+        var body = try cloth(mesh, pinned: pins)
+        try body.step(frame, obstacles: [], pinTargets: pins.map { mesh.points[$0] }, gravity: .zero, wind: [0, 6, 0])
+        for i in pins { XCTAssertEqual(body.positions[i], mesh.points[i]) }
+        XCTAssertEqual(body.positions.last, mesh.points.last)
+        XCTAssertGreaterThan(body.positions[22].y, 0)
+    }
+
     func testWindLiftsAFlagAndLightClothFallsSlower() throws {
         let mesh = sheet(8, size: 0.8) { [$1 + 0.4, 1 + $0, 0.01 * sin($1 * 8)] }
         let pins = Array(0...8)

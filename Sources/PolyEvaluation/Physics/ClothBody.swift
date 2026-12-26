@@ -38,8 +38,8 @@ struct ClothBody: Sendable {
     private var hasStarted = false
     /// How far each piece of a soft body has turned.
     private var turns: [simd_quatd]
-    /// Room for the volume slopes of soft bodies.
-    private var slopes: [SIMD3<Double>]
+    /// Scratch shared by two disjoint passes, air impulses and volume gradients.
+    private var scratch: [SIMD3<Double>]
 
     /// Longest inner step, whatever quality is chosen, so that fabric does not turn to rubber at low settings.
     private static let longestStep = 0.0013
@@ -57,7 +57,7 @@ struct ClothBody: Sendable {
         self.iterations = min(max(iterations, 1), 64)
         self.positions = positions
         turns = .init(repeating: simd_quatd(ix: 0, iy: 0, iz: 0, r: 1), count: isSoft ? topology.pieces.count : 0)
-        slopes = .init(repeating: .zero, count: isSoft ? positions.count : 0)
+        scratch = .init(repeating: .zero, count: isSoft || settings.fabric.airDrag > 0 ? positions.count : 0)
         let mass = topology.mass.reduce(0, +)
         let center = zip(positions, topology.mass).reduce(SIMD3<Double>.zero) { $0 + $1.0 * $1.1 } / mass
         velocities = positions.map { settings.velocity + simd_cross(settings.angularVelocity, $0 - center) }
@@ -119,7 +119,7 @@ struct ClothBody: Sendable {
                 crossingTime -= time
             }
             let targets = Self.targets(solids, from: Double(done) / Double(steps), to: Double(done + count) / Double(steps), x,
-                                       settings.fabric.thickness + 2 * Self.fastest(v) * time)
+                                       solids.isEmpty ? 0 : settings.fabric.thickness + 2 * Self.fastest(v) * time)
             try findContacts(&x, &v, targets, pairs, time, isThorough: done == 0)
             var origin = targets.isEmpty ? [] : x
 
@@ -151,11 +151,14 @@ struct ClothBody: Sendable {
     }
 
     /// Air pushes on each triangle along its normal and drags a little along it.
-    private func resist(_ x: UnsafeMutablePointer<SIMD3<Double>>, _ v: UnsafeMutablePointer<SIMD3<Double>>, _ time: Double, _ wind: SIMD3<Double>,
+    private mutating func resist(_ x: UnsafeMutablePointer<SIMD3<Double>>, _ v: UnsafeMutablePointer<SIMD3<Double>>, _ time: Double, _ wind: SIMD3<Double>,
                         _ forces: Forces?) {
         // A closed body has a front and a back that both catch the air.
         let strength = 1.2 * settings.fabric.airDrag * time / topology.density * (isSoft ? 0.5 : 1)
         guard strength > 0 else { return }
+        // Evaluate the whole pressure field at the start of the interval.
+        // Updating velocities in place makes later faces see a different wind.
+        for i in scratch.indices { scratch[i] = .zero }
         for (t, tri) in topology.triangles.enumerated() {
             let i = Int(tri.x), j = Int(tri.y), k = Int(tri.z)
             var air = wind - (v[i] + v[j] + v[k]) / 3
@@ -168,8 +171,17 @@ struct ClothBody: Sendable {
             let force = strength * speed
             // Never more than bringing the triangle to the speed of the air, however light it is.
             let change = across * (force / (1 + force)) + (air - across) * (0.03 * force / (1 + 0.03 * force))
-            let share = topology.triangleAreas[t] / 3
-            for c in [i, j, k] where topology.weight[c] > 0 { v[c] += change * (share * topology.weight[c]) }
+            // Quad mass is distributed before triangulation. Distribute each
+            // half's load the same way to avoid twisting along a diagonal.
+            let fourth = Int(topology.airFourth[t])
+            let impulse = change * (topology.triangleAreas[t] / (fourth < 0 ? 3 : 4))
+            scratch[i] += impulse
+            scratch[j] += impulse
+            scratch[k] += impulse
+            if fourth >= 0 { scratch[fourth] += impulse }
+        }
+        for i in scratch.indices where topology.weight[i] > 0 {
+            v[i] += scratch[i] * topology.weight[i]
         }
     }
 
@@ -319,22 +331,22 @@ struct ClothBody: Sendable {
                     x[i] += (center + rotation * ((topology.rest[i] - piece.restCenter) * grow) - x[i]) * share
                 }
             }
-            for q in piece.points { slopes[Int(q)] = .zero }
+            for q in piece.points { scratch[Int(q)] = .zero }
             var volume = 0.0
             for t in piece.triangles {
                 let tri = topology.triangles[Int(t)], i = Int(tri.x), j = Int(tri.y), k = Int(tri.z)
                 let a = x[i] - center, b = x[j] - center, c = x[k] - center
                 let bc = simd_cross(b, c)
                 volume += simd_dot(a, bc)
-                slopes[i] += bc
-                slopes[j] += simd_cross(c, a)
-                slopes[k] += simd_cross(a, b)
+                scratch[i] += bc
+                scratch[j] += simd_cross(c, a)
+                scratch[k] += simd_cross(a, b)
             }
             var sum = 0.0
-            for q in piece.points { sum += w[Int(q)] * simd_length_squared(slopes[Int(q)]) }
+            for q in piece.points { sum += w[Int(q)] * simd_length_squared(scratch[Int(q)]) }
             guard sum > 1e-30 else { continue }
             let lambda = (piece.volume * fill - volume) / sum
-            for q in piece.points { x[Int(q)] += slopes[Int(q)] * (lambda * w[Int(q)]) }
+            for q in piece.points { x[Int(q)] += scratch[Int(q)] * (lambda * w[Int(q)]) }
         }
     }
 

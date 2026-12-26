@@ -36,6 +36,8 @@ Numbers are checked while you type, and a wrong one says why. Return applies it 
 
 A cloth folds where its faces meet, so a plane with one face stays flat. When a cloth or soft shape has fewer than 64 faces, the panel says so and offers **Make It Finer**. It splits the faces, keeps the outline and the pinned points, and is one undo step.
 
+To try wind, start with a subdivided sheet and set **Wind** in **Physics Scene**. Point it straight up to lift a horizontal sheet, or pin one edge to make a flag. MacPoly now distributes air drag across the four corners of each quad. A free sheet in uniform wind stays flat. Pinning an edge or changing the wind across the surface gives it a reason to bend. Simulate again to see the change in a scene with a saved result.
+
 ## Joints
 
 Select one object to hang it on a point in the world, or two to join them, then choose **Add Joint**. The kinds are Fixed, Hinge, Ball, Slider, Spring and Distance. Objects without physics get it: the first one falls and the other becomes an obstacle.
