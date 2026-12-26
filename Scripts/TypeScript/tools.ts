@@ -1376,6 +1376,8 @@ export interface RigSetWeightsTool {
 export interface CharacterAddTool {
   /** Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
   readonly name: string;
+  /** Shape exposed knees and calves between shorts and ankle shoes. Requires medium or higher detail. Default false. */
+  readonly bareLegs?: boolean;
   /** Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true. */
   readonly blinks?: boolean;
   /** Proportions to begin with. Default hero. */

@@ -2394,6 +2394,8 @@ impl Fields for RigSetWeightsTool<'_> {
 pub struct CharacterAddTool<'a> {
     /// Name of the character. The armature is called '\<name> Rig' and the clips '\<name> Walk' and so on.
     pub name: &'a str,
+    /// Shape exposed knees and calves between shorts and ankle shoes. Requires medium or higher detail. Default false.
+    pub bare_legs: Option<bool>,
     /// Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true.
     pub blinks: Option<bool>,
     /// Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic.
@@ -2432,6 +2434,7 @@ pub struct CharacterAddTool<'a> {
 impl Fields for CharacterAddTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.field("name", &self.name);
+        out.optional("bareLegs", &self.bare_legs);
         out.optional("blinks", &self.blinks);
         out.optional("build", &self.build);
         out.optional("colors", &self.colors);

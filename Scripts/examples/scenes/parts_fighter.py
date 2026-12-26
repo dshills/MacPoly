@@ -1078,10 +1078,13 @@ def belt():
     return m
 
 
-def boots(s, part):
+def boots(s, part, *, ankle=False):
     """Soles, straps, laces and folded tops over the boots of the body."""
     m, X = Paint(BROWN), .073
     top = [(0, .318, .064, .068), (0, .345, .069, .072), (0, .372, .073, .075), (0, .392, .076, .078), (0, .398, .073, .075), (0, .380, .068, .070)]
+    if ankle:
+        # Turn the leather inward to meet the narrower shin below the cuff.
+        top.extend([(0, .376, .050, .053), (0, .367, .024, .026)])
     leg = lambda a, y, r0, r1: (s * X + s * .002 + r0 * sin(a), y + .010 * cos(a) * smoothstep(.33, .39, y), -.006 + r1 * cos(a))
     inkb, warm = rgb("#1c0d09"), rgb("#74452e")
     shaft = ((.085, .053, .055, -.002), (.10, .054, .056, -.004), (.15, .052, .054, -.003), (.20, .056, .058, -.003), (.25, .064, .067, -.007), (.30, .068, .072, -.008), (.35, .069, .072, -.006))
@@ -1122,7 +1125,16 @@ def boots(s, part):
             m.join(torus(.0046, .0018, 12, 6), round_(y0, .0055)(q * .47), (90, q * 27, 0), slot=GOLD)
     part_ = Paint(); bow(part_, (0, 0, 0), .034, rgb("#d2ab77"), 5, 1.1)
     if part == "shaft": m.join(part_, add(round_(.288, .016)(0), (0, 0, 0)))
-    if part == "shaft": return m
+    if part == "shaft":
+        if ankle:
+            # Keep the welt against the foot. Shorten only above the instep
+            # and taper the buckles, stitching and laces with the shaft.
+            def lower(x, y, z):
+                u = smoothstep(.100, .335, y)
+                return (s * X + (x - s * X) * (1 - .15 * u),
+                        y - .46 * max(0, y - .095), z * (1 - .19 * u))
+            m.points = [lower(*p) for p in m.points]
+        return m
     m = Paint(BROWN)
     def out(a, grow):
         """The outline of the sole at an angle: 0 is the toe."""
@@ -1473,7 +1485,7 @@ def fighter(s, name="Hammer Alice", moves=("idle",), swinging=False, two_hands=F
     n = lambda part: f"{name} {part}"
     for part, m, bone in (("Head", head("focused" if two_hands else "calm", alice=True), "Head"), ("Hair", hair(), "Head"), ("Ribbon", big_bow(), "Head"), ("Blouse", blouse(), "Chest"), ("Corset", corset(), "Spine"), ("Straps", shoulder_straps(), "Chest"),
                           *((f"Skirt {k + 1}", fit_skirt(skirt(k), k), "Hips") for k in range(4)), ("Overskirt", overskirt(bool(places)), "Hips"), ("Belt", belt(), "Hips"), *((f"Braid {q}", braid(k, braid_path(FLYING if two_hands else BEHIND) if k > 0 else FALLING if two_hands else BRAID), "Head" if two_hands else "Chest") for k, q in ((1, "L"), (-1, "R"))),
-                          ("Sleeve L", sleeve(1), "Upper Arm.L"), ("Sleeve R", sleeve(-1), "Upper Arm.R"), ("Bracer L", bracer(1), "Forearm.L"), ("Bracer R", bracer(-1), "Forearm.R"), *((("Glove L", palm(1), "Hand.L"), ("Glove R", palm(-1), "Hand.R"), ("Fist", fist(), "Hand.R")) if not places else ()), *((("Fist L", mirrored(fist()), "Hand.L"),) if two_hands and not places else ()), ("Thigh Pouch", thigh_pouch(), "Thigh.L"), ("Boot L", boots(1, "shaft"), "Shin.L"), ("Boot R", boots(-1, "shaft"), "Shin.R"), ("Sole L", boots(1, "sole"), "Foot.L"), ("Sole R", boots(-1, "sole"), "Foot.R")):
+                          ("Sleeve L", sleeve(1), "Upper Arm.L"), ("Sleeve R", sleeve(-1), "Upper Arm.R"), ("Bracer L", bracer(1), "Forearm.L"), ("Bracer R", bracer(-1), "Forearm.R"), *((("Glove L", palm(1), "Hand.L"), ("Glove R", palm(-1), "Hand.R"), ("Fist", fist(), "Hand.R")) if not places else ()), *((("Fist L", mirrored(fist()), "Hand.L"),) if two_hands and not places else ()), ("Thigh Pouch", thigh_pouch(), "Thigh.L"), ("Boot L", boots(1, "shaft", ankle=True), "Shin.L"), ("Boot R", boots(-1, "shaft", ankle=True), "Shin.R"), ("Sole L", boots(1, "sole"), "Foot.L"), ("Sole R", boots(-1, "sole"), "Foot.R")):
         if places and part == "Blouse": m.points = [(x, y, z - .030 * smoothstep(1.322, 1.346, y) * smoothstep(.020, -.040, z)) for x, y, z in m.points]  # the collar goes round the back of her neck
         if part == "Hair" or part.startswith("Braid"):
             # Keep painted highlights on the curved locks when changing hair color.

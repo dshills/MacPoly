@@ -24,6 +24,8 @@ class WonderlandTests(unittest.TestCase):
         self.assertTrue(scene.calls[-1][1]["activate"])
         self.assertIn(scene.camera, [args["name"] for t, args in scene.calls if t == "object_add_camera"])
         if recipe in (QueenGarden, HammerWindUp):
+            body = next(args for tool, args in scene.calls if tool == "character_add")
+            self.assertTrue(body["bareLegs"])
             assignments = {args["slot"]: args["material"] for tool, args in scene.calls
                            if tool == "material_assign" and args["object"] == "Hammer Alice"}
             self.assertEqual(assignments[parts_fighter.PARTS.index("bottom")], "Anime Body skin")
@@ -97,6 +99,15 @@ class WonderlandTests(unittest.TestCase):
         self.assertEqual(max(edges.values()), 2)
         self.assertEqual(sum(count == 1 for count in edges.values()), 64)
         self.assertGreater(min(math.dist(mesh.points[a], mesh.points[b]) for a, b in edges), 1e-7)
+
+    def test_boot_cuff_ends_below_the_calf(self):
+        for side in (-1, 1):
+            shaft = parts_fighter.boots(side, "shaft", ankle=True)
+            parts_fighter.fitted("Boot", shaft)
+            top = max(y for _, y, _ in shaft.points)
+            self.assertGreater(top, .24)
+            self.assertLess(top, .31)
+            self.assertLess(min(y for _, y, _ in shaft.points), .10)
 
     def test_high_guard_has_both_hands_on_the_same_grip(self):
         scene, meshes = self.build(HammerWindUp, quick=True)

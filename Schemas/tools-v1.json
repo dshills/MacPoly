@@ -5000,6 +5000,10 @@
       "name" : "character_add",
       "settings" : {
         "properties" : {
+          "bareLegs" : {
+            "description" : "Shape exposed knees and calves between shorts and ankle shoes. Requires medium or higher detail. Default false.",
+            "type" : "boolean"
+          },
           "blinks" : {
             "description" : "Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true.",
             "type" : "boolean"

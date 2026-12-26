@@ -1757,6 +1757,7 @@ static inline mp_tool_reply mp_tool_rig_set_weights(mp_scene *scene, mp_tool_rig
 
 typedef struct {
     const char *name; /* Required. Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
+    mp_flag bare_legs; /* Shape exposed knees and calves between shorts and ankle shoes. Requires medium or higher detail. Default false. */
     mp_flag blinks; /* Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true. */
     const char *build; /* Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic. */
     const char *colors; /* JSON. */
@@ -1780,6 +1781,7 @@ typedef struct {
 static inline mp_tool_reply mp_tool_character_add(mp_scene *scene, mp_tool_character_add_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "name", settings.name);
+    mp_set_flag(&w, "bareLegs", settings.bare_legs);
     mp_set_flag(&w, "blinks", settings.blinks);
     mp_set_text(&w, "build", settings.build);
     mp_set_json(&w, "colors", settings.colors);

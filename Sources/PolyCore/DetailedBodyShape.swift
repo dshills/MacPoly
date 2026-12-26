@@ -40,6 +40,7 @@ enum DetailedBody {
         var h = 1.0, head = 0.135, legs = 0.5, w = 0.95
         /// The drawn figures have finer limbs than their width alone would give.
         var slim = false
+        var bareLegs = false
         var chin: Double { h * (1 - head) }
         var hip: Double { h * legs }
         var neck: Double { chin - h * 0.022 }
@@ -147,6 +148,38 @@ enum DetailedBody {
             d = smin(d, Egg(c: [s.kx + r * 0.12, s.ky - h * 0.062, -r * 0.30], r: [r * 0.66, h * 0.064, r * 0.66]).d(q), r * 0.4) // calf
             return d
         }
+        /// Cross sections in knee-relative coordinates. Local +X is lateral
+        /// on either side of the body. The medial calf peaks lower than the
+        /// lateral head and the shin stays much straighter than the back.
+        func bareLeg(_ q: V, clothed: Double) -> Double {
+            let t = (q.y - s.ky) / (s.ky - s.ay)
+            guard t > -0.91, t < 0.70 else { return clothed }
+            let r = s.legR
+            func bell(_ at: Double, _ spread: Double) -> Double {
+                let a = (t - at) / spread
+                return exp(-a * a)
+            }
+            let x = (q.x - mixd(s.kx, s.ax, ease(0, -1, t))) / r
+            let outer = ease(-0.28, 0.28, x)
+            let thigh = ease(0.04, 0.61, t)
+            let calf = bell(mixd(-0.38, -0.30, outer), 0.196)
+            let shin = ease(-0.02, -0.76, t)
+            let knee = bell(0, 0.075)
+            let inner = bell(0.135, 0.084) * (1 - outer)
+            let width = 0.595 + 0.465 * thigh + 0.064 * knee + 0.074 * inner
+                      + 0.212 * calf - 0.185 * shin - 0.052 * bell(-0.116, 0.065)
+            let front = 0.66 + 0.49 * thigh - 0.34 * shin + 0.07 * inner
+            let rear = 0.61 + 0.43 * thigh + 0.43 * calf - 0.18 * shin - 0.105 * knee
+            let depth = (front + rear) * 0.5
+            let z = q.z / r - (front - rear) * 0.5
+            let cap = 0.208 * bell(0.007, 0.072) * exp(-pow(x / 0.39, 2))
+            let ridge = 0.052 * bell(-0.32, 0.25) * exp(-pow((x + 0.06) / 0.24, 2))
+            let longitudinal = (z - (cap + ridge) * ease(0, 0.45, z)) / depth
+            let radial = x / width
+            let skin = (sqrt(radial * radial + longitudinal * longitudinal) - 1) * min(width, depth) * r
+            return mixd(clothed, skin, ease(-0.91, -0.77, t) * ease(0.70, 0.51, t))
+        }
+
         func foot(_ q: V) -> Double {
             let h = s.h, b = s.bulk, x = s.ax
             var d = Egg(c: [x, h * 0.026, -h * 0.012], r: [h * 0.029 * b, h * 0.040, h * 0.036]).d(q)
@@ -224,6 +257,7 @@ enum DetailedBody {
                     let near = exp(-pow((q.y - s.ky) / (h * 0.030), 2)) + exp(-pow((q.y - bootTop - h * 0.018) / (h * 0.018), 2)) + 0.7 * exp(-pow((q.y - s.hip + h * 0.05) / (h * 0.02), 2))
                     l -= (1 - boot) * h * (0.0050 + 0.0024 * near * max(-0.3, sin(q.y / h * 230 + 2.8 * sin(angle + 0.6) + 1.5 * sin(angle * 2 + q.y / h * 40))) * (0.55 + 0.45 * sin(angle * 1.5 + q.y / h * 90)))
                     l -= boot * h * (0.0060 + 0.0022 * ease(bootTop - h * 0.012, bootTop - h * 0.010, q.y))
+                    if s.bareLegs { l = bareLeg(q, clothed: l) }
                     if q.y < s.ay + h * 0.07 { l = smin(l, foot(q), h * 0.012) }
                     return l
                 }

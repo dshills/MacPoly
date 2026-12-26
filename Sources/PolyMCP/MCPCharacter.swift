@@ -21,6 +21,7 @@ extension MCPToolRegistry {
                     "name": S.string("Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on."),
                     "build": S.string("Proportions to begin with. Default hero.", enumValues: CharacterBody.Build.allCases.map(\.rawValue)),
                     "detail": S.string("lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.", enumValues: CharacterBody.Detail.allCases.map(\.rawValue)),
+                    "bareLegs": S.boolean("Shape exposed knees and calves between shorts and ankle shoes. Requires medium or higher detail. Default false."),
                     "faceStyle": S.string("natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural.", enumValues: FaceShape.Style.allCases.map(\.rawValue)),
                     "hair": S.string("Hair that an anime figure starts with. Change it later with character_hair. Default \(NewFigure.usualHair.rawValue); none leaves it out.", enumValues: LayeredCut.allCases.map(\.rawValue) + ["none"]),
                     "hands": S.object(properties: [
@@ -172,8 +173,12 @@ extension MCPToolRegistry {
             if let text = value.stringValue { colors[part] = try Self.color(text, key) }
         }
         let face = FaceShape(try Self.choice(FaceShape.Style.self, args["faceStyle"], "faceStyle") ?? .natural)
-        let body = CharacterBody(build, height: args["height"]?.doubleValue, head: args["head"]?.doubleValue, legs: args["legs"]?.doubleValue, width: args["width"]?.doubleValue,
+        var body = CharacterBody(build, height: args["height"]?.doubleValue, head: args["head"]?.doubleValue, legs: args["legs"]?.doubleValue, width: args["width"]?.doubleValue,
                                  detail: try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? (face.style == .anime ? .high : .lowPoly), face: face, hand: try Self.hands(args), colors: colors)
+        if let value = args["bareLegs"] {
+            guard let bare = value.boolValue else { throw Self.refused("Give bareLegs as true or false.") }
+            body.bareLegs = bare
+        }
         let objectID = ObjectID()
         let hair = args["hair"]?.stringValue == "none" ? nil : try Self.choice(LayeredCut.self, args["hair"], "hair") ?? NewFigure.usualHair
         if args["hair"]?.stringValue.map({ $0 != "none" }) ?? false, face.style != .anime { throw Self.refused("Drawn hair goes with faceStyle anime. Give this figure hair with character_hair.") }

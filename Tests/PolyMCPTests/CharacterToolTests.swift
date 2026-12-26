@@ -130,6 +130,46 @@ final class CharacterToolTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(check["clips"]?.arrayValue?.first?["flight"]?["gravity"]?.doubleValue), 1, accuracy: 0.05)
     }
 
+    func testBareLegsKeepTheirRigAndTaperBelowTheKnees() async throws {
+        try await call("character_add", #"{"name":"Bad","bareLegs":true,"detail":"lowPoly"}"#, fails: true)
+        try await call("character_add", #"{"name":"Bad","bareLegs":"yes","detail":"high"}"#, fails: true)
+        try await call("character_add", #"{"name":"Alice","height":1.715,"head":0.10,"legs":0.59,"width":0.65,"detail":"high","bareLegs":true,"moves":["walk"]}"#)
+        let scene = await host.readSnapshot()
+        let mesh = try XCTUnwrap(scene.meshes.values.first)
+        XCTAssertTrue(mesh.validate().isValid)
+        let points = mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+        XCTAssertTrue(points.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
+        let positions = Dictionary(uniqueKeysWithValues: zip(mesh.vertices.map(\.id), points))
+        let corners = try mesh.corners.map { try XCTUnwrap(positions[$0.vertexID]) }
+        let faces = mesh.faces
+        // Slice the actual surface, even between horizontal rings of the cage.
+        func section(_ y: Double) throws -> (width: Double, front: Double, back: Double) {
+            var row = [SIMD3<Double>]()
+            for face in faces {
+                let start = Int(face.cornerStart), end = start + Int(face.cornerCount)
+                var a = corners[end - 1]
+                for b in corners[start..<end] {
+                    if (a.y < y) != (b.y < y) {
+                        let point = a + (b - a) * ((y - a.y) / (b.y - a.y))
+                        if point.x > 0 { row.append(point) }
+                    }
+                    a = b
+                }
+            }
+            let width = try XCTUnwrap(row.map(\.x).max()) - XCTUnwrap(row.map(\.x).min())
+            return (width, try XCTUnwrap(row.map(\.z).max()), try XCTUnwrap(row.map(\.z).min()))
+        }
+        let thigh = try section(0.74), knee = try section(0.55), shin = try section(0.493)
+        let calf = try section(0.39), ankle = try section(0.24)
+        XCTAssertGreaterThan(thigh.width, knee.width)
+        XCTAssertGreaterThan(knee.front, shin.front + 0.005)
+        XCTAssertGreaterThan(calf.width, shin.width + 0.005)
+        XCTAssertLessThan(calf.back, shin.back - 0.008)
+        XCTAssertGreaterThan(calf.width, ankle.width + 0.015)
+        let check = try await call("motion_check", #"{"skeleton":"Alice"}"#)
+        XCTAssertEqual(check["ok"]?.boolValue, true)
+    }
+
     func testADetailedCharacterTakesTheSameMoves() async throws {
         let made = try await call("character_add", ##"{"name":"Fine","build":"realistic","detail":"medium","moves":["walk","swordSlash"],"colors":{"eyes":"#3a6ea5","belt":"#7a1f1f"}}"##)
         XCTAssertGreaterThan(try XCTUnwrap(made["triangles"]?.intValue), 14_000)

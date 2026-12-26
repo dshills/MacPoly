@@ -22,6 +22,8 @@ The default scene is the checkerboard court at dusk, with roses, a lantern and a
 
 Open **QueenGarden.macpoly** and play **Hammer Stand** for Alice’s breathing pose. Choose **Hammer Walk** to see her shift the mallet to her shoulder and step forward in place. The **Porch** camera frames the rose arch and **Mirror** brings her face and braids close.
 
+Alice uses the `character_add` option `bareLegs=true` and short lace-up boots. This shapes the kneecaps, shins and calves directly on the rigged body. It requires medium detail or higher. For an older scene, generate a fresh copy in another folder to see the new mesh.
+
 Use `--pose walk` to open on the walking clip. Both clips are saved either way. Choose `--hair honey`, `--hair copper`, `--hair walnut` or `--hair midnight` to change the fringe and braids together. Hand-painted highlights follow the locks. Alice has individual fingers, short gloves, four tiers of lace, brass buckles and heeled boots.
 
 The draft has over a million triangles and takes several minutes in a debug build. Use `--draft` for lighter scenery and a single sample. Pair it with `--samples 4` for smoother edges at the same geometry density. Omit both flags for denser scenery and four samples per pixel.

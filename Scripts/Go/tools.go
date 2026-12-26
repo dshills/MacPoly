@@ -2040,6 +2040,8 @@ type CharacterAddHands struct {
 type CharacterAddTool struct {
 	// Name of the character. The armature is called '<name> Rig' and the clips '<name> Walk' and so on.
 	Name string `json:"name"`
+	// Shape exposed knees and calves between shorts and ankle shoes. Requires medium or higher detail. Default false.
+	BareLegs *bool `json:"bareLegs,omitempty"`
 	// Blinks by itself, about every four seconds in clips of two seconds or more. Needs expressions. Change it later with face_slider_edit. Default true.
 	Blinks *bool `json:"blinks,omitempty"`
 	// Proportions to begin with. Default hero. One of: hero, tall, small, stocky, realistic.

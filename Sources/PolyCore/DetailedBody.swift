@@ -17,10 +17,10 @@ extension CharacterBody {
     /// The clothed person with a face and separate fingers. Its bones are those of the low-poly body, with two more for each thumb.
     func makeDetailed(name: String, meshID: MeshID) throws -> Made {
         var plain = self
-        plain.detail = .lowPoly; plain.face = .init()
+        plain.detail = .lowPoly; plain.face = .init(); plain.bareLegs = false
         var rig = try plain.make(name: name).skeleton
         let full = hasFullHands ? hand.map { HandModel($0) } : nil
-        let shape = DetailedBody.Shape(.init(h: height, head: head, legs: legs, w: width, slim: face.style == .anime), face: .init(face), hand: full), levels = detail.levels
+        let shape = DetailedBody.Shape(.init(h: height, head: head, legs: legs, w: width, slim: face.style == .anime, bareLegs: bareLegs), face: .init(face), hand: full), levels = detail.levels
         for side in ["L", "R"] {
             if let full {
                 try rig.addForearmTwist(side: side)
@@ -36,6 +36,7 @@ extension CharacterBody {
             figure.roundHairline(level == 0 ? (shape.face.isAnime ? 60 : 20) : shape.face.isAnime ? 30 : 12)
         }
         try figure.settle(on: shape)
+        if bareLegs { figure.exposeLegs(shape.s) }
         figure.closeLips(shape)
         try figure.shapeLids(shape)
         if let full { figure.formHands(full, shape.s) }
@@ -103,12 +104,12 @@ extension CharacterBody {
             guard figure.splitFolded() else { throw error }
             mesh = try built()
         }
-        if shape.face.isAnime {
+        if shape.face.isAnime || bareLegs {
             // Blush, soft shadows and the tones of the drawn parts. All of it is painted on the points, so anybody can paint over it.
             let f = shape.face, lipSlot = place[.lips]!, line = shape.s.chin + f.mouth.y * u, middle = SIMD2(f.eye.x + 0.020, f.eye.y - f.eye.low - 0.048)
             let tones = measured.enumerated().map { i, p -> SIMD4<Float> in
                 if let tone = figure.tones[i] { return SIMD4(Float(tone.x), Float(tone.y), Float(tone.z), 1) }
-                guard i < skin, p.z > u * 0.1 else { return .one }
+                guard shape.face.isAnime, i < skin, p.z > u * 0.1 else { return .one }
                 let q = SIMD2(abs(p.x) / u, (p.y - shape.s.chin) / u)
                 func spot(_ x: Double, _ y: Double, _ wide: Double, _ high: Double) -> Double { exp(-pow((q.x - x) / wide, 2) - pow((q.y - y) / high, 2)) }
                 let blush = spot(middle.x, middle.y, 0.100, 0.052)
@@ -131,7 +132,7 @@ extension CharacterBody {
                     }
                 } else { for c in own { corners[c] = tone[mesh.corners[c].vertexID] ?? .one } }
             }
-            mesh = try mesh.addingColorLayer(name: "Face Paint", colors: corners)
+            mesh = try mesh.addingColorLayer(name: shape.face.isAnime ? "Face Paint" : "Skin", colors: corners)
             if let layer = mesh.colorLayers.first, !layer.render { mesh = try mesh.settingRenderColorLayer(layer.id) }
         }
         var weights = [UInt64: VertexSkinInfluence](minimumCapacity: figure.points.count)
@@ -278,6 +279,30 @@ extension DetailedBody {
             for _ in 0..<rounds {
                 let from = points
                 for i in near where hold[i] < 0.05 { points[i] += (mean(line[i] ?? beside[i], from) - from[i]) * 0.5 }
+            }
+        }
+
+        /// Leave the same loops and weights in place so that a bent leg and
+        /// a straight leg keep the same surface and the same painted landmarks.
+        mutating func exposeLegs(_ size: Size) {
+            let length = size.ky - size.ay
+            for i in faces.indices where parts[i] == .bottom || parts[i] == .shoes {
+                let y = faces[i].reduce(0.0) { $0 + points[$1].y } / Double(faces[i].count)
+                if y > size.ay + length * 0.14, y < size.ky + length * 0.68 { parts[i] = .skin }
+            }
+            for (i, p) in points.enumerated() {
+                let t = (p.y - size.ky) / length
+                guard t > -0.8, t < 0.55 else { continue }
+                let x = (abs(p.x) - size.kx) / size.legR
+                let front = ease(0, 0.54, p.z / size.legR)
+                // A warm blush over the patella and a small crescent of shade below it.
+                let rose = front * exp(-pow(t / 0.105, 2) - pow(x / 0.56, 2))
+                let bevel = exp(-pow((t + 0.071 - 0.085 * x * x) / 0.034, 2))
+                let shade = front * bevel * exp(-pow(x / 0.46, 4))
+                let side = ease(0.34, 0.73, abs(x)) * exp(-pow(t / 0.32, 2))
+                tones[i] = V(1 - 0.12 * shade - 0.06 * side,
+                             1 - 0.21 * rose - 0.24 * shade - 0.14 * side,
+                             1 - 0.19 * rose - 0.22 * shade - 0.12 * side)
             }
         }
 

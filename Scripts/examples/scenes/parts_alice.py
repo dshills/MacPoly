@@ -89,7 +89,7 @@ def inward(line, by=.016):
 
 def fighter(s, name="Hammer Alice", hair="honey", **options):
     """Add her, facing +Z with her feet on the ground at the origin. Call materials first, then stand or wind_up."""
-    F.fighter(s, name, body=dict(hands=HANDS), places=(HEAD, WAIST, CHEST),
+    F.fighter(s, name, body=dict(hands=HANDS, bareLegs=True), places=(HEAD, WAIST, CHEST),
               braid_path=inward, fit_skirt=longer, hair_colors=tuple(map(F.rgb, HAIR_COLORS[hair])), **options)
     gloves(s, name)
     return name

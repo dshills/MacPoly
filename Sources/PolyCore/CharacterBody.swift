@@ -17,6 +17,8 @@ public struct CharacterBody: Sendable, Equatable {
     /// 1 is an ordinary build. Bigger is broader and thicker.
     public var width: Double
     public var detail: Detail
+    /// Expose the knees and calves between shorts and ankle shoes on a detailed figure.
+    public var bareLegs = false
     /// Only a detailed body has a face that can be shaped.
     public var face: FaceShape
     /// Linear colors.
@@ -96,6 +98,7 @@ public struct CharacterBody: Sendable, Equatable {
         guard (0.25...0.60).contains(legs) else { return "The legs take 0.25 to 0.60 of the height." }
         guard head + legs <= 0.78 else { return "Head and legs together take more than 0.78 of the height, which leaves no room for a chest." }
         guard (0.6...1.8).contains(width) else { return "The width goes from 0.6 to 1.8." }
+        if bareLegs, detail == .lowPoly { return "Bare legs need medium, high or highest detail." }
         if face.style == .anime, detail == .lowPoly { return "An anime face needs the detail medium, high or highest." }
         if let problem = face.problem { return problem }
         if let problem = hand?.problem { return problem }
