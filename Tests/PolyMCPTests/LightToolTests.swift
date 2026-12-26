@@ -169,6 +169,22 @@ final class LightToolTests: XCTestCase {
         }
     }
 
+    func testGroupEachIsOneUndoAndKeepsExistingGroups() async throws {
+        let initial = DocumentSnapshot.makeDefault()
+        let host = InMemoryMCPDocumentHost(initialSnapshot: initial)
+        let first = try await call(host, ["action": .string("groupEach")], tool: "light_mix")
+        XCTAssertFalse(first.isError, first.text)
+        let grouped = await host.readSnapshot()
+        XCTAssertFalse(LightMix.lights(in: grouped).isEmpty)
+        let second = try await call(host, ["action": .string("groupEach")], tool: "light_mix")
+        XCTAssertFalse(second.isError, second.text)
+        let unchanged = await host.readSnapshot()
+        XCTAssertEqual(unchanged.revision, grouped.revision)
+        _ = try await host.undo()
+        let restored = await host.readSnapshot()
+        XCTAssertEqual(restored.objects, initial.objects)
+    }
+
     func testEachLightCanGetAGroupOfItsOwn() throws {
         var scene = DocumentSnapshot.makeDefault()
         let lights = scene.objects.values.filter { $0.kind.lightData != nil && $0.renderVisible }.count
@@ -176,5 +192,37 @@ final class LightToolTests: XCTestCase {
         scene = try DocumentReducer.apply(command: command, to: scene, selection: SelectionState()).get().snapshot
         XCTAssertEqual(LightMix.lights(in: scene).count, lights)
         XCTAssertNil(LightMix.commandToGroupEachLight(in: scene))
+    }
+
+    func testLightLayersRefuseWhatDoesNotFit() async throws {
+        let host = InMemoryMCPDocumentHost(), before = await host.readSnapshot()
+        for bad: [String: JSONValue] in [[:], ["outputPath": .string("/nowhere/a.png")], ["includeImages": .bool(true), "layers": .array([])],
+                                         ["includeImages": .bool(true), "layers": .array([.string("sparkles")])], ["includeImages": .bool(true), "width": .int(1)],
+                                         ["includeImages": .bool(true), "camera": .string("Nobody")], ["includeImages": .bool(true), "samples": .int(0)]] {
+            let reply = try await call(host, bad, tool: "light_layers")
+            XCTAssertTrue(reply.isError, "\(bad)")
+        }
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.revision, before.revision)
+    }
+
+    func testLightLayersOfAPicture() async throws {
+        guard MetalPathTracer.isSupported() else { throw XCTSkip("Hardware ray tracing is unavailable.") }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "light-layers-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let registry = MCPToolRegistry(host: InMemoryMCPDocumentHost(), renderEngine: MCPRenderEngine()), film = folder.appending(path: "film.exr")
+        let size: [String: JSONValue] = ["width": .int(96), "height": .int(64), "samples": .int(8)]
+        let first = await registry.callTool(name: "light_layers", arguments: size.merging([
+            "layers": .array([.string("matte"), .string("fog")]), "outputPath": .string(film.path), "outputDirectory": .string(folder.path), "includeImages": .bool(true)]) { $1 })
+        guard case .text(let text) = first.content.first, !first.isError else { return XCTFail("\(first.content)") }
+        XCTAssertTrue(text.contains("shareOfLight") && text.contains("Matte Light") && !text.contains("Reflections"), text)
+        XCTAssertEqual(first.content.count, 2, "Only matte light has something to show")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(), ["Matte Light.png", "Picture.png", "film.exr"])
+        let channels = try CompositeIO.read(from: film).channels.keys
+        XCTAssertTrue(channels.contains("ViewLayer.Diffuse.R") && channels.contains("ViewLayer.Volume.R") && !channels.contains("ViewLayer.Glossy.R"))
+
+        let second = await registry.callTool(name: "light_layers", arguments: size.merging(["layers": .array([.string("direct")]), "includeImages": .bool(true)]) { $1 })
+        guard case .text(let again) = second.content.first, !second.isError else { return XCTFail("\(second.content)") }
+        XCTAssertNotNil(again.firstMatch(of: /"tracedAgain"\s*:\s*false/), again)
     }
 }

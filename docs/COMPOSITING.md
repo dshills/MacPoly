@@ -42,6 +42,7 @@ The rest of this page is for people who build on MacPoly. The graph is stored wi
 - **Open inputs** are allowed. An effect passes its picture on, a missing mask means everywhere, and a missing distance leaves the picture as it is. An output with nothing behind it is transparent.
 - **Muted** nodes let their main input through. What only they read is not rendered.
 - **Sources** give names to renders (scene, view layer, camera, frame offset) and to pictures in the project. `Render` is the shot itself. A graph reads up to 8 renders, and two frames of one source count twice.
+- **Light layers** of a Realistic render are passes too: `Diffuse` (Matte Light), `Glossy` (Reflections), `Transmission` (Light Through Glass), `Emission` (Glow and Sky), `Volume` (Fog and Smoke), `Direct`, `Indirect` (Bounced Light) and `Shadow`. The first five add up to the picture.
 - `isActive` uses the graph in renders. It is off until someone turns it on.
 - `layout` holds the places of cards. Moving a card calculates nothing.
 

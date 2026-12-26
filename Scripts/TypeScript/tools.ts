@@ -2313,8 +2313,8 @@ export interface SkyEditTool {
 }
 
 export interface LightMixTool {
-  /** inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. */
-  readonly action: "inspect" | "picture" | "apply";
+  /** inspect lists groups. groupEach gives each ungrouped visible light its own group. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. */
+  readonly action: "inspect" | "groupEach" | "picture" | "apply";
   /** Camera name or UUID. The shot camera by default. */
   readonly camera?: string;
   /** Frame. The first by default. */
@@ -2330,6 +2330,27 @@ export interface LightMixTool {
   /** Samples for each pixel, 1 to 4096. More gives less grain. */
   readonly samples?: number;
   /** Width in pixels. */
+  readonly width?: number;
+}
+
+export interface LightLayersTool {
+  /** Camera name or UUID. The shot camera by default. */
+  readonly camera?: string;
+  /** Frame. The first by default. */
+  readonly frame?: number;
+  /** Height in pixels. */
+  readonly height?: number;
+  /** Return the layers as pictures in the reply too, in the order of the reply. Name a few layers to keep it short. */
+  readonly includeImages?: boolean;
+  /** Layers to save or return. All by default. matte, reflections, throughGlass, glow and fog add up to the picture. */
+  readonly layers?: readonly ("matte" | "reflections" | "throughGlass" | "glow" | "fog" | "direct" | "bounced" | "shadow")[];
+  /** Folder for the picture and each layer as PNG files, to look at. Layers without light are left out. */
+  readonly outputDirectory?: string;
+  /** Path of an .exr file that holds the picture and the layers in full range, for compositing. */
+  readonly outputPath?: string;
+  /** Samples for each pixel, 1 to 4096. More gives less grain. */
+  readonly samples?: number;
+  /** Width in pixels. The layers fit up to 4096 by 2160. */
   readonly width?: number;
 }
 
@@ -8945,9 +8966,14 @@ export class Tools {
     return this.session.tool("sky_edit", settings);
   }
 
-  /** Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick. */
+  /** Change the strength and color of light groups in a finished ray traced picture without rendering it again. Use groupEach to set up individual controls. The next mix of the same picture is quick. */
   lightMix(settings: LightMixTool): Promise<ToolReply> {
     return this.session.tool("light_mix", settings);
+  }
+
+  /** Render a ray traced picture and split its light into layers for compositing: matte light, reflections, light through glass, glow, fog, direct light, bounced light and shadow. The reply says how much light each one holds. */
+  lightLayers(settings: LightLayersTool = {}): Promise<ToolReply> {
+    return this.session.tool("light_layers", settings);
   }
 
   /** Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature, flameDetail and firelight never need a new bake. A new fire lights its surroundings by itself, so it needs no lamp. */

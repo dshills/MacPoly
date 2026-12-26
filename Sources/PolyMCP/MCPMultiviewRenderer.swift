@@ -11,6 +11,9 @@ import PolyMetal
 
 internal final class MCPRenderEngine: Sendable {
     let evaluator: SceneEvaluator
+    // Each server owns its previews. Reuse both the evaluated scene and the traced light.
+    let lastLightMix = OSAllocatedUnfairLock<MCPToolRegistry.KeptLightMix?>(initialState: nil)
+    let lastLightLayers = OSAllocatedUnfairLock<MCPToolRegistry.KeptLightLayers?>(initialState: nil)
     /// Draws the pictures of assets.
     let pictures = PictureArtist()
     private let rendererLock = OSAllocatedUnfairLock<OffscreenRenderer?>(initialState: nil)

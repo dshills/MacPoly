@@ -2860,7 +2860,7 @@ static inline mp_tool_reply mp_tool_sky_edit(mp_scene *scene, mp_tool_sky_edit_s
 }
 
 typedef struct {
-    const char *action; /* Required. inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. One of: inspect, picture, apply. */
+    const char *action; /* Required. inspect lists groups. groupEach gives each ungrouped visible light its own group. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. One of: inspect, groupEach, picture, apply. */
     const char *camera; /* Camera name or UUID. The shot camera by default. */
     mp_integer frame; /* Frame. The first by default. */
     mp_integer height; /* Height in pixels. */
@@ -2870,7 +2870,7 @@ typedef struct {
     mp_integer samples; /* Samples for each pixel, 1 to 4096. More gives less grain. */
     mp_integer width; /* Width in pixels. */
 } mp_tool_light_mix_settings;
-/* Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick. */
+/* Change the strength and color of light groups in a finished ray traced picture without rendering it again. Use groupEach to set up individual controls. The next mix of the same picture is quick. */
 static inline mp_tool_reply mp_tool_light_mix(mp_scene *scene, mp_tool_light_mix_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -2883,6 +2883,32 @@ static inline mp_tool_reply mp_tool_light_mix(mp_scene *scene, mp_tool_light_mix
     mp_set_integer(&w, "samples", settings.samples);
     mp_set_integer(&w, "width", settings.width);
     return mp_tool(scene, "light_mix", mp_end(&w));
+}
+
+typedef struct {
+    const char *camera; /* Camera name or UUID. The shot camera by default. */
+    mp_integer frame; /* Frame. The first by default. */
+    mp_integer height; /* Height in pixels. */
+    mp_flag include_images; /* Return the layers as pictures in the reply too, in the order of the reply. Name a few layers to keep it short. */
+    mp_texts layers; /* Layers to save or return. All by default. matte, reflections, throughGlass, glow and fog add up to the picture. */
+    const char *output_directory; /* Folder for the picture and each layer as PNG files, to look at. Layers without light are left out. */
+    const char *output_path; /* Path of an .exr file that holds the picture and the layers in full range, for compositing. */
+    mp_integer samples; /* Samples for each pixel, 1 to 4096. More gives less grain. */
+    mp_integer width; /* Width in pixels. The layers fit up to 4096 by 2160. */
+} mp_tool_light_layers_settings;
+/* Render a ray traced picture and split its light into layers for compositing: matte light, reflections, light through glass, glow, fog, direct light, bounced light and shadow. The reply says how much light each one holds. */
+static inline mp_tool_reply mp_tool_light_layers(mp_scene *scene, mp_tool_light_layers_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "camera", settings.camera);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_integer(&w, "height", settings.height);
+    mp_set_flag(&w, "includeImages", settings.include_images);
+    mp_set_texts(&w, "layers", settings.layers);
+    mp_set_text(&w, "outputDirectory", settings.output_directory);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_integer(&w, "samples", settings.samples);
+    mp_set_integer(&w, "width", settings.width);
+    return mp_tool(scene, "light_layers", mp_end(&w));
 }
 
 typedef struct {

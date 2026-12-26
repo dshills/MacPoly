@@ -141,6 +141,14 @@ The window says whether the match is good, fair or poor, and what would help. Th
 
 To include the video in a movie, ask your agent to render the matched clip with the original footage behind the objects. For `render_movie`, set `backgroundVideo` to the same local file you used for `match_video` and choose a different `outputPath`. Keep the matched camera and the original picture proportions. The movie is silent. Objects in the video do not cast or receive simulated shadows.
 
+### Split a picture into its light
+
+With **Realistic** chosen, open **Finish the Footage → Light Layers…** in **Render**. MacPoly renders a small picture and shows its light in parts: matte light, reflections, light through glass, glow and sky, and fog and smoke. Together these are the picture. Direct light, bounced light and shadow show the same light in another way.
+
+Click a layer to see it alone, tick the ones you need, and choose **Save Layers…**. An EXR file keeps the full range of light for a compositing app, and a folder of PNG files is easy to look at. Pictures up to 4096 by 2160 pixels can be split. Ink lines and the scene glow are on the whole PNG picture only, so add glow in your compositing app if you use the EXR file.
+
+The compositing canvas reads the same layers. On a card that shows a render, choose one instead of **Picture**, such as **Reflections** or **Fog and Smoke**. See [Compositing](COMPOSITING.md).
+
 ### Export to another app
 
 Click **Export** and choose where the model is going: a game engine or the web, Apple devices, other 3D apps, Blender or a 3D printer. When the file type cannot hold something in the scene, the export window lists it with a box to tick. Exporting never changes your project.

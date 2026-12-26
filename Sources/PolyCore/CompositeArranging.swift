@@ -53,7 +53,8 @@ public struct CompositeRenderPass: Hashable, Identifiable {
          .init(pass: "Vector", socket: .motion, title: "Motion"), .init(pass: "Direct", socket: .color, title: "Direct Light"),
          .init(pass: "Indirect", socket: .color, title: "Bounced Light"), .init(pass: "Glossy", socket: .color, title: "Reflections"),
          .init(pass: "Diffuse", socket: .color, title: "Matte Light"), .init(pass: "Transmission", socket: .color, title: "Light Through Glass"),
-         .init(pass: "Emission", socket: .color, title: "Glow and Sky"), .init(pass: "Shadow", socket: .color, title: "Shadow")]
+         .init(pass: "Emission", socket: .color, title: "Glow and Sky"),
+         .init(pass: "Volume", socket: .color, title: "Fog and Smoke"), .init(pass: "Shadow", socket: .color, title: "Shadow")]
             + custom.map { .init(pass: $0.name, socket: $0.kind == .color ? .color : .mask, title: $0.name) }
     }
 }

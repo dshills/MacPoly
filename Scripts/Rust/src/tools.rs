@@ -3947,7 +3947,7 @@ impl Fields for SkyEditTool<'_> {
 /// The settings of `Tools::light_mix`.
 #[derive(Clone, Copy, Default)]
 pub struct LightMixTool<'a> {
-    /// inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. One of: inspect, picture, apply.
+    /// inspect lists groups. groupEach gives each ungrouped visible light its own group. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step. One of: inspect, groupEach, picture, apply.
     pub action: &'a str,
     /// Camera name or UUID. The shot camera by default.
     pub camera: Option<&'a str>,
@@ -3974,6 +3974,42 @@ impl Fields for LightMixTool<'_> {
         out.optional("height", &self.height);
         out.optional("includeImage", &self.include_image);
         out.optional("mixes", &self.mixes);
+        out.optional("outputPath", &self.output_path);
+        out.optional("samples", &self.samples);
+        out.optional("width", &self.width);
+    }
+}
+
+/// The settings of `Tools::light_layers`.
+#[derive(Clone, Copy, Default)]
+pub struct LightLayersTool<'a> {
+    /// Camera name or UUID. The shot camera by default.
+    pub camera: Option<&'a str>,
+    /// Frame. The first by default.
+    pub frame: Option<i64>,
+    /// Height in pixels.
+    pub height: Option<i64>,
+    /// Return the layers as pictures in the reply too, in the order of the reply. Name a few layers to keep it short.
+    pub include_images: Option<bool>,
+    /// Layers to save or return. All by default. matte, reflections, throughGlass, glow and fog add up to the picture.
+    pub layers: Option<&'a [&'a str]>,
+    /// Folder for the picture and each layer as PNG files, to look at. Layers without light are left out.
+    pub output_directory: Option<&'a str>,
+    /// Path of an .exr file that holds the picture and the layers in full range, for compositing.
+    pub output_path: Option<&'a str>,
+    /// Samples for each pixel, 1 to 4096. More gives less grain.
+    pub samples: Option<i64>,
+    /// Width in pixels. The layers fit up to 4096 by 2160.
+    pub width: Option<i64>,
+}
+impl Fields for LightLayersTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("camera", &self.camera);
+        out.optional("frame", &self.frame);
+        out.optional("height", &self.height);
+        out.optional("includeImages", &self.include_images);
+        out.optional("layers", &self.layers);
+        out.optional("outputDirectory", &self.output_directory);
         out.optional("outputPath", &self.output_path);
         out.optional("samples", &self.samples);
         out.optional("width", &self.width);
@@ -15003,9 +15039,14 @@ impl Tools<'_> {
         self.0.tool("sky_edit", &settings)
     }
 
-    /// Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick.
+    /// Change the strength and color of light groups in a finished ray traced picture without rendering it again. Use groupEach to set up individual controls. The next mix of the same picture is quick.
     pub fn light_mix(&self, settings: LightMixTool) -> Result<ToolReply> {
         self.0.tool("light_mix", &settings)
+    }
+
+    /// Render a ray traced picture and split its light into layers for compositing: matte light, reflections, light through glass, glow, fog, direct light, bounced light and shadow. The reply says how much light each one holds.
+    pub fn light_layers(&self, settings: LightLayersTool) -> Result<ToolReply> {
+        self.0.tool("light_layers", &settings)
     }
 
     /// Smoke, fire and fog in a box. add makes a new object. update changes only what you pass. remove deletes the object. inspect reports settings, bake status, size estimate and problems, by default for every volume. Fog shows at once. Smoke and fire need at least one mesh emitter and volume_bake. density, color, anisotropy, glow, temperature, flameDetail and firelight never need a new bake. A new fire lights its surroundings by itself, so it needs no lamp.

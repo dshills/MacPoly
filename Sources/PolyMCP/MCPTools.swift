@@ -115,7 +115,7 @@ internal struct MCPToolRegistry: Sendable {
         uvEditingSchemas, textureSetSchemas, referencePictureSchemas, riggingSchemas, exactWeightSchemas,
         characterSchemas, animalSchemas, hairSchemas, outfitSchemas, gameSetSchemas, faceSchemas, moveTransferSchemas,
         poseKeySchemas, motionKeySchemas, animationSchemas, addImageSchemas, physicsSchemas,
-        effectSchemas, weatherSchemas, lightSchemas, lightMixSchemas, volumeSchemas,
+        effectSchemas, weatherSchemas, lightSchemas, lightMixSchemas, lightLayerSchemas, volumeSchemas,
         volumeConvertSchemas, cameraSchemas, shapeKeySchemas, colorPaintSchemas, sceneFileSchemas,
         assetSchemas, boneAttachmentSchemas, objectRuleSchemas, gameAssetSchemas, farPictureSchemas,
         hollowCollisionSchemas, assetPaletteSchemas, projectPaletteSchemas, meshToolSchemas, modifierAreaSchemas,
@@ -4764,6 +4764,7 @@ internal struct MCPToolRegistry: Sendable {
             case "sky_edit": return try await handleSkyEdit(arguments)
             case "weather": return try await handleWeather(arguments)
             case "light_mix": return try await handleLightMix(arguments)
+            case "light_layers": return try await handleLightLayers(arguments)
             case "object_particles": return try await handleObjectParticles(arguments)
             case "force_field": return try await handleForceField(arguments)
             case "object_shatter": return try await handleObjectShatter(arguments)

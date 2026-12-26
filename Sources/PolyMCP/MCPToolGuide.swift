@@ -52,9 +52,9 @@ enum MCPToolGuide {
         "material_nodes_catalog", "material_nodes_get", "geo_nodes_spreadsheet", "deliver_asset_package", "collection_export_all",
         "game_asset_check", "game_asset_export", "game_set_looks", "game_set_check", "motion_check",
         "geo_nodes_catalog", "geo_nodes_get", "geo_group_list", "geo_group_get", "rig_get_weights", "motion_trails", "mesh_points",
-        "cad_link_status", "cad_link_return", "deliver_shots"
+        "cad_link_status", "cad_link_return", "deliver_shots", "light_layers"
     ]
-    private static let writesFiles: Set<String> = ["scene_save", "deliver_asset_package", "collection_export_all", "game_asset_export", "cad_link_return", "deliver_shots"]
+    private static let writesFiles: Set<String> = ["light_layers", "scene_save", "deliver_asset_package", "collection_export_all", "game_asset_export", "cad_link_return", "deliver_shots"]
 
     /// Tools that look or change, depending on their action. Stopping one's own bake leaves the project as it is.
     private static let lookingActions: [String: Set<String>] = [
@@ -124,6 +124,7 @@ enum MCPToolGuide {
         "motion_check": ["gravity", "flight", "sliding", "slide", "feet", "foot", "skating", "loop", "seam", "validate", "speed", "gap", "animation"],
         "rig_add_human": ["character", "person", "hero", "human", "humanoid", "npc", "low", "poly", "skeleton", "biped"],
         "texture_set": ["atlas", "combine", "merge", "shared", "share", "pack", "one", "material", "draw", "calls"],
+        "light_layers": ["pass", "passes", "aov", "aovs", "exr", "separate", "split", "compositing", "diffuse", "specular", "glossy", "reflection", "emission", "indirect", "render"],
         "light_bake": ["lightmap", "shadow", "shadows", "lighting", "baked", "second", "uv", "ambient", "bounce", "game"],
         "detail_bake": ["high", "low", "poly", "highpoly", "lowpoly", "roughness", "metal", "emission", "glow", "transfer", "texture", "normal"],
         "game_asset_palette": ["texture", "atlas", "swatch", "swatches", "recolor", "shared", "material", "colors"],

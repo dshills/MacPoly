@@ -9,9 +9,9 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         return [
             MCPToolSchema(name: "light_mix",
-                description: "Change the strength and color of light groups in a finished ray traced picture without rendering it again. Give lights a group with light_edit first. The next mix of the same picture is quick.",
+                description: "Change the strength and color of light groups in a finished ray traced picture without rendering it again. Use groupEach to set up individual controls. The next mix of the same picture is quick.",
                 inputSchema: S.object(properties: [
-                    "action": S.string("inspect lists the groups. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step.", enumValues: ["inspect", "picture", "apply"]),
+                    "action": S.string("inspect lists groups. groupEach gives each ungrouped visible light its own group. picture renders the mix. apply gives the lights in the scene the strength and color of the mix, as one undo step.", enumValues: ["inspect", "groupEach", "picture", "apply"]),
                     "mixes": S.array(items: S.object(properties: [
                         "group": S.string("Group name. 'Other Light' is the sky, glowing surfaces and lights without a group."),
                         "stops": S.number("Change in stops, -8 to 8. Each step up doubles the light."),
@@ -30,15 +30,14 @@ extension MCPToolRegistry {
     }()
 
     /// The last picture, so that the next mix does not trace it again.
-    private struct Kept: Sendable {
+    struct KeptLightMix: Sendable {
         struct Key: Equatable, Sendable {
             let document: DocumentID, revision, generation: UInt64
             let camera: ObjectID?, frame, width, height: Int
             let settings: PathTracerSettings
         }
-        let key: Key, picture: LightMixPicture
+        let key: Key, packet: RenderPacket, picture: LightMixPicture
     }
-    private static let kept = OSAllocatedUnfairLock<Kept?>(initialState: nil)
 
     func handleLightMix(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         func fail(_ message: String) -> MCPToolError { MCPToolError(code: "INVALID_LIGHT_MIX", message: message) }
@@ -58,6 +57,16 @@ extension MCPToolRegistry {
         switch action {
         case "inspect":
             return .json(.object(["groups": report(snapshot), "limit": .int(Int64(LightGroupPasses.limit))]))
+        case "groupEach":
+            guard mixes.isEmpty else { throw fail("Use picture or apply to change a mix.") }
+            if let command = LightMix.commandToGroupEachLight(in: snapshot) {
+                let updated = try await host.applyCommand(command, label: "Group Lights").snapshot
+                return .json(.object(["groups": report(updated), "changed": .bool(true)]))
+            }
+            if snapshot.objects.values.contains(where: { $0.renderVisible && $0.kind.lightData.map { $0.shaping.group == nil } == true }) {
+                throw fail("Too many lights. Group related lights with light_edit first.")
+            }
+            return .json(.object(["groups": report(snapshot), "changed": .bool(false)]))
         case "apply":
             do {
                 guard let command = try LightMix.command(for: mixes, in: snapshot) else { throw fail("Nothing would change. Give 'mixes' with a group of lights and stops, tint or on.") }
@@ -65,10 +74,10 @@ extension MCPToolRegistry {
                 return .json(.object(["groups": report(updated), "changed": .array(mixes.keys.sorted().map { .string($0) })]))
             } catch let error as PolyCoreError { throw fail(error.localizedDescription) }
         case "picture": break
-        default: throw fail("Choose inspect, picture or apply.")
+        default: throw fail("Choose inspect, groupEach, picture or apply.")
         }
 
-        guard !groups.isEmpty else { throw fail("This scene has no light groups. Give lights a group with light_edit first.") }
+        guard !groups.isEmpty else { throw fail("This scene has no light groups. Use groupEach to set up individual controls.") }
         let output = args["outputPath"]?.stringValue.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : resolvePathURL($0) }
         guard output != nil || args["includeImage"]?.boolValue == true else { throw fail("Give outputPath, or includeImage as true.") }
         if let output, !["png", "exr"].contains(output.pathExtension.lowercased()) { throw fail("Choose a .png or .exr file.") }
@@ -83,19 +92,19 @@ extension MCPToolRegistry {
         }
         let tracing = settings.pathTracing(samples: try whole("samples", 1...4096))
         let clip = settings.activeClipID
-        let key = Kept.Key(document: snapshot.documentID, revision: snapshot.revision, generation: snapshot.generation, camera: camera, frame: frame,
+        let key = KeptLightMix.Key(document: snapshot.documentID, revision: snapshot.revision, generation: snapshot.generation, camera: camera, frame: frame,
                            width: width, height: height, settings: tracing)
         do {
-            let known = Self.kept.withLock { $0?.key == key ? $0?.picture : nil }
-            let packet = SceneEvaluator().evaluate(snapshot: snapshot, clipID: clip, frame: frame, quality: .full, cameraObjectID: camera,
+            let known = renderEngine.lastLightMix.withLock { $0?.key == key ? $0 : nil }
+            let packet = known?.packet ?? SceneEvaluator().evaluate(snapshot: snapshot, clipID: clip, frame: frame, quality: .full, cameraObjectID: camera,
                                                    aspectRatio: Double(width) / Double(height))
             let transparent = settings.transparentBackground
             let (picture, png) = try renderEngine.withPathTracer { tracer in
-                let picture = try known ?? LightMixPicture.trace(packet, width: width, height: height, settings: tracing, transparentBackground: transparent, with: tracer)
+                let picture = try known?.picture ?? LightMixPicture.trace(packet, width: width, height: height, settings: tracing, transparentBackground: transparent, with: tracer)
                 return (picture, try tracer.finishedPNG(picture, mixes: mixes, look: packet, denoise: tracing.enableDenoiser, sceneGlow: tracing.sceneGlow, transparentBackground: transparent))
             }
             // A large picture takes hundreds of megabytes, so it is not kept.
-            Self.kept.withLock { $0 = width * height <= 1_100_000 ? Kept(key: key, picture: picture) : nil }
+            renderEngine.lastLightMix.withLock { $0 = width * height <= 1_100_000 ? KeptLightMix(key: key, packet: packet, picture: picture) : nil }
             var reply: [String: JSONValue] = ["groups": .array(picture.names.map { .string($0) }), "width": .int(Int64(width)), "height": .int(Int64(height)),
                                               "tracedAgain": .bool(known == nil)]
             if let output {

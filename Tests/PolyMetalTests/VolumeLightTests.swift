@@ -56,6 +56,37 @@ final class VolumeLightTests: XCTestCase {
                           ambient: lamp == .sky || lamp == .both ? 0.35 : 0, calibrated: true)
     }
 
+    /// Lit and glowing smoke has a layer of its own, and it does not count as light on surfaces.
+    func testSmokeHasALayerOfItsOwn() throws {
+        let sun = (LightData(kind: .directional, intensity: 4), SIMD3(3.0, 5, 3)), side = 40
+        let lit = try packet(look: VolumeLook(density: 6), lights: [sun], ambient: 0), fire = try packet(lights: [], ambient: 0, solved: solve(.fire))
+        for (name, packet) in [("smoke", lit), ("fire", fire)] {
+            for engine in ["cpu", "metal"] {
+                var tile: PathTraceTile?
+                let settings = PathTracerSettings(samplesPerPixel: 16, maxBounces: 3, enableDenoiser: false, enableAOVExport: true)
+                let plan = PathTraceTilePlan(width: side, height: side, tileSize: 64)
+                if engine == "cpu" { _ = try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan) { tile = $0 } } else {
+                    guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { continue }
+                    _ = try MetalPathTracer(device: device).renderTiles(packet: packet, settings: settings, plan: plan) { tile = $0 }
+                }
+                let made = try XCTUnwrap(tile)
+                func plane(_ layer: LightLayer) throws -> [SIMD4<Float>] { try XCTUnwrap(made.passes[layer.pass], "\(layer) \(engine)") }
+                let fog = try plane(.fog), direct = try plane(.direct), matte = try plane(.matte), bounced = try plane(.bounced)
+                XCTAssertGreaterThan(fog.reduce(0) { $0 + $1.x }, 1, "\(name) \(engine)")
+                // Nothing here has a surface, so all direct light is in the smoke. What it scatters on counts as bounced light.
+                XCTAssertLessThan(direct.map { simd_reduce_max(SIMD3($0.x, $0.y, $0.z)) }.max() ?? 1, 1e-4, "\(name) \(engine)")
+                XCTAssertLessThan(zip(matte, bounced).map { abs($0.x - $1.x) }.max() ?? 1, 1e-3, "\(name) \(engine)")
+                for set in [LightLayer.whole, LightLayer.bySource + [.glow, .fog]] {
+                    let parts = try set.map(plane)
+                    for i in made.beauty.indices {
+                        let sum = parts.reduce(Float(0)) { $0 + $1[i].x }
+                        XCTAssertEqual(sum, made.beauty[i].x, accuracy: 1e-3 * max(1, made.beauty[i].x), "\(name) \(engine)")
+                    }
+                }
+            }
+        }
+    }
+
     /// Quick has to be about as bright as Realistic, or a picture changes when it is finished.
     func testQuickSmokeIsAsBrightAsRealistic() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("Hardware path tracing is unavailable.") }

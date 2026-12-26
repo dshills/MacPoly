@@ -196,35 +196,40 @@ extension MetalPathTracer {
     /// A mix with the same cleanup, glow, exposure and lens effects as a rendered picture, as sRGB bytes.
     public func finished(_ picture: LightMixPicture, mixes: [String: LightMix], look packet: RenderPacket, denoise: Bool,
                          sceneGlow: Bool = true, transparentBackground: Bool = false) throws -> [UInt8] {
-        let width = picture.width, height = picture.height
-        let transparent = transparentBackground || packet.environment.preset == .transparent
-        let region = MTLRegionMake2D(0, 0, width, height)
-        func texture<T>(_ values: [T], _ format: MTLPixelFormat, _ label: String) throws -> any MTLTexture {
-            let made = try makeTexture(pixelFormat: format, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .shared, label: label)
-            values.withUnsafeBytes { made.replace(region: region, mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: width * MemoryLayout<T>.stride) }
-            return made
-        }
         // A picture that was traced without the denoiser has no halves to compare and stays as it is.
         let halves = try picture.mixedHalves(mixes)
-        var pixels = try denoise && halves.count == 2
-            ? FilmDenoiser(device: device).denoise(halves[0], halves[1], width: width, height: height) : picture.mixed(mixes)
-        let glow = sceneGlow ? SceneGlow(packet.environment.postProcess, exposureStops: packet.environment.exposureStops) : nil
-        try drawWeather(on: &pixels, part: InkPart(left: 0, top: 0, width: width, height: height, fullWidth: width, fullHeight: height), packet: packet, forRender: true)
-        glow?.add(to: &pixels, width: width, height: height)
-        var linear = try texture(pixels, .rgba32Float, "MacPoly.LightMix")
-        let output = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .shared,
-                                     label: "MacPoly.LightMix.Display")
-        guard let commands = commandQueue.makeCommandBuffer() else {
-            throw PolyMetalError.commandExecutionFailed("Could not start mixing the lights.")
+        let pixels = try denoise && halves.count == 2
+            ? FilmDenoiser(device: device).denoise(halves[0], halves[1], width: picture.width, height: picture.height) : picture.mixed(mixes)
+        return try display(pixels, width: picture.width, height: picture.height, look: packet, sceneGlow: sceneGlow, transparentBackground: transparentBackground)
+    }
+
+    /// Linear light with the glow of the scene, exposure, color, ink lines and lens effects of a rendered picture, as sRGB bytes.
+    /// A part of the light has no glow of the scene, lines or lens effects, which belong to the whole picture.
+    func display(_ light: [SIMD4<Float>], width: Int, height: Int, look packet: RenderPacket, sceneGlow: Bool = true, transparentBackground: Bool,
+                 isPart: Bool = false) throws -> [UInt8] {
+        let transparent = !isPart && (transparentBackground || packet.environment.preset == .transparent)
+        let region = MTLRegionMake2D(0, 0, width, height)
+        let glow = sceneGlow && !isPart ? SceneGlow(packet.environment.postProcess, exposureStops: packet.environment.exposureStops) : nil
+        var pixels = light
+        if !isPart {
+            try drawWeather(on: &pixels, part: InkPart(left: 0, top: 0, width: width, height: height, fullWidth: width, fullHeight: height), packet: packet, forRender: true)
         }
-        commands.label = "MacPoly.LightMix"
-        linear = try drawInk(InkRenderer(), over: linear, part: InkPart(linear), packet: packet, commands: commands)
+        glow?.add(to: &pixels, width: width, height: height)
+        var linear = try makeTexture(pixelFormat: .rgba32Float, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .shared, label: "MacPoly.Finish")
+        pixels.withUnsafeBytes { linear.replace(region: region, mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: width * 16) }
+        let output = try makeTexture(pixelFormat: .rgba8Unorm, width: width, height: height, usage: [.shaderRead, .shaderWrite], storage: .shared,
+                                     label: "MacPoly.Finish.Display")
+        guard let commands = commandQueue.makeCommandBuffer() else {
+            throw PolyMetalError.commandExecutionFailed("Could not start finishing the picture.")
+        }
+        commands.label = "MacPoly.Finish"
+        if !isPart { linear = try drawInk(InkRenderer(), over: linear, part: InkPart(linear), packet: packet, commands: commands) }
         let effects = packet.environment.postProcess
         encodeResolveSRGB(commandBuffer: commands, linearBeauty: linear, outputSRGB: output, exposureStops: packet.environment.exposureStops,
                           transparentBackground: transparent, applyToneMap: true, encodeSRGB: true, toneMapper: effects.toneMapper,
-                          anamorphicGlare: effects.anamorphicGlare, chromaticAberration: effects.chromaticAberration,
-                          vignetteIntensity: effects.vignetteIntensity, colorLook: effects.colorLook, filmGrain: effects.filmGrain)
-        let light = glow != nil && transparent && packet.filmColor == nil ? try encodeLight(of: linear, packet: packet, commands: commands) : nil
+                          anamorphicGlare: isPart ? 0 : effects.anamorphicGlare, chromaticAberration: isPart ? 0 : effects.chromaticAberration,
+                          vignetteIntensity: isPart ? 0 : effects.vignetteIntensity, colorLook: effects.colorLook, filmGrain: isPart ? 0 : effects.filmGrain)
+        let shine = glow != nil && transparent && packet.filmColor == nil ? try encodeLight(of: linear, packet: packet, commands: commands) : nil
         commands.commit()
         try finish(commands) { $0 }
         if let color = packet.filmColor {
@@ -236,7 +241,7 @@ extension MetalPathTracer {
         }
         var bytes = [UInt8](repeating: 0, count: width * height * 4)
         bytes.withUnsafeMutableBytes { output.getBytes($0.baseAddress!, bytesPerRow: width * 4, from: region, mipmapLevel: 0) }
-        if let light { GlowPicture.uncover(&bytes, light: self.bytes(of: light)) }
+        if let shine { GlowPicture.uncover(&bytes, light: self.bytes(of: shine)) }
         return bytes
     }
 
