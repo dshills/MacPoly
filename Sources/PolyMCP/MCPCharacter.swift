@@ -57,6 +57,7 @@ extension MCPToolRegistry {
                     + "Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.",
                 inputSchema: S.object(properties: [
                     "skeleton": S.string("Name or UUID of the armature, or of the mesh that follows it."), "moves": moves, "style": style, "speed": speed, "fps": fps,
+                    "carryObject": S.string("Optional loose mesh name or UUID. shoulderCarry and carryWalk pick it up in the right hand. Model the handle along its longest local axis with the origin at the grip. Full hands close on the mesh. Other clips leave it alone."),
                     "name": S.string("First word of the clip names. Default the name of the character."),
                     "replace": S.boolean("Make clips anew that already have these names. Default false.")
                 ], required: ["skeleton"])),
@@ -293,9 +294,17 @@ extension MCPToolRegistry {
 
     private func characterMoves(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
         let rig = try armature(try requireString("skeleton", in: args), in: snapshot)
+        let prop = try args["carryObject"].map { _ in try resolveObject(requireString("carryObject", in: args), in: snapshot).id }
         let made = try snapshot.humanMovesCommand(try Self.moveSettings(args), skeletonID: rig.id, name: args["name"]?.stringValue)
-        let done = try await applyRigging(HairMotion.adding(to: made.command, of: rig.id, in: snapshot), from: snapshot, label: made.moves.count == 1 ? "Add \(made.moves[0].name)" : "Add Moves")
-        return .json(.object(["skeleton": .string(rig.name), "clips": .array(made.moves.map(Self.describe)),
+        var command = try HairMotion.adding(to: made.command, of: rig.id, in: snapshot)
+        var carry: JSONValue = .null
+        if let prop {
+            let result = try CarryMotion.adding(prop, to: command, moves: made.moves, of: rig.id, in: snapshot)
+            command = result.command
+            carry = .object(["objectID": .string(prop.uuidString), "fingersTouching": .object(result.contacts.mapValues { .int(Int64($0)) })])
+        }
+        let done = try await applyRigging(command, from: snapshot, label: made.moves.count == 1 ? "Add \(made.moves[0].name)" : "Add Moves")
+        return .json(.object(["skeleton": .string(rig.name), "clips": .array(made.moves.map(Self.describe)), "carry": carry,
                               "grip": try Self.grip(made.moves, rig.id, in: done) ?? .null, "bowGrip": try Self.grip(made.moves, rig.id, isBow: true, in: done) ?? .null,
                               "gunGrip": try Self.gunGrip(made.moves, rig.id, in: done) ?? .null,
                               "next": .string("Look at a few frames with render_frame, or check the motion with motion_check.")]))

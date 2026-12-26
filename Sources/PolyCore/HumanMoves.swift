@@ -15,6 +15,7 @@ public enum HumanMove: String, Sendable, CaseIterable, Codable, Identifiable {
     public var title: String { rawValue.reduce(into: "") { $0 += $1.isUppercase ? " \($1)" : $0.isEmpty ? $1.uppercased() : String($1) } }
     /// What a new character gets when nothing else is asked for.
     public static let basic: [HumanMove] = [.idle, .walk, .run, .jump, .attack]
+    public var isCarry: Bool { self == .shoulderCarry || self == .carryWalk }
     public var isFlip: Bool { self == .frontFlip || self == .backFlip || self == .sideFlip }
     public var loops: Bool { [.idle, .walk, .run, .swordReady, .twoHandReady, .bowReady, .staffReady, .shoulderCarry, .carryWalk, .rifleReady, .rifleAim, .rifleRun, .pistolReady, .pistolAim, .pistolRun].contains(self) }
     /// The moves that hold something, and in how many hands.

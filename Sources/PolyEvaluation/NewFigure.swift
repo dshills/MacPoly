@@ -196,3 +196,47 @@ public enum NewFigure {
         return Made(command: scene.change(to: done, label: "Add \(name)"), skeletonID: made.skeletonID, moves: clips, pictureClipID: pictureClipID, hairID: hairID)
     }
 }
+
+/// A prop belongs only to the requested carry clips. It stays at its
+/// original location in every other clip and in the rest pose.
+public enum CarryMotion {
+    public static func accepts(_ object: SceneObject) -> Bool {
+        guard let mesh = object.kind.meshData else { return false }
+        return mesh.skinBinding == nil && !object.isAttachedToBone
+    }
+
+    public static func adding(_ object: ObjectID, to command: DocumentCommand, moves: [MadeMove],
+                              of id: SkeletonID, in scene: DocumentSnapshot) throws -> (command: DocumentCommand, contacts: [String: Int]) {
+        let carrying = moves.filter { $0.motion.move.isCarry }
+        guard !carrying.isEmpty else { throw PolyCoreError.invalidOperation("Choose Shoulder Carry or Carry Walk for a prop.") }
+        guard let item = scene.objects[object], accepts(item),
+              scene.objectSubtrees(rootedAt: [object]).allSatisfy({ scene.objects[$0]?.kind.meshData?.skinBinding == nil }),
+              let rig = scene.skeletons[id] else {
+            throw PolyCoreError.invalidOperation("Choose a loose mesh with a handle, without a skin or a bone attachment.")
+        }
+        let right = try HumanBones(rig).right
+        let link = try BoneAttachmentMotion.link(id, right.hand, in: scene)
+        var result = scene, contacts = [String: Int]()
+        func apply(_ change: DocumentCommand) throws {
+            result = try DocumentReducer.apply(command: change, to: result, selection: .init(), nextRevision: scene.revision).get().snapshot
+        }
+        try apply(command)
+        for move in carrying {
+            try Task.checkCancellation()
+            let pick = try BoneAttachmentMotion.pickUp([object], with: link, place: .hand, in: result,
+                                                       at: .init(clipID: move.clipID, frame: 0))
+            try apply(.changeAttachments(pick))
+            // The hand is already oriented by the motion. Leave its
+            // wrist keys alone and fit only the individual finger joints.
+            if right.fullHand != nil {
+                let request = HandRequest(skeletonID: id, side: .right, gripID: object, movesWrist: false, clipID: move.clipID)
+                let grip = try HandPosing.command(for: request, in: result)
+                let count = grip.touching[.right] ?? 0
+                guard count > 0 else { throw PolyCoreError.invalidOperation("No fingers reached the handle. Move the origin to the grip or choose a thinner handle.") }
+                try apply(grip.command)
+                contacts[move.name] = count
+            }
+        }
+        return (scene.change(to: result, label: "Carry \(item.name)"), contacts)
+    }
+}

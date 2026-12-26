@@ -31,6 +31,50 @@ final class CharacterToolTests: XCTestCase {
         XCTAssertEqual(before.semanticHash(), after.semanticHash())
     }
 
+    func testCarryFitsThePropInBothLoopsAndLeavesOtherClipsAlone() async throws {
+        try await call("character_add", #"{"name":"Alice","detail":"medium","moves":["idle"]}"#)
+        try await call("object_add_primitive", #"{"kind":"cube","name":"Pole","size":[0.026,0.84,0.028],"translation":[2,0.42,0]}"#)
+        let before = await host.readSnapshot()
+        for extra in [#""carryObject":"Pole","moves":["walk"]"#, #""carryObject":"Missing","moves":["carryWalk"]"#, #""carryObject":"Alice","moves":["shoulderCarry"]"#] {
+            try await call("character_moves", #"{"skeleton":"Alice Rig",\#(extra)}"#, fails: true)
+        }
+        let unchanged = await host.readSnapshot()
+        XCTAssertEqual(unchanged.revision, before.revision)
+        let reply = try await call("character_moves", #"{"skeleton":"Alice Rig","moves":["shoulderCarry","carryWalk","walk"],"carryObject":"Pole"}"#)
+        let scene = await host.readSnapshot(), rig = try XCTUnwrap(scene.skeletons.values.first)
+        let prop = try XCTUnwrap(scene.objects.values.first { $0.name == "Pole" })
+        let right = try HumanBones(rig).right.hand
+        let evaluator = SceneEvaluator()
+        var grip: simd_double4x4?
+        for clip in scene.clips.values {
+            let carries = clip.name.contains("Carry")
+            if carries {
+                let contacts = try XCTUnwrap(reply["carry"]?["fingersTouching"]?[clip.name]?.intValue)
+                XCTAssertGreaterThanOrEqual(contacts, 3)
+            }
+            for frame in [0, clip.endFrame / 2, clip.endFrame] {
+                let packet = evaluator.evaluate(snapshot: scene, clipID: clip.id, frame: frame)
+                XCTAssertFalse(packet.hasBlockingErrors)
+                let world = try XCTUnwrap(packet.worldMatrices[prop.id])
+                if carries {
+                    let bone = try XCTUnwrap(packet.skeletons.first { $0.id == rig.id }?.jointWorldMatrices[right])
+                    let local = bone.inverse * world
+                    if let grip {
+                        for i in 0..<4 { XCTAssertLessThan(simd_distance(local[i], grip[i]), 1e-6, clip.name) }
+                    } else { grip = local }
+                    XCTAssertGreaterThan(world.columns.3.y, 0.8)
+                } else {
+                    XCTAssertEqual(world, prop.transform.matrix, clip.name)
+                }
+            }
+        }
+        XCTAssertNotNil(grip)
+        XCTAssertEqual(scene.clips.count, 4)
+        _ = try await host.undo()
+        let restored = await host.readSnapshot()
+        XCTAssertEqual(restored.semanticHash(), before.semanticHash())
+    }
+
     func testFacePresetIsEditableAndUndoableFromCreation() async throws {
         let before = await host.readSnapshot()
         for invalid in [#""facePreset":false"#, #""facePreset":"unknown""#, #""facePreset":"classic","faceStyle":"natural""#, #""facePreset":"gentle","detail":"lowPoly""#] {

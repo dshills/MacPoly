@@ -75,6 +75,7 @@ struct CharacterMovesPanel: View {
     @State private var style = HumanMove.Style.natural
     @State private var speed = 1.0
     @State private var givesGun = true
+    @State private var carryObject: ObjectID?
     @State private var checks: [MotionCheck]?
     @State private var revision: UInt64?
 
@@ -87,6 +88,18 @@ struct CharacterMovesPanel: View {
         ForEach(HumanGun.allCases, id: \.self) { gun in
             StudioCaption(gun.rawValue.capitalized)
             tiles(HumanMove.allCases.filter { $0.gun == gun }, columns: 5)
+        }
+        if moves.contains(where: \.isCarry) {
+            Picker("Carry", selection: $carryObject) {
+                Text("Pose only").tag(ObjectID?.none)
+                ForEach(editor.snapshot.objectOrder, id: \.self) { id in
+                    if let object = editor.snapshot.objects[id], CarryMotion.accepts(object) {
+                        Text(object.name).tag(Optional(id))
+                    }
+                }
+            }
+            .help("Choose a loose mesh. Put its origin on the handle and its length along its longest axis. Only the carry clips pick it up.")
+            .accessibilityIdentifier("macpoly.character.carryObject")
         }
         if !guns.isEmpty {
             Toggle(guns.count == 1 ? "Put a \(guns[0].title) in the Hand" : "Put the Guns in the Hand", isOn: $givesGun).toggleStyle(.checkbox)
@@ -131,9 +144,14 @@ struct CharacterMovesPanel: View {
         guard let rig else { return }
         let settings = HumanMoveSettings(moves: HumanMove.allCases.filter(moves.contains), style: style, speed: speed, replaces: true), scene = editor.committedSnapshot
         let guns = givesGun ? guns : []
+        let prop = moves.contains(where: \.isCarry) ? carryObject : nil
         editor.rig.calculate("Making Moves", editor: editor) { _, _ in
             let made = try Self.make(settings, guns: guns, for: rig.id, in: scene)
-            return (command: try HairMotion.adding(to: made.command, of: rig.id, in: scene), moves: made.moves)
+            var command = try HairMotion.adding(to: made.command, of: rig.id, in: scene)
+            if let prop {
+                command = try CarryMotion.adding(prop, to: command, moves: made.moves, of: rig.id, in: scene).command
+            }
+            return (command: command, moves: made.moves)
         } then: { made in
             guard editor.addMoves(made) else { return }
             check()
