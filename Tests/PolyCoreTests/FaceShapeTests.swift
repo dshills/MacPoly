@@ -30,6 +30,20 @@ final class FaceShapeTests: XCTestCase {
         XCTAssertNotNil(CharacterBody(.hero, detail: .lowPoly, face: .init(.anime)).problem)
     }
 
+    func testDefiantCanChangeExpressionAndReturnToItsOriginalFeatures() throws {
+        let (base, id) = try figure()
+        let face = FaceShape.Preset.defiant.face
+        let rest = try apply(base.faceCommand(face, on: id), base)
+        XCTAssertEqual(rest.faceLook(of: id), .calm)
+        let smirk = try apply(rest.faceLookCommand(.smirk, amount: 0.48, on: id), rest)
+        let angry = try apply(smirk.faceLookCommand(.fierce, on: id), smirk)
+        XCTAssertEqual(angry.faceLook(of: id), .fierce)
+        let reset = try apply(angry.faceLookCommand(.calm, on: id), angry)
+        XCTAssertEqual(reset.objects[id]?.figure?.face, face)
+        XCTAssertEqual(reset.objects[id]?.kind.meshData?.faceControls, rest.objects[id]?.kind.meshData?.faceControls)
+        XCTAssertEqual(try points(reset, id), try points(rest, id))
+    }
+
     func testOrdinaryFiguresKeepTheirTenExpressions() throws {
         for detail in [CharacterBody.Detail.lowPoly, .medium] {
             let made = try CharacterBody(.hero, detail: detail).make(name: "A")

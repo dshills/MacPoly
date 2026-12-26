@@ -5144,12 +5144,13 @@
             "type" : "boolean"
           },
           "facePreset" : {
-            "description" : "Start with an editable anime face. Use resolute for focused eyes and defined lips. Requires medium detail or above. Omit faceStyle or choose anime.",
+            "description" : "Start with an editable anime face. Use resolute for focused eyes or defiant for narrow eyes, low brows and red lips. Requires medium detail or above. Omit faceStyle or choose anime.",
             "enum" : [
               "classic",
               "fighter",
               "gentle",
-              "resolute"
+              "resolute",
+              "defiant"
             ],
             "type" : "string"
           },
@@ -6672,12 +6673,13 @@
             "type" : "number"
           },
           "preset" : {
-            "description" : "A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. resolute: focused gaze and defined lips. The settings below change it further.",
+            "description" : "A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. resolute: focused gaze and defined lips. defiant: narrow eyes, low brows and wide red lips. The settings below change it further.",
             "enum" : [
               "classic",
               "fighter",
               "gentle",
-              "resolute"
+              "resolute",
+              "defiant"
             ],
             "type" : "string"
           },

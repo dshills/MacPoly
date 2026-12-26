@@ -81,7 +81,7 @@ public struct FaceShape: Sendable, Hashable, Codable {
 
     /// Faces to start from. Each is only a set of the settings, so everything can be changed afterwards.
     public enum Preset: String, Sendable, CaseIterable, Codable, Identifiable {
-        case classic, fighter, gentle, resolute
+        case classic, fighter, gentle, resolute, defiant
         public var id: String { rawValue }
         public var title: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
         public var help: String {
@@ -90,6 +90,7 @@ public struct FaceShape: Sendable, Hashable, Codable {
             case .fighter: "Bold lids that swing outward, strong brows and a confident look"
             case .gentle: "Open, soft eyes, thin brows and a slim jaw"
             case .resolute: "Focused eyes, defined brows and a full red lip"
+            case .defiant: "Low angled brows, narrow eyes and a wide red lip"
             }
         }
         public var face: FaceShape {
@@ -102,6 +103,13 @@ public struct FaceShape: Sendable, Hashable, Codable {
                                    .lashes: 0.45, .lashTips: 0.58, .iris: 0.35, .highlight: 0.25, .browTilt: 0.36,
                                    .browArch: 0.42, .browThickness: 0.03, .browHeight: 0.1, .noseSize: -0.2, .noseLevel: -0.2,
                                    .noseShade: 0.1, .mouthWidth: 0.05, .mouthLevel: -0.25, .lips: 0.76, .lipColor: 0.95])
+            case .defiant:
+                FaceShape(.anime, [.faceLength: 0.62, .faceWidth: -0.23, .jaw: -0.16, .cheeks: -0.21, .chin: 0.28, .blush: 0.21,
+                                   .eyeTilt: 0.35, .eyeWidth: -0.68, .eyeHeight: -0.25, .eyeLevel: -0.35, .eyeSpacing: -0.23,
+                                   .upperLid: 0.65, .lashes: 0.65, .lashTips: 0.86, .lowerLashes: 0.54, .iris: -0.1, .highlight: -0.58,
+                                   .browTilt: 0.85, .browArch: 0.23, .browThickness: 0.67, .browHeight: -0.42,
+                                   .noseSize: 0.63, .noseLevel: -0.14, .noseShade: 0.79,
+                                   .mouthWidth: 0.76, .mouthLevel: -0.24, .lips: 0.93, .lipColor: 1])
             case .gentle: FaceShape(.anime, [.eyeTilt: -0.5, .eyeHeight: 0.55, .upperLid: -0.4, .iris: 0.45, .highlight: 0.5, .browTilt: -0.35, .browThickness: -0.35, .browHeight: 0.35, .jaw: -0.35, .noseSize: -0.4, .mouthWidth: -0.2])
             }
         }

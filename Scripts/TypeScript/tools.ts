@@ -1388,8 +1388,8 @@ export interface CharacterAddTool {
   readonly detail?: "lowPoly" | "medium" | "high" | "highest";
   /** Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
   readonly expressions?: boolean;
-  /** Start with an editable anime face. Use resolute for focused eyes and defined lips. Requires medium detail or above. Omit faceStyle or choose anime. */
-  readonly facePreset?: "classic" | "fighter" | "gentle" | "resolute";
+  /** Start with an editable anime face. Use resolute for focused eyes or defiant for narrow eyes, low brows and red lips. Requires medium detail or above. Omit faceStyle or choose anime. */
+  readonly facePreset?: "classic" | "fighter" | "gentle" | "resolute" | "defiant";
   /** natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. */
   readonly faceStyle?: "natural" | "anime";
   /** Frames per second of the clips. Default 30. */
@@ -1745,8 +1745,8 @@ export interface CharacterFaceTool {
   readonly noseShade?: number;
   /** -1 to 1, 0 is the plain style. A smaller or larger nose. */
   readonly noseSize?: number;
-  /** A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. resolute: focused gaze and defined lips. The settings below change it further. */
-  readonly preset?: "classic" | "fighter" | "gentle" | "resolute";
+  /** A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. resolute: focused gaze and defined lips. defiant: narrow eyes, low brows and wide red lips. The settings below change it further. */
+  readonly preset?: "classic" | "fighter" | "gentle" | "resolute" | "defiant";
   /** True starts from the plain style before the settings below are used. Default false: what is not named stays. */
   readonly reset?: boolean;
   /** -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one. */

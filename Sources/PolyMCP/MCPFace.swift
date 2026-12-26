@@ -6,7 +6,7 @@ extension MCPToolRegistry {
         typealias S = MCPSchemaBuilder
         var fields: [String: JSONValue] = [
             "character": S.string("Name or UUID of a character with an anime face, or of its armature. Make one with character_add and faceStyle anime."),
-            "preset": S.string("A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. resolute: focused gaze and defined lips. The settings below change it further.", enumValues: FaceShape.Preset.allCases.map(\.rawValue)),
+            "preset": S.string("A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. resolute: focused gaze and defined lips. defiant: narrow eyes, low brows and wide red lips. The settings below change it further.", enumValues: FaceShape.Preset.allCases.map(\.rawValue)),
             "look": S.string("An expression, set with the face sliders. calm puts every slider back to its middle.", enumValues: FaceLook.allCases.map(\.rawValue)),
             "amount": S.number("How strong the look is, 0 to 1. Default 1."),
             "reset": S.boolean("True starts from the plain style before the settings below are used. Default false: what is not named stays.")

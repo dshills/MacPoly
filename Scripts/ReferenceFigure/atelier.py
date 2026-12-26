@@ -26,9 +26,10 @@ def build(scene, source, out, marks=False, movie=False):
     settings = {"armMarks": ATELIER_MARKS} if marks else {}
     scene.tool("character_add", name="Alice", picture="Atelier", matchPose=True,
                mallet=True, pictureHands={"left": "hip", "right": "hold"}, moves=["idle", "walk"],
-               facePreset="resolute", hair="ribbonBraids", skirt="storybook", bareLegs=True,
+               facePreset="defiant", hair="ribbonBraids", skirt="storybook", bareLegs=True,
                colors={"shoes": "#512c22", "lips": "#a51a2e", "eyes": "#42698a", "hair": "#cc894b",
                        "skin": "#ecb08d", "top": "#70182b", "bottom": "#f2cfad"}, **settings)
+    scene.tool("character_face", character="Alice", look="smirk", amount=.48)
     scene.tool("character_hands", character="Alice", side="left", pose="hip", clip="Alice Shoulder Carry")
     scene.tool("animation_clip", clip="Alice Shoulder Carry", activate=True)
     dusk.light(scene, wide=True)
@@ -98,7 +99,7 @@ def review(source, out, checks):
         views = [
             ("Garden", out / "Stand.png", "Shoulder Carry · Garden camera"),
             ("Art", source, "Original illustration"),
-            ("Face", out / "Portrait.png", "Resolute · Face and blouse"),
+            ("Face", out / "Portrait.png", "Defiant · Smirk at 48%"),
             ("Rig", out / "Studio.png", "The editable rig before adding scenery"),
             ("Step", out / "Walk.png", "Carry Walk · Frame 7"),
         ]

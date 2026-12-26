@@ -38,6 +38,9 @@ class AtelierTests(TestCase):
             self.assertEqual(fit["picture"], "Atelier")
             self.assertTrue(fit["matchPose"])
             self.assertTrue(fit["mallet"])
+            self.assertEqual(fit["facePreset"], "defiant")
+            expression, = [c.kwargs for c in calls if c.args[0] == "character_face"]
+            self.assertEqual(expression, dict(character="Alice", look="smirk", amount=.48))
             self.assertFalse(any(c.args[0] in ("character_moves", "character_hair") for c in calls))
             self.assertEqual("armMarks" in fit, marked)
             self.assertEqual(fit["skirt"], "storybook")

@@ -1764,7 +1764,7 @@ typedef struct {
     const char *colors; /* JSON. */
     const char *detail; /* lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly. One of: lowPoly, medium, high, highest. */
     mp_flag expressions; /* Gives the face shape keys with the names of ARKit: eyeBlinkLeft, eyeBlinkRight, jawOpen, mouthSmileLeft, mouthSmileRight, browInnerUp, browOuterUpLeft, browOuterUpRight, browDownLeft, browDownRight. Left and right are the character's own. Move them with face_slider_edit or shape_key_edit; GLB, FBX and USD keep them. Default true. */
-    const char *face_preset; /* Start with an editable anime face. Use resolute for focused eyes and defined lips. Requires medium detail or above. Omit faceStyle or choose anime. One of: classic, fighter, gentle, resolute. */
+    const char *face_preset; /* Start with an editable anime face. Use resolute for focused eyes or defiant for narrow eyes, low brows and red lips. Requires medium detail or above. Omit faceStyle or choose anime. One of: classic, fighter, gentle, resolute, defiant. */
     const char *face_style; /* natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural. One of: natural, anime. */
     mp_integer fps; /* Frames per second of the clips. Default 30. */
     const char *hair; /* Hair that an anime figure starts with. Change it later with character_hair. Default layered; none leaves it out. One of: twinBraids, flowing, layered, highPonytail, ribbonBraids, none. */
@@ -2164,7 +2164,7 @@ typedef struct {
     mp_number nose_level; /* -1 to 1, 0 is the plain style. The nose lower or higher. */
     mp_number nose_shade; /* -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side. */
     mp_number nose_size; /* -1 to 1, 0 is the plain style. A smaller or larger nose. */
-    const char *preset; /* A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. resolute: focused gaze and defined lips. The settings below change it further. One of: classic, fighter, gentle, resolute. */
+    const char *preset; /* A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. resolute: focused gaze and defined lips. defiant: narrow eyes, low brows and wide red lips. The settings below change it further. One of: classic, fighter, gentle, resolute, defiant. */
     mp_flag reset; /* True starts from the plain style before the settings below are used. Default false: what is not named stays. */
     mp_number upper_lid; /* -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one. */
 } mp_tool_character_face_settings;
