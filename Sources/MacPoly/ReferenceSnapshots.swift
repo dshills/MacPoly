@@ -138,7 +138,7 @@ extension InterfacePicture {
     /// Opt in with a local standing figure. No user image ships with the checks.
     private static var figureChecks: [InterfacePicture] {
         guard let file = ProcessInfo.processInfo.environment["MACPOLY_FIGURE_REFERENCE"] else { return [] }
-        return ["figure-picture", "figure-walk", "figure-match", "figure-match-check", "figure-match-hands", "figure-match-hands-check", "figure-match-storybook", "figure-match-storybook-check", "figure-match-storybook-face", "figure-match-storybook-face-check", "figure-palette", "figure-palette-natural", "figure-picture-check"].map { name in
+        return ["figure-picture", "figure-walk", "figure-alice", "figure-alice-face", "figure-alice-check", "figure-match", "figure-match-check", "figure-match-hands", "figure-match-hands-check", "figure-match-storybook", "figure-match-storybook-check", "figure-match-storybook-face", "figure-match-storybook-face-check", "figure-palette", "figure-palette-natural", "figure-picture-check"].map { name in
             InterfacePicture(name, size: NSSize(width: 1360, height: 900), settle: 700) { controller in
                 let editor = controller.macPolyDocument.editorState
                 let session = FigureReferenceSession(source: .file(URL(fileURLWithPath: file)))
@@ -153,6 +153,72 @@ extension InterfacePicture {
                 try check(editor.snapshot.revision == before.revision, "Preview edited the project.")
                 print("FIGURE initial", start.duration(to: .now))
                 let change = ContinuousClock.now
+                if name.hasPrefix("figure-alice") {
+                    @MainActor func settle() async throws {
+                        for _ in 0..<900 {
+                            if session.error != nil || session.showing == session.look { break }
+                            try await Task.sleep(for: .milliseconds(100))
+                        }
+                        try check(session.showing == session.look, session.error ?? "Alice preview did not settle.")
+                    }
+                    let original = session.look
+                    session.toggleAlice()
+                    try await settle()
+                    print("FIGURE Alice", change.duration(to: .now))
+                    try check(session.look.carries && session.look.head == original.head &&
+                              session.look.colors[.skin] == original.colors[.skin], "Alice changed the measurements or complexion.")
+                    try check(editor.snapshot.revision == before.revision, "Trying Alice edited the document.")
+                    if name == "figure-alice-face" {
+                        session.look.portrait = true
+                        try await settle()
+                    }
+                    if !name.hasSuffix("-check") {
+                        guard let sheet = controller.window?.attachedSheet else { throw CheckFailure(description: "Missing Alice sheet.") }
+                        InterfaceSnapshots.subject = sheet
+                        return
+                    }
+                    let carried = session.preview
+                    session.look.mallet = false
+                    try await settle()
+                    try check(session.preview !== carried, "Removing the mallet left the carry preview on screen.")
+                    session.look.mallet = true
+                    try await settle()
+                    try check(session.preview === carried, "The carry pose was not cached.")
+                    session.toggleAlice()
+                    try check(session.look == original, "Restore lost the previous look.")
+                    session.look.skirt = .storybook
+                    session.look.bareLegs = false
+                    session.toggleAlice()
+                    session.look.skirt = nil
+                    await Task.yield()
+                    session.toggleAlice()
+                    try await Task.sleep(for: .milliseconds(50))
+                    try check(session.look.skirt == .storybook && !session.look.bareLegs, "Restore changed the leg setting.")
+                    session.toggleAlice()
+                    session.look.pose = .walk
+                    let walk = ContinuousClock.now
+                    try await settle()
+                    print("FIGURE Alice walk", walk.duration(to: .now))
+                    guard let still = carried?.dataProvider?.data, let step = session.preview?.dataProvider?.data else {
+                        throw CheckFailure(description: "No carry walk preview.")
+                    }
+                    try check(!CFEqual(still, step), "The walk repeated the still.")
+                    let add = ContinuousClock.now
+                    await session.add(to: editor)
+                    editor.stopPlayback()
+                    print("FIGURE Alice inserted", add.duration(to: .now))
+                    try check(editor.figureReference == nil, session.error ?? "Alice insert failed.")
+                    let result = editor.snapshot
+                    try check(result.objects.values.contains { $0.name.hasSuffix(" Mallet") }, "Missing editable mallet.")
+                    try check(result.clips.count == before.clips.count + 8, "Missing picture pose or moves.")
+                    let active = result.renderSettings.activeClipID.flatMap { result.clips[$0]?.name }
+                    try check(active?.hasSuffix(" Carry Walk") == true, "Carry Walk was not selected.")
+                    try await Task.sleep(for: .milliseconds(500))
+                    editor.performUndo()
+                    try await Task.sleep(for: .milliseconds(500))
+                    try check(editor.snapshot.semanticHash() == before.semanticHash(), "Undo left part of Alice behind.")
+                    return
+                }
                 if name == "figure-palette-natural" { session.look.preset = nil }
                 let story = name.hasPrefix("figure-match-storybook")
                 let portrait = name.hasPrefix("figure-match-storybook-face")

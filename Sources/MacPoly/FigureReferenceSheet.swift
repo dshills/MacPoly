@@ -35,6 +35,12 @@ final class FigureReferenceSession: Identifiable {
         var hands = NewFigure.PictureHands()
         var corrections = [FigureReference.Mark: SIMD2<Double>]()
         var walking: Bool { pose == .walk }
+        var mallet = false
+        var carries: Bool { mallet && pose != .picture }
+        var motion: HumanMove {
+            if carries { return walking ? .carryWalk : .shoulderCarry }
+            return walking ? .walk : .idle
+        }
         var angle = 30
         var step = 3
         var height = FigureReference.defaultHeight
@@ -53,6 +59,7 @@ final class FigureReferenceSession: Identifiable {
             copy.angle = 0
             copy.portrait = false
             copy.pose = .stand
+            copy.mallet = false
             copy.hands = .init()
             copy.corrections = [:]
             return copy
@@ -68,7 +75,38 @@ final class FigureReferenceSession: Identifiable {
     let source: Source
     var name: String
     var look = Look()
+    private(set) var beforeAlice: Look?
     var playing = false
+
+    func toggleAlice() {
+        guard fit != nil, !building else { return }
+        playing = false
+        if let previous = beforeAlice {
+            look = previous
+            beforeAlice = nil
+            return
+        }
+        beforeAlice = look
+        // Keep the artist's measurements, complexion and arm marks.
+        var next = look
+        next.preset = .resolute
+        next.hair = .ribbonBraids
+        next.skirt = .storybook
+        next.bareLegs = true
+        next.mallet = true
+        next.angle = 0
+        next.portrait = false
+        next.pose = .stand
+        next.hands = .init(left: .hip, right: .hold)
+        next.colors[.top] = [0.162, 0.009, 0.024]
+        next.colors[.bottom] = [0.888, 0.624, 0.418]
+        next.colors[.shoes] = [0.082, 0.025, 0.016]
+        next.colors[.eyes] = [0.055, 0.14, 0.25]
+        next.colors[.lips] = [0.38, 0.01, 0.027]
+        next.colors[.hair] = [0.604, 0.25, 0.07]
+        look = next
+    }
+
     var keepPicture = true
     private(set) var fit: FigureReference?
     private(set) var resource: PolyCore.ImageResource?
@@ -156,8 +194,9 @@ final class FigureReferenceSession: Identifiable {
         let scene = editor.committedSnapshot, label = editor.uniqueObjectName(title), id = ObjectID()
         let body = body(fit), place = editor.freePlace(height: look.height), hair = look.hair, skirt = look.skirt
         let first = scene.clips.isEmpty
-        let picturePose = look.pose == .picture ? fit.pose(moving: look.corrections) : nil
-        let hands = look.pose == .picture ? look.hands : .init()
+        let mallet = look.mallet
+        let picturePose = look.pose == .picture || mallet ? fit.pose(moving: look.corrections) : nil
+        let hands = picturePose != nil ? look.hands : .init()
         do {
             var picture: DocumentCommand?
             if case .file = source, keepPicture {
@@ -170,11 +209,11 @@ final class FigureReferenceSession: Identifiable {
             }
             let made = try await Task.detached(priority: .userInitiated) {
                 try NewFigure.add(body, name: label, objectID: id, at: place, hair: hair, skirt: skirt,
-                                  picturePose: picturePose, pictureHands: hands, to: scene)
+                                  picturePose: picturePose, pictureHands: hands, mallet: mallet, to: scene)
             }.value
             guard !Task.isCancelled, editor.figureReference === self, editor.personMayEdit() else { return }
             var activate: DocumentCommand?
-            if first, let clip = made.pictureClipID ?? made.moves.first(where: { $0.motion.move == (look.walking ? .walk : .idle) })?.clipID {
+            if first, let clip = (look.pose == .picture ? made.pictureClipID : nil) ?? made.moves.first(where: { $0.motion.move == look.motion })?.clipID {
                 var settings = scene.renderSettings
                 settings.activeClipID = clip
                 activate = .updateRenderSettings(settings)
@@ -189,7 +228,7 @@ final class FigureReferenceSession: Identifiable {
             if editor.shadingMode == .solid { editor.shadingMode = .materialPreview; editor.reevaluateScene() }
             editor.frameSelection()
             editor.figureReference = nil
-            if first, made.pictureClipID == nil, !editor.isPlaying { editor.startPlayback() }
+            if first, look.pose != .picture, !editor.isPlaying { editor.startPlayback() }
         } catch { self.error = error.localizedDescription }
     }
 }
@@ -200,13 +239,24 @@ private actor FigurePreview {
     typealias Look = FigureReferenceSession.Look
     private let artist = PictureArtist()
     private var geometry: Look?
-    private var scenes: [Look.Pose: DocumentSnapshot] = [:]
+    private enum ViewPose: Hashable {
+        case stand, picture, walk, carry, march
+
+        init(_ look: Look) {
+            switch look.pose {
+            case .picture: self = .picture
+            case .stand: self = look.carries ? .carry : .stand
+            case .walk: self = look.carries ? .march : .walk
+            }
+        }
+    }
+    private var scenes: [ViewPose: DocumentSnapshot] = [:]
     private var angle: Int?
     private var portrait = false
     private var match: PicturePose?
     private var hands = NewFigure.PictureHands()
     private var measure: BodyMeasure?
-    private var frames: [Int: CGImage] = [:]
+    private var frames: [ViewPose: [Int: CGImage]] = [:]
 
     /// These temporary scenes contain one generated character. Repaint its
     /// sources and let the reducer follow the links for brows, roots and shine.
@@ -254,7 +304,7 @@ private actor FigurePreview {
         try Task.checkCancellation()
         if geometry != look.geometry {
             if geometry?.rig == look.rig {
-                // The same face mesh and ID appear in all three cached poses.
+                // The same face mesh and ID appear in all cached poses.
                 // Compute vertex changes once and leave the fitted clothes,
                 // hair and the hand contact solution alone.
                 var change: DocumentCommand?
@@ -281,15 +331,16 @@ private actor FigurePreview {
             match = picture
             hands = look.hands
             scenes[.picture] = nil
-            frames[-2] = nil
+            frames[.picture] = nil
         }
         if angle != look.angle || portrait != look.portrait {
             portrait = look.portrait
             angle = look.angle
             frames.removeAll()
         }
-        let index = look.walking ? look.step : (look.pose == .picture ? -2 : -1)
-        if let frame = frames[index] { return frame }
+        let key = ViewPose(look)
+        let index = look.walking ? look.step : 0
+        if let frame = frames[key]?[index] { return frame }
 
         // Keep a clean base even when the user changes the haircut
         // in Picture mode. A drag then only needs to solve one key.
@@ -303,7 +354,7 @@ private actor FigurePreview {
             scenes[.stand] = result
         }
         let scene: DocumentSnapshot
-        if let cached = scenes[look.pose] {
+        if let cached = scenes[key] {
             scene = cached
         } else {
             guard let standing = scenes[.stand], let id = standing.skeletons.keys.first else { return nil }
@@ -324,13 +375,16 @@ private actor FigurePreview {
                     result.renderSettings.activeClipID = keyed.clipID
                 }
             } else {
-                let walk = try standing.humanMovesCommand(.init(moves: [.walk]), skeletonID: id, name: "Preview")
+                let walk = try standing.humanMovesCommand(.init(moves: [look.motion]), skeletonID: id, name: "Preview")
                 let command = try HairMotion.adding(to: walk.command, of: id, in: standing)
                 result = try DocumentReducer.apply(command: command, to: standing, selection: .init()).get().snapshot
+                if look.carries {
+                    result = try CarryMotion.withMallet(for: id, moves: walk.moves, name: "Preview", height: body.height, in: result)
+                }
                 result.renderSettings.activeClipID = walk.moves.first?.clipID
             }
             scene = result
-            scenes[look.pose] = result
+            scenes[key] = result
         }
         try Task.checkCancellation()
         let clip = scene.renderSettings.activeClipID.flatMap { scene.clips[$0] }
@@ -345,7 +399,7 @@ private actor FigurePreview {
             try Task.checkCancellation()
             return scene
         }, aspect: 0.64, frame: sample, azimuth: Double(look.angle), region: crop), side: 760)
-        if geometry == look.geometry, angle == look.angle, portrait == look.portrait, look.pose != .picture || (picture == match && look.hands == hands) { frames[index] = frame }
+        if geometry == look.geometry, angle == look.angle, portrait == look.portrait, look.pose != .picture || (picture == match && look.hands == hands) { frames[key, default: [:]][index] = frame }
         return frame
     }
 }
@@ -361,6 +415,13 @@ struct FigureReferenceSheet: View {
                 Text("Character from Picture").font(.title2.weight(.semibold))
                 Spacer()
                 if session.fit != nil {
+                    Button(session.beforeAlice == nil ? "Try Alice" : "Restore my look",
+                           systemImage: session.beforeAlice == nil ? "sparkles" : "arrow.uturn.backward") {
+                        session.toggleAlice()
+                    }
+                    .disabled(session.building)
+                    .help("Try ribbon braids, a storybook dress and a fitted mallet. Restore returns to all your earlier settings.")
+                    .accessibilityIdentifier("macpoly.figureReference.alice")
                     Button(session.look.portrait ? "Full figure" : "Compare faces",
                            systemImage: session.look.portrait ? "person" : "person.crop.square") {
                         session.look.portrait.toggle()
@@ -393,6 +454,7 @@ struct FigureReferenceSheet: View {
                             Image(decorative: image, scale: 2).resizable().scaledToFit()
                         }
                         if (session.showing?.portrait != session.look.portrait || session.showing?.geometry != session.look.geometry || session.showing?.pose != session.look.pose ||
+                            session.showing?.carries != session.look.carries ||
                             (session.look.pose == .picture && session.showing?.hands != session.look.hands)) && session.error == nil {
                             ProgressView().controlSize(.small).padding(10).background(.regularMaterial, in: Circle())
                         }
@@ -457,7 +519,7 @@ struct FigureReferenceSheet: View {
                 Text("Back").tag(180)
             }.pickerStyle(.segmented).frame(width: 236)
             Picker("Pose", selection: $session.look.pose) {
-                Text("Stand").tag(FigureReferenceSession.Look.Pose.stand)
+                Text(session.look.mallet ? "Carry" : "Stand").tag(FigureReferenceSession.Look.Pose.stand)
                 if session.fit?.pose != nil { Text("Picture").tag(FigureReferenceSession.Look.Pose.picture) }
                 Text("Walk").tag(FigureReferenceSession.Look.Pose.walk)
             }.pickerStyle(.segmented).frame(width: 236)
@@ -556,17 +618,23 @@ struct FigureReferenceSheet: View {
                     .accessibilityLabel("Head size")
                 Text(session.look.head.formatted(.percent.precision(.fractionLength(1)))).monospacedDigit()
             }
-            Picker("Outfit", selection: $session.look.skirt) {
+            // Apply this default only to a new picker choice. Restoring
+            // a previous look must preserve the user's Bare legs override.
+            Picker("Outfit", selection: Binding(get: { session.look.skirt }, set: { value in
+                if value == .storybook, session.look.skirt != value { session.look.bareLegs = true }
+                session.look.skirt = value
+            })) {
                 Text("Base").tag(NewFigure.Skirt?.none)
                 Text("Tiered skirt").tag(NewFigure.Skirt?.some(.layeredSkirt))
                 Text("Card skirt").tag(NewFigure.Skirt?.some(.cardSkirt))
                 Text("Storybook dress").tag(NewFigure.Skirt?.some(.storybook))
             }
             .help("Storybook adds a collar, sleeves, bodice, belt, layered skirt, gloves and laced boots.")
-            .onChange(of: session.look.skirt) { _, value in
-                if value == .storybook { session.look.bareLegs = true }
+            HStack(spacing: 16) {
+                Toggle("Bare legs", isOn: $session.look.bareLegs)
+                Toggle("Mallet", isOn: $session.look.mallet)
+                    .help("Carry and Walk fit the mallet to the right hand. Picture keeps both hands free.")
             }
-            Toggle("Bare legs", isOn: $session.look.bareLegs)
             Divider()
             HStack {
                 Text(session.look.portrait ? "Portrait colors" : "Colors").font(.headline)
@@ -585,9 +653,18 @@ struct FigureReferenceSheet: View {
                 }
             }
             if case .file = session.source { Toggle("Keep reference in project", isOn: $session.keepPicture) }
-            Text(session.look.pose == .picture ? "Adds Picture Pose and five moves. Edit with Pose Bones." : "Five moves included. Use Pose Bones to change the stance.")
+            Text(motionSummary)
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var motionSummary: String {
+        if session.look.mallet {
+            return session.fit?.pose == nil ? "Seven moves including Carry and Carry Walk." :
+                "Seven moves plus Picture Pose. Edit with Pose Bones."
+        }
+        return session.look.pose == .picture ? "Adds Picture Pose and five moves. Edit with Pose Bones." :
+            "Five moves included. Use Pose Bones to change the stance."
     }
 
     private var palette: [CharacterBody.Part] {

@@ -8,6 +8,13 @@ Pick one upright, full-length person facing forward. Both eyes, shoulders,
 hips, knees and ankles need to be visible. A photo or a Veyra illustration
 works. Detection and preview run on this Mac.
 
+For an instant costume choice, click **Try Alice**. This keeps the source
+measurements, skin tone and arm marks. It applies the Resolute face, ribbon
+braids, a cream and burgundy dress, boots and a separate mallet. Switch
+between **Carry** and **Walk** to check the grip. Turn off **Mallet** to
+preview the ordinary stance and walk. **Restore my look** returns to all
+the settings you had before trying Alice.
+
 Compare the original and the 3D preview. Adjust head size, height, face,
 hair and colors. Choose **Compare faces** to see the original beside a close-up of the
 actual 3D head. Try **Face → Anime · Resolute** for a firmer expression,
@@ -52,11 +59,21 @@ Picture Pose clip.
 Select **Add Character** with Picture showing to keep **Picture Pose**
 as a separate editable key at frame zero. In a scene without clips it
 opens on that still. Stand and Walk start playback instead. The figure includes
-editable bones, expressions and five moves. Use **Pose Bones** to change the
+editable bones, expressions and five basic moves. With **Mallet** on,
+MacPoly also saves **Shoulder Carry**, **Carry Walk** and, when it could
+read both arms, **Picture Pose**. The mallet rests beside the figure in
+the other clips. **Picture** keeps both hands available for manual poses.
+Use **Pose Bones** to change the
 stance. Undo removes the entire addition in one step. For a new picture,
 turn off **Keep reference in project** to leave the source out of the file.
 
 ### From one illustration to a posed and walking Alice
+
+Agents can set `mallet: true` on `character_add` to create a prop with the
+figure in one undo step. It requires individual fingers and defaults to
+medium detail. The reply includes `malletID`. Select the prop to edit its
+shape and five finishes, or choose either carry clip to pose the arm.
+The following script adds lighting, a courtyard and a left hand on the hip.
 
 With `MACPOLY_BIN` pointing to your local build, try this from the repository root.
 
