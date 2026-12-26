@@ -1,6 +1,8 @@
 # The MacPoly Manual
 
-MacPoly is a 3D studio for the Mac. You build shapes, give them color and light, make them move, and turn them into pictures, movies or parts of a game. Everything runs on your Mac, without an account and without the internet.
+MacPoly is a 3D studio for the Mac. You build shapes, give them color and light, make them move, and turn them into pictures, movies or parts of a game. You can create and render with the bundled examples offline. Online previews, asset downloads and cloud AI clients need a connection.
+
+[Studio guide](README.md) · [Your first picture](studio/start.md) · [Scene gallery](../Examples/README.md)
 
 New here? **Help > MacPoly Help** starts with seven small steps for your first day. This manual goes into the details.
 

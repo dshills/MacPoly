@@ -1,0 +1,74 @@
+# Project	Level	Subject	Technique	Experiment
+Windmill	1	Objects	Animation	Make one blade independent and stretch its tip. Check that the other three stay put.
+StarterProp	1	Objects	Modeling	Move a corner of one inset and check the matching corner on the mirrored side.
+LowPolyIsland	1	Places	Camera	Frame the boat from water level so the island fills the horizon.
+AlpineLandscape	1	Places	Lighting	Lower the sun until the pines cast long shadows across the shore.
+SculptedVaseStudio	1	Objects	Materials	Try a satin finish on the vase and compare the bright edges with polished marble.
+ArticulatedRobot	2	Characters	Posing	Stop the wave at its highest point and turn the camera toward the palm.
+Hummingbird	2	Wildlife	Animation	Compare the wingtips at frames 0, 7 and 15 with the bill held in focus.
+MarbleRun	2	Objects	Physics	Move the first ramp slightly and check whether the marbles still reach the tray.
+RainyLibrary	2	Interiors	Lighting	Dim the reading lamp until the blue from the window outlines the cat.
+LanternExplorer	3	Characters	Posing	Compare the lantern hand in the walk and run at the moment the foot lands.
+EmberDragon	3	Characters	Animation	Reduce the light from the flame and watch the color on the tower.
+PerfumeBottle	1	Objects	Materials	Tint the perfume pale amber. Leave the crystal stopper clear.
+TurtleReef	2	Wildlife	Camera	Move below the turtle and frame a flipper against the sunlit surface.
+CinematicWatchMacro	2	Objects	Camera	Pull focus from the rim to the moving mechanism.
+SkyWhale	2	Wildlife	Animation	Follow the lighthouse for one loop and check how far it sways.
+MoonlitDuel	3	Characters	Posing	Freeze the crossing swords against the moon and check both silhouettes.
+BlacksmithForge	2	Interiors	Lighting	Make the doorway cooler and compare the colors on the blade.
+GoldenHourStreet	1	Places	Camera	Place the camera at bicycle height and use the paving to lead the eye.
+SnowFox	2	Wildlife	Lighting	Move the brightest light behind the fox to pick out the edge of the fur.
+SlowMorning	1	Interiors	Camera	Shift focus from the croissant to the flowers.
+KineticOrreryTrackedCameraStudio	3	Objects	Animation	Compare the tracked view with a fixed camera for one orbit.
+PhysicsDominoDrop	2	Objects	Physics	Widen one gap in the line and run the simulation again.
+NonDestructiveModifierAtelier	2	Objects	Modeling	Disable a twist modifier and compare the silhouette before restoring it.
+SculptedMandalaPorcelainAtelier	2	Objects	Materials	Use the same glaze on two vases and compare the relief in side light.
+HypercarStudioReveal	2	Transport	Materials	Increase the paint roughness until the bright stripe on the hood softens.
+JadeTeaCeremony	1	Objects	Materials	Compare the jade rim and the thick base with a warm light behind the pot.
+ConcertGrandPiano	1	Interiors	Materials	Give the lid a matte finish while keeping the keys glossy.
+GrandChessAtelier	2	Objects	Camera	Focus on a knight with a pawn between it and the lens.
+MidCenturyLounge	1	Interiors	Lighting	Compare the floor shadows at noon and late afternoon.
+StradivariusLuthierAtelier	2	Objects	Lighting	Frame the strings in the reflection of the desk lamp.
+SciFiSpacecraft	1	Transport	Modeling	Stretch the wing span and check the outline from above.
+LeafKnight	2	Characters	Game export	Compare the sword swing and idle clips before exporting the knight.
+MossGolem	2	Characters	Posing	Pause the wave and frame the snail beside the raised hand.
+RuneArmory	1	Game assets	Game export	Choose one weapon and export only that piece for a pickup.
+CrystalDungeonKit	2	Game assets	Game export	Frame the doorway and inspect its opening clip before exporting.
+CanyonBuggy	3	Transport	Animation	Compare the wheels at takeoff and landing from a low side view.
+VillageGameSet	2	Game assets	Game export	Separate the well from the cottages and check its placement on the ground.
+PirateCoveGameSet	2	Game assets	Game export	Export the chest on its own and check its scale in an empty scene.
+AlhambraZelligeCourtyard	2	Places	Materials	Change one tile color and study the reflection under the red bridge.
+AlpineExpressViaduct	1	Transport	Camera	Look up through an arch to frame the locomotive against the sky.
+ArcticAirshipGalleon	2	Transport	Lighting	Use the northern lights to separate the gold airship from the sails.
+ArtDecoStarportNoir	2	Transport	Materials	Reduce the rocket’s metallic finish and compare the reflected signs.
+AtlantisBioluminescentTemple	3	Places	Lighting	Turn down the glow around the temple until the distant columns appear.
+BoraBoraCoralAtollBungalows	1	Places	Camera	Align the pier with the distant peak and move the sailboat off center.
+BotanicalConservatory	1	Interiors	Lighting	Try a low sun and trace the window shadows across the fountain.
+CappadociaSunriseBalloons	1	Places	Camera	Frame the closest balloon against a gap between the rocks.
+CoastalLighthouseStorm	2	Places	Lighting	Balance the beacon against a darker sky without losing the roof.
+CyberRainStormSkyline	2	Places	Materials	Compare smooth and rough pavement under the neon reflections.
+DeepSeaBathysphere	2	Transport	Lighting	Use the yellow hull as the brightest point in a cool underwater scene.
+DutchWindmillTulipCanals	1	Places	Camera	Frame a windmill through the opening beneath the bridge.
+EmeraldForestVikingFjord	1	Transport	Camera	Lower the lens until the striped sail clears the roofline.
+GatsbyJazzLounge	2	Interiors	Materials	Contrast the brass horn with the dark polished bar.
+HighlandCastleKeep	1	Places	Lighting	Find a sun angle that shows the roundness of both towers.
+KyotoAutumnTemple	1	Places	Camera	Use a red gate to frame the temple and its reflection.
+KyotoSakuraTeahouseKoiBridge	2	Places	Lighting	Move the sun behind the blossom canopy and compare the water.
+LunarCraterOutpost	2	Places	Materials	Separate the silver dome from the dusty ground with roughness.
+MachuPicchuAndeanCondorTemple	2	Places	Camera	Use the terraces to lead the eye toward the condor.
+MediterraneanSailingSunset	1	Transport	Lighting	Silhouette the sail beside the sun and retain a bright strip of water.
+MistyLanternGarden	1	Places	Lighting	Reduce fog until a second row of trees comes into view.
+NeoTokyoCyberAlley	2	Places	Lighting	Keep just one pink sign as the brightest light in the alley.
+NeuschwansteinWinterFairytale	2	Places	Lighting	Give the windows a warmer glow against the snow.
+NotreDamePipeOrgan	2	Interiors	Camera	Look straight up the pipes and center the tallest ranks.
+PetraRoseCityTreasuryCanyon	1	Places	Lighting	Rake light across the rock to bring out the carved columns.
+RedPlanetColonyOutpost	2	Places	Camera	Frame the rover against the dome to show their relative sizes.
+SaharaOasisTwilight	1	Places	Camera	Line up the pyramid between the obelisks and compare two focal lengths.
+SamuraiDojoArmory	2	Interiors	Materials	Contrast the sword’s bright edge with the lacquered armor.
+SantoriniSunsetVilla	1	Places	Lighting	Find an exposure that preserves detail on the white walls.
+SwissAlpineChaletMotorcycle	2	Transport	Materials	Pick up the sky in the motorcycle’s chrome without brightening the tires.
+TajMahalAlpenglowPalace	1	Places	Camera	Line up the dome with its reflection along the pool.
+VenetianCanalBridge	1	Places	Camera	Shoot from the gondola and frame the underside of the bridge.
+VenetianCarnivalGondolaPiazza	2	Places	Lighting	Bring out the color in the awnings while holding detail in the sky.
+VersaillesCrystalBallroom	3	Interiors	Materials	Compare the gold trim in polished and brushed finishes.
+VictorianClocktowerFog	1	Transport	Camera	Use the rails as leading lines from the tram to the tower.

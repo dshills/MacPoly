@@ -15,13 +15,15 @@
 
 <p align="center">
   <strong><a href="#build-macpoly">Build MacPoly</a></strong> &nbsp; · &nbsp;
-  <a href="docs/HELP.md">User’s guide</a> &nbsp; · &nbsp;
-  <a href="Examples/">73 editable examples</a> &nbsp; · &nbsp;
+  <a href="docs/README.md">Studio guide</a> &nbsp; · &nbsp;
+  <a href="Examples/README.md">73 editable examples</a> &nbsp; · &nbsp;
   <a href="docs/HELP.md#bring-a-maccad-assembly-into-macpoly">MacCad Live Link</a> &nbsp; · &nbsp;
   <a href="docs/MCP.md#2-connect-an-agent">Connect your AI</a>
 </p>
 
 **MacPoly is a native 3D studio for Apple silicon Macs.** Sculpt a character, paint its coat and make it walk. Follow it with a camera, light the scene and render a movie with Metal. You can work offline without an account.
+
+[Make your first picture in five minutes](docs/studio/start.md) · [Browse scenes by technique](Examples/README.md)
 
 At **frame 144**, [Hazel](docs/milestones/P08-Hazel.macpoly) gets just a second and a half on screen. [Watch her full four-second turntable](docs/milestones/P08-Hazel.mp4) and pick a different moment for the cut.
 
@@ -64,7 +66,7 @@ Follow one of the three small gears in [Clockwork](docs/milestones/Clockwork.mac
     <td valign="top">
       <a href="Examples/MarbleRun.macpoly"><img src="docs/assets/MarbleRun.webp" alt="A wooden spiral track feeds glass marbles into a brass funnel"></a>
       <br><strong>Marble Run</strong><br>
-      Can you follow the first cobalt marble from the spiral to the tray? Move a ramp and <a href="docs/PHYSICS_RUN.md">run the physics again</a>. The original clip stays available for comparison.
+      Can you follow the first cobalt marble from the spiral to the tray? Move a ramp and <a href="docs/PHYSICS_RUN.md">run the physics again</a>. Save a copy before updating the simulation so you can compare both runs.
     </td>
     <td valign="top">
       <a href="Examples/PerfumeBottle.macpoly"><img src="docs/assets/PerfumeBottle.webp" alt="A faceted perfume bottle and a pink rose on wet stone"></a>
@@ -86,7 +88,7 @@ Follow one of the three small gears in [Clockwork](docs/milestones/Clockwork.mac
   </tr>
 </table>
 
-Find all six in **Library → Examples**. Browse [all 73 projects](Examples/) for the full-size pictures and editable `.macpoly` files.
+Find all six in **Library → Examples**. Browse [all 73 projects](Examples/README.md) for the full-size pictures and editable `.macpoly` files.
 
 ## Bring a MacCad assembly into the studio
 

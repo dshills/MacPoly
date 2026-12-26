@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MacPoly · Scene gallery</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;background:#101b20;color:#f4f2e9;font:16px/1.5 -apple-system,system-ui;max-width:1480px;padding:4vw}
+header{max-width:48rem}h1,h2{margin:0;line-height:1.15}h1{font-size:clamp(2.5rem,5vw,5rem);letter-spacing:-.045em;margin:.22em 0}
+small,summary,a{color:#8ce1cd}small{display:block;margin:.55rem 0}header small{text-transform:uppercase;letter-spacing:.14em}
+a{text-underline-offset:4px}form{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:1.5em 0}
+input,select,button{font:inherit;padding:.6em .8em;color:inherit;background:#182b32;border:1px solid #576969;border-radius:6px;max-width:100%}
+button,summary{cursor:pointer}button:hover{background:#31504e}input{flex:1 1 220px}main{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:24px}
+article{border-radius:12px;overflow:hidden;background:#1a2b32}article div{padding:0 20px 14px}
+img,video{width:100%;aspect-ratio:16/10;object-fit:contain;background:#0a1114}p{color:#d1dbde}.links{font-size:.92em}
+summary{font-weight:600}details{padding:.65em 0;border-top:1px solid #435359}output{display:block;margin-bottom:1em}
+</style>
+<header><small>MacPoly &nbsp; / &nbsp; Studio guide</small><h1>Find your next scene.</h1>
+<p>In MacPoly, choose <b>Library → Examples</b> and search for the title. Use <b>File → Save As…</b> before editing. Play a motion preview here or choose the clip in <b>Animate</b>. Full images and project files open on GitHub.</p></header>
+<form role="search"><input type="search" aria-label="Search scenes" placeholder="Try lantern, glass or orbit">
+<select name="level" aria-label="Difficulty"><option value="">All levels</option></select>
+<select name="subject" aria-label="Subject"><option value="">All subjects</option></select>
+<select name="skill" aria-label="Technique"><option value="">All techniques</option></select>
+<label><input type="checkbox"> Motion</label><button type="reset">Reset</button></form>
+<output aria-live="polite"></output><main><!-- scenes --></main>
+<script>
+const form=document.querySelector('form'), scenes=Array.from(document.querySelectorAll('article'));
+const filters=Array.from(form.querySelectorAll('select'));
+for (const s of filters) for(const v of new Set(scenes.map(a=>a.dataset[s.name]))) s.add(new Option(v,v));
+function find(){
+  let hits=0;
+  const words=form.querySelector('input').value.toLowerCase().trim().split(/\s+/);
+  for(const a of scenes){
+    const movie=a.querySelector('video');
+    const terms=(a.id+' '+a.textContent+' '+(a.querySelector('img')?.alt||'')).toLowerCase();
+    a.hidden=filters.some(s=>s.value&&a.dataset[s.name]!==s.value)||!words.every(w=>terms.includes(w))||(!movie&&form.querySelector('[type=checkbox]').checked);
+    if(!a.hidden) hits++;
+    else if(movie) movie.pause();
+  }
+  document.querySelector('output').textContent=hits?hits+' of '+scenes.length+' scenes':'No matches. Try a shorter term or reset the filters.';
+}
+form.oninput=find; form.onreset=()=>setTimeout(find); form.onsubmit=e=>e.preventDefault(); find();
+document.addEventListener('play',e=>document.querySelectorAll('video').forEach(v=>{if(v!==e.target)v.pause()}),true);
+</script></html>
