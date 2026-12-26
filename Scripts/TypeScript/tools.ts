@@ -2692,6 +2692,8 @@ export interface AssetLibraryTool {
   readonly object?: string;
   /** onlineSearch: skip this many matches, default 0. */
   readonly offset?: number;
+  /** onlineSearch: exact game pack name from the packs list. */
+  readonly pack?: string;
   /** mark: true draws the picture again, also over one that the artist chose. The first mark always draws one. */
   readonly picture?: boolean;
   /** onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets. */
@@ -2706,7 +2708,7 @@ export interface AssetLibraryTool {
   readonly resolutionK?: number;
   /** list or onlineSearch: match all words. */
   readonly search?: string;
-  /** use: armature that gets a pose, by name or ID. Otherwise the one that moves object. */
+  /** onlineUse: retarget an animation to this armature. use: armature that gets a pose, by name or ID. Otherwise the one that moves object. */
   readonly skeleton?: string;
   /** use or onlineUse: material slot of the object, from 0. Default 0. */
   readonly slot?: number;

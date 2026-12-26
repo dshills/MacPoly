@@ -4547,6 +4547,8 @@ pub struct AssetLibraryTool<'a> {
     pub object: Option<&'a str>,
     /// onlineSearch: skip this many matches, default 0.
     pub offset: Option<i64>,
+    /// onlineSearch: exact game pack name from the packs list.
+    pub pack: Option<&'a str>,
     /// mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
     pub picture: Option<bool>,
     /// onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets.
@@ -4561,7 +4563,7 @@ pub struct AssetLibraryTool<'a> {
     pub resolution_k: Option<i64>,
     /// list or onlineSearch: match all words.
     pub search: Option<&'a str>,
-    /// use: armature that gets a pose, by name or ID. Otherwise the one that moves object.
+    /// onlineUse: retarget an animation to this armature. use: armature that gets a pose, by name or ID. Otherwise the one that moves object.
     pub skeleton: Option<&'a str>,
     /// use or onlineUse: material slot of the object, from 0. Default 0.
     pub slot: Option<i64>,
@@ -4593,6 +4595,7 @@ impl Fields for AssetLibraryTool<'_> {
         out.optional("normal", &self.normal);
         out.optional("object", &self.object);
         out.optional("offset", &self.offset);
+        out.optional("pack", &self.pack);
         out.optional("picture", &self.picture);
         out.optional("placements", &self.placements);
         out.optional("pose", &self.pose);

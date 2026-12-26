@@ -327,6 +327,13 @@ Use `asset_library` with `onlineSearch` to discover registered providers and mod
 
 The default provider is `simready`. Select `polyhaven` for models, materials or environments, or `ambientcg` for surface materials. The `tileSizeMeters` array gives the physical width and height for measured materials. Use the returned provider IDs for other catalogs. Filter by `assetType` or `resolutionK`. The recommended resolution is usually 2K. A null byte count means the transfer list is fetched on demand. Unknown sizes reserve 256 MiB of the batch budget. A cached size is independent of other resolutions.
 
+Select `kenney` or `quaternius` and use a name from `packs` to filter by kit. Use an animation with a target `skeleton` name or ID to retarget just the motion. Omit the target to add its mannequin and clip together.
+
+```json
+{"action":"onlineSearch","provider":"quaternius","assetType":"animation","pack":"Universal Animation Library 1"}
+{"action":"onlineUse","provider":"quaternius","asset":"ual1/Walk_Loop","skeleton":"My Armature","download":true}
+```
+
 Apply one material to an unlocked mesh (optional zero-based `slot`) or set an HDR environment with a single `onlineUse`. For example, the following calls explicitly allow downloads.
 
 ```json

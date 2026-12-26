@@ -3277,6 +3277,7 @@ typedef struct {
     mp_vector normal; /* use or onlineUse: direction the surface there faces. Default is up. */
     const char *object; /* use or onlineUse: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object. */
     mp_integer offset; /* onlineSearch: skip this many matches, default 0. */
+    const char *pack; /* onlineSearch: exact game pack name from the packs list. */
     mp_flag picture; /* mark: true draws the picture again, also over one that the artist chose. The first mark always draws one. */
     const char *placements; /* JSON. onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets. */
     const char *pose; /* mark and unmark: name or ID of a saved pose of an armature. */
@@ -3284,7 +3285,7 @@ typedef struct {
     const char *provider; /* Provider ID. Defaults to the first provider. onlineSearch lists all providers. */
     mp_integer resolution_k; /* Online texture resolution in K. Omit to use the recommended size. Only applies to assets with resolution choices. */
     const char *search; /* list or onlineSearch: match all words. */
-    const char *skeleton; /* use: armature that gets a pose, by name or ID. Otherwise the one that moves object. */
+    const char *skeleton; /* onlineUse: retarget an animation to this armature. use: armature that gets a pose, by name or ID. Otherwise the one that moves object. */
     mp_integer slot; /* use or onlineUse: material slot of the object, from 0. Default 0. */
     const char *summary; /* mark: a short description. */
     mp_texts tags; /* mark: words to find it by. */
@@ -3312,6 +3313,7 @@ static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset
     mp_set_vector(&w, "normal", settings.normal);
     mp_set_text(&w, "object", settings.object);
     mp_set_integer(&w, "offset", settings.offset);
+    mp_set_text(&w, "pack", settings.pack);
     mp_set_flag(&w, "picture", settings.picture);
     mp_set_json(&w, "placements", settings.placements);
     mp_set_text(&w, "pose", settings.pose);

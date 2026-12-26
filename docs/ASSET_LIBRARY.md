@@ -73,6 +73,14 @@ MacPoly reads the color and OpenGL normal maps and packs available roughness, me
 
 Run `python3 Scripts/ambientcg_catalog.py` to refresh the bundled metadata. Use `MACPOLY_LIVE_PROVIDERS=1` to exercise `OnlineAssetToolTests.testLiveAmbientMaterials` with three sample archives.
 
+## Kenney and Quaternius
+
+Choose **Kenney** for 858 models in 14 kits, including 24 skinned characters. Choose **Quaternius** for two mannequins and 86 individual animation entries. Select a **Pack** to narrow the grid. **Install Pack** prepares every remaining item in the pack, including those hidden by the current search. The size shown is an upper bound for the transfer. Converted entries use additional disk space. Cancel any time, then use **Install Pack** again to resume.
+
+Download a motion, then choose **Add Figure** to bring in the clip and its mannequin together. To use the motion on a character already in the scene, choose the character's armature from **Apply**. Check the retargeted pose and contacts on the timeline. Proportions and bone matching affect the result. Both operations support Undo.
+
+See [Game assets](GAME_PROVIDERS.md) for licenses, pinned download mirrors, previews and checksums.
+
 ## NVIDIA SimReady
 
 Choose **SimReady** in **Library > Online**. The catalog ships with 88 models across 14 categories. Search by name, category, author or ID. Use **Longest side** to fit the model to a space. Dimensions are width × height × depth in metres. **Downloaded** shows just the models already available on this Mac.

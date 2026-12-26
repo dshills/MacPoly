@@ -70,12 +70,15 @@ public protocol OnlineAssetProvider: Sendable {
     var id: String { get }
     var name: String { get }
     var catalog: [OnlineAsset] { get }
+    func previewData(_ asset: OnlineAsset) -> Data?
     func download(_ asset: OnlineAsset, to folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL
     func download(_ asset: OnlineAsset, resolution: Int?, to folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL
     func downloadSize(_ asset: OnlineAsset, resolution: Int?) async throws -> Int64
 }
 
 public extension OnlineAssetProvider {
+    func previewData(_ asset: OnlineAsset) -> Data? { nil }
+
     func download(_ asset: OnlineAsset, resolution: Int?, to folder: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> URL {
         guard resolution == nil else { throw LibraryError("This provider has a single download size.") }
         return try await download(asset, to: folder, progress: progress)
@@ -87,7 +90,7 @@ public extension OnlineAssetProvider {
 }
 
 public enum OnlineAssets {
-    public static let providers: [any OnlineAssetProvider] = [SimReadyProvider(), PolyHavenProvider(), AmbientCGProvider()]
+    public static let providers: [any OnlineAssetProvider] = [SimReadyProvider(), PolyHavenProvider(), AmbientCGProvider(), KenneyProvider(), QuaterniusProvider()]
 
     public static func search(_ provider: any OnlineAssetProvider, query: String,
                               category: String? = nil, maxSize: Double? = nil, kind: OnlineAssetKind? = nil) -> [OnlineAsset] {

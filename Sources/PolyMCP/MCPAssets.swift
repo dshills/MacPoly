@@ -27,7 +27,7 @@ extension MCPToolRegistry {
                 "pose": S.string("mark and unmark: name or ID of a saved pose of an armature."),
                 "nodes": S.string("mark and unmark: object whose geometry nodes are meant."),
                 "group": S.string("mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it."),
-                "skeleton": S.string("use: armature that gets a pose, by name or ID. Otherwise the one that moves object."),
+                "skeleton": S.string("onlineUse: retarget an animation to this armature. use: armature that gets a pose, by name or ID. Otherwise the one that moves object."),
                 "world": S.boolean("mark and unmark: true for the sky, light and finish of the scene."),
                 "tags": S.array(items: S.string("Tag"), description: "mark: words to find it by."),
                 "author": S.string("mark: who made it."),

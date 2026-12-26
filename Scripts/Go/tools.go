@@ -3887,6 +3887,8 @@ type AssetLibraryTool struct {
 	Object *string `json:"object,omitempty"`
 	// onlineSearch: skip this many matches, default 0.
 	Offset *int `json:"offset,omitempty"`
+	// onlineSearch: exact game pack name from the packs list.
+	Pack *string `json:"pack,omitempty"`
 	// mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
 	Picture *bool `json:"picture,omitempty"`
 	// onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets.
@@ -3901,7 +3903,7 @@ type AssetLibraryTool struct {
 	ResolutionK *int `json:"resolutionK,omitempty"`
 	// list or onlineSearch: match all words.
 	Search *string `json:"search,omitempty"`
-	// use: armature that gets a pose, by name or ID. Otherwise the one that moves object.
+	// onlineUse: retarget an animation to this armature. use: armature that gets a pose, by name or ID. Otherwise the one that moves object.
 	Skeleton *string `json:"skeleton,omitempty"`
 	// use or onlineUse: material slot of the object, from 0. Default 0.
 	Slot *int `json:"slot,omitempty"`

@@ -16,7 +16,8 @@ final class OnlineAssetToolTests: XCTestCase {
                 let size: Double = key == "small" ? 1 : 2
                 return OnlineAsset(id: key, name: "\(key) box", category: "Props", dimensions: [size, size, size],
                                    bytes: key == "oversized" ? 512 << 20 : 1024, thumbnail: nil, source: origin,
-                                   author: "Builder", license: "Fixture", licenseURL: origin, revision: "v1")
+                                   author: "Builder", license: "Fixture", licenseURL: origin, revision: "v1",
+                                   pack: ["small", "large"].contains(key) ? "Props" : nil)
             }
         }
 
@@ -86,6 +87,84 @@ final class OnlineAssetToolTests: XCTestCase {
         }
         let history = await host.readHistorySummary()
         XCTAssertEqual(history.undoCount, 0)
+    }
+
+    func testPackInstallationResumesAfterCancellation() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = OnlineAssetStore(root: folder), source = Fixtures()
+        let plan = try XCTUnwrap(OnlineAssetPack(provider: source, name: "Props"))
+        XCTAssertEqual(plan.assets.count, 2)
+        let worker = Task {
+            try await plan.install(from: source, store: store, progress: { _, _ in }, completed: { _, _ in
+                withUnsafeCurrentTask { $0?.cancel() }
+            })
+        }
+        do {
+            try await worker.value
+            XCTFail("Cancellation should stop installation between items.")
+        } catch is CancellationError {}
+        let done = await store.cachedEntries(from: source)
+        XCTAssertEqual(Set(done.keys), ["small"])
+        let rest = try XCTUnwrap(OnlineAssetPack(provider: source, name: plan.name, excluding: Set(done.keys)))
+        XCTAssertEqual(rest.assets.map(\.id), ["large"])
+        try await rest.install(from: source, store: store, progress: { _, _ in }, completed: { _, _ in })
+        let all = await store.cachedEntries(from: source)
+        XCTAssertEqual(Set(all.keys), ["small", "large"])
+    }
+
+    func testGamePacksCountSharedDownloadsOnce() throws {
+        let source = QuaterniusProvider()
+        let pack = try XCTUnwrap(OnlineAssetPack(provider: source, name: "Universal Animation Library 1"))
+        XCTAssertEqual(pack.assets.count, 44)
+        XCTAssertEqual(pack.bytes, 7_618_436)
+        XCTAssertNil(OnlineAssetPack(provider: source, name: "Other"))
+        let done = Set(pack.assets.map(\.id))
+        let empty = try XCTUnwrap(OnlineAssetPack(provider: source, name: pack.name, excluding: done))
+        XCTAssertEqual(empty.bytes, 0)
+        XCTAssertTrue(empty.assets.isEmpty)
+    }
+
+    func testLiveMotionTransfersWithoutAddingAMannequin() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["MACPOLY_GAME_PACK_LIVE"] == "1", "Opt in to game pack downloads.")
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = OnlineAssetStore(root: folder)
+        let online = MCPOnlineAssets(providers: [QuaterniusProvider(), KenneyProvider()], store: store)
+        let host = InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty())
+        let tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let find = try read(await tools.handleAssetLibrary([
+            "action": .string("onlineSearch"), "provider": .string("quaternius"), "pack": .string("Universal Animation Library 1"),
+            "assetType": .string("animation")
+        ], online: online))
+        XCTAssertEqual(find["count"]?.intValue, 43)
+        _ = try read(await tools.handleAssetLibrary([
+            "action": .string("onlineUse"), "provider": .string("quaternius"), "asset": .string("ual2/mannequin-female"),
+            "download": .bool(true)
+        ], online: online))
+        let start = await host.readSnapshot()
+        let id = try XCTUnwrap(start.skeletons.keys.first)
+        let move = try read(await tools.handleAssetLibrary([
+            "action": .string("onlineUse"), "provider": .string("quaternius"), "asset": .string("ual1/Walk_Loop"),
+            "download": .bool(true), "skeleton": .string(id.uuidString)
+        ], online: online))
+        XCTAssertNotNil(move["placements"]?.arrayValue?.first?["clipID"])
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.objects.count, start.objects.count)
+        XCTAssertEqual(after.skeletons.count, 1)
+        XCTAssertGreaterThan(after.clips.count, start.clips.count)
+        let saved = folder.appending(path: "Motion.macpoly")
+        try PackageWriter().publishImport(after, to: saved)
+        let reopened = try PackageReader().read(at: saved).snapshot
+        XCTAssertEqual(reopened.clips.count, after.clips.count)
+        let undone = try await host.undo()
+        XCTAssertEqual(undone.snapshot.semanticHash(), start.semanticHash())
+        _ = try read(await tools.handleAssetLibrary([
+            "action": .string("onlineUse"), "provider": .string("quaternius"), "asset": .string("ual1/Walk_Loop")
+        ], online: online))
+        let withFigure = await host.readSnapshot()
+        XCTAssertGreaterThan(withFigure.clips.count, start.clips.count)
+        XCTAssertGreaterThan(withFigure.objects.count, start.objects.count)
     }
 
     func testLiveAmbientMaterials() async throws {

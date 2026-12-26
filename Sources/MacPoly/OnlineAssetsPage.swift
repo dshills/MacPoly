@@ -67,6 +67,34 @@ private struct OnlineRow: Identifiable, Sendable {
     var notice: String?
     @ObservationIgnored var task: Task<Void, Never>?
 
+
+    func install(_ pack: OnlineAssetPack, from provider: any OnlineAssetProvider) {
+        guard current == nil, let first = pack.assets.first else { return }
+        current = OnlineRow(provider: provider, asset: first, resolution: nil)
+        fraction = 0
+        notice = nil
+        task = Task {
+            defer { current = nil; task = nil }
+            do {
+                try await pack.install(from: provider) { index, value in
+                    Task { @MainActor in
+                        guard self.current != nil, !Task.isCancelled else { return }
+                        let progress = (Double(index) + value) / Double(pack.assets.count)
+                        guard progress >= self.fraction else { return }
+                        self.current = OnlineRow(provider: provider, asset: pack.assets[index], resolution: nil)
+                        self.fraction = progress
+                    }
+                } completed: { asset, entry in
+                    await MainActor.run {
+                        self.entries[OnlineRow.key(provider.id, asset.id, asset.defaultResolution)] = entry
+                    }
+                }
+            } catch {
+                if !Task.isCancelled { notice = "Pack installation stopped. Downloaded assets are ready to use.\n\n\(error.localizedDescription)" }
+            }
+        }
+    }
+
     func download(_ row: OnlineRow) {
         let asset = row.asset
         guard current == nil else { return }
@@ -98,6 +126,8 @@ struct OnlineAssetsPage: View {
     let chrome: StudioChrome
     let search: String
     @State private var providerID: String?
+    @State private var selectedPack: String?
+    @State private var confirmPack = false
     @State private var kind: OnlineAssetKind?
     @State private var resolution: Int?
     @State private var matches = [OnlineRow]()
@@ -112,8 +142,42 @@ struct OnlineAssetsPage: View {
         OnlineAssets.providers.filter { providerID == nil || $0.id == providerID }
     }
 
+    private var packs: [String] {
+        Set(providers.flatMap { $0.catalog.compactMap(\.pack) }).sorted()
+    }
+
+    private func remaining(in provider: any OnlineAssetProvider, name: String) -> OnlineAssetPack? {
+        let done = Set(provider.catalog.filter {
+            downloads.entries[OnlineRow.key(provider.id, $0.id, $0.defaultResolution)] != nil
+        }.map(\.id))
+        return OnlineAssetPack(provider: provider, name: name, excluding: done)
+    }
+
+    @ViewBuilder private var packPicker: some View {
+        if !packs.isEmpty {
+            Picker("Pack", selection: $selectedPack) {
+                Text("All Packs").tag(nil as String?)
+                ForEach(packs, id: \.self) { Text($0).tag(Optional($0)) }
+            }
+            .frame(maxWidth: 245)
+            .onChange(of: selectedPack) { _, _ in kind = nil; category = nil; resolution = nil; limit = nil }
+            if let selectedPack, let origin = providers.first(where: { $0.catalog.contains { $0.pack == selectedPack } }),
+               let plan = remaining(in: origin, name: selectedPack) {
+                let size = ByteCountFormatter.string(fromByteCount: plan.bytes, countStyle: .file)
+                Button(plan.assets.isEmpty ? "Installed" : "Install Pack · \(size)") { confirmPack = true }
+                    .fixedSize().disabled(plan.assets.isEmpty || downloads.current != nil)
+                    .alert("Install \(selectedPack)?", isPresented: $confirmPack) {
+                        Button("Cancel", role: .cancel) {}
+                        Button("Install Pack") { downloads.install(plan, from: origin) }
+                    } message: {
+                        Text("Prepare all \(plan.assets.count) remaining items from \(origin.name), including any hidden by filters. Up to \(size) to download. Converted files use additional disk space. You can cancel and resume.")
+                    }
+            }
+        }
+    }
+
     private var filters: some View {
-        let catalog = providers.flatMap(\.catalog)
+        let catalog = providers.flatMap(\.catalog).filter { selectedPack == nil || $0.pack == selectedPack }
         let kinds = Set(catalog.map(\.kind))
         let relevant = catalog.filter { kind == nil || kind == $0.kind }
         let resolutions = Set(relevant.flatMap(\.resolutions)).sorted()
@@ -123,7 +187,7 @@ struct OnlineAssetsPage: View {
                     Text("All Providers").tag(nil as String?)
                     ForEach(OnlineAssets.providers, id: \.id) { Text($0.name).tag(Optional($0.id)) }
                 }
-                .onChange(of: providerID) { _, _ in kind = nil; category = nil; resolution = nil; limit = nil }
+                .onChange(of: providerID) { _, _ in selectedPack = nil; kind = nil; category = nil; resolution = nil; limit = nil }
                 Picker("Type", selection: $kind) {
                     Text("All Types").tag(nil as OnlineAssetKind?)
                     ForEach(OnlineAssetKind.allCases.filter(kinds.contains), id: \.self) { type in
@@ -137,13 +201,14 @@ struct OnlineAssetsPage: View {
                 }
             }.labelsHidden()
             HStack(spacing: 12) {
+                packPicker
                 if !resolutions.isEmpty {
                     Picker("Resolution", selection: $resolution) {
                         Text("Auto").tag(nil as Int?)
                         ForEach(resolutions, id: \.self) { Text("\($0)K").tag(Optional($0)) }
                     }.fixedSize().help("Auto prefers 2K. Choosing a size filters to assets that offer it.")
                 }
-                if relevant.contains(where: { $0.dimensions.count == 3 }) {
+                if selectedPack == nil, relevant.contains(where: { $0.dimensions.count == 3 }) {
                     Picker("Longest side", selection: $limit) {
                         Text("Any Size").tag(nil as Double?)
                         ForEach([0.1, 0.25, 0.5, 1, 2, 5], id: \.self) { length in
@@ -158,11 +223,11 @@ struct OnlineAssetsPage: View {
     }
 
     private struct Query: Equatable {
-        let provider: String?, kind: OnlineAssetKind?, category: String?, limit: Double?, resolution: Int?, search: String
+        let provider: String?, pack: String?, kind: OnlineAssetKind?, category: String?, limit: Double?, resolution: Int?, search: String
     }
 
     var body: some View {
-        let query = Query(provider: providerID, kind: kind, category: category, limit: limit, resolution: resolution, search: search)
+        let query = Query(provider: providerID, pack: selectedPack, kind: kind, category: category, limit: limit, resolution: resolution, search: search)
         let shown = localOnly ? matches.filter { downloads.entries[$0.id] != nil } : matches
         VStack(alignment: .leading, spacing: 10) {
             filters
@@ -211,7 +276,7 @@ struct OnlineAssetsPage: View {
             let list = providers
             let results = await Task.detached(priority: .userInitiated) {
                 OnlineRow.results(list, query: query.search, kind: query.kind, category: query.category,
-                                  limit: query.limit, resolution: query.resolution)
+                                  limit: query.limit, resolution: query.resolution).filter { query.pack == nil || $0.asset.pack == query.pack }
             }.value
             guard !Task.isCancelled else { return }
             matches = results
@@ -262,6 +327,7 @@ private struct OnlineModelTile: View {
 
     private var action: String {
         if let entry {
+            if asset.kind == .animation { return "Add Figure" }
             switch entry.target.kind {
             case .world: return "Set Environment"
             case .material: return "Apply Material"
@@ -319,14 +385,28 @@ private struct OnlineModelTile: View {
                 .disabled(isBusy && entry == nil)
                 .accessibilityLabel("\(action) • \(asset.name)")
                 Spacer(minLength: 0)
+                if let entry, asset.kind == .animation {
+                    Menu("Apply") {
+                        if editor.snapshot.skeletons.isEmpty {
+                            Text("Add a character first")
+                        }
+                        ForEach(editor.snapshot.skeletons.values.sorted { $0.name < $1.name }, id: \.id) { rig in
+                            Button("Apply to “\(rig.name)”") { apply(entry, to: rig.id) }
+                        }
+                    }.fixedSize().help("Retarget this clip without adding the preview figure.")
+                }
                 Button("Asset Information", systemImage: "info.circle") { showInfo = true }
                     .labelStyle(.iconOnly).buttonStyle(.plain).help("Credits, license and source")
                     .accessibilityLabel("Information for \(asset.name)")
                     .popover(isPresented: $showInfo) { information }
             }.controlSize(.small)
         }
-        .task(id: asset.thumbnail) {
+        .task(id: asset.id) {
             image = nil
+            if let data = provider.previewData(asset), let picture = NSImage(data: data) {
+                image = picture
+                return
+            }
             guard let url = asset.thumbnail, url.scheme == "https" else { return }
             let small = await Self.preview(url)
             if !Task.isCancelled, let small { image = NSImage(cgImage: small, size: .zero) }
@@ -340,6 +420,7 @@ private struct OnlineModelTile: View {
             if let bytes = transferSize ?? (asset.byteCount(at: resolution) > 0 ? asset.byteCount(at: resolution) : nil), bytes > 0 {
                 Text("Source download · " + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
             }
+            if let pack = asset.pack { Text(pack).font(.callout) }
             Text(entry?.summary ?? asset.credit).textSelection(.enabled).font(.callout)
             if !notes.isEmpty {
                 Label("Import Notes", systemImage: "exclamationmark.triangle").font(.headline)
@@ -367,6 +448,24 @@ private struct OnlineModelTile: View {
                 return
             }
             notes = await OnlineAssetStore.shared.cachedResult(asset, from: provider, resolution: resolution)?.warnings ?? []
+        }
+    }
+
+    private func apply(_ entry: AssetEntry, to skeleton: SkeletonID) {
+        let before = editor.snapshot
+        chrome.panel = nil
+        Task {
+            do {
+                let move = try await Task.detached(priority: .userInitiated) {
+                    try OnlineAnimation.transfer(entry, to: skeleton, in: before)
+                }.value
+                guard !editor.hasActivePreview, editor.snapshot.documentID == before.documentID, editor.snapshot.revision == before.revision else {
+                    throw LibraryError("The scene changed. Apply the motion again.")
+                }
+                if editor.commit(move.command) {
+                    editor.statusBannerMessage = (["Applied “\(move.clip.name)”"] + move.notes).joined(separator: " ")
+                }
+            } catch { editor.reportTransientError(error.localizedDescription) }
         }
     }
 

@@ -9823,6 +9823,10 @@
             "description" : "onlineSearch: skip this many matches, default 0.",
             "type" : "integer"
           },
+          "pack" : {
+            "description" : "onlineSearch: exact game pack name from the packs list.",
+            "type" : "string"
+          },
           "picture" : {
             "description" : "mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.",
             "type" : "boolean"
@@ -9887,7 +9891,7 @@
             "type" : "string"
           },
           "skeleton" : {
-            "description" : "use: armature that gets a pose, by name or ID. Otherwise the one that moves object.",
+            "description" : "onlineUse: retarget an animation to this armature. use: armature that gets a pose, by name or ID. Otherwise the one that moves object.",
             "type" : "string"
           },
           "slot" : {

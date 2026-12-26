@@ -14,6 +14,7 @@ struct MCPOnlineAssets: Sendable {
         typealias S = MCPSchemaBuilder
         return [
             "provider": S.string("Provider ID. Defaults to the first provider. onlineSearch lists all providers."),
+            "pack": S.string("onlineSearch: exact game pack name from the packs list."),
             "assetType": S.string("onlineSearch: filter by the asset type reported by the catalog.", enumValues: OnlineAssetKind.allCases.map(\.rawValue)),
             "resolutionK": S.integer("Online texture resolution in K. Omit to use the recommended size. Only applies to assets with resolution choices."),
             "category": S.string("onlineSearch: exact category from the catalog."),
@@ -48,7 +49,17 @@ struct MCPOnlineAssets: Sendable {
         let initial = await host.readSnapshot()
         guard !initial.isReadOnly else { throw fail("The project is read-only.") }
         let made: Batch
-        if let key = input["asset"]?.stringValue, let asset = provider.catalog.first(where: { $0.id == key }),
+        if let target = input["skeleton"]?.stringValue, let key = input["asset"]?.stringValue,
+           let asset = provider.catalog.first(where: { $0.id == key }), asset.kind == .animation {
+            guard input.count == 2 else { throw fail("To transfer a motion, give only the asset and target skeleton.") }
+            let rig = try registry.resolveSkeleton(target, in: initial)
+            let prepared = try await load(asset, provider, resolution: resolution, download: allowed)
+            let move = try OnlineAnimation.transfer(prepared.entry, to: rig.id, in: initial)
+            let report: JSONValue = .object(["asset": .string(key), "assetType": .string("animation"),
+                                             "skeleton": .string(rig.id.uuidString), "clip": .string(move.clip.name),
+                                             "clipID": .string(move.clip.clipID.uuidString), "credit": .string(asset.credit)])
+            made = Batch(commands: [move.command], reports: [report], notes: prepared.warnings + move.notes)
+        } else if let key = input["asset"]?.stringValue, let asset = provider.catalog.first(where: { $0.id == key }),
            asset.kind == .material || asset.kind == .environment {
             let valid = asset.kind == .material ? ["asset", "object", "slot"] : ["asset"]
             guard input.keys.allSatisfy(valid.contains) else { throw fail("Unexpected setting for this asset. Use \(valid.joined(separator: ", ")).") }
@@ -93,9 +104,10 @@ struct MCPOnlineAssets: Sendable {
     }
 
     private func search(_ input: [String: JSONValue], _ provider: any OnlineAssetProvider, resolution: Int?) async throws -> MCPToolCallResult {
-        let allowed = ["search", "assetType", "category", "maxSize", "downloadedOnly", "limit", "offset"]
+        let allowed = ["search", "assetType", "pack", "category", "maxSize", "downloadedOnly", "limit", "offset"]
         if let extra = input.keys.sorted().first(where: { !allowed.contains($0) }) { throw fail("onlineSearch has no setting '\(extra)'.") }
         guard let words = (input["search"] ?? .string("")).stringValue, words.count <= 256,
+              input["pack"] == nil || input["pack"]?.stringValue != nil,
               input["category"] == nil || input["category"]?.stringValue != nil,
               input["maxSize"] == nil || (input["maxSize"]?.doubleValue ?? 0) > 0,
               let local = (input["downloadedOnly"] ?? .bool(false)).boolValue,
@@ -107,12 +119,12 @@ struct MCPOnlineAssets: Sendable {
         guard input["assetType"] == nil || kind != nil else { throw fail("Choose a valid assetType.") }
         let cache = await store.cachedEntries(from: provider, resolution: resolution)
         let matches = OnlineAssets.search(provider, query: words, category: input["category"]?.stringValue, maxSize: input["maxSize"]?.doubleValue, kind: kind)
-            .filter { asset in (!local || cache[asset.id] != nil) && (resolution.map { asset.resolutions.contains($0) } ?? true) }
+            .filter { asset in (input["pack"] == nil || asset.pack == input["pack"]?.stringValue) && (!local || cache[asset.id] != nil) && (resolution.map { asset.resolutions.contains($0) } ?? true) }
         let shown: [JSONValue] = matches.dropFirst(min(offset, matches.count)).prefix(limit).map { asset in
             let bytes = asset.byteCount(at: resolution)
             return .object(["asset": .string(asset.id), "name": .string(asset.name), "category": .string(asset.category),
                      "widthHeightDepthMeters": .array(asset.dimensions.map(JSONValue.double)), "bytes": bytes > 0 ? .int(bytes) : .null,
-                     "assetType": .string(asset.kind.rawValue), "tileSizeMeters": .array(asset.tileSize.map(JSONValue.double)),
+                     "assetType": .string(asset.kind.rawValue), "pack": asset.pack.map(JSONValue.string) ?? .null, "tileSizeMeters": .array(asset.tileSize.map(JSONValue.double)),
                      "resolutionsK": .array(asset.resolutions.map { .int(Int64($0)) }),
                      "resolutionK": (resolution ?? asset.defaultResolution).map { .int(Int64($0)) } ?? .null,
                      "downloaded": .bool(cache[asset.id] != nil), "license": .string(asset.license), "credit": .string(asset.credit)])
@@ -120,6 +132,7 @@ struct MCPOnlineAssets: Sendable {
         let next = min(offset, matches.count) + shown.count
         return .json(.object([
             "provider": .string(provider.id), "providers": .array(providers.map { .string($0.id) }),
+            "packs": .array(Set(provider.catalog.compactMap(\.pack)).sorted().map(JSONValue.string)),
             "categories": .array(Set(provider.catalog.map(\.category)).sorted().map(JSONValue.string)),
             "count": .int(Int64(matches.count)), "assets": .array(shown),
             "nextOffset": next < matches.count ? .int(Int64(next)) : .null
