@@ -9722,17 +9722,19 @@
       "settings" : {
         "properties" : {
           "action" : {
-            "description" : "list finds assets, use adds one here, mark offers something of this project, unmark takes that back.",
+            "description" : "list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded models.",
             "enum" : [
               "list",
               "use",
               "mark",
-              "unmark"
+              "unmark",
+              "onlineSearch",
+              "onlineUse"
             ],
             "type" : "string"
           },
           "asset" : {
-            "description" : "use: name or ID from list. Required for use.",
+            "description" : "use: name or ID from list. onlineUse: exact asset ID from onlineSearch.",
             "type" : "string"
           },
           "author" : {
@@ -9743,9 +9745,21 @@
             "description" : "list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs.",
             "type" : "string"
           },
+          "category" : {
+            "description" : "onlineSearch: exact category from the catalog.",
+            "type" : "string"
+          },
           "collection" : {
             "description" : "mark and unmark: name or ID of a collection.",
             "type" : "string"
+          },
+          "download" : {
+            "description" : "onlineUse: allow downloading missing models after checking size and license. Default false.",
+            "type" : "boolean"
+          },
+          "downloadedOnly" : {
+            "description" : "onlineSearch: list only models already on this Mac.",
+            "type" : "boolean"
           },
           "group" : {
             "description" : "mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it.",
@@ -9755,9 +9769,17 @@
             "description" : "Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.",
             "type" : "string"
           },
+          "limit" : {
+            "description" : "onlineSearch: 1 to 50 results, default 20.",
+            "type" : "integer"
+          },
           "material" : {
             "description" : "mark and unmark: name or ID of a material.",
             "type" : "string"
+          },
+          "maxSize" : {
+            "description" : "onlineSearch: maximum length in meters of the model’s longest side.",
+            "type" : "number"
           },
           "method" : {
             "description" : "use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse.",
@@ -9773,7 +9795,7 @@
             "type" : "string"
           },
           "normal" : {
-            "description" : "use: direction the surface there faces. Default is up.",
+            "description" : "use or onlineUse: direction the surface there faces. Default is up.",
             "items" : {
               "type" : "number"
             },
@@ -9785,16 +9807,54 @@
             "description" : "use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.",
             "type" : "string"
           },
+          "offset" : {
+            "description" : "onlineSearch: skip this many matches, default 0.",
+            "type" : "integer"
+          },
           "picture" : {
             "description" : "mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.",
             "type" : "boolean"
+          },
+          "placements" : {
+            "description" : "onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets.",
+            "items" : {
+              "properties" : {
+                "asset" : {
+                  "description" : "Exact asset ID from onlineSearch.",
+                  "type" : "string"
+                },
+                "normal" : {
+                  "description" : "Direction the model stands along. Default [0, 1, 0].",
+                  "items" : {
+                    "type" : "number"
+                  },
+                  "maxItems" : 3,
+                  "minItems" : 3,
+                  "type" : "array"
+                },
+                "position" : {
+                  "description" : "World point in meters for the base of the model. Default [0, 0, 0].",
+                  "items" : {
+                    "type" : "number"
+                  },
+                  "maxItems" : 3,
+                  "minItems" : 3,
+                  "type" : "array"
+                }
+              },
+              "required" : [
+                "asset"
+              ],
+              "type" : "object"
+            },
+            "type" : "array"
           },
           "pose" : {
             "description" : "mark and unmark: name or ID of a saved pose of an armature.",
             "type" : "string"
           },
           "position" : {
-            "description" : "use: point in world meters that a model stands on. Default is the middle of the ground.",
+            "description" : "use or onlineUse: point in world meters that a model stands on. Default is the middle of the ground.",
             "items" : {
               "type" : "number"
             },
@@ -9802,8 +9862,12 @@
             "minItems" : 3,
             "type" : "array"
           },
+          "provider" : {
+            "description" : "Provider ID. Defaults to the first provider. onlineSearch lists all providers.",
+            "type" : "string"
+          },
           "search" : {
-            "description" : "list: words that all have to appear in the name, tags, catalog, author or project.",
+            "description" : "list or onlineSearch: match all words.",
             "type" : "string"
           },
           "skeleton" : {
@@ -9836,7 +9900,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step."
+      "summary" : "Find real materials (oak, brick, marble, rust, leather, snow, car paint) and project assets, or search and place SimReady models with onlineSearch and onlineUse. One undo step per edit."
     },
     {
       "changes" : true,

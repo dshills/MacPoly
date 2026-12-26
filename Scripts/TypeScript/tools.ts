@@ -2654,37 +2654,53 @@ export interface MotionCacheTool {
 }
 
 export interface AssetLibraryTool {
-  /** list finds assets, use adds one here, mark offers something of this project, unmark takes that back. */
-  readonly action: "list" | "use" | "mark" | "unmark";
-  /** use: name or ID from list. Required for use. */
+  /** list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded models. */
+  readonly action: "list" | "use" | "mark" | "unmark" | "onlineSearch" | "onlineUse";
+  /** use: name or ID from list. onlineUse: exact asset ID from onlineSearch. */
   readonly asset?: string;
   /** mark: who made it. */
   readonly author?: string;
   /** list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs. */
   readonly catalog?: string;
+  /** onlineSearch: exact category from the catalog. */
+  readonly category?: string;
   /** mark and unmark: name or ID of a collection. */
   readonly collection?: string;
+  /** onlineUse: allow downloading missing models after checking size and license. Default false. */
+  readonly download?: boolean;
+  /** onlineSearch: list only models already on this Mac. */
+  readonly downloadedOnly?: boolean;
   /** mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it. */
   readonly group?: string;
   /** Project or folder on disk to look in. Leave it out for this project and the artist's own libraries. */
   readonly library?: string;
+  /** onlineSearch: 1 to 50 results, default 20. */
+  readonly limit?: number;
   /** mark and unmark: name or ID of a material. */
   readonly material?: string;
+  /** onlineSearch: maximum length in meters of the model’s longest side. */
+  readonly maxSize?: number;
   /** use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. */
   readonly method?: "reuse" | "append" | "link";
   /** mark and unmark: object whose geometry nodes are meant. */
   readonly nodes?: string;
-  /** use: direction the surface there faces. Default is up. */
+  /** use or onlineUse: direction the surface there faces. Default is up. */
   readonly normal?: Vector;
   /** use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object. */
   readonly object?: string;
+  /** onlineSearch: skip this many matches, default 0. */
+  readonly offset?: number;
   /** mark: true draws the picture again, also over one that the artist chose. The first mark always draws one. */
   readonly picture?: boolean;
+  /** onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets. */
+  readonly placements?: readonly ({ readonly asset: string; readonly normal?: Vector; readonly position?: Vector; })[];
   /** mark and unmark: name or ID of a saved pose of an armature. */
   readonly pose?: string;
-  /** use: point in world meters that a model stands on. Default is the middle of the ground. */
+  /** use or onlineUse: point in world meters that a model stands on. Default is the middle of the ground. */
   readonly position?: Vector;
-  /** list: words that all have to appear in the name, tags, catalog, author or project. */
+  /** Provider ID. Defaults to the first provider. onlineSearch lists all providers. */
+  readonly provider?: string;
+  /** list or onlineSearch: match all words. */
   readonly search?: string;
   /** use: armature that gets a pose, by name or ID. Otherwise the one that moves object. */
   readonly skeleton?: string;
@@ -9059,7 +9075,7 @@ export class Tools {
     return this.session.tool("motion_cache", settings);
   }
 
-  /** Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step. */
+  /** Find real materials (oak, brick, marble, rust, leather, snow, car paint) and project assets, or search and place SimReady models with onlineSearch and onlineUse. One undo step per edit. */
   assetLibrary(settings: AssetLibraryTool): Promise<ToolReply> {
     return this.session.tool("asset_library", settings);
   }

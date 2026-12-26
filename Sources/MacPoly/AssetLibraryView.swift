@@ -4,6 +4,7 @@ import ImageIO
 import simd
 import PolyCore
 import PolyEvaluation
+import PolyJobs
 
 /// Curated Asset, Material, Procedural Shader, and Look-Dev Studio Library (`V1.7`).
 @MainActor
@@ -16,6 +17,7 @@ struct AssetLibraryView: View {
     enum LibraryTab: String, CaseIterable, Identifiable {
         case examples = "Examples"
         case assets = "Assets"
+        case online = "Online"
         case props = "Models"
         case materials = "Materials"
         case studios = "Studios"
@@ -26,6 +28,7 @@ struct AssetLibraryView: View {
             switch self {
             case .examples: "photo.on.rectangle"
             case .assets: "shippingbox"
+            case .online: "icloud"
             case .props: "cube"
             case .materials: "paintpalette"
             case .studios: "light.panel"
@@ -36,6 +39,7 @@ struct AssetLibraryView: View {
             switch self {
             case .examples: "Finished projects. Click one to open it in a new window."
             case .assets: "Your own things and MacPoly’s, ready for every project. Click or drag one."
+            case .online: "Download a model, then click or drag it into the scene."
             case .props: "Click a model to add it, or drag it to where it should stand."
             case .materials: "Click a material for the selected object, or drag it onto any object."
             case .studios: "Click a set to light and stage your scene."
@@ -63,7 +67,8 @@ struct AssetLibraryView: View {
                 ForEach(LibraryTab.allCases) { page in
                     let chosen = chrome.libraryPage == page
                     Button { chrome.libraryPage = page } label: {
-                        Label(page.rawValue, systemImage: page.symbol)
+                        let title = page == .online && OnlineAssets.providers.count == 1 ? OnlineAssets.providers.first?.name : nil
+                        Label(title ?? page.rawValue, systemImage: page.symbol)
                             .font(.system(size: 13, weight: chosen ? .semibold : .regular))
                             .foregroundStyle(chosen ? colors.onAccent : .primary)
                             .padding(.horizontal, 9).frame(maxWidth: .infinity, alignment: .leading).frame(height: 30)
@@ -87,12 +92,16 @@ struct AssetLibraryView: View {
                         StudioSearchField(prompt: "Search", label: "Search the Library", text: $search).frame(width: 200)
                     }
                 }
-                if chrome.libraryPage == .assets { AssetsPage(editor: editorState, chrome: chrome, search: search) } else {
+                if chrome.libraryPage == .online {
+                    OnlineAssetsPage(editor: editorState, chrome: chrome, search: search)
+                } else if chrome.libraryPage == .assets {
+                    AssetsPage(editor: editorState, chrome: chrome, search: search)
+                } else {
                     ScrollView {
                         Group {
                             switch chrome.libraryPage {
                             case .linked: LibraryBrowserView(editor: editorState)
-                            case .assets: EmptyView()
+                            case .assets, .online: EmptyView()
                             case .props: propsGrid
                             case .materials: materialsGrid
                             case .studios: studiosGrid

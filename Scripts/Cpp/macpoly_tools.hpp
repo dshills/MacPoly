@@ -253,7 +253,7 @@ public:
     mp_tool_reply import_scene(mp_tool_import_scene_settings settings) const { auto reply = mp_tool_import_scene(raw, settings); check(raw); return reply; }
     /// Motion stored point by point on a mesh object. record stores how bones, shape keys and physics move it. open plays a PC2 or MDD file made from the same mesh. save writes its motion to a PC2 or MDD file. set changes speed, start, repeating or whether it plays. remove takes it off. inspect reports it. While it plays, it takes the place of bones and shape keys.
     mp_tool_reply motion_cache(mp_tool_motion_cache_settings settings) const { auto reply = mp_tool_motion_cache(raw, settings); check(raw); return reply; }
-    /// Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step.
+    /// Find real materials (oak, brick, marble, rust, leather, snow, car paint) and project assets, or search and place SimReady models with onlineSearch and onlineUse. One undo step per edit.
     mp_tool_reply asset_library(mp_tool_asset_library_settings settings) const { auto reply = mp_tool_asset_library(raw, settings); check(raw); return reply; }
     /// Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.
     mp_tool_reply object_attach_to_bone(mp_tool_object_attach_to_bone_settings settings) const { auto reply = mp_tool_object_attach_to_bone(raw, settings); check(raw); return reply; }

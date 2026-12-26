@@ -139,6 +139,68 @@ final class USDFilesTests: XCTestCase {
         XCTAssertTrue(clip.tracks.contains { $0.target == .objectTranslation(reset) }, "It stands still in the world, so it moves against its parent.")
     }
 
+    /// An external arc names one prim of a layer, which need not be its default prim.
+    /// SimReady uses both the reference and payload forms inside other references.
+    func testTargetedLayerArcsKeepChoicesAndRespectAuthorizedRoot() throws {
+        let directory = try sandbox(), folder = directory.appendingPathComponent("asset")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let instances = """
+        #usda 1.0
+        def Scope "Parts" {
+            def Cube "Crate" (
+                assetInfo = { asset identifier = @./product.usda@ }
+                variants = { string style = "Small" }
+                prepend variantSets = "style"
+            ) {
+                variantSet "style" = {
+                    "Small" {
+                        double size = 20
+                    }
+                    "Large" {
+                        double size = 40
+                    }
+                }
+            }
+        }
+        """
+        for destination in [folder, directory] {
+            try Data(instances.utf8).write(to: destination.appendingPathComponent("parts.usda"))
+        }
+        let url = folder.appendingPathComponent("product.usda")
+        for arc in ["references", "payload"] {
+            func write(_ file: String) throws {
+                let text = """
+                #usda 1.0
+                (
+                    metersPerUnit = 0.01
+                    upAxis = "Z"
+                )
+                def Xform "Assembly" {
+                    def "Bin" (
+                        prepend \(arc) = @\(file)@</Parts/Crate>
+                    ) {
+                        double3 xformOp:translate = (0, 0, 100)
+                        uniform token[] xformOpOrder = ["xformOp:translate"]
+                    }
+                }
+                """
+                try Data(text.utf8).write(to: url)
+            }
+            try write("./parts.usda")
+            XCTAssertThrowsError(try USDLayerExchange.read(from: url))
+            let result = try USDLayerExchange.read(from: url, authorizedRoot: folder, variants: ["/Assembly/Bin{style}": "Large"])
+            XCTAssertEqual(result.variants.first?.selected, "Large")
+            let scene = result.snapshot
+            let bin = try XCTUnwrap(scene.objects.values.first { $0.name == "Bin" })
+            XCTAssertEqual(bin.parentID.flatMap { scene.objects[$0]?.name }, "Assembly")
+            let bounds = try Self.bounds(scene)
+            XCTAssertLessThan(simd_distance(bounds.low, [-0.2, 0.8, -0.2]), 1e-6)
+            XCTAssertLessThan(simd_distance(bounds.high, [0.2, 1.2, 0.2]), 1e-6)
+            try write("../parts.usda")
+            XCTAssertThrowsError(try USDLayerExchange.read(from: url, authorizedRoot: folder))
+        }
+    }
+
     func testBinaryLayerThroughEveryEntry() throws {
         let folder = try sandbox(), scene = DocumentSnapshot.makeDefault()
         let options = USDExportOptions(approvedLosses: Set(ExchangeLossCode.allCases))
@@ -309,6 +371,237 @@ final class USDFilesTests: XCTestCase {
         XCTAssertThrowsError(try USDImporter.importUSDZ(data: USDZArchiveWriter.buildArchive(entries: [(name: "a.png", data: Data([1]))])))
         XCTAssertThrowsError(try USDImporter.importUSD(data: Data("#usda 1.0\n( subLayers = [@other.usda@] )\n".utf8)))
         XCTAssertThrowsError(try USDImporter.importUSD(data: Data("#usda 1.0\ndef \"A\" ( clips = { dictionary a = { string templateAssetPath = \"/x.#.usd\" } } ) { }\n".utf8)))
+    }
+
+    func testConnectedPreviewAndTextureTransformsBakePerFaceBeforeFlippingV() throws {
+        let text = """
+        #usda 1.0
+        def Mesh "Label" {
+            int[] faceVertexCounts = [3, 3]
+            int[] faceVertexIndices = [0,1,2, 0,2,3]
+            point3f[] points = [(0,0,0), (1,0,0), (1,1,0), (0,1,0)]
+            texCoord2f[] primvars:st = [(0,0), (1,0), (1,1), (0,1)] ( interpolation = "vertex" )
+            rel material:binding = </Paint>
+            def GeomSubset "Plain" {
+                int[] indices = [1]
+                rel material:binding = </Paper>
+            }
+        }
+        def Material "Paper" {
+            def Shader "Plain" {
+                token info:id = "UsdPreviewSurface"
+            }
+        }
+        def Material "Paint" {
+            token outputs:surface.connect = </Paint/Chosen.outputs:surface>
+            def Shader "Unused" {
+                token info:id = "UsdPreviewSurface"
+            }
+            def Shader "Chosen" {
+                token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor.connect = </Paint/T.outputs:rgb>
+                float inputs:metallic.connect = </Paint/T.outputs:b>
+                float inputs:roughness.connect = </Paint/T.outputs:g>
+            }
+            def Shader "T" {
+                token info:id = "UsdUVTexture"
+                asset inputs:file = @image.png@
+                float2 inputs:st.connect = </Paint/Mapping.outputs:result>
+            }
+            def Shader "Mapping" {
+                token info:id = "UsdTransform2d"
+                float2 inputs:in.connect = </Paint/UV.outputs:result>
+                float2 inputs:scale = (2,3)
+                float inputs:rotation = 90
+                float2 inputs:translation = (0.25,0.5)
+            }
+            def Shader "UV" {
+                token info:id = "UsdPrimvarReader_float2"
+                string inputs:varname = "st"
+            }
+        }
+        """
+        let image = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
+        let archive = USDZArchiveWriter.buildArchive(entries: [(name: "scene.usda", data: Data(text.utf8)), (name: "image.png", data: image)])
+        let result = try USDImporter.importUSDZ(data: archive)
+        XCTAssertEqual(result.warnings, [])
+        let paint = try XCTUnwrap(result.snapshot.materials.values.first { $0.name == "Paint" })
+        XCTAssertNotNil(paint.baseColorTexture)
+        XCTAssertEqual(paint.metallicRoughnessTexture?.imageID, paint.baseColorTexture?.imageID)
+        let mesh = try XCTUnwrap(result.snapshot.meshes.values.first)
+        let uv = try XCTUnwrap(mesh.uvCoordinates(layerID: XCTUnwrap(mesh.uvLayers.first).id))
+        let expected: [SIMD2<Float>] = [[0.25,0.5], [0.25,-1.5], [-2.75,-1.5], [0,1], [1,0], [0,0]]
+        XCTAssertEqual(uv.count, expected.count)
+        for (a, b) in zip(uv, expected) { XCTAssertLessThan(simd_distance(a, b), 1e-5) }
+    }
+
+    func testWarpedQuadThatCrossesInTheKernelProjectionStillImports() throws {
+        // The last edge crosses the second only when projected down Z.
+        let text = """
+        #usda 1.0
+        def Mesh "Flap" {
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0,1,2,3]
+            point3f[] points = [(0,0,0), (4,0,0), (3,2,0), (4,2,1)]
+            texCoord2f[] primvars:st = [(0,0), (1,0), (1,1), (0,1)]
+        }
+        """
+        let result = try USDImporter.importUSD(data: Data(text.utf8))
+        let mesh = try XCTUnwrap(result.snapshot.meshes.values.first)
+        XCTAssertEqual(mesh.faceCount, 2)
+        XCTAssertEqual(mesh.vertexCount, 4)
+        let uv = try XCTUnwrap(mesh.uvCoordinates(layerID: XCTUnwrap(mesh.uvLayers.first).id))
+        XCTAssertEqual(uv.count, 6)
+        XCTAssertEqual(Set(uv), [[0,0], [1,0], [1,1], [0,1]])
+    }
+
+    func testSingleChannelRoughnessAndConstantMetallic() throws {
+        let text = """
+        #usda 1.0
+        def Material "Bottle" {
+            def Shader "Surface" {
+                token info:id = "UsdPreviewSurface"
+                float inputs:roughness.connect = </Bottle/Image.outputs:r>
+                float inputs:metallic = 0.6
+            }
+            def Shader "Image" {
+                token info:id = "UsdUVTexture"
+                asset inputs:file = @rough.png@
+                float4 inputs:scale = (0.4,1,1,1)
+            }
+        }
+        """
+        let image = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data([42,14,17,255]), width: 1, height: 1, isSRGB: false).get()
+        let archive = USDZArchiveWriter.buildArchive(entries: [(name: "scene.usda", data: Data(text.utf8)), (name: "rough.png", data: image)])
+        let result = try USDImporter.importUSDZ(data: archive)
+        XCTAssertEqual(result.warnings, [])
+        let surface = try XCTUnwrap(result.snapshot.materials.values.first)
+        XCTAssertEqual(surface.roughnessFactor, 0.4, accuracy: 1e-6)
+        XCTAssertEqual(surface.metallicFactor, 0.6, accuracy: 1e-6)
+        let converted = try XCTUnwrap(surface.metallicRoughnessTexture.flatMap { result.snapshot.images[$0.imageID] })
+        XCTAssertEqual(ColorService.decodeRGBA8(data: converted.encodedBytes, isSRGB: false)?.bytes, [42,42,255,255])
+    }
+
+    func testPhysicsComesThroughTheLibraryWithTheModel() throws {
+        let text = """
+        #usda 1.0
+        (
+            metersPerUnit = 0.01
+            kilogramsPerUnit = 0.001
+        )
+        def Xform "Crate" (
+            apiSchemas = ["PhysicsRigidBodyAPI"]
+            variants = { string size = "Small" }
+            prepend variantSets = "size"
+        ) {
+            rel material:binding:physics = </Plastic>
+            def Cube "Mesh" (
+                apiSchemas = ["PhysicsCollisionAPI", "PhysicsMassAPI"]
+            ) {
+                float physics:mass = 2800
+            }
+            variantSet "size" = {
+                "Small" {}
+                "Large" {
+                    over "Mesh" {
+                        double size = 40
+                    }
+                }
+            }
+        }
+        def Material "Plastic" (apiSchemas = ["PhysicsMaterialAPI"]) {
+            float physics:dynamicFriction = 0.3
+            float physics:staticFriction = 0.6
+            float physics:restitution = 0.4
+        }
+        """
+        let result = try USDImporter.importUSD(data: Data(text.utf8), variants: ["/Crate{size}": "Large"])
+        XCTAssertEqual(result.warnings, [])
+        let scene = result.snapshot
+        XCTAssertTrue(scene.materials.isEmpty)
+        let root = try XCTUnwrap(scene.objectOrder.first)
+        let body = try XCTUnwrap(scene.objects[root]?.physics)
+        XCTAssertEqual(body.kind, .rigid)
+        XCTAssertEqual(body.shape, .box)
+        XCTAssertEqual(body.mass, 2.8, accuracy: 1e-6)
+        XCTAssertEqual(body.friction, 0.3, accuracy: 1e-6)
+        XCTAssertEqual(body.bounce, 0.4, accuracy: 1e-6)
+        let room = DocumentSnapshot.makeEmpty()
+        let asset = try AssetImport(.object(root), from: scene, path: "Crate.macpoly", method: .reuse, into: room)
+        let placed = try DocumentReducer.apply(command: asset.command, to: room, selection: .init()).get().snapshot
+        XCTAssertEqual(placed.objects.values.compactMap(\.physics), [body])
+        try placed.validatePhysics()
+    }
+
+    func testScaledBodyPreservesColliderAndSiblingWorldPositions() throws {
+        let text = """
+        #usda 1.0
+        def Xform "Box" (apiSchemas = ["PhysicsRigidBodyAPI"]) {
+            float3 xformOp:scale = (2, 3, 4)
+            uniform token[] xformOpOrder = ["xformOp:scale"]
+            def Cube "Body" (apiSchemas = ["PhysicsCollisionAPI"]) {
+                double3 xformOp:translate = (1, 2, 3)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+            def Xform "Marker" {
+                double3 xformOp:translate = (4, 5, 6)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+        }
+        """
+        let scene = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+        let parts = Dictionary(uniqueKeysWithValues: scene.objects.values.map { ($0.name, $0) })
+        XCTAssertEqual(parts["Box"]?.transform.scale, .one)
+        XCTAssertEqual(parts["Body"]?.physics?.kind, .rigid)
+        XCTAssertEqual(parts["Body"]?.transform.translation, [2, 6, 12])
+        XCTAssertEqual(parts["Body"]?.transform.scale, [2, 3, 4])
+        XCTAssertEqual(parts["Marker"]?.transform.translation, [8, 15, 24])
+        XCTAssertEqual(parts["Marker"]?.transform.scale, [2, 3, 4])
+    }
+
+    func testCollisionFlagsAndUnsupportedShapes() throws {
+        let text = """
+        #usda 1.0
+        def Sphere "Kinematic" (apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsCollisionAPI"]) {
+            bool physics:kinematicEnabled = true
+        }
+        def Cube "Disabled" (apiSchemas = ["PhysicsCollisionAPI"]) {
+            bool physics:collisionEnabled = false
+        }
+        def Xform "Scene" (apiSchemas = ["PhysicsRigidBodyAPI"]) {
+            float physics:mass = 5
+            def Xform "Single" {
+                def Cube "Collider" (apiSchemas = ["PhysicsCollisionAPI"]) {}
+            }
+        }
+        def Xform "Compound" (apiSchemas = ["PhysicsRigidBodyAPI"]) {
+            def Cube "A" (apiSchemas = ["PhysicsCollisionAPI"]) {}
+            def Cube "B" (apiSchemas = ["PhysicsCollisionAPI"]) {}
+        }
+        def Mesh "Hull" (apiSchemas = ["PhysicsRigidBodyAPI", "PhysicsCollisionAPI"]) {
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0,1,2]
+            point3f[] points = [(0,0,0), (1,0,0), (0,1,0)]
+            token physics:approximation = "convexDecomposition"
+            float physics:mass = -4
+        }
+        """
+        let result = try USDImporter.importUSD(data: Data(text.utf8))
+        let scene = result.snapshot
+        func body(_ name: String) -> ObjectPhysics? { scene.objects.values.first { $0.name == name }?.physics }
+        XCTAssertEqual(body("Kinematic")?.kind, .obstacle)
+        XCTAssertEqual(body("Kinematic")?.shape, .sphere)
+        XCTAssertNil(body("Disabled"))
+        XCTAssertEqual(body("Single")?.kind, .rigid)
+        XCTAssertEqual(body("Single")?.mass, 5)
+        XCTAssertNil(body("A"))
+        XCTAssertNil(body("B"))
+        XCTAssertTrue(result.warnings.contains { $0.contains("Compound rigid bodies") })
+        XCTAssertEqual(body("Hull")?.shape, .hull)
+        XCTAssertEqual(body("Hull")?.mass, 1)
+        XCTAssertTrue(result.warnings.contains { $0.contains("convex hull") })
+        XCTAssertTrue(result.warnings.contains { $0.contains("mass") })
+        try scene.validatePhysics()
     }
 
     func testMissingImageIsNamedAndTheRestOpens() throws {

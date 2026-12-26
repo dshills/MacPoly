@@ -10,6 +10,8 @@ import SwiftUI
 struct LibraryItem {
     enum Origin {
         case asset(AssetEntry)
+        /// A downloaded project can go away with its cache. Always bring in a local copy.
+        case downloaded(AssetEntry)
         /// One of MacPoly's own models or materials. It is made in an empty project and brought in from there.
         case builtIn(@MainActor (DocumentEditorState) -> Void)
         /// Changes the material of the selected object directly.
@@ -56,12 +58,14 @@ struct ReadyAsset: Sendable {
                 }
                 return try measured(target, scene, url: nil, method: method == .link ? .reuse : method)
             }
-        case .asset(let entry):
+        case .asset(let entry), .downloaded(let entry):
+            let use: AssetMethod
+            if case .downloaded = item.origin, method == .link { use = .reuse } else { use = method }
             let isHome = entry.projectID == home.documentID
             return Task.detached(priority: .userInitiated) {
-                if isHome { return try measured(entry.target, home, url: entry.url, method: method, isUnsaved: true) }
+                if isHome { return try measured(entry.target, home, url: entry.url, method: use, isUnsaved: true) }
                 guard let url = entry.url else { throw LibraryError("Save the project with “\(entry.name)” first.") }
-                return try measured(entry.target, LibraryArchive.read(url), url: url, method: method)
+                return try measured(entry.target, LibraryArchive.read(url), url: url, method: use)
             }
         }
     }

@@ -43,8 +43,12 @@ struct USDSceneBuilder {
     private var said: Set<String>
     private var omitted = [String: [String]]()
     private var relief = ReliefTurner()
-    private var materials = [String: MaterialID](), textures = [String: ImageID?](), tints = [SIMD4<Double>: MaterialID]()
-    private var maps = [MaterialID: String]()
+    private var materials = [String: MaterialID](), textures = [TextureKey: ImageID?](), tints = [SIMD4<Double>: MaterialID]()
+    private struct TextureMap: Equatable {
+        var name: String?
+        var matrix = matrix_identity_float3x3
+    }
+    private var maps = [MaterialID: TextureMap]()
     private var shapes = [String: Shape?]()
     private var drawnMeshes = 0, visits = 0
     private var missing = Set<String>()
@@ -130,15 +134,26 @@ struct USDSceneBuilder {
         for prim in layer.root.children { collectMaterials(prim) }
         let turned = layer.root.metadata["upAxis"].flatMap { layer.enclosed($0, "\"", "\"") } == "Z"
         if turned { up = simd_double4x4(Quatd(axis: [1, 0, 0], angleRadians: -.pi / 2).toMatrix3x3()) }
+        var bodies = [Int: [ObjectID]]()
         for child in children(Node(prims: [layer.root])) {
             // MacPoly and many others put everything inside one plain group.
-            if child.prim.name == "Scene", ["Xform", "Scope", ""].contains(child.type), case let place = placement(child), place.matrix == matrix_identity_double4x4, !place.moves, child.isDrawn, !isHidden(child), !isInactive(child) {
-                for inner in children(child) { try add(inner, parent: nil, binding: binding(child), skin: SkinSource().below(child, layer), hidden: false, depth: 0) }
-            } else { try add(child, parent: nil, binding: nil, skin: SkinSource(), hidden: false, depth: 0) }
+            if child.prim.name == "Scene", ["Xform", "Scope", ""].contains(child.type),
+               !uses("PhysicsRigidBodyAPI", on: child), child.property("material:binding:physics") == nil,
+               case let place = placement(child), place.matrix == matrix_identity_double4x4,
+               !place.moves, child.isDrawn, !isHidden(child), !isInactive(child) {
+                for inner in children(child) { try add(inner, parent: nil, binding: binding(child), skin: SkinSource().below(child, layer), hidden: false, depth: 0, bodies: &bodies) }
+            } else { try add(child, parent: nil, binding: nil, skin: SkinSource(), hidden: false, depth: 0, bodies: &bodies) }
+        }
+        // MacPoly attaches one rigid body to one mesh. An inherited body is safe
+        // only when it describes a single collider, not a whole articulated group.
+        for index in bodies.keys.sorted() where (bodies[index]?.count ?? 0) > 1 {
+            for id in bodies[index] ?? [] { snapshot.objects[id]?.physics = nil }
+            omit("Compound rigid bodies keep only their geometry", places[index].node.prim.name)
         }
         try addRigs()
         for item in skinned { try finish(item) }
         try addMotion()
+        applyRigidParentScales()
         report()
         return USDImportResult(snapshot: snapshot, importedObjectCount: snapshot.objects.count, importedMeshCount: drawnMeshes,
                                importedMaterialCount: snapshot.materials.count, importedImageCount: snapshot.images.count, warnings: warnings)
@@ -158,7 +173,7 @@ struct USDSceneBuilder {
     private static func isContent(_ type: String) -> Bool { isSurface(type) || type == "Camera" || lights.contains(type) }
     private static func isSurface(_ type: String) -> Bool { type == "Mesh" || type == "BasisCurves" || USDShapes.types.contains(type) }
 
-    private mutating func add(_ node: Node, parent: Int?, binding inherited: String?, skin inheritedSkin: SkinSource, hidden: Bool, depth: Int) throws {
+    private mutating func add(_ node: Node, parent: Int?, binding inherited: String?, skin inheritedSkin: SkinSource, hidden: Bool, depth: Int, bodies: inout [Int: [ObjectID]]) throws {
         visits += 1
         guard visits <= 1_000_000 else { throw ExchangeError.invalidInput("The USD file repeats too many parts.") }
         guard node.isDrawn, !isInactive(node) else { return }
@@ -226,8 +241,12 @@ struct USDSceneBuilder {
         case let light?: kind = .light(self.light(content!, light, title: title))
         case nil: kind = .empty
         }
-        let object = SceneObject(name: title, collectionID: snapshot.rootCollectionID, parentID: parent.flatMap { places[$0].object }, childOrder: snapshot.objectOrder.count,
+        var object = SceneObject(name: title, collectionID: snapshot.rootCollectionID, parentID: parent.flatMap { places[$0].object }, childOrder: snapshot.objectOrder.count,
                                  transform: transform, viewportVisible: !hidden, renderVisible: !hidden, kind: kind)
+        if kind.meshData != nil, let content {
+            object.physics = physics(of: object.id, at: index, geometry: content, binding: contentBinding,
+                                     title: title, bodies: &bodies)
+        }
         snapshot.objects[object.id] = object
         snapshot.objectOrder.append(object.id)
         snapshot.collections[snapshot.rootCollectionID]?.objectIDs.append(object.id)
@@ -241,7 +260,7 @@ struct USDSceneBuilder {
         }
         if waits { skinned.append(Skinned(place: index, content: content!, title: title, binding: contentBinding, source: skin)) }
         if content != nil, kind.cameraData != nil || kind.lightData != nil { settings.append(Setting(object: object.id, content: content!)) }
-        for child in rest { try add(child, parent: index, binding: binding, skin: skin, hidden: hidden, depth: depth + 1) }
+        for child in rest { try add(child, parent: index, binding: binding, skin: skin, hidden: hidden, depth: depth + 1, bodies: &bodies) }
     }
 
     struct Placement {
@@ -437,12 +456,15 @@ struct USDSceneBuilder {
             return nil
         }
         // Copies of one prim share their mesh.
-        let map = slots.first.flatMap { $0 }.flatMap { maps[$0] }
-        let key = source.path + "|" + parts.map { "\($0.slot)@\($0.faces.lowerBound)" }.joined(separator: ",") + "|" + (map ?? "")
+        let coordinates = slots.map { $0.flatMap { maps[$0] } ?? TextureMap() }
+        let map = coordinates.compactMap(\.name).first
+        let transformed = coordinates.contains { $0.matrix != matrix_identity_float3x3 }
+        let mappingKey = transformed ? slots.map { $0?.uuidString ?? "-" }.joined(separator: ",") : map ?? ""
+        let key = source.path + "|" + parts.map { "\($0.slot)@\($0.faces.lowerBound)" }.joined(separator: ",") + "|" + mappingKey
             + (matrix == matrix_identity_double4x4 ? "" : "|\(matrix)")
         let shape: Shape?
         if let known = shapes[key] { shape = known } else {
-            shape = try isShape ? describe(node, title: title, slotCount: slots.count, matrix: matrix) : read(node, title: title, parts: parts, slotCount: slots.count, map: map, matrix: matrix)
+            shape = try isShape ? describe(node, title: title, slotCount: slots.count, matrix: matrix) : read(node, title: title, parts: parts, coordinates: coordinates, map: map, matrix: matrix)
             shapes[key] = .some(shape)
         }
         guard let shape else { return nil }
@@ -510,7 +532,7 @@ struct USDSceneBuilder {
         if node.property("points").map(samples.varies) == true { for item in made { movers.append(Mover(object: item.object, mesh: item.mesh.meshID, content: node, points: nil, strand: item.strand)) } }
     }
 
-    private mutating func read(_ node: Node, title: String, parts: [(slot: UInt32, faces: Range<Int>)], slotCount: Int, map: String?, matrix: simd_double4x4) throws -> Shape? {
+    private mutating func read(_ node: Node, title: String, parts: [(slot: UInt32, faces: Range<Int>)], coordinates: [TextureMap], map: String?, matrix: simd_double4x4) throws -> Shape? {
         func range(_ key: String) -> Range<Int>? { node.property(key).flatMap(current) }
         guard let pointRange = range("points"), let countRange = range("faceVertexCounts"), let indexRange = range("faceVertexIndices") else {
             warn("‘\(title)’ has no faces. It came in empty.")
@@ -538,6 +560,8 @@ struct USDSceneBuilder {
         let flat = Set<Substring>(["texCoord2f[]", "texCoord2d[]", "texCoord2h[]", "float2[]", "double2[]", "half2[]"])
         var names = Set<String>()
         for prim in node.prims { for (key, value) in prim.properties where key.hasPrefix("primvars:") && flat.contains(value.type) { names.insert(String(key.dropFirst(9))) } }
+        var slotOf = [UInt32](repeating: 0, count: counts.count)
+        for part in parts { for face in layer.integers(part.faces) where slotOf.indices.contains(face) { slotOf[face] = part.slot } }
         // The map that the material asks for goes first.
         let first = map.flatMap { names.contains($0) ? $0 : nil } ?? (names.contains("st") ? "st" : names.min())
         var uvs = [(name: String, values: [SIMD2<Float>])]()
@@ -545,8 +569,24 @@ struct USDSceneBuilder {
             guard let uvRange = range("primvars:" + name) else { continue }
             let values = layer.pairs(uvRange)
             guard let list = self.corners(node, "primvars:" + name, values: values.count, corners, counts, points: points.count) else { omit("Texture maps do not match the mesh and were left out", title); continue }
-            // USD counts up from the bottom of the picture, MacPoly down from the top.
-            uvs.append((name, list.map { SIMD2(values[$0].x, 1 - values[$0].y) }))
+            // Bake each face's material transform in USD space before flipping V.
+            // MacPoly counts down from the top of a picture, USD up from the bottom.
+            var mapped = list.map { values[$0] }
+            if name == first, coordinates.contains(where: { $0.matrix != matrix_identity_float3x3 }) {
+                var start = 0
+                for (face, count) in counts.enumerated() {
+                    let transform = coordinates[Int(slotOf[face])].matrix
+                    if transform != matrix_identity_float3x3 {
+                        for index in start..<(start + count) {
+                            let point = transform * SIMD3(mapped[index], 1)
+                            if point.x.isFinite, point.y.isFinite { mapped[index] = [point.x, point.y] }
+                        }
+                    }
+                    start += count
+                }
+            }
+            for index in mapped.indices { mapped[index].y = 1 - mapped[index].y }
+            uvs.append((name, mapped))
         }
         var tint: SIMD4<Double>?, colors: [SIMD4<Float>]?
         if let colorRange = range("primvars:displayColor") {
@@ -563,9 +603,6 @@ struct USDSceneBuilder {
         if range("holeIndices").map({ !layer.integers($0).isEmpty }) == true { omit("Hidden faces show here", title) }
         if range("creaseIndices").map({ !layer.integers($0).isEmpty }) == true { omit("Creases were left out", title) }
         if word(node, "subdivisionScheme") == "loop" { omit("Loop subdivision was left out, so the plain cage shows", title) }
-
-        var slotOf = [UInt32](repeating: 0, count: counts.count)
-        for part in parts { for face in layer.integers(part.faces) where slotOf.indices.contains(face) { slotOf[face] = part.slot } }
 
         let mirrored = word(node, "orientation") == "leftHanded"
         if mirrored || counts.contains(where: { $0 < 3 }) {
@@ -596,7 +633,125 @@ struct USDSceneBuilder {
         geometry.maps = uvs
         geometry.colors = colors.map { [(name: "displayColor", values: $0)] } ?? []
         geometry.slots = parts.isEmpty ? nil : slotOf.map(Int.init)
-        return try finish(geometry, slotCount: slotCount, matrix: matrix, tint: tint, title: title)
+        return try finish(geometry, slotCount: coordinates.count, matrix: matrix, tint: tint, title: title)
+    }
+
+    // MARK: - USD Physics
+
+    private func uses(_ schema: String, on node: Node) -> Bool {
+        node.prims.contains { prim in
+            guard let range = prim.metadata["apiSchemas"] else { return false }
+            return layer.all(range, "\"", "\"").contains(schema)
+        }
+    }
+
+    /// Static USD groups sometimes scale a collider and its sibling markers by
+    /// slightly different amounts along each axis. Pass that scale to all children
+    /// so the body can rotate freely. Preserve every world transform, or do nothing.
+    private mutating func applyRigidParentScales() {
+        let parents = Set(snapshot.objects.values.compactMap { $0.physics?.kind == .rigid ? $0.parentID : nil })
+        guard !parents.isEmpty else { return }
+        let animated = Set(places.compactMap { $0.moves ? $0.object : nil })
+        let groups = Dictionary(grouping: snapshot.objectOrder, by: { snapshot.objects[$0]?.parentID })
+        for id in snapshot.objectOrder where parents.contains(id) {
+            guard let parent = snapshot.objects[id], case .empty = parent.kind, !animated.contains(id),
+                  let children = groups[id] else { continue }
+            let scale = parent.transform.scale
+            guard scale.x != scale.y || scale.y != scale.z else { continue }
+            var changes = [ObjectID: Transform]()
+            for child in children {
+                guard var local = snapshot.objects[child]?.transform, local.rotation == .identity,
+                      !animated.contains(child) else { break }
+                local.scale *= scale
+                local.translation *= scale
+                guard (try? local.validate()) != nil else { break }
+                changes[child] = local
+            }
+            guard changes.count == children.count else {
+                omit("Apply uneven group scale before simulating", parent.name)
+                continue
+            }
+            snapshot.objects[id]?.transform.scale = .one
+            for (child, transform) in changes { snapshot.objects[child]?.transform = transform }
+        }
+    }
+
+    /// A mesh and its surrounding transform can each carry part of a rigid body.
+    /// Ancestors can bind a physical material independently of the preview shader.
+    private mutating func physics(of id: ObjectID, at index: Int, geometry: Node, binding: String?,
+                                  title: String, bodies: inout [Int: [ObjectID]]) -> ObjectPhysics? {
+        func materialPath(_ node: Node) -> String? {
+            node.property("material:binding:physics")?.value.flatMap { layer.enclosed($0, "<", ">") }
+        }
+        let owner = places[index].node
+        var nodes = owner.prim === geometry.prim ? [owner] : [owner, geometry]
+        var body = nodes.contains { uses("PhysicsRigidBodyAPI", on: $0) } ? index : nil
+        let collision = nodes.contains { uses("PhysicsCollisionAPI", on: $0) }
+        guard body != nil || collision else { return nil }
+        var path = materialPath(geometry) ?? materialPath(owner)
+        var ancestor = places[index].parent
+        while let place = ancestor {
+            let group = places[place].node
+            if body == nil, uses("PhysicsRigidBodyAPI", on: group) {
+                body = place
+                nodes.insert(group, at: 0)
+            }
+            if path == nil { path = materialPath(group) }
+            ancestor = places[place].parent
+        }
+        func flag(_ name: String, fallback: Bool) -> Bool {
+            for node in nodes {
+                if let value = node.property(name).flatMap(current) { return ["true", "1"].contains(layer.text(value)) }
+            }
+            return fallback
+        }
+        // MacPoly does not have a collision-free rigid body.
+        guard flag("physics:collisionEnabled", fallback: true) else {
+            if body != nil { omit("Bodies with collisions disabled keep only their geometry", title) }
+            return nil
+        }
+        let active = body != nil && flag("physics:rigidBodyEnabled", fallback: true)
+        guard active || collision else { return nil }
+        if let body, active { bodies[body, default: []].append(id) }
+        let dynamic = active && !flag("physics:kinematicEnabled", fallback: false)
+        var result = ObjectPhysics(kind: dynamic ? .rigid : .obstacle)
+        if !collision { omit("Rigid bodies without a collider use their mesh to build one", title) }
+        let shape = word(geometry, "physics:approximation") ?? word(owner, "physics:approximation")
+        switch geometry.type {
+        case "Cube": result.shape = .box
+        case "Sphere": result.shape = .sphere
+        case "Capsule": result.shape = .capsule
+        case "Cylinder": result.shape = .cylinder
+        default:
+            switch shape {
+            case "boundingCube": result.shape = .box
+            case "boundingSphere": result.shape = .sphere
+            case "convexHull": result.shape = .hull
+            case "none", nil:
+                result.shape = dynamic ? .hull : .mesh
+                if dynamic { omit("Moving triangle meshes use a convex hull", title) }
+            default:
+                result.shape = dynamic ? .hull : .mesh
+                omit(dynamic ? "Complex collisions use a convex hull" : "Complex collisions use the mesh", title)
+            }
+        }
+
+        let material = path.flatMap(locate) ?? binding.flatMap(locate)
+        if let mass = nodes.compactMap({ number($0, "physics:mass") }).first
+            ?? nodes.compactMap({ number($0, "pxr:usd:physics_mass") }).first {
+            let kilograms = layer.root.metadata["kilogramsPerUnit"].flatMap { layer.numbers($0, limit: 1).first } ?? 1
+            if kilograms > 0, ObjectPhysics.massRange.contains(mass * kilograms) { result.mass = mass * kilograms }
+            else { omit("Missing or unsupported mass uses the default", title) }
+        }
+        if let material {
+            let sliding = number(material, "physics:dynamicFriction") ?? number(material, "pxr:usd:physics_dynamicFriction")
+            let resting = number(material, "physics:staticFriction") ?? number(material, "pxr:usd:physics_staticFriction")
+            if let friction = sliding ?? resting { result.friction = min(10, max(0, friction)) }
+            if let bounce = number(material, "physics:restitution") ?? number(material, "pxr:usd:physics_restitution") {
+                result.bounce = min(1, max(0, bounce))
+            }
+        }
+        return result
     }
 
     // MARK: - Materials
@@ -609,7 +764,12 @@ struct USDSceneBuilder {
     }
 
     private mutating func collectMaterials(_ prim: USDPrim) {
-        if prim.type == "Material" { _ = material(prim.path) }
+        if prim.type == "Material" {
+            // Physics-only materials have no surface and need no gray placeholder.
+            if prim.properties["outputs:surface"] != nil || !uses("PhysicsMaterialAPI", on: node([prim])) {
+                _ = material(prim.path)
+            }
+        }
         if prim.type == "Shader", prim.properties.values.contains(where: samples.varies) { omit("Materials that change over time keep their first look", prim.parent?.name ?? prim.name) }
         for child in prim.children { collectMaterials(child) }
     }
@@ -642,6 +802,11 @@ struct USDSceneBuilder {
 
     private func shader(_ node: Node, depth: Int = 0) -> Node? {
         guard depth < 16 else { return nil }
+        // A material can also contain an MDL graph or unused preview shaders.
+        if let target = node.property("outputs:surface")?.target.flatMap({ layer.enclosed($0, "<", ">") }),
+           let source = locate(String(target.prefix { $0 != "." })), word(source, "info:id") == "UsdPreviewSurface" {
+            return source
+        }
         for child in children(node) {
             if child.type == "Shader", word(child, "info:id") == "UsdPreviewSurface" { return child }
             if child.type == "NodeGraph", let found = shader(child, depth: depth + 1) { return found }
@@ -692,11 +857,13 @@ struct USDSceneBuilder {
         if metal != nil || rough != nil {
             // One picture holds both here: roughness in green and metal in blue.
             let shared = metal == nil || rough == nil || metal!.node.prim === rough!.node.prim
-            if shared, metal?.channel ?? "b" == "b", rough?.channel ?? "g" == "g", metal != nil || made.metallicFactor == 0,
-               rough != nil || made.roughnessFactor == 1, let binding = texture((metal ?? rough)!.node, material: made.id) {
+            let channels = SurfaceChannels(roughness: rough?.channel, metallic: metal?.channel)
+            let direct = (rough?.channel == "g" || (rough == nil && made.roughnessFactor == 0))
+                && (metal?.channel == "b" || (metal == nil && made.metallicFactor == 0))
+            if shared, let binding = texture((metal ?? rough)!.node, material: made.id, pack: direct ? nil : channels) {
                 made.metallicRoughnessTexture = binding
-                if let metal { made.metallicFactor = min(1, max(0, metal.scale.z)) }
-                if let rough { made.roughnessFactor = min(1, max(0, rough.scale.y)) }
+                if let metal { made.metallicFactor = channels.factor(metal.scale, metal.channel) }
+                if let rough { made.roughnessFactor = channels.factor(rough.scale, rough.channel) }
             } else { omit("Separate roughness and metal images were left out", node.prim.name) }
         }
         if let normal = picture("normal"), let binding = texture(normal.node, material: made.id) {
@@ -721,9 +888,9 @@ struct USDSceneBuilder {
         return made.id
     }
 
-    private mutating func texture(_ node: Node, material: MaterialID, isBase: Bool = false) -> TextureBinding? {
+    private mutating func texture(_ node: Node, material: MaterialID, isBase: Bool = false, pack: SurfaceChannels? = nil) -> TextureBinding? {
         guard let token = node.property("inputs:file").flatMap(current).flatMap({ layer.enclosed($0, "@", "@") }), !token.isEmpty else { return nil }
-        guard let image = image(token) else { return nil }
+        guard let image = image(TextureKey(token: token, pack: pack)) else { return nil }
         func wrap(_ key: String) -> SamplerWrap {
             switch word(node, key) {
             case "clamp", "black": .clampToEdge
@@ -732,29 +899,97 @@ struct USDSceneBuilder {
             }
         }
         // The coordinates may pass through a transform before they reach the picture.
-        var reader = node, steps = 0
+        var reader = node, steps = 0, map = TextureMap()
         while steps < 8, let target = reader.property(steps == 0 ? "inputs:st" : "inputs:in")?.target.flatMap({ layer.enclosed($0, "<", ">") }),
               let next = locate(String(target.prefix { $0 != "." })) {
             reader = next
             steps += 1
-            if word(reader, "info:id") == "UsdTransform2d" { omit("Texture offsets and scales were left out", snapshot.materials[material]?.name ?? node.prim.name) }
+            if word(reader, "info:id") == "UsdTransform2d" {
+                guard let transform = textureTransform(reader), steps < 8 else {
+                    omit("Unsupported texture transform", node.prim.name)
+                    map.matrix = matrix_identity_float3x3
+                    break
+                }
+                map.matrix = map.matrix * transform
+            }
         }
-        if let name = word(reader, "inputs:varname"), isBase || maps[material] == nil { maps[material] = name }
+        map.name = word(reader, "inputs:varname")
+        if let prior = maps[material], prior != map {
+            omit("Images with different texture coordinates use the first map", node.prim.name)
+        }
+        if isBase || maps[material] == nil { maps[material] = map }
         return TextureBinding(imageID: image, wrapS: wrap("inputs:wrapS"), wrapT: wrap("inputs:wrapT"))
     }
 
-    private mutating func image(_ token: String) -> ImageID? {
-        if let known = textures[token] { return known }
+    /// UsdTransform2d applies scale, then a rotation in degrees, then translation.
+    private func textureTransform(_ node: Node) -> simd_float3x3? {
+        func values(_ name: String, _ fallback: [Float]) -> [Float]? {
+            let key = "inputs:" + name
+            guard node.property(key) != nil else { return fallback }
+            guard case .value(let range)? = input(node, key) else { return nil }
+            let numbers = layer.numbers(range, limit: fallback.count + 1).map(Float.init)
+            return numbers.count == fallback.count && numbers.allSatisfy(\.isFinite) ? numbers : nil
+        }
+        guard let scale = values("scale", [1, 1]), let angle = values("rotation", [0])?.first,
+              let shift = values("translation", [0, 0]) else { return nil }
+        let radians = angle * (.pi / 180), c = cos(radians), s = sin(radians)
+        return simd_float3x3(columns: ([scale[0] * c, scale[0] * s, 0],
+                                       [-scale[1] * s, scale[1] * c, 0], [shift[0], shift[1], 1]))
+    }
+
+    private struct TextureKey: Hashable {
+        let token: String
+        let pack: SurfaceChannels?
+    }
+
+    /// A preview shader may read any channel, or use a constant alongside a
+    /// texture. A white channel keeps the constant factor unchanged in MacPoly.
+    private struct SurfaceChannels: Hashable {
+        let roughness, metallic: String?
+        static let offsets = ["r": 0, "g": 1, "b": 2, "a": 3]
+
+        func factor(_ scale: SIMD4<Double>, _ channel: String) -> Double {
+            min(1, max(0, scale[Self.offsets[channel] ?? 0]))
+        }
+
+        func packed(_ data: Data) -> Data? {
+            let g = roughness.flatMap { Self.offsets[$0] }, b = metallic.flatMap { Self.offsets[$0] }
+            guard g != nil || roughness == nil, b != nil || metallic == nil,
+                  let raw = ColorService.decodeRGBA8(data: data, isSRGB: false) else { return nil }
+            var pixels = raw.bytes
+            pixels.withUnsafeMutableBufferPointer { p in
+                for i in stride(from: 0, to: p.count, by: 4) {
+                    let rough = g.map { p[i + $0] } ?? 255, metal = b.map { p[i + $0] } ?? 255
+                    p[i + 1] = rough
+                    p[i + 2] = metal
+                    p[i + 3] = 255
+                }
+            }
+            return try? MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: raw.width, height: raw.height, isSRGB: false).get()
+        }
+    }
+
+    private mutating func image(_ key: TextureKey) -> ImageID? {
+        if let known = textures[key] { return known }
         // After composition the paths are absolute.
-        guard let source = images[usesCopies ? (token as NSString).lastPathComponent : token] else { return nil }
+        guard let source = images[usesCopies ? (key.token as NSString).lastPathComponent : key.token] else { return nil }
         guard let header = try? ExchangeImageValidator.validateImageHeader(data: source.data) else {
             warn("The image ‘\(source.name)’ is not a PNG or JPEG file up to 8,192 pixels wide. It was left out.")
-            textures[token] = .some(nil)
+            textures[key] = .some(nil)
             return nil
         }
-        let resource = ImageResource(name: source.name.isEmpty ? "Texture" : source.name, format: header.format, width: header.width, height: header.height, encodedBytes: source.data)
+        let data: Data
+        if let channels = key.pack {
+            guard let packed = channels.packed(source.data) else {
+                textures[key] = .some(nil)
+                return nil
+            }
+            data = packed
+        } else { data = source.data }
+        let resource = ImageResource(name: source.name.isEmpty ? "Texture" : source.name, format: key.pack == nil ? header.format : .png,
+                                     width: header.width, height: header.height, encodedBytes: data)
         snapshot.images[resource.id] = resource
-        textures[token] = resource.id
+        textures[key] = resource.id
         return resource.id
     }
 

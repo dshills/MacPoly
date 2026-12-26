@@ -3258,46 +3258,62 @@ static inline mp_tool_reply mp_tool_motion_cache(mp_scene *scene, mp_tool_motion
 }
 
 typedef struct {
-    const char *action; /* Required. list finds assets, use adds one here, mark offers something of this project, unmark takes that back. One of: list, use, mark, unmark. */
-    const char *asset; /* use: name or ID from list. Required for use. */
+    const char *action; /* Required. list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded models. One of: list, use, mark, unmark, onlineSearch, onlineUse. */
+    const char *asset; /* use: name or ID from list. onlineUse: exact asset ID from onlineSearch. */
     const char *author; /* mark: who made it. */
     const char *catalog; /* list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs. */
+    const char *category; /* onlineSearch: exact category from the catalog. */
     const char *collection; /* mark and unmark: name or ID of a collection. */
+    mp_flag download; /* onlineUse: allow downloading missing models after checking size and license. Default false. */
+    mp_flag downloaded_only; /* onlineSearch: list only models already on this Mac. */
     const char *group; /* mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it. */
     const char *library; /* Project or folder on disk to look in. Leave it out for this project and the artist's own libraries. */
+    mp_integer limit; /* onlineSearch: 1 to 50 results, default 20. */
     const char *material; /* mark and unmark: name or ID of a material. */
+    mp_number max_size; /* onlineSearch: maximum length in meters of the model’s longest side. */
     const char *method; /* use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. One of: reuse, append, link. */
     const char *nodes; /* mark and unmark: object whose geometry nodes are meant. */
-    mp_vector normal; /* use: direction the surface there faces. Default is up. */
+    mp_vector normal; /* use or onlineUse: direction the surface there faces. Default is up. */
     const char *object; /* use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object. */
+    mp_integer offset; /* onlineSearch: skip this many matches, default 0. */
     mp_flag picture; /* mark: true draws the picture again, also over one that the artist chose. The first mark always draws one. */
+    const char *placements; /* JSON. onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets. */
     const char *pose; /* mark and unmark: name or ID of a saved pose of an armature. */
-    mp_vector position; /* use: point in world meters that a model stands on. Default is the middle of the ground. */
-    const char *search; /* list: words that all have to appear in the name, tags, catalog, author or project. */
+    mp_vector position; /* use or onlineUse: point in world meters that a model stands on. Default is the middle of the ground. */
+    const char *provider; /* Provider ID. Defaults to the first provider. onlineSearch lists all providers. */
+    const char *search; /* list or onlineSearch: match all words. */
     const char *skeleton; /* use: armature that gets a pose, by name or ID. Otherwise the one that moves object. */
     mp_integer slot; /* use: material slot of the object, from 0. Default 0. */
     const char *summary; /* mark: a short description. */
     mp_texts tags; /* mark: words to find it by. */
     mp_flag world; /* mark and unmark: true for the sky, light and finish of the scene. */
 } mp_tool_asset_library_settings;
-/* Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step. */
+/* Find real materials (oak, brick, marble, rust, leather, snow, car paint) and project assets, or search and place SimReady models with onlineSearch and onlineUse. One undo step per edit. */
 static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset_library_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
     mp_set_text(&w, "asset", settings.asset);
     mp_set_text(&w, "author", settings.author);
     mp_set_text(&w, "catalog", settings.catalog);
+    mp_set_text(&w, "category", settings.category);
     mp_set_text(&w, "collection", settings.collection);
+    mp_set_flag(&w, "download", settings.download);
+    mp_set_flag(&w, "downloadedOnly", settings.downloaded_only);
     mp_set_text(&w, "group", settings.group);
     mp_set_text(&w, "library", settings.library);
+    mp_set_integer(&w, "limit", settings.limit);
     mp_set_text(&w, "material", settings.material);
+    mp_set_number(&w, "maxSize", settings.max_size);
     mp_set_text(&w, "method", settings.method);
     mp_set_text(&w, "nodes", settings.nodes);
     mp_set_vector(&w, "normal", settings.normal);
     mp_set_text(&w, "object", settings.object);
+    mp_set_integer(&w, "offset", settings.offset);
     mp_set_flag(&w, "picture", settings.picture);
+    mp_set_json(&w, "placements", settings.placements);
     mp_set_text(&w, "pose", settings.pose);
     mp_set_vector(&w, "position", settings.position);
+    mp_set_text(&w, "provider", settings.provider);
     mp_set_text(&w, "search", settings.search);
     mp_set_text(&w, "skeleton", settings.skeleton);
     mp_set_integer(&w, "slot", settings.slot);

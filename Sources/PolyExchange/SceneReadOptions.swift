@@ -111,7 +111,7 @@ struct USDVariantFinder {
         }
         // Settings of the whole scene count only in the topmost layer.
         var lines = ["#usda 1.0", "("]
-        for key in ["defaultPrim", "upAxis", "metersPerUnit", "timeCodesPerSecond", "framesPerSecond", "startTimeCode", "endTimeCode"] {
+        for key in ["defaultPrim", "upAxis", "metersPerUnit", "kilogramsPerUnit", "timeCodesPerSecond", "framesPerSecond", "startTimeCode", "endTimeCode"] {
             if let range = main.root.metadata[key] { lines.append("    \(key) = \(main.text(range))") }
         }
         lines += ["    subLayers = [@\(file)@]", ")"]

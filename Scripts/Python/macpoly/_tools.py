@@ -1865,32 +1865,40 @@ class Tools:
         """
         return self._run('motion_cache', {"action": action, "object": object, "delay": delay, "endFrame": end_frame, "path": path, "playing": playing, "repeats": repeats, "speed": speed, "startFrame": start_frame, "upAxis": up_axis})
 
-    def asset_library(self, *, action: Literal["list", "use", "mark", "unmark"], asset: str | None = None, author: str | None = None, catalog: str | None = None, collection: str | None = None, group: str | None = None, library: str | None = None, material: str | None = None, method: Literal["reuse", "append", "link"] | None = None, nodes: str | None = None, normal: Vector | None = None, object: str | None = None, picture: bool | None = None, pose: str | None = None, position: Vector | None = None, search: str | None = None, skeleton: str | None = None, slot: int | None = None, summary: str | None = None, tags: Sequence[str] | None = None, world: bool | None = None) -> Any:
-        """Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step.
+    def asset_library(self, *, action: Literal["list", "use", "mark", "unmark", "onlineSearch", "onlineUse"], asset: str | None = None, author: str | None = None, catalog: str | None = None, category: str | None = None, collection: str | None = None, download: bool | None = None, downloaded_only: bool | None = None, group: str | None = None, library: str | None = None, limit: int | None = None, material: str | None = None, max_size: float | None = None, method: Literal["reuse", "append", "link"] | None = None, nodes: str | None = None, normal: Vector | None = None, object: str | None = None, offset: int | None = None, picture: bool | None = None, placements: Sequence[Mapping[str, Any]] | None = None, pose: str | None = None, position: Vector | None = None, provider: str | None = None, search: str | None = None, skeleton: str | None = None, slot: int | None = None, summary: str | None = None, tags: Sequence[str] | None = None, world: bool | None = None) -> Any:
+        """Find real materials (oak, brick, marble, rust, leather, snow, car paint) and project assets, or search and place SimReady models with onlineSearch and onlineUse. One undo step per edit.
 
-        action: list finds assets, use adds one here, mark offers something of this project, unmark takes that back.
-        asset: use: name or ID from list. Required for use.
+        action: list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded models.
+        asset: use: name or ID from list. onlineUse: exact asset ID from onlineSearch.
         author: mark: who made it.
         catalog: list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs.
+        category: onlineSearch: exact category from the catalog.
         collection: mark and unmark: name or ID of a collection.
+        download: onlineUse: allow downloading missing models after checking size and license. Default false.
+        downloaded_only: onlineSearch: list only models already on this Mac.
         group: mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it.
         library: Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
+        limit: onlineSearch: 1 to 50 results, default 20.
         material: mark and unmark: name or ID of a material.
+        max_size: onlineSearch: maximum length in meters of the model’s longest side.
         method: use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse.
         nodes: mark and unmark: object whose geometry nodes are meant.
-        normal: use: direction the surface there faces. Default is up.
+        normal: use or onlineUse: direction the surface there faces. Default is up.
         object: use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.
+        offset: onlineSearch: skip this many matches, default 0.
         picture: mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
+        placements: onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets.
         pose: mark and unmark: name or ID of a saved pose of an armature.
-        position: use: point in world meters that a model stands on. Default is the middle of the ground.
-        search: list: words that all have to appear in the name, tags, catalog, author or project.
+        position: use or onlineUse: point in world meters that a model stands on. Default is the middle of the ground.
+        provider: Provider ID. Defaults to the first provider. onlineSearch lists all providers.
+        search: list or onlineSearch: match all words.
         skeleton: use: armature that gets a pose, by name or ID. Otherwise the one that moves object.
         slot: use: material slot of the object, from 0. Default 0.
         summary: mark: a short description.
         tags: mark: words to find it by.
         world: mark and unmark: true for the sky, light and finish of the scene.
         """
-        return self._run('asset_library', {"action": action, "asset": asset, "author": author, "catalog": catalog, "collection": collection, "group": group, "library": library, "material": material, "method": method, "nodes": nodes, "normal": normal, "object": object, "picture": picture, "pose": pose, "position": position, "search": search, "skeleton": skeleton, "slot": slot, "summary": summary, "tags": tags, "world": world})
+        return self._run('asset_library', {"action": action, "asset": asset, "author": author, "catalog": catalog, "category": category, "collection": collection, "download": download, "downloadedOnly": downloaded_only, "group": group, "library": library, "limit": limit, "material": material, "maxSize": max_size, "method": method, "nodes": nodes, "normal": normal, "object": object, "offset": offset, "picture": picture, "placements": placements, "pose": pose, "position": position, "provider": provider, "search": search, "skeleton": skeleton, "slot": slot, "summary": summary, "tags": tags, "world": world})
 
     def object_attach_to_bone(self, *, action: Literal["attach", "detach", "pick_up", "let_go", "list"], bone: str | None = None, character: str | None = None, clip: str | None = None, frame: int | None = None, object: str | None = None, place: Literal["keep", "bone", "hand"] | None = None) -> Any:
         """Attach an object to a character's bone (sword, hat), detach it, or pick it up and let it go at a frame. Its parent rests while a bone holds it. list shows bones and what they hold.

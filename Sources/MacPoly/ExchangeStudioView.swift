@@ -276,14 +276,17 @@ struct ExchangeStudioView: View {
         Task {
             defer { busy = false }
             do {
-                try await Task.detached { [snapshot = scene] in
+                let warning = try await Task.detached { [snapshot = scene] () throws -> String? in
                     if let copy {
                         try PackageWriter().publishImport(copy, to: url)
+                        return nil
                     } else {
-                        try ExchangeRegistry.write(target, snapshot: snapshot, to: url, selection: ids, frame: current,
+                        let report = try ExchangeRegistry.write(target, snapshot: snapshot, to: url, selection: ids, frame: current,
                             approved: approved, sidecars: mtl, overwrite: true, dracoBits: bits, gameAssets: assets, joinsColors: joined, unlit: plain, eightBones: bones)
+                        return report.warnings.first { $0.code == "exchange.credits" }?.message
                     }
                 }.value
+                if let warning { failure = warning; return }
                 close()
                 if copy != nil { NSWorkspace.shared.open(url) }
             } catch { failure = error.localizedDescription }

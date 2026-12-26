@@ -3837,39 +3837,65 @@ func (t Tools) MotionCache(settings MotionCacheTool) (*ToolReply, error) {
 	return t.scene.Tool("motion_cache", settings)
 }
 
+// AssetLibraryPlacements is one part of AssetLibraryPlacements.
+type AssetLibraryPlacements struct {
+	// Exact asset ID from onlineSearch.
+	Asset string `json:"asset"`
+	// Direction the model stands along. Default [0, 1, 0].
+	Normal *Vector `json:"normal,omitempty"`
+	// World point in meters for the base of the model. Default [0, 0, 0].
+	Position *Vector `json:"position,omitempty"`
+}
+
 // AssetLibraryTool holds the settings of Tools.AssetLibrary.
 type AssetLibraryTool struct {
-	// list finds assets, use adds one here, mark offers something of this project, unmark takes that back. One of: list, use, mark, unmark.
+	// list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded models. One of: list, use, mark, unmark, onlineSearch, onlineUse.
 	Action string `json:"action"`
-	// use: name or ID from list. Required for use.
+	// use: name or ID from list. onlineUse: exact asset ID from onlineSearch.
 	Asset *string `json:"asset,omitempty"`
 	// mark: who made it.
 	Author *string `json:"author,omitempty"`
 	// list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs.
 	Catalog *string `json:"catalog,omitempty"`
+	// onlineSearch: exact category from the catalog.
+	Category *string `json:"category,omitempty"`
 	// mark and unmark: name or ID of a collection.
 	Collection *string `json:"collection,omitempty"`
+	// onlineUse: allow downloading missing models after checking size and license. Default false.
+	Download *bool `json:"download,omitempty"`
+	// onlineSearch: list only models already on this Mac.
+	DownloadedOnly *bool `json:"downloadedOnly,omitempty"`
 	// mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it.
 	Group *string `json:"group,omitempty"`
 	// Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.
 	Library *string `json:"library,omitempty"`
+	// onlineSearch: 1 to 50 results, default 20.
+	Limit *int `json:"limit,omitempty"`
 	// mark and unmark: name or ID of a material.
 	Material *string `json:"material,omitempty"`
+	// onlineSearch: maximum length in meters of the model’s longest side.
+	MaxSize *float64 `json:"maxSize,omitempty"`
 	// use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. One of: reuse, append, link.
 	Method *string `json:"method,omitempty"`
 	// mark and unmark: object whose geometry nodes are meant.
 	Nodes *string `json:"nodes,omitempty"`
-	// use: direction the surface there faces. Default is up.
+	// use or onlineUse: direction the surface there faces. Default is up.
 	Normal *Vector `json:"normal,omitempty"`
 	// use: mesh object that gets a material, geometry nodes, a node group or a pose. mark and unmark: the object.
 	Object *string `json:"object,omitempty"`
+	// onlineSearch: skip this many matches, default 0.
+	Offset *int `json:"offset,omitempty"`
 	// mark: true draws the picture again, also over one that the artist chose. The first mark always draws one.
 	Picture *bool `json:"picture,omitempty"`
+	// onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets.
+	Placements []AssetLibraryPlacements `json:"placements,omitempty"`
 	// mark and unmark: name or ID of a saved pose of an armature.
 	Pose *string `json:"pose,omitempty"`
-	// use: point in world meters that a model stands on. Default is the middle of the ground.
+	// use or onlineUse: point in world meters that a model stands on. Default is the middle of the ground.
 	Position *Vector `json:"position,omitempty"`
-	// list: words that all have to appear in the name, tags, catalog, author or project.
+	// Provider ID. Defaults to the first provider. onlineSearch lists all providers.
+	Provider *string `json:"provider,omitempty"`
+	// list or onlineSearch: match all words.
 	Search *string `json:"search,omitempty"`
 	// use: armature that gets a pose, by name or ID. Otherwise the one that moves object.
 	Skeleton *string `json:"skeleton,omitempty"`
@@ -3883,7 +3909,7 @@ type AssetLibraryTool struct {
 	World *bool `json:"world,omitempty"`
 }
 
-// AssetLibrary: Find and add a hundred real materials (oak, brick, marble, rust, leather, snow, car paint) and parts from other projects, or offer parts of this one. Use list first. Each change is one undo step.
+// AssetLibrary: Find real materials (oak, brick, marble, rust, leather, snow, car paint) and project assets, or search and place SimReady models with onlineSearch and onlineUse. One undo step per edit.
 func (t Tools) AssetLibrary(settings AssetLibraryTool) (*ToolReply, error) {
 	return t.scene.Tool("asset_library", settings)
 }
