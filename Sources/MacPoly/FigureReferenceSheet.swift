@@ -61,6 +61,7 @@ final class FigureReferenceSession: Identifiable {
         var strength: Double { activeExpression == .calm ? 0 : intensity }
         var portrait = false
         var hair = LayeredCut.layered
+        var wardrobe: NewFigure.Wardrobe?
         var bareLegs = false
         var skirt: NewFigure.Skirt?
         var colors = [CharacterBody.Part: SIMD3<Double>]()
@@ -120,6 +121,7 @@ final class FigureReferenceSession: Identifiable {
         next.expression = .smirk
         next.intensity = 0.32
         next.hair = .ribbonBraids
+        next.wardrobe = nil
         next.skirt = .storybook
         next.bareLegs = true
         next.mallet = true
@@ -273,7 +275,7 @@ final class FigureReferenceSession: Identifiable {
         let scene = editor.committedSnapshot, label = editor.uniqueObjectName(title), id = ObjectID()
         let body = body(fit), place = editor.freePlace(height: look.height), hair = look.hair, skirt = look.skirt
         let first = scene.clips.isEmpty
-        let mallet = look.mallet
+        let mallet = look.mallet, wardrobe = look.wardrobe
         let expression = look.activeExpression, intensity = look.strength
         let picturePose = look.pose == .picture || mallet ? fit.pose(moving: look.corrections) : nil
         let hands = picturePose != nil ? look.hands : .init()
@@ -298,7 +300,7 @@ final class FigureReferenceSession: Identifiable {
                 picture = try ReferencePicture.add(references, in: scene)
             }
             let made = try await Task.detached(priority: .userInitiated) {
-                try NewFigure.add(body, name: label, objectID: id, at: place, hair: hair, skirt: skirt,
+                try NewFigure.add(body, name: label, objectID: id, at: place, hair: hair, skirt: skirt, wardrobe: wardrobe,
                                   picturePose: picturePose, pictureHands: hands, mallet: mallet,
                                   expression: expression, intensity: intensity, to: scene)
             }.value
@@ -461,7 +463,7 @@ private actor FigurePreview {
             let base = DocumentSnapshot.makeEmpty(name: "Preview")
             let moves: [HumanMove] = look.preset != nil ? [] : [.idle]
             let made = try NewFigure.add(body, name: "Preview", expressions: look.preset != nil, blinks: false,
-                                         moves: .init(moves: moves), hair: look.hair, skirt: look.skirt, to: base)
+                                         moves: .init(moves: moves), hair: look.hair, skirt: look.skirt, wardrobe: look.wardrobe, to: base)
             var result = try DocumentReducer.apply(command: made.command, to: base, selection: .init()).get().snapshot
             result.renderSettings.activeClipID = made.moves.first?.clipID
             scenes[.stand] = result
@@ -824,6 +826,7 @@ struct FigureReferenceSheet: View {
                 Text("Storybook dress").tag(NewFigure.Skirt?.some(.storybook))
             }
             .help("Storybook adds a collar, sleeves, bodice, belt, layered skirt, gloves and laced boots.")
+            PictureWardrobeButton(session: session)
             HStack(spacing: 16) {
                 Toggle("Bare legs", isOn: $session.look.bareLegs)
                 Toggle("Mallet", isOn: $session.look.mallet)

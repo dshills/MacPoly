@@ -41,7 +41,7 @@ public enum NewFigure {
 
     /// The same editable garments, folds and fittings as the individual
     /// clothing tools. Fit them before solving the stance and walking keys.
-    private static func storybook(_ body: CharacterBody, accent: SIMD3<Double>, on id: ObjectID,
+    private static func storybook(_ body: CharacterBody, accent: SIMD3<Double>, wardrobe: Wardrobe?, on id: ObjectID,
                                   in scene: DocumentSnapshot) throws -> DocumentSnapshot {
         var dressed = scene
         func apply(_ command: DocumentCommand) throws {
@@ -49,7 +49,8 @@ public enum NewFigure {
             dressed = try DocumentReducer.apply(command: command, to: dressed, selection: .init(), nextRevision: scene.revision).get().snapshot
         }
         let trim = SIMD3(0.36, 0.18, 0.07), leather = body.colors[.shoes] ?? [0.09, 0.027, 0.02]
-        let fabric = Skirt.storybook.fitted(to: body)
+        var fabric = Skirt.storybook.fitted(to: body)
+        if let wardrobe { fabric = wardrobe.fitting(fabric, to: body) }
         let pieces = [storybookBlouse(dressColor: fabric.color),
                       Garment(.boots, looseness: 0.14, length: 0.56, color: leather, trim: trim, boot: .heeled),
                       Garment(.gloves, looseness: 0.14, length: 1.15, sleeves: 1, color: leather, trim: trim)]
@@ -65,7 +66,7 @@ public enum NewFigure {
         var train = RuffleStyle.overskirt.ruffle
         train.color = accent
         train.trim = trim
-        train.length = 1.42
+        train.length = wardrobe?.skirt == nil ? 1.42 : min(1.60, fabric.length * 1.30)
         train.opening = 0.32
         train.fullness = 2.1
         train.depth = 0.55
@@ -158,9 +159,9 @@ public enum NewFigure {
         public let malletID: ObjectID?
     }
 
-    /// One undo step. Without `hair`, or with a natural face, the figure has its painted hair only.
+    /// One undo step. Without `hair`, or with a natural face and no measured hair, the figure has its painted hair only.
     public static func add(_ body: CharacterBody, name: String, objectID: ObjectID = ObjectID(), at place: SIMD3<Double> = .zero, turn: Double = 0, expressions: Bool = true, blinks: Bool = true,
-                           moves: HumanMoveSettings = .init(), hair: LayeredCut? = usualHair, skirt: Skirt? = nil, picturePose: PicturePose? = nil,
+                           moves: HumanMoveSettings = .init(), hair: LayeredCut? = usualHair, skirt: Skirt? = nil, wardrobe: Wardrobe? = nil, picturePose: PicturePose? = nil,
                            pictureHands: PictureHands = .init(), mallet: Bool = false, expression: FaceLook = .calm,
                            intensity: Double = 1, to scene: DocumentSnapshot) throws -> Made {
         guard (0...1).contains(intensity) else { throw PolyCoreError.invalidOperation("Expression strength must be between 0 and 1.") }
@@ -183,7 +184,7 @@ public enum NewFigure {
             body.colors[.top] = Skirt.storybook.fitted(to: body).color
         }
         let made = try scene.characterCommand(body, name: name, objectID: objectID, at: place, turn: turn, expressions: expressions, blinks: blinks, moves: skirt == nil ? moves : .init(moves: []))
-        let drawn = body.face.style == .anime ? hair : nil
+        let drawn = (body.face.style == .anime || wardrobe?.locks != nil) ? hair : nil
         guard drawn != nil || skirt != nil || picturePose != nil || mallet || expression != .calm else { return Made(command: made.command, skeletonID: made.skeletonID, moves: made.moves, pictureClipID: nil, hairID: nil, malletID: nil) }
         func next(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot {
             var next = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
@@ -192,7 +193,7 @@ public enum NewFigure {
         }
         var dressed = try next(made.command, scene)
         if skirt == .storybook {
-            dressed = try storybook(body, accent: accent, on: objectID, in: dressed)
+            dressed = try storybook(body, accent: accent, wardrobe: wardrobe, on: objectID, in: dressed)
         }
         var hairID: ObjectID?
         if let drawn {
@@ -203,6 +204,7 @@ public enum NewFigure {
                 style.swing = HairSwing(swing: 0.78, stiffness: 0.30)
                 style.tones = HairTones(shineHeight: 0.32, shineStrength: 0.18, darkness: 0.55)
             }
+            if let wardrobe { style = wardrobe.fitting(style) }
             let locks = try dressed.hairCommand(style, on: objectID)
             hairID = locks.objectID
             dressed = try next(locks.command, dressed)
@@ -210,7 +212,8 @@ public enum NewFigure {
         var clips = made.moves
         if let skirt {
             if skirt != .storybook {
-                let gathered = try dressed.ruffleCommand(skirt.fitted(to: body), on: objectID)
+                let fabric = skirt.fitted(to: body)
+                let gathered = try dressed.ruffleCommand(wardrobe?.fitting(fabric, to: body) ?? fabric, on: objectID)
                 dressed = try next(gathered.command, dressed)
             }
             // Measure the dressed figure before solving the hands in the
