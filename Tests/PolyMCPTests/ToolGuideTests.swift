@@ -21,8 +21,8 @@ final class ToolGuideTests: XCTestCase {
         XCTAssertLessThan(listed.toCompactJSONString().count, 40_000)
         for tool in listed["tools"]?.arrayValue ?? [] { XCTAssertNotNil(tool["annotations"]?["readOnlyHint"]) }
         for schema in MCPToolRegistry.allSchemas {
-            XCTAssertTrue(MCPToolGuide.search(schema.name.replacingOccurrences(of: "_", with: " ")).prefix(4).contains { $0.name == schema.name },
-                          "\(schema.name) cannot be found by its own name.")
+            XCTAssertEqual(MCPToolGuide.search(schema.name).map(\.name), [schema.name])
+            XCTAssertEqual(MCPToolGuide.search(schema.name.replacingOccurrences(of: "_", with: " ")).first?.name, schema.name)
         }
         let all = try await ask(MacPolyMCPServer(host: InMemoryMCPDocumentHost(), listsAllTools: true), "tools/list")
         XCTAssertEqual(all["tools"]?.arrayValue?.count, MCPToolRegistry.allSchemas.count)
@@ -179,11 +179,8 @@ final class ToolGuideTests: XCTestCase {
 
     /// When the search is not sure, the agent gets everything there is and chooses by itself.
     func testTheMapHasEveryToolOnceAndStaysShort() async throws {
-        let ready = "object_add_"
-        let named = MCPToolGuide.map.flatMap { line -> [String] in
-            let parts = line.components(separatedBy: "): "), isShort = line.contains("(put \(ready) before the name)")
-            let list = isShort ? parts[parts.count - 1] : String(line[line.range(of: ": ", options: .backwards)!.upperBound...])
-            return list.components(separatedBy: ", ").map { isShort ? ready + $0 : $0 }
+        let named = MCPToolGuide.map.flatMap { line in
+            line.components(separatedBy: ": ").last!.components(separatedBy: ", ")
         }
         XCTAssertEqual(named.sorted(), MCPToolRegistry.allSchemas.map(\.name).sorted())
         XCTAssertFalse(MCPToolGuide.map.contains { $0.hasPrefix("Other: ") }, "Give the new tool an area in MCPToolGuide: \(MCPToolGuide.map.last ?? "")")
@@ -215,6 +212,49 @@ final class ToolGuideTests: XCTestCase {
             // Another agent on the same connection.
             _ = await server.handleJSONRPCMessage(#"{"jsonrpc":"2.0","id":99,"method":"initialize","params":{}}"#)
         }
+    }
+
+    func testMapRequestsAndToolNamesAreUnambiguous() async throws {
+        let server = MacPolyMCPServer(host: InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty()))
+        for words in ["please show me the tool map", "list all available tools", "map of the tools"] {
+            let answer = try await call(server, "tools_find", ["query": .string(words)])
+            XCTAssertEqual(answer.reply["map"]?.arrayValue?.count, MCPToolGuide.map.count)
+            XCTAssertEqual(answer.reply["tools"], .array([]))
+        }
+        for (query, expected) in [
+            ("normal map", "material_relief"),
+            ("  SCENE_OPEN ", "scene_open"),
+            ("mesh bevel", "mesh_bevel"),
+            ("turn the lights down", "light_edit"),
+            ("set up three point lighting", "scene_auto_light"),
+            ("make a copy of this chair", "object_duplicate"),
+            ("please cut a hole through that wall", "mesh_boolean"),
+            ("get everything in my shot", "camera_frame_subject"),
+            ("light my linked assembly for a product photo", "cad_link_studio")
+        ] {
+            let found = try await call(server, "tools_find", ["query": .string(query), "limit": .int(1)])
+            XCTAssertEqual(found.reply["tools"]?.arrayValue?.count, 1, query)
+            XCTAssertEqual(found.reply["tools"]?.arrayValue?.first?["name"], .string(expected), query)
+            XCTAssertNil(found.reply["map"], query)
+        }
+    }
+
+    func testMapCanFocusOnOneTopicWithoutUsingUpTheFirstSearch() async throws {
+        let server = MacPolyMCPServer(host: InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty()))
+        let scoped = try await call(server, "tools_find", ["query": .string("map: lighting")])
+        let matches = try XCTUnwrap(scoped.reply["map"]?.arrayValue)
+        XCTAssertLessThan(matches.count, MCPToolGuide.map.count)
+        XCTAssertTrue(matches.contains { $0.stringValue?.contains("light_edit") == true })
+        let first = try await call(server, "tools_find", ["query": .string("normal map")])
+        XCTAssertEqual(first.reply["map"]?.arrayValue?.count, MCPToolGuide.map.count)
+        XCTAssertEqual(first.reply["tools"]?.arrayValue?.first?["name"], .string("material_relief"))
+    }
+
+    func testPoliteExampleRequestReturnsAnActionableTitle() async throws {
+        let server = MacPolyMCPServer(host: InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty()))
+        let answer = try await call(server, "tools_find", ["query": .string("Could you please open Chess by Candlelight?")])
+        XCTAssertEqual(answer.reply["tools"]?.arrayValue?.first?["name"], .string("scene_open"))
+        XCTAssertEqual(answer.reply["examples"], .array([.string("Chess by Candlelight")]))
     }
 
     func testEverySayingNamesATool() {

@@ -6,23 +6,26 @@ public enum ExampleDescriptions {
 
     public static func entry(for name: String) -> Entry { all[name] ?? (name, "An example project") }
 
+    private static let small: Set<String> = ["the", "a", "an", "of", "in", "on", "at", "with", "and", "my", "example", "project", "scene", "macpoly"]
+    private static func parts(_ text: String) -> [String] {
+        // Apostrophes belong to their word: blacksmith's is blacksmiths. BlacksmithForge is two words.
+        var spaced = ""
+        for letter in text.filter({ !"'’‘".contains($0) }) {
+            if letter.isUppercase, spaced.last?.isLowercase == true { spaced.append(" ") }
+            spaced.append(letter)
+        }
+        return spaced.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { !small.contains($0) }
+    }
+
+    private static let known = all.keys.sorted().map { (name: $0, title: parts(all[$0]!.title), file: parts($0)) }
+
     /// The file names of the examples that a person or an agent may mean by a few words, such as "the blacksmith's forge".
     /// One name when it is clear, several when the words fit more than one, and none when they fit nothing.
     public static func names(for words: String) -> [String] {
-        let small: Set<String> = ["the", "a", "an", "of", "in", "on", "at", "with", "and", "my", "example", "project", "scene", "macpoly"]
-        func parts(_ text: String) -> [String] {
-            // Apostrophes belong to their word: blacksmith's is blacksmiths. BlacksmithForge is two words.
-            var spaced = ""
-            for letter in text.filter({ !"'’‘".contains($0) }) {
-                if letter.isUppercase, spaced.last?.isLowercase == true { spaced.append(" ") }
-                spaced.append(letter)
-            }
-            return spaced.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { !small.contains($0) }
-        }
         let wanted = parts(words)
         guard !wanted.isEmpty else { return [] }
-        let known = all.keys.sorted().map { (name: $0, title: parts(all[$0]!.title), file: parts($0)) }
-        let same = known.filter { $0.title == wanted || $0.file == wanted || $0.file.joined() == wanted.joined() }
+        let joined = wanted.joined()
+        let same = known.filter { $0.title == wanted || $0.file == wanted || $0.file.joined() == joined }
         if !same.isEmpty { return same.map(\.name) }
         func fits(_ word: String, _ other: String) -> Bool { word == other || word + "s" == other || word == other + "s" }
         return known.filter { example in wanted.allSatisfy { word in (example.title + example.file).contains { fits(word, $0) } } }.map(\.name)

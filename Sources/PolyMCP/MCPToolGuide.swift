@@ -143,6 +143,7 @@ enum MCPToolGuide {
     static let sayings: [String: Set<String>] = [
         "make_realistic": ["realistic", "real", "realism", "photorealism", "photorealistic", "photoreal", "lifelike", "believable", "realistically", "natural", "pbr"],
         "weather": ["weather", "storm", "stormy", "rain", "raining", "rainfall", "drizzle", "downpour", "snow", "snowing", "snowfall", "flurries", "precipitation"],
+        "cad_link_studio": ["assembly", "linked", "maccad", "product", "photograph"],
         "object_transform": ["bigger", "smaller", "larger", "taller", "higher", "lower", "wider", "narrower", "thinner", "thicker", "size", "resize", "left", "right", "up", "down", "closer", "apart", "turn", "rotate", "upside", "tall", "wide", "move"],
         "object_delete": ["rid", "remove", "erase", "delete", "gone", "away"],
         "material_anime": ["cartoon", "anime", "drawn", "comic", "ghibli", "toon", "cel"],
@@ -150,7 +151,7 @@ enum MCPToolGuide {
         "render_movie": ["movie", "video", "film"],
         "curve_draw": ["fence", "rope", "vine", "path"],
         "scene_summary_stats": ["many", "count", "triangles", "statistics"],
-        "object_duplicate": ["copies", "another", "twice", "row", "several"],
+        "object_duplicate": ["copy", "clone", "copies", "another", "twice", "row", "several"],
         "scene_undo": ["undo", "back", "wrong", "revert", "before", "mistake", "oops"],
         "object_add_3d_text": ["write", "words", "letters", "sign"],
         "scene_new": ["start", "scratch", "fresh", "blank"],
@@ -177,6 +178,7 @@ enum MCPToolGuide {
         "rig_pose_edit": ["sit", "sitting", "head", "arm", "arms", "leg", "legs", "bend", "raise", "lean"],
         "object_add_concept_supercar": ["car", "vehicle", "automobile"], "object_add_katana": ["sword", "blade"], "object_add_vintage_motorcycle": ["bike", "motorbike"],
         "build_steps": ["truck", "bus", "spaceship", "robot", "shield", "axe", "furniture", "sofa", "couch", "table", "bed", "shelf", "toy", "machine", "cup"],
+        "mesh_boolean": ["hole", "holes", "subtract", "union"],
         "mesh_bevel": ["edges", "softer", "rounder", "sharp"],
         "scene_reference_picture": ["photo", "guide", "reference", "drawing", "sketch"],
         "export_glb": ["blender", "web", "website", "send"], "export_usdz": ["iphone", "ipad", "ar", "vision", "quicklook"],
@@ -196,7 +198,7 @@ enum MCPToolGuide {
         "more", "very", "too", "much", "really", "just", "now", "bit", "little", "nice", "like", "who", "what", "how", "there", "here"
     ]
     /// Words that count, but less than the thing they stand beside: "look" in "make it look old".
-    private static let weak: Set<String> = ["look", "looks", "looking", "show", "see", "put", "use", "using", "get", "give", "take", "go", "from", "at", "other", "side", "one", "old", "new", "whole", "change", "all", "not", "object", "scene", "thing"]
+    private static let weak: Set<String> = ["build", "look", "looks", "looking", "show", "see", "put", "use", "using", "get", "give", "take", "go", "from", "at", "other", "side", "one", "old", "new", "whole", "change", "all", "not", "object", "scene", "thing"]
 
     /// The choices that a tool offers, in single words, so that "noir" or "brick" finds the tool that has it.
     private static let choices: [String: Set<String>] = Dictionary(MCPToolRegistry.allSchemas.map { schema in
@@ -221,42 +223,93 @@ enum MCPToolGuide {
         return result
     }
 
+    /// Invert the catalog once. Each posting stores the strongest way a word
+    /// matches a tool, so finding a word twice in a schema cannot outweigh a name.
+    private static let matches: [String: [String: Int]] = {
+        var postings = [String: [String: Int]]()
+        for schema in MCPToolRegistry.allSchemas {
+            let tool = schema.name
+            let name = split(tool)
+            let text = Set(split(schema.description + " " + (searchWords[tool] ?? "")))
+            func add(_ word: String, _ weight: Int) {
+                if weight > (postings[word]?[tool] ?? 0) { postings[word, default: [:]][tool] = weight }
+            }
+            for family in alike {
+                if name.contains(where: family.contains) { for word in family { add(word, 6) } }
+                else if !text.isDisjoint(with: family) { for word in family { add(word, 2) } }
+            }
+            for word in text {
+                add(word, 4)
+                if word.hasSuffix("s") { add(String(word.dropLast()), 4) }
+            }
+            for word in choices[tool] ?? [] { add(word, 4); add(word + "s", 4) }
+            for word in name {
+                add(word, 12); add(word + "s", 12)
+                if word.count > 4 {
+                    for length in 4..<word.count { add(String(word.prefix(length)), 8) }
+                }
+            }
+            for word in nicknames[tool] ?? [] { add(word, 11); add(word + "s", 11) }
+            for word in sayings[tool] ?? [] { add(word, 13) }
+        }
+        return postings
+    }()
+
+    /// A name copied from the map always opens just that schema, even when
+    /// another tool has a stronger synonym or the name includes a filler word.
+    private static func exact(_ words: [String]) -> MCPToolSchema? {
+        byName[words.joined(separator: "_")]
+    }
+
     static func search(_ query: String) -> [MCPToolSchema] {
-        let all = split(query), telling = all.filter { !small.contains($0) }
+        let all = split(query)
+        if let named = exact(all) { return [named] }
+        let telling = all.filter { !small.contains($0) }
         return rank(telling.isEmpty ? all : telling).map(\.schema)
     }
 
-    /// The tools that share words with a search, best first, and what each word was worth.
+    // A verb and its subject together carry more meaning than either
+    // alone. Keep the ordinary word matches so the alternatives stay visible.
+    private static let objects: Set<String> = {
+        let props = byName.keys.filter { $0.hasPrefix("object_add_") }.compactMap { split($0).last }
+        return Set(props).union(sayings["build_steps"] ?? []).union(["model", "mesh", "object", "prop", "wall", "roof", "door", "tree"])
+    }()
+    private static let intentions: [(tool: String, actions: Set<String>, subjects: Set<String>)] = [
+        ("light_edit", ["dim", "softer", "brighter", "warmer", "cooler", "up", "down"], ["lamp", "lamps", "light", "lights", "shadow", "shadows"]),
+        ("scene_auto_light", ["three", "3", "studio", "automatic"], ["lighting", "lights", "softboxes"]),
+        ("camera_frame_subject", ["fit", "everything", "frame", "squeeze"], ["shot", "picture", "camera", "view", "photo"]),
+        ("cad_link_studio", ["photo", "photograph", "studio", "lighting", "light"], ["assembly", "linked", "maccad", "cad"]),
+        ("mesh_boolean", ["hole", "holes", "opening"], ["cut", "through", "punch", "drill"]),
+        ("object_duplicate", ["copy", "duplicate", "clone"], objects),
+        ("object_transform", ["taller", "thinner", "wider", "bigger", "smaller", "shorter", "higher", "lower"], objects)
+    ]
+
     private static func rank(_ terms: [String]) -> [(schema: MCPToolSchema, worth: [Int])] {
-        guard !terms.isEmpty else { return [] }
         let onlyWeak = terms.allSatisfy(weak.contains)
-        let ranked: [(schema: MCPToolSchema, worth: [Int], score: Int)] = MCPToolRegistry.allSchemas.compactMap { schema in
-            let name = split(schema.name), text = Set(split(schema.description + " " + (searchWords[schema.name] ?? ""))), nicknames = nicknames[schema.name] ?? []
-            let choices = choices[schema.name] ?? [], sayings = sayings[schema.name] ?? []
-            var worth = [Int](), score = 0
-            for term in terms {
-                // One letter less finds "games" and "clips" by the name of one.
-                let single = term.count > 3 && term.hasSuffix("s") ? String(term.dropLast()) : term
-                var points = 0
-                if sayings.contains(term) { points = 13 }
-                else if name.contains(term) || name.contains(single) { points = 12 }
-                else if nicknames.contains(term) || nicknames.contains(single) { points = 11 }
-                else if name.contains(where: { term.count > 3 && $0.hasPrefix(term) || term.hasPrefix($0) && $0.count > 3 }) { points = 8 }
-                else if text.contains(term) || text.contains(term + "s") || choices.contains(term) || choices.contains(single) { points = 4 }
-                else if let family = alike.first(where: { $0.contains(term) }) {
-                    if name.contains(where: family.contains) { points = 6 } else if !text.isDisjoint(with: family) { points = 2 }
-                }
-                worth.append(points)
-                score += points * (weak.contains(term) && !onlyWeak ? 3 : 10)
+        var hits = terms.map { matches[$0] ?? [:] }
+        let words = Set(terms)
+        for intent in intentions where !intent.actions.isDisjoint(with: words) && !intent.subjects.isDisjoint(with: words) {
+            for (i, word) in terms.enumerated() where intent.actions.contains(word) || intent.subjects.contains(word) {
+                hits[i][intent.tool] = 16
             }
-            return score == 0 ? nil : (schema, worth, score + (everyday.contains(schema.name) ? 5 : 0))
         }
-        return ranked.sorted { ($1.score, $0.schema.name) < ($0.score, $1.schema.name) }.map { ($0.schema, $0.worth) }
+        var scores: [String: Int] = [:]
+        for (term, tools) in zip(terms, hits) {
+            let multiplier = weak.contains(term) && !onlyWeak ? 3 : 10
+            for (tool, points) in tools { scores[tool, default: 0] += points * multiplier }
+        }
+        for tool in everyday where scores[tool] != nil { scores[tool, default: 0] += 5 }
+        return scores.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.compactMap { tool, _ in
+            guard let schema = byName[tool] else { return nil }
+            return (schema, hits.map { $0[tool] ?? 0 })
+        }
     }
 
     /// When no tool fits a search as a whole: the tools that fit single words of it well, with those words. Nil when the best tool does fit.
     static func looseMatches(_ query: String) -> [(tool: String, words: [String])]? {
-        let all = split(query), terms = all.filter { $0.count > 1 && !small.contains($0) && !weak.contains($0) }
+        let all = split(query)
+        if exact(all) != nil { return nil }
+        let terms = all.filter { $0.count > 1 && !small.contains($0) && !weak.contains($0) }
         // Only words such as "look": whatever was found is all there is to say.
         guard !terms.isEmpty else { return search(query).isEmpty ? [] : nil }
         let ranked = rank(terms)
@@ -277,20 +330,20 @@ enum MCPToolGuide {
     /// The areas of the map, in the words of a person. A tool belongs to the first area that has its name, or its first words.
     private static let areas: [(title: String, tools: [String])] = [
         ("Work with the person", ["session_"]), ("Find and run tools", ["tools_", "build_", "script_", "automation_", "action_adjust"]),
-        ("Project: open, save, go back", ["scene_new", "scene_open", "scene_save", "scene_undo", "scene_redo", "scene_history", "history_", "scene_diff"]),
+        ("Open, save and restore a project", ["scene_new", "scene_open", "scene_save", "scene_undo", "scene_redo", "scene_history", "history_", "scene_diff"]),
         ("Look at the scene, count and check", ["scene_inspect", "scene_summary_stats", "scene_health_audit", "scene_validate", "scene_audit", "scene_analyze", "scene_blender", "scene_v7", "scene_v8", "scene_print", "scene_purge"]),
-        ("Lamps, sun, sky and weather", ["object_add_light", "add_area_light", "light_", "scene_auto_light", "scene_set_all_lights", "scene_create_rim", "sky_", "weather", "environment_", "configure_atmosphere", "scene_volume", "volume_"]),
+        ("Lighting, lamps, sun, sky and weather", ["object_add_light", "add_area_light", "light_", "scene_auto_light", "scene_set_all_lights", "scene_create_rim", "sky_", "weather", "environment_", "configure_atmosphere", "scene_volume", "volume_"]),
         ("Camera and views", ["object_add_camera", "camera_", "scene_focus", "scene_auto_compose", "scene_reference"]),
         ("Rain, snow, sparks, falling, cloth, wind, breaking", ["object_add_particle_emitter", "object_particles", "force_", "object_physics", "physics_", "object_shatter"]),
         ("Hair and fur", ["character_hair", "object_add_hair_fur", "mesh_groom"]),
-        ("People and animals: bodies, faces, clothes, hands, ready moves", ["character_", "rig_add_human", "rig_add_articulated", "face_", "shape_"]),
+        ("Characters and animals with faces, clothes, hands and ready moves", ["character_", "rig_add_human", "rig_add_articulated", "face_", "shape_"]),
         ("Bones, poses and any other move", ["rig_", "pose_", "move_", "motion_", "object_attach_to_bone", "bake_"]),
         ("Motion of things over time", ["animation_", "clip_", "key_", "keyframe_", "fcurve_", "constraint_", "object_rule_set"]),
-        ("Surfaces: real materials, colors, patterns, painting, wear", ["make_realistic", "asset_library", "material_", "shader_", "texture_", "image_", "surface_", "object_paint", "object_wear", "mesh_paint", "project_palette", "scene_palette", "scene_batch_material", "scene_replace", "detail_", "uv_"]),
+        ("Surfaces, real materials, colors, patterns, painting and wear", ["make_realistic", "asset_library", "material_", "shader_", "texture_", "image_", "surface_", "object_paint", "object_wear", "mesh_paint", "project_palette", "scene_palette", "scene_batch_material", "scene_replace", "detail_", "uv_"]),
         ("Pictures, movies and looks of the finished picture", ["render_", "composite_", "compositor_", "configure_post", "scene_apply_studio_look", "deliver_shots", "scene_compare", "scene_shader"]),
         ("Matching sets of game pieces from one sentence", ["game_set_"]),
-        ("Files for games, web, phone, printing and other programs", ["export_", "scene_export", "game_", "deliver_", "collection_export"]),
-        ("Bring files in", ["import_", "cad_"]),
+        ("Game assets, web, phone, printing and other exports", ["export_", "scene_export", "game_", "deliver_", "collection_export"]),
+        ("MacCad Live Link", ["cad_"]), ("Bring files in", ["import_"]),
         ("Whole surroundings at once", ["scene_create_", "scene_add_", "studio_", "building_"]),
         ("Ready things, each made in one step", ["object_add_"]),
         ("Place, copy, scatter and tidy", ["object_", "objects_", "scene_", "selection_", "group_", "visibility_", "clipboard_"]),
@@ -298,19 +351,39 @@ enum MCPToolGuide {
         ("Rules that build shapes", ["geo_", "geonodes_", "node_"])
     ]
 
-    /// Every tool, one line for each area, made from the list of tools itself. The one who asks knows what the words mean, and only lacks the overview.
-    static let map: [String] = {
-        var lines = [[String]](repeating: [], count: areas.count), other = [String]()
+    // Keep full names on the map so callers can use them verbatim.
+    private static let sections: [(title: String, tools: [String])] = {
+        var lines = areas.map { (title: $0.title, tools: [String]()) }
+        lines.append(("Other", []))
         for name in byName.keys.sorted() {
-            if let area = areas.firstIndex(where: { $0.tools.contains { name == $0 || name.hasPrefix($0.hasSuffix("_") ? $0 : $0 + "_") } }) { lines[area].append(name) } else { other.append(name) }
+            let area = areas.firstIndex { area in
+                area.tools.contains { name == $0 || name.hasPrefix($0.hasSuffix("_") ? $0 : $0 + "_") }
+            }
+            lines[area ?? areas.count].tools.append(name)
         }
-        let ready = "object_add_"
-        return zip(areas, lines).filter { !$1.isEmpty }.map { area, names in
-            // More than a hundred names with the same beginning: say it once.
-            let same = names.count > 20 && names.allSatisfy { $0.hasPrefix(ready) }
-            return "\(area.title)\(same ? " (put \(ready) before the name)" : ""): " + names.map { same ? String($0.dropFirst(ready.count)) : $0 }.joined(separator: ", ")
-        } + (other.isEmpty ? [] : ["Other: " + other.joined(separator: ", ")])
+        return lines.filter { !$0.tools.isEmpty }
     }()
+
+    static let map = sections.map { "\($0.title): " + $0.tools.joined(separator: ", ") }
+
+    /// A focused map fits into a follow-up answer without repeating hundreds
+    /// of unrelated names. A normal-map request remains a regular search.
+    private static func focusedMap(_ subject: [String]) -> MCPToolCallResult {
+        let topics = Set(subject.filter { !small.contains($0) })
+        let lines = zip(sections, map).compactMap { section, line -> JSONValue? in
+            let words = Set(split(section.title) + section.tools.flatMap(split))
+            let matches = topics.allSatisfy { word in
+                words.contains(word) || words.contains(word + "s") ||
+                    (word.hasSuffix("s") && words.contains(String(word.dropLast())))
+            }
+            return matches ? .string(line) : nil
+        }
+        if lines.isEmpty { return overview("No matching area. ") }
+        return .json(.object([
+            "tools": .array([]), "map": .array(lines),
+            "note": .string("Search for a tool name to get its settings. Search for map to see every area.")
+        ]))
+    }
 
     /// What an agent gets when the search is not sure: everything there is, to choose from.
     private static func overview(_ note: String, _ more: [String: JSONValue] = [:]) -> MCPToolCallResult {
@@ -324,13 +397,31 @@ enum MCPToolGuide {
     /// The first search of an agent shows the map as well: a search can be sure and still be wrong. Whoever asks for a tool by its name knows what they want.
     static func find(_ settings: [String: JSONValue], showsMap: @autoclosure () -> Bool = false) throws -> MCPToolCallResult {
         let query = settings["query"]?.stringValue ?? ""
-        let found = search(query)
-        // Somebody who names an example wants to see it.
-        let examples = ExampleDescriptions.names(for: query.lowercased().split(separator: " ").filter { !["open", "load", "show", "me", "start"].contains($0) }.joined(separator: " "))
-            .map { ExampleDescriptions.entry(for: $0).title }.prefix(3)
+        let words = split(query)
+        if query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("map:"), words.count > 1 {
+            return focusedMap(Array(words.dropFirst()))
+        }
+        let named = exact(words)
+        let request = words.filter { !small.contains($0) && !["show", "list", "see", "get", "available"].contains($0) }
+        if ["map", "tools", "all", "everything", "tool map", "all tools", "tools map", "map tools"].contains(request.joined(separator: " ")) {
+            _ = showsMap()
+            return overview("")
+        }
+
+        // Keep meaningful title words (including apostrophes), but strip a
+        // polite opening such as “could you please open” from the search.
+        let title = query.lowercased().split(whereSeparator: \.isWhitespace).drop {
+            ["can", "could", "would", "you", "please", "open", "load", "show", "me", "start"].contains($0)
+        }
+        let examples = named == nil ? ExampleDescriptions.names(for: title.joined(separator: " ")).prefix(3).map {
+            ExampleDescriptions.entry(for: $0).title
+        } : []
         let hint: [String: JSONValue] = examples.isEmpty ? [:] : ["examples": .array(examples.map { .string($0) }), "openExample": .string("These finished scenes come with MacPoly. scene_open opens one by this name, given as path.")]
-        if ["map", "tools", "all", "everything"].contains(query.trimmingCharacters(in: .whitespaces).lowercased()) { _ = showsMap(); return overview("") }
-        if let loose = looseMatches(query) {
+        var found = search(query)
+        if examples.count == 1, words.contains("open") || words.contains("load"), let opener = byName["scene_open"] {
+            found.removeAll { $0.name == opener.name }
+            found.insert(opener, at: 0)
+        } else if let loose = looseMatches(query) {
             _ = showsMap()
             var more = hint
             if !loose.isEmpty { more["onlyForWords"] = .array(loose.map { .object(["tool": .string($0.tool), "words": .array($0.words.map { .string($0) })]) }) }
@@ -340,13 +431,13 @@ enum MCPToolGuide {
         let full = min(10, max(1, settings["limit"]?.intValue ?? 4))
         var reply: [String: JSONValue] = [
             "tools": .array(found.prefix(full).map(\.jsonValue)),
-            "howToCall": .string("Call tools_run with {\"tool\": name, \"settings\": {...}}. If your client lets you call the tool by its own name, that works too. None of these? Search for map to see every tool by area.")
+            "howToCall": .string("Call tools_run with {\"tool\": name, \"settings\": {...}}. If your client lets you call the tool by its own name, that works too. Search for map to see every tool by area or map: lighting for one topic.")
         ]
         let rest = found.dropFirst(full).prefix(12)
         reply.merge(hint) { a, _ in a }
-        if byName[query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()] == nil, showsMap() {
+        if named == nil, showsMap() {
             reply["map"] = .array(map.map { .string($0) })
-            reply["aboutMap"] = .string("Every tool by area, only with your first search. Search for map to see it again. When a tool in the map fits the wish better than those found, search for its name to get its settings.")
+            reply["aboutMap"] = .string("Every tool by area, only with your first search. Search for map to see it again or map: materials for a single topic. When a tool in the map fits the wish better than those found, search for its name to get its settings.")
         }
         if !rest.isEmpty { reply["alsoFound"] = .array(rest.map { .string($0.name) }) }
         return .json(.object(reply))

@@ -88,7 +88,11 @@ Then ask for something, such as "Build me a small cabin at sunset in MacPoly."
 
 ## 3. Tool Catalog
 
-Agents see a short list of everyday tools first. `tools_find` searches all the others by what the agent wants to do. Its first answer to an agent also has a map of every tool by area, and so has every answer when nothing clearly fits. Searching for `map` shows it again. `tools_run` runs any of them. Calling any tool by its name also works. A setting that a tool does not have is refused, with the nearest right name.
+Agents see a short list of everyday tools first. Ask `tools_find` in plain words, for example "turn the lamp down" or "open Chess by Candlelight". The first search includes the map of all tools, grouped by area. An uncertain search also returns the map. Request `map` to see it again, or `map: lighting` to see just the matching areas. A topic search leaves the full map available for the first ordinary search.
+
+Copy any tool name from the map into `query` to get just its schema. A precise name skips the map. You can call it by name or pass its name and settings to `tools_run`. MacPoly refuses unknown settings and suggests the nearest valid name.
+
+Run `python3 Scripts/Parity/tool_discovery.py /path/to/macpoly` from the repository root to check the first three suggestions and measure response times for 40 requests. Add `--render /path/to/new.png` to find, open and render a bundled example through the same connection.
 
 `build_steps` runs many steps in one call, with the same commands as [scripts](SCRIPTING.md). They become one undo step, and if one is refused, nothing changes. Agents can write names wherever a command wants an ID. A refused step is named with its number, its command and the object it was about. `build_commands` describes the commands. If one name is unknown, it still describes the others and says what may have been meant. `objects_join` joins several objects into one mesh.
 
