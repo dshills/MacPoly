@@ -113,3 +113,27 @@ final class FigureReferenceTests: XCTestCase {
         XCTAssertEqual(colors[.shoes], [0, 0, 1])
     }
 }
+
+extension FigureReferenceTests {
+    func testTurnaroundRejectsMissingOrOverlappingPanels() throws {
+        var columns = Array(repeating:0,count:1024)
+        for x in 0..<1024 where (36...190).contains(x%256) { columns[x] = 340 }
+        XCTAssertEqual(try FigureReference.dividers(columns,height:600), [0,256,512,768,1024])
+        XCTAssertThrowsError(try FigureReference.dividers(Array(repeating:400,count:1024),height:600))
+        XCTAssertThrowsError(try FigureReference.dividers(Array(repeating:0,count:1024),height:600))
+    }
+
+    func testTurnaroundUsesProfileForLegsButNotForBreadth() throws {
+        let front = try FigureReference(points:points,aspect:1)
+        var side = front.marks
+        side[.hips]?.y += 0.03
+        side[.leftShoulder]?.x = 0.41
+        let (fit,used) = front.consensus([.init(view:1,marks:side,aspect:1),
+                                         .init(view:2,marks:[.neck:[0.5,0]],aspect:1)])
+        XCTAssertEqual(used,[0,1])
+        XCTAssertLessThan(fit.legs,front.legs)
+        XCTAssertEqual(fit.width,front.width)
+        XCTAssertEqual(fit.marks,front.marks)
+        XCTAssertEqual(front.consensus([]).0.legs,front.legs)
+    }
+}

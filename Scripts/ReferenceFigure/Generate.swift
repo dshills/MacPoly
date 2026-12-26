@@ -8,6 +8,7 @@ import VeyraCore
         let name: String
         let prompt: String
         let seed: String
+        let turnaround: Bool?
     }
 
     static func fail(_ message: String) -> Never {
@@ -29,7 +30,7 @@ import VeyraCore
             let plans = try items.map { item in
                 guard item.name.wholeMatch(of: /[A-Za-z0-9][A-Za-z0-9_-]{0,63}/) != nil,
                       seen.insert(item.name.lowercased()).inserted else { fail("Use unique short names without spaces or paths.") }
-                return (item.name, try GenerationPlan(prompt: item.prompt, seed: item.seed, recipe: .fluxTall))
+                return (item.name, try GenerationPlan(prompt: item.prompt, seed: item.seed, recipe: item.turnaround == true ? .fluxWidescreen : .fluxTall))
             }
             try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
             let project = try ProjectStore.create(at: output.appending(path: "References.veyraproject"))

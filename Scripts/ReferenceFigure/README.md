@@ -472,3 +472,11 @@ To put the editable starter directly beside its source on **Art**, use
 `--starter /tmp/Starter --compare-starter`. The comparison reuses the
 full-resolution `Picture Pose.png` from the **Pose** tab. The custom
 garden model stays available under **Dress**.
+
+## Fit a four-view turnaround
+
+In Character from Veyra choose **Four-view turnaround**, describe one standing adult and use Create & Fit. For a saved sheet use Character from Picture. Use a landscape image up to 4096 pixels wide, with equally spaced front, profile, back and turned views on white. One shared prompt generates the four columns. Check the view order and likeness since the model can vary the pose. The angle selector pairs the original panels with the rig. Portrait, arm editing and color sampling always use the front.
+
+The fitter separates the figures at low-ink gaps, measures Vision landmarks and compares outlines. It rejects incompatible scales and estimates hip level from the waist when clothing obscures the legs. Check Build, Head and Legs before adding. These measurements drive a parametric mesh. Hidden surfaces and depth come from the template. Keep reference saves all four images as locked, editable guides.
+
+On the Rowan sheet, the prior single-image workflow refused the input. Four views contributed to the new fit. Vision missed the hips. The front estimate placed the hip at 53.9% of standing height, and the combined fit at 55.7%. The native walk test exported through GLB and reopened in Blender 5.3.0 with three character meshes, 105 bones and one action. This checks interchange rather than anatomical ground truth.

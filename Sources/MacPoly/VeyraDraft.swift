@@ -10,6 +10,7 @@ final class VeyraDraft {
         let name: String
         let prompt: String
         let seed: String
+        var turnaround: Bool? = nil
     }
 
     enum Style: String, CaseIterable {
@@ -37,6 +38,7 @@ final class VeyraDraft {
 
     var text = ""
     var style = Style.original
+    var turnaround = false
     var seed = String(Int.random(in: 1...999999))
     var app: URL?
     var model: URL?
@@ -81,6 +83,7 @@ final class VeyraDraft {
         text = example.prompt
         seed = example.seed
         style = .original
+        turnaround = false
     }
 
     var isAlice: Bool { text == Self.alice?.prompt }
@@ -120,10 +123,11 @@ final class VeyraDraft {
         let output = attempt.appending(path: "Artwork")
         let input = attempt.appending(path: "Request.json")
         let framing = "Full-length single adult character facing forward with both hands and feet visible, standing on a plain light background, generous margins, no text. "
-        let prompt = style.instruction + (isAlice ? "" : framing) + description
+        let sheet = "Character turnaround model sheet showing exactly four full length views of the very same adult standing in a relaxed neutral pose. Four evenly spaced columns side by side from left to right: front view facing viewer, side profile, back view, three-quarter view. Same outfit, hairstyle, body proportions and colors in each view. Separate figures with visible hands and boots aligned on a common baseline, all the same height. Plain white background, no lines, no text, no shadows. "
+        let prompt = style.instruction + (turnaround ? sheet : (isAlice ? "" : framing)) + description
         try FileManager.default.createDirectory(at: attempt, withIntermediateDirectories: true)
         folder = attempt
-        try JSONEncoder().encode([Request(name: "Stand", prompt: prompt, seed: seed)]).write(to: input, options: .withoutOverwriting)
+        try JSONEncoder().encode([Request(name: "Stand", prompt: prompt, seed: seed, turnaround: turnaround)]).write(to: input, options: .withoutOverwriting)
         let process = Process()
         process.executableURL = Self.helper
         process.arguments = [app.appending(path: "Contents/Resources").path, output.path, model.path, input.path]
@@ -179,6 +183,8 @@ struct VeyraPrompt: View {
                         Button("Try Alice", systemImage: "sparkles") { draft.useAlice() }
                     }
                 }
+                Toggle("Four-view turnaround · front, side, back and turn", isOn: $draft.turnaround)
+                    .help("Make one landscape sheet and use its silhouettes to refine the fitted body.")
                 TextEditor(text: $draft.text).font(.body).lineSpacing(3)
                     .scrollContentBackground(.hidden).padding(10).frame(height: 142)
                     .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))

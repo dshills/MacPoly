@@ -47,6 +47,7 @@ final class FigureReferenceSession: Identifiable {
         var height = FigureReference.defaultHeight
         var head = 0.135
         var legs = 0.5
+        var width = 1.0
         var preset: FaceShape.Preset? = .classic
         var face: FaceShape { preset?.face ?? FaceShape(.natural) }
         var expression = FaceLook.calm
@@ -133,6 +134,14 @@ final class FigureReferenceSession: Identifiable {
     private(set) var fit: FigureReference?
     private(set) var resource: PolyCore.ImageResource?
     private(set) var illustration: NSImage?
+    private(set) var sheet: FigureReference.Turnaround?
+    private(set) var panels: [NSImage?] = []
+    var original: NSImage? {
+        guard picking == nil, !look.portrait, look.pose != .picture,
+              let i = FigureReference.Turnaround.angles.firstIndex(of: look.angle),
+              panels.indices.contains(i) else { return illustration }
+        return panels[i] ?? illustration
+    }
     private(set) var preview: CGImage?
     private(set) var showing: Look?
     private(set) var building = false
@@ -159,7 +168,7 @@ final class FigureReferenceSession: Identifiable {
             try Task.checkCancellation()
             await read(from: .file(url))
             guard fit != nil, !Task.isCancelled else { return }
-            if draft.isAlice {
+            if draft.isAlice && !draft.turnaround {
                 name = "Alice"
                 toggleAlice()
             } else if fit?.pose != nil {
@@ -176,17 +185,30 @@ final class FigureReferenceSession: Identifiable {
     private func read(from source: Source) async {
         guard fit == nil else { return }
         do {
-            let (image, result) = try await Task.detached(priority: .userInitiated) {
+            let generatedSheet = draft?.turnaround == true
+            let (image, result, views) = try await Task.detached(priority: .userInitiated) {
                 let image: PolyCore.ImageResource
                 switch source {
                 case .veyra: throw CancellationError()
                 case .file(let url): image = try ReferenceImageFile.load(from: url)
                 case .reference(_, let original): image = original
                 }
-                return (image, try FigureReference.read(image))
+                if generatedSheet || (image.width > image.height && image.width >= 512) {
+                    do {
+                        let sheet = try FigureReference.turnaround(image)
+                        return (sheet.views[0],sheet.fitted,Optional(sheet))
+                    } catch {
+                        if generatedSheet || Task.isCancelled { throw error }
+                    }
+                }
+                return (image, try FigureReference.read(image),nil)
             }.value
             try Task.checkCancellation()
             resource = image
+            sheet = views
+            panels = views?.views.map { NSImage(data: $0.encodedBytes) } ?? []
+            look.width = result.width
+            if views != nil { look.angle = 0 }
             illustration = NSImage(data: image.encodedBytes)
             look.colors = result.colors
             look.head = result.head
@@ -197,7 +219,7 @@ final class FigureReferenceSession: Identifiable {
 
     private func body(_ fit: FigureReference) -> CharacterBody {
         var body = CharacterBody(.realistic, height: look.height, head: look.head, legs: look.legs,
-                                 width: fit.width, detail: .medium, face: look.face, colors: look.colors)
+                                 width: look.width, detail: .medium, face: look.face, colors: look.colors)
         body.bareLegs = look.bareLegs
         return body
     }
@@ -256,7 +278,17 @@ final class FigureReferenceSession: Identifiable {
                 let position = place + SIMD3(-size.x/2 - body.height*0.61, (fit.sole-0.5)*h, -0.25)
                 let reference = ReferencePicture(name: String(label.prefix(40)), imageID: image.id, position: position,
                                                  size: size, opacity: 0.9, isLocked: true)
-                picture = try ReferencePicture.add([(reference, image)], in: scene)
+                var references = [(reference,image)]
+                var x = position.x - size.x/2
+                for view in sheet?.views.dropFirst() ?? [] {
+                    let panel = ReferencePicture.size(imageWidth: view.width, imageHeight: view.height, height: h)
+                    let name = String(label.prefix(32)) + " " + view.name
+                    x -= 0.05 + panel.x/2
+                    references.append((ReferencePicture(name:name,imageID:view.id,
+                        position:SIMD3(x,position.y,position.z),size:panel,opacity:0.9,isLocked:true),view))
+                    x -= panel.x/2
+                }
+                picture = try ReferencePicture.add(references, in: scene)
             }
             let made = try await Task.detached(priority: .userInitiated) {
                 try NewFigure.add(body, name: label, objectID: id, at: place, hair: hair, skirt: skirt,
@@ -523,13 +555,19 @@ struct FigureReferenceSheet: View {
                 Label("Click the original to set \(swatchTitle(part)). Drag to check a color first. Press Esc to cancel.", systemImage: "eyedropper")
                     .foregroundStyle(Color.accentColor)
             } else {
-                Text("Start with the proportions and colors of your picture. Clothes, hair and facial features use editable presets.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let sheet = session.sheet {
+                    let views = sheet.contributing.map { FigureReference.Turnaround.titles[$0] }.joined(separator: ", ")
+                    Text("Fit from " + views + (sheet.estimatedHips ? " · Hip height estimated from the silhouette. Check Legs." : ""))
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Adjust proportions and colors alongside your picture. Turn the preview to inspect the fit.")
+                        .foregroundStyle(.secondary)
+                }
             }
             if session.fit != nil {
                 HStack(alignment: .top, spacing: 14) {
                     card("Original") {
-                        if let image = session.illustration {
+                        if let image = session.original {
                             if session.look.portrait, let fit = session.fit,
                                let left = fit.marks[.leftEye], let right = fit.marks[.rightEye] {
                                 portrait(image, eyes: (left + right) / 2, head: fit.span * fit.head)
@@ -622,7 +660,7 @@ struct FigureReferenceSheet: View {
         HStack(spacing: 14) {
             Picker("View", selection: $session.look.angle) {
                 Text("Front").tag(0)
-                Text("¾").tag(30)
+                Text("¾").tag(session.sheet == nil ? 30 : 135)
                 Text("Side").tag(90)
                 Text("Back").tag(180)
             }.pickerStyle(.segmented).frame(width: 236)
@@ -755,6 +793,11 @@ struct FigureReferenceSheet: View {
                     .accessibilityLabel("Leg length")
                     .help("Height from the floor to the hip as a share of total height")
                 Text(session.look.legs.formatted(.percent.precision(.fractionLength(1)))).monospacedDigit()
+            }
+            HStack {
+                Text("Build")
+                Slider(value: $session.look.width, in: 0.60...1.8).accessibilityLabel("Body width")
+                Text(session.look.width.formatted(.percent.precision(.fractionLength(0)))).monospacedDigit()
             }
             // Apply this default only to a new picker choice. Restoring
             // a previous look must preserve the user's Bare legs override.
