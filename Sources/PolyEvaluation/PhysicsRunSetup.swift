@@ -301,7 +301,8 @@ struct PhysicsSetup {
         func feed(_ values: [Double]) { values.withUnsafeBytes { hash.update(bufferPointer: $0) } }
         func feed(_ t: Transform) { feed([t.translation.x, t.translation.y, t.translation.z, t.rotation.x, t.rotation.y, t.rotation.z, t.rotation.w, t.scale.x, t.scale.y, t.scale.z]) }
 
-        feed(deformables.count > 1 ? "physics run 2" : "physics run 1")
+        let movingEdges = deformables.count > 1 || deformables.contains { physics($0).kind == .cloth }
+        feed(movingEdges ? "physics run 3" : "physics run 1")
         try feed(world)
         for var joint in joints {
             joint.name = ""

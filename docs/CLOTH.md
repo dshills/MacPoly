@@ -8,8 +8,8 @@ Give each sheet its own mesh and set both to **Cloth**. Pin two opposite edges o
 
 - Released cloth and soft bodies interact when they share a collision group. Put them in separate groups to pass through each other. **Self Collision** controls folds within one object independently.
 - Leave room for both thicknesses. Two sheets set to 1 cm each try to keep a 2 cm gap. Avoid starting inside another surface.
-- Increase substeps for fast movement and stacks. Contact tests follow vertices against moving triangles in both directions. Long edges can still cross between vertices. Subdivide the base mesh if that happens.
-- Re-run older scenes with several cloth or soft objects to see the new interaction. Their saved motion stays playable until you replace it.
+- Increase substeps for fast movement and stacks. MacPoly follows vertices against moving triangles and checks where two moving edges cross between corners. Nearly parallel edges, coincident sheets and multiple crossings within one substep can still slip through. Separate the layers before starting and subdivide very long faces if necessary.
+- Run physics again for existing cloth scenes and stacks of soft bodies. Cloth quads now share their mass evenly across the four corners to avoid twisting a ribbon along one diagonal. Their saved motion stays playable until you replace it.
 
 ## Settings
 
@@ -47,3 +47,17 @@ The December 26 comparison used optimized Swift builds and Blender 5.3.0. Backgr
 | MacPoly before | 169 / 169 | −2,256.3 mm | 104.80 ms | 91.35 ms |
 | MacPoly with contact | 0 / 169 | +20.0 mm | 140.28 ms | 101.60 ms |
 | Blender 5.3.0 | 1 / 169 | −15.3 mm | 160.26 ms | 155.49 ms |
+
+## Crossed ribbons
+
+For a simple test, cross two strips of cloth at right angles. Give each strip just one rectangular face. Pin all four corners of the lower one. Lift the other strip, then run physics. Each corner passes outside the opposite sheet, so only a contact between edges can support the falling strip.
+
+After a Release build run `bash Scripts/Parity/ribbons.sh .build/ribbon-check` with a new output directory. Set `MACPOLY_DERIVED_DATA` to the build folder if needed. The probe drops a 0.48 × 1.8 m strip from 34 cm above a 2.4 × 0.28 m support. Both use 1 cm thickness. It checks the height of the center at frame 19 against a 20 mm target with 2 mm tolerance. Each center is the average of the four corners. The lowest corner must remain above the support.
+
+| Solver | Center relative to support | Ribbon median | Dense layer median |
+| --- | ---: | ---: | ---: |
+| MacPoly before | −2,421.46 mm | 0.700 ms | 102.89 ms |
+| MacPoly with edge contacts | +20.00 mm | 0.948 ms | 113.41 ms |
+| Blender 5.3.0 | +19.73 mm | 6.556 ms | 159.00 ms |
+
+These are three interleaved runs with one warm-up per process, 30 measured ribbon trials and 15 measured trials of the denser layer probe above. All 169 upper vertices stayed above the denser canvas in both MacPoly builds. One went below in Blender. Both tests use 24 fps and eight substeps or quality steps. MacPoly times the optimized Swift physics bake including recording. Blender times single-threaded scene evaluation with its Collision modifier. The engines differ in stiffness and internal stepping.

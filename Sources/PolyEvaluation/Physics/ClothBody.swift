@@ -600,6 +600,163 @@ extension ClothBody {
         let gap = settings.fabric.thickness + other.settings.fabric.thickness
         try press(on: &other, from: old, otherFrom: prior, gap: gap)
         try other.press(on: &self, from: prior, otherFrom: old, gap: gap)
+        try catchEdges(&other, old, prior, gap)
+    }
+
+    /// Contacts between interiors of real mesh edges. Quads' shear braces do not
+    /// bound the fabric. A vertex against an edge is already handled by press.
+    private struct EdgeHit {
+        let ends: SIMD4<Int32>
+        let shares: SIMD4<Double>
+        let normal: SIMD3<Double>
+        var push = 0.0
+        var impulse = 0.0
+        var delta = SIMD3<Double>.zero
+        var speed = SIMD3<Double>.zero
+
+        static func find(_ first: ClothLink, _ second: ClothLink, _ old: [SIMD3<Double>], _ prior: [SIMD3<Double>],
+                         _ x: [SIMD3<Double>], _ y: [SIMD3<Double>], _ gap: Double) -> Self? {
+            let a = Int(first.a), b = Int(first.b), c = Int(second.a), d = Int(second.b)
+            let s = x[b] - x[a], t = y[d] - y[c], r = x[a] - y[c]
+            let n = simd_cross(s, t), end = simd_dot(r, n)
+            let u = old[b] - old[a], v = prior[d] - prior[c], q = old[a] - prior[c]
+            let start = simd_dot(q, simd_cross(u, v))
+            var ds = s, dt = t, offset = r, perpendicular = n
+            if start * end < 0 {
+                // Locate the crossing on the moving segments. The intersection
+                // may already be beyond the ends by the end of a fast step.
+                var lo = 0.0, hi = 1.0
+                for _ in 0..<20 {
+                    let time = (lo + hi) * 0.5
+                    ds = u + (s - u) * time
+                    dt = v + (t - v) * time
+                    offset = q + (r - q) * time
+                    perpendicular = simd_cross(ds, dt)
+                    if simd_dot(offset, perpendicular) * start > 0 { lo = time } else { hi = time }
+                }
+            } else if end * end >= gap * gap * simd_length_squared(n) { return nil }
+            let area = simd_length_squared(perpendicular)
+            guard area > 1e-12 * simd_length_squared(ds) * simd_length_squared(dt) else { return nil }
+            let f = simd_dot(simd_cross(dt, offset), perpendicular) / area
+            let g = simd_dot(simd_cross(ds, offset), perpendicular) / area
+            guard f > 1e-6, f < 1 - 1e-6, g > 1e-6, g < 1 - 1e-6 else { return nil }
+            if start * end < 0 {
+                // Rotation through parallel can also flip the signed volume.
+                // Require coincidence within the bisection's travel tolerance.
+                let travel = simd_length(s - u) + simd_length(t - v) + simd_length(r - q)
+                guard simd_length(offset + ds * f - dt * g) <= gap + travel * 1e-6 else { return nil }
+            }
+            let side = start == 0 ? end : start
+            guard side != 0 else { return nil }
+            return .init(ends: [first.a, first.b, second.a, second.b], shares: [1-f, f, g-1, -g],
+                         normal: perpendicular * ((side < 0 ? -1.0 : 1.0) / area.squareRoot()))
+        }
+    }
+
+    private func edgeSweeps(_ old: [SIMD3<Double>], _ padding: Double) throws -> (boxes: [PhysicsBounds], size: SIMD3<Double>) {
+        var boxes = [PhysicsBounds]()
+        boxes.reserveCapacity(topology.edges)
+        var size = SIMD3<Double>.zero
+        for i in 0..<topology.edges {
+            if i % 4096 == 0 { try Task.checkCancellation() }
+            let edge = topology.links[i], a = Int(edge.a), b = Int(edge.b)
+            guard positions[a].isUsable, positions[b].isUsable else {
+                throw SimulationCacheError("The fabric became unstable. Increase the number of substeps.")
+            }
+            let lo = simd_min(simd_min(old[a], old[b]), simd_min(positions[a], positions[b])) - padding
+            let hi = simd_max(simd_max(old[a], old[b]), simd_max(positions[a], positions[b])) + padding
+            boxes.append(.init(lower: lo, upper: hi))
+            size = simd_max(size, hi - lo)
+        }
+        return (boxes, size)
+    }
+
+    private mutating func catchEdges(_ other: inout ClothBody, _ old: [SIMD3<Double>], _ prior: [SIMD3<Double>], _ gap: Double) throws {
+        guard topology.edges > 0, other.topology.edges > 0 else { return }
+        let first = try edgeSweeps(old, settings.fabric.thickness)
+        let second = try other.edgeSweeps(prior, other.settings.fabric.thickness)
+        // Normalize each axis independently so even a long thin ribbon has
+        // a search box of at most three cells across in each direction.
+        let scale = simd_max(first.size, second.size)
+        let grid = first.boxes.count * second.boxes.count <= 256 ? nil : ClothGrid(first.boxes.count, width: 1) { i in
+            (first.boxes[i].lower + first.boxes[i].upper) * 0.5 / scale
+        }
+        var hits = [EdgeHit]()
+        var budget = max(100_000, (first.boxes.count + second.boxes.count) * 96)
+        for (j, box) in second.boxes.enumerated() {
+            if j % 512 == 0 { try Task.checkCancellation() }
+            func test(_ i: Int) {
+                budget -= 1
+                guard budget >= 0, hits.count < 500_000, first.boxes[i].overlaps(box) else { return }
+                if let hit = EdgeHit.find(topology.links[i], other.topology.links[j], old, prior, positions, other.positions, gap) {
+                    hits.append(hit)
+                }
+            }
+            if let grid {
+                grid.visit((box.lower - first.size * 0.5) / scale, (box.upper + first.size * 0.5) / scale, test)
+            } else {
+                for i in first.boxes.indices { test(i) }
+            }
+            guard budget >= 0, hits.count < 500_000 else {
+                throw SimulationCacheError("Too many overlapping fabric edges. Use more substeps or separate the layers.")
+            }
+        }
+        if !hits.isEmpty { try separateEdges(&other, &hits, gap) }
+    }
+
+    private mutating func separateEdges(_ other: inout ClothBody, _ hits: inout [EdgeHit], _ gap: Double) throws {
+        // Solve together so the first crossing on a long edge cannot take
+        // the whole load. Bound the coupled response by the sum of shares at
+        // each end. Movable ends share the reaction. Pins never move.
+        var left = [Double](repeating: 0, count: positions.count)
+        var right = [Double](repeating: 0, count: other.positions.count)
+        for hit in hits {
+            let e = hit.ends, h = hit.shares
+            left[Int(e.x)] += h.x
+            left[Int(e.y)] += h.y
+            right[Int(e.z)] -= h.z
+            right[Int(e.w)] -= h.w
+        }
+        let friction = sqrt(settings.friction * other.settings.friction)
+        let passes = min(8, max(2, iterations, other.iterations))
+        for pass in 0..<passes {
+            for i in hits.indices {
+                let e = hits[i].ends, h = hits[i].shares
+                let a = Int(e.x), b = Int(e.y), c = Int(e.z), d = Int(e.w)
+                hits[i].delta = positions[a]*h.x + positions[b]*h.y + other.positions[c]*h.z + other.positions[d]*h.w
+                hits[i].speed = velocities[a]*h.x + velocities[b]*h.y + other.velocities[c]*h.z + other.velocities[d]*h.w
+            }
+            for i in hits.indices {
+                if i % 4096 == 0 { try Task.checkCancellation() }
+                let hit = hits[i], e = hit.ends, h = hit.shares, n = hit.normal
+                let a = Int(e.x), b = Int(e.y), c = Int(e.z), d = Int(e.w)
+                let weights = SIMD4(topology.weight[a] / topology.density, topology.weight[b] / topology.density,
+                                    other.topology.weight[c] / other.topology.density, other.topology.weight[d] / other.topology.density)
+                let w = weights * h
+                let total = max(simd_dot(w, SIMD4(left[a], left[b], -right[c], -right[d])), simd_abs(w).max() * 0.25)
+                guard total > 0 else { continue }
+                let delta = hit.delta
+                let depth = max(-hit.push, (gap - simd_dot(n, delta)) / total)
+                hits[i].push += depth
+                positions[a] += n * (depth * w.x)
+                positions[b] += n * (depth * w.y)
+                other.positions[c] += n * (depth * w.z)
+                other.positions[d] += n * (depth * w.w)
+                let speed = hit.speed
+                let closing = simd_dot(n, speed)
+                let impulse = max(-hit.impulse, -closing / total)
+                hits[i].impulse += impulse
+                var change = n * impulse
+                if pass == passes - 1 {
+                    let slip = speed - n * closing
+                    change -= slip * min(1 / total, hits[i].impulse * friction / max(1e-12, simd_length(slip)))
+                }
+                velocities[a] += change * w.x
+                velocities[b] += change * w.y
+                other.velocities[c] += change * w.z
+                other.velocities[d] += change * w.w
+            }
+        }
     }
 
     private struct LayerHit {

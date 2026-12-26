@@ -33,3 +33,7 @@ The 8 × 8 control was pixel-identical across MacPoly versions. Timings are medi
 In the field editor use Stepped Heights on Scale Instances or Fan at the Base on Rotate Instances. The first varies height without moving the base or widening copies. The second turns each copy around a chosen pivot. Local space follows the copy. Object space uses the host axes. Existing object-space rotation nodes without a pivot still rotate in place. Nested copies are addressed as individual flattened placements.
 
 The [1,024-column comparison](PARITY_GEOMETRY_SOCKETS.md#compare-the-stepped-heights-workflow) took 1.595 ms with eight operations, 0.473 ms with one field, and 0.461 ms in Blender 5.3. These are medians of four runs of eleven evaluations, excluding rendering. The Rising Tides example uses 110 columns in rings to illustrate the same controls.
+
+## 4. Contact between moving fabric edges
+
+A falling ribbon can miss all the opposite corners and still land on another strip. [Crossed ribbons](CLOTH.md#crossed-ribbons) measured −2,421.46 mm before, +20.00 mm after and +19.73 mm in Blender at frame 19. The target gap is 20 mm. Across 30 trials the median cost went from 0.700 to 0.948 ms, with 6.556 ms in single-threaded Blender. The denser control went from 102.89 to 113.41 ms, with 159.00 ms in Blender. The two solvers record motion differently. Run physics again to update existing bakes. Near-parallel edges and multiple crossings within a substep remain limitations.

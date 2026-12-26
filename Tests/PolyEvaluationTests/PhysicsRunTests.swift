@@ -339,6 +339,51 @@ final class PhysicsRunTests: XCTestCase {
         return try XCTUnwrap(bake.motions[id]).positions(at: Double(frame)).map { let p = matrix * SIMD4($0, 1); return [p.x, p.y, p.z] }
     }
 
+    func testCrossedRibbonsStopWithoutAVertexAboveTheSupport() throws {
+        // Both pieces are single quads. No point can be caught by a face.
+        var scene = Scene(.init(gravity: .zero, groundHeight: nil, endFrame: 2, substeps: 1))
+        let base = MeshHandle.plane(width: 2.4, depth: 0.28)
+        let support = scene.add("Support", base, .init(kind: .cloth, fabric: .init(thickness: 0.01, selfCollision: false,
+                                        pinnedVertexIDs: base.vertices.map(\.id).sorted())))
+        let ribbon = scene.add("Falling", .plane(width: 0.48, depth: 1.8),
+                               .init(kind: .cloth, velocity: [0, -24, 0], fabric: .init(thickness: 0.01, selfCollision: false, airDrag: 0)),
+                               at: at(0, 0.34, 0))
+        let bake = try PhysicsRun.bake(scene.doc), doc = try applying(bake, to: scene.doc)
+        let moved = try points(doc, bake, ribbon, 2)
+        for point in moved { XCTAssertEqual(point.y, 0.02, accuracy: 0.003) }
+        for point in try points(doc, bake, support, 2) { XCTAssertEqual(point.y, 0, accuracy: 1e-8) }
+        XCTAssertEqual(try PhysicsRun.bake(scene.doc), bake)
+        // At impact the moving strip is still over the support. At the end
+        // both of its long edges have passed beyond the support's ends.
+        scene.doc.objects[ribbon]?.physics?.velocity = [48, -24, 0]
+        let fast = try PhysicsRun.bake(scene.doc)
+        for point in try points(applying(fast, to: scene.doc), fast, ribbon, 2) {
+            XCTAssertGreaterThan(point.x, 1.2)
+            XCTAssertEqual(point.y, 0.02, accuracy: 0.003)
+        }
+        scene.doc.objects[ribbon]?.physics?.collisionGroups = 2
+        let fall = try PhysicsRun.bake(scene.doc)
+        for point in try points(applying(fall, to: scene.doc), fall, ribbon, 2) { XCTAssertLessThan(point.y, -0.5) }
+    }
+
+    func testMovingRibbonsShareTheImpulseAndClearAnOffsetMiss() throws {
+        for offset in [0.0, 1.8] {
+            var scene = Scene(.init(gravity: .zero, groundHeight: nil, endFrame: 2, substeps: 1))
+            func ribbon(_ vertical: Double) -> ObjectPhysics {
+                .init(kind: .cloth, velocity: [0, vertical, 0], fabric: .init(thickness: 0.01, selfCollision: false, airDrag: 0))
+            }
+            let lower = scene.add("Rising", .plane(width: 2.4, depth: 0.28), ribbon(12), at: at(0,-0.17,0))
+            let upper = scene.add("Falling", .plane(width: 0.48, depth: 1.8), ribbon(-12), at: at(offset,0.17,0))
+            let bake = try PhysicsRun.bake(scene.doc), doc = try applying(bake, to: scene.doc)
+            let a = try points(doc, bake, lower, 2).map(\.y).reduce(0,+) / 4
+            let b = try points(doc, bake, upper, 2).map(\.y).reduce(0,+) / 4
+            if offset == 0 {
+                XCTAssertEqual(b - a, 0.02, accuracy: 0.003)
+                XCTAssertEqual(a + b, 0, accuracy: 1e-5)
+            } else { XCTAssertLessThan(b - a, -0.5) }
+        }
+    }
+
     func testSweptClothContactsRespectPinsGroupsAndThickness() throws {
         // The four falling vertices travel right through one large face in a single step.
         var scene = Scene(.init(gravity: .zero, groundHeight: nil, endFrame: 2, substeps: 1))

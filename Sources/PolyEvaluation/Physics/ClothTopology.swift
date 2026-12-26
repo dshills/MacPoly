@@ -111,6 +111,7 @@ struct ClothTopology: Sendable {
 
         // Triangles, with the split of each quad chosen so that diagonals do not all run the same way.
         var diagonals = [Int32](repeating: 0, count: count)
+        var masses = [Double](repeating: 0, count: count)
         var polygonEdges = [EdgeUse]()
         var braces = [EdgeUse]()
         for face in faces {
@@ -127,6 +128,16 @@ struct ClothTopology: Sendable {
                 triangleAreas.append(value)
                 area += value
             }
+            // A quad has four corners. Assigning its mass after triangulation
+            // would put twice the load on the arbitrary diagonal of a rectangle
+            // and twist a ribbon on impact. Soft bodies retain volume weights.
+            if n == 4 && !isSoft {
+                for i in ids { masses[i] += area / 4 }
+            } else {
+                for k in first..<triangles.count {
+                    for j in 0..<3 { masses[Int(triangles[k][j])] += triangleAreas[k] / 3 }
+                }
+            }
             let share = 2 * area / Double(n)
             for k in 0..<n {
                 polygonEdges.append(.init(ids[k], ids[(k + 1) % n], share, n == 3 ? Int32(first) : -1))
@@ -141,8 +152,6 @@ struct ClothTopology: Sendable {
         guard total.isFinite else { throw fail("The mesh is too large to simulate. Make it smaller.") }
 
         // Mass by area. Points without any area get a small share, so that nothing is weightless.
-        var masses = [Double](repeating: 0, count: count)
-        for (tri, area) in zip(triangles, triangleAreas) { for k in 0..<3 { masses[Int(tri[k])] += area / 3 } }
         let mean = total > 0 ? total / Double(count) : 1
         for i in 0..<count { masses[i] = max(masses[i], mean * 0.05) }
         mass = masses
