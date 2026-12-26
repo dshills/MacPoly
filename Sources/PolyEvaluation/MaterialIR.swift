@@ -49,6 +49,9 @@ public struct MaterialIR: Sendable {
     public let output: Int
     public let approximations: [String]
     public let baked: Bool
+    /// Only dependencies of the actual surface count. Disconnected nodes
+    /// and shader passes can still be present in the validated program.
+    public let previewsUV: Bool
 
     public static func compile(material: MaterialResource) throws -> Self {
         guard let program = material.shaderGraph?.program else {
@@ -56,12 +59,22 @@ public struct MaterialIR: Sendable {
         }
         try material.validateSurface()
         let (instructions, output) = try program.lower()
-        let ops = Set(instructions.map(\.op))
+        var active: Set<Int> = [output]
+        for i in instructions.indices.reversed() where active.contains(i) {
+            active.formUnion(instructions[i].operands)
+        }
+        let ops = Set(active.map { instructions[$0].op })
         var notes: [String] = []
         let portal = try program.rayPortal()
+        let previewsUV = portal == nil && !program.baked && ops.contains(.uv)
+            && ops.isDisjoint(with: [.position, .normal])
         if portal != nil { notes.append("Only realistic pictures look through the portal. The live view and exports show its tint.") }
         if portal == nil && !program.baked && !ops.isDisjoint(with: [.uv, .position, .normal, .imageColor, .imageData]) {
-            notes.append("Until the maps are baked, pictures show one color from the middle of the pattern. Bake them to see all of it.")
+            if previewsUV {
+                notes.append("Pictures preview color, opacity, roughness and metal on one repeating UV tile. Other settings use the center sample. Bake maps for finer detail and export.")
+            } else {
+                notes.append("Pictures use a single sample for this graph. Bake maps to show the pattern.")
+            }
         }
         if ops.contains(.layer) { notes.append("Layers are mixed into one surface before the light is added.") }
         if ops.contains(.volume) { notes.append("Fog in this material is equally thick everywhere.") }
@@ -69,7 +82,8 @@ public struct MaterialIR: Sendable {
         if ops.contains(.displacement) { notes.append("Displacement does not move the surface yet.") }
         if ops.contains(.surfaceNormal) { notes.append("Bumps from this graph show only in the sample picture.") }
         if ops.contains(.world) { notes.append("A world output shows as a glowing surface.") }
-        return Self(rayPortal: portal, instructions: instructions, output: output, approximations: notes, baked: program.baked)
+        return Self(rayPortal: portal, instructions: instructions, output: output, approximations: notes,
+                    baked: program.baked, previewsUV: previewsUV)
     }
 
     public static func compileAsync(material: MaterialResource) async throws -> Self {

@@ -382,6 +382,53 @@ final class SurfaceMapMetalTests: XCTestCase {
         }
     }
 
+    func testLiveMaterialCacheTracksImagesGraphAndBake() throws {
+        let cache = LiveMaterialMaps()
+        var input = try image(255, 0, 0, size: 4)
+        var graph = MaterialPreset.metal.graph()
+        graph.program?.nodes[0] = .init("base", .imageColor, inputs: ["vector": "uv"],
+                                       texture: .init(imageID: input.id))
+        var material = MaterialResource(shaderGraph: graph)
+        func resolve() throws -> LiveMaterialMaps.Pair? {
+            try cache.resolve(material, ir: MaterialIR.compile(material: material), images: [input.id: input])
+        }
+        let red = try XCTUnwrap(resolve())
+        XCTAssertEqual(try resolve()?.base.id, red.base.id)
+        let blue = try image(0, 0, 255, size: 4)
+        input = .init(id: input.id, name: input.name, format: .png, width: 4, height: 4,
+                      encodedBytes: blue.encodedBytes)
+        let changed = try XCTUnwrap(resolve())
+        XCTAssertNotEqual(changed.base.sha256, red.base.sha256)
+        material.shaderGraph?.program?.groups[0].nodes[1].value = .float(0.5)
+        XCTAssertNotEqual(try resolve()?.combined.sha256, changed.combined.sha256)
+        material.shaderGraph?.program?.baked = true
+        XCTAssertNil(try resolve())
+        material.shaderGraph = MaterialPreset.metal.graph()
+        XCTAssertNil(try resolve(), "Unused UV nodes must not create maps")
+    }
+
+    func testUVGraphReachesPortableAndMetalAlbedo() throws {
+        var graph = MaterialPreset.metal.graph()
+        graph.program?.nodes += [
+            .init("blue", .constant, value: .color([0.02, 0.1, 1, 1])),
+            .init("print", .ramp, inputs: ["a":"base", "b":"blue", "factor":"gradient"])
+        ]
+        let surface = try XCTUnwrap(graph.program?.nodes.firstIndex { $0.id == "surface" })
+        graph.program?.nodes[surface].inputs["color"] = "print"
+        let scene = try packet(quad(), MaterialResource(shaderGraph: graph), [])
+        let plan = PathTraceTilePlan(width: 32, height: 32, tileSize: 32)
+        let settings = PathTracerSettings(samplesPerPixel: 4, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        func check(_ tile: PathTraceTile) {
+            XCTAssertGreaterThan(tile.albedo[16 * 32 + 4].x, 0.65)
+            XCTAssertGreaterThan(tile.albedo[16 * 32 + 28].z, 0.75)
+        }
+        _ = try CPUPathTracer().renderTiles(packet: scene, settings: settings, plan: plan, consume: check)
+        if let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing {
+            let tracer = try MetalPathTracer(device: device)
+            _ = try tracer.renderTiles(packet: scene, settings: settings, plan: plan, consume: check)
+        }
+    }
+
     func testTypedClosuresAndContinuousAlpha() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
         let renderer = try OffscreenRenderer(device: device)
@@ -389,9 +436,13 @@ final class SurfaceMapMetalTests: XCTestCase {
         var alpha = MaterialResource(alphaMode: .blend, shaderGraph: MaterialPreset.continuous.graph())
         let output = try renderer.renderFrame(packet: packet(mesh, alpha, []),
             settings: .init(width: 64, height: 64, samplesPerPixel: 1, transparentBackground: true))
-        // Uniform preview of a spatial graph samples its center (U=0.5).
-        let center = (32 * 64 + 32) * 4 + 3
-        XCTAssertEqual(Int(output.rgba8SRGBBytes[center]), 128, accuracy: 1)
+        // The unbaked graph must already vary across the surface.
+        for x in 1..<63 {
+            let actual = Int(output.rgba8SRGBBytes[(32 * 64 + x) * 4 + 3])
+            XCTAssertEqual(actual, 4 * x + 2, accuracy: 2)
+        }
+        XCTAssertNil(alpha.baseColorTexture)
+        XCTAssertEqual(alpha.shaderGraph?.program?.baked, false)
         let baked = try ShaderGraphCompiler.bakeMaterial(alpha, images: [:], width: 64, height: 8)
         let base = PolyCore.ImageResource(name: "Alpha", format: .png, width: 64, height: 8, encodedBytes: baked.baseColorPNG)
         let data = PolyCore.ImageResource(name: "Roughness", format: .png, width: 64, height: 8, encodedBytes: baked.metallicRoughnessPNG)

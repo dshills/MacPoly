@@ -32,26 +32,39 @@ public extension ShaderGraphCompiler {
             bytes += rgba.bytes.count
             maps[binding.imageID] = MaterialMap(width: rgba.width, height: rgba.height, pixels: rgba.bytes)
         }
-        var base = [UInt8](repeating: 0, count: width * height * 4)
-        var packed = [UInt8](repeating: 255, count: base.count)
-        var registers: [MaterialIR.Register] = []
-        for y in 0..<height {
+        // Each worker owns its rows and register file. Keep cancellation
+        // responsive on large manual bakes as well as small live previews.
+        let base = NodePixels(count: width * height * 4)
+        let packed = NodePixels(count: width * height * 4)
+        let chunk = 8, band = 128
+        for start in stride(from: 0, to: height, by: band) {
             try Task.checkCancellation()
-            for x in 0..<width {
-                let uv = SIMD2((Double(x) + 0.5) / Double(width), (Double(y) + 0.5) / Double(height))
-                let c = ir.evaluate(uv: uv, position: SIMD3(uv.x * 2 - 1, uv.y * 2 - 1, 0), normal: SIMD3(0, 0, 1),
-                    sample: { binding, uv in maps[binding.imageID]?.sample(uv, binding) ?? .one }, registers: &registers)
-                let i = 4 * (x + y * width)
-                for j in 0..<3 { base[i + j] = ColorService.linearToSRGB8(Float(c.baseColor[j])) }
-                base[i + 3] = ColorService.linearToUInt8(Float(c.opacity))
-                packed[i + 1] = ColorService.linearToUInt8(Float(c.roughness))
-                packed[i + 2] = ColorService.linearToUInt8(Float(c.metallic))
+            let end = min(start + band, height)
+            DispatchQueue.concurrentPerform(iterations: (end - start + chunk - 1) / chunk) { [maps] part in
+                var registers: [MaterialIR.Register] = []
+                registers.reserveCapacity(ir.instructions.count)
+                let row = start + part * chunk
+                for y in row..<min(row + chunk, end) {
+                    for x in 0..<width {
+                        let uv = SIMD2((Double(x) + 0.5) / Double(width), (Double(y) + 0.5) / Double(height))
+                        let c = ir.evaluate(uv: uv, position: SIMD3(uv.x * 2 - 1, uv.y * 2 - 1, 0),
+                            normal: SIMD3(0, 0, 1),
+                            sample: { binding, uv in maps[binding.imageID]?.sample(uv, binding) ?? .one },
+                            registers: &registers)
+                        let pixel = x + y * width
+                        base.set(pixel, ColorService.linearToSRGB8(Float(c.baseColor.x)),
+                                 ColorService.linearToSRGB8(Float(c.baseColor.y)),
+                                 ColorService.linearToSRGB8(Float(c.baseColor.z)),
+                                 ColorService.linearToUInt8(Float(c.opacity)))
+                        packed.set(pixel, 255, ColorService.linearToUInt8(Float(c.roughness)),
+                                   ColorService.linearToUInt8(Float(c.metallic)), 255)
+                    }
+                }
             }
         }
-        let color = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(base), width: width,
-            height: height, isSRGB: true, preserveAlpha: true).get()
-        let orm = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(packed), width: width,
-            height: height, isSRGB: false, preserveAlpha: false).get()
+        try Task.checkCancellation()
+        let color = try base.png(width: width, height: height, srgb: true, alpha: true)
+        let orm = try packed.png(width: width, height: height, srgb: false, alpha: false)
         return BakedShaderTextures(baseColorPNG: color, metallicRoughnessPNG: orm, compiledMSL: "",
                                    defaultMetallic: 1, defaultRoughness: 1)
     }

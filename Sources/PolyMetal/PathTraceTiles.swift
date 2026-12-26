@@ -129,8 +129,15 @@ public extension PathTraceTilePlan {
             hash.update(data: try encoder.encode(self))
             hash.update(data: try encoder.encode(settings))
             for id in packet.materials.keys.sorted() {
-                guard let program = packet.materials[id]?.shaderGraph?.program, program.containsPortal else { continue }
-                hash.update(data: try encoder.encode(["ray-portal.v1",id.uuidString]))
+                guard let material = packet.materials[id], let program = material.shaderGraph?.program else { continue }
+                if program.containsPortal {
+                    hash.update(data: try encoder.encode(["ray-portal.v1",id.uuidString]))
+                } else if try MaterialIR.compile(material: material).previewsUV {
+                    // A resumed render must never mix a center sample with a map,
+                    // or reuse a tile after a shader image changes in place.
+                    hash.update(data: try encoder.encode(["live-uv.v1",id.uuidString]))
+                    hash.update(data: try encoder.encode(program.textures.map { packet.images[$0.imageID]?.sha256 }))
+                } else { continue }
                 hash.update(data: try encoder.encode(program))
             }
             if !shader.outputs.isEmpty {

@@ -355,7 +355,7 @@ private struct CPUIntegrator: Sendable {
     let volumes: CPUVolumeTracer?
 
     init(packet: RenderPacket, settings: PathTracerSettings, plan: PathTraceTilePlan,
-         isCancelled: @Sendable () -> Bool) throws {
+         liveMaterials: LiveMaterialMaps, isCancelled: @Sendable () -> Bool) throws {
         portals = try packet.materials.compactMapValues { try $0.shaderGraph?.program?.rayPortal() }
         shaderPasses = try ShaderPassProgram(packet: packet, enabled: settings.enableAOVExport)
         lightGroups = LightGroupPasses(packet: packet, enabled: settings.enableAOVExport)
@@ -375,20 +375,29 @@ private struct CPUIntegrator: Sendable {
         let layers = packet.materials.values.flatMap { [$0.baseColorTexture?.uvLayerID, $0.metallicRoughnessTexture?.uvLayerID, $0.occlusionTexture?.uvLayerID].compactMap { $0 } }
         scene = try CPURayScene(packet:packet,layers:Set(layers),isCancelled:isCancelled)
         var table = [MaterialID:Surface](), images = [ImageID:TexturePaintCanvas](), finishes = [ImageID:SurfaceDataMap]()
+        var transient: [ImageID: ImageResource] = [:]
         for (index,id) in packet.materials.keys.sorted().enumerated() {
-            guard let material = packet.materials[id] else { continue }
+            guard var material = packet.materials[id] else { continue }
+            if material.shaderGraph?.formatVersion == 2 {
+                if isCancelled() { throw CancellationError() }
+                let ir = try MaterialIR.compile(material: material)
+                if ir.previewsUV {
+                    material = try liveMaterials.project(material, ir: ir, images: packet.images,
+                        transient: &transient) { _ in }
+                }
+            }
             table[id] = Surface(material,UInt32(index+1))
             if let texture = material.baseColorTexture {
                 for key in [texture.imageID] + (texture.udimTiles?.values.map { $0 } ?? []) where images[key] == nil {
                     if isCancelled() { throw CancellationError() }
-                    if let image = packet.images[key] { images[key] = try .init(decoding:image) }
+                    if let image = transient[key] ?? packet.images[key] { images[key] = try .init(decoding:image) }
                 }
             }
             for texture in [material.metallicRoughnessTexture, table[id]?.shade].compactMap({ $0 }) {
                 for key in [texture.imageID] + (texture.udimTiles?.values.map { $0 } ?? []) where finishes[key] == nil {
                     if isCancelled() { throw CancellationError() }
                     // Color works without a lost image, and so do these.
-                    if let image = packet.images[key], !image.isMissingOrCorrupt { finishes[key] = try .init(image) }
+                    if let image = transient[key] ?? packet.images[key], !image.isMissingOrCorrupt { finishes[key] = try .init(image) }
                 }
             }
         }
@@ -1087,6 +1096,7 @@ private struct CPUIntegrator: Sendable {
 
 /// Portable renderer. No Metal device, command queue or acceleration structure is required.
 public struct CPUPathTracer: Sendable {
+    private let liveMaterials = LiveMaterialMaps()
     public init() {}
 
     @discardableResult
@@ -1100,7 +1110,8 @@ public struct CPUPathTracer: Sendable {
         let settings = settings.focused(by: packet.activeCamera)
         try plan.validate(settings:settings)
         try plan.transport.validate(packet:packet)
-        let integrator = try CPUIntegrator(packet:packet,settings:settings,plan:plan,isCancelled:isCancelled)
+        let integrator = try CPUIntegrator(packet: packet, settings: settings, plan: plan,
+                                           liveMaterials: liveMaterials, isCancelled: isCancelled)
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
         return try plan.render(packet:packet,settings:settings,engine:(integrator.calibrated ? (integrator.units ? "cpu-v8" : "cpu-v8-surfaces") : "cpu-v4") + (integrator.volumes == nil ? "" : "-volumes-v1") + (integrator.finishes.isEmpty ? "" : "-finish-v1") + (integrator.surfaces.values.contains { $0.shade != nil } ? "-shade-v1" : ""),initialMetrics:metrics,

@@ -14,3 +14,16 @@ Median milliseconds for CPU mesh evaluation, display packet (Blender loop triang
 | Array ×2 then subdivide | 35.286 | 13.713 | 20.443 |
 
 Run `W01_POSE=1 python3 Scripts/Parity/w01.py --sizes 128 --release <products> --output <new-directory>` with optimized arm64 products. For the local comparison the same runner linked Swift -O builds of PolyEvaluation before and after against shared Release PolyCore and PolyGeometry. Counts and coordinate/UV moments matched, with identical moments across the two native builds. The grid has a center shape key with lift 1/64 at full strength. A separate stress attempt at 1/8 caused MacPoly to split folded quads before Array and produced different topology from Blender. That mismatch remains outside these timings.
+
+## 2. Unbaked UV materials
+
+A procedural UV surface now previews a repeating tile in the viewport, Metal renderer and CPU path tracer. Color, opacity, roughness and metallic are sampled. The transient projection is bounded to 128² or smaller. Other channels still use a center sample. Position- and normal-dependent graphs need an explicit bake. Baked materials and the editable source graph are preserved.
+
+Run `python3 Scripts/Parity/live_uv.py --products <products> --output <new-directory>` with Pillow. On the same 256² checker, four samples, mean absolute RGB error against Blender 5.3 Cycles unlit color fell from 59.789 to 3.093 out of 255. The Metal albedo pass also computes beauty and other passes. These timings are diagnostic, with different work per engine.
+
+| Median ms, three rotated runs | Before Debug | After Debug | Blender |
+|---|---:|---:|---:|
+| First picture | 44.70 | 102.52 | 8.79 |
+| Cached, 15 samples | 29.48 | 28.65 | 5.88 |
+
+The new first-picture cost includes generating the tile. All nine outputs exactly repeated the original result from the corresponding build.

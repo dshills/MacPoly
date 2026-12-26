@@ -75,6 +75,80 @@ private struct CoordinateKey: Hashable {
     let layer: UInt32
 }
 
+/// Transient UV projection. The source graph, image store and explicit export bake
+/// are untouched. One renderer retains at most 32 pairs of 128² RGBA maps.
+final class LiveMaterialMaps: Sendable {
+    private struct Key: Hashable {
+        let program: MaterialProgram
+        let hashes: [String]
+    }
+
+    struct Pair: Sendable {
+        let base: ImageResource
+        let combined: ImageResource
+
+        func bind(to material: inout MaterialResource) {
+            material.baseColorTexture = TextureBinding(imageID: base.id)
+            material.metallicRoughnessTexture = TextureBinding(imageID: combined.id)
+            material.baseColorFactor = .one
+            material.metallicFactor = 1
+            material.roughnessFactor = 1
+        }
+    }
+
+    private let entries = OSAllocatedUnfairLock(initialState: [(Key, Pair)]())
+
+    func removeAll() { entries.withLock { $0.removeAll() } }
+
+    func project(_ material: MaterialResource, ir: MaterialIR, images: [ImageID: ImageResource],
+                 transient: inout [ImageID: ImageResource], warning: (String) -> Void) throws -> MaterialResource {
+        var projection = ir.resolvedMaterial(from: material)
+        do {
+            if let maps = try resolve(material, ir: ir, images: images) {
+                maps.bind(to: &projection)
+                transient[maps.base.id] = maps.base
+                transient[maps.combined.id] = maps.combined
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            warning("\(material.name) shows one color. \(error.localizedDescription)")
+        }
+        return projection
+    }
+
+    func resolve(_ material: MaterialResource, ir: MaterialIR, images: [ImageID: ImageResource]) throws -> Pair? {
+        guard ir.previewsUV, let program = material.shaderGraph?.program else { return nil }
+
+        var hashes: [String] = []
+        for binding in program.textures {
+            guard let image = images[binding.imageID], !image.isMissingOrCorrupt,
+                  !image.encodedBytes.isEmpty else {
+                throw PolyCoreError.invalidOperation("Relink the shader images to see the pattern.")
+            }
+            hashes.append(image.sha256)
+        }
+        let key = Key(program: program, hashes: hashes)
+        if let hit = entries.withLock({ $0.first { $0.0 == key }?.1 }) { return hit }
+
+        // Bound evaluation even for deeply nested groups. Do not hold the lock
+        // while decoding images or interpreting the graph.
+        var side = 128
+        while side > 16 && side * side * ir.instructions.count > 512_000 { side /= 2 }
+        let maps = try ShaderGraphCompiler.bakeMaterial(material, images: images, width: side, height: side)
+        let pair = Pair(base: ImageResource(name: "Live color", format: .png, width: side,
+                                           height: side, encodedBytes: maps.baseColorPNG),
+                        combined: ImageResource(name: "Live finish", format: .png, width: side,
+                                               height: side, encodedBytes: maps.metallicRoughnessPNG))
+        return entries.withLock { cache in
+            if let hit = cache.first(where: { $0.0 == key }) { return hit.1 }
+            if cache.count >= 32 { cache.removeFirst() }
+            cache.append((key, pair))
+            return pair
+        }
+    }
+}
+
 /// Each mesh/layer is uploaded once even when multiple materials choose the
 /// same UV set. All placements use the prototype's corner data.
 final class SurfaceMaps: @unchecked Sendable {
@@ -108,6 +182,7 @@ final class SurfaceMaps: @unchecked Sendable {
     init(packet: RenderPacket, cache: GPUResourceCache, painting: Set<ImageID> = [],
          commandBuffer: (any MTLCommandBuffer)? = nil) throws {
         sceneIdentity = packet.sceneIdentity
+        var transient: [ImageID: ImageResource] = [:]
         var resolved = packet.materials
         var warnings = Set(packet.diagnostics.filter { $0.code.hasPrefix("MATERIAL_") }.map(\.message))
         var used: [SurfaceKey: EvaluatedRenderMesh] = [:]
@@ -135,7 +210,8 @@ final class SurfaceMaps: @unchecked Sendable {
             guard var mat = resolved[id] else { continue }
             if mat.shaderGraph?.formatVersion == 2 {
                 let ir = try MaterialIR.compile(material: mat)
-                mat = ir.resolvedMaterial(from: mat)
+                mat = try cache.liveMaterials.project(mat, ir: ir, images: packet.images,
+                    transient: &transient) { warnings.insert($0) }
                 resolved[id] = mat
                 for message in ir.approximations { warnings.insert("\(mat.name): \(message)") }
             }
@@ -147,7 +223,7 @@ final class SurfaceMaps: @unchecked Sendable {
             func map(_ role: MapRole) throws -> SIMD4<UInt32> {
                 guard let binding = role.binding(mat) else { return SurfaceMapUniforms.empty }
                 func slice(_ imageID: ImageID, tile: Int) throws -> UInt32 {
-                    guard let image = packet.images[imageID], !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty else {
+                    guard let image = transient[imageID] ?? packet.images[imageID], !image.isMissingOrCorrupt, !image.encodedBytes.isEmpty else {
                         warnings.insert("\(mat.name) is missing image data for tile \(tile).")
                         return .max
                     }
@@ -193,7 +269,7 @@ final class SurfaceMaps: @unchecked Sendable {
             }
             records[id] = layout
             if let rough = mat.metallicRoughnessTexture {
-                shine[id] = Set(rough.udimTiles?.values.map { $0 } ?? []).union([rough.imageID]).compactMap { packet.images[$0] }.map(ShineMap.init)
+                shine[id] = Set(rough.udimTiles?.values.map { $0 } ?? []).union([rough.imageID]).compactMap { transient[$0] ?? packet.images[$0] }.map(ShineMap.init)
             }
         }
 

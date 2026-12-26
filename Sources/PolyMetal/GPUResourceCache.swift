@@ -141,6 +141,7 @@ public final class GPUMeshBuffers: @unchecked Sendable {
 // MARK: - GPU Resource Cache
 
 public final class GPUResourceCache: @unchecked Sendable {
+    let liveMaterials = LiveMaterialMaps()
     public static let defaultMaxTextureCacheBytes: Int = 512 * 1024 * 1024 // 512 MiB
     public static let defaultMaxMeshCacheBytes: Int = 512 * 1024 * 1024    // 512 MiB
 
@@ -626,6 +627,7 @@ public final class GPUResourceCache: @unchecked Sendable {
     }
 
     public func clearAll() {
+        liveMaterials.removeAll()
         volumeTextures.removeAll()
         lock.withLock { s in
             s.epoch &+= 1
