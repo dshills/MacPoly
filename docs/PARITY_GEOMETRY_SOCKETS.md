@@ -14,12 +14,21 @@ Add **Realize Instances** before the output. **Realize All** consumes all nestin
 
 For example, instance a cluster containing a box and three shared saplings twice. Depth one builds two boxes and keeps six saplings shared. A second depth-one node builds those six saplings. Depth two on the original cluster achieves the same full expansion. Existing mesh geometry flows through either operation.
 
-**Start** and **Count** independently select a contiguous range in the incoming flattened placement stream. **All remaining placements** includes every placement from Start onward. A count of zero affects none. The range acts on leaf placements, so it can split a cluster. Remaining levels are stored per prototype batch alongside the composed leaf transforms. Arbitrary per-instance depth fields and selection masks on the realization node are outside this implementation. The existing triangle and placement limits still apply.
+**Start** and **Count** independently select a contiguous range in the incoming flattened placement stream. **All remaining placements** includes every placement from Start onward. A count of zero affects none. The range acts on leaf placements, so it can split a cluster. Remaining levels are stored per prototype batch alongside the composed leaf transforms. The existing triangle and placement limits still apply.
+
+### Choose individual copies
+
+Open the field editor on **Realize Instances**. Pick **Every Nth Copy**, **Random Share**, **Above a Height**, or **Alternating Depth** from **Presets**. The first preset counts from index zero. Set Every to 4 to realize copies 0, 4, 8 and so on. Start and Count further narrow the selection without renumbering copies. Apply to save the field or remove it to return to range controls.
+
+A boolean `selection` field chooses leaves. A numeric `depth` field overrides fixed depth with whole numbers from 0 through 16384. Combining both leaves unselected copies untouched. Fields read the incoming flattened leaf stream in prototype order, including any stored copy values. This differs from selecting entire parent clusters in Blender. Highly fragmented partial depths are bounded to avoid unbounded draw batches.
+
+With fields attached, the node’s Instance spreadsheet previews all incoming copies. **index** shows the original placement order, **depth** the incoming nesting, **levels** the amount consumed, and **realized** whether the copy will become mesh. The table is sorted by stable ID. Inspect the output to see only the remaining shared copies.
 
 ## Editing and compatibility
 
 - MCP tools `geo_nodes_create_forest` and `geo_nodes_edit_fields` take an optional `distanceMin` in local metres. Set it to zero to clear spacing.
 - `geo_nodes_realize` accepts `depth` in addition to `start` and `count`. Omit `depth` to realize every level. Inspect `depth` on the `instance` domain with `geo_nodes_spreadsheet`.
+- Search `geo_nodes_catalog` for `realize` and copy a preset from `fieldStarters`. Use `geo_nodes_edit_fields` with the realization node name or ID and `programJSON` to set selection and depth. Use `geo_nodes_spreadsheet` on that node with domain `instance` to check the result. For the Every Nth Copy preset, change socket `step` to adjust the interval. Projects with fields on Realize Instances require `realization-fields.v1` and reader 1.17.0.
 - Positive spacing or an explicit realization depth requires `geometry-sockets.v1` and reader 1.12.0. Graphs using neither keep their previous reader requirements. The primitive grid's existing floating-point Depth dimension stays independent.
 
 ## Reproduce the independent checks
@@ -47,3 +56,21 @@ For depth, the probe keeps one base face and instances two clusters, each contai
 | Realized faces including base | 1 | 13 | 49 | 49 | 13 | 49 | 49 |
 
 The focused Swift tests also compare the spatial index with a brute-force spacing check across adjacent surfaces and check stable IDs, transforms, partial ranges, undo and redo, package reopening and MCP edits.
+
+### Measure field selection
+
+Run the selection probe with optimized PolyCore and PolyEvaluation products. When libPolyGeometry.a lives in another directory, pass its location as the third argument. The script starts a background Blender process with an isolated profile.
+
+```sh
+bash Scripts/Parity/realize_fields.sh .build/selection-run .build/DD/Build/Products/Release
+```
+
+The probe spaces 256 unit cubes two metres apart on a line. It checks all 64 realized centers, all 192 remaining copy positions, 384 mesh faces and 512 vertices. Before fields, realizing every fourth placement took 64 single-copy range nodes, advancing by three after each removal. One field now selects the same positions in one operation.
+
+| Workflow | Run 1 | Run 2 | Run 3 | Median |
+| --- | ---: | ---: | ---: | ---: |
+| MacPoly, 64 ranges | 6.087 ms | 6.006 ms | 5.976 ms | 6.006 ms |
+| MacPoly, one field | 1.420 ms | 1.432 ms | 1.439 ms | 1.432 ms |
+| Blender 5.3.0, one field | 0.398 ms | 0.409 ms | 0.402 ms | 0.402 ms |
+
+Each run used one warm-up followed by 11 timed evaluations. Both MacPoly workflows used the same Swift `-O` libraries. MacPoly timed graph evaluation and Blender timed a dependency graph update after a data tag, using one thread. Timings exclude setup, verification, display and rendering. The 4.19× gain measures the change in workflow. Blender remained 3.56× faster on this case. The comparison covers a single nesting level.

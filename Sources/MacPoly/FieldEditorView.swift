@@ -180,7 +180,9 @@ struct FieldEditorView: View {
     private var outputs: some View {
         VStack(alignment: .leading) {
             Text("Outputs").font(.headline)
-            if node.kind != .distributePointsOnFaces {
+            if node.kind == .realizeInstances {
+                StudioHint("Selection chooses copies within the range. Depth sets how many levels each copy gives up. Zero keeps it shared.")
+            } else if node.kind != .distributePointsOnFaces {
                 StudioHint("This node uses " + node.kind.fieldOutputs.keys.sorted().map { "“\($0)”" }.formatted(.list(type: .and)) + ".")
             }
             ForEach(program.outputs.keys.sorted(), id: \.self) { key in
@@ -215,7 +217,8 @@ struct FieldEditorView: View {
                         HStack {
                             Button(String(row.id)) {
                                 stableID = String(row.id)
-                                if domain == .instance, editor.selection.activeObjectID == objectID,
+                                if domain == .instance, row.values["realized"] != .bool(true),
+                                   editor.selection.activeObjectID == objectID,
                                    editor.selection.mode == .object, graph.nodes.contains(node), inspectingOriginal {
                                     editor.updateSelection { $0.activePlacementID = row.id }
                                 }

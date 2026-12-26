@@ -180,3 +180,28 @@ final class GeometryGraphMCPTests: XCTestCase {
         XCTAssertEqual(now.inputs, [])
     }
 }
+
+extension GeometryGraphMCPTests {
+    func testRealizationPresetFromCatalogControlsEditableCopies() async throws {
+        let (_, tools, object) = try setUp()
+        func call(_ name: String, _ args: [String: JSONValue]) async throws -> JSONValue {
+            let result = await tools.callTool(name: name, arguments: args)
+            XCTAssertFalse(result.isError, "\(result)")
+            let text = try XCTUnwrap(result.content.first?.jsonValue.objectValue?["text"]?.stringValue)
+            return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+        }
+        let catalog = try await call("geo_nodes_catalog", ["search": "realize"])
+        let realization = try XCTUnwrap(catalog["nodes"]?.arrayValue?.first { $0["kind"]?.stringValue == "realizeInstances" })
+        let starter = try XCTUnwrap(realization["fieldStarters"]?.arrayValue?.first { $0["title"]?.stringValue == "Every Nth Copy" })
+        let program = try XCTUnwrap(starter["programJSON"])
+        _ = try await call("geo_nodes_create_forest", ["object": .string(object), "count": .int(16), "coverage": .double(1)])
+        _ = try await call("geo_nodes_realize", ["object": .string(object)])
+        let changed = try await call("geo_nodes_edit_fields", [
+            "object": .string(object), "node": "Realize Instances", "programJSON": program, "socket": "step", "value": .int(4)
+        ])
+        XCTAssertEqual(changed["instanceCount"]?.intValue, 12)
+        let page = try await call("geo_nodes_spreadsheet", ["object": .string(object), "node": "Realize Instances", "domain": "instance"])
+        XCTAssertEqual(page["total"]?.intValue, 16)
+        XCTAssertEqual(page["rows"]?.arrayValue?.filter { $0["values"]?["realized"]?.boolValue == true }.count, 4)
+    }
+}

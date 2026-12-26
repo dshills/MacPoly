@@ -46,7 +46,9 @@ public extension GeometryNodeGraph {
     /// Insert before the graph output. Omitted count means all remaining
     /// placements. A zero count explicitly leaves every placement shared.
     /// Depth defaults to all levels. A depth of zero preserves the selection.
-    mutating func insertRealization(start: Int = 0, count: Int? = nil, depth: Int? = nil) throws {
+    /// Selection fields narrow this range. A depth field overrides the constant.
+    mutating func insertRealization(start: Int = 0, count: Int? = nil, depth: Int? = nil,
+                                    fields: GeometryFieldProgram? = nil) throws {
         guard start >= 0, (count ?? 0) >= 0, let output = nodes.firstIndex(where: { $0.kind == .groupOutput }),
               let edge = links.firstIndex(where: { $0.toNodeID == nodes[output].id && $0.toSocket == "Geometry" })
         else { throw PolyCoreError.invalidOperation("Connect a graph output and enter a nonnegative realization range.") }
@@ -55,7 +57,7 @@ public extension GeometryNodeGraph {
         if let count { params["count"] = .int(count) }
         if let depth { params["depth"] = .int(depth) }
         let node = GeometryNode(name: "Realize Instances", kind: .realizeInstances,
-                                canvasPosition: nodes[output].canvasPosition, parameters: params)
+                                canvasPosition: nodes[output].canvasPosition, parameters: params, fields: fields)
         copy.nodes[output].canvasPosition.x += 260
         copy.nodes.append(node)
         copy.links[edge].toNodeID = node.id

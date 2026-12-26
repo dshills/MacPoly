@@ -27,3 +27,7 @@ Run `python3 Scripts/Parity/live_uv.py --products <products> --output <new-direc
 | Cached, 15 samples | 29.48 | 28.65 | 5.88 |
 
 The new first-picture cost includes generating the tile. All nine outputs exactly repeated the original result from the corresponding build.
+
+## 3. Geometry Nodes selection and depth
+
+In Realize Instances, use the field editor to select copies and vary how many nesting levels to realize. The spreadsheet previews the incoming placements. For every fourth cube out of 256, evaluation fell from 6.006 ms with 64 range nodes to 1.432 ms with one field. Blender 5.3 took 0.402 ms. Both native workflows ran in the same optimized build. Selection addresses flattened placements, so a nested parent group cannot be picked as one unit. See the [geometry probe and controls](PARITY_GEOMETRY_SOCKETS.md#measure-field-selection).

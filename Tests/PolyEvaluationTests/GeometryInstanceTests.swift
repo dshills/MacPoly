@@ -263,3 +263,55 @@ extension GeometryInstanceTests {
         XCTAssertEqual(packet.meshes.count, 2)
     }
 }
+
+extension GeometryInstanceTests {
+    func testSelectionUsesIncomingIndicesAndPreservesUnselectedCopies() throws {
+        var graph = forest(16)
+        let original = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get()
+        let placements = original.instanceSets.flatMap(\.placements)
+        let step = try XCTUnwrap(GeometryNodeKind.realizeInstances.fieldStarters.first?.program)
+        try graph.insertRealization(start: 3, count: 8, fields: step)
+        let saved = try JSONDecoder().decode(GeometryNodeGraph.self, from: JSONEncoder().encode(graph))
+        let result = try GeometryNodeEvaluator.evaluate(graph: saved, inputMesh: terrain).get()
+        let chosen = [4, 6, 8, 10]
+        XCTAssertEqual(result.realizedSources.map(\.stableID), chosen.map { placements[$0].stableID })
+        XCTAssertEqual(result.instanceSets.flatMap(\.placements), placements.indices.filter { !chosen.contains($0) }.map { placements[$0] })
+        XCTAssertEqual(result.mesh.faceCount, terrain.faceCount + 4 * original.instanceSets[0].prototype.faceCount)
+        let node = try XCTUnwrap(saved.nodes.first { $0.kind == .realizeInstances })
+        let preview = try GeometrySpreadsheet.inspect(graph: saved, input: terrain, nodeID: node.id, domain: .instance)
+        XCTAssertEqual(preview.total, 16)
+        XCTAssertEqual(Set(preview.rows.filter { $0.values["realized"] == .bool(true) }.map(\.id)),
+                       Set(result.realizedSources.map(\.stableID)))
+        XCTAssertThrowsError(try GeometryNodeEvaluator.evaluate(graph: saved, inputMesh: terrain,
+                                                                maxTriangles: terrain.faceCount * 2).get())
+    }
+
+    func testDepthFieldAdvancesOnlySelectedNestingLevels() throws {
+        var graph = try mixedDepth()
+        let original = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get()
+        let placements = original.instanceSets.flatMap(\.placements)
+        let depths = try XCTUnwrap(GeometryNodeKind.realizeInstances.fieldStarters.first { $0.program.outputs["depth"] != nil }?.program)
+        try graph.insertRealization(start: 1, count: 6, depth: 0, fields: depths)
+        let result = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get()
+        XCTAssertEqual(result.realizedSources.map(\.stableID), [1, 3, 5].map { placements[$0].stableID })
+        XCTAssertEqual(result.instanceSets.flatMap(\.placements), [0, 2, 4, 6, 7].map { placements[$0] })
+        XCTAssertEqual(result.instanceSets.map(\.depth), [1, 1, 2])
+        try graph.insertRealization()
+        let final = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get()
+        XCTAssertTrue(final.instanceSets.isEmpty)
+        XCTAssertEqual(final.realizedSources.map(\.stableID), [1, 3, 5, 0, 2, 4, 6, 7].map { placements[$0].stableID })
+    }
+
+    func testBadDepthAndSelectionFieldsCannotRealizeAnything() throws {
+        for depth in [-1.0, 0.5, 16_385, 1e30] {
+            var graph = forest()
+            try graph.insertRealization(fields: .init(nodes: [.init("levels", .constant, value: .float(depth))],
+                                                      outputs: ["depth": "levels"]))
+            XCTAssertThrowsError(try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: terrain).get())
+        }
+        var graph = forest()
+        let prior = graph
+        XCTAssertThrowsError(try graph.insertRealization(fields: .init(nodes: [.init("i", .index)], outputs: ["selection": "i"])))
+        XCTAssertEqual(graph.nodes, prior.nodes)
+    }
+}

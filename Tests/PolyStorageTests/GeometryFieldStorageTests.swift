@@ -105,3 +105,25 @@ extension GeometryFieldStorageTests {
         }
     }
 }
+
+extension GeometryFieldStorageTests {
+    func testRealizationFieldsRequireCapableReaderOnlyWhenPresent() throws {
+        let scene = DocumentSnapshot.makeDefault()
+        let object = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
+        let history = TransactionHistory(initialSnapshot: scene)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        for enabled in [true, false] {
+            var graph = GeometryNodeGraph.makeForestPreset()
+            let starter = try XCTUnwrap(GeometryNodeKind.realizeInstances.fieldStarters.first?.program)
+            try graph.insertRealization(fields: enabled ? starter : nil)
+            XCTAssertTrue(history.commit(command: .setGeometryGraph(objectID: object.id, graph: graph)).isCommitted)
+            let saved = try PackageWriter().write(snapshot: history.currentSnapshot, to: url)
+            XCTAssertEqual(saved.manifest.requiredFeatures.contains("realization-fields.v1"), enabled)
+            XCTAssertEqual(saved.manifest.minimumReaderVersion, enabled ? "1.17.0" : "1.4.0")
+            let read = try PackageReader().read(at: url)
+            XCTAssertEqual(read.snapshot.objects[object.id]?.kind.meshData?.geometryGraph, graph)
+            XCTAssertFalse(read.snapshot.isReadOnly)
+        }
+    }
+}

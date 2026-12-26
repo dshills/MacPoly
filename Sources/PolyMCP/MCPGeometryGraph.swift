@@ -388,6 +388,16 @@ extension MCPToolRegistry {
             item["outputs"] = sockets(kind.outputSockets)
             item["fields"] = .object(kind.fieldOutputs.mapValues { JSONValue.string($0.rawValue) })
             item["settings"] = .array(kind.parameterList.map(describe))
+            // Keep the overview small. Targeted searches can copy the editor's
+            // complete program directly into geo_nodes_edit_fields.
+            if kind == .realizeInstances, !words.isEmpty {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.sortedKeys]
+                item["fieldStarters"] = .array(kind.fieldStarters.compactMap { starter in
+                    guard let data = try? encoder.encode(starter.program) else { return nil }
+                    return .object(["title": .string(starter.title), "programJSON": .string(String(decoding: data, as: UTF8.self))])
+                })
+            }
             nodes.append(.object(item))
         }
         let empty = GeometryFieldProgram(nodes: [], outputs: [:])

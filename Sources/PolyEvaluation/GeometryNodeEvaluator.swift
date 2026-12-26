@@ -448,20 +448,13 @@ public enum GeometryNodeEvaluator {
             case .realizeInstances:
                 let sources = sets("Geometry")
                 let mesh = resolveInputMesh(for: nodeID, socketNames: ["Geometry"])
-                let start = node.parameters["start"]?.intValue ?? 0
-                let total = sources.reduce(0) { $0 + $1.placements.count }
-                let amount = node.parameters["count"]?.intValue ?? (total - start)
-                guard start >= 0, start <= total, amount >= 0, amount <= total - start else {
-                    throw PolyCoreError.invalidOperation("Realize Instances range exceeds the placement count.")
-                }
-                let levels = node.parameters["depth"]?.intValue ?? Int.max
+                let plan = try RealizationPlan(node, sources, sceneNodes)
                 meshOutputs[nodeID] = mesh ?? .empty(id: generatedID)
-                if amount == 0 || levels == 0 {
+                if plan.range.isEmpty || (plan.depths == nil && plan.levels == 0) {
                     instanceOutputs[nodeID] = sources
                     continue
                 }
-                let part = try partition(sources, range: start..<(start + amount), levels: levels,
-                                         budget: &placementBudget)
+                let part = try partition(sources, plan: plan, budget: &placementBudget)
                 instanceOutputs[nodeID] = part.residual
                 if part.count > 0 {
                     let result = try GeometryInstanceSet.realize(part.eligible, start: part.first, count: part.count,
@@ -1415,15 +1408,49 @@ extension GeometryNodeEvaluator {
         .geometryFailure(status: .limitExceeded, message: "Placement budget exceeded before allocation. Reduce point counts.", diagnostics: [])
     }
 
+    /// Resolve against the incoming stream once so the inspector and evaluator
+    /// agree, including when earlier realizations have removed some leaves.
+    struct RealizationPlan {
+        let range: Range<Int>
+        let levels: Int
+        let selection: [Bool]?
+        let depths: [Double]?
+
+        init(_ node: GeometryNode, _ sources: [GeometryInstanceSet], _ scene: GeometrySceneNodes) throws {
+            let start = node.parameters["start"]?.intValue ?? 0
+            let total = sources.reduce(0) { $0 + $1.placements.count }
+            let amount = node.parameters["count"]?.intValue ?? (total - start)
+            guard start >= 0, start <= total, amount >= 0, amount <= total - start else {
+                throw PolyCoreError.invalidOperation("Realize Instances range exceeds the placement count.")
+            }
+            range = start..<(start + amount)
+            levels = node.parameters["depth"]?.intValue ?? Int.max
+            let fields = try node.fields.map { try scene.fields($0, copies: sources) }
+            selection = fields?.selection
+            depths = fields?.numbers("depth")
+            if let depths {
+                guard depths.allSatisfy({ (0...16_384).contains($0) && Int(exactly: $0) != nil }) else {
+                    throw PolyCoreError.invalidOperation("Realization depth must be a whole number from 0 through 16384 for each copy.")
+                }
+            }
+        }
+
+        func consume(_ index: Int) -> Int {
+            guard range.contains(index), selection?[index] != false else { return 0 }
+            return depths.map { Int($0[index]) } ?? levels
+        }
+    }
+
     /// A node's start/count addresses the original flattened placement stream.
     /// Filter that stream by depth for the bounded mesh builder. A deeper path
     /// advances only under the selected range, retaining its already composed
     /// transform, color and ID. Subsequent realizations consume the remainder.
-    private static func partition(_ sources: [GeometryInstanceSet], range: Range<Int>, levels: Int,
+    private static func partition(_ sources: [GeometryInstanceSet], plan: RealizationPlan,
                                   budget: inout Int) throws -> (eligible: [GeometryInstanceSet], first: Int,
                                       count: Int, residual: [GeometryInstanceSet]) {
         var eligible = [GeometryInstanceSet](), residual = [GeometryInstanceSet]()
         var offset = 0, first = 0, count = 0
+        let range = plan.range, levels = plan.levels
         for set in sources {
             let n = set.placements.count
             let lower = min(n, max(0, range.lowerBound - offset))
@@ -1431,7 +1458,51 @@ extension GeometryNodeEvaluator {
             offset += n
             let selected = upper - lower
             if selected == 0 { residual.append(set); continue }
-            if levels >= set.depth {
+            if plan.selection != nil || plan.depths != nil {
+                // Group surviving placements by runs of equal remaining depth.
+                // Never reorder them or split the realized mesh per selected row.
+                var chosen = [RenderPlacement](), kept = [RenderPlacement]()
+                var remaining = set.depth
+                func flush() throws {
+                    guard !kept.isEmpty else { return }
+                    // An alternating partial depth on a huge nest can otherwise
+                    // create a draw call and a bounds record per placement.
+                    guard residual.count < 16_384 else {
+                        throw PolyCoreError.invalidOperation("Too many separate nesting runs. Use a more uniform depth field.")
+                    }
+                    var piece = try GeometryInstanceSet(prototype: set.prototype, placements: kept)
+                    piece.depth = remaining
+                    residual.append(piece)
+                    kept = []
+                }
+                guard n <= budget else { throw placementLimit() }
+                budget -= n
+                for (i, placement) in set.placements.enumerated() {
+                    let index = offset - n + i
+                    let depth = set.depth - plan.consume(index)
+                    if depth <= 0 {
+                        chosen.append(placement)
+                    } else {
+                        if remaining != depth {
+                            try flush()
+                            remaining = depth
+                        }
+                        kept.append(placement)
+                    }
+                }
+                if kept.count == n {
+                    var copy = set
+                    copy.depth = remaining
+                    residual.append(copy)
+                } else {
+                    try flush()
+                }
+                if !chosen.isEmpty {
+                    count += chosen.count
+                    eligible.append(chosen.count == n ? set :
+                        try GeometryInstanceSet(prototype: set.prototype, placements: chosen))
+                }
+            } else if levels >= set.depth {
                 eligible.append(set)
                 first += lower
                 count += selected

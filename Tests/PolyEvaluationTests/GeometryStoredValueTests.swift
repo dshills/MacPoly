@@ -65,6 +65,23 @@ final class GeometryStoredValueTests: XCTestCase {
         }
     }
 
+    func testSelectionCanReadAStoredValueAndKeepItOnBothOutputs() throws {
+        var chain = Chain()
+        let grid = chain.add(.primitiveGrid)
+        let points = chain.add(.distributePointsOnFaces, ["count": .int(5)], from: [(grid, "Geometry", "Geometry")])
+        let cube = chain.add(.primitiveCube, ["size": .float(0.1)], from: [])
+        chain.add(.instanceOnPoints, from: [(points, "Points", "Points"), (cube, "Geometry", "Instance")])
+        chain.add(.storeValue, ["name": .string("Number"), "on": .string("instance")],
+                  .init(nodes: [.init("i", .index)], outputs: ["value": "i"]))
+        chain.add(.realizeInstances, [:], above(1.5, "Number"))
+        let split = try chain.run()
+        XCTAssertEqual(split.mesh.faceCount, 18)
+        XCTAssertEqual(split.instanceSets.flatMap(\.placements).count, 2)
+        chain.add(.realizeInstances)
+        chain.add(.deleteGeometry, ["domain": .string("face")], above(1.5, "Number"))
+        XCTAssertEqual(try chain.run().mesh.faceCount, 12)
+    }
+
     func testCopiesGiveTheirValueToTheirFaces() throws {
         var chain = Chain()
         let grid = chain.add(.primitiveGrid)

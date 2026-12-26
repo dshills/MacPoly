@@ -1158,16 +1158,24 @@ public struct NodeGraphEditorView: View {
             }
 
         case .realizeInstances:
-            Toggle("Realize All", isOn: Binding(get: { node.parameters["depth"] == nil }, set: { all in
-                updateGeometryNode(nodeID: node.id, in: graph, objectID: objectID) {
-                    $0.parameters["depth"] = all ? nil : .int(1)
+            if node.fields?.outputs["selection"] != nil {
+                Text("Field selects copies within range").font(.caption).foregroundStyle(.secondary)
+            }
+            if node.fields?.outputs["depth"] != nil {
+                Text("Depth varies by copy").font(.caption).foregroundStyle(.secondary)
+                    .help("The depth field replaces the fixed depth. Zero keeps a copy shared.")
+            } else {
+                Toggle("Realize All", isOn: Binding(get: { node.parameters["depth"] == nil }, set: { all in
+                    updateGeometryNode(nodeID: node.id, in: graph, objectID: objectID) {
+                        $0.parameters["depth"] = all ? nil : .int(1)
+                    }
+                })).controlSize(.mini).foregroundStyle(.white)
+                    .help("Realize all nesting levels in the selected placement range.")
+                if let depth = node.parameters["depth"]?.intValue {
+                    intParamRow(label: "Depth", value: depth, range: 0...16384) { value in
+                        updateGeometryParam(nodeID: node.id, key: "depth", value: .int(value), in: graph, objectID: objectID)
+                    }.help("Number of nesting levels to consume. Zero leaves the instances shared.")
                 }
-            })).controlSize(.mini).foregroundStyle(.white)
-                .help("Realize all nesting levels in the selected placement range.")
-            if let depth = node.parameters["depth"]?.intValue {
-                intParamRow(label: "Depth", value: depth, range: 0...16384) { value in
-                    updateGeometryParam(nodeID: node.id, key: "depth", value: .int(value), in: graph, objectID: objectID)
-                }.help("Number of nesting levels to consume. Zero leaves the instances shared.")
             }
             intParamRow(label: "Start", value: node.parameters["start"]?.intValue ?? 0,
                         range: 0...GeometryInstanceSet.limit) { value in

@@ -50,8 +50,22 @@ public struct GeometrySpreadsheet: Sendable {
             guard (resume == nil && simulationCache == nil) || pointFields != nil else {
                 throw PolyCoreError.invalidOperation("Resume a simulation on its field domain.")
             }
-            let evaluated = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input, frame: frame,
-                                                                 inspectionNodeID: source, scene: scene).get()
+            let evaluated: GeometryGraphEvaluationResult
+            let realization: GeometryNodeEvaluator.RealizationPlan?
+            if domain == .instance, node.kind == .realizeInstances, node.fields != nil {
+                // A preview must include the copies that this node will remove.
+                guard let upstream = try geometryInput(of: node, graph: graph, base: input, frame: frame, scene: scene) else {
+                    return Self(columns: [], total: 0, offset: offset, rows: [], checkpoint: nil)
+                }
+                evaluated = upstream
+                let inspector = GeometrySceneNodes(scene: scene, frame: frame, maxTriangles: ModifierStackEvaluator.defaultMaxTriangles)
+                inspector.lookups.stored = { upstream.held ?? .init() }
+                realization = try .init(node, upstream.instanceSets, inspector)
+            } else {
+                evaluated = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input, frame: frame,
+                                                               inspectionNodeID: source, scene: scene).get()
+                realization = nil
+            }
             if domain == .point {
                 let points = evaluated.distributedPoints
                 if let pointFields {
@@ -94,7 +108,8 @@ public struct GeometrySpreadsheet: Sendable {
                 ends.append(ids.count)
             }
             let stored = evaluated.held?.rows.layers ?? [:], names = stored.keys.sorted()
-            return try page(ids: ids, columns: ["position", "scale", "color", "depth"] + names.map { "stored." + $0 },
+            let preview = realization == nil ? [] : ["index", "levels", "realized"]
+            return try page(ids: ids, columns: preview + ["position", "scale", "color", "depth"] + names.map { "stored." + $0 },
                             offset: offset, limit: limit, stableID: stableID) { index in
                 var low = 0, high = ends.count
                 while low < high {
@@ -108,6 +123,12 @@ public struct GeometrySpreadsheet: Sendable {
                 var values: [String: NodeValue] = ["position": .vec3(SIMD3(Double(p.x), Double(p.y), Double(p.z))),
                         "scale": .vec3(SIMD3<Double>(scale)), "color": .color(SIMD4<Double>(item.color)),
                         "depth": .int(sets[low].depth)]
+                if let realization {
+                    let levels = realization.consume(index)
+                    values["index"] = .int(index)
+                    values["levels"] = .int(min(levels, sets[low].depth))
+                    values["realized"] = .bool(levels >= sets[low].depth)
+                }
                 for name in names { values["stored." + name] = stored[name]?.value(item.stableID) }
                 return values
             }
@@ -115,14 +136,16 @@ public struct GeometrySpreadsheet: Sendable {
             guard let program = node.fields, readsMesh(node) else {
                 throw PolyCoreError.invalidOperation("Choose a node whose fields read a mesh. Copies are listed under Instance.")
             }
-            let (surface, held) = try surfaceInput(of: node, graph: graph, base: input, frame: frame, scene: scene)
+            let incoming = try geometryInput(of: node, graph: graph, base: input, frame: frame, scene: scene)
+            let surface = incoming?.mesh ?? input
+            let held = incoming?.held ?? .init()
             let fields: GeometryFieldResult
             if let simulationCache {
                 let solver = try GeometryZoneSolver(program: program, mesh: surface, domain: domain, scene: scene)
                 fields = try solver.result(at: simulationCache.bake(solver, through: frame).state)
             } else {
                 let context = GeometryFieldContext(mesh: surface)
-                var reading = lookups
+                let reading = lookups
                 reading.stored = { held }
                 context.lookups = reading
                 fields = try GeometryFieldInterpreter.evaluate(program, context: context, domain: domain, frame: frame, resume: resume)
@@ -146,11 +169,11 @@ public struct GeometrySpreadsheet: Sendable {
         return domain != .instance && domain != .point
     }
 
-    private static func surfaceInput(of node: GeometryNode, graph: GeometryNodeGraph,
-                                     base: MeshHandle, frame: Int, scene: GeometryNodeScene?) throws -> (MeshHandle, StoredValueFlow.Held) {
+    private static func geometryInput(of node: GeometryNode, graph: GeometryNodeGraph,
+                                      base: MeshHandle, frame: Int, scene: GeometryNodeScene?) throws -> GeometryGraphEvaluationResult? {
         guard let link = graph.links.first(where: { $0.toNodeID == node.id && $0.toSocket == "Geometry" }),
               let source = graph.nodes.first(where: { $0.id == link.fromNodeID }), source.kind != .groupInput
-        else { return (base, .init()) }
+        else { return nil }
         let incoming = Dictionary(grouping: graph.links, by: \.toNodeID)
         var required = Set<NodeID>()
         var stack = [source.id]
@@ -165,8 +188,7 @@ public struct GeometrySpreadsheet: Sendable {
         subgraph.nodes.append(output)
         subgraph.links.append(NodeLink(fromNodeID: source.id, fromSocket: link.fromSocket,
                                        toNodeID: output.id, toSocket: "Geometry"))
-        let result = try GeometryNodeEvaluator.evaluate(graph: subgraph, inputMesh: base, frame: frame, scene: scene).get()
-        return (result.mesh, result.held ?? .init())
+        return try GeometryNodeEvaluator.evaluate(graph: subgraph, inputMesh: base, frame: frame, scene: scene).get()
     }
 
     private static func page(ids: [UInt64], columns: [String], offset: Int, limit: Int,

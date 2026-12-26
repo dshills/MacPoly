@@ -55,6 +55,21 @@ public extension GeometryNodeKind {
                 N("along", .curveParameter),
                 N("radius", .mapRange, inputs: ["value": "along", "fromLow": "zero", "fromHigh": "one", "toLow": "start", "toHigh": "end"], key: "smooth")
             ], ["radius": "radius"])]
+        case .realizeInstances:
+            return [make("Every Nth Copy", [
+                S(id: "step", name: "Every", value: .int(2))
+            ], [
+                N("index", .index), N("one", .constant, value: .int(1)),
+                N("stride", .maximum, inputs: ["a": "one", "b": "step"]),
+                N("remainder", .modulo, inputs: ["a": "index", "b": "stride"]),
+                N("take", .lessThan, inputs: ["a": "remainder", "b": "one"])
+            ], ["selection": "take"]), share, above, make("Alternating Depth", [
+                S(id: "base", name: "First Depth", value: .int(1))
+            ], [
+                N("index", .index), N("two", .constant, value: .int(2)),
+                N("odd", .modulo, inputs: ["a": "index", "b": "two"]),
+                N("levels", .add, inputs: ["a": "base", "b": "odd"])
+            ], ["depth": "levels"])]
         case .rotateInstances:
             return [make("Random Turn", [S(id: "most", name: "Most Degrees", value: .float(360)), S(id: "zero", name: "Zero", value: .float(0)), seeded], [
                 N("chance", .random, inputs: ["seed": "seed"]), N("turn", .multiply, inputs: ["a": "chance", "b": "most"]),
@@ -98,7 +113,7 @@ public extension GeometryNode {
         case .meshEdgesToCurve: .edge
         case .storeValue: setting("on").stringValue.flatMap(GeometryFieldDomain.init(rawValue:)) ?? .face
         case .deleteGeometry, .separateGeometry: setting("domain").stringValue.flatMap(GeometryFieldDomain.init(rawValue:)) ?? .face
-        case .instanceOnPoints, .translateInstances, .rotateInstances, .scaleInstances: .instance
+        case .instanceOnPoints, .realizeInstances, .translateInstances, .rotateInstances, .scaleInstances: .instance
         case .storeOnPoints: .point
         default: nil
         }

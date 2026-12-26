@@ -140,7 +140,7 @@ public extension GeometryNodeKind {
         case .hairStrands: "Grows strands from the surface."
         case .distributePointsOnFaces: "Scatters points over a surface."
         case .instanceOnPoints: "Puts a copy of a shape on every point."
-        case .realizeInstances: "Turns copies into ordinary mesh that can be edited."
+        case .realizeInstances: "Choose which copies become editable mesh. Other copies keep sharing their source."
         case .joinGeometry: "Puts two results together."
         case .booleanOp: "Adds, cuts or intersects two solids."
         case .subdivide: "Splits and smooths faces."
@@ -185,6 +185,7 @@ public extension GeometryNodeKind {
         case .deleteGeometry, .separateGeometry, .meshEdgesToCurve, .flipFaces, .shadeSmooth: ["selection": .bool]
         case .setCurveRadius: ["selection": .bool, "radius": .float]
         case .storeValue, .storeOnPoints, .storeOnCurve: ["selection": .bool, "value": .float]
+        case .realizeInstances: ["selection": .bool, "depth": .int]
         case .translateInstances: ["selection": .bool, "translation": .vec3]
         case .rotateInstances: ["selection": .bool, "rotation": .vec3]
         case .scaleInstances: ["selection": .bool, "scale": .float]
