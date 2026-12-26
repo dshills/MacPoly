@@ -25,3 +25,8 @@ class ReviewTests(TestCase):
             self.assertIn("From Picture", pair)
             self.assertIn("Custom costume", pair)
             self.assertNotIn(root, pair)
+            (out/"Expression.mp4").write_bytes(b"eyelids")
+            expressive = gallery(out/"Art.png", out)
+            self.assertEqual(expressive.count("<video "), 2)
+            self.assertIn("Blink", expressive)
+            self.assertEqual(gallery(out/"Art.png", out, starter).count("<video "), 3)

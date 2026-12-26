@@ -200,8 +200,12 @@ def head(expression="calm", *, alice=False, determined=False):
     m.paint(tint)
     orient(m)
     m.sure(0)
-    for s in (-1, 1): eye(m, s, "focused" if determined else expression)
+    # Keep construction ranges so a tailored head can animate its painted
+    # features separately even where their surfaces overlap.
+    m.features = {side: eye(m, side, "focused" if determined else expression) for side in (-1, 1)}
+    first = len(m.points)
     mouth(m, expression, red=alice, full=determined)
+    m.lips = range(first, len(m.points))
     # Fine strokes of blush bend across the cheekbone below each eye.
     for side in (-1, 1):
         for j in range(5):
@@ -342,6 +346,7 @@ def eye(m, s, expression):
         if focus or guard:
             dx, dy, w, h = .9 * dx, .72 * dy, .8 * w, .8 * h
         patch(part, (X + cx + s * dx, Y + cy + dy), [(w * cos(a), h * sin(a)) for a in (tau * i / 28 for i in range(28))], (1, 1, 1), here, .0024, 3)
+    lashes = len(part.points)
     # Lashes: a heavy line above that runs out in a wing, with a few long tapered lashes.
     ink, soft = rgb("#291523"), rgb("#673231")
     reach = [lerp(-1.01, 1.22, i / 60) for i in range(61)]
@@ -351,13 +356,16 @@ def eye(m, s, expression):
     for u, dx, dy, w in ((.46, .0038, .0044, .0015), (.68, .0062, .0050, .0021), (.86, .0085, .0059, .0028), (.98, .0083, .0033, .0025)):
         a = (X + u * W, Y + above(u) + lash(u) * .5)
         stroke(part, [(a[0] + dx * q, a[1] + dy * q ** 1.35) for q in (i / 10 for i in range(11))], lambda q, w=w: w * (1 - q) ** .8, ink, here, .0036)
+    lower_start = len(part.points)
     # Below: a thin line that fades towards the nose, and two short lashes.
     lower = [lerp(-.45, 1.0, i / 30) for i in range(31)]
     stroke(part, [(X + u * W, Y + low(u) - .0003) for u in lower], lambda q: .00105 * smoothstep(0, .75, q), mix(ink, soft, .55), here, .0016)
     for u, dx, dy in ((.62, .0022, -.0034), (.84, .0036, -.0030)):
         stroke(part, [(X + u * W + dx * q, Y + low(u) + dy * q) for q in (i / 6 for i in range(7))], lambda q: .0013 * (1 - q), mix(ink, soft, .4), here, .0018)
+    crease = len(part.points)
     fold = [lerp(-.80, 1.10, i / 30) for i in range(31)]  # the fold of the lid
     stroke(part, [(X + u * W, Y + up(min(u, .93)) + lash(u) + .0024 + .0010 * u) for u in fold], lambda q: .00093 * sin(pi * q) ** .6, rgb("#b8604f"), here, .0007)
+    arch = len(part.points)
     # Draw the brow down toward the bridge. Let one brow lift slightly
     # while the hammer rests on the shoulder, then level both for the swing.
     tilt = .021 if focus else .015 if guard else .0008
@@ -369,7 +377,11 @@ def eye(m, s, expression):
     root = rgb("#512732" if focus or guard else "#76432f")
     stroke(part, brow, lambda q: weight * smoothstep(-.15, .16, q) * (1 - q) ** .6 + .0002,
            lambda t, q: mix(root, rgb("#a2643b"), t), here, .0012)
+    start = len(m.points)
     m.join(part)
+    edges = [0, lashes, lower_start, crease, arch, len(part.points)]
+    return {name: range(start + a, start + b)
+            for name, a, b in zip(("eye", "upper", "lower", "fold", "brow"), edges, edges[1:])}
 
 
 def ear(s):

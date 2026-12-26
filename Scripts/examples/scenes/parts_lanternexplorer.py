@@ -61,6 +61,11 @@ def put(s, name, m, materials, at=(0, 0, 0), rot=(0, 0, 0), scale=(1, 1, 1), til
     s.tool("automation_run", request=json.dumps({"version": 1, "label": name, "commands": commands}, separators=(",", ":")))
     for slot, material in enumerate(materials): s.tool("material_assign", object=name, material=material, slot=slot)
     s.place(name, at, rot, scale)
+    # The mesh writer compacts points in face order. Use that same map
+    # for authored shape keys so their handles survive the reordering.
+    for key, changes in getattr(m, "morphs", {}).items():
+        offsets = {str(order[i]+1): delta for i, delta in changes.items() if i in order}
+        s.tool("shape_key_add", object=name, name=key, vertexDeltas=offsets)
     return name
 
 

@@ -24,6 +24,8 @@ def gallery(reference, out, starter=None):
             ("Dress", out/"Garden.png", "Custom costume and garden · MacPoly"),
             ("Face", out/"Portrait.png", "Custom model · Portrait"),
         ]
+    if (out/"Expression.mp4").is_file():
+        views.append(("Blink", out/"Expression.mp4", "Hammer Stand · Eyelids, brows and smile"))
     if (out/"Walk.mp4").is_file():
         views.append(("Walk", out/"Walk.mp4", "Hammer Walk · 3D motion loop"))
     tabs, frames = [], []
@@ -76,8 +78,9 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path, help="Directory produced by fit.py --alice")
     parser.add_argument("--starter", type=Path, help="Include a native preview and walk from this directory in a separate Compare.html.")
+    parser.add_argument("--save-as", type=Path, help="Write a new offline review here instead of the default location.")
     args = parser.parse_args()
     html = gallery(args.source, args.output, args.starter)
-    destination = args.starter/"Compare.html" if args.starter is not None else args.output/"Alice.html"
+    destination = args.save_as or (args.starter/"Compare.html" if args.starter is not None else args.output/"Alice.html")
     with destination.open("x", encoding="utf-8") as file:
         file.write(html)

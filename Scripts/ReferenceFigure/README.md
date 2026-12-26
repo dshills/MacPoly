@@ -89,6 +89,29 @@ poses. A foreshortened view or shadows on the hair can still skew a fit.
   Validation.json for the scene check and export information. Check the
   output visually before relying on grip contact or foot placement.
 
+## Posing her face
+
+In a newly fitted Alice project, select **Hammer Alice Head** and open
+**Shape Keys → Face Sliders**. The **Blink** and **Arch** pads work on
+both sides when dragged up and just one when dragged sideways. **Smirk**
+lifts the corner of her mouth. Each shape is editable. Automatic blinking
+runs on clips at least two seconds long. Play **Hammer Stand** to see the
+brow and smile keys with the blink. The shorter walk keeps her eyes open.
+
+For a pose in a separate file, try the following command.
+
+```sh
+python3 Scripts/ReferenceFigure/pose.py /tmp/Alice/Alice.macpoly /tmp/Wink \
+    --wind -0.7 --look 30 --wink left --arch -0.7 --smirk 0.85
+```
+
+The eyes are named from Alice's point of view. Arch ranges from -1 for
+her right brow to +1 for her left. Smirk ranges from 0 to 1. For older
+rigs without these controls, leave the three expression options out.
+With `--movie`, the Alice fit also writes `Expression.mp4`. The offline
+review includes it when available. Pass `--save-as /tmp/NewReview.html`
+to review.py to keep earlier comparisons intact.
+
 ## Adjusting the braids and dress
 
 New Alice documents include six extra bones. In **Pose Bones**, turn

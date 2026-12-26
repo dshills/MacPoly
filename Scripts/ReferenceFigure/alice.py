@@ -3,6 +3,7 @@ from math import atan2, degrees, sin, cos, tau
 from random import Random
 
 import drape
+import portrait
 from measure import measure
 from scenes import parts_alice as alice, parts_fighter as F, parts_alicestage as garden, parts_dusk as dusk
 
@@ -48,7 +49,10 @@ def freckles(m):
 
 def style(part, m, head_scale):
     if part == "Head":
+        portrait.sculpt(m, head_scale)
         freckles(m)
+    elif part == "Hair":
+        portrait.wisps(m)
     if part in ("Head", "Hair", "Ribbon"):
         def adjust(x, y, z):
             k = 1 + (head_scale-1)*F.smoothstep(1.385, 1.426, y)
@@ -119,9 +123,14 @@ def build(s, file, out, report, movie, *, rig_only=False):
            height=h, position=[-1.6, (fit["sole"]-.5)*h, -.3], facing="front", locked=True)
     alice.materials(s, hair)
     alice.fighter(s, hair=hair, determined=True, bind_piece=drape.bind, tailor=lambda part, m: style(part, m, fit["headScale"]))
+    portrait.controls(s, "Hammer Alice Head")
     alice.stand(s, across=(fit["grip"], alice.ACROSS[1]), feet=fit["feet"], tilt=fit["tilt"],
                 mallet=hammer(), secondary=drape.movement, left_pole=(.53, 1.02, -.46))
     alice.stride(s, reuse_rig=True, hand_drop=.125, planted=True, step=.208, secondary=drape.movement)
+    # Leave the short walk focused. On the longer breathing loop the
+    # expression changes once and returns to its starting values.
+    for frame, smile, brow in [(0,.22,0), (32,.30,-.16), (65,.90,-.67), (96,.22,0)]:
+        portrait.expression(s, "Hammer Stand", frame=frame, smirk=smile, arch=brow)
     challenge(s)
     s.tool("animation_clip", clip="Hammer Stand", activate=True)
     s.tool("scene_save", path=str(out/"Alice Rig.macpoly"))
@@ -149,4 +158,6 @@ def build(s, file, out, report, movie, *, rig_only=False):
     if movie:
         s.tool("render_movie", camera="March", clip="Hammer Walk", engine="raster", samples=4,
                width=720, height=1080, format="mp4H264", outputPath=str(out/"Walk.mp4"))
+        s.tool("render_movie", camera="Portrait", clip="Hammer Stand", engine="raster", samples=4,
+               width=800, height=824, format="mp4H264", outputPath=str(out/"Expression.mp4"))
     return fit
