@@ -31,7 +31,7 @@ extension MacPolyDocumentController {
         }
     }
 
-    private func showCADLink(_ file: CADLinkDesk.File) {
+    func showCADLink(_ file: CADLinkDesk.File) {
         let current = currentDocument as? MacPolyDocument
         let doc: MacPolyDocument
         if let current, current.editorState.committedSnapshot.objects.isEmpty,

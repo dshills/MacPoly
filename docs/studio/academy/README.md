@@ -4,7 +4,7 @@
 
 ![A green hummingbird approaching a red flower](../../assets/Hummingbird.webp)
 
-Each lesson starts with an editable scene. In **Library → Examples**, search for its title and use **File → Save As…** to make your own copy. For the final two projects use the source files linked in the lessons. From GitHub, download or clone the repository to keep the package contents together.
+Each lesson starts with an editable scene. In **Help → MacPoly Help → Academy**, choose a lesson and click **Open Example**. You can also start the first seven in **Library → Examples**. There, search for its title and use **File → Save As…** to make your own copy. From GitHub, download or clone the repository to keep the package contents together.
 
 ## Start small
 

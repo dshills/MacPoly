@@ -4,7 +4,7 @@ MacPoly is a 3D studio for the Mac. You build shapes, give them color and light,
 
 [Studio guide](README.md) · [Illustrated reference](studio/reference/README.md) · [Your first picture](studio/start.md) · [Scene gallery](../Examples/README.md)
 
-New here? **Help > MacPoly Help** starts with seven small steps for your first day. This manual goes into the details.
+New here? **Help > MacPoly Help** starts with seven small steps for your first day. Search all guides in the sidebar, choose **Academy** for a project or select **Scene Gallery** to open an example. Use **Help → Help for Current Tool** from the studio to find the relevant chapter. The lessons, pictures, example files and motion previews come with the app. Links to the repository need a connection.
 
 ---
 

@@ -430,9 +430,28 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         showHelpWindow(section: .recovery)
     }
 
+    @objc func openToolGuide(_ sender: Any?) {
+        showHelpWindow(section: .context)
+    }
+
     private func showHelpWindow(section: HelpTutorialView.SectionKind) {
+        let state = (documentController.currentDocument as? MacPolyDocument)?.editorState
+        let context = HelpManual.context(workspace: state?.workspace.rawValue ?? "model",
+                                         tool: state?.activeTool.rawValue ?? "Select")
         let view = HelpTutorialView(
             initialSection: section,
+            contextPage: context,
+            openExample: { [weak self] file in
+                guard let self else { return }
+                if file.pathExtension == "cadlink" {
+                    do { documentController.showCADLink(try CADLinkDesk.File(file)) }
+                    catch { NSAlert(error: error).runModal() }
+                } else {
+                    documentController.openDocument(withContentsOf: file, display: true) { _, _, error in
+                        if let error { NSAlert(error: error).runModal() }
+                    }
+                }
+            },
             onOpenWindmillExample: { [weak self] in
                 self?.documentController.openWindmillExample()
             },
@@ -443,6 +462,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         let hc = NSHostingController(rootView: view)
         let win = NSWindow(contentViewController: hc)
         win.title = "MacPoly Help"
+        win.setContentSize(NSSize(width: 1000, height: 720))
         win.styleMask = [.titled, .closable, .resizable]
         win.center()
         self.helpWindow = win

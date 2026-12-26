@@ -57,3 +57,58 @@ final class PlainWordsTests: XCTestCase {
         for old in ["LSCM", "Parity Showcase", "rejected in 1.0", "planned for a future release"] { XCTAssertFalse(manual.contains(old), old) }
     }
 }
+
+extension PlainWordsTests {
+    func testGuideSearchFindsBodyTextAndRanksTitles() {
+        let library = HelpManual.Library(root: root.appending(path: "docs"))
+        XCTAssertEqual(library.search("redirect a marble").first?.id, "docs/studio/academy/marbles.md")
+        XCTAssertTrue(library.search("Cobalt Ramp").contains { $0.id.hasSuffix("marbles.md") })
+        XCTAssertTrue(library.search("Color depth").contains { $0.id == "docs/REAL_MATERIALS.md" })
+        XCTAssertTrue(library.search("  ").isEmpty)
+    }
+
+    func testGuideLinkKeepsFragmentsAndResolvesAcrossFolders() throws {
+        let label = HelpManual.styled("[Focus](../../HELP.md#frame-a-shot-with-a-camera)",
+                                      page: "docs/studio/academy/hummingbird.md")
+        let link = try XCTUnwrap(label.runs.compactMap(\.link).first)
+        XCTAssertEqual(link.path, "/docs/HELP.md")
+        XCTAssertEqual(link.fragment, HelpManual.anchor("Frame a shot with a camera"))
+        XCTAssertEqual(HelpManual.resolve("#here", on: "docs/HELP.md")?.path, "/docs/HELP.md")
+        XCTAssertNil(HelpManual.resolve("file:///tmp/a", on: HelpManual.home))
+        XCTAssertNil(HelpManual.resolve("//host/file", on: HelpManual.home))
+        XCTAssertNil(HelpManual.resolve("javascript:alert(1)", on: HelpManual.home))
+    }
+
+    func testPicturesAndExamplesResolveOnlyInsideBundle() throws {
+        let block = try XCTUnwrap(HelpManual.blocks("![Rotor](shots/animate.webp)").first)
+        XCTAssertEqual(block.kind, .picture("shots/animate.webp"))
+        XCTAssertEqual(block.text, "Rotor")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let folder = dir.appendingPathComponent("Examples")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data().write(to: folder.appendingPathComponent("Test.macpoly"))
+        try FileManager.default.createSymbolicLink(at: folder.appendingPathComponent("External.macpoly"), withDestinationURL: root)
+        func asset(_ name: String) throws -> URL? {
+            let url = try XCTUnwrap(HelpManual.resolve("../Examples/" + name, on: HelpManual.home))
+            return HelpManual.asset(url, resources: dir)
+        }
+        XCTAssertEqual(try asset("Test.macpoly")?.lastPathComponent, "Test.macpoly")
+        XCTAssertNil(try asset("External.macpoly"))
+        XCTAssertNil(try asset("Missing.macpoly"))
+        XCTAssertNil(try asset("Test.command"))
+    }
+
+    func testToolHelpHasChapterOrMatchingHeading() throws {
+        let library = HelpManual.Library(root: root.appendingPathComponent("docs"))
+        for workspace in WorkspaceKind.allCases {
+            for tool in ["Move", "Rotate", "Scale", "Extrude", "Inset", "Bevel", "Loop Cut", "Select"] {
+                let target = HelpManual.context(workspace: workspace.rawValue, tool: tool).components(separatedBy: "#")
+                let page = try XCTUnwrap(library.pages[target[0]])
+                if target.count == 2 {
+                    XCTAssertTrue(HelpManual.blocks(page.source).contains { HelpManual.anchor($0.text) == target[1] })
+                }
+            }
+        }
+    }
+}

@@ -1072,6 +1072,14 @@ struct InterfacePicture {
         panel(.softSelect), panel(.meshTools), panel(.meshTools, light: true), panel(.snapping), panel(.viewOptions), panel(.problems), panel(.history), panel(.views),
         panel(.library, page: .examples), panel(.library, page: .props, settle: 20000), panel(.library, page: .materials, settle: 12000),
         panel(.library, page: .studios),
+        InterfacePicture("help-lesson", settle: 1800) { _ in
+            let view = HelpTutorialView(initialSection: .context, contextPage: "docs/studio/academy/hummingbird.md",
+                                        onOpenWindmillExample: {}, onOpenShortcuts: {})
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.setFrame(NSRect(origin: InterfaceSnapshots.origin, size: NSSize(width: 1040, height: 780)), display: true)
+            window.orderFront(nil)
+            InterfaceSnapshots.subject = window
+        },
         InterfacePicture("model"),
         InterfacePicture("model-light", appearance: .light),
         InterfacePicture("model-small", size: NSSize(width: 1024, height: 728)),

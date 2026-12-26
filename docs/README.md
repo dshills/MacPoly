@@ -2,7 +2,9 @@
 
 [Make your first picture](studio/start.md) · [Illustrated reference](studio/reference/README.md) · [Academy](studio/academy/README.md) · [Browse the gallery](../Examples/README.md) · [Keyboard shortcuts](HELP.md#3-keyboard-shortcut-reference) · [Recover a project](HELP.md#7-recovery-conflicts--repair-mode)
 
-[![A village rides on the back of a whale above the clouds](studio/thumbs/SkyWhale.webp)](../Examples/SkyWhale.macpoly)
+![A village rides on the back of a whale above the clouds](studio/thumbs/SkyWhale.webp)
+
+[Open Sky Whale](../Examples/SkyWhale.macpoly)
 
 **Have five minutes?** [Open the windmill](studio/start.md), catch a blade as it crosses the roof and save a picture. If you already have a model, [bring it in](OPEN_MORE_FILES.md) or [open a MacCad assembly](HELP.md#bring-a-maccad-assembly-into-macpoly).
 

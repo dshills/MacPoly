@@ -524,6 +524,9 @@ public enum MainMenuBuilder {
         let help = NSMenuItem(title: "MacPoly Help", action: #selector(AppDelegate.openHelpTutorialWindow(_:)), keyEquivalent: "?")
         help.target = appDelegate
         menu.addItem(help)
+        let tool = NSMenuItem(title: "Help for Current Tool", action: #selector(AppDelegate.openToolGuide(_:)), keyEquivalent: "")
+        tool.target = appDelegate
+        menu.addItem(tool)
 
         let shortcuts = NSMenuItem(title: "Keyboard Shortcuts", action: #selector(AppDelegate.openShortcutOverlayWindow(_:)), keyEquivalent: "/")
         shortcuts.keyEquivalentModifierMask = [.command]

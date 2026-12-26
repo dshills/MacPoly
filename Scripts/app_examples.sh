@@ -7,7 +7,14 @@
 set -euo pipefail
 examples="$1" destination="$2" stamp="$3"
 
-state=$({ shasum -a 256 "$0"; cd "$examples"; find . -type f ! -name .DS_Store -exec stat -f '%N %z %m' {} + | sort; } | shasum -a 256)
+# Extra Academy files stay below the top level so the scene gallery stays unchanged.
+root="$(cd "$examples/.." && pwd)"
+extras=(docs/milestones/Clockwork.macpoly docs/milestones/Clockwork.mp4 Fixtures/Parity/cad/Before.cadlink)
+state=$({
+    shasum -a 256 "$0"
+    cd "$root"
+    find Examples "${extras[@]}" -type f ! -name .DS_Store -exec stat -f '%N %z %m' {} + | sort
+} | shasum -a 256)
 if [ -d "$destination" ] && [ "$state" = "$(cat "$stamp" 2>/dev/null || true)" ]; then exit 0; fi
 
 work="$destination.new"
@@ -21,6 +28,10 @@ for picture in "$examples"/*.png; do
     name=$(basename "$picture" .png)
     if [ -d "$examples/$name.macpoly" ]; then printf '%s\0' "$picture" "$work/$name.jpg"; fi
 done | xargs -0 -n 2 -P 4 sh -c '/usr/bin/sips -s format jpeg -s formatOptions 90 --resampleWidth 1280 "$0" --out "$1" >/dev/null'
+mkdir -p "$work/Academy"
+for file in "${extras[@]}"; do
+    /usr/bin/rsync -a --exclude .DS_Store "$root/$file" "$work/Academy/"
+done
 rm -rf "$destination"
 mv "$work" "$destination"
 mkdir -p "$(dirname "$stamp")"
