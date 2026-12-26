@@ -3,7 +3,7 @@ import simd
 
 /// One layer of drawn hair, such as a fringe, the sides, loose strands or a braid. Locks follow its guide curves.
 public struct HairLayer: Sendable, Hashable, Codable, Identifiable {
-    public enum Kind: String, Sendable, CaseIterable, Codable { case locks, braid }
+    public enum Kind: String, Sendable, CaseIterable, Codable { case locks, braid, bow }
 
     public var id = UUID()
     public var name: String
@@ -70,7 +70,7 @@ public struct HairLayer: Sendable, Hashable, Codable, Identifiable {
 
     /// The guides as long as the hair is. The swing reads them too, so that bones reach as far as the hair.
     var laid: [[SIMD3<Double>]] {
-        guard let lengthShare else { return guides }
+        guard kind != .bow, let lengthShare else { return guides }
         return guides.map { guide in
             guard guide.count > 1 else { return guide }
             let curve = HairCurve(guide), last = guide.count - 1

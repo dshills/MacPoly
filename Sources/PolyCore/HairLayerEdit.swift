@@ -99,7 +99,7 @@ public extension HairStyle {
             if let kind = edit.kind { layer.kind = kind }
             for (key, number) in edit.numbers.sorted(by: { $0.key < $1.key }) {
                 guard let setting = HairLayerSetting.all.first(where: { $0.key == key }) else { continue }
-                guard setting.kinds.contains(layer.kind) else { throw refuse("\(layer.name): \(key) belongs to \(setting.kinds.map { $0 == .braid ? "braids" : "locks" }.joined()) and changes nothing here.") }
+                guard setting.kinds.contains(layer.kind) else { throw refuse("\(layer.name): \(key) belongs to \(setting.kinds.map { $0.rawValue }.joined(separator: " or ")) and changes nothing here.") }
                 try setting.set(number, on: &layer)
             }
             if let guides = edit.guides { layer.guides = guides }

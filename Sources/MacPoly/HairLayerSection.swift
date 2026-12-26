@@ -109,8 +109,10 @@ struct HairLayerList: View {
         }
         Toggle("On Both Sides", isOn: Binding(get: { layer.isMirrored }, set: { on in edit(layer) { $0.isMirrored = on } }))
             .help("Also grows on the other side of the head").accessibilityIdentifier("macpoly.hair.layer.mirrored")
-        Toggle("Ribbon", isOn: Binding(get: { layer.hasRibbon }, set: { on in edit(layer) { $0.hasRibbon = on } }))
-            .help(layer.kind == .braid ? "Tie the end of the braid with a ribbon and a bow" : "Tie the roots with a ribbon and a bow, as on a ponytail").accessibilityIdentifier("macpoly.hair.layer.ribbon")
+        if layer.kind != .bow {
+            Toggle("Ribbon", isOn: Binding(get: { layer.hasRibbon }, set: { on in edit(layer) { $0.hasRibbon = on } }))
+                .help(layer.kind == .braid ? "Tie the end of the braid with a ribbon and a bow" : "Tie the roots with a ribbon and a bow, as on a ponytail").accessibilityIdentifier("macpoly.hair.layer.ribbon")
+        }
     }
 
     private func text(_ value: Double, _ setting: HairLayerSetting) -> String {
@@ -152,5 +154,5 @@ private extension HairLayer {
 }
 
 private extension HairLayer.Kind {
-    var title: String { self == .braid ? "Braid" : "Locks" }
+    var title: String { rawValue.capitalized }
 }

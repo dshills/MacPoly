@@ -13,10 +13,13 @@ hair and colors. Choose **Compare faces** to see the original beside a close-up 
 actual 3D head. Try **Face → Anime · Resolute** for a firmer expression,
 then set the eye and lip colors. **Reset** only resets the visible swatches.
 Choose **Full figure** to return to arm handles and clothing colors.
-For a complete costume, try **Twin braids** and
+For a complete costume, try **Ribbon braids** and
 **Outfit → Storybook dress**. This fits a collar, puff sleeves, bodice,
 belt and hanging accessories, layered skirt and train, fingerless gloves
 and heeled lace-up boots. It turns on **Bare legs**, which you can change.
+After adding her, select the **Crown Bow** hair layer to adjust its width,
+thickness, twist and tail length or remove it. **Twin braids** keeps the
+original cut. Agents can choose `hair: "ribbonBraids"` when adding a figure.
 Use the **Train**, **Dress** and **Leather** swatches to recolor the
 outfit. The waist layers follow the hips with editable keys.
 **Card skirt** and **Tiered skirt** give you the skirt alone.

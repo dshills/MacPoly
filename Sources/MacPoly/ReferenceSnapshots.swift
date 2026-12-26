@@ -153,10 +153,10 @@ extension InterfacePicture {
                 print("FIGURE initial", start.duration(to: .now))
                 let change = ContinuousClock.now
                 if name == "figure-palette-natural" { session.look.preset = nil }
-                session.look.hair = .twinBraids
-                session.look.bareLegs = true
                 let story = name.hasPrefix("figure-match-storybook")
                 let portrait = name.hasPrefix("figure-match-storybook-face")
+                session.look.hair = portrait ? .ribbonBraids : .twinBraids
+                session.look.bareLegs = true
                 session.look.skirt = story ? .storybook : .cardSkirt
                 for _ in 0..<600 {
                     if session.error != nil || session.showing == session.look { break }
@@ -352,6 +352,7 @@ extension InterfacePicture {
                 try check(editor.snapshot.referencePictures.count == before.referencePictures.count+1, "Missing source image.")
                 try check(editor.snapshot.objects.values.contains { $0.ruffle?.print == .cardSuits }, "Missing card skirt.")
                 if portrait {
+                    try check(editor.snapshot.objects.values.contains { $0.hair?.drawn == .ribbonBraids }, "Missing ribbon braids.")
                     try check(editor.snapshot.objects.values.contains { $0.figure?.face == FaceShape.Preset.resolute.face }, "Inserted face differed from preview.")
                 }
                 if story {

@@ -3,7 +3,7 @@ import simd
 
 /// Drawn hairstyles to start from. Their guides are laid around the head that wears them.
 public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
-    case twinBraids, flowing, layered, highPonytail
+    case twinBraids, flowing, layered, highPonytail, ribbonBraids
     public var id: String { rawValue }
 
     public func layers(on head: HairHead) -> [HairLayer] {
@@ -61,7 +61,7 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
         (below.locks, below.width, below.thickness, below.spread, below.taper, below.bend, below.shine, below.depth, below.mess, below.seed) = (1, 0.125, 0.035, 0, 0.35, 0.1, 0, 0, 0.1, 12)
 
         // The back falls in long locks. With braids they part in the middle and run into them.
-        let isBraided = self == .twinBraids
+        let isBraided = self == .twinBraids || self == .ribbonBraids
         /// Strands run together where a braid begins, lie around its first links and end there in points.
         func gathered(_ turn: Double) -> [SIMD3<Double>] {
             let side = (turn - 84) / 91, around = (side - 0.5) * 0.10
@@ -108,10 +108,42 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
             }
         }
         switch self {
-        case .twinBraids:
+        case .twinBraids, .ribbonBraids:
             var braid = HairLayer("Braids", kind: .braid, guides: [[[0.318, -0.30, -0.205], [0.330, -0.42, -0.135], [0.345, -0.58, 0.07], [0.355, -0.84, 0.38], [0.335, -1.16, 0.50], [0.33, -1.55, 0.50]]])
             (braid.isMirrored, braid.width, braid.thickness, braid.plaits, braid.tuft) = (true, 0.118, 0.095, 4.2, 0.58)
-            return toned([wisps, nape, crown, sides, cover, swept, below, fringe, small, loose, braid])
+            guard self == .ribbonBraids else {
+                return toned([wisps, nape, crown, sides, cover, swept, below, fringe, small, loose, braid])
+            }
+            // Side-swept wisps open up the brows. Leave the old cut's
+            // guides and topology alone for existing characters.
+            fringe.guides = [
+                sweep(0.015, -1, 0.065, -0.075, -0.05, -0.08),
+                sweep(0.03, -1, 0.085, -0.19, -0.06, -0.07),
+                sweep(0.11, -1, 0.11, -0.31, -0.13, -0.05),
+                sweep(0.23, -1, 0.09, -0.40, -0.19, 0.02),
+                sweep(0.03, 1, 0.06, 0.12, 0.00, 0.075),
+                sweep(0.05, 1, 0.08, 0.22, -0.05, 0.06),
+                sweep(0.17, 1, 0.09, 0.35, -0.10, 0.035),
+                sweep(0.30, 1, 0.05, 0.40, -0.38, 0.04)]
+            small.guides = [sweep(0.03, -1, 0.090, -0.075, -0.17, -0.10),
+                            sweep(0.08, 1, 0.085, 0.16, -0.08, 0.12)]
+            var tendrils = HairLayer("Flyaways", guides: [
+                [over(37, 60, 0.17), [0.39, 0.52, 0.21], [0.61, 0.42, 0.20], [0.62, 0.29, 0.19], [0.49, 0.22, 0.21]],
+                [over(62, 35, 0.14), [0.46, 0.16, 0.27], [0.59, 0.01, 0.29], [0.68, -0.05, 0.22], [0.75, 0.04, 0.12]],
+                [over(78, 20, 0.15), [0.50, 0.03, 0.13], [0.58, -0.08, 0.12], [0.53, -0.23, 0.15], [0.44, -0.32, 0.22]],
+                [over(74, 15, 0.18), [0.49, -0.15, 0.19], [0.59, -0.29, 0.17], [0.65, -0.24, 0.13]]])
+            (tendrils.isMirrored, tendrils.locks, tendrils.width, tendrils.thickness) = (true, 1, 0.010, 0.006)
+            (tendrils.spread, tendrils.bend, tendrils.taper, tendrils.mess, tendrils.depth) = (0, 0.05, 0.75, 0.12, 0)
+            let pin = over(-44, 62, 0.205) + SIMD3(0.045, 0.055, 0.095)
+            var bow = HairLayer("Crown Bow", kind: .bow, guides: [[pin, pin + SIMD3(0.30, 0.034, 0.02)]])
+            (bow.width, bow.thickness, bow.length) = (0.235, 0.154, 0.91)
+            var layers = toned([wisps, nape, crown, sides, cover, swept, below, fringe, small, loose, braid])
+            for i in layers.indices where layers[i].shine > 0 {
+                layers[i].shine = 0.23
+                layers[i].depth = 0
+                layers[i].gaps = 0
+            }
+            return layers + [tendrils, bow]
         case .flowing:
             // Long locks fall behind the shoulders and spread toward their tips.
             var long = HairLayer("Long Locks", guides: [100.0, 121, 142, 162, 180].enumerated().map { i, turn in

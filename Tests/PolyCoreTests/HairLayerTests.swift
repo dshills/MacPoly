@@ -67,6 +67,29 @@ final class HairLayerTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(HairStyle.self, from: JSONEncoder().encode(style)).overEyes, 0.25)
     }
 
+    func testCrownBowIsAPinnedEditableLayer() throws {
+        let (scene, id) = try hero(CharacterBody(.realistic, detail: .medium, face: FaceShape.Preset.resolute.face))
+        let head = try scene.hairHead(of: id), style = try scene.drawnStyle(.ribbonBraids, on: id)
+        XCTAssertEqual(try JSONDecoder().decode(HairStyle.self, from: JSONEncoder().encode(style)), style)
+        XCTAssertFalse(LayeredCut.twinBraids.layers(on: head).contains { $0.kind == .bow })
+        var bow = try XCTUnwrap(style.layers?.first(where: { $0.kind == .bow }))
+        XCTAssertEqual(Set(bow.settings.map(\.key)), ["length", "width", "thickness", "twist"])
+        func points(_ layer: HairLayer) -> [SIMD3<Double>] {
+            var growth = HairLayerGrowth(head)
+            growth.grow(layer)
+            XCTAssertTrue(growth.mesh.slots.allSatisfy { $0 == HairLayerMesh.ribbon })
+            XCTAssertTrue(growth.mesh.places.allSatisfy { $0.share == 0 })
+            XCTAssertTrue(growth.mesh.normals.joined().allSatisfy(\.isFinite))
+            return growth.mesh.points
+        }
+        let a = points(bow)
+        XCTAssertFalse(a.isEmpty)
+        bow.twist += 0.2
+        XCTAssertNotEqual(a, points(bow))
+        bow.guides = [[[0, 0.5, 0], [0, 0.8, 0]]]
+        XCTAssertTrue(points(bow).allSatisfy(\.isFinite))
+    }
+
     func testRoundBraidsTakeMoreTrianglesAndPlainOnesFewer() throws {
         let (start, id) = try hero(), head = try start.hairHead(of: id)
         var braid = try XCTUnwrap(LayeredCut.twinBraids.layers(on: head).last)

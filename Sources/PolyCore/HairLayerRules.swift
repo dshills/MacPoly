@@ -12,12 +12,12 @@ public struct HairLayerSetting: Sendable, Identifiable {
     public let kinds: [HairLayer.Kind]
     public var id: String { key }
 
-    private init(_ key: String, _ title: String, _ range: ClosedRange<Double>, _ path: WritableKeyPath<HairLayer, Double> & Sendable, for kinds: [HairLayer.Kind] = HairLayer.Kind.allCases, _ words: String) {
+    private init(_ key: String, _ title: String, _ range: ClosedRange<Double>, _ path: WritableKeyPath<HairLayer, Double> & Sendable, for kinds: [HairLayer.Kind] = [.locks, .braid], _ words: String) {
         (self.key, self.title, self.range, self.kinds, self.words, isWhole) = (key, title, range, kinds, words, false)
         (get, put) = ({ $0[keyPath: path] }, { $0[keyPath: path] = $1 })
     }
 
-    private init(_ key: String, _ title: String, count range: ClosedRange<Int>, _ path: WritableKeyPath<HairLayer, Int> & Sendable, for kinds: [HairLayer.Kind] = HairLayer.Kind.allCases, _ words: String) {
+    private init(_ key: String, _ title: String, count range: ClosedRange<Int>, _ path: WritableKeyPath<HairLayer, Int> & Sendable, for kinds: [HairLayer.Kind] = [.locks, .braid], _ words: String) {
         (self.key, self.title, self.range, self.kinds, self.words, isWhole) = (key, title, Double(range.lowerBound)...Double(range.upperBound), kinds, words, true)
         (get, put) = ({ Double($0[keyPath: path]) }, { $0[keyPath: path] = Int($1.rounded()) })
     }
@@ -36,12 +36,12 @@ public struct HairLayerSetting: Sendable, Identifiable {
     /// Every one of them. A new number of a layer needs a row here, and shows up in the app, the tools and the limits.
     public static let all: [HairLayerSetting] = [
         .init("locks", "Locks", count: 1...24, \.locks, for: [.locks], "How many locks follow each guide."),
-        .init("length", "Length", 0.2...3, \.length, "How long the hair is, as a share of its guides. 1 ends where they end."),
-        .init("width", "Width", 0.004...0.3, \.width, "Half the width of a lock or of a whole braid. 1 is the height of the head."),
-        .init("thickness", "Thickness", 0.004...0.2, \.thickness, "How thick a lock or a braid is. 1 is the height of the head."),
+        .init("length", "Length", 0.2...3, \.length, for: HairLayer.Kind.allCases, "How long the hair is, as a share of its guides. 1 ends where they end. On a bow, sets the length of the tails."),
+        .init("width", "Width", 0.004...0.3, \.width, for: HairLayer.Kind.allCases, "Half the width of a lock or braid, or the size of a bow. 1 is the height of the head."),
+        .init("thickness", "Thickness", 0.004...0.2, \.thickness, for: HairLayer.Kind.allCases, "How thick a lock, braid or bow loop is. 1 is the height of the head."),
         .init("taper", "Taper", 0...1, \.taper, "0 stays wide and closes in a short point, 1 narrows all the way."),
         .init("bend", "Bend", 0...1, \.bend, for: [.locks], "How far a lock swings to one side and back on its way."),
-        .init("twist", "Twist", -3...3, \.twist, "How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn."),
+        .init("twist", "Twist", -3...3, \.twist, for: HairLayer.Kind.allCases, "How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn."),
         .init("curl", "Curl", 0...1, \.curl, for: [.locks], "0 is straight, 1 winds in ringlets."),
         .init("split", "Split Tips", count: 1...6, \.split, for: [.locks], "Into how many points the tip of a lock divides."),
         .init("strays", "Loose Strands", count: 0...12, \.strays, "Fine strands that leave each guide and go their own way."),
@@ -110,6 +110,7 @@ public extension LayeredCut {
     var title: String {
         switch self {
         case .twinBraids: "Twin Braids"
+        case .ribbonBraids: "Ribbon Braids"
         case .flowing: "Flowing"
         case .layered: "Layered"
         case .highPonytail: "High Ponytail"

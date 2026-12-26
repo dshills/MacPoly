@@ -44,7 +44,7 @@ extension MCPToolRegistry {
         var fields: [String: JSONValue] = [
             "name": S.string("The layer to change, such as Fringe. A name that no layer has makes a new one."),
             "rename": S.string("Its new name."), "like": S.string("For a new layer: the layer it starts as."), "remove": S.boolean("Takes the layer away."),
-            "kind": S.string("locks are solid pointed locks. braid is a plaited braid along each guide.", enumValues: HairLayer.Kind.allCases.map(\.rawValue)),
+            "kind": S.string("locks are solid pointed locks. braid is a plaited braid along each guide. bow pins a ribbon at the first point, aimed toward the second. Set width, thickness, twist and length.", enumValues: HairLayer.Kind.allCases.map(\.rawValue)),
             "guides": list("Curves that the locks follow. Replaces all guides of the layer.", of: list("The points of one guide, from root to tip.", of: point)),
             "traced": list("Instead of guides: lines drawn over a picture, from root to tip. MacPoly lays them on the head as it stands in picture.", of: list("The points of one line.", of: list("[x, y] in pixels. A third number is the height over the skin, where 1 is the height of the head and 0.1 is usual. A fourth replaces it with the depth toward the viewer from the middle of the head, for hair that hangs free.", of: .object(["type": .string("number")]), ["minItems": .int(2), "maxItems": .int(4)]))),
             "mirrored": S.boolean("Also grows on the other side of the head."), "ribbon": S.boolean("Ties the end of a braid, or the roots of locks that hang from one place, with a ribbon and a bow."),

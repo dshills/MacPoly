@@ -221,6 +221,9 @@ struct HairLayerGrowth {
                 let line = guide.map { SIMD3($0.x * flip, $0.y, $0.z) }
                 switch layer.kind {
                 case .locks: bundle(line, layer)
+                case .bow:
+                    mesh.span.end = 0
+                    crownBow(line, layer)
                 case .braid: braid(head.laying(line, layer), layer)
                 }
             }
@@ -413,6 +416,55 @@ struct HairLayerGrowth {
     }
 
     /// Two loops, two ends and a knot.
+    /// The first point pins the knot, the next aims the loops. Keep the
+    /// whole piece bound to the root, even when a guide runs below the ear.
+    private mutating func crownBow(_ line: [SIMD3<Double>], _ layer: HairLayer) {
+        let knot = line[0], axis = line[1] - knot
+        let side = simd_length(axis) > 1e-6 ? simd_normalize(axis) : SIMD3<Double>(1, 0, 0)
+        let reference = abs(side.y) < 0.95 ? SIMD3<Double>(0, 1, 0) : SIMD3<Double>(0, 0, 1)
+        let turn = simd_quatd(angle: 2 * .pi * layer.twist, axis: side)
+        let out = turn.act(simd_normalize(simd_cross(side, reference))), up = simd_cross(out, side)
+        let w = layer.width * 1.65, h = min(w * 0.64, layer.thickness)
+        func p(_ x: Double, _ y: Double, _ z: Double) -> SIMD3<Double> {
+            knot + side * (x * w) + up * (y * h) + out * (z * w)
+        }
+        for s in [-1.0, 1.0] {
+            // A broad ribbon folds back around the outer edge. The front
+            // swells from the pinch at the knot and the back lies flatter.
+            let arc = [(0.0, 0.02, 0.04), (0.26, 0.10, 0.19), (0.63, 0.21, 0.27),
+                       (0.91, 0.31, 0.21), (1.0, 0.34, 0.03), (0.91, 0.30, -0.18),
+                       (0.66, 0.24, -0.23), (0.30, 0.06, -0.16), (0.0, 0.0, -0.05)]
+            let loop = GroomShape.resampled(arc.map { p(s * $0.0, $0.1, $0.2) }, 20)
+            var normals = [SIMD3<Double>](), sizes = [SIMD2<Double>]()
+            for i in loop.indices {
+                let v = loop[min(i + 1, loop.count - 1)] - loop[max(i - 1, 0)]
+                normals.append(simd_cross(v, up) * s)
+                let t = Double(i) / Double(loop.count - 1)
+                sizes.append([h * (0.24 + 0.80 * sin(.pi * t)), w * 0.05])
+            }
+            mesh.tube(loop, outs: normals, sizes: sizes, sides: 8, slot: HairLayerMesh.ribbon)
+            // Two raised folds open out from the gathered center.
+            for crease in [-1.0, 1.0] {
+                let fold = [p(0.06 * s, 0, 0.10), p(0.29 * s, 0.13 + crease * 0.16, 0.226),
+                            p(0.55 * s, 0.18 + crease * 0.32, 0.30), p(0.79 * s, 0.26 + crease * 0.55, 0.24)]
+                mesh.tube(fold, outs: Array(repeating: out, count: fold.count),
+                          sizes: [0.04, 0.085, 0.075, 0.004].map { [h * $0, w * $0 * 0.36] },
+                          sides: 5, slot: HairLayerMesh.ribbon)
+            }
+            let drop = layer.length
+            let ribbon = [p(0.06 * s, 0, -0.08), p(0.37 * s, -0.4 * drop, -0.17),
+                          p(0.69 * s, -1.10 * drop, -0.33), p(0.9 * s, -1.70 * drop, -0.36),
+                          p(1.08 * s, -2.1 * drop, -0.19)]
+            let tail = GroomShape.resampled(ribbon, 12)
+            mesh.tube(tail, outs: Array(repeating: out, count: tail.count),
+                      sizes: tail.indices.map { [w * (0.12 + 0.08 * Double($0) / Double(tail.count)), w * 0.025] },
+                      sides: 6, slot: HairLayerMesh.ribbon)
+        }
+        let band = [-0.53, -0.39, 0, 0.39, 0.53].map { p(0, $0, 0.105) }
+        mesh.tube(band, outs: Array(repeating: out, count: band.count),
+                  sizes: [0.14, 0.19, 0.17, 0.19, 0.14].map { [w * $0, w * $0] }, sides: 10, slot: HairLayerMesh.ribbon)
+    }
+
     private mutating func bow(at: SIMD3<Double>, side: SIMD3<Double>, up: SIMD3<Double>, out: SIMD3<Double>, size: Double) {
         func place(_ x: Double, _ y: Double, _ z: Double) -> SIMD3<Double> { at + (side * x + up * y + out * z) * size }
         for s in [1.0, -1] {

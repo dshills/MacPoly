@@ -533,6 +533,7 @@ struct FigureReferenceSheet: View {
                 Picker("Hair", selection: $session.look.hair) {
                     Text("Layered").tag(LayeredCut.layered)
                     Text("Twin braids").tag(LayeredCut.twinBraids)
+                    Text("Ribbon braids").tag(LayeredCut.ribbonBraids)
                     Text("Flowing").tag(LayeredCut.flowing)
                     Text("High ponytail").tag(LayeredCut.highPonytail)
                 }

@@ -16,6 +16,21 @@ final class HairLayerToolTests: XCTestCase {
         return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
     }
 
+    func testRibbonBraidsSupportResizingAndRemovingTheCrownBow() async throws {
+        try await call("character_add", #"{"name":"Alice","detail":"medium","facePreset":"resolute","hair":"ribbonBraids","moves":[]}"#)
+        let listed = try await call("character_hair", #"{"character":"Alice"}"#)
+        let layers = try XCTUnwrap(listed["layers"]?.arrayValue)
+        XCTAssertEqual(layers.last?["kind"]?.stringValue, "bow")
+        let resized = try await call("character_hair", #"{"character":"Alice","layers":[{"name":"Crown Bow","width":0.20,"length":0.7,"twist":0.15}]}"#)
+        XCTAssertEqual(resized["layers"]?.arrayValue?.last?["width"]?.doubleValue, 0.2)
+        let removed = try await call("character_hair", #"{"character":"Alice","layers":[{"name":"Crown Bow","remove":true}]}"#)
+        XCTAssertEqual(removed["layers"]?.arrayValue?.count, layers.count - 1)
+        XCTAssertTrue(removed["layers"]?.arrayValue?.contains { $0["kind"]?.stringValue == "braid" } == true)
+        _ = try await host.undo()
+        let restored = try await call("character_hair", #"{"character":"Alice"}"#)
+        XCTAssertEqual(resized["layers"], restored["layers"])
+    }
+
     func testDrawListAndChangeLayers() async throws {
         try await call("character_add", #"{"name":"Alice","moves":["idle"]}"#)
         let made = try await call("character_hair", ##"{"character":"Alice","style":"twin_braids","color":"#f2cc80"}"##)
