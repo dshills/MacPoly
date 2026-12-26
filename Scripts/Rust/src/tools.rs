@@ -2421,6 +2421,8 @@ pub struct CharacterAddTool<'a> {
     pub height: Option<f64>,
     /// Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.
     pub legs: Option<f64>,
+    /// Make an editable mallet and two fitted motions, shoulderCarry and carryWalk. Requires individual fingers. Default false.
+    pub mallet: Option<bool>,
     /// With picture, also key the estimated arms, head tilt and stance in a separate editable Picture Pose clip. Needs both elbows and wrists visible. Default false. Does not infer props or grips.
     pub match_pose: Option<bool>,
     /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
@@ -2459,6 +2461,7 @@ impl Fields for CharacterAddTool<'_> {
         out.optional("head", &self.head);
         out.optional("height", &self.height);
         out.optional("legs", &self.legs);
+        out.optional("mallet", &self.mallet);
         out.optional("matchPose", &self.match_pose);
         out.optional("moves", &self.moves);
         out.optional("picture", &self.picture);

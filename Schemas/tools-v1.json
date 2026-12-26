@@ -5222,6 +5222,10 @@
             "description" : "Floor to hip joint as a share of the height, 0.25 to 0.60. Default from the build.",
             "type" : "number"
           },
+          "mallet" : {
+            "description" : "Make an editable mallet and two fitted motions, shoulderCarry and carryWalk. Requires individual fingers. Default false.",
+            "type" : "boolean"
+          },
           "matchPose" : {
             "description" : "With picture, also key the estimated arms, head tilt and stance in a separate editable Picture Pose clip. Needs both elbows and wrists visible. Default false. Does not infer props or grips.",
             "type" : "boolean"

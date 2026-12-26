@@ -31,6 +31,20 @@ final class CharacterToolTests: XCTestCase {
         XCTAssertEqual(before.semanticHash(), after.semanticHash())
     }
 
+    func testCreatingAMalletAndBothCarriesIsOneUndo() async throws {
+        let before = await host.readSnapshot()
+        try await call("character_add", #"{"mallet":"yes"}"#, fails: true)
+        try await call("character_add", #"{"mallet":true,"detail":"lowPoly"}"#, fails: true)
+        let result = try await call("character_add", #"{"name":"Alice","mallet":true,"moves":[]}"#)
+        let scene = await host.readSnapshot()
+        let prop = try XCTUnwrap(scene.objects.values.first { $0.name == "Alice Mallet" })
+        XCTAssertEqual(result["malletID"]?.stringValue, prop.id.uuidString)
+        XCTAssertEqual(scene.clips.values.map { $0.name }.sorted(), ["Alice Carry Walk", "Alice Shoulder Carry"])
+        _ = try await host.undo()
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.semanticHash(), before.semanticHash())
+    }
+
     func testCarryFitsThePropInBothLoopsAndLeavesOtherClipsAlone() async throws {
         try await call("character_add", #"{"name":"Alice","detail":"medium","moves":["idle"]}"#)
         try await call("object_add_primitive", #"{"kind":"cube","name":"Pole","size":[0.026,0.84,0.028],"translation":[2,0.42,0]}"#)
