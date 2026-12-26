@@ -951,7 +951,15 @@ public extension DocumentSnapshot {
         let plain = try MeshHandle.buildFromRaw(id: before?.kind.meshData?.meshID ?? MeshID(), positions: made.garment.points, faceCornerCounts: made.garment.faces.map { UInt32($0.count) },
                                                 faceVertexIndices: made.garment.faces.flatMap { $0.map(UInt32.init) }, cornerUVs: made.marks.flatMap { $0 }, faceMaterialSlots: made.garment.slots).get().mesh
         // The shadow under each layer is painted on, so that it also shows in games. The fourth value deepens it in the anime look.
-        let colors = made.shades.flatMap { $0 }.map { SIMD4<Float>(0.74 + 0.26 * $0, 0.72 + 0.28 * $0, 0.74 + 0.26 * $0, 0.45 + 0.55 * $0) }, isShaded = made.shades.contains { $0.contains { $0 < 0.99 } }
+        // Hollow coverage saturates at the usual skirt depth (0.5). Deeper
+        // folds still occlude more light at the bottom, leaving crests alone.
+        let extra = ruffle.place == .waist ? Float(max(0, ruffle.depth - 0.5)) : 0
+        let colors = made.shades.flatMap { $0 }.map { light in
+            let hollow = extra * (1 - light) * (1 - light)
+            return SIMD4<Float>(0.74 + 0.26 * light - 0.48 * hollow, 0.72 + 0.28 * light - 0.58 * hollow,
+                                0.74 + 0.26 * light - 0.52 * hollow, 0.45 + 0.55 * light)
+        }
+        let isShaded = made.shades.contains { $0.contains { $0 < 0.99 } }
         let shaded = isShaded ? try plain.addingRawColorLayer(name: "Folds", colors: colors) : plain, cloth = isDetailed ? try shaded.smoothlyShaded() : shaded
         var commands = [DocumentCommand](), slots = before?.kind.meshData?.materialSlots ?? []
         func placed(_ picture: ImageResource) -> TextureBinding {

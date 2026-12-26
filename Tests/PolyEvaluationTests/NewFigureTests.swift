@@ -277,7 +277,7 @@ final class NewFigureTests: XCTestCase {
         }
         let expected = try skinPoints(evaluator.evaluate(snapshot: rest, clipID: clip, frame: 0))
         XCTAssertLessThan(expected.count, try XCTUnwrap(scene.meshes[plain.meshID]).vertexCount)
-        for frame in [5, 8, 21] {
+        for frame in [5, 8, 21, 22, 23, 24] {
             let packet = evaluator.evaluate(snapshot: scene, clipID: clip, frame: frame)
             XCTAssertFalse(packet.hasBlockingErrors)
             XCTAssertTrue(try skinPoints(packet) == expected,
@@ -293,6 +293,8 @@ final class NewFigureTests: XCTestCase {
             }
             XCTAssertFalse(touches, "Hand within 5 mm of train at frame \(frame)")
 
+            // The train swings back past the fingers over several frames.
+            if frame > 21 { continue }
             let mallet = try XCTUnwrap(packet.instances.first { $0.objectID == made.malletID })
             let handle = try XCTUnwrap(packet.meshes[mallet.contentKey]).meshHandle.makeSurfaceIndex(targetToSource: mallet.worldMatrix).get()
             let right = try XCTUnwrap(human.right.fullHand)
@@ -346,6 +348,12 @@ final class NewFigureTests: XCTestCase {
         XCTAssertLessThan(skirt.length, 0.8)
         XCTAssertEqual(skirt.layers, 3)
         XCTAssertEqual(skirt.print, .cardSuits)
+        let train = try XCTUnwrap(layers.first { $0.place == .waist && $0.over > 0 })
+        XCTAssertGreaterThan(train.waves, RuffleStyle.overskirt.ruffle.waves)
+        XCTAssertGreaterThan(train.depth, skirt.depth)
+        XCTAssertGreaterThan(skirt.swing, 0.55)
+        XCTAssertEqual(train.swing, 0, "Only the inner skirt drives the shared cloth bones")
+        XCTAssertGreaterThan(try XCTUnwrap(braids.swing).swing, HairSwing().swing)
         XCTAssertEqual(scene.wardrobe(on: id).first { $0.kind == .shirt }?.shirtShape, .blouse)
         XCTAssertEqual(scene.wardrobe(on: id).first { $0.kind == .gloves }?.sleeves, 1)
         for set in [StrapSet.corset, .belt, .boots] { XCTAssertFalse(scene.straps(of: set, on: id).isEmpty) }

@@ -229,6 +229,28 @@ final class HairLayerTests: XCTestCase {
         XCTAssertEqual(scene.images.values.filter { $0.sha256 == picture.sha256 }.count, 1)
     }
 
+    func testRibbonBraidsKeepPaintedLines() throws {
+        let (start, id) = try hero()
+        var style = try start.drawnStyle(.ribbonBraids, on: id)
+        let made = try start.hairCommand(style, on: id)
+        var scene = try run(made.command, start)
+        var hair = try material("Hero Drawn Hair", scene)
+        let picture = try XCTUnwrap(hair.baseColorTexture.flatMap { scene.images[$0.imageID] })
+        let original = try XCTUnwrap(HairLinePicture.image)
+        XCTAssertEqual(picture.sha256, HairLinePicture.illustrated?.sha256)
+        XCTAssertNotEqual(picture.sha256, original.sha256)
+        XCTAssertEqual(try material("Hero Hair Shade", scene).baseColorTexture?.imageID, picture.id)
+
+        // A document saved with the original art must keep it after a recolor.
+        scene = try run(.addImage(image: original), scene)
+        hair.baseColorTexture = TextureBinding(imageID: original.id)
+        scene = try run(.updateMaterial(material: hair), scene)
+        style.color = [0.8, 0.35, 0.07]
+        scene = try run(scene.hairCommand(style, on: id, replacing: made.objectID).command, scene)
+        XCTAssertEqual(scene.materials[hair.id]?.baseColorTexture?.imageID, original.id)
+        XCTAssertEqual(scene.objects[made.objectID]?.kind.meshData?.materialSlots.first ?? nil, hair.id)
+    }
+
     func testLengthShortensAndLengthensTheGuides() throws {
         var layer = HairLayer("Lock", guides: [[[0, 0.4, 0.3], [0, 0, 0.45], [0, -0.6, 0.4]]])
         let whole = HairCurve(layer.guides[0]).length

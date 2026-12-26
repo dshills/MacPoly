@@ -15,6 +15,7 @@ public enum NewFigure {
             if self == .storybook {
                 cloth.layers = 3
                 cloth.fullness = 2.35
+                cloth.stiffness = 0.33
                 cloth.flare = 0.22
                 cloth.lift = 0.10
                 // A skirt measured from the floor grows with longer legs.
@@ -25,7 +26,7 @@ public enum NewFigure {
                 cloth.top = 0.67
                 cloth.symbolSize = 1.1
             }
-            cloth.swing = 0.55
+            cloth.swing = self == .storybook ? 0.60 : 0.55
             if let color = body.colors[.bottom] { cloth.color = color }
             return cloth
         }
@@ -68,6 +69,7 @@ public enum NewFigure {
         train.opening = 0.32
         train.fullness = 2.1
         train.depth = 0.55
+        train.waves = 0.19
         train.flare = 0.06
         train.facing = 5
         train.lift = 0.10
@@ -198,6 +200,7 @@ public enum NewFigure {
             if drawn == .ribbonBraids, skirt == .storybook {
                 // Keep the highlights on individual plaits below the brightness
                 // of the cream blouse, including in the live fitting preview.
+                style.swing = HairSwing(swing: 0.78, stiffness: 0.30)
                 style.tones = HairTones(shineHeight: 0.32, shineStrength: 0.18, darkness: 0.55)
             }
             let locks = try dressed.hairCommand(style, on: objectID)

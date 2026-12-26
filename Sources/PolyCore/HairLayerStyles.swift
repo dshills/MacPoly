@@ -130,7 +130,8 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
                 fan(1, -0.052, front(0.33, brows - 0.12, 0.119)),
                 fan(1, 0.026, [0.49, brows - 0.008, 0.26]),
                 fan(1, 0.081, [0.58, brows + 0.069, 0.17])]
-            (fringe.width, fringe.thickness, fringe.bend, fringe.taper, fringe.mess) = (0.079, 0.036, 0.10, 0.54, 0.06)
+            (fringe.width, fringe.thickness, fringe.bend, fringe.taper, fringe.mess) = (0.071, 0.036, 0.10, 0.63, 0.06)
+            fringe.strays = 1
             below.guides = [-1.0, 1.0].map { sign in
                 [parting(0.22, sign), front(0.04 + sign * 0.09, brows + 0.26, 0.03),
                  front(0.04 + sign * 0.20, brows + 0.125, 0.056), front(sign * 0.33, brows - 0.08, 0.068)]
@@ -165,7 +166,8 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
             (bow.width, bow.thickness, bow.length, bow.fold) = (0.276, 0.19, 1.12, 0.76)
             var layers = toned([wisps, nape, crown, sides, cover, swept, below, fringe, small, loose, braid])
             for i in layers.indices where layers[i].shine > 0 {
-                layers[i].shine = 0.23
+                // A broader band across the crown, a finer glint at each crossing.
+                layers[i].shine = layers[i].kind == .braid ? 0.23 : 0.36
                 layers[i].depth = 0
                 layers[i].gaps = 0
             }

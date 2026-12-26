@@ -5,17 +5,21 @@ import Foundation
 public enum HairLinePicture {
     public static let name = "Hair Lines"
     /// Drawn once, because it never changes.
-    public static let image: ImageResource? = {
-        guard case .success(let png) = MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels()), width: width, height: size) else { return nil }
-        return ImageResource(name: name, format: .png, width: width, height: size, encodedBytes: png)
-    }()
+    public static let image = make(illustrated: false)
+    static let illustrated = make(illustrated: true)
+
+    private static func make(illustrated: Bool) -> ImageResource? {
+        let pixels = pixels(illustrated: illustrated)
+        guard case .success(let png) = MeshHandle.encodeRGBA8ToPNG(rgba8: pixels, width: width, height: size) else { return nil }
+        return ImageResource(name: illustrated ? "Ribbon Braid Lines" : name, format: .png, width: width, height: size, encodedBytes: png)
+    }
     static let size = 1024
     /// Locks that lie side by side in the picture, and links of a braid to their right.
     static let strips = 4, links = 4, columns = strips + links
     static let width = size / strips * columns
 
     /// How bright each place is, from 0 to 1.
-    static func light() -> [Float] {
+    static func light(illustrated: Bool = false) -> [Float] {
         var light = [Float](repeating: 0.98, count: width * size)
         var random: UInt64 = 0xA24B_AED4_963E_E407
         func next(_ range: ClosedRange<Float> = 0...1) -> Float {
@@ -26,18 +30,39 @@ public enum HairLinePicture {
         for strip in 0..<columns {
             let left = strip * wide
             /// A stroke that swells and ends in points. `soft` is how far its edge fades.
-            func stroke(_ at: Float, from: Float, to: Float, thick: Float, shade: Float, soft: Float) {
-                let sway = next(-15...15), phase = next(0...6.28)
+            func stroke(_ at: Float, from: Float, to: Float, thick: Float, shade: Float, soft: Float, path: (Float, Float)? = nil) {
+                let (sway, phase) = path ?? (next(-15...15), next(0...6.28))
                 for y in 0..<size {
                     let v = Float(y) / Float(size), t = (v - from) / (to - from)
                     guard t > 0, t < 1 else { continue }
                     let x = at * Float(wide) + sway * (sin(phase + v * 3.4) - sin(phase)), half = thick * pow(sin(.pi * pow(t, 0.8)), 0.6)
-                    for column in max(0, Int(x - half - soft - 1))...min(wide - 1, max(0, Int(x + half + soft + 1))) {
+                    let first = max(0, Int(x - half - soft - 1)), last = min(wide - 1, Int(x + half + soft + 1))
+                    guard first <= last else { continue } // A fine strand can sway out of its strip.
+                    for column in first...last {
                         let far = abs(Float(column) + 0.5 - x), cover = max(0, min(1, (half - far) / soft + 0.5)) * min(1, half)
                         guard cover > 0 else { continue }
                         let i = y * width + left + column
                         light[i] += (light[i] * shade - light[i]) * cover
                     }
+                }
+            }
+            if illustrated {
+                // Each bundle has a broad valley that reads from a distance,
+                // a fine dark seam and a glint on its raised edge. Bend them
+                // together so the glints follow the strands around a plait.
+                let bundles = strip >= strips ? 4 : 6
+                for k in 0..<bundles {
+                    let center = (Float(k) + next(0.34...0.66)) / Float(bundles)
+                    let from = next(0...0.16), to = next(0.82...1)
+                    let path = (next(-15...15), next(0...6.28))
+                    stroke(center, from: from, to: to, thick: 8, shade: 0.62, soft: 11, path: path)
+                    stroke(center, from: from, to: to, thick: 1.8, shade: 0.42, soft: 1.5, path: path)
+                    stroke(center + 0.027, from: from, to: to, thick: 2.6, shade: 1.45, soft: 2, path: path)
+                }
+                for k in 0..<12 {
+                    let from = next(0.01...0.48)
+                    stroke((Float(k) + next(0.2...0.8)) / 12, from: from, to: min(1, from + next(0.32...0.69)),
+                           thick: next(0.8...1.7), shade: next(0.45...0.68), soft: 1.2)
                 }
             }
             // On a link of a braid the lines run from its round beginning to the point where it dives below the others.
@@ -66,14 +91,21 @@ public enum HairLinePicture {
         return light.map { min(1, $0) }
     }
 
-    private static func pixels() -> [UInt8] {
-        light().flatMap { value -> [UInt8] in
-            // Darker places turn warmer, from gold to brown, and never olive.
-            func channel(_ power: Float) -> UInt8 {
-                let linear = pow(value, power)
-                return UInt8(max(0, min(255, (linear <= 0.0031308 ? linear * 12.92 : 1.055 * pow(linear, 1 / 2.4) - 0.055) * 255 + 0.5)))
+    private static func pixels(illustrated: Bool) -> Data {
+        let values = light(illustrated: illustrated)
+        // Fill one RGBA buffer without creating a temporary array for every texel.
+        var bytes = Data(count: values.count * 4)
+        bytes.withUnsafeMutableBytes { storage in
+            let pixels = storage.bindMemory(to: SIMD4<UInt8>.self)
+            for (index, value) in values.enumerated() {
+                // Darker places turn warmer, from gold to brown, and never olive.
+                func channel(_ power: Float) -> UInt8 {
+                    let linear = pow(value, power)
+                    return UInt8(max(0, min(255, (linear <= 0.0031308 ? linear * 12.92 : 1.055 * pow(linear, 1 / 2.4) - 0.055) * 255 + 0.5)))
+                }
+                pixels[index] = SIMD4(channel(0.85), channel(1.25), channel(1.7), 255)
             }
-            return [channel(0.85), channel(1.25), channel(1.7), 255]
         }
+        return bytes
     }
 }

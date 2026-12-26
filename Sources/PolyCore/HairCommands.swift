@@ -124,7 +124,14 @@ public extension DocumentSnapshot {
         func own(_ slot: Int) -> MaterialResource? { slots.indices.contains(slot) ? slots[slot].flatMap { materials[$0] } : nil }
         let isCard = style.finish == .cards, current = own(0)
         // Cards show strands, and drawn hair shows the lines of a pen.
-        let picture = isCard ? HairPicture.image : style.layers != nil ? HairLinePicture.image : nil
+        let picture: ImageResource?
+        if isCard { picture = HairPicture.image }
+        else if style.layers == nil { picture = nil }
+        else if style.drawn == .ribbonBraids {
+            // Recoloring or combing saved braids keeps the original painted strands.
+            let existing = before?.hair?.drawn == .ribbonBraids ? current?.baseColorTexture.flatMap { images[$0.imageID] } : nil
+            picture = existing ?? HairLinePicture.illustrated
+        } else { picture = HairLinePicture.image }
         if picture == nil, isCard || style.layers != nil { throw PolyCoreError.invalidOperation("The picture of strands could not be drawn.") }
         func shows(_ material: MaterialResource) -> Bool { material.baseColorTexture.flatMap { images[$0.imageID]?.sha256 } == picture?.sha256 }
         let sharesPainted = picture == nil && painted != nil && (current == nil || current?.id == painted?.id || current?.baseColorTexture != nil)
@@ -191,6 +198,8 @@ public extension DocumentSnapshot {
             let color = SIMD4(ColorLink.shaded(style.color, shade), 1), link = hair.map { ColorLink($0, shade: shade) }
             if var own = own(slot) {
                 guard own.colorLink != nil, own.colorLink != link else { return }
+                // When switching cuts, carry only a matching strand texture along.
+                if let texture, own.baseColorTexture == current?.baseColorTexture { own.baseColorTexture = texture }
                 (own.baseColorFactor, own.colorLink) = (color, link)
                 commands.append(.updateMaterial(material: own))
             } else {
