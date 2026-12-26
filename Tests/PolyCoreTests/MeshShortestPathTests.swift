@@ -223,3 +223,68 @@ final class MeshSimilarityTests: XCTestCase {
         XCTAssertEqual(state.components(for: other).active, b.faces[2].id)
     }
 }
+
+final class CheckerDeselectTests: XCTestCase {
+    private func grid(_ w: Int, _ h: Int) throws -> MeshHandle {
+        var points = [SIMD3<Double>](), corners = [UInt32]()
+        for y in 0...h {
+            for x in 0...w {
+                points.append([Double(x), Double(y), 0])
+                let i = (w + 1) * y + x
+                if x < w && y < h { corners += [i, i+1, i+w+2, i+w+1].map(UInt32.init) }
+            }
+        }
+        return try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: Array(repeating: 4, count: w*h),
+            faceVertexIndices: corners).get().mesh
+    }
+
+    func testActiveFaceBandsAndIsland() throws {
+        let mesh = try grid(6,3)
+        let ids = mesh.faces.map(\.id)
+        XCTAssertEqual(try mesh.checkerDeselect(in: .face, selected: Set(ids), active: ids[3], keep: 2),
+                       Set([1,2,4,5,6,8,9,10,12,13,15,17].map { ids[$0] }))
+        let picks = Set([0,1,2,4,5].map { ids[$0] })
+        XCTAssertEqual(try mesh.checkerDeselect(in: .face, selected: picks, active: ids[0], skip: 2, offset: -1),
+                       [ids[0],ids[4],ids[5]])
+        XCTAssertThrowsError(try mesh.checkerDeselect(in: .face, selected: picks, active: nil, keep: 0))
+        XCTAssertThrowsError(try mesh.checkerDeselect(in: .face, selected: [UInt64.max], active: nil))
+    }
+
+    func testVertexWaveAndParallelEdgeRing() throws {
+        let mesh = try grid(6,1)
+        let ids = mesh.vertices.map(\.id)
+        XCTAssertEqual(try mesh.checkerDeselect(in: .vertex, selected: Set(ids), active: ids[0], offset: Int.min),
+                       Set([1,3,5,7,9,11,13].map { ids[$0] }))
+        let ring = try (0..<7).map { i in
+            try XCTUnwrap(mesh.edges.first { Set([$0.v0,$0.v1]) == [ids[i],ids[i+7]] }?.id)
+        }
+        XCTAssertEqual(try mesh.checkerDeselect(in: .edge, selected: Set(ring), active: ring[2]),
+                       [ring[1],ring[3],ring[5]])
+    }
+
+    func testAllCagesOrNone() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        var selection = SelectionState(mode: .edit, domain: .face)
+        for _ in 0..<2 {
+            let mesh = try grid(6,1)
+            let item = SceneObject(name: "Row", collectionID: scene.rootCollectionID,
+                                   kind: .mesh(.init(meshID: mesh.meshID)))
+            scene.meshes[mesh.meshID] = mesh
+            scene.objects[item.id] = item
+            selection.selectedObjectIDs.append(item.id)
+            if selection.activeObjectID == nil { selection.activeObjectID = item.id }
+            var group = MeshComponentSelection()
+            group.faces = Set(mesh.faces.map(\.id))
+            group.active = mesh.faces.first?.id
+            selection.setComponents(group, for: item.id)
+        }
+        let previous = selection
+        try selection.checkerDeselect(in: scene)
+        XCTAssertEqual(selection.totalComponentCount, 6)
+        XCTAssertNil(selection.activeElementID)
+        selection = previous
+        scene.objects.removeValue(forKey: try XCTUnwrap(selection.selectedObjectIDs.last))
+        XCTAssertThrowsError(try selection.checkerDeselect(in: scene))
+        XCTAssertEqual(selection, previous)
+    }
+}

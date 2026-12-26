@@ -161,6 +161,7 @@ public final class DocumentEditorState {
     public var showInfoReports = false
     public var vertexPathRequest: VertexPathRequest?
     var similarityRequest: VertexPathRequest?
+    var checkerRequest: VertexPathRequest?
     var meshJoinRequest: MeshJoinRequest?
     public var faceMergeRequest: FaceMergeMode?
     var quadRemeshRequest: QuadRemeshRequest?
@@ -4776,6 +4777,13 @@ public final class DocumentEditorState {
                 } catch {
                     if let self, history.accepts(stamp), selection == seeds { reportTransientError(error.localizedDescription) }
                 }
+            }
+        case "select.checkerDeselect":
+            guard !hasActivePreview else { reportTransientError("Finish the active preview first."); return }
+            let request = VertexPathRequest(stamp: history.request, selection: selection)
+            Task { @MainActor [weak self] in
+                await Task.yield()
+                self?.checkerRequest = request
             }
         case "select.similar":
             let request = VertexPathRequest(stamp: history.request, selection: selection)

@@ -941,6 +941,14 @@ public final class CommandRegistry: @unchecked Sendable {
             }
         }
 
+        reg.register(CommandDescriptor(id: "select.checkerDeselect", title: "Checker Deselect", category: "Selection",
+            tooltip: "Keep a repeating pattern on selected vertices, edges or faces.", scope: .editMode)) { ctx in
+            guard ctx.mode == .edit, ctx.selection.componentCount(in: ctx.domain) > 0 else {
+                return .disabled(reason: "Select mesh components in Edit mode.")
+            }
+            return .enabled
+        }
+
         reg.register(CommandDescriptor(id: "select.similar", title: "Select Similar", category: "Selection",
             tooltip: "Extend the selection by matching properties on each mesh.", scope: .editMode)) { ctx in
             guard ctx.mode == .edit, ctx.selection.totalComponentCount > 0 else {

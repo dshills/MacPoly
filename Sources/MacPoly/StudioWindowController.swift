@@ -217,6 +217,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         if menuItem.action == #selector(selectMeshTopology(_:)) {
             let selection = state.selection
             guard selection.mode == .edit, !state.hasActivePreview else { return false }
+            if menuItem.tag == 13 { return selection.componentCount(in: selection.domain) > 0 }
             if menuItem.tag >= 10 {
                 return selection.totalComponentCount > 0 && selection.domain == (menuItem.tag == 10 ? .face : .edge)
             }
@@ -541,6 +542,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         case 10: state.executeCommand(id: "select.boundary"); return
         case 11: state.executeCommand(id: "select.smallerRegion"); return
         case 12: state.executeCommand(id: "select.largerRegion"); return
+        case 13: state.executeCommand(id: "select.checkerDeselect"); return
         default: return
         }
         var next = state.selection

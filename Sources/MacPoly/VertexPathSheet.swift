@@ -159,3 +159,74 @@ struct SimilaritySheet: View {
         }
     }
 }
+
+struct CheckerDeselectSheet: View {
+    let editor: DocumentEditorState
+    let request: VertexPathRequest
+    @State private var keep = 1
+    @State private var skip = 1
+    @State private var offset = 0
+    @State private var preview: SelectionState?
+    @State private var measured: [Int]?
+    @State private var issue: String?
+    @Environment(\.dismiss) private var dismiss
+
+    private var options: [Int] { [keep, skip, offset] }
+    private var stale: Bool {
+        !editor.history.accepts(request.stamp) || editor.selection != request.selection || editor.hasActivePreview
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Checker Deselect").font(.title2.bold())
+            Text("Count outward from the active element on each mesh. Disconnected selections stay unchanged.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Stepper("Skip  \(skip)", value: $skip, in: 1...1000)
+            Stepper("Keep  \(keep)", value: $keep, in: 1...1000)
+            Stepper("Offset  \(offset)", value: $offset, in: -1000...1000)
+            HStack(spacing: 4) {
+                ForEach(0..<18, id: \.self) { index in
+                    let period = keep + skip
+                    let on = (index + (offset % period) + period) % period >= skip
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(on ? Color.accentColor : Color.secondary.opacity(0.22))
+                        .frame(height: 18)
+                }
+            }.accessibilityLabel("Pattern from the active element. Highlighted steps stay selected.")
+            if stale { Text("Selection changed. Reopen Checker Deselect.").foregroundStyle(.red) }
+            else if let issue { Text(issue).foregroundStyle(.red) }
+            else if let preview, measured == options {
+                Text("\(preview.totalComponentCount) of \(request.selection.totalComponentCount) remain selected")
+                    .monospacedDigit()
+            } else { ProgressView().controlSize(.small) }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Apply") {
+                    guard !stale, measured == options, let preview else { return }
+                    editor.updateSelection { $0 = preview }
+                    dismiss()
+                }.keyboardShortcut(.defaultAction).disabled(stale || measured != options || preview == nil)
+            }
+        }
+        .padding(20).frame(width: 410)
+        .task(id: options) {
+            issue = nil
+            preview = nil
+            let input = request.selection, scene = editor.committedSnapshot, pattern = options
+            do {
+                try await Task.sleep(for: .milliseconds(100))
+                let output = try await Task.detached(priority: .userInitiated) {
+                    var result = input
+                    try result.checkerDeselect(in: scene, keep: pattern[0], skip: pattern[1], offset: pattern[2])
+                    return result
+                }.value
+                guard !Task.isCancelled, !stale else { return }
+                preview = output
+                measured = pattern
+            } catch {
+                if !Task.isCancelled { issue = error.localizedDescription }
+            }
+        }
+    }
+}

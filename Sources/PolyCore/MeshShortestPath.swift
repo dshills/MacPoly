@@ -254,3 +254,157 @@ public extension SelectionState {
         self = next
     }
 }
+
+public extension MeshHandle {
+    /// Count topological steps within the selected island containing the active element.
+    /// Unlike a path pattern, this can drop either endpoint and visit a branching region.
+    func checkerDeselect(in domain: ComponentDomain, selected: Set<UInt64>, active: UInt64?,
+                         keep: Int = 1, skip: Int = 1, offset: Int = 0,
+                         broker: ResourceBroker = .shared) throws -> Set<UInt64> {
+        guard (1...1_000_000).contains(keep), (1...1_000_000).contains(skip),
+              let seed = active.flatMap({ selected.contains($0) ? $0 : nil }) ?? selected.min() else {
+            throw PolyCoreError.invalidOperation("Select components and set Keep and Skip to 1–1,000,000.")
+        }
+        let scratch = selected.count * 384 + (domain == .face ? cornerCount : edgeCount) * 96
+        let lease = try broker.acquire(.init(cpuScratchBytes: scratch))
+        defer { lease.release() }
+        guard domain == .face || selected.allSatisfy({ containsComponent($0, in: domain) }),
+              visibleComponents()?[domain].isSuperset(of: selected) != false else {
+            throw PolyCoreError.invalidOperation("Select visible elements of the current mesh.")
+        }
+
+        let period = keep + skip, shift = (offset % period + period) % period
+        if domain == .face {
+            // Index incident faces once. Sparse IDs from long edit histories
+            // must never determine the size of an unbounded allocation.
+            let dense = nextElementID <= UInt64(cornerCount * 4) ? Int(nextElementID) : 0
+            let faces = self.faces, loops = corners
+            var heads = Array(repeating: -1, count: dense)
+            var sparse = [UInt64:Int]()
+            var previous = Array(repeating: -1, count: loops.count)
+            var owner = Array(repeating: -1, count: loops.count)
+            var visited = Array(repeating: false, count: faces.count)
+            var queue = [Int](), matched = 0
+            for (index, f) in faces.enumerated() where selected.contains(f.id) {
+                matched += 1
+                if f.id == seed { queue.append(index); visited[index] = true }
+                for i in Int(f.cornerStart)..<Int(f.cornerStart + f.cornerCount) {
+                    let edge = loops[i].edgeID
+                    owner[i] = index
+                    if edge < UInt64(dense) {
+                        previous[i] = heads[Int(edge)]
+                        heads[Int(edge)] = i
+                    } else {
+                        previous[i] = sparse.updateValue(i, forKey: edge) ?? -1
+                    }
+                }
+            }
+            guard matched == selected.count else { throw PolyCoreError.invalidOperation("Select current faces.") }
+            var result = selected, start = 0, depth = 0
+            while start < queue.count {
+                let end = queue.count
+                let drop = (depth + shift) % period < skip
+                for j in start..<end {
+                    let f = faces[queue[j]]
+                    if drop { result.remove(f.id) }
+                    for i in Int(f.cornerStart)..<Int(f.cornerStart + f.cornerCount) {
+                        let edge = loops[i].edgeID
+                        var corner: Int
+                        if edge < UInt64(dense) {
+                            corner = heads[Int(edge)]
+                            heads[Int(edge)] = -1
+                        } else {
+                            corner = sparse.removeValue(forKey: edge) ?? -1
+                        }
+                        while corner >= 0 {
+                            let index = owner[corner]
+                            if !visited[index] { visited[index] = true; queue.append(index) }
+                            corner = previous[corner]
+                        }
+                    }
+                }
+                start = end
+                depth += 1
+            }
+            return result
+        }
+
+        var neighbors = [UInt64:[UInt64]]()
+        neighbors.reserveCapacity(selected.count)
+        func connect(_ a: UInt64, _ b: UInt64) {
+            neighbors[a, default: []].append(b)
+            neighbors[b, default: []].append(a)
+        }
+        // Each vertex fan is consumed once, even at high-valence poles.
+        var fans = [UInt64:[UInt64]]()
+        let loops = corners
+        if domain == .vertex {
+            for e in edges where selected.contains(e.v0) && selected.contains(e.v1) {
+                connect(e.v0, e.v1)
+            }
+        } else {
+            for e in edges where selected.contains(e.id) {
+                fans[e.v0, default: []].append(e.id)
+                fans[e.v1, default: []].append(e.id)
+            }
+            if let edge = findEdge(id: seed), fans[edge.v0]?.count == 1, fans[edge.v1]?.count == 1 {
+                // A seed without a selected neighbor can start a parallel ring.
+                fans.removeAll()
+                for f in faces where f.cornerCount == 4 {
+                    for i in Int(f.cornerStart)..<(Int(f.cornerStart)+2) {
+                        let a = loops[i].edgeID, b = loops[i+2].edgeID
+                        if selected.contains(a), selected.contains(b) { connect(a,b) }
+                    }
+                }
+            }
+        }
+
+        var result = selected, visited: Set<UInt64> = [seed], queue = [seed]
+        var start = 0, depth = 0
+        while start < queue.count {
+            let end = queue.count
+            let drop = (depth + shift) % period < skip
+            for i in start..<end {
+                let id = queue[i]
+                if drop { result.remove(id) }
+                if !fans.isEmpty, let edge = findEdge(id: id) {
+                    for vertex in [edge.v0, edge.v1] {
+                        for next in fans.removeValue(forKey: vertex) ?? [] where visited.insert(next).inserted {
+                            queue.append(next)
+                        }
+                    }
+                } else {
+                    for next in neighbors[id] ?? [] where visited.insert(next).inserted { queue.append(next) }
+                }
+            }
+            start = end
+            depth += 1
+        }
+        return result
+    }
+}
+
+public extension SelectionState {
+    mutating func checkerDeselect(in scene: DocumentSnapshot, keep: Int = 1,
+                                  skip: Int = 1, offset: Int = 0) throws {
+        guard mode == .edit, componentCount(in: domain) > 0 else {
+            throw PolyCoreError.invalidOperation("Select vertices, edges or faces in Edit mode.")
+        }
+        var next = self
+        for object in selectedObjectIDs {
+            let group = components(for: object)
+            guard !group[domain].isEmpty else { continue }
+            guard let id = scene.objects[object]?.kind.meshData?.meshID, let mesh = scene.meshes[id],
+                  scene.geometrySources[id] == nil, !scene.effectiveLocked(objectID: object),
+                  scene.effectiveViewportVisible(objectID: object) else {
+                throw PolyCoreError.invalidOperation("Select visible, unlocked mesh objects.")
+            }
+            var picked = MeshComponentSelection()
+            picked[domain] = try mesh.checkerDeselect(in: domain, selected: group[domain], active: group.active,
+                                                     keep: keep, skip: skip, offset: offset)
+            picked.active = group.active.flatMap { picked[domain].contains($0) ? $0 : nil }
+            next.setComponents(picked, for: object)
+        }
+        self = next
+    }
+}
