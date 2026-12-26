@@ -5,7 +5,7 @@ import math
 import shutil
 
 from fit import Scene
-from alice import F, style
+from alice import F, alice, style
 from portrait import controls, expression
 
 
@@ -48,6 +48,20 @@ class PortraitTests(TestCase):
             self.assertLess(min(blink[i][1] for i in groups["upper"]), -.007)
             self.assertGreater(max(blink[i][1] for i in groups["lower"]), .001)
         self.assertTrue(set(self.keys["Blink L"]).isdisjoint(self.keys["Blink R"]))
+
+    def test_hair_dye_includes_flyaways_and_keeps_the_ribbons(self):
+        palette = tuple(map(F.rgb, alice.HAIR_COLORS["midnight"]))
+        m = F.braid(1, alice.inward(F.BEHIND), relaxed=True)
+        before = m.colors.copy()
+        F.tint_hair(m, palette)
+        ribbon = {i for face, slot in zip(m.faces, m.slots) if slot == F.CLOTH for i in face}
+        self.assertTrue(ribbon)
+        self.assertTrue(all(before[i] == m.colors[i] for i in ribbon))
+        sample = F.Paint(F.BLOND)
+        style("Hair", sample, 1.12, "midnight")
+        self.assertGreater(len(sample.points), 3500)
+        self.assertTrue(all(color[2] > color[0] for color in sample.colors))
+        self.assertGreater(len(set(sample.colors)), 20)
 
     def test_authoring_is_optional_on_older_rigs(self):
         scene = Mock()

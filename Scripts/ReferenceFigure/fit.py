@@ -59,6 +59,7 @@ def build(s, file, out, report, height, movie):
 
 
 def main():
+    from scenes.parts_alice import HAIR_COLORS
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("output", type=Path)
@@ -67,7 +68,10 @@ def main():
     output.add_argument("--movie", action="store_true")
     output.add_argument("--rig-only", action="store_true", help="With --alice, save only the editable rig and skip staging and rendering.")
     parser.add_argument("--alice", action="store_true", help="Use the costumed Alice rig with its fixed height and mallet.")
+    parser.add_argument("--hair", choices=HAIR_COLORS, help="Override the sampled hair color on the fitted Alice rig.")
     args = parser.parse_args()
+    if args.hair and not args.alice:
+        parser.error("--hair requires --alice.")
     if args.rig_only and not args.alice:
         parser.error("--rig-only requires --alice.")
     if args.height is not None and args.alice:
@@ -85,7 +89,7 @@ def main():
     try:
         if args.alice:
             import alice
-            fit = alice.build(s, file, out, report, args.movie, rig_only=args.rig_only)
+            fit = alice.build(s, file, out, report, args.movie, rig_only=args.rig_only, hair_preset=args.hair)
         else:
             fit = build(s, file, out, report, args.height, args.movie)
         out.mkdir(parents=True, exist_ok=False)

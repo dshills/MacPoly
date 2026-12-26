@@ -1528,6 +1528,16 @@ def fitted(part, m, bent=False):
     m.points = [f(*p) for p in m.points]
 
 
+def tint_hair(m, colors, start=0):
+    """Remap the modeled highlights without dyeing the bows or their ties."""
+    light, dark, gleam = colors
+    touched = {i for face, slot in zip(m.faces, m.slots) if slot == HAIR for i in face if i >= start}
+    for i in touched:
+        green = m.colors[i][1]
+        m.colors[i] = (mix(dark, light, smoothstep(HONEY[1], BLOND[1], green)) if green <= BLOND[1]
+                       else mix(light, gleam, smoothstep(BLOND[1], PALE[1], green)))
+
+
 def fighter(s, name="Hammer Alice", moves=("idle",), swinging=False, two_hands=False, body=None, places=None,
             braid_path=lambda line: line, fit_skirt=lambda m, tier: m, hair_colors=(BLOND, HONEY, PALE),
             tailor=None, determined=False, bind_piece=None, make_train=overskirt, make_belt=belt, relaxed_braids=False):
@@ -1552,13 +1562,7 @@ def fighter(s, name="Hammer Alice", moves=("idle",), swinging=False, two_hands=F
                           ("Sleeve L", sleeve(1), "Upper Arm.L"), ("Sleeve R", sleeve(-1), "Upper Arm.R"), ("Bracer L", bracer(1), "Forearm.L"), ("Bracer R", bracer(-1), "Forearm.R"), *((("Glove L", palm(1), "Hand.L"), ("Glove R", palm(-1), "Hand.R"), ("Fist", fist(), "Hand.R")) if not places else ()), *((("Fist L", mirrored(fist()), "Hand.L"),) if two_hands and not places else ()), ("Thigh Pouch", thigh_pouch(), "Thigh.L"), ("Boot L", boots(1, "shaft", ankle=True), "Shin.L"), ("Boot R", boots(-1, "shaft", ankle=True), "Shin.R"), ("Sole L", boots(1, "sole"), "Foot.L"), ("Sole R", boots(-1, "sole"), "Foot.R")):
         if places and part == "Blouse": m.points = [(x, y, z - .030 * smoothstep(1.322, 1.346, y) * smoothstep(.020, -.040, z)) for x, y, z in m.points]  # the collar goes round the back of her neck
         if part == "Hair" or part.startswith("Braid"):
-            # Keep painted highlights on the curved locks when changing hair color.
-            light, dark, gleam = hair_colors
-            touched = {i for face, slot in zip(m.faces, m.slots) if slot == HAIR for i in face}
-            for i in touched:
-                green = m.colors[i][1]
-                m.colors[i] = (mix(dark, light, smoothstep(HONEY[1], BLOND[1], green)) if green <= BLOND[1]
-                               else mix(light, gleam, smoothstep(BLOND[1], PALE[1], green)))
+            tint_hair(m, hair_colors)
         if tailor: tailor(part, m)
         set_head(part, m)
         if two_hands and part.startswith(("Skirt", "Overskirt")): thrown(m)

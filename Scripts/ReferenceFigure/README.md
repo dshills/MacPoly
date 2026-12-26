@@ -142,7 +142,7 @@ python3 Scripts/ReferenceFigure/review.py /tmp/Art.png /tmp/Alice \
 
 ## Adjusting the braids and dress
 
-New Alice documents include seven extra bones. In **Pose Bones**, turn
+New Alice documents include seven bones for the braids and skirt. In **Pose Bones**, turn
 **Plait.L** or **Plait.R** at the shoulder, then adjust the loose ends
 with **Tassel.L** or **Tassel.R**. **Petticoat** moves the four lace
 layers together. **Train** moves the long burgundy fabric separately.
@@ -204,3 +204,12 @@ The walking and breathing loops include both kinds of motion.
 
 The pose script uses the temple bones when it finds them on this rig.
 It can reopen an older fitted project without adding bones to the skeleton.
+
+
+## Try another hair color
+
+With `--alice`, leave the color to the source image, or pass
+`--hair honey`, `--hair copper`, `--hair walnut` or `--hair midnight`.
+The chosen palette covers the crown, fine temple curls, braids and loose
+ends, leaving the red ribbons alone. The original swatches stay in
+`Measurements.json` alongside the applied `fit.hairPalette`.

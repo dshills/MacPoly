@@ -53,12 +53,15 @@ def freckles(m):
                     F.face_at, .00083, 1, F.FACE_)
 
 
-def style(part, m, head_scale):
+def style(part, m, head_scale, hair_preset=None):
     if part == "Head":
         portrait.sculpt(m, head_scale)
         freckles(m)
     elif part == "Hair":
+        start = len(m.points)
         portrait.wisps(m)
+        if hair_preset:
+            F.tint_hair(m, tuple(map(F.rgb, alice.palette(hair_preset))), start)
     if part in ("Head", "Hair", "Ribbon"):
         def adjust(x, y, z):
             k = 1 + (head_scale-1)*F.smoothstep(1.385, 1.426, y)
@@ -145,16 +148,17 @@ def stand(s, fit, *, clip="Hammer Stand", reuse_rig=False, yaw=1, lift=0, wind=0
                 mallet=None if reuse_rig else hammer(), secondary=secondary, left_pole=(.59, 1.23, -.26), stance=stance)
 
 
-def build(s, file, out, report, movie, *, rig_only=False):
+def build(s, file, out, report, movie, *, rig_only=False, hair_preset=None):
     fit = measurements(report)
-    hair = (report["colors"]["hair"], "#643321", "#ffcf80")
+    hair = alice.palette(hair_preset) if hair_preset else (report["colors"]["hair"], "#643321", "#ffcf80")
+    fit["hairPalette"] = hair
     h = F.TALL/fit["size"]
     s.tool("scene_new", template="empty")
     s.tool("scene_reference_picture", action="add", name="Alice illustration", path=str(file),
            height=h, position=[-1.6, (fit["sole"]-.5)*h, -.3], facing="front", locked=True)
     alice.materials(s, hair)
     alice.fighter(s, hair=hair, full_gloves=True, relaxed_braids=True, determined=True, bind_piece=drape.bind,
-                  make_train=costume.train, make_belt=costume.accessories, tailor=lambda part, m: style(part, m, fit["headScale"]))
+                  make_train=costume.train, make_belt=costume.accessories, tailor=lambda part, m: style(part, m, fit["headScale"], hair_preset))
     portrait.controls(s, "Hammer Alice Head")
     shift = fit["balance"]
     stand(s, fit, curls=True)
