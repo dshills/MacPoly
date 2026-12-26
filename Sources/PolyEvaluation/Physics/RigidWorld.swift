@@ -110,6 +110,8 @@ struct RigidWorld: Sendable {
     static let bounceSpeed = 0.5
 
     var states: [PhysicsBodyState] { current }
+    /// Nothing moves any more until something from outside wakes it.
+    var isAtRest: Bool { current.indices.allSatisfy { properties[$0].inverseMass == 0 || current[$0].isAsleep } }
 
     /// What makes a body unusable, in words for the user, or nil. Lets the caller name the object before a run.
     static func problem(with body: PhysicsBody, _ state: PhysicsBodyState) -> String? {

@@ -209,7 +209,7 @@ public enum ScriptingAPI {
         .init("force.set", .edit, "Changes a force, or turns an empty object into one.", "id:id! kind:\(choice(ForceField.Kind.self)) settings:settings"),
         .init("force.remove", .edit, "Makes a force a plain empty object again.", "id:id!"),
         .init("shatter.break", .meshEdit, "Breaks a closed mesh into solid pieces that are ready for physics, and hides the original.", "id:id! settings:settings",
-              returns: "pieces:ids! mass:number!"),
+              returns: "pieces:ids! mass:number! strength:number neededStrength:number warning:text"),
         .init("shatter.set", .edit, "Changes the strength or the mass of shattered pieces that hold together. Name a piece or the original.", "id:id! settings:settings!"),
         .init("shatter.restore", .edit, "Deletes the pieces and brings the original back as it was.", "id:id!", returns: "id:id!"),
         .init("rigs.list", .read, "Lists the armatures in the project.", returns: "rigs:records!"),

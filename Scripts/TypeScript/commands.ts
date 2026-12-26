@@ -562,6 +562,9 @@ export interface ShatterBreakFields {
 export interface ShatterBreakResult {
   pieces: string[];
   mass: number;
+  strength?: number;
+  neededStrength?: number;
+  warning?: string;
 }
 
 /** The fields of shatter.set. */

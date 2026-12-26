@@ -533,7 +533,7 @@ public enum AutomationRegistry {
                     ?? AutomationColors.perform(a, scene: scene, cancelled: cancelled)
                     ?? AutomationPalette.perform(a, scene: scene)
                     ?? AutomationVolumes.perform(a, scene: scene)
-                    ?? AutomationEffects.perform(a, scene: scene, services: services)
+                    ?? AutomationEffects.perform(a, scene: scene, services: services, cancelled: cancelled)
                     ?? AutomationSharing.perform(a, scene: scene)
                     ?? AutomationStage.perform(a, scene: scene)
                     ?? AutomationAnimation.perform(a, scene: scene)

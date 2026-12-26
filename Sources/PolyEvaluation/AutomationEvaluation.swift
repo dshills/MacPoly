@@ -45,6 +45,7 @@ public extension AutomationServices {
         services.poseHands = { try HandPosing.command(for: $0, in: $1) }
         services.swingHair = { try HairMotion.adding(to: $0, of: $1, in: $2) }
         services.settlePoses = { HairMotion.settled($0, in: $1) }
+        services.footing = { try Shatter.footing(of: $0, in: $1) }
         services.budgetPoses = { $1.budgetPoses(for: $0) }
         services.reduceBones = { rig, request, scene in
             let made = try BoneReducer(rig, in: scene).reduce(request)

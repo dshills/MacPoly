@@ -71,7 +71,7 @@ extension MCPToolRegistry {
                     "affects": S.array(items: S.string("Target", enumValues: ForceField.Target.allCases.map(\.rawValue)), description: "What it moves. Default all of them.")
                 ], required: ["action"])),
             MCPToolSchema(name: "object_shatter",
-                description: "Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. On failure nothing changes.",
+                description: "Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. Without a strength, run picks one with which the object can stand. When a strength is too low to carry the object's own weight, the reply has a warning, and neededStrength with a strength that is enough. On failure nothing changes.",
                 inputSchema: S.object(properties: [
                     "action": S.string("Operation", enumValues: ["run", "strength", "mass", "restore", "select", "inspect"]),
                     "object": S.string("Name or UUID. For run the mesh to break. For strength, mass, restore and select one of the pieces, or the hidden original."),
@@ -81,7 +81,7 @@ extension MCPToolRegistry {
                     "focusStrength": S.number("0 is even, 1 puts most pieces at the focus. Default 0.7."),
                     "insideMaterial": S.string("Material name or UUID for the broken faces. By default a new one."),
                     "hold": S.boolean("Pieces stay together until something hits them or a strong force breaks them apart. Default true."),
-                    "strength": S.number("How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue."),
+                    "strength": S.number("How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default, or more if the object needs more to stand) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue."),
                     "mass": S.number("Kilograms of all pieces together. By default the mass of the object, or its volume times 2400 kg per cubic meter when that is the usual 1 kg or it has no physics. A heavier object does not break sooner, because its bonds grow along.")
                 ], required: ["action"]))
         ]
@@ -275,7 +275,7 @@ extension MCPToolRegistry {
     func handleObjectShatter(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let input = try EffectArguments(args, tool: "object_shatter"), snapshot = await host.readSnapshot()
         let action = try input.action(["run", "strength", "mass", "restore", "select", "inspect"])
-        if action == "inspect" { return .json(shatterReport(snapshot.shatterGroups, in: snapshot)) }
+        if action == "inspect" { return .json(try await shatterReport(snapshot.shatterGroups, in: snapshot)) }
         let object = try resolveObject(try requireString("object", in: args), in: snapshot)
         if action != "run" {
             // An original can be shattered more than once. The last time is the one in sight.
@@ -284,8 +284,10 @@ extension MCPToolRegistry {
             }
             if action == "select" {
                 let pieces = group.pieces
+                let report = try await shatterReport([group], in: snapshot)
+                try await requireUnchanged(since: snapshot)
                 await host.setSelection(SelectionState(selectedObjectIDs: pieces, activeObjectID: pieces.last))
-                return .json(shatterReport([group], in: snapshot))
+                return .json(report)
             }
             if action == "restore" {
                 guard let original = group.original.flatMap({ snapshot.objects[$0] }) else { throw EffectArguments.fail("The original object was deleted, so the pieces cannot be put back together.") }
@@ -297,16 +299,20 @@ extension MCPToolRegistry {
                     "removedPieces": .int(Int64(group.pieces.count)), "removedMaterial": gone.map { .string($0) } ?? .null
                 ]))
             }
+            let command: DocumentCommand
             if action == "mass" {
                 guard let mass = try input.number("mass") else { throw EffectArguments.fail("Give the 'mass' in kilograms.", code: "MISSING_PARAM") }
-                let command = DocumentCommand.setShatterMass(group: group.id, mass: mass)
-                let now = try await host.applyCommand(command, label: command.undoLabel).snapshot
-                return .json(shatterReport(now.shatterGroups.filter { $0.id == group.id }, in: now))
+                command = .setShatterMass(group: group.id, mass: mass)
+            } else {
+                guard let strength = try input.number("strength") else { throw EffectArguments.fail("Give the 'strength' in newtons per square meter.", code: "MISSING_PARAM") }
+                command = .setShatterStrength(group: group.id, strength: strength)
             }
-            guard let strength = try input.number("strength") else { throw EffectArguments.fail("Give the 'strength' in newtons per square meter.", code: "MISSING_PARAM") }
-            let command = DocumentCommand.setShatterStrength(group: group.id, strength: strength)
-            let now = try await host.applyCommand(command, label: command.undoLabel).snapshot
-            return .json(shatterReport(now.shatterGroups.filter { $0.id == group.id }, in: now))
+            // The trial can take longer than the agent's deadline. Finish it before changing the document.
+            let trial = try DocumentReducer.apply(command: command, to: snapshot, selection: .init()).get().snapshot
+            let report = try await shatterReport(trial.shatterGroups.filter { $0.id == group.id }, in: trial)
+            let checked = DocumentCommand.batch(commands: [.requireRevision(documentID: snapshot.documentID, revision: snapshot.revision), command], label: command.undoLabel)
+            let after = try await host.applyCommand(checked, label: command.undoLabel).snapshot
+            return .json(.object(["revision": .int(Int64(after.revision)), "groups": report["groups"] ?? .array([])]))
         }
         let mesh = try resolveMeshObject(object.id.uuidString, in: snapshot).0
         let settings = try input.checked { try ShatterSettings(input) { try resolveMaterial($0, in: snapshot).id } }
@@ -317,6 +323,16 @@ extension MCPToolRegistry {
             throw MCPToolError(code: "SHATTER_FAILED", message: "‘\(mesh.name)’: \(error.localizedDescription)",
                                suggestedAction: "The mesh must be closed. Try mesh_auto_repair, or another number of pieces.")
         }
+        var advice = [String: JSONValue]()
+        if let group = result.group {
+            if let known = result.footing {
+                advice = Self.footingFields(known)
+            } else {
+                let trial = try DocumentReducer.apply(command: .shatter(result), to: snapshot, selection: .init()).get().snapshot
+                advice = try await standing(group, in: trial)
+            }
+        }
+        guard !Task.isCancelled else { throw EffectArguments.fail("Shattering was cancelled. Nothing changed.", code: "CANCELLED") }
         // Breaking takes a while. Pieces of an older document must not land on newer work.
         let now = await host.readSnapshot()
         guard now.revision == snapshot.revision, now.documentID == snapshot.documentID else {
@@ -325,18 +341,44 @@ extension MCPToolRegistry {
         let label = DocumentCommand.shatter(result).undoLabel
         let command = DocumentCommand.batch(commands: [.requireRevision(documentID: snapshot.documentID, revision: snapshot.revision), .shatter(result)], label: label)
         let after = try await host.applyCommand(command, label: label).snapshot
-        return .json(.object([
+        var reply: [String: JSONValue] = [
             "revision": .int(Int64(after.revision)), "original": .string(mesh.name), "held": .bool(result.group != nil),
             "mass": .double(result.pieces.reduce(0) { $0 + ($1.physics?.mass ?? 0) }),
             "pieces": .array(result.pieces.map { .object(["name": .string(after.objects[$0.id]?.name ?? $0.name), "objectID": .string($0.id.uuidString)]) })
-        ]))
+        ]
+        if let group = result.group {
+            reply["strength"] = .double(group.strength)
+            reply.merge(advice) { $1 }
+        }
+        return .json(.object(reply))
     }
 
-    private func shatterReport(_ groups: [ShatterGroup], in snapshot: DocumentSnapshot) -> JSONValue {
-        .object(["revision": .int(Int64(snapshot.revision)), "groups": .array(groups.map { group in
-            .object(["original": group.original.flatMap { snapshot.objects[$0] }.map { .string($0.name) } ?? .null, "strength": .double(group.strength), "mass": .double(group.mass(in: snapshot)), "bonds": .int(Int64(group.bonds.count)),
-                     "pieces": .array(group.pieces.map { .string(snapshot.objects[$0]?.name ?? $0.uuidString) })])
-        })])
+    private func shatterReport(_ groups: [ShatterGroup], in snapshot: DocumentSnapshot) async throws -> JSONValue {
+        var list = [JSONValue]()
+        for group in groups {
+            var item: [String: JSONValue] = [
+                "original": group.original.flatMap { snapshot.objects[$0] }.map { .string($0.name) } ?? .null, "strength": .double(group.strength),
+                "mass": .double(group.mass(in: snapshot)), "bonds": .int(Int64(group.bonds.count)),
+                "pieces": .array(group.pieces.map { .string(snapshot.objects[$0]?.name ?? $0.uuidString) })
+            ]
+            item.merge(try await standing(group, in: snapshot)) { $1 }
+            list.append(.object(item))
+        }
+        return .object(["revision": .int(Int64(snapshot.revision)), "groups": .array(list)])
+    }
+
+    /// A warning when the pieces cannot carry themselves, and a strength with which they can.
+    private func standing(_ group: ShatterGroup, in snapshot: DocumentSnapshot) async throws -> [String: JSONValue] {
+        let found = await effects.footing(of: group, in: snapshot)
+        guard !Task.isCancelled else { throw EffectArguments.fail("The standing check was cancelled. Nothing changed.", code: "CANCELLED") }
+        return Self.footingFields(found)
+    }
+
+    private static func footingFields(_ found: ShatterFooting?) -> [String: JSONValue] {
+        guard let footing = found, let warning = footing.warning else { return [:] }
+        var fields: [String: JSONValue] = ["warning": .string(warning)]
+        if let enough = footing.enough { fields["neededStrength"] = .double(enough) }
+        return fields
     }
 }
 

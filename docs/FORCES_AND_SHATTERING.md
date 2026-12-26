@@ -50,7 +50,7 @@ A closed mesh of up to 200,000 triangles becomes 2 to 500 pieces. The original i
 | Focus | A point where the pieces are smaller, and how much smaller |
 | Inside material | For the broken faces. Without one, a new rough material takes the color of the outside. |
 | Hold | Whether the pieces stay together until something hits them or a strong force breaks them apart |
-| Strength | The pull that a broken face withstands, in newtons per square meter. 100,000 unless you change it. |
+| Strength | The pull that a broken face withstands, in newtons per square meter. 100,000 unless you change it, or more when the object needs more to stand. |
 
 The object breaks as it looks at the first physics frame, with its modifiers, shape keys and sculpting. The pieces have no modifiers, keys or parent. The outside keeps its materials, maps, vertex colors and shading, so nothing shows until the pieces part. The broken faces are flat and mapped in meters.
 
@@ -86,6 +86,12 @@ A bond breaks when the force on it is above strength × size factor × shared ar
 - A pull and a sideways force count in full.
 - Pressure counts as a tenth, because brittle things are far stronger that way. Otherwise a tall column would crumble under its own weight.
 - Twisting and bending alone do not count, so a long overhang can hold better than it would in life.
+
+**Standing on its own.** If you leave Strength at its automatic setting, MacPoly tests the pieces on a flat floor, then checks how they land from gaps of 0.1 mm and 1 mm. The test starts at 100,000 N/m² and can raise the strength to help the object stand. MacPoly keeps any strength you enter, even if you choose 100,000 yourself.
+
+If the pieces separate during the test, choose **Make It Firm Enough** to apply a tested strength. The `object_shatter` tool and `shatter.break` command report a `warning` when the pieces separate and include `neededStrength` when the test finds a suitable value.
+
+The test uses the object alone on level ground. A moving floor, support along just one edge or weight on top can still break it. If an object cracks when you start the simulation, check the gap above the floor. Even a few millimeters can matter.
 
 | Strength | Holds like |
 |---|---|

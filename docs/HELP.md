@@ -282,6 +282,7 @@ Select a shape, open **Physics** in the Object tab and choose what it does: **Fa
 - **Settings, joints and pinned points:** [Physics controls](PHYSICS_CONTROLS.md). Joints hold two objects together or hang one on a point: Fixed, Hinge, Ball, Slider, Spring and Distance.
 - **On the canvas:** Click a joint to select it, place it with Move (W) and Rotate (E), and remove it with Delete. See [Physics on the canvas](PHYSICS_CANVAS.md).
 - **How things behave:** [Rigid bodies and joints](RIGID_BODIES.md), [Cloth and soft bodies](CLOTH.md) and [Collision shapes](COLLISION_SHAPES.md).
+- To break a model into pieces, choose **Shatter** in the Object tab. If the pieces separate under their own weight, use **Make It Firm Enough** to apply a tested strength. Check for a gap above the floor if the model cracks when the simulation starts. See [Forces and shattering](FORCES_AND_SHATTERING.md).
 - **Saving and exporting:** The motion is stored in the project. Other formats take what they can hold, and the export window lists the rest. See [Physics in files](PHYSICS_FILES.md).
 - **From tools:** Physics can also be set up and run through MCP or with `macpoly physics`. See [Physics from tools and the command line](PHYSICS_AUTOMATION.md).
 

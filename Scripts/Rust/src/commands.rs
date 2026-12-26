@@ -1351,6 +1351,9 @@ impl Fields for ShatterBreakFields<'_> {
 pub struct ShatterBreakResult {
     pub pieces: Vec<String>,
     pub mass: f64,
+    pub strength: Option<f64>,
+    pub needed_strength: Option<f64>,
+    pub warning: Option<String>,
 }
 
 impl FromJson for ShatterBreakResult {
@@ -1358,6 +1361,9 @@ impl FromJson for ShatterBreakResult {
         Some(ShatterBreakResult {
             pieces: needed(json, "pieces")?,
             mass: needed(json, "mass")?,
+            strength: maybe(json, "strength")?,
+            needed_strength: maybe(json, "neededStrength")?,
+            warning: maybe(json, "warning")?,
         })
     }
 }

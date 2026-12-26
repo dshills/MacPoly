@@ -13,14 +13,14 @@ enum AutomationEffects {
     ]
 
     /// Nil when the command belongs to someone else.
-    static func perform(_ a: Action, scene: DocumentSnapshot, services: AutomationServices) throws -> Outcome? {
+    static func perform(_ a: Action, scene: DocumentSnapshot, services: AutomationServices, cancelled: () -> Bool) throws -> Outcome? {
         guard fields[a.op] != nil else { return nil }
         do {
             guard let id = a.id else { throw EffectRefusal("'id' is missing.") }
             return switch a.op {
             case "particles.set", "particles.remove": try particles(a, id, scene)
             case "force.add", "force.set", "force.remove": try force(a, id, scene)
-            default: try shatter(a, id, scene, services)
+            default: try shatter(a, id, scene, services, cancelled)
             }
         } catch let refusal as EffectRefusal { throw AutomationError("\(a.op): \(refusal.message)") }
     }
@@ -83,7 +83,8 @@ enum AutomationEffects {
 
     // MARK: Shattering
 
-    private static func shatter(_ a: Action, _ id: ObjectID, _ scene: DocumentSnapshot, _ services: AutomationServices) throws -> Outcome {
+    private static func shatter(_ a: Action, _ id: ObjectID, _ scene: DocumentSnapshot, _ services: AutomationServices,
+                                _ cancelled: () -> Bool) throws -> Outcome {
         if a.op == "shatter.break" {
             guard let shatter = services.shatter else { throw EffectRefusal("Shattering is not available here.") }
             guard scene.objects[id]?.kind.meshData != nil else { throw EffectRefusal("'id' must name an existing mesh object.") }
@@ -91,8 +92,17 @@ enum AutomationEffects {
                 guard let id = MaterialID(uuidString: name), scene.materials[id] != nil else { throw EffectRefusal("'insideMaterial' must be the ID of an existing material.") }
                 return id
             })
-            let result = try shatter(id, settings, scene)
-            return Outcome(output: ["pieces": result.pieces.map(\.id.uuidString), "mass": result.pieces.reduce(0) { $0 + ($1.physics?.mass ?? 0) }], command: .shatter(result))
+            let result = try Stoppable.run(cancelled) { try shatter(id, settings, scene) }
+            var output: [String: Any] = ["pieces": result.pieces.map(\.id.uuidString), "mass": result.pieces.reduce(0) { $0 + ($1.physics?.mass ?? 0) }]
+            if let group = result.group {
+                var broken = scene
+                if result.footing == nil, services.footing != nil {
+                    for piece in result.pieces { broken.objects[piece.id] = piece }
+                    for mesh in result.meshes { broken.meshes[mesh.meshID] = mesh }
+                }
+                output.merge(try standing(group, in: broken, services, known: result.footing, cancelled)) { $1 }
+            }
+            return Outcome(output: output, command: .shatter(result))
         }
         // An original can be shattered more than once. The last time is the one in sight.
         guard let group = scene.shatterGroup(of: id) ?? scene.shatterGroups.last(where: { $0.original == id }) else {
@@ -107,7 +117,24 @@ enum AutomationEffects {
         if let strength = try settings.number("strength") { commands.append(.setShatterStrength(group: group.id, strength: strength)) }
         if let mass = try settings.number("mass") { commands.append(.setShatterMass(group: group.id, mass: mass)) }
         guard !commands.isEmpty else { throw EffectRefusal("Give a 'strength' or a 'mass'.") }
-        return Outcome(command: .batch(commands: commands, label: "Edit Shattered Pieces"))
+        let command = DocumentCommand.batch(commands: commands, label: "Edit Shattered Pieces")
+        // Changing mass can clamp individual pieces to the minimum. Use the same result the editor will show.
+        let trial = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
+        guard let changed = trial.shatterGroups.first(where: { $0.id == group.id }) else { throw EffectRefusal("The shattered pieces no longer exist.") }
+        return Outcome(output: try standing(changed, in: trial, services, cancelled), command: command)
+    }
+
+    /// How firmly the pieces hold, and a warning when that is too little to stand.
+    private static func standing(_ group: ShatterGroup, in scene: DocumentSnapshot, _ services: AutomationServices, known: ShatterFooting? = nil,
+                                 _ cancelled: () -> Bool) throws -> [String: Any] {
+        var output: [String: Any] = ["strength": group.strength], found = known
+        do {
+            if found == nil, let footing = services.footing { found = try Stoppable.run(cancelled) { try footing(group, scene) } }
+        } catch is CancellationError { throw CancellationError() } catch {}
+        guard let found else { return output }
+        if !found.stands { output["neededStrength"] = found.enough }
+        output["warning"] = found.warning
+        return output
     }
 }
 

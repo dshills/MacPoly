@@ -113,26 +113,30 @@ public struct ShatterSettings: Hashable, Sendable {
     public var insideMaterial: MaterialID?
     /// Holds the pieces together until something hits them.
     public var holds: Bool
-    /// N/m². See `ShatterGroup.strength`.
-    public var strength: Double
+    /// N/m². See `ShatterGroup.strength`. Whoever sets it gets exactly that.
+    public var strength: Double { didSet { standsByItself = false } }
+    /// Nobody chose the strength, so an object that needs more than usual to carry its own weight gets more.
+    public private(set) var standsByItself: Bool
     /// Kilograms of all pieces together. Nil keeps a mass that someone gave the object, or else weighs it by its size.
     public var mass: Double?
 
     public init(pieces: Int = 20, seed: UInt64 = 1, focus: SIMD3<Double>? = nil, focusStrength: Double = 0.7, insideMaterial: MaterialID? = nil,
-                holds: Bool = true, strength: Double = ShatterGroup.defaultStrength, mass: Double? = nil) {
+                holds: Bool = true, strength: Double? = nil, mass: Double? = nil) {
         self.pieces = pieces
         self.seed = seed
         self.focus = focus
         self.focusStrength = focusStrength
         self.insideMaterial = insideMaterial
         self.holds = holds
-        self.strength = strength
+        self.strength = strength ?? ShatterGroup.defaultStrength
+        standsByItself = strength == nil
         self.mass = mass
     }
 
     /// Default settings with those that are named. `material` finds the one for the broken faces.
     public init(_ s: some EffectSettingsSource, material: (String) throws -> MaterialID) throws {
-        self.init()
+        // An assignment inside this initializer can bypass strength's didSet.
+        self.init(strength: try s.number("strength"))
         pieces = try s.whole("pieces") ?? pieces
         guard ShatterGroup.pieceRange.contains(pieces) else { throw EffectRefusal("Choose from 2 to 500 pieces.") }
         seed = try s.seed() ?? seed
@@ -141,7 +145,6 @@ public struct ShatterSettings: Hashable, Sendable {
         guard (0...1).contains(focusStrength) else { throw EffectRefusal("focusStrength must be from 0 to 1.") }
         insideMaterial = try s.text("insideMaterial").map(material)
         holds = try s.flag("hold") ?? holds
-        strength = try s.number("strength") ?? strength
         guard ShatterGroup.strengthRange.contains(strength) else { throw EffectRefusal("Strength must be from 0 to 1,000,000,000,000 N/m².") }
         mass = try s.number("mass")
         if let mass, !ObjectPhysics.massRange.contains(mass) { throw EffectRefusal("Mass must be from 0.0001 to 1,000,000,000 kg.") }

@@ -1601,7 +1601,7 @@ class Tools:
         return self._run('force_field', {"action": action, "affects": affects, "direction": direction, "falloff": falloff, "force": force, "keepObject": keep_object, "kind": kind, "name": name, "near": near, "position": position, "radius": radius, "seed": seed, "strength": strength, "swirlSize": swirl_size})
 
     def object_shatter(self, *, action: Literal["run", "strength", "mass", "restore", "select", "inspect"], focus: Vector | None = None, focus_strength: float | None = None, hold: bool | None = None, inside_material: str | None = None, mass: float | None = None, object: str | None = None, pieces: int | None = None, seed: int | None = None, strength: float | None = None) -> Any:
-        """Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. On failure nothing changes.
+        """Break a closed mesh object into solid pieces that are ready for physics_simulate. run adds the pieces, hides the original and selects the pieces, in one undo step. strength changes how firmly the pieces of a shattered object hold together. mass changes what all pieces weigh together. restore puts them back together: it deletes the pieces and brings the original back as it was, in one undo step. select selects the pieces. inspect lists the shattered objects. Without a strength, run picks one with which the object can stand. When a strength is too low to carry the object's own weight, the reply has a warning, and neededStrength with a strength that is enough. On failure nothing changes.
 
         action: Operation
         focus: World position that gets the smallest pieces. By default they are all about the same size.
@@ -1612,7 +1612,7 @@ class Tools:
         object: Name or UUID. For run the mesh to break. For strength, mass, restore and select one of the pieces, or the hidden original.
         pieces: 2 to 500. Default 20.
         seed: Another seed breaks along other lines.
-        strength: How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue.
+        strength: How much pull holds, in newtons per square meter. 10000 is like dry sand, 100000 (the default, or more if the object needs more to stand) breaks when it lands, 1000000 is like weak mortar, and 100000000 hardly breaks at all. It is adjusted to the size of the object, so that the same number feels the same on a cup and on a statue.
         """
         return self._run('object_shatter', {"action": action, "focus": focus, "focusStrength": focus_strength, "hold": hold, "insideMaterial": inside_material, "mass": mass, "object": object, "pieces": pieces, "seed": seed, "strength": strength})
 

@@ -1,6 +1,7 @@
 @testable import PolyCore
 @testable import PolyEvaluation
 import XCTest
+import os
 import simd
 
 /// Particles, forces and shattering through the commands that scripts and agents share, with the real cutter.
@@ -89,6 +90,90 @@ final class EffectCommandTests: XCTestCase {
         assertRefused(["op": "force.set", "id": id.uuidString, "settings": ["affects": ["ghosts"]]], "affects", on: start)
         assertRefused(["op": "force.set", "id": box.uuidString, "kind": "wind"], "empty object", on: start)
         assertRefused(["op": "force.remove", "id": id.uuidString], "not a force", on: gone)
+    }
+
+    func testAScriptHearsThatPiecesAreTooWeakToStand() throws {
+        let id = box.uuidString
+        let (history, replies) = try run([["op": "shatter.break", "id": id, "settings": ["pieces": 8, "strength": 1] as [String: Any]]])
+        let needed = try XCTUnwrap(replies[0]["neededStrength"] as? Double)
+        XCTAssertEqual(replies[0]["strength"] as? Double, 1)
+        XCTAssertGreaterThan(needed, 1)
+        XCTAssertTrue(try XCTUnwrap(replies[0]["warning"] as? String).contains("own weight"))
+        let firm = try run([["op": "shatter.set", "id": id, "settings": ["strength": needed * 2]]], on: history.currentSnapshot).replies[0]
+        XCTAssertNil(firm["warning"])
+        XCTAssertNil(firm["neededStrength"], "it has enough")
+        let weak = try run([["op": "shatter.set", "id": id, "settings": ["strength": 2, "mass": 9]]], on: history.currentSnapshot).replies[0]
+        XCTAssertNotNil(weak["warning"])
+        XCTAssertNil(try run([["op": "shatter.break", "id": id]]).replies[0]["warning"], "by default it stands")
+    }
+
+    /// Work that ends well only when its own task is told to stop. A stop that never arrives fails the test after ten seconds.
+    private final class Endless: Sendable {
+        struct NeverStopped: Error {}
+        private let started = OSAllocatedUnfairLock(initialState: false)
+        let ended = XCTestExpectation(description: "the work itself ends")
+        var isRunning: Bool { started.withLock { $0 } }
+        func work() throws {
+            started.withLock { $0 = true }
+            defer { ended.fulfill() }
+            for _ in 0..<10_000 {
+                try Task.checkCancellation()
+                usleep(1000)
+            }
+            throw NeverStopped()
+        }
+    }
+
+    /// Scripts wait on a thread without a task. Stop still has to reach the solver in the middle of a trial.
+    func testStoppingAScriptEndsTheTrialToo() throws {
+        let broken = try run([["op": "shatter.break", "id": box.uuidString, "settings": ["pieces": 4, "strength": 5000] as [String: Any]]]).history.currentSnapshot
+        let request = { (command: [String: Any]) in try JSONSerialization.data(withJSONObject: ["version": 1, "commands": [command]] as [String: Any]) }
+        for (command, start) in [(["op": "shatter.set", "id": box.uuidString, "settings": ["strength": 2]] as [String: Any], broken),
+                                 (["op": "shatter.break", "id": drop.uuidString], scene)] {
+            let endless = Endless()
+            var services = AutomationServices.evaluated()
+            services.footing = { _, _ in try endless.work(); return nil }
+            services.shatter = { _, _, _ in try endless.work(); throw CancellationError() }
+            let data = try request(command), used = services, ended = expectation(description: "the script ends")
+            Thread {
+                do {
+                    _ = try AutomationRegistry.prepare(data, snapshot: start, services: used, cancelled: { endless.isRunning })
+                    XCTFail("It was stopped.")
+                } catch { XCTAssertTrue(error is CancellationError, "\(error)") }
+                ended.fulfill()
+            }.start()
+            wait(for: [ended, endless.ended], timeout: 20)
+        }
+    }
+
+    /// Agents run the same commands inside a task, which is told to stop directly.
+    func testStoppingAnAgentsTaskEndsTheTrialToo() async throws {
+        let endless = Endless(), box = box, scene = scene
+        var services = AutomationServices.evaluated()
+        services.shatter = { _, _, _ in try endless.work(); throw CancellationError() }
+        let used = services, data = try JSONSerialization.data(withJSONObject: ["version": 1, "commands": [["op": "shatter.break", "id": box.uuidString]]] as [String: Any])
+        let task = Task.detached { _ = try AutomationRegistry.prepare(data, snapshot: scene, services: used, cancelled: { Task.isCancelled }) }
+        for _ in 0..<1_000 {
+            if endless.isRunning { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        task.cancel()
+        guard endless.isRunning else { return XCTFail("The trial did not start.") }
+        await fulfillment(of: [endless.ended], timeout: 20)
+        guard case .failure(let error) = await task.result else { return XCTFail("It was stopped.") }
+        XCTAssertTrue(error is CancellationError, "\(error)")
+    }
+
+    /// An extension runs in a task, and its time can be up while nobody has stopped that task.
+    func testATimeLimitEndsTheTrialInsideATask() async throws {
+        let endless = Endless(), box = box, scene = scene
+        var services = AutomationServices.evaluated()
+        services.shatter = { _, _, _ in try endless.work(); throw CancellationError() }
+        let used = services, data = try JSONSerialization.data(withJSONObject: ["version": 1, "commands": [["op": "shatter.break", "id": box.uuidString]]] as [String: Any])
+        let result = await Task.detached { try AutomationRegistry.prepare(data, snapshot: scene, services: used, cancelled: { endless.isRunning }) }.result
+        guard case .failure(let error) = result else { return XCTFail("Its time was up.") }
+        XCTAssertTrue(error is CancellationError, "\(error)")
+        await fulfillment(of: [endless.ended], timeout: 20)
     }
 
     func testAnObjectBreaksHoldsAndGoesBackTogether() throws {

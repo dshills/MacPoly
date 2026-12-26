@@ -21,6 +21,7 @@ struct ShatterSection: View {
 /// How hard a hit has to be, in words and as a number.
 private struct ShatterStrength: View {
     let strength: Double
+    var moves: @MainActor (Bool) -> Void = { _ in }
     let set: @MainActor (Double) -> Void
     @State private var dragged: Double?
     @State private var isDragging = false
@@ -35,6 +36,7 @@ private struct ShatterStrength: View {
                     if isDragging { dragged = new } else { set(ShatterFeel.strength(at: new)) }
                 }), in: ShatterFeel.slider) { editing in
                     isDragging = editing
+                    moves(editing)
                     if !editing, let new = dragged { dragged = nil; set(ShatterFeel.strength(at: new)) }
                 }
                 .controlSize(.small)
@@ -85,7 +87,12 @@ private struct ShatterForm: View {
                 editor.effects.weigh($0, on: object.id)
             }
             .help("The weight of all pieces together. It comes from the size, unless the object has a mass other than the usual 1 kg. A heavier object pushes harder, but does not break sooner. How Firmly decides that.")
-            if settings.holds { ShatterStrength(strength: settings.strength) { editor.effects.shatter.strength = $0 } }
+            if settings.holds {
+                ShatterStrength(strength: settings.strength) { editor.effects.shatter.strength = $0 }
+                if settings.standsByItself {
+                    StudioHint("If it needs more to stand on its own, MacPoly makes it firmer.").accessibilityIdentifier("macpoly.shatter.standsByItself")
+                }
+            }
         }
         .disabled(isLocked || isBreaking)
         if let failure = editor.effects.failure(for: object.id) {
@@ -159,12 +166,54 @@ private struct ShatterForm: View {
 private struct ShatteredPiece: View {
     let editor: DocumentEditorState
     let group: ShatterGroup
+    @State private var trial: (stand: Stand, footing: ShatterFooting)?
+    @State private var isMoving = false
+
+    /// What a trial depends on, besides the strength.
+    private struct Stand: Hashable {
+        let bonds: [ShatterGroup.Bond], factor: Double?, pieces: [Transform?], physics: [ObjectPhysics?], world: PhysicsWorld?
+        let meshes: [Data?]
+    }
+
+    private var stand: Stand {
+        let pieces = group.pieces.map { editor.snapshot.objects[$0] }
+        let meshes = pieces.map { piece in
+            piece?.kind.meshData.flatMap { editor.snapshot.meshes[$0.meshID]?.contentHashData }
+        }
+        return Stand(bonds: group.bonds, factor: group.sizeFactor, pieces: pieces.map { $0?.transform }, physics: pieces.map { $0?.physics },
+                     world: editor.snapshot.physics?.world, meshes: meshes)
+    }
+
+    /// The strength is nil when the last trial already tells whether the pieces stand.
+    private struct Question: Hashable { let stand: Stand, strength: Double? }
 
     var body: some View {
+        let stand = self.stand, footing = trial?.stand == stand ? trial?.footing : nil, stands = footing?.stands(at: group.strength)
         let count = group.pieces.count, original = group.original.flatMap { editor.snapshot.objects[$0] }
         StudioHint("One of \(count) pieces\(original.map { " of \($0.name)" } ?? ""). They hold together until something hits or pushes them hard enough.")
-        ShatterStrength(strength: group.strength) { value in
+        ShatterStrength(strength: group.strength, moves: { isMoving = $0 }) { value in
             if value != group.strength { editor.commit(.setShatterStrength(group: group.id, strength: value)) }
+        }
+        .task(id: Question(stand: stand, strength: stands == nil && !isMoving ? group.strength : nil)) {
+            // A trial ends as soon as the slider moves. Only the value where it rests is worth the next one.
+            guard stands == nil, !isMoving else { return }
+            if trial == nil, let initial = editor.effects.initialFooting(of: group, in: editor.snapshot) {
+                trial = (stand, initial)
+                return
+            }
+            if trial != nil { try? await Task.sleep(for: .milliseconds(250)) }
+            guard !Task.isCancelled, let found = await editor.effects.service.footing(of: group, in: editor.snapshot), !Task.isCancelled else { return }
+            trial = (stand, found)
+        }
+        if let footing, stands == false {
+            EffectCard(symbol: "exclamationmark.triangle.fill", tint: .orange, title: "This can't carry its own weight",
+                       detail: "It falls apart when you set it down, even if nothing hits it.\(footing.enough == nil ? " Use fewer pieces." : "")", isAlert: true, hasActions: footing.enough != nil, identifier: "macpoly.shatter.tooWeak") {
+                if let enough = footing.enough {
+                    Button("Make It Firm Enough") { editor.commit(.setShatterStrength(group: group.id, strength: enough)) }
+                        .help("Raises the strength to \(enough.formatted()) N/m², just enough to stand. A fall can still break it.")
+                        .accessibilityIdentifier("macpoly.shatter.makeStand")
+                }
+            }
         }
         PhysicsRow(quantity: .mass, value: group.mass(in: editor.snapshot), identifier: "macpoly.shatter.mass") { value in
             editor.commit(.setShatterMass(group: group.id, mass: value))

@@ -3349,6 +3349,21 @@
           "name" : "mass",
           "required" : true,
           "type" : "number"
+        },
+        {
+          "name" : "strength",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "neededStrength",
+          "required" : false,
+          "type" : "number"
+        },
+        {
+          "name" : "warning",
+          "required" : false,
+          "type" : "text"
         }
       ],
       "summary" : "Breaks a closed mesh into solid pieces that are ready for physics, and hides the original."

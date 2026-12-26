@@ -8,6 +8,7 @@ public struct EffectsService: Sendable {
     public var progress: @Sendable (DocumentID) -> [ParticleStore.Progress]
     public var cancel: @Sendable (DocumentID) -> Void
     public var resume: @Sendable (DocumentID) -> Void
+    public var stand: @Sendable (ShatterGroup, DocumentSnapshot) throws -> ShatterFooting? = { try Shatter.footing(of: $0, in: $1) }
 
     public init(shatter: @escaping @Sendable (DocumentSnapshot, ObjectID, ShatterSettings) throws -> ShatterResult,
                 particles: @escaping @Sendable (DocumentSnapshot, ClipID?, ObjectID, Int64) throws -> ParticleFrame,
@@ -28,6 +29,11 @@ public struct EffectsService: Sendable {
     /// Breaks an object away from the calling thread. Cancelling the calling task stops it.
     public func pieces(of id: ObjectID, in snapshot: DocumentSnapshot, settings: ShatterSettings) async throws -> ShatterResult {
         try await Self.away { try shatter(snapshot, id, settings) }
+    }
+
+    /// What pieces need to carry themselves, worked out away from the calling thread. Nil when that cannot be told.
+    public func footing(of group: ShatterGroup, in snapshot: DocumentSnapshot) async -> ShatterFooting? {
+        (try? await Self.away { try stand(group, snapshot) }) ?? nil
     }
 
     /// The particles of one emitter at a moment, solved away from the calling thread.

@@ -126,7 +126,7 @@ struct PhysicsRunner {
     private(set) var solids = [PhysicsSolid]()
     private(set) var states = [PhysicsBodyState]()
     private(set) var joints = [RigidJoint]()
-    private var bodies = [PhysicsBody]()
+    private(set) var bodies = [PhysicsBody]()
     private var deformables = [PhysicsDeformable]()
 
     private static let maximumKeys = 5_000_000
