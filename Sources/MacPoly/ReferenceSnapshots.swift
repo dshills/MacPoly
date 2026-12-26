@@ -137,7 +137,7 @@ extension InterfacePicture {
     /// Opt in with a local standing figure. No user image ships with the checks.
     private static var figureChecks: [InterfacePicture] {
         guard let file = ProcessInfo.processInfo.environment["MACPOLY_FIGURE_REFERENCE"] else { return [] }
-        return ["figure-picture", "figure-walk", "figure-match", "figure-match-check", "figure-match-hands", "figure-match-hands-check", "figure-palette", "figure-palette-natural", "figure-picture-check"].map { name in
+        return ["figure-picture", "figure-walk", "figure-match", "figure-match-check", "figure-match-hands", "figure-match-hands-check", "figure-match-storybook", "figure-match-storybook-check", "figure-palette", "figure-palette-natural", "figure-picture-check"].map { name in
             InterfacePicture(name, size: NSSize(width: 1360, height: 900), settle: 700) { controller in
                 let editor = controller.macPolyDocument.editorState
                 let session = FigureReferenceSession(source: .file(URL(fileURLWithPath: file)))
@@ -155,7 +155,8 @@ extension InterfacePicture {
                 if name == "figure-palette-natural" { session.look.style = .natural }
                 session.look.hair = .twinBraids
                 session.look.bareLegs = true
-                session.look.skirt = .cardSkirt
+                let story = name.hasPrefix("figure-match-storybook")
+                session.look.skirt = story ? .storybook : .cardSkirt
                 for _ in 0..<600 {
                     if session.error != nil || session.showing == session.look { break }
                     try await Task.sleep(for: .milliseconds(100))
@@ -205,7 +206,26 @@ extension InterfacePicture {
                     session.move(.leftWrist, to: [wrist.x - 0.045, wrist.y + 0.04])
                     session.look.angle = 0
                     try await waitForImage()
-                    if name.hasPrefix("figure-match-hands") {
+                    if story {
+                        let dye = ContinuousClock.now
+                        let shades = session.look.colors
+                        session.look.colors[.top] = [0.15, 0.009, 0.02]
+                        session.look.colors[.bottom] = [0.87, 0.64, 0.43]
+                        session.look.colors[.shoes] = [0.085, 0.024, 0.016]
+                        try await waitForImage()
+                        print("FIGURE outfit colors", dye.duration(to: .now))
+                        session.look.colors = shades
+                        session.look.hands = .init(left: .hip, right: .hold)
+                        try await waitForImage()
+                        if name.hasSuffix("-check") {
+                            let walk = ContinuousClock.now
+                            session.look.pose = .walk
+                            try await waitForImage()
+                            print("FIGURE outfit walk", walk.duration(to: .now))
+                            session.look.pose = .picture
+                            try await waitForImage()
+                        }
+                    } else if name.hasPrefix("figure-match-hands") {
                         guard let original = session.preview?.dataProvider?.data else { throw CheckFailure(description: "Missing arm pose.") }
                         let startHands = ContinuousClock.now
                         session.look.hands = .init(left: .hip, right: .hold)
@@ -303,6 +323,10 @@ extension InterfacePicture {
                 try check(editor.snapshot.skeletons.count == before.skeletons.count+1, "Missing figure.")
                 try check(editor.snapshot.referencePictures.count == before.referencePictures.count+1, "Missing source image.")
                 try check(editor.snapshot.objects.values.contains { $0.ruffle?.print == .cardSuits }, "Missing card skirt.")
+                if story {
+                    try check(editor.snapshot.objects.values.contains { $0.garment?.bootShape == .heeled }, "Missing fitted boots.")
+                    try check(editor.snapshot.objects.values.contains { $0.strap?.form == .corset }, "Missing bodice.")
+                }
                 try check(editor.snapshot.clips.count >= 5, "Moves missing.")
                 let playing = editor.snapshot.renderSettings.activeClipID.flatMap { editor.snapshot.clips[$0]?.name }
                 try check(playing?.hasSuffix(match ? " Picture Pose" : " Walk") == true, "The selected clip was not active.")

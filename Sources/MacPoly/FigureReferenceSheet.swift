@@ -208,23 +208,29 @@ private actor FigurePreview {
     /// No document materials or user-edited names enter this cache.
     private func recolored(_ scene: DocumentSnapshot, body: CharacterBody) throws -> DocumentSnapshot {
         var commands = [DocumentCommand]()
-        func tint(_ id: MaterialID?, _ part: CharacterBody.Part) {
-            guard let id, let color = body.colors[part], var material = scene.materials[id],
+        let story = geometry?.skirt == .storybook
+        func tint(_ id: MaterialID?, _ color: SIMD3<Double>?) {
+            guard let id, let color, var material = scene.materials[id],
                   material.colorLink == nil, material.baseColorFactor != SIMD4(color, 1) else { return }
             material.baseColorFactor = SIMD4(color, 1)
             commands.append(.updateMaterial(material: material))
         }
         for object in scene.objects.values {
             guard let slots = object.kind.meshData?.materialSlots else { continue }
-            if object.hair != nil { tint(slots.first ?? nil, .hair) }
-            else if object.ruffle != nil { tint(slots.first ?? nil, .bottom) }
-            else {
+            if object.hair != nil {
+                tint(slots.first ?? nil, body.colors[.hair])
+            } else if let cloth = object.ruffle {
+                tint(slots.first ?? nil, body.colors[story && cloth.over > 0 ? .top : .bottom])
+            } else if var garment = object.garment, let leather = body.colors[.shoes] {
+                garment.color = leather
+                for (id, dye) in zip(slots, garment.tints) { tint(id, dye.color) }
+            } else {
                 // characterCommand names each material with the body and part.
                 // Natural and illustrated faces have different slot orders.
                 for id in slots.compactMap({ $0 }) {
                     guard let name = scene.materials[id]?.name,
                           let part = CharacterBody.Part.allCases.first(where: { name == "\(object.name) \($0.title)" }) else { continue }
-                    tint(id, part)
+                    tint(id, body.colors[story && part == .top ? .bottom : part])
                 }
             }
         }
@@ -478,11 +484,16 @@ struct FigureReferenceSheet: View {
                     .accessibilityLabel("Head size")
                 Text(session.look.head.formatted(.percent.precision(.fractionLength(1)))).monospacedDigit()
             }
-            Picker("Skirt", selection: $session.look.skirt) {
-                Text("None").tag(NewFigure.Skirt?.none)
-                Text("Tiered").tag(NewFigure.Skirt?.some(.layeredSkirt))
-                Text("Cards").tag(NewFigure.Skirt?.some(.cardSkirt))
-            }.pickerStyle(.segmented)
+            Picker("Outfit", selection: $session.look.skirt) {
+                Text("Base").tag(NewFigure.Skirt?.none)
+                Text("Tiered skirt").tag(NewFigure.Skirt?.some(.layeredSkirt))
+                Text("Card skirt").tag(NewFigure.Skirt?.some(.cardSkirt))
+                Text("Storybook dress").tag(NewFigure.Skirt?.some(.storybook))
+            }
+            .help("Storybook adds a collar, sleeves, bodice, belt, layered skirt, gloves and laced boots.")
+            .onChange(of: session.look.skirt) { _, value in
+                if value == .storybook { session.look.bareLegs = true }
+            }
             Toggle("Bare legs", isOn: $session.look.bareLegs)
             Divider()
             HStack {
@@ -493,8 +504,9 @@ struct FigureReferenceSheet: View {
             HStack(spacing: 6) {
                 ForEach([CharacterBody.Part.skin, .hair, .top, .bottom, .shoes], id: \.self) { part in
                     VStack {
-                        ColorPicker(part.title, selection: swatch(part), supportsOpacity: false).labelsHidden()
-                        Text(part == .bottom && session.look.skirt != nil ? "Skirt" : part.title).font(.caption).foregroundStyle(.secondary)
+                        let title = swatchTitle(part)
+                        ColorPicker(title, selection: swatch(part), supportsOpacity: false).labelsHidden()
+                        Text(title).font(.caption).foregroundStyle(.secondary)
                     }.frame(width: 41)
                 }
             }
@@ -502,6 +514,18 @@ struct FigureReferenceSheet: View {
             Text(session.look.pose == .picture ? "Adds Picture Pose and five moves. Edit with Pose Bones." : "Five moves included. Use Pose Bones to change the stance.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private func swatchTitle(_ part: CharacterBody.Part) -> String {
+        if session.look.skirt == .storybook {
+            switch part {
+            case .top: return "Train"
+            case .bottom: return "Dress"
+            case .shoes: return "Leather"
+            default: break
+            }
+        }
+        return part == .bottom && session.look.skirt != nil ? "Skirt" : part.title
     }
 
     private func swatch(_ part: CharacterBody.Part) -> Binding<Color> {

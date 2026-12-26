@@ -153,6 +153,32 @@ final class NewFigureTests: XCTestCase {
         XCTAssertLessThan(simd_distance(wrist, waist), body.height * 0.22)
     }
 
+    func testStorybookFitsEditableLayersBeforeSolvingTheWalk() throws {
+        let start = DocumentSnapshot.makeEmpty(), id = ObjectID()
+        let accent = SIMD3(0.15, 0.012, 0.03), cream = SIMD3(0.84, 0.66, 0.44)
+        var body = CharacterBody(.realistic, head: 0.139, legs: 0.557, width: 0.818, detail: .medium,
+                                 face: .init(.anime), colors: [.top: accent, .bottom: cream])
+        body.bareLegs = true
+        let made = try NewFigure.add(body, name: "Ada", objectID: id, expressions: false, blinks: false,
+                                     moves: .init(moves: [.walk]), hair: .twinBraids, skirt: .storybook, to: start)
+        let scene = try DocumentReducer.apply(command: made.command, to: start, selection: .init()).get().snapshot
+        XCTAssertEqual(made.command.undoLabel, "Add Ada")
+        let layers = scene.ruffles(on: id).compactMap { scene.objects[$0]?.ruffle }
+        XCTAssertEqual(layers.count, 4)
+        XCTAssertEqual(layers.first { $0.place == .waist && $0.over > 0 }?.color, accent)
+        XCTAssertEqual(layers.filter { $0.color == cream }.count, 3)
+        XCTAssertEqual(scene.wardrobe(on: id).first { $0.kind == .boots }?.bootShape, .heeled)
+        XCTAssertTrue(scene.wardrobe(on: id).contains { $0.kind == .gloves })
+        for set in [StrapSet.corset, .belt, .boots] { XCTAssertFalse(scene.straps(of: set, on: id).isEmpty) }
+        let clip = try XCTUnwrap(made.moves.first.flatMap { scene.clips[$0.clipID] })
+        let bones = try XCTUnwrap(scene.skeletons[made.skeletonID]).joints
+        for prefix in ["Cloth ", "Hair "] {
+            let joint = try XCTUnwrap(bones.first { $0.name.hasPrefix(prefix) })
+            XCTAssertTrue(clip.tracks.contains { $0.target == .jointRotation(made.skeletonID, joint.id) && $0.keyframes.count > 1 })
+        }
+        XCTAssertThrowsError(try NewFigure.add(CharacterBody(), name: "Simple", skirt: .storybook, to: start))
+    }
+
     func testOthersComeWithoutDrawnHair() throws {
         let bare = try add(CharacterBody(detail: .medium, face: FaceShape(.anime)), hair: nil)
         XCTAssertNil(bare.made.hairID)

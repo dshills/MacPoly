@@ -8,14 +8,60 @@ public enum NewFigure {
     public static let usualHair = LayeredCut.layered
 
     public enum Skirt: String, Sendable, CaseIterable {
-        case layeredSkirt, cardSkirt
+        case layeredSkirt, cardSkirt, storybook
 
         func fitted(to body: CharacterBody) -> Ruffle {
-            var cloth = (self == .cardSkirt ? RuffleStyle.cardSkirt : .layeredSkirt).ruffle
+            var cloth = (self == .layeredSkirt ? RuffleStyle.layeredSkirt : .cardSkirt).ruffle
+            if self == .storybook {
+                cloth.fullness = 2.5
+                cloth.flare = 0.24
+                cloth.lift = 0.12
+                cloth.length = 0.94
+            }
             cloth.swing = 0.55
             if let color = body.colors[.bottom] { cloth.color = color }
             return cloth
         }
+    }
+
+    /// The same editable garments, folds and fittings as the individual
+    /// clothing tools. Fit them before solving the stance and walking keys.
+    private static func storybook(_ body: CharacterBody, accent: SIMD3<Double>, on id: ObjectID,
+                                  in scene: DocumentSnapshot) throws -> DocumentSnapshot {
+        var dressed = scene
+        func apply(_ command: DocumentCommand) throws {
+            try Task.checkCancellation()
+            dressed = try DocumentReducer.apply(command: command, to: dressed, selection: .init(), nextRevision: scene.revision).get().snapshot
+        }
+        let trim = SIMD3(0.36, 0.18, 0.07), leather = body.colors[.shoes] ?? [0.09, 0.027, 0.02]
+        let pieces = [Garment(.boots, looseness: 0.14, color: leather, trim: trim, boot: .heeled),
+                      Garment(.gloves, looseness: 0.14, sleeves: 0.24, color: leather, trim: trim)]
+        try apply(dressed.dressCommand(pieces, on: id).command)
+        let fabric = Skirt.storybook.fitted(to: body)
+        var collar = RuffleStyle.collar.ruffle, sleeves = RuffleStyle.sleeves.ruffle
+        collar.color = fabric.color
+        sleeves.color = fabric.color
+        sleeves.length = 0.95
+        sleeves.flare = 0.35
+        var train = RuffleStyle.overskirt.ruffle
+        train.color = accent
+        train.trim = trim
+        train.length = 1.42
+        train.opening = 0.32
+        train.fullness = 2.1
+        train.depth = 0.55
+        train.flare = 0.06
+        train.facing = 5
+        train.lift = 0.10
+        train.rise = 0.64
+        train.border = 0.07
+        for piece in [collar, sleeves, fabric, train] {
+            try apply(dressed.ruffleCommand(piece, on: id).command)
+        }
+        for set in [StrapSet.corset, .boots, .belt] {
+            try apply(dressed.strapSetCommand(set, on: id).command)
+        }
+        return dressed
     }
 
     /// Try the center and then alternate sides of the row. Keep the rest pose
@@ -99,6 +145,12 @@ public enum NewFigure {
             guard picturePose != nil else { throw PolyCoreError.invalidOperation("Choose Picture Pose to set the hands.") }
             guard body.hasFullHands else { throw PolyCoreError.invalidOperation("Picture hand poses need medium or higher detail and individual fingers.") }
         }
+        var body = body
+        let accent = body.colors[.top] ?? [0.15, 0.008, 0.022]
+        if skirt == .storybook {
+            guard body.hasFullHands else { throw PolyCoreError.invalidOperation("The storybook gloves need medium detail or higher and individual fingers.") }
+            body.colors[.top] = Skirt.storybook.fitted(to: body).color
+        }
         let made = try scene.characterCommand(body, name: name, objectID: objectID, at: place, turn: turn, expressions: expressions, blinks: blinks, moves: skirt == nil ? moves : .init(moves: []))
         let drawn = body.face.style == .anime ? hair : nil
         guard drawn != nil || skirt != nil || picturePose != nil else { return Made(command: made.command, skeletonID: made.skeletonID, moves: made.moves, pictureClipID: nil, hairID: nil) }
@@ -108,6 +160,9 @@ public enum NewFigure {
             return next
         }
         var dressed = try next(made.command, scene)
+        if skirt == .storybook {
+            dressed = try storybook(body, accent: accent, on: objectID, in: dressed)
+        }
         var hairID: ObjectID?
         if let drawn {
             let locks = try dressed.drawnHairCommand(drawn, on: objectID)
@@ -116,8 +171,10 @@ public enum NewFigure {
         }
         var clips = made.moves
         if let skirt {
-            let gathered = try dressed.ruffleCommand(skirt.fitted(to: body), on: objectID)
-            dressed = try next(gathered.command, dressed)
+            if skirt != .storybook {
+                let gathered = try dressed.ruffleCommand(skirt.fitted(to: body), on: objectID)
+                dressed = try next(gathered.command, dressed)
+            }
             // Measure the dressed figure before solving the hands in the
             // resting pose and in the clips that start from it.
             if let rig = dressed.skeletons[made.skeletonID] {

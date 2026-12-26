@@ -9,10 +9,14 @@ hips, knees and ankles need to be visible. A photo or a Veyra illustration
 works. Detection and preview run on this Mac.
 
 Compare the original and the 3D preview. Adjust head size, height, face,
-hair and colors. Try **Twin braids**, **Cards** and **Bare legs** for the
-storybook look. **Skirt** changes the silhouette and the bottom swatch dyes
-the cloth. Its bones follow the hips with editable keys. A color change
-repaints the cached poses. Reset brings back the original swatches.
+hair and colors. For a complete costume, try **Twin braids** and
+**Outfit → Storybook dress**. This fits a collar, puff sleeves, bodice,
+belt and hanging accessories, layered skirt and train, fingerless gloves
+and heeled lace-up boots. It turns on **Bare legs**, which you can change.
+Use the **Train**, **Dress** and **Leather** swatches to recolor the
+outfit. The waist layers follow the hips with editable keys.
+**Card skirt** and **Tiered skirt** give you the skirt alone.
+Color changes repaint the cached poses. Reset restores the swatches.
 
 Choose **Front**, **¾**, **Side** or **Back** to turn the preview, then
 switch from **Stand** to **Walk**. Drag the slider to inspect a step or
@@ -53,7 +57,7 @@ original width and height, measured from the upper left. For example
 {"name":"Alice","picture":"Atelier","matchPose":true,
  "pictureHands":{"right":"hold","left":"hip"},
  "armMarks":{"leftWrist":[0.665,0.352],"rightWrist":[0.225,0.182]},
- "hair":"twinBraids","skirt":"cardSkirt","bareLegs":true}
+ "hair":"twinBraids","skirt":"storybook","bareLegs":true}
 ```
 
 You can also supply `leftElbow` and `rightElbow`. For further edits,
@@ -71,6 +75,8 @@ cover changing the preview, scrubbing and playing the walk, reusing frames,
 adding the rig and undoing the import. With a clear view of both arms,
 include `figure-match,figure-match-check` for pose fitting and undo.
 Use `figure-match-hands,figure-match-hands-check` for hand posing.
+Use `figure-match-storybook,figure-match-storybook-check` for the full
+costume, recoloring, hand posing, walking and undo.
 
 To compare a starter with a separately built costume, put the native
 `figure-picture.png` snapshot in a `UI` subfolder of the starter directory

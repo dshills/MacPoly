@@ -31,7 +31,7 @@ extension MCPToolRegistry {
                     "picture": S.string("Existing reference picture name or UUID. One front-facing person, head to boots. Creates a fitted starter rig with a preset wardrobe. Defaults to medium detail and anime. Explicit proportions and colors override the estimates."),
                     "build": S.string("Proportions to begin with. Default hero.", enumValues: CharacterBody.Build.allCases.map(\.rawValue)),
                     "detail": S.string("lowPoly has about 820 triangles, a simple face and a simple hand. medium, high and highest have a face, folds in the clothes and separate fingers, with about 17,000, 65,000 and 250,000 triangles. All take the same moves. Default lowPoly.", enumValues: CharacterBody.Detail.allCases.map(\.rawValue)),
-                    "skirt": S.string("Add a skirt with editable swing in every move. Uses the bottom swatch. Adjust later with character_ruffle.", enumValues: NewFigure.Skirt.allCases.map(\.rawValue)),
+                    "skirt": S.string("Add a skirt with editable swing in every move. storybook includes sleeves, gloves, a bodice, belt, overskirt and laced boots. For storybook, top tints the train, bottom the dress and shoes the leather. Requires full hands.", enumValues: NewFigure.Skirt.allCases.map(\.rawValue)),
                     "bareLegs": S.boolean("Shape exposed knees and calves between shorts and ankle shoes. Requires medium or higher detail. Default false."),
                     "faceStyle": S.string("natural, or anime: a drawn face with large eyes and lashes on a grown-up body, which character_face can shape. anime needs medium detail or more. Default natural.", enumValues: FaceShape.Style.allCases.map(\.rawValue)),
                     "hair": S.string("Hair that an anime figure starts with. Change it later with character_hair. Default \(NewFigure.usualHair.rawValue); none leaves it out.", enumValues: LayeredCut.allCases.map(\.rawValue) + ["none"]),
@@ -230,19 +230,19 @@ extension MCPToolRegistry {
             guard let part = CharacterBody.Part(rawValue: key) else { throw Self.refused("There is no color for '\(key)'. Use \(CharacterBody.Part.allCases.map(\.rawValue).joined(separator: ", ")).") }
             if let text = value.stringValue { colors[part] = try Self.color(text, key) }
         }
+        let skirt = try Self.choice(NewFigure.Skirt.self, args["skirt"], "skirt")
         let face = FaceShape(try Self.choice(FaceShape.Style.self, args["faceStyle"], "faceStyle") ?? (fit != nil && args["detail"]?.stringValue != "lowPoly" ? .anime : .natural))
         let height = args["height"]?.doubleValue ?? (fit == nil ? nil : FigureReference.defaultHeight)
         // The picture and face can both supply an implicit detail level.
         // Resolve it once so the hands and the body always use the same one.
-        let detail = try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? (fit != nil ? .medium : face.style == .anime ? .high : .lowPoly)
+        let detail = try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? (fit != nil || skirt == .storybook ? .medium : face.style == .anime ? .high : .lowPoly)
         var body = CharacterBody(build, height: height, head: args["head"]?.doubleValue ?? fit?.head,
                                  legs: args["legs"]?.doubleValue ?? fit?.legs, width: args["width"]?.doubleValue ?? fit?.width,
                                  detail: detail, face: face, hand: try Self.hands(args, detail: detail), colors: colors)
         if let value = args["bareLegs"] {
             guard let bare = value.boolValue else { throw Self.refused("Give bareLegs as true or false.") }
             body.bareLegs = bare
-        }
-        let skirt = try Self.choice(NewFigure.Skirt.self, args["skirt"], "skirt")
+        } else if skirt == .storybook { body.bareLegs = true }
         let objectID = ObjectID()
         let hair = args["hair"]?.stringValue == "none" ? nil : try Self.choice(LayeredCut.self, args["hair"], "hair") ?? NewFigure.usualHair
         if args["hair"]?.stringValue.map({ $0 != "none" }) ?? false, face.style != .anime { throw Self.refused("Drawn hair goes with faceStyle anime. Give this figure hair with character_hair.") }
