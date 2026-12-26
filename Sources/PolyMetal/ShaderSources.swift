@@ -4430,7 +4430,18 @@ kernel void mirror_search_clear_kernel(uint2 gid [[thread_position_in_grid]], co
     const MirrorFind find = mirrorLook(gid, shine, shineDepth, depths, flatDepth, search);
     float4 color = float4(0.0f);
     if (find.isFlat) {
-        color = flatMirror.sample(smooth, find.spot, level(find.blur));
+        // A ripple can sweep across several mirror texels within one pixel. Estimate
+        // that footprint from adjacent outgoing directions. Use the existing mip chain,
+        // capped to keep a hard shoreline from bleeding far into the water.
+        const uint2 last = uint2(shine.get_width(), shine.get_height()) - 1u;
+        const float3 way = unfoldDirection(shine.read(gid).xy);
+        const float4 right = shine.read(min(gid + uint2(1u, 0u), last));
+        const float4 below = shine.read(min(gid + uint2(0u, 1u), last));
+        const float3 a = way - unfoldDirection(right.xy), b = way - unfoldDirection(below.xy);
+        const float spread = max(right.w > 0.0f ? dot(a, a) : 0.0f, below.w > 0.0f ? dot(b, b) : 0.0f);
+        const float pixels = float(flatMirror.get_height());
+        const float blur = 0.5f * log2(clamp(spread * pixels * pixels - 1.0f, 1.0f, 64.0f));
+        color = flatMirror.sample(smooth, find.spot, level(max(find.blur, blur)));
         color.rgb = mix(color.rgb, search.air.rgb * color.a, find.haze);
         color *= find.trust;
     } else if (find.trust > 0.0f) {

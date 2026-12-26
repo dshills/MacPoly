@@ -499,6 +499,70 @@ final class StageTests: XCTestCase {
         XCTAssertGreaterThan(changed, 200, "The rim shows")
     }
 
+    /// Compare optional experimental shaders with the current stage on the same moving camera.
+    /// The candidate bundle must contain MacPolyShaders.metal under Contents/Resources.
+    @MainActor
+    func testStageShadowComparison() throws {
+        guard let path = ProcessInfo.processInfo.environment["MACPOLY_STAGE_SHADER_BUNDLE"] else {
+            throw XCTSkip("Set MACPOLY_STAGE_SHADER_BUNDLE to compare a second raster shader")
+        }
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let bundle = try XCTUnwrap(Bundle(path: path))
+        let evaluator = SceneEvaluator(), start = evaluator.evaluate(snapshot: try rings(400), aspectRatio: 16.0 / 9)
+        let eye = start.cameraPositionWorld
+        let pair = try [Bundle.main, bundle].map { source in
+            let renderer = MetalViewportRenderer(device: device, bundle: source)
+            let view = MTKView(frame: CGRect(x: 0, y: 0, width: 960, height: 540), device: device)
+            renderer.attach(to: view)
+            fix(view)
+            renderer.shadingMode = .materialPreview
+            renderer.stage = ViewStage(look: .goldenHour, isDark: false)
+            renderer.overlayContext = ViewportOverlayContext(options: .none, selection: SelectionState(), show3DCursor: false)
+            renderer.adaptsToMotion = false
+            renderer.currentPacket = start
+            if source === bundle {
+                let catalog = try XCTUnwrap(renderer.pipelines)
+                guard catalog.libraryOrigin == .bundleMetalSource else {
+                    throw PolyCoreError.invalidOperation("The candidate shader was not loaded. Check the source and bundle layout.")
+                }
+            }
+            return (renderer, view)
+        }
+        var times = [[Double](), [Double]()]
+        var total = 0, outliers = 0, channels = 0, peak = 0
+        for frame in 0..<21 {
+            let a = Double(frame) * 0.008
+            let packet = evaluator.reproject(start, cameraOverride: .lookAt(
+                eye: SIMD3(eye.x * cos(a) + eye.z * sin(a), eye.y, eye.z * cos(a) - eye.x * sin(a)), target: .zero, aspectRatio: 16.0 / 9))
+            var pictures = [[UInt8](), [UInt8]()]
+            for index in frame.isMultiple(of: 2) ? [0, 1] : [1, 0] {
+                let (renderer, view) = pair[index]
+                renderer.currentPacket = packet
+                let target = try XCTUnwrap(view.currentDrawable?.texture)
+                view.draw()
+                pictures[index] = try pixels(of: target, renderer)
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.003))
+                if frame >= 4 {
+                    XCTAssertEqual(renderer.lastSceneScale, 1)
+                    times[index].append(renderer.lastGPUDurationMs)
+                }
+            }
+            if frame >= 4 {
+                XCTAssertEqual(pictures[0].count, pictures[1].count)
+                for i in pictures[0].indices where i % 4 != 3 {
+                    let delta = abs(Int(pictures[0][i]) - Int(pictures[1][i]))
+                    total += delta
+                    if delta > 8 { outliers += 1 }
+                    channels += 1
+                    peak = max(peak, delta)
+                }
+            }
+        }
+        let medians = times.map { $0.sorted()[$0.count / 2] }
+        XCTAssertGreaterThan(medians.min() ?? 0, 0)
+        print("STAGE_SHADOW medianGPU_MS=\(medians) meanDelta=\(Double(total) / Double(channels)) peakDelta=\(peak) above8=\(outliers)/\(channels)")
+    }
+
     /// Thin shapes far above their shadow are easy to miss. With too few looks the floor got grainy and lighter while the view turned.
     @MainActor
     func testShadowsOfThinShapesStayTheSameWhileTheViewTurns() throws {

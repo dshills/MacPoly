@@ -367,12 +367,12 @@ final class AnimeLookTests: XCTestCase {
     func testTheEdgeTakesTheColorOfTheLightBehind() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
         let live = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device), size = 200
-        func ball(_ own: Bool) -> MaterialResource { drawn("Ball", [0.3, 0.3, 0.3], .cloth) {
+        func ball(_ own: Bool, _ cloth: SIMD3<Double>) -> MaterialResource { drawn("Ball", cloth, .cloth) {
             $0.backLight = own
             ($0.paper, $0.folds, $0.gradient, $0.bounce, $0.contact, $0.line, $0.foldShade, $0.receivedShadow, $0.rim, $0.rimWidth, $0.lampLight) = (0, 0, 0, 0, 0, 0, 0, 0, 1, 0.6, 0)
         } }
-        func edge(_ light: LightData?, at place: SIMD3<Double>, own: Bool = true, final: Bool) throws -> SIMD3<Double> {
-            var doc = scene([(.uvSphere(radius: 1, segments: 96, rings: 48), .identity, ball(own))], sun: [-3, 2, 6])
+        func edge(_ light: LightData?, at place: SIMD3<Double>, own: Bool = true, cloth: SIMD3<Double> = [0.3, 0.3, 0.3], final: Bool) throws -> SIMD3<Double> {
+            var doc = scene([(.uvSphere(radius: 1, segments: 96, rings: 48), .identity, ball(own, cloth))], sun: [-3, 2, 6])
             for id in doc.objectOrder where doc.objects[id]?.name == "Sun" { doc.objects[id]?.kind = .light(LightData(kind: .directional, intensity: 3)) }
             if let light {
                 let object = SceneObject(name: "Back", collectionID: doc.rootCollectionID, transform: CameraMath.cameraWorldTransform(eye: place, target: .zero), kind: .light(light))
@@ -397,6 +397,11 @@ final class AnimeLookTests: XCTestCase {
             let lamp = try edge(LightData(kind: .point, color: gold, intensity: 150), at: [3, 1, -6], final: final)
             let front = try edge(LightData(kind: .directional, color: gold, intensity: 1), at: [1, 1, 6], final: final)
             let old = try edge(LightData(kind: .directional, color: gold, intensity: 3), at: [3, 1, -6], own: false, final: final)
+            // On blue cloth the red channel is nearly absent. A warm backlight must still draw a gold rim.
+            let navy = try edge(LightData(kind: .directional, color: gold, intensity: 3), at: [3, 1, -6],
+                                cloth: [0.01, 0.025, 0.2], final: final)
+            XCTAssertGreaterThan(navy.x, 100, name)
+            XCTAssertGreaterThan(navy.x, navy.z, name)
             XCTAssertEqual(old.x, old.z, accuracy: 3, "\(name): switched off, the edge stays white")
             print("ANIME edge, \(name): alone \(alone), sun \(sun), lamp \(lamp), front \(front)")
             for (what, color) in [("sun", sun), ("lamp", lamp)] {

@@ -160,4 +160,85 @@ final class PondMirrorTests: XCTestCase {
         let packet = try pond(eye: [0.5, 1.5, 9.5], target: [0, 0.7, -4])
         XCTAssertGreaterThan(try compare(packet, name: "antialiased", samples: 4), 3)
     }
+
+    /// A mirrored thing appears where the same thing on the other side of the mirror would, with left and right exchanged.
+    func testTheCameraBehindAFlatMirrorSeesWhatTheMirrorShows() throws {
+        for ortho in [false, true] {
+            let eye = SIMD3<Double>(1, 2, 6)
+            let mode: CameraProjection = ortho ? .orthographic(width: 4) : .perspective(focalLengthMM: 36)
+            let packet = SceneEvaluator().evaluate(snapshot: .makeEmpty(), frame: 0, quality: .full,
+                cameraOverride: .lookAt(eye: eye, target: .zero, projection: mode, aspectRatio: 1), aspectRatio: 1)
+            let normal = simd_normalize(SIMD3<Double>(0.1, 1, 0.05)), plane = FlatMirror.Plane(object: ObjectID(), point: [0.2, -0.1, 0.3], normal: normal, share: 1)
+            let camera = packet.activeCamera, there = try XCTUnwrap(FlatMirror.camera(camera, behind: plane))
+            func shown(_ camera: EvaluatedCamera, _ p: SIMD3<Double>) -> SIMD3<Double> { let c = camera.viewProjMatrix * SIMD4(p, 1); return SIMD3(c.x, c.y, c.z) / c.w }
+            for point in [SIMD3<Double>(0.4, 1.2, -0.5), SIMD3(-0.7, 0.6, 0.2)] {
+                let image = point - 2 * simd_dot(point - plane.point, normal) * normal
+                let direct = shown(camera, image), mirrored = shown(there, point)
+                XCTAssertEqual(mirrored.x, -direct.x, accuracy: 1e-9)
+                XCTAssertEqual(mirrored.y, direct.y, accuracy: 1e-9)
+                XCTAssertTrue((0...1).contains(mirrored.z), "in front of the mirror")
+                XCTAssertLessThan(shown(there, image).z, 0, "behind the mirror")
+            }
+            XCTAssertGreaterThan(simd_determinant(there.viewMatrix), 0, "faces keep their winding")
+        }
+    }
+
+    func testDepthValuesTurnIntoDistances() {
+        for matrix in [CameraMath.perspective(focalLengthMM: 35, aspectRatio: 1.5, near: 0.1, far: 200), CameraMath.orthographic(width: 4, aspectRatio: 1.5, near: 0.1, far: 200)] {
+            let lens = SIMD4<Double>(MirrorDepth.lens(matrix))
+            for far in [0.2, 3, 40] {
+                let clip = matrix * SIMD4(0.1, 0.1, -far, 1), z = clip.z / clip.w
+                XCTAssertEqual((lens.x + lens.y * z) / (lens.z + lens.w * z), far, accuracy: far * 0.01)
+            }
+        }
+    }
+
+    /// Track second differences during a smooth turn. A false highlight that appears and
+    /// disappears between adjacent views will contribute even if mean exposure is unchanged.
+    func testTheRipplingPondStaysCalmWhileTheViewTurns() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = try OffscreenRenderer(device: device)
+        let evaluator = SceneEvaluator()
+        let target = SIMD3<Double>(0, 0.7, -4)
+        let start = try pond(eye: [0, 1.5, 9.5], target: target)
+        let packets = (0..<24).map { i in
+            let angle = Double(i) * 0.3 * .pi / 180
+            let eye = SIMD3(9.5 * sin(angle), 1.5, 9.5 * cos(angle))
+            return evaluator.reproject(start, cameraOverride: .lookAt(eye: eye, target: target, aspectRatio: 16.0 / 9))
+        }
+        // Compare linear light. Using display bytes directly overweights the dark, moving wave pattern.
+        let linear = (0...255).map { byte -> Int in
+            let value = Double(byte) / 255
+            let energy = value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            return Int((energy * 65535).rounded())
+        }
+        func turn(mirrors: Bool) throws -> (flicker: Double, middle: [UInt8]) {
+            renderer.mirrors = mirrors
+            var older = [UInt8](), previous = [UInt8](), middle = [UInt8]()
+            var sum = 0, samples = 0, times = [Double]()
+            for (frame, packet) in packets.enumerated() {
+                let before = CACurrentMediaTime()
+                let current = try renderer.renderRGBA8SRGB(packet: packet, width: 480, height: 270, samplesPerPixel: 1)
+                if frame == packets.count / 2 { middle = current }
+                if frame > 1 {
+                    times.append((CACurrentMediaTime() - before) * 1000)
+                    for i in stride(from: 0, to: current.count, by: 4) {
+                        func light(_ p: [UInt8]) -> Int { linear[Int(p[i])] + linear[Int(p[i + 1])] + linear[Int(p[i + 2])] }
+                        sum += abs(2 * light(previous) - light(older) - light(current))
+                        samples += 3
+                    }
+                }
+                older = previous
+                previous = current
+            }
+            times.sort()
+            let flicker = Double(sum) / Double(samples) / 65535
+            print("MIRROR turn enabled=\(mirrors) medianMS=\(times[times.count / 2]) p95MS=\(times[times.count * 95 / 100]) flicker=\(flicker)")
+            return (flicker, middle)
+        }
+        let plain = try turn(mirrors: false), reflected = try turn(mirrors: true)
+        XCTAssertGreaterThan(change(plain.middle, reflected.middle), 3, "Turning must retain reflections")
+        XCTAssertGreaterThan(plain.flicker, 0)
+        XCTAssertLessThan(reflected.flicker, 2 * plain.flicker)
+    }
 }
