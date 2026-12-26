@@ -161,8 +161,8 @@ extension MCPToolRegistry {
 
     private static func rounded(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
 
-    private static func hands(_ args: [String: JSONValue]) throws -> HandModel.Look? {
-        let isDetailed = (args["detail"]?.stringValue ?? "lowPoly") != "lowPoly"
+    private static func hands(_ args: [String: JSONValue], detail: CharacterBody.Detail) throws -> HandModel.Look? {
+        let isDetailed = detail != .lowPoly
         guard let given = args["hands"]?.objectValue else { return isDetailed ? .ordinary : nil }
         let known: Set = ["kind", "size", "fingerLength", "fingerThickness", "knuckles", "nailLength"]
         if let stray = given.keys.sorted().first(where: { !known.contains($0) }) { throw refused("hands has no setting '\(stray)'. Use \(known.sorted().joined(separator: ", ")).") }
@@ -221,9 +221,12 @@ extension MCPToolRegistry {
         }
         let face = FaceShape(try Self.choice(FaceShape.Style.self, args["faceStyle"], "faceStyle") ?? (fit != nil && args["detail"]?.stringValue != "lowPoly" ? .anime : .natural))
         let height = args["height"]?.doubleValue ?? (fit == nil ? nil : FigureReference.defaultHeight)
+        // The picture and face can both supply an implicit detail level.
+        // Resolve it once so the hands and the body always use the same one.
+        let detail = try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? (fit != nil ? .medium : face.style == .anime ? .high : .lowPoly)
         var body = CharacterBody(build, height: height, head: args["head"]?.doubleValue ?? fit?.head,
                                  legs: args["legs"]?.doubleValue ?? fit?.legs, width: args["width"]?.doubleValue ?? fit?.width,
-                                 detail: try Self.choice(CharacterBody.Detail.self, args["detail"], "detail") ?? (fit != nil ? .medium : face.style == .anime ? .high : .lowPoly), face: face, hand: try Self.hands(args), colors: colors)
+                                 detail: detail, face: face, hand: try Self.hands(args, detail: detail), colors: colors)
         if let value = args["bareLegs"] {
             guard let bare = value.boolValue else { throw Self.refused("Give bareLegs as true or false.") }
             body.bareLegs = bare

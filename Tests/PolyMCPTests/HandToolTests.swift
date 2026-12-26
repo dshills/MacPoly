@@ -28,6 +28,12 @@ final class HandToolTests: XCTestCase {
         }
     }
 
+    func testInferredDetailIncludesIndividualFingers() async throws {
+        let made = try await call("character_add", #"{"name":"Nia","faceStyle":"anime","moves":[],"hair":"none","expressions":false}"#)
+        XCTAssertTrue(made.contains("Index 1.L"))
+        try await call("character_hands", #"{"character":"Nia","pose":"hold","side":"right"}"#)
+    }
+
     func testGamesCanKeepTheSimpleHand() async throws {
         let simple = try await call("character_add", #"{"name":"Nia","detail":"medium","moves":[],"hands":{"kind":"simple"}}"#)
         XCTAssertFalse(simple.contains("Index 1.L"))
