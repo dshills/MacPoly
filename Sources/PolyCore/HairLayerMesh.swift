@@ -434,27 +434,41 @@ struct HairLayerGrowth {
             let arc = [(0.0, 0.02, 0.04), (0.26, 0.10, 0.19), (0.63, 0.21, 0.27),
                        (0.91, 0.31, 0.21), (1.0, 0.34, 0.03), (0.91, 0.30, -0.18),
                        (0.66, 0.24, -0.23), (0.30, 0.06, -0.16), (0.0, 0.0, -0.05)]
-            let loop = GroomShape.resampled(arc.map { p(s * $0.0, $0.1, $0.2) }, 20)
+            // Keep the same rings and binding as Fold changes. Lift the
+            // inside of each loop, then let the outer lip fall away.
+            let fold = layer.fold
+            func drape(_ x: Double, _ y: Double, _ z: Double) -> SIMD3<Double> {
+                let crest = sin(.pi * x)
+                let cross = x * (1 - 0.09 * s * fold)
+                let rise = (0.35 * crest - 0.27 * x * x + s * 0.13 * x) * fold
+                let billow = (0.13 * crest - 0.05 * s * x) * fold
+                return p(s * cross, y + rise, z + billow)
+            }
+            let loop = GroomShape.resampled(arc.map { drape($0.0, $0.1, $0.2) }, 20)
             var normals = [SIMD3<Double>](), sizes = [SIMD2<Double>]()
             for i in loop.indices {
                 let v = loop[min(i + 1, loop.count - 1)] - loop[max(i - 1, 0)]
-                normals.append(simd_cross(v, up) * s)
                 let t = Double(i) / Double(loop.count - 1)
-                sizes.append([h * (0.24 + 0.80 * sin(.pi * t)), w * 0.05])
+                let axis = up + out * (fold * sin(2 * .pi * t) * 0.45 * s)
+                normals.append(simd_cross(v, axis) * s)
+                let spread = sin(.pi * t)
+                let gather = 1 + fold * (0.20 * sin(1.9 * .pi * t) - 0.3 * pow(spread, 12))
+                sizes.append([h * (0.24 + 0.80 * spread) * gather, w * (0.05 + 0.024 * fold)])
             }
             mesh.tube(loop, outs: normals, sizes: sizes, sides: 8, slot: HairLayerMesh.ribbon)
             // Two raised folds open out from the gathered center.
             for crease in [-1.0, 1.0] {
-                let fold = [p(0.06 * s, 0, 0.10), p(0.29 * s, 0.13 + crease * 0.16, 0.226),
-                            p(0.55 * s, 0.18 + crease * 0.32, 0.30), p(0.79 * s, 0.26 + crease * 0.55, 0.24)]
-                mesh.tube(fold, outs: Array(repeating: out, count: fold.count),
-                          sizes: [0.04, 0.085, 0.075, 0.004].map { [h * $0, w * $0 * 0.36] },
+                let pleat = [drape(0.06, 0, 0.10), drape(0.29, 0.13 + crease * 0.16, 0.226),
+                             drape(0.55, 0.18 + crease * 0.32, 0.30), drape(0.79, 0.26 + crease * 0.55, 0.24)]
+                mesh.tube(pleat, outs: Array(repeating: out, count: pleat.count),
+                          sizes: [0.04, 0.085, 0.075, 0.004].map { [h * $0, w * $0 * (0.36 + fold * 0.32)] },
                           sides: 5, slot: HairLayerMesh.ribbon)
             }
-            let drop = layer.length
+            let drop = layer.length * (1 - 0.20 * s * fold)
             let ribbon = [p(0.06 * s, 0, -0.08), p(0.37 * s, -0.4 * drop, -0.17),
-                          p(0.69 * s, -1.10 * drop, -0.33), p(0.9 * s, -1.70 * drop, -0.36),
-                          p(1.08 * s, -2.1 * drop, -0.19)]
+                          p((0.69 + 0.18 * fold) * s, -1.10 * drop, -0.33 + 0.29 * fold),
+                          p((0.9 + 0.23 * fold) * s, -1.70 * drop, -0.36 + 0.14 * fold),
+                          p((1.08 - 0.09 * fold) * s, -2.1 * drop, -0.19)]
             let tail = GroomShape.resampled(ribbon, 12)
             mesh.tube(tail, outs: Array(repeating: out, count: tail.count),
                       sizes: tail.indices.map { [w * (0.12 + 0.08 * Double($0) / Double(tail.count)), w * 0.025] },

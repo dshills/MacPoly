@@ -40,6 +40,7 @@ public struct HairLayerSetting: Sendable, Identifiable {
         .init("width", "Width", 0.004...0.3, \.width, for: HairLayer.Kind.allCases, "Half the width of a lock or braid, or the size of a bow. 1 is the height of the head."),
         .init("thickness", "Thickness", 0.004...0.2, \.thickness, for: HairLayer.Kind.allCases, "How thick a lock, braid or bow loop is. 1 is the height of the head."),
         .init("taper", "Taper", 0...1, \.taper, "0 stays wide and closes in a short point, 1 narrows all the way."),
+        .init("fold", "Fold", 0...1, \.fold, for: [.bow], "Soften the bow loops, deepen the pleats and let one tail fall farther."),
         .init("bend", "Bend", 0...1, \.bend, for: [.locks], "How far a lock swings to one side and back on its way."),
         .init("twist", "Twist", -3...3, \.twist, for: HairLayer.Kind.allCases, "How often a lock turns around itself. A braid turns its front to one side instead: 0.25 is a quarter turn."),
         .init("curl", "Curl", 0...1, \.curl, for: [.locks], "0 is straight, 1 winds in ringlets."),

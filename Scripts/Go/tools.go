@@ -2357,6 +2357,8 @@ type CharacterHairLayers struct {
 	Curl *float64 `json:"curl,omitempty"`
 	// How much of the hair takes the darker tone: roots, undersides and locks below others. 0 to 1.
 	Depth *float64 `json:"depth,omitempty"`
+	// Soften the bow loops, deepen the pleats and let one tail fall farther. 0 to 1.
+	Fold *float64 `json:"fold,omitempty"`
 	// How wide the dark gaps between locks are. They begin wide at the root and run out toward the tip. 0 to 1.
 	Gaps *float64 `json:"gaps,omitempty"`
 	// Curves that the locks follow. Replaces all guides of the layer.

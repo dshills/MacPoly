@@ -5933,6 +5933,10 @@
                   "description" : "How much of the hair takes the darker tone: roots, undersides and locks below others. 0 to 1.",
                   "type" : "number"
                 },
+                "fold" : {
+                  "description" : "Soften the bow loops, deepen the pleats and let one tail fall farther. 0 to 1.",
+                  "type" : "number"
+                },
                 "gaps" : {
                   "description" : "How wide the dark gaps between locks are. They begin wide at the root and run out toward the tip. 0 to 1.",
                   "type" : "number"

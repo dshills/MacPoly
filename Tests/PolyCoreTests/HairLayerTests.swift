@@ -73,7 +73,7 @@ final class HairLayerTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(HairStyle.self, from: JSONEncoder().encode(style)), style)
         XCTAssertFalse(LayeredCut.twinBraids.layers(on: head).contains { $0.kind == .bow })
         var bow = try XCTUnwrap(style.layers?.first(where: { $0.kind == .bow }))
-        XCTAssertEqual(Set(bow.settings.map(\.key)), ["length", "width", "thickness", "twist"])
+        XCTAssertEqual(Set(bow.settings.map(\.key)), ["length", "width", "thickness", "twist", "fold"])
         func points(_ layer: HairLayer) -> [SIMD3<Double>] {
             var growth = HairLayerGrowth(head)
             growth.grow(layer)
@@ -84,6 +84,19 @@ final class HairLayerTests: XCTestCase {
         }
         let a = points(bow)
         XCTAssertFalse(a.isEmpty)
+        XCTAssertGreaterThan(bow.fold, 0)
+        XCTAssertTrue(style.layers?.contains { $0.name == "Temple Curls" && !$0.isMirrored } == true)
+        var straight = bow
+        straight.fold = 0
+        let old = try JSONEncoder().encode(straight)
+        XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("bowFold"))
+        let recovered = try JSONDecoder().decode(HairLayer.self, from: old)
+        XCTAssertEqual(recovered.fold, 0)
+        XCTAssertEqual(points(recovered), points(straight))
+        XCTAssertEqual(points(recovered).count, a.count)
+        XCTAssertNotEqual(points(recovered), a)
+        bow.fold = 1
+        XCTAssertTrue(points(bow).allSatisfy(\.isFinite))
         bow.twist += 0.2
         XCTAssertNotEqual(a, points(bow))
         bow.guides = [[[0, 0.5, 0], [0, 0.8, 0]]]
@@ -293,7 +306,7 @@ final class HairLayerTests: XCTestCase {
         // A new number of a layer needs a row in HairLayerSetting.all.
         let stored = Set(Mirror(reflecting: HairLayer("Test", guides: [])).children.compactMap(\.label)), other: Set = ["id", "name", "kind", "guides", "isMirrored", "hasRibbon", "seed"]
         // The share that is shown of a guide is called length outside.
-        XCTAssertEqual(Set(stored.subtracting(other).map { ["lengthShare": "length", "gapShare": "gaps", "lineBands": "lines", "roundShare": "roundness"][$0] ?? $0 }), Set(HairLayerSetting.all.map(\.key)))
+        XCTAssertEqual(Set(stored.subtracting(other).map { ["lengthShare": "length", "gapShare": "gaps", "lineBands": "lines", "roundShare": "roundness", "bowFold": "fold"][$0] ?? $0 }), Set(HairLayerSetting.all.map(\.key)))
     }
 
     func testOneUndoStepAndBackToAnOrdinaryStyle() throws {

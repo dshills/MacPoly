@@ -61,6 +61,13 @@ public struct HairLayer: Sendable, Hashable, Codable, Identifiable {
         set { lineBands = newValue == 1 ? nil : newValue }
     }
 
+    private var bowFold: Double?
+    /// The original straight loops have no drape. Leave their saved form alone.
+    public var fold: Double {
+        get { bowFold ?? 0 }
+        set { bowFold = newValue == 0 ? nil : newValue }
+    }
+
     private var roundShare: Double?
     /// How round the links of a braid are. 0 takes the fewest triangles.
     public var roundness: Double {

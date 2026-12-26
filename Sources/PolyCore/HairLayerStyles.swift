@@ -114,36 +114,62 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
             guard self == .ribbonBraids else {
                 return toned([wisps, nape, crown, sides, cover, swept, below, fringe, small, loose, braid])
             }
-            // Side-swept wisps open up the brows. Leave the old cut's
-            // guides and topology alone for existing characters.
+            // A high part opens into two unequal fans. Arch the guides away
+            // from the forehead before turning back past the temples.
+            func fan(_ side: Double, _ lift: Double, _ end: SIMD3<Double>) -> [SIMD3<Double>] {
+                let start = front(0.045, brows + 0.238, 0.007)
+                let ridge = front(0.052 + side * 0.112, brows + 0.302 + lift, 0.083)
+                let middle = front(0.034 + side * 0.211, brows + 0.195 + lift, 0.120)
+                let turn = front(end.x * 0.78, brows + 0.065 + lift * 0.8, 0.136)
+                return [start, ridge, middle, turn, end]
+            }
             fringe.guides = [
-                sweep(0.015, -1, 0.065, -0.075, -0.05, -0.08),
-                sweep(0.03, -1, 0.085, -0.19, -0.06, -0.07),
-                sweep(0.11, -1, 0.11, -0.31, -0.13, -0.05),
-                sweep(0.23, -1, 0.09, -0.40, -0.19, 0.02),
-                sweep(0.03, 1, 0.06, 0.12, 0.00, 0.075),
-                sweep(0.05, 1, 0.08, 0.22, -0.05, 0.06),
-                sweep(0.17, 1, 0.09, 0.35, -0.10, 0.035),
-                sweep(0.30, 1, 0.05, 0.40, -0.38, 0.04)]
-            small.guides = [sweep(0.03, -1, 0.090, -0.075, -0.17, -0.10),
-                            sweep(0.08, 1, 0.085, 0.16, -0.08, 0.12)]
+                fan(-1, -0.035, front(-0.31, brows - 0.17, 0.14)),
+                fan(-1, 0.018, [-0.48, brows - 0.06, 0.28]),
+                fan(-1, 0.065, [-0.62, brows + 0.025, 0.21]),
+                fan(1, -0.052, front(0.33, brows - 0.12, 0.119)),
+                fan(1, 0.026, [0.49, brows - 0.008, 0.26]),
+                fan(1, 0.081, [0.58, brows + 0.069, 0.17])]
+            (fringe.width, fringe.thickness, fringe.bend, fringe.taper, fringe.mess) = (0.079, 0.036, 0.10, 0.54, 0.06)
+            below.guides = [-1.0, 1.0].map { sign in
+                [parting(0.22, sign), front(0.04 + sign * 0.09, brows + 0.26, 0.03),
+                 front(0.04 + sign * 0.20, brows + 0.125, 0.056), front(sign * 0.33, brows - 0.08, 0.068)]
+            }
+            below.width = 0.105
+            small.guides = [
+                [front(0.044, brows + 0.25, 0.044), front(-0.047, brows + 0.21, 0.115),
+                 front(-0.13, brows + 0.065, 0.132), front(-0.24, brows - 0.025, 0.11)],
+                [front(0.04, brows + 0.25, 0.052), front(0.053, brows + 0.15, 0.09),
+                 front(0.12, brows + 0.095, 0.094), front(0.15, brows + 0.03, 0.101)],
+                fan(1, -0.026, [0.53, brows - 0.21, 0.22]),
+                fan(-1, 0.011, [-0.52, brows - 0.17, 0.24])]
+            (small.bend, small.width, small.thickness, small.mess) = (0.13, 0.013, 0.009, 0.13)
+            var curls = HairLayer("Temple Curls", guides: [
+                [over(43, 54, 0.146), [0.39, 0.32, 0.33], [0.64, 0.15, 0.275],
+                 [0.66, -0.009, 0.27], [0.52, -0.18, 0.30], [0.53, -0.34, 0.34], [0.69, -0.36, 0.26]],
+                [over(-44, 56, 0.13), [-0.41, 0.25, 0.34], [-0.57, 0.09, 0.34],
+                 [-0.60, -0.06, 0.33], [-0.74, -0.16, 0.30], [-0.86, -0.105, 0.23]],
+                [over(-57, 36, 0.17), [-0.46, 0.05, 0.35], [-0.64, -0.19, 0.35],
+                 [-0.66, -0.31, 0.32], [-0.55, -0.47, 0.36], [-0.63, -0.58, 0.33]]])
+            (curls.locks, curls.width, curls.thickness, curls.taper, curls.split) = (1, 0.043, 0.020, 0.52, 2)
+            (curls.spread, curls.bend, curls.mess, curls.depth, curls.shine) = (0, 0.06, 0.1, 0, 0)
             var tendrils = HairLayer("Flyaways", guides: [
                 [over(37, 60, 0.17), [0.39, 0.52, 0.21], [0.61, 0.42, 0.20], [0.62, 0.29, 0.19], [0.49, 0.22, 0.21]],
                 [over(62, 35, 0.14), [0.46, 0.16, 0.27], [0.59, 0.01, 0.29], [0.68, -0.05, 0.22], [0.75, 0.04, 0.12]],
                 [over(78, 20, 0.15), [0.50, 0.03, 0.13], [0.58, -0.08, 0.12], [0.53, -0.23, 0.15], [0.44, -0.32, 0.22]],
                 [over(74, 15, 0.18), [0.49, -0.15, 0.19], [0.59, -0.29, 0.17], [0.65, -0.24, 0.13]]])
-            (tendrils.isMirrored, tendrils.locks, tendrils.width, tendrils.thickness) = (true, 1, 0.010, 0.006)
+            (tendrils.isMirrored, tendrils.locks, tendrils.width, tendrils.thickness) = (true, 1, 0.016, 0.010)
             (tendrils.spread, tendrils.bend, tendrils.taper, tendrils.mess, tendrils.depth) = (0, 0.05, 0.75, 0.12, 0)
-            let pin = over(-44, 62, 0.205) + SIMD3(0.045, 0.055, 0.095)
-            var bow = HairLayer("Crown Bow", kind: .bow, guides: [[pin, pin + SIMD3(0.30, 0.034, 0.02)]])
-            (bow.width, bow.thickness, bow.length) = (0.235, 0.154, 0.91)
+            let pin = over(-49, 62, 0.205) + SIMD3(0.008, 0.037, -0.018)
+            var bow = HairLayer("Crown Bow", kind: .bow, guides: [[pin, pin + SIMD3(0.30, 0.008, 0.06)]])
+            (bow.width, bow.thickness, bow.length, bow.fold) = (0.276, 0.19, 1.12, 0.76)
             var layers = toned([wisps, nape, crown, sides, cover, swept, below, fringe, small, loose, braid])
             for i in layers.indices where layers[i].shine > 0 {
                 layers[i].shine = 0.23
                 layers[i].depth = 0
                 layers[i].gaps = 0
             }
-            return layers + [tendrils, bow]
+            return layers + [curls, tendrils, bow]
         case .flowing:
             // Long locks fall behind the shoulders and spread toward their tips.
             var long = HairLayer("Long Locks", guides: [100.0, 121, 142, 162, 180].enumerated().map { i, turn in
