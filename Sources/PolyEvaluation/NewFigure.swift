@@ -146,12 +146,18 @@ public enum NewFigure {
         public let moves: [MadeMove]
         public let pictureClipID: ClipID?
         public let hairID: ObjectID?
+        public let malletID: ObjectID?
     }
 
     /// One undo step. Without `hair`, or with a natural face, the figure has its painted hair only.
     public static func add(_ body: CharacterBody, name: String, objectID: ObjectID = ObjectID(), at place: SIMD3<Double> = .zero, turn: Double = 0, expressions: Bool = true, blinks: Bool = true,
                            moves: HumanMoveSettings = .init(), hair: LayeredCut? = usualHair, skirt: Skirt? = nil, picturePose: PicturePose? = nil,
-                           pictureHands: PictureHands = .init(), to scene: DocumentSnapshot) throws -> Made {
+                           pictureHands: PictureHands = .init(), mallet: Bool = false, to scene: DocumentSnapshot) throws -> Made {
+        var moves = moves
+        if mallet {
+            guard body.hasFullHands else { throw PolyCoreError.invalidOperation("The mallet needs individual fingers.") }
+            for move in [HumanMove.shoulderCarry, .carryWalk] where !moves.moves.contains(move) { moves.moves.append(move) }
+        }
         if pictureHands != .init() {
             guard picturePose != nil else { throw PolyCoreError.invalidOperation("Choose Picture Pose to set the hands.") }
             guard body.hasFullHands else { throw PolyCoreError.invalidOperation("Picture hand poses need medium or higher detail and individual fingers.") }
@@ -164,7 +170,7 @@ public enum NewFigure {
         }
         let made = try scene.characterCommand(body, name: name, objectID: objectID, at: place, turn: turn, expressions: expressions, blinks: blinks, moves: skirt == nil ? moves : .init(moves: []))
         let drawn = body.face.style == .anime ? hair : nil
-        guard drawn != nil || skirt != nil || picturePose != nil else { return Made(command: made.command, skeletonID: made.skeletonID, moves: made.moves, pictureClipID: nil, hairID: nil) }
+        guard drawn != nil || skirt != nil || picturePose != nil || mallet else { return Made(command: made.command, skeletonID: made.skeletonID, moves: made.moves, pictureClipID: nil, hairID: nil, malletID: nil) }
         func next(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot {
             var next = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
             next.revision = scene.revision
@@ -204,7 +210,11 @@ public enum NewFigure {
         if let picturePose {
             (done, pictureClipID) = try pictureHands.addingPose(picturePose, to: done, skeletonID: made.skeletonID, height: body.height, name: name)
         }
-        return Made(command: scene.change(to: done, label: "Add \(name)"), skeletonID: made.skeletonID, moves: clips, pictureClipID: pictureClipID, hairID: hairID)
+        let malletID = mallet ? ObjectID() : nil
+        if let malletID {
+            done = try CarryMotion.withMallet(for: made.skeletonID, moves: clips, name: name, height: body.height, at: place, objectID: malletID, in: done)
+        }
+        return Made(command: scene.change(to: done, label: "Add \(name)"), skeletonID: made.skeletonID, moves: clips, pictureClipID: pictureClipID, hairID: hairID, malletID: malletID)
     }
 }
 
@@ -218,6 +228,12 @@ public enum CarryMotion {
 
     public static func adding(_ object: ObjectID, to command: DocumentCommand, moves: [MadeMove],
                               of id: SkeletonID, in scene: DocumentSnapshot) throws -> (command: DocumentCommand, contacts: [String: Int]) {
+        let fit = try fitted(object, after: command, moves: moves, of: id, in: scene)
+        return (scene.change(to: fit.scene, label: "Carry \(fit.name)"), fit.contacts)
+    }
+
+    private static func fitted(_ object: ObjectID, after command: DocumentCommand? = nil, moves: [MadeMove],
+                               of id: SkeletonID, in scene: DocumentSnapshot) throws -> (scene: DocumentSnapshot, name: String, contacts: [String: Int]) {
         let carrying = moves.filter { $0.motion.move.isCarry }
         guard !carrying.isEmpty else { throw PolyCoreError.invalidOperation("Choose Shoulder Carry or Carry Walk for a prop.") }
         guard let item = scene.objects[object], accepts(item),
@@ -231,7 +247,7 @@ public enum CarryMotion {
         func apply(_ change: DocumentCommand) throws {
             result = try DocumentReducer.apply(command: change, to: result, selection: .init(), nextRevision: scene.revision).get().snapshot
         }
-        try apply(command)
+        if let command { try apply(command) }
         for move in carrying {
             try Task.checkCancellation()
             let pick = try BoneAttachmentMotion.pickUp([object], with: link, place: .hand, in: result,
@@ -248,6 +264,116 @@ public enum CarryMotion {
                 contacts[move.name] = count
             }
         }
-        return (scene.change(to: result, label: "Carry \(item.name)"), contacts)
+        return (result, item.name, contacts)
+    }
+}
+
+public extension CarryMotion {
+    /// The origin stays inside the grip. Everything is a regular editable
+    /// mesh and each finish has its own material slot.
+    static func withMallet(for id: SkeletonID, moves: [MadeMove], name: String, height: Double,
+                           at place: SIMD3<Double> = .zero, objectID prop: ObjectID = ObjectID(), in scene: DocumentSnapshot) throws -> DocumentSnapshot {
+        guard let rig = scene.skeletons[id], let carrier = scene.character(of: id), let figure = scene.objects[carrier],
+              height.isFinite, height > 0 else { throw PolyCoreError.invalidOperation("Choose a fitted character for the mallet.") }
+        let bones = try HumanBones(rig)
+        guard bones.right.fullHand != nil else { throw PolyCoreError.invalidOperation("Use full hands for the mallet.") }
+        let scale = height / 1.72
+        let mesh = try StorybookMallet.make(scale: scale)
+        let title = "\(name) Mallet"
+        let finishes: [(String, SIMD3<Double>, AnimeLook.Preset)] = [
+            ("Walnut", [0.105, 0.032, 0.014], .wood), ("Cord", [0.055, 0.008, 0.012], .leather),
+            ("Brass", [0.70, 0.33, 0.055], .metal), ("Maple", [0.88, 0.64, 0.34], .wood),
+            ("Hearts", [0.36, 0.003, 0.015], .leather)]
+        let materials = finishes.map { part, color, look in
+            var material = MaterialResource(name: "\(title) \(part)", baseColorFactor: SIMD4(color, 1),
+                                            metallicFactor: look == .metal ? 0.76 : 0, roughnessFactor: look == .metal ? 0.27 : 0.56)
+            if figure.figure?.face.style == .anime { material.anime = AnimeLook(look) }
+            return material
+        }
+        let object = SceneObject(id: prop, name: title, collectionID: figure.collectionID,
+                                 transform: Transform(translation: place + SIMD3(1.3, 0.26, 0) * scale),
+                                 kind: .mesh(.init(meshID: mesh.meshID, materialSlots: materials.map { $0.id })))
+        var commands = materials.map { DocumentCommand.createMaterial(material: $0) }
+        commands.append(.addObject(object: object, mesh: mesh, meshName: title))
+        let made = try DocumentReducer.apply(command: .batch(commands: commands, label: "Make Mallet"),
+                                             to: scene, selection: .init(), nextRevision: scene.revision).get().snapshot
+        return try fitted(prop, moves: moves, of: id, in: made).scene
+    }
+}
+
+private enum StorybookMallet {
+    typealias V = SIMD3<Double>
+
+    static func make(scale: Double) throws -> MeshHandle {
+        var vertices = [V](), indices = [UInt32](), counts = [UInt32](), slots = [UInt32]()
+        // Turn a profile about the handle or the barrel. Closed ends let
+        // the contact solver distinguish the inside from the outside.
+        func turn(_ profile: [(Double, Double)], _ slot: UInt32, barrel: Bool = false, steps: Int = 24, hearts: Bool = false) {
+            let axis: V = barrel ? [1, 0, 0] : [0, 1, 0]
+            let u: V = barrel ? [0, 1, 0] : [0, 0, 1]
+            let v = simd_cross(axis, u)
+            let center: V = barrel ? [0, 0.947, 0] : .zero
+            var last = [UInt32]()
+            for (i, row) in profile.enumerated() {
+                var ring = [UInt32]()
+                for j in 0..<steps {
+                    let angle = 2 * Double.pi * Double(j) / Double(steps)
+                    ring.append(UInt32(vertices.count))
+                    let radial = u * cos(angle) + v * sin(angle)
+                    vertices.append((center + axis * row.0 + radial * row.1) * scale)
+                }
+                if i == 0 {
+                    indices += ring.reversed()
+                    counts.append(UInt32(steps))
+                    slots.append(slot)
+                } else {
+                    for j in 0..<steps {
+                        let next = (j + 1) % steps
+                        indices += [last[j], last[next], ring[next], ring[j]]
+                        counts.append(4)
+                        var dye = slot
+                        if hearts {
+                            let x = Double(j % 24) / 8 - 1.44
+                            let y = (profile[i - 1].0 + row.0) / 0.085
+                            let q = x*x + y*y - 1
+                            if q*q*q < x*x*y*y*y { dye = 4 }
+                        }
+                        slots.append(dye)
+                    }
+                }
+                last = ring
+            }
+            indices += last
+            counts.append(UInt32(steps))
+            slots.append(slot)
+        }
+        turn([(-0.205, 0.0125), (0.87, 0.0125)], 0)
+        turn([(-0.26, 0.007), (-0.254, 0.015), (-0.236, 0.020), (-0.21, 0.020), (-0.198, 0.013)], 2)
+        for (start, n) in [(-0.13, 13), (0.56, 7)] {
+            let end = start + Double(n) * 0.02
+            var winding = [(Double, Double)]()
+            for i in 0..<n {
+                let y = start + 0.02 * Double(i)
+                winding += [(y, 0.016), (y + 0.005, 0.019), (y + 0.015, 0.019)]
+            }
+            winding.append((end, 0.016))
+            turn(winding, 1)
+            for y in [start - 0.007, end + 0.007] {
+                turn([(y - 0.006, 0.015), (y, 0.021), (y + 0.006, 0.015)], 2)
+            }
+        }
+        turn([(0.79, 0.013), (0.81, 0.019), (0.84, 0.024), (0.86, 0.036)], 2)
+        let barrel = (-18...18).map { i -> (Double, Double) in
+            let x = Double(i) / 18
+            return (0.182 * x, 0.106 - 0.013 * x * x)
+        }
+        turn(barrel, 3, barrel: true, steps: 96, hearts: true)
+        for side in [-1.0, 1.0] {
+            let edge = [(0.149, 0.097), (0.152, 0.101), (0.176, 0.098), (0.184, 0.093), (0.187, 0.084)]
+            turn(edge.map { ($0.0 * side, $0.1) }.sorted { $0.0 < $1.0 }, 2, barrel: true, steps: 48)
+            turn([(side * 0.188 - 0.003, 0.078), (side * 0.188 + 0.003, 0.078)], 0, barrel: true, steps: 48)
+        }
+        return try MeshHandle.buildFromRaw(positions: vertices, faceCornerCounts: counts, faceVertexIndices: indices,
+                                           cornerUVs: nil, faceMaterialSlots: slots).get().mesh
     }
 }

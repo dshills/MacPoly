@@ -9,6 +9,43 @@ final class NewFigureTests: XCTestCase {
         return (try DocumentReducer.apply(command: made.command, to: start, selection: .init()).get().snapshot, made, id, start)
     }
 
+    func testMalletFollowsOnlyTheTwoCarryLoops() throws {
+        let start = DocumentSnapshot.makeEmpty()
+        XCTAssertThrowsError(try NewFigure.add(CharacterBody(detail: .lowPoly), name: "Ada", mallet: true, to: start))
+        let body = CharacterBody(.realistic, height: 1.72, head: 0.139, legs: 0.557, width: 0.818,
+                                 detail: .medium, face: .init(.anime))
+        let made = try NewFigure.add(body, name: "Ada", at: [1, 0, -2], turn: 25,
+                                     moves: .init(moves: [.idle, .shoulderCarry]), hair: nil, mallet: true, to: start)
+        let scene = try DocumentReducer.apply(command: made.command, to: start, selection: .init()).get().snapshot
+        XCTAssertEqual(made.moves.map { $0.motion.move }, [.idle, .shoulderCarry, .carryWalk])
+        let rig = try XCTUnwrap(scene.skeletons[made.skeletonID])
+        let prop = try XCTUnwrap(made.malletID.flatMap { scene.objects[$0] })
+        XCTAssertEqual(prop.name, "Ada Mallet")
+        XCTAssertEqual(prop.kind.meshData?.materialSlots.count, 5)
+        let right = try HumanBones(rig).right.hand
+        let evaluator = SceneEvaluator()
+        var grip: simd_double4x4?
+        for clip in scene.clips.values {
+            let carries = clip.name.contains("Carry")
+            for frame in [0, clip.endFrame / 2, clip.endFrame] {
+                let packet = evaluator.evaluate(snapshot: scene, clipID: clip.id, frame: frame)
+                XCTAssertFalse(packet.hasBlockingErrors)
+                let world = try XCTUnwrap(packet.worldMatrices[prop.id])
+                if carries {
+                    let bone = try XCTUnwrap(packet.skeletons.first { $0.id == rig.id }?.jointWorldMatrices[right])
+                    let local = bone.inverse * world
+                    if let grip {
+                        for i in 0..<4 { XCTAssertLessThan(simd_distance(local[i], grip[i]), 1e-6, clip.name) }
+                    } else { grip = local }
+                    XCTAssertGreaterThan(world.columns.3.y, 0.8)
+                } else {
+                    XCTAssertEqual(world, prop.transform.matrix, clip.name)
+                }
+            }
+        }
+        XCTAssertNotNil(grip)
+    }
+
     func testANewAnimeFigureHasHairThatFollowsItsMoves() throws {
         let (scene, made, id, _) = try add(CharacterBody(detail: .medium, face: FaceShape(.anime)))
         let hair = try XCTUnwrap(made.hairID.flatMap { scene.objects[$0] })
