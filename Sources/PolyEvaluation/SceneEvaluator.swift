@@ -760,7 +760,7 @@ public final class SceneEvaluator: Sendable {
             let hasOtherFaces = meshData.modifiers.contains(where: \.enabled) || meshData.geometryGraph != nil || snapshot.sculpts[meshData.meshID] != nil
             var editCageKey: String? = nil
             if quality != .full && hasOtherFaces && (((isActive || isSelected) && selection.mode == .edit) || !stackResult.isValid) {
-                let rawBaseMeshHash = baseMesh.contentHashHex
+                let rawBaseMeshHash = quality.key(of: baseMesh)
                 let cageKey = ModifierStackEvaluator.contentKey(
                     baseMeshHash: rawBaseMeshHash,
                     modifiers: [],
@@ -1346,7 +1346,7 @@ public final class SceneEvaluator: Sendable {
         var positionKey: String?
         if hasActiveShapeKeys || hasActiveSkinning {
             let input = DeformationInput(
-                documentID: snapshot.documentID, meshHash: baseMesh.contentHashHex,
+                documentID: snapshot.documentID, meshHash: quality.key(of: baseMesh),
                 directDisplay: meshData.modifiers.isEmpty && meshData.geometryGraph == nil && snapshot.grooms[oid] == nil,
                 keepsFolds: meshData.geometryGraph == nil && ModifierStackEvaluator.keepsFoldsUntilSubdivision(meshData.modifiers, quality: quality),
                 shapeKeys: meshData.shapeKeys, shapeAreas: meshData.shapeAreaDigests,
@@ -1375,7 +1375,7 @@ public final class SceneEvaluator: Sendable {
                     skeleton: sourceSkeleton, keepsFolds: input.keepsFolds)
                 effectiveBaseMesh = deformed.mesh
                 if input.directDisplay, let source = deformed.source {
-                    positionKey = Self.positionKey(source: source === baseMesh ? input.meshHash : source.contentHashHex, mesh: effectiveBaseMesh)
+                    positionKey = Self.positionKey(source: source === baseMesh ? input.meshHash : quality.key(of: source), mesh: effectiveBaseMesh)
                 }
                 if !reference {
                     let deltas = input.shapeKeys.reduce(0) { $0 + $1.vertexDeltas.count }
@@ -1396,7 +1396,7 @@ public final class SceneEvaluator: Sendable {
         }
 
         // 4a. Evaluate or retrieve procedural geometry graph + modifier stack from content-addressed cache
-        let baseMeshHash = positionKey ?? effectiveBaseMesh.contentHashHex
+        let baseMeshHash = positionKey ?? quality.key(of: effectiveBaseMesh)
         let stackKeyBaseHash: String
         // Other objects come first. Their finished results are part of this
         // object's address, so any change to them is a different address.
@@ -1572,7 +1572,7 @@ public final class SceneEvaluator: Sendable {
                 }
             let evalHash = positionKey ?? (canDeferDigest
                 ? EvaluatedRenderMesh.stackNamespace + stackKey
-                : evaluated.mesh.contentHashHex)
+                : quality.key(of: evaluated.mesh))
             let bounds = evaluated.mesh.bounds
             if !reference && evaluated.isValid && evaluated.allDiagnostics.isEmpty {
                 storeStackCache(key: slot, documentID: snapshot.documentID, result: evaluated, evaluatedMeshHash: evalHash,

@@ -266,16 +266,17 @@ public struct EvaluatedRenderMesh: Sendable {
     static let positionNamespace = "positions-v1:"
     static let stackNamespace = "replicas-v1:"
     public var evaluatedMeshHash: String {
-        if renderCacheKey.hasPrefix(Self.positionNamespace) || renderCacheKey.hasPrefix(Self.stackNamespace) {
+        if renderCacheKey.hasPrefix(Self.positionNamespace) || renderCacheKey.hasPrefix(Self.stackNamespace)
+            || renderCacheKey.hasPrefix(MeshHandle.liveNamespace) {
             return meshHandle.contentHashHex
         }
         return renderCacheKey
     }
 
     /// Preserve the established frame digest on disk, even when the live
-    /// packet references its mesh by a transient position-only cache key.
+    /// packet references its mesh by a transient position or mesh key.
     public var canonicalContentKey: String {
-        guard renderCacheKey.hasPrefix(Self.positionNamespace) else { return contentKey }
+        guard renderCacheKey.hasPrefix(Self.positionNamespace) || renderCacheKey.hasPrefix(MeshHandle.liveNamespace) else { return contentKey }
         return contentKey.replacingOccurrences(of: renderCacheKey, with: evaluatedMeshHash)
     }
     public let meshHandle: MeshHandle

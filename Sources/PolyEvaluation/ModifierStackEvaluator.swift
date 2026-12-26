@@ -15,6 +15,9 @@ public enum EvaluationQuality: String, CaseIterable, Codable, Sendable, Hashable
 
     var usesViewportLimits: Bool { self == .viewport || self == .interactive }
 
+    /// Render jobs keep keys of full quality on disk, so those stay on the established fingerprint.
+    func key(of mesh: MeshHandle) -> String { self == .full ? mesh.contentHashHex : mesh.liveKey }
+
     func subdivisionLevel(_ levels: Int, viewport: Int?) -> Int {
         guard usesViewportLimits else { return levels }
         let authored = min(levels, viewport ?? levels)
@@ -204,7 +207,7 @@ public struct ModifierStackEvaluator: Sendable {
         quality: EvaluationQuality,
         sceneContext: ModifierSceneContext? = nil
     ) -> String {
-        contentKey(baseMeshHash: baseMesh.contentHashHex, modifiers: modifiers, quality: quality, sceneContext: sceneContext)
+        contentKey(baseMeshHash: quality.key(of: baseMesh), modifiers: modifiers, quality: quality, sceneContext: sceneContext)
     }
 
     public static func contentKey(
@@ -443,7 +446,7 @@ public struct ModifierStackEvaluator: Sendable {
         sceneContext: ModifierSceneContext?, resourceBroker: ResourceBroker, priority: ResourcePriority,
         documentID: DocumentID?, prefixes: PrefixCache?
     ) -> EvaluatedStackResult {
-        let baseHash = baseMesh.contentHashHex
+        let baseHash = quality.key(of: baseMesh)
         let key = contentKey(baseMeshHash: baseHash, modifiers: modifiers, quality: quality, sceneContext: sceneContext)
         let triLimit = UInt64(max(1, maxTriangles))
 

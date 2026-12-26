@@ -575,6 +575,7 @@ public final class SculptSessionHandle: @unchecked Sendable {
 public final class MeshHandle: @unchecked Sendable, Equatable {
     public let rawRef: PGMeshRef
     private let cachedHashLock = OSAllocatedUnfairLock<(data: Data, hex: String)?>(initialState: nil)
+    private let cachedLiveKeyLock = OSAllocatedUnfairLock<String?>(initialState: nil)
     private let splitWork = NSLock()
     private let cachedSplitLock = OSAllocatedUnfairLock<MeshHandle??>(initialState: nil)
     let foundInsideOut = OSAllocatedUnfairLock<InsideOutSearch>(initialState: .notStarted)
@@ -880,6 +881,18 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
 
     public var contentHashHex: String {
         cachedHash().hex
+    }
+
+    public static let liveNamespace = "mesh-v1:"
+
+    /// Tells contents apart while the app runs. Big meshes work it out on all cores, about as often as someone moves a point.
+    /// Never save it. Small meshes use `contentHashHex`.
+    public var liveKey: String {
+        if let known = cachedLiveKeyLock.withLock({ $0 }) { return known }
+        var digest = [UInt8](repeating: 0, count: 32)
+        let key = pg_mesh_compute_live_key(rawRef, &digest) ? Self.liveNamespace + Data(digest).hexText : contentHashHex
+        cachedLiveKeyLock.withLock { $0 = key }
+        return key
     }
 
     /// Reuse a kernel proof only at the immutable evaluation → application boundary.

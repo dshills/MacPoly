@@ -494,6 +494,10 @@ PGVec3d pg_mesh_face_normal(PGMeshRef mesh, uint64_t faceID);
 PGVec3d pg_mesh_face_center(PGMeshRef mesh, uint64_t faceID);
 void pg_mesh_compute_hash(PGMeshRef mesh, uint8_t outSHA256[32]);
 
+/// A fingerprint of the same content that big meshes work out on all cores. Its value differs from pg_mesh_compute_hash and may
+/// change between versions, so it is for memory only. Returns false for small or unordered meshes, which should use the other one.
+bool pg_mesh_compute_live_key(PGMeshRef mesh, uint8_t outSHA256[32]);
+
 PGStatus pg_mesh_inspect(PGMeshRef mesh, PGInspectionReport* outReport);
 PGRayHit pg_mesh_raycast(PGMeshRef mesh, PGVec3d origin, PGVec3d direction);
 

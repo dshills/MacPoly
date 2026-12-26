@@ -1592,6 +1592,56 @@ PGVec3d pg_mesh_face_center(PGMeshRef mesh, uint64_t faceID) {
     return mul(c, 1.0 / static_cast<double>(f.cornerCount));
 }
 
+static void feedLayerNames(SHA256& sha, const PGMeshOpaque& mesh) {
+    if (mesh.layers) {
+        for (const auto* list : {&mesh.layers->uv, &mesh.layers->color}) {
+            sha.updateU32(list->next); sha.updateU32(list->active); sha.updateU32(list->render);
+            sha.updateU32(static_cast<uint32_t>(list->maps.size()));
+            for (const auto& layer : list->maps) {
+                sha.updateU32(layer.id);
+                sha.updateU32(static_cast<uint32_t>(layer.name.size()));
+                sha.update(layer.name.data(), layer.name.size());
+            }
+        }
+    }
+}
+
+static void feedFace(SHA256& sha, const PGMeshOpaque& mesh, const PGFaceRecord& f) {
+    sha.updateU64(f.id);
+    sha.updateU32(f.cornerCount);
+    sha.updateU32(f.materialSlot);
+    sha.updateU32(f.flags);
+    if (static_cast<size_t>(f.cornerStart) + f.cornerCount <= mesh.corners.size()) {
+        for (uint32_t k = 0; k < f.cornerCount; ++k) {
+            const auto& c = mesh.corners[f.cornerStart + k];
+            sha.updateU64(c.id);
+            sha.updateU64(c.vertexID);
+            sha.updateU64(c.edgeID);
+            sha.updateF32(c.uv.x);
+            sha.updateF32(c.uv.y);
+            sha.updateF32(c.splitNormal.x);
+            sha.updateF32(c.splitNormal.y);
+            sha.updateF32(c.splitNormal.z);
+            sha.updateU32(c.flags);
+            if (mesh.layers) {
+                const size_t i = f.cornerStart + k;
+                for (const auto& layer : mesh.layers->uv.maps) if (layer.data) {
+                    if (i >= layer.data->uv.size()) continue;
+                    const auto& uv = layer.data->uv[i];
+                    sha.updateF32(uv.x); sha.updateF32(uv.y);
+                    sha.updateU32(layer.data->flags[i]);
+                }
+                for (const auto& layer : mesh.layers->color.maps) {
+                    if (i >= layer.data->color.size()) continue;
+                    const auto& rgba = layer.data->color[i];
+                    sha.updateF32(rgba.x); sha.updateF32(rgba.y);
+                    sha.updateF32(rgba.z); sha.updateF32(rgba.w);
+                }
+            }
+        }
+    }
+}
+
 void pg_mesh_compute_hash(PGMeshRef mesh, uint8_t outSHA256[32]) {
     if (!outSHA256) return;
     SHA256 sha;
@@ -1673,52 +1723,8 @@ void pg_mesh_compute_hash(PGMeshRef mesh, uint8_t outSHA256[32]) {
         if (mesh->faces[i - 1].id > mesh->faces[i].id) { fSorted = false; break; }
     }
     sha.updateU64(fCount);
-    if (mesh->layers) {
-        for (const auto* list : {&mesh->layers->uv, &mesh->layers->color}) {
-            sha.updateU32(list->next); sha.updateU32(list->active); sha.updateU32(list->render);
-            sha.updateU32(static_cast<uint32_t>(list->maps.size()));
-            for (const auto& layer : list->maps) {
-                sha.updateU32(layer.id);
-                sha.updateU32(static_cast<uint32_t>(layer.name.size()));
-                sha.update(layer.name.data(), layer.name.size());
-            }
-        }
-    }
-    auto hashFace = [&](const PGFaceRecord& f) {
-        sha.updateU64(f.id);
-        sha.updateU32(f.cornerCount);
-        sha.updateU32(f.materialSlot);
-        sha.updateU32(f.flags);
-        if (static_cast<size_t>(f.cornerStart) + f.cornerCount <= mesh->corners.size()) {
-            for (uint32_t k = 0; k < f.cornerCount; ++k) {
-                const auto& c = mesh->corners[f.cornerStart + k];
-                sha.updateU64(c.id);
-                sha.updateU64(c.vertexID);
-                sha.updateU64(c.edgeID);
-                sha.updateF32(c.uv.x);
-                sha.updateF32(c.uv.y);
-                sha.updateF32(c.splitNormal.x);
-                sha.updateF32(c.splitNormal.y);
-                sha.updateF32(c.splitNormal.z);
-                sha.updateU32(c.flags);
-                if (mesh->layers) {
-                    const size_t i = f.cornerStart + k;
-                    for (const auto& layer : mesh->layers->uv.maps) if (layer.data) {
-                        if (i >= layer.data->uv.size()) continue;
-                        const auto& uv = layer.data->uv[i];
-                        sha.updateF32(uv.x); sha.updateF32(uv.y);
-                        sha.updateU32(layer.data->flags[i]);
-                    }
-                    for (const auto& layer : mesh->layers->color.maps) {
-                        if (i >= layer.data->color.size()) continue;
-                        const auto& rgba = layer.data->color[i];
-                        sha.updateF32(rgba.x); sha.updateF32(rgba.y);
-                        sha.updateF32(rgba.z); sha.updateF32(rgba.w);
-                    }
-                }
-            }
-        }
-    };
+    feedLayerNames(sha, *mesh);
+    auto hashFace = [&](const PGFaceRecord& f) { feedFace(sha, *mesh, f); };
     if (fSorted) {
         for (size_t i = 0; i < fCount; ++i) hashFace(mesh->faces[i]);
     } else {
@@ -1730,6 +1736,49 @@ void pg_mesh_compute_hash(PGMeshRef mesh, uint8_t outSHA256[32]) {
         for (uint32_t idx : fOrder) hashFace(mesh->faces[idx]);
     }
     sha.finish(outSHA256);
+}
+
+bool pg_mesh_compute_live_key(PGMeshRef mesh, uint8_t outSHA256[32]) {
+    if (!mesh || !outSHA256 || mesh->corners.size() < 65536) return false;
+    auto ordered = [](const auto& records) {
+        return std::is_sorted(records.begin(), records.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
+    };
+    if (!ordered(mesh->vertices) || !ordered(mesh->edges) || !ordered(mesh->faces)) return false;
+    constexpr uint32_t slices = 16;
+    std::array<std::array<uint8_t, 32>, 3 * slices> parts;
+    auto work = [&](uint32_t first, uint32_t last) {
+        for (uint32_t part = first; part < last; ++part) {
+            SHA256 sha;
+            auto each = [&](const auto& records, auto&& feed) {
+                const size_t n = records.size(), slice = part % slices;
+                for (size_t i = n * slice / slices; i < n * (slice + 1) / slices; ++i) feed(records[i]);
+            };
+            if (part < slices) each(mesh->vertices, [&](const PGVertexRecord& v) {
+                sha.updateU64(v.id);
+                sha.updateF64(v.position.x); sha.updateF64(v.position.y); sha.updateF64(v.position.z);
+                sha.updateF32(v.mask);
+            });
+            else if (part < 2 * slices) each(mesh->edges, [&](const PGEdgeRecord& e) {
+                sha.updateU64(e.id); sha.updateU64(e.v0); sha.updateU64(e.v1);
+                sha.updateU32(e.flags);
+            });
+            else each(mesh->faces, [&](const PGFaceRecord& f) { feedFace(sha, *mesh, f); });
+            sha.finish(parts[part].data());
+        }
+    };
+    runGeometryRanges<3 * slices>(3 * slices, 1, work);
+    SHA256 sha;
+    sha.update("PGLIVEv1", 8);
+    sha.update(mesh->uuid, 16);
+    sha.updateU64(mesh->nextID);
+    sha.updateU32(mesh->readOnlyPreview ? 1u : 0u);
+    sha.updateU64(mesh->vertices.size());
+    sha.updateU64(mesh->edges.size());
+    sha.updateU64(mesh->faces.size());
+    feedLayerNames(sha, *mesh);
+    for (const auto& part : parts) sha.update(part.data(), part.size());
+    sha.finish(outSHA256);
+    return true;
 }
 
 // ============================================================================
