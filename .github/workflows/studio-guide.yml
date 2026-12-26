@@ -1,0 +1,80 @@
+name: Publish Studio Guide
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/studio-guide.yml'
+      - 'README.md'
+      - 'docs/**'
+      - 'Scripts/Guides/**'
+      - 'Scripts/check.sh'
+      - 'Examples/**'
+      - 'Sources/PolyCore/ExampleDescriptions.swift'
+      - 'Fixtures/Parity/cad/Before.cadlink'
+      - 'Config/Version.xcconfig'
+      - 'output/pdf/MacPoly-Studio-Guide.pdf'
+  workflow_dispatch:
+
+# Let an active deployment finish. GitHub keeps the newest pending build.
+concurrency:
+  group: studio-guide-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install FFmpeg and verified Pandoc
+        working-directory: ${{ runner.temp }}
+        env:
+          PANDOC_VERSION: '3.15'
+          PANDOC_SHA256: b1b952cf00581713d9141f571b1855bc40fc766061ea97e51bba6f48efa0ddac
+        run: |
+          if ! command -v ffmpeg || ! command -v ffprobe; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          curl --fail --location --retry 3 --output pandoc.tar.gz \
+            "https://github.com/jgm/pandoc/releases/download/${PANDOC_VERSION}/pandoc-${PANDOC_VERSION}-linux-amd64.tar.gz"
+          echo "$PANDOC_SHA256  pandoc.tar.gz" | sha256sum --check -
+          tar -xzf pandoc.tar.gz "pandoc-${PANDOC_VERSION}/bin/pandoc"
+          echo "$RUNNER_TEMP/pandoc-${PANDOC_VERSION}/bin" >> "$GITHUB_PATH"
+
+      - name: Build and validate the guide
+        run: |
+          python3 -m unittest discover -s Scripts/Guides -p 'test_*.py'
+          python3 Scripts/Guides/site.py
+          Scripts/check.sh docs --site
+          # Use the checked archive so only published guide files enter Pages.
+          python3 -m zipfile -e output/MacPoly-Studio-Guide.zip "$RUNNER_TEMP/studio-guide"
+          test -s "$RUNNER_TEMP/studio-guide/index.html"
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/studio-guide
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

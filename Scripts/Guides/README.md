@@ -37,6 +37,14 @@ python3 Scripts/Guides/site.py
 Scripts/check.sh docs --site
 ```
 
-Open `output/web/index.html` directly or unzip `output/MacPoly-Studio-Guide.zip` into an empty directory. Publish the extracted contents together. Both generated outputs stay out of Git. The static reader needs no backend. Search, pictures, the PDF and lesson previews work offline. Full-resolution gallery art, project downloads and engineering links open on GitHub.
+Open `output/web/index.html` directly or unzip `output/MacPoly-Studio-Guide.zip` into an empty directory. Both generated outputs stay out of Git. The static reader needs no backend. Search, pictures, the PDF and lesson previews work offline. Full-resolution gallery art, project downloads and engineering links open on GitHub.
 
 For a browser test with Playwright and Chrome available, run `node Scripts/Guides/browser.cjs` after the checks. It exercises desktop and phone widths, a search result, a manual heading, gallery filters and motion playback.
+
+## GitHub Pages
+
+[Publish Studio Guide](../../.github/workflows/studio-guide.yml) rebuilds the [public site](https://dshills.github.io/MacPoly/) when changes land on `main` that affect the guides, examples, catalog, CAD fixture, version, checked-in PDF, documentation scripts or workflow. It runs the checker tests and validates the generated site and ZIP before deploying the contents of the ZIP. A failed check leaves the previous deployment live.
+
+Commit updated gallery files with catalog changes. The site includes the checked-in PDF, so regenerate the book locally when its inputs change. GitHub Pages uses GitHub Actions as its source. The old `gh-pages` branch is a snapshot and receives no automatic commits.
+
+To publish the current revision again, open [Publish Studio Guide in Actions](https://github.com/dshills/MacPoly/actions/workflows/studio-guide.yml), choose **Run workflow** and select `main`. For a failed run, open the first failed step, correct the source and push the fix. To restore an earlier guide, revert the relevant documentation changes on `main`.
