@@ -95,7 +95,7 @@ public extension DocumentSnapshot {
         }
         // Clothes on a drawn figure are drawn as well.
         let isDrawn = AnimeFigure.isDrawn(figure, in: self)
-        let limits = try Self.limit(&fits, to: triangles, each: pieces.map(\.triangles), rig: rig, world: world, title: figure.name)
+        let limits = try Self.limit(&fits, to: triangles, pieces: pieces, rig: rig, world: world, title: figure.name)
         for (order, var piece) in pieces.enumerated() {
             piece.triangles = limits[order]
             let before = old[piece.kind].flatMap { objects[$0] }, id = before?.id ?? ObjectID(), title = "\(figure.name) \(piece.kind.title)"
@@ -171,8 +171,8 @@ public extension DocumentSnapshot {
     }
 
     /// Takes triangles away until all pieces together keep to the limit, or each keeps to its own. Gives back what each piece may have.
-    private static func limit(_ fits: inout [FittedGarment], to total: Int?, each: [Int?], rig: SkeletonResource, world: simd_double4x4, title: String) throws -> [Int?] {
-        let whole = fits, counts = fits.map(\.triangleCount), poses = rig.testPoses(for: world)
+    private static func limit(_ fits: inout [FittedGarment], to total: Int?, pieces: [Garment], rig: SkeletonResource, world: simd_double4x4, title: String) throws -> [Int?] {
+        let each = pieces.map(\.triangles), whole = fits, counts = fits.map(\.triangleCount), poses = rig.testPoses(for: world)
         /// As few as asked for, or the fewest that can be reached.
         func squeezed(_ fit: FittedGarment, _ goal: Int) -> FittedGarment {
             // With fewer than this, it no longer looks like clothing.
@@ -193,6 +193,21 @@ public extension DocumentSnapshot {
         guard sum(fits) > total else { return [Int?](repeating: nil, count: fits.count) }
         // Each piece gives in proportion. One that cannot go so low keeps what it needs, and the others give more.
         var fixed = Set<Int>()
+        // A jacket has already cropped the shirt down to its exposed edges.
+        // Reduce the shirt half as much and the jacket three quarters as much
+        // if the other pieces can absorb the difference without losing their shape.
+        if let shirt = pieces.firstIndex(where: { $0.kind == .shirt }),
+           let jacket = pieces.firstIndex(where: { $0.kind == .jacket }) {
+            let full = sum(whole), cut = 1 - Double(total) / Double(full)
+            let shirtGoal = Int(Double(counts[shirt]) * (1 - cut * 0.5))
+            let jacketGoal = Int(Double(counts[jacket]) * (1 - cut * 0.75))
+            let rest = full - counts[shirt] - counts[jacket]
+            if rest > 0, total - shirtGoal - jacketGoal >= rest / 3 {
+                fits[shirt] = squeezed(whole[shirt], shirtGoal)
+                fits[jacket] = squeezed(whole[jacket], jacketGoal)
+                fixed = [shirt, jacket]
+            }
+        }
         while fixed.count < fits.count {
             let open = fits.indices.filter { !fixed.contains($0) }, left = total - fixed.reduce(0) { $0 + fits[$1].triangleCount }, size = open.reduce(0) { $0 + counts[$1] }
             guard left > 0 else { break }
