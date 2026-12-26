@@ -1,4 +1,4 @@
-import PolyCore
+@testable import PolyCore
 import XCTest
 
 /// Debug builds keep every copy that a function makes on its stack, and background threads have only 544 KB.
@@ -15,9 +15,12 @@ final class ObjectSizeTests: XCTestCase {
     func testWearAndPhysicsAreWrittenOnlyWhenPresent() throws {
         var object = SceneObject(name: "Crate", collectionID: CollectionID(), kind: .empty)
         var keys = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(object)) as? [String: Any]).keys
+        XCTAssertFalse(keys.contains("gameSet"))
         XCTAssertFalse(keys.contains("physics") || keys.contains("figure") || keys.contains("surfaceWear") || keys.contains("volume") || keys.contains("particles") || keys.contains("forceField") || keys.contains("hair") || keys.contains("garment") || keys.contains("parentID"))
         object.parentID = ObjectID()
         object.gameAsset = GameAssetSpec()
+        let style = GameSetStyle(.storybook, in: .farm)
+        object.gameSet = GameSetMember(piece: .crate, seed: 17, theme: .farm, look: style.name, shape: style.shape, glow: style.glow)
         object.physics = ObjectPhysics()
         object.surfaceWear = SurfaceWear(recipe: .init(), slots: [], slotCount: 0, uvLayerID: 0, source: "")
         object.volume = SceneVolume(kind: .smoke)
@@ -31,6 +34,7 @@ final class ObjectSizeTests: XCTestCase {
         object.ruffle = Ruffle(.waist)
         let data = try JSONEncoder().encode(object)
         keys = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any]).keys
+        XCTAssertTrue(keys.contains("gameSet"))
         // A new property of SceneObject needs a line in its `encode(to:)`.
         let children = Mirror(reflecting: object).children
         let group = try XCTUnwrap(children.first { $0.label == "rareApart" }), rare = try XCTUnwrap(Mirror(reflecting: group.value).children.first)
