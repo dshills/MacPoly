@@ -126,6 +126,7 @@ final class MaterialNodeStorageTests: XCTestCase {
             graph["maps"] = .object(maps)
         }
         XCTAssertTrue(try decode { _ in })
+        XCTAssertThrowsError(try decode { $0["colorGroup"] = .string("invalid") })
         XCTAssertFalse(try decode { map(&$0, "future", .bool(true)) }, "Something a newer version added must not be dropped on save.")
         let some = CanonicalJSONValue.string(UUID().uuidString)
         let damage: [(String, (inout [String: CanonicalJSONValue]) -> Void)] = [
@@ -177,5 +178,24 @@ final class MaterialNodeStorageTests: XCTestCase {
         let saved = try write(baked)
         XCTAssertEqual(try PackageLinks.inventory(in: saved.scene).map(\.imageID), [map])
         XCTAssertEqual(saved.scene.materials[id], material)
+    }
+}
+
+extension MaterialNodeStorageTests {
+    func testSharedColorGroupSurvivesReopenAndRequiresReaderSupport() throws {
+        var (doc, id, _, _) = try live()
+        let group = NodeGraphID()
+        doc.materials[id]?.shaderGraph?.colorGroup = group
+        let peer = MaterialResource(name: "Second", shaderGraph: doc.materials[id]?.shaderGraph)
+        doc.materials[peer.id] = peer
+        var (manifest, reopened) = try write(doc)
+        XCTAssertTrue(manifest.requiredFeatures.contains("material-color-groups.v1"))
+        XCTAssertTrue(manifest.requiredFeatures.contains("material-nodes.v1"))
+        XCTAssertFalse(reopened.isReadOnly)
+        XCTAssertEqual(reopened.materials[id]?.shaderGraph?.colorGroup, group)
+        XCTAssertEqual(reopened.materials[peer.id]?.shaderGraph?.colorGroup, group)
+        XCTAssertEqual(reopened.semanticHash(), doc.semanticHash())
+        manifest.requiredFeatures.removeAll { $0 == "material-color-groups.v1" }
+        XCTAssertThrowsError(try PackageFeature.validate(manifest: manifest, snapshot: doc, limits: .default))
     }
 }

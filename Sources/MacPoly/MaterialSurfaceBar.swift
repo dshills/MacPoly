@@ -183,7 +183,8 @@ extension MaterialNodeSession {
         }
     }
 
-    func put(_ graph: ShaderNodeGraph, on id: MaterialID?, name: String, label: String, notes: [String] = []) {
+    func put(_ graph: ShaderNodeGraph, on id: MaterialID?, name: String, label: String, notes: [String] = [],
+             adding: [DocumentCommand] = []) {
         guard let editor else { return }
         var graph = graph
         // Older ready graphs were laid out for smaller cards.
@@ -192,11 +193,11 @@ extension MaterialNodeSession {
             // The size and the shape belong to the object, not to the look.
             if let maps = self.graph(for: id)?.maps ?? old.shaderGraph?.maps { graph.maps = maps }
             editor.activeNodeShaderMaterialID = id
-            return apply(graph, to: id, label: label, again: true, notes: notes)
+            return apply(graph, to: id, label: label, setup: adding, again: true, notes: notes)
         }
         guard !isMaking else { return }
         let made = MaterialResource(name: name)
-        var setup: [DocumentCommand] = [.createMaterial(material: made)]
+        var setup: [DocumentCommand] = adding + [.createMaterial(material: made)]
         if let object = editor.selection.activeObjectID, editor.snapshot.objects[object]?.kind.meshData != nil {
             setup.append(.assignMaterial(objectID: object, slotIndex: 0, materialID: made.id))
         }

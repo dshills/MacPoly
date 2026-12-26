@@ -641,7 +641,7 @@ public struct ShaderNodeMaps: Sendable, Hashable, Codable {
 public extension ShaderNodeGraph {
     /// Needs a version of MacPoly that knows live material nodes.
     var needsMaterialNodes: Bool {
-        maps != nil || nodes.contains { $0.kind.isRecent || $0.texture != nil }
+        maps != nil || colorGroup != nil || nodes.contains { $0.kind.isRecent || $0.texture != nil }
     }
 
     /// Checks everything a file or another program could get wrong.
@@ -649,6 +649,11 @@ public extension ShaderNodeGraph {
         func fail(_ text: String) -> PolyCoreError { .invalidOperation("Material nodes. \(text)") }
         guard nodes.count <= 512, links.count <= 2048 else { throw fail("Use at most 512 nodes and 2,048 connections.") }
         guard Set(nodes.map(\.id)).count == nodes.count else { throw fail("Two nodes share an identifier.") }
+        if colorGroup != nil {
+            guard program == nil, maps != nil, nodes.filter({ $0.kind == .principledOutput }).count == 1 else {
+                throw fail("Shared colors need a live graph with one Surface node.")
+            }
+        }
         if let maps {
             guard ShaderNodeMaps.resolutions.contains(maps.resolution), maps.images.count <= 4 else {
                 throw fail("Choose an image size of 256, 512, 1024, 2048 or 4096.")
@@ -773,6 +778,7 @@ public extension ShaderNodeGraph {
             pending += (inputs[id] ?? []).map(\.fromNodeID)
         }
         var result = self
+        result.colorGroup = nil
         result.links.removeAll { $0.toNodeID == target.id && $0.toSocket == "BaseColor" }
         for node in source.nodes {
             guard let id = copied[node.id] else { continue }

@@ -143,7 +143,20 @@ A project with live nodes, a picture inside a node or one of the newer nodes nee
 
 In the material Node Editor choose **Edge Tint** on a visual graph. Pick Pearl, Amber, Peacock or the finish from another material. Orbit the shape. Color A keeps the original pattern, and Color B takes over near the silhouette. Adjust the Fresnel node’s IOR and Mix Colors’ Color B to change the effect. Each insertion has independent controls and undoes in one step.
 
-For a whole color network, open the More menu and choose **Reuse Color Nodes**. Pick a source material from the same scene. MacPoly copies the nodes feeding its surface color and reconnects them to this surface. Texture nodes keep their image references. Prior nodes stay available, and other channels keep their original connections.
+### Link a color network
+
+Drop a PNG, JPEG, HEIC or TIFF from Finder into the visual Node Editor. MacPoly stores the picture in the project and connects it to Base Color in one undo step. With no active material it creates one for the selection. Existing cards stay on the canvas, so you can reconnect the old color later. If colors are linked, the new image applies to the group.
+
+Give two materials different surface finishes, such as matte stone and polished metal. In the Node Editor, choose the second material and open **Link Color**. Select the first material under **Link Color from**. It must have a live visual graph in this project.
+
+- Edit the ramp, picture or pattern on either material. Drag a slider to preview both, then release to save the update in one undo step. **Linked** shows the group size and lets you jump between members.
+- The shared network includes the nodes feeding the Surface color, including Edge Tint when present. Other surface inputs stay local. A wire from a shared node into another local input still carries that node’s changes. Card positions, image sizes and followed objects remain local.
+- **Make Color Local** keeps an editable copy and its current appearance. Choosing another group moves just the active material. Deleting the original material leaves the other members linked.
+- Save and reopen a MacPoly project to continue editing the group. A reader must support `material-color-groups.v1`. Exports carry the baked appearance.
+
+### Copy without linking
+
+For an independent color network, open the More menu and choose **Reuse Color Nodes**. Pick a source material from the same scene. MacPoly copies the nodes feeding its surface color and reconnects them to this surface. Texture nodes keep their image references. Prior nodes stay available, and other channels keep their original connections.
 
 The viewport, CPU and Metal path tracers recognize Fresnel directly driving the amount of a regular Mix Colors connected to Base Color. Leave IOR and Normal unconnected and use a constant Color B or a Color node there. The baked texture holds the face-on result. The renderer blends that result toward Color B by the fifth power of one minus the absolute view cosine. Exported images and unsupported graph shapes retain the baked appearance.
 
@@ -152,7 +165,7 @@ The viewport, CPU and Metal path tracers recognize Fresnel directly driving the 
 - Except for Edge Tint, visual nodes produce images. Volumes and real displacement are outside this graph.
 - Up to 512 nodes and 2,048 connections in one material.
 - An Image node reads one picture, not a set of UDIM tiles.
-- Reused color networks are independent copies. Changes do not propagate between materials.
+- Color groups belong to a single project and cannot be nested. **Reuse Color Nodes** makes an independent copy, even on a previously linked material.
 
 ## Automation
 

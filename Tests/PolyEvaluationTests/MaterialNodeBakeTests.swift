@@ -454,3 +454,83 @@ final class MaterialNodeBakeTests: XCTestCase {
         try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(sheet), width: columns * size, height: rows * size, isSRGB: true, preserveAlpha: false).get().write(to: URL(fileURLWithPath: file))
     }
 }
+
+extension MaterialNodeBakeTests {
+    private func group() throws -> (DocumentSnapshot, MaterialID, MaterialID) {
+        let graph = ShaderNodeGraph.makePreset("marble")
+        var (doc, id, _) = try scene(graph)
+        doc = try apply(MaterialNodeBaker.bake(graph, for: id, in: doc, resolution: 32).command(), doc)
+        var local = ShaderNodeKind.principledOutput.fresh()
+        local.parameters["roughness"] = .float(0.75)
+        let peer = MaterialResource(name: "Matte", shaderGraph: ShaderNodeGraph(nodes: [local]))
+        doc = try apply(.createMaterial(material: peer), doc)
+        let linked = try MaterialNodeBaker.linkColor(from: id, to: peer.id, in: doc, resolution: 32)
+        return (try apply(linked, doc), id, peer.id)
+    }
+
+    func testColorGroupPreviewsAndUndoesAllPeersFromEitherMaterial() throws {
+        let (doc, source, peer) = try group()
+        let history = TransactionHistory(initialSnapshot: doc)
+        var graph = try XCTUnwrap(doc.materials[peer]?.shaderGraph)
+        XCTAssertNotNil(graph.colorGroup)
+        XCTAssertEqual(graph.colorGroup, doc.materials[source]?.shaderGraph?.colorGroup)
+        let finish = ShaderNodeGraph.EdgeFinish(tint: [0.1, 0.9, 0.35, 1])
+        graph.addEdgeFinish(finish)
+        let preview = try MaterialNodeBaker.bake(graph, for: peer, in: doc, resolution: 32)
+        XCTAssertEqual(preview.linked.map(\.material.id), [source])
+        let linked = try XCTUnwrap(preview.linked.first)
+        XCTAssertEqual(linked.material.shaderGraph?.edgeFinish, finish)
+        XCTAssertEqual(try XCTUnwrap(linked.material.baseColorTexture), preview.material.baseColorTexture)
+        XCTAssertTrue(linked.images.isEmpty, "One map for a drag across matching flat UVs.")
+        XCTAssertEqual(linked.material.roughnessFactor, 0.18, accuracy: 0.001)
+        XCTAssertEqual(preview.material.roughnessFactor, 0.75, accuracy: 0.001)
+        XCTAssertTrue(history.commit(command: preview.command()).isCommitted)
+        let result = history.committedSnapshot
+        XCTAssertEqual(result.materials[source]?.shaderGraph?.edgeFinish, finish)
+        XCTAssertEqual(result.materials[peer]?.shaderGraph?.edgeFinish, finish)
+        _ = history.undo()
+        XCTAssertEqual(history.committedSnapshot.semanticHash(), doc.semanticHash())
+        _ = history.redo()
+        XCTAssertEqual(history.committedSnapshot.semanticHash(), result.semanticHash())
+        var reverse = try XCTUnwrap(result.materials[source]?.shaderGraph)
+        let ramp = try XCTUnwrap(reverse.nodes.firstIndex { $0.kind == .colorRamp })
+        reverse.nodes[ramp].parameters["colorA"] = .color([0.2, 0.4, 0.6, 1])
+        let update = try MaterialNodeBaker.bake(reverse, for: source, in: result, resolution: 32)
+        XCTAssertEqual(update.linked.map(\.material.id), [peer])
+        let updated = try apply(update.command(), result)
+        XCTAssertEqual(updated.materials[peer]?.baseColorTexture, updated.materials[source]?.baseColorTexture)
+        XCTAssertNotEqual(result.materials[peer]?.baseColorTexture, updated.materials[peer]?.baseColorTexture)
+    }
+
+    func testColorGroupUnlinkAndReuseKeepIndependentCopies() throws {
+        let (doc, source, peer) = try group()
+        let local = try apply(MaterialNodeBaker.unlinkColor(peer, in: doc), doc)
+        XCTAssertNil(local.materials[peer]?.shaderGraph?.colorGroup)
+        XCTAssertEqual(local.materials[peer]?.baseColorTexture, doc.materials[peer]?.baseColorTexture)
+        let from = try XCTUnwrap(doc.materials[source]?.shaderGraph)
+        var copy = try XCTUnwrap(doc.materials[peer]?.shaderGraph)
+        try copy.reuseColorNodes(from: from)
+        XCTAssertNil(copy.colorGroup)
+        XCTAssertTrue(try MaterialNodeBaker.bake(copy, for: peer, in: doc, resolution: 32).linked.isEmpty)
+        XCTAssertTrue(try MaterialNodeBaker.bake(from, for: source, in: local, resolution: 32).linked.isEmpty)
+    }
+
+    func testGroupRejectsSelfLinksAndCyclesAndRespectsLocalOpacity() throws {
+        let (doc, source, peer) = try group()
+        XCTAssertThrowsError(try MaterialNodeBaker.linkColor(from: source, to: source, in: doc))
+        var cycle = try XCTUnwrap(doc.materials[source]?.shaderGraph)
+        let node = try XCTUnwrap(cycle.nodes.first { $0.kind == .colorRamp })
+        cycle.links.append(wire(node, "Color", node, "Fac"))
+        XCTAssertThrowsError(try MaterialNodeBaker.bake(cycle, for: source, in: doc, resolution: 32))
+        var target = try XCTUnwrap(doc.materials[peer]?.shaderGraph)
+        let surface = try XCTUnwrap(target.nodes.firstIndex { $0.kind == .principledOutput })
+        target.nodes[surface].parameters["alpha"] = .float(0.3)
+        let translucent = try apply(MaterialNodeBaker.bake(target, for: peer, in: doc, resolution: 32).command(), doc)
+        var color = try XCTUnwrap(translucent.materials[source]?.shaderGraph)
+        color.addEdgeFinish(.init(tint: [1,0,0,1]))
+        let made = try MaterialNodeBaker.bake(color, for: source, in: translucent, resolution: 32)
+        let other = try XCTUnwrap(made.linked.first)
+        XCTAssertEqual(other.material.baseColorFactor.w, 0.3, accuracy: 0.001)
+        XCTAssertNotEqual(other.material.baseColorTexture, made.material.baseColorTexture)
+    }
+}

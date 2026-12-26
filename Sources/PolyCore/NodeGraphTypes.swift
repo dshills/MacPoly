@@ -422,6 +422,8 @@ public struct ShaderNodeGraph: Sendable, Hashable, Codable, Identifiable {
     public var program: MaterialProgram?
     /// The images made from a visual graph that keeps its material up to date.
     public var maps: ShaderNodeMaps?
+    /// A flat group of peers sharing the network up to Base Color. No graph points at another.
+    public var colorGroup: NodeGraphID?
     public var formatVersion: Int { program == nil ? 1 : 2 }
 
     public init(

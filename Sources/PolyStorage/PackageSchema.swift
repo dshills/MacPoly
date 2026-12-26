@@ -4117,7 +4117,7 @@ public enum PackageCodec {
 
     private static func encodeShaderNodeGraph(_ graph: ShaderNodeGraph, limits: StorageLimits) throws -> CanonicalJSONValue {
         if let program = graph.program {
-            guard graph.maps == nil else { throw MaterialNodeSchema.failure("A typed shader cannot also have images made from nodes.", "shaderGraph") }
+            guard graph.maps == nil, graph.colorGroup == nil else { throw MaterialNodeSchema.failure("A typed shader cannot also have images made from nodes.", "shaderGraph") }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             let fields = try CanonicalJSONParser.parseObject(data: encoder.encode(program),
@@ -4149,6 +4149,7 @@ public enum PackageCodec {
             "nodes": .array(nodeValues),
             "links": .array(graph.links.map { encodeNodeLink($0) })
         ]
+        if let group = graph.colorGroup { encoded["colorGroup"] = .string(group.uuidString) }
         if let maps = graph.maps { encoded["maps"] = MaterialNodeSchema.encode(maps) }
         return .object(encoded)
     }
@@ -4156,7 +4157,7 @@ public enum PackageCodec {
     private static func decodeShaderNodeGraph(_ value: CanonicalJSONValue, member: String,
                                               limits: StorageLimits) throws -> ShaderNodeGraph {
         if let obj = value.objectValue, obj["formatVersion"] != nil || obj["program"] != nil {
-            guard obj["maps"] == nil else { throw MaterialNodeSchema.failure("A typed shader cannot also have images made from nodes.", member) }
+            guard obj["maps"] == nil, obj["colorGroup"] == nil else { throw MaterialNodeSchema.failure("A typed shader cannot also have images made from nodes.", member) }
             guard obj["formatVersion"]?.intValue == 2, let raw = obj["program"],
                   let idString = obj["id"]?.stringValue, let id = NodeGraphID(uuidString: idString),
                   let name = obj["name"]?.stringValue else {
@@ -4207,8 +4208,15 @@ public enum PackageCodec {
         for item in linksArr {
             links.append(try decodeNodeLink(item, member: member))
         }
-        return ShaderNodeGraph(id: id, name: name, nodes: nodes, links: links,
-                               maps: try obj["maps"].map { try MaterialNodeSchema.maps($0, member: member) })
+        var graph = ShaderNodeGraph(id: id, name: name, nodes: nodes, links: links,
+                                    maps: try obj["maps"].map { try MaterialNodeSchema.maps($0, member: member) })
+        if let value = obj["colorGroup"] {
+            guard let group = value.stringValue.flatMap(NodeGraphID.init(uuidString:)) else {
+                throw MaterialNodeSchema.failure("Invalid material color group.", member)
+            }
+            graph.colorGroup = group
+        }
+        return graph
     }
 
     /// The turn at which a foot stands flat. Anything that is not a rotation is damage.

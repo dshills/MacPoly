@@ -35,6 +35,19 @@ import XCTest
 final class MaterialNodeEditTests: XCTestCase {
     func id(_ n: ShaderNode, _ s: String, _ o: Bool) -> NodeSocketID { .init(node: n.id, socket: s, output: o) }
 
+    func testDroppingAColorImagePreservesThePreviousCardsAndFinish() throws {
+        var graph = MaterialNodeStarter.marble.graph()
+        let previous = Set(graph.nodes.map(\.id))
+        let finish = graph.links.filter { $0.toSocket != "BaseColor" }
+        let picture = ImageID()
+        try graph.addColorImage(picture)
+        try graph.validateNodes()
+        XCTAssertTrue(previous.isSubset(of: Set(graph.nodes.map(\.id))))
+        XCTAssertEqual(graph.links.filter { $0.toSocket != "BaseColor" }, finish)
+        let color = try XCTUnwrap(graph.links.first { $0.toSocket == "BaseColor" })
+        XCTAssertEqual(graph.node(color.fromNodeID)?.texture?.imageID, picture)
+    }
+
     func testReadyMaterialsSurviveTidyWithoutOverlap() throws {
         for starter in MaterialNodeStarter.allCases {
             for pictures in [true, false] {
@@ -269,5 +282,61 @@ final class MaterialNodeBeginningTests: XCTestCase {
         m.baseColorTexture = .init(imageID: id, udimTiles: [1002: id]); m.normalTexture = .init(imageID: id, uvLayerID: 3)
         let notes = ShaderNodeGraph.leftOut(of: m); XCTAssertEqual(notes.count, 2); XCTAssertTrue(notes[0].contains("color") && notes[1].contains("bumps"))
         XCTAssertFalse(ShaderNodeGraph.beginning(with: m).nodes.contains { $0.name == "Color Image" })
+    }
+}
+
+extension MaterialNodeSessionTests {
+    func testLinkedSliderPreviewAndWireDropChangeBothMaterials() async throws {
+        let e = await editor(), nodes = e.materialNodes
+        var graph = MaterialNodeStarter.marble.graph()
+        graph.maps = .init(resolution: 256)
+        let peer = MaterialResource(name: "Peer", shaderGraph: graph)
+        XCTAssertTrue(e.commit(.createMaterial(material: peer)))
+        nodes.linkColor(from: material.id, to: peer.id)
+        await nodes.settled()
+        let before = e.snapshot, count = e.history.undoCount
+        XCTAssertNotNil(before.materials[peer.id]?.shaderGraph?.colorGroup)
+        set(e, 8.5, .moving)
+        let end = ContinuousClock.now + .seconds(15)
+        while nodes.working.contains(material.id), ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        var preview = e.snapshot
+        nodes.show(in: &preview)
+        for id in [material.id, peer.id] {
+            XCTAssertNotEqual(preview.materials[id]?.baseColorTexture, before.materials[id]?.baseColorTexture)
+            let wave = preview.materials[id]?.shaderGraph?.nodes.first { $0.kind == .waveTexture }
+            XCTAssertEqual(wave?.parameters["scale"], .float(8.5))
+        }
+        XCTAssertEqual(e.snapshot.revision, before.revision)
+        set(e, 8.5)
+        await nodes.settled()
+        XCTAssertEqual(e.history.undoCount, count + 1)
+        let after = e.snapshot
+        var edit = try XCTUnwrap(after.materials[peer.id]?.shaderGraph)
+        let surface = try XCTUnwrap(edit.nodes.first { $0.kind == .principledOutput })
+        var color = ShaderNodeKind.rgb.fresh()
+        color.parameters["color"] = .color([0.4, 0.3, 0.2, 1])
+        edit.nodes.append(color)
+        let board = NodeBoardState()
+        let from = NodeSocketID(node: color.id, socket: "Color", output: true)
+        let dot = CGPoint(x: 0, y: 40)
+        let card = NodeBoardCard(id: surface.id, position: [300,0], size: CGSize(width: 200, height: 120),
+                                 inputs: [.init(name: "BaseColor", color: .red, point: dot, row: 30..<50)], outputs: [])
+        let request = board.pull(from, to: board.onScreen(card, dot), ended: true, cards: [card], links: edit.links,
+                                 start: { .init(source: $0, color: .red, name: "") }, main: { _, _ in nil })
+        guard case .connect(let a, let b, _)? = request else { return XCTFail("Missed the Color socket") }
+        try edit.connect(a, to: b)
+        nodes.apply(edit, to: peer.id, label: "Connect Nodes")
+        await nodes.settled()
+        XCTAssertTrue(e.errors.isEmpty, e.errors.joined())
+        for id in [material.id, peer.id] {
+            XCTAssertEqual(e.snapshot.materials[id]?.baseColorFactor.x ?? 0, 0.4, accuracy: 0.001)
+            XCTAssertNil(e.snapshot.materials[id]?.baseColorTexture)
+        }
+        e.undo()
+        XCTAssertEqual(e.snapshot.semanticHash(), after.semanticHash())
+        nodes.unlinkColor(peer.id)
+        XCTAssertNil(e.snapshot.materials[peer.id]?.shaderGraph?.colorGroup)
     }
 }

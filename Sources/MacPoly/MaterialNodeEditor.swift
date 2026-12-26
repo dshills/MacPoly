@@ -2,12 +2,15 @@ import AppKit
 import PolyCore
 import PolyEvaluation
 import SwiftUI
+import PolyStorage
+import UniformTypeIdentifiers
 
 /// The canvas where a material is built from connected cards. Every change shows on the object by itself.
 struct MaterialNodeEditor: View {
     @Environment(\.studioColors) private var colors
     @Bindable var editor: DocumentEditorState
     @AppStorage("macpoly.nodes.pictures", store: StudioSectionStore.defaults) private var pictures = true
+    @State private var targetingImage = false
     @State private var isList = false
     @State private var loop: NodeGraphCycleError?
     @State private var showsMenu = false
@@ -38,6 +41,21 @@ struct MaterialNodeEditor: View {
                 Divider()
             }
             content.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+                .overlay {
+                    if targetingImage {
+                        Label("Use Image for Base Color", systemImage: "photo.badge.plus")
+                            .padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+                            .allowsHitTesting(false)
+                    }
+                }
+                .dropDestination(for: URL.self) { urls, _ in
+                    guard urls.count == 1, let url = urls.first, url.isFileURL,
+                          let type = UTType(filenameExtension: url.pathExtension),
+                          ReferenceImageFile.types.contains(where: { type.conforms(to: $0) }),
+                          graph?.program == nil else { return false }
+                    dropColor(url)
+                    return true
+                } isTargeted: { targetingImage = $0 && graph?.program == nil }
                 .environment(\.materialDeleteTarget, deleteTarget)
                 .background(MaterialDeleteKey(target: deleteTarget) { removeChosen() })
         }
@@ -66,6 +84,31 @@ struct MaterialNodeEditor: View {
                     session.put(.beginning(with: MaterialResource(name: "Material")), on: nil, name: "Material", label: "Add Material")
                 }
             }
+        }
+    }
+
+    private func dropColor(_ url: URL) {
+        let target = material?.id, original = graph, selection = editor.selection.activeObjectID
+        Task {
+            do {
+                let image = try await Task.detached(priority: .userInitiated) {
+                    let access = url.startAccessingSecurityScopedResource()
+                    defer { if access { url.stopAccessingSecurityScopedResource() } }
+                    return try ReferenceImageFile.load(from: url)
+                }.value
+                guard target == material?.id, selection == editor.selection.activeObjectID,
+                      graph == original, editor.isNodeEditorOpen else { return }
+                let all = target.map { session.images(for: $0) } ?? editor.snapshot.images
+                let baked = Set(editor.snapshot.materials.values.flatMap { $0.shaderGraph?.maps?.images ?? [] })
+                let known = all.values.first { $0.sha256 == image.sha256 && !$0.isMissingOrCorrupt && !baked.contains($0.id) }
+                let base = material ?? MaterialResource(name: image.name)
+                var next = original ?? ShaderNodeGraph.beginning(with: base, images: all)
+                try next.addColorImage(known?.id ?? image.id)
+                board.fitted = nil
+                session.put(next, on: target, name: image.name, label: "Drop Color Image",
+                            notes: original == nil ? ShaderNodeGraph.leftOut(of: base, images: all) : [],
+                            adding: known == nil ? [.addImage(image: image)] : [])
+            } catch { editor.reportTransientError(error.localizedDescription) }
         }
     }
 
@@ -122,6 +165,9 @@ struct MaterialNodeEditor: View {
                 .help("Add an editable Fresnel and color mix. Orbit the model to see the edge change.")
                 .accessibilityIdentifier("macpoly.nodeEditor.edgeFinish")
             }
+            if hasNodes, let material {
+                colorGroupMenu(material)
+            }
             if graph?.program != nil {
                 Button("Make Images", systemImage: "wand.and.stars") { editor.bakeShaderGraphToActiveMaterial(resolution: 256) }
                     .help("Turns this surface into images that other apps can read")
@@ -157,6 +203,39 @@ struct MaterialNodeEditor: View {
             .fixedSize().help("The material that these nodes make")
             .accessibilityLabel("Material").accessibilityValue(material?.name ?? "None")
             .accessibilityIdentifier("macpoly.nodeEditor.materialPicker")
+    }
+
+    private func colorGroupMenu(_ material: MaterialResource) -> some View {
+        let group = graph?.colorGroup
+        let others = editor.snapshot.materials.values.filter {
+            $0.id != material.id && $0.shaderGraph?.maps != nil
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let peers = others.filter { group != nil && $0.shaderGraph?.colorGroup == group }
+        let sources = others.filter { item in !peers.contains(where: { $0.id == item.id }) }
+        return Menu {
+            if group != nil {
+                Section("Shared Colors") {
+                    ForEach(peers) { peer in
+                        Button(peer.name) { editor.activeNodeShaderMaterialID = peer.id }
+                    }
+                    Button("Make Color Local") { session.unlinkColor(material.id) }
+                }
+            }
+            Section("Link Color from") {
+                if sources.isEmpty { Text("Add another live material first") }
+                ForEach(sources) { source in
+                    Button(source.name) {
+                        session.linkColor(from: source.id, to: material.id)
+                        board.fitted = nil
+                    }
+                }
+            }
+        } label: {
+            Label(group == nil ? "Link Color" : "Linked · \(peers.count + 1)", systemImage: "link")
+        }
+        .disabled(session.hasUnfinished)
+        .help("Share Color nodes across materials. Each surface keeps its own finish.")
+        .accessibilityIdentifier("macpoly.nodeEditor.linkColor")
     }
 
     private func moreMenu(_ hasNodes: Bool) -> some View {

@@ -74,6 +74,19 @@ extension ShaderNodeGraph {
         return frames.indices.contains { i in frames[(i + 1)...].contains { $0.intersects(frames[i]) } }
     }
 
+    /// Preserve the previous cards so the artist can reconnect them.
+    mutating func addColorImage(_ image: ImageID) throws {
+        guard let output = nodes.first(where: { $0.kind == .principledOutput }) else {
+            throw PolyCoreError.invalidOperation("Add a Surface node before dropping a picture.")
+        }
+        var node = ShaderNodeKind.imageTexture.fresh()
+        node.texture = TextureBinding(imageID: image)
+        node.canvasPosition = output.canvasPosition - [320, 0]
+        nodes.append(node)
+        try connect(.init(node: node.id, socket: "Color", output: true),
+                    to: .init(node: output.id, socket: "BaseColor", output: false))
+    }
+
     /// Connects a new node where only one answer makes sense, and otherwise leaves it alone.
     mutating func connectObviously(_ id: NodeID) {
         guard let new = node(id) else { return }

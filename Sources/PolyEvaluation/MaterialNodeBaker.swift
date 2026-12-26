@@ -14,11 +14,14 @@ public enum MaterialNodeBaker {
         public let notes: [String]
         /// A new UV map for the followed object, when one was asked for and needed.
         public let unwrap: DocumentCommand?
+        public fileprivate(set) var linked: [Result] = []
 
         /// One undo step. Nothing changes until it is committed.
         public func command(label: String = "Edit Material Nodes") -> DocumentCommand {
             let edit = DocumentCommand.setMaterialNodes(material: material, images: images, label: label)
-            return unwrap.map { .batch(commands: [$0, edit], label: label) } ?? edit
+            guard !linked.isEmpty || unwrap != nil else { return edit }
+            let edits = [unwrap].compactMap { $0 } + [edit] + linked.map { $0.command(label: label) }
+            return .batch(commands: edits, label: label)
         }
     }
 
@@ -50,7 +53,7 @@ public enum MaterialNodeBaker {
     /// - Parameters:
     ///   - resolution: Overrides the size, for quick results while a slider moves.
     ///   - unwrap: Allow a new UV map on the followed object when it has none that works.
-    public static func bake(_ graph: ShaderNodeGraph, for id: MaterialID, in snapshot: DocumentSnapshot, resolution: Int? = nil,
+    private static func bakeOne(_ graph: ShaderNodeGraph, for id: MaterialID, in snapshot: DocumentSnapshot, resolution: Int? = nil,
                             unwrap: Bool = false, evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) throws -> Result {
         guard let material = snapshot.materials[id] else { throw PolyCoreError.materialNotFound(id) }
         guard graph.program == nil else { throw PolyCoreError.invalidOperation("This material uses the advanced material editor.") }
@@ -371,3 +374,164 @@ private struct Look {
 
 @inline(__always) private func srgb(_ x: Float) -> UInt8 { ColorService.linearToSRGB8(NodePattern.unit(NodePattern.safe(x))) }
 @inline(__always) private func plain(_ x: Float) -> UInt8 { ColorService.linearToUInt8(NodePattern.unit(NodePattern.safe(x))) }
+
+// MARK: - Shared color networks
+
+public extension MaterialNodeBaker {
+    /// Join a peer's color group. Each surface keeps its own finish, UVs and shape.
+    /// Groups are flat. Joining a second group leaves the first instead of nesting references.
+    static func linkColor(from source: MaterialID, to target: MaterialID, in scene: DocumentSnapshot,
+                          resolution: Int? = nil) throws -> DocumentCommand {
+        guard source != target, var owner = scene.materials[source], var from = owner.shaderGraph,
+              let current = scene.materials[target]?.shaderGraph, from.maps != nil, current.program == nil,
+              from.program == nil else { throw PolyCoreError.invalidOperation("Choose another live visual material.") }
+        let label = "Link Color Nodes"
+        var commands = [DocumentCommand]()
+        if from.colorGroup == nil {
+            from.colorGroup = NodeGraphID()
+            owner.shaderGraph = from
+            commands.append(.setMaterialNodes(material: owner, images: [], label: label))
+        }
+        let linked = try ColorBranch(from).install(on: current, group: from.colorGroup)
+        let made = try bakeOne(linked, for: target, in: scene, resolution: resolution)
+        commands.append(made.command(label: label))
+        return .batch(commands: commands, label: label)
+    }
+
+    /// Keep a fully editable copy, without changing any rendered images.
+    static func unlinkColor(_ id: MaterialID, in scene: DocumentSnapshot) throws -> DocumentCommand {
+        guard var material = scene.materials[id], material.shaderGraph?.colorGroup != nil else {
+            throw PolyCoreError.invalidOperation("The material has no shared color nodes.")
+        }
+        material.shaderGraph?.colorGroup = nil
+        return .setMaterialNodes(material: material, images: [], label: "Make Color Local")
+    }
+
+    /// Propagate only the graph edit. Useful to inspect the effect before any image work.
+    static func linkedColorGraphs(_ graph: ShaderNodeGraph, for id: MaterialID, in snapshot: DocumentSnapshot)
+        throws -> [(MaterialID, ShaderNodeGraph)] {
+        guard let group = graph.colorGroup else { return [] }
+        let branch = try ColorBranch(graph)
+        if let original = snapshot.materials[id]?.shaderGraph, original.colorGroup == group,
+           branch.matches(try ColorBranch(original)) { return [] }
+        let peers = snapshot.materials.values.filter { $0.id != id && $0.shaderGraph?.colorGroup == group }
+        return try peers.sorted { $0.id < $1.id }.compactMap { other in
+            try Task.checkCancellation()
+            guard let existing = other.shaderGraph else { return nil }
+            let next = try branch.install(on: existing, group: group)
+            return next == existing ? nil : (other.id, next)
+        }
+    }
+
+    /// Update flat peers once, without recursive evaluation. The caller can display the entire
+    /// result during a drag, then commit every material in a single transaction.
+    static func bake(_ graph: ShaderNodeGraph, for id: MaterialID, in snapshot: DocumentSnapshot, resolution: Int? = nil,
+                     unwrap: Bool = false, evaluator: SceneEvaluator = SceneEvaluator(particles: .hidden)) throws -> Result {
+        var main = try bakeOne(graph, for: id, in: snapshot, resolution: resolution, unwrap: unwrap, evaluator: evaluator)
+        for (peerID, next) in try linkedColorGraphs(graph, for: id, in: snapshot) {
+            try Task.checkCancellation()
+            guard let other = snapshot.materials[peerID] else { continue }
+            let peer: Result
+            if let shared = shareFlatColor(main.material, with: other, updated: next, resolution: resolution) {
+                peer = Result(material: shared, images: [], notes: [], unwrap: nil)
+            } else {
+                peer = try bakeOne(next, for: other.id, in: snapshot, resolution: resolution, evaluator: evaluator)
+            }
+            main.linked.append(peer)
+        }
+        return main
+    }
+}
+
+private extension MaterialNodeBaker {
+    /// Equal, opaque UV maps can use the same output pixels. A shape-dependent pattern,
+    /// separate alpha, or a second channel driven by a node needs its own bake.
+    static func shareFlatColor(_ source: MaterialResource, with target: MaterialResource, updated graph: ShaderNodeGraph,
+                               resolution: Int?) -> MaterialResource? {
+        guard let master = source.shaderGraph, let maps = master.maps, var local = graph.maps,
+              maps.surface == nil, local.surface == nil, (resolution != nil || maps.resolution == local.resolution),
+              !master.drivesOpacity, !graph.drivesOpacity,
+              let surface = graph.nodes.first(where: { $0.kind == .principledOutput }),
+              !graph.links.contains(where: { $0.toNodeID == surface.id && $0.toSocket != "BaseColor" }),
+              let old = target.shaderGraph, old.maps != nil else { return nil }
+        // Only the Color input changes. Retain any unrelated, manually adjusted textures.
+        let oldImage = target.baseColorTexture?.imageID
+        local.images.removeAll { $0 == oldImage }
+        if let id = source.baseColorTexture?.imageID, !local.images.contains(id) { local.images.append(id) }
+        var material = target
+        material.baseColorFactor = source.baseColorFactor
+        material.baseColorTexture = source.baseColorTexture
+        material.shaderGraph = graph
+        material.shaderGraph?.maps = local
+        return material
+    }
+}
+
+/// The portion of a visual graph reaching Color. Within a group, node IDs are the same
+/// in every graph, so that unrelated outputs and local card positions survive an edit.
+private struct ColorBranch {
+    let surface: ShaderNode
+    let nodes: [ShaderNode]
+    let links: [NodeLink]
+    let output: NodeLink?
+
+    init(_ graph: ShaderNodeGraph) throws {
+        try graph.validateNodes()
+        let surfaces = graph.nodes.filter { $0.kind == .principledOutput }
+        guard graph.program == nil, surfaces.count == 1, let end = surfaces.first else {
+            throw PolyCoreError.invalidOperation("Shared colors need one Surface node in each visual material.")
+        }
+        surface = end
+        output = graph.links.first { $0.toNodeID == end.id && $0.toSocket == "BaseColor" }
+        let ids = Self.inputs(of: output.map { [$0.fromNodeID] } ?? [], in: graph)
+        nodes = graph.nodes.filter { ids.contains($0.id) }
+        links = graph.links.filter { ids.contains($0.toNodeID) }
+    }
+
+    func matches(_ other: Self) -> Bool {
+        nodes == other.nodes && links == other.links && output == other.output
+            && (output != nil || surface.setting("baseColor") == other.surface.setting("baseColor"))
+    }
+
+    static func inputs(of roots: [NodeID], in graph: ShaderNodeGraph) -> Set<NodeID> {
+        var pending = roots, seen = Set<NodeID>()
+        let incoming = Dictionary(grouping: graph.links, by: \.toNodeID)
+        while let id = pending.popLast() {
+            if seen.insert(id).inserted { pending += (incoming[id] ?? []).map(\.fromNodeID) }
+        }
+        return seen
+    }
+
+    func install(on target: ShaderNodeGraph, group: NodeGraphID?) throws -> ShaderNodeGraph {
+        let old = try ColorBranch(target)
+        let incoming = Set(nodes.map(\.id)), prior = Set(old.nodes.map(\.id))
+        let places = Dictionary(uniqueKeysWithValues: target.nodes.map { ($0.id, $0.canvasPosition) })
+        // Retain any old node feeding a local wire, along with its inputs.
+        let used = target.links.filter {
+            $0.id != old.output?.id && !prior.contains($0.toNodeID) && prior.contains($0.fromNodeID)
+        }.map(\.fromNodeID)
+        let replaced = prior.subtracting(Self.inputs(of: used, in: target)).union(incoming)
+        guard incoming.isDisjoint(with: Set(places.keys).subtracting(prior)) else {
+            throw PolyCoreError.invalidOperation("This would overwrite a local node. Reuse an independent copy of the colors first.")
+        }
+        var next = target
+        next.colorGroup = group
+        if group != nil, next.maps == nil { next.maps = ShaderNodeMaps() }
+        next.nodes.removeAll { replaced.contains($0.id) }
+        next.links.removeAll { replaced.contains($0.toNodeID) || $0.id == old.output?.id }
+        next.nodes += nodes.map { node in
+            var copy = node
+            copy.canvasPosition = places[node.id] ?? (node.canvasPosition - surface.canvasPosition + old.surface.canvasPosition)
+            return copy
+        }
+        next.links += links
+        if var output {
+            output.toNodeID = old.surface.id
+            next.links.append(output)
+        } else if let index = next.nodes.firstIndex(where: { $0.id == old.surface.id }) {
+            next.nodes[index].parameters["baseColor"] = surface.setting("baseColor")
+        }
+        try next.validateNodes()
+        return next
+    }
+}

@@ -41,11 +41,6 @@ final class MaterialNodeSession {
         let task: Task<MaterialNodeBaker.Result, any Error>
     }
 
-    private struct Look {
-        let material: MaterialResource
-        let images: [PolyCore.ImageResource]
-    }
-
     @ObservationIgnored weak var editor: DocumentEditorState?
     private(set) var drafts: [MaterialID: Draft] = [:]
     /// Materials whose images are being made.
@@ -58,7 +53,7 @@ final class MaterialNodeSession {
     private(set) var surfaces: [MaterialID: MaterialNodeBaker.SurfaceState] = [:]
 
     @ObservationIgnored private var jobs: [MaterialID: Job] = [:]
-    @ObservationIgnored private var looks: [MaterialID: Look] = [:]
+    @ObservationIgnored private var looks: [MaterialID: MaterialNodeBaker.Result] = [:]
     @ObservationIgnored private var pauses: [MaterialID: Task<Void, Never>] = [:]
     @ObservationIgnored private var wanted: [MaterialID: ShaderNodeGraph] = [:]
     @ObservationIgnored private var painter: Task<Void, Never>?
@@ -189,6 +184,35 @@ final class MaterialNodeSession {
         return true
     }
 
+    func linkColor(from source: MaterialID, to target: MaterialID) {
+        guard let editor, !isClosed, !hasUnfinished else { return }
+        let scene = editor.committedSnapshot
+        isChoosing = true
+        Task { [weak self] in
+            let command = await Task.detached(priority: .userInitiated) {
+                Swift.Result { try MaterialNodeBaker.linkColor(from: source, to: target, in: scene) }
+            }.value
+            guard let self else { return }
+            self.isChoosing = false
+            guard !self.isClosed, let editor = self.editor else { return }
+            guard editor.committedSnapshot.revision == scene.revision, !self.hasUnfinished else {
+                return editor.reportTransientError("The project changed. Link the colors again.")
+            }
+            do {
+                if editor.commit(try command.get()) {
+                    editor.statusBannerMessage = "Colors linked. Edit either material to change both."
+                }
+            } catch { editor.reportTransientError(error.localizedDescription) }
+        }
+    }
+
+    func unlinkColor(_ id: MaterialID) {
+        guard let editor, !isClosed, !hasUnfinished else { return }
+        do {
+            _ = editor.commit(try MaterialNodeBaker.unlinkColor(id, in: editor.committedSnapshot))
+        } catch { editor.reportTransientError(error.localizedDescription) }
+    }
+
     /// Takes the nodes away and keeps what they made as ordinary images.
     func removeNodes(from id: MaterialID) {
         Task { [weak self] in
@@ -230,8 +254,10 @@ final class MaterialNodeSession {
     /// Lends the canvas the quick result of a change that is still being made.
     func show(in scene: inout DocumentSnapshot) {
         for (id, look) in looks where scene.materials[id] != nil {
-            for image in look.images { scene.images[image.id] = image }
-            scene.materials[id] = look.material
+            for result in [look] + look.linked where scene.materials[result.material.id] != nil {
+                for image in result.images { scene.images[image.id] = image }
+                scene.materials[result.material.id] = result.material
+            }
         }
     }
 
@@ -292,7 +318,7 @@ final class MaterialNodeSession {
         guard let editor, let draft = drafts[id] else { return }
         switch result {
         case .success(let made):
-            looks[id] = Look(material: made.material, images: made.images)
+            looks[id] = made
             drafts[id]?.problem = nil
             editor.reevaluateScene()
         case .failure(let error): fail(id, error)
@@ -322,7 +348,9 @@ final class MaterialNodeSession {
             let maps = material.shaderGraph?.maps
             material.shaderGraph = draft.graph
             material.shaderGraph?.maps = maps
-            let edits = draft.setup + [made.unwrap].compactMap { $0 } + [.setMaterialNodes(material: material, images: made.images, label: draft.label)]
+            let linked = made.linked.map { $0.command(label: draft.label) }
+            let main = DocumentCommand.setMaterialNodes(material: material, images: made.images, label: draft.label)
+            let edits = draft.setup + [made.unwrap].compactMap { $0 } + [main] + linked
             let becameLive = draft.base?.maps == nil
             drafts[id] = nil
             let look = looks.removeValue(forKey: id)
@@ -429,6 +457,7 @@ extension ShaderNodeGraph {
     /// Puts the difference between `base` and this graph on top of `other`, which changed at the same time.
     func rebased(from base: ShaderNodeGraph, onto other: ShaderNodeGraph) -> ShaderNodeGraph {
         var result = other
+        if colorGroup != base.colorGroup { result.colorGroup = colorGroup }
         let before = Dictionary(base.nodes.map { ($0.id, $0) }) { a, _ in a }
         for node in nodes where before[node.id] != node {
             if let i = result.nodes.firstIndex(where: { $0.id == node.id }) { result.nodes[i] = node } else { result.nodes.append(node) }
@@ -454,7 +483,8 @@ extension ShaderNodeGraph {
 private extension DocumentSnapshot {
     /// Whether a result made from this snapshot is still right in `other`.
     func gives(sameNodesAs other: DocumentSnapshot, for id: MaterialID, graph: ShaderNodeGraph) -> Bool {
-        guard materials[id] == other.materials[id], graph.maps?.surface == nil else { return false }
+        // Another member can be re-linked, removed or edited while the group is baking.
+        guard graph.colorGroup == nil, materials[id] == other.materials[id], graph.maps?.surface == nil else { return false }
         return graph.nodes.compactMap { $0.texture?.imageID }.allSatisfy { images[$0]?.sha256 == other.images[$0]?.sha256 }
     }
 }

@@ -77,7 +77,7 @@ enum MaterialNodeSchema {
             value?.objectValue.map { Set($0.keys).isSubset(of: keys) } ?? true
         }
         let fields = raw.objectValue ?? [:], maps = fields["maps"]?.objectValue
-        return only(raw, ["id", "name", "nodes", "links", "maps"]) && only(fields["maps"], ["resolution", "images", "surface"])
+        return only(raw, ["id", "name", "nodes", "links", "maps", "colorGroup"]) && only(fields["maps"], ["resolution", "images", "surface"])
             && only(maps?["surface"], ["objectID", "source", "uvLayerID"])
             && (fields["links"]?.arrayValue ?? []).allSatisfy { only($0, ["id", "fromNodeID", "fromSocket", "toNodeID", "toSocket"]) }
             && (fields["nodes"]?.arrayValue ?? []).allSatisfy { node in
