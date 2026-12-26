@@ -226,8 +226,14 @@ private actor FigurePreview {
                 tint(slots.first ?? nil, body.colors[.hair])
             } else if let cloth = object.ruffle {
                 tint(slots.first ?? nil, body.colors[story && cloth.over > 0 ? .top : .bottom])
-            } else if var garment = object.garment, let leather = body.colors[.shoes] {
-                garment.color = leather
+            } else if var garment = object.garment {
+                if garment.shirtShape == .blouse, let dress = body.colors[.bottom] {
+                    garment = NewFigure.storybookBlouse(dressColor: dress)
+                } else if garment.kind == .boots || garment.kind == .gloves {
+                    garment.color = body.colors[.shoes] ?? garment.color
+                } else {
+                    continue
+                }
                 for (id, dye) in zip(slots, garment.tints) { tint(id, dye.color) }
             } else {
                 // characterCommand names each material with the body and part.

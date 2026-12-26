@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import PolyCore
+import PolyEvaluation
 import PolyExchange
 import PolyMetal
 import SwiftUI
@@ -357,6 +358,12 @@ extension InterfacePicture {
                 }
                 if story {
                     try check(editor.snapshot.objects.values.contains { $0.garment?.bootShape == .heeled }, "Missing fitted boots.")
+                    guard let dress = session.look.colors[.bottom],
+                          let blouse = editor.snapshot.objects.values.first(where: { $0.garment?.shirtShape == .blouse })?.garment else {
+                        throw CheckFailure(description: "Missing fitted blouse.")
+                    }
+                    let expected = NewFigure.storybookBlouse(dressColor: dress)
+                    try check(blouse.color == expected.color && blouse.trim == expected.trim, "The blouse lost the dress colors.")
                     try check(editor.snapshot.objects.values.contains { $0.strap?.form == .corset }, "Missing bodice.")
                 }
                 try check(editor.snapshot.clips.count >= 5, "Moves missing.")

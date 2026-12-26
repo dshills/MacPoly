@@ -24,6 +24,13 @@ public enum NewFigure {
         }
     }
 
+    /// The picture sheet and the inserted blouse must tint all three
+    /// materials the same way when the dress swatch changes.
+    public static func storybookBlouse(dressColor: SIMD3<Double>) -> Garment {
+        let ivory = simd_min(dressColor * 1.12 + 0.08, SIMD3(repeating: 1))
+        return Garment(.shirt, looseness: 0.18, sleeves: 0.12, color: ivory, trim: dressColor * 0.78, shirt: .blouse)
+    }
+
     /// The same editable garments, folds and fittings as the individual
     /// clothing tools. Fit them before solving the stance and walking keys.
     private static func storybook(_ body: CharacterBody, accent: SIMD3<Double>, on id: ObjectID,
@@ -35,8 +42,7 @@ public enum NewFigure {
         }
         let trim = SIMD3(0.36, 0.18, 0.07), leather = body.colors[.shoes] ?? [0.09, 0.027, 0.02]
         let fabric = Skirt.storybook.fitted(to: body)
-        let ivory = simd_min(fabric.color * 1.12 + 0.08, SIMD3(repeating: 1))
-        let pieces = [Garment(.shirt, looseness: 0.18, sleeves: 0.12, color: ivory, trim: fabric.color * 0.78, shirt: .blouse),
+        let pieces = [storybookBlouse(dressColor: fabric.color),
                       Garment(.boots, looseness: 0.14, color: leather, trim: trim, boot: .heeled),
                       Garment(.gloves, looseness: 0.14, sleeves: 0.24, color: leather, trim: trim)]
         try apply(dressed.dressCommand(pieces, on: id).command)
