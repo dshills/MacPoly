@@ -33,6 +33,39 @@ public extension SkeletonResource {
         Set((rigAuthoring?.collections ?? []).lazy.filter(\.isHidden).flatMap(\.joints))
     }
 
+    /// The neck, the head and everything that hangs from them. Nil when the skeleton has no head that MacPoly knows.
+    var headBones: Set<JointID>? {
+        let parts = BodyParts(self)
+        guard let head = parts[.head] else { return nil }
+        let roots = Set([head, parts[.neck]].compactMap { $0 }), parents = Dictionary(joints.map { ($0.id, $0.parentJointID) }, uniquingKeysWith: { a, _ in a })
+        return Set(joints.lazy.map(\.id).filter { id in
+            var next: JointID? = id, steps = 0
+            while let bone = next, steps <= joints.count {
+                if roots.contains(bone) { return true }
+                next = parents[bone] ?? nil
+                steps += 1
+            }
+            return false
+        })
+    }
+
+    /// These bones with the hidden helpers that belong to them, such as the twist bone of a forearm. Nobody can select those, but an imported
+    /// motion may have keys on them. A helper that a rule moves follows by itself, and is left alone.
+    func withHiddenHelpers(_ bones: Set<JointID>) -> Set<JointID> {
+        let hidden = hiddenBones
+        guard !hidden.isEmpty, !bones.isEmpty else { return bones }
+        let table = Dictionary(joints.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), ruled = Set(relations.map(\.jointID)).union((rigAuthoring?.constraints ?? []).map(\.jointID))
+        func isHelper(_ bone: JointNode) -> Bool { let words = BoneWords(bone.name); return words.isHelper && !words.isHandle }
+        var result = bones
+        for bone in joints where hidden.contains(bone.id) && isHelper(bone) && !ruled.contains(bone.id) {
+            var next = bone.parentJointID, steps = 0
+            while let id = next, let above = table[id], isHelper(above), steps < joints.count { next = above.parentJointID; steps += 1 }
+            // One that hangs from nothing belongs to the whole figure.
+            if next.map(bones.contains) ?? bones.isSuperset(of: joints.lazy.map(\.id).filter { !hidden.contains($0) }) { result.insert(bone.id) }
+        }
+        return result
+    }
+
     /// The color of each bone: that of its first group with a color.
     var boneColors: [JointID: BoneGroupColor] {
         var result = [JointID: BoneGroupColor]()

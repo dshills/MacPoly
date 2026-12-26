@@ -1849,7 +1849,7 @@ public final class DocumentEditorState {
         if !bounds.isValid {
             bounds = currentPacket?.sceneBounds ?? .empty
         }
-        editorCamera.frame(bounds: bounds, marginFraction: 0.10, aspectRatio: viewportAspectRatio)
+        editorCamera.frame(bounds: bounds, marginFraction: 0.10, aspectRatio: viewportAspectRatio, covered: coveredByPoseBar)
         persistEditorCamera()
         reevaluateScene()
     }
@@ -1867,7 +1867,7 @@ public final class DocumentEditorState {
         if !bounds.isValid, let packetBounds = currentPacket?.sceneBounds, packetBounds.isValid {
             bounds = packetBounds
         }
-        editorCamera.frame(bounds: bounds, marginFraction: 0.10, aspectRatio: viewportAspectRatio)
+        editorCamera.frame(bounds: bounds, marginFraction: 0.10, aspectRatio: viewportAspectRatio, covered: coveredByPoseBar)
         persistEditorCamera()
         reevaluateScene()
     }

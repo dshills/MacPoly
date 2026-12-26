@@ -12,6 +12,8 @@ struct RigHUD: View {
     enum Panel: Identifiable { case library, between, shape, constraints, trails, groups, tools, moves; var id: Self { self } }
 
     private var tool: RigTool { editor.rig }
+    /// The name of the space that `barFrame` is measured in.
+    static let canvas = "macpoly.canvas"
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -25,6 +27,9 @@ struct RigHUD: View {
                 content(narrow: true, short: true, split: true)
             }
         }
+        .keepsFaceSlidersClear("rig", editor)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.canvas)) } action: { tool.barFrame = $0; tool.makeRoomForHead(editor) }
+        .onDisappear { tool.barFrame = .zero }
         .frame(width: max(room, 1), alignment: .topLeading)
         .overlayPreferenceValue(GroupsButtonPlace.self) { place in
             // Hiding a group changes the button, and with it the arrangement that fits. A list on the button itself would close.

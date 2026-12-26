@@ -45,6 +45,11 @@ final class RigTool {
     @ObservationIgnored private var startWorlds: [ObjectID: simd_double4x4]?
     @ObservationIgnored private var refused: String?
     @ObservationIgnored private var preparing: Task<Void, Never>?
+    /// Where the pose bar is on the canvas. See PoseRoom.swift.
+    @ObservationIgnored var barFrame = CGRect.zero
+    @ObservationIgnored var wantsHeadRoom = false
+    @ObservationIgnored var knownHead: (rig: SkeletonID, revision: UInt64, bones: Set<JointID>?)?
+    @ObservationIgnored var roomMove: Task<Void, Never>?
 
     /// One clipboard for every open document, so that a pose moves between characters with the same bone names.
     /// It is observed, so that Paste turns on in every window.
@@ -134,6 +139,9 @@ final class RigTool {
         prepare(editor)
         if editor.activeGizmoTool == .select { editor.setActiveGizmoTool(.rotate) }
         redraw(editor)
+        // A new bar reports its place once it is laid out. One that stays from another figure does not.
+        wantsHeadRoom = true
+        makeRoomForHead(editor)
     }
 
     func startWeights(bone: JointID? = nil, editor: DocumentEditorState) {
@@ -201,6 +209,7 @@ final class RigTool {
         job?.work.cancel()
         job = nil
         preparing?.cancel()
+        roomMove?.cancel()
         weights.stop()
         human.stop()
         trails.stop()
@@ -538,10 +547,13 @@ final class RigTool {
 
     // MARK: - Pose clipboard, library and in-betweens
 
+    /// What a command on the selection covers: its bones and their hidden helpers. Nil is every bone, when none is selected.
+    private func reach(_ rig: SkeletonResource) -> Set<JointID>? { bones.isEmpty ? nil : rig.withHiddenHelpers(bones) }
+
     func copyPose(editor: DocumentEditorState) {
         guard isPosing(editor), let rig = rig(editor) else { editor.reportTransientError("Start posing an armature first."); return }
         do {
-            let pose = try rig.copiedPose(bones.isEmpty ? nil : bones, current: current(editor), goals: goals(editor))
+            let pose = try rig.copiedPose(reach(rig), current: current(editor), goals: goals(editor))
             Self.clipboard.copy = .init(pose: pose, names: Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0.name) }))
             editor.statusBannerMessage = "Copied the pose of \(pose.joints.count) \(pose.joints.count == 1 ? "bone" : "bones")."
         } catch { editor.reportTransientError(error.localizedDescription) }
@@ -551,21 +563,21 @@ final class RigTool {
         guard isPosing(editor), let rig = rig(editor) else { editor.reportTransientError("Start posing an armature first."); return }
         guard let copied = Self.clipboard.copy else { editor.reportTransientError("Copy a pose first."); return }
         apply(mirrored ? "Paste Mirrored Pose" : "Paste Pose", editor: editor) {
-            try rig.pasting(copied.pose, mirrored: mirrored, bones: self.bones.isEmpty ? nil : self.bones, names: copied.names)
+            try rig.pasting(copied.pose, mirrored: mirrored, bones: self.reach(rig), names: copied.names)
         }
     }
 
     /// The selected bones, or every bone when none is selected.
     func resetPose(editor: DocumentEditorState) {
         guard isPosing(editor), let rig = rig(editor) else { editor.reportTransientError("Start posing an armature first."); return }
-        apply(bones.isEmpty ? "Reset All Bones" : "Reset Bones", editor: editor) { rig.resetting(self.bones.isEmpty ? nil : self.bones) }
+        apply(bones.isEmpty ? "Reset All Bones" : "Reset Bones", editor: editor) { rig.resetting(self.reach(rig)) }
     }
 
     func savePose(_ name: String, editor: DocumentEditorState) {
         guard var rig = rig(editor) else { return }
         do {
             var settings = rig.rigAuthoring ?? RigAuthoring()
-            settings.poses.append(try rig.copiedPose(bones.isEmpty ? nil : bones, current: current(editor), goals: goals(editor), name: name))
+            settings.poses.append(try rig.copiedPose(reach(rig), current: current(editor), goals: goals(editor), name: name))
             rig.rigAuthoring = settings
             try rig.validateRig()
             _ = editor.commit(.batch(commands: [.updateSkeleton(skeleton: rig)], label: "Save Pose"))
@@ -588,7 +600,7 @@ final class RigTool {
 
     private func applying(_ pose: RigPose, names: [JointID: String], on id: SkeletonID, keyed: Bool, editor: DocumentEditorState) throws -> DocumentCommand {
         guard let rig = editor.snapshot.skeletons[id] else { throw PolyCoreError.invalidOperation("Choose a character with an armature.") }
-        let chosen = isPosing(editor) && skeletonID == id && !bones.isEmpty ? bones : nil
+        let chosen = isPosing(editor) && skeletonID == id ? reach(rig) : nil
         let change = try rig.pasting(pose, bones: chosen, names: names)
         let start = PoseDrag.locals(of: rig, pose: evaluated(editor))
         return try command(change, start: start, label: "Apply Pose “\(pose.name)”", id: id, keyed: keyed, editor)
@@ -629,13 +641,13 @@ final class RigTool {
         guard isPosing(editor), let rig = editor.committedSnapshot.skeletons[skeletonID ?? SkeletonID()] else { return }
         slide(amount, label: "Blend Pose", editor: editor) { start in
             guard amount > 0 else { backToStart("Blend Pose", editor); return }
-            try show(rig.blending(toward: poseID, amount: amount, current: start, goals: goals(editor), bones: bones.isEmpty ? nil : bones), start: start, label: "Blend Pose", editor)
+            try show(rig.blending(toward: poseID, amount: amount, current: start, goals: goals(editor), bones: reach(rig)), start: start, label: "Blend Pose", editor)
         }
     }
 
     /// Everything that holds keys of the selected bones, or of all bones.
     func keyedTargets(_ rig: SkeletonResource) -> Set<TrackTarget> {
-        let chosen = bones.isEmpty ? Set(rig.joints.map(\.id)) : bones
+        let chosen = reach(rig) ?? Set(rig.joints.map(\.id))
         return Set(chosen.flatMap { [TrackTarget.jointRotation(rig.id, $0), .jointTranslation(rig.id, $0), .jointScale(rig.id, $0)] }
             + rig.ikConstraints.filter { chosen.contains($0.endEffectorJointID) }.flatMap { $0.objectIDs.map { .objectTranslation($0) } })
     }

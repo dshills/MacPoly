@@ -7,7 +7,7 @@ struct FaceControlOverlay: View {
     let editor: DocumentEditorState
 
     var body: some View {
-        let shown = editor.shapes.shown(editor)
+        let shown = editor.shapes.onCanvas(editor)
         GeometryReader { geo in
             if let camera = editor.currentPacket?.activeCamera {
                 let size = SIMD2(Double(geo.size.width), Double(geo.size.height)), seen = Self.seen(shown, editor, camera.viewProjMatrix, size)
@@ -60,7 +60,7 @@ struct FaceControlOverlay: View {
     static func problems(_ editor: DocumentEditorState) -> [String] {
         let area = editor.shapes.sliderCanvas
         guard let camera = editor.currentPacket?.activeCamera else { return ["There is no camera."] }
-        let size = SIMD2(Double(area.width), Double(area.height)), shown = editor.shapes.shown(editor), seen = seen(shown, editor, camera.viewProjMatrix, size)
+        let size = SIMD2(Double(area.width), Double(area.height)), shown = editor.shapes.onCanvas(editor), seen = seen(shown, editor, camera.viewProjMatrix, size)
         let panels = panels(editor, in: area), names = seen.map(\.item.control.name)
         let placed = zip(boxes(seen), places(seen, editor, camera.viewProjMatrix, in: area)).map { FaceSliderLayout.Box(center: $1, size: $0.size) }
         var found = seen.count == shown.count ? [] : ["\(shown.count - seen.count) sliders are out of sight."]
