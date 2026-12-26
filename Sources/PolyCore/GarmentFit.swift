@@ -343,7 +343,7 @@ extension Garment {
                 return max((t - reach) * size, tall(p) - waist)
             }
         case .boots:
-            let reach = 2 - 0.62 * length
+            let reach = 2 - bootHeight
             return { p, _, leg in
                 guard leg > 0.5 else { return u }
                 let limb = nearest(body.legs, p)

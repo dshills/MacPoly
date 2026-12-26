@@ -178,6 +178,27 @@ final class StrapTests: XCTestCase {
         XCTAssertEqual(after.materials.count, scene.materials.count)
     }
 
+    func testShortBootsKeepBucklesAndEyeletsOnTheLeather() throws {
+        for shape in Garment.BootShape.allCases {
+            let tall = StrapSet.boots.pieces(over: [Garment(.boots, boot: shape)]).map(\.strap)
+            for length in [0.3, 0.56, 0.8] {
+                let boot = Garment(.boots, length: length, boot: shape)
+                let fitted = StrapSet.boots.pieces(over: [boot]).map(\.strap)
+                XCTAssertEqual(fitted.count, tall.count)
+                XCTAssertEqual(fitted.filter { $0.form == .sole }.count, boot.isHeeled ? 0 : 2)
+                for (strap, original) in zip(fitted, tall) {
+                    XCTAssertNil(strap.problem)
+                    if strap.form == .sole { XCTAssertEqual(strap, original); continue }
+                    XCTAssertLessThan(strap.route.height + strap.route.span, boot.bootHeight)
+                    if strap.form == .lacing {
+                        XCTAssertEqual(strap.route.height, original.route.height)
+                        XCTAssertLessThan(strap.eyelets, original.eyelets)
+                    }
+                }
+            }
+        }
+    }
+
     func testTightBootsTakeTheirGear() throws {
         for build in CharacterBody.Build.allCases {
             let (bare, id) = try figure(build)

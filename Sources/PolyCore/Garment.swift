@@ -74,6 +74,8 @@ public struct Garment: Sendable, Hashable, Codable {
     }
 
     var isBlouse: Bool { kind == .shirt && shirt == .blouse }
+    /// Cuff height measured up the shin from the ankle.
+    var bootHeight: Double { 0.62 * length }
     var isHeeled: Bool { kind == .boots && boot == .heeled }
 
     /// Cloth, trim and any additional surface such as buttons or a worn toe.

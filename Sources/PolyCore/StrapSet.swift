@@ -29,10 +29,24 @@ public enum StrapSet: String, Sendable, CaseIterable, Codable, Identifiable {
 
     /// The same for a figure in these clothes. Boots with a block heel have a sole of their own, and laces end above their toe cap.
     func pieces(over worn: [Garment]) -> [(name: String, strap: Strap)] {
-        guard self == .boots, worn.contains(where: \.isHeeled) else { return pieces }
+        guard self == .boots, let boots = worn.first(where: { $0.kind == .boots }) else { return pieces }
         return pieces.compactMap { piece in
-            guard piece.strap.form != .sole else { return nil }
-            return (piece.name, Self.shortened(piece.strap))
+            if boots.isHeeled && piece.strap.form == .sole { return nil }
+            var strap = boots.isHeeled ? Self.shortened(piece.strap) : piece.strap
+            // Short boots end partway up the shin. Keep the buckle below the
+            // cuff and leave the start of the lacing fixed on the foot.
+            if boots.length < 1 {
+                let cuff = boots.bootHeight
+                if strap.form == .lacing {
+                    let span = cuff * 0.76 - strap.route.height
+                    strap.eyelets = max(2, Int((Double(strap.eyelets) * span / strap.route.span).rounded()))
+                    strap.route.span = span
+                } else if strap.form == .strap {
+                    strap.route.height = cuff * (strap.route.height > 0.5 ? 0.84 : 0.32)
+                    strap.width *= min(1, boots.length / 0.52)
+                }
+            }
+            return (piece.name, strap)
         }
     }
 
