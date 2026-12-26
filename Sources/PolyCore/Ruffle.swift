@@ -152,7 +152,7 @@ public struct Ruffle: Sendable, Hashable, Codable {
         ("tails", "Split Behind", \.tails, 0...0.9, "Splits a single layer behind into two tails, like those of a coat: how far up the split goes. Points then gives each tail one tip."),
         ("border", "Border", \.border, 0...1, "How wide a border in the second color runs along the hem, and along the open edges of a coat or an overskirt. 0 leaves it out."),
         ("over", "Lies Over", \.over, 0...9, "Of two ruffles at one place, the one with the higher number lies over the other. With equal numbers the newer one does."),
-        ("swing", "Swing", \.swing, 0...1, "For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off."),
+        ("swing", "Swing", \.swing, 0...1, "For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. At 0 they only follow the legs."),
         ("stiffness", "Stiffness", \.stiffness, 0...1, "For skirts that swing: from loose and slow to springy and quick."),
         ("symbolSize", "Symbol Size", \.symbolSize, 0.5...1.4, "How large printed hearts, clubs and diamonds are. 1 is the usual size."),
         ("symbolRows", "Symbol Rows", \.symbolRows, 0...1, "0 prints hearts, clubs and diamonds at one height. Higher values alternate them between two rows and set them closer together.")
@@ -707,7 +707,7 @@ extension Ruffle {
     }
 
     /// Measures the body, and what it wears, and hangs the cloth on it.
-    func fitted(to body: FittingBody, bones: (hips: Int, legs: [Int]), over worn: [(points: [V], faces: [[Int]])] = [], isOver: Bool = false, detail: Detail) throws -> Cloth {
+    func fitted(to body: FittingBody, bones: (hips: Int, legs: [Int]), over worn: [(points: [V], faces: [[Int]])] = [], isOver: Bool = false, isCarried: Bool = false, detail: Detail) throws -> Cloth {
         if let problem { throw PolyCoreError.invalidOperation(problem) }
         let u = body.height, up = body.up, floor = body.points.map { simd_dot($0, up) }.min() ?? 0
         func refused() -> PolyCoreError { .invalidOperation("The body has no clear \(place == .waist ? "waist" : place == .neck ? "neck" : "arms") to gather cloth around.") }
@@ -753,7 +753,7 @@ extension Ruffle {
                 let t = max(0, min(1, (down - joint + u * 0.055) / (u * 0.12))), low = max(0, min(1, (down - joint) / (u * 0.22))), away = p - center, x = simd_dot(away, body.across), z = simd_dot(away, body.forward)
                 // Bones of a skirt carry what stands away over a leg that comes forward, only as far as it has to go. What lies close to the leg goes with it.
                 let out = atan2(max(0, hypot(x, z) - close.radius(angle, 0)), max(1e-6, simd_dot(p - center, -up)))
-                return shared(t * t * (3 - 2 * t) * (0.95 - 0.45 * low) * (moving == nil ? max(0.3, 1 - max(0, out - 0.12) * 0.77) : max(0.08 + 0.5 * (1 - low), 1 - max(0, out - 0.12) * 1.7)), x, 1.2 + 2 * low, isCarried: moving != nil)
+                return shared(t * t * (3 - 2 * t) * (0.95 - 0.45 * low) * (!isCarried ? max(0.3, 1 - max(0, out - 0.12) * 0.77) : max(0.08 + 0.5 * (1 - low), 1 - max(0, out - 0.12) * 1.7)), x, 1.2 + 2 * low, isCarried: isCarried)
             }
             // A piece that is open in front and lies over a skirt has none, or it would cover that skirt.
             guard !(opening > 0.001) || layers > 1 && !isOver else { return made }
@@ -916,7 +916,8 @@ public extension DocumentSnapshot {
         return other.flatMap { order.firstIndex(of: $0) }.map { order.firstIndex(of: id)! > $0 } ?? false
     }
 
-    private func oneRuffleCommand(_ ruffle: Ruffle, on wearer: ObjectID, id new: ObjectID = ObjectID(), replacing old: ObjectID? = nil, isLook: Bool) throws -> (command: DocumentCommand, id: ObjectID, triangles: Int, newBones: Int) {
+    /// Without `hasBones` a skirt only goes with hips and legs, like one whose bones were taken out for a game.
+    internal func oneRuffleCommand(_ ruffle: Ruffle, on wearer: ObjectID, id new: ObjectID = ObjectID(), replacing old: ObjectID? = nil, isLook: Bool, hasBones: Bool = true) throws -> (command: DocumentCommand, id: ObjectID, triangles: Int, newBones: Int) {
         guard let figure = objects[wearer], let data = figure.kind.meshData, let mesh = meshes[data.meshID], let binding = data.skinBinding, let known = skeletons[binding.skeletonID] else {
             throw PolyCoreError.invalidOperation("Choose a character with bones for the ruffles.")
         }
@@ -940,7 +941,7 @@ public extension DocumentSnapshot {
         let isOver = under.contains { objects[$0]?.ruffle?.place == ruffle.place }, isDetailed = mesh.faceCount > 4000
         var made = Ruffle.Cloth()
         for detail in Ruffle.Detail.all.dropFirst(isDetailed ? 0 : 5) {
-            made = try ruffle.fitted(to: body, bones: (hips, legs.map(number)), over: worn, isOver: isOver, detail: detail)
+            made = try ruffle.fitted(to: body, bones: (hips, legs.map(number)), over: worn, isOver: isOver, isCarried: hasBones && ruffle.moving != nil, detail: detail)
             if made.garment.triangleCount <= ruffle.triangles ?? .max { break }
         }
         let count = made.garment.triangleCount
@@ -998,11 +999,12 @@ public extension DocumentSnapshot {
         let used = old.map { ruffleBones(of: $0, on: rig) } ?? [], alone = used.subtracting(others.filter { $0 != old }.flatMap { ruffleBones(of: $0, on: rig) })
         let below = under.lazy.filter { objects[$0]?.ruffle?.place == ruffle.place }.map { self.ruffleBones(of: $0, on: rig) }.first { !$0.isEmpty } ?? []
         var start = self, after = rig, newBones = 0
+        let isHung = hasBones && ruffle.moving != nil
         let same = isLook ? old.flatMap { samePulls(of: $0, on: cloth, rig: rig) } : nil
         if let same {
             made.garment.pulls = same
-        } else if ruffle.place == .waist, ruffle.moving != nil || !used.isEmpty || !below.isEmpty {
-            let mine = below.isEmpty && ruffle.moving != nil ? rig.joints.filter { used.contains($0.id) } : [], kept = Set(mine.map(\.id))
+        } else if ruffle.place == .waist, isHung || !used.isEmpty || !below.isEmpty {
+            let mine = below.isEmpty && isHung ? rig.joints.filter { used.contains($0.id) } : [], kept = Set(mine.map(\.id))
             // Without its own bones, which may get new places.
             var bare = rig
             bare.joints = rig.joints.filter { !kept.contains($0.id) }
@@ -1013,7 +1015,7 @@ public extension DocumentSnapshot {
             var fresh = [JointNode]()
             if !below.isEmpty {
                 made.garment.pulls = Ruffle.following(made.garment.points, on: under.filter { objects[$0]?.ruffle?.place == ruffle.place }.flatMap { layer(of: $0, on: rig, world: world) }, reach: body.height * 0.03) ?? made.garment.pulls
-            } else if ruffle.moving != nil {
+            } else if isHung {
                 let taken = Set(bare.joints.map(\.name))
                 let number = mine.first.flatMap { $0.name.split(separator: " ").dropFirst().first.flatMap { Int($0) } } ?? (1...).first { n in !taken.contains { $0.hasPrefix("\(HairSwing.clothName)\(n) ") } }!
                 let names = (1...Ruffle.directions).map { "\(HairSwing.clothName)\(number) \($0)" }, known = Dictionary(mine.map { ($0.name, $0.id) }, uniquingKeysWith: { a, _ in a })

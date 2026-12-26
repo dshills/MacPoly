@@ -16,7 +16,7 @@ enum AutomationCharacters {
         if a.op == "motion.transfer" { return try transfer(a, to: rigID, scene: scene, services: services) }
 
         var settings = HumanMoveSettings(speed: a.speed ?? 1, fps: a.fps ?? 30, replaces: a.replace ?? false)
-        if let moves = a.moves { settings.moves = try moves.map { try choice(HumanMove.self, $0, "moves", a.op) } }
+        if let moves = a.moves { settings.moves = try moves.map { try HumanMove(word: $0) ?? choice(HumanMove.self, $0, "moves", a.op) } }
         if let style = a.style { settings.style = try choice(HumanMove.Style.self, style, "style", a.op) }
         do {
             if a.op == "character.gun" {
@@ -118,6 +118,7 @@ enum AutomationCharacters {
                                    "loops": made.motion.move.loops, "speed": made.motion.speed]
         item["hitFrame"] = made.motion.hitFrame
         item["jumpHeight"] = made.motion.height
+        item["seat"] = made.motion.seat.map { ["height": $0.height, "behind": $0.behind] }
         return item
     }
 }

@@ -123,4 +123,26 @@ final class BootShapeTests: XCTestCase {
             XCTAssertEqual(try shapes(one), try shapes(each), "\(set)")
         }
     }
+
+    /// Boots with a block heel raise a figure, a flat foot then rests on ball and heel in every pose, and soft boots bring everything back.
+    func testAFigureStandsOnItsHeels() throws {
+        for body in [CharacterBody(.hero), CharacterBody(.tall, detail: .medium)] {
+            let id = ObjectID(), empty = DocumentSnapshot.makeEmpty()
+            let bare = try run(empty.characterCommand(body, name: "Hero", objectID: id, moves: .init(moves: [.idle])).command, empty)
+            func skin(_ s: DocumentSnapshot) throws -> [SIMD3<Double>] { try XCTUnwrap(s.meshes[XCTUnwrap(s.objects[id]?.kind.meshData).meshID]).vertices.map { SIMD3(pgVec3d: $0.position) } }
+            let flat = try skin(bare), floor = try XCTUnwrap(flat.map(\.y).min()), crown = try XCTUnwrap(flat.map(\.y).max())
+            XCTAssertEqual(try bare.heelHeight(of: id).height, 0)
+            guard case .batch(let none, _) = try bare.heelHeightCommand(0, on: id) else { return XCTFail("no batch") }
+            XCTAssertTrue(none.isEmpty)
+            let soft = try run(bare.dressCommand([Garment(.boots)], on: id).command, bare)
+            XCTAssertEqual(try skin(soft), flat)
+            let heeled = try run(soft.dressCommand([Garment(.boots, boot: .heeled)], on: id).command, soft), high = try skin(heeled)
+            XCTAssertGreaterThan(try heeled.heelHeight(of: id).height, body.height * 0.012)
+            XCTAssertEqual(try XCTUnwrap(high.map(\.y).min()), floor, accuracy: body.height * 0.002)
+            XCTAssertGreaterThan(try XCTUnwrap(high.map(\.y).max()), crown + body.height * 0.005)
+            let back = try run(heeled.dressCommand([Garment(.boots)], on: id).command, heeled)
+            for (a, b) in zip(try skin(back), flat) { XCTAssertLessThan(simd_distance(a, b), body.height * 1e-5) }
+            XCTAssertThrowsError(try bare.heelHeightCommand(5, on: id))
+        }
+    }
 }

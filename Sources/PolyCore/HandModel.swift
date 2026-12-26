@@ -90,8 +90,8 @@ public struct HandPose: Sendable, Equatable, Codable {
     public init(fingers: [SIMD4<Double>], thumb: SIMD4<Double>) { self.fingers = fingers; self.thumb = thumb }
 
     public enum Ready: String, Sendable, CaseIterable, Codable {
-        case rest, relaxed, open, fist, point, hip, hold
-        public var title: String { ["Flat", "Relaxed", "Open", "Fist", "Pointing", "On the Hip", "Holding"][Self.allCases.firstIndex(of: self)!] }
+        case rest, relaxed, open, fist, point, hip, hold, pinch
+        public var title: String { ["Flat", "Relaxed", "Open", "Fist", "Pointing", "On the Hip", "Holding", "Fingertips"][Self.allCases.firstIndex(of: self)!] }
         public var pose: HandPose {
             switch self {
             case .rest: HandPose(fingers: [.zero, .zero, .zero, .zero], thumb: .zero)
@@ -101,6 +101,7 @@ public struct HandPose: Sendable, Equatable, Codable {
             case .point: HandPose(fingers: [[2, 5, 3, 0], [88, 106, 64, 0], [91, 105, 64, 2], [93, 102, 62, 5]], thumb: [74, -4, 28, 48])
             case .hip: HandPose(fingers: [[12, 28, 15, -1], [17, 35, 19, -1], [20, 40, 22, 1], [21, 45, 24, 3]], thumb: [0, -35, -8, -8])
             case .hold: HandPose(fingers: [[58, 70, 40, 0], [62, 72, 42, 0], [66, 72, 42, 1], [70, 70, 40, 3]], thumb: [84, -14, 18, 44])
+            case .pinch: HandPose(fingers: [[48, 68, 10, -11], [30, 36, 18, 0], [24, 31, 15, -4], [18, 27, 13, -10]], thumb: [78, -8, -5, -8])
             }
         }
     }

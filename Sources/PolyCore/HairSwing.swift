@@ -403,7 +403,14 @@ public struct HairSwing: Sendable, Hashable, Codable {
 
         // Before the first frame, a figure that loops has always moved like this, and one that does not has stood still.
         var places: [[SIMD3<Double>]] = []
-        if isRound {
+        if swing <= 0 {
+            // Without swing every frame stands for itself.
+            for frame in frames.indices {
+                now = pose(frame, 0, travel: .zero)
+                places.append(shown())
+            }
+            if isRound { places[last] = places[0].map { $0 + step } }
+        } else if isRound {
             var trip = 0.0
             for round in 0..<60 {
                 let begin = p.map { $0 - step * trip }

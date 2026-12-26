@@ -1426,11 +1426,11 @@ export interface CharacterAddTool {
   readonly mallet?: boolean;
   /** With picture, also key the estimated arms, head tilt and stance in a separate editable Picture Pose clip. Needs both elbows and wrists visible. Default false. Does not infer props or grips. */
   readonly matchPose?: boolean;
-  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
-  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike" | "shoulderCarry" | "carryWalk" | "rifleReady" | "rifleAim" | "rifleFire" | "rifleReload" | "rifleRun" | "pistolReady" | "pistolAim" | "pistolFire" | "pistolReload" | "pistolRun")[];
+  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Try wave, nod, shakeHead, point, cheer, sitDown, talk or dance for unarmed gestures. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
+  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "wave" | "nod" | "shakeHead" | "point" | "cheer" | "sitDown" | "talk" | "dance" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike" | "shoulderCarry" | "carryWalk" | "rifleReady" | "rifleAim" | "rifleFire" | "rifleReload" | "rifleRun" | "pistolReady" | "pistolAim" | "pistolFire" | "pistolReload" | "pistolRun")[];
   /** Existing reference picture name or UUID. One front-facing person, head to boots. Creates a fitted starter rig with a preset wardrobe. Defaults to medium detail and anime. Explicit proportions and colors override the estimates. */
   readonly picture?: string;
-  readonly pictureHands?: { readonly left?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold"; readonly right?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold"; };
+  readonly pictureHands?: { readonly left?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold" | "pinch"; readonly right?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold" | "pinch"; };
   /** Add a skirt with editable swing in every move. storybook includes a buttoned blouse, puff sleeves, gloves, a bodice, belt, overskirt and laced boots. For storybook, top tints the train, bottom the dress and shoes the leather. Requires full hands. */
   readonly skirt?: "layeredSkirt" | "cardSkirt" | "storybook";
   /** Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs. */
@@ -1452,8 +1452,8 @@ export interface CharacterMovesTool {
   readonly carryObject?: string;
   /** Frames per second of the clips. Default 30. */
   readonly fps?: number;
-  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
-  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike" | "shoulderCarry" | "carryWalk" | "rifleReady" | "rifleAim" | "rifleFire" | "rifleReload" | "rifleRun" | "pistolReady" | "pistolAim" | "pistolFire" | "pistolReload" | "pistolRun")[];
+  /** Ready moves, one clip for each. Default idle, walk, run, jump and attack. Try wave, nod, shakeHead, point, cheer, sitDown, talk or dance for unarmed gestures. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads. */
+  readonly moves?: readonly ("idle" | "walk" | "run" | "jump" | "attack" | "frontFlip" | "backFlip" | "sideFlip" | "wave" | "nod" | "shakeHead" | "point" | "cheer" | "sitDown" | "talk" | "dance" | "swordReady" | "swordSlash" | "twoHandReady" | "twoHandChop" | "bowReady" | "bowShot" | "staffReady" | "staffStrike" | "shoulderCarry" | "carryWalk" | "rifleReady" | "rifleAim" | "rifleFire" | "rifleReload" | "rifleRun" | "pistolReady" | "pistolAim" | "pistolFire" | "pistolReload" | "pistolRun")[];
   /** First word of the clip names. Default the name of the character. */
   readonly name?: string;
   /** Make clips anew that already have these names. Default false. */
@@ -3382,10 +3382,12 @@ export interface CharacterHandsTool {
   readonly curl?: number;
   /** With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip. */
   readonly frame?: number;
+  /** With grip: how to hold it. pinch takes it between the tips of thumb and index finger, for cards, letters, flowers, needles, keys or a cup by its handle. between takes it between index and middle finger. around closes the whole hand. The free fingers stay loose, and curl and spread move only them. Default auto: pinch for what is thinner than about a centimeter, otherwise around. */
+  readonly grasp?: "auto" | "around" | "pinch" | "between";
   /** Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves. */
   readonly grip?: string;
-  /** The pose to begin with. hip lays the palm on the side of the waist, on the body or the clothes there, with the elbow out and the fingers forward, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. */
-  readonly pose?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  /** The pose to begin with. hip lays the palm on the side of the waist, on the body or the clothes there, with the elbow out and the fingers forward, hold a hand around a handle, pinch the tips of thumb and index finger together, rest the flat hand as built. Default relaxed, or hold with grip. */
+  readonly pose?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold" | "pinch";
   /** Which hand. Default both. With grip, a hand that is not near the object only takes the pose. */
   readonly side?: "left" | "right" | "both";
   /** -1 presses the fingers together, 1 fans them out. Default 0. */
@@ -3393,7 +3395,7 @@ export interface CharacterHandsTool {
   /** -1 moves the thumb out to the side, 1 in over the palm. Default 0. */
   readonly thumb?: number;
   /** A second pose to blend with. */
-  readonly toward?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  readonly toward?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold" | "pinch";
   /** With grip: bring palm and object together first. What the hand carries settles into its palm and keeps its direction: the hand turns to it. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. With pose hip: move the arm so that the hand rests there, in the clip, or in the still pose without one. Default true. false moves only the fingers. */
   readonly wrist?: boolean;
 }
@@ -3463,7 +3465,7 @@ export interface CharacterRuffleTool {
   readonly stitches?: boolean;
   /** Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds, coatTails has a split behind. */
   readonly style?: "layeredSkirt" | "cardSkirt" | "overskirt" | "heavyCloth" | "coatTails" | "collar" | "sleeves" | "cuffs";
-  /** For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0. */
+  /** For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. At 0 they only follow the legs. 0.0 to 1.0. */
   readonly swing?: number;
   /** How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0. */
   readonly swirl?: number;
@@ -8907,7 +8909,7 @@ export class Tools {
     return this.session.tool("character_add", settings);
   }
 
-  /** Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate. */
+  /** Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, friendly gestures such as wave, nod, point, cheer, sit down, talk and dance, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes, and for sitDown how high the seat has to be. For a move of your own, use rig_animate. */
   characterMoves(settings: CharacterMovesTool): Promise<ToolReply> {
     return this.session.tool("character_moves", settings);
   }

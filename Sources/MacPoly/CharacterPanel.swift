@@ -11,7 +11,7 @@ extension DocumentEditorState {
 
     func addCharacter(_ body: CharacterBody, title: String) {
         let isFirst = snapshot.clips.isEmpty, id = ObjectID()
-        let scene = snapshot, name = uniqueObjectName(title), place = freePlace(height: body.height)
+        let scene = snapshot, name = NumberedName.counted(title, among: Set(scene.objects.values.map(\.name))), place = freePlace(height: body.height)
         let make: @Sendable () throws -> DocumentCommand = { try NewFigure.add(body, name: name, objectID: id, at: place, to: scene).command }
         func finish(_ command: DocumentCommand) {
             let isAlone = !snapshot.objects.values.contains { $0.kind.meshData?.skinBinding != nil }
@@ -84,7 +84,9 @@ struct CharacterMovesPanel: View {
     var body: some View {
         let problem = problem, busy = editor.rig.job != nil
         StudioCaption(rig.map { "Moves for \($0.name)" } ?? "Ready Moves")
-        tiles(HumanMove.allCases.filter { $0.gun == nil }, columns: 4)
+        tiles(HumanMove.allCases.filter { $0.gun == nil && !HumanMove.friendly.contains($0) }, columns: 4)
+        StudioCaption("Gestures")
+        tiles(HumanMove.friendly, columns: 4)
         ForEach(HumanGun.allCases, id: \.self) { gun in
             StudioCaption(gun.rawValue.capitalized)
             tiles(HumanMove.allCases.filter { $0.gun == gun }, columns: 5)
@@ -241,6 +243,14 @@ private extension HumanMove {
         case .sideFlip: "figure.gymnastics"
         case .shoulderCarry: "hammer"
         case .carryWalk: "figure.walk"
+        case .wave: "hand.wave"
+        case .nod: "person.fill.checkmark"
+        case .shakeHead: "person.fill.xmark"
+        case .point: "hand.point.right"
+        case .cheer: "figure.arms.open"
+        case .sitDown: "chair"
+        case .talk: "person.wave.2"
+        case .dance: "figure.dance"
         case .swordReady: "figure.martial.arts"
         case .swordSlash: "figure.fencing"
         case .twoHandReady: "figure.hockey"
@@ -268,6 +278,14 @@ private extension HumanMove {
         case .sideFlip: "Leap, tuck and turn over to the side"
         case .shoulderCarry: "Balance a long tool across the right shoulder"
         case .carryWalk: "Walk with a long tool across the right shoulder"
+        case .wave: "Wave hello with the right hand"
+        case .nod: "Nod yes"
+        case .shakeHead: "Shake the head for no"
+        case .point: "Point straight ahead"
+        case .cheer: "Throw both fists up, twice"
+        case .sitDown: "Sit down on a chair and stay there"
+        case .talk: "Talk with the hands, again and again"
+        case .dance: "Step and touch to a beat, again and again"
         case .swordReady: "Stand ready with a sword in the right hand"
         case .swordSlash: "Slash across with a sword in the right hand"
         case .twoHandReady: "Stand ready with a long sword in both hands"

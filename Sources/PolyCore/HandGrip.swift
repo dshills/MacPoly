@@ -11,8 +11,8 @@ public struct HandGrip: Sendable {
     let opposes: Bool
     public init(_ hand: HandModel, opposes: Bool = true, distance: @escaping @Sendable (V) -> Double) { self.hand = hand; self.opposes = opposes; self.distance = distance }
 
-    private static let fingerLimits: [ClosedRange<Double>] = [-10...95, 0...110, 0...75, -12...12]
-    private static let thumbLimits: [ClosedRange<Double>] = [0...100, -35...30, -10...60, -10...75]
+    static let fingerLimits: [ClosedRange<Double>] = [-10...95, 0...110, 0...75, -12...12]
+    static let thumbLimits: [ClosedRange<Double>] = [0...100, -35...30, -10...60, -10...75]
 
     /// How far a handle must at least lie diagonally in the hand, in radians. Straight across the palm, a thick one is in the way of the thumb.
     public static func leastSlant(_ radius: Double) -> Double { -0.15 + 0.53 * min(max((radius - 0.42) / 0.16, 0), 1) }

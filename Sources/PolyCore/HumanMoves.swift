@@ -5,6 +5,7 @@ import simd
 /// feet of the body at hand, so a short figure takes short, quick steps, and a planted foot keeps pace with the ground.
 public enum HumanMove: String, Sendable, CaseIterable, Codable, Identifiable {
     case idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip
+    case wave, nod, shakeHead, point, cheer, sitDown, talk, dance
     case swordReady, swordSlash, twoHandReady, twoHandChop
     case bowReady, bowShot, staffReady, staffStrike
     case shoulderCarry, carryWalk
@@ -16,8 +17,24 @@ public enum HumanMove: String, Sendable, CaseIterable, Codable, Identifiable {
     /// What a new character gets when nothing else is asked for.
     public static let basic: [HumanMove] = [.idle, .walk, .run, .jump, .attack]
     public var isCarry: Bool { self == .shoulderCarry || self == .carryWalk }
+    /// Everyday gestures with empty hands.
+    public static let friendly: [HumanMove] = [.wave, .nod, .shakeHead, .point, .cheer, .sitDown, .talk, .dance]
+    /// The move that an everyday word asks for, such as “hello”, “sit” or “dancing”.
+    public init?(word: String) {
+        let plain = word.lowercased().filter(\.isLetter)
+        if let own = Self.allCases.first(where: { $0.rawValue.lowercased() == plain }) { self = own; return }
+        guard let found = Self.words.first(where: { $0.value.contains(plain) }) else { return nil }
+        self = found.key
+    }
+    private static let words: [HumanMove: Set<String>] = [
+        .wave: ["waving", "wavehello", "hello", "hi", "greet", "greeting", "goodbye", "bye"], .nod: ["nodding", "yes", "agree", "nodhead", "nodyes"],
+        .shakeHead: ["shakethehead", "headshake", "shakinghead", "no", "disagree", "sayno"], .point: ["pointing", "pointat", "pointforward"],
+        .cheer: ["cheering", "celebrate", "celebrating", "hooray", "victory"], .sitDown: ["sit", "sitting", "takeaseat"],
+        .talk: ["talking", "speak", "speaking", "chat", "explain", "gesture", "talkwithhands", "talkwiththehands"], .dance: ["dancing"],
+        .idle: ["stand", "standing"], .walk: ["walking"], .run: ["running"], .jump: ["jumping"]
+    ]
     public var isFlip: Bool { self == .frontFlip || self == .backFlip || self == .sideFlip }
-    public var loops: Bool { [.idle, .walk, .run, .swordReady, .twoHandReady, .bowReady, .staffReady, .shoulderCarry, .carryWalk, .rifleReady, .rifleAim, .rifleRun, .pistolReady, .pistolAim, .pistolRun].contains(self) }
+    public var loops: Bool { [.idle, .walk, .run, .talk, .dance, .swordReady, .twoHandReady, .bowReady, .staffReady, .shoulderCarry, .carryWalk, .rifleReady, .rifleAim, .rifleRun, .pistolReady, .pistolAim, .pistolRun].contains(self) }
     /// The moves that hold something, and in how many hands.
     public var handsOnWeapon: Int {
         switch self {
@@ -58,6 +75,8 @@ public struct HumanMotion: Sendable {
     /// How high a jump lifts the body, in meters.
     public let height: Double?
     public let poses: [(frame: Int, change: PoseChange)]
+    /// For a move that sits down: how high the seat has to be, and how far its middle lies behind where the figure stood, in meters.
+    public var seat: (height: Double, behind: Double)?
     /// Where the moving parts of a gun are, one for each pose. Empty for moves without a gun.
     public var gun: [HumanGun.Parts] = []
 }
@@ -89,6 +108,12 @@ struct Moment {
     var cant = 0.0
     /// The left hand holds this spot of the gun, from the grip to the left, up and along the barrel, in arm lengths. At 0 it goes its own way.
     var support = 0.0, spot = SIMD3<Double>.zero
+    /// Where an empty hand points its fingers and turns its palm: outward, up and forward. Zero leaves the hand as the forearm carries it. Left, then right.
+    var fingers = [SIMD3<Double>.zero, SIMD3<Double>.zero], palms = [SIMD3<Double>.zero, SIMD3<Double>.zero]
+    /// Where an elbow points: outward, up and forward. Zero leaves it to the arm.
+    var bends = [SIMD3<Double>.zero, SIMD3<Double>.zero]
+    /// How far an empty hand spreads open, and how far it points with the index finger, from 0 to 1.
+    var opens = [0.0, 0.0], points = [0.0, 0.0]
 
     struct Step {
         /// Where the ankle is, measured from where it rests, in leg lengths: outward, up and forward.
@@ -108,6 +133,7 @@ struct Moment {
             return three(hips) + three(hipTurn) + three(chestTurn) + three(headTurn)
                 + feet.flatMap { three($0.ankle) + [$0.pitch, $0.toesFlat, $0.out] } + hands.flatMap(three) + blades.flatMap(three) + grips + [handle] + elbows
                 + three(barrel) + [cant, support] + three(spot)
+                + fingers.flatMap(three) + palms.flatMap(three) + bends.flatMap(three) + opens + points
         }
         set {
             var at = 0
@@ -121,6 +147,11 @@ struct Moment {
             handle = one()
             for i in 0..<2 { elbows[i] = one() }
             barrel = three(); cant = one(); support = one(); spot = three()
+            for i in 0..<2 { fingers[i] = three() }
+            for i in 0..<2 { palms[i] = three() }
+            for i in 0..<2 { bends[i] = three() }
+            for i in 0..<2 { opens[i] = one() }
+            for i in 0..<2 { points[i] = one() }
         }
     }
 }
@@ -262,6 +293,21 @@ struct Mover {
         return (made.change, made.places)
     }
 
+    /// How forearm and hand turn when the moment says where the fingers and the palm of an empty hand point. The wrist bends as far as a wrist can, and
+    /// the forearm takes half of the roll.
+    private func emptyHand(_ m: Moment, _ i: Int, _ out: Double, _ lower: Quatd, _ hold: (fingers: SIMD3<Double>, palm: SIMD3<Double>, thumb: SIMD3<Double>, middle: SIMD3<Double>)) -> (forearm: Quatd, hand: Quatd)? {
+        func way(_ v: SIMD3<Double>) -> SIMD3<Double> { world([v.x * out, v.y, v.z]) }
+        guard var ahead = way(m.fingers[i]).normalized(), let palm = way(m.palms[i]).normalized() else { return nil }
+        let share = ease(simd_length(m.fingers[i]) / 0.9), along = lower.rotate(hold.fingers), bend = acos(min(max(simd_dot(along, ahead), -1), 1)) * 180 / .pi
+        if bend > 60, let axis = simd_cross(along, ahead).normalized() { ahead = Quatd(axis: axis, angleDegrees: 60).rotate(along) }
+        guard let flat = (palm - ahead * simd_dot(palm, ahead)).normalized(), let own = (hold.palm - hold.fingers * simd_dot(hold.palm, hold.fingers)).normalized() else { return nil }
+        func frame(_ x: SIMD3<Double>, _ y: SIMD3<Double>) -> simd_double3x3 { simd_double3x3(columns: (x, y, simd_cross(x, y))) }
+        let full = Quatd.fromRotationMatrix(frame(ahead, flat) * frame(hold.fingers, own).transpose), hand = Quatd.slerp(lower, full, t: share)
+        let before = lower.rotate(own), after = hand.rotate(own), level = (after - along * simd_dot(after, along)).normalized() ?? before
+        let roll = atan2(simd_dot(simd_cross(before, level), along), simd_dot(before, level)) * 180 / .pi
+        return (Quatd(axis: along, angleDegrees: roll / 2) * lower, hand)
+    }
+
     func place(_ m: Moment, left: SIMD3<Double>?) -> (change: PoseChange, places: [JointID: SIMD3<Double>], turns: [JointID: Quatd]) {
         let rig = body.skeleton, hips = turn(m.hipTurn), chest = turn(m.chestTurn), head = turn(m.headTurn)
         // How each part is turned from rest, in the world. Bones that are not named go along with their parent.
@@ -296,7 +342,10 @@ struct Mover {
                     if let pole = isLeft ? m.armPoles.left : m.armPoles.right {
                         aim = at[id]! + world(pole)
                     } else {
-                        aim = aims ? at[id]! + (elbow(goal - at[id]!, out: out) * (1 - m.elbows[i]) + (chest.rotate(body.side) * out - body.up * 0.12) * m.elbows[i]) * size.arm * 5 : bent
+                        let given = min(simd_length(m.bends[i]), 1)
+                        var points = elbow(goal - at[id]!, out: out) * (1 - m.elbows[i]) + (chest.rotate(body.side) * out - body.up * 0.12) * m.elbows[i]
+                        if given > 0 { points = points * (1 - given) + world([m.bends[i].x * out, m.bends[i].y, m.bends[i].z]) }
+                        aim = aims ? at[id]! + points * size.arm * 5 : bent
                     }
                     let arm = limb(side.upperArm, side.forearm, side.hand, from: at[id]!, to: goal, pole: (bent, aim))
                     poles[side.hand] = aim
@@ -320,11 +369,14 @@ struct Mover {
                         let bend = min(max(asin(min(max(simd_dot(blade, along), -1), 1)) * 180 / .pi, -50), 65)
                         turned[side.forearm] = Quatd(axis: along, angleDegrees: roll / 2) * arm.lower
                         turned[side.hand] = Quatd(axis: simd_cross(flat, along), angleDegrees: bend) * Quatd(axis: along, angleDegrees: roll) * arm.lower
-                    }
+                    } else if let own = emptyHand(m, i, out, arm.lower, hold) { turned[side.forearm] = own.forearm; turned[side.hand] = own.hand }
                     if let full = side.fullHand {
                         // Around a handle the fingers leave room for it. An empty hand closes to a fist, and otherwise hangs at ease.
                         let holds = m.blades[isLeft && m.handle > 0.01 ? 1 : i] != .zero || m.barrel != .zero || m.handle > 0.01
-                        for (finger, turn) in full.turns(HandPose.Ready.relaxed.pose.blended((holds ? HandPose.Ready.hold : .fist).pose, min(max(m.grips[i], 0), 1))) { fingers[finger] = turn }
+                        var pose = HandPose.Ready.relaxed.pose.blended((holds ? HandPose.Ready.hold : .fist).pose, min(max(m.grips[i], 0), 1))
+                        if m.opens[i] > 0 { pose = pose.blended(HandPose.Ready.open.pose, min(m.opens[i], 1)) }
+                        if m.points[i] > 0 { pose = pose.blended(HandPose.Ready.point.pose, min(m.points[i], 1)) }
+                        for (finger, turn) in full.turns(pose) { fingers[finger] = turn }
                     } else { for (finger, share) in side.fingers {
                         guard m.grips[i] > 1e-3 else { break }
                         fingers[finger] = Quatd(axis: simd_cross(hold.fingers, hold.palm), angleDegrees: 88 * share * m.grips[i])
@@ -414,7 +466,7 @@ public extension HumanBones {
         guard (12...TimeClock.maxFPS).contains(fps) else { throw PolyCoreError.invalidOperation("Use 12 to \(TimeClock.maxFPS) frames per second.") }
         let size = size ?? BodyMeasure(self)
         var mover = try Mover(self, size)
-        mover.aims = move == .jump || move == .attack || move.isFlip || move.handsOnWeapon > 0
+        mover.aims = move == .jump || move == .attack || move.isFlip || move.handsOnWeapon > 0 || HumanMove.friendly.contains(move)
         switch move {
         case .walk, .run: return try gait(move, move == .walk ? .walk(style) : .run(style), speed, mover, fps)
         case .idle, .shoulderCarry: return idle(move, style, speed, mover, fps)
@@ -425,6 +477,9 @@ public extension HumanBones {
         case .jump: return jump(style, speed, mover, fps)
         case .attack: return attack(style, speed, mover, fps)
         case .frontFlip, .backFlip, .sideFlip: return try flip(move, style, speed, mover, fps)
+        case .wave, .nod, .shakeHead, .point, .cheer, .sitDown: return gesture(move, style, speed, mover, fps)
+        case .talk: return talk(style, speed, mover, fps)
+        case .dance: return dance(style, speed, mover, fps)
         case .swordReady, .twoHandReady: return guarded(move, style, speed, mover, fps)
         case .swordSlash, .twoHandChop: return strike(move, style, speed, mover, fps)
         case .bowReady, .bowShot: return bow(move, style, speed, mover, fps)

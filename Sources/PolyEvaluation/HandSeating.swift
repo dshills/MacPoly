@@ -6,6 +6,7 @@ import simd
 /// To anything else the hand moves and turns, and its arm follows.
 struct HandSeating {
     typealias V = SIMD3<Double>
+    private static let palm = V(1.72, -0.36, 0)
     /// Places all over the thing, in its own space.
     let cloud: [V]
 
@@ -28,7 +29,7 @@ struct HandSeating {
     /// How the thing would have to move to lie in the palm, in the space of the resting hand. `place` takes the thing there.
     /// Nil when it is out of reach, which is `near` for a full move and fades out from there to half as far again.
     func settling(_ place: (V) -> V, size s: Double, near: Double) -> simd_double4x4? {
-        let palm = V(1.72, -0.36, 0) * s, points = cloud.map(place)
+        let palm = Self.palm * s, points = cloud.map(place)
         guard let first = points.min(by: { simd_distance_squared($0, palm) < simd_distance_squared($1, palm) }) else { return nil }
         let far = simd_distance(first, palm) / s, share = min(max((near * 1.5 - far) / (near * 0.5), 0), 1)
         guard share > 0 else { return nil }
@@ -67,6 +68,83 @@ struct HandSeating {
         }
         turn = Quatd.slerp(.identity, turn, t: share)
         to = from + (to - from) * share
+        var result = Transform(translation: .zero, rotation: turn).matrix
+        result[3] = SIMD4(to - turn.rotate(from), 1)
+        return result
+    }
+
+    /// The directions in which places spread, the widest first, and how far they reach from their middle to both sides together.
+    private static func spread(_ points: [V]) -> (middle: V, long: V, thin: V, reach: (long: Double, wide: Double, thin: Double))? {
+        guard points.count > 8 else { return nil }
+        let middle = points.reduce(V.zero, +) / Double(points.count)
+        var m = simd_double3x3(0)
+        for p in points { let d = p - middle; m += simd_double3x3(columns: (d * d.x, d * d.y, d * d.z)) }
+        func top(_ m: simd_double3x3, _ start: V) -> V { var way = start; for _ in 0..<80 { way = (m * way).normalized() ?? way }; return way }
+        let all = m[0][0] + m[1][1] + m[2][2]
+        guard all > 1e-18 else { return nil }
+        let long = top(m, simd_normalize(V(0.31, 0.52, 0.79))), rest = simd_double3x3(diagonal: V(repeating: all)) - m
+        // The thinnest direction lies across the longest one.
+        let from = simd_cross(long, abs(long.x) < 0.7 ? V(1, 0, 0) : V(0, 1, 0))
+        let thin = (top(rest, simd_normalize(from + long * 0.01)) - long * simd_dot(top(rest, simd_normalize(from + long * 0.01)), long)).normalized() ?? simd_normalize(from)
+        func reach(_ way: V) -> Double { let t = points.map { simd_dot($0 - middle, way) }.sorted(), cut = Int(Double(t.count - 1) * 0.04); return t[t.count - 1 - cut] - t[cut] }
+        return (middle, long, thin, (reach(long), reach(simd_cross(long, thin)), reach(thin)))
+    }
+
+    /// How thick the thing is around the place closest to the palm, in the space of the resting hand.
+    func thickness(_ place: (V) -> V, size s: Double, around: Double = 2.4) -> Double? {
+        let palm = Self.palm * s, points = cloud.map(place)
+        guard let first = points.min(by: { simd_distance_squared($0, palm) < simd_distance_squared($1, palm) }) else { return nil }
+        return Self.spread(points.filter { simd_distance($0, first) < around * s })?.reach.thin
+    }
+
+    /// Like `settling`, for something thin that goes between two fingertips: its edge lies a little way in, and the rest points out of the hand.
+    func settling(_ place: (V) -> V, into pinch: HandPinch, size s: Double, near: Double) -> simd_double4x4? {
+        let (spot, across, out) = pinch.place, points = cloud.map(place), side = simd_cross(across, out)
+        guard let first = points.min(by: { simd_distance_squared($0, spot) < simd_distance_squared($1, spot) }) else { return nil }
+        let far = simd_distance(first, spot) / s, share = min(max((near * 1.5 - far) / (near * 0.5), 0), 1)
+        guard share > 0 else { return nil }
+        var from = first, turn = Quatd.identity
+        func between(_ a: V, _ b: V) -> Quatd {
+            let axis = simd_cross(a, b), sine = simd_length(axis)
+            return sine > 1e-9 ? Quatd(axis: axis / sine, angleRadians: atan2(sine, simd_dot(a, b))) : .identity
+        }
+        // A flat prop may be tilted and the nearest edge can be a corner. Fit the whole
+        // plane and line up its centerline, so both fingertips land inside the same edge.
+        if let card = Self.spread(points), card.reach.wide > 0.65 * s,
+           card.reach.thin < min(0.25 * s, 0.12 * card.reach.wide) {
+            let along = simd_dot(card.long, out) < 0 ? -card.long : card.long
+            let normal = simd_dot(card.thin, across) < 0 ? -card.thin : card.thin
+            let source = simd_double3x3(columns: (along, normal, simd_cross(along, normal)))
+            let goal = simd_double3x3(columns: (out, across, simd_cross(out, across)))
+            turn = Quatd.fromRotationMatrix(goal * source.transpose)
+            let extent = points.map { simd_dot($0 - card.middle, along) }
+            let widths = points.map { simd_dot($0 - card.middle, normal) }
+            let back = extent.min()!, inset = min(0.45 * s, (extent.max()! - back) * 0.5)
+            from = card.middle + along * (back + inset) + normal * ((widths.min()! + widths.max()!) * 0.5)
+        } else if let shape = Self.spread(points.filter { simd_distance($0, first) < 1.4 * s }) {
+            let isRod = shape.reach.wide < 0.4 * s && shape.reach.long > 2 * shape.reach.wide
+            if isRod {
+                // A needle, a key or a stem lies across the way from finger to finger, turned as little as possible.
+                let wanted = (shape.long - across * simd_dot(shape.long, across)).normalized() ?? out
+                turn = between(shape.long, simd_dot(wanted, shape.long) < 0 ? -wanted : wanted)
+                from = shape.middle + shape.long * simd_dot(first - shape.middle, shape.long)
+                let ends = points.map { simd_dot($0 - from, shape.long) }, low = ends.min()!, high = ends.max()!, inset = min(0.25 * s, (high - low) / 2)
+                from += shape.long * min(max(0, low + inset), high - inset)
+            } else {
+                turn = between(shape.thin, simd_dot(shape.thin, across) < 0 ? -across : across)
+                from = first - shape.thin * simd_dot(first - shape.middle, shape.thin)
+                // Seen from the hand, the card starts at the fingertips and does not run back into the palm.
+                let seen = points.map { p in let q = turn.rotate(p - from); return SIMD2(simd_dot(q, out), simd_dot(q, side)) }
+                let near = seen.filter { abs($0.y) < 0.8 * s }
+                if let back = near.map(\.x).min(), let front = near.map(\.x).max() {
+                    let left = seen.map(\.y).min()!, right = seen.map(\.y).max()!, edge = min(0.4 * s, (right - left) / 2)
+                    let shift = out * (back + min(0.45 * s, (front - back) / 2)) + side * min(max(0, left + edge), right - edge)
+                    from += turn.inverse.rotate(shift)
+                }
+            }
+        }
+        turn = Quatd.slerp(.identity, turn, t: share)
+        let to = from + (spot - from) * share
         var result = Transform(translation: .zero, rotation: turn).matrix
         result[3] = SIMD4(to - turn.rotate(from), 1)
         return result

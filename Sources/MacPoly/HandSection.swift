@@ -15,6 +15,7 @@ struct HandSection: View {
     @State private var thumb = 0.0
     @State private var grip: ObjectID?
     @State private var movesWrist = true
+    @State private var grasp = HandGrasp.auto
     @State private var isBusy = false
     @State private var note: String?
 
@@ -63,6 +64,8 @@ struct HandSection: View {
                         Button("Close") { apply(rig.id) }.disabled(grip == nil)
                             .help("Each finger closes until it touches, and stays on it in every clip").accessibilityIdentifier("macpoly.hands.close")
                     }
+                    Picker("Hold With", selection: $grasp) { ForEach(HandGrasp.allCases, id: \.self) { Text($0.title).tag($0) } }.disabled(grip == nil)
+                        .help("By itself, a hand takes thin things such as cards and flowers between its fingertips, and closes around all others").accessibilityIdentifier("macpoly.hands.grasp")
                     Toggle("Bring the Palm to It", isOn: $movesWrist).disabled(grip == nil && pose != .hip)
                         .help("What the hand carries settles into the palm. To anything else the hand moves with its arm, such as the second hand on a hammer, or a hand on the hip.").accessibilityIdentifier("macpoly.hands.wrist")
                     if let note { StudioHint(note) } else { StudioHint("Attach the object to one hand, or bring a hand near it, then close. With both hands, the second one goes to it as well.") }
@@ -91,7 +94,7 @@ struct HandSection: View {
     private func apply(_ rig: SkeletonID, lays: Bool = false) {
         note = nil
         let lays = lays && pose == .hip && toward == nil && movesWrist
-        let request = HandRequest(skeletonID: rig, side: side, pose: grip == nil ? pose : .hold, toward: toward, amount: amount, curl: curl, spread: spread, thumb: thumb, gripID: grip, movesWrist: grip == nil ? lays : movesWrist, clipID: lays ? editor.activeClip?.id : nil), scene = editor.committedSnapshot
+        let request = HandRequest(skeletonID: rig, side: side, pose: grip == nil ? pose : .hold, toward: toward, amount: amount, curl: curl, spread: spread, thumb: thumb, gripID: grip, movesWrist: grip == nil ? lays : movesWrist, clipID: lays ? editor.activeClip?.id : nil, grasp: grasp), scene = editor.committedSnapshot
         guard grip != nil || lays else {
             do { _ = editor.commit(try HandPosing.command(for: request, in: editor.snapshot).command) } catch { note = error.localizedDescription }
             return
@@ -121,6 +124,7 @@ private extension HandPose.Ready {
         case .point: "hand.point.up.left"
         case .hip: "figure.arms.open"
         case .hold: "hammer"
+        case .pinch: "hand.pinch"
         }
     }
     var hint: String {
@@ -132,6 +136,7 @@ private extension HandPose.Ready {
         case .point: "The index finger points"
         case .hip: "Rests on the hip"
         case .hold: "Around a handle"
+        case .pinch: "Thumb and index finger meet, the others stay loose"
         }
     }
 }

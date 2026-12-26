@@ -107,6 +107,46 @@ final class HandTests: XCTestCase {
         for wrong in [HandRequest(skeletonID: id, amount: 2), .init(skeletonID: id, curl: -3), .init(skeletonID: id, frame: 4)] { XCTAssertThrowsError(try HandPosing.command(for: wrong, in: scene)) }
     }
 
+    func testThinThingsAreHeldBetweenTwoFingertips() throws {
+        // A playing card, 70 x 1.2 x 108 mm, that the hand carries somewhere near its fingers.
+        let (plain, id, _) = try hero(), rig = try XCTUnwrap(plain.skeletons[id])
+        for left in [true, false] { for tilt in [0.0, 25] {
+            let hand = try HandPosing.hands(of: rig, left ? .left : .right)[0], link = BoneLink(skeletonID: id, jointID: hand.hand, characterID: plain.character(of: id)), rest = try XCTUnwrap(rig.restWorldMatrices()[hand.hand])
+            let half = SIMD3(0.035, 0.0006, 0.054), points = (0..<8).map { i in SIMD3(i & 1 == 0 ? -half.x : half.x, i & 2 == 0 ? -half.y : half.y, i & 4 == 0 ? -half.z : half.z) }
+            let faces = [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]], mesh = MeshID(), card = ObjectID()
+            let handle = try MeshHandle.buildFromRaw(id: mesh, positions: points, faceCornerCounts: faces.map { UInt32($0.count) }, faceVertexIndices: faces.flatMap { $0.map { UInt32($0) } }, cornerUVs: nil, faceMaterialSlots: nil).get().mesh
+            let shown = try BoneAttachmentMotion.Shown(plain, clipID: BoneAttachmentMotion.Moment.first(of: plain).clipID, tick: 0)
+            let there = try shown.bone(link) * rest.inverse * Transform(translation: hand.outward([3.4, -0.9, 0.3]), rotation: Quatd(axis: [0, 0, 1], angleRadians: tilt * .pi / 180)).matrix
+            var scene = try run(.addObject(object: SceneObject(id: card, name: "Card", collectionID: plain.rootCollectionID, transform: try Transform.decompose(matrix: there, shearTolerance: 1e-6), kind: .mesh(MeshObjectData(meshID: mesh))), mesh: handle), plain)
+            scene = try run(try BoneAttachmentMotion.command(for: .init(action: .attach, objectIDs: [card], skeletonID: id, jointID: hand.hand, movesOntoBone: false, frame: 0), in: scene).command, scene)
+            for grasp in [HandGrasp.auto, .between] {
+                let made = try HandPosing.command(for: .init(skeletonID: id, side: left ? .left : .right, pose: .hold, gripID: card, grasp: grasp), in: scene), name = "\(left) \(tilt) \(grasp)"
+                XCTAssertGreaterThanOrEqual(made.touching[left ? .left : .right] ?? 0, 2, name)
+                let after = try run(made.command, scene), now = try BoneAttachmentMotion.Shown(after, clipID: nil, tick: 0), into = try now.world(card).inverse
+                func tip(_ finger: Int) throws -> SIMD3<Double> {
+                    let chain = hand.model.chains[finger], bone = hand.digits[finger][2], home = rig.restWorldMatrices()[bone]!
+                    let pad = hand.outward(simd_mix(chain.points[2], chain.points[3], SIMD3(repeating: 0.6)))
+                    return into.transformPoint((try now.bone(BoneLink(skeletonID: id, jointID: bone, characterID: link.characterID)) * home.inverse).transformPoint(pad))
+                }
+                let a = try tip(grasp == .auto ? 0 : 1), b = try tip(grasp == .auto ? 1 : 2)
+                XCTAssertLessThan(a.y * b.y, 0, "one finger on each side, \(name)")
+                for p in [a, b] {
+                    XCTAssertLessThan(abs(p.y), 0.016, "a fingertip is off the card, \(name)")
+                    XCTAssertTrue(abs(p.x) < half.x + 0.01 && abs(p.z) < half.z + 0.01, "beside the card, \(name)")
+                }
+                // The card points out of the hand and does not run through the palm.
+                XCTAssertGreaterThan(simd_distance(try now.world(card).transformPoint(.zero), try now.bone(link).transformPoint(.zero)), hand.unit * 3, name)
+            }
+        } }
+    }
+
+    func testAHandleStillGetsTheWholeHand() throws {
+        let (plain, id, _) = try hero(), (scene, handle) = try bar(plain, id)
+        func touching(_ grasp: HandGrasp) throws -> DocumentCommand { try HandPosing.command(for: .init(skeletonID: id, side: .right, pose: .hold, gripID: handle, grasp: grasp), in: scene).command }
+        let auto = try run(try touching(.auto), scene), around = try run(try touching(.around), scene)
+        XCTAssertEqual(auto.skeletons[id]?.poseOverrides, around.skeletons[id]?.poseOverrides)
+    }
+
     func testThePalmGoesToTheThing() throws {
         for isCarried in [true, false] {
             let (plain, id, clips) = try hero(), (scene, handle) = try bar(plain, id, left: true, away: [0.01, -0.03, 0.02], isCarried: isCarried), before = try BoneAttachmentMotion.Shown(scene, clipID: nil, tick: 0)

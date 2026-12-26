@@ -116,6 +116,9 @@ public struct MotionCheck: Sendable {
         let smallestGap = tall * 0.012
         var widestGap = smallestGap
         let feet = body.map { body in body.legs.map { shape.soles(of: $0.bones, floor: body.floor, leg: body.legLength) } } ?? []
+        // Any foot may stand on a single point, so all of theirs count. Elsewhere a sample tells enough.
+        let footed = Set((body?.legs.flatMap(\.bones) ?? []).compactMap { number[$0] }), step = max(1, shape.points.count / 1500)
+        let watched = shape.points.indices.filter { $0 % step == 0 || footed.contains(shape.points[$0].owner) }
         for frame in frames {
             if cancelled() { throw CancellationError() }
             let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, tick: clip.tick(atFrame: frame)).pose
@@ -136,9 +139,8 @@ public struct MotionCheck: Sendable {
                 }
             }
             soles.append(feet.map { $0.map { shape.points[$0].moved(by: skin) } })
-            let step = max(1, shape.points.count / 1500)
             var low = (y: Double.infinity, bone: 0)
-            for i in stride(from: 0, to: shape.points.count, by: step) { let y = shape.points[i].moved(by: skin).y; if y < low.y { low = (y, shape.points[i].owner) } }
+            for i in watched { let y = shape.points[i].moved(by: skin).y; if y < low.y { low = (y, shape.points[i].owner) } }
             lowestPoint.append(low)
             // Only the widest gap is reported. The two places that were closest at rest show at once where it cannot be.
             for (i, seam) in shape.seams.enumerated() where shape.reach(seam, skin) - seam.rest >= widestGap {

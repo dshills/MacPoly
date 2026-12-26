@@ -34,13 +34,18 @@ public enum HandPosing {
             } }.sorted { $0.name < $1.name }.map(\.id)
         }
         let shells = HandObstacle.shells(try request.gripID.map { try triangles(of: $0, in: scene) } ?? [])
+        var pinches = [JointID: HandPinch]()
+        if let grip = request.gripID, let first = hands.first {
+            let size = simd_length(scene.worldMatrix(objectID: grip)[0]), seating = HandSeating(shells, unit: first.unit / max(size, 1e-9))
+            for hand in hands { pinches[hand.hand] = try pinch(hand, on: grip, seating, request, targets, rig, scene) }
+        }
         if let grip = request.gripID, request.movesWrist, let first = hands.first {
             // The hand that carries the thing goes first, because the thing moves with it. The other one follows.
             func carries(_ hand: HandBones) -> Bool { HandSeating.carrier(of: grip, BoneLink(skeletonID: rig.id, jointID: hand.hand), in: scene) != nil }
             hands = hands.filter(carries) + hands.filter { !carries($0) }
             let size = simd_length(scene.worldMatrix(objectID: grip)[0]), seating = HandSeating(shells, unit: first.unit / max(size, 1e-9))
             for hand in hands {
-                let made = try seat(hand, on: grip, seating, request, targets, rig.id, scene, &notes)
+                let made = try seat(hand, on: grip, seating, pinches[hand.hand], request, targets, rig.id, scene, &notes)
                 guard !made.isEmpty else { continue }
                 commands += made
                 scene = try DocumentReducer.apply(command: .batch(commands: made, label: "Close Hand"), to: scene, selection: SelectionState(), nextRevision: scene.revision).get().snapshot
@@ -79,6 +84,9 @@ public enum HandPosing {
                 lain = done
                 return (done, grip.touching(done))
             }
+            // The gloved hand is thicker than the one that was measured for its place.
+            let pinch = pinches[hand.hand].map { HandPinch(fitted.model, isBetween: $0.isBetween, thickness: $0.thickness, curl: request.curl, spread: request.spread) }
+            let empty = pinch?.closed() ?? request.plain
             func pose(_ clip: ClipID?, _ tick: Int64) throws -> (HandPose, Int) {
                 if let resting, clip == request.clipID {
                     return try onHip(HandObstacle(triangles: hipSurface(resting, clip, tick)))
@@ -98,11 +106,15 @@ public enum HandPosing {
                         let a = fitted.inward(place.transformPoint(t.0)), b = fitted.inward(place.transformPoint(t.1)), c = fitted.inward(place.transformPoint(t.2))
                         // The right hand sees everything mirrored, which would turn the thing inside out.
                         return fitted.isLeft ? (a, b, c) : (a, c, b)
-                    } }), place, request.plain)
+                    } }), place, empty)
                 }
                 let obstacle = felt!.obstacle, back = felt!.place * place.inverse, isFirst = !isClose
-                var found = (request.plain, 0)
-                if !obstacle.isEmpty {
+                var found = (empty, 0)
+                if !obstacle.isEmpty, let pinch {
+                    let feel: @Sendable (SIMD3<Double>) -> Double = { p in isFirst ? obstacle.distance(p) : obstacle.distance(fitted.inward(back.transformPoint(fitted.outward(p)))) }
+                    let done = pinch.closed(last: isFirst || felt!.pose == empty ? nil : felt!.pose, distance: feel), touch = pinch.touching(done, feel)
+                    if touch > 0 { found = (done, touch); felt!.pose = done }
+                } else if !obstacle.isEmpty {
                     let start = request.pose == .relaxed || request.pose == .rest ? HandPose.Ready.hold.pose.adjusted(curl: request.curl, spread: request.spread, thumb: request.thumb) : request.plain
                     let closed = HandGrip(fitted.model, distance: { p in isFirst ? obstacle.distance(p) : obstacle.distance(fitted.inward(back.transformPoint(fitted.outward(p)))) })
                     var done = closed.closed(from: start, last: isFirst || felt!.pose == request.plain ? nil : felt!.pose)
@@ -176,6 +188,21 @@ public enum HandPosing {
         }
         let label = request.gripID == nil ? "Pose Hand" : "Close Hand"
         return HandResult(command: .batch(commands: commands, label: label), touching: touching.filter { $0.value > 0 }, clips: clips, notes: notes)
+    }
+
+    /// Things up to this thick are held between the fingertips unless somebody chooses otherwise, in meters.
+    static let thin = 0.011
+
+    /// The fingertips for something thin, or nil for a hand that closes all around.
+    private static func pinch(_ hand: HandBones, on grip: ObjectID, _ seating: HandSeating, _ request: HandRequest, _ targets: [ClipID?], _ rig: SkeletonResource, _ scene: DocumentSnapshot) throws -> HandPinch? {
+        guard request.grasp != .around else { return nil }
+        let clip = request.clipID.flatMap { scene.clips[$0] }, shown = try BoneAttachmentMotion.Shown(scene, clipID: clip?.id, tick: clip.map { $0.tick(atFrame: request.frame ?? $0.startFrame) } ?? 0)
+        let bone = try shown.bone(BoneLink(skeletonID: rig.id, jointID: hand.hand, characterID: scene.character(of: rig.id))), rest = rig.restWorldMatrices()[hand.hand] ?? matrix_identity_double4x4
+        guard abs(simd_determinant(bone)) > 1e-18 else { return nil }
+        let into = HandSeating.frame(hand).inverse * rest * bone.inverse * (try shown.world(grip)), size = hand.model.look.size
+        // A handle has to be thin all along the palm. Somebody who asks for the fingertips means the part that is closest, such as the handle of a cup.
+        guard let thick = seating.thickness({ into.transformPoint($0) }, size: size, around: request.grasp == .auto ? 2.4 : 0.7), request.grasp != .auto || thick * hand.unit < thin else { return nil }
+        return HandPinch(hand.model, isBetween: request.grasp == .between, thickness: thick, curl: request.curl, spread: request.spread)
     }
 
     /// The initial grip solves for round finger segments. A glove's seams and
@@ -267,7 +294,7 @@ public enum HandPosing {
     }
 
     /// Brings one palm and the thing together in the still pose and in each clip.
-    private static func seat(_ hand: HandBones, on grip: ObjectID, _ seating: HandSeating, _ request: HandRequest, _ targets: [ClipID?], _ rigID: SkeletonID,
+    private static func seat(_ hand: HandBones, on grip: ObjectID, _ seating: HandSeating, _ pinch: HandPinch?, _ request: HandRequest, _ targets: [ClipID?], _ rigID: SkeletonID,
                              _ scene: DocumentSnapshot, _ notes: inout [String]) throws -> [DocumentCommand] {
         guard let rig = scene.skeletons[rigID] else { return [] }
         let link = BoneLink(skeletonID: rigID, jointID: hand.hand, characterID: scene.character(of: rigID)), rest = rig.restWorldMatrices()[hand.hand] ?? matrix_identity_double4x4
@@ -278,7 +305,8 @@ public enum HandPosing {
             let bone = try shown.bone(link)
             guard abs(simd_determinant(bone)) > 1e-18 else { return nil }
             let into = frame.inverse * rest * bone.inverse * (try shown.world(grip))
-            return seating.settling({ into.transformPoint($0) }, size: size, near: near).map { rest.inverse * frame * $0 * frame.inverse * rest }
+            let settled = pinch.map { seating.settling({ into.transformPoint($0) }, into: $0, size: size, near: near) } ?? seating.settling({ into.transformPoint($0) }, size: size, near: near)
+            return settled.map { rest.inverse * frame * $0 * frame.inverse * rest }
         }
         if let carried, case .attachToBone(var hold) = carried.constraint.kind {
             let clip = request.clipID, shown = try BoneAttachmentMotion.Shown(scene, clipID: clip, tick: clip.flatMap { scene.clips[$0] }.map { $0.tick(atFrame: request.frame ?? $0.startFrame) } ?? 0)

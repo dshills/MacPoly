@@ -105,7 +105,9 @@ struct StrapMesh {
                 return add(places[i] + (side * cos(angle) / bend + up * sin(angle) * flat) * radius, f.pull)
             })
         }
-        skin(rings, stuff, closed: closed, caps: !closed)
+        // side × up points back along the path. Reverse the indices, keeping
+        // vertex order and weights intact, so the ring and both caps face out.
+        skin(rings.map { Array($0.reversed()) }, stuff, closed: closed, caps: !closed)
     }
 
     /// Outlines on top of each other, each with its own size, closed at both ends.
@@ -301,8 +303,9 @@ struct StrapMesh {
         let need = (0...steps).map { k -> Double in
             let share = Double(k) / Double(steps), half = w * (1.5 - 0.9 * min(1, share * 1.6)), p = base - up * step * Double(k)
             var most = 0.0
-            for x in [-1.0, -0.5, 0, 0.5, 1] {
-                guard let away = surface.outward(from: p + side * (half * x), along: flat, within: w * 2.5) else { continue }
+            for x in stride(from: -1.0, through: 1, by: 0.25) {
+                // A wide skirt stands out as far as the strap is long.
+                guard let away = surface.outward(from: p + side * (half * x), along: flat, within: max(w * 2.5, long), arms: false) else { continue }
                 most = max(most, away + (k > 0 ? w * 0.06 : 0))
             }
             return most
@@ -318,10 +321,18 @@ struct StrapMesh {
             return far
         }
         let moves = need.indices.map { k in k == 0 ? start : surface.pull(near: base - up * step * Double(k) + flat * out[k]) }
+        // Down over the cloth, so that the strap keeps its length on a skirt that spreads.
+        let path = out.indices.map { base - up * step * Double($0) + flat * out[$0] }
+        var ways = [0.0]
+        for k in 1..<path.count { ways.append(ways[k - 1] + simd_distance(path[k], path[k - 1])) }
         for i in some {
-            let at = min(Double(steps) - 1e-9, max(0, simd_dot(base - points[i], up) / step)), k = Int(at), share = at - Double(k)
-            points[i] += flat * (out[k] + (out[k + 1] - out[k]) * share)
-            pulls[i] = Garment.mix(moves[k], moves[k + 1], share)
+            let p = points[i] - base, down = -simd_dot(p, up), k = min(steps - 1, max(0, (ways.firstIndex { $0 > down } ?? steps) - 1)), share = (down - ways[k]) / max(ways[k + 1] - ways[k], 1e-12)
+            let way = simd_normalize(path[k + 1] - path[k])
+            // Square to the cloth, in one go from step to step.
+            func out(_ k: Int) -> V { let a = path[max(0, k - 1)], b = path[min(steps, k + 1)], along = simd_normalize(b - a); return simd_normalize(flat - along * simd_dot(flat, along)) }
+            let facing = simd_normalize(out(k) + (out(k + 1) - out(k)) * min(1, max(0, share)))
+            points[i] = path[k] + way * (down - ways[k]) + side * simd_dot(p, side) + facing * simd_dot(p, flat)
+            pulls[i] = Garment.mix(moves[k], moves[k + 1], min(1, max(0, share)))
         }
     }
 
@@ -411,8 +422,15 @@ struct StrapMesh {
                 var g = f.moved([(a.x + b.x) / 2, (a.y + b.y) / 2, lift])
                 (g.x, g.y) = (f.x * side.x + f.y * side.y, f.x * way.x + f.y * way.y)
                 let reach = simd_distance(a, b) / 2
-                let outline: [SIMD2<Double>] = [[half, -reach + tip], [half, reach], [-half, reach], [-half, -reach + tip]] + (point ? [[0, -reach]] : [])
-                stack(outline, [(0, .one), (t * 0.7, .one), (t, [0.9, 0.99])], g, .leather)
+                // Rows close enough to bend with the cloth, or it would come through between them.
+                let straight = 2 * reach - tip, count = max(1, Int((straight / (w * (isLight ? 1.4 : 0.6))).rounded(.up)))
+                let rows = (point ? [(-reach, half * 0.12)] : []) + (0...count).map { (-reach + tip + straight * Double($0) / Double(count), half) }
+                // The cross section turns from +x toward +z, so its normal is
+                // -y. The rows advance along +y, which needs the opposite winding.
+                let strips = rows.map { y, wide in
+                    ([[wide, 0], [wide, t * 0.7], [wide * 0.9, t], [-wide * 0.9, t], [-wide, t * 0.7], [-wide, 0]] as [SIMD2<Double>]).map { add(g.at([$0.x, y, $0.y]), g.pull) }
+                }
+                skin(strips.map { Array($0.reversed()) }, .leather, caps: true, soft: false)
                 for i in 0..<holes {
                     let y = reach - 2 * reach * (Double(i) + 1) / Double(holes + 1)
                     face(Self.round(8).map { add(g.at([$0.x * w * 0.08, y + $0.y * w * 0.08, t * 1.02 + w * 0.004]), g.pull) }, .edge, soft: false)
@@ -514,11 +532,18 @@ struct StrapMesh {
 
 extension StrapSurface {
     /// How far the shape reaches out from a place, or nil when the place is free.
-    func outward(from p: V, along way: V, within limit: Double) -> Double? {
+    /// Without `arms`, a hand that hangs in front of the place does not count.
+    func outward(from p: V, along way: V, within limit: Double, arms: Bool = true) -> Double? {
         // From far outside back to the place, so that the outermost layer counts.
         layers.compactMap { layer -> Double? in
-            guard let hit = layer.index.raycast(origin: p + way * limit, direction: -way, maxDistance: limit * 1.5) else { return nil }
-            return limit - hit.distance
+            var past = 0.0
+            for _ in 0..<6 {
+                guard let hit = layer.index.raycast(origin: p + way * (limit - past), direction: -way, maxDistance: limit * 1.5 - past) else { return nil }
+                past += hit.distance
+                guard !arms, (0..<3).reduce(0.0, { sum, n in sum + hit.barycentric[n] * (layer.pulls[hit.cornerIDs[n]].map { body.shares($0).arm } ?? 0) }) > 0.5 else { return limit - past }
+                past += body.height * 1e-5
+            }
+            return nil
         }.max().flatMap { $0 > -limit * 0.2 ? $0 : nil }
     }
 }

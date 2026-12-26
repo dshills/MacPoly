@@ -109,8 +109,57 @@ final class CharacterMotionTests: XCTestCase {
             for move in moves {
                 let found = try check(move.clipID, rig, scene), place = "\(build) \(style) \(move.name)"
                 XCTAssertEqual(found.findings.map(\.message), [], place)
+                // A cheer hops, too briefly to count on short legs, and not at all when it is heavy. Its arms move, so its balance point does not fall evenly.
+                if move.motion.move == .cheer { if style != .natural { XCTAssertEqual(found.flight != nil, style == .bouncy, place) }; continue }
                 XCTAssertEqual(found.flight != nil, move.motion.move.isFlip, place)
                 if let flight = found.flight { XCTAssertEqual(flight.gravity, 1, accuracy: 0.05, place) }
+            }
+        }
+    }
+
+    /// Gestures say what they mean on every body: hands get where they should be, and the feet stay where they stand.
+    func testFriendlyGesturesReadOnEveryBody() throws {
+        XCTAssertEqual(HumanMove(word: "Hello"), .wave)
+        XCTAssertEqual(HumanMove(word: "sit"), .sitDown)
+        XCTAssertEqual(HumanMove(word: "shake head"), .shakeHead)
+        XCTAssertNil(HumanMove(word: "teleport"))
+        for (build, detail) in CharacterBody.Build.allCases.map({ ($0, CharacterBody.Detail.lowPoly) }) + [(.realistic, .medium)] {
+            let (scene, id, moves) = try made(CharacterBody(build, detail: detail), moves: .init(moves: HumanMove.friendly))
+            let rig = try XCTUnwrap(scene.skeletons[id]), body = try HumanBones(rig), size = BodyMeasure(body, in: scene), rest = rig.restWorldMatrices()
+            func place(_ bone: JointID, _ worlds: [JointID: simd_double4x4]) -> SIMD3<Double> { worlds[bone]!.transformPoint(.zero) }
+            for made in moves {
+                let move = made.motion.move, name = "\(build) \(detail) \(made.name)"
+                let frames = try (0...(move.loops ? made.motion.frames - 1 : made.motion.frames)).map { frame -> [JointID: simd_double4x4] in
+                    let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: made.clipID, frame: frame).pose
+                    return SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)).jointWorldMatrices
+                }
+                func turned(_ bone: JointID, _ v: SIMD3<Double>, _ f: Int) -> SIMD3<Double> { (frames[f][bone]! * rest[bone]!.inverse).transformDirection(v) }
+                // No arm snaps from one frame to the next, and a loop closes.
+                for bone in [body.left.upperArm, body.left.forearm, body.right.upperArm, body.right.forearm] {
+                    for f in frames.indices where f > 0 || move.loops {
+                        let a = simd_quatd(frames[f == 0 ? frames.count - 1 : f - 1][bone]!), b = simd_quatd(frames[f][bone]!)
+                        XCTAssertLessThan(2 * acos(min(1, abs(simd_dot(a, b)))) * 180 / .pi, 30, "\(name) frame \(f)")
+                    }
+                }
+                if move != .dance, move != .cheer { for foot in [body.left.foot, body.right.foot] { for f in frames { XCTAssertLessThan(simd_distance(place(foot, f), place(foot, frames[0])), size.leg * 0.004, name) } } }
+                let hold = try body.handle(size), middle = frames.count / 2
+                switch move {
+                case .wave:
+                    XCTAssertGreaterThan(place(body.right.hand, frames[middle]).y, place(body.right.upperArm, frames[middle]).y + size.arm * 0.25, name)
+                    XCTAssertGreaterThan(turned(body.right.hand, hold.palm, middle).z, 0.8, "\(name): the palm faces the person greeted")
+                case .nod: XCTAssertLessThan(frames.indices.map { turned(body.head, body.forward, $0).y }.min()!, -0.4, name)
+                case .shakeHead:
+                    let turns = frames.indices.map { turned(body.head, body.forward, $0).x }
+                    XCTAssertLessThan(turns.min()!, -0.45, name); XCTAssertGreaterThan(turns.max()!, 0.45, name)
+                case .point: XCTAssertGreaterThan(turned(body.right.hand, hold.fingers, middle).z, 0.95, name)
+                case .cheer: for hand in [body.left.hand, body.right.hand] { XCTAssertGreaterThan(frames.map { place(hand, $0).y - place(body.head, $0).y }.max()!, size.arm * 0.3, name) }
+                case .sitDown:
+                    let seat = try XCTUnwrap(made.motion.seat), last = try XCTUnwrap(frames.last), hip = place(body.left.thigh, last), knee = place(body.left.shin, last)
+                    XCTAssertEqual(hip.y, knee.y, accuracy: size.leg * 0.08, "\(name): the thighs lie flat")
+                    XCTAssertEqual(seat.height, hip.y - size.thighBack - size.floor, accuracy: size.leg * 0.02, name)
+                    XCTAssertTrue((hip.z...knee.z).contains(-seat.behind), "\(name): the seat is under the thighs")
+                default: XCTAssertTrue(move.loops, name)
+                }
             }
         }
     }
@@ -331,6 +380,38 @@ final class CharacterMotionTests: XCTestCase {
             }
         }
         XCTAssertTrue(try check(moves[0].clipID, rig, sunk).findings.contains { $0.problem == .footBelowFloor })
+    }
+
+    func testTheCheckSeesEverySoleOfADetailedFigure() throws {
+        let (scene, rig, moves) = try made(moves: .init(moves: [.walk]))
+        let armature = try XCTUnwrap(scene.skeletons[rig]), rests = armature.restWorldMatrices(), human = try HumanBones(armature)
+        func number(_ id: JointID) throws -> UInt16 { UInt16(try XCTUnwrap(armature.joints.firstIndex { $0.id == id })) }
+        /// 6,000 points at the head, and among them three below each foot. A sample of every fourth meets only those on the left.
+        func findings(rightFootStands: Bool) throws -> [MotionCheck.Finding] {
+            let head = try number(human.head), top = try XCTUnwrap(rests[human.head]).transformPoint(.zero)
+            var points = [SIMD3<Double>](), bones = [UInt16](repeating: head, count: 6000)
+            for i in 0..<3000 { for x in [0.0, 0.001] { points.append(top + SIMD3<Double>(x, Double(i) * 1e-5, 0)) } }
+            // The soles are parts of their own, and the rest is one strip.
+            var corners: [UInt32] = [0, 4, 8, 1, 2, 3, 5, 7, 6, 6, 7, 9]
+            for i in 5..<2999 { corners += [i * 2, i * 2 + 1, i * 2 + 3, i * 2 + 2].map(UInt32.init) }
+            for (side, places) in [(human.left, [0, 4, 8]), (human.right, [1, 2, 3])] where rightFootStands || places[0] == 0 {
+                let toes = try XCTUnwrap(side.toes), ball = try XCTUnwrap(rests[toes]), heel = try XCTUnwrap(rests[side.foot]).transformPoint(.zero)
+                let tip = ball.transformPoint(SIMD3<Double>(0, armature.joints[Int(try number(toes))].boneLength, 0))
+                let marks: [(SIMD3<Double>, JointID)] = [(heel, side.foot), (ball.transformPoint(SIMD3<Double>(0.02, 0, 0)), side.foot), (tip, toes)]
+                for (at, (point, bone)) in zip(places, marks) {
+                    points[at] = [point.x, 0, point.z]
+                    bones[at] = try number(bone)
+                }
+            }
+            let mesh = try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: [3, 3, 3, 3] + Array(repeating: 4, count: 2994), faceVertexIndices: corners, allowReadOnlyFallback: true).get().mesh
+            let weights = Dictionary(uniqueKeysWithValues: zip(mesh.vertices, bones).map { ($0.id, VertexSkinInfluence(jointIndices: [$1, 0, 0, 0], weights: [1, 0, 0, 0])) })
+            var next = scene
+            for (id, object) in scene.objects { if object.kind.meshData?.skinBinding?.skeletonID == rig { next.objects[id]?.kind = .mesh(.init(meshID: mesh.meshID, skinBinding: MeshSkinBinding(skeletonID: rig, vertexWeights: weights))) } }
+            next.meshes[mesh.meshID] = mesh
+            return try check(moves[0].clipID, rig, next).findings
+        }
+        XCTAssertTrue(try findings(rightFootStands: false).contains { $0.problem == .wrongFall })
+        XCTAssertEqual(try findings(rightFootStands: true).filter { $0.problem == .wrongFall }.map(\.message), [])
     }
 
     func testMovesReplaceOnlyWhenAskedAndOnlyTheirOwnClips() throws {

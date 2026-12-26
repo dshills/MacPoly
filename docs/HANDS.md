@@ -4,7 +4,7 @@ Characters with medium detail or more have full hands: separate fingers with thr
 
 ## Pose the hands
 
-Select the character and open **Hands** in the inspector. Choose the left hand, the right hand or both, then a pose: Flat, Relaxed, Open, Fist, Pointing, On the Hip or Holding.
+Select the character and open **Hands** in the inspector. Choose the left hand, the right hand or both, then a pose: Flat, Relaxed, Open, Fist, Pointing, On the Hip, Holding or Fingertips.
 
 | Slider | What it does |
 | --- | --- |
@@ -26,6 +26,19 @@ The pose holds in the still figure and in every animation that moves these finge
 Each finger bends until it touches the surface, and the thumb closes over it. Fingers stay on the object while it moves. For something held in both hands, choose **Both**. Gloves count as part of the finger.
 
 If a hand is too far from the object, MacPoly says so and changes nothing.
+
+### Thin things
+
+A hand takes what is thinner than about a centimeter between the tips of thumb and index finger, from both sides, and the other fingers stay loose: a card, a letter, a flower, a needle or a key. The thing goes to the fingertips and points out of the hand. **Hold With** changes this:
+
+| Choice | What it does |
+| --- | --- |
+| By Itself | Fingertips for thin things, the whole hand for all others |
+| Whole Hand | All fingers close around it |
+| Fingertips | Thumb and index finger, also for something thicker, such as a cup by its handle |
+| Between Two Fingers | Index and middle finger |
+
+Curl and Spread then move only the free fingers. Agents and scripts use `grasp`.
 
 ## The wrist
 

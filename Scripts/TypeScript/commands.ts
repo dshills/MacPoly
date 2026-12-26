@@ -921,13 +921,14 @@ export interface CharacterRuffleResult {
 export interface CharacterHandsFields {
   skeletonID: string;
   side?: "left" | "right" | "both";
-  pose?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
-  toward?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold";
+  pose?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold" | "pinch";
+  toward?: "rest" | "relaxed" | "open" | "fist" | "point" | "hip" | "hold" | "pinch";
   amount?: number;
   curl?: number;
   spread?: number;
   thumb?: number;
   gripID?: string;
+  grasp?: "auto" | "around" | "pinch" | "between";
   wrist?: boolean;
   clipID?: string;
   frame?: number;
@@ -2485,7 +2486,7 @@ export class Commands extends Session {
     return (await this.command("character.ruffle", fields)) as unknown as CharacterRuffleResult;
   }
 
-  /** Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it and keeps its direction, and to anything else the hand moves with its arm. The pose hip lays the palm on the side of the waist, in the clip, or in the still pose without one. wrist false moves only the fingers. */
+  /** Poses the fingers of a character with full hands, or closes them around the object gripID until each finger touches it. pose is blended with toward by amount, from 0 to 1. curl, spread and thumb go on top, from -1 to 1. Without a clip the pose holds in the still pose and in every clip that moves these fingers. With a clip and a frame it sets one key. With gripID the palm goes to the object first: what a hand carries settles into it and keeps its direction, and to anything else the hand moves with its arm. The pose hip lays the palm on the side of the waist, in the clip, or in the still pose without one. wrist false moves only the fingers. grasp says how to hold gripID: pinch between the tips of thumb and index finger, between with index and middle finger, around with the whole hand, or auto, which pinches what is thinner than about a centimeter. With a pinch, curl and spread move only the free fingers. */
   async characterHands(fields: CharacterHandsFields): Promise<CharacterHandsResult> {
     return (await this.command("character.hands", fields)) as unknown as CharacterHandsResult;
   }
@@ -2500,7 +2501,7 @@ export class Commands extends Session {
     return (await this.command("character.strap", fields)) as unknown as CharacterStrapResult;
   }
 
-  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, shoulderCarry, carryWalk, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters. */
+  /** Gives an armature of a person ready moves, worked out for its own legs: idle, walk, run, jump, attack, frontFlip, backFlip, sideFlip, wave, nod, shakeHead, point, cheer, sitDown, talk, dance, swordReady, swordSlash, twoHandReady, twoHandChop, bowReady, bowShot, staffReady, staffStrike, shoulderCarry, carryWalk, rifleReady, rifleAim, rifleFire, rifleReload, rifleRun, pistolReady, pistolAim, pistolFire, pistolReload, pistolRun. Leave moves out for the first five. The clip of sitDown stays seated, and its seat is how high a chair has to be and how far behind, in meters. Weapon moves also return the grip: where a handle goes in the right hand. Gun moves return gunGrip: how the gun lies in the hand and where its parts are, in meters. */
   async characterMoves(fields: CharacterMovesFields): Promise<CharacterMovesResult> {
     return (await this.command("character.moves", fields)) as unknown as CharacterMovesResult;
   }

@@ -2458,7 +2458,7 @@ pub struct CharacterAddTool<'a> {
     pub mallet: Option<bool>,
     /// With picture, also key the estimated arms, head tilt and stance in a separate editable Picture Pose clip. Needs both elbows and wrists visible. Default false. Does not infer props or grips.
     pub match_pose: Option<bool>,
-    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
+    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Try wave, nod, shakeHead, point, cheer, sitDown, talk or dance for unarmed gestures. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
     pub moves: Option<&'a [&'a str]>,
     /// Existing reference picture name or UUID. One front-facing person, head to boots. Creates a fitted starter rig with a preset wardrobe. Defaults to medium detail and anime. Explicit proportions and colors override the estimates.
     pub picture: Option<&'a str>,
@@ -2517,7 +2517,7 @@ pub struct CharacterMovesTool<'a> {
     pub carry_object: Option<&'a str>,
     /// Frames per second of the clips. Default 30.
     pub fps: Option<i64>,
-    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
+    /// Ready moves, one clip for each. Default idle, walk, run, jump and attack. Try wave, nod, shakeHead, point, cheer, sitDown, talk or dance for unarmed gestures. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.
     pub moves: Option<&'a [&'a str]>,
     /// First word of the clip names. Default the name of the character.
     pub name: Option<&'a str>,
@@ -5714,9 +5714,11 @@ pub struct CharacterHandsTool<'a> {
     pub curl: Option<f64>,
     /// With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip.
     pub frame: Option<i64>,
+    /// With grip: how to hold it. pinch takes it between the tips of thumb and index finger, for cards, letters, flowers, needles, keys or a cup by its handle. between takes it between index and middle finger. around closes the whole hand. The free fingers stay loose, and curl and spread move only them. Default auto: pinch for what is thinner than about a centimeter, otherwise around. One of: auto, around, pinch, between.
+    pub grasp: Option<&'a str>,
     /// Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.
     pub grip: Option<&'a str>,
-    /// The pose to begin with. hip lays the palm on the side of the waist, on the body or the clothes there, with the elbow out and the fingers forward, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold.
+    /// The pose to begin with. hip lays the palm on the side of the waist, on the body or the clothes there, with the elbow out and the fingers forward, hold a hand around a handle, pinch the tips of thumb and index finger together, rest the flat hand as built. Default relaxed, or hold with grip. One of: rest, relaxed, open, fist, point, hip, hold, pinch.
     pub pose: Option<&'a str>,
     /// Which hand. Default both. With grip, a hand that is not near the object only takes the pose. One of: left, right, both.
     pub side: Option<&'a str>,
@@ -5724,7 +5726,7 @@ pub struct CharacterHandsTool<'a> {
     pub spread: Option<f64>,
     /// -1 moves the thumb out to the side, 1 in over the palm. Default 0.
     pub thumb: Option<f64>,
-    /// A second pose to blend with. One of: rest, relaxed, open, fist, point, hip, hold.
+    /// A second pose to blend with. One of: rest, relaxed, open, fist, point, hip, hold, pinch.
     pub toward: Option<&'a str>,
     /// With grip: bring palm and object together first. What the hand carries settles into its palm and keeps its direction: the hand turns to it. To anything else within reach the hand moves and turns with its arm, such as the second hand on a hammer. With pose hip: move the arm so that the hand rests there, in the clip, or in the still pose without one. Default true. false moves only the fingers.
     pub wrist: Option<bool>,
@@ -5736,6 +5738,7 @@ impl Fields for CharacterHandsTool<'_> {
         out.optional("clip", &self.clip);
         out.optional("curl", &self.curl);
         out.optional("frame", &self.frame);
+        out.optional("grasp", &self.grasp);
         out.optional("grip", &self.grip);
         out.optional("pose", &self.pose);
         out.optional("side", &self.side);
@@ -5813,7 +5816,7 @@ pub struct CharacterRuffleTool<'a> {
     pub stitches: Option<bool>,
     /// Begin with a finished look, at its own place. Other settings here change it. heavyCloth is an overskirt with broad, uneven folds, coatTails has a split behind. One of: layeredSkirt, cardSkirt, overskirt, heavyCloth, coatTails, collar, sleeves, cuffs.
     pub style: Option<&'a str>,
-    /// For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0.
+    /// For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. At 0 they only follow the legs. 0.0 to 1.0.
     pub swing: Option<f64>,
     /// How far the hems lag behind in a turn. Positive goes to the left of the wearer. -1.0 to 1.0.
     pub swirl: Option<f64>,
@@ -15031,7 +15034,7 @@ impl Tools<'_> {
         self.0.tool("character_add", &settings)
     }
 
-    /// Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '\<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.
+    /// Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, friendly gestures such as wave, nod, point, cheer, sit down, talk and dance, flips, or stances and blows with a weapon, as clips named '\<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes, and for sitDown how high the seat has to be. For a move of your own, use rig_animate.
     pub fn character_moves(&self, settings: CharacterMovesTool) -> Result<ToolReply> {
         self.0.tool("character_moves", &settings)
     }

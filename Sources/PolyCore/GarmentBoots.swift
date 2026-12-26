@@ -9,8 +9,12 @@ struct HeeledBoot {
     private struct Foot {
         let limb: [V], ahead: V, left: V
         var heel = 0.0, long = 1.0
+        /// How high the heel of the foot stands above its ball.
+        var raise = 0.0
         /// How far a place lies between the heel at 0 and the toe at 1.
         func share(_ p: V) -> Double { (simd_dot(p, ahead) - heel) / long }
+        /// How high the skin under the foot is there, above the floor.
+        func rise(_ share: Double) -> Double { raise * min(1, max(0, (0.66 - share) / 0.56)) }
     }
 
     private let feet: [Foot], up: V, floor: Double, u: Double
@@ -21,11 +25,14 @@ struct HeeledBoot {
         (up, u, self.floor) = (body.up, body.height, floor)
         let up = body.up, legs = body.legs
         feet = legs.indices.map { side in
-            let low = skin.filter { simd_dot($0, up) - floor < body.height * 0.022 && simd_distance($0, legs[side][2]) < simd_distance($0, legs[1 - side][2]) }
+            let behind = skin.filter { simd_dot($0 - legs[side][2], body.forward) < 0 && simd_distance($0, legs[side][2]) < simd_distance($0, legs[1 - side][2]) }
+            let stands = (behind.map { simd_dot($0, up) }.min() ?? floor) - floor, raise = stands < body.height * 0.002 ? 0 : stands
+            let low = skin.filter { simd_dot($0, up) - floor < body.height * 0.022 + raise && simd_distance($0, legs[side][2]) < simd_distance($0, legs[1 - side][2]) }
             let middle = low.reduce(V.zero, +) / Double(max(1, low.count)), way = middle - legs[side][2], flat = way - up * simd_dot(way, up)
             // A foot turned out keeps its own direction, but nothing turns it around.
             let ahead = simd_dot(flat, body.forward) > simd_length(flat) * 0.5 ? simd_normalize(flat) : body.forward
             var foot = Foot(limb: legs[side], ahead: ahead, left: simd_cross(up, ahead))
+            foot.raise = raise
             let reach = low.map { simd_dot($0, ahead) }
             if let near = reach.min(), let far = reach.max(), far > near { (foot.heel, foot.long) = (near, far - near) }
             return foot
@@ -36,17 +43,17 @@ struct HeeledBoot {
     private func side(of p: V) -> Int { simd_distance(p, feet[0].limb[1]) + simd_distance(p, feet[0].limb[2]) <= simd_distance(p, feet[1].limb[1]) + simd_distance(p, feet[1].limb[2]) ? 0 : 1 }
     private func tall(_ p: V) -> Double { simd_dot(p, up) - floor }
     /// The upper edge of the sole, and how high it is free of the ground.
-    private func top(_ share: Double) -> Double { u * (0.018 + 0.011 * (1 - Self.ramp(Self.heelEnd, 0.62, share))) }
-    private func free(_ share: Double) -> Double {
+    private func top(_ share: Double, _ foot: Foot) -> Double { u * (0.018 + (foot.raise > 0 ? 0.004 : 0.011) * (1 - Self.ramp(Self.heelEnd, 0.62, share))) + foot.rise(share) }
+    private func free(_ share: Double, _ foot: Foot) -> Double {
         guard share > Self.heelEnd, share < Self.archEnd else { return 0 }
         let rise = min(1, (share - Self.heelEnd) / (Self.archStart - Self.heelEnd)), fall = min(1, (Self.archEnd - share) / (Self.archEnd - Self.archStart))
-        return top(share) * 0.62 * rise * fall
+        return top(share, foot) * 0.62 * rise * fall
     }
 
     /// Lays the leather closer around the ankle and gives the toe a stiff, round cap. `closest` is how near each point may come to the skin.
     func shape(_ points: inout [V], skin: [V], normals: [V], closest: [Double]) {
         for i in points.indices {
-            let foot = feet[side(of: skin[i])], t = FittingBody.along(foot.limb, skin[i]), high = tall(points[i]) / u, share = foot.share(skin[i])
+            let foot = feet[side(of: skin[i])], t = FittingBody.along(foot.limb, skin[i]), share = foot.share(skin[i]), high = (tall(points[i]) - foot.rise(share)) / u
             let ankle = Self.ramp(1.30, 1.62, t) * Self.ramp(0.026, 0.045, high) * (1 - Self.ramp(0.55, 0.72, share))
             points[i] += (skin[i] + normals[i] * closest[i] - points[i]) * ankle * 0.85
             let toe = Self.ramp(0.66, 0.86, share)
@@ -66,7 +73,7 @@ struct HeeledBoot {
     func addSoles(to fit: inout FittedGarment, slot: UInt32) {
         let count = fit.points.count, sides = fit.points.map(side(of:))
         for (side, foot) in feet.enumerated() {
-            let own = (0..<count).filter { sides[$0] == side && tall(fit.points[$0]) < u * 0.024 }
+            let own = (0..<count).filter { sides[$0] == side && tall(fit.points[$0]) < u * 0.024 + foot.rise(foot.share(fit.points[$0])) }
             let hull = StrapSurface.hull(own.map { SIMD2(simd_dot(fit.points[$0], foot.ahead), simd_dot(fit.points[$0], foot.left)) })
             guard hull.count > 2 else { continue }
             let low = hull.map(\.x).min()!, long = hull.map(\.x).max()! - low
@@ -74,7 +81,7 @@ struct HeeledBoot {
             // The leather ends inside the sole, high enough that even a long face stays clear of the arch.
             for i in own {
                 let s = (simd_dot(fit.points[i], foot.ahead) - low) / long
-                fit.points[i] += up * max(0, top(s) * 0.78 - tall(fit.points[i]))
+                fit.points[i] += up * max(0, foot.rise(s) + (top(s, foot) - foot.rise(s)) * 0.78 - tall(fit.points[i]))
             }
             // Even steps, and one at each place where the heel and the arch begin or end.
             var ways = [0.0]
@@ -94,7 +101,7 @@ struct HeeledBoot {
             guard line.count > 5 else { continue }
             let rings = line.indices.map { i -> [Int] in
                 let p = line[i], way = line[(i + 1) % line.count] - line[(i + line.count - 1) % line.count], out = simd_length(way) > 0 ? SIMD2(way.y, -way.x) / simd_length(way) : .zero
-                let s = share(p), high = top(s), base = free(s), pull = own.min { near(fit.points[$0], p, foot) < near(fit.points[$1], p, foot) }.map { fit.pulls[$0] } ?? fit.pulls[0]
+                let s = share(p), high = top(s, foot), base = free(s, foot), pull = own.min { near(fit.points[$0], p, foot) < near(fit.points[$1], p, foot) }.map { fit.pulls[$0] } ?? fit.pulls[0]
                 let rows: [(z: Double, out: Double)] = [(base, 0.0010), (base + u * 0.0012, 0.0024), (high - u * 0.0052, 0.0022), (high - u * 0.0048, 0.0044), (high - u * 0.0010, 0.0044), (high, 0.0030), (high, -0.0040)]
                 return rows.map { row in
                     let q = p + out * u * row.out

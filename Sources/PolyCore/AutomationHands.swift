@@ -26,8 +26,9 @@ enum AutomationHands {
             guard let whole = Int(exactly: value) else { throw AutomationError("\(a.op): 'frame' must be a whole number.") }
             return whole
         }
+        guard let grasp = HandGrasp(rawValue: a.grasp ?? "auto") else { throw AutomationError("\(a.op): 'grasp' must be one of \(HandGrasp.allCases.map(\.rawValue).joined(separator: ", ")).") }
         let request = HandRequest(skeletonID: rig, side: side, pose: try ready(a.pose, "pose") ?? (a.gripID == nil ? .relaxed : .hold), toward: try ready(a.toward, "toward"), amount: a.amount ?? 0.5,
-                                  curl: a.curl ?? 0, spread: a.spread ?? 0, thumb: a.thumb ?? 0, gripID: a.gripID, movesWrist: a.wrist ?? true, clipID: a.clipID, frame: frame)
+                                  curl: a.curl ?? 0, spread: a.spread ?? 0, thumb: a.thumb ?? 0, gripID: a.gripID, movesWrist: a.wrist ?? true, clipID: a.clipID, frame: frame, grasp: grasp)
         do {
             let made = try hands(request, scene)
             var outcome = AutomationAuthoring.Outcome(command: made.command)

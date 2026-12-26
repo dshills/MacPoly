@@ -124,6 +124,7 @@ public enum AutomationRegistry {
         let handSize, fingerLength, fingerThickness, knuckles, nailLength, amount, spread, thumb: Double?
         let nails: [Double]?
         let gripID: ObjectID?
+        let grasp: String?
         let moves: [String]?
         let finish: String?
         let length, volume, parting, curl, mess, density: Double?

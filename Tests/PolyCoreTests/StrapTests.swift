@@ -282,6 +282,34 @@ final class StrapTests: XCTestCase {
         }
     }
 
+    /// The leather of a strap that hangs from a belt lies on the cloth along its whole length, and not only its rivets.
+    func testAHangingStrapBendsWithTheSkirt() throws {
+        for flare in [nil, 0.9] as [Double?] {
+            let (bare, id) = try figure(), scene = try apply(bare.ruffleCommand(Ruffle(.waist, flare: flare), on: id).command, bare)
+            let surface = try scene.strapSurface(of: id, overSkirt: true), route = Strap.Route(around: .hips, height: 0.92, tilt: 12, turn: 63), height = surface.body.height
+            let plain = try StrapMesh(Strap(route: route, width: 0.05, fittings: []), on: surface), made = try StrapMesh(Strap(route: route, width: 0.05, fittings: [.init(.tail, at: 0.06, size: 0.68)]), on: surface)
+            let first = plain.points.count, tail = made.faces.indices.filter { made.faces[$0].allSatisfy { $0 >= first } }, up = surface.body.up
+            XCTAssertGreaterThan(tail.count, 100)
+            let middle = made.points[first...].reduce(V.zero, +) / Double(made.points.count - first), away = middle - up * simd_dot(middle, up), out = simd_normalize(away)
+            var deepest = 0.0, volume = 0.0
+            var leather = 0.0, metal = 0.0
+            for index in tail {
+                let corners = made.faces[index].map { made.points[$0] }, center = corners.reduce(.zero, +) / Double(corners.count)
+                for p in corners + [center] { if let cloth = surface.outward(from: p, along: out, within: height * 0.2, arms: false) { deepest = max(deepest, cloth) } }
+                for k in 1..<(corners.count - 1) {
+                    let signed = simd_dot(corners[0] - middle, simd_cross(corners[k] - middle, corners[k + 1] - middle))
+                    volume += signed
+                    if made.stuffs[index] == .leather { leather += signed }
+                    if made.stuffs[index] == .metal { metal += signed }
+                }
+            }
+            XCTAssertLessThan(deepest, height * 0.003, "cloth over the strap, flare \(flare ?? -1)")
+            XCTAssertGreaterThan(volume, 0, "its faces look outward")
+            XCTAssertGreaterThan(leather, 0, "leather strips face outward before mesh repair")
+            XCTAssertGreaterThan(metal, 0, "metal rings face outward before mesh repair")
+        }
+    }
+
     func testABentFaceIsSplitWhereTheMeshCheckWouldRefuseIt() throws {
         // A corset over this shirt without trousers once had a face that looked crossed along a main axis.
         let start = DocumentSnapshot.makeEmpty(name: "Gear"), id = ObjectID()

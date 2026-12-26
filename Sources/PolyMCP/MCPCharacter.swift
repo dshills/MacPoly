@@ -8,7 +8,7 @@ import simd
 extension MCPToolRegistry {
     static let characterSchemas: [MCPToolSchema] = {
         typealias S = MCPSchemaBuilder
-        let moves = S.array(items: S.string("A move.", enumValues: HumanMove.allCases.map(\.rawValue)), description: "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.")
+        let moves = S.array(items: S.string("A move.", enumValues: HumanMove.allCases.map(\.rawValue)), description: "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Try wave, nod, shakeHead, point, cheer, sitDown, talk or dance for unarmed gestures. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.")
         let style = S.string("How the moves feel. Default natural.", enumValues: HumanMove.Style.allCases.map(\.rawValue))
         let speed = S.number("Pace of the moves, 0.25 to 3. Default 1, the natural pace of these legs."), fps = S.integer("Frames per second of the clips. Default 30.")
         let colors = CharacterBody.Part.allCases.map { ($0.rawValue, S.string("Color of the \($0.title.lowercased()), such as #c98a5e." + (CharacterBody.Part.lowPoly.contains($0) ? "" : " Not for lowPoly."))) }
@@ -54,8 +54,8 @@ extension MCPToolRegistry {
                 ], required: ["name"])),
             MCPToolSchema(
                 name: "character_moves",
-                description: "Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. "
-                    + "Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate.",
+                description: "Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, friendly gestures such as wave, nod, point, cheer, sit down, talk and dance, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. "
+                    + "Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes, and for sitDown how high the seat has to be. For a move of your own, use rig_animate.",
                 inputSchema: S.object(properties: [
                     "skeleton": S.string("Name or UUID of the armature, or of the mesh that follows it."), "moves": moves, "style": style, "speed": speed, "fps": fps,
                     "carryObject": S.string("Optional loose mesh name or UUID. shoulderCarry and carryWalk pick it up in the right hand. Model the handle along its longest local axis with the origin at the grip. Full hands close on the mesh. Other clips leave it alone."),
@@ -113,7 +113,7 @@ extension MCPToolRegistry {
 
     private static func moveSettings(_ args: [String: JSONValue]) throws -> HumanMoveSettings {
         var settings = HumanMoveSettings(replaces: args["replace"]?.boolValue ?? false)
-        if let list = args["moves"]?.arrayValue { settings.moves = try list.compactMap { try choice(HumanMove.self, $0, "moves") } }
+        if let list = args["moves"]?.arrayValue { settings.moves = try list.compactMap { try $0.stringValue.flatMap(HumanMove.init(word:)) ?? choice(HumanMove.self, $0, "moves") } }
         if let style = try choice(HumanMove.Style.self, args["style"], "style") { settings.style = style }
         if let speed = args["speed"]?.doubleValue { settings.speed = speed }
         if let fps = args["fps"]?.intValue { settings.fps = Int(clamping: fps) }
@@ -136,6 +136,7 @@ extension MCPToolRegistry {
         ]
         if let hit = motion.hitFrame { item["hitFrame"] = .int(Int64(hit)) }
         if let height = motion.height { item["jumpHeight"] = .double(rounded(height)) }
+        if let seat = motion.seat { item["seat"] = .object(["height": .double(rounded(seat.height)), "behind": .double(rounded(seat.behind)), "note": .string("Meters. The top of the seat is this high above the floor, and its middle is this far behind the place where the figure stands. The last frame stays seated.")]) }
         return .object(item)
     }
 
@@ -191,7 +192,7 @@ extension MCPToolRegistry {
     }
 
     private func characterAdd(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {
-        let name = makeUniqueName(base: try requireString("name", in: args), in: snapshot)
+        let name = NumberedName.counted(try requireString("name", in: args), among: Set(snapshot.objects.values.map(\.name)))
         var fit: FigureReference?
         if let key = args["picture"]?.stringValue {
             let pictures = snapshot.referencePictures.filter { $0.name == key || $0.id.uuidString.caseInsensitiveCompare(key) == .orderedSame }
@@ -311,7 +312,7 @@ extension MCPToolRegistry {
         return .json(.object(["skeleton": .string(rig.name), "clips": .array(made.moves.map(Self.describe)), "carry": carry,
                               "grip": try Self.grip(made.moves, rig.id, in: done) ?? .null, "bowGrip": try Self.grip(made.moves, rig.id, isBow: true, in: done) ?? .null,
                               "gunGrip": try Self.gunGrip(made.moves, rig.id, in: done) ?? .null,
-                              "next": .string("Look at a few frames with render_frame, or check the motion with motion_check.")]))
+                              "next": .string("Play one with animation_clip and activate. Look at a few frames with render_frame, or check the motion with motion_check.")]))
     }
 
     private func characterGun(_ args: [String: JSONValue], _ snapshot: DocumentSnapshot) async throws -> MCPToolCallResult {

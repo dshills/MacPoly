@@ -33,6 +33,15 @@ public extension DocumentSnapshot {
     /// Dresses a figure in exactly these pieces, in one undo step. A piece of a kind that it wears already takes the place of the old one,
     /// everything else comes off. `triangles` is a limit for all pieces together. The body under the clothes is left out, and comes back when they do.
     func dressCommand(_ pieces: [Garment], on wearer: ObjectID, triangles: Int? = nil, label: String? = nil) throws -> (command: DocumentCommand, pieces: [(kind: Garment.Kind, id: ObjectID, triangles: Int)]) {
+        // A figure stands on its block heels, and back on the floor without them. The clothes are cut to fit the feet as they stand then.
+        if let heels = heelsCommand(for: pieces, on: wearer) {
+            let raised = try DocumentReducer.apply(command: heels, to: self, selection: .init()).get().snapshot, made = try raised.dressing(pieces, on: wearer, triangles: triangles, label: label)
+            return (.batch(commands: [heels, made.command], label: made.command.undoLabel), made.pieces)
+        }
+        return try dressing(pieces, on: wearer, triangles: triangles, label: label)
+    }
+
+    private func dressing(_ pieces: [Garment], on wearer: ObjectID, triangles: Int?, label: String?) throws -> (command: DocumentCommand, pieces: [(kind: Garment.Kind, id: ObjectID, triangles: Int)]) {
         guard let figure = objects[wearer], let data = figure.kind.meshData, let body = meshes[data.meshID] else { throw PolyCoreError.invalidOperation("Choose a character to dress.") }
         guard let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else {
             throw PolyCoreError.invalidOperation("“\(figure.name)” follows no armature. Clothes need a character with bones.")

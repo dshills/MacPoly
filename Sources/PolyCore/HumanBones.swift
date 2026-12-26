@@ -99,6 +99,10 @@ public struct BodyMeasure: Sendable, Equatable {
     var strideClearance = 0.0
     /// Wrist to fingertips.
     public var hand: Double
+    /// From the middle of a thigh to its front and to its back. Hands lie on the one when a figure sits, and the seat touches the other.
+    public var thighFront, thighBack: Double
+    /// How far the head reaches to the side of its middle, and how far a shoulder joint is from there.
+    public var headSide, shoulderSide: Double
 
     public init(_ body: HumanBones, in scene: DocumentSnapshot? = nil) {
         let rig = body.skeleton, worlds = rig.restWorldMatrices()
@@ -114,11 +118,16 @@ public struct BodyMeasure: Sendable, Equatable {
         toe = length * 1.6
         clearance = arm * 0.10
         self.hand = arm * 0.33
+        thighFront = leg * 0.10
+        thighBack = leg * 0.10
+        headSide = arm * 0.18
+        shoulderSide = abs(simd_dot(shoulder - place(body.head), body.side))
 
-        var soles = [SIMD3<Double>](), sides = [(width: Double, height: Double)](), hand = 0.0, reach = 0.0
+        var soles = [SIMD3<Double>](), sides = [(width: Double, height: Double)](), hand = 0.0, reach = 0.0, thigh = (front: 0.0, back: 0.0), face = 0.0
         let index = Dictionary(uniqueKeysWithValues: rig.joints.enumerated().map { ($0.element.id, $0.offset) })
         let held = Set(([l.hand] + l.fingers.map(\.0)).compactMap { index[$0] }), along = (wrist - elbow).normalized() ?? body.side
         let feet = Set([l.foot, l.toes].compactMap { $0.flatMap { index[$0] } }), hands = index[l.hand]
+        let upper = knee - hip, legs = index[l.thigh], skull = index[body.head]
         let trunk = Set([body.hips, body.spine, body.chest, l.thigh, body.right.thigh].compactMap { $0.flatMap { index[$0] } })
         let centre = place(body.hips)
         let shoulderWidth = abs(simd_dot(shoulder - centre, body.side))
@@ -152,6 +161,11 @@ public struct BodyMeasure: Sendable, Equatable {
                 if feet.contains(owner) { soles.append(p) }
                 if held.contains(owner), simd_distance(p, wrist) < arm * 0.6 { reach = max(reach, simd_dot(p - wrist, along)) }
                 if owner == hands { hand = max(hand, abs(simd_dot(p - wrist, body.up)), abs(simd_dot(p - wrist, body.forward))) }
+                if owner == skull { face = max(face, abs(simd_dot(p - place(body.head), body.side))) }
+                if owner == legs {
+                    let share = simd_dot(p - hip, upper) / simd_length_squared(upper), depth = simd_dot(p - hip - upper * share, body.forward)
+                    if (0.3...0.8).contains(share) { thigh = (max(thigh.front, depth), max(thigh.back, -depth)) }
+                }
                 if trunk.contains(owner) { sides.append((abs(simd_dot(p - shoulder, body.side) + simd_dot(shoulder - place(body.hips), body.side)), p.y)) }
             }
         }
@@ -161,6 +175,9 @@ public struct BodyMeasure: Sendable, Equatable {
             // opposite ways. Scale the margin down for narrow skirts and short hands.
             strideClearance = skirtWidth + min(skirtWidth * 0.14, self.hand * 0.27)
         }
+        if face > 0 { headSide = face }
+        if thigh.front > leg * 0.02 { thighFront = thigh.front }
+        if thigh.back > leg * 0.02 { thighBack = thigh.back }
         if let low = soles.map(\.y).min() {
             floor = low
             let flat = soles.filter { $0.y < low + leg * 0.06 }.map { simd_dot($0 - ankle, body.forward) }

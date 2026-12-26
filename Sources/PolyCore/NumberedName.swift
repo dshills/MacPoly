@@ -10,6 +10,19 @@ public enum NumberedName {
         return base + String(format: ".%03d", number)
     }
 
+    /// For figures, which people call by name: "Hero", then "Hero 2" and "Hero 3". Upper and lower case count as the same.
+    public static func counted(_ name: String, among taken: Set<String>) -> String {
+        let taken = Set(taken.map { $0.lowercased() })
+        guard taken.contains(name.lowercased()) else { return name }
+        var base = stem(of: name), number = 2
+        if let space = base.lastIndex(of: " "), space != base.startIndex, let last = Int(base[base.index(after: space)...]), last >= 2, last < 10_000 {
+            base = String(base[..<space])
+            number = last + 1
+        }
+        while taken.contains("\(base) \(number)".lowercased()) { number += 1 }
+        return "\(base) \(number)"
+    }
+
     /// The name without the number that a copy gets.
     static func stem(of name: String) -> String {
         guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return name }

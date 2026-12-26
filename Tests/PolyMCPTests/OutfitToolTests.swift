@@ -85,13 +85,17 @@ final class OutfitToolTests: XCTestCase {
 
     func testBootsGetABlockHeel() async throws {
         try await call("character_add", #"{"name":"Hero","moves":["walk"]}"#)
-        try await call("character_dress", #"{"character":"Hero","pieces":["boots","shirt"],"bootShape":"heeled"}"#)
+        let high = try await call("character_dress", #"{"character":"Hero","pieces":["boots","shirt"],"bootShape":"heeled"}"#)
+        XCTAssertGreaterThan(try XCTUnwrap(high["heelHeight"]?.doubleValue), 0.01)
+        XCTAssertTrue(try XCTUnwrap(high["heels"]?.stringValue).contains("stands on its heels"))
         var scene = await host.readSnapshot()
         let hero = try XCTUnwrap(scene.objects.values.first { $0.name == "Hero" }).id
         XCTAssertEqual(scene.wardrobe(on: hero).map(\.bootShape), [.soft, .heeled])
         try await call("character_dress", #"{"character":"Hero","bootShape":"high"}"#, fails: true)
         try await call("character_dress", #"{"character":"Hero","pieces":["shirt"],"bootShape":"soft"}"#, fails: true)
-        try await call("character_dress", #"{"character":"Hero","bootShape":"soft"}"#)
+        let low = try await call("character_dress", #"{"character":"Hero","bootShape":"soft"}"#)
+        XCTAssertEqual(try XCTUnwrap(low["heelHeight"]?.doubleValue), 0, accuracy: 1e-4)
+        XCTAssertTrue(try XCTUnwrap(low["heels"]?.stringValue).contains("stands flat again"))
         scene = await host.readSnapshot()
         XCTAssertEqual(scene.wardrobe(on: hero).map(\.bootShape), [.soft, .soft])
     }

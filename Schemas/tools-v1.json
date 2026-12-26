@@ -5313,7 +5313,7 @@
             "type" : "boolean"
           },
           "moves" : {
-            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.",
+            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Try wave, nod, shakeHead, point, cheer, sitDown, talk or dance for unarmed gestures. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.",
             "items" : {
               "description" : "A move.",
               "enum" : [
@@ -5325,6 +5325,14 @@
                 "frontFlip",
                 "backFlip",
                 "sideFlip",
+                "wave",
+                "nod",
+                "shakeHead",
+                "point",
+                "cheer",
+                "sitDown",
+                "talk",
+                "dance",
                 "swordReady",
                 "swordSlash",
                 "twoHandReady",
@@ -5369,7 +5377,8 @@
                   "fist",
                   "point",
                   "hip",
-                  "hold"
+                  "hold",
+                  "pinch"
                 ],
                 "type" : "string"
               },
@@ -5382,7 +5391,8 @@
                   "fist",
                   "point",
                   "hip",
-                  "hold"
+                  "hold",
+                  "pinch"
                 ],
                 "type" : "string"
               }
@@ -5450,7 +5460,7 @@
             "type" : "integer"
           },
           "moves" : {
-            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.",
+            "description" : "Ready moves, one clip for each. Default idle, walk, run, jump and attack. Try wave, nod, shakeHead, point, cheer, sitDown, talk or dance for unarmed gestures. Flips fall at real gravity. shoulderCarry and carryWalk hold a long tool over the right shoulder. Attach the tool to Hand.R with object_attach_to_bone and place hand. Weapon moves close the hands: swordReady and swordSlash hold a one-handed weapon on the right, twoHandReady and twoHandChop hold one handle in both hands, bowReady and bowShot hold a bow on the left and draw it to the chin with the right hand, staffReady and staffStrike hold a staff with the hands apart. rifleReady, rifleAim, rifleFire, rifleReload and rifleRun hold a rifle in both hands, and pistolReady, pistolAim, pistolFire, pistolReload and pistolRun a pistol. The left hand takes out the magazine, brings a full one from the belt and loads.",
             "items" : {
               "description" : "A move.",
               "enum" : [
@@ -5462,6 +5472,14 @@
                 "frontFlip",
                 "backFlip",
                 "sideFlip",
+                "wave",
+                "nod",
+                "shakeHead",
+                "point",
+                "cheer",
+                "sitDown",
+                "talk",
+                "dance",
                 "swordReady",
                 "swordSlash",
                 "twoHandReady",
@@ -5518,7 +5536,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes. For a move of your own, use rig_animate."
+      "summary" : "Give any armature of a person ready moves in one undo step: idle, walk, run, jump, attack, friendly gestures such as wave, nod, point, cheer, sit down, talk and dance, flips, or stances and blows with a weapon, as clips named '<character> Walk' and so on. Works on armatures from character_add and rig_add_human, and on imported ones with common bone names, tall or short. Each move is worked out for this body, so feet stay flat and do not slide. For weapon moves the reply says where in the right hand a handle goes, and for sitDown how high the seat has to be. For a move of your own, use rig_animate."
     },
     {
       "changes" : true,
@@ -12291,12 +12309,22 @@
             "description" : "With clip: set a key only at this frame, to open or close the hand over time. Without it the pose holds for the whole clip.",
             "type" : "integer"
           },
+          "grasp" : {
+            "description" : "With grip: how to hold it. pinch takes it between the tips of thumb and index finger, for cards, letters, flowers, needles, keys or a cup by its handle. between takes it between index and middle finger. around closes the whole hand. The free fingers stay loose, and curl and spread move only them. Default auto: pinch for what is thinner than about a centimeter, otherwise around.",
+            "enum" : [
+              "auto",
+              "around",
+              "pinch",
+              "between"
+            ],
+            "type" : "string"
+          },
           "grip" : {
             "description" : "Name or UUID of the object to close around, such as a hammer. In a clip each finger stays on it while it moves.",
             "type" : "string"
           },
           "pose" : {
-            "description" : "The pose to begin with. hip lays the palm on the side of the waist, on the body or the clothes there, with the elbow out and the fingers forward, hold a hand around a handle, rest the flat hand as built. Default relaxed, or hold with grip.",
+            "description" : "The pose to begin with. hip lays the palm on the side of the waist, on the body or the clothes there, with the elbow out and the fingers forward, hold a hand around a handle, pinch the tips of thumb and index finger together, rest the flat hand as built. Default relaxed, or hold with grip.",
             "enum" : [
               "rest",
               "relaxed",
@@ -12304,7 +12332,8 @@
               "fist",
               "point",
               "hip",
-              "hold"
+              "hold",
+              "pinch"
             ],
             "type" : "string"
           },
@@ -12334,7 +12363,8 @@
               "fist",
               "point",
               "hip",
-              "hold"
+              "hold",
+              "pinch"
             ],
             "type" : "string"
           },
@@ -12519,7 +12549,7 @@
             "type" : "string"
           },
           "swing" : {
-            "description" : "For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. 0 is off. 0.0 to 1.0.",
+            "description" : "For skirts: how far they swing behind the hips in moves and settle afterwards. The front stays down. What lies over a skirt goes with it. At 0 they only follow the legs. 0.0 to 1.0.",
             "type" : "number"
           },
           "swirl" : {

@@ -69,6 +69,12 @@ final class CharacterBasicsTests: XCTestCase {
         XCTAssertEqual(NumberedName.unused("Cube.001", among: ["Cube", "Cube.001", "Cube.002"]), "Cube.003")
         XCTAssertEqual(NumberedName.unused("Version 1.5", among: ["Version 1.5"]), "Version 1.5.001")
         XCTAssertEqual(NumberedName.unused(".001", among: [".001"]), ".001.001")
+        XCTAssertEqual(NumberedName.counted("Hero", among: []), "Hero")
+        XCTAssertEqual(NumberedName.counted("Hero", among: ["hero"]), "Hero 2")
+        XCTAssertEqual(NumberedName.counted("Hero", among: ["Hero", "Hero 2"]), "Hero 3")
+        XCTAssertEqual(NumberedName.counted("Hero 2", among: ["Hero 2"]), "Hero 3")
+        XCTAssertEqual(NumberedName.counted("Hero.001", among: ["Hero.001"]), "Hero 2")
+        XCTAssertEqual(NumberedName.counted("Hero 2", among: ["Hero"]), "Hero 2")
     }
 
     private func box(_ x: Double, _ width: Double = 1, height: Double = 1.8) -> BoundingBox3d { .init(min: [x - width / 2, 0, -0.2], max: [x + width / 2, height, 0.2]) }

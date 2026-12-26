@@ -131,10 +131,10 @@ final class RuffleMotionTests: XCTestCase {
         XCTAssertGreaterThan(reach()["Hero Run"]!.max()!, 5)
         scene = both
         try run(scene.ruffleRemovalCommand(over))
-        // Without swing there are no bones, and nothing is left behind.
+        // Without swing it keeps its bones, which only give way to the legs.
         _ = try put(Ruffle(.waist).swinging(0, 0), skirt)
-        XCTAssertEqual(scene.skeletons, bare.skeletons)
-        XCTAssertEqual(scene.clips, bare.clips)
+        XCTAssertEqual(bones(), first)
+        for (name, angles) in reach() where name.contains("Run") { XCTAssertLessThan(angles[4], soft[name]![4], "\(name): nothing swings behind") }
         let last = try put(Ruffle(.waist).swinging(1, 0.35), skirt)
         try run(scene.ruffleRemovalCommand(last))
         XCTAssertEqual(scene.skeletons, bare.skeletons)
@@ -156,7 +156,8 @@ final class RuffleMotionTests: XCTestCase {
     /// The pose is only keys at the first frame of a new clip, written after the skirt was put on.
     func testTiersFollowAPoseInAClip() throws { for end in [0, 24] { try lunge(.tall, .medium, [(72, -32)], keyedUntil: end) } }
     func testTiersFollowAFootInAClip() throws { try lunge(.tall, .medium, [(0.75, 0.75)], byGoals: true, dressed: true, isCovered: true, inTurn: true, moves: HumanMove.basic) }
-    /// Without bones of its own, the same skirt lets the thigh through.
+    func testTiersFollowALegWithoutSwing() throws { try lunge(.tall, .medium, [(40, -15), (72, -32), (90, -35)], swing: 0) }
+    /// While its bones stay as they were, the same skirt lets the thigh through.
     func testALegThatComesThroughIsNoticed() throws { try lunge(.tall, .medium, [(72, -32)], isStiff: true) }
 
     /// A foot that is moved by its goal, as in the app and by agents, takes the skirt along in the same step.
@@ -265,11 +266,11 @@ final class RuffleMotionTests: XCTestCase {
         }
     }
 
-    private func lunge(_ build: CharacterBody.Build, _ detail: CharacterBody.Detail, _ steps: [(Double, Double)], isStiff: Bool = false, byGoals: Bool = false, dressed: Bool = false, isCovered: Bool = false, inTurn: Bool = false, moves: [HumanMove] = [], wide: Double = 0, keyedUntil: Int? = nil, most: Int? = nil) throws {
+    private func lunge(_ build: CharacterBody.Build, _ detail: CharacterBody.Detail, _ steps: [(Double, Double)], isStiff: Bool = false, byGoals: Bool = false, dressed: Bool = false, isCovered: Bool = false, inTurn: Bool = false, moves: [HumanMove] = [], wide: Double = 0, keyedUntil: Int? = nil, most: Int? = nil, swing: Double = 0.7) throws {
         let alice = Ruffle(.waist, layers: 5, length: 1, fullness: 3, depth: 0.5, evenness: 0.1, flare: 0.4, rise: 0.05, spread: 1, top: 0.45, lift: 0.45, swirl: 0.15, gathers: 0.8, waves: 0.6).swinging(0.7, 0.35)
         var shown = 0
         do {
-            for (name, ruffle) in [("plain", Ruffle(.waist).swinging(0.7, 0.35)), ("swing", alice)].map({ name, ruffle in var ruffle = ruffle; if let most { ruffle.triangles = most }; return (name, ruffle) }) {
+            for (name, ruffle) in [("plain", Ruffle(.waist).swinging(0.7, 0.35)), ("swing", alice)].map({ name, ruffle in var ruffle = ruffle.swinging(swing, 0.35); if let most { ruffle.triangles = most }; return (name, ruffle) }) {
                 for (wanted, behind) in steps {
                     var ahead = wanted
                     let id = ObjectID()
@@ -307,6 +308,7 @@ final class RuffleMotionTests: XCTestCase {
                         }
                     }
                     if !commands.isEmpty { try run(HairMotion.settling(.batch(commands: commands, label: "Lunge"), in: scene)) }
+                    if isStiff { for bone in scene.skeletons[rigID]!.joints where bone.name.hasPrefix("Cloth ") { scene.skeletons[rigID]!.poseOverrides[bone.id] = nil } }
                     let clip = keyed?.id ?? scene.clips.values.first { $0.name.contains("Idle") }?.id
                     XCTAssertEqual(clip == nil, moves.isEmpty && keyed == nil)
                     if let keyed { XCTAssertTrue(scene.clips[keyed.id]!.tracks.contains(where: \.isSwing), "the skirt is keyed along") }
@@ -324,7 +326,7 @@ final class RuffleMotionTests: XCTestCase {
                     if byGoals { ahead = angle; XCTAssertGreaterThan(angle, 30, "the leg follows its goal") } else { XCTAssertEqual(angle, ahead, accuracy: wide > 0 ? 25 : 12, "the leg comes forward") }
                     if wide > 0 { XCTAssertGreaterThan(abs(simd_dot(shin, simd_cross(up, front))), simd_length(shin) * 0.4, "and out to the side") }
                     let man = try moved(id), cloth = try moved(made.id), own = Set(rig.joints.indices.filter { rig.joints[$0].name.hasPrefix("Cloth ") })
-                    XCTAssertEqual(own.isEmpty, isStiff)
+                    XCTAssertFalse(own.isEmpty)
                     let lined = Ruffle.liningPoints(of: scene.meshes[scene.objects[made.id]!.kind.meshData!.meshID]!)
                     let layers = isStiff ? cloth.faces[...] : cloth.faces.prefix { $0.max()! < cloth.points.count - lined }
                     let outer = Array(layers)

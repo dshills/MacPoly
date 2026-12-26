@@ -1,17 +1,18 @@
 import Foundation
 import simd
 
-/// Skirts swing with a ring of bones that hang from the hips, one for each direction. The bloomers go with the skin instead, so hips and thighs stay covered however far the layers fly.
+/// Skirts follow the legs and swing with a ring of bones that hang from the hips, one for each direction. The bloomers go with the skin instead, so hips and thighs stay covered however far the layers fly.
 extension Ruffle {
-    /// How far a skirt swings and how springy it is, or nil when it only goes with hips and legs.
-    public var moving: HairSwing? { place == .waist && swing > 0 ? HairSwing(swing: swing, stiffness: stiffness) : nil }
+    /// How far a skirt swings and how springy it is. Without swing it still gives way to the legs. Nil for all that is no skirt.
+    public var moving: HairSwing? { place == .waist ? HairSwing(swing: swing, stiffness: stiffness) : nil }
 
     /// The same ruffle with another swing.
     public func swinging(_ swing: Double, _ stiffness: Double) -> Ruffle { var next = self; (next.swing, next.stiffness) = (swing, stiffness); return next }
 
     /// Whether only colors, prints, stitches, the edge, how it swings or the number of triangles change, so that the cloth keeps its shape.
     func differsOnlyInLook(from other: Ruffle) -> Bool {
-        guard (moving == nil) == (other.moving == nil) else { return false }
+        // A skirt from before that begins to swing gets its bones.
+        guard (moving == nil) == (other.moving == nil), (swing > 0) == (other.swing > 0) else { return false }
         var plain = self
         (plain.color, plain.trim, plain.print, plain.symbols, plain.symbolSize, plain.symbolRows) = (other.color, other.trim, other.print, other.symbols, other.symbolSize, other.symbolRows)
         (plain.border, plain.edge, plain.laceDepth, plain.isStitched, plain.triangles, plain.swing, plain.stiffness) = (other.border, other.edge, other.laceDepth, other.isStitched, other.triangles, other.swing, other.stiffness)
@@ -24,6 +25,7 @@ extension Ruffle {
     /// Lets the visible layers follow new bones instead of the hips. `points` and `pulls` are those of the layers, and `world` leads to the space of the armature.
     static func hanging(_ points: [SIMD3<Double>], _ pulls: inout [VertexSkinInfluence], on body: FittingBody, world: simd_double4x4, rig: SkeletonResource, hips: Int, names: [String], known: [String: JointID]) -> [JointNode] {
         let middle = (body.legs[0][0] + body.legs[1][0]) / 2, up = body.up, count = Double(directions)
+        let thigh = max(1e-9, simd_distance(world.transformPoint(body.legs[0][0]), world.transformPoint(body.legs[0][1])))
         func turn(_ p: SIMD3<Double>) -> Double {
             let a = atan2(simd_dot(p - middle, body.across), simd_dot(p - middle, body.forward)) / (2 * .pi)
             return (a - a.rounded(.down)) * count
@@ -39,7 +41,10 @@ extension Ruffle {
             func mean(_ list: ArraySlice<Int>) -> SIMD3<Double> { list.reduce(.zero) { $0 + points[$1] } / Double(list.count) }
             let top = world.transformPoint(mean(mine.prefix(part))), end = world.transformPoint(mean(mine.suffix(part)))
             guard simd_distance(top, end) > body.height * 0.03 else { continue }
-            let isLong = simd_distance(top, end) > body.height * 0.2, bend = isLong ? (top + end) / 2 : end
+            let isLong = simd_distance(top, end) > body.height * 0.2, long = simd_distance(top, end)
+            // A skirt that reaches past the knee bends there, so that it lies on the lap and falls over the knee. A shorter one bends in the middle and drapes over the thigh.
+            let past = max(0, min(1, (long / thigh - 1.25) / 0.3)), knee = max(0.5, min(0.8, thigh * 1.1 / long))
+            let bend = isLong ? top + (end - top) * (0.5 + (knee - 0.5) * past * past * (3 - 2 * past)) : end
             let upper = HairSwing.bone(names[k], id: known[names[k]] ?? JointID(), from: top, to: bend, under: rig.joints[hips].id, base)
             bones[k] = [upper]
             if isLong {
@@ -156,7 +161,7 @@ public extension DocumentSnapshot {
                 let low = rig.joints.first { own.contains($0.id) && $0.parentJointID == bone.id }, start = world.transformPoint(.zero), bend = world.transformPoint([0, bone.boneLength, 0])
                 let end = low.flatMap { low in worlds[low.id]?.transformPoint([0, low.boneLength, 0]) } ?? bend, away = (start + end) / 2 - middle, flat = away - body.up * simd_dot(away, body.up)
                 guard simd_length(flat) > 1e-9, simd_distance(start, bend) > 1e-9, simd_distance(start, end) > 1e-9 else { return nil }
-                var chain = HairSwing.Chain(bones: [bone] + (low.map { [$0] } ?? []), points: low == nil ? [start, end] : [start, bend, end], marks: low == nil ? [0, 1] : [0, 0.5, 1], layer: HairLayer.ID(), guide: 0, isFlipped: false)
+                var chain = HairSwing.Chain(bones: [bone] + (low.map { [$0] } ?? []), points: low == nil ? [start, end] : [start, bend, end], marks: low == nil ? [0, 1] : [0, simd_distance(start, bend) / (simd_distance(start, bend) + simd_distance(bend, end)), 1], layer: HairLayer.ID(), guide: 0, isFlipped: false)
                 chain.lean = Ruffle.lean(simd_normalize(flat), forward: body.forward)
                 return chain
             }

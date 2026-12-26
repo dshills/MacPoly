@@ -66,6 +66,13 @@ extension MCPToolRegistry {
                 "character": .string(done.objects[wearer]?.name ?? ""), "triangles": .int(Int64(made.pieces.reduce(0) { $0 + $1.triangles })),
                 "pieces": .array(made.pieces.map { .object(["piece": .string($0.kind.rawValue), "object": .string(done.objects[$0.id]?.name ?? ""), "objectID": .string($0.id.uuidString), "triangles": .int(Int64($0.triangles))]) })
             ]
+            let before = try? scene.heelHeight(of: wearer).height, now = try? done.heelHeight(of: wearer).height
+            if let before, let now, abs(before - now) > 1e-6 {
+                reply["heelHeight"] = .double((now * 10_000).rounded() / 10_000)
+                let layered = done.layeredClips(of: wearer)
+                reply["heels"] = .string((now > 0 ? "The figure stands on its heels now, and its clips and saved poses went along." : "The figure stands flat again, and its clips and saved poses went along.")
+                    + (layered.isEmpty ? "" : " Layers in these clips did not, so look at their feet: \(layered.prefix(5).joined(separator: ", "))."))
+            }
             // A quick look: detailed figures at fewer moments.
             let isLarge = (done.objects[wearer]?.kind.meshData).flatMap { done.meshes[$0.meshID] }?.faceCount ?? 0 > 4000
             let found = made.pieces.isEmpty ? [] : try OutfitCheck.findings(for: wearer, every: isLarge ? 12 : 4, in: done)
