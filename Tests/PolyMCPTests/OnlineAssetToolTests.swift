@@ -113,6 +113,87 @@ final class OnlineAssetToolTests: XCTestCase {
         XCTAssertEqual(Set(all.keys), ["small", "large"])
     }
 
+    func testPlanReviewAssemblyPersistenceAndUndo() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = OnlineAssetStore(root: root)
+        let online = MCPOnlineAssets(providers: [Fixtures()], store: store)
+        let start = DocumentSnapshot.makeEmpty()
+        let host = InMemoryMCPDocumentHost(initialSnapshot: start)
+        let tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        func request(_ action: String, _ extra: [String: JSONValue] = [:]) async throws -> JSONValue {
+            let args: [String: JSONValue] = ["action": .string(action), "search": .string("two small boxes")]
+            return try read(await tools.handleAssetLibrary(args.merging(extra) { _, v in v }, online: online))
+        }
+        for action in ["discover", "planScene", "buildScene"] {
+            XCTAssertEqual(MCPToolGuide.onlyLooks("asset_library", ["action": .string(action)]), action != "buildScene")
+        }
+        let results = try await request("discover")
+        XCTAssertEqual(results["assets"]?.arrayValue?.first?["asset"], .string("small"))
+        let preview = try await request("planScene")
+        XCTAssertEqual(preview["placements"]?.arrayValue?.count, 2)
+        let id = try XCTUnwrap(preview["planID"])
+        for args: [String: JSONValue] in [["planID": .string("wrong"), "download": .bool(true)], ["planID": id]] {
+            do { _ = try await request("buildScene", args); XCTFail("Unreviewed or uncached assembly succeeded.") }
+            catch { XCTAssertFalse(FileManager.default.fileExists(atPath: root.path)) }
+        }
+        let before = await host.readSnapshot()
+        XCTAssertEqual(before.semanticHash(), start.semanticHash())
+        let built = try await request("buildScene", ["planID": id, "download": .bool(true)])
+        let result = await host.readSnapshot()
+        let models = try XCTUnwrap(built["objectIDs"]?.arrayValue)
+        XCTAssertEqual(models.count, 2)
+        XCTAssertEqual(Set(models.compactMap(\.stringValue)).count, 2)
+        XCTAssertEqual(result.objects.count, 3)
+        XCTAssertEqual(result.meshes.count, 1)
+        XCTAssertNotNil(result.renderSettings.activeCameraID)
+        XCTAssertEqual(ModelCredits.inScene(result).count, 1)
+        let file = root.appending(path: "Example.macpoly")
+        try PackageWriter().publishImport(result, to: file)
+        let reopened = try PackageReader().read(at: file).snapshot
+        XCTAssertEqual(result.semanticHash(), reopened.semanticHash())
+        let history = await host.readHistorySummary()
+        XCTAssertEqual(history.undoCount, 1)
+        let undone = try await host.undo()
+        XCTAssertEqual(undone.snapshot.semanticHash(), start.semanticHash())
+        _ = try await request("buildScene", ["planID": id, "frameScene": .bool(false)])
+        let cached = await host.readSnapshot()
+        XCTAssertNil(cached.renderSettings.activeCameraID)
+        XCTAssertEqual(cached.objects.count, 2)
+    }
+
+    func testProviderLicensesAndLiveOptIn() async throws {
+        let host = InMemoryMCPDocumentHost(), tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        let input: [String: JSONValue] = ["action": .string("onlineSearch"), "provider": .string("simready")]
+        func find(_ overrides: [String: JSONValue]) async -> MCPToolCallResult {
+            await tools.callTool(name: "asset_library", arguments: input.merging(overrides) { _, value in value })
+        }
+        let publicDomain = try read(await find(["license": .string("cc0")]))
+        XCTAssertEqual(publicDomain["count"], .int(0))
+        let commercial = try read(await find(["license": .string("commercial")]))
+        XCTAssertEqual(commercial["count"], .int(88))
+        XCTAssertEqual(commercial["assets"]?.arrayValue?.first?["requiresAttribution"], .bool(true))
+        let museum = try read(await find(["provider": .string("smithsonian"), "license": .string("cc0")]))
+        XCTAssertGreaterThan(museum["count"]?.intValue ?? 0, 0)
+        XCTAssertEqual(museum["assets"]?.arrayValue?.first?["requiresAttribution"], .bool(false))
+        let local = try read(await find(["provider": .string("sketchfab")]))
+        XCTAssertEqual(local["nextCursor"], .null)
+        for args: [String: JSONValue] in [["live": .bool(true)], ["cursor": .string("x")], ["license": .string("unknown")]] {
+            let error = await find(args)
+            XCTAssertTrue(error.isError)
+        }
+        let cache = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: cache) }
+        do {
+            _ = try await tools.handleAssetLibrary([
+                "action": .string("onlineUse"), "download": .bool(true), "license": .string("commercial"),
+                "placements": .array([.object(["asset": .string("small")])])
+            ], online: MCPOnlineAssets(providers: [Fixtures()], store: OnlineAssetStore(root: cache)))
+            XCTFail("Unknown licenses must not pass the commercial filter.")
+        } catch { XCTAssertTrue(String(describing: error).contains("license")) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: cache.path))
+    }
+
     func testGamePacksCountSharedDownloadsOnce() throws {
         let source = QuaterniusProvider()
         let pack = try XCTUnwrap(OnlineAssetPack(provider: source, name: "Universal Animation Library 1"))
@@ -251,6 +332,12 @@ final class OnlineAssetToolTests: XCTestCase {
         XCTAssertEqual(after.libraryLinks.count, before.libraryLinks.count)
         XCTAssertEqual(after.meshes.count, before.meshes.count + 2)
         XCTAssertTrue(ids.allSatisfy { after.objects[$0]?.importSource?.credit?.contains("Builder") == true })
+        let credits = try read(await tools.callTool(name: "asset_library", arguments: ["action": .string("credits")]))
+        XCTAssertEqual(credits["count"], .int(2))
+        let package = cache.appending(path: "Credit.macpoly")
+        try PackageWriter().publishImport(after, to: package)
+        let reopened = try PackageReader().read(at: package).snapshot
+        XCTAssertEqual(ModelCredits.inScene(reopened), ModelCredits.inScene(after))
         XCTAssertEqual(after.worldMatrix(objectID: ids[0]).columns.3.y, 1.5, accuracy: 1e-6)
         XCTAssertEqual(after.worldMatrix(objectID: ids[1]).columns.3.x, 0.5, accuracy: 1e-6)
         XCTAssertEqual(after.worldMatrix(objectID: ids[2]).columns.3.x, -4, accuracy: 1e-6)

@@ -3258,18 +3258,22 @@ static inline mp_tool_reply mp_tool_motion_cache(mp_scene *scene, mp_tool_motion
 }
 
 typedef struct {
-    const char *action; /* Required. list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets. One of: list, use, mark, unmark, onlineSearch, onlineUse. */
+    const char *action; /* Required. list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets, credits for imported models, discover across providers, planScene and buildScene. One of: list, use, mark, unmark, onlineSearch, onlineUse, credits, discover, planScene, buildScene. */
     const char *asset; /* use: name or ID from list. onlineUse: exact asset ID from onlineSearch. */
     const char *asset_type; /* onlineSearch: filter by the asset type reported by the catalog. One of: model, material, environment, character, animation, pack. */
     const char *author; /* mark: who made it. */
     const char *catalog; /* list: only this catalog and those inside it. mark: where to file it, such as Furniture/Chairs. */
     const char *category; /* onlineSearch: exact category from the catalog. */
     const char *collection; /* mark and unmark: name or ID of a collection. */
+    const char *cursor; /* onlineSearch: nextCursor from the previous live Sketchfab page. */
     mp_flag download; /* onlineUse: allow downloading missing assets after checking size and license. Default false. */
     mp_flag downloaded_only; /* onlineSearch: list only models already on this Mac. */
+    mp_flag frame_scene; /* buildScene: frame placed models with a new active camera. Default true. */
     const char *group; /* mark and unmark: name or ID of a node group, from geo_group_list. It then stays in the project when no object uses it. */
     const char *library; /* Project or folder on disk to look in. Leave it out for this project and the artist's own libraries. */
+    const char *license; /* Filter or restrict use by license. Commercial includes CC0 and CC BY. One of: all, commercial, cc0, attribution. */
     mp_integer limit; /* onlineSearch: 1 to 50 results, default 20. */
+    mp_flag live; /* onlineSearch: send search and category to Sketchfab. Default false searches local metadata only. */
     const char *material; /* mark and unmark: name or ID of a material. */
     mp_number max_size; /* onlineSearch: maximum length in meters of the model’s longest side. */
     const char *method; /* use: reuse shares what is already here, append copies everything, link keeps it connected to its project. Default reuse. One of: reuse, append, link. */
@@ -3280,18 +3284,19 @@ typedef struct {
     const char *pack; /* onlineSearch: exact game pack name from the packs list. */
     mp_flag picture; /* mark: true draws the picture again, also over one that the artist chose. The first mark always draws one. */
     const char *placements; /* JSON. onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets. */
+    const char *plan_id; /* buildScene: reviewed plan ID from planScene with the same text and license. */
     const char *pose; /* mark and unmark: name or ID of a saved pose of an armature. */
     mp_vector position; /* use or onlineUse: point in world meters that a model stands on. Default is the middle of the ground. */
     const char *provider; /* Provider ID. Defaults to the first provider. onlineSearch lists all providers. */
     mp_integer resolution_k; /* Online texture resolution in K. Omit to use the recommended size. Only applies to assets with resolution choices. */
-    const char *search; /* list or onlineSearch: match all words. */
+    const char *search; /* list or onlineSearch: match words. discover: semantic query. planScene and buildScene: same scene description in English. */
     const char *skeleton; /* onlineUse: retarget an animation to this armature. use: armature that gets a pose, by name or ID. Otherwise the one that moves object. */
     mp_integer slot; /* use or onlineUse: material slot of the object, from 0. Default 0. */
     const char *summary; /* mark: a short description. */
     mp_texts tags; /* mark: words to find it by. */
     mp_flag world; /* mark and unmark: true for the sky, light and finish of the scene. */
 } mp_tool_asset_library_settings;
-/* Find materials and project assets. Use onlineSearch and onlineUse for models, materials and HDR environments from providers such as SimReady and Poly Haven. Each edit is undoable. */
+/* Find and place assets. Search SimReady, Poly Haven and more with discover. Preview with planScene and apply a reviewed layout with buildScene in one edit. */
 static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset_library_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_text(&w, "action", settings.action);
@@ -3301,11 +3306,15 @@ static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset
     mp_set_text(&w, "catalog", settings.catalog);
     mp_set_text(&w, "category", settings.category);
     mp_set_text(&w, "collection", settings.collection);
+    mp_set_text(&w, "cursor", settings.cursor);
     mp_set_flag(&w, "download", settings.download);
     mp_set_flag(&w, "downloadedOnly", settings.downloaded_only);
+    mp_set_flag(&w, "frameScene", settings.frame_scene);
     mp_set_text(&w, "group", settings.group);
     mp_set_text(&w, "library", settings.library);
+    mp_set_text(&w, "license", settings.license);
     mp_set_integer(&w, "limit", settings.limit);
+    mp_set_flag(&w, "live", settings.live);
     mp_set_text(&w, "material", settings.material);
     mp_set_number(&w, "maxSize", settings.max_size);
     mp_set_text(&w, "method", settings.method);
@@ -3316,6 +3325,7 @@ static inline mp_tool_reply mp_tool_asset_library(mp_scene *scene, mp_tool_asset
     mp_set_text(&w, "pack", settings.pack);
     mp_set_flag(&w, "picture", settings.picture);
     mp_set_json(&w, "placements", settings.placements);
+    mp_set_text(&w, "planID", settings.plan_id);
     mp_set_text(&w, "pose", settings.pose);
     mp_set_vector(&w, "position", settings.position);
     mp_set_text(&w, "provider", settings.provider);

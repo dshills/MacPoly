@@ -14,6 +14,9 @@ struct MCPOnlineAssets: Sendable {
         typealias S = MCPSchemaBuilder
         return [
             "provider": S.string("Provider ID. Defaults to the first provider. onlineSearch lists all providers."),
+            "license": S.string("Filter or restrict use by license. Commercial includes CC0 and CC BY.", enumValues: OnlineLicenseFilter.allCases.map(\.rawValue)),
+            "live": S.boolean("onlineSearch: send search and category to Sketchfab. Default false searches local metadata only."),
+            "cursor": S.string("onlineSearch: nextCursor from the previous live Sketchfab page."),
             "pack": S.string("onlineSearch: exact game pack name from the packs list."),
             "assetType": S.string("onlineSearch: filter by the asset type reported by the catalog.", enumValues: OnlineAssetKind.allCases.map(\.rawValue)),
             "resolutionK": S.integer("Online texture resolution in K. Omit to use the recommended size. Only applies to assets with resolution choices."),
@@ -28,7 +31,7 @@ struct MCPOnlineAssets: Sendable {
                 "position": S.vec3("World point in meters for the base of the model. Default [0, 0, 0]."),
                 "normal": S.vec3("Direction the model stands along. Default [0, 1, 0].")
             ], required: ["asset"]), description: "onlineUse: place 1–16 models together instead of giving a single asset. At most 512 MiB of distinct source assets.")
-        ]
+        ].merging(discoverySettings) { existing, _ in existing }
     }()
 
     private func fail(_ message: String) -> MCPToolError {
@@ -38,16 +41,36 @@ struct MCPOnlineAssets: Sendable {
     func run(_ action: String, settings: [String: JSONValue], host: any MCPDocumentHost, registry: MCPToolRegistry) async throws -> MCPToolCallResult {
         var input = settings.filter { !$0.value.isNull }
         input["action"] = nil
+        if action == "credits" {
+            guard input.isEmpty else { throw fail("Use credits without other settings.") }
+            let credits = ModelCredits.inScene(await host.readSnapshot())
+            return .json(.object(["credits": .array(credits.map(JSONValue.string)), "count": .int(Int64(credits.count))]))
+        }
+        let filter = input.removeValue(forKey: "license") ?? .string("all")
+        guard let license = filter.stringValue.flatMap(OnlineLicenseFilter.init(rawValue:)) else {
+            throw fail("Choose all, commercial, cc0 or attribution for license.")
+        }
+        if ["discover", "planScene", "buildScene"].contains(action) {
+            return try await discover(action, input: input, license: license, host: host)
+        }
         let id = input.removeValue(forKey: "provider") ?? .string(providers.first?.id ?? "")
-        guard let provider = providers.first(where: { $0.id == id.stringValue }) else { throw fail("Unknown provider. Choose from \(providers.map(\.id).joined(separator: ", ")).") }
+        guard var provider = providers.first(where: { $0.id == id.stringValue }) else { throw fail("Unknown provider. Choose from \(providers.map(\.id).joined(separator: ", ")).") }
         let size = input.removeValue(forKey: "resolutionK")
         let resolution = size?.intValue
         guard size == nil || (1...32).contains(resolution ?? 0) else { throw fail("Use a resolution listed by onlineSearch, in K.") }
-        if action == "onlineSearch" { return try await search(input, provider, resolution: resolution) }
+        if action == "onlineSearch" { return try await search(input, provider, resolution: resolution, license: license) }
         let download = input.removeValue(forKey: "download") ?? .bool(false)
         guard let allowed = download.boolValue else { throw fail("Give download as true or false.") }
         let initial = await host.readSnapshot()
         guard !initial.isReadOnly else { throw fail("The project is read-only.") }
+        if provider is SketchfabProvider, allowed, resolution == nil, let key = input["asset"]?.stringValue,
+           input.keys.allSatisfy({ ["asset", "position", "normal"].contains($0) }),
+           !provider.catalog.contains(where: { $0.id == key }) {
+            provider = try await SketchfabProvider.resolve(id: key)
+        }
+        if let key = input["asset"]?.stringValue, let asset = provider.catalog.first(where: { $0.id == key }), !license.allows(asset) {
+            throw fail("This asset does not meet the chosen license filter.")
+        }
         let made: Batch
         if let target = input["skeleton"]?.stringValue, let key = input["asset"]?.stringValue,
            let asset = provider.catalog.first(where: { $0.id == key }), asset.kind == .animation {
@@ -83,6 +106,7 @@ struct MCPOnlineAssets: Sendable {
             made = Batch(commands: [edit.command], reports: [.object(detail)], notes: prepared.warnings + edit.notes)
         } else {
             let plans = try placements(input, provider, resolution: resolution)
+            guard plans.allSatisfy({ license.allows($0.asset) }) else { throw fail("A model does not meet the chosen license filter.") }
             made = try await prepare(plans, provider, resolution: resolution, download: allowed, into: initial)
         }
         try Task.checkCancellation()
@@ -103,8 +127,8 @@ struct MCPOnlineAssets: Sendable {
         return try await store.prepare(asset, from: provider, resolution: resolution)
     }
 
-    private func search(_ input: [String: JSONValue], _ provider: any OnlineAssetProvider, resolution: Int?) async throws -> MCPToolCallResult {
-        let allowed = ["search", "assetType", "pack", "category", "maxSize", "downloadedOnly", "limit", "offset"]
+    private func search(_ input: [String: JSONValue], _ source: any OnlineAssetProvider, resolution: Int?, license: OnlineLicenseFilter) async throws -> MCPToolCallResult {
+        let allowed = ["live", "cursor", "search", "assetType", "pack", "category", "maxSize", "downloadedOnly", "limit", "offset"]
         if let extra = input.keys.sorted().first(where: { !allowed.contains($0) }) { throw fail("onlineSearch has no setting '\(extra)'.") }
         guard let words = (input["search"] ?? .string("")).stringValue, words.count <= 256,
               input["pack"] == nil || input["pack"]?.stringValue != nil,
@@ -117,9 +141,21 @@ struct MCPOnlineAssets: Sendable {
         }
         let kind = input["assetType"]?.stringValue.flatMap(OnlineAssetKind.init(rawValue:))
         guard input["assetType"] == nil || kind != nil else { throw fail("Choose a valid assetType.") }
+        guard let live = (input["live"] ?? .bool(false)).boolValue, input["cursor"] == nil || (live && input["cursor"]?.stringValue != nil) else {
+            throw fail("A cursor requires live Sketchfab search.")
+        }
+        let provider: any OnlineAssetProvider
+        if live {
+            guard source is SketchfabProvider, !local, input["pack"] == nil, resolution == nil else {
+                throw fail("Use live only with Sketchfab, without downloadedOnly, pack or resolution.")
+            }
+            provider = try await SketchfabProvider.search(query: words, category: input["category"]?.stringValue, cursor: input["cursor"]?.stringValue)
+        } else {
+            provider = source
+        }
         let cache = await store.cachedEntries(from: provider, resolution: resolution)
-        let matches = OnlineAssets.search(provider, query: words, category: input["category"]?.stringValue, maxSize: input["maxSize"]?.doubleValue, kind: kind)
-            .filter { asset in (input["pack"] == nil || asset.pack == input["pack"]?.stringValue) && (!local || cache[asset.id] != nil) && (resolution.map { asset.resolutions.contains($0) } ?? true) }
+        let matches = OnlineAssets.search(provider, query: live ? "" : words, category: live ? nil : input["category"]?.stringValue, maxSize: input["maxSize"]?.doubleValue, kind: kind)
+            .filter { asset in license.allows(asset) && (input["pack"] == nil || asset.pack == input["pack"]?.stringValue) && (!local || cache[asset.id] != nil) && (resolution.map { asset.resolutions.contains($0) } ?? true) }
         let shown: [JSONValue] = matches.dropFirst(min(offset, matches.count)).prefix(limit).map { asset in
             let bytes = asset.byteCount(at: resolution)
             return .object(["asset": .string(asset.id), "name": .string(asset.name), "category": .string(asset.category),
@@ -127,6 +163,8 @@ struct MCPOnlineAssets: Sendable {
                      "assetType": .string(asset.kind.rawValue), "pack": asset.pack.map(JSONValue.string) ?? .null, "tileSizeMeters": .array(asset.tileSize.map(JSONValue.double)),
                      "resolutionsK": .array(asset.resolutions.map { .int(Int64($0)) }),
                      "resolutionK": (resolution ?? asset.defaultResolution).map { .int(Int64($0)) } ?? .null,
+                     "source": .string(asset.source.absoluteString), "author": .string(asset.author), "licenseURL": .string(asset.licenseURL.absoluteString),
+                     "commercial": .bool(OnlineLicenseFilter.commercial.allows(asset)), "requiresAttribution": .bool(OnlineLicenseFilter.attribution.allows(asset)),
                      "downloaded": .bool(cache[asset.id] != nil), "license": .string(asset.license), "credit": .string(asset.credit)])
         }
         let next = min(offset, matches.count) + shown.count
@@ -135,6 +173,7 @@ struct MCPOnlineAssets: Sendable {
             "packs": .array(Set(provider.catalog.compactMap(\.pack)).sorted().map(JSONValue.string)),
             "categories": .array(Set(provider.catalog.map(\.category)).sorted().map(JSONValue.string)),
             "count": .int(Int64(matches.count)), "assets": .array(shown),
+            "nextCursor": (provider as? SketchfabProvider)?.nextCursor.map(JSONValue.string) ?? .null,
             "nextOffset": next < matches.count ? .int(Int64(next)) : .null
         ]))
     }

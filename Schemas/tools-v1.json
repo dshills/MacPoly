@@ -9722,14 +9722,18 @@
       "settings" : {
         "properties" : {
           "action" : {
-            "description" : "list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets.",
+            "description" : "list and use local assets, mark or unmark project assets, onlineSearch catalogs, onlineUse downloaded assets, credits for imported models, discover across providers, planScene and buildScene.",
             "enum" : [
               "list",
               "use",
               "mark",
               "unmark",
               "onlineSearch",
-              "onlineUse"
+              "onlineUse",
+              "credits",
+              "discover",
+              "planScene",
+              "buildScene"
             ],
             "type" : "string"
           },
@@ -9765,12 +9769,20 @@
             "description" : "mark and unmark: name or ID of a collection.",
             "type" : "string"
           },
+          "cursor" : {
+            "description" : "onlineSearch: nextCursor from the previous live Sketchfab page.",
+            "type" : "string"
+          },
           "download" : {
             "description" : "onlineUse: allow downloading missing assets after checking size and license. Default false.",
             "type" : "boolean"
           },
           "downloadedOnly" : {
             "description" : "onlineSearch: list only models already on this Mac.",
+            "type" : "boolean"
+          },
+          "frameScene" : {
+            "description" : "buildScene: frame placed models with a new active camera. Default true.",
             "type" : "boolean"
           },
           "group" : {
@@ -9781,9 +9793,23 @@
             "description" : "Project or folder on disk to look in. Leave it out for this project and the artist's own libraries.",
             "type" : "string"
           },
+          "license" : {
+            "description" : "Filter or restrict use by license. Commercial includes CC0 and CC BY.",
+            "enum" : [
+              "all",
+              "commercial",
+              "cc0",
+              "attribution"
+            ],
+            "type" : "string"
+          },
           "limit" : {
             "description" : "onlineSearch: 1 to 50 results, default 20.",
             "type" : "integer"
+          },
+          "live" : {
+            "description" : "onlineSearch: send search and category to Sketchfab. Default false searches local metadata only.",
+            "type" : "boolean"
           },
           "material" : {
             "description" : "mark and unmark: name or ID of a material.",
@@ -9865,6 +9891,10 @@
             },
             "type" : "array"
           },
+          "planID" : {
+            "description" : "buildScene: reviewed plan ID from planScene with the same text and license.",
+            "type" : "string"
+          },
           "pose" : {
             "description" : "mark and unmark: name or ID of a saved pose of an armature.",
             "type" : "string"
@@ -9887,7 +9917,7 @@
             "type" : "integer"
           },
           "search" : {
-            "description" : "list or onlineSearch: match all words.",
+            "description" : "list or onlineSearch: match words. discover: semantic query. planScene and buildScene: same scene description in English.",
             "type" : "string"
           },
           "skeleton" : {
@@ -9920,7 +9950,7 @@
         ],
         "type" : "object"
       },
-      "summary" : "Find materials and project assets. Use onlineSearch and onlineUse for models, materials and HDR environments from providers such as SimReady and Poly Haven. Each edit is undoable."
+      "summary" : "Find and place assets. Search SimReady, Poly Haven and more with discover. Preview with planScene and apply a reviewed layout with buildScene in one edit."
     },
     {
       "changes" : true,

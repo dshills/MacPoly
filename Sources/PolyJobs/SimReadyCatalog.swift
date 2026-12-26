@@ -51,7 +51,7 @@ extension SimReadyProvider {
         .init("warehouse_dolly_a01", "Dolly", "Warehouse", "usda", 0.85039747, 0.44069096, 1.2594202, 46810682, "c854e2894b5f6d274d15dba55e89db9a74728f4377abaf6a5c5ab126ba3cbd07"),
         .init("warehouse_pallet_a01", "Pallet", "Warehouse", "usda", 1.2132349, 0.14250574, 0.80229855, 51750589, "747df190008c719d60fbad1fc8eda1a9877673847ef5d1e9bfda3f98586adc01"),
         .init("warehouse_wallLight_a01", "Warehouse wall light", "Lighting", "usda", 0.087539695, 0.10911465, 0.318326, 54399376, "4cdd85ea6d5b70a4809aa31a6e8b0ee1f6f0c0163d7bf76e0b1166f8e348f92f"),
-        .init("lighting_lamp_table_a01", "Table lamp", "Lighting", "usda", 0.5257328, 0.6007529, 0.52554643, 48633574, "819fcda175143e3e7db59f656f7fa25d3fc9d15ecd40bd0ecf5f61b577898b9c"),
+        .init("lighting_lamp_table_a01", "Wooden end table", "Furniture", "usda", 0.5257328, 0.6007529, 0.52554643, 48633574, "819fcda175143e3e7db59f656f7fa25d3fc9d15ecd40bd0ecf5f61b577898b9c"),
         .init("lighting_tableLamp_old_a01", "Vintage table lamp", "Lighting", "usda", 0.3572005, 0.5260149, 0.35741878, 35180708, "95f0b0c81838bf0612a456481e61b61fd62ff0df7c5cc5450c3c4a466e30fd8b"),
         .init("lighting_taskLight_portableWork_a01", "Portable work light", "Lighting", "usd", 0.113106936, 0.13584468, 0.121409476, 133359665, "25b219cd286d5095035b1c9aa7d7066c8703cfb6e66ab3b009dd099308d72d87"),
         .init("lighting_taskLight_tripodFlood_a01", "Tripod floodlight", "Lighting", "usd", 0.5626282, 1.2385164, 0.6825718, 336441158, "77671b307a33669186110dc1fbfb92a1b353d6c8851c5cb071feab3ec46feef4"),

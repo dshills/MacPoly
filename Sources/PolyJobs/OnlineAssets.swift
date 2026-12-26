@@ -90,7 +90,11 @@ public extension OnlineAssetProvider {
 }
 
 public enum OnlineAssets {
-    public static let providers: [any OnlineAssetProvider] = [SimReadyProvider(), PolyHavenProvider(), AmbientCGProvider(), KenneyProvider(), QuaterniusProvider()]
+    private static let bundled: [any OnlineAssetProvider] = [
+        SimReadyProvider(), PolyHavenProvider(), AmbientCGProvider(), KenneyProvider(), QuaterniusProvider(), SmithsonianProvider()
+    ]
+    /// A new browser or tool call sees Sketchfab models installed by another process.
+    public static var providers: [any OnlineAssetProvider] { bundled + [SketchfabProvider()] }
 
     public static func search(_ provider: any OnlineAssetProvider, query: String,
                               category: String? = nil, maxSize: Double? = nil, kind: OnlineAssetKind? = nil) -> [OnlineAsset] {
@@ -172,7 +176,11 @@ public actor OnlineAssetStore {
         defer { preparing.remove(destination) }
         let manager = FileManager.default
         if manager.fileExists(atPath: destination.path) {
-            if let result = try? existing(destination) { progress(1); return result }
+            if let result = try? existing(destination) {
+                (provider as? SketchfabProvider)?.remember(asset)
+                progress(1)
+                return result
+            }
             // Only remove an incomplete or damaged entry owned by this cache.
             try manager.removeItem(at: destination)
         }
@@ -227,10 +235,12 @@ public actor OnlineAssetStore {
         } catch {
             // Another app or CLI process may have just published the same revision.
             guard let existing = try? existing(destination) else { throw error }
+            (provider as? SketchfabProvider)?.remember(asset)
             progress(1)
             return existing
         }
         let result = try existing(destination)
+        (provider as? SketchfabProvider)?.remember(asset)
         progress(1)
         return result
     }
