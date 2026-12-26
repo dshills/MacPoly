@@ -517,47 +517,80 @@ FLYING = [(.068, 1.415, -.040), (.098, 1.384, -.036), (.146, 1.342, -.052), (.20
 FALLING = [(.068, 1.415, -.040), (.100, 1.375, -.030), (.140, 1.315, -.020), (.172, 1.240, -.010), (.206, 1.165, .006), (.254, 1.100, .020), (.312, 1.062, .030), (.368, 1.050, .036)]
 
 
-def braid(s, line=BRAID):
+def braid(s, line=BRAID, *, relaxed=False):
     """Three strands laid over each other, a red ribbon, and a loose end."""
-    m, n, sides = Paint(BLOND), 300, 14
+    m, n, sides = Paint(BLOND), 204 if relaxed else 300, 14
     path = curve([(s * x, y, z) for x, y, z in line], n)
     outward = lambda p: unit((s * .30 + p[0] * 2, .15, 1))
-    around, frames = 6.0, []
+    frames = []
+
+    def phase(t):
+        if not relaxed:
+            return t * 6
+        # Start loosely at the ear. Shorter crossings near the ribbon
+        # tighten the weave, with a slightly different pitch on each side.
+        return 4.36*t + .38*t*(t-1) + .041*sin(3*tau*t + s) + .11*s
+
     for i, p in enumerate(path):
         d = unit(sub(path[min(len(path) - 1, i + 1)], path[max(0, i - 1)]))
         o = outward(p); o = unit(sub(o, mul(d, dot(o, d))))
         frames.append((cross(d, o), o))
     for k in range(3):
         # Each strand swings from side to side, and passes over the middle in front once and behind once.
-        size = lambda t: lerp(1.0, .74, t) * lerp(.75, 1, smoothstep(0, .06, t))
+        def size(t):
+            taper = lerp(1.0, .74, t) * lerp(.75, 1, smoothstep(0, .06, t))
+            if relaxed:
+                taper *= (1.06-.12*t) * (1 + .07*sin(tau*2*t + 2*k + s))
+            return taper
         mid = []
         for i, p in enumerate(path):
-            t = i / (len(path) - 1); q = tau * (t * around + k / 3)
+            t = i / (len(path) - 1); q = tau * (phase(t) + k / 3)
             mid.append(add(p, add(mul(frames[i][0], .0172 * size(t) * sin(q)), mul(frames[i][1], .0092 * size(t) * sin(2 * q)))))
         rows = []
         for i, c in enumerate(mid):
-            t = i / (len(path) - 1); q = tau * (t * around + k / 3)
+            t = i / (len(path) - 1); q = tau * (phase(t) + k / 3)
             d = unit(sub(mid[min(len(mid) - 1, i + 1)], mid[max(0, i - 1)]))
             v = unit(sub(frames[i][1], mul(d, dot(frames[i][1], d)))); u = cross(d, v)
             row = []
             front = smoothstep(-.2, .8, sin(2 * q))
+            # Each crossing has its own crest of light. Keep a common
+            # cross section through a row so that the tip stays round.
+            radius = size(t)
+            gleam = .58 + .25*sin(q*.51 + k + s) if relaxed else .85
             for j in range(sides):
                 a = tau * j / sides
-                line = .5 + .5 * cos(5 * a + .8 * sin(q))
-                g = 1 - .10 * line
-                c_ = mix(BLOND, HONEY, clamp(.45 * line ** 2 + .75 * smoothstep(.72, 1, abs(cos(a))) + .55 * (1 - front) + .25 * (1 - smoothstep(0, .25, t))))
-                m.now = mix(c_, PALE, .85 * front * smoothstep(.55, .85, sin(a)) * (1 - .6 * line))
-                row.append(m.point(add(c, add(mul(u, .0142 * size(t) * g * cos(a)), mul(v, .0098 * size(t) * g * sin(a))))))
+                groove = .5 + .5 * cos(5 * a + .8 * sin(q))
+                g = 1 - .10 * groove
+                c_ = mix(BLOND, HONEY, clamp(.45 * groove ** 2 + .75 * smoothstep(.72, 1, abs(cos(a))) + .55 * (1 - front) + .25 * (1 - smoothstep(0, .25, t))))
+                m.now = mix(c_, PALE, gleam * front * smoothstep(.55, .85, sin(a)) * (1 - .6 * groove))
+                row.append(m.point(add(c, add(mul(u, .0142 * radius * g * cos(a)), mul(v, .0098 * radius * g * sin(a))))))
             rows.append(row)
         for a, b in zip(rows, rows[1:]):
             for j in range(sides): m.face((a[j], a[(j + 1) % sides], b[(j + 1) % sides], b[j]), HAIR, True)
         m.face(rows[0][::-1], HAIR, True); m.face(rows[-1], HAIR, True)
     x, y, z = path[-1]
-    down = (s * .08, -1, 0) if line is BRAID else unit(add(unit(sub(path[-1], path[-12])), (0, -.18, 0)))
+    down = unit(add(unit(sub(path[-1], path[-12])), (0, -.18, 0)))
+    if relaxed:
+        down = unit((-.11, -1, .065))
     for i in range(7):  # the loose end
         a = tau * i / 7
-        at = lambda far, w, drop=0: add(add((x, y, z), mul(down, far)), (w * cos(a), w * .8 * sin(a) * (line is not BRAID) - drop, w * .8 * sin(a)))
+        at = lambda far, w, drop=0: add(add((x, y, z), mul(down, far)), (w * cos(a), w * .8 * sin(a) - drop, w * .8 * sin(a)))
         lock(m, [at(-.010, .006), at(.045, .017), at(.100, .015, .004), at(.150 + .012 * (i % 3), .005, .014)], .021, .014, lambda p, a=a: (cos(a) + .01, 0, sin(a) + .3), 12, 10, 70 + i, root=.7, tone=.06 * (i % 3))
+    if relaxed:
+        # Loose individual hairs spring out of a few turns of the plait.
+        for k in range(6):
+            i = int(n*(.15 + .125*k))
+            edge = (1 if k % 2 else -1) * s
+            strand = [add(path[i+di], (edge*dx, 0, .012)) for di, dx in
+                      ((-10, .004), (-5, .027), (1, .035), (9, .026), (20, .008))]
+            lock(m, strand, .0025, .0018, (0, 0, 1), 13, 6, 108+k)
+        for k in range(5):
+            spread = (k-2)*.012
+            end = .145 + .022*(k%3)
+            strand = [(x, y, z), (x+spread, y-.062, z+.018),
+                      (x+spread*1.46-.017, y-.119, z+.023),
+                      (x+spread-.019, y-end, z+.014), (x+spread-.006, y-end-.03, z+.004)]
+            lock(m, strand, .0048, .0026, (0, 0, 1), 15, 7, 116+k)
     bow(m, (x, y + .004, z + .012), .040, RED, 9)
     m.now = RED
     m.join(torus(.0150, .0042, 20, 8), (x, y + .003, z), slot=CLOTH)
@@ -1497,7 +1530,7 @@ def fitted(part, m, bent=False):
 
 def fighter(s, name="Hammer Alice", moves=("idle",), swinging=False, two_hands=False, body=None, places=None,
             braid_path=lambda line: line, fit_skirt=lambda m, tier: m, hair_colors=(BLOND, HONEY, PALE),
-            tailor=None, determined=False, bind_piece=None, make_train=overskirt, make_belt=belt):
+            tailor=None, determined=False, bind_piece=None, make_train=overskirt, make_belt=belt, relaxed_braids=False):
     """Add her, facing +Z with her feet on the ground at the origin. A body with hands of its own comes with the points of its head, waist and chest."""
     s.tool("character_add", name=name, moves=list(moves), blinks=False, expressions=False, **BODY, **(body or {}))
     head_points, waist_points, chest_points = places or (BODY_HEAD, BODY_WAIST, ())
@@ -1515,7 +1548,7 @@ def fighter(s, name="Hammer Alice", moves=("idle",), swinging=False, two_hands=F
     s.tool("rig_animate", skeleton=f"{name} Rig", clip="At Rest", keys=[{"frame": 0, "moves": [{"bone": "Hips", "axis": [0, 1, 0], "degrees": .001}]}])
     n = lambda part: f"{name} {part}"
     for part, m, bone in (("Head", head("focused" if two_hands else "defiant", alice=True, determined=determined), "Head"), ("Hair", hair(), "Head"), ("Ribbon", big_bow(), "Head"), ("Blouse", blouse(), "Chest"), ("Corset", corset(), "Spine"), ("Straps", shoulder_straps(), "Chest"),
-                          *((f"Skirt {k + 1}", fit_skirt(skirt(k), k), "Hips") for k in range(4)), ("Overskirt", make_train(bool(places)), "Hips"), ("Belt", make_belt(), "Hips"), *((f"Braid {q}", braid(k, braid_path(FLYING if two_hands else BEHIND) if k > 0 else FALLING if two_hands else BRAID), "Head" if two_hands else "Chest") for k, q in ((1, "L"), (-1, "R"))),
+                          *((f"Skirt {k + 1}", fit_skirt(skirt(k), k), "Hips") for k in range(4)), ("Overskirt", make_train(bool(places)), "Hips"), ("Belt", make_belt(), "Hips"), *((f"Braid {q}", braid(k, braid_path(FLYING if two_hands else BEHIND) if k > 0 else FALLING if two_hands else BRAID, relaxed=relaxed_braids), "Head" if two_hands else "Chest") for k, q in ((1, "L"), (-1, "R"))),
                           ("Sleeve L", sleeve(1), "Upper Arm.L"), ("Sleeve R", sleeve(-1), "Upper Arm.R"), ("Bracer L", bracer(1), "Forearm.L"), ("Bracer R", bracer(-1), "Forearm.R"), *((("Glove L", palm(1), "Hand.L"), ("Glove R", palm(-1), "Hand.R"), ("Fist", fist(), "Hand.R")) if not places else ()), *((("Fist L", mirrored(fist()), "Hand.L"),) if two_hands and not places else ()), ("Thigh Pouch", thigh_pouch(), "Thigh.L"), ("Boot L", boots(1, "shaft", ankle=True), "Shin.L"), ("Boot R", boots(-1, "shaft", ankle=True), "Shin.R"), ("Sole L", boots(1, "sole"), "Foot.L"), ("Sole R", boots(-1, "sole"), "Foot.R")):
         if places and part == "Blouse": m.points = [(x, y, z - .030 * smoothstep(1.322, 1.346, y) * smoothstep(.020, -.040, z)) for x, y, z in m.points]  # the collar goes round the back of her neck
         if part == "Hair" or part.startswith("Braid"):

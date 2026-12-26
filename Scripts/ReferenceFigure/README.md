@@ -193,3 +193,14 @@ five centimeters in either direction, within reach. The other hand
 stays at the belt. Use a new clip name for each variation you keep.
 The folder also includes a still and the motion check in Validation.json.
 Without `--stance-from` the script uses the forward-reaching Challenge pose.
+
+## Hair motion
+
+Select **Hammer Alice Rig** and open **Pose Bones**. The two new bones
+**Curl.L** and **Curl.R** move the loose hair at each temple. Try a small
+rotation around Z. The fringe stays near the eyes and the crown follows
+the head. **Plait** and **Tassel** still control the braids separately.
+The walking and breathing loops include both kinds of motion.
+
+The pose script uses the temple bones when it finds them on this rig.
+It can reopen an older fitted project without adding bones to the skeleton.

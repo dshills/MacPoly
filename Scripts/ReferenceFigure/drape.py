@@ -16,17 +16,39 @@ def groups(points, chain):
             if y >= free:
                 break
         bands[a, b, round(256*fade(y, fixed, free))].append(i)
+    return weights(bands)
+
+
+def weights(bands):
     return [{"bones": {bone: n for bone, n in ((a, 256-share), (b, share)) if n},
              "vertexIDs": ids} for (a, b, share), ids in bands.items()]
 
 
+def locks(points):
+    """Leave the scalp and bangs attached to the head. Only the outer curls swing."""
+    bands = defaultdict(list)
+    for i, (x, y, _) in enumerate(points, 1):
+        free = fade(abs(x), .101, .188)
+        # Ease the lower ends loose while keeping the part and temple fixed.
+        tip = fade(y, 1.642, 1.535) * fade(abs(x), .076, .125)
+        share = max(free, .57 * tip)
+        bands["Head", "Curl.L" if x > 0 else "Curl.R", round(256*share)].append(i)
+    return weights(bands)
+
+
 def bind(s, name, part):
-    """Replace rigid attachment only on these seven original costume meshes."""
+    """Bind the hanging costume, plaits and loose hair to editable bones."""
     rig = name + " Rig"
 
     def child(parent, label, delta):
         s.tool("rig_extrude_bone", skeleton=rig, joint=parent, endpoint="tail", name=label, delta=delta)
 
+    if part == "Hair":
+        child("Head", "Curl.L", [.158, -.115, .058])
+        child("Head", "Curl.R", [-.158, -.115, .058])
+        obj = name + " Hair"
+        s.tool("rig_set_weights", object=obj, skeleton=rig, weights=locks(s.shapes[obj][0]))
+        return True
     if part.startswith("Braid "):
         side = part[-1]
         sign = 1 if side == "L" else -1
@@ -63,6 +85,21 @@ def response(phase, frequency, natural, damping):
     ratio = frequency / natural
     a, b = 1-ratio*ratio, 2*damping*ratio
     return sin(phase-atan2(b,a))/hypot(a,b)
+
+
+def curls(t, seconds, walking, wind=0):
+    """Separate the lift at each temple from the heavier braids on the chest."""
+    from scenes.parts_fighter import turns
+    phase, f = tau*t, 1/seconds
+    moves = []
+    for sign, side in ((1, "L"), (-1, "R")):
+        # Shorter, stiffer locks on her left answer the head turn first.
+        natural = 2.35 if sign > 0 else 1.85
+        flutter = response(phase + .36*sign, f, natural, .53)
+        lift = response(phase*2 + .53*sign, f*2, natural, .58)
+        sway = (3.1 if walking else 1.85)*flutter + sign*(1.6 if walking else .81)*lift
+        moves += turns("Curl."+side, x=sign*1.6*lift, z=sway+5*wind)
+    return moves
 
 
 def movement(t, seconds, walking):

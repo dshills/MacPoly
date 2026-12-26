@@ -9,6 +9,16 @@ from alice import challenge, measurements, stand
 from portrait import expression
 
 
+def has_curls(package):
+    """Older fitted projects have plait bones but no temple controls."""
+    for path in (package / "skeletons").glob("*.json"):
+        rig = json.loads(path.read_bytes())
+        if rig.get("name") == "Hammer Alice Rig":
+            joints = {joint["name"] for joint in rig["joints"]}
+            return {"Curl.L", "Curl.R"} <= joints
+    return False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
@@ -45,18 +55,19 @@ def main():
     if not clip or clip.casefold() in ("hammer stand", "hammer walk", "challenge"):
         parser.error("Give the variation a name of its own.")
     camera = (clip if args.clip else title) + " view"
+    curls = has_curls(source)
     out.mkdir(parents=True, exist_ok=False)
     s = Scene(title)
     try:
         s.tool("scene_open", path=str(source))
         if fit:
             stand(s, fit, clip=clip, reuse_rig=True, yaw=args.look, lift=args.lift_cm/100,
-                  wind=args.wind, hem=args.hem)
+                  wind=args.wind, hem=args.hem, curls=curls)
             s.tool("animation_clip", clip=clip, activate=True)
             s.tool("motion_check", skeleton="Hammer Alice Rig", clips=[clip])
             pos, aim, mm = [-.27,.91,4.34], [-.015,.874,0], 99
         else:
-            challenge(s, clip=clip, yaw=args.look, wind=args.wind, hem=args.hem)
+            challenge(s, clip=clip, yaw=args.look, wind=args.wind, hem=args.hem, curls=curls)
             pos, aim, mm = [.52,.84,4.35], [0,1,0], 97
         expression(s, clip, smirk=args.smirk, arch=args.arch, wink=args.wink)
         s.tool("object_add_camera", name=camera, position=pos, target=aim, focalLengthMM=mm, setActive=True)

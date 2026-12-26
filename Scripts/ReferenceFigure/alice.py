@@ -73,7 +73,7 @@ def style(part, m, head_scale):
         def flow(x, y, z):
             loose = F.smoothstep(.995, .785, y)
             swing = F.smoothstep(1.35, .99, y)
-            return (x-.024*swing-.066*loose if x < 0 else x+.012*swing-.028*loose,
+            return (x-.026*swing-.072*loose if x < 0 else x+.006*swing-.028*loose,
                     1.415+(y-1.415)*.69+.026*loose, z+.016*F.smoothstep(1.35, 1.21, y)+.022*loose)
         m.points = [flow(*p) for p in m.points]
     elif part.startswith("Sleeve"):
@@ -97,7 +97,7 @@ def hammer():
     return m
 
 
-def challenge(s, name="Hammer Alice", clip="Challenge", yaw=33, wind=0, hem=0):
+def challenge(s, name="Hammer Alice", clip="Challenge", yaw=33, wind=0, hem=0, curls=False):
     # The right hand carries the hammer. Aim the free hand past the camera.
     wrist = (-F.WRIST[0], F.WRIST[1], 0)
     axis, angle, _ = F.turn_of((1, 0, 0), (0, -1, 0), F.unit((.36, .21, .92)), (0, 1, 0))
@@ -114,13 +114,15 @@ def challenge(s, name="Hammer Alice", clip="Challenge", yaw=33, wind=0, hem=0):
         {"bone": "Hand.L", "flat": True, "axis": list(axis), "degrees": angle}
     ]
     moves += drape.breeze(wind, hem)
+    if curls:
+        moves += drape.curls(.18, 4, False, wind)
     s.tool("rig_animate", skeleton=name+" Rig", clip=clip, keys=[dict(frame=0, moves=moves)])
     s.tool("character_hands", character=name, side="right", grip=name+" Mallet", clip=clip, wrist=False)
     s.tool("character_hands", character=name, side="left", pose="relaxed", spread=.48, curl=-.12, clip=clip)
     s.tool("animation_clip", clip=clip, activate=True)
 
 
-def stand(s, fit, *, clip="Hammer Stand", reuse_rig=False, yaw=1, lift=0, wind=0, hem=0):
+def stand(s, fit, *, clip="Hammer Stand", reuse_rig=False, yaw=1, lift=0, wind=0, hem=0, curls=False):
     """A new stance may reuse the held prop and arm constraints without changing older clips."""
     shift = fit["balance"]
     stance = alice.Stance(pelvis=(shift, -.034, .01), lean=3, yaw=yaw, fist=(.26, .92, -.02),
@@ -135,6 +137,8 @@ def stand(s, fit, *, clip="Hammer Stand", reuse_rig=False, yaw=1, lift=0, wind=0
         # Let the outer hem, rather than the entire train, catch the gust.
         gust = [m for m in drape.breeze(wind, .55*hem) if m["bone"] != "Train"]
         gust += F.turns("Train", z=3*wind)
+        if curls:
+            gust += drape.curls(t, seconds, walking, wind)
         return drape.movement(t, seconds, walking) + gust
 
     alice.stand(s, clip=clip, reuse_rig=reuse_rig, across=(grip, (shift+.015, 1.594, -.134)), feet=fit["feet"], tilt=fit["tilt"],
@@ -149,17 +153,21 @@ def build(s, file, out, report, movie, *, rig_only=False):
     s.tool("scene_reference_picture", action="add", name="Alice illustration", path=str(file),
            height=h, position=[-1.6, (fit["sole"]-.5)*h, -.3], facing="front", locked=True)
     alice.materials(s, hair)
-    alice.fighter(s, hair=hair, full_gloves=True, determined=True, bind_piece=drape.bind,
+    alice.fighter(s, hair=hair, full_gloves=True, relaxed_braids=True, determined=True, bind_piece=drape.bind,
                   make_train=costume.train, make_belt=costume.accessories, tailor=lambda part, m: style(part, m, fit["headScale"]))
     portrait.controls(s, "Hammer Alice Head")
     shift = fit["balance"]
-    stand(s, fit)
-    alice.stride(s, reuse_rig=True, hand_drop=.125, planted=True, step=.208, secondary=drape.movement)
+    stand(s, fit, curls=True)
+
+    def gait(t, seconds, walking):
+        return drape.movement(t, seconds, walking) + drape.curls(t, seconds, walking)
+
+    alice.stride(s, reuse_rig=True, hand_drop=.125, planted=True, step=.208, secondary=gait)
     # Leave the short walk focused. On the longer breathing loop the
     # expression changes once and returns to its starting values.
     for frame, smile, brow in [(0,.22,0), (32,.30,-.16), (65,.90,-.67), (96,.22,0)]:
         portrait.expression(s, "Hammer Stand", frame=frame, smirk=smile, arch=brow)
-    challenge(s)
+    challenge(s, curls=True)
     s.tool("animation_clip", clip="Hammer Stand", activate=True)
     s.tool("scene_save", path=str(out/"Alice Rig.macpoly"))
     if rig_only:

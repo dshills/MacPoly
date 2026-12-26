@@ -1,11 +1,15 @@
 """Motion and weighting checks for the editable costume."""
 import math
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 from fit import Scene
 import drape
+from pose import has_curls
 
 
 class Drape(unittest.TestCase):
@@ -54,6 +58,49 @@ class Drape(unittest.TestCase):
         self.assertEqual(skirt[5], {"Petticoat":256})
         self.assertEqual(train[5], {"Train Hem":256})
         self.assertEqual(set(train[4]), {"Train", "Train Hem"})
+
+    def test_only_loose_hair_follows_the_temples(self):
+        points = [(0,1.72,0), (-.075,1.53,0), (.135,1.65,0), (-.22,1.59,0), (.22,1.61,0)]
+        fixture = SimpleNamespace(tool=Mock(), shapes={"Alice Hair": (points, None, None)})
+        self.assertTrue(drape.bind(fixture, "Alice", "Hair"))
+        left, right, binding = fixture.tool.call_args_list
+        for child, name in [(left, "Curl.L"), (right, "Curl.R")]:
+            self.assertEqual(child.kwargs["joint"], "Head")
+            self.assertEqual(child.kwargs["name"], name)
+        groups = binding.kwargs["weights"]
+        self.assertEqual(sorted(i for group in groups for i in group["vertexIDs"]), [1,2,3,4,5])
+        by_id = {i: g["bones"] for g in groups for i in g["vertexIDs"]}
+        self.assertEqual(by_id[1], {"Head": 256})
+        self.assertEqual(by_id[2], {"Head": 256})
+        self.assertEqual(set(by_id[3]), {"Head", "Curl.L"})
+        self.assertEqual(sum(by_id[3].values()), 256)
+        self.assertEqual(by_id[4], {"Curl.R": 256})
+        self.assertEqual(by_id[5], {"Curl.L": 256})
+
+    def test_light_hair_stays_periodic_in_crosswind(self):
+        for seconds, walking in [(4, False), (32/24, True)]:
+            for wind in (-1, 0, 1):
+                def sample(t):
+                    return [m["degrees"] for m in drape.curls(t, seconds, walking, wind)]
+                self.assertEqual(len(sample(0)), 4)
+                for a,b in zip(sample(0), sample(1)):
+                    self.assertAlmostEqual(a,b)
+                for i in range(96):
+                    self.assertTrue(all(abs(q) < 12 for q in sample(i/96)))
+
+    def test_pose_detects_both_bones_in_the_same_rig(self):
+        with TemporaryDirectory() as root:
+            package = Path(root)
+            self.assertFalse(has_curls(package))
+            rigs = package / "skeletons"
+            rigs.mkdir()
+            def rig(file, name, bones):
+                (rigs/file).write_text(json.dumps(dict(name=name, joints=[dict(name=b) for b in bones])))
+            rig("other.json", "Extra", ["Curl.L", "Curl.R"])
+            rig("alice.json", "Hammer Alice Rig", ["Head", "Curl.L"])
+            self.assertFalse(has_curls(package))
+            rig("alice.json", "Hammer Alice Rig", ["Head", "Curl.L", "Curl.R"])
+            self.assertTrue(has_curls(package))
 
     def test_pose_controls(self):
         self.assertEqual(drape.breeze(0), [])  # Works on an older rig too.
