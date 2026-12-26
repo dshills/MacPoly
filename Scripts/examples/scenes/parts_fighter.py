@@ -3,6 +3,7 @@
 She is our own design: a big soft bow, a barrel mallet speckled like a bird's egg, and a layered
 skirt with the suits of a deck of cards. All clothes are fitted to the measured body of a rig from character_add, and
 every piece follows one bone or carries its own weights."""
+from math import asin, copysign
 from scenes.parts_wonder import *
 
 CREAM, SHADE, LACE, RED, WINE, BROWN, DARK = (rgb(c) for c in ("#f5e8d6", "#b98f7a", "#fffaf0", "#850d20", "#3d0612", "#5a3424", "#2c1a16"))
@@ -62,9 +63,9 @@ def table(rows, t):
 
 # ---- Face -------------------------------------------------------------------------------------------
 CHIN, CROWN = 1.396, 1.634
-FACE = ((0, .0040, .0825, .075), (.025, .0195, .0895, .046), (.07, .0350, .0920, .032), (.14, .0488, .0912, .006), (.23, .0605, .0918, -.034), (.35, .0700, .0930, -.070),
+FACE = ((0, .0040, .0825, .075), (.025, .0165, .0885, .046), (.07, .0315, .0910, .032), (.14, .0470, .0915, .006), (.23, .0628, .0925, -.034), (.35, .0700, .0930, -.070),
         (.48, .0800, .0965, -.094), (.61, .0862, .0985, -.105), (.74, .0862, .0932, -.104), (.85, .0730, .0760, -.090), (.93, .0520, .0500, -.062), (.98, .0260, .0190, -.034), (1, .0060, -.004, -.012))
-EYE_X, EYE_Y, EYE_W, EYE_H = .0350, 1.4780, .0241, .0268
+EYE_X, EYE_Y, EYE_W, EYE_H = .0356, 1.4770, .0236, .0302
 
 
 POINTED = ((0, 1.6), (.07, 1.55), (.14, 1.30), (.23, 1.0), (.35, .80), (1, .80))  # how pointed the face is in front, from the chin up
@@ -96,11 +97,10 @@ def face_raw(a, y):
 
 def face_at(x, y, lift=0.0):
     """The skin in front of (x, y), seen from the front."""
-    lo, hi = -1.5, 1.5
-    for _ in range(22):
-        mid = (lo + hi) / 2
-        if face_raw(mid, y)[0] < x: lo = mid
-        else: hi = mid
+    # Invert face_raw's signed power directly. Every painted feature samples
+    # this surface, so iterative searches here used to dominate head creation.
+    width = table(FACE, (y - CHIN) / (CROWN - CHIN))[0]
+    lo = copysign(asin(min(sin(1.5), (abs(x) / width) ** (1 / .92))), x)
     p = face_raw(lo, y)
     if lift:
         e = .003
@@ -176,10 +176,10 @@ def head(expression="calm"):
         if z < .0: return c
         g = lambda x0, y0, wx, wy: exp(-((x - x0) / wx) ** 2 - ((y - y0) / wy) ** 2)
         both = lambda x0, y0, wx, wy: g(x0, y0, wx, wy) + g(-x0, y0, wx, wy)
-        c = mix(c, rgb("#ff8e89"), clamp(.47 * both(.0460, 1.4530, .0230, .0130) + .26 * g(0, 1.4492, .0070, .0050) + .10 * g(0, 1.404, .012, .006)))
+        c = mix(c, rgb("#ff8e89"), clamp(.36 * both(.0460, 1.4530, .0280, .0165) + .26 * g(0, 1.4492, .0070, .0050) + .10 * g(0, 1.404, .012, .006)))
         # The actual locks cast shadows. Keep only a soft wash at the hairline.
         shade = smoothstep(1.484, 1.526, y + .011 * smoothstep(.030, .070, abs(x)))
-        side = smoothstep(.066, .0705, abs(x) + .10 * abs(y - 1.462)) * smoothstep(1.40, 1.425, y)  # strands beside the cheeks
+        side = smoothstep(.059, .075, abs(x) + .10 * abs(y - 1.462)) * smoothstep(1.40, 1.425, y)  # strands beside the cheeks
         under = .36 * g(.0008, 1.4180, .0068, .0014)                        # below the lower lip
         lid = .32 * both(EYE_X + .003, 1.4925, .0230, .0042)                     # the fold over the eye
         socket = .26 * both(.0135, 1.4860, .0055, .0110)                  # beside the bridge of the nose
@@ -189,7 +189,7 @@ def head(expression="calm"):
         cheek = .25 * smoothstep(edge - .0140, edge + .0100, x) * smoothstep(1.4790, 1.4700, y)
         # The nose turns away from the light in one long shape, from the brow to the wing.
         wide = table(NOSE, y)[0]
-        nose = .40 * smoothstep(.0001, .0028, x) * smoothstep(wide + .0020, wide - .0007, x) * (wide > .0008)
+        nose = .52 * smoothstep(.0001, .0028, x) * smoothstep(wide + .0020, wide - .0007, x) * (wide > .0008)
         return mix(c, WARM, clamp(max(cheek, nose, .62 * shade, .52 * side, under * .75, lid, socket, jaw)))
     m.paint(tint)
     orient(m)
@@ -228,9 +228,9 @@ def stroke(m, line, thick, color, at, lift, slot=EYE):
 
 def mouth(m, expression):
     """Keep the line light, with a hint of reflected light on the lower lip."""
-    W, Y = (.0138 if expression == "focused" else .0160), 1.4284
+    W, Y = (.0118 if expression == "focused" else .0165 if expression == "playful" else .0132), 1.4296
     us = [i / 18 - 1 for i in range(37)]
-    corners = {"calm": .0035, "focused": -.0016, "playful": .0054}[expression]
+    corners = {"calm": .0019, "focused": -.0025, "playful": .0054}[expression]
     line = [(u * W, Y + corners * abs(u) ** 2 + .0008 * u - .00028 * exp(-(u / .22) ** 2)) for u in us]
     upper = [(x, y + .0019 * (1 - abs(u) ** 1.7) * (1 - .30 * exp(-(u / .17) ** 2))) for (x, y), u in zip(line, us)]
     lower = [(x * .80, y - .0034 * (1 - abs(u) ** 2.2) ** .8) for (x, y), u in zip(line, us)]
@@ -246,11 +246,11 @@ def eye(m, s, expression):
     here = lambda x, y, lift=0.0: face_at(s * x, y, lift)
     part = Paint()
     focus = expression == "focused"
-    slope = .19 if focus else .095
+    slope = .158 if focus else .090 if expression == "playful" else .040
     # A single continuous almond with closed corners. The iris is clipped to
     # this aperture, so the line of sight stays consistent in three-quarter view.
-    up = lambda u: H * ((.294 if focus else .408) * max(0, 1 - u*u) ** .70 + slope * u + .018)
-    low = lambda u: H * (-.395 * max(0, 1 - u*u) ** .83 + slope * u + .018)
+    up = lambda u: H * ((.340 if focus else .477) * max(0, 1 - u*u) ** .63 + slope * u + .018)
+    low = lambda u: H * (-.405 * max(0, 1 - u*u) ** .67 + slope * u + .018)
     us = [i / 24 - 1 for i in range(49)]
     # The white, with the shadow of the lid across its upper part.
     rows = []
@@ -272,16 +272,16 @@ def eye(m, s, expression):
             part.face((a[i], a[i + 1], b[i + 1], b[i]), EYE, True)
         part.face((a[47], a[48], b[47]), EYE, True)
     # The iris: deep blue above, bright below, darker at its rim, cut off by the lids.
-    cx, cy, rx, ry = -.001 + s * (.0026 if focus else -.0011), .0009, .0126, .0131
-    night, deep, blue, sky_, ice = (rgb(c) for c in ("#1d1931", "#2a3157", "#405b8d", "#87a6cc", "#e0eeff"))
+    cx, cy, rx, ry = -.0013 + s * (.0022 if focus else -.0028), .0019, .0134, .0151
+    night, deep, blue, sky_, ice = (rgb(c) for c in ("#20192e", "#2b365c", "#506ca8", "#9cbfe6", "#e7f6ff"))
     def iris(x, y):
         d, h = sqrt(x * x + y * y), y
         c = mix(sky_, blue, smoothstep(-.75, -.10, h)); c = mix(c, deep, smoothstep(-.05, .55, h))
-        c = mix(c, ice, .59 * smoothstep(.46, .59, d) * smoothstep(.89, .76, d) * smoothstep(-.22, -.42, h))
+        c = mix(c, ice, .78 * smoothstep(.42, .57, d) * smoothstep(.89, .76, d) * smoothstep(-.22, -.42, h))
         a = atan2(y, x)
         c = mix(c, deep, .28 * smoothstep(.2, .9, sin(a * 21)) * smoothstep(.40, .55, d) * smoothstep(.95, .8, d))
         c = mix(c, night, smoothstep(.84, .93, d) * (.62 + .38 * smoothstep(-.6, .3, h)))
-        return mix(c, night, max(smoothstep(.49, .39, sqrt((x * 1.10) ** 2 + (y * .92) ** 2)), .55 * smoothstep(.45, .62, h)))
+        return mix(c, night, max(smoothstep(.44, .34, sqrt((x * 1.22) ** 2 + (y * .89) ** 2)), .55 * smoothstep(.45, .62, h)))
     # Sample the visible iris by chord instead of clamping concentric
     # rings at the lid. That avoids coplanar dark slivers at small sizes.
     prev = None
@@ -302,15 +302,15 @@ def eye(m, s, expression):
         prev = row
     if s < 0: part.faces = [f[::-1] for f in part.faces]
     # Lights in the eye fall on the same side in both.
-    for dx, dy, w, h in ((-.0051, .0039, .0021, .0022), (.0050, -.0062, .0011, .0012), (.0074, .0012, .0007, .0008)):
+    for dx, dy, w, h in ((-.0059, .0030, .0027, .0028), (.0054, -.0065, .0015, .0011), (.0074, .0019, .0009, .0009)):
         patch(part, (X + cx + s * dx, Y + cy + dy), [(w * cos(a), h * sin(a)) for a in (tau * i / 28 for i in range(28))], (1, 1, 1), here, .0024, 3)
     # Lashes: a heavy line above that runs out in a wing, with a few long tapered lashes.
     ink, soft = rgb("#291523"), rgb("#673231")
-    reach = [lerp(-1.03, 1.30, i / 60) for i in range(61)]
+    reach = [lerp(-1.01, 1.22, i / 60) for i in range(61)]
     above = lambda u: up(min(u, .93)) + max(0, u - .93) * W * .16
-    lash = lambda u: lerp(.0009, .0046, smoothstep(-1.05, .55, u)) * smoothstep(1.31, .98, u) + .0001
+    lash = lambda u: lerp(.0006, .0049, smoothstep(-1.05, .55, u)) * smoothstep(1.22, .89, u) + .0001
     band(part, [(X + u * W, Y + above(u) - .0006) for u in reach], [(X + u * W, Y + above(u) + lash(u)) for u in reach], lambda t, q: mix(ink, soft, .8 * smoothstep(.30, .0, t) + .35 * (q == 1)), here, .0034)
-    for u, dx, dy, w in ((.66, .0062, .0056, .0026), (.88, .0098, .0058, .0030), (1.04, .0112, .0034, .0026)):
+    for u, dx, dy, w in ((.46, .0038, .0044, .0015), (.68, .0062, .0050, .0021), (.86, .0085, .0059, .0028), (.98, .0083, .0033, .0025)):
         a = (X + u * W, Y + above(u) + lash(u) * .5)
         stroke(part, [(a[0] + dx * q, a[1] + dy * q ** 1.35) for q in (i / 10 for i in range(11))], lambda q, w=w: w * (1 - q) ** .8, ink, here, .0036)
     # Below: a thin line that fades towards the nose, and two short lashes.
@@ -321,10 +321,10 @@ def eye(m, s, expression):
     fold = [lerp(-.80, 1.10, i / 30) for i in range(31)]  # the fold of the lid
     stroke(part, [(X + u * W, Y + up(min(u, .93)) + lash(u) + .0024 + .0010 * u) for u in fold], lambda q: .00093 * sin(pi * q) ** .6, rgb("#b8604f"), here, .0007)
     # The inner ends lift in repose. A furrow belongs to the wind-up.
-    tilt = .010 if focus else .002
-    brow = [(lerp(.0125, .0615, q), 1.4975 + .0054 * sin(pi * q) + tilt * (q - .52)
+    tilt = .012 if focus else -.0015
+    brow = [(lerp(.0125, .0615, q), 1.5000 + .0048 * sin(pi * q) + tilt * (q - .52)
              - .003 * q ** 3 + .0008 * s) for q in (i / 32 for i in range(33))]
-    stroke(part, brow, lambda q: .0041 * smoothstep(-.15, .16, q) * (1 - q) ** .6 + .0002,
+    stroke(part, brow, lambda q: .0033 * smoothstep(-.15, .16, q) * (1 - q) ** .6 + .0002,
            lambda t, q: mix(rgb("#76432f"), rgb("#a2643b"), t), here, .0012)
     m.join(part)
 

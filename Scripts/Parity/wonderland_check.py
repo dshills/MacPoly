@@ -25,6 +25,13 @@ class WonderlandTests(unittest.TestCase):
         self.assertIn(scene.camera, [args["name"] for t, args in scene.calls if t == "object_add_camera"])
         return scene, meshes
 
+    def test_painted_features_follow_the_cheeks(self):
+        # Recover both sides of the same surface, including the nose and jaw.
+        for y in (1.409, 1.4296, 1.453, 1.477, 1.50):
+            for angle in (-1.46, -.92, -.1, 0, .27, .83, 1.46):
+                p = parts_fighter.face_raw(angle, y)
+                self.assertLess(math.dist(p, parts_fighter.face_at(p[0], y)), 1e-10)
+
     def test_expressions_fit_the_same_head(self):
         # Keep a common topology for the face and both eyes in all three poses.
         original = parts_fighter.head("calm")
