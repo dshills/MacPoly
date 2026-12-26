@@ -23,7 +23,7 @@
 
 **MacPoly is a native 3D studio for Apple silicon Macs.** Sculpt a character, paint its coat and make it walk. Follow it with a camera, light the scene and render a movie with Metal. You can work offline without an account.
 
-[Make your first picture in five minutes](docs/studio/start.md) · [Try nine Academy projects](docs/studio/academy/README.md) · [Browse scenes by technique](Examples/README.md)
+[Make your first picture in five minutes](docs/studio/start.md) · [Illustrated reference](docs/studio/reference/README.md) · [Try nine Academy projects](docs/studio/academy/README.md) · [Browse scenes by technique](Examples/README.md)
 
 At **frame 144**, [Hazel](docs/milestones/P08-Hazel.macpoly) gets just a second and a half on screen. [Watch her full four-second turntable](docs/milestones/P08-Hazel.mp4) and pick a different moment for the cut.
 
