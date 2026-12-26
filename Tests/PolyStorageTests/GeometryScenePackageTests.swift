@@ -28,7 +28,14 @@ final class GeometryScenePackageTests: XCTestCase {
             }
             let (url, manifest) = try write(made.0)
             XCTAssertTrue(manifest.requiredFeatures.contains("geometry-scene.v1"))
-            XCTAssertEqual(manifest.minimumReaderVersion, starter == .building ? "1.17.0" : "1.14.0")
+            XCTAssertEqual(manifest.minimumReaderVersion, starter == .building ? "1.17.0" : "1.14.0", starter.rawValue)
+            if starter == .vine {
+                XCTAssertFalse(manifest.requiredFeatures.contains("instance-axes.v1"))
+                let graph = try XCTUnwrap(made.0.objects[made.host]?.kind.meshData?.geometryGraph)
+                let turn = try XCTUnwrap(graph.nodes.first { $0.kind == .rotateInstances })
+                XCTAssertNil(turn.parameters["pivot"])
+                XCTAssertEqual(turn.parameters["local"], .bool(true))
+            }
             let opened = try PackageReader().read(at: url).snapshot
             XCTAssertFalse(opened.isReadOnly)
             XCTAssertEqual(opened.objects[made.host]?.kind.meshData?.geometryGraph, made.0.objects[made.host]?.kind.meshData?.geometryGraph)

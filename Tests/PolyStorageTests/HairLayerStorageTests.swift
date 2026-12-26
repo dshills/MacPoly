@@ -30,7 +30,10 @@ final class HairLayerStorageTests: XCTestCase {
         XCTAssertEqual(read.semanticHash(), scene.semanticHash())
         XCTAssertFalse(read.isReadOnly)
         XCTAssertEqual(read.clips[clip.id]?.tracks.first?.isSwing, true)
-        XCTAssertEqual(read.materials.values.first { $0.name == "Hero Hair Shine" }?.colorLink?.shade, ColorLink.hairShine)
+        // Newly drawn hair uses the chosen band strength. The fixed shade belongs to legacy styles.
+        let original = try XCTUnwrap(scene.materials.values.first { $0.name == "Hero Hair Shine" })
+        XCTAssertEqual(original.colorLink?.shade, 1 + style.tones.shineStrength)
+        XCTAssertEqual(read.materials[original.id]?.colorLink, original.colorLink)
         // The light tone outlasts the drawn hair, and older versions cannot read it.
         let bob = try run(read.hairCommand(HairStyle(.bob), on: hero, replacing: made.objectID).command, read)
         XCTAssertTrue(try PackageFeature.requirements(for: bob, limits: .default).features.contains("hair-layers.v1"))

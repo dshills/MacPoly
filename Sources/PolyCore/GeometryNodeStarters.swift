@@ -357,7 +357,12 @@ public enum GeometryStarter: String, CaseIterable, Sendable, Identifiable {
             var node = GeometryNode(id: id, name: name, kind: kind, canvasPosition: SIMD2(30 + column * 262, 20 + row * 250),
                                     parameters: parameters, fields: fields)
             if kind.needsSceneGraph {
-                for setting in kind.parameterList where node.parameters[setting.key] == nil { node.parameters[setting.key] = setting.value }
+                for setting in kind.parameterList where node.parameters[setting.key] == nil {
+                    // The vine turns each leaf in place. Writing even a zero pivot would
+                    // opt its original rotation into the newer instance-axes format.
+                    if kind == .rotateInstances && setting.key == "pivot" { continue }
+                    node.parameters[setting.key] = setting.value
+                }
             }
             nodes.append(node)
             return id
