@@ -174,7 +174,7 @@ inline float4 sampleSurfaceMap(texture2d_array<float> image, sampler state, floa
 // pictures. The record sits in the tile table and drawn.x holds its index plus one, so other materials never come here.
 struct AnimeLook {
     uint tones, shine;   // shine: 0 none, 1 spot, 2 band, 3 metal
-    bool borders, behind;   // behind: the bright edge belongs to a light behind the figure
+    bool borders, illustrated, behind;   // behind: the bright edge belongs to a light behind the figure
     uint material;       // tells equal materials on different objects from other ones
     float3 shadow, accent;
     float ownHue;        // how far shadows deepen the color they fall on
@@ -190,7 +190,8 @@ inline AnimeLook animeLook(uint index, device const uint2* tiles) {
     device const uint2* r = tiles + (index - 1u);
     AnimeLook a;
     a.tones = r[0].x & 0xFu;
-    a.shine = (r[0].x >> 4u) & 0xFu;
+    a.shine = (r[0].x >> 4u) & 0x7u;
+    a.illustrated = (r[0].x & 0x80u) != 0u;
     a.borders = (r[0].x & 0x100u) != 0u;
     a.innerTint = float((r[0].x >> 16u) & 0xFFu) / 255.0f;
     a.frame = float((r[0].x >> 9u) & 0x7Fu) / 127.0f;
@@ -236,6 +237,14 @@ inline float3 animeTint(float3 tint, float3 color, float own) {
     if (own <= 0.0f) return tint;
     float most = max(color.x, max(color.y, color.z));
     return most > 1e-5f ? tint * pow(clamp(color / most, 0.01f, 1.0f), 0.25f * own) : tint;
+}
+
+// Keep the chosen ink and the local color. Pool warmer, denser pigment on the outer edge.
+inline float3 animeStroke(AnimeLook a, float3 color, float edge) {
+    float outer = smoothstep(0.6f, 0.95f, edge);
+    float3 stroke = mix(a.ink, max(color, 0.0f) * animeTint(a.accent, color, a.ownHue), a.innerTint * mix(1.0f, 0.22f, outer));
+    if (!a.illustrated) return stroke;
+    return stroke * mix(float3(0.82f, 0.60f, 0.65f), float3(0.55f, 0.34f, 0.44f), outer);
 }
 
 inline float3 animeUnit(float3 v, float3 other) {
@@ -369,6 +378,19 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
     float shade = mix(1.0f, smoothstep(0.35f, 0.65f, cast), a.received);
     float lit = animeStep(a.shadowEdge, width, h) * shade;
     float deep = a.tones >= 3u ? animeStep(a.accentEdge, width, h) : 1.0f;
+    // Color pools at the edge of a wash. Anchor strokes on the surface and fade the two
+    // frequencies independently as the footprint approaches the width of a brush mark.
+    float brush = 0.0f;
+    if (a.illustrated) {
+        float3 stroke = grain * (a.shine == 2u ? float3(300, 54, 236) : float3(64, 152, 96));
+        brush = animeNoise(stroke * 0.25f) * (1.0f - smoothstep(0.004f, 0.018f, seen)) * 0.55f
+              + animeNoise(stroke + 13.0f) * (1.0f - smoothstep(0.001f, 0.005f, seen)) * 0.45f;
+        brush *= 1.0f - 0.75f * a.calm;
+        float sweep = h + 0.065f * brush;
+        float spread = max(width, 0.42f + 0.20f * a.softness);
+        lit = mix(lit, animeStep(a.shadowEdge, spread, sweep) * shade, 0.72f);
+        if (a.tones >= 3u) deep = mix(deep, animeStep(a.accentEdge, spread, sweep), 0.68f);
+    }
     float3 c = base * (mix(animeTint(mix(a.accent, a.shadow, deep), base, a.ownHue), sun, lit) + lamps);
     // A quiet gradient inside each tone: brighter toward the light, darker below and where the shape turns away.
     float inside = mix(mix(0.80f, 1.10f, smoothstep(-1.0f, a.shadowEdge, h)), mix(0.86f, 1.05f, smoothstep(a.shadowEdge, 0.9f, h)), lit);
@@ -376,6 +398,15 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
     c *= mix(1.0f, inside, a.gradient);
     // Light thrown back by the ground warms the shadow side from below.
     c += base * float3(0.34f, 0.17f, 0.10f) * a.bounce * smoothstep(0.55f, -0.75f, n.y) * (1.0f - 0.75f * lit);
+    if (a.illustrated) {
+        float pool = 1.0f - smoothstep(0.0f, 0.32f + width, abs(h - a.shadowEdge + 0.14f + brush * 0.04f));
+        float3 wash = mix(float3(0.81f, 0.74f, 0.95f), float3(1.06f, 1.015f, 0.98f), lit);
+        wash *= 1.0f - pool * float3(0.035f, 0.12f, 0.105f) + brush * 0.11f;
+        // Increase chroma without subtracting light from channels already close to black.
+        float peak = max(max(c.r, c.g), max(c.b, 0.00001f));
+        c *= mix(wash * (0.91f + 0.11f * saturate(c / peak)), float3(1.0f), 0.52f * a.calm);
+        if (a.shine != 0u) a.shineStrength *= 0.64f + 0.52f * smoothstep(-0.35f, 0.28f, brush);
+    }
     if (a.shine == 1u) {
         float nh = dot(N, animeUnit(L + V, N)), edge = 1.0f - 0.22f * a.shineSize * a.shineSize - 0.003f;
         float w = max(turn * 0.6f, 0.002f + 0.1f * a.softness);
@@ -395,6 +426,18 @@ inline float3 animeSurface(AnimeLook a, float3 base, float3 n, float3 N, float3 
         steel = mix(steel, base * mix(0.86f, 1.16f, smoothstep(0.22f, 0.75f, m)) * sun, animeStep(0.22f, w, m) * open);
         steel = mix(steel, mix(base, float3(1.0f, 0.97f, 0.88f), 0.85f), animeStep(1.02f - 0.8f * a.shineSize, w * 0.5f, m) * open);
         c = mix(c, steel, a.shineStrength);
+    }
+    if (a.illustrated && a.shine != 0u) {
+        // A broken strip along the band of hair, a small glint on leather or metal.
+        float3 H = animeUnit(L + V, V);
+        float glint = dot(N, H);
+        if (a.shine == 2u) {
+            float3 band = animeUnit(L * 0.5f + V * 0.35f + float3(0.0f, 0.9f, 0.0f), H);
+            glint = 1.0f - abs(dot(n, band) - 0.82f + 0.035f * brush);
+        }
+        float edge = 0.992f - 0.055f * a.shineSize, spread = max(0.011f, turn * 0.65f);
+        float mark = animeStep(edge, spread, glint) * smoothstep(-0.24f, 0.32f, brush + 0.06f);
+        c += float3(1.0f, 0.81f, 0.56f) * mark * lit * a.shineStrength * (a.shine == 2u ? 1.30f : 0.43f);
     }
     if (a.rim > 0.0f && bend > 0.0f) {
         float edge = 1.0f - max(dot(N, V), 0.0f), w = max(turn, 0.01f + 0.1f * a.softness);
@@ -5101,6 +5144,7 @@ kernel void pathtrace_rows_kernel(
             // around this one tell whether an edge is closer than the width of a line, which lies on the surface in front.
             if (bounce > 0u && clearView && look.line > 0.0f && hit.distance > 1e-4f) {
                 float pixels = 2.0f * look.line * max(0.95f * float(params.tileInfo.w) / 1080.0f, 0.55f);
+                if (look.illustrated) pixels *= mix(1.18f, 0.53f, smoothstep(-0.45f, 0.90f, N.y));
                 float wide = pixels * ptPixelStep(params) * (isOrtho ? 1.0f : travelled), most = 0.0f;
                 float3 side, up;
                 ptMakeOrthoBasis(rayDir, side, up);
@@ -5134,7 +5178,7 @@ kernel void pathtrace_rows_kernel(
                     }
                     if (weight >= far * 0.8f) most = max(most, weight);
                 }
-                if (most > 0.0f) color = mix(look.ink, max(color, 0.0f) * animeTint(look.accent, color, look.ownHue), look.innerTint * mix(1.0f, 0.22f, smoothstep(0.6f, 0.95f, most)));
+                if (most > 0.0f) color = animeStroke(look, color, most);
             }
             // Lines and film curve of what the camera sees directly follow later. Seen through glass or in a mirror, it keeps its picked color here.
             if (bounce > 0u && clearView && params.film.y >= 0.0f) color = beforeToneMap(color * params.film.x, uint(params.film.y)) / max(params.film.x, 1e-6f);

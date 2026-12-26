@@ -67,6 +67,33 @@ final class AnimeLookTests: XCTestCase {
         for x in [80, 100, 140, 150] { for c in 0..<3 { XCTAssertEqual(pixel(live, x, 120)[c], pixel(final, x, 120)[c], accuracy: 6, "x \(x)") } }
     }
 
+    /// A graduated wash on the same two-tone sphere must be visible in both renderers.
+    func testIllustratedShadingGraduatesTheShadowInBothViews() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }
+        let live = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device)
+        let size = 192, sphere = MeshHandle.uvSphere(radius: 1, segments: 96, rings: 48)
+        func shots(_ illustrated: Bool) throws -> [[UInt8]] {
+            let ball = drawn("Ball", [0.68, 0.44, 0.24], .cloth) {
+                ($0.tones, $0.gradient, $0.softness, $0.rim, $0.paper, $0.bounce) = (2, 0, 0, 0, 0, 0)
+                $0.shadow = [0.25, 0.25, 0.25]
+                $0.illustrated = illustrated
+            }
+            let shot = packet(scene([(sphere, .identity, ball)], sun: [1, 0, 0]), from: [0, 0, 8], to: .zero, lens: 80, aspect: 1)
+            return [try live.renderFrame(packet: shot, settings: RenderSettings(width: size, height: size)).rgba8SRGBBytes,
+                    try tracer.renderFrame(packet: shot, width: size, height: size,
+                                           settings: .init(samplesPerPixel: 4, maxBounces: 2, enableDenoiser: false)).rgba8SRGBBytes]
+        }
+        let ordinary = try shots(false), illustrated = try shots(true)
+        func row(_ bytes: [UInt8]) -> [Int] { (60..<132).map { Int(bytes[(96 * size + $0) * 4]) } }
+        for i in 0...1 {
+            let before = Set(row(ordinary[i])).count, after = Set(row(illustrated[i])).count
+            print("ANIME \(i == 0 ? "live" : "final") red levels through shadow: \(before) to \(after)")
+            XCTAssertGreaterThan(after, before + 10)
+        }
+        let differences = zip(row(illustrated[0]), row(illustrated[1])).map { abs($0 - $1) }
+        XCTAssertLessThan(differences.reduce(0, +), 6 * differences.count)
+    }
+
     /// The fourth value of a painted color moves the shadow, not the color. Contact shading and tiles leave the drawing as it is.
     func testPaintedShadeContactShadingAndTiles() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing device") }

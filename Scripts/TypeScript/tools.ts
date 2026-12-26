@@ -623,6 +623,8 @@ export interface MaterialAnimeTool {
   readonly glow?: number;
   /** A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0. */
   readonly gradient?: number;
+  /** Blend tones like painted washes, with richer shadows, broken highlights and warm lines that taper toward the light. */
+  readonly illustrated?: boolean;
   /** The color of the lines. Linear red, green and blue, 0 to 1. */
   readonly inkColor?: readonly number[];
   /** Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0. */

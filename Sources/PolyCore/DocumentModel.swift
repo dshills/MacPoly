@@ -1525,6 +1525,7 @@ public struct DocumentSnapshot: Sendable, Equatable {
             }
             if let look = mat.anime {
                 feedTag("anime \(look.tones) \(look.shine.rawValue) \(look.borders)" + (look.seamLines ? " seams" : "") + (look.sharpLines ? " sharp" : "") + (look.roundFaces ? " round" : "") + (look.backLight ? " back" : ""))
+                if look.illustrated { feedTag("illustrated") }
                 for setting in AnimeLook.settings { feedDouble(look[keyPath: setting.path]) }
                 for tint in AnimeLook.tints { for axis in 0..<3 { feedDouble(look[keyPath: tint.path][axis]) } }
             }

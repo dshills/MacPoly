@@ -96,9 +96,10 @@ final class AnimeLookToolTests: XCTestCase {
         (wanted.line, wanted.ink, wanted.seamLines) = (2, [0.1, 0, 0], true)
         var now = await looks()
         XCTAssertEqual(now, [wanted, wanted])
-        let more = await call("set", ["tones": .int(2)])
+        let more = await call("set", ["tones": .int(2), "illustrated": .bool(true)])
         XCTAssertFalse(more.isError)
         wanted.tones = 2
+        wanted.illustrated = true
         now = await looks()
         XCTAssertEqual(now, [wanted, wanted], "Settings that are not passed stay.")
         let looked = await call("inspect")
@@ -106,6 +107,7 @@ final class AnimeLookToolTests: XCTestCase {
         _ = try await host.undo()
         now = await looks()
         XCTAssertEqual(now.first??.tones, 3)
+        XCTAssertEqual(now.first??.illustrated, false)
         let removed = await call("remove")
         XCTAssertFalse(removed.isError)
         now = await looks()

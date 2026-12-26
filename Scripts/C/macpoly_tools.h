@@ -800,6 +800,7 @@ typedef struct {
     mp_number frame; /* How firmly lines hold where something lies on this surface or hangs over it, such as hair, brows and mouth on a face. Keeps a face readable when the figure is small. From 0.0 to 1.0. */
     mp_number glow; /* Makes the drawn color brighter than its paint, for lamp panes, embers and magic. With bloom switched on, a halo spreads around it. From 0.0 to 4.0. */
     mp_number gradient; /* A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0. */
+    mp_flag illustrated; /* Blend tones like painted washes, with richer shadows, broken highlights and warm lines that taper toward the light. */
     mp_doubles ink_color; /* The color of the lines. Linear red, green and blue, 0 to 1. */
     mp_number inner_line; /* Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0. */
     mp_number inner_tint; /* 0 draws lines in ink, 1 in a darker shade of the surface they lie on. The outer line takes only a hint of it. From 0.0 to 1.0. */
@@ -848,6 +849,7 @@ static inline mp_tool_reply mp_tool_material_anime(mp_scene *scene, mp_tool_mate
     mp_set_number(&w, "frame", settings.frame);
     mp_set_number(&w, "glow", settings.glow);
     mp_set_number(&w, "gradient", settings.gradient);
+    mp_set_flag(&w, "illustrated", settings.illustrated);
     mp_set_numbers(&w, "inkColor", settings.ink_color);
     mp_set_number(&w, "innerLine", settings.inner_line);
     mp_set_number(&w, "innerTint", settings.inner_tint);

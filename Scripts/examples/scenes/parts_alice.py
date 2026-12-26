@@ -46,12 +46,20 @@ HAIR_COLORS = {
 }
 
 
+def illustrate(s):
+    """Apply the ink wash to the dressed character, keeping the individual colors and highlights."""
+    names = [name for name, kind in KIND.items() if kind != "flat"]
+    names.extend(f"Anime Body {part}" for part in BODY_KIND)
+    s.tool("material_anime", materials=names, action="set", illustrated=True)
+
+
 def materials(s, hair="honey"):
     for name, kind in (*KIND.items(), *((f"Anime Body {part}", kind) for part, kind in BODY_KIND.items())):
         color = F.rgb(F.BODY["colors"][name.split()[-1]]) if name.startswith("Anime Body") else (1, 1, 1)
         if name == "Anime Body hair": color = F.rgb(HAIR_COLORS[hair][0])
         s.material(name, color, .8, 0)
         s.tool("material_anime", materials=[name], action="set", preset=kind, **CALM.get(kind, {}))
+    illustrate(s)
 
 
 def bloomers(side):

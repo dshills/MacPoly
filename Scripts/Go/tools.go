@@ -858,6 +858,8 @@ type MaterialAnimeTool struct {
 	Glow *float64 `json:"glow,omitempty"`
 	// A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.
 	Gradient *float64 `json:"gradient,omitempty"`
+	// Blend tones like painted washes, with richer shadows, broken highlights and warm lines that taper toward the light.
+	Illustrated *bool `json:"illustrated,omitempty"`
 	// The color of the lines. Linear red, green and blue, 0 to 1.
 	InkColor []float64 `json:"inkColor,omitempty"`
 	// Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.

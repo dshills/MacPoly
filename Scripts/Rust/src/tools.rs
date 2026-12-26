@@ -1080,6 +1080,8 @@ pub struct MaterialAnimeTool<'a> {
     pub glow: Option<f64>,
     /// A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.
     pub gradient: Option<f64>,
+    /// Blend tones like painted washes, with richer shadows, broken highlights and warm lines that taper toward the light.
+    pub illustrated: Option<bool>,
     /// The color of the lines. Linear red, green and blue, 0 to 1.
     pub ink_color: Option<&'a [f64]>,
     /// Thickness of lines inside the shape, compared with the outer one. From 0.0 to 1.0.
@@ -1153,6 +1155,7 @@ impl Fields for MaterialAnimeTool<'_> {
         out.optional("frame", &self.frame);
         out.optional("glow", &self.glow);
         out.optional("gradient", &self.gradient);
+        out.optional("illustrated", &self.illustrated);
         out.optional("inkColor", &self.ink_color);
         out.optional("innerLine", &self.inner_line);
         out.optional("innerTint", &self.inner_tint);

@@ -59,6 +59,12 @@ public struct AnimeLook: Sendable, Hashable, Codable {
     public var roundFaces = false
     /// A light behind the figure gives the rim its color, side and strength.
     public var backLight = false
+    /// Optional storage keeps previously encoded commands readable and defaults to clean cel tones.
+    private var illustration: Bool?
+    public var illustrated: Bool {
+        get { illustration == true }
+        set { illustration = newValue ? true : nil }
+    }
     /// Lines along edges that are marked as seams, or as sharp.
     public var seamLines = false
     public var sharpLines = false
@@ -255,7 +261,7 @@ public struct AnimeLook: Sendable, Hashable, Codable {
 
     public static let groups: [Group] = [
         .init(title: "Shadow", help: "Colors of the shadow and where it starts",
-              keys: ["shadowColor", "accentColor", "ownHue", "shadowEdge", "accentEdge", "softness", "gradient", "receivedShadow", "calm", "roundFaces"]),
+              keys: ["illustrated", "shadowColor", "accentColor", "ownHue", "shadowEdge", "accentEdge", "softness", "gradient", "receivedShadow", "calm", "roundFaces"]),
         .init(title: "Folds and Gaps", help: "Shade inside folds and where parts meet", keys: ["foldShade", "foldSize", "contact", "contactSize"]),
         .init(title: "Shine and Light", help: "Shine, rim light, lamps and glow",
               keys: ["shineStrength", "shineSize", "rim", "rimWidth", "backLight", "bounce", "lampLight", "glow"]),
@@ -300,6 +306,8 @@ public struct AnimeLook: Sendable, Hashable, Codable {
     }
 
     public static var switches: [Switch] { [
+        .init(key: "illustrated", path: \.illustrated, title: "Illustrated shading",
+              help: "Blend tones like painted washes, with richer shadows, broken highlights and warm lines that taper toward the light."),
         .init(key: "borders", path: \.borders, title: "Lines between materials",
               help: "Draw a line where this material meets another one on the same object. Both materials have to allow it."),
         .init(key: "backLight", path: \.backLight, title: "Rim from back light",
@@ -330,7 +338,8 @@ public struct AnimeLook: Sendable, Hashable, Codable {
         let values = [shadow.x, shadow.y, shadow.z, accent.x, accent.y, accent.z, shadowEdge, accentEdge, softness, receivedShadow,
                       shineStrength, shineSize, rim, rimWidth, calm, paper, line, innerLine, folds, ink.x, ink.y, ink.z,
                       center.x, center.y, center.z, half.x, half.y, half.z, fade, gradient, foldShade, foldSize, speckle, speckleSize, lampLight, bounce, contact, contactSize, wear, wearSize, ownHue, backLight ? 1 : 0]
-        let words = [flags, material] + values.map { Float($0).bitPattern }
+        // Shine takes bits 4 and 5. Keep the record stride and previous materials unchanged.
+        let words = [flags | (illustrated ? 0x80 : 0), material] + values.map { Float($0).bitPattern }
         return stride(from: 0, to: words.count, by: 2).map { SIMD2(words[$0], words[$0 + 1]) }
     }
 }

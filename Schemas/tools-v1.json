@@ -2155,6 +2155,10 @@
             "description" : "A quiet change of brightness inside each tone. 0 keeps every tone flat. From 0.0 to 1.0.",
             "type" : "number"
           },
+          "illustrated" : {
+            "description" : "Blend tones like painted washes, with richer shadows, broken highlights and warm lines that taper toward the light.",
+            "type" : "boolean"
+          },
           "inkColor" : {
             "description" : "The color of the lines. Linear red, green and blue, 0 to 1.",
             "items" : {

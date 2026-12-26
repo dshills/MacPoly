@@ -83,6 +83,7 @@ final class RealMaterialStorageTests: XCTestCase {
             XCTAssertEqual(look.roundFaces, [.cloth, .skin, .face, .hair, .leather].contains(preset), "\(preset)")
             XCTAssertTrue(look.backLight)
             look.backLight = preset != .skin
+            look.illustrated = preset == .hair
             try look.validate()
             scene.materials[id]?.anime = look
             let url = root.appending(path: "\(preset).macpoly"), manifest = try PackageWriter().write(snapshot: scene, to: url).manifest

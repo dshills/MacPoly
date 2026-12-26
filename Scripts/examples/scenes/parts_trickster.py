@@ -21,6 +21,7 @@ def materials(s):
             look.update(shadowColor=[.65, .40, .65], inkColor=[.10, .02, .11], rim=.23)
         s.material(name, color, .8, 0)
         s.tool("material_anime", materials=[name], action="set", preset=kind, **look)
+    A.illustrate(s)
 
 
 def body(s):
