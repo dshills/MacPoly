@@ -446,6 +446,30 @@ static inline mp_tool_reply mp_tool_geo_group_ungroup(mp_scene *scene, mp_tool_g
 }
 
 typedef struct {
+    const char *piece; /* Required. rope, vine, wooden fence, or a group from geo_group_list that takes one curve. */
+    mp_vectors points; /* Required. 2 to 1000 places in order. Each moves to the nearest surface, and so does the line between them. */
+    mp_number calm; /* 0 goes through the places closely (default 0.2), 1 draws long, quiet bends. */
+    mp_integer max_triangles; /* Triangle budget. Parts get simpler to stay below it, and the answer says when that is not enough. */
+    const char *name; /* Name of the new object. Default: the name of the piece. */
+    mp_texts on; /* Objects to draw on. Default: everything visible. Name the ground for a fence beside a wall. */
+    mp_number size; /* 1 is the real size (default), 2 is twice as large in every part. */
+    const char *values; /* JSON. Setting ID or name of the group to value, such as {"leafSize": 0.2}. */
+} mp_tool_draw_piece_settings;
+/* Draw a finished rope, vine or wooden fence along a few places on a model. It lies on the surface and stays an editable curve. */
+static inline mp_tool_reply mp_tool_draw_piece(mp_scene *scene, mp_tool_draw_piece_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "piece", settings.piece);
+    mp_set_vectors(&w, "points", settings.points);
+    mp_set_number(&w, "calm", settings.calm);
+    mp_set_integer(&w, "maxTriangles", settings.max_triangles);
+    mp_set_text(&w, "name", settings.name);
+    mp_set_texts(&w, "on", settings.on);
+    mp_set_number(&w, "size", settings.size);
+    mp_set_json(&w, "values", settings.values);
+    return mp_tool(scene, "draw_piece", mp_end(&w));
+}
+
+typedef struct {
     mp_number balconies; /* Share of the upper windows with a balcony, 0 to 1. By default 0.3. */
     mp_number depth; /* Depth in meters. By default 8. */
     mp_doubles door_color; /* Color of the front door, [r,g,b,a] from 0 to 1. By default [0.02, 0.12, 0.1, 1]. */

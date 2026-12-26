@@ -173,9 +173,9 @@ private struct ToolRail: View {
     private var divider: some View { StudioHairlineDivider(vertical: false, length: labels ? 34 : 20).padding(.vertical, 3) }
 
     private func tool(_ title: String, _ symbol: String, _ kind: GizmoToolKind, help: String) -> some View {
-        RailButton(title: title, symbol: symbol, help: help, labels: labels, filled: editor.activeGizmoTool == kind && !editor.curve.draw.isActive) {
+        RailButton(title: title, symbol: symbol, help: help, labels: labels, filled: editor.activeGizmoTool == kind && !editor.curve.isDrawing) {
             // Drawing owns the canvas, so another tool ends it.
-            editor.curve.draw.stop(editor: editor)
+            editor.curve.stopDrawing(editor: editor)
             editor.setActiveGizmoTool(kind)
         }
     }

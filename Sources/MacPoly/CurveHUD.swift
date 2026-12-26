@@ -11,7 +11,7 @@ struct CurveHUD: View {
     private var desk: CurveDesk { editor.curves }
 
     static func isShown(_ editor: DocumentEditorState) -> Bool {
-        editor.curve.draw.isActive || editor.curve.owns(editor)
+        editor.curve.isDrawing || editor.curve.owns(editor)
     }
 
     var body: some View {
@@ -24,7 +24,8 @@ struct CurveHUD: View {
 
     private func content(narrow: Bool) -> some View {
         VStack(alignment: .leading, spacing: 7) {
-            if editor.curve.draw.isActive { drawing(narrow) } else if let curve = desk.active(editor)?.curve { editing(curve, narrow) }
+            if editor.curve.pieces.isActive { PieceDrawBar(editor: editor, narrow: narrow) }
+            else if editor.curve.draw.isActive { drawing(narrow) } else if let curve = desk.active(editor)?.curve { editing(curve, narrow) }
         }
         .controlSize(.small)
         .font(.caption)

@@ -128,6 +128,17 @@ struct AssetsPage: View {
         let item = LibraryItem(title: entry.name, kind: entry.target.kind, origin: .asset(entry))
         let isHere = entry.projectID == editor.snapshot.documentID
         var menu: [(title: String, action: () -> Void)] = [("Add to Scene", { use(item) })]
+        // Groups of other projects are not read yet. One that cannot be drawn says so.
+        if entry.target.kind == .group, !isHere || editor.snapshot.nodeGroups.first(where: { $0.id.rawValue == entry.target.id })?.canBeDrawn == true {
+            menu[0] = ("Add to Selected Object", {
+                editor.add(item)
+                chrome.panel = nil
+            })
+            menu.append(("Draw with “\(entry.name)”", {
+                chrome.panel = nil
+                editor.draw(with: item)
+            }))
+        }
         if isHere {
             menu.append(("Edit…", { mark(entry.target) }))
             menu.append(("Take Out of the Library", { editor.unmarkAsset(entry.target) }))
@@ -164,7 +175,8 @@ struct AssetsPage: View {
     }
 
     private func use(_ item: LibraryItem) {
-        editor.add(item)
+        // With nothing selected, or while drawing, a rope or a fence is there to draw with.
+        if item.kind == .group, editor.curve.pieces.isActive || editor.activeObject?.kind.meshData == nil { editor.draw(with: item) { editor.add(item) } } else { editor.add(item) }
         chrome.panel = nil
     }
 

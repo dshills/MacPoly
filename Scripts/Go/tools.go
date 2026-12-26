@@ -487,6 +487,31 @@ func (t Tools) GeoGroupUngroup(settings GeoGroupUngroupTool) (*ToolReply, error)
 	return t.scene.Tool("geo_group_ungroup", settings)
 }
 
+// DrawPieceTool holds the settings of Tools.DrawPiece.
+type DrawPieceTool struct {
+	// rope, vine, wooden fence, or a group from geo_group_list that takes one curve.
+	Piece string `json:"piece"`
+	// 2 to 1000 places in order. Each moves to the nearest surface, and so does the line between them.
+	Points []Vector `json:"points"`
+	// 0 goes through the places closely (default 0.2), 1 draws long, quiet bends.
+	Calm *float64 `json:"calm,omitempty"`
+	// Triangle budget. Parts get simpler to stay below it, and the answer says when that is not enough.
+	MaxTriangles *int `json:"maxTriangles,omitempty"`
+	// Name of the new object. Default: the name of the piece.
+	Name *string `json:"name,omitempty"`
+	// Objects to draw on. Default: everything visible. Name the ground for a fence beside a wall.
+	On []string `json:"on,omitempty"`
+	// 1 is the real size (default), 2 is twice as large in every part.
+	Size *float64 `json:"size,omitempty"`
+	// Setting ID or name of the group to value, such as {"leafSize": 0.2}.
+	Values map[string]any `json:"values,omitempty"`
+}
+
+// DrawPiece: Draw a finished rope, vine or wooden fence along a few places on a model. It lies on the surface and stays an editable curve.
+func (t Tools) DrawPiece(settings DrawPieceTool) (*ToolReply, error) {
+	return t.scene.Tool("draw_piece", settings)
+}
+
 // BuildingAddTool holds the settings of Tools.BuildingAdd.
 type BuildingAddTool struct {
 	// Share of the upper windows with a balcony, 0 to 1. By default 0.3.

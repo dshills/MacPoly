@@ -291,6 +291,20 @@ class Tools:
         """
         return self._run('geo_group_ungroup', {"node": node, "object": object})
 
+    def draw_piece(self, *, piece: str, points: Sequence[Vector], calm: float | None = None, max_triangles: int | None = None, name: str | None = None, on: Sequence[str] | None = None, size: float | None = None, values: Mapping[str, Any] | None = None) -> Any:
+        """Draw a finished rope, vine or wooden fence along a few places on a model. It lies on the surface and stays an editable curve.
+
+        piece: rope, vine, wooden fence, or a group from geo_group_list that takes one curve.
+        points: 2 to 1000 places in order. Each moves to the nearest surface, and so does the line between them.
+        calm: 0 goes through the places closely (default 0.2), 1 draws long, quiet bends.
+        max_triangles: Triangle budget. Parts get simpler to stay below it, and the answer says when that is not enough.
+        name: Name of the new object. Default: the name of the piece.
+        on: Objects to draw on. Default: everything visible. Name the ground for a fence beside a wall.
+        size: 1 is the real size (default), 2 is twice as large in every part.
+        values: Setting ID or name of the group to value, such as {"leafSize": 0.2}.
+        """
+        return self._run('draw_piece', {"piece": piece, "points": points, "calm": calm, "maxTriangles": max_triangles, "name": name, "on": on, "size": size, "values": values})
+
     def building_add(self, *, balconies: float | None = None, depth: float | None = None, door_color: Sequence[float] | None = None, floors: int | None = None, front: int | None = None, glass_color: Sequence[float] | None = None, ground_color: Sequence[float] | None = None, height: float | None = None, lights: float | None = None, lit_color: Sequence[float] | None = None, name: str | None = None, panes_across: int | None = None, panes_down: int | None = None, position: Vector | None = None, roof_color: Sequence[float] | None = None, seed: int | None = None, side: int | None = None, simple: bool | None = None, trim_color: Sequence[float] | None = None, wall_color: Sequence[float] | None = None, width: float | None = None, window_height: float | None = None, window_width: float | None = None) -> Any:
         """Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable.
 

@@ -75,8 +75,8 @@ extension InterfacePicture {
         }
     }
 
-    private typealias Paint = (_ name: String, _ color: SIMD3<Double>, _ roughness: Double) -> MaterialID
-    private typealias Add = (_ name: String, _ kind: PrimitiveKind, _ material: MaterialID, _ at: SIMD3<Double>, _ turn: SIMD3<Double>) -> Void
+    typealias Paint = (_ name: String, _ color: SIMD3<Double>, _ roughness: Double) -> MaterialID
+    typealias Add = (_ name: String, _ kind: PrimitiveKind, _ material: MaterialID, _ at: SIMD3<Double>, _ turn: SIMD3<Double>) -> Void
 
     /// Dark things and a thin wire, the hardest test for a canvas that is no longer bright.
     private static func darkThings() -> DocumentSnapshot {
@@ -90,7 +90,7 @@ extension InterfacePicture {
     }
 
     /// The usual new project with these shapes instead of its own.
-    private static func shapes(_ name: String, _ fill: (Paint, Add) -> Void) -> DocumentSnapshot {
+    static func shapes(_ name: String, _ fill: (Paint, Add) -> Void) -> DocumentSnapshot {
         var scene = DocumentSnapshot.makeDefault(name: name)
         for object in scene.objects.values where object.kind.meshData != nil { scene.objects[object.id] = nil }
         scene.objectOrder.removeAll { scene.objects[$0] == nil }

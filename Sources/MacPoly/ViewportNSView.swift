@@ -1024,6 +1024,12 @@ public final class ViewportMTKView: MTKView {
             return
         }
 
+        // A piece in the hand is a preview of its own: Escape drops it, other keys wait for the hand.
+        if editorState.curve.pieces.isHolding {
+            _ = editorState.curve.pieces.key(keyCode, editor: editorState)
+            return
+        }
+
         if keyCode == 53, editorState.isPlacingAnchor {
             editorState.isPlacingAnchor = false
             editorState.statusBannerMessage = nil

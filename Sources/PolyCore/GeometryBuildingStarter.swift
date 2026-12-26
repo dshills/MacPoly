@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 /// Writes a small formula as field nodes.
-private struct Formula {
+struct Formula {
     var sockets: [GeometryFieldSocket] = []
     var nodes: [GeometryFieldNode] = []
 

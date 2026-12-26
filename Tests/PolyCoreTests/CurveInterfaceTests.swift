@@ -129,7 +129,7 @@ final class CurveInterfaceTests: XCTestCase {
     }
 
     func testCurveCommandsSayWhyTheyCannotRun() {
-        for command in CurveCommand.allCases where command != .draw {
+        for command in CurveCommand.allCases where ![.draw, .drawPiece].contains(command) {
             let reason = command.obstacle(CurveSituation())
             XCTAssertNotNil(reason, command.title)
             XCTAssertTrue(reason?.hasSuffix(".") == true, command.title)

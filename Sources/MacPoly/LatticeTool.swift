@@ -37,7 +37,7 @@ final class LatticeTool: PointTool {
     func start(_ modifier: ModifierID, of object: ObjectID, editor: DocumentEditorState) {
         guard !editor.hasActivePreview else { editor.reportTransientError("Apply or cancel the active preview first."); return }
         guard !editor.snapshot.effectiveLocked(objectID: object) else { editor.reportTransientError("Unlock the object before editing its lattice."); return }
-        editor.curve.draw.stop(editor: editor)
+        editor.curve.stopDrawing(editor: editor)
         editor.rig.stop(editor: editor)
         if editor.quadDraw.isActive { editor.quadDraw.stop(editor: editor) }
         if editor.workspace == .render { editor.setWorkspace(.model) }

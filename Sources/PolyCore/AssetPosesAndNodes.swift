@@ -141,7 +141,7 @@ extension SkeletonResource {
     public var jointNames: [JointID: String] { Dictionary(joints.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first }) }
 }
 
-private extension DocumentSnapshot {
+extension DocumentSnapshot {
     /// Whether a graph needs something that has to come along.
     func readsHelpers(_ graph: GeometryNodeGraph) -> Bool { !geometryDependencies(of: graph).isEmpty || !graph.referencedCollections.isEmpty }
 }

@@ -77,6 +77,8 @@ public:
     mp_tool_reply geo_group_use(mp_tool_geo_group_use_settings settings) const { auto reply = mp_tool_geo_group_use(raw, settings); check(raw); return reply; }
     /// Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group.
     mp_tool_reply geo_group_ungroup(mp_tool_geo_group_ungroup_settings settings) const { auto reply = mp_tool_geo_group_ungroup(raw, settings); check(raw); return reply; }
+    /// Draw a finished rope, vine or wooden fence along a few places on a model. It lies on the surface and stays an editable curve.
+    mp_tool_reply draw_piece(mp_tool_draw_piece_settings settings) const { auto reply = mp_tool_draw_piece(raw, settings); check(raw); return reply; }
     /// Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable.
     mp_tool_reply building_add(mp_tool_building_add_settings settings = {}) const { auto reply = mp_tool_building_add(raw, settings); check(raw); return reply; }
     /// Create an empty groom, bind or append distributed guides, plant individual roots, style or inspect guides on the evaluated mesh. Stroke points are world coordinates. Distances and radii use local meters. Rebinding is atomic.

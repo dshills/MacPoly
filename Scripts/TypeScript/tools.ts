@@ -289,6 +289,25 @@ export interface GeoGroupUngroupTool {
   readonly object: string;
 }
 
+export interface DrawPieceTool {
+  /** rope, vine, wooden fence, or a group from geo_group_list that takes one curve. */
+  readonly piece: string;
+  /** 2 to 1000 places in order. Each moves to the nearest surface, and so does the line between them. */
+  readonly points: readonly Vector[];
+  /** 0 goes through the places closely (default 0.2), 1 draws long, quiet bends. */
+  readonly calm?: number;
+  /** Triangle budget. Parts get simpler to stay below it, and the answer says when that is not enough. */
+  readonly maxTriangles?: number;
+  /** Name of the new object. Default: the name of the piece. */
+  readonly name?: string;
+  /** Objects to draw on. Default: everything visible. Name the ground for a fence beside a wall. */
+  readonly on?: readonly string[];
+  /** 1 is the real size (default), 2 is twice as large in every part. */
+  readonly size?: number;
+  /** Setting ID or name of the group to value, such as {"leafSize": 0.2}. */
+  readonly values?: Json;
+}
+
 export interface BuildingAddTool {
   /** Share of the upper windows with a balcony, 0 to 1. By default 0.3. */
   readonly balconies?: number;
@@ -8641,6 +8660,11 @@ export class Tools {
   /** Take a group in an object's geometry graph apart into its nodes. The result stays the same, and other objects keep the group. */
   geoGroupUngroup(settings: GeoGroupUngroupTool): Promise<ToolReply> {
     return this.session.tool("geo_group_ungroup", settings);
+  }
+
+  /** Draw a finished rope, vine or wooden fence along a few places on a model. It lies on the surface and stays an editable curve. */
+  drawPiece(settings: DrawPieceTool): Promise<ToolReply> {
+    return this.session.tool("draw_piece", settings);
   }
 
   /** Add a house or city building with floors, a front door, balconies and lit windows that differ. Its size, windows, variety and colors stay adjustable. */

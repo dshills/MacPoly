@@ -1010,6 +1010,84 @@
     },
     {
       "changes" : true,
+      "name" : "draw_piece",
+      "settings" : {
+        "properties" : {
+          "calm" : {
+            "description" : "0 goes through the places closely (default 0.2), 1 draws long, quiet bends.",
+            "type" : "number"
+          },
+          "maxTriangles" : {
+            "description" : "Triangle budget. Parts get simpler to stay below it, and the answer says when that is not enough.",
+            "type" : "integer"
+          },
+          "name" : {
+            "description" : "Name of the new object. Default: the name of the piece.",
+            "type" : "string"
+          },
+          "on" : {
+            "description" : "Objects to draw on. Default: everything visible. Name the ground for a fence beside a wall.",
+            "items" : {
+              "description" : "Object name or UUID.",
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "piece" : {
+            "description" : "rope, vine, wooden fence, or a group from geo_group_list that takes one curve.",
+            "type" : "string"
+          },
+          "points" : {
+            "description" : "2 to 1000 places in order. Each moves to the nearest surface, and so does the line between them.",
+            "items" : {
+              "description" : "World position [x,y,z] in meters.",
+              "items" : {
+                "type" : "number"
+              },
+              "maxItems" : 3,
+              "minItems" : 3,
+              "type" : "array"
+            },
+            "type" : "array"
+          },
+          "size" : {
+            "description" : "1 is the real size (default), 2 is twice as large in every part.",
+            "type" : "number"
+          },
+          "values" : {
+            "additionalProperties" : {
+              "anyOf" : [
+                {
+                  "type" : "number"
+                },
+                {
+                  "type" : "boolean"
+                },
+                {
+                  "items" : {
+                    "type" : "number"
+                  },
+                  "maxItems" : 4,
+                  "minItems" : 2,
+                  "type" : "array"
+                }
+              ],
+              "description" : "Number, boolean, [x,y,z] or [r,g,b,a]."
+            },
+            "description" : "Setting ID or name of the group to value, such as {\"leafSize\": 0.2}.",
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "piece",
+          "points"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Draw a finished rope, vine or wooden fence along a few places on a model. It lies on the surface and stays an editable curve."
+    },
+    {
+      "changes" : true,
       "name" : "building_add",
       "settings" : {
         "properties" : {
