@@ -277,3 +277,17 @@ lets you compare revisions under the same compiler. It reports median
 milliseconds for one surface classification, excluding mesh generation and
 drawing. Cloth and ribbons have long shared seams. Petals stress separate
 boundaries, and the doubled sheet exercises cancellation on closed surfaces.
+
+## Storybook character preview
+
+Use the build products directory containing the Swift modules and static
+libraries. Run both revisions with the same configuration and compiler.
+
+```sh
+Scripts/Performance/storybook.sh .build/DerivedData/Build/Products/Release .build/storybook 3
+```
+
+Each row times a fresh fitted character with the blouse, train and braids,
+then the shoulder carry with hair motion, then the fitted grip and mallet.
+The total excludes landmark detection, image rendering and mesh validation.
+Object and triangle counts help identify changes in the work being timed.
