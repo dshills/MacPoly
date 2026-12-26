@@ -56,6 +56,18 @@ class WonderlandTests(unittest.TestCase):
                         p, q = mesh.points[face[i]], mesh.points[face[i+1]]
                         self.assertGreater((p[0]-a[0])*(q[1]-a[1]) - (p[1]-a[1])*(q[0]-a[0]), 0)
 
+    def test_swept_hair_has_closed_locks_and_an_open_cap(self):
+        from collections import Counter
+        mesh = parts_fighter.hair()
+        self.assertEqual(len(mesh.points), len(mesh.colors))
+        self.assertTrue(all(math.isfinite(v) for p in mesh.points for v in p))
+        self.assertTrue(all(0 <= v <= 1 for c in mesh.colors for v in c))
+        edges = Counter(tuple(sorted((a, b))) for face in mesh.faces
+                        for a, b in zip(face, face[1:] + face[:1]))
+        self.assertEqual(max(edges.values()), 2)
+        self.assertEqual(sum(count == 1 for count in edges.values()), 64)
+        self.assertGreater(min(math.dist(mesh.points[a], mesh.points[b]) for a, b in edges), 1e-7)
+
     def test_high_guard_has_both_hands_on_the_same_grip(self):
         scene, meshes = self.build(HammerWindUp, quick=True)
         self.assertIn("Checker Court", meshes)

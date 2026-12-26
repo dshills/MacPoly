@@ -388,67 +388,6 @@ def scalp(a, y, lift):
     return add(p, mul(unit(sub(p, c)), lift))
 
 
-def swept_locks(m, out):
-    """A side part above the brow. The broad locks carry the sheen, with narrow flyaways above them."""
-    def curl(path, width, depth, seed, tone=0):
-        lock(m, path, width, depth, out, steps=28, sides=16, seed=seed, root=.27, tone=tone)
-        # Soften grooves along the circumference without blending neighboring locks or the tips.
-        for start in range(len(m.colors) - 29 * 16, len(m.colors), 16):
-            ring = m.colors[start:start + 16]
-            for k, color in enumerate(ring):
-                m.colors[start + k] = mix(color, mix(ring[k - 1], ring[(k + 1) % 16], .5), .65)
-
-    # Cover the temples first, and taper into the plaits. A few turned ends break the silhouette.
-    for side in (-1, 1):
-        for j in range(10):
-            a = 1.30 + j * .193
-            x, z = .105 * sin(a), .115 * cos(a) - .010
-            curl([(.015, 1.618, -.015), scalp(side * a, 1.604, .009),
-                  scalp(side * a, 1.538, .015), (side * x, 1.457, z),
-                  (side * x * .94, 1.405, z - .014), (side * x * .74, 1.382, -.049)],
-                 .054, .024, 70 + j, .10)
-        for j in range(4):
-            x, z, y = .108 + j * .004, .039 - j * .022, 1.385 + .016 * j
-            curl([(.035 * side, 1.618, .008), (.085 * side, 1.561, z - .031),
-                  (x * side, 1.489, z), ((x + .012) * side, y + .025, z - .006),
-                  ((x + .009) * side, y, z + .002), ((x - .014) * side, y - .018, z + .025)],
-                 .028 if j != 2 else .007, .012 if j != 2 else .004, 51 + j)
-        curl([(.080 * side, 1.571, .052), (.090 * side, 1.519, .076),
-              (.086 * side, 1.472, .077), (.071 * side, 1.437, .075),
-              (.085 * side, 1.406, .078)], .016, .009, 91)
-        curl([(.088 * side, 1.565, .028), (.115 * side, 1.490, .022),
-              (.129 * side, 1.447, .026), (.151 * side, 1.437, .023),
-              (.168 * side, 1.449, .020)], .004, .0026, 82)
-
-    # The roots start inside the cap so the visible crown has no exposed cut ends.
-    for i in range(6):
-        u = i / 5
-        curl([(.022, 1.613, .018), (.014 - .034 * u, 1.624 - .009 * u, .063),
-              (-.006 - .056 * u, 1.570 + .021 * u, .130 - .038 * u),
-              (-.032 - .062 * u, 1.537 + .018 * u, .126 - .056 * u),
-              (-.062 - .062 * u, 1.511 + .012 * u, .110 - .078 * u),
-              (-.092 - .048 * u, 1.507 + .028 * u, .089 - .069 * u)],
-             .031 + .009 * u, .016, 100 + i, .05 * (i % 3))
-    for i in range(4):
-        u = i / 3
-        curl([(.023, 1.611, .01), (.045 + .020 * u, 1.611, .071 - .034 * u),
-              (.066 + .022 * u, 1.564, .103 - .052 * u),
-              (.085 + .024 * u, 1.498, .084 - .053 * u),
-              (.092 + .025 * u, 1.466, .074 - .054 * u),
-              (.081 + .036 * u, 1.440, .076 - .066 * u)], .042, .022, 110 + i)
-    curl([(.021, 1.622, .021), (.033, 1.601, .091), (.023, 1.554, .124),
-          (.003, 1.523, .128), (-.019, 1.519, .124)], .035, .012, 41)
-    curl([(.024, 1.618, .035), (.051, 1.588, .097), (.055, 1.553, .118),
-          (.049, 1.523, .119), (.031, 1.520, .119)], .023, .009, 43)
-    curl([(-.054, 1.553, .094), (-.078, 1.528, .109), (-.109, 1.512, .086),
-          (-.139, 1.510, .064), (-.159, 1.528, .053)], .007, .0045, 46)
-    curl([(.020, 1.619, .035), (.072, 1.601, .079), (.116, 1.549, .064),
-          (.140, 1.540, .058), (.156, 1.556, .044)], .004, .0025, 49)
-    curl([(.023, 1.629, .015), (.067, 1.588, .087), (.088, 1.528, .090),
-          (.079, 1.475, .091), (.068, 1.447, .087)], .023, .010, 59)
-    return m
-
-
 def hair(swept=True):
     """The cap of hair, the fringe and the long locks beside the face. The braids are pieces of their own."""
     m = Paint(BLOND)
@@ -474,7 +413,9 @@ def hair(swept=True):
     c = m.point(add(mul(tuple(map(sum, zip(*(m.points[i] for i in ids[-1])))), 1 / n), (0, .010, 0)))
     for k in range(n): m.face((ids[-1][k], ids[-1][(k + 1) % n], c), HAIR, True)
     out = lambda p: unit(sub(p, (0, 1.49, -.01)))
-    if swept: return swept_locks(m, out)
+    if swept:
+        from scenes.parts_tresses import swept_locks
+        return swept_locks(m, out)
     # The fringe falls from a parting a little to her left, and leaves the eyes free.
     part = (.016, 1.6385, .018)
     fringe = FRINGE
