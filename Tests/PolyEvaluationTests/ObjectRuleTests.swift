@@ -289,6 +289,21 @@ final class ObjectRuleTests: XCTestCase {
         }
     }
 
+    func testUndersideAfterTurningAndFlippingAWideShape() throws {
+        let edge: [SIMD3<Double>] = [[-1000, -2, 3], [1000, -2, 7], [0, 5, -1]]
+        for cloud in [edge, edge + Array(repeating: SIMD3<Double>.zero, count: 300)] {
+            let shape = try XCTUnwrap(Underside(cloud))
+            for scaleY in [2.0, -3.0] {
+                let world = Transform(translation: [4, 1, -5], rotation: Quatd(axis: [0, 1, 0], angleDegrees: 37), scale: [3, scaleY, 0.5]).matrix
+                let pivot = world.transformPoint(.zero)
+                for up: SIMD3<Double> in [[0, 1, 0], [1e-10, 1, 0], [0, 1, -1e-10]] {
+                    let expected = cloud.map { simd_dot(world.transformPoint($0) - pivot, up) }.min()!
+                    XCTAssertEqual(shape.depth(world, up: up), -expected, accuracy: 1e-10)
+                }
+            }
+        }
+    }
+
     func testStandingOnTopOfAScaledShelf() throws {
         var s = Stage()
         let building = s.add("Shelf", Transform(translation: [0, 1, 0], rotation: .identity), mesh: .cube(size: [4, 2, 4]))

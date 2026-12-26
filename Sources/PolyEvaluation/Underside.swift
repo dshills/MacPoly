@@ -9,6 +9,7 @@ final class Underside: Sendable {
     let key: String
     private let points: [SIMD3<Double>]
     private let boxes: [Box]
+    private let lowestY: Double, highestY: Double
 
     // NSCache can be used from every thread.
     private nonisolated(unsafe) static let made: NSCache<NSString, Underside> = {
@@ -33,6 +34,8 @@ final class Underside: Sendable {
         guard let first = cloud.first else { return nil }
         self.key = key
         let low = cloud.reduce(first, simd_min), high = cloud.reduce(first, simd_max)
+        lowestY = low.y
+        highestY = high.y
         guard cloud.count > 256 else {
             (points, boxes) = (cloud, [Box(low: low, high: high, points: cloud.indices)])
             return
@@ -58,12 +61,25 @@ final class Underside: Sendable {
         // The height of a point is one product in the object's own space.
         func along(_ c: SIMD4<Double>) -> Double { c.x * up.x + c.y * up.y + c.z * up.z }
         let axis = SIMD3(along(world.columns.0), along(world.columns.1), along(world.columns.2))
-        let middle = axis * 0.5, reach = simd_abs(axis) * 0.5
-        let floors = boxes.map { simd_dot($0.low + $0.high, middle) - simd_dot($0.high - $0.low, reach) }
+        // Yaw and scale leave the vertical support at one of the two original extrema.
+        // Even a small tilt can change the contact point on a wide shape.
+        if axis.x == 0 && axis.z == 0 { return -axis.y * (axis.y < 0 ? highestY : lowestY) }
+
+        // Project each box's lowest corner and find the first box in the same pass.
+        var floors = [Double]()
+        floors.reserveCapacity(boxes.count)
+        var first = 0
+        for box in boxes {
+            let corner = SIMD3(axis.x < 0 ? box.high.x : box.low.x,
+                               axis.y < 0 ? box.high.y : box.low.y,
+                               axis.z < 0 ? box.high.z : box.low.z)
+            let floor = simd_dot(corner, axis)
+            if floors.isEmpty || floor < floors[first] { first = floors.count }
+            floors.append(floor)
+        }
         var lowest = Double.infinity
         func search(_ box: Int) { for i in boxes[box].points { lowest = min(lowest, simd_dot(points[i], axis)) } }
         // The box that reaches lowest comes first. Most others cannot beat it then.
-        let first = floors.indices.min { floors[$0] < floors[$1] } ?? 0
         search(first)
         for box in boxes.indices where box != first && floors[box] < lowest { search(box) }
         return -lowest
