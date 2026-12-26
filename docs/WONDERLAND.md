@@ -25,6 +25,8 @@ The draft has over a million triangles and takes several minutes in a debug buil
 
 Use `--pose windup` to build **HammerWindUp.macpoly**. A separate High Guard camera frames a wider stance with both hands on a shorter mallet. The project opens on a single pose just before the swing.
 
+The standing and walking clips share a relaxed smile. High Guard has a firmer mouth and drawn brows. The eyes use vertical strips that meet at the corners so the iris follows the lid. To check the close-up, render the Mirror camera at 1120 × 1160 with four raster samples. Run `python3 Scripts/Parity/wonderland_check.py` to check all three expressions, including Sable’s, for folded eye faces and changes to the rig attachment.
+
 ## Sable, the cardsharp
 
 Open **Sable.macpoly**. The **Cardsharp** camera frames her standing pose at dusk. Switch to **Smile** for the violet bob, ear hoops and cards. Play **A Royal Flush** for a subtle breathing loop. The gloves, striped tail, boots, lantern and coat follow the rig. The two floating cards, **The Joker** and **The Knave**, and the light trail **Sleight of hand** remain separate scene objects. Select each one to move it or change its material.

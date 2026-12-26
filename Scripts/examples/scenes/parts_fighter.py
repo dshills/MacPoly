@@ -62,9 +62,9 @@ def table(rows, t):
 
 # ---- Face -------------------------------------------------------------------------------------------
 CHIN, CROWN = 1.396, 1.634
-FACE = ((0, .0085, .0825, .060), (.025, .0195, .0895, .046), (.07, .0345, .0920, .032), (.14, .0492, .0912, .006), (.23, .0612, .0918, -.034), (.35, .0700, .0930, -.070),
+FACE = ((0, .0040, .0825, .075), (.025, .0195, .0895, .046), (.07, .0350, .0920, .032), (.14, .0488, .0912, .006), (.23, .0605, .0918, -.034), (.35, .0700, .0930, -.070),
         (.48, .0800, .0965, -.094), (.61, .0862, .0985, -.105), (.74, .0862, .0932, -.104), (.85, .0730, .0760, -.090), (.93, .0520, .0500, -.062), (.98, .0260, .0190, -.034), (1, .0060, -.004, -.012))
-EYE_X, EYE_Y, EYE_W, EYE_H = .0350, 1.4770, .0238, .0262
+EYE_X, EYE_Y, EYE_W, EYE_H = .0350, 1.4780, .0241, .0268
 
 
 POINTED = ((0, 1.6), (.07, 1.55), (.14, 1.30), (.23, 1.0), (.35, .80), (1, .80))  # how pointed the face is in front, from the chin up
@@ -85,11 +85,11 @@ def face_raw(a, y):
     if cz > 0:
         g = lambda x0, y0, wx, wy: exp(-((x - x0) / wx) ** 2 - ((y - y0) / wy) ** 2)
         both = lambda x0, y0, wx, wy: g(x0, y0, wx, wy) + g(-x0, y0, wx, wy)
-        z += .0118 * g(0, 1.4490, .0060, .0064) + .0062 * g(0, 1.4590, .0062, .0125) + .0022 * g(0, 1.4760, .0085, .0180)     # nose
-        z += .0066 * both(.047, 1.4560, .019, .013) - .0006 * both(.046, 1.4300, .015, .012) - .0040 * both(.036, 1.4800, .022, .016) + .0016 * both(.040, 1.5080, .024, .008)  # cheekbones, sockets, brow
+        z += .0080 * g(0, 1.4490, .0060, .0064) + .0047 * g(0, 1.4590, .0062, .0125) + .0022 * g(0, 1.4760, .0085, .0180)     # nose
+        z += .0047 * both(.047, 1.4560, .019, .013) - .0006 * both(.046, 1.4300, .015, .012) - .0040 * both(.036, 1.4800, .022, .016) + .0016 * both(.040, 1.5080, .024, .008)  # cheekbones, sockets, brow
         z += .0024 * g(0, 1.4312, .0110, .0030) + .0030 * g(0, 1.4246, .0088, .0034) - .0022 * g(0, 1.4175, .011, .0034) + .0026 * g(0, 1.4050, .010, .0060)  # lips and chin
         z -= .0012 * both(.0135, 1.4280, .0040, .0040)
-        z -= .0075 * both(.024, 1.4770, .015, .015)  # the eyes lie deep beside the nose, so the far one looks as wide as it should
+        z -= .0046 * both(.024, 1.4770, .015, .015)  # the eyes lie deep beside the nose, so the far one looks as wide as it should
         z += (.0016 * both(.056, 1.4570, .014, .011) - .0048 * both(.060, 1.4830, .017, .0125)) * min(1, 3 * cz)  # cheekbone, and the dip beside the eye
     return x, y, z
 
@@ -158,7 +158,7 @@ CHEEK = ((1.395, .004), (1.404, .013), (1.414, .027), (1.424, .037), (1.434, .04
 NOSE = ((1.439, .0002), (1.4415, .0030), (1.4445, .0056), (1.449, .0052), (1.456, .0036), (1.468, .0034), (1.480, .0056), (1.492, .0088), (1.500, .0040), (1.505, .0002))
 
 
-def head():
+def head(expression="calm"):
     """A smooth face whose finer shadows are painted, as in a drawing: under the fringe, beside the nose, under the lip."""
     m = Paint(FAIR)
     n, count = 168, 120
@@ -176,31 +176,29 @@ def head():
         if z < .0: return c
         g = lambda x0, y0, wx, wy: exp(-((x - x0) / wx) ** 2 - ((y - y0) / wy) ** 2)
         both = lambda x0, y0, wx, wy: g(x0, y0, wx, wy) + g(-x0, y0, wx, wy)
-        c = mix(c, rgb("#ff8f86"), clamp(.34 * both(.0510, 1.4500, .0170, .0085) + .26 * g(0, 1.4492, .0070, .0050) + .10 * g(0, 1.404, .012, .006)))
-        shade = 0
-        for tx, ty, _, w in FRINGE:                                       # each lock of the fringe throws its own pointed shadow
-            d = abs(x - tx * 1.02 - .006)
-            shade = max(shade, smoothstep(0, .0022, y - (ty - .0105) - 1.15 * d) * smoothstep(w * .62, w * .50, d))
+        c = mix(c, rgb("#ff8e89"), clamp(.47 * both(.0460, 1.4530, .0230, .0130) + .26 * g(0, 1.4492, .0070, .0050) + .10 * g(0, 1.404, .012, .006)))
+        # The actual locks cast shadows. Keep only a soft wash at the hairline.
+        shade = smoothstep(1.484, 1.526, y + .011 * smoothstep(.030, .070, abs(x)))
         side = smoothstep(.066, .0705, abs(x) + .10 * abs(y - 1.462)) * smoothstep(1.40, 1.425, y)  # strands beside the cheeks
-        under = .9 * g(.0008, 1.4180, .0068, .0014)                        # below the lower lip
-        lid = .50 * both(EYE_X + .003, 1.4925, .0230, .0042)                     # the fold over the eye
-        socket = .42 * both(.0135, 1.4860, .0055, .0110)                  # beside the bridge of the nose
-        jaw = .40 * smoothstep(1.4040, 1.3985, y)
+        under = .36 * g(.0008, 1.4180, .0068, .0014)                        # below the lower lip
+        lid = .32 * both(EYE_X + .003, 1.4925, .0230, .0042)                     # the fold over the eye
+        socket = .26 * both(.0135, 1.4860, .0055, .0110)                  # beside the bridge of the nose
+        jaw = .24 * smoothstep(1.4040, 1.3985, y)
         # The side away from the light: under the cheekbone, in to the corner of the mouth, and down to the chin.
         edge = table(CHEEK, y)[0]
-        cheek = .30 * smoothstep(edge - .0030, edge + .0030, x) * smoothstep(1.4790, 1.4700, y)
+        cheek = .25 * smoothstep(edge - .0140, edge + .0100, x) * smoothstep(1.4790, 1.4700, y)
         # The nose turns away from the light in one long shape, from the brow to the wing.
         wide = table(NOSE, y)[0]
-        nose = .58 * smoothstep(.0006, .0016, x) * smoothstep(wide + .0010, wide - .0006, x) * (wide > .0008)
+        nose = .40 * smoothstep(.0001, .0028, x) * smoothstep(wide + .0020, wide - .0007, x) * (wide > .0008)
         return mix(c, WARM, clamp(max(cheek, nose, .62 * shade, .52 * side, under * .75, lid, socket, jaw)))
     m.paint(tint)
     orient(m)
     m.sure(0)
-    for s in (-1, 1): eye(m, s)
-    mouth(m)
+    for s in (-1, 1): eye(m, s, expression)
+    mouth(m, expression)
     # The nose is one small shadow on the side away from the light, and one touch of light on its tip.
     patch(m, (.0022, 1.4440), [(-.0030, .0006), (-.0008, -.0010), (.0018, -.0008), (.0032, .0012), (.0026, .0036), (.0014, .0016)], rgb("#dc8a78"), face_at, .0003, 3, FACE_)
-    patch(m, (-.0008, 1.4512), [(.0011 * cos(a), .0019 * sin(a)) for a in (tau * i / 16 for i in range(16))], rgb("#fffaf5"), face_at, .0004, 2)
+    patch(m, (-.0008, 1.4512), [(.00072 * cos(a), .00116 * sin(a)) for a in (tau * i / 16 for i in range(16))], rgb("#ffe6d3"), face_at, .0004, 2)
     for s in (-1, 1): m.join(ear(s))
     neck, start = [], len(m.faces)
     for y, q, z in ((1.300, .052, -.012), (1.325, .042, -.014), (1.345, .0345, -.015), (1.360, .0325, -.015), (1.372, .0320, -.0145), (1.385, .0325, -.014), (1.400, .036, -.013), (1.420, .0385, -.012), (1.445, .040, -.012)):
@@ -228,87 +226,106 @@ def stroke(m, line, thick, color, at, lift, slot=EYE):
     band(m, low, high, color, at, lift, slot)
 
 
-def mouth(m):
-    """Calm and sure of herself: the corners turn up a little, more on her left."""
-    W, Y = .0150, 1.4284
-    us = [i / 14 - 1 for i in range(29)]
-    line = [(u * W, Y + .0008 * abs(u) ** 2.2 + .0034 * max(0, u) ** 1.7 - .0004 * max(0, -u) - .0007 * exp(-(u / .22) ** 2)) for u in us]
-    upper = [(x, y + .0034 * (1 - abs(u) ** 1.7) * (1 - .30 * exp(-(u / .17) ** 2))) for (x, y), u in zip(line, us)]
-    lower = [(x * .80, y - .0054 * (1 - abs(u) ** 2.2) ** .8) for (x, y), u in zip(line, us)]
-    band(m, line, upper, lambda t, q: mix(rgb("#b84a52"), rgb("#d5766f"), q), face_at, .0003, FACE_)
-    band(m, lower, [(x * .80, y) for x, y in line], lambda t, q: mix(rgb("#e08a82"), rgb("#cf5f62"), q), face_at, .0003, FACE_)
-    patch(m, (-.0016, Y - .0023), [(.0030 * cos(a), .00062 * sin(a)) for a in (tau * i / 20 for i in range(20))], rgb("#ffe9e2"), face_at, .0010, 2)
-    stroke(m, line, lambda t: .0013 * (sin(pi * t) ** .5) * (1 + .5 * exp(-((t - .5) / .12) ** 2)) + .0003, rgb("#74242e"), face_at, .0012)
+def mouth(m, expression):
+    """Keep the line light, with a hint of reflected light on the lower lip."""
+    W, Y = (.0138 if expression == "focused" else .0160), 1.4284
+    us = [i / 18 - 1 for i in range(37)]
+    corners = {"calm": .0035, "focused": -.0016, "playful": .0054}[expression]
+    line = [(u * W, Y + corners * abs(u) ** 2 + .0008 * u - .00028 * exp(-(u / .22) ** 2)) for u in us]
+    upper = [(x, y + .0019 * (1 - abs(u) ** 1.7) * (1 - .30 * exp(-(u / .17) ** 2))) for (x, y), u in zip(line, us)]
+    lower = [(x * .80, y - .0034 * (1 - abs(u) ** 2.2) ** .8) for (x, y), u in zip(line, us)]
+    band(m, line, upper, lambda t, q: mix(rgb("#bc6361"), rgb("#ef9f90"), q), face_at, .0003, FACE_)
+    band(m, lower, [(x * .80, y) for x, y in line], lambda t, q: mix(rgb("#f5b4a3"), rgb("#e4877e"), q), face_at, .0003, FACE_)
+    patch(m, (-.0016, Y - .0019), [(.0030 * cos(a), .00062 * sin(a)) for a in (tau * i / 20 for i in range(20))], rgb("#ffe9e2"), face_at, .0010, 2)
+    stroke(m, line, lambda t: .0011 * (sin(pi * t) ** .5) * (1 + .5 * exp(-((t - .5) / .12) ** 2)) + .0003, rgb("#74242e"), face_at, .0012)
 
 
-def eye(m, s):
+def eye(m, s, expression):
     """A large, clear eye. u runs from the inner corner (-1) to the outer one (1)."""
     X, Y, W, H = EYE_X, EYE_Y, EYE_W, EYE_H
     here = lambda x, y, lift=0.0: face_at(s * x, y, lift)
     part = Paint()
-    up = lambda u: H * (.225 * max(0, 1 - abs(u * .97 - .16) ** 2.6) ** .75 + .23 * u + .01)
-    low = lambda u: H * (-.415 * max(0, 1 - abs(u * .98 - .16) ** 2.2) ** .85 + .23 * u)
+    focus = expression == "focused"
+    slope = .19 if focus else .095
+    # A single continuous almond with closed corners. The iris is clipped to
+    # this aperture, so the line of sight stays consistent in three-quarter view.
+    up = lambda u: H * ((.294 if focus else .408) * max(0, 1 - u*u) ** .70 + slope * u + .018)
+    low = lambda u: H * (-.395 * max(0, 1 - u*u) ** .83 + slope * u + .018)
     us = [i / 24 - 1 for i in range(49)]
     # The white, with the shadow of the lid across its upper part.
     rows = []
     for k in range(17):
         q, row = k / 16, []
         for u in us:
-            shade = smoothstep(.70 - .06 * u, .76 - .06 * u, q)
+            if k and abs(u) == 1:
+                row.append(rows[0][0 if u < 0 else -1])
+                continue
+            shade = smoothstep(.62 - .06 * u, .93 - .06 * u, q)
             part.now = mix(mix(rgb("#fffdfb"), rgb("#efe6ee"), .7 * smoothstep(.55, 1, abs(u))), rgb("#a9a0c6"), .85 * shade)
             row.append(part.point(here(X + u * W, Y + lerp(low(u), up(u), q), .0004)))
         rows.append(row)
     for a, b in zip(rows, rows[1:]):
-        for i in range(48): part.face((a[i], a[i + 1], b[i + 1], b[i]), EYE, True)
+        # The eyelids meet at a point. Close each end with a fan rather
+        # than introducing zero-area quads along the edge.
+        part.face((a[0], a[1], b[1]), EYE, True)
+        for i in range(1, 47):
+            part.face((a[i], a[i + 1], b[i + 1], b[i]), EYE, True)
+        part.face((a[47], a[48], b[47]), EYE, True)
     # The iris: deep blue above, bright below, darker at its rim, cut off by the lids.
-    cx, cy, rx, ry = -.0008, .0002, .0122, .0140
-    night, deep, blue, sky_, ice = (rgb(c) for c in ("#0b1236", "#16307c", "#2c6fd0", "#5cb4f2", "#c4f3ff"))
+    cx, cy, rx, ry = -.001 + s * (.0026 if focus else -.0011), .0009, .0126, .0131
+    night, deep, blue, sky_, ice = (rgb(c) for c in ("#1d1931", "#2a3157", "#405b8d", "#87a6cc", "#e0eeff"))
     def iris(x, y):
         d, h = sqrt(x * x + y * y), y
         c = mix(sky_, blue, smoothstep(-.75, -.10, h)); c = mix(c, deep, smoothstep(-.05, .55, h))
-        c = mix(c, ice, .90 * smoothstep(.44, .56, d) * smoothstep(.86, .74, d) * smoothstep(-.22, -.42, h))
+        c = mix(c, ice, .59 * smoothstep(.46, .59, d) * smoothstep(.89, .76, d) * smoothstep(-.22, -.42, h))
         a = atan2(y, x)
         c = mix(c, deep, .28 * smoothstep(.2, .9, sin(a * 21)) * smoothstep(.40, .55, d) * smoothstep(.95, .8, d))
         c = mix(c, night, smoothstep(.84, .93, d) * (.62 + .38 * smoothstep(-.6, .3, h)))
-        return mix(c, night, max(smoothstep(.44, .37, sqrt((x * 1.10) ** 2 + (y * .92) ** 2)), .55 * smoothstep(.45, .62, h)))
-    mid, prev = None, None
-    for k in range(27):
-        q, row = k / 26, []
-        for i in range(72 if k else 1):
-            a = tau * i / 72
-            x, y = q * cos(a), q * sin(a)
-            px, py = cx + x * rx, cy + y * ry
-            u = clamp(px / W, -.98, .98)
-            part.now = iris(s * x, y)
-            row.append(part.point(here(X + px, Y + max(low(u) + .0004, min(up(u) - .0002, py)), .0011)))
-        if k == 1:
-            for i in range(72): part.face((prev[0], row[i], row[(i + 1) % 72]), EYE, True)
-        elif k:
-            for i in range(72): part.face((prev[i], row[i], row[(i + 1) % 72], prev[(i + 1) % 72]), EYE, True)
+        return mix(c, night, max(smoothstep(.49, .39, sqrt((x * 1.10) ** 2 + (y * .92) ** 2)), .55 * smoothstep(.45, .62, h)))
+    # Sample the visible iris by chord instead of clamping concentric
+    # rings at the lid. That avoids coplanar dark slivers at small sizes.
+    prev = None
+    for i in range(49):
+        x = .999 * sin(pi * (i / 48 - .5))
+        px = cx + x * rx
+        u = px / W
+        half = ry * sqrt(1 - x*x)
+        bottom, top = max(cy - half, low(u) + .0002), min(cy + half, up(u))
+        row = []
+        for k in range(33):
+            py = lerp(bottom, top, k / 32)
+            part.now = iris(s * x, (py - cy) / ry)
+            row.append(part.point(here(X + px, Y + py, .0012)))
+        if prev is not None:
+            for k in range(32):
+                part.face((prev[k], row[k], row[k+1], prev[k+1]), EYE, True)
         prev = row
     if s < 0: part.faces = [f[::-1] for f in part.faces]
     # Lights in the eye fall on the same side in both.
-    for dx, dy, w, h in ((-.0044, .0026, .0026, .0030), (.0044, -.0058, .0014, .0016)):
+    for dx, dy, w, h in ((-.0051, .0039, .0021, .0022), (.0050, -.0062, .0011, .0012), (.0074, .0012, .0007, .0008)):
         patch(part, (X + cx + s * dx, Y + cy + dy), [(w * cos(a), h * sin(a)) for a in (tau * i / 28 for i in range(28))], (1, 1, 1), here, .0024, 3)
     # Lashes: a heavy line above that runs out in a wing, with a few long tapered lashes.
-    ink, soft = rgb("#1f0f12"), rgb("#6a3226")
+    ink, soft = rgb("#291523"), rgb("#673231")
     reach = [lerp(-1.03, 1.30, i / 60) for i in range(61)]
     above = lambda u: up(min(u, .93)) + max(0, u - .93) * W * .16
-    lash = lambda u: lerp(.0012, .0058, smoothstep(-1.05, .55, u)) * smoothstep(1.31, .98, u) + .0001
+    lash = lambda u: lerp(.0009, .0046, smoothstep(-1.05, .55, u)) * smoothstep(1.31, .98, u) + .0001
     band(part, [(X + u * W, Y + above(u) - .0006) for u in reach], [(X + u * W, Y + above(u) + lash(u)) for u in reach], lambda t, q: mix(ink, soft, .8 * smoothstep(.30, .0, t) + .35 * (q == 1)), here, .0034)
     for u, dx, dy, w in ((.66, .0062, .0056, .0026), (.88, .0098, .0058, .0030), (1.04, .0112, .0034, .0026)):
         a = (X + u * W, Y + above(u) + lash(u) * .5)
         stroke(part, [(a[0] + dx * q, a[1] + dy * q ** 1.35) for q in (i / 10 for i in range(11))], lambda q, w=w: w * (1 - q) ** .8, ink, here, .0036)
     # Below: a thin line that fades towards the nose, and two short lashes.
     lower = [lerp(-.45, 1.0, i / 30) for i in range(31)]
-    stroke(part, [(X + u * W, Y + low(u) - .0003) for u in lower], lambda q: .0015 * smoothstep(0, .75, q), mix(ink, soft, .55), here, .0016)
+    stroke(part, [(X + u * W, Y + low(u) - .0003) for u in lower], lambda q: .00105 * smoothstep(0, .75, q), mix(ink, soft, .55), here, .0016)
     for u, dx, dy in ((.62, .0022, -.0034), (.84, .0036, -.0030)):
         stroke(part, [(X + u * W + dx * q, Y + low(u) + dy * q) for q in (i / 6 for i in range(7))], lambda q: .0013 * (1 - q), mix(ink, soft, .4), here, .0018)
     fold = [lerp(-.80, 1.10, i / 30) for i in range(31)]  # the fold of the lid
-    stroke(part, [(X + u * W, Y + up(min(u, .93)) + lash(u) + .0024 + .0010 * u) for u in fold], lambda q: .0014 * sin(pi * q) ** .6, rgb("#b8604f"), here, .0007)
-    # A soft brow: lower and heavier towards the nose, thin at its end.
-    brow = [(lerp(.0125, .0630, q), 1.4900 + .0150 * sin(pi / 2 * min(1, q / .74)) - .0060 * max(0, q - .74) / .26) for q in (i / 24 for i in range(25))]
-    stroke(part, brow, lambda q: .0056 * smoothstep(-.12, .22, q) * (1 - q) ** .55 + .0003, lambda t, q: mix(rgb("#6f431f"), rgb("#94602c"), t), here, .0012)
+    stroke(part, [(X + u * W, Y + up(min(u, .93)) + lash(u) + .0024 + .0010 * u) for u in fold], lambda q: .00093 * sin(pi * q) ** .6, rgb("#b8604f"), here, .0007)
+    # The inner ends lift in repose. A furrow belongs to the wind-up.
+    tilt = .010 if focus else .002
+    brow = [(lerp(.0125, .0615, q), 1.4975 + .0054 * sin(pi * q) + tilt * (q - .52)
+             - .003 * q ** 3 + .0008 * s) for q in (i / 32 for i in range(33))]
+    stroke(part, brow, lambda q: .0041 * smoothstep(-.15, .16, q) * (1 - q) ** .6 + .0002,
+           lambda t, q: mix(rgb("#76432f"), rgb("#a2643b"), t), here, .0012)
     m.join(part)
 
 
@@ -371,7 +388,68 @@ def scalp(a, y, lift):
     return add(p, mul(unit(sub(p, c)), lift))
 
 
-def hair():
+def swept_locks(m, out):
+    """A side part above the brow. The broad locks carry the sheen, with narrow flyaways above them."""
+    def curl(path, width, depth, seed, tone=0):
+        lock(m, path, width, depth, out, steps=28, sides=16, seed=seed, root=.27, tone=tone)
+        # Soften grooves along the circumference without blending neighboring locks or the tips.
+        for start in range(len(m.colors) - 29 * 16, len(m.colors), 16):
+            ring = m.colors[start:start + 16]
+            for k, color in enumerate(ring):
+                m.colors[start + k] = mix(color, mix(ring[k - 1], ring[(k + 1) % 16], .5), .65)
+
+    # Cover the temples first, and taper into the plaits. A few turned ends break the silhouette.
+    for side in (-1, 1):
+        for j in range(10):
+            a = 1.30 + j * .193
+            x, z = .105 * sin(a), .115 * cos(a) - .010
+            curl([(.015, 1.618, -.015), scalp(side * a, 1.604, .009),
+                  scalp(side * a, 1.538, .015), (side * x, 1.457, z),
+                  (side * x * .94, 1.405, z - .014), (side * x * .74, 1.382, -.049)],
+                 .054, .024, 70 + j, .10)
+        for j in range(4):
+            x, z, y = .108 + j * .004, .039 - j * .022, 1.385 + .016 * j
+            curl([(.035 * side, 1.618, .008), (.085 * side, 1.561, z - .031),
+                  (x * side, 1.489, z), ((x + .012) * side, y + .025, z - .006),
+                  ((x + .009) * side, y, z + .002), ((x - .014) * side, y - .018, z + .025)],
+                 .028 if j != 2 else .007, .012 if j != 2 else .004, 51 + j)
+        curl([(.080 * side, 1.571, .052), (.090 * side, 1.519, .076),
+              (.086 * side, 1.472, .077), (.071 * side, 1.437, .075),
+              (.085 * side, 1.406, .078)], .016, .009, 91)
+        curl([(.088 * side, 1.565, .028), (.115 * side, 1.490, .022),
+              (.129 * side, 1.447, .026), (.151 * side, 1.437, .023),
+              (.168 * side, 1.449, .020)], .004, .0026, 82)
+
+    # The roots start inside the cap so the visible crown has no exposed cut ends.
+    for i in range(6):
+        u = i / 5
+        curl([(.022, 1.613, .018), (.014 - .034 * u, 1.624 - .009 * u, .063),
+              (-.006 - .056 * u, 1.570 + .021 * u, .130 - .038 * u),
+              (-.032 - .062 * u, 1.537 + .018 * u, .126 - .056 * u),
+              (-.062 - .062 * u, 1.511 + .012 * u, .110 - .078 * u),
+              (-.092 - .048 * u, 1.507 + .028 * u, .089 - .069 * u)],
+             .031 + .009 * u, .016, 100 + i, .05 * (i % 3))
+    for i in range(4):
+        u = i / 3
+        curl([(.023, 1.611, .01), (.045 + .020 * u, 1.611, .071 - .034 * u),
+              (.066 + .022 * u, 1.564, .103 - .052 * u),
+              (.085 + .024 * u, 1.498, .084 - .053 * u),
+              (.092 + .025 * u, 1.466, .074 - .054 * u),
+              (.081 + .036 * u, 1.440, .076 - .066 * u)], .042, .022, 110 + i)
+    curl([(.021, 1.622, .021), (.033, 1.601, .091), (.023, 1.554, .124),
+          (.003, 1.523, .128), (-.019, 1.519, .124)], .035, .012, 41)
+    curl([(.024, 1.618, .035), (.051, 1.588, .097), (.055, 1.553, .118),
+          (.049, 1.523, .119), (.031, 1.520, .119)], .023, .009, 43)
+    curl([(-.054, 1.553, .094), (-.078, 1.528, .109), (-.109, 1.512, .086),
+          (-.139, 1.510, .064), (-.159, 1.528, .053)], .007, .0045, 46)
+    curl([(.020, 1.619, .035), (.072, 1.601, .079), (.116, 1.549, .064),
+          (.140, 1.540, .058), (.156, 1.556, .044)], .004, .0025, 49)
+    curl([(.023, 1.629, .015), (.067, 1.588, .087), (.088, 1.528, .090),
+          (.079, 1.475, .091), (.068, 1.447, .087)], .023, .010, 59)
+    return m
+
+
+def hair(swept=True):
     """The cap of hair, the fringe and the long locks beside the face. The braids are pieces of their own."""
     m = Paint(BLOND)
     n, rows = 64, []
@@ -396,6 +474,7 @@ def hair():
     c = m.point(add(mul(tuple(map(sum, zip(*(m.points[i] for i in ids[-1])))), 1 / n), (0, .010, 0)))
     for k in range(n): m.face((ids[-1][k], ids[-1][(k + 1) % n], c), HAIR, True)
     out = lambda p: unit(sub(p, (0, 1.49, -.01)))
+    if swept: return swept_locks(m, out)
     # The fringe falls from a parting a little to her left, and leaves the eyes free.
     part = (.016, 1.6385, .018)
     fringe = FRINGE
@@ -1416,7 +1495,7 @@ def fighter(s, name="Hammer Alice", moves=("idle",), swinging=False, two_hands=F
         s.tool("material_assign", object=name, material=f"Anime Body {part}", slot=slot)
     s.tool("rig_animate", skeleton=f"{name} Rig", clip="At Rest", keys=[{"frame": 0, "moves": [{"bone": "Hips", "axis": [0, 1, 0], "degrees": .001}]}])
     n = lambda part: f"{name} {part}"
-    for part, m, bone in (("Head", head(), "Head"), ("Hair", hair(), "Head"), ("Ribbon", big_bow(), "Head"), ("Blouse", blouse(), "Chest"), ("Corset", corset(), "Spine"), ("Straps", shoulder_straps(), "Chest"),
+    for part, m, bone in (("Head", head("focused" if two_hands else "calm"), "Head"), ("Hair", hair(), "Head"), ("Ribbon", big_bow(), "Head"), ("Blouse", blouse(), "Chest"), ("Corset", corset(), "Spine"), ("Straps", shoulder_straps(), "Chest"),
                           *((f"Skirt {k + 1}", fit_skirt(skirt(k), k), "Hips") for k in range(4)), ("Overskirt", overskirt(bool(places)), "Hips"), ("Belt", belt(), "Hips"), *((f"Braid {q}", braid(k, braid_path(FLYING if two_hands else BEHIND) if k > 0 else FALLING if two_hands else BRAID), "Head" if two_hands else "Chest") for k, q in ((1, "L"), (-1, "R"))),
                           ("Sleeve L", sleeve(1), "Upper Arm.L"), ("Sleeve R", sleeve(-1), "Upper Arm.R"), ("Bracer L", bracer(1), "Forearm.L"), ("Bracer R", bracer(-1), "Forearm.R"), *((("Glove L", palm(1), "Hand.L"), ("Glove R", palm(-1), "Hand.R"), ("Fist", fist(), "Hand.R")) if not places else ()), *((("Fist L", mirrored(fist()), "Hand.L"),) if two_hands and not places else ()), ("Thigh Pouch", thigh_pouch(), "Thigh.L"), ("Boot L", boots(1, "shaft"), "Shin.L"), ("Boot R", boots(-1, "shaft"), "Shin.R"), ("Sole L", boots(1, "sole"), "Foot.L"), ("Sole R", boots(-1, "sole"), "Foot.R")):
         if places and part == "Blouse": m.points = [(x, y, z - .030 * smoothstep(1.322, 1.346, y) * smoothstep(.020, -.040, z)) for x, y, z in m.points]  # the collar goes round the back of her neck

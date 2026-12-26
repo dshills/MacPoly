@@ -1,5 +1,6 @@
 """Check the character recipes without opening MacPoly or using a graphics device."""
 from pathlib import Path
+import math
 import json
 import shutil
 import sys
@@ -8,7 +9,7 @@ import unittest
 root = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / "Scripts/examples"))
 from core import Scene
-from scenes import CheshireCat, QueenGarden, parts_trickster, HammerWindUp
+from scenes import CheshireCat, QueenGarden, parts_trickster, HammerWindUp, parts_fighter
 
 
 class WonderlandTests(unittest.TestCase):
@@ -23,6 +24,30 @@ class WonderlandTests(unittest.TestCase):
         self.assertTrue(scene.calls[-1][1]["activate"])
         self.assertIn(scene.camera, [args["name"] for t, args in scene.calls if t == "object_add_camera"])
         return scene, meshes
+
+    def test_expressions_fit_the_same_head(self):
+        # Keep a common topology for the face and both eyes in all three poses.
+        original = parts_fighter.head("calm")
+        for expression in ("focused", "playful"):
+            other = parts_fighter.head(expression)
+            self.assertEqual(other.faces, original.faces)
+            self.assertEqual(other.slots, original.slots)
+            self.assertTrue(all(math.isfinite(v) for p in other.points for v in p))
+            self.assertTrue(any(a != b for a, b in zip(original.points, other.points)))
+            self.assertTrue(all(a == b for a, b in zip(original.points, other.points) if a[1] < 1.39))
+
+    def test_iris_chords_follow_the_lids_without_collapsing(self):
+        for expression in ("calm", "focused", "playful"):
+            for side in (-1, 1):
+                mesh = parts_fighter.Paint()
+                parts_fighter.eye(mesh, side, expression)
+                # The white and iris grids come first. None of their quads may
+                # fold back, which would leave holes or dots in the rendered eye.
+                for face in mesh.faces[:48 * (16 + 32)]:
+                    a = mesh.points[face[0]]
+                    for i in range(1, len(face) - 1):
+                        p, q = mesh.points[face[i]], mesh.points[face[i+1]]
+                        self.assertGreater((p[0]-a[0])*(q[1]-a[1]) - (p[1]-a[1])*(q[0]-a[0]), 0)
 
     def test_high_guard_has_both_hands_on_the_same_grip(self):
         scene, meshes = self.build(HammerWindUp, quick=True)

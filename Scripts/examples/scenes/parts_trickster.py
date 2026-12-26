@@ -51,7 +51,7 @@ def dress(s, label, mesh, bone, fit=None):
 
 
 def face():
-    m = F.head()
+    m = F.head("playful")
     for i, (r, g, b) in enumerate(m.colors):
         if b > g * 1.20 and b > r * 1.15:
             m.colors[i] = (b * .84, g * .18, b * .77)
@@ -62,7 +62,7 @@ def face():
 
 
 def bob():
-    m = F.hair()
+    m = F.hair(swept=False)
     # Sweep the fringe to one side, and roll each layer of the bob outward.
     m.points = [(x + .016 * F.smoothstep(.05, .105, z) * F.smoothstep(1.61, 1.51, y),
                  max(y, 1.388 + .007 * cos(x * 45)) if y < 1.41 else y, z) for x, y, z in m.points]

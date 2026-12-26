@@ -27,7 +27,8 @@ BODY_KIND = dict(skin="skin", top="cloth", bottom="skin", shoes="leather", hair=
 # The handle rests behind her neck, below the hair: the middle of her hand, then a point at the nape.
 ACROSS = ((-.318, 1.292 + F.LEG, .012), (.02, 1.352 + F.LEG, -.109))
 # One skin from face to hands, with only a soft shadow under the chin, and hair as one pale mass.
-CALM = dict(face=dict(line=.5, rim=0, bounce=0, paper=0, gradient=.4, receivedShadow=.35, shadowColor=[.93, .76, .71]),
+CALM = dict(face=dict(line=.68, rim=0, bounce=.07, paper=0, gradient=.56, receivedShadow=.21, softness=.45,
+                      inkColor=[.19, .058, .045], shadowColor=[.91, .70, .65]),
             skin=dict(rim=0, bounce=0, paper=0, gradient=.4, receivedShadow=.5, shadowColor=[.93, .76, .71]),
             cloth=dict(line=.62, innerLine=.33, rim=.10, bounce=.23, gradient=.70, softness=.13,
                        receivedShadow=.57, shadowColor=[.78, .59, .52], inkColor=[.22, .11, .08]),
