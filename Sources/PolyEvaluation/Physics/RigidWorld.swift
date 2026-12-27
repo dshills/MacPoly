@@ -106,6 +106,8 @@ struct RigidWorld: Sendable {
 
     static let sleepSpeed = 0.03
     static let sleepDelay = 0.5
+    /// What waits closer than this above a held body stands on it, even if the solver does not call that touching.
+    static let standingGap = 0.002
     /// Slower impacts do not bounce, or resting bodies would tremble for ever.
     static let bounceSpeed = 0.5
 
@@ -340,6 +342,7 @@ struct RigidWorld: Sendable {
             }
         }
         for pair in pairs where pair.isTouching { connect(Int(pair.a), Int(pair.b)) }
+        for index in leftStanding(except: isRoused) { isRoused[index] = true }
         for joint in joints { if let second = joint.second { connect(joint.first, second) } }
         for index in parent.indices { parent[index] = Int32(root(index)) }
         for index in parent.indices where isRoused[index] { isRoused[Int(parent[index])] = true }
@@ -348,6 +351,68 @@ struct RigidWorld: Sendable {
             stillTime[index] = 0
         }
         return parent
+    }
+
+    /// Bodies that have waited since the start closely above a held body, which now moves for the first time. Contacts
+    /// of thin or small shapes count as touching only when they are much closer, and would leave them in the air.
+    private func leftStanding(except isRoused: [Bool]) -> [Int] {
+        var isLeaving = [Bool](repeating: false, count: current.count), isAny = false
+        // Rounding is no motion.
+        func isAtStart(_ index: Int, _ pose: PhysicsPose) -> Bool {
+            let turn = pose.rotation == layout[index].rotation ? 0 : simd_length(RigidMath.turn(pose.rotation * layout[index].rotation.inverse))
+            return simd_distance(pose.position, layout[index].position) + turn * min(properties[index].radius, 1e6) <= 1e-6
+        }
+        for index in targets.indices where properties[index].inverseMass == 0 {
+            guard let target = targets[index], !isAtStart(index, target), isAtStart(index, current[index].pose) else { continue }
+            isLeaving[index] = true
+            isAny = true
+        }
+        guard isAny, simd_length(gravity) > 0 else { return [] }
+        let isWaiting = current.indices.map { properties[$0].inverseMass > 0 && current[$0].isAsleep && !isRoused[$0] && current[$0].pose == layout[$0] }
+        guard isWaiting.contains(true) else { return [] }
+
+        // The list of neighbours leaves out what is this far from a tiny body, so that this has a sweep of its own.
+        let near = current.indices.filter { isLeaving[$0] || isWaiting[$0] }.map { index in
+            let bounds = bodies[index].collider.bounds(layout[index])
+            return (index: index, bounds: isLeaving[index] ? bounds.expanded(by: Self.standingGap) : bounds)
+        }
+        let spread = near.reduce((lower: SIMD3(repeating: Double.infinity), upper: SIMD3(repeating: -Double.infinity))) {
+            isWaiting[$1.index] ? (simd_min($0.lower, $1.bounds.lower), simd_max($0.upper, $1.bounds.lower)) : $0
+        }
+        let size = spread.upper - spread.lower, axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2
+        let sorted = near.sorted { ($0.bounds.lower[axis], $0.index) < ($1.bounds.lower[axis], $1.index) }
+        var isLeft = [Bool](repeating: false, count: current.count)
+        for i in sorted.indices {
+            var j = i + 1
+            while j < sorted.count, sorted[j].bounds.lower[axis] <= sorted[i].bounds.upper[axis] {
+                let (body, support) = isWaiting[sorted[i].index] ? (sorted[i], sorted[j]) : (sorted[j], sorted[i])
+                j += 1
+                guard isWaiting[body.index], isLeaving[support.index], !isLeft[body.index], body.bounds.overlaps(support.bounds) else { continue }
+                isLeft[body.index] = mayCollide(body.index, support.index) && stood(body.index, on: support.index)
+            }
+        }
+        return isLeft.indices.filter { isLeft[$0] }
+    }
+
+    /// Whether a body started closer than `standingGap` to one below it, and would land on it if it fell straight down.
+    /// What is only beside it, or beside and lower, never carried it.
+    private func stood(_ body: Int, on support: Int) -> Bool {
+        let up = -simd_normalize(gravity)
+        var pose = layout[body]
+        for round in 0..<32 {
+            var way = Double.infinity
+            for manifold in bodies[body].collider.contacts(pose, with: bodies[support].collider, layout[support], margin: Self.standingGap) {
+                let rise = -simd_dot(manifold.normal, up), gap = -(manifold.points.map(\.depth).max() ?? -.infinity)
+                // The limit itself is too far, however it is rounded.
+                guard rise > 0.2, round > 0 || gap < Self.standingGap - 1e-7 else { continue }
+                way = min(way, max(gap, 0) / rise)
+            }
+            guard way.isFinite else { return false }
+            if way < 1e-6 { return true }
+            // It cannot reach the surface sooner than this.
+            pose.position -= up * way
+        }
+        return false
     }
 
     private mutating func sleep(_ dt: Double, island: [Int32]) {

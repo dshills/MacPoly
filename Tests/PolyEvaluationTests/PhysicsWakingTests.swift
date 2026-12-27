@@ -662,6 +662,190 @@ final class PhysicsWakingTests: XCTestCase {
         }
     }
 
+    // MARK: Held supports that leave
+
+    /// Where the first of `loose` goes, after which step it woke, and whether it sleeps at the end. The first of `held` moves along
+    /// `path` once `wait` steps are over. There is a floor, and the list of bodies can be the other way round.
+    private func left(_ loose: [Thing], by held: [Thing], reversed: Bool = false, asleep: Bool = true, wait: Int = 0, push: Double? = nil, seconds: Double = 1,
+                      _ path: (Double) -> PhysicsPose) throws -> (way: SIMD3<Double>, woke: Int?, sleeps: Bool) {
+        let ground: Thing = (PhysicsColliders.ground(height: 0), .at(0, 0)), things = loose + held + [ground]
+        let parts = things.enumerated().map { index, item in
+            var body = PhysicsBody.test(.floor, mass: index < loose.count ? 1 : 0, friction: 0.75, asleep: asleep && index < loose.count)
+            body.collider = item.shape
+            return (body, item.state)
+        }
+        let me = reversed ? things.count - 1 : 0, mover = reversed ? things.count - 1 - loose.count : loose.count, start = held[0].state.pose
+        var world = try RigidWorld.test(reversed ? parts.reversed() : parts), woke: Int?
+        for n in 1...Int(seconds * 192) {
+            if n > wait {
+                let way = path(Double(n - wait) / 192)
+                world.move(mover, to: PhysicsPose(position: start.position + way.position, rotation: way.rotation * start.rotation))
+            }
+            if let push { world.feel { _ in (air: .zero, push: [push, 0, 0]) } }
+            try world.step(step)
+            if woke == nil, !world.states[me].isAsleep { woke = n }
+        }
+        return (world.states[me].pose.position - loose[0].state.pose.position, woke, world.states[me].isAsleep)
+    }
+
+    private static func shift(_ way: SIMD3<Double>) -> PhysicsPose { PhysicsPose(position: way) }
+    private let sinks: (Double) -> PhysicsPose = { shift([0, -4 * $0, 0]) }
+    /// So fast that friction cannot take anything along.
+    private let slides: (Double) -> PhysicsPose = { shift([8 * $0, 0, 0]) }
+
+    func testAWaitingThingFallsWhenWhatHeldItLeaves() throws {
+        let shapes: [(name: String, shape: PhysicsConvexCollider, half: Double)] = [("ball", .sphere(radius: 0.5), 0.5), ("cube", cube, 0.5), ("2 mm cube", .box(half: [0.001, 0.001, 0.001]), 0.001)]
+        for gap in [0, 0.0001, 0.0005, 0.001, 0.001999, 0.002, 0.0021] {
+            for thickness in [0.01, 0.2] {
+                for (name, shape, half) in shapes {
+                    let thing: Thing = (shape, .at(0, 2 + gap + half)), support: Thing = (PhysicsConvexCollider.box(half: [1, thickness / 2, 1]), .at(0, 2 - thickness / 2))
+                    for (kind, path) in [("sinks", sinks), ("slides", slides)] {
+                        var before: SIMD3<Double>?
+                        for reversed in [false, true] {
+                            let label = "\(name), \(gap), \(thickness), \(kind), \(reversed)"
+                            let waited = try left([thing], by: [support], reversed: reversed, path)
+                            if gap < 0.002 {
+                                let awake = try left([thing], by: [support], reversed: reversed, asleep: false, path)
+                                XCTAssertEqual(waited.woke, 1, label)
+                                // Something this fast can take a tiny cube along, awake or not.
+                                if half > 0.01 || kind == "sinks" { XCTAssertLessThan(awake.way.y, -0.3, label) }
+                                XCTAssertLessThan(simd_distance(waited.way, awake.way), 2e-3, label)
+                                // It waits for as long as the support does.
+                                XCTAssertEqual(try left([thing], by: [support], reversed: reversed, wait: 48, seconds: 0.3, path).woke, 49, label)
+                            } else if gap > 0.002 || thickness == 0.01 {
+                                XCTAssertNil(waited.woke, label)
+                            }
+                            // The order of the bodies does not matter, not even at the limit.
+                            if let before { XCTAssertEqual(before.y < -0.1, waited.way.y < -0.1, label) }
+                            before = waited.way
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func testWhatIsBesideOrAboveHoldsNothingUp() throws {
+        let gap = 0.001, thin = 0.005, thing: Thing = (cube, .at(0, 3)), still: (Double) -> PhysicsPose = { _ in Self.shift(.zero) }
+        let wall: Thing = (PhysicsConvexCollider.box(half: [thin, 0.4, 0.4]), .at(0.5 + thin + gap, 3)), lid: Thing = (PhysicsConvexCollider.box(half: [0.4, thin, 0.4]), .at(0, 3.5 + thin + gap))
+        let plate = PhysicsConvexCollider.box(half: [0.4, thin, 0.4]), steep = simd_quatd(angle: 80 * .pi / 180, axis: [0, 0, 1]), side = steep.act([0, -0.5 - thin - gap, 0])
+        let cases: [(name: String, thing: Thing, held: Thing, path: (Double) -> PhysicsPose)] = [
+            ("wall beside leaves", thing, wall, { Self.shift([$0, 0, 0]) }),
+            ("wall slides past", thing, wall, { Self.shift([0, 0, 3 * $0]) }),
+            ("wall beside sinks", thing, wall, sinks),
+            ("lid leaves", thing, lid, { Self.shift([0, $0, 0]) }),
+            // A millimetre lower and a millimetre to the side: it would fall past it.
+            ("lower and beside", thing, (plate, .at(0.9 + gap, 2.5 - thin - gap)), sinks),
+            ("steeper than anything that carries", (PhysicsConvexCollider.sphere(radius: 0.5), .at(0, 3)), (PhysicsConvexCollider.box(half: [0.4, thin, 0.4]), .at(side.x, 3 + side.y, turn: steep)), sinks),
+            // Hangs in the air. Something that was not below it at first passes there.
+            ("passes below", thing, (plate, .at(-2, 2.5 - thin - gap)), { Self.shift([4 * $0, 0, 0]) }),
+            ("far below", thing, (plate, .at(0, 2)), sinks),
+            // A support that is only told where it is, or that shakes by less than a micrometre, does not leave.
+            ("stays", thing, (plate, .at(0, 2.5 - thin - gap)), still),
+            ("rounding", thing, (plate, .at(0, 2.5 - thin - gap)), { Self.shift([0, 5e-7 * sin(50 * $0), 0]) })]
+        for (name, thing, held, path) in cases {
+            for reversed in [false, true] {
+                let end = try left([thing], by: [held], reversed: reversed, path)
+                XCTAssertNil(end.woke, "\(name), \(reversed)")
+                XCTAssertEqual(end.way, .zero, "\(name), \(reversed)")
+            }
+        }
+        // One that is just within reach carries it, and so does one that only turns away.
+        for reversed in [false, true] {
+            XCTAssertEqual(try left([thing], by: [(plate, .at(0.899, 2.5 - thin - gap))], reversed: reversed, sinks).woke, 1)
+            XCTAssertEqual(try left([thing], by: [(plate, .at(0, 2.5 - thin - gap))], reversed: reversed) { PhysicsPose(rotation: simd_quatd(angle: $0, axis: [0, 0, 1])) }.woke, 1)
+        }
+    }
+
+    func testSeveralSupportsAcrossAGap() throws {
+        for gap in [0.0001, 0.001, 0.0019] {
+            func shelf(_ x: Double, _ half: Double, _ gap: Double) -> Thing { (PhysicsConvexCollider.box(half: [half, 0.005, 1]), .at(x, 1.995 - gap)) }
+            let two = PhysicsJoinedCollider([.box(half: [0.1, 0.5, 0.25], center: [-0.4, 0, 0]), .box(half: [0.1, 0.5, 0.25], center: [0.4, 0, 0]), .box(half: [0.3, 0.1, 0.25], center: [0, 0.4, 0])])
+            let table: Thing = (two, .at(two.center.x, 2 + two.center.y + 0.5))
+            for reversed in [false, true] {
+                let label = "\(gap), \(reversed)", thing: Thing = (cube, .at(0, 2.5))
+                // One of two goes, and the thing tips off the other.
+                for (body, name) in [(thing, "cube"), (table, "table")] {
+                    let held = [shelf(0.4, 0.15, gap), shelf(-0.4, 0.15, gap)]
+                    let waited = try left([body], by: held, reversed: reversed, sinks), awake = try left([body], by: held, reversed: reversed, asleep: false, sinks)
+                    XCTAssertEqual(waited.woke, 1, "\(label), \(name)")
+                    XCTAssertLessThan(awake.way.y, -0.2, "\(label), \(name)")
+                    XCTAssertLessThan(simd_distance(waited.way, awake.way), 5e-3, "\(label), \(name)")
+                }
+                // The one that goes only came close. The other touches and carries it: it looks, stays, and goes to sleep again.
+                let stays = try left([thing], by: [shelf(0.4, 0.05, gap), shelf(-0.15, 0.4, 0)], reversed: reversed, sinks)
+                XCTAssertLessThan(simd_length(stays.way), 1e-3, label)
+                XCTAssertTrue(stays.sleeps, label)
+                // What fell sleeps on the floor, although its support goes on moving.
+                let fallen = try left([thing], by: [shelf(0, 1, gap)], reversed: reversed, seconds: 3, slides)
+                XCTAssertEqual(fallen.way.y, -2, accuracy: 0.01, label)
+                XCTAssertTrue(fallen.sleeps, label)
+            }
+        }
+    }
+
+    func testABalancedBallWaitsOnASlopeUntilTheSlopeLeaves() throws {
+        let ball = PhysicsConvexCollider.sphere(radius: 0.5), balance = 9.81 * tan(5 * Double.pi / 180)
+        for degrees in [5.0, -5] {
+            let slope = simd_quatd(angle: degrees * .pi / 180, axis: [0, 0, 1])
+            for gap in [0.0005, 0.0015] {
+                let above = slope.act([0, 0.505 + gap, 0]), thing: Thing = (ball, .at(above.x, 2 + above.y)), ramp: Thing = (PhysicsConvexCollider.box(half: [1, 0.005, 1]), .at(0, 2, turn: slope))
+                for reversed in [false, true] {
+                    for push in [nil, degrees > 0 ? balance : -balance] {
+                        let label = "\(degrees), \(gap), \(reversed), \(push ?? 0)"
+                        XCTAssertNil(try left([thing], by: [ramp], reversed: reversed, push: push) { _ in Self.shift(.zero) }.woke, label)
+                        let waited = try left([thing], by: [ramp], reversed: reversed, push: push, sinks), awake = try left([thing], by: [ramp], reversed: reversed, asleep: false, push: push, sinks)
+                        XCTAssertEqual(waited.woke, 1, label)
+                        XCTAssertLessThan(awake.way.y, -1, label)
+                        XCTAssertLessThan(simd_distance(waited.way, awake.way), 2e-3, label)
+                    }
+                }
+            }
+        }
+    }
+
+    func testWhatRestsOnSomethingLooseWakesWithIt() throws {
+        // The loose board touches both. The held one below it goes.
+        let board: Thing = (PhysicsConvexCollider.box(half: [0.5, 0.005, 0.5]), .at(0, 2.005)), box: Thing = (PhysicsConvexCollider.box(half: [0.2, 0.2, 0.2]), .at(0, 2.21))
+        for reversed in [false, true] {
+            for gap in [0, 0.001] {
+                let end = try left([box, board], by: [(PhysicsConvexCollider.box(half: [1, 0.005, 1]), .at(0, 1.995 - gap))], reversed: reversed, sinks)
+                XCTAssertEqual(end.woke, 1, "\(gap), \(reversed)")
+                XCTAssertLessThan(end.way.y, -1, "\(gap), \(reversed)")
+            }
+        }
+    }
+
+    func testABakeDropsWhatAKeyedPlateHeld() throws {
+        func fall(asleep: Bool) throws -> [Double] {
+            var doc = DocumentSnapshot.makeEmpty()
+            doc.physics = ScenePhysics(world: .init(endFrame: 48))
+            func add(_ name: String, _ size: SIMD3<Double>, _ place: SIMD3<Double>, _ physics: ObjectPhysics) -> ObjectID {
+                let mesh = MeshHandle.cube(size: size)
+                let object = SceneObject(name: name, collectionID: doc.rootCollectionID, transform: Transform(translation: place, rotation: .identity, scale: .one), kind: .mesh(.init(meshID: mesh.meshID)), physics: physics)
+                doc.meshes[mesh.meshID] = mesh
+                doc.objects[object.id] = object
+                doc.objectOrder.append(object.id)
+                doc.collections[doc.rootCollectionID]?.objectIDs.append(object.id)
+                return object.id
+            }
+            let box = add("Box", .one, [0, 3.001, 0], ObjectPhysics(shape: .box, startsAsleep: asleep)), plate = add("Plate", [2, 0.01, 2], [0, 2.495, 0], ObjectPhysics(kind: .obstacle, shape: .box))
+            let keys = [(0, 0.0), (8, 0), (9, 6), (48, 6)].map { Keyframe(tick: TimeClock.frameToTicks(frame: $0.0, fps: 24), value: .vec3([$0.1, 2.495, 0])) }
+            let clip = AnimationClip(name: "Pulled away", fps: 24, startFrame: 0, endFrame: 48, tracks: [AnimationTrack(target: .objectTranslation(plate), keyframes: keys)])
+            doc.clips[clip.id] = clip
+            doc.renderSettings.activeClipID = clip.id
+            let bake = try PhysicsRun.bake(doc)
+            doc = try DocumentReducer.apply(command: .setPhysicsResult(bake), to: doc, selection: SelectionState()).get().snapshot
+            return try [0, 8, 48].map { frame in
+                try XCTUnwrap(AnimationEvaluator.evaluatedWorldMatrices(snapshot: doc, pose: AnimationEvaluator.evaluate(snapshot: doc, clipID: bake.clip.id, frame: frame))[box])[3].y
+            }
+        }
+        let waited = try fall(asleep: true), awake = try fall(asleep: false)
+        XCTAssertEqual(waited[0], waited[1])
+        XCTAssertEqual(waited[2], 0.5, accuracy: 0.01)
+        XCTAssertEqual(awake[2], 0.5, accuracy: 0.01)
+    }
+
     // MARK: Shelves and ledges
 
     private let cube = PhysicsConvexCollider.box(half: [0.5, 0.5, 0.5])
