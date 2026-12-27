@@ -57,6 +57,103 @@ final class USDMotionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(pose.lightIntensities[lamp.id]), 20, accuracy: 1e-4)
     }
 
+    private func morphScene(rest: String, samples: String, sibling: String = "") -> String {
+        """
+        #usda 1.0
+        def SkelRoot "Face" {
+            def Skeleton "Stand" (prepend apiSchemas = ["SkelBindingAPI"]) {
+                uniform token[] joints = ["root"]
+                uniform matrix4d[] bindTransforms = [((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))]
+                rel skel:animationSource = </Face/Talk>
+            }
+            def SkelAnimation "Talk" {
+                uniform token[] blendShapes = ["Smile", "Unused", "Wide"]
+                float[] blendShapeWeights = \(rest)
+                float[] blendShapeWeights.timeSamples = { \(samples) }
+            }
+            def Mesh "Mouth" (prepend apiSchemas = ["SkelBindingAPI"]) {
+                int[] faceVertexCounts = [3]
+                int[] faceVertexIndices = [0, 1, 2]
+                point3f[] points = [(0,0,0), (1,0,0), (0,1,0)]
+                uniform token subdivisionScheme = "none"
+                rel skel:skeleton = </Face/Stand>
+                uniform token[] skel:blendShapes = ["Wide", "Smile", "Still"]
+                rel skel:blendShapeTargets = [</Face/Mouth/Wide>, </Face/Mouth/Smile>, </Face/Mouth/Still>]
+                def BlendShape "Wide" {
+                    uniform vector3f[] offsets = [(0,0,1)]
+                    uniform int[] pointIndices = [0]
+                }
+                def BlendShape "Smile" {
+                    uniform vector3f[] offsets = [(0,0,1)]
+                    uniform int[] pointIndices = [1]
+                }
+                def BlendShape "Still" {
+                    uniform vector3f[] offsets = [(0,0,1)]
+                    uniform int[] pointIndices = [2]
+                }
+            }
+        }
+        \(sibling)
+        """
+    }
+
+    func testConstantMorphSamplesOverrideOnlyMappedWeightsAtNumericTimes() throws {
+        for (samples, frames) in [("11: [0.75, 0, 0.5]", [11, 11]), ("10: [0.75, 0, 0.5], 12: [0.75, 0, 0.5]", [10, 12])] {
+            let text = morphScene(rest: "[0.25, 1, 0.5]", samples: samples)
+            let doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+            let mesh = try XCTUnwrap(doc.objects.values.compactMap { $0.kind.meshData }.first)
+            XCTAssertTrue(doc.skeletons.isEmpty)
+            XCTAssertNil(mesh.skinBinding)
+            XCTAssertEqual(mesh.shapeKeys.map(\.name), ["Wide", "Smile", "Still"])
+            XCTAssertEqual(mesh.shapeKeys.map(\.weight), [0.5, 0.25, 0])
+            let clip = try XCTUnwrap(doc.clips.values.first)
+            XCTAssertEqual([clip.startFrame, clip.endFrame], frames)
+            XCTAssertEqual(clip.tracks.count, 1)
+            XCTAssertEqual(clip.tracks.first?.keyframes.count, 1)
+            try doc.validateActions()
+            for time in [-1.0, 0, 10, 10.5, 11, 12, 40] {
+                let pose = AnimationEvaluator.evaluate(snapshot: doc, clipID: clip.id, tick: TimeClock.secondsToTicks(time / 24))
+                XCTAssertEqual(mesh.shapeKeys.map { pose.shapeKeyWeights[$0.id] ?? $0.weight }, [0.5, 0.75, 0])
+            }
+        }
+    }
+
+    func testSparseAndVaryingMorphSamplesUseAnimationOrder() throws {
+        for (samples, expected) in [
+            ("11: [0.25]", [[0.0, 0.25, 0], [0, 0.25, 0], [0, 0.25, 0]]),
+            ("10: [0.25, 1, 0], 12: [0.25, 0, 1]", [[0.0, 0.25, 0], [0.5, 0.25, 0], [1, 0.25, 0]])
+        ] {
+            let text = morphScene(rest: "[0.25, 1, 0.5]", samples: samples)
+            let doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+            let mesh = try XCTUnwrap(doc.objects.values.compactMap { $0.kind.meshData }.first)
+            let clip = try XCTUnwrap(doc.clips.values.first)
+            XCTAssertEqual(clip.tracks.count, 1)
+            for (index, frame) in [10, 11, 12].enumerated() {
+                let pose = AnimationEvaluator.evaluate(snapshot: doc, clipID: clip.id, tick: clip.tick(atFrame: frame))
+                XCTAssertEqual(mesh.shapeKeys.map { pose.shapeKeyWeights[$0.id] ?? $0.weight }, expected[index])
+            }
+        }
+    }
+
+    func testUnmappedMorphChangesDoNotExtendAnotherClip() throws {
+        let lamp = """
+        def RectLight "Lamp" {
+            float inputs:intensity.timeSamples = { 10: 5, 12: 10 }
+        }
+        """
+        for samples in ["-200000: [0.25, 0, 0.5], 200000: [0.25, 1, 0.5]", "200000: [0.250, 0, 0.50]"] {
+            let text = morphScene(rest: "[0.25, 0, 0.5]", samples: samples, sibling: lamp)
+            let doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+            let clip = try XCTUnwrap(doc.clips.values.first)
+            XCTAssertEqual([clip.startFrame, clip.endFrame], [10, 12])
+            XCTAssertEqual(clip.tracks.count, 1)
+        }
+        let long = morphScene(rest: "[0.25, 0, 0.5]", samples: "0: [0.5, 0, 0.5], 200000: [0.5, 0, 0.5]")
+        let limited = try USDImporter.importUSD(data: Data(long.utf8))
+        XCTAssertTrue(limited.snapshot.clips.isEmpty)
+        XCTAssertTrue(limited.warnings.contains { $0.contains("100,000 frames") })
+    }
+
     func testConstantCameraSamplesKeepUntimedOptics() throws {
         let text = """
         #usda 1.0
