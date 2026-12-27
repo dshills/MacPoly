@@ -19,7 +19,7 @@ REGISTRY = "Sources/PolyCore/CommandRegistry.swift"
 # Keep the historical paths in the pinned reviews and P00 output. Translate only on lookup.
 RELOCATED_SOURCES = {
     f"Sources/PolyCore/{name}.swift": f"Sources/PolyAutomation/{name}.swift"
-    for name in ("CommandRegistry", "AutomationRegistry", "ExtensionManifest", "ExtensionHost")
+    for name in ("CommandRegistry", "AutomationRegistry", "ExtensionManifest", "ExtensionHost", "PythonConsole")
 }
 MENUS = "Sources/MacPoly/MainMenuBuilder.swift"
 PLAN = "specs/BLENDER_PARITY_PLAN.md"

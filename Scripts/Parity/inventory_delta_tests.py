@@ -60,6 +60,24 @@ class InventoryDeltaTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             inv.overlay(self.review, {"rows": {"unknown": next(iter(followup["rows"].values()))}})
 
+    def testConsoleFollowupUsesCurrentFileWithoutRewritingReviewedEvidence(self):
+        key = "operator:console.execute"
+        followup = inv.read_review(inv.catalogue.FIXTURES / "followup.json")
+        fields = inv.overlay(self.review, followup)["rows"][key]
+        old = "Sources/PolyCore/PythonConsole.swift"
+        current = "Sources/PolyAutomation/PythonConsole.swift"
+        cat = {**self.cat, "rows": {key: {"state": "gap"}}}
+        ref = {**self.ref, "entries": {key: {}}}
+        files = inv.reconcile(ref, cat, {"rows": {key: fields}})
+        change = files["delta.json"]["rows"][key]
+        source = change["evidence"][0]
+        self.assertEqual(followup["rows"][key][3], old + "#public static func prepare(_ source:")
+        self.assertEqual(files["inventory.json"]["rows"][key]["evidence"], current)
+        self.assertEqual(change["after"]["evidence"], current)
+        self.assertEqual(source["path"], current)
+        self.assertEqual(source["sha256"], hashlib.sha256((inv.ROOT / current).read_bytes()).hexdigest())
+        self.assertIn("public static func prepare(_ source:", source["text"])
+
     def testModelingOperatorsAreDisjointAndKeepIndividualEvidence(self):
         group = inv.modeling_group()
         followup = inv.read_review(inv.catalogue.FIXTURES / "followup.json")
