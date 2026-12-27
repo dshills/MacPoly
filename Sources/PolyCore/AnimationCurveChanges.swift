@@ -3,6 +3,42 @@ import simd
 
 private func fail(_ message: String) -> PolyCoreError { .invalidAnimationParameter(message) }
 
+/// Both editing paths transform a selected key the same way. Each caller
+/// still owns its time limits and collision policy.
+enum KeyTimeChange {
+    case move(Int64)
+    case scale(pivot: Int64, factor: Double)
+
+    func applied(to original: Keyframe) throws -> Keyframe? {
+        var key = original
+        switch self {
+        case .move(let delta):
+            let (tick, overflow) = key.tick.addingReportingOverflow(delta)
+            guard !overflow else { return nil }
+            key.tick = tick
+        case .scale(let pivot, let factor):
+            let (offset, tooFar) = key.tick.subtractingReportingOverflow(pivot)
+            guard !tooFar, let scaled = Int64(exactly: (Double(offset) * factor).rounded(.toNearestOrEven)) else { return nil }
+            let (tick, overflow) = pivot.addingReportingOverflow(scaled)
+            guard !overflow else { return nil }
+            key.tick = tick
+
+            // Rotation uses shortest-arc interpolation. Its stored tangents are
+            // opaque metadata. Scalar and vector slopes are units per second,
+            // while handle weights are fractions of the segment and stay put.
+            if case .quat = key.value { return key }
+            func slope(_ value: Double) throws -> Double {
+                let result = value / factor
+                guard result.isFinite else { throw fail("A handle slope would be too large. Stretch the keys less.") }
+                return result
+            }
+            key.inTangent = try key.inTangent?.map(slope)
+            key.outTangent = try key.outTangent?.map(slope)
+        }
+        return key
+    }
+}
+
 public extension DocumentSnapshot {
     /// Every curve of a clip: its tracks in stored order, then the property curves that play with it.
     func animationCurves(clipID: ClipID) -> [AnimationCurve] {
@@ -414,26 +450,12 @@ private struct CurveWorkspace {
             }
             try each(refs) { curve, keys in
                 if value != 0 { curve.offset(keys, by: value, axes: axes) }
-                if ticks != 0 {
-                    try curve.retime(keys) { tick in
-                        let moved = tick.addingReportingOverflow(ticks)
-                        return moved.overflow ? nil : moved.partialValue
-                    }
-                }
+                if ticks != 0 { try curve.retime(keys, by: .move(ticks)) }
             }
         case .scaleTime(let refs, let pivot, let factor):
             guard factor.isFinite, factor > 0 else { throw fail("Stretch keys by a factor above zero.") }
             try each(refs) { curve, keys in
-                for i in curve.keys.indices where keys[i] {
-                    curve.keys[i].inTangent = curve.keys[i].inTangent?.map { $0 / factor }
-                    curve.keys[i].outTangent = curve.keys[i].outTangent?.map { $0 / factor }
-                }
-                try curve.retime(keys) { tick in
-                    let offset = tick.subtractingReportingOverflow(pivot)
-                    guard !offset.overflow, let scaled = Int64(exactly: (Double(offset.partialValue) * factor).rounded(.toNearestOrEven)) else { return nil }
-                    let moved = pivot.addingReportingOverflow(scaled)
-                    return moved.overflow ? nil : moved.partialValue
-                }
+                try curve.retime(keys, by: .scale(pivot: pivot, factor: factor))
             }
         case .tangent(let ref, let axis, let incoming, let slope, let weight, let aligned):
             guard slope.isFinite, (0...1).contains(weight) else {
@@ -587,16 +609,15 @@ private struct EditedCurve {
         }
     }
 
-    mutating func retime(_ chosen: [Bool], to newTick: (Int64) -> Int64?) throws {
+    mutating func retime(_ chosen: [Bool], by change: KeyTimeChange) throws {
         var moved = [Keyframe](), kept = [Keyframe]()
         moved.reserveCapacity(keys.count)
-        for (i, var key) in keys.enumerated() {
-            guard chosen[i] else { kept.append(key); continue }
-            guard let tick = newTick(key.tick), tick.magnitude <= 1 << 60 else {
+        for (i, original) in keys.enumerated() {
+            guard chosen[i] else { kept.append(original); continue }
+            guard let key = try change.applied(to: original), key.tick.magnitude <= 1 << 60 else {
                 throw fail("The keys would fall outside the time range. Move them less.")
             }
-            if tick == moved.last?.tick { throw fail("Two of the selected keys would land on the same time. Stretch them less.") }
-            key.tick = tick
+            if key.tick == moved.last?.tick { throw fail("Two of the selected keys would land on the same time. Stretch them less.") }
             moved.append(key)
         }
         keys = kept.isEmpty ? moved : merged(kept: kept, over: moved)

@@ -507,8 +507,19 @@ final class HeelHeightTests: XCTestCase {
             ("fewer foot keys", edited(foot) { keys in keys = keys.enumerated().filter { $0.offset % 5 == 0 }.map(\.element) }, 1e-6),
             ("a goal key later", { scene in let last = try XCTUnwrap(keys(goal, scene).last); return try self.run(.moveKeyframes(clipID: clip, keyIDs: [last.id], deltaTicks: frame), scene) }, 1e-6),
             ("stretched", { scene in try self.run(.editCurves(clipID: clip, edit: .scaleTime(Set(scene.clips[clip]!.tracks.flatMap { track in track.keyframes.map { KeyRef(curve: .track(track.id), key: $0.id) } }), pivot: 0, factor: 1.5)), scene) }, 1e-6),
-            // This one leaves the tangents as they are.
-            ("slower", { scene in try self.run(.scaleKeyframes(clipID: clip, keyIDs: Set(scene.clips[clip]!.tracks.flatMap(\.keyframes).map(\.id)), pivotTick: 0, factor: 1.5), scene) }, 6e-4),
+            ("scale command", { scene in try self.run(.scaleKeyframes(clipID: clip, keyIDs: Set(scene.clips[clip]!.tracks.flatMap(\.keyframes).map(\.id)), pivotTick: 0, factor: 1.5), scene) }, 1e-6),
+            // Older files can contain time edits that left the slopes unchanged.
+            ("legacy timing", { scene in
+                var result = scene, tracks = scene.clips[clip]!.tracks
+                for i in tracks.indices {
+                    for k in tracks[i].keyframes.indices {
+                        let tick = tracks[i].keyframes[k].tick
+                        tracks[i].keyframes[k].tick = Int64((Double(tick) * 1.5).rounded(.toNearestOrEven))
+                    }
+                }
+                result.clips[clip]?.tracks = tracks
+                return result
+            }, 6e-4),
             ("leg control gone", { scene in var scene = scene; scene.skeletons[walk.rig.id]!.ikConstraints.removeAll { $0.targetObjectID == walk.goals[0] }; return scene }, 1e-6),
             ("knee straight", { scene in var scene = scene; for i in scene.clips[clip]!.tracks.indices where scene.clips[clip]!.tracks[i].target == goal { for k in scene.clips[clip]!.tracks[i].keyframes.indices { if case .vec3(let v) = scene.clips[clip]!.tracks[i].keyframes[k].value { scene.clips[clip]!.tracks[i].keyframes[k].value = .vec3(v - human.up * 0.08) } } }; return scene }, 1e-6),
         ]

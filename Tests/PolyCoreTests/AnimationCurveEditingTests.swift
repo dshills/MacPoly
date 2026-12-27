@@ -148,6 +148,81 @@ final class AnimationCurveEditingTests: XCTestCase {
         XCTAssertThrowsError(try scene.edit(.scaleTime(scene.refs(position, 0, 1), pivot: 0, factor: 1e30)))
     }
 
+    func testCommandScalesBothSlopesAtThePivotAndOnlyOnSelectedKeys() throws {
+        var scene = try CurveScene()
+        let position = try scene.curve(.objectTranslation(scene.box))
+        let pivot = try XCTUnwrap(scene.refs(position, 1).first)
+        scene.doc = try scene.edit(.tangent(pivot, axis: 0, incoming: true, slope: -3, weight: 0.4, aligned: false))
+        scene.doc = try scene.edit(.tangent(pivot, axis: 2, incoming: false, slope: 9, weight: 0.2, aligned: false))
+        let original = try scene.curve(.objectTranslation(scene.box)).keys
+        let history = TransactionHistory(initialSnapshot: scene.doc)
+        let command = DocumentCommand.scaleKeyframes(clipID: scene.clip, keyIDs: [pivot.key], pivotTick: tick(12), factor: 1.5)
+        XCTAssertTrue(history.commit(command: command).isCommitted)
+        let scaled = try scene.curve(.objectTranslation(scene.box), in: history.currentSnapshot).keys
+        XCTAssertEqual(scaled[0], original[0])
+        XCTAssertEqual(scaled[2], original[2])
+        XCTAssertEqual(scaled[1].tick, original[1].tick)
+        XCTAssertEqual(scaled[1].inTangent?[0], -2)
+        XCTAssertEqual(scaled[1].outTangent?[2], 6)
+        XCTAssertEqual(history.currentSnapshot.clips[scene.clip]?.action, scene.doc.clips[scene.clip]?.action)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.clips[scene.clip], scene.doc.clips[scene.clip])
+        _ = try history.redo().get()
+        XCTAssertEqual(try scene.curve(.objectTranslation(scene.box), in: history.currentSnapshot).keys, scaled)
+    }
+
+    func testCommandCollisionReplacementAndMoveKeepTheRightSlopes() throws {
+        var scene = try CurveScene()
+        let light = try scene.curve(.lightIntensity(scene.light))
+        let last = try XCTUnwrap(scene.refs(light, 2).first)
+        scene.doc = try scene.edit(.tangent(last, axis: 0, incoming: true, slope: 4, weight: 0.25, aligned: false))
+        let original = try scene.curve(.lightIntensity(scene.light)).keys[2]
+        let history = TransactionHistory(initialSnapshot: scene.doc)
+        func scale(_ replace: Bool) -> DocumentCommand {
+            .scaleKeyframes(clipID: scene.clip, keyIDs: [last.key], pivotTick: 0, factor: 0.5, replaceCollisions: replace)
+        }
+        guard case .failed(.keyframeCollision) = history.commit(command: scale(false)) else {
+            return XCTFail("Must refuse replacement unless requested")
+        }
+        XCTAssertEqual(history.currentSnapshot.clips[scene.clip], scene.doc.clips[scene.clip])
+        XCTAssertTrue(history.commit(command: scale(true)).isCommitted)
+        let result = try scene.curve(.lightIntensity(scene.light), in: history.currentSnapshot)
+        XCTAssertEqual(result.keys.map(\.id), [light.keys[0].id, last.key])
+        var expected = original
+        expected.tick = tick(12)
+        expected.inTangent = [8]
+        XCTAssertEqual(result.keys.last, expected)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.clips[scene.clip], scene.doc.clips[scene.clip])
+        let moved = try scene.reduce(.moveKeyframes(clipID: scene.clip, keyIDs: [last.key], deltaTicks: -tick(1)))
+        expected = original
+        expected.tick = tick(23)
+        XCTAssertEqual(try scene.curve(.lightIntensity(scene.light), in: moved.snapshot).keys.last, expected)
+    }
+
+    func testTimeScaleLeavesRotationMetadataAloneAndRefusesInfiniteSlopes() throws {
+        var scene = try CurveScene()
+        let metadata = [0.1, 0.2, 0.3, 0.4]
+        for target in [TrackTarget.objectRotation(scene.box), .jointRotation(scene.rig, scene.bone)] {
+            let index = try XCTUnwrap(scene.doc.clips[scene.clip]?.tracks.firstIndex { $0.target == target })
+            scene.doc.clips[scene.clip]?.tracks[index].keyframes[1].inTangent = metadata
+            let ref = try XCTUnwrap(scene.refs(scene.curve(target), 1).first)
+            let command = try scene.reduce(.scaleKeyframes(clipID: scene.clip, keyIDs: [ref.key], pivotTick: 0, factor: 1.5))
+            let editor = try scene.edit(.scaleTime([ref], pivot: 0, factor: 1.5))
+            for snapshot in [command.snapshot, editor] {
+                let key = try scene.curve(target, in: snapshot).keys[1]
+                XCTAssertEqual(key.tick, tick(18))
+                XCTAssertEqual(key.inTangent, metadata)
+                XCTAssertNil(key.outTangent)
+            }
+        }
+        let ref = try XCTUnwrap(scene.refs(scene.curve(.lightIntensity(scene.light)), 1).first)
+        scene.doc = try scene.edit(.tangent(ref, axis: 0, incoming: true, slope: 3, weight: 0.5, aligned: false))
+        let tiny = Double.leastNonzeroMagnitude
+        XCTAssertThrowsError(try scene.reduce(.scaleKeyframes(clipID: scene.clip, keyIDs: [ref.key], pivotTick: tick(12), factor: tiny)))
+        XCTAssertThrowsError(try scene.edit(.scaleTime([ref], pivot: tick(12), factor: tiny)))
+    }
+
     // MARK: ANIM-02, handles
 
     func testHandlesAlignAndBreak() throws {

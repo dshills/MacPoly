@@ -2030,10 +2030,8 @@ public enum DocumentReducer {
                     guard !keyIDs.isEmpty else {
                         throw PolyCoreError.invalidAnimationParameter("No keyframes specified to move.")
                     }
-                    try retimeKeyframes(keyIDs, in: &clip, replaceCollisions: replaceCollisions) { tick in
-                        let (moved, overflow) = tick.addingReportingOverflow(deltaTicks)
-                        return overflow ? nil : moved
-                    }
+                    try retimeKeyframes(keyIDs, in: &clip, replaceCollisions: replaceCollisions,
+                                        by: .move(deltaTicks))
                     next.clips[clipID] = clip
 
                 case .scaleKeyframes(let clipID, let keyIDs, let pivotTick, let factor, let replaceCollisions):
@@ -2044,12 +2042,8 @@ public enum DocumentReducer {
                     guard factor.isFinite && factor > 0.0 else {
                         throw PolyCoreError.invalidAnimationParameter("Keyframe time scale factor must be finite and positive.")
                     }
-                    try retimeKeyframes(keyIDs, in: &clip, replaceCollisions: replaceCollisions) { tick in
-                        let (offset, tooFar) = tick.subtractingReportingOverflow(pivotTick)
-                        guard !tooFar, let scaled = Int64(exactly: (Double(offset) * factor).rounded(.toNearestOrEven)) else { return nil }
-                        let (moved, overflow) = pivotTick.addingReportingOverflow(scaled)
-                        return overflow ? nil : moved
-                    }
+                    try retimeKeyframes(keyIDs, in: &clip, replaceCollisions: replaceCollisions,
+                                        by: .scale(pivot: pivotTick, factor: factor))
                     next.clips[clipID] = clip
 
                 case .updateKeyframeTangents(let clipID, let keyID, let interpolation, let inTangent, let outTangent):
@@ -3000,12 +2994,12 @@ public enum DocumentReducer {
         }
     }
 
-    /// Moves the chosen keyframes of every track to `newTick(oldTick)`, which returns nil when out of range.
+    /// Retime the chosen keys on each track, resolving collisions only when explicitly requested.
     private static func retimeKeyframes(
         _ keyIDs: Set<KeyID>,
         in clip: inout AnimationClip,
         replaceCollisions: Bool,
-        newTick: (Int64) -> Int64?
+        by change: KeyTimeChange
     ) throws {
         var found = false
         for i in clip.tracks.indices {
@@ -3014,13 +3008,12 @@ public enum DocumentReducer {
             guard kept.count < track.keyframes.count else { continue }
             found = true
             var retimed: [Int64: Keyframe] = [:]
-            for var key in track.keyframes where keyIDs.contains(key.id) {
-                guard let tick = newTick(key.tick) else {
+            for original in track.keyframes where keyIDs.contains(original.id) {
+                guard let key = try change.applied(to: original) else {
                     throw PolyCoreError.invalidAnimationParameter("Keyframe tick overflow.")
                 }
-                key.tick = tick
-                guard retimed.updateValue(key, forKey: tick) == nil || replaceCollisions else {
-                    throw PolyCoreError.keyframeCollision(trackID: track.id, tick: tick)
+                guard retimed.updateValue(key, forKey: key.tick) == nil || replaceCollisions else {
+                    throw PolyCoreError.keyframeCollision(trackID: track.id, tick: key.tick)
                 }
             }
             if replaceCollisions {

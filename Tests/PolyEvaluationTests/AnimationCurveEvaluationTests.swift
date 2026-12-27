@@ -156,6 +156,40 @@ final class AnimationCurveEvaluationTests: XCTestCase {
         XCTAssertEqual(try s.position(4).x, raised * 2, accuracy: 1e-6, "Modifiers work on the continued curve.")
     }
 
+    func testWeightedScaleCommandPreservesPlaybackBetweenSelectedKeys() throws {
+        // Exact tick landings isolate tangent changes from rounding.
+        let step: Int64 = 6_400_000, pivot = 5 * step
+        let keys = [0, 2, 3, 4, 5, 6, 7, 8, 9, 12].map { n in
+            Keyframe(tick: Int64(n) * step, value: x(Double(n % 3)), interpolation: .cubicHermite,
+                     inTangent: [-1.25, 0, 0], outTangent: [3.5, 0, 0])
+        }
+        var source = try scene(TrackTarget.objectTranslation, keys)
+        let track = source.clip.tracks[0].id
+        let handles = keys.map { ActionHandle(keyID: $0.id, incoming: 0.2, outgoing: 0.55) }
+        source.clip.action = ActionSettings(channels: [.init(trackID: track, handles: handles)])
+        source.doc.clips[source.clip.id] = source.clip
+        let selected = Set(keys[1...8].map(\.id))
+        let refs = Set(selected.map { KeyRef(curve: .track(track), key: $0) })
+        for factor in [0.5, 1.5] {
+            let result = try DocumentReducer.apply(command: .scaleKeyframes(clipID: source.clip.id, keyIDs: selected,
+                pivotTick: pivot, factor: factor), to: source.doc, selection: .init()).get()
+            var scaled = source
+            scaled.clip = try XCTUnwrap(result.snapshot.clips[source.clip.id])
+            let editor = try source.doc.applying(.scaleTime(refs, pivot: pivot, factor: factor), clipID: source.clip.id)
+            XCTAssertEqual(scaled.clip.action, source.clip.action)
+            var worst = 0.0
+            for sample in 0...(7 * 32) {
+                let tick = 2 * step + Int64(sample) * (step / 32)
+                let moved = pivot + Int64(Double(tick - pivot) * factor)
+                let before = try XCTUnwrap(source.pose(atTick: tick).objectTransforms[source.box]).translation
+                let after = try XCTUnwrap(scaled.pose(atTick: moved).objectTransforms[source.box]).translation
+                worst = max(worst, simd_distance(before, after))
+            }
+            XCTAssertLessThan(worst, 1e-12, "Time scale \(factor)")
+            XCTAssertEqual(scaled.clip.tracks[0].keyframes, editor.clips[source.clip.id]?.tracks[0].keyframes)
+        }
+    }
+
     func testContinueSlopeUsesHandlesStepsAndSingleKeys() throws {
         var s = try scene({ .objectTranslation($0) }, [
             Keyframe(tick: 0, value: x(0), interpolation: .cubicHermite, outTangent: [2, 0, 0]),
