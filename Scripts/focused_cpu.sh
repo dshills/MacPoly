@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Opt-in fast Debug CPU edit-to-test loop for a single named XCTest class (or method).
 #
-# Uses the MacPoly-Focused scheme (5 CPU libraries + 5 CPU test bundles) and fixed
-# isolated checkout paths under .build/ (.build/FocusedDerivedData, .build/FocusedLogs,
+# PolyCoreTests builds only its own bundle and dependencies. Other selectors
+# use MacPoly-Focused to refresh all five bundles. Both schemes share the same
+# lock and isolated checkout paths under .build/ (.build/FocusedDerivedData, .build/FocusedLogs,
 # .build/tmp) so it never modifies Scripts/check.sh caches (.build/DerivedData) or
 # reports (.build/reports).
 #
@@ -36,7 +37,6 @@ import tempfile
 import time
 from pathlib import Path
 
-SCHEME_NAME = "MacPoly-Focused"
 ALLOWED_BUNDLES = (
     "PolyGeometryTests",
     "PolyCoreTests",
@@ -59,9 +59,11 @@ Usage: Scripts/focused_cpu.sh [--jobs N] <Bundle.TestClass[/testMethod]>
        Scripts/focused_cpu.sh --list-bundles
        Scripts/focused_cpu.sh --help
 
-Opt-in focused Debug CPU test runner using the MacPoly-Focused scheme.
-Builds the 5 CPU libraries and test bundles into .build/FocusedDerivedData,
-then runs one named XCTest class (or single test method) via xcrun xctest.
+Builds Debug into .build/FocusedDerivedData, then runs one XCTest class or method.
+PolyCoreTests uses MacPoly-Focused-CoreTests to build only that bundle and its
+dependencies. Other selectors use MacPoly-Focused to rebuild all five CPU bundles.
+After a Core-only build, run this script with the desired non-Core selector before
+using another bundle. Its existing binary may be stale.
 
 Supported CPU test bundles:
   PolyGeometryTests
@@ -189,12 +191,13 @@ def main() -> int:
             f"Allowed CPU bundles: {' '.join(ALLOWED_BUNDLES)}"
         )
 
+    scheme = "MacPoly-Focused-CoreTests" if bundle == "PolyCoreTests" else "MacPoly-Focused"
     project_path = root / "MacPoly.xcodeproj"
-    scheme_path = project_path / "xcshareddata" / "xcschemes" / f"{SCHEME_NAME}.xcscheme"
+    scheme_path = project_path / "xcshareddata" / "xcschemes" / f"{scheme}.xcscheme"
     if not project_path.is_dir() or not scheme_path.is_file():
         die(
             f"ERROR: Missing {scheme_path}.\n"
-            f"Ensure MacPoly.xcodeproj contains the shared {SCHEME_NAME} scheme.",
+            f"Ensure MacPoly.xcodeproj contains the shared {scheme} scheme.",
             code=1,
         )
 
@@ -240,7 +243,9 @@ def main() -> int:
 
         print("=== MacPoly Focused CPU Test ===", flush=True)
         print(f"Selector:    {selector}", flush=True)
-        print(f"Scheme:      {SCHEME_NAME} (Debug)", flush=True)
+        print(f"Scheme:      {scheme} (Debug)", flush=True)
+        if bundle == "PolyCoreTests":
+            print("Other bundles may be stale. Rebuild them with this runner before use.", flush=True)
         print(f"DerivedData: {derived_data}", flush=True)
         if jobs is not None:
             print(f"Jobs:        {jobs}", flush=True)
@@ -251,7 +256,7 @@ def main() -> int:
             "-project",
             str(project_path),
             "-scheme",
-            SCHEME_NAME,
+            scheme,
             "-configuration",
             "Debug",
             "-derivedDataPath",
