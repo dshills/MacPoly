@@ -157,7 +157,7 @@ struct CharacterStudioView: View {
                 } else if session.error.isEmpty {
                     ProgressView("Building \(draft.name)…")
                 }
-                if session.frontLocked {
+                if session.portraitLocked {
                     StudioPortraitHandles(session: session)
                         .frame(width: size, height: size).offset(y: 8)
                 }
@@ -168,7 +168,7 @@ struct CharacterStudioView: View {
                 VStack {
                     HStack {
                         if session.editingPortrait {
-                            Label("Front sculpt", systemImage: "lock.fill")
+                            Label(session.editingProfile ? "Profile sculpt" : "Front sculpt", systemImage: "lock.fill")
                                 .padding(.horizontal, 13).padding(.vertical, 7)
                                 .background(.black.opacity(0.5), in: Capsule())
                         } else {
@@ -263,6 +263,7 @@ struct CharacterStudioView: View {
             if !session.error.isEmpty { Text(session.error).foregroundStyle(.orange).textSelection(.enabled) }
             else if !session.notice.isEmpty { Text(session.notice) }
             else if session.updating { Text("Updating preview…") }
+            else if session.editingPortrait { Text("Camera locked · Drag a landmark") }
             else { Text("Drag to orbit") }
             Spacer()
             Text(draft.face.style == .natural ? "Natural" : "Stylized")
@@ -1515,28 +1516,50 @@ struct CharacterStudioView: View {
     }
 
     @ViewBuilder private var portraitTools: some View {
+        let profile = session.editingProfile
         let paired = session.contourSide == "Linked"
         let left = session.contourSide == "Left"
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Image(systemName: "scope").foregroundStyle(accent)
-                Text("Front sculpt").fontWeight(.semibold)
+                Text(profile ? "Profile sculpt" : "Front sculpt").fontWeight(.semibold)
                 Spacer()
                 Label("Locked", systemImage: "lock.fill").font(.caption).foregroundStyle(.secondary)
             }
-            Text("Drag the dots sideways on the face. Hold Shift as you start for fine control. Escape cancels.")
+            Text(profile
+                 ? "Drag right to bring a feature forward, left to move it back. Start with Shift for fine control. Escape cancels."
+                 : "Drag the dots sideways on the face. Hold Shift as you start for fine control. Escape cancels.")
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
             if let pin = session.activePin {
                 let label = (pin.left ? "Left " : "Right ") + (pin.cheek ? "cheek" : "jaw")
-                Text(paired ? "Both " + (pin.cheek ? "cheeks" : "jaw sides") : label)
+                let feature = pin == .nose ? "Nose depth" : "Chin depth"
+                Text(profile ? feature : paired ? "Both " + (pin.cheek ? "cheeks" : "jaw sides") : label)
                     .foregroundStyle(accent).fontWeight(.medium)
             }
-            if !session.updating && session.portraitMarks.count < 4 {
-                Text("Some landmarks are hidden. Use the sliders or switch to the map.")
+            if profile && session.portraitMarks.values.contains(where: { $0.occluded }) {
+                Text("Hollow dots track points behind the surface. You can still drag them.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if draft.wearsHair {
+                Button(session.hidePortraitHair ? "Show hair" : "Hide hair in preview",
+                       systemImage: session.hidePortraitHair ? "eye" : "eye.slash") { session.togglePortraitHair() }
+                    .accessibilityIdentifier("studio.portraitHair")
+            }
+            if !session.updating && session.portraitMarks.count < (profile ? 2 : 4) {
+                Text(draft.wearsHair && !session.hidePortraitHair
+                     ? "Hidden landmark? Try hiding hair or use a slider."
+                     : "Some landmarks are hidden. Use the sliders below.")
                     .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
         }.padding(12).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
-        if paired {
+        if profile {
+            row("Nose depth", session.field(\.faceDepth.nose), -1...1)
+            row("Chin depth", session.field(\.faceDepth.chin), -1...1)
+            Text("Depth adds to the existing shape. Zero keeps the original profile.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button("Reset both depths") { session.field(\.faceDepth).wrappedValue = .init() }
+                .disabled(draft.faceDepth == .init()).accessibilityIdentifier("studio.profileReset")
+        } else if paired {
             row("Cheek fullness", setting(.cheeks), -1...1)
             row("Jaw width", setting(.jaw), -1...1)
             Text("Linked changes the shared shape and keeps both side offsets. A shared shape change clears garment fits.")
@@ -1563,11 +1586,12 @@ struct CharacterStudioView: View {
             session.refresh()
         }), "facePage")
         let independent = facePage == "Front" && session.contourSide != "Linked"
+        if !session.editingPortrait {
+            Button(facePage == "Profile" ? "Edit on profile" : "Edit on face", systemImage: "scope") {
+                session.editPortrait(true, profile: facePage == "Profile")
+            }.buttonStyle(.borderedProminent).accessibilityIdentifier("studio.portraitEdit")
+        }
         if facePage == "Front" {
-            if !session.editingPortrait {
-                Button("Edit on face", systemImage: "scope") { session.editPortrait(true) }
-                    .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.portraitEdit")
-            }
             tabs(["Linked", "Left", "Right"], $session.contourSide, "contourSide")
         }
         if session.editingPortrait {

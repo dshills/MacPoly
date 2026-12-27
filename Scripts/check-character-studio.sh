@@ -121,6 +121,7 @@ if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
                clearance-before clearance-after strength profile-before profile-after locks-before locks-after)
         if [[ "${MACPOLY_STUDIO_PORTRAIT:-0}" == 1 ]]; then
             views=({Mira,Theo}-{clean-before,before,after,clean-after,reopened})
+            if [[ "${MACPOLY_STUDIO_SIDE:-0}" == 1 ]]; then views+=({Mira,Theo}-exposed); fi
             for file in {Mira,Theo}.{glb,mpcharacter} {Mira,Theo}-audit.txt Presets/{Mira,Theo}.mpcharacter; do
                 test -s "$MACPOLY_SNAPSHOT_DIR/$file"
             done

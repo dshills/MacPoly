@@ -21,6 +21,7 @@ public enum StudioSoftwarePreview {
         /// Unit image coordinates. Origin is the top left, before AppKit layout.
         public let point: SIMD2<Double>
         public let position: SIMD3<Double>
+        public let occluded: Bool
     }
 
     public struct Portrait: Sendable {
@@ -28,18 +29,21 @@ public enum StudioSoftwarePreview {
         public let marks: [StudioCharacter.FacePin: FaceMark]
     }
 
-    /// Front editing uses the same evaluated vertices, film and occlusion
-    /// buffer as the displayed image. A hidden feature has no hit target.
+    /// Front and profile editing use the same evaluated vertices, film and occlusion
+    /// buffer as the image. Profile depth is anchored to one vertex even
+    /// when it passes behind the silhouette. Mark it as occluded.
     public static func portrait(_ source: StudioCharacter.Preview.FrameSource,
                                 candidates: [StudioCharacter.FacePin: [UInt64]],
-                                region: BoundingBox3d, side: Int) throws -> Portrait {
-        try render(source.scene, frame: 0, azimuth: 0, region: region, width: side, height: side,
-                   body: source.bodyID, candidates: candidates)
+                                region: BoundingBox3d, side: Int, azimuth: Double = 0,
+                                hideHair: Bool = false) throws -> Portrait {
+        let omitted = hideHair ? Set(source.scene.objects.values.filter { $0.hair != nil }.map(\.id)) : []
+        return try render(source.scene, frame: 0, azimuth: azimuth, region: region, width: side, height: side,
+                          body: source.bodyID, candidates: candidates, omitted: omitted)
     }
 
     private static func render(_ scene: DocumentSnapshot, frame: Int, azimuth: Double, region: BoundingBox3d,
                                width: Int, height: Int, body: ObjectID?,
-                               candidates: [StudioCharacter.FacePin: [UInt64]]) throws -> Portrait {
+                               candidates: [StudioCharacter.FacePin: [UInt64]], omitted: Set<ObjectID> = []) throws -> Portrait {
         guard width > 0, height > 0, width <= sampleLimit / height,
               region.isValid, region.center.isFinite, region.extents.isFinite, region.extents.min() >= 0,
               azimuth.isFinite else { throw PolyCoreError.invalidOperation("Invalid studio preview size or framing.") }
@@ -61,7 +65,7 @@ public enum StudioSoftwarePreview {
         let packet = SceneEvaluator().evaluate(snapshot: scene, frame: frame, quality: .full,
                                                cameraOverride: camera, aspectRatio: aspect)
         var film = Film(camera: packet.activeCamera, width: width, height: height)
-        try film.render(packet)
+        try film.render(packet, omitting: omitted)
         let marks = body.map { film.landmarks(packet, body: $0, candidates: candidates) } ?? [:]
         return Portrait(image: try film.image(), marks: marks)
     }
@@ -184,16 +188,16 @@ public enum StudioSoftwarePreview {
             pixels = [RGBA](repeating: .zero, count: self.width * self.height)
         }
 
-        mutating func render(_ packet: RenderPacket) throws {
+        mutating func render(_ packet: RenderPacket, omitting omitted: Set<ObjectID>) throws {
             let objects = packet.frustumCulledInstances(forRender: true)
             var textures = [ImageID: Texture]()
             // Give see-through surfaces the opaque background to composite against.
             for blend in [false, true] {
                 if blend && !packet.materials.values.contains(where: { $0.alphaMode == .blend }) { break }
-                for object in objects {
+                for object in objects where !omitted.contains(object.objectID) {
                     try draw(object, in: packet, blend: blend, textures: &textures)
                 }
-                for batch in packet.instanceBatches where batch.prototype.renderVisible {
+                for batch in packet.instanceBatches where batch.prototype.renderVisible && !omitted.contains(batch.prototype.objectID) {
                     try draw(batch.prototype, in: packet, blend: blend, textures: &textures, placements: batch.placements)
                 }
             }
@@ -225,12 +229,16 @@ public enum StudioSoftwarePreview {
                         if inverse > 0, abs(1 / inverse + eye.z) <= epsilon { visible = true }
                     }
                 }
-                guard visible else { continue }
                 let point = SIMD2<Double>(xy / (center * 2))
                 let local = SIMD3(Double(p.x), Double(p.y), Double(p.z))
-                marks[v.vertexID] = FaceMark(vertexID: v.vertexID, point: point, position: object.worldMatrix.transformPoint(local))
+                marks[v.vertexID] = FaceMark(vertexID: v.vertexID, point: point, position: object.worldMatrix.transformPoint(local), occluded: !visible)
             }
-            return candidates.compactMapValues { ids in ids.lazy.compactMap { marks[$0] }.first }
+            var result = [StudioCharacter.FacePin: FaceMark]()
+            for (pin, ids) in candidates {
+                let options = ids.lazy.compactMap { marks[$0] }
+                result[pin] = pin.profile ? options.first : options.first { !$0.occluded }
+            }
+            return result
         }
 
         mutating func draw(_ object: RenderInstance, in packet: RenderPacket, blend: Bool,

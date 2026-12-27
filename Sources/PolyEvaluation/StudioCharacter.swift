@@ -38,8 +38,23 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     /// Anatomical side, independent of where the character appears on screen.
     public enum FacePin: Int, CaseIterable, Sendable {
         case leftCheek, leftJaw, rightCheek, rightJaw
+        case nose, chin
+        public var profile: Bool { self == .nose || self == .chin }
         public var left: Bool { self == .leftCheek || self == .leftJaw }
         public var cheek: Bool { self == .leftCheek || self == .rightCheek }
+    }
+
+    /// Additional depth only. Keep the shared nose size, chin shape and
+    /// existing recipes intact, including the absence of any rest edits.
+    public struct ProfileSculpt: Codable, Equatable, Sendable {
+        public var nose = 0.0, chin = 0.0
+        public init() {}
+    }
+
+    private var profileSculpt: ProfileSculpt?
+    public var faceDepth: ProfileSculpt {
+        get { profileSculpt ?? .init() }
+        set { profileSculpt = newValue == .init() ? nil : newValue }
     }
 
     /// Signed offsets from the shared FaceShape, in the character's own frame.
@@ -993,6 +1008,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         if let depth = profileDepths, ![depth.x, depth.y, depth.z].allSatisfy({ (-1...1).contains($0) }) {
             throw PolyCoreError.invalidOperation("Chest, waist and hip depths must be between −1 and 1.")
         }
+        if let depth = profileSculpt, !(-1...1).contains(depth.nose) || !(-1...1).contains(depth.chin) {
+            throw PolyCoreError.invalidOperation("Nose and chin depth offsets must be between −1 and 1.")
+        }
         if let contours {
             for side in [contours.left, contours.right] {
                 guard (-1...1).contains(side.cheek), (-1...1).contains(side.jaw) else {
@@ -1646,15 +1664,44 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         arc(gaze.y > 0 ? "Up" : "Down", gaze.y, angle: v, axis: [1,0,0], vertical: true)
     }
 
+    /// Distances use head-height units. Keep both footprints clear of
+    /// the lips even after a change in face length or feature height.
+    private struct ProfileRegion {
+        let nose, chin, lipTop, lipBottom: Double
+        init(_ pins: FaceLandmarks, illustrated: Bool) {
+            nose = 1 - pins.nose.y
+            chin = 1 - pins.chin.y + (illustrated ? 0.039 : 0.062)
+            lipTop = 1 - (pins.upperLip ?? pins.mouthLeft).y + 0.014
+            lipBottom = 1 - (pins.lowerLip ?? pins.mouthLeft).y - 0.018
+        }
+
+        /// A compact, smooth displacement along Z. No influence on the
+        /// opposite feature, eye corners, teeth or lateral contours.
+        func weight(_ p: SIMD3<Double>, nose tip: Bool) -> Double {
+            guard p.z > 0.16, abs(p.x) < 0.105 else { return 0 }
+            let y = tip ? nose : chin
+            let radius = tip ? (p.y < y ? min(0.085, y - lipTop) : 0.103)
+                             : (p.y > y ? min(0.088, lipBottom - y) : 0.09)
+            guard radius > 0, abs(p.y - y) < radius else { return 0 }
+            func fade(_ t: Double) -> Double {
+                let v = max(0, min(1, t))
+                return v * v * (3 - 2 * v)
+            }
+            return fade((p.z - 0.16) / 0.12) * fade(1 - abs(p.x) / (tip ? 0.087 : 0.105))
+                * fade(1 - abs(p.y - y) / radius)
+        }
+    }
+
     /// Modify only rest positions, after fitting accessories to the shared head.
     /// Rig weights, relative expression deltas and vertex identities stay intact.
     private func sculpt(in scene: DocumentSnapshot, on id: ObjectID) throws -> DocumentCommand? {
-        guard let contours else { return nil }
+        guard contours != nil || profileSculpt != nil else { return nil }
         guard let data = scene.objects[id]?.kind.meshData, let mesh = scene.meshes[data.meshID] else {
             throw PolyCoreError.objectNotFound(id)
         }
         let unit = head * height, chin = height * (1 - head)
         let pins = FaceLandmarks.project(face, height: 1)
+        let profile = ProfileRegion(pins, illustrated: face.style == .anime)
         let cheek = 1 - (pins.cheek?.y ?? 0.69), jaw = 1 - (pins.jaw?.y ?? 0.84)
         let top = min(cheek + 0.105, 1 - (pins.lowerLid?.y ?? 0.55) - 0.012)
         func smooth(_ t: Double) -> Double {
@@ -1664,8 +1711,13 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         let positions = mesh.vertices.map { vertex -> SIMD3<Double> in
             let p = SIMD3<Double>(pgVec3d: vertex.position)
             let y = (p.y - chin) / unit
-            guard y > jaw - 0.13, y < top else { return p }
             let x = abs(p.x) / unit, z = p.z / unit
+            if let depth = profileSculpt, x < 0.105, y > -0.12, y < 0.56 {
+                let point = SIMD3(x, y, z)
+                let shift = depth.nose * profile.weight(point, nose: true) + depth.chin * profile.weight(point, nose: false)
+                return p + SIMD3(0, 0, unit * 0.034 * shift)
+            }
+            guard let contours, y > jaw - 0.13, y < top else { return p }
             // Anchor the mouth, midline and back of the skull. Feather into the lower lid.
             guard x > 0.105, x < 0.43, z > -0.045 else { return p }
             let side = p.x > 0 ? contours.left : contours.right
@@ -1678,7 +1730,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             return p + SIMD3(p.x > 0 ? width : -width, 0, weight * 0.018 * side.cheek * c)
         }
         return .replaceMesh(meshID: data.meshID, newMesh: try mesh.rebuildingWithPositions(positions).get(),
-                            label: "Sculpt cheek and jaw")
+                            label: "Sculpt facial landmarks")
     }
 
     private func expression(on id: ObjectID, data: MeshObjectData) -> DocumentCommand {
@@ -1736,17 +1788,29 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         /// Bind to the unsculpted cage, then follow these vertex IDs through
         /// the displayed expression and asymmetric rest offsets. Prefer the
         /// front of each contour over a point on the grazing silhouette.
-        public func contourVertices() -> [FacePin: [UInt64]] {
+        public func contourVertices(profile: Bool = false) -> [FacePin: [UInt64]] {
             guard let recipe = geometry, let standing,
                   let data = standing.scene.objects[standing.bodyID]?.kind.meshData,
                   let mesh = standing.scene.meshes[data.meshID] else { return [:] }
             let pins = FaceLandmarks.project(recipe.face, height: 1)
             let u = recipe.head * recipe.height, chin = recipe.height - u
             let origin = SIMD3<Double>(0, chin, 0)
+            let region = ProfileRegion(pins, illustrated: recipe.face.style == .anime)
             var ranked = [FacePin: [(id: UInt64, score: Double)]]()
             defer { withExtendedLifetime(mesh) {} }
             for vertex in mesh.vertices {
                 let p = (SIMD3<Double>(pgVec3d: vertex.position) - origin) / u
+                if profile {
+                    // Look from −X. Track the same high-influence point
+                    // near the tip even as the silhouette moves past it.
+                    guard p.x > -0.095, p.x < 0.00001, p.z > 0.2, p.y < 0.54, p.y > -0.06 else { continue }
+                    let nose = p.y > region.lipTop
+                    let weight = region.weight(p, nose: nose)
+                    guard weight > 0.12 else { continue }
+                    let score = -p.z - 0.06 * weight
+                    ranked[nose ? .nose : .chin, default: []].append((vertex.id, score))
+                    continue
+                }
                 guard (0.12...0.40).contains(abs(p.x)), (0.03...0.46).contains(p.y), p.z > 0.09 else { continue }
                 for cheek in [true, false] {
                     guard let target = cheek ? pins.cheek : pins.jaw else { continue }
@@ -1759,7 +1823,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 }
             }
             return ranked.mapValues { values in
-                values.sorted { $0.score == $1.score ? $0.id < $1.id : $0.score < $1.score }.prefix(12).map(\.id)
+                values.sorted { $0.score == $1.score ? $0.id < $1.id : $0.score < $1.score }.prefix(profile ? 1 : 12).map(\.id)
             }
         }
 
@@ -1770,6 +1834,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             key.name = "Studio"
             key.clearGarmentFits()
             key.contours = nil
+            key.profileSculpt = nil
             key.profileDepths = nil
             key.motion = .idle; key.speed = 1
             key.posture = nil
@@ -1789,6 +1854,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 original.resetEyes()
                 original.clearGarmentFits()
                 original.contours = nil
+                original.profileSculpt = nil
                 original.profileDepths = nil
                 original.posture = nil
                 original.fittings.leftHand = nil

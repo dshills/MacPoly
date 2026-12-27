@@ -676,7 +676,7 @@ final class StudioContourTests: XCTestCase {
             XCTAssertEqual(markers.count, 4)
             XCTAssertEqual(Set(markers.values.compactMap { $0.first }).count, 4)
             let unit = original.height * original.head
-            for pin in Pin.allCases {
+            for pin in Pin.allCases where !pin.profile {
                 let tip = try XCTUnwrap(markers[pin]?.first)
                 let start = try XCTUnwrap(rest[tip])
                 XCTAssertEqual(start.x > 0, pin.left)
@@ -690,7 +690,7 @@ final class StudioContourTests: XCTestCase {
                 let result = try XCTUnwrap(changed[tip])
                 XCTAssertGreaterThan(abs(result.x) - abs(start.x), 0.001)
                 XCTAssertEqual(result.y, start.y)
-                for other in Pin.allCases where other.left != pin.left {
+                for other in Pin.allCases where !other.profile && other.left != pin.left {
                     for id in try XCTUnwrap(markers[other]) { XCTAssertEqual(rest[id], changed[id]) }
                 }
                 let reopened = try StudioCharacter.read(draft.encoded())
@@ -704,6 +704,72 @@ final class StudioContourTests: XCTestCase {
             for ids in cache.contourVertices().values {
                 XCTAssertTrue(ids.allSatisfy { current[$0] != nil })
             }
+        }
+    }
+
+    func testProfileDepthOnlyMovesItsFeatureAndPreservesTheBase() throws {
+        for preset in StudioCharacter.Preset.allCases {
+            var draft = StudioCharacter(preset)
+            draft[contour: false].cheek = 0.45
+            draft[contour: true].jaw = -0.6
+            let legacy = try draft.encoded()
+            XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("profileSculpt"))
+            let original = try StudioCharacter.read(legacy)
+            let unit = original.height * original.head
+            let mouth = 1 - FaceLandmarks.project(original.face, height: 1).mouthLeft.y
+            var cache = StudioCharacter.Preview()
+            let base = try cache.prepare(original, animated: false)
+            let rest = try mesh(base)
+            let pointsBefore = points(rest)
+            let triangles = try StudioTriangle.triangles(rest, world: matrix_identity_double4x4)
+            let pins = cache.contourVertices(profile: true)
+            XCTAssertEqual(pins.count, 2)
+            for pin in [StudioCharacter.FacePin.nose, .chin] {
+                let tip = try XCTUnwrap(pins[pin]?.first)
+                for amount in [-1.0, 1.0] {
+                    draft = original
+                    if pin == .nose { draft.faceDepth.nose = amount }
+                    else { draft.faceDepth.chin = amount }
+                    XCTAssertEqual(try StudioCharacter.read(draft.encoded()), draft)
+                    XCTAssertTrue(draft.sameCut(as: original))
+                    let frame = try cache.prepare(draft, animated: false)
+                    XCTAssertEqual(frame.bodyID, base.bodyID)
+                    XCTAssertEqual(cache.contourVertices(profile: true), pins)
+                    let changed = points(try mesh(frame))
+                    XCTAssertEqual(changed.keys, pointsBefore.keys)
+                    var moved = 0, flipped = 0
+                    for (id, before) in pointsBefore {
+                        let delta = try XCTUnwrap(changed[id]) - before
+                        if delta == .zero { continue }
+                        moved += 1
+                        XCTAssertEqual(delta.x, 0)
+                        XCTAssertEqual(delta.y, 0)
+                        XCTAssertGreaterThan(delta.z * amount, 0)
+                        XCTAssertLessThan(abs(before.x), 0.105 * unit)
+                        XCTAssertEqual((before.y - original.height + unit) / unit > mouth, pin == .nose)
+                    }
+                    for t in triangles {
+                        let a = try XCTUnwrap(changed[t.ids.x])
+                        let b = try XCTUnwrap(changed[t.ids.y])
+                        let c = try XCTUnwrap(changed[t.ids.z])
+                        if a == t.a && b == t.b && c == t.c { continue }
+                        let n = simd_cross(t.b - t.a, t.c - t.a)
+                        if simd_length(n) > 1e-13 && simd_dot(n, simd_cross(b - a, c - a)) <= 0 { flipped += 1 }
+                    }
+                    let dz = try XCTUnwrap(changed[tip]).z - XCTUnwrap(pointsBefore[tip]).z
+                    print("PROFILE \(preset) \(pin) \(amount) moved \(moved) tip \(dz * 1000) mm flipped \(flipped)")
+                    XCTAssertGreaterThan(dz * amount, 0.003)
+                    XCTAssertGreaterThan(moved, 2)
+                    XCTAssertEqual(flipped, 0)
+                    draft.faceDepth = .init()
+                    XCTAssertEqual(try draft.encoded(), legacy)
+                }
+            }
+            draft.faceDepth.nose = 1.001
+            XCTAssertThrowsError(try StudioCharacter.read(JSONEncoder().encode(draft)))
+            draft.faceDepth.nose = 0
+            draft.faceDepth.chin = .nan
+            XCTAssertThrowsError(try draft.validate())
         }
     }
 
@@ -785,6 +851,8 @@ final class StudioContourTests: XCTestCase {
             recipe[contour: true].jaw = 0.75
             recipe[contour: false].cheek = -0.8125
             recipe[contour: false].jaw = -0.875
+            recipe.faceDepth.nose = 0.85
+            recipe.faceDepth.chin = -0.75
             let saved = try StudioCharacter.read(recipe.encoded())
             let edited = try cache.prepare(saved, animated: true)
             let a = points(try mesh(base)), b = points(try mesh(edited))

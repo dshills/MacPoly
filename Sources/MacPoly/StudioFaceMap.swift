@@ -324,6 +324,7 @@ struct StudioPortraitHandles: NSViewRepresentable {
         view.left = session.contourSide == "Left"
         view.linked = session.contourSide == "Linked"
         view.selected = session.activePin?.rawValue
+        view.occluded = Set(session.portraitMarks.compactMap { pin, mark in mark.occluded ? pin.rawValue : nil })
         view.ready = !session.updating && session.error.isEmpty
         view.window?.invalidateCursorRects(for: view)
         view.needsDisplay = true
@@ -351,6 +352,7 @@ final class StudioContourCanvas: NSView {
     var pins = [CGPoint]()
     var projected: [Int: CGPoint]?
     var selected: Int?
+    var occluded = Set<Int>()
     var linked = false
     var ready = true
     private var drag: (index: Int, x: CGFloat, scale: CGFloat)?
@@ -369,19 +371,22 @@ final class StudioContourCanvas: NSView {
         let accent = NSColor(srgbRed: 0.38, green: 0.94, blue: 0.82, alpha: 1)
         let dark = NSColor(srgbRed: 0.055, green: 0.08, blue: 0.11, alpha: 0.92)
         for i in points.keys.sorted() {
-            let p = marker(i), rightOfScreen = i < 2
-            let sign: CGFloat = rightOfScreen ? 1 : -1
-            let active = linked || rightOfScreen == left
+            guard let pin = StudioCharacter.FacePin(rawValue: i) else { continue }
+            let p = marker(i)
+            let sign: CGFloat = (pin.profile ? p.x + 78 < bounds.width : pin.left) ? 1 : -1
+            let active = pin.profile || linked || pin.left == left
             let ink: NSColor = drag?.index == i ? .systemOrange : active ? accent : .white
-            let name = (rightOfScreen ? "L  " : "R  ") + (i.isMultiple(of: 2) ? "Cheek" : "Jaw")
+            let name = pin.profile ? (pin == .nose ? "Nose" : "Chin")
+                : (pin.left ? "L  " : "R  ") + (pin.cheek ? "Cheek" : "Jaw")
             let label = name as NSString
             let style: [NSAttributedString.Key: Any] = [.foregroundColor: ink, .font: NSFont.systemFont(ofSize: 13, weight: .semibold)]
             let size = label.size(withAttributes: style)
-            let x = p.x + sign * 40 - (rightOfScreen ? 0 : size.width + 20)
+            let leaderLength = pin.profile ? min(40, max(14, bounds.width - p.x - size.width - 26)) : 40
+            let x = p.x + sign * leaderLength - (sign > 0 ? 0 : size.width + 20)
             let rect = CGRect(x: x, y: p.y - 13, width: size.width + 20, height: 26)
             let leader = NSBezierPath()
             leader.move(to: CGPoint(x: p.x + sign * 8, y: p.y))
-            leader.line(to: CGPoint(x: p.x + sign * 43, y: p.y))
+            leader.line(to: CGPoint(x: p.x + sign * (leaderLength + 3), y: p.y))
             dark.setStroke()
             leader.lineWidth = 3
             leader.stroke()
@@ -392,11 +397,10 @@ final class StudioContourCanvas: NSView {
             NSBezierPath(roundedRect: rect, xRadius: 9, yRadius: 9).fill()
             label.draw(at: CGPoint(x: rect.minX + 10, y: p.y - size.height / 2), withAttributes: style)
             let dot = NSBezierPath(ovalIn: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16))
+            (occluded.contains(i) ? dark : ink).setFill()
             dot.fill()
             dot.lineWidth = 2
             dot.stroke()
-            ink.setFill()
-            NSBezierPath(ovalIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)).fill()
             if i == selected && active {
                 let ring = NSBezierPath(ovalIn: CGRect(x: p.x - 12, y: p.y - 12, width: 24, height: 24))
                 ring.lineWidth = 1.5
@@ -464,7 +468,8 @@ final class StudioContourCanvas: NSView {
     override func mouseDragged(with event: NSEvent) {
         guard let drag else { return }
         let delta = (event.locationInWindow.x - drag.x) / drag.scale
-        session?.changeContour(cheek: drag.index.isMultiple(of: 2), by: drag.index < 2 ? delta : -delta)
+        let outward = (drag.index < 2 || session?.editingProfile == true) ? delta : -delta
+        session?.changeContour(cheek: drag.index.isMultiple(of: 2), by: outward)
     }
 
     override func mouseUp(with event: NSEvent) {

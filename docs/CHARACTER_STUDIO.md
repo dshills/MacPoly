@@ -35,7 +35,15 @@ Choose **Face → Front → Edit on face**. Studio switches to a front portrait 
 - Select **Left** or **Right** for side offsets. Drag a dot on either side to select that side. **L** is the character’s left, on the viewer’s right. Drag outward to build up a cheek or widen the jaw. Drag inward to reduce it. Hold **Shift** when starting to reduce sensitivity to one quarter.
 - **Escape** restores the starting shape. Returning to the starting point leaves history alone. A completed drag makes one undo step. Use the sliders for fine changes and **Reset** to clear the selected side.
 
-The portrait follows vertices near each landmark on the generated head. The same software camera, evaluated mesh and depth buffer supply the image and handle positions. A point hidden by hair may move to a nearby visible vertex or be unavailable. Use the map or sliders if a point is hidden. Drag distance controls a normalized feature value, so a vertex can travel less than the pointer. Check the silhouette from other angles after leaving the locked view.
+The portrait follows vertices near each landmark on the generated head. The same software camera, evaluated mesh and depth buffer supply the image and handle positions. A point hidden by hair may move to a nearby visible vertex or be unavailable. Try **Hide hair in preview**, the map or the sliders if a point is hidden. Drag distance controls a normalized feature value, so a vertex can travel less than the pointer. Check the silhouette from other angles after leaving the locked view.
+
+## Sculpt the side profile
+
+Choose **Face → Profile → Edit on profile**. The locked camera shows the character facing right. Drag **Nose** or **Chin** right to bring the feature forward, or left to draw it back. Hold **Shift** when starting the drag for quarter sensitivity. **Escape** cancels without spending an undo step. **Done · Enable orbit** restores the previous view.
+
+These two sliders control additional rest depth from −1 to +1. They move the surface along the head’s front-to-back axis. The profile map still controls the underlying nose size, chin shape, lips and height. A depth of zero follows that base shape. **Reset both depths** removes both offsets together. Front edits, expressions and garment fits are retained. Offsets are optional in the Studio recipe and baked into inserted and exported meshes.
+
+**Hide hair in preview** works in both face editing views. It removes hair from the software image and its depth test until you choose **Show hair** or leave editing. The hairstyle, guides and history stay intact. Use a slider if a feature is still hidden. Each profile dot follows one projected mesh vertex. A hollow dot means the depth test could not confirm that point on the visible surface. You can still drag it, even when hair or a fold of the chin covers the point. Front handles continue to prefer visible neighbors.
 
 ## Comb selected hair guides
 
@@ -251,6 +259,8 @@ Set `MACPOLY_STUDIO_CONTROLS=1` when running the focused script to also check th
 Set `MACPOLY_STUDIO_PROFILE=1` for focused body depth, placement, garment, legacy and body-shape checks. For software replay set `MACPOLY_STUDIO_CONTROLS=1` and point `MACPOLY_STUDIO_PROFILE_INPUT` to the previous contour replay’s fitted Mira and Theo Wave recipes. The harness checks both ends of profile handles, reset, lock, cancellation, history, measured dimensions, neutral and motion previews, save/reopen, insertion and GLB. The native package beside each GLB records the exact inserted figure and automatic-blink identity for playback comparisons.
 
 Set `MACPOLY_STUDIO_PORTRAIT=1` for focused face landmark tests. Add `MACPOLY_STUDIO_CONTROLS=1` to replay on the original Mira and Theo presets with software captures, saved recipes, inserted native scenes and reimported GLBs.
+
+Add `MACPOLY_STUDIO_SIDE=1` to the portrait replay for side-view drags, temporary hair hiding, reset, cancellation, history, camera restore, save and reopen, insertion and GLB reimport on both originals.
 
 Set `MACPOLY_STUDIO_CONTOUR=1` for focused face tests. For the offscreen software replay, set `MACPOLY_STUDIO_CONTROLS=1` and point `MACPOLY_STUDIO_CONTOUR_INPUT` at the previous comb replay’s unsculpted Mira and Theo Wave recipes. The replay drags both cheeks and jaws, tests cancellation, history, reset, linking, save and reopen, then inserts, undoes, redoes and exports each figure.
 

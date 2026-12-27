@@ -802,7 +802,7 @@ extension MacPolyDocumentController {
         typealias Pin = StudioCharacter.FacePin
         func act(_ id: String) async throws { try await press(id, false, false) }
         func expect(_ ok: Bool, _ why: String) throws {
-            if !ok { throw PolyCoreError.invalidOperation("\(tag) front sculpt failed at \(why). " + session.error) }
+            if !ok { throw PolyCoreError.invalidOperation("\(tag) face sculpt failed at \(why). " + session.error) }
         }
         func find(_ v: NSView) -> StudioContourCanvas? {
             if let canvas = v as? StudioContourCanvas, canvas.projected != nil { return canvas }
@@ -818,8 +818,8 @@ extension MacPolyDocumentController {
             let p = canvas.convert(canvas.marker(pin.rawValue), to: nil)
             let w = canvas.bounds.width
             try expect(abs(p.x - canvas.convert(NSPoint.zero, to: nil).x - mark.point.x * w) < 0.01, "projection")
-            try expect((mark.point.x > 0.5) == pin.left, "anatomical side")
-            try expect(content.hitTest(content.convert(p, from: nil)) === canvas, "front handle hit test")
+            try expect((mark.point.x > 0.5) == (pin.profile || pin.left), "anatomical side")
+            try expect(content.hitTest(content.convert(p, from: nil)) === canvas, "portrait handle hit test")
             func event(_ type: NSEvent.EventType, _ t: CGFloat) throws -> NSEvent {
                 guard let e = NSEvent.mouseEvent(with: type, location: .init(x: p.x + t*dx, y: p.y),
                     modifierFlags: fine ? [.shift] : [], timestamp: ProcessInfo.processInfo.systemUptime,
@@ -841,16 +841,80 @@ extension MacPolyDocumentController {
             }
             canvas.mouseUp(with: try event(.leftMouseUp, back ? 0 : 1))
             try await settle()
-            try expect(!session.sculpting && session.frontLocked, "front camera lock")
+            try expect(!session.sculpting && session.portraitLocked, "portrait camera lock")
             guard let after = session.portraitMarks[pin] else { throw PolyCoreError.invalidOperation("Lost landmark.") }
             let mm = 1000 * simd_distance(mark.position, after.position)
             print("STUDIO PIN \(tag) \(pin) dx \(dx) fine \(fine) vertex \(mark.vertexID) → \(after.vertexID) uv \(mark.point) → \(after.point), travel \(mm) mm")
             if escape || back { try expect(mm < 0.001, "restored handle") }
-            else if session.contourSide != "Linked" {
+            else if pin.profile {
+                try expect(mark.vertexID == after.vertexID && (after.point.x - mark.point.x) * dx > 0
+                           && (after.position.z - mark.position.z) * dx > 0 && mm > 0.2, "anchored profile movement")
+                print("STUDIO PROFILE \(tag) \(pin) pixels \((after.point.x - mark.point.x) * w), same vertex \(mark.vertexID == after.vertexID)")
+            } else if session.contourSide != "Linked" {
                 try expect(mark.vertexID == after.vertexID && (after.point.x - mark.point.x) * dx > 0 && mm > 0.2, "handle follows skin")
             }
         }
         try await act("Face")
+        if ProcessInfo.processInfo.environment["MACPOLY_STUDIO_SIDE"] == "1" {
+            try await act("facePage.Profile")
+            session.zoom = 1.45
+            session.refresh()
+            try await picture(tag + "-clean-before")
+            try await act("portraitEdit")
+            try await picture(tag + "-before")
+            try expect(session.editingProfile && session.angle == -90 && session.recipe == prior, "locked original")
+            let side = session.contourSide
+            try await drag(.nose, 24)
+            let first = session.recipe
+            try expect(first.faceDepth.nose > 0.6 && first.faceDepth.chin == 0, "nose in isolation")
+            try await act("undo")
+            try expect(session.recipe == prior && !session.canUndo, "one drag, one undo")
+            try await drag(.chin, -15, escape: true)
+            try await drag(.nose, -13, back: true)
+            try await act("portraitHair")
+            try await picture(tag + "-exposed")
+            try expect(session.hidePortraitHair && session.portraitMarks.count == 2, "exposed profile")
+            try expect(session.recipe == prior && session.canRedo && !session.canUndo, "cancel and hair preserve redo")
+            try await act("redo")
+            try expect(session.recipe == first, "redo nose")
+            try await drag(.chin, -22, fine: true)
+            let fine = session.recipe.faceDepth.chin
+            try await act("undo")
+            try await act("portraitHair")
+            try await drag(.chin, -22)
+            let saved = session.recipe
+            try expect(saved.faceDepth.nose == first.faceDepth.nose && saved.faceDepth.chin < -0.5
+                       && abs(saved.faceDepth.chin - fine * 4) < 0.0001, "chin and Shift")
+            try expect(session.contourSide == side && !session.hidePortraitHair, "front selection and hair")
+            try await picture(tag + "-after")
+            try await act("profileReset")
+            try expect(session.recipe == prior, "only profile changed")
+            try await act("undo")
+            try expect(session.recipe == saved, "undo profile reset")
+            try await act("portraitDone")
+            try await picture(tag + "-clean-after")
+            try await act("save")
+            try await act("undo")
+            try await act("open")
+            try await settle()
+            try expect(session.recipe == saved && !session.canUndo && !session.isEdited, "saved depth")
+            session.angle = 45
+            session.refresh()
+            try await act("portraitEdit")
+            try await picture(tag + "-reopened")
+            try expect(session.portraitLocked && session.editingProfile && session.portraitMarks.count == 2, "side from orbit")
+            try await act("portraitHair")
+            try await act("portraitDone")
+            try await settle()
+            try expect(session.angle == 45 && !session.hidePortraitHair && session.portraitMarks.isEmpty, "restore camera and hair")
+            try await act("facePage.Front")
+            try await act("portraitEdit")
+            try await settle()
+            try expect(!session.editingProfile && session.portraitMarks.count == 4 && session.recipe == saved, "front preserved")
+            try await act("portraitDone")
+            print("STUDIO SIDE \(tag) nose, chin, hair, Escape, history, reset, save, reopen and return to front passed")
+            return
+        }
         try await act("facePage.Front")
         session.zoom = 1.45
         session.refresh()
@@ -905,7 +969,7 @@ extension MacPolyDocumentController {
         session.refresh()
         try await act("portraitEdit")
         try await picture(tag + "-reopened")
-        try expect(session.frontLocked && session.portraitMarks.count == 4, "front from orbit")
+        try expect(session.portraitLocked && session.portraitMarks.count == 4, "front from orbit")
         try await act("portraitDone")
         try await settle()
         try expect(session.angle == -45 && session.portraitMarks.isEmpty, "orbit restored")
@@ -2822,6 +2886,7 @@ private actor CharacterStudioPreview {
         var focus: SIMD3<Double>?
         var reviewLeftArm: Bool?
         var editFace: Bool
+        var hidePortraitHair: Bool
     }
     struct Frame: Sendable {
         let image: CGImage
@@ -2917,8 +2982,10 @@ private actor CharacterStudioPreview {
             let region = BoundingBox3d(min: middle - radius, max: middle + radius)
             let side = view.animated ? 656 : 1024
             if view.editFace {
-                let result = try StudioSoftwarePreview.portrait(result, candidates: model.contourVertices(),
-                                                               region: region, side: side)
+                let candidates = model.contourVertices(profile: view.azimuth == -90)
+                let result = try StudioSoftwarePreview.portrait(result, candidates: candidates, region: region,
+                                                               side: side, azimuth: Double(view.azimuth),
+                                                               hideHair: view.hidePortraitHair)
                 image = result.image
                 marks = result.marks
             } else if useSoftware {
@@ -2990,19 +3057,30 @@ private actor CharacterStudioPreview {
     private(set) var activePin: StudioCharacter.FacePin?
     private var priorPortrait: (angle: Int, zoom: Double, portrait: Bool)?
 
-    func editPortrait(_ enable: Bool) {
+    private(set) var editingProfile = false
+    private(set) var hidePortraitHair = false
+
+    func togglePortraitHair() {
+        guard portraitLocked, !sculpting, recipe.wearsHair else { return }
+        hidePortraitHair.toggle()
+        refresh()
+    }
+
+    func editPortrait(_ enable: Bool, profile: Bool = false) {
         guard enable != editingPortrait, section == .face else { return }
         finishContour(cancel: true)
         editing(false)
         portraitMarks.removeAll()
         activePin = nil
         editingPortrait = enable
+        editingProfile = enable && profile
+        hidePortraitHair = false
         if enable {
             priorPortrait = (angle, zoom, portrait)
             playing = false
             animated = false
             portrait = true
-            angle = 0
+            angle = profile ? -90 : 0
             zoom = 1.45
         } else if let previous = priorPortrait {
             priorPortrait = nil
@@ -3013,19 +3091,22 @@ private actor CharacterStudioPreview {
         refresh()
     }
 
-    var frontLocked: Bool { editingPortrait && section == .face && angle == 0 && portrait && !animated }
+    var portraitLocked: Bool {
+        editingPortrait && section == .face && angle == (editingProfile ? -90 : 0) && portrait && !animated
+    }
 
     func startPin(_ pin: StudioCharacter.FacePin) -> Bool {
-        guard frontLocked, !updating, error.isEmpty, portraitMarks[pin] != nil, !busy else { return false }
+        guard portraitLocked, pin.profile == editingProfile, !updating, error.isEmpty,
+              portraitMarks[pin] != nil, !busy else { return false }
         beginContour(left: pin.left)
         activePin = pin
         return sculpting
     }
 
     func beginContour(left: Bool) {
-        guard !busy, section == .face, contourSide != "Linked" || frontLocked else { return }
+        guard !busy, section == .face, contourSide != "Linked" || portraitLocked else { return }
         editing(false)
-        if contourSide != "Linked" { contourSide = left ? "Left" : "Right" }
+        if !editingProfile && contourSide != "Linked" { contourSide = left ? "Left" : "Right" }
         contourNotice = notice
         editing(true)
         sculpting = true
@@ -3033,7 +3114,14 @@ private actor CharacterStudioPreview {
 
     func changeContour(cheek: Bool, by delta: Double) {
         guard sculpting, var copy = dragOrigin else { return }
-        if editingPortrait && !frontLocked { finishContour(cancel: true); return }
+        if editingPortrait && !portraitLocked { finishContour(cancel: true); return }
+        if editingProfile {
+            guard let pin = activePin, pin.profile else { return }
+            if pin == .nose { copy.faceDepth.nose = max(-1, min(1, copy.faceDepth.nose + delta)) }
+            else { copy.faceDepth.chin = max(-1, min(1, copy.faceDepth.chin + delta)) }
+            edit(copy)
+            return
+        }
         if contourSide == "Linked" {
             let setting: FaceShape.Setting = cheek ? .cheeks : .jaw
             copy.face[setting] = max(-1, min(1, copy.face[setting] + delta))
@@ -3971,7 +4059,8 @@ private actor CharacterStudioPreview {
                                                     animated: animated, zoom: zoom,
                                                     fitting: reviewingArm ? !portrait : inspectionFrame != nil || focus != nil,
                                                     torso: showingDepth, focus: focus,
-                                                    reviewLeftArm: portrait ? nil : armTrial?.left, editFace: frontLocked)
+                                                    reviewLeftArm: portrait ? nil : armTrial?.left, editFace: portraitLocked,
+                                                    hidePortraitHair: hidePortraitHair)
         updating = true
         error = ""
         drawing = Task { [weak self, preview] in
