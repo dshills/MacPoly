@@ -258,10 +258,10 @@ def check(root):
                              capture_output=True, text=True)
         output = run.stdout + run.stderr
         if name in REFUSED:
-            found = [line.split("return to MacPoly: ", 1)[1].split(". Only constant", 1)[0]
-                     for line in output.splitlines() if "ValueError: Animated controls" in line]
+            found = [line.split("cannot import animation on ", 1)[1].split(". Only constant", 1)[0]
+                     for line in output.splitlines() if "geometry_bridge.py: error: MacPoly cannot import animation on " in line]
             good = (run.returncode != 0 and not new.exists() and len(found) == 1
-                    and sorted(found[0].split("; ")) == REFUSED[name])
+                    and sorted(found[0].split(" • ")) == REFUSED[name])
             return good, found or f"exit {run.returncode}, package written: {new.exists()}\n{output[-800:]}"
         if run.returncode or not new.exists():
             return False, output[-800:]

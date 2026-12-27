@@ -125,7 +125,9 @@ def check(root):
                 assert entry["value"] == values[key]
     refused = root / "Stale.macpoly"
     stale = subprocess.run(command + [new, refused] + edited, capture_output=True, text=True)
-    assert stale.returncode and not refused.exists() and "Source revision differs" in stale.stdout + stale.stderr
+    assert stale.returncode and not refused.exists()
+    # The app reads the argparse message, not the Blender traceback.
+    assert "geometry_bridge.py: error: Source revision differs" in stale.stderr, stale.stderr
     assert prior == fingerprint()
     print("Blender and MacPoly", before, "→", after, "• original unchanged • stale edit refused")
 

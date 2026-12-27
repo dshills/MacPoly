@@ -414,8 +414,8 @@ def extract(folder, request, edited):
             graph = host["mp_graph"]
         edits[key] = {"graph": graph, "values": values}
     if animated:
-        raise ValueError("Animated controls cannot return to MacPoly: " + "; ".join(animated)
-                         + ". Only constant values transfer. Remove this animation in Blender, set the"
+        raise ValueError("MacPoly cannot import animation on " + " • ".join(animated)
+                         + ". Only constant values transfer. In a copy of the Blender file, remove the animation, set the"
                          " values to keep, save and return the file again.")
     (folder / "changes.json").write_text(json.dumps(edits, allow_nan=False))
 
@@ -424,7 +424,11 @@ if __name__ == "__main__":
     args = sys.argv[sys.argv.index("--") + 1:]
     root = Path(args[0])
     job = json.loads((root / "inputs.json").read_bytes())
-    if len(args) == 1:
-        build(root, job)
-    else:
-        extract(root, job, args[1])
+    try:
+        if len(args) == 1:
+            build(root, job)
+        else:
+            extract(root, job, args[1])
+    except ValueError as exc:
+        (root / "bridge-error.txt").write_text(str(exc)[:600], encoding="utf-8")
+        raise

@@ -174,7 +174,19 @@ def exchange(args):
                    "--python-exit-code", "1", "--python", BLENDER_SCRIPT, "--", folder]
         if returning:
             command.append(args.edited.resolve())
-        subprocess.run(command, check=True)
+        try:
+            subprocess.run(command, check=True)
+        except subprocess.CalledProcessError as exc:
+            # Blender emits a traceback followed by process status lines. The
+            # app displays the final argparse error, so forward validation
+            # failures from this private exchange directory explicitly.
+            report = folder / "bridge-error.txt"
+            if report.is_file():
+                with report.open(encoding="utf-8") as stream:
+                    reason = " ".join(stream.read(600).split())
+                if reason:
+                    raise ValueError(reason) from exc
+            raise ValueError(f"Blender could not complete the Geometry Nodes exchange (exit {exc.returncode}).") from exc
         result = folder / ("result" + suffix)
         if returning:
             changes = apply(call, records, json.loads((folder / "changes.json").read_text()))
