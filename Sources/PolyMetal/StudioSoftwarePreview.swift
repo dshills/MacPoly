@@ -100,9 +100,17 @@ public enum StudioSoftwarePreview {
     public static func portrait(_ source: StudioCharacter.Preview.FrameSource,
                                 candidates: [StudioCharacter.FacePin: [UInt64]],
                                 region: BoundingBox3d, side: Int, azimuth: Double = 0,
-                                hideHair: Bool = false) throws -> Portrait {
+                                hideHair: Bool = false, clay: Bool = false) throws -> Portrait {
+        var scene = source.scene
+        if clay, let body = scene.objects[source.bodyID]?.kind.meshData {
+            for case let id? in body.materialSlots {
+                guard let surface = scene.materials[id], surface.baseColorFactor.w > 0 else { continue }
+                scene.materials[id] = MaterialResource(id: id, name: surface.name,
+                    baseColorFactor: [0.41, 0.36, 0.32, 1], roughnessFactor: 0.74)
+            }
+        }
         let omitted = hideHair ? Set(source.scene.objects.values.filter { $0.hair != nil }.map(\.id)) : []
-        return try render(source.scene, frame: 0, azimuth: azimuth, region: region, width: side, height: side,
+        return try render(scene, frame: 0, azimuth: azimuth, region: region, width: side, height: side,
                           body: source.bodyID, candidates: candidates, omitted: omitted)
     }
 

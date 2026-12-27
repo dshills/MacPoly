@@ -1,0 +1,16 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+mkdir -p .build/tmp .build/module
+export TMPDIR="$PWD/.build/tmp/"
+p="${P:-$PWD/.build/DD/Build/Products/Debug}"
+sources=(Scripts/Iona/main.swift)
+tool=iona
+if [[ "${1:-}" == pearl ]]; then
+    sources=(Scripts/Iona/{Pearl,Waves,Relief,Styled}.swift)
+    tool=pearl
+elif [[ "${1:-}" == review ]]; then
+    sources=(-parse-as-library Scripts/Iona/Review.swift)
+    tool=review
+fi
+xcrun swiftc -j 2 -swift-version 5 -O -target arm64-apple-macos15.0 -module-cache-path "$PWD/.build/module" -I "$p" -I Sources/PolyGeometry/include -L "$p" "${sources[@]}" -lPolyMetal -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ -lz -o .build/"$tool"

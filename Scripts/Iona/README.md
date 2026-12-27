@@ -1,0 +1,39 @@
+# Iona • first face study
+
+This is a local character and lighting fixture. Start from the v7 Headland draft in `Original.mpcharacter`. The unstyled control and the new study both switch to High and remove the fitted hair for inspection. The original file stays unchanged. The control still has the stock painted cap. The study gives it a skin finish.
+
+## Open the work
+
+* Open `Iona.macpoly` to inspect the editable figure, facial shapes, material maps, fitted shirt, lights and cameras. Scrub the active Idle clip. The 30 fps arc covers frames 0–119, the eyes close at 36–37 and the smile peaks around 80. The six named cameras use 85 mm lenses.
+* In this local build choose **File → Character Studio… → Open** for `Iona.mpcharacter`. The v9 draft holds the new rest shape, left and right cheek adjustments, portrait material selection and performance. Go to **Face → Front → Edit on face** for oblique and clay views. Use **Pin for drag** to hold one side. Use **Drag cheeks in depth** or the numerical depth fields. The draft and inserted scene are independent.
+* Open `Pearl/Iona.macpoly` for the blonde styling. It has an additional pass on the same facial cage, a revised blink falloff, complexion, lashes, optical catchlight maps, dark shirt and skinned, tapered hair ribbons. The highlights on the eye maps move with the eyes. They are not reflections calculated from the light positions. Hair follows the skull without a wind solver. The styled scene contains its own geometry, rig, keyframes, textures and framing. These scene edits are not stored in the base draft. Save a copy before regenerating a fitted character.
+* The hair-free three-view comparison uses identical cameras, samples and lights before and after the study. The styled scene changes these settings and is an art-direction reference only. The skin pigment step uses a local frontal portrait. Only the resulting texture travels with the styled scene. The input photo is separate and is not tracked.
+
+## Rebuild locally
+
+The scripts expect the local arm64 Mac build products. Set `P` to the folder containing the compiled modules and libraries if they are outside `.build/DD/Build/Products/Debug`. Run from the repository root with a fresh output directory. The beauty passes require a Metal device.
+
+```bash
+bash Scripts/Iona/build.sh
+bash Scripts/Iona/build.sh pearl
+bash Scripts/Iona/build.sh review
+out="$PWD/.build/portrait-render"
+draft="Scripts/Iona/Original.mpcharacter"
+STOCK=1 WIDTH=896 SAMPLES=112 .build/iona "$out/Stock" "$draft"
+WIDTH=896 SAMPLES=112 .build/iona "$out" "$draft"
+.build/review "$out"
+SAVE=1 WIDTH=1024 SAMPLES=112 .build/pearl "$out" "$out/Pearl" "$PORTRAIT"
+MOVIE=1 WIDTH=576 SAMPLES=24 .build/iona "$out" "$out/frames"
+MOVIE=1 WIDTH=640 SAMPLES=28 .build/iona "$out/Pearl" "$out/Pearl/frames"
+for folder in "$out" "$out/Pearl"; do
+  ffmpeg -framerate 30 -i "$folder/frames/%03d.png" \
+    -vf 'scale=out_color_matrix=bt709,format=yuv420p' -colorspace bt709 \
+    -color_primaries bt709 -color_trc bt709 -c:v libx264 -crf 15 \
+    -movflags +faststart -an "$folder/Iona.mp4"
+done
+cp Scripts/Iona/Review.html "$out/"
+```
+
+The optional `pearl` pass expects `PORTRAIT` to point to the specific 1024 × 1280 local blonde reference. Its hand-placed landmarks and fixed material order are specific to this fixture. It is not a general photo importer. Run without that pass for the unstyled study. Project files are written and reopened before rendering. Rendering uses the path tracer's independent sample budget. The project keeps the supported four-sample viewport setting.
+
+The review checks source and package rest vertices by stable ID and compares evaluated meshes at 0, 36, 37, 78 and 119. Set `CHECK_ONLY=1` for the comparison without additional renders. For the native replay and MCP/script coverage see [Character Studio parity](../../docs/CHARACTER_STUDIO_PARITY.md).

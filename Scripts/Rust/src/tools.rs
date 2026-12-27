@@ -2794,10 +2794,12 @@ impl Fields for CharacterStudioFitTool<'_> {
 pub struct CharacterStudioPreviewTool<'a> {
     /// Complete editable draft returned by character_studio_recipe or character_studio_open.
     pub recipe: &'a Json,
-    /// Degrees around the wearer. Default 0. Locked to -90 for editProfile and 0 for other editor views.
+    /// Degrees around the wearer. Default 0. Use -90 for editProfile, 0 for editFigure or 0 and ±35 for editPortrait.
     pub azimuth: Option<f64>,
     /// Include the inline PNG. False reports only measurements and timing.
     pub capture: Option<bool>,
+    /// In editPortrait or editProfile, inspect the form in neutral clay without changing the materials.
+    pub clay: Option<bool>,
     /// Playable frame starting at zero. Omit for the standing pose.
     pub frame: Option<i64>,
     /// In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged.
@@ -2816,6 +2818,7 @@ impl Fields for CharacterStudioPreviewTool<'_> {
         out.field("recipe", &self.recipe);
         out.optional("azimuth", &self.azimuth);
         out.optional("capture", &self.capture);
+        out.optional("clay", &self.clay);
         out.optional("frame", &self.frame);
         out.optional("hideHair", &self.hide_hair);
         out.optional("portraitMaterials", &self.portrait_materials);

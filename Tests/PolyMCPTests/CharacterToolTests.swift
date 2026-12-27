@@ -751,6 +751,36 @@ extension CharacterToolTests {
         return try JSONDecoder().decode(JSONValue.self, from: result.reply)
     }
 
+    func testPortraitStudyMatchesNativeContourAndScript() async throws {
+        var native = StudioCharacter(.kai)
+        native.wearsHair = false
+        let original = try JSONDecoder().decode(JSONValue.self, from: native.encoded())
+        let patch: JSONValue = .object(["portraitStudy": .bool(true),
+            "contours": .object(["left": .object(["depth": .double(0.375)])])])
+        let edited = try await studio("recipe", ["recipe": original, "changes": patch])
+        let stored = try XCTUnwrap(edited["recipe"])
+        native.portraitStudy = true
+        native[contour: true].cheekDepth = 0.375
+        XCTAssertEqual(native.version, 9)
+        XCTAssertEqual(try StudioCharacter.read(JSONEncoder().encode(stored)), native)
+        XCTAssertEqual(native[contour: false], .init())
+        let settings: [String: JSONValue] = ["recipe": stored, "view": .string("editPortrait"),
+            "azimuth": .int(35), "size": .int(192), "clay": .bool(true)]
+        let (reply, picture) = try await portraitCapture(settings)
+        let script = try portraitScript(settings)
+        XCTAssertEqual(reply, script["result"])
+        XCTAssertNotNil(reply["facePins"]?["leftCheek"])
+        XCTAssertEqual(script["pictures"]?.arrayValue?.first?["data"]?.stringValue, picture.base64EncodedString())
+        let bad = settings.merging(["azimuth": JSONValue.int(45)]) { $1 }
+        _ = try await studio("preview", bad, fails: true)
+        XCTAssertThrowsError(try portraitScript(bad))
+        let clear = try await studio("recipe", ["recipe": stored, "changes": .object(["portraitStudy": .bool(false)])])
+        XCTAssertEqual(clear["recipe"], original)
+        var illustrated = StudioCharacter(.mira)
+        illustrated.portraitStudy = true
+        XCTAssertThrowsError(try illustrated.validate())
+    }
+
     func testSavedPortraitMatchesScriptAndAllowsTemporaryPlainView() async throws {
         let draft = StudioCharacter(.theo)
         let original = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())

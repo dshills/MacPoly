@@ -470,9 +470,13 @@ extension MCPToolRegistry {
             "properties": .object([
                 "dynamicsPreset": S.string("Add missing motion groups without changing existing settings. Explicit patches and null clears take precedence.",
                     enumValues: StudioCharacter.DynamicsPreset.allCases.map(\.rawValue)),
+                "portraitStudy": .object([
+                    "type": .array([.string("boolean"), .string("null")]),
+                    "description": .string("Use the natural portrait sculpt and allow contours.left.depth and contours.right.depth from -1 to 1. Saves version 9. False or null clears the sculpt and these two depths.")
+                ]),
                 "portraitMaterials": .object([
                     "type": .array([.string("boolean"), .string("null")]),
-                    "description": .string("Enable detailed skin, eyes and fitted fibers for a natural medium or high detail character. True saves version 7. False or null restores the underlying recipe.")
+                    "description": .string("Enable detailed skin, eyes and fitted fibers for a natural medium or high detail character. Requires at least version 7. False or null restores the underlying recipe.")
                 ]),
                 "breastDynamics": .object([
                     "type": nullable, "properties": .object(chest),
@@ -597,8 +601,9 @@ extension MCPToolRegistry {
                     "view": S.string("Camera crop. Default body. Editor views ignore standing posture and lock the camera. Omit frame for those views.",
                                      enumValues: ["body", "portrait", "leftHand", "rightHand", "editFigure", "editPortrait", "editProfile"]),
                     "portraitMaterials": S.boolean("Override portrait materials for this preview only. Omit to follow the recipe. False temporarily shows the plain materials."),
+                    "clay": S.boolean("In editPortrait or editProfile, inspect the form in neutral clay without changing the materials."),
                     "hideHair": S.boolean("In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged."),
-                    "azimuth": S.number("Degrees around the wearer. Default 0. Locked to -90 for editProfile and 0 for other editor views."),
+                    "azimuth": S.number("Degrees around the wearer. Default 0. Use -90 for editProfile, 0 for editFigure or 0 and ±35 for editPortrait."),
                     "zoom": S.number("Crop magnification from 0.5 to 3. Default 1.45 for editPortrait and editProfile, otherwise 1. Hands use fixed magnification."),
                     "size": S.integer("Square image side from 64 to 1024 pixels. Default 384."),
                     "capture": S.boolean("Include the inline PNG. False reports only measurements and timing.")
@@ -1113,6 +1118,10 @@ extension MCPToolRegistry {
         }
         var changes = changes
         var draft = draft
+        if let study = changes.removeValue(forKey: "portraitStudy") {
+            guard study.isNull || study.boolValue != nil else { throw refused("Use true, false or null for portraitStudy.") }
+            draft.portraitStudy = study.boolValue
+        }
         if let choice = changes.removeValue(forKey: "portraitMaterials") {
             guard choice.isNull || choice.boolValue != nil else { throw refused("Use true, false or null for portraitMaterials.") }
             draft.portraitMaterials = choice.boolValue
@@ -1317,13 +1326,15 @@ extension MCPToolRegistry {
         let angle = args["azimuth"]?.doubleValue ?? editorAngle
         let side = args["size"]?.intValue ?? 384, zoom = args["zoom"]?.doubleValue ?? (faceEditor ? 1.45 : 1)
         let hideHair = args["hideHair"]?.boolValue ?? false
+        let clay = args["clay"]?.boolValue ?? false
+        guard !clay || faceEditor else { throw Self.refused("Clay is available in the face editors.") }
         guard locked || ["body", "portrait", "leftHand", "rightHand"].contains(view),
               (64...1024).contains(side), (0.5...3).contains(zoom), zoom == 1 || !view.hasSuffix("Hand") else {
             throw Self.refused("Check the camera view, size and zoom. Hand views use a fixed crop.")
         }
         guard !hideHair || faceEditor else { throw Self.refused("Hide hair only in editPortrait or editProfile.") }
         if locked {
-            guard frame == nil, angle == editorAngle else {
+            guard frame == nil, angle == editorAngle || (view == "editPortrait" && abs(angle) == 35) else {
                 throw Self.refused("Editor views use the neutral stance and a locked angle. Omit frame and azimuth.")
             }
             // Match CharacterStudioSession.previewRecipe on a disposable copy.
@@ -1400,10 +1411,10 @@ extension MCPToolRegistry {
                     widths[part.rawValue] = try Self.studioJSON([pair.negative, pair.positive])
                 }
                 reply["widthPins"] = .object(widths)
-            } else if frame == nil, faceEditor || view == "portrait", yaw == 0 || yaw == -90 {
+            } else if frame == nil, faceEditor || view == "portrait", yaw == 0 || yaw == -90 || faceEditor {
                 let candidates = model.contourVertices(profile: yaw == -90)
                 let portrait = try StudioSoftwarePreview.portrait(source, candidates: candidates, region: region,
-                                                                  side: side, azimuth: angle, hideHair: hideHair)
+                                                                  side: side, azimuth: angle, hideHair: hideHair, clay: clay)
                 image = portrait.image
                 var marks = [String: JSONValue]()
                 for (pin, mark) in portrait.marks {

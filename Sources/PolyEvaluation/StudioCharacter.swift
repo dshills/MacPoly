@@ -22,6 +22,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var legRange: ClosedRange<Double> { 0.36...max(0.36, min(0.59, 0.78 - head)) }
     public private(set) var version = 1
     private var requiredRecipeVersion: Int {
+        if portraitStudy == true { return 9 }
         if portraitMaterials == true { return 7 }
         if hasGuideLocks { return 6 }
         if upperBodyDynamics != nil { return 5 }
@@ -33,6 +34,18 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var portraitMaterials: Bool? {
         didSet {
             if portraitMaterials == false { portraitMaterials = nil }
+            version = requiredRecipeVersion
+        }
+    }
+    /// Reversible natural rest sculpt. Older readers must decline the new shape,
+    /// while a disabled study keeps the original recipe and its minimum reader.
+    public var portraitStudy: Bool? {
+        didSet {
+            if portraitStudy == false { portraitStudy = nil }
+            if portraitStudy == nil {
+                self[contour: true].cheekDepth = 0
+                self[contour: false].cheekDepth = 0
+            }
             version = requiredRecipeVersion
         }
     }
@@ -102,6 +115,11 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public struct Contour: Codable, Sendable, Equatable {
         public var cheek = 0.0
         public var jaw = 0.0
+        private var depth: Double?
+        public var cheekDepth: Double {
+            get { depth ?? 0 }
+            set { depth = newValue == 0 ? nil : newValue }
+        }
         public init() {}
         public var cheekWidth: Double { 0.032 * cheek }
         public var jawWidth: Double { 0.038 * jaw }
@@ -1072,6 +1090,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             throw PolyCoreError.invalidOperation("Give the character a name of 1 to 80 characters.")
         }
         if let problem = body.problem { throw PolyCoreError.invalidOperation(problem) }
+        if let portraitStudy, !portraitStudy || !supportsPortraitMaterials {
+            throw PolyCoreError.invalidOperation("The portrait study needs a detailed natural face.")
+        }
         if let portraitMaterials, !portraitMaterials || !supportsPortraitMaterials {
             throw PolyCoreError.invalidOperation("Portrait materials require a natural face at medium or high detail.")
         }
@@ -1086,6 +1107,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         }
         if let contours {
             for side in [contours.left, contours.right] {
+                guard (-1...1).contains(side.cheekDepth), side.cheekDepth == 0 || portraitStudy == true else {
+                    throw PolyCoreError.invalidOperation("Cheek depth needs the portrait study and a value between −1 and 1.")
+                }
                 guard (-1...1).contains(side.cheek), (-1...1).contains(side.jaw) else {
                     throw PolyCoreError.invalidOperation("Cheek and jaw offsets must be between −1 and 1.")
                 }
@@ -1614,6 +1638,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         // Use the same neutral base as Preview and key custom joints only in Picture Pose.
         scene.skeletons[rig.id] = try posedRig(rig, in: scene, usePosture: !animated)
         try apply(expression(on: id, data: data))
+        if portraitStudy == true { refitStudy(in: &scene, body: id) }
         for case let slot? in data.materialSlots {
             guard var material = scene.materials[slot], material.name == "\(label) \(CharacterBody.Part.skin.title)" else { continue }
             material.roughnessFactor = roughness
@@ -1650,7 +1675,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         // Bind after all fitting, shapes and motion have been authored. Only the new figure is decorated.
         if portraitMaterials == true {
             scene = try Preview.FrameSource(scene: scene, bodyID: id, skeletonID: rig.id,
-                                            fittedLayers: fittedLayers).portraitScene()
+                                            fittedLayers: fittedLayers, study: portraitStudy == true).portraitScene()
         }
         scene.renderSettings.activeClipID = base.clips.isEmpty ? clipID : base.renderSettings.activeClipID
         let command = DocumentCommand.batch(commands: [
@@ -1778,7 +1803,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     /// Modify only rest positions, after fitting accessories to the shared head.
     /// Rig weights, relative expression deltas and vertex identities stay intact.
     private func sculpt(in scene: DocumentSnapshot, on id: ObjectID) throws -> DocumentCommand? {
-        guard contours != nil || profileSculpt != nil else { return nil }
+        guard contours != nil || profileSculpt != nil || portraitStudy == true else { return nil }
         guard let data = scene.objects[id]?.kind.meshData, let mesh = scene.meshes[data.meshID] else {
             throw PolyCoreError.objectNotFound(id)
         }
@@ -1791,8 +1816,13 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             let v = max(0, min(1, t))
             return v * v * (3 - 2 * v)
         }
-        let positions = mesh.vertices.map { vertex -> SIMD3<Double> in
-            let p = SIMD3<Double>(pgVec3d: vertex.position)
+        let rest = mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+        let surface = portraitStudy == true
+            ? NaturalStudy(amount: 1, bare: !wearsHair, fine: detail == .high).shaped(rest, on: mesh, chin: chin, unit: unit)
+            : rest
+        // Evaluate artist offsets after the rest sculpt. Each gesture starts
+        // from the same base and cannot diffuse into the protected half.
+        let positions = surface.map { p -> SIMD3<Double> in
             let y = (p.y - chin) / unit
             let x = abs(p.x) / unit, z = p.z / unit
             if let depth = profileSculpt, x < 0.105, y > -0.12, y < 0.56 {
@@ -1810,10 +1840,37 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             let c = smooth(1 - abs(y - cheek) / 0.125)
             let j = smooth(1 - abs(y - jaw) / 0.13)
             let width = weight * (side.cheekWidth * c + side.jawWidth * j)
-            return p + SIMD3(p.x > 0 ? width : -width, 0, weight * 0.018 * side.cheek * c)
+            return p + SIMD3(p.x > 0 ? width : -width, 0, weight * 0.018 * (side.cheek + side.cheekDepth) * c)
         }
         return .replaceMesh(meshID: data.meshID, newMesh: try mesh.rebuildingWithPositions(positions).get(),
                             label: "Sculpt facial landmarks")
+    }
+
+    /// Transfer the lid arc to the larger optical disc before attaching lashes.
+    /// Keep key IDs, key times, gaze, and the lower, stationary rim untouched.
+    private func refitStudy(in scene: inout DocumentSnapshot, body: ObjectID) {
+        guard var object = scene.objects[body], var data = object.kind.meshData,
+              let mesh = scene.meshes[data.meshID] else { return }
+        let unit = height * head
+        let positions = Dictionary(uniqueKeysWithValues: mesh.vertices.map {
+            ($0.id, SIMD3<Double>(pgVec3d: $0.position))
+        })
+        for i in data.shapeKeys.indices where data.shapeKeys[i].name.hasPrefix("eyeBlink") {
+            var shifts = data.shapeKeys[i].vertexDeltas
+            for (id, delta) in shifts where delta.y < 0 {
+                guard let p = positions[id] else { continue }
+                let travel = min(1, -delta.y / (0.028 * unit))
+                let offset = (abs(p.x) / unit - 0.133) / 0.045
+                shifts[id] = delta + SIMD3(0, -0.002, 0.012) * (unit * travel * exp(-offset * offset))
+            }
+            data.shapeKeys[i].vertexDeltas = shifts
+        }
+        if !wearsHair, data.materialSlots.count > 1, let cap = data.materialSlots[1],
+           let name = scene.materials[cap]?.name, let skin = data.materialSlots[0], let base = scene.materials[skin] {
+            scene.materials[cap] = base.copied(id: cap, name: name)
+        }
+        object.kind = .mesh(data)
+        scene.objects[body] = object
     }
 
     private func expression(on id: ObjectID, data: MeshObjectData) -> DocumentCommand {
@@ -1862,6 +1919,8 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             public let fittedLayers: [HairLayer]
             public fileprivate(set) var steps: [Bool: [FootFrame]] = [:]
 
+            var study = false
+
             /// Apply an approximate width change to the dressed rest pose.
             /// Every drag sample starts at the same source. Release performs
             /// the normal cut and garment fit, independent of this image.
@@ -1886,7 +1945,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 }
                 let result = try DocumentReducer.apply(command: .batch(commands: edits, label: "Preview widths"),
                                                        to: scene, selection: .init(), nextRevision: scene.revision).get()
-                return Self(scene: result.snapshot, bodyID: bodyID, skeletonID: skeletonID, fittedLayers: fittedLayers)
+                return Self(scene: result.snapshot, bodyID: bodyID, skeletonID: skeletonID, fittedLayers: fittedLayers, study: study)
             }
         }
         // One private result per preview. Exclude only material properties that
@@ -1952,6 +2011,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             key.clearGarmentFits()
             key.contours = nil
             key.profileSculpt = nil
+            key.portraitStudy = nil
             key.profileDepths = nil
             key.hemRoomMM = 0
             key.motion = .idle; key.speed = 1
@@ -1980,6 +2040,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             original.clearGarmentFits()
             original.contours = nil
             original.profileSculpt = nil
+            original.portraitStudy = nil
             original.profileDepths = nil
             original.hemRoomMM = 0
             original.posture = nil
@@ -2026,12 +2087,15 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 return commands
             }
             var motionKey = recipe
-            motionKey.skin = .zero
-            motionKey.eyes = .zero
-            motionKey.roughness = 0
-            motionKey.scatter = 0
+            if recipe.portraitStudy != true {
+                motionKey.skin = .zero
+                motionKey.eyes = .zero
+                motionKey.roughness = 0
+                motionKey.scatter = 0
+            }
             if let (saved, playing, inspecting, cached) = response, saved == motionKey,
                playing == animated, inspecting == inspectLegs, standing.bodyID == cached.bodyID {
+                if recipe.portraitStudy == true { return cached }
                 let changes = appearance(in: cached.scene)
                 guard !changes.isEmpty else { return cached }
                 let paint = DocumentCommand.batch(commands: changes, label: "Preview Studio colors")
@@ -2080,6 +2144,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             try Task.checkCancellation()
             let change = DocumentCommand.batch(commands: commands, label: "Preview Studio appearance")
             scene = try DocumentReducer.apply(command: change, to: scene, selection: .init()).get().snapshot
+            if recipe.portraitStudy == true { recipe.refitStudy(in: &scene, body: standing.bodyID) }
             if animated, let clip = scene.renderSettings.activeClipID {
                 try recipe.animateFace(&scene, on: standing.bodyID, clips: [(recipe.motion, clip)])
                 try recipe.animateEyes(&scene, on: standing.bodyID, neutral: data, clips: [(recipe.motion, clip)])
@@ -2091,7 +2156,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 scene = try setup.animated(clips.map { $0.1 }, idle: Set(clips.filter { $0.0 == .idle }.map { $0.1 }))
             }
             var output = FrameSource(scene: scene, bodyID: standing.bodyID, skeletonID: standing.skeletonID,
-                                     fittedLayers: standing.fittedLayers, steps: steps)
+                                     fittedLayers: standing.fittedLayers, steps: steps, study: recipe.portraitStudy == true)
             try Task.checkCancellation()
             if recipe.portraitMaterials == true { output = try output.withPortraitMaterials() }
             if recipe.hasBodyDynamics { response = (motionKey, animated, inspectLegs, output) }

@@ -1,0 +1,262 @@
+{
+  "autoBlink" : true,
+  "blink" : 0,
+  "bottom" : [
+    0.027,
+    0.043,
+    0.058
+  ],
+  "breastDynamics" : {
+    "armContact" : true,
+    "enabled" : true,
+    "garmentSupport" : 0,
+    "left" : {
+      "damping" : 0.7,
+      "frequency" : 3,
+      "gravityResponse" : 0.45,
+      "inertia" : 0.7,
+      "support" : 0,
+      "tiltDegrees" : 9,
+      "travel" : [
+        0.018,
+        0.028,
+        0.014
+      ]
+    },
+    "shape" : {
+      "fullness" : 0,
+      "placement" : 0,
+      "projection" : 0,
+      "spacing" : 0
+    }
+  },
+  "brows" : 0,
+  "curl" : 0.18,
+  "customization" : {
+    "asymmetricSmile" : 0,
+    "boots" : true,
+    "chest" : 0,
+    "ease" : 0.36,
+    "gloves" : false,
+    "hips" : 0,
+    "lookUp" : 0,
+    "outerwear" : "shirt",
+    "shoulders" : 0,
+    "sleeves" : 0.8,
+    "squint" : 0,
+    "tones" : {
+      "darkness" : 0.55,
+      "shineHeight" : 0.25,
+      "shineStrength" : 0.65
+    },
+    "trim" : [
+      0.37,
+      0.17,
+      0.072
+    ],
+    "waist" : 0,
+    "wink" : 0
+  },
+  "cut" : "swept",
+  "detail" : "medium",
+  "drape" : 0.64,
+  "eyes" : [
+    0.034,
+    0.24,
+    0.22
+  ],
+  "face" : {
+    "settings" : {
+      "faceWidth" : -0.15,
+      "jaw" : -0.18
+    },
+    "style" : "natural"
+  },
+  "flare" : 0.48,
+  "fringe" : 0.18,
+  "gaze" : 0,
+  "hair" : [
+    0.069,
+    0.018,
+    0.011
+  ],
+  "hand" : {
+    "fingerLength" : 1,
+    "fingerThickness" : 1,
+    "knuckles" : 1,
+    "nails" : 1,
+    "size" : 1
+  },
+  "head" : 0.14,
+  "height" : 1.72,
+  "hem" : 0.52,
+  "jaw" : 0,
+  "legs" : 0.523,
+  "length" : 0.78,
+  "lowerBodyDynamics" : {
+    "enabled" : true,
+    "garmentSupport" : 0,
+    "glutes" : {
+      "enabled" : true,
+      "left" : {
+        "damping" : 0.82,
+        "frequency" : 4.2,
+        "gravityResponse" : 0.28,
+        "inertia" : 0.7,
+        "support" : 0,
+        "tiltDegrees" : 3,
+        "travel" : [
+          0.01,
+          0.014,
+          0.012
+        ]
+      }
+    },
+    "thighs" : {
+      "enabled" : true,
+      "left" : {
+        "damping" : 0.82,
+        "frequency" : 5,
+        "gravityResponse" : 0.28,
+        "inertia" : 0.7,
+        "support" : 0,
+        "tiltDegrees" : 3,
+        "travel" : [
+          0.008,
+          0.01,
+          0.009
+        ]
+      }
+    }
+  },
+  "motion" : "idle",
+  "name" : "Iona",
+  "outfit" : "fitted",
+  "part" : 0,
+  "portraitMaterials" : true,
+  "poseTracks" : {
+    "idle.head" : {
+      "keys" : [
+        {
+          "cue" : {
+            "degrees" : {
+              "nod" : 3,
+              "turn" : -4
+            }
+          },
+          "frame" : 0
+        },
+        {
+          "cue" : {
+            "degrees" : {
+              "nod" : 5,
+              "turn" : -9
+            }
+          },
+          "frame" : 45
+        },
+        {
+          "cue" : {
+            "degrees" : {
+              "nod" : -3,
+              "turn" : -24
+            }
+          },
+          "frame" : 94
+        },
+        {
+          "cue" : {
+            "degrees" : {
+              "nod" : -1,
+              "turn" : -18
+            }
+          },
+          "frame" : 143
+        }
+      ],
+      "last" : 143
+    }
+  },
+  "roughness" : 0.52,
+  "scatter" : 0.09,
+  "shoes" : [
+    0.079,
+    0.036,
+    0.021
+  ],
+  "skin" : [
+    0.74,
+    0.38,
+    0.23
+  ],
+  "smile" : 0.06,
+  "speed" : 0.5,
+  "stiffness" : 0.35,
+  "swing" : 0,
+  "teeth" : false,
+  "tone" : 0,
+  "top" : [
+    0.028,
+    0.131,
+    0.152
+  ],
+  "upperBodyDynamics" : {
+    "abdomen" : {
+      "enabled" : true,
+      "left" : {
+        "damping" : 0.82,
+        "frequency" : 4.8,
+        "gravityResponse" : 0.28,
+        "inertia" : 0.7,
+        "support" : 0,
+        "tiltDegrees" : 3,
+        "travel" : [
+          0.007,
+          0.009,
+          0.01
+        ]
+      }
+    },
+    "armContact" : true,
+    "breathAmount" : 0.55,
+    "breathing" : "followPose",
+    "enabled" : true,
+    "garmentSupport" : 0,
+    "upperArms" : {
+      "enabled" : true,
+      "left" : {
+        "damping" : 0.82,
+        "frequency" : 5.8,
+        "gravityResponse" : 0.28,
+        "inertia" : 0.7,
+        "support" : 0,
+        "tiltDegrees" : 3,
+        "travel" : [
+          0.005,
+          0.008,
+          0.007
+        ]
+      }
+    },
+    "waist" : {
+      "enabled" : true,
+      "left" : {
+        "damping" : 0.82,
+        "frequency" : 5.2,
+        "gravityResponse" : 0.28,
+        "inertia" : 0.7,
+        "support" : 0,
+        "tiltDegrees" : 3,
+        "travel" : [
+          0.008,
+          0.007,
+          0.006
+        ]
+      }
+    }
+  },
+  "version" : 7,
+  "volume" : 1,
+  "wearsHair" : true,
+  "width" : 0.82
+}

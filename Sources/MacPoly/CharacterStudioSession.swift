@@ -1014,6 +1014,37 @@ extension MacPolyDocumentController {
             }
         }
         try await act("Face")
+        if ProcessInfo.processInfo.environment["MACPOLY_STUDIO_STUDY"] == "1" {
+            try await act("portraitStudy")
+            try await settle()
+            let original = session.recipe
+            try expect(original.version == 9 && original.portraitStudy == true, "opt in")
+            try await act("portraitEdit")
+            try await settle()
+            session.depthDrag = true
+            session.heldCheek = "Right"
+            try await drag(.leftCheek, 17, escape: true)
+            try expect(original == session.recipe, "cancel depth")
+            try await drag(.leftCheek, 17)
+            let moved = session.recipe
+            try expect(moved[contour: true].cheekDepth > 0 && moved[contour: false] == original[contour: false], "protected cheek")
+            try await act("undo")
+            try await settle()
+            try expect(session.recipe == original, "single undo")
+            try await act("redo")
+            try await settle()
+            try expect(session.recipe == moved, "redo")
+            session.turnPortrait(35)
+            try await settle()
+            try expect(session.portraitMarks[.leftCheek] != nil, "oblique landmark")
+            try await act("portraitDone")
+            try await act("save")
+            try await act("undo")
+            try await act("open")
+            try await settle()
+            try expect(session.recipe == moved, "reopen sculpt")
+            return
+        }
         if ProcessInfo.processInfo.environment["MACPOLY_STUDIO_SIDE"] == "1" {
             try await act("facePage.Profile")
             session.zoom = 1.45
@@ -2165,6 +2196,15 @@ extension MacPolyDocumentController {
             }
             throw PolyCoreError.invalidOperation("No visible inspector in \(name).")
         }
+        if ProcessInfo.processInfo.environment["MACPOLY_STUDIO_STUDY"] == "1" {
+            var draft = StudioCharacter(.kai)
+            draft.wearsHair = false
+            session.edit(draft)
+            try await settle()
+            try await checkPortrait("Study", prior: draft, press: act, picture: picture, settle: settle)
+            print("STUDIO PASS portrait study, protected depth, cancel, undo, redo, turn, save, reopen")
+            return
+        }
         if let path = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_PORTRAIT_INPUT"] {
             try session.open(from: URL(fileURLWithPath: path))
             let plain = session.recipe
@@ -3308,7 +3348,7 @@ private actor CharacterStudioPreview {
 
     private var cached: StudioCharacter.Preview.FrameSource?
     // Prepared once per performance. Scrubbing and orbiting share the same copy.
-    private var portraitCopy: DocumentSnapshot?
+    private var portraitCopy: StudioCharacter.Preview.FrameSource?
     private let useSoftware = ProcessInfo.processInfo.environment["MACPOLY_SIMULATE_NO_METAL"] == "1"
         || MTLCreateSystemDefaultDevice() == nil
     private var previous: StudioCharacter?
@@ -3330,6 +3370,7 @@ private actor CharacterStudioPreview {
         var reviewLeftArm: Bool?
         var editFace: Bool
         var hidePortraitHair: Bool
+        var clayFace: Bool
         var editFigure: Bool
         var draftWidth: Bool
         var hem: StudioHemTrial?
@@ -3378,10 +3419,11 @@ private actor CharacterStudioPreview {
         let scene: DocumentSnapshot
         if view.portraitMaterials {
             if let portraitCopy {
-                scene = portraitCopy
+                scene = portraitCopy.scene
             } else {
-                scene = try result.portraitScene()
-                portraitCopy = scene
+                let colored = try result.withPortraitMaterials()
+                portraitCopy = colored
+                scene = colored.scene
             }
         } else {
             scene = result.scene
@@ -3466,9 +3508,10 @@ private actor CharacterStudioPreview {
                 widths = front.widths
             } else if view.editFace {
                 let candidates = model.contourVertices(profile: view.azimuth == -90)
-                let result = try StudioSoftwarePreview.portrait(result, candidates: candidates, region: region,
+                let source = view.portraitMaterials ? (portraitCopy ?? result) : result
+                let result = try StudioSoftwarePreview.portrait(source, candidates: candidates, region: region,
                                                                side: side, azimuth: Double(view.azimuth),
-                                                               hideHair: view.hidePortraitHair)
+                                                               hideHair: view.hidePortraitHair, clay: view.clayFace)
                 image = result.image
                 marks = result.marks
             } else if useSoftware {
@@ -3560,6 +3603,17 @@ private actor CharacterStudioPreview {
 
     private(set) var editingProfile = false
     private(set) var hidePortraitHair = false
+    var clayFace = false
+    var depthDrag = false
+    var heldCheek: String = "Neither"
+
+    func turnPortrait(_ degrees: Int) {
+        guard editingPortrait, !editingProfile, [0, -35, 35].contains(degrees) else { return }
+        finishContour(cancel: true)
+        portraitMarks.removeAll()
+        angle = degrees
+        refresh()
+    }
 
     func togglePortraitHair() {
         guard portraitLocked, !sculpting, recipe.wearsHair else { return }
@@ -3576,6 +3630,9 @@ private actor CharacterStudioPreview {
         editingPortrait = enable
         editingProfile = enable && profile
         hidePortraitHair = false
+        heldCheek = "Neither"
+        depthDrag = false
+        clayFace = false
         if enable {
             priorPortrait = (angle, zoom, portrait)
             playing = false
@@ -3593,12 +3650,15 @@ private actor CharacterStudioPreview {
     }
 
     var portraitLocked: Bool {
-        editingPortrait && section == .face && angle == (editingProfile ? -90 : 0) && portrait && !animated
+        editingPortrait && section == .face && (editingProfile ? angle == -90 : [0, -35, 35].contains(angle)) && portrait && !animated
     }
 
     func startPin(_ pin: StudioCharacter.FacePin) -> Bool {
         guard portraitLocked, pin.profile == editingProfile, !updating, error.isEmpty,
               portraitMarks[pin] != nil, !busy else { return false }
+        if recipe.portraitStudy == true && pin.cheek {
+            guard heldCheek != (pin.left ? "Left" : "Right") else { return false }
+        }
         beginContour(left: pin.left)
         activePin = pin
         return sculpting
@@ -3620,6 +3680,19 @@ private actor CharacterStudioPreview {
             guard let pin = activePin, pin.profile else { return }
             if pin == .nose { copy.faceDepth.nose = max(-1, min(1, copy.faceDepth.nose + delta)) }
             else { copy.faceDepth.chin = max(-1, min(1, copy.faceDepth.chin + delta)) }
+            edit(copy)
+            return
+        }
+        if cheek, editingPortrait, copy.portraitStudy == true, let activePin {
+            // Each side starts from the gesture origin. A pinned cheek neither
+            // receives the mirrored offset nor initiates a drag.
+            for left in [true, false] where contourSide == "Linked" || left == activePin.left {
+                guard heldCheek != (left ? "Left" : "Right") else { continue }
+                var side = copy[contour: left]
+                if depthDrag { side.cheekDepth = max(-1, min(1, side.cheekDepth + delta)) }
+                else { side.cheek = max(-1, min(1, side.cheek + delta)) }
+                copy[contour: left] = side
+            }
             edit(copy)
             return
         }
@@ -4678,7 +4751,7 @@ private actor CharacterStudioPreview {
         // Diagram displacements are absolute from mouse-down. A later event
         // can still carry the old offsets even after the first event cleared
         // them. Compare every sample with the cut that owns those offsets.
-        if !value.supportsPortraitMaterials { value.portraitMaterials = nil }
+        if !value.supportsPortraitMaterials { value.portraitMaterials = nil; value.portraitStudy = nil }
         let cut = dragOrigin ?? recipe
         let changedCut = cut.hasGarmentFit && !value.sameCut(as: cut)
         let changedMotion = cut.motionFit?.clip != nil && !value.sameFitMotion(as: cut)
@@ -4766,7 +4839,7 @@ private actor CharacterStudioPreview {
         let focus = activeRange == nil ? focusPoint : activeRange?.point
         let reviewingArm = armTrial != nil
         let view = CharacterStudioPreview.Viewpoint(azimuth: hemTrial?.angle ?? angle, portrait: portrait && !reviewingArm,
-                                                    portraitMaterials: portraitMaterials && allowsPortraitMaterials,
+                                                    portraitMaterials: portraitMaterials && (allowsPortraitMaterials || (portraitLocked && recipe.portraitStudy == true)),
                                                     leftHand: section == .hands && (portrait || editingFingers) ? leftHand : nil,
                                                     fingerAngle: editingFingers ? fingerAngle : nil,
                                                     upperBody: poseTimeline, lowerBody: poseTimeline && poseRegion.lowerBody,
@@ -4774,7 +4847,7 @@ private actor CharacterStudioPreview {
                                                     fitting: reviewingArm ? !portrait : inspectionFrame != nil || focus != nil,
                                                     torso: showingDepth, focus: focus,
                                                     reviewLeftArm: portrait ? nil : armTrial?.left, editFace: portraitLocked,
-                                                    hidePortraitHair: hidePortraitHair, editFigure: editingFigure && hemTrial == nil,
+                                                    hidePortraitHair: hidePortraitHair, clayFace: clayFace && portraitLocked, editFigure: editingFigure && hemTrial == nil,
                                                     draftWidth: editingFigure && dragOrigin != nil, hem: hemTrial)
         updating = true
         error = ""

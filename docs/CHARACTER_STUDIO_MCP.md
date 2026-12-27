@@ -186,13 +186,22 @@ png = shot.pictures[0].data
 
 Insertion uses the saved choice. Eligible short, swept and curly single-material locks carry up to 3,600 guides with one child per guide on the fitted mesh. Layered hair stays intact. GLB carries the skinned locks and portrait textures. Attached fibers and exact native lighting are excluded. See the [matched render and movement checks](../Scripts/StudioPortrait/README.md).
 
-For the neutral editing camera, use one of the three editor views. They clear the posture on a preview copy and leave the draft untouched. Omit `frame` and `azimuth`. A frame or a conflicting angle is refused. Choose `size` of 1024 to match the settled editor image. Ordinary `portrait` and `body` keep the standing pose or selected animation frame.
+For the neutral editing camera, use one of the three editor views. They clear the posture on a preview copy and leave the draft untouched. Omit `frame`. Omit `azimuth` for the default angle. The editor refuses an animation frame or an unsupported angle. Choose `size` of 1024 to match the settled editor image. Ordinary `portrait` and `body` keep the standing pose or selected animation frame.
 
 | Studio editor | Preview view | Angle and initial zoom |
 | --- | --- | --- |
 | Body width markers | `editFigure` | Front, 1×, centered on the torso |
-| Front cheek and jaw markers | `editPortrait` | Front, 1.45× |
+| Front cheek and jaw markers | `editPortrait` | Front by default, also −35° and 35°, 1.45× |
 | Profile nose and chin markers | `editProfile` | −90°, 1.45× |
+
+For **Face → Natural portrait study**, pass `changes.portraitStudy` to `character_studio_recipe`. This requires a natural face at medium or high detail. In MCP or a script set `contours.left.depth` or `contours.right.depth` from −1 to 1. A positive offset brings that cheek forward. To mirror, change both sides. To protect one side, omit it. Turn the study off with `false` to clear its depth offsets. The `clay` preview option works in both face editors and leaves the draft intact.
+
+```python
+study = studio.character_studio_recipe(preset="Kai", changes={
+    "portraitStudy": True, "contours": {"left": {"depth": 0.375}}})
+oblique = studio.character_studio_preview(
+    recipe=study["recipe"], view="editPortrait", azimuth=35, clay=True, size=192)
+```
 
 For **Hide hair in preview**, set `hideHair` to true on either face editor view. This omits hair in the image and depth test without changing the hairstyle or guides.
 

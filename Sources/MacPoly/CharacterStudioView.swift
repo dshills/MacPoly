@@ -1897,6 +1897,26 @@ struct CharacterStudioView: View {
                 Text(profile ? feature : paired ? "Both " + (pin.cheek ? "cheeks" : "jaw sides") : label)
                     .foregroundStyle(accent).fontWeight(.medium)
             }
+            if !profile {
+                HStack {
+                    ForEach([-35, 0, 35], id: \.self) { angle in
+                        Button(angle == 0 ? "Front" : "\(angle)°") { session.turnPortrait(angle) }
+                            .disabled(session.angle == angle || session.sculpting)
+                    }
+                }
+                if draft.portraitStudy == true {
+                    Toggle("Drag cheeks in depth", isOn: $session.depthDrag)
+                    Picker("Pin for drag", selection: $session.heldCheek) {
+                        ForEach(["Neither", "Left", "Right"], id: \.self) { Text($0) }
+                    }.disabled(session.sculpting)
+                    Text("Drag out to increase. Linked mirrors a cheek drag except on the pinned side.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Toggle("Clay view", isOn: Binding(get: { session.clayFace }, set: { value in
+                session.clayFace = value
+                session.refresh()
+            }))
             if profile && session.portraitMarks.values.contains(where: { $0.occluded }) {
                 Text("Hollow dots track points behind the surface. You can still drag them.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -1921,12 +1941,19 @@ struct CharacterStudioView: View {
             Button("Reset both depths") { session.field(\.faceDepth).wrappedValue = .init() }
                 .disabled(draft.faceDepth == .init()).accessibilityIdentifier("studio.profileReset")
         } else if paired {
+            if draft.portraitStudy == true {
+                row("Left depth", session.field(\.[contour: true].cheekDepth), -1...1)
+                row("Right depth", session.field(\.[contour: false].cheekDepth), -1...1)
+            }
             row("Cheek fullness", setting(.cheeks), -1...1)
             row("Jaw width", setting(.jaw), -1...1)
             Text("Linked changes the shared shape and keeps both side offsets. A shared shape change clears garment fits.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         } else {
             row("Cheek prominence", session.field(\.[contour: left].cheek), -1...1)
+            if draft.portraitStudy == true {
+                row("Cheek depth", session.field(\.[contour: left].cheekDepth), -1...1)
+            }
             row("Jaw contour", session.field(\.[contour: left].jaw), -1...1)
             Button("Reset " + session.contourSide.lowercased() + " side") { session.resetContour() }
                 .disabled(draft[contour: left] == .init()).accessibilityIdentifier("studio.contourReset")
@@ -1946,6 +1973,15 @@ struct CharacterStudioView: View {
             session.zoom = 1
             session.refresh()
         }), "facePage")
+        if draft.supportsPortraitMaterials && !session.editingPortrait {
+            Toggle("Natural portrait study", isOn: Binding(get: { draft.portraitStudy == true }, set: { enabled in
+                session.field(\.portraitStudy).wrappedValue = enabled ? true : nil
+            })).accessibilityIdentifier("studio.portraitStudy")
+            if draft.portraitStudy == true {
+                Text("Use Portrait materials for fine skin and brows. Switching off the study also clears its cheek depth offsets.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
         let independent = facePage == "Front" && session.contourSide != "Linked"
         if !session.editingPortrait {
             Button(facePage == "Profile" ? "Edit on profile" : "Edit on face", systemImage: "scope") {

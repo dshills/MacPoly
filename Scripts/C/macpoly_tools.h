@@ -2051,8 +2051,9 @@ static inline mp_tool_reply mp_tool_character_studio_fit(mp_scene *scene, mp_too
 
 typedef struct {
     const char *recipe; /* Required. JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
-    mp_number azimuth; /* Degrees around the wearer. Default 0. Locked to -90 for editProfile and 0 for other editor views. */
+    mp_number azimuth; /* Degrees around the wearer. Default 0. Use -90 for editProfile, 0 for editFigure or 0 and ±35 for editPortrait. */
     mp_flag capture; /* Include the inline PNG. False reports only measurements and timing. */
+    mp_flag clay; /* In editPortrait or editProfile, inspect the form in neutral clay without changing the materials. */
     mp_integer frame; /* Playable frame starting at zero. Omit for the standing pose. */
     mp_flag hide_hair; /* In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged. */
     mp_flag portrait_materials; /* Override portrait materials for this preview only. Omit to follow the recipe. False temporarily shows the plain materials. */
@@ -2066,6 +2067,7 @@ static inline mp_tool_reply mp_tool_character_studio_preview(mp_scene *scene, mp
     mp_set_json(&w, "recipe", settings.recipe);
     mp_set_number(&w, "azimuth", settings.azimuth);
     mp_set_flag(&w, "capture", settings.capture);
+    mp_set_flag(&w, "clay", settings.clay);
     mp_set_integer(&w, "frame", settings.frame);
     mp_set_flag(&w, "hideHair", settings.hide_hair);
     mp_set_flag(&w, "portraitMaterials", settings.portrait_materials);

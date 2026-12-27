@@ -2376,10 +2376,12 @@ func (t Tools) CharacterStudioFit(settings CharacterStudioFitTool) (*ToolReply, 
 type CharacterStudioPreviewTool struct {
 	// Complete editable draft returned by character_studio_recipe or character_studio_open.
 	Recipe map[string]any `json:"recipe"`
-	// Degrees around the wearer. Default 0. Locked to -90 for editProfile and 0 for other editor views.
+	// Degrees around the wearer. Default 0. Use -90 for editProfile, 0 for editFigure or 0 and ±35 for editPortrait.
 	Azimuth *float64 `json:"azimuth,omitempty"`
 	// Include the inline PNG. False reports only measurements and timing.
 	Capture *bool `json:"capture,omitempty"`
+	// In editPortrait or editProfile, inspect the form in neutral clay without changing the materials.
+	Clay *bool `json:"clay,omitempty"`
 	// Playable frame starting at zero. Omit for the standing pose.
 	Frame *int `json:"frame,omitempty"`
 	// In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged.

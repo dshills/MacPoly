@@ -1605,10 +1605,12 @@ export interface CharacterStudioFitTool {
 export interface CharacterStudioPreviewTool {
   /** Complete editable draft returned by character_studio_recipe or character_studio_open. */
   readonly recipe: Json;
-  /** Degrees around the wearer. Default 0. Locked to -90 for editProfile and 0 for other editor views. */
+  /** Degrees around the wearer. Default 0. Use -90 for editProfile, 0 for editFigure or 0 and ±35 for editPortrait. */
   readonly azimuth?: number;
   /** Include the inline PNG. False reports only measurements and timing. */
   readonly capture?: boolean;
+  /** In editPortrait or editProfile, inspect the form in neutral clay without changing the materials. */
+  readonly clay?: boolean;
   /** Playable frame starting at zero. Omit for the standing pose. */
   readonly frame?: number;
   /** In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged. */

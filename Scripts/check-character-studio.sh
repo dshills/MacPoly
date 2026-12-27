@@ -107,6 +107,11 @@ elif [[ "${MACPOLY_STUDIO_BODY:-0}" == 1 ]]; then
 elif [[ "${MACPOLY_STUDIO_PERFORMANCE:-0}" == 1 ]]; then
     suites=(StudioPerformanceTests)
 fi
+if [[ "${MACPOLY_STUDIO_STUDY:-0}" == 1 ]]; then
+    suites=(CharacterToolTests/testPortraitStudyMatchesNativeContourAndScript
+            CharacterToolTests/testSavedPortraitMatchesScriptAndAllowsTemporaryPlainView
+            StudioCharacterTests/testExpressionSidesDriveSeparateMorphsAndSurviveReopen)
+fi
 failed=0
 for suite in "${suites[@]}"; do
     log="$run/${suite//\//-}.log"
@@ -126,6 +131,16 @@ if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
     unset MACPOLY_MCP_SOCKET MACPOLY_CHECK_DIR
     mkdir -p "$MACPOLY_SNAPSHOT_DIR" "$MACPOLY_RECOVERY_DIR"
     log="$run/controls.log"
+    if [[ "${MACPOLY_STUDIO_STUDY:-0}" == 1 ]]; then
+        if "$products/MacPoly.app/Contents/MacOS/MacPoly" --isolated-defaults --empty > "$log" 2>&1 &&
+            grep -q '^STUDIO PASS portrait study' "$log" && grep -q '^READY character-studio true' "$log" &&
+            [[ -s "$MACPOLY_SNAPSHOT_DIR/Controls.mpcharacter" && -s "$MACPOLY_SNAPSHOT_DIR/character-studio.png" ]]; then
+            grep -E '^STUDIO PASS |^READY |^SNAPSHOT ' "$log"
+            exit 0
+        fi
+        cat "$log"
+        exit 1
+    fi
     output=Controls
     if [[ "${MACPOLY_STUDIO_PORTRAIT:-0}" == 1 || "${MACPOLY_STUDIO_FINGER_DRAG:-0}" == 1 ]]; then output=Mira; fi
     if [[ -n "${MACPOLY_STUDIO_ARM_INPUT:-}${MACPOLY_STUDIO_WEAR_INPUT:-}${MACPOLY_STUDIO_PROFILE_INPUT:-}${MACPOLY_STUDIO_CONTOUR_INPUT:-}${MACPOLY_STUDIO_COMB_INPUT:-}${MACPOLY_STUDIO_EYE_KEYS_INPUT:-}${MACPOLY_STUDIO_EYES_INPUT:-}${MACPOLY_STUDIO_CLOTH_INPUT:-}${MACPOLY_STUDIO_LEG_INPUT:-}${MACPOLY_STUDIO_POSE_INPUT:-}${MACPOLY_STUDIO_REFINE_INPUT:-}${MACPOLY_STUDIO_HAND_INPUT:-}" ]]; then output=Mira; fi

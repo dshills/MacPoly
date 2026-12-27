@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Iona • MacPoly portrait study</title>
+<style>
+:root{color-scheme:dark;--ink:#f4ece3;--muted:#b2b1b1;--gold:#f1c695;--line:#383b40}
+*{box-sizing:border-box}
+body{margin:0;background:#15171b;color:var(--ink);font:16px/1.48 -apple-system,BlinkMacSystemFont,sans-serif}
+main{width:min(1280px,92%);margin:auto;padding:24px 0 54px}
+header,.bar,.foot{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+header{padding-bottom:16px;border-bottom:1px solid var(--line)}
+.small,header,summary{font-size:11px;text-transform:uppercase;letter-spacing:.17em;font-weight:600;color:var(--gold)}
+header span:last-child{color:var(--muted)}
+h1,h2{font:normal clamp(48px,7vw,112px)/1.05 Georgia,serif;letter-spacing:-.045em;margin:12px 0}
+h2{font-size:clamp(30px,4vw,55px)}
+section{padding:34px 0;border-bottom:1px solid var(--line)}
+.lead,.compare{display:grid;grid-template-columns:1.1fr .9fr;gap:5%;align-items:center}
+.lead{grid-template-columns:1fr 1fr}
+p{max-width:48ch;color:var(--muted)}
+a{color:var(--ink);text-decoration-color:#756553;text-underline-offset:4px}
+a:hover{color:var(--gold)}
+button{border:1px solid var(--line);border-radius:24px;background:transparent;padding:8px 14px;font:inherit;color:inherit;cursor:pointer;font-size:14px}
+button[aria-pressed=true],button:hover{background:var(--ink);color:#15171b}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+figure{margin:0}
+video,img{display:block;width:100%;height:auto;background:#262932}
+video{aspect-ratio:4/5;object-fit:contain;max-height:76vh}
+.tile{aspect-ratio:4/5;overflow:hidden;position:relative}
+.tile img{position:absolute;inset:0}
+#top{clip-path:inset(0 50% 0 0)}
+#edge{position:absolute;left:50%;top:0;bottom:0;border-left:1px solid white;pointer-events:none}
+#edge b{position:absolute;top:50%;transform:translate(-50%,-50%);font-size:21px;color:#191919;background:var(--ink);border-radius:50%;width:38px;height:38px;display:grid;place-items:center}
+.tile input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:ew-resize;touch-action:pan-y}
+.tile:focus-within{outline:2px solid var(--gold)}
+.foot,figcaption{font-size:13px;margin-top:10px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:26px}
+.grid img{aspect-ratio:4/5;object-fit:cover}
+strong{font-weight:500;color:var(--ink)}
+details{border-top:1px solid var(--line);margin-top:28px;padding-top:18px}
+summary{cursor:pointer}
+@media(max-width:740px){.lead,.compare{display:flex;flex-direction:column;align-items:stretch;gap:20px}.grid{grid-template-columns:repeat(2,1fr)}video{max-height:none}section{padding:24px 0}}
+</style>
+</head>
+<body><main>
+<header><span>MacPoly &nbsp; / &nbsp; Character Studio</span><span>01 &nbsp; • &nbsp; Local portrait study</span></header>
+<section class="lead">
+<figure><video controls muted playsinline loop preload="metadata" poster="Pearl/Portrait.png" src="Pearl/Iona.mp4" id="movie"></video>
+<figcaption class="foot"><span>04 s &nbsp; / &nbsp; 30 fps</span><a id="open" href="Pearl/Iona.mp4">Open clip</a></figcaption></figure>
+<div>
+<span class="small">Portrait in motion</span>
+<h1>Iona</h1>
+<nav id="edition" aria-label="Scene"><button aria-pressed="true">Blonde</button><button aria-pressed="false">Base study</button></nav>
+<p id="explanation">A second sculpt pass, cool blue irises, a rose lip and a centre part. The supplied portrait contributes pigment to the skin. The eyes, blink, lashes and smile move on the rig.</p>
+<p><strong>Play the arc</strong> or inspect a single frame.</p>
+<nav id="keys" aria-label="Jump to frame">
+<button data-frame="0">Start</button><button data-frame="36">Blink</button><button data-frame="78">Smile</button><button data-frame="119">End</button>
+</nav>
+<details open><summary>Open in MacPoly</summary>
+<p>In Finder, open <strong>Pearl/Iona.macpoly</strong> for the styled scene. Use camera <strong>05 &nbsp; Arc</strong> and frames 0–119. Select <strong>01 &nbsp; Centre part • Flax</strong> for the skinned hair. It follows the head without wind simulation.</p>
+<p>Open <strong>Iona.macpoly</strong> in the parent folder for the bare study. Open <a href="Iona.mpcharacter" download>Iona.mpcharacter</a> in the local version 9 Character Studio reader for the underlying controls. The separate blonde scene has additional hand edits.</p>
+</details></div>
+</section>
+<section class="compare">
+<figure>
+<div class="tile">
+<img id="bottom" src="Turn.png" alt="New three-quarter portrait">
+<img id="top" src="Stock/Turn.png" alt="Original three-quarter portrait">
+<div id="edge"><b>↔</b></div>
+<input id="split" type="range" min="0" max="100" value="50" step=".25" aria-label="Move comparison divider">
+</div>
+<figcaption class="foot"><a id="first" href="Stock/Turn.png">Stock</a><a id="last" href="Turn.png">Study</a></figcaption>
+</figure>
+<div>
+<span class="small">Shape &amp; materials</span><h2>Same frame, same lens.</h2>
+<p>Drag across the face to compare the two sides. Open the labels beneath each view for full resolution.</p>
+<nav id="pass" aria-label="Pass"><button aria-pressed="true">Before / after</button><button aria-pressed="false">Clay / shaded</button><button aria-pressed="false">Viewport / final</button></nav>
+<nav id="angle" aria-label="View"><button aria-pressed="false">Front</button><button aria-pressed="true">Three-quarter</button><button aria-pressed="false">Profile</button></nav>
+<p id="lens">85 mm, frame 0. Same lights, high detail and fitted shirt. Both fitted hairstyles are hidden. The stock material retains its painted cap.</p>
+<p>The three angles show the base study without the blonde styling. The separate portrait above has its own framing, lighting and facial refinements.</p>
+</div>
+</section>
+<section>
+<span class="small">Contact sheet &nbsp; / &nbsp; 01</span><h2>Face and light</h2>
+<div class="grid">
+<figure><a href="Pearl/Front.png"><img loading="lazy" src="Pearl/Front.png" alt="Front portrait"></a><figcaption>Blonde · front</figcaption></figure>
+<figure><a href="Pearl/Turn.png"><img loading="lazy" src="Pearl/Turn.png" alt="Angled portrait"></a><figcaption>Blonde · three-quarter</figcaption></figure>
+<figure><a href="Pearl/Detail.png"><img loading="lazy" src="Pearl/Detail.png" alt="Eye and lip detail"></a><figcaption>Blonde · detail</figcaption></figure>
+<figure><a href="Pearl/Moment-36.png"><img loading="lazy" src="Pearl/Moment-36.png" alt="Eyes closed"></a><figcaption>Arc · frame 36</figcaption></figure>
+<figure><a href="Pearl/Moment-78.png"><img loading="lazy" src="Pearl/Moment-78.png" alt="Small smile"></a><figcaption>Arc · frame 78</figcaption></figure>
+<figure><a href="Study.png"><img loading="lazy" src="Study.png" alt="Base material at close range"></a><figcaption>Base · detail</figcaption></figure>
+<figure><a href="Hard.png"><img loading="lazy" src="Hard.png" alt="Hard light from the side"></a><figcaption>Base · hard side light</figcaption></figure>
+<figure><a href="Rim.png"><img loading="lazy" src="Rim.png" alt="Blue edge light"></a><figcaption>Base · cool rim light</figcaption></figure>
+<figure><a href="ClaySide.png"><img loading="lazy" src="ClaySide.png" alt="Neutral clay profile"></a><figcaption>Base · clay profile</figcaption></figure>
+</div>
+</section>
+</main>
+<script>
+const by=id=>document.getElementById(id);
+const movie=by('movie');
+function choose(id,fn) {
+  let buttons=[...by(id).querySelectorAll('button')];
+  buttons.forEach((btn,i)=>btn.onclick=()=>{buttons.forEach(b=>b.setAttribute('aria-pressed',String(btn===b)));fn(i)});
+}
+const description=by('explanation').textContent;
+choose('edition',i=>{
+  const at=movie.currentTime, playing=!movie.paused;
+  const file=(i?'':'Pearl/')+'Iona.mp4';
+  movie.poster=i?'Turn.png':'Pearl/Portrait.png';
+  movie.onloadedmetadata=()=>{movie.currentTime=Math.min(at,119/30);if(playing)movie.play()};
+  movie.src=file;by('open').href=file;
+  by('explanation').textContent=i?'The high-detail Studio draft with side-specific cheek edits, portrait materials and fitted hair hidden. The camera moves closer for the blink and smile.':description;
+});
+by('keys').querySelectorAll('button').forEach(b=>b.onclick=()=>{ movie.pause();movie.currentTime=(Number(b.dataset.frame)+0.1)/30 });
+const views=['Front','Turn','Side'];
+let kind=0,view=1;
+function update(){
+ const a=views[view]+'.png',viewport=kind===2;
+ const left=['Stock/'+a,'Clay'+a,'Viewport.png'][kind],right=viewport?'ViewportFinal.png':a;
+ const first=['Stock','Clay','Software viewport'][kind],last=viewport?'Metal final':'Study';
+ by('top').src=by('first').href=left;by('bottom').src=by('last').href=right;
+ by('top').alt=by('first').textContent=first;by('bottom').alt=by('last').textContent=last;
+ by('angle').style.display=viewport?'none':'flex';
+ by('lens').textContent=viewport?'60 mm, frame 0. Both use the same standing pose, target, aspect ratio, elevation and distance. The editor uses software shading. The final uses the path tracer.':kind===1?'85 mm, frame 0. The clay pass removes the facial textures and gloss on a temporary copy.':'85 mm, frame 0. Same lights, high detail and fitted shirt. Both fitted hairstyles are hidden. The stock material retains its painted cap.';
+}
+choose('pass',i=>{kind=i;update()});choose('angle',i=>{view=i;update()});
+by('split').oninput=e=>{const x=e.target.value;by('edge').style.left=x+'%';by('top').style.clipPath='inset(0 '+(100-x)+'% 0 0)'};
+</script>
+</body></html>

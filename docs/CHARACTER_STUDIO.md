@@ -42,6 +42,10 @@ Use [the same setting in MCP and scripts](CHARACTER_STUDIO_MCP.md) with `charact
 
 ## Sculpt the resting face
 
+On a natural face with medium or high detail, choose **Face → Natural portrait study**. This reshapes the rest surface around the eyes, nose, lips and jaw. Turn on **Surface → Portrait materials** to see the fine skin and brows. The study saves a version 9 draft. Keep a copy of the original for older readers. Turning the study off clears its extra depth values and restores the minimum version for the remaining settings.
+
+In **Front → Edit on face**, compare **Front**, **−35°** and **35°**. Toggle **Clay view** to check the shape without changing the saved materials. With **Drag cheeks in depth** enabled, drag outward to bring the cheek forward. **Linked** moves both sides. **Pin for drag** protects one side for a linked adjustment. Escape cancels the current drag and a completed drag takes one undo. Use the numerical depth fields for a precise change. The [automation guide](CHARACTER_STUDIO_MCP.md) shows how to set those same values from MCP or a script.
+
 1. Open **Face → Front**. **Linked** is the default. Choose **Left** or **Right** to see the cheek and jaw handles. L and R follow the character, so L appears on the viewer’s right.
 2. Drag either cheek point outward to widen and project the cheek, or inward to flatten it. Drag a jaw point outward for a broader jaw or inward for a narrower one. Touching a point selects its side. Use the two sliders for finer adjustments. Zero follows the shared face. Values are normalized offsets from −1 to +1.
 3. Press Escape during a point drag to cancel. A completed drag is one undo step. **Reset Left** or **Reset Right** clears just that side. Returning to **Linked** keeps both offsets as you change the underlying shape. Use **Clear both offsets** to return to the symmetric base. This is also undoable.
@@ -51,7 +55,7 @@ The diagram is schematic. Falloff depends on head size, face proportions and the
 
 ### Edit directly on the portrait
 
-Choose **Face → Front → Edit on face**. Studio switches to a front portrait and locks the camera. It temporarily sets aside the standing pose so a head turn cannot swap the handles. The current facial expression remains visible. **Done · Enable orbit** restores the previous view.
+Choose **Face → Front → Edit on face**. Studio starts with a front portrait and locks the camera to the selected angle. It temporarily sets aside the standing pose so a head turn cannot swap the handles. The current facial expression remains visible. **Done · Enable orbit** restores the previous view.
 
 - Start on **Linked** to adjust shared cheek fullness or jaw width. Existing side offsets stay in place. Changes to the shared face can invalidate a garment fit as they do on the map.
 - Select **Left** or **Right** for side offsets. Drag a dot on either side to select that side. **L** is the character’s left, on the viewer’s right. Drag outward to build up a cheek or widen the jaw. Drag inward to reduce it. Hold **Shift** when starting to reduce sensitivity to one quarter.

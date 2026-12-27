@@ -6153,7 +6153,14 @@
                 ]
               },
               "portraitMaterials" : {
-                "description" : "Enable detailed skin, eyes and fitted fibers for a natural medium or high detail character. True saves version 7. False or null restores the underlying recipe.",
+                "description" : "Enable detailed skin, eyes and fitted fibers for a natural medium or high detail character. Requires at least version 7. False or null restores the underlying recipe.",
+                "type" : [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "portraitStudy" : {
+                "description" : "Use the natural portrait sculpt and allow contours.left.depth and contours.right.depth from -1 to 1. Saves version 9. False or null clears the sculpt and these two depths.",
                 "type" : [
                   "boolean",
                   "null"
@@ -7120,11 +7127,15 @@
       "settings" : {
         "properties" : {
           "azimuth" : {
-            "description" : "Degrees around the wearer. Default 0. Locked to -90 for editProfile and 0 for other editor views.",
+            "description" : "Degrees around the wearer. Default 0. Use -90 for editProfile, 0 for editFigure or 0 and ±35 for editPortrait.",
             "type" : "number"
           },
           "capture" : {
             "description" : "Include the inline PNG. False reports only measurements and timing.",
+            "type" : "boolean"
+          },
+          "clay" : {
+            "description" : "In editPortrait or editProfile, inspect the form in neutral clay without changing the materials.",
             "type" : "boolean"
           },
           "frame" : {

@@ -8,7 +8,7 @@ public extension StudioCharacter.Preview.FrameSource {
     /// Keep the frame's binding and motion data for the editor and hand cameras.
     func withPortraitMaterials() throws -> Self {
         try Self(scene: portraitScene(), bodyID: bodyID, skeletonID: skeletonID,
-                 fittedLayers: fittedLayers, steps: steps)
+                 fittedLayers: fittedLayers, steps: steps, study: study)
     }
 
     /// Decorate a fresh frame once, after fitting and animation. The source stays untouched.
@@ -128,8 +128,14 @@ public extension StudioCharacter.Preview.FrameSource {
             result.objects[id] = hair
             result.grooms[id] = groom
         }
-        return try StudioOptics.applyLashes(to: result, bodyID: bodyID, skin: skinSlot,
-                                            eyeSlots: [eye, pupil, white])
+        result = try StudioOptics.applyLashes(to: result, bodyID: bodyID, skin: skinSlot,
+                                              eyeSlots: [eye, pupil, white], study: study)
+        if study, let finished = result.meshes[data.meshID] {
+            let unit = figure.height * figure.head
+            try StudioPaint.paint(&result, data: data, mesh: finished, origin: [0, figure.height - unit, 0],
+                                  unit: unit, bare: result.hair(on: bodyID).isEmpty)
+        }
+        return result
     }
 }
 
@@ -140,7 +146,7 @@ private enum StudioOptics {
     // Fit only after the eye and skin maps have been installed. Appending to
     // the skinned mesh leaves the fitted clothing's Hide pass enabled.
     static func applyLashes(to input: DocumentSnapshot, bodyID: ObjectID, skin: UInt32,
-                            eyeSlots: Set<UInt32>) throws -> DocumentSnapshot {
+                            eyeSlots: Set<UInt32>, study: Bool) throws -> DocumentSnapshot {
         guard var object = input.objects[bodyID], let figure = object.figure,
               figure.face[.lashes] > -0.99, input.grooms[bodyID] == nil,
               var data = object.kind.meshData, let mesh = input.meshes[data.meshID],
@@ -148,7 +154,7 @@ private enum StudioOptics {
                   $0.name == object.name + " " + CharacterBody.Part.brows.title
               }),
               let lashes = try lashGroom(mesh: mesh, figure: figure, skin: skin, eyeSlots: eyeSlots,
-                                         slot: UInt32(data.materialSlots.count)),
+                                         slot: UInt32(data.materialSlots.count), study: study),
               let joined = try appendLashes(lashes, on: mesh, data: &data) else { return input }
         let material = MaterialResource(name: object.name + " Lid lashes", baseColorFactor: brow.baseColorFactor,
                                         metallicFactor: 0, roughnessFactor: 0.64)
@@ -233,7 +239,7 @@ private enum StudioOptics {
         return joined
     }
 
-    private static func lashGroom(mesh: MeshHandle, figure: FigureShape, skin: UInt32, eyeSlots: Set<UInt32>, slot: UInt32)
+    private static func lashGroom(mesh: MeshHandle, figure: FigureShape, skin: UInt32, eyeSlots: Set<UInt32>, slot: UInt32, study: Bool)
         throws -> GroomResource?
     {
         let index = try mesh.makeSurfaceIndex().get()
@@ -249,7 +255,7 @@ private enum StudioOptics {
                 let u = (Double(k) + 0.5) / 56
                 let f = 0.088 + 0.84 * u
                 let mark = inner + (outer - inner) * f
-                let x = side * (mark.x - 0.5) * unit
+                let x = side * (study ? (mark.x - 0.642) * 1.18 + 0.133 : mark.x - 0.5) * unit
                 let y = figure.height - mark.y * unit
                 func cast(_ offset: Double) -> SurfaceHit? {
                     index.raycast(origin: [x, y + offset * unit, 0.55 * unit], direction: [0, 0, -1])
@@ -269,7 +275,7 @@ private enum StudioOptics {
                 let span = sin(Double.pi * (0.08 + 0.84 * u))
                 let length =
                     unit * (0.010 + 0.011 * span + 0.003 * wave + 0.006 * u)
-                    * (1 + 0.38 * figure.face[.lashes] + 0.16 * figure.face[.lashTips])
+                    * (study ? 1.47 : 1) * (1 + 0.38 * figure.face[.lashes] + 0.16 * figure.face[.lashTips])
                 hits.append(root)
                 tips.append(root.point)
                 for j in 1...5 {
@@ -281,7 +287,7 @@ private enum StudioOptics {
             guard hits.count - count > 24 else { return nil }
         }
         let groom = try GroomResource.empty(on: mesh, materialSlot: slot).planting(
-            on: mesh, hits: hits, length: 0.004, radius: unit * 0.00039, segments: 5)
+            on: mesh, hits: hits, length: 0.004, radius: unit * (study ? 0.00050 : 0.00039), segments: 5)
         return try groom.applyingSolvedGuides(tips, on: mesh)
     }
 
@@ -541,4 +547,391 @@ private enum StudioFibers {
             .planting(on: mesh, hits: hits, length: 0.01, radius: 0.00165 * size, segments: segments)
         return try base.applyingSolvedGuides(points, on: mesh)
     }
+}
+
+// All distances in the head frame are fractions of chin-to-crown height.
+// Keep the existing cage, facial keys, skin weights and corner IDs.
+struct NaturalStudy {
+  typealias V = SIMD3<Double>
+  let amount: Double
+  let bare: Bool
+  let fine: Bool
+
+  @inline(__always) func ramp(_ a: Double, _ b: Double, _ x: Double) -> Double {
+    let t = min(1, max(0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+  }
+  @inline(__always) func bell(_ x: Double) -> Double { exp(-x * x) }
+
+  func point(_ q: V, brow: Bool, ball: Bool) -> V {
+    let s = q.x < 0 ? -1.0 : 1.0
+    let x = abs(q.x)
+    let y = q.y
+    let z = q.z
+    guard y > -0.03, y < 0.85, z > -0.04, x < 0.37 else { return q }
+    func hill(_ a: Double, _ b: Double, _ w: Double, _ h: Double) -> Double {
+      bell((x - a) / w) * bell((y - b) / h)
+    }
+    let mask =
+      ramp(-0.03, 0.065, y) * ramp(0.85, 0.68, y) * ramp(-0.04, 0.2, z) * ramp(0.37, 0.28, x)
+    let lateral = ramp(0, 0.135, x)
+    var dx = 0.0
+    var dy = 0.0
+    var dz = 0.0
+    // Mandible, mental pad, cheek plane and the hollow below the zygomatic arch.
+    dx -= 0.001 * hill(0.215, 0.197, 0.126, 0.129) * lateral
+    dx -= 0.002 * hill(0.19, 0.069, 0.136, 0.075) * lateral
+    dy += 0.050 * hill(0, 0.009, 0.219, 0.127)
+    dz -= 0.002 * hill(0, 0.074, 0.075, 0.055)
+    dz -= 0.012 * hill(0, 0.150, 0.058, 0.023)
+    let malar = hill(0.177, 0.379, 0.094, 0.076)
+    dz += 0.012 * malar + 0.006 * hill(0.212, 0.283, 0.068, 0.059)
+    dz += 0.005 * hill(0.104, 0.312, 0.042, 0.074)
+    dz -= 0.002 * hill(0.112 - 0.56 * (y - 0.249), 0.305, 0.018, 0.055)
+    // Muzzle, philtrum, cupid's bow, central tubercle and tapered commissures.
+    let a = x / 0.096
+    let lip = hill(0, 0.222, 0.109, 0.063)
+    dx += 0.205 * x * lip
+    dy +=
+      lip
+      * (0.305 * (y - 0.222) + ramp(0.213, 0.245, y)
+        * (0.005 * bell((a - 0.29) / 0.25) - 0.002 * bell(a / 0.2)))
+    dy -= 0.0035 * hill(0, 0.222, 0.022, 0.013)
+    dy += 0.003 * hill(0.087, 0.226, 0.042, 0.043)
+    dz += 0.014 * lip + 0.013 * hill(0, 0.207, 0.057, 0.015)
+    dz += 0.008 * hill(0.015, 0.238, 0.042, 0.013)
+    dz -= 0.003 * hill(0.09, 0.223, 0.018, 0.012)
+    dz += 0.003 * hill(0.018, 0.278, 0.009, 0.036) - 0.004 * hill(0, 0.283, 0.011, 0.035)
+    // Bridge and radix. Carve the nares into the underside and retain a raised alar rim.
+    dz -= 0.024 * hill(0, 0.507, 0.055, 0.077)
+    dz -= 0.011 * hill(0.05, 0.439, 0.028, 0.061)
+    dz -= 0.018 * hill(0, 0.387, 0.053, 0.052)
+    let wing = hill(0.050, 0.363, 0.025, 0.024)
+    dx += 0.009 * wing
+    dz += 0.016 * wing - 0.009 * hill(0.072, 0.361, 0.015, 0.029)
+    let nostril = hill(0.029, 0.346 + 0.15 * (x - 0.029), 0.015, 0.010)
+    dz -= 0.014 * nostril
+    dy += 0.004 * nostril + 0.003 * hill(0, 0.376, 0.049, 0.031)
+    dy -= 0.004 * hill(0, 0.343, 0.015, 0.019)
+    // A single warp moves the eye and its rim together. Preserve the moving lid boundary.
+    let orbital = hill(0.142, 0.499, 0.096, 0.077)
+    let e = (x - 0.142) / 0.055
+    dx += (0.31 * (x - 0.142) - 0.009) * orbital
+    dy += (0.008 * e + 0.048 * (y - 0.5)) * orbital
+    dz += 0.024 * orbital
+    let v = y - 0.500
+    let h = sqrt(max(0, 1 - 0.93 * e * e))
+    if ball {
+      // Separate the optical disc from the margins of the eyelids.
+      let rim = ramp(0.052, 0.033, hypot(x - 0.141, y - 0.50))
+      dx -= 0.396 * (x - 0.141) * rim
+      dy -= (0.08 * v + 0.008 * e - 0.002) * rim
+      dz += (0.002 - 0.003 * e) * rim
+    } else {
+      let edge = ramp(1.15, 0.83, abs(e))
+      let outer = max(0, e)
+      let arc = 0.023 * h + 0.004
+      dz +=
+        edge
+        * (0.005 * bell((v - arc) / 0.006) - 0.007 * bell((v - arc - 0.012) / 0.006) + 0.004
+          * bell((v + 0.025 * h) / 0.006) - 0.002 * bell((v + 0.038 * h) / 0.006))
+      dy +=
+        edge * (0.0005 - 0.004 * e) * bell((v - 0.020) / 0.017) - 0.002 * outer
+        * bell((v + 0.018) / 0.015) * edge
+    }
+    dz -= 0.006 * hill(0.138, 0.553, 0.066, 0.020)
+    dz -= 0.003 * hill(0.146, 0.440, 0.066, 0.014)
+    dz -= 0.008 * hill(0.081, 0.470, 0.034, 0.034)
+    dz -= 0.016 * hill(0.112, 0.593, 0.129, 0.047)
+    if brow {
+      dz += 0.006
+      let t = min(1, max(0, (x - 0.063) / 0.18))
+      let center = 0.604 + 0.017 * sin(2.7 * t) - 0.010 * t * t
+      dy += 0.006 * sin(t * 3.25) - 0.019 * t * t - 0.034 - 0.1 * (y - center)
+    }
+    let result = V(s * dx, dy, dz) * amount
+    return q + result * mask
+  }
+
+  func shaped(_ points: [V], on mesh: MeshHandle, chin: Double, unit: Double) -> [V] {
+    let origin = V(0, chin, 0)
+    var brow = Set<UInt64>()
+    var ball = Set<UInt64>()
+    let corners = mesh.corners
+    for f in mesh.faces where f.materialSlot == 10 || [5, 8, 9].contains(f.materialSlot) {
+      for j in Int(f.cornerStart)..<Int(f.cornerStart + f.cornerCount) {
+        if f.materialSlot == 10 {
+          brow.insert(corners[j].vertexID)
+        } else {
+          ball.insert(corners[j].vertexID)
+        }
+      }
+    }
+    let records = mesh.vertices
+    var shaped = points.indices.map { i -> V in
+      guard points[i].y > chin - 0.03 * unit else { return points[i] }
+      let q = (points[i] - origin) / unit
+      let id = records[i].id
+      var value = point(q, brow: brow.contains(id), ball: ball.contains(id))
+      if abs(q.x) > 0.285 && q.z < 0.10 && q.z > -0.13 {
+        let gate =
+          ramp(0.285, 0.345, abs(q.x)) * ramp(0.29, 0.405, q.y) * ramp(0.63, 0.538, q.y)
+          * ramp(-0.13, -0.085, q.z) * ramp(0.1, 0.04, q.z)
+        let sign = q.x < 0 ? -1.0 : 1
+        let lift = 0.014 * bell((q.y - 0.475) / 0.04) * bell((q.z + 0.023) / 0.03)
+        value +=
+          V(
+            sign * (-0.019 + 0.06 * (q.y - 0.45) + 0.4 * lift), 0.010 + 0.12 * (q.y - 0.456),
+            0.009 + 0.11 * q.z) * gate
+      }
+      if bare {
+        let c = V(0, 0.625, -0.045)
+        let r = V(0.325, 0.372, 0.425)
+        let v = (q - c) / r
+        let l = simd_length(v)
+        let blend =
+          amount * max(ramp(0.584, 0.73, q.y), ramp(-0.045, -0.26, q.z) * ramp(0.20, 0.43, q.y))
+        if l > 1 { value -= (q - c) * ((1 - 1 / l) * blend) }
+      }
+      return value == q ? points[i] : value * unit + origin
+    }
+    let indices = Dictionary(
+      uniqueKeysWithValues: records.enumerated().map { ($0.element.id, $0.offset) })
+    var ring = [[Int]](repeating: [], count: records.count)
+    for f in mesh.faces where f.materialSlot < 2 {
+      let b = Int(f.cornerStart)
+      let n = Int(f.cornerCount)
+      for j in 0..<n {
+        let k = indices[corners[b + j].vertexID]!
+        if points[k].y > chin - 0.05 * unit {
+          ring[k].append(indices[corners[b + (j + 1) % n].vertexID]!)
+        }
+      }
+    }
+    var strengths = [(Int, Double)]()
+    for i in points.indices where ring[i].count >= 3 {
+      let p = (points[i] - origin) / unit
+      let x = abs(p.x)
+      let y = p.y
+      let protect =
+        ramp(0.216, 0.283, x) + ramp(0.595, 0.69, y) + ramp(0.20, 0.135, y) + ramp(0.136, 0.21, x)
+        * ramp(0.48, 0.390, y)
+      let t =
+        ramp(-0.04, 0.075, y)
+        * min(1, protect + 0.083 * bell((y - 0.371) / 0.043) * bell(x / 0.092)) * amount
+      if t > 0 { strengths.append((i, t * 0.43)) }
+    }
+    // Halving the edge spacing needs roughly four times as many relaxation passes.
+    // Over-relaxing the coarse ring collapses the narrow inner ear.
+    for _ in 0..<(fine ? 10 : 3) {
+      let from = shaped
+      for (i, t) in strengths {
+        let mean = ring[i].reduce(V.zero) { $0 + from[$1] } / Double(ring[i].count)
+        shaped[i] += t * (mean - from[i])
+      }
+    }
+    return shaped
+  }
+}
+enum StudioPaint {
+  typealias V = SIMD3<Double>
+  static let palette = Result { try layers() }
+  static func paint(
+    _ scene: inout DocumentSnapshot, data: MeshObjectData, mesh: MeshHandle, origin: V,
+    unit: Double, bare: Bool
+  ) throws {
+    // The natural cage has a stable part order, including the painted cap.
+    guard data.materialSlots.count > 10, let sid = data.materialSlots[0],
+      var skin = scene.materials[sid], let layer = skin.baseColorTexture?.uvLayerID,
+      var uv = mesh.uvCoordinates(layerID: layer)
+    else { throw PolyCoreError.invalidOperation("Missing complexion.") }
+    let positions = Dictionary(
+      uniqueKeysWithValues: mesh.vertices.map { ($0.id, (V(pgVec3d: $0.position) - origin) / unit) }
+    )
+    let corners = mesh.corners
+    for f in mesh.faces where f.materialSlot == 0 || f.materialSlot == 6 {
+      for j in Int(f.cornerStart)..<Int(f.cornerStart + f.cornerCount) {
+        guard let p = positions[corners[j].vertexID] else { continue }
+        uv[j] = SIMD2<Float>(Float(0.5 + p.x / 0.8), Float(1 - max(0, min(p.y, p.z * 6)) / 0.8))
+      }
+    }
+    scene.meshes[data.meshID] = try mesh.replacingUVLayer(layer, coordinates: uv)
+    let (tint, bump, gloss) = try palette.get()
+    for m in [tint, bump, gloss] { scene.images[m.id] = m }
+    func bind(_ m: ImageResource) -> TextureBinding {
+      TextureBinding(imageID: m.id, wrapS: .clampToEdge, wrapT: .clampToEdge, uvLayerID: layer)
+    }
+    skin.baseColorTexture = bind(tint)
+    skin.normalTexture = bind(bump)
+    skin.metallicRoughnessTexture = bind(gloss)
+    skin.roughnessFactor = 0.60
+    skin.normalScale = 0.54
+    skin.baseColorFactor *= SIMD4(0.94, 0.95, 1.15, 1)
+    scene.materials[sid] = skin
+    if bare, let k = data.materialSlots[1], let name = scene.materials[k]?.name {
+      var scalp = skin.copied(id: k, name: name)
+      scalp.normalTexture = nil
+      scalp.baseColorTexture = nil
+      scalp.metallicRoughnessTexture = nil
+      scene.materials[k] = scalp
+    }
+    // The natural sculpt uses fine pigments on the deforming skin instead
+    // of the coarse arc. Keep the old selectable mesh and all of its keys.
+    if let k = data.materialSlots[10] {
+      scene.materials[k]?.baseColorFactor.w = 0
+      scene.materials[k]?.alphaMode = .mask(cutoff: 0.5)
+    }
+    if let k = data.materialSlots[6], var lip = scene.materials[k] {
+      lip.baseColorFactor = skin.baseColorFactor
+      lip.baseColorTexture = bind(tint)
+      lip.normalTexture = bind(bump)
+      lip.normalScale = 0.59
+      lip.roughnessFactor = 0.32
+      lip.clearcoatFactor = 0.09
+      lip.clearcoatRoughness = 0.28
+      scene.materials[k] = lip
+    }
+    if let k = data.materialSlots[8] {
+      scene.materials[k]?.baseColorFactor *= SIMD4(0.43, 0.42, 0.45, 1)
+    }
+    for slot in [5, 9] {
+      if let k = data.materialSlots[slot] {
+        scene.materials[k]?.roughnessFactor = 0.078
+        scene.materials[k]?.clearcoatRoughness = 0.036
+      }
+    }
+    if let k = data.materialSlots[5] {
+      scene.materials[k]?.baseColorFactor *= SIMD4(1.3, 0.53, 0.69, 1)
+    }
+  }
+  // The portrait atlas is immutable and shared between drafts.
+  static func layers() throws -> (ImageResource, ImageResource, ImageResource) {
+    let n = 1024
+    var rgba = Array(repeating: UInt8(255), count: n * n * 4)
+    var normal = rgba
+    var spec = rgba
+    var rng: UInt64 = 730121
+    func rnd() -> Double {
+      rng = rng &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+      return Double(rng >> 40) / 16_777_216
+    }
+    func b(_ x: Double) -> Double { exp(-x * x) }
+    func smooth(_ a: Double, _ t: Double, _ x: Double) -> Double {
+      let f = min(1, max(0, (x - a) / (t - a)))
+      return f * f * (3 - 2 * f)
+    }
+    func byte(_ c: Double) -> UInt8 { UInt8(max(0, min(255, c))) }
+    func color(_ c: Double) -> UInt8 { byte(255 * sqrt(max(0, c))) }
+    var stain = Array(repeating: 0.0, count: n * n)
+    func dot(_ x: Double, _ y: Double, _ rad: Double, _ value: Double) {
+      let px = (x / 0.8 + 0.5) * Double(n) - 0.5
+      let py = (1 - y / 0.8) * Double(n) - 0.5
+      let radius = rad * Double(n) / 0.8
+      let r = Int(2 * radius) + 1
+      for j in Int(py) - r...Int(py) + r where j >= 0 && j < n {
+        for i in Int(px) - r...Int(px) + r where i >= 0 && i < n {
+          let t = value * b((Double(i) - px) / radius) * b((Double(j) - py) / radius)
+          stain[j * n + i] = 1 - (1 - stain[j * n + i]) * (1 - t)
+        }
+      }
+    }
+    for _ in 0..<3900 {
+      let x = 0.56 * (rnd() - 0.5)
+      let y = 0.42 + (rnd() + rnd() - 1) * 0.146
+      dot(x, y, 0.00036 + pow(rnd(), 3) * 0.00145, 0.03 + 0.255 * rnd())
+    }
+    for side in [-1.0, 1.0] {
+      for _ in 0..<540 {
+        let t = rnd()
+        let d = rnd()
+        let slope = rnd()
+        let x = 0.061 + 0.163 * t + 0.017 * (rnd() - 0.5)
+        let arch = 0.571 + 0.023 * sin(t * 3.27) - 0.014 * t * t
+        let y = arch - (0.009 + 0.013 * d) * (1 - 0.68 * t)
+        let end = arch + 0.014 * (1 - t) - 0.021 * t * t + 0.012 * (rnd() - 0.5)
+        let len = 0.003 + 0.03 * t + 0.017 * slope
+        for j in 0...40 {
+          let f = Double(j) / 40
+          dot(
+            side * (x + len * f), y + (end - y) * f + 0.005 * sin(f * 3.14), 0.00068 - 0.00032 * f,
+            0.28 * (1 - 0.62 * f))
+        }
+      }
+    }
+    for j in 0..<n {
+      let y = 0.8 * (1 - (Double(j) + 0.5) / Double(n))
+      for i in 0..<n {
+        let x = abs((Double(i) + 0.5) / Double(n) - 0.5) * 0.8
+        let k = 4 * (j * n + i)
+        normal[k] = 128
+        normal[k + 1] = 128
+        guard x < 0.316, y > 0.038, y < 0.79 else { continue }
+        func patch(_ a: Double, _ d: Double, _ w: Double, _ h: Double) -> Double {
+          b((x - a) / w) * b((y - d) / h)
+        }
+        let fade = smooth(0.315, 0.244, x) * smooth(0.039, 0.12, y) * smooth(0.79, 0.68, y)
+        let e = (x - 0.133) / 0.069
+        let h = sqrt(max(0, 1 - e * e))
+        let mask = smooth(1.12, 0.80, abs(e))
+        let middle = 0.5 + 0.007 * e
+        let socket = patch(0.132, 0.509, 0.095, 0.054)
+        let crease = b((y - middle - 0.032 * h - 0.009) / 0.004) * mask
+        let lower = b((y - middle + 0.022 * h + 0.014) / 0.004) * mask
+        let water = b((y - middle + 0.021 * h) / 0.005) * mask
+        let lash = b((y - middle - 0.021 * h) / 0.006) * mask
+        let tear = patch(0.08, 0.49, 0.020, 0.012)
+        let cheek = patch(0.192, 0.378, 0.083, 0.059)
+        let wing = patch(0.042, 0.364, 0.044, 0.035)
+        let ala = patch(0.071, 0.36, 0.009, 0.022)
+        let hole = patch(0.030, 0.35 + 0.12 * (x - 0.030), 0.016, 0.0075)
+        let a = x / 0.103
+        let al = sqrt(max(0, 1 - a * a))
+        let line = 0.224 + 0.004 * a * a - 0.004 * b(x / 0.020)
+        let high = 0.249 + 0.007 * b((a - 0.31) / 0.25) - 0.022 * a * a * a
+        let low = 0.226 - 0.039 * al
+        let vermilion =
+          smooth(0.112, 0.090, x) * smooth(high + 0.011, high - 0.006, y)
+          * smooth(low - 0.010, low + 0.006, y)
+        let seam = patch(0.037, line, 0.064, 0.006)
+        let corner = patch(0.099, 0.228, 0.017, 0.010)
+        let ridge = sin(1960 * x + 1.9 * sin(489 * x) + 160 * y)
+        let mottle = 0.036 * sin(x * 521 + sin(y * 249) * 3) * cos(y * 601 + sin(x * 122) * 2)
+        let grain = rnd() - 0.5
+        var tone =
+          0.94 + 0.135 * grain + mottle - 0.205 * socket - 0.17 * crease - 0.045 * lower - 0.12
+          * water
+        tone *= (1 - 0.58 * lash) * (1 - 0.95 * hole) * (1 - 0.25 * ala) * (1 - 0.47 * corner)
+        let flush =
+          0.22 * cheek + 0.14 * wing + 0.20 * socket + 0.11 * water + 0.06 * tear + 0.10
+          * patch(0.084, 0.22, 0.069, 0.055)
+        var base = V(1, 1 - flush, 1 - flush * 0.64) * tone
+        let rose =
+          V(0.78, 0.355, 0.46)
+          * (0.87 + 0.14 * grain + 0.032 * ridge - 0.09 * smooth(0.222, 0.235, y))
+        base += (rose - base) * vermilion
+        base *= 1 - 0.64 * seam
+        let mark = stain[k / 4]
+        let brow = patch(0.14, 0.581, 0.083, 0.021)
+        base *= 1 - 0.70 * brow
+        base = base * (1 - mark) + V(0.028, 0.012, 0.009) * mark
+        let col = V(repeating: 1) + (base - V(repeating: 1)) * fade
+        rgba[k] = color(col.x)
+        rgba[k + 1] = color(col.y)
+        rgba[k + 2] = color(col.z)
+        normal[k] = byte(128 + (42 * grain + 10 * ridge * vermilion) * fade)
+        normal[k + 1] = byte(128 + 40 * (rnd() - 0.5) * fade)
+        spec[k + 1] = byte(255 * (1 - fade * (0.21 + 0.24 * wing + 0.25 * water + 0.1 * grain)))
+      }
+    }
+    func map(_ bytes: [UInt8], _ name: String, _ srgb: Bool) throws -> ImageResource {
+      let png = try MeshHandle.encodeRGBA8ToPNG(
+        rgba8: Data(bytes), width: n, height: n, isSRGB: srgb
+      ).get()
+      return ImageResource(name: name, format: .png, width: n, height: n, encodedBytes: png)
+    }
+    return (
+      try map(rgba, "Rose and umber", true), try map(normal, "Pores", false),
+      try map(spec, "Moisture", false)
+    )
+  }
 }
