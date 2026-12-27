@@ -181,8 +181,10 @@ private struct StrokeCanvas {
             let a = p[i]
             var b = p[i+1]
             let f = min(1, end - Double(i))
-            b.position = a.position + (b.position-a.position) * f
-            b.pressure = a.pressure + (b.pressure-a.pressure) * f
+            if f < 1 {
+                b.position = a.position + (b.position-a.position) * f
+                b.pressure = a.pressure + (b.pressure-a.pressure) * f
+            }
             try segment(a,b,radius)
         }
         paint(tint ?? material.color)
@@ -201,7 +203,15 @@ private struct StrokeCanvas {
         let minY = max(0,Int(floor(min(aa.y,bb.y) - extent)))
         let maxY = min(height-1,Int(ceil(max(aa.y,bb.y) + extent)))
         guard minY <= maxY else { return }
-        let length2 = max(1e-16,simd_length_squared(delta))
+        // Maximize radius(t) - distance(t) over the sweep of round dabs.
+        // When one end contains the other, the larger dab covers the sweep.
+        // Otherwise the tangent to both circles shifts the nearest point
+        // toward the wider end by the perpendicular distance times slope.
+        let length2 = simd_length_squared(delta)
+        let growth = radius * (b.pressure - a.pressure)
+        let tangent2 = length2 - growth * growth
+        let slope = growth != 0 && tangent2 > 0 ? growth / sqrt(tangent2) : 0
+        let dz = b.position.z - a.position.z
         for y in minY...maxY {
             let py = Double(y)+0.5
             var left = min(aa.x,bb.x) - extent, right = max(aa.x,bb.x) + extent
@@ -219,11 +229,27 @@ private struct StrokeCanvas {
             try reserve(maxX-minX+1)
             for x in minX...maxX {
                 let distance = SIMD2(Double(x)+0.5,py) - aa
-                let f = min(1, max(0, simd_dot(distance,delta) / length2))
+                var f: Double
+                if tangent2 <= 0 {
+                    f = growth > 0 || (growth == 0 && dz < 0) ? 1 : 0
+                } else {
+                    let across = abs(distance.x * delta.y - distance.y * delta.x)
+                    f = min(1, max(0, (simd_dot(distance, delta) + slope * across) / length2))
+                }
+                var z = a.position.z + dz * f
+                // A hidden wide end must not erase the visible part of a ramp.
+                // Coverage is concave, so clamp the optimum to the depth cut.
+                if growth != 0, dz != 0, let depth, depth[y * width + x] > 0 {
+                    let limit = Double(depth[y * width + x]) + 1e-5
+                    if z > limit {
+                        if min(a.position.z, b.position.z) > limit { continue }
+                        f = (limit - a.position.z) / dz
+                        z = limit
+                    }
+                }
                 let r = radius * (a.pressure + (b.pressure-a.pressure)*f)
                 if r <= 0 { continue }
                 let amount = Float(min(1, r + 0.5 - simd_length(distance - delta*f)))
-                let z = a.position.z + (b.position.z-a.position.z) * f
                 if amount > 0 { sample(x:x,y:y,z:z,amount:amount) }
             }
         }

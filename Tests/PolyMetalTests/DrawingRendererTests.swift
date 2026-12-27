@@ -9,6 +9,71 @@ final class DrawingRendererTests: XCTestCase {
         return samples[y * film.width + x]
     }
 
+    private func ink(_ points: [DrawingPoint], depth: LinearFilm? = nil) throws -> [Float] {
+        var drawing = DrawingProject(width: 67, height: 49, rate: try .init(24))
+        drawing.materials[0].width = 8.5
+        drawing.materials[0].color = [1, 0, 0, 0.375]
+        drawing.layers[0].exposures = [.init(frame: 0, strokes: [
+            .init(material: drawing.materials[0].id, points: points)
+        ])]
+        let film = try DrawingRenderer.render(drawing, frame: 0, depth: depth)
+        guard case .float(let alpha) = film.channels["ViewLayer.Drawing.A"] else {
+            throw DrawingError("Missing ink pass.")
+        }
+        return alpha
+    }
+
+    func testStationaryAndShortPressureRampsContainTheWholeWiderDab() throws {
+        let a = DrawingPoint([33.25, 25.125, 0], pressure: 0.12)
+        for dx in [0.0, 0.125, 3.5] {
+            let b = DrawingPoint([a.position.x + dx, 25.125, 0], pressure: 0.95)
+            let dab = try ink([b])
+            XCTAssertEqual(dab.max(), 0.375)
+            for points in [[a,b], [b,a], [a,b,b], [b,b,a], [a,b,a]] {
+                let actual = try ink(points)
+                XCTAssertEqual(zip(actual, dab).filter { $0 != $1 }.count, 0, "dx = \(dx), \(points)")
+            }
+        }
+    }
+
+    func testPressureRampIsIndependentOfSubdivisionAndDoesNotDarkenJoins() throws {
+        for pressure in [0.25, 1.0] {
+            let a = DrawingPoint([18, 17, 0], pressure: 0.25)
+            let b = DrawingPoint([30, 26, 0], pressure: pressure)
+            let mid = DrawingPoint((a.position + b.position) / 2, pressure: (a.pressure + pressure) / 2)
+            let alpha = try ink([a,b])
+            XCTAssertEqual(alpha.max(), 0.375)
+            for points in [[b,a], [a,a,b,b], [a,mid,mid,b], [a,b,a]] {
+                let actual = try ink(points)
+                XCTAssertLessThan(zip(alpha, actual).map { abs($0 - $1) }.max()!, 1e-6)
+            }
+        }
+    }
+
+    func testTangentPixelGetsHalfInkOnATaper() throws {
+        // Radii 1 and 4 over 5 pixels. At the midpoint the pixel center
+        // (19.5, 19.5) is exactly 2.5 pixels away, on the common tangent.
+        let a = DrawingPoint([18.5, 17.5, 0], pressure: 1 / 4.25)
+        let b = DrawingPoint([23.5, 17.5, 0], pressure: 4 / 4.25)
+        for points in [[a,b], [b,a]] {
+            let alpha = try ink(points)
+            XCTAssertEqual(alpha[19 * 67 + 19], 0.375 / 2, accuracy: 1e-6)
+        }
+    }
+
+    func testOccludedWideDabDoesNotHideVisiblePressureRamp() throws {
+        var depth = LinearFilm(width: 67, height: 49)
+        depth.channels["ViewLayer.Depth.Z"] = .float(Array(repeating: 2, count: 67 * 49))
+        let a = DrawingPoint([33.25, 25.125, 1], pressure: 0.25)
+        let b = DrawingPoint([33.25, 25.125, 3], pressure: 0.75)
+        let cut = DrawingPoint([33.25, 25.125, 2.00001], pressure: 0.5000025)
+        let expected = try ink([cut])
+        for points in [[a,b], [b,a]] {
+            let actual = try ink(points, depth: depth)
+            XCTAssertLessThan(zip(expected, actual).map { abs($0 - $1) }.max()!, 1e-6)
+        }
+    }
+
     func testPressureOcclusionAndTrackedMatte() throws {
         var drawing = DrawingProject(width: 64, height: 48, rate: try .init(24))
         drawing.materials[0].width = 12
