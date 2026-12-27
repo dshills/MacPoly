@@ -279,9 +279,24 @@ extension LightShapes.Shape {
 
     /// Toward a point on a ball, with the distance to its surface.
     static func aim(_ middle: SIMD3<Float>, distance: Float, radius: Float, _ draw: SIMD2<Float>) -> (direction: SIMD3<Float>, distance: Float, factor: Float) {
-        let share = min(radius * radius / (distance * distance), 0.9999)
-        let (direction, factor) = aim(middle, cap: share / (1 + (1 - share).squareRoot()), draw)
-        let along = distance * simd_dot(direction, middle)
-        return (direction, max(0, along - max(0, radius * radius - distance * distance + along * along).squareRoot()), factor)
+        let ratioSquared = radius * radius / (distance * distance)
+        let share = min(ratioSquared, 0.9999)
+        let cap = share / (1 + (1 - share).squareRoot())
+        let (direction, factor) = aim(middle, cap: cap, draw)
+        guard distance > radius else { return (direction, 0, factor) }
+
+        // Use the sampled angle. Rounding its cosine to a dot product can lose the entire
+        // radius of a distant light. Factor sin²(rim) - sin²(sample) for grazing rays.
+        let low = draw.x * cap, along = distance * (1 - low)
+        let halfChord: Float
+        if ratioSquared > share {
+            // The capped cone ends inside the silhouette.
+            halfChord = max(0, along * along - (distance - radius) * (distance + radius)).squareRoot()
+        } else {
+            halfChord = radius * max(0, (1 - draw.x) * (1 - low / (2 - cap))).squareRoot()
+        }
+        // Use the conjugate near the surface, where along and halfChord nearly agree.
+        let hit = radius < distance * 0.5 ? along - halfChord : (distance - radius) * ((distance + radius) / (along + halfChord))
+        return (direction, hit, factor)
     }
 }

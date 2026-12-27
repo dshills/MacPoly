@@ -97,6 +97,79 @@ final class LightShapeRenderTests: XCTestCase {
         }
     }
 
+    func testBallDistanceThroughTheRim() {
+        let middle = simd_normalize(SIMD3<Float>(1, 2, 3))
+        // Include the capped cone just outside the surface and origins on and inside it.
+        let sizes: [(Float, Float)] = [(100, 0.001), (900, 0.001), (1, 0.001), (3, 0.2), (0.02, 0.019),
+                                       (1, 0.99999), (1, 1), (1, 1.1), (1, 0)]
+        for (distance, radius) in sizes {
+            let d = Double(distance), r = Double(radius)
+            let share = min(r * r / (d * d), 0.9999)
+            let cap = share / (1 + sqrt(1 - share))
+            for u: Float in [0, 0.73175806, 0.9999, Float(1).nextDown, 1] {
+                let draw = SIMD2(u, 0.65014106)
+                let aim = LightShapes.Shape.aim(middle, distance: distance, radius: radius, draw)
+                // Double precision perpendicular distance from the center to the sampled ray.
+                let low = Double(u) * cap
+                let perpendicular = d * sqrt(low * (2 - low))
+                let chord = sqrt(max(0, (r - perpendicular) * (r + perpendicular)))
+                let expected = max(0, d * (1 - low) - chord)
+                XCTAssertEqual(Double(aim.distance), expected, accuracy: 4 * Double(distance.ulp),
+                               "distance \(d), radius \(r), draw \(u)")
+                let fraction = min(radius * radius / (distance * distance), 0.9999)
+                let cone = LightShapes.Shape.aim(middle, cap: fraction / (1 + sqrt(1 - fraction)), draw)
+                XCTAssertEqual(aim.direction, cone.direction)
+                XCTAssertEqual(aim.factor, cone.factor)
+            }
+        }
+    }
+
+    func testDistantBallShadowOnCPU() throws { try checkDistantBallShadow(onChip: false) }
+    func testDistantBallShadowOnMetal() throws { try checkDistantBallShadow(onChip: true) }
+
+    /// Even 20 mm below the lamp, the screen covers every ray to its 1 mm radius surface.
+    private func checkDistantBallShadow(onChip: Bool) throws {
+        let lamp = SIMD3<Double>(26.72612381, 53.45224762, 80.17836761)
+        let near = lamp - SIMD3<Double>(0, 0.02, 0)
+        var scene = DocumentSnapshot.makeEmpty()
+        scene.environment.ambientIntensity = 0
+        let view = CameraMath.cameraWorldTransform(eye: [0.4, 1, 0], target: .zero)
+        let camera = SceneObject(name: "Camera", collectionID: scene.rootCollectionID, transform: view,
+                                 kind: .camera(CameraData(projection: .perspective(focalLengthMM: 50))))
+        let floor = MeshHandle.plane(width: 8, depth: 8), screen = MeshHandle.plane(width: 12, depth: 12)
+        func slab(_ mesh: MeshHandle, _ place: SIMD3<Double>, _ name: String) -> DocumentCommand {
+            let data = MeshObjectData(meshID: mesh.meshID, materialSlots: [chalk.id])
+            let object = SceneObject(name: name, collectionID: scene.rootCollectionID,
+                                     transform: Transform(translation: place), kind: .mesh(data))
+            return .addObject(object: object, mesh: mesh)
+        }
+        let base: [DocumentCommand] = [.createMaterial(material: chalk), slab(floor, .zero, "Floor"),
+                                       .addObject(object: camera), .setActiveCamera(camera.id)]
+        func energy(_ blocker: SIMD3<Double>?, radius: Double = 0.001, intensity: Double = 400_000) throws -> Double {
+            let data = LightData(kind: .point, intensity: intensity, shaping: LightShaping(sourceRadius: radius))
+            let light = SceneObject(name: "Lamp", collectionID: scene.rootCollectionID,
+                                    transform: Transform(translation: lamp), kind: .light(data))
+            var commands = base + [.addObject(object: light)]
+            if let blocker { commands.append(slab(screen, blocker, "Screen")) }
+            let doc = try DocumentReducer.apply(command: .batch(commands: commands, label: "Ball shadow"),
+                                                to: scene, selection: SelectionState()).get().snapshot
+            let packet = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full, aspectRatio: 1)
+            let picture = try render(packet, onChip: onChip, calibrated: true, samples: 64, side: 32)
+            XCTAssertEqual(picture.beauty.count, 1024)
+            XCTAssertEqual(picture.position.count, 1024)
+            XCTAssertTrue(picture.beauty.allSatisfy { $0.w > 0.99 })
+            XCTAssertTrue(picture.position.allSatisfy { abs($0.y) < 0.001 && abs($0.x) < 1 && abs($0.z) < 1 })
+            return picture.mean
+        }
+        let open = try energy(nil)
+        XCTAssertGreaterThan(open, 0.01)
+        XCTAssertEqual(try energy(nil, intensity: 0), 0, accuracy: 1e-6)
+        XCTAssertEqual(try energy(lamp * 0.5), 0, accuracy: open * 1e-4)
+        XCTAssertEqual(try energy(near), 0, accuracy: open * 1e-4)
+        XCTAssertEqual(try energy(near, radius: 0), 0, accuracy: open * 1e-4)
+        XCTAssertEqual(try energy(nil, radius: 0), open, accuracy: open * 0.01)
+    }
+
     /// Making a light softer keeps its brightness.
     func testSizeKeepsTheBrightness() throws {
         for (kind, shaping) in [(LightKind.directional, LightShaping(sunAngleDegrees: 20)), (.point, LightShaping(sourceRadius: 0.4)),

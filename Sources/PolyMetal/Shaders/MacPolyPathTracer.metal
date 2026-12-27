@@ -3697,12 +3697,34 @@ inline float ptAimInCone(thread float3& L, float cap, float2 draw) {
 }
 
 // Turns L from the middle of a ball to a point on it. Changes the distance to that of its surface.
-inline float ptAimAtBall(thread float3& L, thread float& distance, float radius, float2 draw) {
-    float share = min(radius * radius / (distance * distance), 0.9999f);
+inline float ptAimAtBall(thread float3& L, thread float& distance, float radius, float2 draw, bool clamped) {
+    float ratioSquared = radius * radius / (distance * distance);
+    float share = min(ratioSquared, 0.9999f);
+    float cap = share / (1.0f + sqrt(1.0f - share));
     float3 middle = L;
-    float factor = ptAimInCone(L, share / (1.0f + sqrt(1.0f - share)), draw);
-    float along = distance * dot(L, middle);
-    distance = max(along - sqrt(max(radius * radius - distance * distance + along * along, 0.0f)), 0.0f);
+    float factor = ptAimInCone(L, cap, draw);
+    if (clamped) {
+        // The surface and volume distance floors can leave a non-unit cone axis. Keep its projection.
+        float along = distance * dot(L, middle);
+        distance = max(along - sqrt(max(radius * radius - distance * distance + along * along, 0.0f)), 0.0f);
+        return factor;
+    }
+    if (distance <= radius) {
+        distance = 0.0f;
+        return factor;
+    }
+
+    // Match LightShapes.Shape.aim. Factor sin²(rim) - sin²(sample) using the draw,
+    // so a tiny cone survives rounding and a grazing ray has a vanishing chord.
+    float low = draw.x * cap, along = distance * (1.0f - low);
+    float halfChord;
+    if (ratioSquared > share) {
+        // The capped cone ends inside the silhouette.
+        halfChord = sqrt(max(0.0f, along * along - (distance - radius) * (distance + radius)));
+    } else {
+        halfChord = radius * sqrt(max(0.0f, (1.0f - draw.x) * (1.0f - low / (2.0f - cap))));
+    }
+    distance = radius < distance * 0.5f ? along - halfChord : (distance - radius) * ((distance + radius) / (along + halfChord));
     return factor;
 }
 
@@ -4341,7 +4363,7 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
                 if (kind != 3u && shape.size > 0.0f) {
                     float distance = away;
                     if (away < shape.size) power *= square / (shape.size * shape.size);
-                    power *= ptAimAtBall(L, distance, shape.size, float2(smokeRandom(random), smokeRandom(random)));
+                    power *= ptAimAtBall(L, distance, shape.size, float2(smokeRandom(random), smokeRandom(random)), dot(offset, offset) < square);
                     reach = max(distance - 2.0f * nearRay, nearRay);
                 }
             }
@@ -5495,7 +5517,7 @@ kernel void pathtrace_rows_kernel(
                         lightColor *= ptLightPattern(lightExtra, shape, kind, -L, float2(0.0f));
                         if (shape.size > 0.0f) {
                             if (dist < shape.size) attenuation *= distSq / (shape.size * shape.size);
-                            attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated));
+                            attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated), dot(toLight, toLight) < distSq);
                             shadowMaxDist = max(dist - 2.0f * nearRay, nearRay);
                         }
                     }
@@ -7084,7 +7106,7 @@ kernel void wf_bounce0(
                         lightColor *= ptLightPattern(lightExtra, shape, kind, -L, float2(0.0f));
                         if (shape.size > 0.0f) {
                             if (dist < shape.size) attenuation *= distSq / (shape.size * shape.size);
-                            attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated));
+                            attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated), dot(toLight, toLight) < distSq);
                             shadowMaxDist = max(dist - 2.0f * nearRay, nearRay);
                         }
                     }
@@ -8308,7 +8330,7 @@ kernel void wf_shade(
                             lightColor *= ptLightPattern(lightExtra, shape, kind, -L, float2(0.0f));
                             if (shape.size > 0.0f) {
                                 if (dist < shape.size) attenuation *= distSq / (shape.size * shape.size);
-                                attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated));
+                                attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated), dot(toLight, toLight) < distSq);
                                 shadowMaxDist = max(dist - 2.0f * nearRay, nearRay);
                             }
                         }
