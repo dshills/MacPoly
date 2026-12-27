@@ -49,6 +49,7 @@ public struct BlendProject {
     // DATA addresses repeat across Blender objects. File offsets do not.
     let solidify: [Int:ModifierKind]
     private let bindings: [String:Binding]
+    private let ramps: [BlendRampPositions]
 
     public init(from url: URL) throws {
         try self.init(source:url,data:ExchangeFiles.read(url,limit:BlendLimits.packed))
@@ -63,6 +64,7 @@ public struct BlendProject {
         var owners = [Int:String]()
         var totalPathBytes = 0
         var surfaces = [UInt64:BlendSurfaceRecord]()
+        var proceduralNodes = [Int:Set<String>]()
         func add(_ path:String, _ offset:Int, _ kind:Binding.Kind = .float, min:Double = -1e7, max:Double = 1e7) throws {
             totalPathBytes += path.utf8.count
             try BlendLimits.check(paths.count < 250_000 && totalPathBytes <= 32 << 20,
@@ -169,7 +171,12 @@ public struct BlendProject {
                 try add(owner+"/modifier/"+name+"/renderLevels",record.field("renderLevels",size:2),.short,min:0,max:6)
                 if try record.short("subdivType") != 0 { losses.insert("Simple subdivision stays in the Blender copy.") }
             case "bNode":
-                if try record.string("idname") == "ShaderNodeValue" {
+                let node = try record.string("idname")
+                if a.blocks[block.scope].code == "MA",
+                   ["ShaderNodeTexNoise","ShaderNodeValToRGB","ShaderNodeMix"].contains(node) {
+                    proceduralNodes[block.scope,default:[]].insert(node)
+                }
+                if node == "ShaderNodeValue" {
                     let list = try record.nested("outputs")
                     let socket = try a.record(list.target("first"))
                     try BlendLimits.check(socket.layout.name == "bNodeSocket")
@@ -206,6 +213,33 @@ public struct BlendProject {
                 } else if type.hasSuffix("ModifierData") { losses.insert("\(type) stays in the Blender copy.") }
             }
         }
+        var ramps = [BlendRampPositions]()
+        let candidates = proceduralNodes.filter { $0.value.count == 3 }.keys
+        if !candidates.isEmpty && a.layoutDigest == BlendArchive.approvedLayout {
+            let pairs = Result { try a.sharedMaterialPairs() }
+            let names = Dictionary(grouping:resources,by:\.id)
+            for scope in candidates.sorted() {
+                guard let owner = owners[scope] else { continue }
+                let block = a.blocks[scope]
+                let loss = "Material \(owner.dropFirst(2)): Noise, Color Ramp and Mix stay in Blender."
+                let plan: BlendSharedSurface
+                do {
+                    try BlendLimits.check(names[owner]?.count == 1 && block.count == 1 && owner.hasPrefix("MA"),
+                                          "Ambiguous material identifier.")
+                    try BlendLimits.check(try pairs.get().contains(block.address),
+                                          "Expected two local mesh users with one shared data slot and UVMap.")
+                    plan = try BlendSharedSurface(a.record(block),owner:owner,address:block.address)
+                    try BlendLimits.check(plan.fields.allSatisfy { paths[$0.path] == nil },"Ambiguous control path.")
+                } catch {
+                    losses.insert(loss+" No procedural source-copy controls. "+ExchangeError.plainText(error))
+                    continue
+                }
+                for field in plan.fields { try add(field.path,field.offset,min:0,max:field.maximum) }
+                ramps.append(plan.positions)
+                losses.insert(loss+" Shared controls edit both users in a source copy only.")
+            }
+        }
+        self.ramps = ramps
         losses.formUnion(try a.uvMapLosses(surfaces))
         losses.formUnion(try a.boneLosses())
         if tables["Scene",default:0] > 1 { losses.insert("Scenes share native collections. Scene-specific frame ranges and view layer restrictions stay in the Blender copy.") }
@@ -234,6 +268,7 @@ public struct BlendProject {
                 "Choose a new sibling .blend file or explicitly authorize relative path remapping.")
             remap = nil
         }
+        for ramp in ramps { try ramp.validate(changes.values) }
         var updated = archive.data
         var touched = Set<Int>()
         func write<T:FixedWidthInteger>(_ value:T, at offset:Int) throws {
