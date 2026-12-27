@@ -413,6 +413,29 @@ final class USDMotionTests: XCTestCase {
         """
     }
 
+    func testOnlyAgreeingActiveSkeletalSourcesNameTheCombinedTimeline() throws {
+        let joints = jointScene(rootPose + "\nfloat3[] translations.timeSamples = { 11: [(7,0,0)] }")
+        let shapes = morphScene(rest: "[0, 0, 0]", samples: "10: [0, 0, 0], 12: [1, 0, 0]")
+            .replacingOccurrences(of: "#usda 1.0", with: "")
+            .replacingOccurrences(of: "Face", with: "Other")
+        func named(_ stage: String, _ label: String) -> String {
+            stage.replacingOccurrences(of: "def SkelAnimation \"Talk\" {",
+                                       with: "def SkelAnimation \"Talk\" (displayName = \"\(label)\") {")
+        }
+        func name(_ text: String) throws -> String {
+            let file = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+            XCTAssertEqual(file.clips.count, 1)
+            return try XCTUnwrap(file.clips.values.first?.name)
+        }
+        let first = named(joints, "Café") + "\n"
+        XCTAssertEqual(try name(first + named(shapes, "Café")), "Café")
+        XCTAssertEqual(try name(first + named(shapes, "Cafe\u{301}")), "Animation")
+        XCTAssertEqual(try name(first + shapes), "Animation")
+        XCTAssertEqual(try name(first + named(shapes, "Other")), "Animation")
+        XCTAssertEqual(try name(named(joints, "   ")), "Animation")
+        XCTAssertEqual(try name(named(jointScene(rootPose), "Still") + "\n" + named(shapes, "Smile")), "Smile")
+    }
+
     func testConstantMorphSamplesOverrideOnlyMappedWeightsAtNumericTimes() throws {
         for (samples, frames) in [("11: [0.75, 0, 0.5]", [11, 11]), ("10: [0.75, 0, 0.5], 12: [0.75, 0, 0.5]", [10, 12])] {
             let text = morphScene(rest: "[0.25, 1, 0.5]", samples: samples)

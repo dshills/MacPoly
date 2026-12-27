@@ -202,11 +202,13 @@ final class USDCharacterTests: XCTestCase {
     }
 
     func testEveryKindOfFileHoldsTheCharacter() throws {
-        let (doc, _, _, _) = try hero([.walk])
+        let (doc, _, _, clip) = try hero([.walk])
         for ending in ["usd", "usda", "usdc", "usdz"] {
             try withFile(ending) { file in
                 _ = try USDLayerExchange.write(doc, to: file, options: options(doc))
-                try compare(doc, ExchangeRegistry.read(XCTUnwrap(ExchangeFormat(rawValue: ending)), from: file, authorizedRoot: file.deletingLastPathComponent()).snapshot, ["Hero"], note: ending)
+                let copy = try ExchangeRegistry.read(XCTUnwrap(ExchangeFormat(rawValue: ending)), from: file, authorizedRoot: file.deletingLastPathComponent()).snapshot
+                XCTAssertEqual(copy.clips.values.first?.name, doc.clips[clip]?.name, ending)
+                try compare(doc, copy, ["Hero"], note: ending)
             }
         }
     }
@@ -316,6 +318,75 @@ final class USDCharacterTests: XCTestCase {
             }
         }
         return (doc, body.id)
+    }
+
+    func testChosenUSDActionsKeepNamesMotionAndReplacementIdentity() throws {
+        var doc = try chain(sizes: []).doc
+        let rig = try XCTUnwrap(doc.skeletons.values.first)
+        let joint = try XCTUnwrap(rig.joints.first)
+        func action(_ name: String, _ start: Int, _ end: Int, _ angle: Double) -> AnimationClip {
+            var clip = AnimationClip(name: name, startFrame: start, endFrame: end)
+            clip.tracks = [AnimationTrack(target: .jointRotation(rig.id, joint.id), keyframes: [
+                Keyframe(tick: clip.startTick, value: .quat(.identity)),
+                Keyframe(tick: clip.endTick, value: .quat(Quatd(axis: [0, 0, 1], angleDegrees: angle)))
+            ])]
+            return clip
+        }
+        let reach = action("Reach", 7, 15, 54), retract = action("Retract", 31, 43, -78)
+        doc.clips = [reach.id: reach, retract.id: retract]
+        try withFile("usda") { url in
+            var files = [ExchangeImportResult]()
+            for clip in [reach, retract] {
+                doc.renderSettings.activeClipID = clip.id == reach.id ? retract.id : reach.id
+                let text = try USDExporter.exportUSDA(snapshot: doc, options: .init(clipID: clip.id)).usdaString
+                XCTAssertTrue(text.contains("def SkelAnimation \"Animation\""))
+                XCTAssertTrue(text.contains("displayName = \"\(clip.name)\""))
+                let file = url.deletingLastPathComponent().appendingPathComponent("\(files.count).usda")
+                try Data(text.utf8).write(to: file)
+                files.append(try SceneImportSettings().read(file))
+            }
+            for order in [files, Array(files.reversed())] {
+                let scene = try SceneImportPlan.add(order, to: .makeEmpty()).snapshot
+                XCTAssertEqual(scene.clips.values.map(\.name).sorted(), ["Reach", "Retract"])
+                XCTAssertEqual(scene.skeletons.count, 2)
+                for original in [reach, retract] {
+                    let clip = try XCTUnwrap(scene.clips.values.first { $0.name == original.name })
+                    XCTAssertEqual([clip.startFrame, clip.endFrame], [original.startFrame, original.endFrame])
+                    let owner = try XCTUnwrap(scene.skeletons.values.first { clip.moves($0.id, in: scene) })
+                    let root = try XCTUnwrap(owner.joints.first)
+                    for frame in original.startFrame...original.endFrame {
+                        let a = AnimationEvaluator.evaluate(snapshot: doc, clipID: original.id, frame: frame)
+                        let b = AnimationEvaluator.evaluate(snapshot: scene, clipID: clip.id, frame: frame)
+                        let expected = try XCTUnwrap(a.jointRotations[joint.id])
+                        let actual = b.jointRotations[root.id] ?? root.restLocalTransform.rotation
+                        XCTAssertLessThan(expected.angularDistanceRadians(to: actual), 1e-5)
+                    }
+                }
+                let again = try SceneImportPlan.add(order, to: scene, replacing: [.init(), .init()]).snapshot
+                XCTAssertEqual(again.clips, scene.clips)
+                XCTAssertEqual(again.objectOrder, scene.objectOrder)
+            }
+        }
+    }
+
+    func testUSDActionDisplayNameEscapingAndFallback() throws {
+        var doc = try chain(sizes: []).doc
+        let id = try XCTUnwrap(doc.renderSettings.activeClipID)
+        let name = "Cafe\u{301} / \"腕\" \\ Bend\n2"
+        doc.clips[id]?.name = name
+        let stage = try text(doc)
+        let file = try USDImporter.importUSD(data: Data(stage.utf8)).snapshot
+        let clip = try XCTUnwrap(file.clips.values.first)
+        XCTAssertEqual(Array(clip.name.utf8), Array(name.utf8))
+        try withFile("usda") { url in
+            try Data(stage.utf8).write(to: url)
+            let flattened = try tool("usdcat", ["--flatten", url.path])
+            XCTAssertEqual(flattened.code, 0, flattened.text)
+            let reopened = try USDImporter.importUSD(data: Data(flattened.text.utf8)).snapshot
+            XCTAssertEqual(Array(try XCTUnwrap(reopened.clips.values.first).name.utf8), Array(name.utf8))
+        }
+        let legacy = stage.components(separatedBy: "\n").filter { !$0.contains("displayName = ") }.joined(separator: "\n")
+        XCTAssertEqual(try USDImporter.importUSD(data: Data(legacy.utf8)).snapshot.clips.values.first?.name, "Animation")
     }
 
     func testBonesThatKeepTheirSizeAreExactAtTheEndOfALongChain() throws {
