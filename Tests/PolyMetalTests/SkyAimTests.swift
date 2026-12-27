@@ -166,6 +166,106 @@ final class SkyAimTests: XCTestCase {
         XCTAssertGreaterThan(simd_dot(simd_normalize(SIMD3(words[4], words[5], words[6])), Self.sun), 0.999)
     }
 
+    /// A dim sky with some bright points, written straight into shared memory. The table is made on the CPU, nothing is sent to the GPU.
+    private func aim(_ width: Int, _ height: Int, dim: Float16 = 1 / 512, peak: Float16 = 64, columns: Range<Int> = 0..<0, rows: Range<Int> = 0..<0) throws -> SkyAim? {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Requires Metal.") }
+        let format = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba16Float, width: width, height: height, mipmapped: false)
+        format.storageMode = .shared
+        let texture = try XCTUnwrap(device.makeTexture(descriptor: format))
+        let plain = [Float16](repeating: dim, count: width * 4)
+        var lit = plain
+        for i in (columns.lowerBound * 4)..<(columns.upperBound * 4) { lit[i] = peak }
+        for y in 0..<height {
+            texture.replace(region: MTLRegionMake2D(0, y, width, 1), mipmapLevel: 0, withBytes: rows.contains(y) ? lit : plain, bytesPerRow: width * 8)
+        }
+        return SkyAim(texture, device: device)
+    }
+
+    private func words(_ aim: SkyAim) -> [Float] {
+        Array(UnsafeBufferPointer(start: aim.buffer.contents().bindMemory(to: Float.self, capacity: aim.buffer.length / 4), count: aim.buffer.length / 4))
+    }
+
+    /// The chance of each cell, the way `ptSkyDensity` reads it.
+    private func chances(_ aim: SkyAim) -> [Float] {
+        let table = words(aim), w = aim.width, h = aim.height
+        return (0..<(w * h)).map { i in
+            let x = i % w, y = i / w, row = 8 + h + y * w
+            return (table[8 + y] - (y > 0 ? table[7 + y] : 0)) * (table[row + x] - (x > 0 ? table[row + x - 1] : 0))
+        }
+    }
+
+    /// Both running sums rise to exactly 1, so every draw finds a cell and all chances together are 1.
+    private func checkSums(_ aim: SkyAim, _ name: String) {
+        let table = words(aim), w = aim.width, h = aim.height
+        XCTAssertEqual(table.count, 8 + h + w * h, name)
+        XCTAssertTrue(table.allSatisfy(\.isFinite), name)
+        for (start, count) in [(8, h)] + (0..<h).map({ (8 + h + $0 * w, w) }) {
+            XCTAssertEqual(table[start + count - 1], 1, name)
+            XCTAssertTrue((1..<max(1, count)).allSatisfy { table[start + $0 - 1] <= table[start + $0] + 1e-6 }, name)
+        }
+        XCTAssertEqual(chances(aim).reduce(0, +), 1, accuracy: 1e-3, name)
+    }
+
+    /// The cell in which the shader looks up the middle of a point of the picture.
+    private func cell(_ x: Int, _ y: Int, _ width: Int, _ height: Int, _ aim: SkyAim) -> (x: Int, y: Int) {
+        ((2 * x + 1) * aim.width / (2 * width), (2 * y + 1) * aim.height / (2 * height))
+    }
+
+    /// 2050 by 1025 points are read in steps of 3, which leaves one column and two rows over. A lamp there was once left to chance.
+    func testLastColumnAtTheSeamIsAimedAtLikeAnyOther() throws {
+        let rows = 465..<560
+        let edge = try XCTUnwrap(aim(2050, 1025, columns: 2049..<2050, rows: rows), "The last column was not read")
+        let inside = try XCTUnwrap(aim(2050, 1025, columns: 1024..<1025, rows: rows))
+        checkSums(edge, "edge"); checkSums(inside, "inside")
+        // The same light, wherever it is.
+        let a = words(edge), b = words(inside)
+        XCTAssertEqual(a[2] / b[2], 1, accuracy: 0.01)
+        XCTAssertEqual(a[3] / b[3], 1, accuracy: 0.01)
+        XCTAssertEqual(edge.share / inside.share, 1, accuracy: 0.05)
+        // It is found where it is, to half a cell.
+        for (table, column) in [(a, 2049), (b, 1024)] {
+            let phi = ((Float(column) + 0.5) / 2050 - 0.5) * 2 * .pi
+            let found = atan2(table[6], table[4]), off = atan2(sin(found - phi), cos(found - phi))
+            XCTAssertEqual(off, 0, accuracy: 1.001 * .pi / Float(edge.width), "column \(column)")
+        }
+        // A smooth reading blends the last column into the first, so the first cell gets some rays as well.
+        let part = chances(edge), middle = edge.height / 2 * edge.width
+        XCTAssertGreaterThan(part[middle + edge.width - 1], part[middle])
+        XCTAssertGreaterThan(part[middle], 10 * part[middle + edge.width / 2])
+    }
+
+    func testLastRowIsAimedAtLikeTheFirst() throws {
+        let top = try XCTUnwrap(aim(2050, 1025, peak: 60000, columns: 0..<2050, rows: 0..<1))
+        let bottom = try XCTUnwrap(aim(2050, 1025, peak: 60000, columns: 0..<2050, rows: 1024..<1025), "The last row was not read")
+        checkSums(top, "top"); checkSums(bottom, "bottom")
+        XCTAssertEqual(bottom.share, top.share, accuracy: 1e-3)
+        XCTAssertEqual(words(bottom)[2] / words(top)[2], 1, accuracy: 1e-3)
+        XCTAssertGreaterThan(words(top)[5], 0.99)
+        XCTAssertLessThan(words(bottom)[5], -0.99)
+    }
+
+    /// Every size of the rest, for steps of 1 to 4, and pictures with fewer rows than a step.
+    func testNoColumnOrRowIsLeftOut() throws {
+        for (width, height) in [(5, 3), (1024, 7), (1025, 7), (2047, 6), (2049, 7), (2050, 8), (2051, 2), (3073, 9), (3074, 10), (3075, 11)] {
+            for (x, y) in [(width - 1, height / 2), (width - 2, height / 2), (width / 2, height - 1), (width / 2, height - 2), (0, 0), (width - 1, height - 1)] {
+                let name = "\(width) by \(height), point \(x), \(y)"
+                guard let made = try aim(width, height, peak: 8192, columns: x..<(x + 1), rows: y..<(y + 1)) else { XCTFail("Not aimed at: \(name)"); continue }
+                XCTAssertLessThanOrEqual(made.width, 1024, name)
+                checkSums(made, name)
+                let part = chances(made), at = cell(x, y, width, height, made)
+                XCTAssertEqual(part[at.y * made.width + at.x], try XCTUnwrap(part.max()), accuracy: 1e-3, name)
+            }
+        }
+    }
+
+    /// Cells that share a point must not make an even sky look uneven.
+    func testEvenSkiesOfAnySizeAreLeftToChance() throws {
+        for (width, height) in [(2, 2), (5, 3), (1025, 513), (2050, 1025), (2051, 2), (3075, 11)] {
+            XCTAssertNil(try aim(width, height, dim: 1), "\(width) by \(height)")
+            XCTAssertNil(try aim(width, height, dim: 1, peak: 2, columns: (width - 1)..<width, rows: 0..<height), "\(width) by \(height), little contrast")
+        }
+    }
+
     /// The camera looks at a matte wall. A small glazed opening *behind* the camera
     /// is the room's only light. Compare independent blocks so no dark pixel exits early.
     private func windowRoom(metallic: Double, roughness: Double) throws -> RenderPacket {
