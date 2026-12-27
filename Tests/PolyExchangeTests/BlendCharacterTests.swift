@@ -690,6 +690,107 @@ extension BlendCharacterTests {
         }
     }
 
+    private func childOfPulse(slot: Bool = false, move: Bool = false, spare: Bool = false,
+                              disabled: Bool = false, direct: Bool = false) -> DocumentSnapshot {
+        var doc = empty()
+        let hook = add(&doc,"Hook",.init(translation:[3,0,0]))
+        let carry = ObjectConstraint(name:"Carry",enabled:!disabled,influence:0,kind:.childOf(targetObjectID:hook))
+        let item = add(&doc,"Item",.identity,[carry])
+        let owner = slot ? add(&doc,"Original",.identity,[carry]) : item
+        let pulse = AnimationClip(name:"Pulse",endFrame:48)
+        let keys: [Keyframe] = [0,12,24,36,48].map { frame in
+            .init(tick:pulse.tick(atFrame:frame),value:.scalar(frame.isMultiple(of:24) ? 0 : 1),interpolation:.linear)
+        }
+        doc.propertyAnimation = .init(curves:[
+            .init(clipID:pulse.id,target:.init(owner.rawValue,.constraintInfluence,element:carry.id),keys:keys)])
+        if move {
+            doc.propertyAnimation?.curves.append(.init(clipID:pulse.id,target:.init(owner.rawValue,.locationY),keys:keys))
+        }
+        doc.clips[pulse.id] = pulse
+        doc.renderSettings.activeClipID = pulse.id
+        if direct { return doc }
+        let strip = ActionStrip(clip:pulse,slot:slot ? .init(source:owner,target:item) : nil)
+        let layered = AnimationClip(name:"Layered",endFrame:48,action:.init(layers:[.init(name:"Layer",strips:[strip])]))
+        doc.clips[layered.id] = layered
+        doc.renderSettings.activeClipID = layered.id
+        if spare {
+            let rest = AnimationClip(name:"Rest",endFrame:48)
+            doc.propertyAnimation?.curves.append(.init(clipID:rest.id,target:.init(hook.rawValue,.locationY),keys:[
+                .init(tick:0,value:.scalar(0)),.init(tick:rest.endTick,value:.scalar(1))]))
+            doc.clips[rest.id] = rest
+            doc.renderSettings.activeClipID = rest.id
+        }
+        return doc
+    }
+
+    func testKeepPosesPreservesActiveAndSpareChildOfInfluence() throws {
+        func check(_ doc: DocumentSnapshot, spare: Bool, move: Bool, disabled: Bool = false, direct: Bool = false) throws {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+            defer { try? FileManager.default.removeItem(at:url) }
+            try BlendSave.write(snapshot:doc,to:url,acceptLosses:true,editableMotion:false)
+            let project = try BlendProject(from:url)
+            let copy = try project.convert(acceptLosses:true)
+            let item = try XCTUnwrap(copy.objects.values.first { $0.name == "Item" })
+            let carry = try XCTUnwrap(item.constraints.first)
+            XCTAssertEqual(carry.name,"Carry")
+            XCTAssertEqual(carry.enabled,!disabled)
+            XCTAssertEqual(carry.influence,0)
+            // Only the active clip is imported. Check the actual keys of the
+            // unassigned action as well, independently of the source action.
+            let action = spare ? "ACLayered Item" : "ACItem"
+            let prefix = action + "/constraints[\"Carry\"].influence[0]@"
+            let controls = Dictionary(uniqueKeysWithValues:project.inventory.controls.map { ($0.path,$0.value) })
+            XCTAssertEqual(controls.keys.filter { $0.hasPrefix(prefix) }.count,direct ? 5 : 49)
+            for frame in 0...48 {
+                let t = Double(12 - abs(12 - frame % 24)) / 12
+                if !direct || frame.isMultiple(of:12) {
+                    XCTAssertEqual(try XCTUnwrap(controls[prefix + "\(frame).0"]),t,accuracy:1e-6)
+                }
+                if move {
+                    XCTAssertEqual(try XCTUnwrap(controls[action + "/location[2]@\(frame).0"]),t,accuracy:1e-6)
+                }
+                let pose = AnimationEvaluator.evaluate(snapshot:copy,clipID:copy.renderSettings.activeClipID,frame:frame)
+                let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot:copy,pose:pose)
+                let position = try XCTUnwrap(worlds[item.id])[3]
+                XCTAssertEqual(position.x,spare || disabled ? 0 : 3*t,accuracy:1e-6)
+                XCTAssertEqual(position.y,!spare && move ? t : 0,accuracy:1e-6)
+            }
+        }
+        for slot in [false,true] {
+            for move in [false,true] {
+                for spare in [false,true] {
+                    try check(childOfPulse(slot:slot,move:move,spare:spare),spare:spare,move:move)
+                }
+            }
+        }
+        try check(childOfPulse(direct:true),spare:false,move:false,direct:true)
+        try check(childOfPulse(disabled:true),spare:false,move:false,disabled:true)
+        try check(childOfPulse(slot:true,spare:true,disabled:true),spare:true,move:false,disabled:true)
+    }
+
+    func testKeepPosesReportsSubframeLossForEmptyStripActions() throws {
+        for spare in [false,true] {
+            var doc = childOfPulse(spare:spare)
+            let pulse = try XCTUnwrap(doc.clips.values.first { $0.name == "Pulse" })
+            let start = pulse.tick(atFrame:10), end = pulse.tick(atFrame:11)
+            doc.propertyAnimation?.curves[0].keys = [
+                .init(tick:start,value:.scalar(0)),.init(tick:(start+end)/2,value:.scalar(1)),.init(tick:end,value:.scalar(0))]
+            let layered = try XCTUnwrap(doc.clips.values.first { $0.name == "Layered" })
+            let pose = AnimationEvaluator.evaluate(snapshot:doc,clipID:layered.id,tick:(start+end)/2)
+            let item = try XCTUnwrap(doc.objects.values.first { $0.name == "Item" })
+            XCTAssertEqual(try AnimationEvaluator.evaluatedWorldMatrices(snapshot:doc,pose:pose)[item.id]?[3].x,3)
+            let report = BlendSave.preflight(snapshot:doc,editableMotion:false)
+            XCTAssertTrue(report.losses.contains { $0.contains("Layered") && $0.contains("subframe") && $0.contains("No action") })
+            XCTAssertFalse(report.losses.contains { $0.contains("Layered is saved as separate") })
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+            defer { try? FileManager.default.removeItem(at:url) }
+            XCTAssertThrowsError(try BlendSave.write(snapshot:doc,to:url,acceptLosses:false,editableMotion:false)) {
+                XCTAssertTrue($0.localizedDescription.contains("subframe"))
+            }
+            XCTAssertFalse(FileManager.default.fileExists(atPath:url.path))
+        }
+    }
+
     private enum GoalAction { case layered, locomotion, forward, direct, walk }
 
     func testKeepPosesFollowsStripOnlyGoalWithAndWithoutIK() throws {

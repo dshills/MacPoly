@@ -552,6 +552,10 @@ struct BlendProjection {
             }
             if let action = clip.action {
                 losses.insert("Clip \(clip.name): \(action.holdsOnlyMarkers ? "markers" : "action layers and markers") stay in MacPoly.")
+                if !editableMotion && action.layers.contains(where: { !$0.strips.isEmpty }) {
+                    let empty = motion.isEmpty ? " No action is written for this clip." : ""
+                    losses.insert("Keep Poses samples \(clip.name) at whole frames. Motion between frames, including subframe keys, can be lost.\(empty)")
+                }
             }
             if !source.cameraCuts(clipID: clip.id).isEmpty {
                 losses.insert("Clip \(clip.name): camera changes at markers stay in MacPoly. Blender keeps one camera for the whole clip.")
@@ -559,7 +563,7 @@ struct BlendProjection {
         }
         if source.propertyAnimation?.custom.isEmpty == false { losses.insert("Custom animation properties stay in MacPoly.") }
         if let first = motions.first?.clip {
-            for motion in motions.dropFirst() where stack?.addresses[motion.clip.id] == nil {
+            for motion in motions.dropFirst() where !motion.isEmpty && stack?.addresses[motion.clip.id] == nil {
                 let rate = motion.clip.fps == first.fps ? "" : " It was authored at \(motion.clip.fps) fps, but the scene plays at \(first.fps) fps."
                 losses.insert("Clip \(motion.clip.name) is saved as separate unassigned actions. MacPoly reads only the active clip \(first.name) back.\(rate)")
             }
