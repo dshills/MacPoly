@@ -783,21 +783,89 @@ struct BlendRampPositions {
     }
 }
 
-/// A patch plan for the original upstream bytes only. This deliberately does
-/// not synthesize a shader graph, approximate Noise or authorize native save.
+/// Values from the checked UVMap → normalized 3D fBM → linear RGB ramp → RGBA Mix
+/// branch. Fac also drives Principled Roughness. Names are labels, identifiers
+/// are local to one material, and stops retain their Blender indices.
+struct BlendSharedNoiseGraph: Equatable {
+    struct Node: Equatable {
+        let id: Int
+        let name: String
+    }
+    struct Noise: Equatable {
+        let scale, roughness, detail, lacunarity, distortion: Double
+    }
+    struct Stop: Equatable {
+        let position: Double
+        let color: SIMD4<Double>
+    }
+    struct Defaults: Equatable {
+        let rampFactor: Double
+        let colorA, baseColor: SIMD4<Double>
+        let roughness, metallic: Double
+        let emission: SIMD4<Double>
+    }
+    let owner: String
+    let address: UInt64
+    let uvMap: String
+    let coordinates, grain, palette, mix, principled, output: Node
+    let noise: Noise
+    let stops: [Stop]
+    let factor: Double
+    let colorB: SIMD4<Double>
+
+    /// These limits apply only to the measured CPU branch. A Blender copy
+    /// retains the original Noise settings and can use narrower Float spans.
+    enum Unsupported: Error, Equatable {
+        case detail(Double), lacunarity(Double), distortion(Double)
+        case stopSpacing(upperIndex: Int)
+        case mapping, socket(String)
+    }
+
+    func validateMeasuredInputs() throws {
+        guard noise.detail == 2 else { throw Unsupported.detail(noise.detail) }
+        guard noise.lacunarity == 2 else { throw Unsupported.lacunarity(noise.lacunarity) }
+        guard noise.distortion == 0 else { throw Unsupported.distortion(noise.distortion) }
+        for i in stops.indices.dropFirst() {
+            guard Float(stops[i].position) - Float(stops[i-1].position) >= 1e-9 else {
+                throw Unsupported.stopSpacing(upperIndex:i)
+            }
+        }
+    }
+}
+
+/// The inventory qualifies a unique local material and two mesh users first.
+/// Source-copy eligibility never depends on the narrower CPU sampling profile.
 struct BlendSharedSurface {
     let fields: [(path:String,offset:Int,maximum:Double)]
     let positions: BlendRampPositions
+    /// Raw source values include finite settings outside the measured profile.
+    let graph: BlendSharedNoiseGraph
+
+    private let inputs: [String:BlendRecord]
+    private let settings: BlendRecord
+
+    private static func target(_ item: BlendRecord, _ key: String, _ type: String) throws -> BlendRecord {
+        let block = try item.target(key)
+        try BlendLimits.check(block.count == 1 && item.archive.layouts[block.schema].name == type,
+                              "Expected one \(type) storage block.")
+        return try item.archive.record(block)
+    }
+
+    private static func input(_ inputs: [String:BlendRecord], _ type: String, _ key: String,
+                              _ kind: String, linked: Bool = false) throws -> Int {
+        let rgba = kind == "NodeSocketColor"
+        guard let socket = inputs[type+"/"+key], try (socket.pointer("link") != 0) == linked,
+              try socket.short("flag") & 12 == (linked ? 4 : 0), try socket.string("idname") == kind,
+              try socket.short("type") == (rgba ? 2 : 0) else {
+            throw ExchangeError.invalidInput("Expected an enabled, \(linked ? "linked" : "unlinked") \(key) socket.")
+        }
+        let item = try target(socket,"default_value",rgba ? "bNodeSocketValueRGBA" : "bNodeSocketValueFloat")
+        return try item.field("value",size:rgba ? 16 : 4)
+    }
 
     init(_ material: BlendRecord, owner: String, address: UInt64) throws {
         let archive = material.archive
-        func target(_ item: BlendRecord, _ key: String, _ type: String) throws -> BlendRecord {
-            let block = try item.target(key)
-            try BlendLimits.check(block.count == 1 && archive.layouts[block.schema].name == type,
-                                  "Expected one \(type) storage block.")
-            return try archive.record(block)
-        }
-        let tree = try target(material,"nodetree","bNodeTree")
+        let tree = try Self.target(material,"nodetree","bNodeTree")
         // DATA addresses are local to this owner. Reject extra unlisted records
         // that could carry another tree or alias an editable default.
         var counts = [String:Int]()
@@ -883,65 +951,122 @@ struct BlendSharedSurface {
             edges[from.key]?.remove(at:i)
         }
         guard let coordinates = nodes[uv], let grain = nodes[noise], let palette = nodes[ramp],
-              let color = nodes[mix], let root = nodes[output] else {
+              let color = nodes[mix], let shader = nodes[surface], let root = nodes[output] else {
             throw ExchangeError.invalidInput("Missing shader nodes.")
         }
         try BlendLimits.check(try root.int("flag") & 64 != 0 && root.short("custom1") == 0,
                               "Expected the active all-target material output.")
-        try BlendLimits.check(try target(coordinates,"storage","NodeShaderUVMap").string("uv_map") == "UVMap" &&
-                              coordinates.short("custom1") == 0,"Expected the mesh UVMap.")
-        let settings = try target(grain,"storage","NodeTexNoise")
+        let uvMap = try Self.target(coordinates,"storage","NodeShaderUVMap").string("uv_map")
+        try BlendLimits.check(try uvMap == "UVMap" && coordinates.short("custom1") == 0,"Expected the mesh UVMap.")
+        let settings = try Self.target(grain,"storage","NodeTexNoise")
         try BlendLimits.check(try settings.int("dimensions") == 3 && settings.byte("type") == 1 &&
                               settings.byte("normalize") == 1,"Expected normalized 3D fBM Noise.")
-        let mode = try target(color,"storage","NodeShaderMix")
+        let mode = try Self.target(color,"storage","NodeShaderMix")
         try BlendLimits.check(try mode.short("data_type") == 2 && mode.byte("blend_type") == 0 &&
                               mode.byte("factor_mode") == 0 && mode.byte("clamp_factor") == 1 &&
                               mode.byte("clamp_result") == 0,"Expected RGBA Mix with only its factor clamped.")
-        let band = try target(palette,"storage","ColorBand")
+        let band = try Self.target(palette,"storage","ColorBand")
         let count = try band.short("tot")
         guard (2...3).contains(count), try band.byte("ipotype") == 0, try band.byte("color_mode") == 0,
               let index = archive.typeIndex["CBData"] else {
             throw ExchangeError.invalidInput("Expected a linear RGB Color Ramp with two or three stops.")
         }
 
+        self.inputs = inputs
+        self.settings = settings
+
         var fields = [(path:String,offset:Int,maximum:Double)]()
-        @discardableResult
-        func field(_ node: BlendRecord, _ key: String, _ offset: Int, max: Double = 1) throws -> (String,Double) {
+        func field(_ node: BlendRecord, _ key: String, _ offset: Int, max: Double = 1) throws -> (path:String,value:Double) {
             let path = try "\(owner)/node/\(node.int("identifier"))/\(key)"
             let value = try archive.float(offset)
             try BlendLimits.check((0...max).contains(value),"Out-of-range \(key) value.")
             fields.append((path,offset,max))
             return (path,value)
         }
-        func input(_ type: String,_ key: String,_ kind: String) throws -> Int {
-            guard let socket = inputs[type+"/"+key], try socket.pointer("link") == 0,
-                  try socket.short("flag") & 12 == 0, try socket.string("idname") == kind,
-                  try socket.short("type") == kinds[kind] else {
-                throw ExchangeError.invalidInput("Expected an enabled, unlinked \(key) socket.")
-            }
-            let rgba = kind == "NodeSocketColor"
-            let item = try target(socket,"default_value",rgba ? "bNodeSocketValueRGBA" : "bNodeSocketValueFloat")
-            return try item.field("value",size:rgba ? 16 : 4)
-        }
-        // Check the other enabled Noise defaults, but leave them read-only.
-        for key in ["Detail","Lacunarity","Distortion"] {
-            _ = try archive.float(input(noise,key,"NodeSocketFloat"))
-        }
-        try field(grain,"Scale",input(noise,"Scale","NodeSocketFloat"),max:1000)
-        try field(grain,"Roughness",input(noise,"Roughness","NodeSocketFloatFactor"))
-        try field(color,"Factor_Float",input(mix,"Factor_Float","NodeSocketFloatFactor"))
-        let b = try input(mix,"B_Color","NodeSocketColor")
+        // These three read-only inputs must be finite even for an archive copy.
+        // Keep their exact values for the separate measured-input check.
+        let detail = try archive.float(Self.input(inputs,noise,"Detail","NodeSocketFloat"))
+        let lacunarity = try archive.float(Self.input(inputs,noise,"Lacunarity","NodeSocketFloat"))
+        let distortion = try archive.float(Self.input(inputs,noise,"Distortion","NodeSocketFloat"))
+        let scale = try field(grain,"Scale",Self.input(inputs,noise,"Scale","NodeSocketFloat"),max:1000).value
+        let roughness = try field(grain,"Roughness",Self.input(inputs,noise,"Roughness","NodeSocketFloatFactor")).value
+        let factor = try field(color,"Factor_Float",Self.input(inputs,mix,"Factor_Float","NodeSocketFloatFactor")).value
+        let b = try Self.input(inputs,mix,"B_Color","NodeSocketColor")
         try BlendLimits.check(try archive.float(b+12) == 1,"Expected opaque Mix input B.")
-        for (i,c) in ["r","g","b"].enumerated() { try field(color,"B_Color."+c,b+i*4) }
+        var colorB = SIMD4<Double>(repeating:1)
+        for (i,c) in ["r","g","b"].enumerated() {
+            colorB[i] = try field(color,"B_Color."+c,b+i*4).value
+        }
         let layout = archive.layouts[index], start = try band.field("data",size:32*layout.size)
-        func stop(_ i: Int) throws -> (String,Double) {
+        var stops = [BlendSharedNoiseGraph.Stop](), locations = [(path:String,value:Double)]()
+        for i in 0..<count {
             let s = BlendRecord(archive:archive,layout:layout,scope:band.scope,offset:start+i*layout.size)
             try BlendLimits.check(try s.float("a") == 1,"Expected opaque Color Ramp stops.")
-            for c in ["r","g","b"] { try field(palette,"stop/\(i)/"+c,s.field(c,size:4)) }
-            return try field(palette,"stop/\(i)/position",s.field("pos",size:4))
+            var rgba = SIMD4<Double>(repeating:1)
+            for (j,c) in ["r","g","b"].enumerated() {
+                rgba[j] = try field(palette,"stop/\(i)/"+c,s.field(c,size:4)).value
+            }
+            let position = try field(palette,"stop/\(i)/position",s.field("pos",size:4))
+            locations.append(position)
+            stops.append(.init(position:position.value,color:rgba))
         }
-        positions = BlendRampPositions(stops:try (0..<count).map(stop))
+        positions = BlendRampPositions(stops:locations)
         try positions.validate([:])
         self.fields = fields
+
+        func identity(_ node: BlendRecord) throws -> BlendSharedNoiseGraph.Node {
+            try .init(id:node.int("identifier"),name:node.string("name"))
+        }
+        graph = try BlendSharedNoiseGraph(owner:owner,address:address,uvMap:uvMap,
+            coordinates:identity(coordinates),grain:identity(grain),palette:identity(palette),
+            mix:identity(color),principled:identity(shader),output:identity(root),
+            noise:.init(scale:scale,roughness:roughness,detail:detail,lacunarity:lacunarity,distortion:distortion),
+            stops:stops,factor:factor,colorB:colorB)
+    }
+
+    private func checkMapping() throws {
+        let base = try settings.nested("base")
+        let mapping = try base.nested("tex_mapping"), adjust = try base.nested("color_mapping")
+        let matrix = try mapping.field("mat",size:64)
+        guard try mapping.vector("loc") == .zero, try mapping.vector("rot") == .zero,
+              try mapping.vector("size") == SIMD3(repeating:1), try mapping.int("flag") == 0,
+              try mapping.byte("projx") == 1, try mapping.byte("projy") == 2, try mapping.byte("projz") == 3,
+              try mapping.byte("mapping") == 0, try mapping.int("type") == 0, try mapping.pointer("ob") == 0,
+              try (0..<16).allSatisfy({ try mapping.archive.float(matrix+4*$0) == ($0%5 == 0 ? 1 : 0) }),
+              try adjust.int("flag") == 0, try adjust.float("bright") == 1, try adjust.float("contrast") == 1,
+              try adjust.float("saturation") == 1, try adjust.float("blend_factor") == 0 else {
+            throw BlendSharedNoiseGraph.Unsupported.mapping
+        }
+    }
+
+    /// Read the remaining flat-graph inputs only on request. This checks
+    /// source sockets, leaving mesh UV precision and other material terms
+    /// for conversion. A linked default is distinct from the viewport value.
+    func measuredDefaults() throws -> BlendSharedNoiseGraph.Defaults {
+        try graph.validateMeasuredInputs()
+        try checkMapping()
+        let surface = "ShaderNodeBsdfPrincipled"
+        func scalar(_ type: String, _ key: String, linked: Bool = false, kind: String = "NodeSocketFloatFactor") throws -> Double {
+            let x = try settings.archive.float(Self.input(inputs,type,key,kind,linked:linked))
+            guard (0...1).contains(x) else { throw BlendSharedNoiseGraph.Unsupported.socket(key) }
+            return x
+        }
+        func color(_ type: String, _ key: String, linked: Bool = true) throws -> SIMD4<Double> {
+            let start = try Self.input(inputs,type,key,"NodeSocketColor",linked:linked)
+            var result = SIMD4<Double>()
+            for i in 0..<4 {
+                let x = try settings.archive.float(start+4*i)
+                guard (0...1).contains(x), i != 3 || x == 1 else { throw BlendSharedNoiseGraph.Unsupported.socket(key) }
+                result[i] = x
+            }
+            return result
+        }
+        guard try scalar(surface,"Alpha") == 1 else { throw BlendSharedNoiseGraph.Unsupported.socket("Alpha") }
+        guard try scalar(surface,"Emission Strength",kind:"NodeSocketFloat") == 0 else {
+            throw BlendSharedNoiseGraph.Unsupported.socket("Emission Strength")
+        }
+        return try .init(rampFactor:scalar("ShaderNodeValToRGB","Fac",linked:true),colorA:color("ShaderNodeMix","A_Color"),
+                         baseColor:color(surface,"Base Color"),roughness:scalar(surface,"Roughness",linked:true),
+                         metallic:scalar(surface,"Metallic"),emission:color(surface,"Emission Color",linked:false))
     }
 }
