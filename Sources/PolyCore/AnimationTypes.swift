@@ -328,9 +328,36 @@ public struct BlockHeel: Sendable, Hashable, Codable {
 
     public init(rig: SkeletonID, foot: JointID, goal: ObjectID, ways: [Shift], turns: [Shift]) { (self.rig, self.foot, self.goal, self.ways, self.turns) = (rig, foot, goal, ways, turns) }
 
+    /// Every shift can be used, and no two say different things about one key or one time.
     public var isValid: Bool {
-        ways.allSatisfy { $0.change.count == 3 && $0.change.allSatisfy(\.isFinite) && $0.slope.map { $0.count == 3 && $0.allSatisfy(\.isFinite) } ?? true }
+        func agree(_ shifts: [Shift]) -> Bool {
+            var keys = [KeyID: Shift](), ticks = [Int64: Shift]()
+            return shifts.allSatisfy { shift in
+                let own = keys.updateValue(shift, forKey: shift.key), other = ticks.updateValue(shift, forKey: shift.tick)
+                return own.map { $0 == shift } ?? true && other.map { $0.change == shift.change && $0.slope == shift.slope } ?? true
+            }
+        }
+        return ways.allSatisfy { $0.change.count == 3 && $0.change.allSatisfy(\.isFinite) && $0.slope.map { $0.count == 3 && $0.allSatisfy(\.isFinite) } ?? true }
             && turns.allSatisfy { $0.change.count == 4 && abs($0.change.reduce(0) { $0 + $1 * $1 } - 1) < 1e-6 && $0.slope == nil }
+            && agree(ways) && agree(turns)
+    }
+
+    /// The same records always in the same order, each one once. Records that contradict each other all stay, so that `areValid` finds them.
+    static func ordered(_ heels: some Sequence<BlockHeel>) -> [BlockHeel] {
+        func once(_ shifts: [Shift]) -> [Shift] {
+            var seen = Set<Shift>()
+            return shifts.filter { seen.insert($0).inserted }.sorted { ($0.tick, $0.key) < ($1.tick, $1.key) }
+        }
+        var seen = Set<BlockHeel>()
+        return heels.filter { !($0.ways.isEmpty && $0.turns.isEmpty) }
+            .map { BlockHeel(rig: $0.rig, foot: $0.foot, goal: $0.goal, ways: once($0.ways), turns: once($0.turns)) }
+            .filter { seen.insert($0).inserted }.sorted { ($0.rig, $0.foot, $0.goal) < ($1.rig, $1.foot, $1.goal) }
+    }
+
+    /// Each record can be used, and each foot has one. Records that are the same count once.
+    public static func areValid(_ heels: [BlockHeel]) -> Bool {
+        let all = ordered(heels)
+        return all.allSatisfy(\.isValid) && zip(all, all.dropFirst()).allSatisfy { ($0.rig, $0.foot) != ($1.rig, $1.foot) }
     }
 }
 
@@ -383,10 +410,16 @@ public struct AnimationClip: Sendable, Hashable, Codable, Identifiable {
         terminalKeyFrame.map { tick(atFrame: $0) }
     }
 
-    /// The only way to write `blockHeels`, so that the same feet are always stored the same way. The first one counts for each foot.
+    /// The only way to write `blockHeels`, so that the same feet are always stored the same way. Records that contradict each other stay, and are refused where a clip is changed, saved or opened.
     public mutating func setBlockHeels(_ heels: some Sequence<BlockHeel>) {
-        var seen = Set<TrackTarget>()
-        let all = heels.filter { !($0.ways.isEmpty && $0.turns.isEmpty) && seen.insert(.jointRotation($0.rig, $0.foot)).inserted }.sorted { ($0.rig, $0.foot) < ($1.rig, $1.foot) }
+        let all = BlockHeel.ordered(heels)
         blockHeels = all.isEmpty ? nil : all
+    }
+
+    /// The records that a file keeps. A figure that was taken out of a clip leaves nothing of its boots behind.
+    public var storedBlockHeels: [BlockHeel] {
+        guard let blockHeels else { return [] }
+        let targets = Set(tracks.map(\.target))
+        return BlockHeel.ordered(blockHeels.filter { targets.contains(.objectTranslation($0.goal)) || targets.contains(.jointRotation($0.rig, $0.foot)) })
     }
 }

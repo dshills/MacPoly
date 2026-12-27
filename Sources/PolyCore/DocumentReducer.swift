@@ -1909,6 +1909,7 @@ public enum DocumentReducer {
 
                 case .updateClipRange(let clipID, let fps, let startFrame, let endFrame, let terminalKeyFrame, let name, let blockHeels):
                     guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
+                    let heels = try blockHeels.map { try checkedHeels($0, in: next) }
                     if let fps { clip.fps = fps; clip.action?.frameRate = nil }
                     if let startFrame { clip.startFrame = startFrame }
                     if let endFrame { clip.endFrame = endFrame }
@@ -1918,8 +1919,7 @@ public enum DocumentReducer {
                         guard !trimmed.isEmpty else { throw PolyCoreError.invalidAnimationParameter("Clip name cannot be empty.") }
                         clip.name = trimmed
                     }
-                    // An older version can leave an armature in here that is gone.
-                    if let blockHeels { clip.setBlockHeels(try checkedHeels(blockHeels, in: next)) }
+                    if let heels { clip.setBlockHeels(heels) }
                     // The note alone changes nothing that is checked here, so boots still go on in a file whose loop ends too early, which can be opened as well.
                     if blockHeels == nil || fps != nil || startFrame != nil || endFrame != nil || terminalKeyFrame != nil || name != nil { try validateClip(clip) }
                     next.clips[clipID] = clip
@@ -2218,6 +2218,7 @@ public enum DocumentReducer {
                     let clip = next.skeletons[skeleton.id]?.carrier?.clipID
                     next.skeletons[skeleton.id] = skeleton
                     if skeleton.carrier?.clipID == nil { next.skeletons[skeleton.id]?.carrier?.clipID = clip }
+                    next.forgetLostHeels()
 
                 case .deleteSkeleton(let skeletonID):
                     guard next.skeletons[skeletonID] != nil else {
@@ -2259,6 +2260,7 @@ public enum DocumentReducer {
                 case .removeBones(let removal):
                     for id in removal.objectIDs { try ensureUnlocked(id, in: next) }
                     try removal.apply(to: &next)
+                    next.forgetLostHeels()
                     affectedObjectIDs = removal.objectIDs
 
                 case .setVertexGroups(let objectID, let groups, _):
@@ -2911,8 +2913,13 @@ public enum DocumentReducer {
     }
 
     private static func checkedHeels(_ heels: [BlockHeel], in snapshot: DocumentSnapshot) throws -> [BlockHeel] {
-        guard heels.allSatisfy(\.isValid) else { throw PolyCoreError.invalidAnimationParameter("What a block heel added has to be finite ways and turns.") }
-        return heels.filter { snapshot.skeletons[$0.rig] != nil }
+        // An older version can leave an armature in here that is gone.
+        let known = heels.filter { snapshot.skeletons[$0.rig] != nil }
+        guard snapshot.standing(known).count == known.count else { throw PolyCoreError.invalidOperation("What a block heel added names a foot that its armature does not have.") }
+        guard BlockHeel.areValid(known) else {
+            throw PolyCoreError.invalidAnimationParameter("What a block heel added has to be finite ways and turns, and the same foot, key or time cannot have two different ones.")
+        }
+        return known
     }
 
     /// What gets a key has to exist and must not be locked.

@@ -93,6 +93,21 @@ public extension DocumentSnapshot {
         return (stand.height * meter, stand.highest * meter)
     }
 
+    /// The records of block heels whose foot is still here.
+    func standing(_ heels: [BlockHeel]) -> [BlockHeel] {
+        let feet = Dictionary(uniqueKeysWithValues: Set(heels.map(\.rig)).map { rig in (rig, Set(skeletons[rig]?.joints.map(\.id) ?? [])) })
+        return heels.filter { feet[$0.rig]?.contains($0.foot) == true }
+    }
+
+    /// A foot that was removed takes its record along. What an armature that is gone left behind stays as it is.
+    internal mutating func forgetLostHeels() {
+        for id in clips.keys {
+            guard let heels = clips[id]?.blockHeels else { continue }
+            let kept = Set(standing(heels))
+            clips[id]?.setBlockHeels(heels.filter { skeletons[$0.rig] == nil || kept.contains($0) })
+        }
+    }
+
     /// Clips in which layers move this figure. Their own keys do not follow a new heel height yet.
     func layeredClips(of wearer: ObjectID) -> [String] {
         guard let id = objects[wearer]?.kind.meshData?.skinBinding?.skeletonID, let rig = skeletons[id] else { return [] }
@@ -306,7 +321,7 @@ public extension DocumentSnapshot {
                 written.append(heel)
             }
             if clip.blockHeels?.contains(where: { $0.rig == rig.id }) == true || meters > 0 && !written.isEmpty {
-                commands.append(.updateClipRange(clipID: clip.id, blockHeels: (clip.blockHeels ?? []).filter { $0.rig != rig.id } + (meters > 0 ? written : [])))
+                commands.append(.updateClipRange(clipID: clip.id, blockHeels: standing(clip.blockHeels ?? []).filter { $0.rig != rig.id } + (meters > 0 ? written : [])))
             }
             for track in clip.tracks {
                 func change(_ value: (KeyframeValue) -> KeyframeValue, slope: ([Double]) -> [Double] = { $0 }) {
@@ -570,7 +585,11 @@ private struct ClipKeys {
     private var tracks = [TrackTarget: AnimationTrack](), doubled = Set<TrackTarget>(), eases = [KeyID: KeyEaseCurve](), handles = [KeyID: ActionHandle]()
 
     init(_ clip: AnimationClip) {
-        for track in clip.tracks where !track.keyframes.isEmpty { if tracks[track.target] == nil { tracks[track.target] = track } else { doubled.insert(track.target) } }
+        for track in clip.tracks where !track.keyframes.isEmpty {
+            if tracks[track.target] == nil { tracks[track.target] = track } else { doubled.insert(track.target) }
+            // Nothing can be written down about one of two keys with the same name or time.
+            if Set(track.keyframes.map(\.id)).count < track.keyframes.count || Set(track.keyframes.map(\.tick)).count < track.keyframes.count { doubled.insert(track.target) }
+        }
         var seen = Set<TrackID>()
         for channel in clip.action?.channels ?? [] where seen.insert(channel.trackID).inserted {
             for ease in channel.eases ?? [] where eases[ease.keyID] == nil { eases[ease.keyID] = ease.curve }

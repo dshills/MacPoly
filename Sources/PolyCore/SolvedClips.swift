@@ -26,7 +26,7 @@ public extension DocumentSnapshot {
         var copy = AnimationClip(name: name, fps: clip.fps, startFrame: clip.startFrame, endFrame: clip.endFrame,
                                  terminalKeyFrame: clip.terminalKeyFrame, tracks: clip.tracks, action: clip.action)
         copy.action?.tweakStripID = nil
-        copy.setBlockHeels(clip.blockHeels ?? [])
+        copy.setBlockHeels(standing(clip.blockHeels ?? []))
         // A clip with layers plays its own keys through a strip. The copy has to play its own keys as well, not those of the original.
         for layer in copy.action?.layers.indices ?? 0..<0 {
             for strip in copy.action!.layers[layer].strips.indices where copy.action!.layers[layer].strips[strip].clipID == clipID {

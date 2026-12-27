@@ -1268,8 +1268,9 @@ public enum PackageCodec {
             "channels": .array(channelValues)
         ]
 
-        // A figure that was taken out of a clip leaves nothing of its boots behind.
-        let targets = Set(clip.tracks.map(\.target)), heels = (clip.blockHeels ?? []).filter { targets.contains(.objectTranslation($0.goal)) || targets.contains(.jointRotation($0.rig, $0.foot)) }
+        let heels = clip.storedBlockHeels
+        // A file that says something else could not be opened again.
+        guard BlockHeel.areValid(heels) else { throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'blockHeels'.") }
         if !heels.isEmpty {
             obj["blockHeels"] = .array(try heels.map { .object(try CanonicalJSONParser.parseObject(data: JSONEncoder().encode($0), memberName: member, limits: limits)) })
         }
@@ -1506,7 +1507,7 @@ public enum PackageCodec {
             tracks: tracks
         )
         if let stored = dict["blockHeels"], !stored.isNull {
-            guard let heels = try? stored.arrayValue?.map({ try JSONDecoder().decode(BlockHeel.self, from: CanonicalJSONEncoder.encode($0, memberName: member, limits: limits)) }), heels.allSatisfy(\.isValid) else {
+            guard let heels = try? stored.arrayValue?.map({ try JSONDecoder().decode(BlockHeel.self, from: CanonicalJSONEncoder.encode($0, memberName: member, limits: limits)) }), BlockHeel.areValid(heels) else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'blockHeels'.")
             }
             clip.setBlockHeels(heels)

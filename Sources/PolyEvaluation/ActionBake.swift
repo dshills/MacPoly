@@ -38,7 +38,7 @@ public extension AnimationEvaluator {
         }
         var baked = AnimationClip(name: clip.name + " · Baked", fps: clip.fps, startFrame: clip.startFrame,
                                   endFrame: clip.endFrame, terminalKeyFrame: clip.terminalKeyFrame)
-        baked.setBlockHeels(clip.blockHeels ?? [])
+        baked.setBlockHeels(snapshot.standing(clip.blockHeels ?? []))
         if let action = clip.action, action.frameRate != nil || !action.markers.isEmpty {
             baked.action = ActionSettings(frameRate: action.frameRate, markers: action.markers)
         }

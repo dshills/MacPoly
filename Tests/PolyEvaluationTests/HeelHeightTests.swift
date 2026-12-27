@@ -620,6 +620,133 @@ final class HeelHeightTests: XCTestCase {
         XCTAssertNil(try run(up.dressCommand([Garment(.boots)], on: walk.id).command, up).clips[clip]?.blockHeels)
     }
 
+    /// A record that says two things about a foot, a key or a time, or that cannot be used, is refused everywhere before it changes anything.
+    func testContradictingHeelRecordsAreRefused() throws {
+        let walk = try Walk(), clip = walk.clip, high = try run(walk.bare.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, walk.bare)
+        let own = try XCTUnwrap(high.clips[clip]), heels = try XCTUnwrap(own.blockHeels), url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        XCTAssertEqual(heels.count, 2)
+        defer { try? FileManager.default.removeItem(at: url) }
+        _ = try PackageWriter().write(snapshot: high, to: url)
+        let plain = try CanonicalJSONParser.parseObject(data: PackageCodec.encodeClip(own), memberName: "clip", limits: .default)
+        /// What a file with exactly these records opens as.
+        func opened(_ records: [BlockHeel]) throws -> [BlockHeel]? {
+            var file = plain, unknown = [String: Data]()
+            file["blockHeels"] = .array(try records.map { .object(try CanonicalJSONParser.parseObject(data: JSONEncoder().encode($0), memberName: "clip", limits: .default)) })
+            return try PackageCodec.decodeClip(from: file, expectedID: clip, unknownOptionalJSON: &unknown).clip.blockHeels
+        }
+        func made(_ records: [BlockHeel]) -> AnimationClip { var made = AnimationClip(name: "Made", tracks: own.tracks); made.setBlockHeels(records); return made }
+        func changed(_ change: (inout BlockHeel) -> Void) -> BlockHeel { var heel = heels[0]; change(&heel); return heel }
+        func holding(_ records: [BlockHeel]) -> DocumentSnapshot { var scene = high; scene.clips[clip]!.setBlockHeels(records); return scene }
+
+        let way = heels[0].ways[3], turn = heels[0].turns[3], other = KeyID()
+        let feet: [(String, [BlockHeel])] = [
+            ("two ways for one foot", heels + [changed { $0.ways[0].change[1] += 0.01 }]),
+            ("the other one first", [changed { $0.ways[0].change[1] += 0.01 }] + heels),
+            ("two goals for one foot", heels + [changed { $0.goal = heels[1].goal }]),
+        ]
+        let shifts: [(String, (inout BlockHeel) -> Void)] = [
+            ("two ways for one key", { $0.ways.append(.init(key: way.key, tick: way.tick, change: [0, 1, 0], slope: way.slope)) }),
+            ("two times for one key", { $0.ways.append(.init(key: way.key, tick: way.tick + 1, change: way.change, slope: way.slope)) }),
+            ("two ways at one time", { $0.ways.append(.init(key: other, tick: way.tick, change: [0, 1, 0], slope: way.slope)) }),
+            ("two slopes at one time", { $0.ways.insert(.init(key: other, tick: way.tick, change: way.change, slope: [1, 2, 3]), at: 0) }),
+            ("two turns for one key", { $0.turns.append(.init(key: turn.key, tick: turn.tick, change: [1, 0, 0, 0])) }),
+            ("two turns at one time", { $0.turns.append(.init(key: other, tick: turn.tick, change: [1, 0, 0, 0])) }),
+            ("a short way", { $0.ways[3].change = [0, 1] }), ("a long way", { $0.ways[3].change = [0, 1, 0, 0] }), ("a short slope", { $0.ways[3].slope = [1] }),
+            ("no turn", { $0.turns[3].change = [0, 0, 0, 0] }), ("a stretched turn", { $0.turns[3].change = [0, 0, 0, 2] }), ("a turn like a way", { $0.turns[3].change = [0, 0, 1] }),
+            ("a turn with a slope", { $0.turns[3].slope = [0, 0, 0] }), ("an endless way", { $0.ways[3].change[0] = .infinity }),
+        ]
+        let wrong = feet + shifts.map { name, change in (name, [changed(change), heels[1]]) }, history = TransactionHistory(initialSnapshot: high)
+        for (name, records) in wrong {
+            XCTAssertFalse(try history.commit(command: .updateClipRange(clipID: clip, name: "Renamed", blockHeels: records)).isCommitted, name)
+            XCTAssertFalse(try history.commit(command: .createClip(clip: made(records))).isCommitted, name)
+            XCTAssertEqual(history.currentSnapshot.clips, high.clips, name)
+            XCTAssertThrowsError(try PackageCodec.encodeClip(XCTUnwrap(holding(records).clips[clip])), name)
+            XCTAssertThrowsError(try opened(records), name)
+        }
+        XCTAssertEqual(history.undoCount, 0)
+        // The file that was there stays.
+        XCTAssertThrowsError(try PackageWriter().write(snapshot: holding(wrong[0].1), to: url))
+        XCTAssertEqual(try PackageReader().read(at: url).snapshot.clips[clip], own)
+
+        // The same thing said twice is no contradiction, in any order.
+        let twice = heels.reversed().map { heel in var heel = heel; heel.ways = heel.ways.reversed() + heel.ways; heel.turns += heel.turns; return heel } + heels
+        XCTAssertEqual(try run(.updateClipRange(clipID: clip, blockHeels: twice), high).clips[clip], own)
+        XCTAssertEqual(try run(.createClip(clip: made(twice)), high).clips.values.first { $0.name == "Made" }?.blockHeels, heels)
+        XCTAssertEqual(try PackageCodec.encodeClip(XCTUnwrap(holding(twice).clips[clip])), try PackageCodec.encodeClip(own))
+        XCTAssertEqual(try opened(twice), heels)
+        // Two keys at one time that got the same leave nothing open, and a far time comes back as it was.
+        for (key, tick) in [(other, way.tick), (other, Int64.max - 1), (other, Int64.min + 1)] {
+            let far = changed { $0.ways.append(.init(key: key, tick: tick, change: way.change, slope: way.slope)) }, scene = try run(.updateClipRange(clipID: clip, blockHeels: [far, heels[1]]), high)
+            XCTAssertEqual(scene.clips[clip]?.blockHeels?.first?.ways.count, heels[0].ways.count + 1)
+            XCTAssertEqual(try opened([far, heels[1]]), scene.clips[clip]?.blockHeels, "\(tick)")
+        }
+    }
+
+    /// A record needs its foot, so a foot that goes takes it along, and undo brings both back.
+    func testHeelRecordsNeedTheirFoot() throws {
+        let walk = try Walk(), clip = walk.clip, high = try run(walk.bare.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, walk.bare)
+        let own = try XCTUnwrap(high.clips[clip]), heels = try XCTUnwrap(own.blockHeels)
+        var lost = heels
+        lost[0].foot = JointID()
+        XCTAssertThrowsError(try run(.updateClipRange(clipID: clip, blockHeels: lost), high))
+        var made = AnimationClip(name: "Made", tracks: own.tracks)
+        made.setBlockHeels(lost)
+        XCTAssertThrowsError(try run(.createClip(clip: made), high))
+        // A scene that has one all the same goes on, and copies leave it out.
+        var odd = high
+        odd.clips[clip]!.setBlockHeels(heels + [lost[0]])
+        let copy = try run(odd.editableCopyCommand(of: clip).command, odd)
+        XCTAssertEqual(copy.clips.values.first { $0.id != clip }?.blockHeels, heels)
+        XCTAssertNil(try run(odd.dressCommand([Garment(.boots)], on: walk.id).command, odd).clips[clip]?.blockHeels)
+
+        // The bones without their skins, so that a foot can go.
+        var bones = high
+        for id in bones.objectOrder { if case .mesh(var data) = bones.objects[id]!.kind { data.skinBinding = nil; bones.objects[id]!.kind = .mesh(data) } }
+        let before = try XCTUnwrap(bones.skeletons[walk.rig.id]), side = walk.sides[0], gone = before.bonesBelow([side.foot])
+        var after = try before.removingBones(gone)
+        after.ikConstraints.removeAll { gone.contains($0.endEffectorJointID) }
+        let history = TransactionHistory(initialSnapshot: bones)
+        XCTAssertTrue(try history.commit(command: .updateSkeleton(skeleton: after)).isCommitted)
+        XCTAssertEqual(history.currentSnapshot.clips[clip]?.blockHeels, heels.filter { $0.foot != side.foot })
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.clips[clip], own)
+    }
+
+    /// The hash of a project knows what block heels added, as far as a file keeps it, and that of any other clip stays.
+    func testTheHashKnowsBlockHeels() throws {
+        let walk = try Walk(), clip = walk.clip, high = try run(walk.bare.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, walk.bare), hash = high.semanticHash()
+        let heels = try XCTUnwrap(high.clips[clip]?.blockHeels)
+        func hashed(_ records: [BlockHeel]) -> String { var scene = high; scene.clips[clip]!.setBlockHeels(records); return "\(scene.semanticHash())" }
+        var seen: Set<String> = ["\(hash)", hashed([])]
+        XCTAssertEqual(seen.count, 2)
+        let changes: [(inout BlockHeel) -> Void] = [{ $0.ways[0].change[1] += 1e-9 }, { $0.ways[0].slope = nil }, { $0.ways[0].slope?[0] += 1e-9 }, { $0.ways[0].tick -= 1 }, { $0.ways[0].key = KeyID() }, { $0.ways.removeLast() }, { $0.turns[0].change = [0, 0, 0, -1] }, { $0.turns = [] }, { $0.goal = ObjectID() }]
+        for (i, change) in changes.enumerated() { var heel = heels[0]; change(&heel); XCTAssertTrue(seen.insert(hashed([heel, heels[1]])).inserted, "\(i)") }
+        XCTAssertEqual(hashed(heels.reversed() + heels), "\(hash)")
+        XCTAssertEqual(hashed(heels.map { heel in var heel = heel; heel.ways.reverse(); return heel }), "\(hash)")
+        // A record of nothing in this clip is not saved either.
+        XCTAssertEqual(hashed(heels + [BlockHeel(rig: SkeletonID(), foot: JointID(), goal: ObjectID(), ways: heels[0].ways, turns: [])]), "\(hash)")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        _ = try PackageWriter().write(snapshot: high, to: url)
+        XCTAssertEqual(try PackageReader().read(at: url).snapshot.semanticHash(), hash)
+        let low = try run(high.dressCommand([Garment(.boots)], on: walk.id).command, high)
+        XCTAssertNil(low.clips[clip]?.blockHeels)
+        var never = low
+        never.clips[clip]!.setBlockHeels([])
+        XCTAssertEqual(never.semanticHash(), low.semanticHash())
+    }
+
+    /// Two keys with one name cannot be told apart, so such a clip stands on its boots as it did before there was a record.
+    func testKeysWithOneNameGetNoHeelRecord() throws {
+        let walk = try Walk(), scene = walk.changed { clip in
+            let t = clip.tracks.firstIndex { walk.isGoal($0.target) }!, key = clip.tracks[t].keyframes[4]
+            clip.tracks[t].keyframes[4] = Keyframe(id: clip.tracks[t].keyframes[3].id, tick: key.tick, value: key.value, interpolation: key.interpolation, inTangent: key.inTangent, outTangent: key.outTangent)
+        }
+        let high = try run(scene.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, scene)
+        XCTAssertNil(high.clips[walk.clip]?.blockHeels)
+        XCTAssertLessThan(try walk.farthest(run(high.dressCommand([Garment(.boots)], on: walk.id).command, high), scene), 0.004)
+    }
+
     /// A second figure, a pasted one and a copied or baked clip take their boots off like the first.
     func testCopiesTakeTheirBlockHeelsOff() throws {
         let walk = try Walk(), high = try run(walk.bare.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, walk.bare), wanted = try walk.poses(walk.bare)
