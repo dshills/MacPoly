@@ -262,10 +262,9 @@ final class HeelHeightTests: XCTestCase {
         let later = walk.changed { clip in for i in clip.tracks.indices { if case .jointRotation(_, let bone) = clip.tracks[i].target, walk.sides.contains(where: { $0.foot == bone }) { clip.tracks[i].keyframes = late(clip.tracks[i].keyframes) } } }
         var cycled = legs { Array($0.prefix($0.count / 2)) }
         for i in cycled.clips[walk.clip]!.tracks.indices where walk.isLeg(cycled.clips[walk.clip]!.tracks[i].target) { cycled.clips[walk.clip]!.tracks[i].extrapolation = .cycle }
-        // Legs that never have a key together with their goals cannot tell the block, so they keep the skin on the ground, which reads between keys a little less exactly.
         for (name, scene) in [("stepped", legs { every(1, $0, .step) }), ("every 5th", legs { every(5, $0, .linear) }), ("every 5th, stepped", legs { every(5, $0, .step) }), ("eased", eased), ("feet half a frame later", later), ("legs half a frame later", legs(late)), ("smooth goals", smooth(weighted: false)), ("weighted goals", smooth(weighted: true)), ("cycled", cycled)] {
             let high = try run(scene.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, scene)
-            XCTAssertLessThan(try walk.farthest(run(high.dressCommand([Garment(.boots)], on: walk.id).command, high), scene), name.hasPrefix("legs") ? 5e-4 : 5e-5, name)
+            XCTAssertLessThan(try walk.farthest(run(high.dressCommand([Garment(.boots)], on: walk.id).command, high), scene), 5e-5, name)
         }
     }
 
@@ -330,7 +329,7 @@ final class HeelHeightTests: XCTestCase {
         }
     }
 
-    /// One or two goals for each foot cannot tell what the boots added once they are all moved by hand, so they get what can always be taken off again.
+    /// Few goals that are all moved by hand keep that, however many are left. A moved goal bends the knee and turns the foot a little.
     func testAFewGoalsMovedByHandStayMoved() throws {
         let walk = try Walk(), human = try HumanBones(walk.rig)
         func moved(_ scene: DocumentSnapshot, _ way: SIMD3<Double>) -> DocumentSnapshot {
@@ -340,11 +339,11 @@ final class HeelHeightTests: XCTestCase {
             }
             return scene
         }
-        for (gap, limit) in [(0, 5e-5), (1000, 5e-5), (8, 0.012)] {
+        for gap in [0, 1000, 8] {
             let few = walk.changed { clip in for i in clip.tracks.indices where walk.isGoal(clip.tracks[i].target) { let keys = clip.tracks[i].keyframes; clip.tracks[i].keyframes = gap == 0 ? [keys[0]] : keys.enumerated().filter { $0.offset % gap == 0 || $0.offset == keys.count - 1 }.map(\.element) } }
-            for way in [human.side * 0.024, human.side * 0.01 + human.up * 0.02 - human.forward * 0.015] {
+            // With one or two keys the leg is nearly straight, and the knee makes much of a few millimeters.
+            for (way, limit) in [(human.side * 0.024, 0.007), (human.side * 0.01 + human.up * 0.02 - human.forward * 0.015, 0.022)] {
                 let high = moved(try run(few.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, few), way)
-                // Between keys of a moved goal the leg bends a little differently.
                 XCTAssertLessThan(try walk.farthest(run(high.dressCommand([Garment(.boots)], on: walk.id).command, high), moved(few, way)), limit, "every \(gap) \(way)")
             }
         }
@@ -388,6 +387,173 @@ final class HeelHeightTests: XCTestCase {
                 XCTAssertLessThan(try walk.farthest(run(scene.dressCommand([Garment(.boots)], on: walk.id).command, scene), wanted), limit, "\(age) \(way)")
             }
         }
+    }
+
+    /// Edits that leave nothing in the keys to tell the boots by: every goal moved by an amount of its own, or every thigh and shin turned. New boots are written down, earlier ones are not.
+    func testEditsThatHideTheBootsStay() throws {
+        let walk = try Walk(), now = try run(walk.bare.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, walk.bare)
+        let raised = try run(walk.bare.heelHeightCommand(now.heelHeight(of: walk.id).height, on: walk.id), walk.bare), older = try run(raised.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, raised)
+        XCTAssertEqual(now.clips[walk.clip]?.blockHeels, [walk.rig.id])
+        XCTAssertNil(older.clips[walk.clip]?.blockHeels)
+        func moved(_ scene: DocumentSnapshot) -> DocumentSnapshot {
+            var scene = scene
+            for i in scene.clips[walk.clip]!.tracks.indices where walk.isGoal(scene.clips[walk.clip]!.tracks[i].target) {
+                for k in scene.clips[walk.clip]!.tracks[i].keyframes.indices {
+                    guard case .vec3(let place) = scene.clips[walk.clip]!.tracks[i].keyframes[k].value else { continue }
+                    let a = Double(k * 7 + i * 3)
+                    scene.clips[walk.clip]!.tracks[i].keyframes[k].value = .vec3(place + 0.015 * SIMD3(sin(a), cos(a * 1.7), sin(a * 2.3)))
+                }
+            }
+            return scene
+        }
+        func bent(_ scene: DocumentSnapshot) -> DocumentSnapshot {
+            var scene = scene
+            for i in scene.clips[walk.clip]!.tracks.indices {
+                guard case .jointRotation(_, let bone) = scene.clips[walk.clip]!.tracks[i].target, walk.sides.contains(where: { $0.thigh == bone || $0.shin == bone }) else { continue }
+                for k in scene.clips[walk.clip]!.tracks[i].keyframes.indices { if case .quat(let q) = scene.clips[walk.clip]!.tracks[i].keyframes[k].value { scene.clips[walk.clip]!.tracks[i].keyframes[k].value = .quat(q * Quatd(axis: [1, 0, 0], angleDegrees: 4)) } }
+            }
+            return scene
+        }
+        // The block turns with the foot, which a goal that was moved turns a little. Thigh and shin follow the goal, so their keys change nothing.
+        for (name, edit, limits) in [("goals", moved, (0.006, 0.001)), ("legs", bent, (5e-5, 0.02))] {
+            for (age, scene, limit) in [("now", now, limits.0), ("older", older, limits.1)] {
+                let start = edit(scene), off = try run(start.dressCommand([Garment(.boots)], on: walk.id).command, start), wanted = edit(walk.bare)
+                XCTAssertNil(off.clips[walk.clip]?.blockHeels)
+                for (a, b) in zip(walk.values(off).joined(), walk.values(wanted).joined()) { if case .vec3(let a) = a, case .vec3(let b) = b { XCTAssertLessThan(simd_distance(a, b), limit, "\(name) \(age)") } }
+            }
+        }
+    }
+
+    /// Two figures that walk in one clip put their boots on and take them off by themselves, also from a file. Without block heels a clip is stored as before.
+    func testEachArmatureHasItsOwnBlockHeels() throws {
+        let ids = [ObjectID(), ObjectID()]
+        var bare = DocumentSnapshot.makeEmpty()
+        for (id, build) in zip(ids, [CharacterBody.Build.hero, .tall]) { bare = try run(bare.characterCommand(CharacterBody(build), name: build.rawValue, objectID: id, expressions: false, blinks: false, moves: .init(moves: [.walk])).command, bare) }
+        let rigs = try ids.map { try XCTUnwrap(bare.objects[$0]?.kind.meshData?.skinBinding?.skeletonID) }, all = bare.clips.values.sorted { $0.name < $1.name }, clip = all[0].id
+        bare.clips[clip]!.tracks += all[1].tracks
+        bare.clips[clip]!.endFrame = max(all[0].endFrame, all[1].endFrame)
+        bare.clips[all[1].id] = nil
+        bare.renderSettings.activeClipID = clip
+        func dressed(_ scene: DocumentSnapshot, _ i: Int, _ boot: Garment.BootShape) throws -> DocumentSnapshot { try run(scene.dressCommand([Garment(.boots, boot: boot)], on: ids[i]).command, scene) }
+        func reopened(_ scene: DocumentSnapshot) throws -> DocumentSnapshot {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+            defer { try? FileManager.default.removeItem(at: url) }
+            _ = try PackageWriter().write(snapshot: scene, to: url)
+            return try PackageReader().read(at: url).snapshot
+        }
+        func expect(_ scene: DocumentSnapshot, _ rig: Int, as wanted: DocumentSnapshot, _ name: String) throws {
+            let a = try SkeletonMotion(XCTUnwrap(scene.clips[clip]), of: rigs[rig], in: scene, loops: false).poses, b = try SkeletonMotion(XCTUnwrap(wanted.clips[clip]), of: rigs[rig], in: wanted, loops: false).poses
+            XCTAssertEqual(a.count, b.count)
+            for (p, q) in zip(a, b) { for i in p.places.indices { XCTAssertLessThan(simd_distance(p.places[i], q.places[i]), 5e-5, name) } }
+        }
+        let one = try dressed(bare, 0, .heeled), both = try dressed(one, 1, .heeled), other = try dressed(dressed(bare, 1, .heeled), 0, .heeled)
+        XCTAssertNil(bare.clips[clip]?.blockHeels)
+        XCTAssertEqual(one.clips[clip]?.blockHeels, [rigs[0]])
+        XCTAssertEqual(both.clips[clip]?.blockHeels, rigs.sorted())
+        try expect(one, 1, as: bare, "the other stays")
+        for (name, scene) in [("memory", both), ("disk", try reopened(both)), ("other way round", other)] {
+            XCTAssertEqual(scene.clips[clip]?.blockHeels, rigs.sorted(), name)
+            let first = try dressed(scene, 0, .soft), last = try dressed(first, 1, .soft)
+            XCTAssertEqual(first.clips[clip]?.blockHeels, [rigs[1]], name)
+            try expect(first, 0, as: bare, name)
+            try expect(first, 1, as: both, name)
+            XCTAssertNil(last.clips[clip]?.blockHeels, name)
+            try expect(last, 1, as: bare, name)
+        }
+
+        func stored(_ scene: DocumentSnapshot) throws -> String { try XCTUnwrap(String(data: PackageCodec.encodeClip(XCTUnwrap(scene.clips[clip])), encoding: .utf8)) }
+        XCTAssertFalse(try stored(bare).contains("blockHeels"))
+        XCTAssertFalse(try String(decoding: JSONEncoder().encode(XCTUnwrap(bare.clips[clip])), as: UTF8.self).contains("blockHeels"))
+        XCTAssertTrue(try stored(both).contains("blockHeels"))
+        XCTAssertEqual(try stored(both), try stored(reopened(both)))
+        var shuffled = both
+        shuffled.clips[clip]!.setBlockHeels(rigs.sorted().reversed() + rigs)
+        XCTAssertEqual(try stored(shuffled), try stored(both))
+        // A figure that goes is no longer in the note of a clip that stays.
+        XCTAssertEqual(try run(.deleteSkeleton(skeletonID: rigs[0]), both).clips[clip]?.blockHeels, [rigs[1]])
+        // An older version does not know the note and leaves one behind that is gone.
+        var stale = bare
+        stale.clips[clip]!.setBlockHeels([SkeletonID()])
+        XCTAssertEqual(try dressed(stale, 0, .heeled).clips[clip]?.blockHeels, [rigs[0]])
+    }
+
+    /// The note comes and goes with undo and redo, never names an armature that is not there, and lets no wrong timing through.
+    func testTheNoteOfBlockHeelsKeepsTheRulesOfClips() throws {
+        let walk = try Walk(), rig = walk.rig.id, clip = walk.clip, history = TransactionHistory(initialSnapshot: walk.bare)
+        func now() -> AnimationClip? { history.currentSnapshot.clips[clip] }
+        XCTAssertTrue(try history.commit(command: walk.bare.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command).isCommitted)
+        let high = history.currentSnapshot
+        XCTAssertEqual(now()?.blockHeels, [rig])
+        XCTAssertTrue(try history.commit(command: high.dressCommand([Garment(.boots)], on: walk.id).command).isCommitted)
+        let low = history.currentSnapshot
+        XCTAssertNil(now()?.blockHeels)
+        for wanted in [high, walk.bare] { _ = try history.undo().get(); XCTAssertEqual(now(), wanted.clips[clip]) }
+        for wanted in [high, low] { _ = try history.redo().get(); XCTAssertEqual(now(), wanted.clips[clip]) }
+
+        let own = try XCTUnwrap(high.clips[clip])
+        XCTAssertEqual(try run(.updateClipRange(clipID: clip, name: "Renamed"), high).clips[clip]?.blockHeels, [rig])
+        XCTAssertEqual(try run(.updateClipRange(clipID: clip, blockHeels: [SkeletonID(), rig]), high).clips[clip]?.blockHeels, [rig])
+        XCTAssertNil(try run(.updateClipRange(clipID: clip, blockHeels: [SkeletonID()]), high).clips[clip]?.blockHeels)
+        XCTAssertThrowsError(try run(.updateClipRange(clipID: clip, endFrame: own.startFrame - 1, blockHeels: [rig]), high))
+        XCTAssertThrowsError(try run(.updateClipRange(clipID: clip, terminalKeyFrame: .some(own.startFrame - 1), blockHeels: []), high))
+        XCTAssertThrowsError(try run(.updateClipRange(clipID: clip, fps: 0, blockHeels: [rig]), high))
+        XCTAssertThrowsError(try run(.updateClipRange(clipID: clip, name: " ", blockHeels: [rig]), high))
+        var made = AnimationClip(name: "Made", tracks: own.tracks)
+        made.setBlockHeels([SkeletonID(), rig])
+        XCTAssertEqual(try run(.createClip(clip: made), high).clips[made.id]?.blockHeels, [rig])
+
+        // A file can hold a loop that ends too early. Its boots go on and off as before.
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        _ = try PackageWriter().write(snapshot: walk.changed { $0.terminalKeyFrame = $0.endFrame - 1 }, to: url)
+        let odd = try PackageReader().read(at: url).snapshot, up = try run(odd.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, odd)
+        XCTAssertEqual(up.clips[clip]?.blockHeels, [rig])
+        XCTAssertNil(try run(up.dressCommand([Garment(.boots)], on: walk.id).command, up).clips[clip]?.blockHeels)
+    }
+
+    /// A second figure, a pasted one and a copied or baked clip take their boots off like the first.
+    func testCopiesTakeTheirBlockHeelsOff() throws {
+        let walk = try Walk(), high = try run(walk.bare.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, walk.bare), wanted = try walk.poses(walk.bare)
+        /// Everything on heels in this scene goes back, and walks as before.
+        func expectBack(_ scene: DocumentSnapshot, _ count: Int, _ name: String) throws {
+            var scene = scene
+            let heeled = scene.objectOrder.filter { scene.objects[$0]?.garment == nil && scene.wardrobe(on: $0).contains(where: \.isHeeled) }
+            XCTAssertEqual(heeled.count, count, name)
+            let clips = scene.clips.values.flatMap { clip in (clip.blockHeels ?? []).map { (clip.id, $0) } }
+            XCTAssertEqual(Set(clips.map(\.1)).count, count, name)
+            XCTAssertEqual(Set(clips.map(\.1)), Set(heeled.compactMap { scene.objects[$0]?.kind.meshData?.skinBinding?.skeletonID }), name)
+            for id in heeled { scene = try run(scene.dressCommand([Garment(.boots)], on: id).command, scene) }
+            for (clip, rig) in clips {
+                XCTAssertNil(scene.clips[clip]?.blockHeels, name)
+                var own = try XCTUnwrap(scene.clips[clip])
+                (own.fps, own.startFrame, own.endFrame, own.terminalKeyFrame) = (own.fps * 2, own.startFrame * 2, own.endFrame * 2, nil)
+                let all = try SkeletonMotion(own, of: rig, in: scene, loops: false).poses, start = try XCTUnwrap(all.first), first = try XCTUnwrap(wanted.first)
+                XCTAssertEqual(all.count, wanted.count, name)
+                // A copy may stand elsewhere.
+                let step = start.places[0] - first.places[0]
+                for (a, b) in zip(all, wanted) { for i in a.places.indices { XCTAssertLessThan(simd_distance(a.places[i] - step, b.places[i]), 1e-4, name) } }
+            }
+        }
+        try expectBack(high, 1, "first")
+        // A linked figure brings its note along, and an update of its file changes it.
+        func linked(_ mode: LibraryImport, _ source: DocumentSnapshot, _ scene: DocumentSnapshot) throws -> DocumentSnapshot {
+            func plan(_ choices: [String: LibraryResolution]) throws -> LibraryPlan { try LibraryService.prepare(mode, source: source, path: "Figure.macpoly", destination: scene, resolutions: choices) }
+            // Boots that are gone from the file ask whether they may go here too.
+            return try run(plan(Dictionary(uniqueKeysWithValues: plan([:]).conflicts.map { ($0.id, .upstream) })).command(), scene)
+        }
+        let empty = DocumentSnapshot.makeEmpty(), shot = try linked(.link, high, empty), link = try XCTUnwrap(shot.libraryLinks.first)
+        try expectBack(shot, 1, "linked")
+        XCTAssertTrue(try linked(.resync(link.id), walk.bare, shot).clips.values.allSatisfy { $0.blockHeels == nil })
+        let low = try linked(.link, walk.bare, empty)
+        try expectBack(linked(.resync(XCTUnwrap(low.libraryLinks.first).id), high, low), 1, "updated")
+        try expectBack(run(.duplicateObjects(objectIDs: high.objectSubtrees(rootedAt: [walk.id]).sorted(), linked: false, offset: [1, 0, 0]), high), 2, "duplicated")
+        let copied = try high.copyObjects([walk.id])
+        try expectBack(run(high.paste(copied, offset: [1, 0, 0]).command, high), 2, "pasted")
+        try expectBack(run(empty.paste(copied).command, empty), 1, "pasted elsewhere")
+        try expectBack(run(high.editableCopyCommand(of: walk.clip).command, high), 1, "clip copied")
+        XCTAssertEqual(try AnimationEvaluator.bakedAction(snapshot: high, clipID: walk.clip).blockHeels, [walk.rig.id])
+        let gone = try run(.deleteClip(clipID: walk.clip), high)
+        XCTAssertNoThrow(try run(gone.dressCommand([Garment(.boots)], on: walk.id).command, gone))
     }
 
     /// Feet that cannot bend are not raised, and nothing about their walk changes.

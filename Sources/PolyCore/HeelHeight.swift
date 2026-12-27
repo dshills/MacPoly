@@ -210,30 +210,28 @@ public extension DocumentSnapshot {
             }
         }
         let moves = clips.values.sorted { $0.id < $1.id }
-        // The feet that can stand on a block, by their bone. A foot with several goals keeps the skin on the ground: which of them leads can change on heels, and no key tells it.
-        // So does one that shares its goal, is led only in part or by a longer chain, or whose knee points at something that hangs on a goal.
+        // The feet that can stand on a block, by their bone. One with several goals, or that shares its goal, is led only in part or by a longer chain, or whose knee
+        // points at something that hangs on a goal, keeps the skin on the ground. Once a clip stands on the block, only its goal counts, whatever led the foot meanwhile.
         var leaders = [JointID: LegReach](), feetOfGoals = [ObjectID: Set<JointID>]()
         for goal in rig.ikConstraints { if let id = goal.targetObjectID { feetOfGoals[id, default: []].insert(goal.endEffectorJointID) } }
-        if withBoots && abs(lift) > 1e-12 {
+        if abs(lift) > 1e-12 {
             for side in [stand.body.left, stand.body.right] {
                 let own = rig.ikConstraints.filter { $0.endEffectorJointID == side.foot }
                 // A goal that was added on heels comes after the one that was there.
-                guard lowering || own.count == 1, let goal = own.first, let id = goal.targetObjectID, let sole = soles[id], feetOfGoals[id]?.count == 1,
-                      goal.poleObjectID.map({ !ancestors(of: $0).contains(where: legs.contains) }) ?? true else { continue }
+                guard let goal = own.first, let id = goal.targetObjectID, let sole = soles[id] else { continue }
                 func seat(_ id: ObjectID) -> simd_double4x4 { place.inverse * (objects[id]?.parentID.map { worldMatrix(objectID: $0) } ?? matrix_identity_double4x4) }
                 let pole = goal.poleObjectID.flatMap { pole in objects[pole].map { (id: pole, seat: seat(pole), rest: $0.transform.translation) } }
-                leaders[side.foot] = LegReach(sole: sole, side: side, body: stand.body, goal: goal, target: id, seat: seat(id), pole: pole, rise: rise)
+                let isFree = own.count == 1 && feetOfGoals[id]?.count == 1 && goal.poleObjectID.map { !ancestors(of: $0).contains(where: legs.contains) } ?? true
+                leaders[side.foot] = LegReach(sole: sole, side: side, body: stand.body, goal: goal, isFree: isFree, target: id, seat: seat(id), pole: pole, rise: rise)
             }
         }
         for clip in moves {
             let keys = ClipKeys(clip)
-            // Boots from before the block counted only kept the skin on the ground, and what was added for those has to come off again the same way.
-            // So the block only counts where the clip itself can tell later that it did. All others keep the skin on the ground, both ways.
-            // A clip changes as a whole: one foot on the block and one on the skin could not be told apart later. What was changed around its keys since the boots
-            // went on, like a modifier or the weight of a goal, does not matter when they come off, because it never went into the keys.
-            let led = Set(rig.ikConstraints.filter { $0.targetObjectID.map { soles[$0] != nil && keys.span(.objectTranslation($0)) != nil } ?? false }.map(\.endEffectorJointID))
-            var stands = leaders.filter { $0.value.reads(keys, lowering: lowering) }, after = keys
-            if !lowering, !led.isSubset(of: stands.keys) { stands = [:] }
+            // Boots that go on bring the block. It is written down for this armature, and everything that changes its heels later follows it, until they are flat again.
+            // Without that note the skin stays on the ground, as it did before there was one. A clip changes as a whole, so both feet need a goal that leads them.
+            let wasOnBlock = clip.blockHeels?.contains(rig.id) == true, led = Set(rig.ikConstraints.filter { $0.targetObjectID.map { soles[$0] != nil && keys.span(.objectTranslation($0)) != nil } ?? false }.map(\.endEffectorJointID))
+            var stands = wasOnBlock || withBoots && !lowering ? leaders.filter { $0.value.reads(keys, any: wasOnBlock) } : [:], after = keys
+            if !wasOnBlock, !led.isSubset(of: stands.keys) { stands = [:] }
             /// The keys of a foot goal afterwards, moved by these ways.
             func raised(_ track: AnimationTrack, by ways: [SIMD3<Double>]) -> [Keyframe] {
                 let ticks = track.keyframes.map(\.tick)
@@ -263,16 +261,14 @@ public extension DocumentSnapshot {
                     return key
                 }
             }
-            var ways = [JointID: [SIMD3<Double>]]()
             for (foot, leg) in stands {
                 guard let goal = keys.track(.objectTranslation(leg.target)) else { continue }
-                let own = goal.keyframes.map { leg.way(in: keys, at: $0.tick) }
-                ways[foot] = own
-                after.replace(goal, with: raised(goal, by: own.map { inside(leg.target, $0) }))
+                after.replace(goal, with: raised(goal, by: goal.keyframes.map { inside(leg.target, leg.way(in: keys, at: $0.tick)) }))
                 // A foot key between two keys of its goal has to know how the goal moves there afterwards.
                 if let turns = keys.track(.jointRotation(rig.id, foot)) { after.replace(turns, with: footed(turns, leg)) }
             }
-            if !stands.isEmpty, !LegReach.tellsBlock(stands.values.map { ($0, ways[$0.sole.ends.foot] ?? []) }, in: keys, lowering: lowering) { stands = [:] }
+            let isOnBlock = meters > 0 && (wasOnBlock || !stands.isEmpty)
+            if isOnBlock != wasOnBlock { commands.append(.updateClipRange(clipID: clip.id, blockHeels: (clip.blockHeels ?? []).filter { $0 != rig.id } + (isOnBlock ? [rig.id] : []))) }
             for track in clip.tracks {
                 func change(_ value: (KeyframeValue) -> KeyframeValue, slope: ([Double]) -> [Double] = { $0 }) {
                     for var key in track.keyframes {
@@ -287,7 +283,7 @@ public extension DocumentSnapshot {
                 case .objectTranslation(let id):
                     guard let way = rises[id] else { break }
                     guard let sole = soles[id], abs(lift) > 1e-12 else { higher(way); break }
-                    let foot = sole.ends.foot, leg = feetOfGoals[id]?.count == 1 ? stands[foot] : nil
+                    let leg = stands[sole.ends.foot]
                     // The other goals of a foot go along with the one that leads it.
                     let moved = leg.map { leg in leg.target == id ? after.keyframes(track.target) : raised(track, by: track.keyframes.map { inside(id, leg.way(in: keys, at: $0.tick)) }) }
                         ?? raised(track, by: track.keyframes.map { way * (sole.lift(in: keys, at: $0.tick) / lift) })
@@ -325,8 +321,6 @@ private struct SoleReach {
     private var foot = [[V]](), toes = [[V]](), ball = [V]()
     /// The same foot in a shoe: the corners of a heel that reaches down to the ground, the last one, and nothing in front of the toe joint, where the sole follows the toes.
     private var shod = [[V]](), corner = [V]()
-    /// What is too little to tell two ways of standing apart.
-    private(set) var slack = 0.0
 
     init(foot: JointID, toes: JointID, from old: SkeletonResource, to new: SkeletonResource, flat: Int, up: V, forward: V, skin: [(V, VertexSkinInfluence)]) {
         (rig, self.up, self.forward, ends) = (old, up, forward, (foot, toes))
@@ -336,7 +330,6 @@ private struct SoleReach {
         while let id = at, let i = index[id], !path.contains(i) { path.append(i); at = old.joints[i].parentJointID }
         chain = path.reversed()
         let ankle = simd_dot(before[foot]?.transformPoint(.zero) ?? .zero, up), tall = before.values.map { simd_dot($0.transformPoint(.zero), up) - ankle }.max() ?? 0
-        slack = tall * 0.0002
         // The same points count for both shapes, whichever comes first.
         let level = [before, after][flat], bend = level[toes]?.transformPoint(.zero) ?? .zero
         for worlds in [before, after] {
@@ -414,24 +407,18 @@ private struct LegReach {
     let target: ObjectID
     private let seat: simd_double4x4, pole: (id: ObjectID, seat: simd_double4x4, rest: V)?, aim: V?, rise: V
 
-    init(sole: SoleReach, side: HumanBones.Side, body: HumanBones, goal: IKConstraint, target: ObjectID, seat: simd_double4x4, pole: (id: ObjectID, seat: simd_double4x4, rest: V)?, rise: V) {
+    init(sole: SoleReach, side: HumanBones.Side, body: HumanBones, goal: IKConstraint, isFree: Bool, target: ObjectID, seat: simd_double4x4, pole: (id: ObjectID, seat: simd_double4x4, rest: V)?, rise: V) {
         (self.sole, self.target, self.seat, self.pole, self.rise) = (sole, target, seat, pole, rise)
         (rest, thigh, shin, aim) = (sole.rig.restWorldMatrices(), side.thigh, side.shin, goal.poleTargetPosition)
         let places = [side.thigh, side.shin, side.foot].map { [rest] in rest[$0]?.transformPoint(.zero) ?? .zero }
         solver = LimbSolver(root: places[0], middle: places[1], end: places[2], side: body.side, up: body.up, forward: body.forward)
         func parent(_ id: JointID) -> JointID? { sole.rig.joints.first { $0.id == id }?.parentJointID }
         bends = (aim != nil || pole != nil) && parent(side.foot) == side.shin && parent(side.shin) == side.thigh
-        leads = goal.chainLength == 2 && goal.weight == 1 && goal.flatTurn == nil
+        leads = isFree && goal.chainLength == 2 && goal.weight == 1 && goal.flatTurn == nil
     }
 
-    /// Whether the keys say where this leg is. What bends their curves from outside, or goes on after they end, is not followed here.
-    /// On heels only the keys themselves count: they were moved without any of that, or the clip tells that they were not.
-    func reads(_ clip: ClipKeys, lowering: Bool) -> Bool {
-        guard bends, leads || lowering, let goal = clip.span(.objectTranslation(target)) else { return false }
-        let own = [TrackTarget.objectTranslation(target)] + (pole.map { [.objectTranslation($0.id)] } ?? []) + sole.chain.flatMap { i in [.jointRotation(sole.rig.id, sole.rig.joints[i].id), .jointTranslation(sole.rig.id, sole.rig.joints[i].id)] }
-        let foot = clip.span(.jointRotation(sole.rig.id, sole.ends.foot)) ?? goal
-        return own.allSatisfy { lowering ? clip.isSingle($0) : clip.isPlain($0, within: min(goal.lowerBound, foot.lowerBound)...max(goal.upperBound, foot.upperBound)) }
-    }
+    /// Whether this leg can stand on a block in a clip, or, if it does already, still be found there. Modifiers and repeats come on top of the keys before and after.
+    func reads(_ clip: ClipKeys, any: Bool) -> Bool { bends && (leads || any) && clip.span(.objectTranslation(target)) != nil && (any || clip.isSingle(.objectTranslation(target)) && clip.isSingle(.jointRotation(sole.rig.id, sole.ends.foot))) }
 
     private func ankle(in clip: ClipKeys, at tick: Int64) -> V { seat.transformPoint(clip.place(of: target, at: tick) ?? .zero) }
 
@@ -457,13 +444,13 @@ private struct LegReach {
     }
 
     /// How foot and toes stand in the armature. Between two keys of the foot that is worked out from those, where it stays the same on heels: in between, the shin leads it a little differently then.
-    private func turns(in clip: ClipKeys, at tick: Int64, less moved: V) -> (foot: Quatd, toes: Quatd) {
+    private func turns(in clip: ClipKeys, at tick: Int64) -> (foot: Quatd, toes: Quatd) {
         func foot(_ tick: Int64) -> Quatd {
             var turn = Quatd.identity
             for i in sole.chain {
                 turn = turn * sole.own(i, in: clip, at: tick)
                 // The goal decides how the shin stands, whatever its own keys say.
-                if sole.rig.joints[i].id == shin, let bent = shin(in: clip, at: tick, ankle: -moved) { turn = bent }
+                if sole.rig.joints[i].id == shin, let bent = shin(in: clip, at: tick) { turn = bent }
                 if sole.rig.joints[i].id == sole.ends.foot { break }
             }
             return turn
@@ -474,57 +461,7 @@ private struct LegReach {
         return (turn, front.reduce(turn) { $0 * sole.own($1, in: clip, at: tick) })
     }
 
-    /// `moved` is what was added to all goals by hand and does not count.
-    func way(in clip: ClipKeys, at tick: Int64, less moved: V = .zero) -> V { let t = turns(in: clip, at: tick, less: moved); return sole.way(t.foot, t.toes, body: rise) }
-
-    /// The way at a key whose goal was moved by hand along with all others. That bends the knee and turns the foot below it, so the way is found together with the amount
-    /// that would explain the key. Nothing if there is none.
-    private func way(in clip: ClipKeys, at tick: Int64, wanted: V) -> V? {
-        func rest(_ moved: V) -> V { way(in: clip, at: tick, less: moved) - wanted - moved }
-        var moved = V.zero, far = rest(moved)
-        for _ in 0..<8 {
-            if simd_length(far) < sole.slack * 0.01 { return wanted + moved }
-            let h = sole.slack, slopes = simd_double3x3((rest(moved + [h, 0, 0]) - far) / h, (rest(moved + [0, h, 0]) - far) / h, (rest(moved + [0, 0, h]) - far) / h)
-            guard abs(slopes.determinant) > 1e-6 else { return nil }
-            moved -= slopes.inverse * far
-            far = rest(moved)
-        }
-        return nil
-    }
-
-    /// Whether a clip can tell, once its boots are on, that the block of the heel counted. The keys of thigh and shin do: a new heel height leaves them alone,
-    /// so with the right amount taken off, the goal is back at the end of the leg that they make. Each clip speaks for itself, before the boots go on and before they come off.
-    /// Goals that were all moved by the same amount still tell it by the way from one key to the next.
-    static func tellsBlock(_ legs: [(leg: LegReach, ways: [V])], in clip: ClipKeys, lowering: Bool) -> Bool {
-        /// Votes for the skin, for the block, and for a move that was made on heels: it has its goals at the end of the leg as it is, and counts for the block.
-        typealias Votes = (skin: Int, block: Int, made: Int)
-        var places: Votes = (0, 0, 0), steps: Votes = (0, 0, 0)
-        for (leg, ways) in legs where [leg.thigh, leg.shin].allSatisfy({ clip.span(.jointRotation(leg.sole.rig.id, $0)) != nil }) {
-            func vote(_ wanted: V, way: V, made: V, old: V, for votes: inout Votes) {
-                let apart = min(simd_distance(way, old), simd_distance(made, old)), block = simd_distance(way, wanted), own = simd_distance(made, wanted), far = simd_distance(old, wanted)
-                // Where all agree, or the goal was moved by hand, a key says nothing. A right one fits to about a millimeter.
-                guard apart > leg.sole.slack, min(block, own, far) < min(apart * 0.4, leg.sole.slack * 3) else { return }
-                if far < min(block, own) { votes.skin += 1 } else if block <= own { votes.block += 1 } else { votes.made += 1 }
-            }
-            // The leg says where it stands at its own keys. Where goals never meet those, every goal key has to do.
-            let own = [leg.thigh, leg.shin].map { Set(clip.keyframes(.jointRotation(leg.sole.rig.id, $0)).map(\.tick)) }, all = Array(zip(clip.keyframes(.objectTranslation(leg.target)), ways)), met = all.filter { key, _ in own.allSatisfy { $0.contains(key.tick) } }
-            var last: (wanted: V, way: V, old: V)?
-            for (key, way) in met.isEmpty ? all : met {
-                let old = leg.sole.up * leg.sole.lift(in: clip, at: key.tick)
-                let off = leg.joint(leg.sole.ends.foot, in: clip, at: key.tick) - leg.ankle(in: clip, at: key.tick), wanted = lowering ? off + leg.rise : way - off
-                vote(wanted, way: way, made: leg.rise, old: old, for: &places)
-                let way = lowering ? leg.way(in: clip, at: key.tick, wanted: wanted) ?? way : way
-                if let last { vote(wanted - last.wanted, way: way - last.way, made: .zero, old: old - last.old, for: &steps) }
-                last = (wanted, way, old)
-            }
-        }
-        let ways = steps.block + steps.made
-        // A few steps alone may fit by chance. Then the way of earlier boots is the safe one.
-        guard ways + places.block + places.made > places.skin + steps.skin else { return false }
-        if ways > 3 && ways > steps.skin { return true }
-        // Too few keys could not tell it any more once all goals are moved, so they never go onto the block. On heels they still may be the rest of a longer clip.
-        return lowering && places.block > places.made
-    }
+    func way(in clip: ClipKeys, at tick: Int64) -> V { let t = turns(in: clip, at: tick); return sole.way(t.foot, t.toes, body: rise) }
 
     /// What the foot turns back below its shin, so that it stands in the armature as it did.
     func still(in clip: ClipKeys, after: ClipKeys, at tick: Int64) -> Quatd {
@@ -536,13 +473,12 @@ private struct LegReach {
 /// The keys of a clip, read as `AnimationEvaluator` shows them. It lives in another module, and long clips need each key found quickly.
 private struct ClipKeys {
     typealias V = SIMD3<Double>
-    private var tracks = [TrackTarget: AnimationTrack](), doubled = Set<TrackTarget>(), bent = Set<TrackID>(), eases = [KeyID: KeyEaseCurve](), handles = [KeyID: ActionHandle]()
+    private var tracks = [TrackTarget: AnimationTrack](), doubled = Set<TrackTarget>(), eases = [KeyID: KeyEaseCurve](), handles = [KeyID: ActionHandle]()
 
     init(_ clip: AnimationClip) {
         for track in clip.tracks where !track.keyframes.isEmpty { if tracks[track.target] == nil { tracks[track.target] = track } else { doubled.insert(track.target) } }
         var seen = Set<TrackID>()
         for channel in clip.action?.channels ?? [] where seen.insert(channel.trackID).inserted {
-            if !channel.modifiers.isEmpty { bent.insert(channel.trackID) }
             for ease in channel.eases ?? [] where eases[ease.keyID] == nil { eases[ease.keyID] = ease.curve }
             for handle in channel.handles where handles[handle.keyID] == nil { handles[handle.keyID] = handle }
         }
@@ -556,12 +492,6 @@ private struct ClipKeys {
     mutating func replace(_ track: AnimationTrack, with keys: [Keyframe]) { tracks[track.target]?.keyframes = keys }
     func keyframes(_ target: TrackTarget) -> [Keyframe] { tracks[target]?.keyframes ?? [] }
     func span(_ target: TrackTarget) -> ClosedRange<Int64>? { tracks[target].map { $0.keyframes[0].tick...$0.keyframes[$0.keyframes.count - 1].tick } }
-
-    /// Whether the keys alone make this curve in a stretch of time.
-    func isPlain(_ target: TrackTarget, within time: ClosedRange<Int64>) -> Bool {
-        guard let track = tracks[target], let own = span(target) else { return true }
-        return !doubled.contains(target) && !bent.contains(track.id) && (track.extrapolation == .constant || (own.contains(time.lowerBound) && own.contains(time.upperBound)))
-    }
 
     func isSingle(_ target: TrackTarget) -> Bool { !doubled.contains(target) }
 

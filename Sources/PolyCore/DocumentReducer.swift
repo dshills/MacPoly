@@ -227,7 +227,9 @@ public indirect enum DocumentCommand: Sendable {
         startFrame: Int? = nil,
         endFrame: Int? = nil,
         terminalKeyFrame: Int?? = nil,
-        name: String? = nil
+        name: String? = nil,
+        /// The armatures that stand on block heels afterwards. It goes with the keys that were moved for them.
+        blockHeels: [SkeletonID]? = nil
     )
     case insertKeyframe(clipID: ClipID, target: TrackTarget, keyframe: Keyframe, replaceExisting: Bool = true)
     case deleteKeyframes(clipID: ClipID, keyIDs: Set<KeyID>)
@@ -1868,11 +1870,12 @@ public enum DocumentReducer {
                 switch command {
                 // MARK: Animation
 
-                case .createClip(let clip):
+                case .createClip(var clip):
                     guard next.clips[clip.id] == nil else {
                         throw PolyCoreError.duplicateIdentifier("Clip \(clip.id.uuidString)")
                     }
                     try validateClip(clip)
+                    if let rigs = clip.blockHeels { clip.setBlockHeels(rigs.filter { next.skeletons[$0] != nil }) }
                     for rig in Set(next.skeletons.keys) where clip.moves(rig, in: next) { next.offerClip(clip, to: rig) }
                     next.clips[clip.id] = clip
                     if next.renderSettings.activeClipID == nil {
@@ -1904,7 +1907,7 @@ public enum DocumentReducer {
                         next.renderSettings.activeClipID = next.clips.keys.sorted().first
                     }
 
-                case .updateClipRange(let clipID, let fps, let startFrame, let endFrame, let terminalKeyFrame, let name):
+                case .updateClipRange(let clipID, let fps, let startFrame, let endFrame, let terminalKeyFrame, let name, let blockHeels):
                     guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
                     if let fps { clip.fps = fps; clip.action?.frameRate = nil }
                     if let startFrame { clip.startFrame = startFrame }
@@ -1915,7 +1918,10 @@ public enum DocumentReducer {
                         guard !trimmed.isEmpty else { throw PolyCoreError.invalidAnimationParameter("Clip name cannot be empty.") }
                         clip.name = trimmed
                     }
-                    try validateClip(clip)
+                    // An older version can leave an armature in here that is gone.
+                    if let blockHeels { clip.setBlockHeels(blockHeels.filter { next.skeletons[$0] != nil }) }
+                    // The note alone changes nothing that is checked here, so boots still go on in a file whose loop ends too early, which can be opened as well.
+                    if blockHeels == nil || fps != nil || startFrame != nil || endFrame != nil || terminalKeyFrame != nil || name != nil { try validateClip(clip) }
                     next.clips[clipID] = clip
 
                 case .insertKeyframe(let clipID, let target, let rawKey, let replaceExisting):
@@ -2230,6 +2236,7 @@ public enum DocumentReducer {
                     let owner = ObjectID(rawValue: skeletonID.rawValue)
                     for cid in next.clips.keys {
                         next.clips[cid]?.tracks.removeAll { $0.target.objectID == owner }
+                        if let rigs = next.clips[cid]?.blockHeels { next.clips[cid]?.setBlockHeels(rigs.filter { $0 != skeletonID }) }
                     }
                     next.propertyAnimation = next.propertyAnimation?.removingOwners([owner])
 

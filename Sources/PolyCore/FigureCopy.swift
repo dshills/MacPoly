@@ -167,7 +167,8 @@ extension DocumentSnapshot {
             let base = names.lazy.compactMap { Self.renamed(clip.name, from: $0.0, to: $0.1) }.first ?? "\(names.first?.1 ?? "Copy") \(clip.name)"
             let title = NumberedName.unused(base, among: titles)
             titles.insert(title)
-            let made = AnimationClip(name: title, fps: clip.fps, startFrame: clip.startFrame, endFrame: clip.endFrame, terminalKeyFrame: clip.terminalKeyFrame, tracks: tracks, action: action)
+            var made = AnimationClip(name: title, fps: clip.fps, startFrame: clip.startFrame, endFrame: clip.endFrame, terminalKeyFrame: clip.terminalKeyFrame, tracks: tracks, action: action)
+            made.setBlockHeels((clip.blockHeels ?? []).compactMap { rigs[$0]?.id })
             clips[made.id] = made
             figures.clips[clip.id] = made.id
         }

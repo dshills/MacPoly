@@ -136,6 +136,7 @@ public extension DocumentSnapshot {
         let animated = Set(clip.propertyAnimation?.curves.map(\.clipID) ?? [])
         for (id, var value) in clips {
             value.tracks.removeAll { !owns($0.target) }
+            value.setBlockHeels((value.blockHeels ?? []).filter { clip.skeletons[$0] != nil })
             if !value.tracks.isEmpty || animated.contains(id) { clip.clips[id] = value }
         }
         // Layers can play a copied action. A layered action that plays none of them says nothing about the copy.
@@ -350,7 +351,9 @@ public extension DocumentSnapshot {
                 !arrives(track.target) || second.clips[id] != nil || (track.target.isTransformChannel && cued[id]?.contains(track.target.objectID) == true)
             }
             if second.clips[id] != nil, next.clips[id] == nil, cued[id] == nil { continue }
+            value.setBlockHeels((value.blockHeels ?? []).filter { newRigs.contains($0) && twins[$0] == nil })
             var moved = try ns.remap(value)
+            moved.setBlockHeels(moved.blockHeels ?? [])
             // What steps aside takes its keys along.
             for t in moved.tracks.indices {
                 guard case .objectTranslation(let id) = moved.tracks[t].target, stepped.contains(id) else { continue }
@@ -360,6 +363,7 @@ public extension DocumentSnapshot {
             }
             if next.clips[moved.id] != nil {
                 next.clips[moved.id]!.tracks += moved.tracks
+                next.clips[moved.id]!.setBlockHeels((next.clips[moved.id]!.blockHeels ?? []) + (moved.blockHeels ?? []))
                 if let channels = moved.action?.channels.filter({ channel in moved.tracks.contains { $0.id == channel.trackID } }), !channels.isEmpty {
                     var action = next.clips[moved.id]!.action ?? ActionSettings()
                     action.channels += channels

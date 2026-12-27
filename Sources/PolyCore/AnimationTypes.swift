@@ -316,6 +316,9 @@ public struct AnimationClip: Sendable, Hashable, Codable, Identifiable {
     public var terminalKeyFrame: Int?
     public var tracks: [AnimationTrack]
     public var action: ActionSettings?
+    /// The armatures whose boots stand on their block heels in this clip, in order, or nil. The keys of their feet were moved for the block and come back the same way.
+    /// Everything else, also in files from before, keeps the skin on the ground.
+    public private(set) var blockHeels: [SkeletonID]?
 
     public init(
         id: ClipID = ClipID(),
@@ -351,5 +354,11 @@ public struct AnimationClip: Sendable, Hashable, Codable, Identifiable {
 
     public var terminalKeyTick: Int64? {
         terminalKeyFrame.map { tick(atFrame: $0) }
+    }
+
+    /// The only way to write `blockHeels`, so that the same armatures are always stored the same way.
+    public mutating func setBlockHeels(_ rigs: some Sequence<SkeletonID>) {
+        let all = Set(rigs).sorted()
+        blockHeels = all.isEmpty ? nil : all
     }
 }

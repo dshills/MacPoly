@@ -1154,7 +1154,7 @@ public enum PackageCodec {
 
     private static let clipKnownKeys: Set<String> = [
         "id", "name", "ticksPerSecond", "fps", "startFrame",
-        "endFrame", "terminalFrame", "loop", "channels", "action"
+        "endFrame", "terminalFrame", "loop", "channels", "action", "blockHeels"
     ]
 
     public static func encodeClip(
@@ -1268,6 +1268,7 @@ public enum PackageCodec {
             "channels": .array(channelValues)
         ]
 
+        if let rigs = clip.blockHeels { obj["blockHeels"] = .array(rigs.map { .string($0.uuidString) }) }
         if let settings = clip.action {
             try clip.validateAction()
             let bytes = try JSONEncoder().encode(settings)
@@ -1500,6 +1501,12 @@ public enum PackageCodec {
             terminalKeyFrame: terminalFrame,
             tracks: tracks
         )
+        if let stored = dict["blockHeels"], !stored.isNull {
+            guard let rigs = stored.arrayValue?.map({ $0.stringValue.flatMap(SkeletonID.init(uuidString:)) }), rigs.allSatisfy({ $0 != nil }) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'blockHeels'.")
+            }
+            clip.setBlockHeels(rigs.compactMap { $0 })
+        }
         if let raw = dict["action"] {
             let bytes = try CanonicalJSONEncoder.encode(raw, memberName: member, limits: limits)
             let settings = try JSONDecoder().decode(ActionSettings.self, from: bytes)
