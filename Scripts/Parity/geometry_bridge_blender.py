@@ -98,7 +98,7 @@ class Modifier:
         self.host.update_tag()
 
 
-def radial(g):
+def radial(g, *, realize=False):
     """Keep the source mesh in the group input so edits and materials follow every copy."""
     v = g.inputs
     index = g.node("InputIndex", {})
@@ -113,8 +113,9 @@ def radial(g):
     places = g.node("SetPosition", {"Geometry": points, "Position": position})
     angle = g.node("Switch", {"Switch": v["facing"], "True": theta, "False": 0.}, input_type="FLOAT")
     scale = g.xyz(v["size"], v["size"], v["size"])
-    g.finish(g.node("InstanceOnPoints", {"Points": places, "Instance": g.base,
-                                         "Rotation": g.xyz(z=angle), "Scale": scale}))
+    instances = g.node("InstanceOnPoints", {"Points": places, "Instance": g.base,
+                                            "Rotation": g.xyz(z=angle), "Scale": scale})
+    g.finish(g.node("RealizeInstances", {"Geometry": instances}) if realize else instances)
 
 
 def vine(g):
@@ -263,6 +264,174 @@ def connections(tree):
     return sorted([link.from_node.get("mp_node", -1), link.from_socket.identifier,
                    link.to_node.get("mp_node", -1), link.to_socket.identifier, link.is_muted]
                   for link in tree.links)
+
+
+def make_ring(key, row):
+    """Rebuild from the verified native profile for both export and return."""
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.mesh.primitive_cube_add(size=2, calc_uvs=False)
+    obj = bpy.context.object
+    obj.name = row["name"]
+    obj["mp_object"] = key
+
+    def group(name):
+        g = Modifier(obj, row)
+        g.tree.name = name
+        g.tree["mp_group"] = row["groups"].get(name, row["graph"])
+        return g
+
+    def embed(parent, child):
+        node = parent.tree.nodes.new("GeometryNodeGroup")
+        node.node_tree = child.tree
+        parent.plug(node.inputs["Geometry"], parent.base)
+        sockets = {s.identifier: s for s in node.inputs}
+        for k, identifier in json.loads(child.tree["mp_interface"]).items():
+            parent.plug(sockets[identifier], parent.inputs[k])
+        obj.modifiers.remove(child.mod)
+        return node.outputs[0]
+
+    ring = group("Ring")
+    radial(ring, realize=True)
+    outer = group("Marked Ring")
+    placed = embed(outer, ring)
+    height = outer.node("ShaderNodeSeparateXYZ", {0: outer.node("InputPosition", {})}, output="Z")
+    outer.finish(outer.node("StoreNamedAttribute", {"Geometry": placed, "Name": "height_m", "Value": height},
+                            domain="FACE", data_type="FLOAT"))
+    root = group("Radial Array")
+    root.finish(embed(root, outer))
+    for g in (root, outer, ring):
+        for index, node in enumerate(g.tree.nodes):
+            node["mp_node"] = index
+    bpy.context.view_layer.update()
+    return obj
+
+
+def ring_tree(tree):
+    # mp_node only indexes endpoints. Check the full node list and every link
+    # against a new tree from MacPoly, never against a hash stored in the blend.
+    sockets = [(s.identifier, s.name, s.in_out, s.socket_type,
+                getattr(s, "force_non_field", None), getattr(s, "default_value", None),
+                getattr(s, "min_value", None), getattr(s, "max_value", None))
+               for s in tree.interface.items_tree if s.item_type == "SOCKET"]
+    nodes = {}
+    for node in tree.nodes:
+        index = node.get("mp_node")
+        if type(index) is not int or index in nodes:
+            raise ValueError("Missing or duplicate nested ring node identity.")
+        settings = {k: getattr(node, k) for k in ("operation", "mode", "input_type", "data_type", "domain",
+                                                  "use_clamp", "count_mode", "is_active_output") if hasattr(node, k)}
+        defaults = {}
+        for s in node.inputs:
+            if not s.is_linked and hasattr(s, "default_value"):
+                value = s.default_value
+                # Opening the edited file invalidates Blender-backed vectors.
+                if value is not None and not isinstance(value, (str, int, float)):
+                    try:
+                        value = tuple(value)
+                    except TypeError as exc:
+                        raise ValueError("Unsupported nested ring socket type.") from exc
+                defaults[s.identifier] = value
+        nodes[index] = (node.bl_idname, node.mute, settings, defaults)
+    return {"interface": (tree.get("mp_interface"), sockets), "wiring": connections(tree), "nodes": nodes}
+
+
+def ring_snapshot(obj, row):
+    if obj.type != "MESH" or len(obj.modifiers) != 1 or obj.modifiers[0].type != "NODES":
+        raise ValueError("Keep one mesh and one nested ring modifier.")
+    mod = obj.modifiers[0]
+    if not mod.show_viewport or not mod.show_render or obj.hide_render or not obj.visible_get():
+        raise ValueError("Keep the nested ring and modifier visible.")
+    if any(owner.animation_data for owner in (bpy.context.scene, obj, obj.data, *bpy.data.node_groups)):
+        raise ValueError("Nested ring animation or drivers cannot transfer. Keep the modifier and groups static.")
+    if not obj.matrix_world.is_identity or obj.parent or obj.constraints:
+        raise ValueError("Nested ring object transforms cannot transfer.")
+    mesh = obj.data
+    if mesh.materials or mesh.shape_keys or obj.vertex_groups:
+        raise ValueError("Keep the original nested ring mesh data and materials.")
+    base = ([tuple(v.co) for v in mesh.vertices], [tuple(e.vertices) for e in mesh.edges],
+            [(tuple(p.vertices), p.use_smooth, p.material_index) for p in mesh.polygons],
+            sorted(a.name for a in mesh.attributes if not a.name.startswith(".select")))
+    tree, trees = mod.node_group, {}
+    for name in ("Radial Array", "Marked Ring", "Ring"):
+        if (not tree or tree.get("mp_graph") != row["graph"]
+                or tree.get("mp_group") != row["groups"].get(name, row["graph"])):
+            raise ValueError(f"Missing or changed nested ring group identity for {name}.")
+        children = [n.node_tree for n in tree.nodes if n.type == "GROUP"]
+        if len(children) != (0 if name == "Ring" else 1):
+            raise ValueError(f"Keep the original nested groups in {name}.")
+        if name == "Marked Ring":
+            stores = [n for n in tree.nodes if n.type == "STORE_NAMED_ATTRIBUTE"]
+            if len(stores) != 1:
+                raise ValueError("Keep the height_m Store Named Attribute node.")
+            store, = stores
+            if store.inputs["Name"].is_linked or store.inputs["Name"].default_value != "height_m":
+                raise ValueError("Keep the attribute name height_m.")
+            if (store.domain, store.data_type) != ("FACE", "FLOAT"):
+                raise ValueError("Keep height_m on the Face domain with Float type.")
+        trees[name] = ring_tree(tree)
+        if children:
+            tree = children[0]
+    return base, trees
+
+
+def check_ring_output(obj, row):
+    mesh = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+    count = row["controls"]["count"]["value"]
+    height = mesh.attributes.get("height_m")
+    if (len(mesh.vertices) != 8 * count or len(mesh.polygons) != 6 * count or not height
+            or height.domain != "FACE" or height.data_type != "FLOAT" or len(height.data) != len(mesh.polygons)):
+        raise ValueError("Nested ring did not produce the expected cubes with Float face attribute height_m.")
+    for face in mesh.polygons:
+        if not math.isclose(height.data[face.index].value, face.center.z, rel_tol=1.e-5, abs_tol=1.e-5):
+            raise ValueError("Nested ring height_m differs from evaluated face height.")
+
+
+def nested_ring(folder, request, edited):
+    key, = request["objects"]
+    row = request["objects"][key]
+    obj = make_ring(key, row)
+    bpy.context.scene["mp_source"] = request["source"]
+    if not edited:
+        check_ring_output(obj, row)
+        for area in bpy.context.screen.areas:
+            if area.type == "PROPERTIES":
+                area.spaces.active.context = "MODIFIER"
+        bpy.ops.wm.save_as_mainfile(filepath=str(folder / "result.blend"), compress=True)
+        return
+
+    base, expected = ring_snapshot(obj, row)
+    interface = json.loads(obj.modifiers[0].node_group["mp_interface"])
+    bpy.ops.wm.open_mainfile(filepath=edited, load_ui=False, use_scripts=False)
+    if bpy.context.scene.get("mp_source") != request["source"]:
+        raise ValueError("Source revision differs. Choose the unchanged original .macpoly package.")
+    if len(bpy.data.objects) != 1 or len(bpy.context.scene.objects) != 1 or bpy.data.objects[0].get("mp_object") != key:
+        raise ValueError("Keep exactly the original nested ring object. Added or duplicate objects cannot transfer.")
+    obj = bpy.data.objects[0]
+    actual_base, actual = ring_snapshot(obj, row)
+    if base != actual_base:
+        raise ValueError("Nested ring base mesh edits cannot transfer.")
+    for part in ("interface", "wiring", "nodes"):
+        for name in expected:
+            if actual[name][part] != expected[name][part]:
+                raise ValueError(f"{name} {part} changed. Only Copy Scale can return with --nested-ring.")
+    settings = obj.modifiers[0].properties.inputs
+    for name, identifier in interface.items():
+        item = settings[identifier]
+        if item["type"] != 1:
+            raise ValueError(f"{name} needs a constant modifier value.")
+        if name != "size":
+            control = row["controls"][name]
+            original = control["value"]
+            if control["kind"] == "float":
+                original, = struct.unpack("f", struct.pack("f", original))
+            if item["value"] != original:
+                raise ValueError(f"Only Copy Scale can return with --nested-ring. Changed input: {name}.")
+    size = settings[interface["size"]]["value"]
+    if type(size) is not float or not math.isfinite(size):
+        raise ValueError("Copy Scale must be a finite float.")
+    check_ring_output(obj, row)
+    reply = {key: {"graph": row["graph"], "values": {"size": size}}}
+    (folder / "changes.json").write_text(json.dumps(reply, allow_nan=False))
 
 
 def copies_path(modifier, interface):
@@ -582,7 +751,9 @@ if __name__ == "__main__":
     root = Path(args[0])
     job = json.loads((root / "inputs.json").read_bytes())
     try:
-        if len(args) == 1:
+        if any(row["kind"] == "nested-ring" for row in job["objects"].values()):
+            nested_ring(root, job, args[1] if len(args) > 1 else None)
+        elif len(args) == 1:
             build(root, job)
         else:
             extract(root, job, args[1])

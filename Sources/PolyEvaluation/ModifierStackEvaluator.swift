@@ -772,7 +772,7 @@ public struct ModifierStackEvaluator: Sendable {
             let side = max(16, min(quality.usesViewportLimits ? 96 : 160, resolution))
             extra = product(side, side, side, 128)
         case .wireframe: extra = product(mesh.edgeCount, 24, 512)
-        case .screw(_, let steps, _, _): extra = product(mesh.edgeCount, max(3, min(128, steps)), 2, 512)
+        case .screw: return nil // Profile sweeps and joined copies have different expansion bounds.
         case .hairStrands(let count, _, _, let segments, _, _, _, _):
             extra = product(max(4, min(2500, count)), max(2, min(8, segments)), 6, 512)
         case .particleEmitter(_, let count, _, _, _, _, _, _, _):
@@ -1338,7 +1338,8 @@ public struct ModifierStackEvaluator: Sendable {
             return applyWireframeStruts(mesh: mesh, modifier: modifier, thickness: thickness, replaceOriginal: replaceOriginal, maxTriangles: maxTriangles)
 
         case .screw(let angleDegrees, let steps, let screwOffset, let axis):
-            return applyScrewModifier(mesh: mesh, modifier: modifier, angleDegrees: angleDegrees, steps: steps, screwOffset: screwOffset, axis: axis, maxTriangles: maxTriangles)
+            return applyScrewModifier(mesh: mesh, modifier: modifier, angleDegrees: angleDegrees, steps: steps,
+                                      screwOffset: screwOffset, axis: axis, maxTriangles: maxTriangles, reserve: reserve)
 
         case .hairStrands(let count, let length, let rootRadius, let segments, let gravity, let curl, let seed, let keepBase):
             switch HairStrandBuilder.generateStrands(
@@ -1534,27 +1535,84 @@ public struct ModifierStackEvaluator: Sendable {
         steps: Int,
         screwOffset: Double,
         axis: Axis3D,
-        maxTriangles: UInt64
+        maxTriangles: UInt64,
+        reserve: (Int) -> StageOutcome?
     ) -> StageOutcome {
-        let verts = mesh.vertices
-        let edges = mesh.edges
-        guard !verts.isEmpty, !edges.isEmpty else {
+        guard mesh.vertexCount > 0, mesh.edgeCount > 0 else {
             return .success(mesh: mesh, diagnostics: [])
         }
-        let stepCount = max(3, min(128, steps))
-        let estTris = UInt64(edges.count) * UInt64(stepCount) * 2
-        if estTris > maxTriangles {
-            return .failure(makeDiagnostic(
-                modifier: modifier,
-                code: "MOD_SCREW_LIMIT",
-                message: "Spin modifier '\(modifier.name)' would generate ~\(estTris) triangles, exceeding limit \(maxTriangles).",
-                suggestedAction: "Lower step count on '\(modifier.name)'."
-            ))
+        guard angleDegrees.isFinite, abs(angleDegrees) <= 3600, screwOffset.isFinite, abs(screwOffset) <= 100,
+              (3...128).contains(steps) else {
+            return .failure(makeDiagnostic(modifier: modifier, code: "MOD_SCREW_INVALID",
+                message: "Spin modifier '\(modifier.name)' has invalid settings.",
+                suggestedAction: "Use 3–128 steps, an angle from -3600° to 3600° and an offset from -100 to 100."))
         }
 
-        // Extract clean profile edges (boundary edges if open, otherwise outer silhouette slice of edges)
-        let angleRad = angleDegrees * .pi / 180.0
+        let isWire = mesh.faceCount == 0
+        let copies = min(48, steps)
         let isClosedLoop = abs(abs(angleDegrees) - 360.0) < 0.01 && abs(screwOffset) < 1e-5
+        let ringCount = isClosedLoop ? steps : steps + 1
+        func overLimit(_ triangles: UInt64) -> StageOutcome {
+            .failure(makeDiagnostic(modifier: modifier, code: "MOD_SCREW_LIMIT",
+                message: "Spin modifier '\(modifier.name)' needs a budget of \(triangles) triangles, exceeding limit \(maxTriangles).",
+                suggestedAction: "Lower the step count or simplify the input mesh."))
+        }
+        func overflow() -> StageOutcome {
+            .failure(makeDiagnostic(modifier: modifier, code: "MOD_SCREW_OVERFLOW",
+                message: "Spin modifier '\(modifier.name)' exceeds mesh capacity.",
+                suggestedAction: "Lower the step count or simplify the input mesh."))
+        }
+
+        // Consult these only after the output domains have passed their UInt32 bounds.
+        var recordsPerCopy: Int { mesh.vertexCount + mesh.edgeCount + mesh.faceCount + mesh.cornerCount }
+        var hasJoinIDs: Bool { UInt64(recordsPerCopy) <= (UInt64.max - mesh.nextElementID) / UInt64(copies - 1) }
+
+        let extra: Int
+        if isWire {
+            // A wire can emit one quad per edge per step. Both vertex indices and
+            // corner offsets in the raw mesh must fit UInt32 before creating rings.
+            guard mesh.vertexCount <= Int(UInt32.max) / ringCount,
+                  mesh.edgeCount <= Int(UInt32.max) / (4 * steps) else { return overflow() }
+            let triangles = mesh.edgeCount * steps * 2
+            guard UInt64(triangles) <= maxTriangles else { return overLimit(UInt64(triangles)) }
+            // Loose points also occupy every ring, even on a single-edge profile.
+            extra = max(triangles * 512, mesh.vertexCount * ringCount * 256)
+        } else {
+            // Joining disjoint copies has Array's domain counts, even for open
+            // surfaces with loose edges. Only the first copy keeps its original IDs.
+            let plan = mesh.preflightArray(count: UInt32(copies), maxTriangles: maxTriangles)
+            guard plan.isAcceptable else {
+                if plan.status == .overflow { return overflow() }
+                if plan.status == .limitExceeded && plan.estimatedTriangles > maxTriangles {
+                    return overLimit(plan.estimatedTriangles)
+                }
+                return .failure(makePreflightDiagnostic(modifier: modifier, preflight: plan, maxTriangles: maxTriangles,
+                    suggestedAction: "Lower the step count or simplify the input mesh."))
+            }
+            guard hasJoinIDs else { return overflow() }
+
+            // Array bounds each output domain to UInt32. Include the inactive UV
+            // and all color layers, including hidden ones, as in PGMeshLayers::withinBudget.
+            let inactiveUVs = max(0, pg_mesh_layer_count(mesh.rawRef, false) - 1)
+            let stride = 9 * inactiveUVs + 16 * pg_mesh_layer_count(mesh.rawRef, true)
+            let layers = stride * mesh.cornerCount * copies
+            guard layers <= (256 << 20) else {
+                return .failure(makeDiagnostic(modifier: modifier, code: "MODIFIER_RESOURCE_LIMIT",
+                    message: "Spin modifier '\(modifier.name)' exceeds the 256 MiB UV and color layer limit.",
+                    suggestedAction: "Reduce the steps or remove unused layers."))
+            }
+            // Retain the per-edge allowance at the actual copy count and cover
+            // the live accumulator, candidate and temporary topology/remaps.
+            let remap = 128 * recordsPerCopy
+            guard let output = Int(exactly: plan.estimatedBytes),
+                  output <= (Int.max - remap) / 2 - layers else { return overflow() }
+            extra = max(mesh.edgeCount * copies * 2 * 512, 2 * output + remap) + 2 * layers
+        }
+        let (bytes, tooLarge) = mesh.estimatedMemoryBytes.addingReportingOverflow(extra)
+        guard !tooLarge else { return overflow() }
+        if let failure = reserve(bytes) { return failure }
+
+        let angleRad = angleDegrees * .pi / 180.0
 
         func rotateAndOffset(_ p: SIMD3<Double>, t: Double) -> SIMD3<Double> {
             let a = angleRad * t
@@ -1570,14 +1628,9 @@ public struct ModifierStackEvaluator: Sendable {
             }
         }
 
-        // Build clean profile ring vertices from the mesh's sorted silhouette around the axis (radial distance vs height)
-        var profilePts: [SIMD3<Double>] = []
-        let b = mesh.bounds
-        let bMin = b.min, bMax = b.max
-        let bH = max(0.05, bMax.y - bMin.y)
-        let bR = max(0.05, max(abs(bMax.x), abs(bMin.x)))
-        // Use edge-ribbon sweep for pure wire/profile meshes (0 faces); for closed solids use helical solid revolution!
-        if mesh.faces.isEmpty {
+        if isWire {
+            let verts = mesh.vertices
+            let edges = mesh.edges
             var idToIdx: [UInt64: Int] = [:]
             for (i, v) in verts.enumerated() { idToIdx[v.id] = i }
             var positions: [SIMD3<Double>] = []
@@ -1585,14 +1638,13 @@ public struct ModifierStackEvaluator: Sendable {
             var faceIndices: [UInt32] = []
             var cornerUVs: [SIMD2<Float>] = []
             let ringVerts = verts.count
-            let ringCount = isClosedLoop ? stepCount : (stepCount + 1)
             for s in 0..<ringCount {
-                let t = Double(s) / Double(stepCount)
+                let t = Double(s) / Double(steps)
                 for v in verts {
                     positions.append(rotateAndOffset(SIMD3<Double>(v.position.x, v.position.y, v.position.z), t: t))
                 }
             }
-            for s in 0..<stepCount {
+            for s in 0..<steps {
                 let r0 = s * ringVerts
                 let r1 = ((s + 1) % ringCount) * ringVerts
                 for e in edges {
@@ -1602,7 +1654,7 @@ public struct ModifierStackEvaluator: Sendable {
                     if simd_length_squared(p00 - p10) < 1e-10 && simd_length_squared(p01 - p11) < 1e-10 { continue }
                     faceCounts.append(4)
                     faceIndices.append(contentsOf: [UInt32(r0 + i0), UInt32(r0 + i1), UInt32(r1 + i1), UInt32(r1 + i0)])
-                    let u0 = Float(s) / Float(stepCount), u1 = Float(s + 1) / Float(stepCount)
+                    let u0 = Float(s) / Float(steps), u1 = Float(s + 1) / Float(steps)
                     cornerUVs.append(contentsOf: [SIMD2(u0, 0), SIMD2(u0, 1), SIMD2(u1, 1), SIMD2(u1, 0)])
                 }
             }
@@ -1624,11 +1676,10 @@ public struct ModifierStackEvaluator: Sendable {
                     return .failure(makeDiagnostic(modifier: modifier, code: "MOD_SCREW_ERR", message: error.localizedDescription, suggestedAction: "Adjust screw parameters."))
                 }
             }
+            // A stationary wire falls back to joining copies as well.
+            guard hasJoinIDs else { return overflow() }
         }
 
-        // For closed solid meshes (e.g., cube/cylinder/torus), array-revolve copies helically along the screw path cleanly!
-        let copies = max(3, min(48, stepCount))
-        _ = (profilePts, bH, bR)
         var accMesh: MeshHandle? = nil
         for s in 0..<copies {
             let t = Double(s) / Double(max(1, copies - (isClosedLoop ? 0 : 1)))

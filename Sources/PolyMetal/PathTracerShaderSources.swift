@@ -4084,7 +4084,7 @@ struct PTContributions {
 };
 
 inline void ptRecordPasses(device float4* planes, constant PTFrameUniforms& params,
-                           uint2 gid, thread const PTContributions& p, float3 color, float scale) {
+                           uint2 gid, uint sampleIndex, thread const PTContributions& p, float3 color, float scale) {
     uint stride = params.passInfo.y;
     uint pixel = gid.y * params.width + gid.x;
     float3 direct = p.direct * scale;
@@ -4102,14 +4102,14 @@ inline void ptRecordPasses(device float4* planes, constant PTFrameUniforms& para
         float4(emission, 0), float4(volume, 0), float4(p.shadow, 0), float4(diffuse, 0),
         float4(p.position, 0), float4(p.motion, 0, 0)
     };
-    float weight = 1.0f / float(params.sampleIndex + 1u);
+    float weight = 1.0f / float(sampleIndex + 1u);
     for (uint i = 0u; i < 10u; ++i) {
         uint index = i * stride + pixel;
         float4 value = all(isfinite(samples[i])) ? samples[i] : float4(0);
-        planes[index] = params.sampleIndex == 0u ? value : mix(planes[index], value, weight);
+        planes[index] = sampleIndex == 0u ? value : mix(planes[index], value, weight);
     }
     // A single-hit ID must never pass through a floating point blend.
-    if (params.sampleIndex == 0u) {
+    if (sampleIndex == 0u) {
         planes[10u * stride + pixel] = as_type<float4>(uint4(p.objectID, 0, 0, 0));
         planes[11u * stride + pixel] = as_type<float4>(uint4(p.materialID, 0, 0, 0));
     }
@@ -4154,24 +4154,24 @@ inline float3 ptEvalPass(device const PTShaderWord* code, uint count,
 }
 
 // The last plane takes what the groups leave of `color`, so all planes add up to the picture.
-inline void ptRecordGroups(device float4* planes, constant PTFrameUniforms& params, uint2 gid, uint first, uint count,
+inline void ptRecordGroups(device float4* planes, constant PTFrameUniforms& params, uint2 gid, uint sampleIndex, uint first, uint count,
                            thread const float3* parts, float3 color, float scale) {
-    float weight = 1.0f / float(params.sampleIndex + 1u);
+    float weight = 1.0f / float(sampleIndex + 1u);
     float3 rest = color;
     for (uint i = 0u; i < count; ++i) {
         float3 part = i + 1u < count ? parts[i] * scale : rest;
         if (!all(isfinite(part))) part = float3(0.0f);
         rest -= part;
         uint index = (first + i) * params.passInfo.y + gid.y * params.width + gid.x;
-        planes[index] = params.sampleIndex == 0u ? float4(part, 0.0f) : mix(planes[index], float4(part, 0.0f), weight);
+        planes[index] = sampleIndex == 0u ? float4(part, 0.0f) : mix(planes[index], float4(part, 0.0f), weight);
     }
 }
 
 inline void ptShaderPasses(device float4* planes, device const PTShaderWord* code,
-                           constant PTFrameUniforms& params, uint2 gid, bool visible,
+                           constant PTFrameUniforms& params, uint2 gid, uint sampleIndex, bool visible,
                            uint material, uint end, float3 base, float3 emission, float metallic,
                            float roughness, float2 uv, float3 position, float3 normal) {
-    float weight = 1.f / float(params.sampleIndex+1u);
+    float weight = 1.f / float(sampleIndex+1u);
     for (uint i=12u; i<end; ++i) {
         uint4 h = code[i-12u].op;
         float4 v = float4(0);
@@ -4187,7 +4187,7 @@ inline void ptShaderPasses(device float4* planes, device const PTShaderWord* cod
         }
         if (!all(isfinite(v))) v = float4(0);
         uint index = i*params.passInfo.y + gid.y*params.width + gid.x;
-        planes[index] = params.sampleIndex == 0u ? v : mix(planes[index],v,weight);
+        planes[index] = sampleIndex == 0u ? v : mix(planes[index],v,weight);
     }
 }
 
@@ -5112,7 +5112,7 @@ kernel void pathtrace_rows_kernel(
                     float2 hitUV = float2(v0.positionAndU.w,v0.normalAndV.w)*w0
                                  + float2(v1.positionAndU.w,v1.normalAndV.w)*w1
                                  + float2(v2.positionAndU.w,v2.normalAndV.w)*w2;
-                    ptShaderPasses(passes,shaderCode,params,gid,true,sm.pad0,groupStart,baseColor,emissive,
+                    ptShaderPasses(passes,shaderCode,params,gid,curSample,true,sm.pad0,groupStart,baseColor,emissive,
                                    metallic,roughness,hitUV,layers.position,N);
                     wroteShaderPasses = true;
                 }
@@ -5976,11 +5976,11 @@ kernel void pathtrace_rows_kernel(
     // Progressive running average accumulation into RGBA32Float beauty & AOV textures
     // aovAlbedo.a tracks a running MAD-based standard deviation proxy for V3.7 Adaptive Sampling
     if (kHasPasses && !wroteShaderPasses && params.passInfo.x > 12u) {
-        ptShaderPasses(passes,shaderCode,params,gid,false,0u,groupStart,float3(0),float3(0),
+        ptShaderPasses(passes,shaderCode,params,gid,curSample,false,0u,groupStart,float3(0),float3(0),
                        0.f,0.f,float2(0),float3(0),float3(0));
     }
-    if (kHasPasses && record) ptRecordPasses(passes, params, gid, layers, radiance, passScale);
-    if (kLightGroups && kHasPasses && record) ptRecordGroups(passes, params, gid, groupStart, groupCount, parts, radiance, passScale);
+    if (kHasPasses && record) ptRecordPasses(passes, params, gid, curSample, layers, radiance, passScale);
+    if (kLightGroups && kHasPasses && record) ptRecordGroups(passes, params, gid, curSample, groupStart, groupCount, parts, radiance, passScale);
     float4 sampleBeauty = float4(radiance, alpha);
     if (curSample == 0u) {
         accBeauty = sampleBeauty;

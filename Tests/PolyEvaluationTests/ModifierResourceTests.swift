@@ -191,3 +191,219 @@ extension ModifierResourceTests {
         }
     }
 }
+
+extension ModifierResourceTests {
+    func testScrewBudgetsOnlyTheCopiesItJoins() throws {
+        let cube = MeshHandle.cube(size: [2, 2, 2])
+        var cappedHash: String?
+        for steps in [12, 48, 49, 128] {
+            let screw = ModifierSpec(kind: .screw(angleDegrees: 360, steps: steps, screwOffset: 2, axis: .y))
+            let copies = min(steps, 48)
+            let limit = 12 * copies
+            let broker = ResourceBroker()
+            func run(_ cap: Int) -> EvaluatedStackResult {
+                ModifierStackEvaluator.evaluate(baseMesh: cube, modifiers: [screw], maxTriangles: cap, resourceBroker: broker)
+            }
+            let denied = run(limit - 1)
+            XCTAssertEqual(denied.firstFailingModifierID, screw.id)
+            XCTAssertEqual(denied.stageDiagnostics[screw.id]?.code, "MOD_SCREW_LIMIT")
+            XCTAssertTrue(denied.mesh === cube)
+            XCTAssertEqual(broker.snapshot.activeLeases, 0)
+            XCTAssertEqual(broker.snapshot.highWater.cpuScratchBytes, 0)
+
+            let reference = run(3_072)
+            XCTAssertTrue(reference.isValid)
+            XCTAssertEqual(reference.triangleCount, limit)
+            XCTAssertEqual(reference.mesh.faceCount, 6 * copies)
+            if steps == 48 { cappedHash = reference.mesh.contentHashHex }
+            if steps > 48 { XCTAssertEqual(reference.mesh.contentHashHex, cappedHash) }
+
+            let exact = run(limit)
+            XCTAssertTrue(exact.isValid, "steps=\(steps), emitted=\(limit), \(exact.allDiagnostics.first?.message ?? "")")
+            XCTAssertEqual(exact.mesh.contentHashHex, reference.mesh.contentHashHex)
+            XCTAssertEqual(broker.snapshot.activeLeases, 0)
+        }
+    }
+
+    // The raw face builder cannot author loose edges. Keep just the triangle's
+    // first edge and its endpoints in the v1 mesh directory, then validate on decode.
+    private func wireProfile() throws -> MeshHandle {
+        let triangle = try MeshHandle.buildFromRaw(positions: [[1, 0, 0], [1, 1, 0], [2, 0, 0]],
+            faceCornerCounts: [3], faceVertexIndices: [0, 1, 2]).get().mesh
+        var bytes = try triangle.encodeMPMesh().get()
+        for (index, count) in [2, 1, 0, 0].enumerated() {
+            let entry = 40 + 32 * index
+            bytes.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) in
+                let stride = raw.loadUnaligned(fromByteOffset: entry + 4, as: UInt32.self).littleEndian
+                raw.storeBytes(of: UInt64(count).littleEndian, toByteOffset: entry + 16, as: UInt64.self)
+                raw.storeBytes(of: (UInt64(count) * UInt64(stride)).littleEndian, toByteOffset: entry + 24, as: UInt64.self)
+            }
+        }
+        let wire = try MeshHandle.decodeMPMesh(data: bytes).get().mesh
+        XCTAssertEqual(wire.edgeCount, 1)
+        XCTAssertEqual(wire.faceCount, 0)
+        return wire
+    }
+
+    func testScrewSweepsWiresButJoinsFacesWithLooseEdges() throws {
+        let wire = try wireProfile()
+        let sheet = MeshHandle.plane(segX: 1, segZ: 1)
+        let mixed = try sheet.join(secondary: wire).get().mesh
+        let broker = ResourceBroker()
+        for offset in [0.0, 2.0] {
+            let screw = ModifierSpec(kind: .screw(angleDegrees: 360, steps: 128, screwOffset: offset, axis: .y))
+            for (mesh, limit) in [(wire, 256), (mixed, 96)] {
+                let denied = ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: [screw], maxTriangles: limit - 1, resourceBroker: broker)
+                XCTAssertEqual(denied.stageDiagnostics[screw.id]?.code, "MOD_SCREW_LIMIT")
+                XCTAssertTrue(denied.mesh === mesh)
+                XCTAssertEqual(broker.snapshot.activeLeases, 0)
+                let result = ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: [screw], maxTriangles: limit, resourceBroker: broker)
+                XCTAssertTrue(result.isValid, "\(result.allDiagnostics)")
+                XCTAssertEqual(result.triangleCount, limit)
+                XCTAssertEqual(result.mesh.vertexCount, mesh === wire ? (offset == 0 ? 256 : 258) : mixed.vertexCount * 48)
+                if mesh === mixed {
+                    XCTAssertEqual(result.mesh.edgeCount, mixed.edgeCount * 48)
+                    XCTAssertEqual(try result.mesh.selectTopology(.loose(.edge)).count, 48)
+                }
+                XCTAssertEqual(broker.snapshot.activeLeases, 0)
+            }
+        }
+    }
+
+    func testScrewReservesScratchForJoinsAndLoosePoints() throws {
+        let cube = MeshHandle.cube()
+        let capped = ModifierSpec(kind: .screw(angleDegrees: -360, steps: 48, screwOffset: 0, axis: .z))
+        let more = ModifierSpec(kind: .screw(angleDegrees: -360, steps: 128, screwOffset: 0, axis: .z))
+        let broker = ResourceBroker()
+        let reference = ModifierStackEvaluator.evaluate(baseMesh: cube, modifiers: [capped], maxTriangles: 576, resourceBroker: broker)
+        XCTAssertTrue(reference.isValid)
+        let bytes = broker.snapshot.highWater.cpuScratchBytes
+        XCTAssertEqual(bytes - cube.estimatedMemoryBytes, 589_824) // 48 copies × 12 edges × 2 × 512 bytes
+        XCTAssertGreaterThanOrEqual(bytes, 2 * Int(cube.preflightArray(count: 48).estimatedBytes))
+        let short = ResourceBroker(limits: .init(cpuScratchBytes: bytes - 1))
+        let denied = ModifierStackEvaluator.evaluate(baseMesh: cube, modifiers: [more], maxTriangles: 576, resourceBroker: short)
+        XCTAssertEqual(denied.stageDiagnostics[more.id]?.code, "MODIFIER_RESOURCE_LIMIT")
+        XCTAssertTrue(denied.mesh === cube)
+        XCTAssertEqual(short.snapshot.highWater.cpuScratchBytes, 0)
+        XCTAssertEqual(short.snapshot.activeLeases, 0)
+
+        let exact = ResourceBroker(limits: .init(cpuScratchBytes: bytes))
+        let accepted = ModifierStackEvaluator.evaluate(baseMesh: cube, modifiers: [more], maxTriangles: 576, resourceBroker: exact)
+        XCTAssertTrue(accepted.isValid)
+        XCTAssertEqual(accepted.mesh.contentHashHex, reference.mesh.contentHashHex)
+        XCTAssertEqual(exact.snapshot.highWater.cpuScratchBytes, bytes)
+        XCTAssertEqual(exact.snapshot.activeLeases, 0)
+
+        let points = try MeshHandle.plane().addingPolygons(points: (0..<256).map { [Double($0), 2, 0] })
+        let layered = try cube.addingUVLayer(name: "Extra").addingColorLayer(name: "Tint")
+        for mesh in [points, layered] {
+            let tooLarge = ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: [more], maxTriangles: 576, resourceBroker: exact)
+            XCTAssertEqual(tooLarge.stageDiagnostics[more.id]?.code, "MODIFIER_RESOURCE_LIMIT")
+            XCTAssertTrue(tooLarge.mesh === mesh)
+            XCTAssertEqual(exact.snapshot.activeLeases, 0)
+        }
+    }
+
+    func testScrewChecksLayerCapacityBeforeAllocatingCopies() throws {
+        // 44,100 corners × 8 color layers × 16 bytes fit the 256 MiB cap at 47 copies only.
+        // A one-byte broker prevents expansion even if the layer check regresses.
+        var mesh = MeshHandle.plane(segX: 105, segZ: 105)
+        for index in 0..<8 { mesh = try mesh.addingColorLayer(name: "Tint \(index)") }
+        for steps in [47, 48] {
+            let broker = ResourceBroker(limits: .init(cpuScratchBytes: 1))
+            let screw = ModifierSpec(kind: .screw(angleDegrees: 360, steps: steps, screwOffset: 0, axis: .y))
+            let result = ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: [screw], maxTriangles: 2_000_000, resourceBroker: broker)
+            XCTAssertEqual(result.stageDiagnostics[screw.id]?.code, "MODIFIER_RESOURCE_LIMIT")
+            XCTAssertEqual(broker.snapshot.refusals, steps == 47 ? 1 : 0)
+            XCTAssertTrue(result.mesh === mesh)
+            XCTAssertEqual(broker.snapshot.activeLeases, 0)
+        }
+    }
+
+    private func settingNextID(_ id: UInt64, on mesh: MeshHandle) throws -> MeshHandle {
+        var bytes = try mesh.encodeMPMesh().get()
+        withUnsafeBytes(of: id.littleEndian) { bytes.replaceSubrange(24..<32, with: $0) }
+        return try MeshHandle.decodeMPMesh(data: bytes).get().mesh
+    }
+
+    func testStationaryWireReleasesScratchWhenTheFallbackCannotJoin() throws {
+        let wire = try settingNextID(.max, on: wireProfile())
+        let broker = ResourceBroker()
+        let still = ModifierSpec(kind: .screw(angleDegrees: 0, steps: 3, screwOffset: 0, axis: .y))
+        let failed = ModifierStackEvaluator.evaluate(baseMesh: wire, modifiers: [still], maxTriangles: 6, resourceBroker: broker)
+        XCTAssertEqual(failed.stageDiagnostics[still.id]?.code, "MOD_SCREW_OVERFLOW")
+        XCTAssertTrue(failed.mesh === wire)
+        XCTAssertGreaterThan(broker.snapshot.highWater.cpuScratchBytes, 0)
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
+
+        // A real sweep creates a new mesh without consuming the input's IDs.
+        let spin = ModifierSpec(kind: .screw(angleDegrees: 180, steps: 3, screwOffset: 0, axis: .y))
+        let recovered = ModifierStackEvaluator.evaluate(baseMesh: wire, modifiers: [spin], maxTriangles: 6, resourceBroker: broker)
+        XCTAssertTrue(recovered.isValid)
+        XCTAssertEqual(recovered.triangleCount, 6)
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
+    }
+
+    func testScrewChecksRemainingIDsBeforeJoining() throws {
+        let cube = MeshHandle.cube()
+        let screw = ModifierSpec(kind: .screw(angleDegrees: 180, steps: 3, screwOffset: 0, axis: .x))
+        // The original keeps its IDs. The next two copies each need every domain.
+        let required = 2 * UInt64(cube.vertexCount + cube.edgeCount + cube.faceCount + cube.cornerCount)
+        let broker = ResourceBroker()
+        for available in [required - 1, required] {
+            let mesh = try settingNextID(UInt64.max - available, on: cube)
+            let result = ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: [screw], maxTriangles: 36, resourceBroker: broker)
+            if available < required {
+                XCTAssertTrue(result.mesh === mesh)
+                XCTAssertEqual(result.stageDiagnostics[screw.id]?.code, "MOD_SCREW_OVERFLOW")
+                XCTAssertEqual(broker.snapshot.highWater.cpuScratchBytes, 0)
+            } else {
+                XCTAssertTrue(result.isValid, "\(result.allDiagnostics)")
+                XCTAssertEqual(result.mesh.nextElementID, .max)
+                XCTAssertEqual(result.triangleCount, 36)
+            }
+            XCTAssertEqual(broker.snapshot.activeLeases, 0)
+        }
+    }
+
+    func testScrewRejectsInvalidSettingsBeforeReservation() throws {
+        let broker = ResourceBroker(limits: .init(cpuScratchBytes: 1))
+        let invalid: [(Double, Int, Double)] = [
+            (.nan, 12, 0), (3601, 12, 0), (180, 12, -.infinity), (180, 12, -101),
+            (180, .min, 0), (180, 2, 0), (180, 129, 0), (180, .max, 0)
+        ]
+        for mesh in [MeshHandle.cube(), try wireProfile()] {
+            for (angle, steps, offset) in invalid {
+                let screw = ModifierSpec(kind: .screw(angleDegrees: angle, steps: steps, screwOffset: offset, axis: .x))
+                let result = ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: [screw], resourceBroker: broker)
+                XCTAssertEqual(result.stageDiagnostics[screw.id]?.code, "MOD_SCREW_INVALID")
+                XCTAssertTrue(result.mesh === mesh)
+            }
+        }
+        let empty = MeshHandle.empty()
+        let valid = ModifierSpec(kind: .screw(angleDegrees: 360, steps: 3, screwOffset: 0, axis: .x))
+        let result = ModifierStackEvaluator.evaluate(baseMesh: empty, modifiers: [valid], resourceBroker: broker)
+        XCTAssertTrue(result.isValid && result.mesh === empty)
+        XCTAssertEqual(broker.snapshot.refusals, 0)
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
+    }
+
+    func testScrewRecoversAtTheSameRevision() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil }?.id)
+        var data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        let screw = ModifierSpec(kind: .screw(angleDegrees: 360, steps: 128, screwOffset: 0, axis: .y))
+        data.modifiers = [screw]
+        scene.objects[id]?.kind = .mesh(data)
+        let evaluator = SceneEvaluator(mode: .differential)
+        for cap in [576, 575, 576] {
+            let packet = evaluator.evaluate(snapshot: scene, quality: .full, maxTriangles: cap)
+            XCTAssertEqual(packet.hasBlockingErrors, cap < 576)
+            let instance = try XCTUnwrap(packet.instances.first)
+            XCTAssertEqual(instance.firstFailingModifierID, cap < 576 ? screw.id : nil)
+            let result = try XCTUnwrap(packet.meshes[instance.contentKey])
+            XCTAssertEqual(result.meshHandle.triangleCount, cap < 576 ? 12 : 576)
+            XCTAssertTrue(packet.stats.replayDifferences.isEmpty)
+        }
+    }
+}

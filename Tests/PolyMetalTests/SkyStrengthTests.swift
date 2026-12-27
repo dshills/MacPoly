@@ -173,6 +173,36 @@ final class SkyStrengthTests: XCTestCase {
         }
     }
 
+    /// The random numbers are fixed, so every final picture of one scene is the same to the last bit. A batch of samples that misses the
+    /// ground shows up here, even when it moves the mean by less than the other tests allow. With two batches in flight about one small
+    /// picture in fifty had one, so this many leave little to luck.
+    func testRepeatedFinalPicturesAreIdentical() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing") }
+        let packet = ground(.sunset, strength: 0.27, realistic: true, metallic: 1, roughness: 0.71) { $0.environment.hdriVisibleInBackground = false }
+        let tracer = try MetalPathTracer(device: device), settings = PathTracerSettings(samplesPerPixel: 256, enableDenoiser: false)
+        let cleaning = PathTracerSettings(samplesPerPixel: 256, enableDenoiser: true)
+        func tile() throws -> Data {
+            var bytes = Data()
+            _ = try tracer.renderTiles(packet: packet, settings: settings, plan: PathTraceTilePlan(width: 48, height: 48)) { tile in
+                tile.beauty.withUnsafeBytes { bytes.append(contentsOf: $0) }
+                tile.depth.withUnsafeBytes { bytes.append(contentsOf: $0) }
+            }
+            return bytes
+        }
+        func frame() throws -> Data {
+            Data(try tracer.renderFrame(packet: packet, width: 48, height: 48, settings: settings).rgba8SRGBBytes)
+        }
+        // The filter compares two halves of the samples, which are traced in a loop of their own.
+        func cleaned() throws -> Data {
+            Data(try tracer.renderFrame(packet: packet, width: 48, height: 48, settings: cleaning).rgba8SRGBBytes)
+        }
+        for (name, count, picture) in [("tile", 300, tile), ("whole picture", 150, frame), ("cleaned picture", 400, cleaned)] {
+            var kinds: [Data: Int] = [:]
+            for _ in 0..<count { try autoreleasepool { kinds[try picture(), default: 0] += 1 } }
+            XCTAssertEqual(kinds.count, 1, "\(name): \(count - (kinds.values.max() ?? 0)) of \(count) pictures differ")
+        }
+    }
+
     /// Baked light takes the place of the sky, so a sky in sight must not shine on top of it. Other things in the same view still reflect it.
     func testBakedLightLeavesTheSkyOut() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }

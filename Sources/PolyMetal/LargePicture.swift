@@ -312,6 +312,9 @@ extension MetalPathTracer {
         return FilmScale(small.0, small.1)
     }
 
+    /// Guide textures round to half precision once per batch. Composite tiles must use the same boundaries.
+    static func halfBatchSize(dense: Bool) -> Int { dense ? 2 : 8 }
+
     /// Two halves need a sample each.
     private static func halfSamples(_ settings: PathTracerSettings) -> Int { max(2, min(4096, settings.samplesPerPixel)) }
 
@@ -497,7 +500,8 @@ private struct HalfTracer {
         let rows = width * height <= budget ? height : max(1, budget / width)
         let work = TraceWork(start: base)
         var amounts: [ObjectIdentifier: Int] = [:]
-        var flight = TraceFlight<any MTLCommandBuffer>(serial: dense, commit: { $0.commit() }) { [tracer] buffer in
+        // With two commands in flight, one now and then finds no surface and still reports success. See `traceRegion`.
+        var flight = TraceFlight<any MTLCommandBuffer>(serial: prepared.hasGeometry || dense, commit: { $0.commit() }) { [tracer] buffer in
             try tracer.finish(buffer) { "Part of a \(film.x)×\(film.y) picture: \($0)" }
             if let amount = amounts.removeValue(forKey: ObjectIdentifier(buffer)) {
                 work.measured(seconds: buffer.gpuEndTime - buffer.gpuStartTime, amount: amount)
@@ -506,7 +510,7 @@ private struct HalfTracer {
         defer { withExtendedLifetime(prepared) { flight.close() } }
         let multi = prepared.volumes == nil
         let halfCounts = [(samples + 1) / 2, samples / 2]
-        let maxChunk = dense ? 2 : 8
+        let maxChunk = MetalPathTracer.halfBatchSize(dense: dense)
         if multi {
             for halfIndex in 0..<2 where halfCounts[halfIndex] > 0 {
                 let half = halves[halfIndex]

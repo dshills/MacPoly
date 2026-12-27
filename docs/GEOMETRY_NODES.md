@@ -170,11 +170,36 @@ The app and the default command use visible starter meshes with unmodified graph
 
 **Animation in Blender.** Bringing edits back stops if a transferred control has keyframes, an NLA strip, or a driver on the object or its scene. Muting the animation still leaves keys behind. Keep the animated project and make a separate Blender copy. In that copy, remove animation from the listed controls, set the constant values you want, save and try the return again. Unrelated animation can stay in the Blender file.
 
-**Custom groups.** Both commands reject added geometry group nodes on Radial Array, Cable or Vine, Fence and Scatter. Building supports its built-in Window group. Additional or nested groups stop the exchange. The bridge does not check every possible edit to a starter or transfer custom groups and named attributes. Keep the original MacPoly project.
+**Custom groups.** The default commands reject added geometry group nodes on Radial Array, Cable or Vine, Fence and Scatter. Building supports its built-in Window group. Additional or nested groups stop the exchange. The default bridge does not check every possible edit to a starter or transfer custom groups and named attributes. The CLI has one opt-in exception for a nested ring, described below. Keep the original MacPoly project.
 
 Both commands require fresh output paths. Returning edits checks the original project revision and graph IDs, applies changes in a temporary MacPoly session, saves a new package and verifies the changed inputs after reopening. A changed source, missing modifier or duplicated procedural object stops the return. A second scene may share the same object. A separate copy carrying the same MacPoly ID is ambiguous even in another scene. Fresh exports record node connections so the return can detect rewired controls. Renaming or moving a node is fine. Older exports lack the wiring check. Send a fresh copy before relying on it.
 
 For a worked example, run `python3 Scripts/Parity/geometry_bridge_tests.py .build/Garden-check` with a new destination. It creates the two projects in both formats, edits the modifiers in Blender, checks cable radii and compares all six instance counts with MacPoly and checks rejection of stale changes. Run `python3 Scripts/Parity/geometry_animation_tests.py .build/Garden-animation` with a fresh folder for the animation and driver checks.
+
+### Edit a nested ring in Blender (CLI only)
+
+Use `--nested-ring` and exactly one `--object` in **both** directions. This profile sends just the selected object to Blender 5.3. The only value that returns is the **Copy Scale** float on the modifier. Other objects, including users of the same graph, stay in the MacPoly project. The ordinary commands, app menus and `--animated-copies` do not enable this profile.
+
+For a working example, run `python3 Scripts/Parity/geometry_nested_tests.py .build/Ring-check` with a fresh folder. Use its `Dial/original.macpoly` as the source. From the repository root, send a new copy.
+
+```sh
+python3 Scripts/geometry_bridge.py .build/Ring-check/Dial/original.macpoly .build/Dial.blend --nested-ring --object Dial
+```
+
+Open `Dial.blend` in Blender. On **Dial → Modifiers**, change **Copy Scale** from 0.5 to 0.875 and save as `.build/Dial-edited.blend`. Inspect the evaluated mesh in Blender's Spreadsheet on the Face domain. The 24 values in `height_m` now range from −0.875 to 1.625 metres. Return the edit to a fresh file.
+
+```sh
+python3 Scripts/geometry_bridge.py .build/Ring-check/Dial/original.macpoly .build/Dial-returned.macpoly --nested-ring --object Dial --edited .build/Dial-edited.blend
+```
+
+**Supported graph.** Start with a plain MacPoly cube at its original transform and apply Radial Array. Keep the starter controls and bindings. The source can vary the number of copies, radius, sweep, start, growth, rise, scale and facing. The example constructs the following exact graph using the native tools.
+
+1. Insert **Realize Instances** after **Spiral**. Add a **Store Value** node named **Stamp** before **Group Output**. Store `height_m` on faces with the field Position → Y. MacPoly Y becomes Blender Z.
+2. Group **Axis**, **Copies**, **Face Outward**, **Spiral** and **Realize Instances** as **Ring**. Group **Ring** and **Stamp** as **Marked Ring**. Keep **Shape** and **Group Output** at the root. Both groups forward the controls.
+3. Keep the native project unchanged. The bridge checks the native template and recreates both live Blender groups. Returning edits rebuilds a reference from that source and checks interfaces, links, node settings and the attribute field. MacPoly recalculates the heights from the returned scale. The bridge reopens the new package and verifies the scalar, scene and other package files before publishing it.
+
+**Limits.** This is a static geometry preview. It excludes scene context, materials and UV transfer. Use the example’s node names, group boundaries, field program and input bindings. Canvas positions can vary. Arbitrary groups and fields, host animation, drivers reading the host, and action clips are unsupported. A changed source, ambiguous object, mesh or transform edit, changed group, renamed or retyped attribute, animation, or another changed slider stops the return. Blender labels and layout stay in Blender. Keep a separate Blender file for those edits.
+
 
 ### Edit animated Copies in Blender (CLI only)
 
