@@ -3761,6 +3761,13 @@ inline float radiantIntensity(uint kind, float power, float2 profile) {
     return power;
 }
 
+// Legacy brightness uses a 1 mm minimum per side. Apply it only to power:
+// sample positions, glossy intersections and PDFs use the evaluated panel.
+inline float ptPanelAttenuation(float cosine, float width, float height, float share, float distSq, bool units) {
+    float minimum = units ? 1e-4f : 1e-3f;
+    return (cosine * max(width, minimum) * max(height, minimum) * share) / (units ? distSq : max(distSq, 1e-3f));
+}
+
 inline void ptAreaFrame(float3 normal, float roll, thread float3& right, thread float3& up) {
     float3 t, b;
     ptMakeOrthoBasis(normal, t, b);
@@ -5611,8 +5618,8 @@ kernel void pathtrace_rows_kernel(
                         attenuation = ptAimInCone(L, ptLightShape(lightExtra, li).size, ptSamplePair(rng, dimension, sequence, calibrated));
                 } else if (kind == 3u) {
                     // V1.8 Physical Rectangular Softbox Area Light (Monte Carlo emitter sampling -> soft penumbra shadows)
-                    float areaW = max(light.spotParams.x, units ? 1e-4f : 1e-3f);
-                    float areaH = max(light.spotParams.y, units ? 1e-4f : 1e-3f);
+                    float areaW = light.spotParams.x;
+                    float areaH = light.spotParams.y;
                     float rollRad = light.spotParams.w;
                     float3 areaDir = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
                     float3 areaRight, areaUp;
@@ -5683,7 +5690,7 @@ kernel void pathtrace_rows_kernel(
                     }
                     areaPDF = distSq/(cosLight*areaW*areaH*panelShare);
                     // Solid-angle weighted radiance with physical area scaling
-                    attenuation = (cosLight * areaW * areaH * panelShare) / (units ? distSq : max(distSq, 1e-3f));
+                    attenuation = ptPanelAttenuation(cosLight, areaW, areaH, panelShare, distSq, units);
                     float range = light.directionAndRange.w;
                     if (range > 0.0f) {
                         float ratio = dist / range;
@@ -7258,8 +7265,8 @@ kernel void wf_bounce0(
                     if (kShapedLights && ptLightShape(lightExtra, li).size > 0.0f)
                         attenuation = ptAimInCone(L, ptLightShape(lightExtra, li).size, ptSamplePair(rng, dimension, sequence, calibrated));
                 } else if (kind == 3u) {
-                    float areaW = max(light.spotParams.x, units ? 1e-4f : 1e-3f);
-                    float areaH = max(light.spotParams.y, units ? 1e-4f : 1e-3f);
+                    float areaW = light.spotParams.x;
+                    float areaH = light.spotParams.y;
                     float3 areaDir = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
                     float3 areaRight, areaUp;
                     ptAreaFrame(areaDir, light.spotParams.w, areaRight, areaUp);
@@ -7309,7 +7316,7 @@ kernel void wf_bounce0(
                     float cosLight = max(dot(-L, areaDir), 0.0f);
                     if (cosLight <= 1e-4f) continue;
                     areaPDF = distSq / (cosLight * areaW * areaH * panelShare);
-                    attenuation = (cosLight * areaW * areaH * panelShare) / (units ? distSq : max(distSq, 1e-3f));
+                    attenuation = ptPanelAttenuation(cosLight, areaW, areaH, panelShare, distSq, units);
                     if (light.directionAndRange.w > 0.0f) {
                         float ratio = dist / light.directionAndRange.w;
                         float r2 = ratio * ratio;
@@ -8491,8 +8498,8 @@ kernel void wf_shade(
                         if (kShapedLights && ptLightShape(lightExtra, li).size > 0.0f)
                             attenuation = ptAimInCone(L, ptLightShape(lightExtra, li).size, ptSamplePair(rng, dimension, sequence, calibrated));
                     } else if (kind == 3u) {
-                        float areaW = max(light.spotParams.x, units ? 1e-4f : 1e-3f);
-                        float areaH = max(light.spotParams.y, units ? 1e-4f : 1e-3f);
+                        float areaW = light.spotParams.x;
+                        float areaH = light.spotParams.y;
                         float rollRad = light.spotParams.w;
                         float3 areaDir = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
                         float3 areaRight, areaUp;
@@ -8554,7 +8561,7 @@ kernel void wf_shade(
                             validLightSample = false;
                         } else {
                             areaPDF = distSq / (cosLight * areaW * areaH * panelShare);
-                            attenuation = (cosLight * areaW * areaH * panelShare) / (units ? distSq : max(distSq, 1e-3f));
+                            attenuation = ptPanelAttenuation(cosLight, areaW, areaH, panelShare, distSq, units);
                             float range = light.directionAndRange.w;
                             if (range > 0.0f) {
                                 float ratio = dist / range;
