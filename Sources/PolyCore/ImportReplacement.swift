@@ -235,7 +235,12 @@ public extension DocumentSnapshot {
         guard let origin = parts.lazy.compactMap(\.importSource).first else { return result }
         let named = objectOrder.compactMap { objects[$0] }.filter { $0.importSource?.file.caseInsensitiveCompare(origin.file) == .orderedSame }
         let same = named.filter { $0.importSource?.place == origin.place }
-        // Another file of the same name is not mixed up with this one.
+        // An earlier step in the same import may have added another file
+        // since preview. Copies from one location still share a replacement.
+        if same.isEmpty, let place = named.first?.importSource?.place,
+           named.contains(where: { $0.importSource?.place != place }) {
+            throw PolyCoreError.invalidOperation("“\(origin.file)” was imported from more than one location. Choose one of the original files to replace its objects, or add this file as a new copy.")
+        }
         let earlier = same.isEmpty ? named : same
         if !earlier.isEmpty {
             typealias Path = [ImportSource.Component]
@@ -310,6 +315,29 @@ public extension DocumentSnapshot {
         }
         // Without a single shape in common it is a different file.
         guard result.pairs.keys.contains(where: { objects[$0]?.kind.meshData != nil }) else { return ImportMatches() }
+        // FBX and glTF can detach a skin from a moving parent while retaining
+        // its authored path. Replacement keeps the scene hierarchy, so only
+        // take a skin's transform and motion in the same coordinate space.
+        for id in objectOrder {
+            guard let incoming = result.pairs[id], let object = objects[id], let part = file.objects[incoming],
+                  let old = object.kind.meshData, let new = part.kind.meshData else { continue }
+            switch (object.parentID, part.parentID) {
+            case (nil, nil): continue
+            case let (here?, there?) where result.pairs[here] == there: continue
+            default:
+                // Static-only reads strip the binding after detachment. An
+                // unchanged authored parent still identifies the space switch.
+                // A genuine reparent matches by leaf and keeps its scene transform.
+                if old.skinBinding == nil && new.skinBinding == nil {
+                    guard let path = object.importSource?.matchingPath, path.count > 1,
+                          path == part.importSource?.matchingPath else { continue }
+                }
+                let reason = object.parentID == nil || part.parentID == nil
+                    ? "One version places the mesh in world space and the other relative to its parent."
+                    : "The mesh is positioned relative to different parents."
+                throw PolyCoreError.invalidOperation("Cannot replace the mesh “\(object.name)” from “\(origin.file)”. \(reason) Import the file as a new copy instead.")
+            }
+        }
         let found = Set(result.pairs.values)
         // Collision and detail levels of a known object are its own matter, and that object keeps those it has.
         let helpers = Set(found.flatMap { file.objects[$0]?.gameAsset?.sourceObjectIDs ?? [] })
