@@ -41,6 +41,20 @@ final class USDSamples {
         return !layer.same(value, first.value) && numbers(value) != numbers(first.value)
     }
 
+    /// A sampled scalar contributes times if it changes or overrides its default.
+    /// Compare values so that e.g. 5 and 5.0 do not extend another track's range.
+    func scalarMotion(_ property: Property) -> (times: [(time: Double, value: Range<Int>)], varying: Bool)? {
+        let times = list(property)
+        guard let first = times.first else { return nil }
+        func scalar(_ range: Range<Int>) -> Double? { layer.numbers(range, limit: 1).first }
+        let value = scalar(first.value)
+        if times.dropFirst().contains(where: { !layer.same(first.value, $0.value) && scalar($0.value) != value }) {
+            return (times, true)
+        }
+        guard let rest = property.value, scalar(rest) != value else { return nil }
+        return (times, false)
+    }
+
     private func numbers(_ range: Range<Int>) -> [Double] {
         if let known = parsed[range.lowerBound] { return known }
         let result = layer.numbers(range, limit: .max)
@@ -464,12 +478,14 @@ extension USDSceneBuilder {
     mutating func addMotion() throws {
         let objects = places.indices.filter { places[$0].object != nil && (places[$0].moves || placement(places[$0].node).resets && places[$0].parent.flatMap(carrier) != nil) }
         let moving = rigs.filter { !$0.isStandIn && ($0.moves || carrier($0.place) != nil) }
-        let lenses = settings.filter { item in item.content.prims.contains { $0.properties.contains { !$0.key.hasPrefix("xformOp") && samples.varies($0.value) } } }
+        var keys = Set<Double>()
+        let lenses = settings.filter { item in
+            guard let kind = snapshot.objects[item.object]?.kind else { return false }
+            return collectSettingTimes(item.content, for: kind, into: &keys)
+        }
         let weights = shapeWeights.filter { $0.animation.property("blendShapeWeights").map(samples.varies) ?? false }
         guard !objects.isEmpty || !moving.isEmpty || !lenses.isEmpty || !weights.isEmpty || !movers.isEmpty else { return }
 
-        // Every time at which something is written down.
-        var keys = Set<Double>()
         func collect(_ node: Node, _ wanted: (String) -> Bool) {
             for prim in node.prims { for (key, property) in prim.properties where wanted(key) && samples.varies(property) { keys.formUnion(samples.list(property).map(\.time)) } }
         }
@@ -482,7 +498,6 @@ extension USDSceneBuilder {
             }
         }
         for rig in moving { rig.animation.map { collect($0) { ["translations", "rotations", "scales"].contains($0) } } }
-        for item in lenses { collect(item.content) { !$0.hasPrefix("xformOp") } }
         for item in weights { collect(item.animation) { $0 == "blendShapeWeights" } }
         for item in movers { collect(item.content) { $0 == "points" } }
         guard let first = keys.min(), let last = keys.max() else { return }

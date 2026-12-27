@@ -57,6 +57,138 @@ final class USDMotionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(pose.lightIntensities[lamp.id]), 20, accuracy: 1e-4)
     }
 
+    func testConstantCameraSamplesKeepUntimedOptics() throws {
+        let text = """
+        #usda 1.0
+        ( metersPerUnit = 0.5 )
+        def Camera "Lens" {
+            float focalLength = 35
+            float focalLength.timeSamples = { 11: 70 }
+            float horizontalAperture = 36
+            float horizontalAperture.timeSamples = { 10: 18, 12: 18 }
+            float horizontalApertureOffset = 0
+            float horizontalApertureOffset.timeSamples = { 11: 4.5 }
+            float verticalApertureOffset = 0
+            float verticalApertureOffset.timeSamples = { 11: -2.25 }
+            float focusDistance = 4
+            float focusDistance.timeSamples = { 11: 9 }
+            float fStop = 2
+            float fStop.timeSamples = { 11: 4 }
+        }
+        """
+        let doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+        let lens = try XCTUnwrap(doc.objects.values.first), camera = try XCTUnwrap(lens.kind.cameraData)
+        guard case .perspective(let focal) = camera.projection else { return XCTFail("Expected a perspective camera") }
+        XCTAssertEqual(focal, 35)
+        XCTAssertEqual(camera.optics.sensorWidthMM, 36)
+        XCTAssertEqual([camera.optics.shiftX, camera.optics.shiftY], [0, 0])
+        XCTAssertEqual(camera.optics.focus?.distance, 2)
+        XCTAssertEqual(camera.optics.focus?.fStop, 2)
+        let clip = try XCTUnwrap(doc.clips.values.first)
+        XCTAssertEqual([clip.startFrame, clip.endFrame], [10, 12])
+        XCTAssertEqual(doc.propertyAnimation?.curves.count, 4)
+        try doc.propertyAnimation?.validate(in: doc)
+        for time in [0.0, 10, 10.5, 11, 12, 40] {
+            let pose = AnimationEvaluator.evaluate(snapshot: doc, clipID: clip.id, tick: TimeClock.secondsToTicks(time / 24))
+            let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: doc, pose: pose)
+            let optics = CameraOptics.evaluated(camera.optics, of: lens.id, pose: pose, worldMatrices: worlds)
+            // OpenUSD resolves a 70 mm lens on an 18 mm aperture at every numeric time.
+            XCTAssertEqual(pose.cameraFocalLengths[lens.id], 140)
+            XCTAssertEqual([optics.shiftX, optics.shiftY], [0.25, -0.125])
+            XCTAssertEqual(optics.focus?.distance, 4.5)
+            XCTAssertEqual(optics.focus?.fStop, 4)
+        }
+    }
+
+    func testSingleLensCurveRespectsAuthoredRange() throws {
+        let text = """
+        #usda 1.0
+        (
+            startTimeCode = 10
+            endTimeCode = 12
+        )
+        def Camera "Lens" {
+            float focusDistance = 4
+            float fStop = 2
+            float fStop.timeSamples = { 40: 4 }
+        }
+        """
+        let doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+        let clip = try XCTUnwrap(doc.clips.values.first)
+        XCTAssertEqual([clip.startFrame, clip.endFrame], [10, 12])
+        XCTAssertTrue(clip.tracks.isEmpty)
+        let curve = try XCTUnwrap(doc.propertyAnimation?.curves.first)
+        XCTAssertEqual(curve.keys.count, 1)
+        let pose = AnimationEvaluator.evaluate(snapshot: doc, clipID: clip.id, tick: clip.tick(atFrame: 11))
+        XCTAssertEqual(pose.propertyValues[curve.target], 4)
+    }
+
+    func testConstantLampSamplesCombineIntensityAndExposure() throws {
+        for (power, stops) in [("inputs:intensity", "inputs:exposure"), ("inputs:intensity", "exposure"), ("intensity", "inputs:exposure"), ("intensity", "exposure")] {
+            let text = """
+            #usda 1.0
+            def RectLight "Lamp" {
+                float \(power) = 5
+                float \(power).timeSamples = { 10: 20, 12: 20 }
+                float \(stops) = 1
+                float \(stops).timeSamples = { 11: 2 }
+            }
+            """
+            let doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+            let lamp = try XCTUnwrap(doc.objects.values.first), clip = try XCTUnwrap(doc.clips.values.first)
+            XCTAssertEqual(lamp.kind.lightData?.intensity, 10)
+            XCTAssertEqual([clip.startFrame, clip.endFrame], [10, 12])
+            XCTAssertEqual(clip.tracks.first?.keyframes.count, 1)
+            for time in [0.0, 10, 10.5, 11, 12, 40] {
+                let pose = AnimationEvaluator.evaluate(snapshot: doc, clipID: clip.id, tick: TimeClock.secondsToTicks(time / 24))
+                XCTAssertEqual(pose.lightIntensities[lamp.id], 80)
+            }
+        }
+    }
+
+    func testOnlyEffectiveCameraAndLightInputsSetMotionBounds() throws {
+        let text = """
+        #usda 1.0
+        def Camera "Fixed" {
+            float focalLength = 35
+            float focalLength.timeSamples = { -200000: 35.0, 200000: 35e0 }
+            float verticalAperture.timeSamples = { 0: 20, 200000: 30 }
+            float fStop = 0
+            float focusDistance.timeSamples = { 1: 4, 200000: 9 }
+        }
+        def Camera "Ortho" {
+            token projection = "orthographic"
+            float focalLength.timeSamples = { 1: 25, 200000: 50 }
+            float horizontalApertureOffset = 0
+            float horizontalAperture.timeSamples = { 1: 18, 200000: 36 }
+        }
+        def RectLight "FixedPower" {
+            float inputs:intensity = 5
+            float inputs:intensity.timeSamples = { 200000: 10 }
+            float inputs:exposure = 1
+            float inputs:exposure.timeSamples = { 0: 0 }
+        }
+        def RectLight "Lamp" {
+            float intensity.timeSamples = { 0: 3, 200000: 7 }
+            float inputs:width.timeSamples = { 1: 4, 200000: 8 }
+            float inputs:intensity = 5
+            float inputs:exposure = 1
+            float inputs:exposure.timeSamples = { 11: 2 }
+        }
+        """
+        let doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+        let lamp = try XCTUnwrap(doc.objects.values.first { $0.name == "Lamp" }), clip = try XCTUnwrap(doc.clips.values.first)
+        XCTAssertEqual([clip.startFrame, clip.endFrame], [11, 11])
+        XCTAssertEqual(clip.tracks.count, 1)
+        let pose = AnimationEvaluator.evaluate(snapshot: doc, clipID: clip.id, tick: clip.tick(atFrame: 11))
+        XCTAssertEqual(pose.lightIntensities[lamp.id], 20)
+
+        let long = text.replacingOccurrences(of: "11: 2", with: "11: 2, 200000: 2")
+        let limited = try USDImporter.importUSD(data: Data(long.utf8))
+        XCTAssertTrue(limited.snapshot.clips.isEmpty)
+        XCTAssertTrue(limited.warnings.contains { $0.contains("100,000 frames") })
+    }
+
     func testConstantOrientOverridesOnlyNumericTimes() throws {
         for (times, frameCount) in [("11: (1, 0, 0, 0)", 1), ("10: (1, 0, 0, 0), 12: (1, 0, 0, 0)", 3)] {
             for first in [true, false] {
