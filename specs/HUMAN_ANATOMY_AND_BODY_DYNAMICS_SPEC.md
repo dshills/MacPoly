@@ -1,0 +1,75 @@
+# Human Anatomy & Body Dynamics
+
+**Proposed feature · First release**
+
+[Implementation plan and scheduling](HUMAN_ANATOMY_AND_BODY_DYNAMICS_PLAN.md)
+
+An artist selects an adult character, enables **Body Dynamics → Breasts**, and plays a walk, a turn and a stop. The chest follows the skeleton. The softer surface lags briefly, changes shape with posture and settles. The artist compares the same movement with a fitted top, changes support, then saves the editable character or exports the performance.
+
+Build **dynamic bones first**. Breast physics is the first application and the first visual acceptance test. Shape, motion and garment support are separate choices. The goal is believable motion across builds and activities, including moments when almost nothing moves. These are animation controls. Presets and test tolerances make no clinical or biomechanical claims.
+
+## Scope and existing behavior
+
+| Delivery | Included |
+| --- | --- |
+| First engine milestone | An opt-in, reusable dynamic control on a rig, deterministic clip evaluation, contact limits, editable bake |
+| First artist release | Paired breast regions, limited rest shaping for detailed generated adults, a manual binding path for compatible imported rigs, fitted tops, Studio and scene controls, native persistence and baked GLB |
+| Later work | More anatomy controls, abdomen, gluteal, arm and thigh profiles, layered garment pressure, local volume cages and higher quality contact |
+
+At published baseline `884299e4b`, [pose corrections](../docs/BODY_ANATOMY.md) address elbow and knee bends. [Hair motion](../Sources/PolyEvaluation/HairMotion.swift) shows how to sample a rig, respect hand keys and close loops. It samples in armature space and handles layered clips through their sources. Whole-object [cloth and soft bodies](../docs/CLOTH.md) solve a different problem. [Mesh motion](../Sources/PolyEvaluation/MeshMotionPlayback.swift) enters before skinning. Keep these paths intact.
+
+Character Studio candidate `3c2105b8a` adds editable torso contours, chest depth, fitting, motion review and recipe previews. Those controls describe the resting torso. Extend the integrated version with local tissue shape and motion. The candidate is a design reference, separate from the published baseline above.
+
+## Artist workflow
+
+1. **Set the rest shape.** In Studio, adjust the rib cage with the existing chest controls. Optionally shape the paired breast regions. In the scene, use an existing mesh and select the chest joint and two influence areas. Show the character's own left and right.
+2. **Check the attachment.** Overlay roots, painted weights, contact shapes and permitted travel. Mirror across the character's midline, then unlink to refine either side. Preview a still pose before playing a clip.
+3. **Tune movement.** Begin with Natural. Compare Off and On at the same time, camera and pose. Play a stop or landing and inspect peak displacement and settling. Change support independently of the underlying body.
+4. **Review clothing.** Inspect the same frames in a fitted top. Jump to a flagged crossing. Refit or correct the weights and rerun the check.
+5. **Deliver.** Save settings, insert the character into a scene or bake a separate editable clip. Keep the source animation. Report exactly which motion survives GLB export.
+
+## Requirements
+
+### Dynamic bones
+
+- **DB-01 · Binding.** Give each control a persistent ID, owning skeleton, driven joint, source attachment, rest frame, local axes, motion parameters, limits and collider references. Accept generated helpers or an explicitly selected free deform joint on a custom rig. Validate hierarchy, bind transforms and channel ownership. Reject cycles, missing joints, conflicting controls and unsupported transforms with an actionable reason. Do not infer anatomy from names or gender.
+- **DB-02 · Input.** Evaluate the composed action, layer timing, parent motion, constraints and IK at the requested scene time. Sample the moving attachment in world space, including motion of the whole armature. Exclude this solve's own output. A change in camera, display rate or sampling order must never drive motion.
+- **DB-03 · Response.** Drive a damped offset relative to the moving rest target. Account for inertia, stiffness, damping, world gravity, directional travel, angular limits and contact. Calibrate against the authored upright rest posture so enabling the feature does not apply gravity twice. A leaned or reclined static pose must find its own equilibrium. A stationary pose must not oscillate indefinitely.
+- **DB-04 · Output.** Convert the response to parent-local channels of the driven controls. Preserve connected heads and locked channels. Use disconnected, parented helpers for translation. Apply offsets once before final corrective evaluation and skinning. Keep normal deformation, modifiers, hair and skirt playback available. An empty binding or a disabled region contributes zero offset.
+- **DB-05 · Time.** Use physical seconds and a fixed simulation step. Support fractional ticks, reverse and random seeks, looping travel, changes of clip, cuts and teleports. Reconstruct from a defined initial state or a matching checkpoint. Reset at discontinuities. Close loops in the traveling character frame. Warn if a loop cannot settle within the solve budget.
+- **DB-06 · Ownership.** Preview is transient. Bake creates an independent clip with ordinary local keys and the source performance. Disable the corresponding live response on that result. Protect all hand keys, pose overrides, existing swing tracks and unrelated actions. Editing generated keys takes ownership. Repeating a bake from unchanged input must not multiply offsets or silently replace edits.
+
+### Breast shape and motion
+
+- **BR-01 · Shape.** Offer projection, spacing, vertical placement and fullness on medium and high detail generated adults. Use bounded, smoothly blended rest offsets. Keep the sternum, back, neck, joint centers, topology, vertex identities and existing facial shapes intact. Default offsets are zero. Changing shape must not silently alter motion settings. Keep imported surfaces as authored.
+- **BR-02 · Attachment.** Use one independent response per side, with a broad fixed root against the rib cage, a gradual falloff and a mobile outer region. Blend only the intended portion of chest weights into helper influences. Preserve normalized weights, the influence budget, protected joints and shoulder movement. Preview any redistribution. If the budget is exhausted, flag affected vertices and offer repainting. Removing setup restores the original binding or reports conflicting later edits.
+- **BR-03 · Local deformation.** Combine limited translation and rotation with local corrective shapes where needed to keep the attachment smooth and approximate fullness during compression. Check for sliding roots, rigid swinging, flattening, folds and inverted triangles. The first release makes no guarantee of exact volume conservation.
+- **BR-04 · Independence.** Link parameters by default and mirror axes correctly. Simulate each side separately, including when linked. A turn or contact with one arm can produce different responses. Editing an unlinked side leaves the other side's authored values unchanged. Relinking requires an explicit choice of source side.
+- **BR-05 · Contact.** Use a chest-relative backstop and moving upper arm and forearm proxies. Limit travel toward the midline. Resolve contact within the allowed envelope and remove inward velocity. If constraints conflict, fall back to the closest safe authored pose and identify the side, collider and first failed frame. Report unresolved mesh crossings separately from proxy contact.
+
+### Controls and garments
+
+| Control | Meaning |
+| --- | --- |
+| Enabled, region, linked sides, reset | Switch effect, select influence area and reset only the selected scope |
+| Response frequency in Hz, damping ratio | Control how quickly the tissue returns and how rapidly oscillation decays |
+| Inertia, gravity response | Scale response to acceleration and to changes of orientation independently |
+| Travel in mm on each axis, rotation in degrees | Bound translation and tilt relative to the attachment |
+| Paint, mirror, protect | Edit attachment and mobile weights with the existing [weight tools](../docs/CHARACTER_POSING.md) |
+| Support, 0 to 1 | Reduce available travel and increase restraint for the selected garment |
+
+- **UI-01 · Editing.** Expose Body Dynamics in the scene rig inspector and the paired profile in Character Studio. Include units, finite ranges, keyboard entry, accessible labels, undoable resets, overlays and an Off/On comparison. One gesture is one undo step. Escape cancels it. Preserve a custom setting when switching preview modes.
+- **UI-02 · Calibration.** Store a versioned Natural preset with explicit numbers and units. Tune from reviewed movement studies. Expose its values and allow per-side overrides. Avoid several sliders controlling the same underlying spring rate.
+- **FIT-01 · Garment response.** Transfer the relevant influence to fitted shirts and blouses, including trim. Refit a changed rest shape. Apply support per covered region, with the strongest active support winning when layers overlap. Zero leaves the free response unchanged. Full support holds the authored fitted pose relative to the chest. Removing the garment restores the previous free response.
+- **FIT-02 · Review.** Recheck affected motion fits after changing anatomy, weights, support or source motion. Preserve artist-authored edits and mark incompatible corrections stale. Distinguish sampled review from every-frame review. Check the complete underlying body, including hidden skin. Loose garments, arbitrary imported outfits and two-way cloth pressure need separate validation. Show that limit when applicable.
+
+### Persistence, playback and delivery
+
+- **IO-01 · Compatibility.** Old projects and Studio recipes load with dynamics absent. Untouched documents acquire no helpers, tracks, feature flags or new minimum reader. Disabling an existing setup preserves its editable data and returns the original deformation at the current rest shape. Save stable bindings, settings, preset version, overrides and bake provenance. Keep temporary simulation state out of both file formats. Version new data explicitly and fail clearly on unsupported required features.
+- **IO-02 · Consistency.** Studio preview, Add to Scene, scene viewport, offline render and bake share one evaluation contract. Undo, redo, duplicate, save, reopen and remap preserve ownership and behavior. A missing target disables only its affected region and names the repair. Stale or cancelled jobs cannot publish into another revision or document.
+- **IO-03 · Export.** Bake an evaluated copy for GLB with joint motion and any animated corrective weights. Include source layers and IK exactly once. Verify by reimporting and measuring the moving surface and garment. Report unsupported channels or influence loss before delivery. Keep editable dynamics in the native project and recipe. GLB carries sampled motion, without an expectation of runtime simulation.
+- **IO-04 · Responsiveness.** Keep simulation independent of drawing. Bound cache memory and cancellation latency. Reuse solved samples across views only within the correct document, rig and revision. Recompute from the earliest affected sample, or from the start when dependencies are uncertain. Material color changes must not trigger a solve.
+
+## Release decision
+
+The [plan](HUMAN_ANATOMY_AND_BODY_DYNAMICS_PLAN.md) defines measurements, fixtures and owners for these requirements. Require passing automated checks and a recorded side-by-side visual review. A numerically stable result can still look implausible. Reject conspicuous oscillation during quiet motion, synchronized movement during one-sided contact, visible clipping, detached roots and abrupt loop resets. Record any untested garment, rig or export path explicitly.

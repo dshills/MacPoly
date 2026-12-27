@@ -3429,7 +3429,7 @@ public enum PackageCodec {
     // MARK: - Skeleton, Skin Binding & Shape Key Codecs (V1.5 / Track A)
 
     private static let skeletonKnownKeys: Set<String> = [
-        "id", "name", "joints", "poseOverrides", "ikConstraints", "rigAuthoring", "carrier", "animal"
+        "id", "name", "joints", "poseOverrides", "ikConstraints", "rigAuthoring", "carrier", "animal", "bodyDynamics"
     ]
 
     public static func encodeSkeleton(
@@ -3505,6 +3505,10 @@ public enum PackageCodec {
             var item: [String: CanonicalJSONValue] = ["objectID": .string(carrier.objectID.uuidString), "inverse": .array(carrier.inverse.values.map { .double($0 == 0 ? 0 : $0) })]
             if let clip = carrier.clipID { item["clipID"] = .string(clip.uuidString) }
             obj["carrier"] = .object(item)
+        }
+        if let settings = skeleton.bodyDynamics {
+            try skeleton.validateRig()
+            obj["bodyDynamics"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(settings), memberName: member, limits: limits)
         }
         if let animal = skeleton.animal { obj["animal"] = try CanonicalJSONParser.parse(data: JSONEncoder().encode(animal), memberName: member, limits: limits) }
 
@@ -3705,6 +3709,20 @@ public enum PackageCodec {
             let clip = item["clipID"]?.stringValue.flatMap { ClipID(uuidString: $0) }
             guard item["clipID"] == nil || clip != nil else { throw StorageError.schemaValidationFailed(member: member, detail: "The clip of a figure needs an id.") }
             skeleton.carrier = RigCarrier(objectID: id, inverse: inverse, clipID: clip)
+        }
+        if let value = dict["bodyDynamics"] {
+            do {
+                let bytes = try CanonicalJSONEncoder.encode(value, memberName: member, limits: limits)
+                let settings = try JSONDecoder().decode([DynamicBone.Control].self, from: bytes)
+                let known = try CanonicalJSONParser.parse(data: JSONEncoder().encode(settings), memberName: member, limits: limits)
+                guard try CanonicalJSONEncoder.encode(known, memberName: member, limits: limits) == bytes else {
+                    throw PolyCoreError.invalidOperation("Unrecognized body dynamics settings.")
+                }
+                skeleton.bodyDynamics = settings
+                try skeleton.validateRig()
+            } catch {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid body dynamics: \(error)")
+            }
         }
         if let value = dict["animal"] {
             do {

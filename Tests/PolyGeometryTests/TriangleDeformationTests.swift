@@ -306,6 +306,16 @@ final class TriangleDeformationTests: XCTestCase {
         // failures across worker slices, including the first and last faces.
         for row in stride(from: 1, through: 94, by: 3) { points[row * 97 + 48].z += 1.2 }
         try compare(cuts: 66)
+
+        // A connected grid beyond the old 4096-fold limit. One boundary
+        // corner plus 2048 isolated interior edits cross every worker slice.
+        points = UnsafeBufferPointer(start: pg_mesh_vertices(translated), count: points.count).map(\.position)
+        points[0].z += 1.2
+        for i in 0..<2048 {
+            let row = 2 + 2 * (i % 46), column = 1 + 2 * (i / 46)
+            points[row * 97 + column].z += 1.2
+        }
+        try compare(cuts: 4097)
     }
 
     func testDenseFoldsAtAndBeyondBoundPreserveNormalsAndRejectCollapsedFace() throws {
@@ -444,6 +454,8 @@ final class TriangleDeformationTests: XCTestCase {
     func testSparseFoldsRespectFaceOrderAcrossDenseThreshold() throws {
         try checkConflictingFolds(between: 0)
         try checkConflictingFolds(between: 65)
+        // The competing pair must also be detected in separate parallel ranges.
+        try checkConflictingFolds(between: 8192)
     }
 
     private func checkConflictingFolds(between: Int) throws {
@@ -451,8 +463,7 @@ final class TriangleDeformationTests: XCTestCase {
         // but only the first face can use its alternate cut in the exact pose.
         var rest = [PGVec3d(x: 0, y: -1, z: 0.5), PGVec3d(x: -1, y: 0, z: 0), PGVec3d(x: 0, y: 1, z: 0),
                     PGVec3d(x: 1, y: 0, z: 0)]
-        // Put the two conflicting faces on opposite sides of the overflow
-        // in both face order and the sparse traversal of moved vertices.
+        // Separate the conflicting faces in both face and moved-vertex order.
         var middle = [UInt32]()
         for i in 0..<between {
             let start = UInt32(rest.count)
@@ -474,7 +485,7 @@ final class TriangleDeformationTests: XCTestCase {
                                                   nil, nil, nil, false, &raw, nil), PG_OK)
             let source = try XCTUnwrap(raw)
             defer { pg_mesh_release(source) }
-            for edits in [sizes.count, 127, 128] {
+            for edits in (sizes.count < 127 ? [sizes.count, 127, 128] : [sizes.count]) {
                 var positions = rest
                 positions[tip] = PGVec3d(x: 1, y: 1, z: 0)
                 for i in stride(from: 4, to: tip, by: 4) {

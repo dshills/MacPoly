@@ -302,6 +302,7 @@ struct RigWorkspace: View {
     }
 
     @ViewBuilder private func pose(_ rig: SkeletonResource, _ bone: JointNode) -> some View {
+        RigDynamicsView(editor: editor, rigID: rig.id, joint: bone.id).id(bone.id)
         vector("Offset (m)", $offset).disabled(rig.isConnected(bone.id))
         vector("Rotation (°)", $rotation)
         HStack {

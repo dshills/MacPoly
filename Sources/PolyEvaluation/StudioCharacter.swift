@@ -20,6 +20,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var headRange: ClosedRange<Double> { 0.10...max(0.10, min(0.25, 0.78 - legs)) }
     public var legRange: ClosedRange<Double> { 0.36...max(0.36, min(0.59, 0.78 - head)) }
     public private(set) var version = 1
+    public var breastDynamics: BreastDynamics? {
+        didSet { version = breastDynamics == nil ? 1 : 2 }
+    }
     public var name = "Mira"
     public var height = 1.72, head = 0.148, legs = 0.523, width = 0.82
     public var tone = 0.0
@@ -877,7 +880,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var motionFit: MotionFit?
 
     public func sameFitMotion(as old: Self) -> Bool {
-        motion == old.motion && speed == old.speed && controls.style == old.controls.style
+        breastDynamics == old.breastDynamics && motion == old.motion && speed == old.speed && controls.style == old.controls.style
             && poseTracks == old.poseTracks && handTracks == old.handTracks
             && controls.left == old.controls.left && controls.right == old.controls.right
             && fittings.leftHand == old.fittings.leftHand && fittings.rightHand == old.fittings.rightHand
@@ -1009,7 +1012,11 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     }
 
     public func validate() throws {
-        guard version == 1 else { throw PolyCoreError.invalidOperation("Unsupported Studio document version \(version).") }
+        try breastDynamics?.validate()
+        if breastDynamics != nil && detail == .lowPoly {
+            throw PolyCoreError.invalidOperation("Choose medium or higher detail for Body Dynamics.")
+        }
+        guard version == (breastDynamics == nil ? 1 : 2) else { throw PolyCoreError.invalidOperation("Unsupported Studio document version \(version).") }
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.count <= 80,
               name.rangeOfCharacter(from: .controlCharacters) == nil else {
             throw PolyCoreError.invalidOperation("Give the character a name of 1 to 80 characters.")
@@ -1583,6 +1590,11 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             scene = try HairMotion.onNewFigure(rig.id, in: scene)
         }
         scene = try withHandKeys(scene, rig: rig.id, clips: madeClips)
+        if let breastDynamics {
+            let setup = try breastDynamics.prepare(self, in: scene, body: id)
+            let created = scene.clips.keys.filter { base.clips[$0] == nil }.sorted()
+            scene = try setup.animated(created)
+        }
         scene.renderSettings.activeClipID = base.clips.isEmpty ? clipID : base.renderSettings.activeClipID
         let command = DocumentCommand.batch(commands: [
             .requireRevision(documentID: base.documentID, revision: base.revision),
@@ -1820,6 +1832,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 return Self(scene: result.snapshot, bodyID: bodyID, skeletonID: skeletonID, fittedLayers: fittedLayers)
             }
         }
+        // One private result per preview. Exclude only material properties that
+        // we can reapply without changing object IDs, pose tracks or the cut.
+        private var response: (StudioCharacter, Bool, Bool, FrameSource)?
         private var geometry: StudioCharacter?
         private var standing: FrameSource?
         private var performance: (HumanMove, HumanMove.Style, Double, DocumentSnapshot)?
@@ -1873,6 +1888,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             try Task.checkCancellation()
             var key = recipe
             key.name = "Studio"
+            key.breastDynamics = nil
             key.clearGarmentFits()
             key.contours = nil
             key.profileSculpt = nil
@@ -1893,6 +1909,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             if geometry != key || standing == nil {
                 var original = recipe
                 original.name = key.name
+                original.breastDynamics = nil
                 original.resetEyes()
                 original.clearGarmentFits()
                 original.contours = nil
@@ -1912,6 +1929,38 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             guard let standing, let object = standing.scene.objects[standing.bodyID], let data = object.kind.meshData else {
                 throw PolyCoreError.invalidOperation("Missing preview body.")
             }
+            func appearance(in scene: DocumentSnapshot) -> [DocumentCommand] {
+                var commands = [DocumentCommand]()
+                let colors = recipe.body.colors
+                for case let id? in data.materialSlots {
+                    guard var material = scene.materials[id], material.colorLink == nil,
+                          let part = CharacterBody.Part.allCases.first(where: { material.name == "\(object.name) \($0.title)" }),
+                          let tint = colors[part] else { continue }
+                    material.baseColorFactor = SIMD4(tint, 1)
+                    if part == .skin {
+                        material.roughnessFactor = recipe.roughness
+                        material.subsurfaceFactor = recipe.scatter
+                        material.subsurfaceColor = recipe.skin
+                    }
+                    if material != scene.materials[id] { commands.append(.updateMaterial(material: material)) }
+                }
+                return commands
+            }
+            var motionKey = recipe
+            motionKey.skin = .zero
+            motionKey.eyes = .zero
+            motionKey.roughness = 0
+            motionKey.scatter = 0
+            if let (saved, playing, inspecting, cached) = response, saved == motionKey,
+               playing == animated, inspecting == inspectLegs, standing.bodyID == cached.bodyID {
+                let changes = appearance(in: cached.scene)
+                guard !changes.isEmpty else { return cached }
+                let paint = DocumentCommand.batch(commands: changes, label: "Preview Studio colors")
+                let updated = try DocumentReducer.apply(command: paint, to: cached.scene, selection: .init()).get().snapshot
+                return FrameSource(scene: updated, bodyID: cached.bodyID, skeletonID: cached.skeletonID,
+                                   fittedLayers: cached.fittedLayers, steps: cached.steps)
+            }
+            response = nil
             var scene = standing.scene
             var steps = [Bool: [FootFrame]]()
             if animated {
@@ -1944,23 +1993,11 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             }
             scene = try recipe.shapingProfile(scene, on: standing.bodyID)
             scene = try recipe.shapingHem(scene, on: standing.bodyID)
-            let colors = recipe.body.colors
             var commands = [DocumentCommand]()
             if let sculpt = try recipe.sculpt(in: scene, on: standing.bodyID) { commands.append(sculpt) }
             commands.append(recipe.expression(on: standing.bodyID, data: data))
             commands += try recipe.fitCommands(in: scene, on: standing.bodyID)
-            for case let id? in data.materialSlots {
-                guard var material = scene.materials[id], material.colorLink == nil,
-                      let part = CharacterBody.Part.allCases.first(where: { material.name == "\(object.name) \($0.title)" }),
-                      let tint = colors[part] else { continue }
-                material.baseColorFactor = SIMD4(tint, 1)
-                if part == .skin {
-                    material.roughnessFactor = recipe.roughness
-                    material.subsurfaceFactor = recipe.scatter
-                    material.subsurfaceColor = recipe.skin
-                }
-                if material != scene.materials[id] { commands.append(.updateMaterial(material: material)) }
-            }
+            commands += appearance(in: scene)
             try Task.checkCancellation()
             let change = DocumentCommand.batch(commands: commands, label: "Preview Studio appearance")
             scene = try DocumentReducer.apply(command: change, to: scene, selection: .init()).get().snapshot
@@ -1971,7 +2008,15 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             }
             let clips = animated ? scene.renderSettings.activeClipID.map { [(recipe.motion, $0)] } ?? [] : []
             scene = try recipe.withHandKeys(scene, rig: standing.skeletonID, clips: clips)
-            return FrameSource(scene: scene, bodyID: standing.bodyID, skeletonID: standing.skeletonID, fittedLayers: standing.fittedLayers, steps: steps)
+            if let settings = recipe.breastDynamics {
+                let setup = try settings.prepare(recipe, in: scene, body: standing.bodyID)
+                scene = try setup.animated(clips.map { $0.1 })
+            }
+            let output = FrameSource(scene: scene, bodyID: standing.bodyID, skeletonID: standing.skeletonID,
+                                     fittedLayers: standing.fittedLayers, steps: steps)
+            try Task.checkCancellation()
+            if recipe.breastDynamics != nil { response = (motionKey, animated, inspectLegs, output) }
+            return output
         }
     }
 }

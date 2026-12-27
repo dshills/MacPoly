@@ -170,6 +170,8 @@ public struct SkeletonResource: Sendable, Hashable, Codable, Identifiable {
     public var carrier: RigCarrier?
     /// The settings that made this animal, so that they can be changed. Nil on every other armature.
     public var animal: AnimalRecord?
+    /// Settings for a subsequent bake. Existing animation remains ordinary editable keys.
+    public var bodyDynamics: [DynamicBone.Control]?
 
     public init(
         id: SkeletonID = SkeletonID(),
