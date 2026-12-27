@@ -1,5 +1,7 @@
 # Character Studio
 
+[Make a three-pose wink](studio/portrait.md) · [Compare body motion](BODY_DYNAMICS.md) · [Automate a draft](CHARACTER_STUDIO_MCP.md)
+
 Open **File → Character Studio…** in the MacPoly window that should receive the character. Starting the app with `--character-studio --empty` opens the workspace on an empty scene. The Studio window belongs to that document. You can switch to another window without applying the draft.
 
 ## Create and edit
@@ -17,6 +19,16 @@ Open **File → Character Studio…** in the MacPoly window that should receive 
 **Save** writes an editable `.mpcharacter` file. **Open** restores it in Studio. **Add to Scene** creates a new figure with its own rig, meshes, materials, facial controls and animation. One undo in the scene removes the insertion. Use the normal MacPoly scene save to keep edits made there, including sculpting, rig changes, hair guides, surface work and animation. The Studio file and scene are independent. Reopening the Studio file and adding again creates another character. Hand edits to scene geometry do not flow back into the recipe.
 
 With the Studio window active, Command-O opens recipes and Command-S saves the current recipe. Use Shift-Command-S to choose a new location. Command-Z and Shift-Command-Z step through draft edits. A slider, face marker or hair guide drag occupies one history step, including any pause. Returning to its starting value keeps the redo history. Opening a recipe starts a fresh history. Switch to the scene window to save or undo scene changes.
+
+## Check movement in clothes
+
+Choose **Body → Dynamics → Add Natural v1** to set up chest, lower body and upper body motion in one step. The preset fills in missing groups. It keeps your painted masks, adjustments for each side and any groups you switched off. Once all three groups are present, the button is dimmed. Use the individual controls below it to change the result.
+
+1. Choose **Idle** and a fitted shirt. Under [upper body motion](BODY_DYNAMICS.md#upper-body-motion), choose **Follow Idle pose** to see the waist move with the chest.
+2. Try **Run** with fitted trousers. Pause as a foot lands and toggle [lower body motion](BODY_DYNAMICS.md#lower-body-motion). Check the trouser legs at that same frame.
+3. [Paint a motion mask](BODY_DYNAMICS.md#painting-motion-masks) to reduce movement in one area. Save the draft to keep the individual settings.
+
+For [MCP and scripts](CHARACTER_STUDIO_MCP.md#body-dynamics-and-versioned-recipes), pass `{"dynamicsPreset": "natural-v1"}` inside `changes` on `character_studio_recipe`. In Python, use `scene.tools.character_studio_recipe(preset="Theo", changes={"dynamicsPreset": "natural-v1"})`. To work on an existing character, supply its `recipe` in place of `preset`. Explicit group settings in the same call take priority. A group cleared with `null` stays absent for that call.
 
 ## Save a portrait appearance
 
@@ -284,7 +296,7 @@ Both checks cover the fitted upper garment against the body. A reduction in tota
 - `StudioDelivery.export(_:bodyID:)` collects the selected rig and its bound pieces. Studio exports Idle, the selected motion if different, and Picture Pose when set. It reopens the bytes with MacPoly's GLB importer before offering to save. Review includes joint hierarchy, bind transforms, normalized weights, per-point bone influences and morph offsets, morph names and defaults, visible material colors and PBR factors. The audit checks playback ranges, joint transforms and morph weights at each baked frame. UV and material seams can increase the exported vertex count. Multiple points at one position can match the same source point with the same weights and offsets.
 - MacPoly stores the last playable frame of a one-shot Studio clip as `macpolyInclusiveLastFrame` in the glTF animation extras. A reader that ignores this hint still gets the standard timestamped samples. A loop's terminal key marks the start of its next cycle.
 - GLB bakes movement. Editable controls, the Studio recipe, native lighting, custom illustrated shading and skin scattering remain native. Review the reported losses before saving. Prefer `.macpoly` for continued scene editing.
-- [MCP inspection, measurements, reviewed edits and image capture](CHARACTER_STUDIO_MCP.md) operate on the inserted scene. They do not edit an uncommitted Studio draft.
+- [MCP and scripts](CHARACTER_STUDIO_MCP.md) can create, edit, preview and export independent recipes. Open a saved recipe in Studio to continue there. Scene tools work on inserted characters. Neither path changes an unsaved draft in the Studio window.
 
 ## Focused checks
 

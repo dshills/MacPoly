@@ -4,7 +4,7 @@ A modifier changes how an object looks and leaves the original as it is. **Add**
 
 ## Limit a modifier to part of a mesh
 
-Every card has a **Where** menu:
+On a modifier that supports **Where**, choose which points it affects.
 
 | Choice | What it does |
 | --- | --- |
@@ -22,6 +22,8 @@ The bulb lights the area up on the mesh. **Everywhere else** turns it around. He
 Bevel, Thickness, Bumps, Smooth, Shrinkwrap, Cage, Curve, the bends, and the modifiers below can be limited. The others work on the whole mesh and have no Where menu.
 
 **Shown in** leaves a modifier out of the canvas, Edit mode or final pictures. Heavy subdivision can wait for the final picture that way.
+
+When you add a modifier across several objects in a shared edit, each copy keeps the **Shown in** settings. Choose **Where** on each object to target its own points. If you [separate selected faces](MESH_EDITING.md#separate-a-painted-part) from one mesh, the new part keeps both settings.
 
 ## Groups
 

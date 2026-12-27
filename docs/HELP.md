@@ -39,7 +39,7 @@ Switching workspaces keeps your model, selection, and undo history intact:
 - **Quick wheel:** Hold the pointer over the canvas and press `Q` for the tools and views you use most.
 - **Effects:** **Effects** at the bottom adds glow, fog, film looks and more.
 - **Shapes that combine:** Cut, join, repair, bend, repeat and rebuild shapes. See [Shape with modifiers](#shape-with-modifiers) and [Quad Remesh and Quad Draw](RETOPOLOGY.md).
-- **Characters:** Ready figures with moves, or your own with bones. See [Rig and pose a character](#rig-and-pose-a-character).
+- **Characters:** [Design a figure in Character Studio](#make-a-character-in-character-studio), use a ready figure or give your own mesh bones. See [Rig and pose a character](#rig-and-pose-a-character).
 - **Smoke, fire and fog:** They are in the **Add** panel. See [Smoke, fire and fog](VOLUMES.md).
 - **Realistic pictures:** **Realistic** in **Render** follows real light, with soft shadows, reflections and blur. It shows the glow of the scene as the view does. Turn off **Scene glow** to leave it out. The glow goes by the height of the picture, in the view, in **Quick** and in **Realistic**, so a small picture shows the same look as a large one.
 - **Many files at once:** **File > Deliver Asset Package** makes a folder with GLB, USDZ and OBJ. It never replaces a folder that is already there.
@@ -131,6 +131,12 @@ The panel button at the right end of the toolbar hides the controls so you can e
 Under **More Options**, existing files are kept unless you choose to replace them. MacPoly checks the destination and codec dimensions before rendering, then publishes a movie only after encoding succeeds.
 
 **Finish a picture:** In the Render workspace, choose **Choose a Look…** under **Compositing**, or **View > Compositing**. Every look is shown on your own shot. Pictures and movies use it at once. See [Compositing](COMPOSITING.md).
+
+### Draw over a shot
+
+Choose **Render → Draw a Picture…**. Try a round brush with light pressure at the start of the stroke, then press harder as you turn a corner. The stroke widens through the turn without a dark spot where the segments meet. For a filled shape with fine gaps, zoom in on the edge. MacPoly combines the covered portions of each pixel and applies the fill opacity once.
+
+Choose **Apply to Document** to keep the drawing editable in the scene. **Save As** makes a separate `.mpdraw` file. **Export Frame** gives you a PNG or an EXR.
 
 ### Put 3D objects into your own video
 Film a place where nothing moves, and walk a step or two sideways while you film. Then drop the video on the MacPoly window, or choose **File > Match Video…**. MacPoly follows points in the picture and finds out how your camera moved.
@@ -239,6 +245,14 @@ A palette holds a few named colors that materials, painted shapes and characters
 ### Sculpt with stamps and face sets
 
 Sculpting has stamps, face sets, automatic protection, mask outlines and trimming. With **Mirror left and right** and **Only the side facing me** both on, a stroke shapes both halves alike, even when you look from the side. See [Sculpt tools](SCULPT_TOOLS.md).
+
+### Make a character in Character Studio
+
+Open **File → Character Studio…** from the scene that will receive the figure. Choose a preset, then try [a three-pose wink](studio/portrait.md). On a layered haircut, use **Hair → Guides** to lock a guide while you adjust a neighbor. Choose **Body → Dynamics → Add Natural v1** to [check movement in clothes](CHARACTER_STUDIO.md#check-movement-in-clothes).
+
+Press **Command-S** in Studio to keep an editable `.mpcharacter` draft. Choose **Add to Scene** and save the scene separately. Adding the draft again creates another figure. To remove the last insertion, undo in the scene window.
+
+[Character Studio controls](CHARACTER_STUDIO.md) · [Drafts, previews and GLB export in MCP and scripts](CHARACTER_STUDIO_MCP.md)
 
 ### Rig and pose a character
 
@@ -616,7 +630,8 @@ macpoly mcp --live
 
 - Use `--json` for machine-readable UTF-8 stdout (`Schemas/cli-result.schema.json`); progress streams to stderr.
 - The file name decides the format: `.png`, `.mp4` (H.264) or `.mov` (ProRes 422), and a folder gets one PNG per frame. `--format` picks another one, such as `hevc` or `prores4444`, and has to fit the ending.
-- `--resume` and `--overwrite` are mutually exclusive; existing outputs are never overwritten unless `--overwrite` is passed.
+- To finish an interrupted sequence, keep the original frames and `manifest.render.json` together. Use `--resume` with the same settings and renderer build. If you switch between raster and path tracing or the renderer build changes, start in a new output folder. This keeps the previous frames available for comparison.
+- Use `--overwrite` only to replace existing outputs. You cannot combine it with `--resume`.
 - Exit codes: `0` success, `2` usage, `3` invalid input, `4` unsupported / unapproved loss, `5` I/O or collision, `6` Metal/render failure, `130` interrupted.
 
 ## Mesh and UV editing shortcuts

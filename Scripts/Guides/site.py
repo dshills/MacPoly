@@ -48,6 +48,8 @@ def build(out):
             files[asset] = 'assets/' + asset.name
     files[DOCS/'milestones/Clockwork.mp4'] = 'motion/Clockwork.mp4'
     files[DOCS/'assets/reel/MacPoly.mp4'] = 'motion/MacPoly.mp4'
+    files[DOCS/'assets/Theo-wink.png'] = 'assets/Theo-wink.png'
+    files[DOCS/'assets/Theo-wink.mp4'] = 'motion/Theo-wink.mp4'
     for source, name in files.items():
         if source in routes or name == 'gallery.html':
             continue

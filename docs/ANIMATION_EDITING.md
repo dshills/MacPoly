@@ -5,7 +5,7 @@ One edit engine serves the dope sheet, the graph editor and automation. It works
 ## Keys
 
 - **Move** shifts keys in time and value. Moved keys replace unselected keys at the same time. Two selected keys never merge: the edit is refused.
-- **Scale timing** stretches keys about a frame and keeps the shape of the curve.
+- **Scale timing** stretches selected keys around a pivot frame. Select both ends of a weighted curve and drag the edge of the selection to keep its shape. For example, doubling the time between two keys halves their handle slopes and keeps the weights. A selected key on the pivot stays in place but its slopes change too. Unselected keys keep their handles, so check the transitions at the edges of your selection.
 - Values stop at the limit of their property, such as 0 to 1 for a shape weight. A scale curve may not pass through zero.
 - Rotation values are degrees about X, Y and Z.
 - Locked objects and read-only documents refuse edits. A refused edit changes nothing.
