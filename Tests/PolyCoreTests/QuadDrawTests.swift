@@ -239,6 +239,56 @@ final class QuadDrawTests: XCTestCase {
         XCTAssertThrowsError(try base.addingPolygons())
     }
 
+    func testExtendChecksCapacityOnlyForNewPointsAndRecovers() throws {
+        let plane = MeshHandle.plane()
+        let cage = QuadDrawCage(plane)
+        let edge = try XCTUnwrap(cage.boundary.first)
+        let a = try XCTUnwrap(cage.points[edge.a]), b = try XCTUnwrap(cage.points[edge.b])
+        let out = simd_normalize((a + b) / 2)
+        let weldA = try plane.addingPolygons(points: [a + out])
+        let weldB = try plane.addingPolygons(points: [b + out])
+        let both = try weldB.addingPolygons(points: [a + out])
+        let cases: [(MeshHandle, [QuadDrawAction.End], UInt64)] = [
+            (plane, [.new(b + out), .new(a + out)], 2),
+            (weldA, [.new(b + out), .weld(plane.nextElementID)], 1),
+            (weldB, [.weld(plane.nextElementID), .new(a + out)], 1),
+            (both, [.weld(plane.nextElementID), .weld(weldB.nextElementID)], 0)
+        ]
+        for (base, ends, needed) in cases {
+            let action = QuadDrawAction.extend(from: edge.b, to: edge.a, ends: ends)
+            let original = try base.encodeMPMesh().get()
+            let expected = try action.apply(to: base).encodeMPMesh().get()
+            for available: UInt64 in 0...2 {
+                // Only change the next unused ID in the mpmesh header.
+                var bytes = original
+                let nextID = UInt64.max - available
+                withUnsafeBytes(of: nextID.littleEndian) { bytes.replaceSubrange(24..<32, with: $0) }
+                let sparse = try MeshHandle.decodeMPMesh(data: bytes).get().mesh
+                XCTAssertFalse(sparse.isReadOnlyPreview)
+                XCTAssertThrowsError(try action.apply(to: sparse)) { error in
+                    if available < needed {
+                        guard case PolyCoreError.invalidOperation = error else { return XCTFail("\(error)") }
+                    } else {
+                        // The points fit exactly or have room to spare. Native code still needs
+                        // IDs for the face, its corners and new edges, even for two welded ends.
+                        guard case PolyCoreError.geometryFailure(.limitExceeded, _, let diagnostics) = error else {
+                            return XCTFail("\(error)")
+                        }
+                        XCTAssertFalse(diagnostics.isEmpty)
+                    }
+                }
+                XCTAssertEqual(try sparse.encodeMPMesh().get(), bytes)
+            }
+            let extended = try action.apply(to: base)
+            XCTAssertTrue(extended.validate().isValid)
+            XCTAssertEqual(try extended.encodeMPMesh().get(), expected)
+            XCTAssertEqual(extended.vertexCount, 6)
+            XCTAssertEqual(extended.faceCount, 2)
+            XCTAssertEqual(extended.nextElementID, base.nextElementID + needed + 8) // 1 face, 3 edges, 4 corners
+            XCTAssertEqual(try base.encodeMPMesh().get(), original)
+        }
+    }
+
     func testEachActionIsOneDocumentUndoStep() throws {
         let history = TransactionHistory(initialSnapshot: DocumentSnapshot.makeEmpty()), id = ObjectID()
         XCTAssertTrue(history.commit(command: .addPrimitive(name: "Sculpt", kind: .uvSphere(radius: 1, segments: 96, rings: 48),

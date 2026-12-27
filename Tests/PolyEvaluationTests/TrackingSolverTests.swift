@@ -216,6 +216,130 @@ extension TrackingSolverTests {
         XCTAssertTrue(blind.poses.flatMap(\.heldOutErrors).isEmpty)
     }
 
+    func testUnsurveyedTrackDiagnosticsAlongEpipolarJump() throws {
+        // Reduce the 606073 P011 failure to a horizontal endpoint baseline.
+        // A depth change explains the endpoint pair but not the middle frames.
+        var project = try handheld()
+        project.initialCamera = Transform(translation:[4,-7,2],rotation:Quatd(axis:[1,2,-1],angleDegrees:36))
+        let clean = try TrackingSolver.solveUnsurveyed(project,frames:Self.window)
+        XCTAssertTrue(try TrackingSolver.unsurveyedTrackDiagnostics(project,solution:clean).isEmpty)
+        let lens = project.camera
+        let ray = try lens.normalized(project.markers[11].samples[0].pixel)
+        project.markers[11].samples[0].pixel = lens.distorted(ray + SIMD2(24.6/lens.focal,0))
+        let suspect = project.markers[11]
+        let before = try project.encoded()
+        let fit = try TrackingSolver.solveUnsurveyed(project,frames:Self.window)
+        let warnings = try TrackingSolver.unsurveyedTrackDiagnostics(project,solution:fit)
+        XCTAssertEqual(warnings.map(\.markerID),[suspect.id])
+        let warning = try XCTUnwrap(warnings.first)
+        XCTAssertTrue(warning.contributed)
+        XCTAssertEqual(warning.assessment,.suspectEndpoint(frame:11))
+        XCTAssertEqual(warning.sampleCount,12)
+        XCTAssertEqual(warning.fittedInliers,3)
+        XCTAssertGreaterThan(try XCTUnwrap(warning.fittedMedianPixels),9)
+        XCTAssertEqual(warning.interiorInliers,10)
+        XCTAssertLessThan(try XCTUnwrap(warning.interiorMedianPixels),1)
+        let ends = try XCTUnwrap(warning.endpointResidualsPixels)
+        XCTAssertGreaterThan(ends.x,22)
+        XCTAssertLessThan(ends.y,1)
+        XCTAssertEqual(try project.encoded(),before)
+        XCTAssertEqual(try TrackingSolver.solveUnsurveyed(project,frames:Self.window),fit)
+
+        project.markers.reverse()
+        XCTAssertEqual(try TrackingSolver.unsurveyedTrackDiagnostics(project,solution:fit),warnings)
+        let reversed = try TrackingSolver.solveUnsurveyed(project,frames:Self.window)
+        let reordered = try TrackingSolver.unsurveyedTrackDiagnostics(project,solution:reversed)
+        XCTAssertEqual(reordered.map(\.markerID),[suspect.id])
+        XCTAssertEqual(reordered.first?.assessment,warning.assessment)
+        XCTAssertEqual(reordered.first?.contributed,true)
+    }
+
+    func testUnsurveyedTrackDiagnosticsExcludedAndAmbiguous() throws {
+        var p = try handheld()
+        p.markers[0].samples[0].pixel += [42,-29]
+        p.markers[1].samples[11].pixel += [-31,44]
+        p.markers[2].samples[0].pixel += [0,-25]
+        p.markers[2].samples[11].pixel += [0,25]
+        p.markers[3].samples[0].confidence = 0
+        p.markers[3].samples[11].pixel += [0,25]
+        p.markers[4].samples[0].pixel += [0,25]
+        p.markers[4].enabled = false
+        p.markers[40].samples[11].pixel += [0,25]
+        p.markers[5].put(.init(frame:10,pixel:[10,10]))
+        p.markers[5].put(.init(frame:23,pixel:[10,10]))
+        let fit = try TrackingSolver.solveUnsurveyed(p,frames:Self.window)
+        let warnings = try TrackingSolver.unsurveyedTrackDiagnostics(p,solution:fit)
+        let byID = Dictionary(uniqueKeysWithValues:warnings.map { ($0.markerID,$0) })
+        XCTAssertEqual(warnings.count,3)
+        XCTAssertEqual(byID[p.markers[0].id]?.assessment,.suspectEndpoint(frame:11))
+        XCTAssertEqual(byID[p.markers[1].id]?.assessment,.suspectEndpoint(frame:22))
+        XCTAssertEqual(byID[p.markers[2].id]?.assessment,.bothEndpointsDisagree)
+        for warning in warnings {
+            XCTAssertNil(fit.points[warning.markerID])
+            XCTAssertFalse(warning.contributed)
+            XCTAssertNil(warning.fittedInliers)
+            XCTAssertNil(warning.fittedMedianPixels)
+            XCTAssertEqual(warning.interiorInliers,10)
+            XCTAssertNotNil(warning.endpointResidualsPixels)
+        }
+        p.markers[4].samples[0].pixel += [20,20]
+        p.markers[40].samples[11].pixel += [20,20]
+        XCTAssertEqual(try TrackingSolver.unsurveyedTrackDiagnostics(p,solution:fit),warnings)
+        p.markers[5].heldOut = true
+        XCTAssertThrowsError(try TrackingSolver.unsurveyedTrackDiagnostics(p,solution:fit))
+    }
+
+    func testUnsurveyedTrackDiagnosticsRequireInteriorSupport() throws {
+        var p = try handheld()
+        let lens = p.camera
+        let ray = try lens.normalized(p.markers[11].samples[0].pixel)
+        p.markers[11].samples[0].pixel = lens.distorted(ray + SIMD2(24.6/lens.focal,0))
+        for i in 6...10 { p.markers[11].samples[i].confidence = 0 }
+        let fit = try TrackingSolver.solveUnsurveyed(p,frames:Self.window)
+        let warnings = try TrackingSolver.unsurveyedTrackDiagnostics(p,solution:fit)
+        XCTAssertEqual(warnings.map(\.markerID),[p.markers[11].id])
+        let sparse = try XCTUnwrap(warnings.first)
+        XCTAssertEqual(sparse.interiorSampleCount,5)
+        XCTAssertEqual(sparse.assessment,.insufficientInterior)
+        XCTAssertNil(sparse.endpointResidualsPixels)
+        XCTAssertNil(sparse.interiorInliers)
+        XCTAssertNil(sparse.interiorMedianPixels)
+
+        p.markers[11].samples[6].confidence = 1
+        XCTAssertThrowsError(try TrackingSolver.unsurveyedTrackDiagnostics(p,solution:fit))
+        let enough = try TrackingSolver.solveUnsurveyed(p,frames:Self.window)
+        let supported = try TrackingSolver.unsurveyedTrackDiagnostics(p,solution:enough)
+        XCTAssertEqual(supported.first?.interiorInliers,6)
+        XCTAssertEqual(supported.first?.assessment,.suspectEndpoint(frame:11))
+    }
+
+    func testUnsurveyedTrackDiagnosticsRequireConsensus() throws {
+        var p = try handheld()
+        // A track supported exactly half the time is outside the warning gate.
+        for i in 1...6 { p.markers[0].samples[i].pixel.y += 25 }
+        // Symmetric pairs point to different heights. None has a majority.
+        for i in 1...10 { p.markers[1].samples[i].pixel.y += 18 * Double(min(i,11-i)) }
+        let fit = try TrackingSolver.solveUnsurveyed(p,frames:Self.window)
+        let warnings = try TrackingSolver.unsurveyedTrackDiagnostics(p,solution:fit)
+        XCTAssertEqual(warnings.map(\.markerID),[p.markers[1].id])
+        let split = try XCTUnwrap(warnings.first)
+        XCTAssertEqual(split.assessment,.noConsensus)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(split.interiorInliers),5)
+        XCTAssertNil(split.endpointResidualsPixels)
+
+        // The endpoints have parallax but the interior cameras are stationary.
+        p = try handheld()
+        for j in p.markers.indices {
+            let pixel = p.markers[j == 0 ? 1 : j].samples[5].pixel
+            for i in 1...10 { p.markers[j].samples[i].pixel = pixel }
+        }
+        let stationary = try TrackingSolver.solveUnsurveyed(p,frames:Self.window)
+        let weak = try TrackingSolver.unsurveyedTrackDiagnostics(p,solution:stationary)
+        XCTAssertEqual(weak.map(\.markerID),[p.markers[0].id])
+        XCTAssertEqual(weak.first?.assessment,.weakGeometry)
+        XCTAssertNil(weak.first?.endpointResidualsPixels)
+    }
+
     func testUnsurveyedRejectsWeakGeometryAndRecovers() throws {
         func refuses(_ p: TrackingProject, _ reason: String) {
             XCTAssertThrowsError(try TrackingSolver.solveUnsurveyed(p,frames:Self.window)) { error in
@@ -413,6 +537,15 @@ extension TrackingSolverTests {
         do {
             _ = try await task.value
             XCTFail("A cancelled solve must not return partial motion.")
+        } catch { XCTAssertTrue(error is CancellationError) }
+        let solution = try TrackingSolver.solveUnsurveyed(p,frames:Self.window)
+        let review = Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try TrackingSolver.unsurveyedTrackDiagnostics(p,solution:solution)
+        }
+        do {
+            _ = try await review.value
+            XCTFail("A cancelled review must not return partial diagnostics.")
         } catch { XCTAssertTrue(error is CancellationError) }
     }
 }

@@ -689,3 +689,177 @@ public extension TrackingSolver {
             unscoredHeldOutTracks:unscored)
     }
 }
+
+/// Evidence for reviewing one unsurveyed training track. The fitted camera path
+/// may itself depend on this marker. These are not independent validation errors.
+public struct UnsurveyedTrackDiagnostic: Sendable, Equatable {
+    public enum Assessment: Sendable, Equatable {
+        case suspectEndpoint(frame: Int)
+        case bothEndpointsDisagree
+        case endpointsAgree
+        case insufficientInterior
+        case weakGeometry
+        case noConsensus
+    }
+
+    public let markerID: UUID
+    public let assessment: Assessment
+    /// Positive-confidence samples in the solved range, including both endpoints.
+    public let sampleCount: Int
+    /// Support within three pixels for the returned point. Nil if already excluded.
+    public let fittedInliers: Int?
+    /// Median over all visible samples of the returned point, when projectable.
+    public let fittedMedianPixels: Double?
+    /// The marker was among the reconstructed landmarks used for camera fitting.
+    public var contributed: Bool { fittedInliers != nil }
+    /// Support for a point estimated using only interior observations.
+    public var interiorSampleCount: Int { sampleCount - 2 }
+    public let interiorInliers: Int?
+    /// Median over the interior observations when both endpoints can be checked.
+    public let interiorMedianPixels: Double?
+    /// Prediction errors at the first and last frames, respectively. Nil when
+    /// the interior observations cannot justify comparing the endpoints.
+    public let endpointResidualsPixels: SIMD2<Double>?
+}
+
+public extension TrackingSolver {
+    /// Inspect a successful solve with its original project. No camera refit or
+    /// change of selection. Report reconstructed tracks supported in fewer than
+    /// half their samples, and already excluded pairs with endpoint disagreement.
+    /// A unique suggestion requires at least six visible interior samples, a
+    /// strict majority within three pixels and just one endpoint outside that gate.
+    /// Pass the same input snapshot. Counts and point IDs cannot detect every edit.
+    static func unsurveyedTrackDiagnostics(_ project: TrackingProject, solution: UnsurveyedTrackingSolution) throws
+        -> [UnsurveyedTrackDiagnostic] {
+        try Task.checkCancellation()
+        try project.validate()
+        let poses = solution.poses
+        let mismatch = TrackingError("Review the solution with the original training tracks and camera.")
+        guard let first = poses.first, let last = poses.last, first.transform == project.initialCamera,
+              (2...120).contains(poses.count), first.frame >= 0, first.frame < last.frame, last.frame <= 10_000_000,
+              poses.enumerated().allSatisfy({ $0.element.frame == first.frame + $0.offset }) else { throw mismatch }
+        let frames = first.frame...last.frame
+        let audit = UnsurveyedTrackAudit(lens:project.camera,poses:poses,start:first.frame)
+        var diagnostics = [UnsurveyedTrackDiagnostic]()
+        var active = 0, common = 0, reconstructed = 0, total = 0, fittedSamples = 0
+        for marker in project.markers where marker.enabled && !marker.heldOut {
+            try Task.checkCancellation()
+            let samples = marker.samples.filter { frames.contains($0.frame) && $0.confidence > 0 }
+            if samples.isEmpty { continue }
+            active += 1
+            total += samples.count
+            guard marker.position == nil, active <= 256, total <= 30_000 else { throw mismatch }
+            guard samples.first?.frame == first.frame, samples.last?.frame == last.frame else { continue }
+            common += 1
+            let point = solution.points[marker.id]
+            if point != nil {
+                reconstructed += 1
+                fittedSamples += samples.count
+            }
+            if let review = audit.inspect(marker.id,samples,point:point) { diagnostics.append(review) }
+        }
+        guard common == solution.commonTracks, reconstructed == solution.points.count,
+              active == reconstructed + solution.skippedTracks,
+              fittedSamples == poses.reduce(solution.rejectedSamples,{ $0 + $1.inliers }) else { throw mismatch }
+        try Task.checkCancellation()
+        return diagnostics.sorted { $0.markerID.uuidString < $1.markerID.uuidString }
+    }
+}
+
+private struct UnsurveyedTrackAudit {
+    typealias Point = SIMD3<Double>
+    typealias Diagnostic = UnsurveyedTrackDiagnostic
+    let lens: TrackingCamera
+    let poses: [TrackingPose]
+    let start: Int
+
+    private func error(_ point: Point, _ sample: MarkerSample) -> Double {
+        let pose = poses[sample.frame-start].transform
+        guard let pixel = try? lens.project(point,pose:pose) else { return .infinity }
+        return simd_distance(SIMD2(pixel.x,pixel.y),sample.pixel)
+    }
+
+    private struct Score {
+        let errors: [Double]
+        let inliers: Int
+        let median: Double
+
+        init(_ errors: [Double]) {
+            self.errors = errors
+            inliers = errors.count { $0 <= 3 }
+            let sorted = errors.sorted()
+            median = (sorted[(sorted.count-1)/2] + sorted[sorted.count/2])*0.5
+        }
+
+        func beats(_ other: Score) -> Bool {
+            inliers == other.inliers ? median < other.median : inliers > other.inliers
+        }
+    }
+
+    func inspect(_ id: UUID, _ samples: [MarkerSample], point: Point?) -> Diagnostic? {
+        let fit = point.map { p in Score(samples.map { error(p,$0) }) }
+        let projectable = fit?.errors.allSatisfy(\.isFinite) ?? true
+        if let fit, fit.inliers*2 >= samples.count { return nil }
+        func report(_ assessment: Diagnostic.Assessment, _ interior: Score? = nil,
+                    _ ends: SIMD2<Double>? = nil) -> Diagnostic? {
+            // Absence from the reconstruction alone is not evidence of a bad match.
+            if fit == nil && ends == nil { return nil }
+            return Diagnostic(markerID:id,assessment:assessment,sampleCount:samples.count,
+                fittedInliers:fit?.inliers,fittedMedianPixels:projectable ? fit?.median : nil,
+                interiorInliers:interior?.inliers,
+                interiorMedianPixels:ends == nil ? nil : interior?.median,endpointResidualsPixels:ends)
+        }
+
+        guard projectable else { return report(.weakGeometry) }
+        let interior = samples.dropFirst().dropLast()
+        guard interior.count >= 6 else { return report(.insufficientInterior) }
+        var rays = [(center:Point, direction:Point)]()
+        for sample in interior {
+            let pose = poses[sample.frame-start].transform
+            guard let ray = try? TrackingSeed.ray(lens,sample) else { return report(.weakGeometry) }
+            rays.append((pose.translation,simd_normalize(pose.rotation.rotate(ray))))
+        }
+        func score(_ p: Point) -> Score { Score(interior.map { error(p,$0) }) }
+        // Symmetric pairs over visible interior observations, even with occlusions.
+        var best: (point: Point, score: Score)?
+        for i in 0..<min(8,rays.count/2) {
+            let a = rays[i], b = rays[rays.count-1-i]
+            guard let hit = TrackingSeed.intersect(a.direction,b.direction,baseline:b.center-a.center),
+                  hit.angle >= 0.5 else { continue }
+            let p = a.center + hit.point, candidate = score(p)
+            if let best, !candidate.beats(best.score) { continue }
+            best = (p,candidate)
+        }
+        guard var best else { return report(.weakGeometry) }
+        guard best.score.inliers*2 > interior.count else { return report(.noConsensus,best.score) }
+
+        // Closest point to the supporting rays with the cameras fixed. Work
+        // relative to a nearby center to avoid loss of precision at large anchors.
+        let origin = rays[0].center
+        for _ in 0..<2 {
+            var normal = simd_double3x3(diagonal:.zero), rhs = Point.zero
+            for (ray,residual) in zip(rays,best.score.errors) where residual <= 3 {
+                let v = ray.direction
+                let h = matrix_identity_double3x3 - simd_double3x3(columns:(v*v.x,v*v.y,v*v.z))
+                normal += h
+                rhs += h * (ray.center-origin)
+            }
+            // Eigenvalues of the mean projector lie in [0,1]. Its determinant
+            // bounds the smallest one from below.
+            let mean = normal * (1 / Double(best.score.inliers))
+            guard simd_determinant(mean) > 1e-10 else { return report(.weakGeometry,best.score) }
+            let p = origin + normal.inverse * rhs, candidate = score(p)
+            guard candidate.beats(best.score) else { break }
+            best = (p,candidate)
+        }
+        let last = samples[samples.count-1]
+        let ends = SIMD2(error(best.point,samples[0]),error(best.point,last))
+        guard ends.x.isFinite, ends.y.isFinite else { return report(.weakGeometry,best.score) }
+        switch (ends.x > 3,ends.y > 3) {
+        case (true,false): return report(.suspectEndpoint(frame:start),best.score,ends)
+        case (false,true): return report(.suspectEndpoint(frame:last.frame),best.score,ends)
+        case (true,true): return report(.bothEndpointsDisagree,best.score,ends)
+        case (false,false): return fit == nil ? nil : report(.endpointsAgree,best.score,ends)
+        }
+    }
+}
