@@ -1,4 +1,4 @@
-"""Refuse animated Geometry Nodes controls in either direction and preserve unrelated animation.
+"""Check editable Copies, refusals and preservation of unrelated animation in both directions.
 
 Usage: MACPOLY_CLI=… python3 geometry_animation_tests.py NEW_FOLDER
 """
@@ -52,6 +52,7 @@ COPIES_REFUSED = {
     "bezier": "linear integer", "fraction": "linear integer", "flat": "distinct values",
     "timing": "clip range", "socket_driver": "Additional animation", "extra_curve": "curve targets",
     "strip": "NLA", "slider": "Other sliders changed", "muted": "active unmodified",
+    "slider_step": "Other sliders changed: radius",
     "range": "starter range", "modifier": "active unmodified", "wrong_clip": "curve targets",
     "missing": "exactly one Copies", "remapped": "clip range",
 }
@@ -314,6 +315,9 @@ def make_cases(root):
             track.strips.new("More", 1, data.action).action_slot = data.action_slot
         elif case == "slider":
             put("Drum", "radius", 4.25)
+        elif case == "slider_step":
+            point.co_ui.y = 12
+            put("Drum", "radius", 1 - 2**-24)  # Adjacent Float32 below 1.
         elif case == "muted":
             curve.mute = True
         elif case == "range":
@@ -333,6 +337,10 @@ def make_cases(root):
         if case in COPIES_EDITS:
             measured[case] = measure(case)
             assert measured[case]["transforms"] == measured[stem]["transforms"]
+
+    copies_action("slider_step")
+    assert modifier("Drum").properties.inputs[slot("Drum", "radius")]["value"] == 1 - 2**-24
+
     def change_values(stem, values, output):
         _, _, curve = copies_action(stem)
         for point, value in zip(curve.keyframe_points, values):
@@ -344,6 +352,10 @@ def make_cases(root):
         change_values(stem, values, stem + "-bad")
         owner, _, curve = copies_action(stem + "-bad")
         assert evaluated_count(owner, curve, frame) == blender
+    for stem, end, expected in [("Reader-safe", 9, 8), ("Reader-unsafe", 14, 12)]:
+        change_values("Reader", [4, end], stem)
+        owner, _, curve = copies_action(stem)
+        assert evaluated_count(owner, curve, 522) == expected
     change_values("Shared", SHARED_EDIT, "Shared-edit")
     measured["Shared"] = measure("Shared")
     measured["Shared-edit"] = measure("Shared-edit")
@@ -433,7 +445,7 @@ def copies_fixtures(call, root):
         call("object_add_primitive", kind="cube", name=obj)
         call("mesh_paint_colors", action="fill", objects=[obj], color=[.75, .5, .25])
         call("geo_nodes_apply_starter", object=obj, starter="radial")
-        call("geo_nodes_set_inputs", object=obj, values={"count": 6})
+        call("geo_nodes_set_inputs", object=obj, values={"count": 6, "radius": 1.0})
     # Preserve an unrelated animated graph with a named face attribute.
     call("geo_nodes_edit_graph", object="Badge", steps=[
         {"do": "add", "kind": "storeValue", "name": "Stamp",
@@ -448,6 +460,29 @@ def copies_fixtures(call, root):
     call("scene_save", path=str(root / "Two.macpoly"))
     call("geo_nodes_key_input", object="Drum", input="count", frame=6, value=7)
     call("scene_save", path=str(root / "Three.macpoly"))
+
+
+def reader_fixture(call, package):
+    # The singularity is between keys, after MotionTrails' first 512 frames.
+    # Checking the whole range in one request would skip even frames.
+    call("scene_new", template="empty")
+    for name in ("Drum", "Badge"):
+        call("object_add_primitive", kind="cube", name=name)
+    call("geo_nodes_apply_starter", object="Drum", starter="radial")
+    call("geo_nodes_set_inputs", object="Drum", values={"count": 6})
+    call("clip_create", name="Grow", fps=24, startFrame=1, endFrame=524)
+    for frame, value in [(514, 4), (524, 10)]:
+        call("geo_nodes_key_input", object="Drum", input="count", frame=frame, value=value)
+    call("scene_save", path=str(package))
+    scene = json.loads((package / "scene.json").read_bytes())
+    badge = next(o["id"] for o in scene["objects"] if o["name"] == "Badge")
+    animation = scene["propertyAnimation"]
+    curve, = animation["curves"]
+    animation["drivers"].append(dict(target=dict(owner=badge.upper(), channel="locationX"),
+                                     variables={"copies": curve["target"]}, expression="1 / (12 - copies)"))
+    write_scene(package, scene)
+    call("scene_open", path=str(package))
+    assert math.isclose(call("pose_evaluate", object="Badge", frame=522)["worldPosition"][0], .3125)
 
 
 def playback_fixtures(call, root):
@@ -492,6 +527,18 @@ def check_copies(root, command, cli, bridge):
                     root / f"reject-{stem}.macpoly", reason)
             assert not list(root.glob(".mp-geometry-*"))
             print("PASS refused both ways without output", reason)
+        old, new = root / "Reader.macpoly", root / "Reader-returned.macpoly"
+        refused(opt + [old, "--edited", root / "Reader-unsafe.blend"], root / "reject-reader.macpoly",
+                "Drum Copies failed native driver playback at frame 522: Badge locationX – Division by zero.")
+        assert not list(root.glob(".mp-geometry-*"))
+        subprocess.run(opt + [old, new, "--edited", root / "Reader-safe.blend"], check=True)
+        expected = json.loads((old / "scene.json").read_bytes())
+        expected["propertyAnimation"]["curves"][0]["keys"][1]["value"]["scalar"]["_0"] = 9
+        assert json.loads((new / "scene.json").read_bytes()) == expected
+        call("scene_open", path=str(new))
+        assert call("pose_evaluate", object="Badge", frame=522)["worldPosition"][0] == .25
+        assert counts(call, new, [522]) == [8]
+        print("PASS driver reading Copies at frame 522 • singular edit refused • safe edit kept")
         old, new = root / "Shared.macpoly", root / "Shared-returned.macpoly"
         subprocess.run(opt + [old, new, "--edited", root / "Shared-edit.blend"], check=True)
         frames = range(20, 45)
@@ -528,12 +575,15 @@ def check_copies(root, command, cli, bridge):
             assert after[::5] == {"endpoint": [4, 8, 12], "interior": [4, 9, 10],
                                   "half": [4, 7, 9], "unchanged": [4, 7, 10]}[case]
             print("PASS Copies", case, after)
-        for case, reason in (("rate", "24 fps"), ("other", "Radius"), ("step", "linear"),
+        for case, reason in (("rate", "24 fps"), ("long", "at most 100,000 frames"),
+                             ("other", "Radius"), ("step", "linear"),
                              ("subframe", "whole frames"), ("driven", "driver")):
             call("scene_open", path=str(two))
             package = root / f"{case}.macpoly"
             if case == "rate":
                 call("animation_clip", frameRate=30)
+            elif case == "long":
+                call("animation_clip", endFrame=100001)  # Starts at 1, both ends included.
             elif case == "other":
                 call("geo_nodes_key_input", object="Drum", input="radius", frame=1, value=2)
             elif case in ("step", "subframe"):
@@ -589,8 +639,9 @@ def check(root):
         original = values(call, old)
         animation = native_fixture(call, native)
         copies_fixtures(call, root)
+        reader_fixture(call, root / "Reader.macpoly")
         playback_fixtures(call, root)
-    exports = [root / f"{name}.macpoly" for name in ("Two", "Three", *PLAYBACK_CASES)]
+    exports = [root / f"{name}.macpoly" for name in ("Two", "Three", "Reader", *PLAYBACK_CASES)]
     sources = [old, native, *exports, *(root / f"{name}-bad.macpoly" for name in PLAYBACK_CASES)]
     prior = fingerprint()
     command = [sys.executable, bridge.__file__, "--cli", cli, "--blender", blender]

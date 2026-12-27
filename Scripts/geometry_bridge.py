@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 import os
 import shutil
+import struct
 import subprocess
 import tempfile
 
@@ -141,6 +142,9 @@ def copies_profile(call, source, scene, host, row, motion):
     if (clip["fps"] != 24 or clip.get("action") or clip.get("terminalFrame") is not None
             or not 0 <= start < end <= 1048574):
         raise ValueError(f"{label} requires a plain 24 fps clip with nonnegative Blender frames and no terminal key.")
+    # The animated GLB preview uses AnimationEvaluator.bakedAction.
+    if end - start + 1 > 100_000:
+        raise ValueError(f"{label} needs at most 100,000 frames for the Blender preview, including both ends.")
     tracks = [c for c in scene["propertyAnimation"]["curves"] if geometry_target(c["target"]) == target]
     if (len(tracks) != 1 or tracks[0]["clipID"].lower() != clip["id"].lower()
             or tracks[0].get("channel") or tracks[0]["extrapolation"] != "constant"):
@@ -266,9 +270,14 @@ def apply(call, records, replies):
                 raise ValueError(f"Invalid value for {k}")
             if control["kind"] == "int" and type(value) is not int:
                 raise ValueError(f"{k} must be an integer")
-            # Blender sockets use single precision. Leave untouched Double values alone.
-            if math.isclose(control["value"], value, rel_tol=1.e-7):
-                continue
+            if "copies" in row:
+                # These sliders are read-only. Compare to the actual Float32 sent
+                # to Blender so even one representable step counts as an edit.
+                original, = struct.unpack("f", struct.pack("f", control["value"]))
+                if value == original:
+                    continue
+            elif math.isclose(control["value"], value, rel_tol=1.e-7):
+                continue  # Preserve the default bridge's tolerance for Double values.
             if not control["minimum"] <= value <= control["maximum"]:
                 raise ValueError(f"{row['name']} {k} outside starter range")
             edits[k] = value
@@ -303,6 +312,43 @@ def edit_copies(call, source, row, reply):
         call("animation_edit", operation="move", clip=spec["clip"], curves=[spec["curve"]],
              keys=ids, frames=0, value=delta)
     return scene
+
+
+def check_copies_drivers(call, scene, host, row):
+    # Every dependency chain starts with a variable reading this exact input.
+    target = (host.lower(), row["graph"].lower(), "count")
+    if not any(geometry_target(path) == target for driver in scene["propertyAnimation"]["drivers"]
+               for path in driver["variables"].values()):
+        return
+
+    spec = row["copies"]
+    label = row["name"] + " Copies"
+
+    def check(first, last):
+        # Motion trails run native animation and driver diagnostics without
+        # building meshes. Split a failed range to name the first bad frame.
+        try:
+            result = call("motion_trails", objects=[host], clip=spec["clip"], startFrame=first, endFrame=last)
+        except ValueError as exc:
+            if first < last:
+                mid = (first + last) // 2
+                check(first, mid)
+                check(mid + 1, last)
+            detail = str(exc).removeprefix("motion_trails: ")
+            with contextlib.suppress(ValueError, KeyError, TypeError):
+                detail = json.loads(detail)["message"]
+            for obj in scene["objects"]:
+                if detail.startswith(obj["id"].upper() + "/"):
+                    detail = obj["name"] + " " + detail.partition("/")[2]
+                    break
+            when = f"frame {first}" if first == last else f"frames {first}–{last}"
+            raise ValueError(f"{label} failed native driver playback at {when}: {' '.join(detail.split())}") from exc
+        if result["frameStep"] != 1 or result["paths"][0]["frames"] != list(range(first, last + 1)):
+            raise ValueError(f"{label} could not verify driver playback on every frame.")
+
+    # MotionTrails.sample increases its stride beyond 512 frames.
+    for first in range(spec["start"], spec["end"] + 1, 512):
+        check(first, min(first + 511, spec["end"]))
 
 
 def other_members(project):
@@ -359,6 +405,8 @@ def exchange(args):
                 if (json.loads((result / "scene.json").read_bytes()) != expected
                         or other_members(result) != other_members(source)):
                     raise ValueError("Reopened scene differs from the requested Copies key edits.")
+                if replies[host]["keys"] != records[host]["copies"]["keys"]:
+                    check_copies_drivers(call, expected, host, records[host])
                 print(records[host]["name"], "Copies keys", replies[host]["keys"])
             for key, values in changes.items():
                 actual = {x["id"]: x["value"] for x in call("geo_nodes_get", object=key)["inputs"]}
