@@ -603,8 +603,8 @@ internal enum RenderCommand {
         let engineLabel: String? = options.engine == .pathTracer ? "pathtracer" : nil
         let requestedSamples = options.engine == .pathTracer ? tracing.samplesPerPixel : effectiveSettings.samplesPerPixel
         let lastPTOutput = capturedPathTraceOutput.withLock { $0 }
-        let skinWarnings = CPUPathTracer.skinNotice(in: snapshot, usedHardwareRayTracing: lastPTOutput?.usedHardwareRayTracing)
-            .map { [CLIDiagnostic(code: "RENDER_CPU_SKIN_APPROXIMATION", severity: .warning, message: $0)] } ?? []
+        let skinWarnings = CLIDiagnostic.skinWarnings(
+            CPUPathTracer.skinNotice(in: snapshot, usedHardwareRayTracing: lastPTOutput?.usedHardwareRayTracing))
 
         // 10. Handle movie encoding if requested
         if let movieFormat, let movieOutputURL {

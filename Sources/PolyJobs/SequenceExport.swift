@@ -10,6 +10,7 @@ public struct SequenceExportResult: Sendable {
     public let samples: Int
     public let uniqueRenders: Int
     public let elapsed: Double
+    public let skinNotice: String?
 }
 
 /// The export path always resolves original media. The preview proxy store
@@ -64,6 +65,7 @@ public enum SequenceExporter {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
         return SequenceExportResult(movie:directory.appendingPathComponent(name), audio:directory.appendingPathComponent("mix.wav"),
-            frames:paths.count,samples:mix.sampleCount,uniqueRenders:count,elapsed:ProcessInfo.processInfo.systemUptime - began)
+            frames:paths.count,samples:mix.sampleCount,uniqueRenders:count,elapsed:ProcessInfo.processInfo.systemUptime - began,
+            skinNotice: await renderer.skinNotice)
     }
 }

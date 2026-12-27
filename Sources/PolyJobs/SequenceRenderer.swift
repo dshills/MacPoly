@@ -60,6 +60,8 @@ public actor SequenceRenderer {
         let lease: ResourceLease
     }
     private var still: SourceCache?
+    // Only decoded scene strips contribute, even for nested edits. Report once per export.
+    private(set) var skinNotice: String?
 
     public init(timeline: SequenceTimeline, root: URL, preview: SequenceProxy? = nil,
                 resourceBroker: ResourceBroker = .shared) throws {
@@ -150,6 +152,9 @@ public actor SequenceRenderer {
                     let source = row*tile.width
                     result.replaceSubrange(start..<(start+tile.width),with: tile.beauty[source..<(source+tile.width)])
                 }
+            }
+            if skinNotice == nil {
+                skinNotice = CPUPathTracer.skinNotice(in: doc, usedHardwareRayTracing: false)
             }
             return result
         }
