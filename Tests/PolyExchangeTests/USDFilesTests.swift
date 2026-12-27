@@ -802,6 +802,31 @@ final class USDFilesTests: XCTestCase {
         XCTAssertThrowsError(try SceneImportPlan.add([duplicate], to: initial.snapshot, replacing: [.init()]))
     }
 
+    func testUSDReplacementDeclinesNameAndMaterialMatchWithoutSourceNotes() throws {
+        let url = try sandbox().appendingPathComponent("Wheel.usda")
+        func write(_ prim: String, size: Int) throws {
+            let text = """
+            #usda 1.0
+            def Material "Rubber" {}
+            def Cube "\(prim)" (displayName = "Wheel") {
+                double size = \(size)
+                rel material:binding = </Rubber>
+            }
+            """
+            try Data(text.utf8).write(to: url)
+        }
+        try write("front", size: 1)
+        let old = try reopen(USDLayerExchange.read(from: url).snapshot)
+        let wheel = try XCTUnwrap(old.objects.values.first)
+        XCTAssertNil(wheel.importSource)
+        let material = try XCTUnwrap(wheel.kind.meshData?.materialSlots.compactMap { $0 }.first)
+        XCTAssertEqual(old.materials[material]?.name, "Rubber")
+        try write("rear", size: 2)
+        let incoming = try SceneImportSettings().read(url)
+        XCTAssertNil(try incoming.replacement(in: old))
+        XCTAssertThrowsError(try SceneImportPlan.add([incoming], to: old, replacing: [.init()]))
+    }
+
     func testImportIsOneUndoStep() throws {
         let result = try ExchangeRegistry.read(.usdz, from: Self.fixtures.appendingPathComponent("layers.usdz"))
         let before = DocumentSnapshot.makeDefault()
