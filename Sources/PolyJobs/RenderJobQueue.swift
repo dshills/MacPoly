@@ -121,6 +121,11 @@ public actor RenderJobQueue {
             resolvedBackend = cachedBackend ?? created
         }
 
+        if let reason = RenderJobRunner.sequenceMismatch(request, backend: resolvedBackend) {
+            if request.collisionPolicy == .resume { throw RenderJobError.staleResumeManifest(reason) }
+            throw PolyCoreError.invalidOperation(reason)
+        }
+
         // Run preflight validation off the actor so concurrent progress/cancel queries stay responsive.
         let preflight = try await Task.detached(priority: .userInitiated) {
             try RenderJobRunner.preflight(

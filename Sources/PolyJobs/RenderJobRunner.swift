@@ -452,6 +452,25 @@ public enum RenderJobRunner {
         )
     }
 
+    /// Queue submission checks before preflight creates a directory. Direct callers can
+    /// also supply a plan from an earlier renderer, so check again before any writes.
+    static func sequenceMismatch(_ request: RenderJobRequest, backend: any FrameRenderBackend,
+                                 preflight: RenderPreflightSummary? = nil) -> String? {
+        guard request.target.isSequence else { return nil }
+        guard request.rendererBuild == backend.rendererBuild else {
+            return "The sequence request and renderer have different builds. Create a request for the selected renderer."
+        }
+        guard let preflight else { return nil }
+        if let previous = preflight.existingManifest {
+            guard request.collisionPolicy == .resume, previous.rendererBuild == request.rendererBuild else {
+                return "The sequence preflight belongs to a different render. Check the sequence again."
+            }
+        } else if !preflight.verifiedFramesToSkip.isEmpty {
+            return "Cannot reuse frames without their verified sequence manifest."
+        }
+        return nil
+    }
+
     // MARK: - Job Execution with Atomic Staging
 
     /// Runs a preflighted render job end-to-end, publishing each frame atomically via sibling temp files
@@ -466,6 +485,13 @@ public enum RenderJobRunner {
         cancellationToken: RenderCancellationToken = RenderCancellationToken(),
         onProgress: (@Sendable (RenderJobProgress) -> Void)? = nil
     ) -> RenderJobProgress {
+        if let reason = sequenceMismatch(request, backend: backend, preflight: preflight) {
+            let failed = RenderJobProgress(id: jobID, documentName: request.documentName, state: .failed(reason),
+                                           completedFrames: 0, totalFrames: preflight.totalFrames,
+                                           destinationURL: request.target.destinationURL, errorMessage: reason)
+            onProgress?(failed)
+            return failed
+        }
         // Every kind of job goes through here, so every kind uses the project's compositing graph.
         let backend = backend as? CompositedFrameBackend ?? CompositedFrameBackend(wrapping: backend, source: SceneFilmSource(evaluator: evaluator))
         let startTime = CFAbsoluteTimeGetCurrent()
