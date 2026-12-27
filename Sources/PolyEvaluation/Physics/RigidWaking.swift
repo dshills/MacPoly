@@ -78,7 +78,8 @@ extension RigidWorld {
         guard most > Self.leastPull * height, most.isFinite else { return false }
 
         /// Whether they fall in any direction, if they can turn about nothing that is further out than `edge` tells.
-        /// Their middle is above any outline of their own, so that they fall about where the push goes. Past an edge they fall any way.
+        /// Their middle is above any outline of their own, so that they fall about where the push goes. On what really carries them,
+        /// such as a slope or an edge, their weight may win against the push, so that they fall any way.
         func falls(anyWay: Bool = false, over edge: (SIMD3<Double>) -> Double) -> Bool {
             /// Above zero if they fall that way. It grows with the length of `way`, which makes it concave between any two directions.
             func excess(_ way: SIMD3<Double>) -> Double {
@@ -126,8 +127,8 @@ extension RigidWorld {
             func shelf(_ touch: Ground.Touch, _ way: SIMD3<Double>) -> Double {
                 (reach([touch.below], touch.normal + way * hair) - touch.level + simd_dot(center, touch.normal)) / hair
             }
-            func fallsOff(anyWay: Bool, _ carried: (Int, SIMD3<Double>) -> Double) -> Bool {
-                falls(anyWay: anyWay, over: { (way: SIMD3<Double>) -> Double in
+            func fallsOff(_ carried: (Int, SIMD3<Double>) -> Double) -> Bool {
+                falls(anyWay: true, over: { (way: SIMD3<Double>) -> Double in
                     // An edge that lies higher gives the push less of a lever.
                     let lever = simd_dot(pull, way) / pressed, along = way + up * lever
                     var out = -Double.infinity
@@ -136,15 +137,15 @@ extension RigidWorld {
                     return out + lever * height
                 })
             }
-            if fallsOff(anyWay: false, { edge(feet[$0], $1) }) { return true }
+            if fallsOff({ edge(feet[$0], $1) }) { return true }
             // Only where both faces are can one press on the other. So they also fall if they leave the face below, and with
             // several supports if they leave the smaller face of each.
             let bounded = ground.touches.map { properties[$0.below].radius.isFinite }
             guard ground.isTouching, bounded.contains(true) else { return false }
             let ahead = turning / most, along = ahead + up * (simd_dot(pull, ahead) / pressed)
             let isSmaller = feet.indices.map { bounded[$0] && shelf(ground.touches[$0], along) < edge(feet[$0], along) }
-            if isSmaller.contains(true), fallsOff(anyWay: true, { isSmaller[$0] ? shelf(ground.touches[$0], $1) : edge(feet[$0], $1) }) { return true }
-            return !bounded.contains(false) && isSmaller.contains(false) && fallsOff(anyWay: true, { shelf(ground.touches[$0], $1) })
+            if isSmaller.contains(true), fallsOff({ isSmaller[$0] ? shelf(ground.touches[$0], $1) : edge(feet[$0], $1) }) { return true }
+            return !bounded.contains(false) && isSmaller.contains(false) && fallsOff({ shelf(ground.touches[$0], $1) })
         }
     }
 

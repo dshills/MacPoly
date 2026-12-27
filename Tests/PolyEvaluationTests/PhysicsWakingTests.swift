@@ -559,6 +559,109 @@ final class PhysicsWakingTests: XCTestCase {
         }
     }
 
+    // MARK: Weight against push
+
+    /// Where a thing goes in `seconds` of a push along x, or of no field at all, and after which step it woke. The support moves
+    /// along `path` from a quarter second on. It comes before or after the thing in the list of bodies.
+    private func motion(_ thing: Thing, on support: Thing, floor: Bool = true, supportFirst: Bool, push: Double?, asleep: Bool, seconds: Double = 2, _ path: (Double) -> SIMD3<Double> = { _ in .zero }) throws -> (way: SIMD3<Double>, woke: Int?) {
+        func body(_ item: Thing, mass: Double) -> (PhysicsBody, PhysicsBodyState) {
+            var body = PhysicsBody.test(.floor, mass: mass, friction: 0.75, asleep: asleep && mass > 0)
+            body.collider = item.shape
+            return (body, item.state)
+        }
+        let all = [body(thing, mass: 1), body(support, mass: 0)] + (floor ? [body((PhysicsColliders.ground(height: 0), .at(0, 0)), mass: 0)] : [])
+        let me = supportFirst ? all.count - 1 : 0, below = supportFirst ? all.count - 2 : 1
+        var world = try RigidWorld.test(supportFirst ? all.reversed() : all), woke: Int?
+        for n in 1...Int(seconds * 192) {
+            var pose = support.state.pose
+            pose.position += path(max(0, Double(n) / 192 - 0.25))
+            if pose != world.states[below].pose { world.move(below, to: pose) }
+            if let push { world.feel { _ in (air: .zero, push: [push, 0, 0]) } }
+            try world.step(step)
+            if woke == nil, !world.states[me].isAsleep { woke = n }
+        }
+        return (world.states[me].pose.position - thing.state.pose.position, woke)
+    }
+
+    func testABallOnASlopeWaitsOnlyWhileThePushBalancesIt() throws {
+        let ball = PhysicsConvexCollider.sphere(radius: 0.5), board = PhysicsConvexCollider.box(half: [6, 0.2, 2])
+        for degrees in [5.0, -5] {
+            let slope = simd_quatd(angle: degrees * .pi / 180, axis: [0, 0, 1])
+            // Uphill along x. This push and the weight together press straight onto the slope.
+            let uphill = degrees > 0 ? 1.0 : -1, balance = 9.81 * tan(5 * Double.pi / 180), below = slope.act([0, -0.7, 0])
+            for gap in [0, 0.005] {
+                let thing: Thing = (ball, .at(0, 5)), support: Thing = (board, .at(below.x * (1 + gap / 0.7), 5 + below.y * (1 + gap / 0.7), turn: slope))
+                for first in [false, true] {
+                    func run(_ push: Double, asleep: Bool) throws -> (way: SIMD3<Double>, woke: Int?) { try motion(thing, on: support, floor: false, supportFirst: first, push: push * uphill, asleep: asleep) }
+                    let label = "\(degrees), \(gap), \(first)"
+                    // Exactly balanced it has nowhere to go, awake or not. A gap is closed when it is awake.
+                    XCTAssertNil(try run(balance, asleep: true).woke, label)
+                    XCTAssertLessThan(simd_length(try run(balance, asleep: false).way), gap * 1.1 + 1e-3, label)
+                    // Nearly balanced it stays within the limit of rest, and a breeze is none of its business.
+                    for push in [balance - 0.05, balance + 0.05, 0.055, -0.055, 0] { XCTAssertNil(try run(push, asleep: true).woke, "\(label), \(push)") }
+                    // Everything else rolls it the same way as when it is awake: down while the weight wins, and up when the push does.
+                    for push in [0.065, 0.08, 0.4, balance - 0.08, balance + 0.08, 1.5, 3, -0.08, -1] {
+                        let waited = try run(push, asleep: true), awake = try run(push, asleep: false)
+                        XCTAssertEqual(waited.woke, 1, "\(label), \(push)")
+                        XCTAssertLessThan(simd_distance(waited.way, awake.way), 1e-9, "\(label), \(push)")
+                        XCTAssertGreaterThan(awake.way.x * uphill * (push > balance ? 1 : -1), 0.05, "\(label), \(push)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testAPushUphillDoesNotKeepABallWhereItsRampWas() throws {
+        // The thin ramp is closer than what is looked for, but not as close as what the solver calls touching.
+        let ball = PhysicsConvexCollider.sphere(radius: 0.5)
+        for degrees in [5.0, -5] {
+            let slope = simd_quatd(angle: degrees * .pi / 180, axis: [0, 0, 1]), above = slope.act([0, 0.5055, 0])
+            let ramp: Thing = (PhysicsConvexCollider.box(half: [1, 0.005, 1]), .at(0, 2, turn: slope)), thing: Thing = (ball, .at(above.x, 2 + above.y))
+            for first in [false, true] {
+                for push in [0.08, -0.08] {
+                    // It sinks, or it is pulled away uphill.
+                    for path in [{ [0, -0.5 * $0, 0] }, { [(degrees > 0 ? 2 : -2) * $0, 0, 0] }] as [(Double) -> SIMD3<Double>] {
+                        let waited = try motion(thing, on: ramp, supportFirst: first, push: push, asleep: true, path), awake = try motion(thing, on: ramp, supportFirst: first, push: push, asleep: false, path)
+                        XCTAssertEqual(waited.woke, 1, "\(degrees), \(first), \(push)")
+                        XCTAssertLessThan(awake.way.y, -0.5, "\(degrees), \(first), \(push)")
+                        XCTAssertLessThan(simd_distance(waited.way, awake.way), 1e-9, "\(degrees), \(first), \(push)")
+                    }
+                }
+            }
+        }
+    }
+
+    func testABallThatLeansOnASmallOneRollsBackOffIt() throws {
+        // It hangs 5 mm above the floor and touches a small fixed ball ahead, so that it falls back whichever way a weak push goes.
+        let side = (0.7 * 0.7 - 0.305 * 0.305).squareRoot(), leaves: (Double) -> SIMD3<Double> = { [2 * $0, 0, 0] }
+        let thing: Thing = (PhysicsConvexCollider.sphere(radius: 0.5), .at(0, 0.505))
+        for ahead in [1.0, -1] {
+            let small: Thing = (PhysicsConvexCollider.sphere(radius: 0.2), .at(side * ahead, 0.2))
+            for first in [false, true] {
+                for push in [0.08, -0.08] {
+                    let waited = try motion(thing, on: small, supportFirst: first, push: push, asleep: true), awake = try motion(thing, on: small, supportFirst: first, push: push, asleep: false)
+                    XCTAssertEqual(waited.woke, 1, "\(ahead), \(first), \(push)")
+                    XCTAssertLessThan(awake.way.x * ahead, -0.1, "\(ahead), \(first), \(push)")
+                    XCTAssertLessThan(simd_distance(waited.way, awake.way), 1e-9, "\(ahead), \(first), \(push)")
+                }
+                // Without a field, or in a breeze, it waits for a touch. That the small one leaves is one.
+                for push in [nil, 0, 0.055, -0.055] as [Double?] { XCTAssertNil(try motion(thing, on: small, supportFirst: first, push: push, asleep: true).woke, "\(ahead), \(first)") }
+                XCTAssertEqual(try motion(thing, on: small, supportFirst: first, push: nil, asleep: true, leaves).woke, 49, "\(ahead), \(first)")
+            }
+        }
+    }
+
+    func testAPushBackHoldsWhatIsPastTheEdge() throws {
+        // Its middle is 5 cm past the edge and half a metre up, so that it takes a tenth of its weight to hold it.
+        let cube: Thing = (PhysicsConvexCollider.box(half: [0.5, 0.5, 0.5]), .at(0.05, 1.5)), shelf: Thing = (PhysicsConvexCollider.box(half: [2, 0.5, 2]), .at(-2, 0.5))
+        for first in [false, true] {
+            for (push, holds) in [(-0.98, true), (-1.1, true), (-3, true), (-0.8, false), (-0.08, false), (0.08, false)] {
+                XCTAssertEqual(try motion(cube, on: shelf, supportFirst: first, push: push, asleep: true).woke == nil, holds, "\(push), \(first)")
+                XCTAssertEqual(simd_length(try motion(cube, on: shelf, supportFirst: first, push: push, asleep: false, seconds: 4).way) < 0.05, holds, "\(push), \(first), awake")
+            }
+        }
+    }
+
     // MARK: Shelves and ledges
 
     private let cube = PhysicsConvexCollider.box(half: [0.5, 0.5, 0.5])
