@@ -97,3 +97,97 @@ extension ModifierResourceTests {
         XCTAssertTrue(middle.stats.replayDifferences.isEmpty)
     }
 }
+
+extension ModifierResourceTests {
+    func testWeldedMirrorFitsAfterRemovingTheCapAndStillReservesScratch() throws {
+        let gap = 0.125
+        let mesh = try MeshHandle.cube(size: [2, 2, 2]).applyTransform(Transform(translation: [1 + gap, 0, 0]).matrix).get().mesh
+        let mirror = ModifierSpec(kind: .mirror(axis: .x, weldCenter: true, weldTolerance: gap, bisect: false))
+        let estimate = mesh.preflightMirror(axis: .x, weldCenter: true, maxTriangles: 20)
+        XCTAssertEqual(estimate.estimatedTriangles, 24)
+        XCTAssertEqual(estimate.status, .limitExceeded)
+        let bytes = Int(estimate.estimatedBytes)
+        let short = ResourceBroker(limits: .init(cpuScratchBytes: bytes - 1))
+        let refused = ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: [mirror], maxTriangles: 20, resourceBroker: short)
+        XCTAssertEqual(refused.stageDiagnostics[mirror.id]?.code, "MODIFIER_RESOURCE_LIMIT")
+        XCTAssertEqual(short.snapshot.highWater.cpuScratchBytes, 0)
+
+        let broker = ResourceBroker(limits: .init(cpuScratchBytes: bytes))
+        let denied = ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: [mirror], maxTriangles: 19, resourceBroker: broker)
+        XCTAssertEqual(denied.firstFailingModifierID, mirror.id)
+        XCTAssertTrue(denied.mesh === mesh)
+        XCTAssertEqual(broker.snapshot.highWater.cpuScratchBytes, 0)
+        let native = try mesh.applyMirror(axis: .x, weldCenter: true, weldTolerance: gap, bisect: false, maxTriangles: 20).get().mesh
+        let accepted = ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: [mirror], maxTriangles: 20, resourceBroker: broker)
+        XCTAssertTrue(accepted.isValid)
+        XCTAssertEqual(accepted.triangleCount, 20)
+        XCTAssertEqual(accepted.mesh.contentHashHex, native.contentHashHex)
+        XCTAssertEqual(broker.snapshot.highWater.cpuScratchBytes, bytes)
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
+
+        let separate = ModifierSpec(kind: .mirror(axis: .x, weldCenter: true, weldTolerance: gap.nextDown, bisect: false))
+        XCTAssertFalse(ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: [separate], maxTriangles: 20).isValid)
+        let plain = ModifierSpec(kind: .mirror(axis: .x, weldCenter: false, weldTolerance: gap, bisect: false))
+        XCTAssertFalse(ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: [plain], maxTriangles: 23).isValid)
+        XCTAssertEqual(ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: [plain], maxTriangles: 24).triangleCount, 24)
+    }
+
+    func testBisectedMirrorUsesEmittedFacesAndRecoversAtTheSameRevision() throws {
+        let mesh = MeshHandle.plane(segX: 1, segZ: 2)
+        for weld in [false, true] {
+            let mirror = ModifierSpec(kind: .mirror(axis: .z, weldCenter: weld, weldTolerance: 0.001, bisect: true))
+            let native = try mesh.applyMirror(axis: .z, weldCenter: weld, weldTolerance: 0.001, bisect: true, maxTriangles: 4).get().mesh
+            var scene = DocumentSnapshot.makeEmpty()
+            let object = SceneObject(name: "Sheet", collectionID: scene.rootCollectionID,
+                                     kind: .mesh(.init(meshID: mesh.meshID, modifiers: [mirror])))
+            scene.meshes[mesh.meshID] = mesh
+            scene.objects[object.id] = object
+            scene.objectOrder = [object.id]
+            scene.collections[scene.rootCollectionID]?.objectIDs = [object.id]
+            let evaluator = SceneEvaluator()
+            for limit in [8, 3, 4, 3, 4] {
+                let packet = evaluator.evaluate(snapshot: scene, quality: .full, maxTriangles: limit)
+                let instance = try XCTUnwrap(packet.instances.first)
+                XCTAssertEqual(packet.hasBlockingErrors, limit < 4)
+                XCTAssertEqual(instance.firstFailingModifierID, limit < 4 ? mirror.id : nil)
+                let result = try XCTUnwrap(packet.meshes[instance.contentKey])
+                XCTAssertEqual(result.meshHandle.contentHashHex, limit < 4 ? mesh.contentHashHex : native.contentHashHex)
+            }
+        }
+    }
+
+    func testBisectCountsTheCutOnTheClosingEdgeBeforeAllocating() throws {
+        // The quad is discarded. The two cuts on the triangle produce a quad on each side.
+        let mesh = try MeshHandle.buildFromRaw(
+            positions: [[-1, 0, 0], [1, 0, 0], [1, 1, 0], [-3, 0, 0], [-2, 0, 0], [-2, 1, 0], [-3, 1, 0]],
+            faceCornerCounts: [3, 4], faceVertexIndices: [0, 1, 2, 3, 4, 5, 6]).get().mesh
+        let mirror = ModifierSpec(kind: .mirror(axis: .x, weldCenter: true, weldTolerance: 0, bisect: true))
+        let broker = ResourceBroker()
+        let denied = ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: [mirror], maxTriangles: 3, resourceBroker: broker)
+        XCTAssertEqual(denied.firstFailingModifierID, mirror.id)
+        XCTAssertEqual(broker.snapshot.highWater.cpuScratchBytes, 0)
+        let accepted = ModifierStackEvaluator.evaluate(baseMesh: mesh, modifiers: [mirror], maxTriangles: 4, resourceBroker: broker)
+        XCTAssertTrue(accepted.isValid)
+        XCTAssertEqual(accepted.triangleCount, 4)
+        XCTAssertEqual(accepted.mesh.faceCount, 2)
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
+    }
+
+    func testBisectCanGrowATriangleEvenWhenTheEstimateFits() throws {
+        let triangle = try MeshHandle.buildFromRaw(positions: [[-1, 0, 0], [1, 0, 0], [1, 1, 0]], faceCornerCounts: [3],
+                                                   faceVertexIndices: [0, 1, 2]).get().mesh
+        let mirror = ModifierSpec(kind: .mirror(axis: .x, weldCenter: true, weldTolerance: 0, bisect: true))
+        XCTAssertTrue(triangle.preflightMirror(axis: .x, weldCenter: true, maxTriangles: 2).isAcceptable)
+        let broker = ResourceBroker()
+        for limit in [4, 2, 3, 4] {
+            let result = ModifierStackEvaluator.evaluate(baseMesh: triangle, modifiers: [mirror], maxTriangles: limit, resourceBroker: broker)
+            XCTAssertEqual(result.isValid, limit == 4)
+            XCTAssertEqual(result.triangleCount, limit == 4 ? 4 : 1)
+            if limit < 4 {
+                XCTAssertEqual(result.firstFailingModifierID, mirror.id)
+                XCTAssertTrue(result.mesh === triangle)
+            }
+            XCTAssertEqual(broker.snapshot.activeLeases, 0)
+        }
+    }
+}
