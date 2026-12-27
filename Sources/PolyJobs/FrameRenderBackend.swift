@@ -159,9 +159,10 @@ public final class MetalFrameRenderBackend: FrameRenderBackend {
 public final class PathTracedFrameRenderBackend: FrameRenderBackend {
     public static let defaultRendererBuild = "MacPoly-PathTracer-\(PolyCoreModule.version)+\(PolyCoreModule.build)"
 
-    /// Both sequence frames and EXR sources in deliveries depend on the shadow ray origin.
+    /// Both sequence frames and EXR sources depend on the sky pole convention.
+    /// Keep the tag two characters wide for existing 128-character manifest budgets.
     static func visibilityRevision(_ settings: PathTracerSettings) -> String {
-        settings.enableDenoiser ? "v8" : "v7"
+        settings.enableDenoiser ? "d9" : "v9"
     }
 
     /// Sequence manifests already compare rendererBuild. Include the calibrated

@@ -40,6 +40,68 @@ final class SkyStrengthTests: XCTestCase {
         return beauty.reduce(0) { $0 + Double($1.x + $1.y + $1.z) / 3 } / Double(beauty.count)
     }
 
+    func testCPUSkyPolesIgnoreTheSignsOfZero() {
+        let sky = CPUSky(width: 2, height: 2, values: [
+            1, 0, 0, 1,  0, 1, 0, 1,
+            1, 0, 0, 1,  0, 0, 1, 1
+        ], strength: 1, turn: 0)
+        for x: Float in [0, -0.0] {
+            for z: Float in [0, -0.0] {
+                XCTAssertEqual(sky.light([x, 1, z]), [0, 1, 0])
+                XCTAssertEqual(sky.light([x, -1, z]), [0, 0, 1])
+            }
+        }
+    }
+
+    func testOrthographicSkyPolesAndNearbyLongitudes() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing") }
+        let view = try OffscreenRenderer(device: device), tracer = try MetalPathTracer(device: device)
+        // Longitude zero is teal, the wrap seam is red. An orthographic view can have
+        // every background ray exactly on the pole, where atan2(0, 0) is undefined.
+        let teal = SIMD4<Float>(0.125, 0.75, 0.5, 1), red = SIMD4<Float>(1, 0.125, 0.0625, 1)
+        var pixels: [Float] = []
+        for _ in 0..<32 {
+            for x in 0..<64 {
+                let color = abs(x - 32) < 10 ? teal : red
+                pixels += [color.x, color.y, color.z, color.w]
+            }
+        }
+        let bytes = try HDRILoader.encodeRadianceHDR(width: 64, height: 32, float32RGBA: pixels)
+        let sky = PolyCore.ImageResource(name: "pole.hdr", format: .hdr, width: 64, height: 32, encodedBytes: bytes)
+        var scene = DocumentSnapshot.makeEmpty(name: "Poles")
+        scene.images[sky.id] = sky
+        scene.environment.hdriImageID = sky.id
+        scene.environment.hdriVisibleInBackground = true
+        scene.environment.hdriBackgroundBlur = 0
+        scene.environment.ambientIntensity = 1
+        let mesh = MeshHandle.plane(width: 2, depth: 2)
+        scene.meshes[mesh.meshID] = mesh
+        let item = SceneObject(name: "Ground", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: mesh.meshID)))
+        scene.objects[item.id] = item
+        scene.objectOrder = [item.id]
+        scene.collections[scene.rootCollectionID]?.objectIDs = [item.id]
+        let plan = PathTraceTilePlan(width: 32, height: 32)
+        let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false)
+        for (height, offset, rotation, expected) in [(4.0, 0.0, 0.0, teal), (-4, 0, 180, teal),
+                                                     (4, -0.0004, 0, teal), (4, 0.0004, 0, red)] {
+            scene.environment.hdriRotationDegrees = rotation
+            let packet = SceneEvaluator().evaluate(snapshot: scene, quality: .full, cameraOverride:
+                .lookAt(eye: [offset, height, 0], target: .zero, up: [0, 0, -1], projection: .orthographic(width: 4), aspectRatio: 1))
+            let live = try view.renderDiagnosticLinear(packet: packet, width: 32, height: 32, mode: .none)
+            var metal = [SIMD4<Float>](), cpu = [SIMD4<Float>]()
+            _ = try tracer.renderTiles(packet: packet, settings: settings, plan: plan) { metal += $0.beauty }
+            try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan) { cpu += $0.beauty }
+            for (renderer, image) in [("live", live), ("Metal", metal), ("CPU", cpu)] {
+                XCTAssertEqual(image.count, 1024)
+                let failures = image.indices.filter { index in
+                    let x = index % 32, y = index / 32
+                    return (x < 6 || x >= 26 || y < 6 || y >= 26) && image[index] != expected
+                }
+                XCTAssertTrue(failures.isEmpty, "\(renderer) height \(height), offset \(offset), rotation \(rotation), first \(String(describing: image.first))")
+            }
+        }
+    }
+
     func testMatteGroundFollowsTheStrengthOfTheSky() throws {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing") }
         for preset in [EnvironmentPreset.auroraNight, .sunset] {

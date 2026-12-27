@@ -173,16 +173,28 @@ final class PathTraceTileTests: XCTestCase {
         render: (DocumentSnapshot, RenderPacket, PathTracerSettings, PathTraceTilePlan, URL,
                  (PathTraceTile) throws -> Void) throws -> PathTraceTileMetrics) throws {
         let cpu = backend == "cpu"
-        let (old, new) = cpu ? (temporal ? ("v4", "v5") : ("v5", "v6")) : ("v3", "v4")
+        // Stationary CPU traces without an HDRI keep their existing keys.
+        let (old, new) = cpu ? ("v5", "v6") : ("v4", "v5")
+        let (oldLit, newLit) = cpu && !temporal ? ("v9", "v10") : ("v10", "v11")
         let settings = PathTracerSettings(samplesPerPixel: 2, maxBounces: 1, enableDenoiser: false,
                                           motionBlurShutter: temporal ? 0.5 : 0)
-        for (surfaces, sceneUnits, planUnits, previous, current) in [
+        var cases = [
             (false, false, false, old, new),
-            (true, false, false, temporal ? old + "-surfaces" : "v9-surfaces", temporal ? new + "-surfaces" : "v10-surfaces"),
-            (true, true, false, "v9", "v10"),
-            (true, false, true, "v9", "v10")
-        ] {
+            (true, false, false, (temporal ? old : oldLit) + "-surfaces", (temporal ? new : newLit) + "-surfaces"),
+            (true, true, false, oldLit, newLit),
+            (true, false, true, oldLit, newLit)
+        ]
+        if cpu && !temporal {
+            cases.append((false, false, false, "v6-hdri-v1", "v6-hdri-v2"))
+        }
+        for (surfaces, sceneUnits, planUnits, previous, current) in cases {
             var scene = DocumentSnapshot.makeDefault()
+            if current.hasSuffix("-hdri-v2") {
+                let bytes = try HDRILoader.encodeRadianceHDR(width: 16, height: 8, float32RGBA: Array(repeating: 1, count: 16 * 8 * 4))
+                let sky = PolyCore.ImageResource(name: "sky.hdr", format: .hdr, width: 16, height: 8, encodedBytes: bytes)
+                scene.images[sky.id] = sky
+                scene.environment.hdriImageID = sky.id
+            }
             scene.realisticSurfaces = surfaces
             scene.calibratedLighting = sceneUnits
             scene.environment.fullSkyLight = false

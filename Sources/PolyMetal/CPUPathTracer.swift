@@ -1202,7 +1202,7 @@ public struct CPUPathTracer: Sendable {
         if !integrator.finishes.isEmpty { engine += "-finish-v1" }
         if integrator.surfaces.values.contains(where: { $0.shade != nil }) { engine += "-shade-v1" }
         if integrator.surfaces.values.contains(where: { $0.edgeTint.w > 0 }) { engine += "-edge-tint-v1" }
-        if integrator.panorama != nil { engine += "-hdri-v1" }
+        if integrator.panorama != nil { engine += "-hdri-v2" }
         if packet.materials.values.contains(where: { $0.realSize?.spread == .repeat }) { engine += "-repeat-v1" }
         return try plan.render(packet:packet,settings:settings,engine:engine,initialMetrics:metrics,
                                checkpointDirectory:checkpointDirectory,isCancelled:isCancelled,

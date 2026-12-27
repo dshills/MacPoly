@@ -1016,7 +1016,8 @@ inline float2 directionToEquirectUV(float3 dir, float rotationRadians) {
     float c = cos(rotationRadians);
     float s = sin(rotationRadians);
     float3 r = float3(d.x * c - d.z * s, d.y, d.x * s + d.z * c);
-    float phi = atan2(r.z, r.x);
+    // Match ptSkyU at both poles. Orthographic backgrounds can be entirely axial.
+    float phi = all(r.xz == float2(0.0f)) ? 0.0f : atan2(r.z, r.x);
     float u = phi * (0.5f / kPI) + 0.5f;
     float v = acos(clamp(r.y, -1.0f, 1.0f)) / kPI;
     return float2(u, v);
