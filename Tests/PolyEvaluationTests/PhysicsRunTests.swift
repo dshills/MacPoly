@@ -1,6 +1,7 @@
 import PolyCore
 import PolyGeometry
 @testable import PolyEvaluation
+import PolyStorage
 import XCTest
 import simd
 
@@ -60,6 +61,102 @@ final class PhysicsRunTests: XCTestCase {
     }
 
     // MARK: Rigid bodies
+
+    func testReopenedBoxAt45DegreesTipsWhenOneSupportLeavesUnderSteadyPull() throws {
+        enum Support: String, CaseIterable { case stays, keyed, released }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Support-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        // A 1 mm gap above both thin plates. Gravity alone falls inside the remaining
+        // 80 mm lip. With the pull, the load crosses the shelf at 0.5 * 3 / 9.81 = 153 mm.
+        let yaw = Quatd(axis: [0, 1, 0], angleDegrees: 45)
+        func pose(_ x: Double, _ y: Double) -> Transform {
+            Transform(translation: yaw.rotate([x, y, 0]), rotation: yaw, scale: .one)
+        }
+        var fixture = Scene(.init(endFrame: 36, substeps: 8, iterations: 8))
+        let body = ObjectPhysics(shape: .box, friction: 0.75, bounce: 0, linearDamping: 0, angularDamping: 0)
+        var obstacle = body
+        obstacle.kind = .obstacle
+        let box = fixture.add("Box", .cube(size: .one), body, at: pose(0, 2.5))
+        fixture.add("Fixed", .cube(size: [1.08, 0.01, 2]), obstacle, at: pose(-0.46, 1.994))
+        let start = pose(0.55, 1.994)
+        let plate = fixture.add("Plate", .cube(size: [0.9, 0.01, 2]), obstacle, at: start)
+        let field = fixture.add("Pull", nil, at: pose(50, 2.5))
+        // Hold through frame 3, then lower the plate at 4 m/s from solver step 25.
+        let track = moves(plate, [(0, start.translation), (3, start.translation), (36, start.translation - [0, 5.5, 0])])
+        let source = AnimationClip(name: "Lower", fps: 24, startFrame: 0, endFrame: 36, tracks: [track])
+
+        func replay(_ support: Support, pull: Bool, asleep: Bool) throws -> [Double] {
+            let label = "\(support.rawValue)-pull\(pull)-sleep\(asleep)"
+            var scene = fixture
+            scene.doc.objects[box]?.physics?.startsAsleep = asleep
+            if pull { scene.doc.objects[field]?.forceField = ForceField(kind: .attraction, strength: 3, affects: [.rigid]) }
+            switch support {
+            case .stays: break
+            case .keyed: scene.use(source)
+            case .released:
+                var held = body
+                held.releaseFrame = 3
+                scene.doc.objects[plate]?.physics = held
+            }
+            func roundTrip(_ doc: DocumentSnapshot, _ stage: String) throws -> DocumentSnapshot {
+                let url = folder.appendingPathComponent("\(label)-\(stage).macpoly")
+                _ = try PackageWriter().write(snapshot: doc, to: url)
+                let opened = try PackageReader().read(at: url).snapshot
+                XCTAssertFalse(opened.isReadOnly, label)
+                XCTAssertEqual(opened.semanticHash(), doc.semanticHash(), label)
+                return opened
+            }
+            let input = try roundTrip(scene.doc, "source")
+            XCTAssertEqual(PhysicsRun.status(of: input), .neverRun, label)
+            XCTAssertEqual(input.objects[box]?.physics?.startsAsleep, asleep, label)
+            XCTAssertEqual(input.objects[field]?.forceField, scene.doc.objects[field]?.forceField, label)
+            let bake = try PhysicsRun.bake(input)
+            let saved = try applying(bake, to: input)
+            let opened = try roundTrip(saved, "baked")
+            let result = try XCTUnwrap(opened.physics?.result, label)
+            XCTAssertEqual(PhysicsRun.status(of: opened), .current, label)
+            XCTAssertEqual(result.sourceClipID, support == .keyed ? source.id : nil, label)
+            XCTAssertEqual(result.clipID, bake.clip.id, label)
+            XCTAssertEqual(opened.renderSettings.activeClipID, result.clipID, label)
+            XCTAssertEqual(opened.clips[result.clipID], saved.clips[bake.clip.id], label)
+
+            // Sample only the reopened clip. Confirm the support actually left before judging the box.
+            let clip = result.clipID
+            let axis = try XCTUnwrap(world(opened, clip, 0)[box], label).columns.0
+            assertClose([axis.x, axis.y, axis.z], yaw.rotate([1, 0, 0]), 1e-6, label)
+            assertClose(try place(opened, clip, plate, 3), start.translation, 0.0002, label)
+            let end = try place(opened, clip, plate, 36)
+            if support == .stays { assertClose(end, start.translation, 0.0002, label) }
+            else { XCTAssertLessThan(end.y, start.translation.y - 1, label) }
+            let frames = try (0...36).map { try place(opened, clip, box, $0) }
+            let tips = pull && support != .stays
+            for i in 0...(tips ? 3 : 36) {
+                assertClose(frames[i], [0, 2.5, 0], asleep ? 0.0002 : 0.005, "\(label) frame \(i)")
+            }
+            if tips {
+                XCTAssertLessThan(frames[36].y, 2.1, label)
+                XCTAssertGreaterThan(yaw.inverse.rotate(frames[36]).x, 0.4, label)
+            }
+            return frames.map(\.y)
+        }
+
+        for support in Support.allCases {
+            for pull in [false, true] {
+                let awake = try replay(support, pull: pull, asleep: false)
+                let waited = try replay(support, pull: pull, asleep: true)
+                if pull && support != .stays {
+                    // Compare the onset of the fall, allowing for initial settling in the awake control.
+                    guard let a = awake.firstIndex(where: { $0 < 2.4 }), let b = waited.firstIndex(where: { $0 < 2.4 }) else {
+                        XCTFail("Expected both boxes to fall for \(support.rawValue)")
+                        continue
+                    }
+                    XCTAssertLessThanOrEqual(abs(a - b), 3, support.rawValue)
+                }
+            }
+        }
+    }
 
     func testABodyFallsInWorldSpaceUnderATurnedAndScaledParent() throws {
         var scene = Scene(.init(endFrame: 40))

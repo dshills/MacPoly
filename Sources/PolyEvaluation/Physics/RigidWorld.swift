@@ -430,17 +430,12 @@ struct RigidWorld: Sendable {
                 let lost = landings(body, leaving), way = lost.map(\.way).min() ?? 0
                 // What it touches of its own group wakes it when that goes.
                 let kept = (landings(body, staying) + landings(body, others)).filter { $0.way <= way + 1e-4 }
-                return !isSteady(layout[body].position, on: kept, without: lost)
+                return !isSteady([body], on: kept, without: lost)
             }
             if let fallen { return fallen }
             guard group.count > 1 else { return nil }
             // They may also hold up what they carry or are joined to.
-            var mass = 0.0, center = SIMD3<Double>.zero
-            for i in group {
-                mass += 1 / properties[i].inverseMass
-                center += layout[i].position / properties[i].inverseMass
-            }
-            return isSteady(center / mass, on: group.flatMap { landings($0, staying) }, without: group.flatMap { landings($0, leaving) }) ? nil : left[0]
+            return isSteady(group, on: group.flatMap { landings($0, staying) }, without: group.flatMap { landings($0, leaving) }) ? nil : left[0]
         }
     }
 
@@ -451,14 +446,26 @@ struct RigidWorld: Sendable {
         var normals = [SIMD3<Double>]()
     }
 
-    /// Whether something with this middle stands as it did on what stays, although it loses the rest: if what stays carries
-    /// its middle, covers all that goes, or if not even both together carried it. If in doubt, it does not.
-    private func isSteady(_ center: SIMD3<Double>, on kept: [Landing], without lost: [Landing]) -> Bool {
+    /// Whether what stays carries the load, covers all that goes, or even both together failed to carry it. If in doubt, it does not.
+    private func isSteady(_ members: [Int], on kept: [Landing], without lost: [Landing]) -> Bool {
         guard !kept.isEmpty else { return false }
         // Something steeper may be what keeps it from sliding.
         let normals = kept.flatMap(\.normals)
         guard lost.allSatisfy({ $0.normals.allSatisfy { n in normals.contains { simd_dot($0, n) > 0.999 } } }) else { return false }
-        let up = -simd_normalize(gravity), x = simd_normalize(simd_cross(up, abs(up.x) < 0.5 ? [1, 0, 0] : [0, 0, 1])), y = simd_cross(up, x)
+        // Project along the load, including fields that have not changed since the supports first held it.
+        // A pull higher up the stack has a longer lever. Take moments about a nearby point so translating
+        // the scene does not change the balance. The line of action passes through F × M / |F|² from there.
+        let origin = layout[members[0]].position
+        var force = SIMD3<Double>.zero, moment = SIMD3<Double>.zero
+        for i in members {
+            let m = 1 / properties[i].inverseMass
+            let load = (gravity + (forces.isEmpty ? .zero : forces[i].pull)) * m
+            force += load
+            moment += simd_cross(layout[i].position - origin, load)
+        }
+        guard simd_length_squared(force) > 0 else { return moment == .zero }
+        let center = origin + simd_cross(force, moment) / simd_length_squared(force)
+        let up = -simd_normalize(force), x = simd_normalize(simd_cross(up, abs(up.x) < 0.5 ? [1, 0, 0] : [0, 0, 1])), y = simd_cross(up, x)
         func flat(_ landings: [Landing]) -> [SIMD2<Double>] { landings.flatMap(\.points).map { SIMD2(simd_dot($0 - center, x), simd_dot($0 - center, y)) } }
         let near = 1e-4, inner = flat(kept), outer = flat(lost), outline = Self.outline(inner)
         if Self.distance(.zero, outline) < -near || outer.allSatisfy({ Self.distance($0, outline) <= near }) { return true }

@@ -993,6 +993,46 @@ final class PhysicsWakingTests: XCTestCase {
         }
     }
 
+    func testSupportRemovalAccountsForTheHeightOfASteadyPull() throws {
+        // Two equal cubes on a 20 cm lip. The second plate is 1 mm lower, outside the thin
+        // plate's contact tolerance. A 3 m/s² pull on the upper cube puts the load 23 cm
+        // beyond the middle. The same pull on the lower cube only reaches 8 cm.
+        for yaw in [0.0, 37, 90] {
+            let rotation = turn(yaw)
+            func part(_ half: SIMD3<Double>, _ x: Double, _ y: Double, fixed: Bool = false) -> (PhysicsBody, PhysicsBodyState) {
+                var body = PhysicsBody.test(.floor, mass: fixed ? 0 : 1, friction: 0.75, asleep: !fixed)
+                body.collider = PhysicsConvexCollider.box(half: half)
+                return (body, PhysicsBodyState(pose: PhysicsPose(position: rotation.act([x, y, 0]), rotation: rotation)))
+            }
+            let parts = [part([0.5, 0.5, 0.5], 0, 2.5), part([0.5, 0.5, 0.5], 0, 3.5),
+                         part([0.6, 0.005, 1], -0.4, 1.995, fixed: true), part([0.39, 0.005, 1], 0.61, 1.994, fixed: true)]
+            for reverse in [false, true] {
+                func index(_ i: Int) -> Int { reverse ? 3 - i : i }
+                for release in [false, true] {
+                    for top in [false, true] {
+                        let label = "yaw \(yaw), reversed \(reverse), release \(release), upper pull \(top)"
+                        var world = try RigidWorld.test(reverse ? parts.reversed() : parts)
+                        for n in 1...25 {
+                            if n == 25 {
+                                if release { world.release(index(3), inverseMass: 1) }
+                                else {
+                                    var pose = parts[3].1.pose
+                                    pose.position.y -= 4 * step
+                                    world.move(index(3), to: pose)
+                                }
+                            }
+                            world.feel { p in (air: .zero, push: (p.y > 3) == top ? rotation.act([3, 0, 0]) : .zero) }
+                            try world.step(step)
+                            for i in 0...1 {
+                                XCTAssertEqual(world.states[index(i)].isAsleep, n < 25 || !top, "\(label), step \(n), cube \(i)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     func testOnlyASupportThatMatteredWakesWhatStandsOnOthersToo() throws {
         typealias Part = (shape: any PhysicsCollider, at: SIMD3<Double>, mass: Double)
         func box(_ x: Double, _ y: Double, _ z: Double, _ center: SIMD3<Double> = .zero) -> PhysicsConvexCollider { .box(half: [x, y, z], center: center) }
