@@ -3,6 +3,17 @@ import PolyCore
 import PolyGeometry
 import simd
 
+extension MeshObjectData {
+    /// Both USD and FBX export the full render stack, regardless of viewport levels.
+    var hasRenderSubdivision: Bool {
+        modifiers.contains { modifier in
+            guard modifier.enabled, modifier.hiddenIn?.contains(.finalRender) != true,
+                  case .subdivide(let levels, _, _, _) = modifier.kind else { return false }
+            return levels > 0
+        }
+    }
+}
+
 /// Subdivision that the program which opens a USD file does itself, after the bones. The file holds the coarse mesh.
 ///
 /// USD and the Subdivide modifier follow the same rules (Catmull-Clark) for faces, edges, points, open borders and full creases.
@@ -16,6 +27,7 @@ struct USDSmoothing {
     static func taken(from data: MeshObjectData) -> (smoothing: USDSmoothing, coarse: MeshObjectData)? {
         guard data.geometryGraph == nil else { return nil }
         var coarse = data, pins: Bool?, total = 0
+        coarse.modifiers.removeAll { $0.hiddenIn?.contains(.finalRender) == true }
         while let last = coarse.modifiers.lastIndex(where: \.enabled), case .subdivide(let levels, _, _, let pinned) = coarse.modifiers[last].kind {
             if levels > 0 {
                 guard pins == nil || pins == pinned else { return nil }
@@ -30,6 +42,10 @@ struct USDSmoothing {
     /// What the smoothing of USD would do in another way than the modifier.
     static func obstacle(_ mesh: MeshHandle) -> USDCharacters.Obstacle? {
         withExtendedLifetime(mesh) {
+            // The saved triangles alone cannot tell a USD reader when to restore the parent quad.
+            if mesh.hasQuadSplits {
+                return .init(cause: "Subdivide can restore split quads as the mesh moves", remedy: "disable Subdivide")
+            }
             var uses = [UInt64: Int](), borders = [UInt64: Int]()
             for corner in mesh.corners { uses[corner.edgeID, default: 0] += 1 }
             for edge in mesh.edges {
