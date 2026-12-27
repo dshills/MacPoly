@@ -1,7 +1,7 @@
 import PolyMetal
 import XCTest
 import PolyCore
-import PolyEvaluation
+@testable import PolyEvaluation
 import PolyExchange
 import simd
 @testable import PolyMCP
@@ -934,6 +934,68 @@ extension CharacterToolTests {
 }
 
 extension CharacterToolTests {
+    func testStudioDynamicsPatchesPreserveCompatibleFitsAcrossHosts() async throws {
+        let draft = try await StudioWork.run {
+            var value = StudioCharacter(.theo)
+            value.wearsHair = false
+            value.motion = .wave
+            value.fittings.outerwear = .jacket
+            value.fittings.boots = true
+            value.fittings.gloves = true
+            let scene = try value.make(animated: false).scene
+            value.breastDynamics = .init()
+            for (index, kind) in [Garment.Kind.boots, .gloves, .jacket].enumerated() {
+                let piece = try XCTUnwrap(scene.objects.values.first { $0.garment?.kind == kind })
+                let mesh = try XCTUnwrap(piece.kind.meshData.flatMap { scene.meshes[$0.meshID] })
+                // Distinguishable corrections, stamped against Theo's actual cut.
+                var offsets = Data(count: mesh.vertexCount * 6)
+                offsets[0] = UInt8(10 * (index + 1))
+                let fields: JSONValue = .object([
+                    "surface": .string(StudioCharacter.MotionFit.stamp(mesh).base64EncodedString()),
+                    "offsets": .string(offsets.base64EncodedString()), "limitMM": .int(8), "amount": .int(1)
+                ])
+                value[fit: kind] = try JSONDecoder().decode(StudioCharacter.MotionFit.self, from: JSONEncoder().encode(fields))
+            }
+            return try StudioCharacter.read(value.encoded())
+        }
+        let fixed = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+        var sampledFields = try XCTUnwrap(fixed.objectValue)
+        var jacket = try XCTUnwrap(fixed["motionFit"]?.objectValue)
+        jacket["clip"] = .string(draft.motion.rawValue)
+        sampledFields["motionFit"] = .object(jacket)
+        let sampled = JSONValue.object(sampledFields)
+        let script = MCPScriptTools(folder: nil, isConfined: true)
+        let name = "character_studio_recipe"
+        let cases: [(JSONValue, JSONValue, Bool, Bool)] = [
+            (fixed, .object(["enabled": .bool(false)]), true, true),
+            (sampled, .object(["enabled": .bool(true)]), true, true),
+            (fixed, .object(["left": .object(["frequency": .double(4)])]), true, true),
+            (sampled, .object(["left": .object(["frequency": .double(4)])]), true, false),
+            (sampled, .object(["shape": .object(["projection": .double(0.5)])]), false, false)
+        ]
+        for (recipe, patch, accessories, outerwear) in cases {
+            let args: [String: JSONValue] = ["recipe": recipe, "changes": .object(["breastDynamics": patch])]
+            let live = try await studio("recipe", args)
+            let input = try script.prepare(name, settings: JSONEncoder().encode(args))
+            let copy = try script.run(name, settings: input.settings, scene: .makeEmpty(), selection: .init(), cancelled: { false })
+            XCTAssertFalse(copy.changed)
+            let result = try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: copy.reply)["result"])
+            XCTAssertEqual(result, live)
+            let actual = try XCTUnwrap(live["recipe"])
+            for key in ["motionFit", "bootFit", "gloveFit"] {
+                XCTAssertNotNil(recipe[key])
+                let keep = key == "motionFit" ? outerwear : accessories
+                XCTAssertEqual(actual[key], keep ? recipe[key] : nil, key)
+            }
+            if patch["enabled"]?.boolValue == true { XCTAssertEqual(actual, recipe) }
+            if let enabled = patch["enabled"] { XCTAssertEqual(actual["breastDynamics"]?["enabled"], enabled) }
+            if let frequency = patch["left"]?["frequency"]?.doubleValue {
+                XCTAssertEqual(actual["breastDynamics"]?["left"]?["frequency"]?.doubleValue, frequency)
+            }
+            if !accessories { XCTAssertEqual(actual["breastDynamics"]?["shape"]?["projection"]?.doubleValue, 0.5) }
+        }
+    }
+
     func testStudioDynamicsOptInRelinkClearAndRoundTrip() async throws {
         let preset = try await studio("recipe", ["preset": .string("Theo")])
         let original = try XCTUnwrap(preset["recipe"])
