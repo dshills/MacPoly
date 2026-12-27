@@ -22,6 +22,24 @@ enum PlacementExport {
         instance.materialSlots.indices.contains(slot) ? instance.materialSlots[slot] : nil
     }
 
+    static let skinProfileMessage = "Skin subsurface scattering stays in MacPoly. The file omits the skin profile’s radii, mask setting and detail."
+
+    /// Check the materials on exported faces before plain colors can be joined into one sheet.
+    static func skinProfileLoss(_ snapshot: DocumentSnapshot, packet: RenderPacket, ids: Set<ObjectID>) -> ExchangeLossItem? {
+        guard snapshot.materials.values.contains(where: { $0.skinProfile != nil }) else { return nil }
+        var used = Set<MaterialID>()
+        func collect(_ host: RenderInstance) {
+            guard ids.contains(host.objectID), let mesh = packet.meshes[host.contentKey] else { return }
+            for slot in slots(mesh) {
+                if let id = material(host, slot: slot), snapshot.materials[id]?.skinProfile != nil { used.insert(id) }
+            }
+        }
+        for host in packet.instances { collect(host) }
+        for batch in packet.instanceBatches where !batch.placements.isEmpty { collect(batch.prototype) }
+        guard !used.isEmpty else { return nil }
+        return .init(code: .materials, message: skinProfileMessage, affectedEntities: used.compactMap { snapshot.materials[$0]?.name }.sorted())
+    }
+
     // Editable geometry is conveyed through its generated mesh. Restrict the
     // examples to exported render payloads, excluding transform-only parents.
     private static func tessellationNotes(_ snapshot: DocumentSnapshot, packet: RenderPacket,

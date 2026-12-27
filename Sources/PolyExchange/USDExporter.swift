@@ -392,7 +392,7 @@ public enum USDExporter {
                                                 message: error.localizedDescription, targetEntity: id.uuidString))
                         }
                     }
-                    if mat.anisotropy > 0 || mat.subsurfaceFactor > 0 || mat.transmissionFactor > 0 ||
+                    if mat.anisotropy > 0 || (mat.subsurfaceFactor > 0 && mat.skinProfile == nil) || mat.transmissionFactor > 0 ||
                         mat.volumeDensity > 0 || mat.hairRoughness > 0 {
                         conversion.append("Preview Surface approximates directional, scattering or transmissive lobes.")
                     }
@@ -414,6 +414,7 @@ public enum USDExporter {
             }
         }
 
+        if let loss = PlacementExport.skinProfileLoss(source, packet: packet, ids: payloadIDs) { losses.append(loss) }
         notes += source.visualNodeNotes(checked)
 
         // Referenced ancestors provide transforms, never their materials or textures.

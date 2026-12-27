@@ -45,6 +45,79 @@ final class StudioDeliveryTests: XCTestCase {
         try DocumentReducer.apply(command: figure.command, to: scene, selection: .init()).get().snapshot
     }
 
+    func testSkinProfileLossFollowsExportedFacesEvenAtZeroStrength() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var scene = DocumentSnapshot.makeDefault()
+        let cube = try XCTUnwrap(scene.objects.values.first { $0.kind.meshData != nil })
+        let selection = SelectionState(selectedObjectIDs: [cube.id])
+        var data = try XCTUnwrap(cube.kind.meshData)
+        let id = try XCTUnwrap(data.materialSlots.first ?? nil)
+        var unused = MaterialResource(name: "Unpainted", subsurfaceFactor: 0.6)
+        try unused.setSkin(radiusMM: [2, 1, 0.5], mask: true, detail: 1)
+        scene.materials[unused.id] = unused
+        data.materialSlots.append(unused.id)
+        scene.objects[cube.id]?.kind = .mesh(data)
+        let guest = SceneObject(name: "Outside selection", collectionID: scene.rootCollectionID,
+            kind: .mesh(.init(meshID: data.meshID, materialSlots: [unused.id])))
+        scene.objects[guest.id] = guest
+        scene.objectOrder.append(guest.id)
+        scene.collections[scene.rootCollectionID]?.objectIDs.append(guest.id)
+        for (label, strength) in [("plain", 0.0), ("disabled", 0.0), ("active", 0.65)] {
+            var material = MaterialResource(id: id, name: "Portrait", subsurfaceFactor: strength)
+            let profiled = label != "plain"
+            if profiled { try material.setSkin(radiusMM: [2.8, 1, 0.4], mask: true, detail: 0.5) }
+            scene.materials[id] = material
+            for format in [ExchangeFormat.glb, .gltf, .usda, .usdz] {
+                let url = root.appendingPathComponent(label + "." + format.rawValue)
+                let report = ExchangeRegistry.preflight(format, snapshot: scene, selection: selection)
+                XCTAssertFalse(report.isBlocked, "\(report.errors)")
+                let notices = report.losses.filter { $0.message.contains("skin profile") }
+                XCTAssertEqual(report.requiredLossCodes.contains(.materials), profiled)
+                XCTAssertEqual(notices.map(\.affectedEntities), profiled ? [["Portrait"]] : [])
+                if profiled {
+                    XCTAssertEqual(notices.first?.code, .materials)
+                    if format == .glb {
+                        let joined = ExchangeRegistry.preflight(format, snapshot: scene, selection: selection, joinsColors: true)
+                        XCTAssertEqual(joined.losses.filter { $0.message.contains("skin profile") }, notices)
+                    }
+                    XCTAssertThrowsError(try ExchangeRegistry.write(format, snapshot: scene, to: url,
+                        selection: selection, approved: report.requiredLossCodes.subtracting([.materials])))
+                    XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+                }
+                let written = try ExchangeRegistry.write(format, snapshot: scene, to: url,
+                    selection: selection, approved: report.requiredLossCodes)
+                XCTAssertEqual(written.losses.filter { $0.message.contains("skin profile") }, notices)
+                let copy = try ExchangeRegistry.read(format, from: url, authorizedRoot: root).snapshot
+                XCTAssertFalse(copy.materials.isEmpty)
+                XCTAssertTrue(copy.materials.values.allSatisfy { $0.skinProfile == nil })
+                XCTAssertEqual(scene.materials[id], material)
+            }
+        }
+    }
+
+    func testStudioReportsSkinProfileOnlyOnceAndKeepsLegacyScatteringNotice() throws {
+        let start = DocumentSnapshot.makeDefault()
+        let bodyID = ObjectID()
+        let made = try NewFigure.add(CharacterBody(), name: "Kai", objectID: bodyID, hair: nil, to: start)
+        var scene = try adding(made, to: start)
+        var body = try XCTUnwrap(scene.objects[bodyID]?.kind.meshData)
+        let id = try XCTUnwrap(body.materialSlots.compactMap { $0 }.first)
+        var unused = MaterialResource(name: "Unused", subsurfaceFactor: 1)
+        unused.skinProfile = .standard
+        scene.materials[unused.id] = unused
+        body.materialSlots.append(unused.id)
+        scene.objects[bodyID]?.kind = .mesh(body)
+        for (profiled, strength) in [(false, 0.0), (false, 0.6), (true, 0.0), (true, 0.6)] {
+            scene.materials[id]?.subsurfaceFactor = strength
+            if profiled { try scene.materials[id]?.setSkin(radiusMM: [2, 1, 0.4], mask: true, detail: 1) }
+            let result = try StudioDelivery.export(scene, bodyID: bodyID)
+            XCTAssertEqual(result.report.components(separatedBy: "subsurface scattering").count - 1, profiled || strength > 0 ? 1 : 0)
+            XCTAssertEqual(result.report.contains("skin profile"), profiled)
+        }
+    }
+
     func testStyledFigureDeliversOnlyItsOwnSkinsAndClips() throws {
         let start = DocumentSnapshot.makeDefault(), body = ObjectID()
         let style = CharacterBody(.realistic, detail: .medium, face: .init(.anime), hand: .ordinary)

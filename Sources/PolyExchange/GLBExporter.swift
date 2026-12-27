@@ -453,6 +453,7 @@ public enum GLBExporter {
         var materialJoin: MaterialJoinReport?
         do {
             let drawn = activeExportIDs.filter { id in if case .collision? = gameAssets?.roles[id] { false } else { true } }
+            if let loss = PlacementExport.skinProfileLoss(source, packet: packet, ids: drawn) { losses.append(loss) }
             let join = try MaterialJoin(packet, ids: drawn, in: snapshot, surfacePicture: true, applies: options.joinsColors)
             packet = join.packet
             materialJoin = join.report
