@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyStorage
 import simd
 import XCTest
 @testable import PolyExchange
@@ -63,6 +64,147 @@ final class ImportReplacementTests: XCTestCase {
     private func width(_ name: String, _ scene: DocumentSnapshot) throws -> Double {
         let x = try points(name, scene).map(\.x)
         return try XCTUnwrap(x.max()) - XCTUnwrap(x.min())
+    }
+
+    private func parts(_ names: [String], order: [Int], change: Double = 0, parents: [Int: Int] = [:]) -> DocumentSnapshot {
+        var scene = DocumentSnapshot.makeEmpty(name: "Pieces")
+        let ids = names.map { _ in ObjectID() }
+        for i in order {
+            let mesh = MeshHandle.cube(size: [Double(i + 1) + change, 1, 1])
+            let object = SceneObject(id: ids[i], name: names[i], collectionID: scene.rootCollectionID, parentID: parents[i].map { ids[$0] },
+                                     kind: .mesh(.init(meshID: mesh.meshID)))
+            scene.meshes[mesh.meshID] = mesh
+            scene.objects[object.id] = object
+            scene.objectOrder.append(object.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(object.id)
+        }
+        return scene
+    }
+
+    private func reopen(_ scene: DocumentSnapshot) throws -> DocumentSnapshot {
+        let url = folder.appendingPathComponent("\(UUID()).macpoly")
+        _ = try PackageWriter().write(snapshot: scene, to: url)
+        let saved = try PackageReader().read(at: url).snapshot
+        XCTAssertFalse(saved.isReadOnly)
+        XCTAssertEqual(saved.semanticHash(), scene.semanticHash())
+        return saved
+    }
+
+    private func checkReplacement(_ preview: ImportReplacement, command: DocumentCommand, in scene: DocumentSnapshot) throws {
+        let ids = scene.objectOrder.filter { scene.objects[$0]?.kind.meshData != nil }
+        XCTAssertEqual(preview.replaced, ids)
+        XCTAssertTrue(preview.added.isEmpty, "\(preview.added.count) spurious additions")
+        XCTAssertTrue(preview.missing.isEmpty)
+        func widths(_ snapshot: DocumentSnapshot) throws -> [Double] {
+            try ids.map { id in
+                let mesh = try XCTUnwrap(snapshot.objects[id]?.kind.meshData.flatMap { snapshot.meshes[$0.meshID] })
+                let x = mesh.vertices.map { Double($0.position.x) }
+                return try XCTUnwrap(x.max()) - XCTUnwrap(x.min())
+            }
+        }
+        let expected = try widths(scene).map { $0 + 0.5 }
+        XCTAssertEqual(try widths(preview.snapshot), expected)
+        let history = TransactionHistory(initialSnapshot: scene)
+        XCTAssertTrue(history.commit(command: command).isCommitted)
+        XCTAssertEqual(try widths(history.currentSnapshot), expected)
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), preview.snapshot.semanticHash())
+        XCTAssertEqual(history.currentSnapshot.objects.count, scene.objects.count)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), scene.semanticHash())
+    }
+
+    func testReorderedSlashNamesThroughGLBAndPackage() throws {
+        let file = folder.appendingPathComponent("Pieces.glb")
+        func glb(_ order: [Int], _ change: Double) throws -> ExchangeImportResult {
+            let doc = parts(["A/B", "A∕B", "C"], order: order, change: change)
+            let losses = GLBExporter.preflightGLBExport(snapshot: doc).requiredLossCodes
+            try GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: losses)).data.write(to: file)
+            return try read(file)
+        }
+        for (before, after) in [([0, 1, 2], [1, 0, 2]), ([1, 0, 2], [0, 1, 2])] {
+            let scene = try reopen(SceneImportPlan.add([glb(before, 0)], to: .makeEmpty(name: "Stage")).snapshot)
+            XCTAssertEqual(try width("A/B", scene), 1)
+            XCTAssertEqual(try width("A∕B", scene), 2)
+            let changed = try glb(after, 0.5)
+            let preview = try XCTUnwrap(changed.replacement(in: scene))
+            let plan = try SceneImportPlan.add([changed], to: scene, replacing: [.init()])
+            try checkReplacement(preview, command: plan.command, in: scene)
+        }
+    }
+
+    func testLiteralSuffixAndDuplicateNamesInCore() throws {
+        let file = folder.appendingPathComponent("Pieces.glb")
+        let names = ["Bolt", "Bolt", "Bolt (2)"]
+        let scene = try reopen(parts(names, order: [0, 1, 2]).rememberingImport(of: file))
+        let changed = parts(names, order: [2, 0, 1], change: 0.5).rememberingImport(of: file)
+        let preview = try XCTUnwrap(scene.replacingImport(with: changed))
+        try checkReplacement(preview, command: preview.command(), in: scene)
+    }
+
+    func testPathsUseParentIdentityAndLocalOccurrence() throws {
+        let file = folder.appendingPathComponent("Parts.glb")
+        let cases: [([String], [Int: Int], [Int])] = [
+            (["A/B", "A∕B", "Nut", "Nut"], [2: 0, 3: 1], [3, 2, 1, 0]),
+            (["Set", "Set", "Bolt", "Bolt"], [2: 0, 3: 1], [3, 2, 0, 1]),
+            (["Set", "Bolt", "Set/Bolt", "Set∕Bolt", "Set\\/Bolt"], [1: 0], [4, 3, 2, 1, 0]),
+            (["Bolt", "Bolt", "Bolt"], [:], [0, 1, 2]),
+            (["A" + String(repeating: "x", count: 1024), "B" + String(repeating: "x", count: 1024)], [:], [1, 0])
+        ]
+        for (names, parents, order) in cases {
+            let stored = parts(names, order: Array(names.indices), parents: parents).rememberingImport(of: file)
+            let scene = try reopen(stored)
+            let changed = parts(names, order: order, change: 0.5, parents: parents).rememberingImport(of: file)
+            let preview = try XCTUnwrap(scene.replacingImport(with: changed))
+            try checkReplacement(preview, command: preview.command(), in: scene)
+        }
+    }
+
+    func testRenamedCopiesShareOnePartAfterReopening() throws {
+        let file = folder.appendingPathComponent("Pieces.glb")
+        let names = ["A/B", "A∕B", "C"]
+        let original = parts(names, order: [0, 1, 2]).rememberingImport(of: file)
+        let first = original.objectOrder[0]
+        var copies = try run(.duplicateObjects(objectIDs: [first], linked: true, offset: [0, 0, 4]), original)
+        copies = try run(.renameObject(objectID: first, newName: "My copy"), copies)
+        let scene = try reopen(copies)
+        let changed = parts(names, order: [1, 0, 2], change: 0.5).rememberingImport(of: file)
+        let preview = try XCTUnwrap(scene.replacingImport(with: changed))
+        XCTAssertEqual(preview.snapshot.objects[first]?.name, "My copy")
+        try checkReplacement(preview, command: preview.command(), in: scene)
+    }
+
+    func testAmbiguousLegacyPathsRefusePreviewAndPlan() throws {
+        let file = folder.appendingPathComponent("Pieces.glb")
+        for (names, labels) in [(["A/B", "A∕B", "C"], ["A∕B", "A∕B (2)", "C"]),
+                                (["Bolt", "Bolt", "Bolt (2)"], ["Bolt", "Bolt (2)", "Bolt (2)"])] {
+            var old = parts(names, order: [0, 1, 2]).rememberingImport(of: file)
+            for (id, part) in zip(old.objectOrder, labels) {
+                let source = try XCTUnwrap(old.objects[id]?.importSource)
+                old.objects[id]?.importSource = ImportSource(file: source.file, place: source.place, part: part, mesh: source.mesh)
+            }
+            let scene = try reopen(old), before = scene.semanticHash()
+            let fresh = parts(names, order: [1, 0, 2], change: 0.5)
+            let losses = GLBExporter.preflightGLBExport(snapshot: fresh).requiredLossCodes
+            try GLBExporter.exportGLB(snapshot: fresh, options: .init(approvedLosses: losses)).data.write(to: file)
+            let changed = try read(file)
+            XCTAssertThrowsError(try changed.replacement(in: scene)) { error in
+                XCTAssertTrue(error.localizedDescription.contains("ambiguous"), "\(error)")
+            }
+            XCTAssertThrowsError(try SceneImportPlan.add([changed], to: scene, replacing: [.init(edited: .replace)]))
+            XCTAssertEqual(scene.semanticHash(), before)
+        }
+    }
+
+    func testReparentedSlashNameAndDuplicateIncomingIdentity() throws {
+        let file = folder.appendingPathComponent("Pieces.glb")
+        let names = ["Old", "New", "A/B", "A∕B"]
+        let scene = parts(names, order: [0, 1, 2, 3], parents: [2: 0, 3: 0]).rememberingImport(of: file)
+        var changed = parts(names, order: [0, 1, 3, 2], change: 0.5, parents: [2: 1, 3: 1]).rememberingImport(of: file)
+        let preview = try XCTUnwrap(scene.replacingImport(with: changed))
+        try checkReplacement(preview, command: preview.command(), in: scene)
+        let duplicate = changed.objects[changed.objectOrder[2]]?.importSource
+        changed.objects[changed.objectOrder[3]]?.importSource = duplicate
+        XCTAssertThrowsError(try scene.replacingImport(with: changed))
     }
 
     func testTheSameFileChangesNothing() throws {
