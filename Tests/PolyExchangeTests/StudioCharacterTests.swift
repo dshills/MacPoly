@@ -1190,6 +1190,25 @@ private func studioLids(_ scene: DocumentSnapshot, clipID: ClipID?) throws -> [S
 }
 
 final class StudioEyeAnimationTests: XCTestCase {
+    private func checkPortraitObjects(_ portrait: DocumentSnapshot, _ source: DocumentSnapshot) throws {
+        var objects = portrait.objects
+        for id in portrait.grooms.keys where source.grooms[id] == nil {
+            var data = try XCTUnwrap(objects[id]?.kind.meshData)
+            let original = try XCTUnwrap(source.objects[id]?.kind.meshData)
+            XCTAssertEqual(data.materialSlots.count, 2)
+            guard data.materialSlots.count == 2 else { return }
+            let emitter = try XCTUnwrap(data.materialSlots[0].flatMap { portrait.materials[$0] })
+            let fibers = try XCTUnwrap(data.materialSlots[1].flatMap { portrait.materials[$0] })
+            XCTAssertEqual(emitter.alphaMode, .mask(cutoff: 0.5))
+            XCTAssertEqual(emitter.baseColorFactor.w, 0)
+            XCTAssertEqual(fibers.hairRoughness, 0.34)
+            XCTAssertEqual(portrait.grooms[id]?.materialSlot, 1)
+            data.materialSlots = original.materialSlots
+            objects[id]?.kind = .mesh(data)
+        }
+        XCTAssertEqual(objects, source.objects)
+    }
+
     func testPortraitFibersStayOnTheFittedCut() throws {
         var model = StudioCharacter.Preview()
         var recipe = StudioCharacter(.theo)
@@ -1203,7 +1222,7 @@ final class StudioEyeAnimationTests: XCTestCase {
             let portrait = try frame.withPortraitMaterials().scene
             let locks = try XCTUnwrap(portrait.meshes[data.meshID])
             defer { withExtendedLifetime((original, locks)) {} }
-            XCTAssertEqual(portrait.objects, frame.scene.objects)
+            try checkPortraitObjects(portrait, frame.scene)
             XCTAssertEqual(portrait.clips, frame.scene.clips)
             XCTAssertEqual(portrait.skeletons, frame.scene.skeletons)
             XCTAssertEqual(locks.vertices.map(\.id), original.vertices.map(\.id))
@@ -1211,16 +1230,17 @@ final class StudioEyeAnimationTests: XCTestCase {
             let material = try XCTUnwrap(data.materialSlots.first ?? nil)
             let finish = try XCTUnwrap(portrait.materials[material])
             XCTAssertEqual(finish.roughnessFactor, frame.scene.materials[material]?.roughnessFactor)
-            XCTAssertNotNil(finish.baseColorTexture.flatMap { portrait.images[$0.imageID] })
+            XCTAssertEqual(finish, frame.scene.materials[material])
             let groom = try XCTUnwrap(portrait.grooms[hair])
             XCTAssertEqual(groom, try frame.portraitScene().grooms[hair])
-            XCTAssertEqual(groom.guides.count, 1200)
+            XCTAssertGreaterThan(groom.guides.count, 1200)
+            XCTAssertLessThanOrEqual(groom.segmentCount, LiveHair.pieces)
             let packet = SceneEvaluator().evaluate(snapshot: portrait, frame: 9, quality: .full)
             XCTAssertFalse(packet.hasBlockingErrors)
             XCTAssertTrue(packet.instanceBatches.contains { $0.prototype.objectID == hair })
             let key = try XCTUnwrap(packet.instances.first { $0.objectID == hair }?.contentKey)
             let moving = try XCTUnwrap(packet.meshes[key]?.meshHandle)
-            XCTAssertEqual(try groom.deformed(on: moving).count, groom.guides.count)
+            XCTAssertEqual(try groom.deformed(on: moving).count, groom.guides.count * (groom.children + 1))
         }
     }
 
@@ -1236,7 +1256,7 @@ final class StudioEyeAnimationTests: XCTestCase {
             let source = frame.scene
             let before = source.semanticHash()
             let portrait = try frame.portraitScene()
-            XCTAssertEqual(portrait.objects, source.objects)
+            try checkPortraitObjects(portrait, source)
             XCTAssertEqual(portrait.clips, source.clips)
             XCTAssertEqual(portrait.skeletons, source.skeletons)
             let body = try XCTUnwrap(source.objects[frame.bodyID])

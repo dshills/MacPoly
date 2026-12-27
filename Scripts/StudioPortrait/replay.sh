@@ -11,8 +11,8 @@ extra=()
 case "$mode" in
   --baseline|--portrait|--paired) source=main.swift; extra=(Sources/PolyMetal/StudioSoftwarePreview.swift) ;;
   --check) source=Check.swift; extra=(-lPolyExchange) ;;
-  --metal) source=Realistic.swift; extra=(-lPolyMetal -lPolyExchange) ;;
-  *) echo "usage: $0 recipe [--portrait|--paired|--check|--metal]" >&2; exit 2 ;;
+  --metal|--stage-check) source=Realistic.swift; extra=(-lPolyMetal -lPolyExchange) ;;
+  *) echo "usage: $0 recipe [--portrait|--paired|--check|--stage-check|--metal]" >&2; exit 2 ;;
 esac
 cp "Scripts/StudioPortrait/$source" "$run/main.swift"
 xcrun swiftc -j 2 -O -swift-version 6 -target "$(uname -m)-apple-macos15.0" \
