@@ -978,6 +978,69 @@ final class HeelHeightTests: XCTestCase {
         XCTAssertEqual(history.currentSnapshot.clips, gone.clips)
     }
 
+    /// A future field in a shift must survive a writable save or trigger the same
+    /// read-only protection as other optional data that the reader cannot preserve.
+    func testUnknownHeelShiftFieldCannotDisappearOnSave() throws {
+        let walk = try Walk(), goal = walk.goals[0]
+        let key = Keyframe(tick: 120, value: .vec3([0.125, 0.25, -0.375]), interpolation: .cubicHermite,
+                           inTangent: [1, 2, 3], outTangent: [-1, -2, -3])
+        let track = AnimationTrack(target: .objectTranslation(goal), keyframes: [key])
+        let way = BlockHeel.Shift(key: key.id, tick: key.tick, change: [0, 0.03125, 0], slope: [0, 0.5, 0])
+        let heel = BlockHeel(rig: walk.rig.id, foot: walk.sides[0].foot, goal: goal, ways: [way], turns: [])
+        var clip = AnimationClip(name: "Heel field", tracks: [track])
+        clip.setBlockHeels([heel])
+        let path = "clips/\(clip.id.uuidString).json"
+        let marker = CanonicalJSONValue.string("keep-me")
+        var scene = try wearing(.heeled, walk.rig.id, walk.bare)
+        for hasAction in [false, true] {
+            clip.action = hasAction ? ActionSettings() : nil
+            scene.clips[clip.id] = clip
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+            defer { try? FileManager.default.removeItem(at: url) }
+            var manifest = try PackageWriter().write(snapshot: scene, to: url).manifest
+            let index = try XCTUnwrap(manifest.inventory.firstIndex { $0.path == path })
+            let member = url.appendingPathComponent(path)
+            var fields = try CanonicalJSONParser.parseObject(data: Data(contentsOf: member))
+            fields["futureClipField"] = marker
+            for nested in [false, true] {
+                if nested {
+                    var record = try XCTUnwrap(fields["blockHeels"]?.arrayValue?.first?.objectValue)
+                    var shift = try XCTUnwrap(record["ways"]?.arrayValue?.first?.objectValue)
+                    shift["futureShiftField"] = marker
+                    record["ways"] = .array([.object(shift)])
+                    fields["blockHeels"] = .array([.object(record)])
+                }
+                // Change only this clip and its inventory entry so the reader sees a valid package.
+                let data = try CanonicalJSONEncoder.encode(.object(fields))
+                try data.write(to: member)
+                manifest.inventory[index] = InventoryEntry(path: path, bytes: UInt64(data.count), sha256: PackageCodec.sha256Hex(data))
+                try PackageCodec.encodeManifest(manifest).write(to: url.appendingPathComponent("manifest.json"))
+                let loaded = try PackageReader().read(at: url)
+                let opened = try XCTUnwrap(loaded.snapshot.clips[clip.id])
+                XCTAssertEqual(opened.tracks, [track])
+                XCTAssertEqual(opened.blockHeels, [heel])
+                XCTAssertEqual(loaded.snapshot.isReadOnly, nested, "Only what would be lost keeps a project from being saved.")
+                let copy = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+                defer { try? FileManager.default.removeItem(at: copy) }
+                let options = PackageWriteOptions(isSaveCopy: true)
+                if loaded.snapshot.isReadOnly {
+                    XCTAssertTrue(nested, "A top-level clip field can be preserved")
+                    XCTAssertTrue(loaded.diagnostics.contains { $0.code == "STORAGE_READ_ONLY_UNKNOWN_FIELDS" })
+                    XCTAssertThrowsError(try PackageWriter().write(snapshot: loaded.snapshot, to: copy, options: options))
+                    continue
+                }
+                _ = try PackageWriter().write(snapshot: loaded.snapshot, to: copy, options: options)
+                let written = try CanonicalJSONParser.parseObject(data: Data(contentsOf: copy.appendingPathComponent(path)))
+                XCTAssertEqual(written["futureClipField"], marker)
+                if nested {
+                    let record = try XCTUnwrap(written["blockHeels"]?.arrayValue?.first?.objectValue)
+                    let shift = try XCTUnwrap(record["ways"]?.arrayValue?.first?.objectValue)
+                    XCTAssertEqual(shift["futureShiftField"], marker, "Writable clip lost a shift field, action \(hasAction)")
+                }
+            }
+        }
+    }
+
     /// A baked clip has a key on every frame. Each one knows what the heels added to it, whatever the layers made of the time.
     func testBakedKeysOwnWhatTheirHeelsAdded() throws {
         let pair = try Pair(), clip = pair.clip, rig = pair.rigs[0], other = pair.rigs[1]

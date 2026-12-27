@@ -1489,7 +1489,7 @@ public enum PackageCodec {
             tracks.append(AnimationTrack(id: trackID, target: target, keyframes: keyframes, extrapolation: extrap))
         }
 
-        let lossless = captureUnknownKeys(
+        var lossless = captureUnknownKeys(
             from: dict,
             knownKeys: clipKnownKeys,
             prefix: "clip:\(id.uuidString):",
@@ -1511,6 +1511,9 @@ public enum PackageCodec {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'blockHeels'.")
             }
             clip.setBlockHeels(heels)
+            // Decoding passes over fields that a later version may have added to a record.
+            let again = try heels.map { CanonicalJSONValue.object(try CanonicalJSONParser.parseObject(data: JSONEncoder().encode($0), memberName: member, limits: limits)) }
+            if hasUnknownFields(stored, comparedTo: .array(again)) { lossless = false }
         }
         if let raw = dict["action"] {
             let bytes = try CanonicalJSONEncoder.encode(raw, memberName: member, limits: limits)
