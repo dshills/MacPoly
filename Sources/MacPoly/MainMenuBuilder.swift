@@ -201,7 +201,7 @@ public enum MainMenuBuilder {
                              "Edge Ring", "Select Linked", "Grow Selection", "Shrink Selection",
                              "Shortest Path…", "Select Similar…", "Region to Boundary Loop",
                              "Loop to Region (Smaller)", "Loop to Region (Larger)", "Checker Deselect…",
-                             "Linked Flat Faces…"].enumerated() {
+                             "Linked Flat Faces…", "Select Mirror…", "Side of Active…"].enumerated() {
             if tag == 4 { topology.addItem(.separator()) }
             let entry = topology.addItem(withTitle: title,
                 action: #selector(StudioWindowController.selectMeshTopology(_:)), keyEquivalent: "")

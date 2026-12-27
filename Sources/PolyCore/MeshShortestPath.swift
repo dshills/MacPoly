@@ -25,6 +25,13 @@ public extension MeshHandle {
     func shortestPath(in domain: ComponentDomain, from start: UInt64, to end: UInt64,
                       options: MeshPathOptions = .init(), broker: ResourceBroker = .shared,
                       documentID: DocumentID? = nil) throws -> [UInt64] {
+        try pathIDs(in: domain, from: start, to: end, options: options, broker: broker,
+                    documentID: documentID, togglePair: false)
+    }
+
+    fileprivate func pathIDs(in domain: ComponentDomain, from start: UInt64, to end: UInt64,
+                             options: MeshPathOptions, broker: ResourceBroker,
+                             documentID: DocumentID?, togglePair: Bool) throws -> [UInt64] {
         guard options.route == .fill || ((1...1_000_000).contains(options.selected) &&
               (0...1_000_000).contains(options.skipped)) else {
             throw PolyCoreError.invalidOperation("Select 1–1000000 elements and skip 0–1000000 per repeat.")
@@ -53,11 +60,19 @@ public extension MeshHandle {
         default: throw PolyCoreError.invalidOperation("Shortest path failed (geometry error \(status.rawValue)).")
         }
         let ids = UnsafeBufferPointer(start: result.ids, count: result.count)
-        if options.route == .fill || options.skipped == 0 { return Array(ids) }
+        // Toggle only a complete two-element route. Checker filtering can
+        // leave two endpoints on a much longer route, which must stay selected.
+        let pair = togglePair && ids.count == 2
+        if options.route == .fill || options.skipped == 0 { return pair ? [] : Array(ids) }
         let period = options.selected + options.skipped
         let shift = (options.offset % period + period) % period
+        if pair {
+            if shift < options.skipped { return [start, end] }
+            return shift == options.skipped ? [start] : []
+        }
         return ids.enumerated().compactMap { index, id in
-            id == start || id == end || (index + shift) % period < options.selected ? id : nil
+            // The first interior step starts with the skip interval.
+            id == start || id == end || (index - 1 + shift) % period >= options.skipped ? id : nil
         }
     }
 }
@@ -81,11 +96,11 @@ public extension SelectionState {
                   !snapshot.effectiveLocked(objectID: object) else {
                 throw PolyCoreError.invalidOperation("Select exactly two endpoints per visible, unlocked mesh.")
             }
-            let ids = try mesh.shortestPath(in: domain, from: first, to: last, options: options,
-                                            documentID: snapshot.documentID)
+            let ids = try mesh.pathIDs(in: domain, from: first, to: last, options: options,
+                                       broker: .shared, documentID: snapshot.documentID, togglePair: true)
             var result = MeshComponentSelection()
             result[domain] = Set(ids)
-            result.active = first
+            result.active = ids.isEmpty ? nil : first
             next.setComponents(result, for: object)
         }
         self = next
@@ -338,8 +353,9 @@ public extension MeshHandle {
         let scratch = selected.count * 384 + (domain == .face ? cornerCount : edgeCount) * 96
         let lease = try broker.acquire(.init(cpuScratchBytes: scratch))
         defer { lease.release() }
+        let visible = visibleComponents()
         guard domain == .face || selected.allSatisfy({ containsComponent($0, in: domain) }),
-              visibleComponents()?[domain].isSuperset(of: selected) != false else {
+              visible?[domain].isSuperset(of: selected) != false else {
             throw PolyCoreError.invalidOperation("Select visible elements of the current mesh.")
         }
 
@@ -409,7 +425,7 @@ public extension MeshHandle {
         var fans = [UInt64:[UInt64]]()
         let loops = corners
         if domain == .vertex {
-            for e in edges where selected.contains(e.v0) && selected.contains(e.v1) {
+            for e in edges where selected.contains(e.v0) && selected.contains(e.v1) && visible?.edges.contains(e.id) != false {
                 connect(e.v0, e.v1)
             }
         } else {
@@ -420,7 +436,7 @@ public extension MeshHandle {
             if let edge = findEdge(id: seed), fans[edge.v0]?.count == 1, fans[edge.v1]?.count == 1 {
                 // A seed without a selected neighbor can start a parallel ring.
                 fans.removeAll()
-                for f in faces where f.cornerCount == 4 {
+                for f in faces where f.cornerCount == 4 && f.flags & Self.hiddenBit == 0 {
                     for i in Int(f.cornerStart)..<(Int(f.cornerStart)+2) {
                         let a = loops[i].edgeID, b = loops[i+2].edgeID
                         if selected.contains(a), selected.contains(b) { connect(a,b) }
@@ -588,6 +604,56 @@ public extension SelectionState {
             }
             group.faces = try mesh.linkedFlatFaces(from: group.faces, angleDegrees: angleDegrees)
             group.active = group.active.flatMap { group.faces.contains($0) ? $0 : nil } ?? group.faces.min()
+            next.setComponents(group, for: object)
+        }
+        self = next
+    }
+}
+
+public enum VertexSide: String, CaseIterable, Sendable {
+    case positive = "POS", negative = "NEG", aligned = "ALIGN"
+}
+
+public extension SelectionState {
+    /// Blender's local Side of Active. Extend using each participating cage's
+    /// active vertex, independent of transforms and of other cages' ID spaces.
+    mutating func selectSideOfActive(in scene: DocumentSnapshot, axis: Int, side: VertexSide,
+                                     threshold: Double = 0.0001, broker: ResourceBroker = .shared) throws {
+        guard mode == .edit, domain == .vertex, componentCount(in: .vertex) > 0,
+              (0...2).contains(axis), (0.000001...50).contains(threshold) else {
+            throw PolyCoreError.invalidOperation("Select an active vertex and use a threshold from 0.000001 to 50.")
+        }
+        var next = self
+        for object in selectedObjectIDs {
+            var group = components(for: object)
+            guard !group.vertices.isEmpty else { continue }
+            guard let active = group.active, group.vertices.contains(active),
+                  let id = scene.objects[object]?.kind.meshData?.meshID, let mesh = scene.meshes[id],
+                  scene.geometrySources[id] == nil, !scene.effectiveLocked(objectID: object),
+                  scene.effectiveViewportVisible(objectID: object),
+                  let origin = mesh.vertices.first(where: { $0.id == active }) else {
+                throw PolyCoreError.invalidOperation("Pick an active vertex on each visible, unlocked mesh.")
+            }
+            let scratch = mesh.vertexCount * 64 + (mesh.hasHiddenFaces ? mesh.cornerCount * 96 : 0)
+            let lease = try broker.acquire(.init(cpuScratchBytes: scratch), documentID: scene.documentID)
+            defer { lease.release() }
+            let shown = scene.sculpts[id] == nil ? mesh.visibleComponents()?.vertices : nil
+            let reference = SIMD3<Double>(pgVec3d: origin.position)[axis]
+            let seeds = group.vertices
+            var found = 0
+            for vertex in mesh.vertices where shown?.contains(vertex.id) != false {
+                if seeds.contains(vertex.id) { found += 1; continue }
+                let delta = SIMD3<Double>(pgVec3d: vertex.position)[axis] - reference
+                let include = switch side {
+                case .positive: delta > -threshold
+                case .negative: delta < threshold
+                case .aligned: abs(delta) < threshold
+                }
+                if include { group.vertices.insert(vertex.id) }
+            }
+            guard found == seeds.count else {
+                throw PolyCoreError.invalidOperation("Select visible vertices of the current mesh.")
+            }
             next.setComponents(group, for: object)
         }
         self = next

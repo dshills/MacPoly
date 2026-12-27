@@ -311,3 +311,147 @@ public struct SelectionState: Sendable, Hashable, Codable {
         }
     }
 }
+
+extension SelectionState {
+    /// Reflect the current domain in each editable cage's local origin plane (X, Y, Z).
+    /// Replacement drops unmatched elements. Extend retains the original active element.
+    public mutating func selectMirror(in snapshot: DocumentSnapshot, axis: Int, extend: Bool,
+                                      broker: ResourceBroker = .shared) throws {
+        guard (0...2).contains(axis) else {
+            throw PolyCoreError.invalidOperation("Choose X, Y or Z for Select Mirror.")
+        }
+        guard mode == .edit, let activeObjectID, selectedObjectIDs.contains(activeObjectID),
+              totalComponentCount > 0 else {
+            throw PolyCoreError.invalidOperation("Select vertices, edges or faces in Edit Mode.")
+        }
+
+        var next = self
+        next.clearComponentSelection()
+        var seen = Set<MeshID>()
+        for object in selectedObjectIDs {
+            guard let id = snapshot.objects[object]?.kind.meshData?.meshID, let mesh = snapshot.meshes[id],
+                  snapshot.geometrySources[id] == nil, !mesh.isReadOnlyPreview,
+                  snapshot.effectiveViewportVisible(objectID: object), !snapshot.effectiveLocked(objectID: object),
+                  seen.insert(id).inserted else {
+                throw PolyCoreError.invalidOperation("Select visible, unlocked meshes with one edit object per mesh.")
+            }
+            let source = components(for: object)
+            let ids = source[domain]
+            guard !ids.isEmpty else { continue }
+            // Bound the spatial index, reciprocal pairs and topology keys before allocation.
+            let scratch = mesh.vertexCount * 384 + (domain == .vertex ? 0 : mesh.cornerCount * 192)
+                + (mesh.hasHiddenFaces ? mesh.cornerCount * 96 : 0)
+            let lease = try broker.acquire(.init(cpuScratchBytes: scratch), documentID: snapshot.documentID)
+            defer { lease.release() }
+            let shown = snapshot.sculpts[id] == nil ? mesh.visibleComponents()?[domain] : nil
+            if let shown, !ids.isSubset(of: shown) {
+                throw PolyCoreError.invalidOperation("Select visible components of the current mesh.")
+            }
+            var matches = try mesh.mirroredElements(ids, domain: domain, axis: axis)
+            if let shown { matches = matches.filter { shown.contains($0.value) } }
+            var group = MeshComponentSelection()
+            group[domain] = extend ? ids.union(matches.values) : Set(matches.values)
+            if let active = source.active, ids.contains(active) {
+                group.active = extend ? active : matches[active]
+            }
+            if group.active == nil { group.active = group[domain].min() }
+            next.setComponents(group, for: object)
+        }
+        self = next
+    }
+}
+
+private extension MeshHandle {
+    /// Exact reflections (including points on the plane) take priority. Allow small
+    /// coordinate noise in local units, but never break ties by storage order.
+    /// Only reciprocal pairs survive, including when two sources share one target.
+    func mirrorVertexPairs(axis: Int) throws -> [UInt64: UInt64] {
+        let tolerance = 0.00002
+        let records = vertices
+        guard records.count <= Int32.max else {
+            throw PolyCoreError.invalidOperation("This mesh has too many vertices to index for Select Mirror.")
+        }
+        var exact = [SIMD3<Double>: Int](minimumCapacity: records.count)
+        for (i, vertex) in records.enumerated() {
+            let point = SIMD3<Double>(pgVec3d: vertex.position)
+            guard point.isFinite else {
+                throw PolyCoreError.invalidOperation("Select Mirror requires finite mesh coordinates.")
+            }
+            // A negative index marks coincident vertices or multiple nearby matches.
+            if exact.updateValue(i, forKey: point) != nil { exact[point] = -1 }
+        }
+
+        // Regular grids need only the hash table. Build the spatial index once
+        // on the first inexact lookup, using one sample per distinct position.
+        var grid: PointGrid?
+        var candidates = [UInt64: UInt64](minimumCapacity: exact.count)
+        for (point, i) in exact where i >= 0 {
+            var target = point
+            target[axis].negate()
+            var match = exact[target]
+            if match == nil {
+                if grid == nil { grid = PointGrid(Array(exact.keys), cell: tolerance) }
+                if let grid {
+                    grid.within(tolerance, of: target) { index, _ in
+                        match = match == nil ? exact[grid.points[index]] : -1
+                    }
+                }
+            }
+            if let j = match, j >= 0 { candidates[records[i].id] = records[j].id }
+        }
+        return candidates.filter { candidates[$0.value] == $0.key }
+    }
+
+    func mirroredElements(_ ids: Set<UInt64>, domain: ComponentDomain, axis: Int) throws -> [UInt64: UInt64] {
+        let pairs = try mirrorVertexPairs(axis: axis)
+        let stale = PolyCoreError.invalidOperation("The selection contains elements that no longer exist.")
+        if domain == .vertex {
+            guard ids.isSubset(of: vertices.lazy.map(\.id)) else { throw stale }
+            return pairs.filter { ids.contains($0.key) }
+        }
+
+        // A valid face visits each vertex once. Start at the smallest ID and
+        // choose a canonical direction so winding and loop rotation don't matter.
+        // This also orders an edge's two endpoints. Work is linear in corners.
+        func key(_ loop: [UInt64]) -> [UInt64] {
+            let n = loop.count
+            if n == 2 { return loop[0] < loop[1] ? loop : [loop[1], loop[0]] }
+            let start = loop.indices.min { loop[$0] < loop[$1] }!
+            let forward = loop[(start + 1) % n] <= loop[(start + n - 1) % n]
+            return (0..<n).map { loop[(start + (forward ? $0 : n - $0)) % n] }
+        }
+        var index = [[UInt64]: UInt64]()
+        var ambiguous = Set<UInt64>()
+        var wanted = [UInt64: [UInt64]]()
+        var found = 0
+        func visit(_ id: UInt64, _ loop: [UInt64]) {
+            let original = key(loop)
+            if let previous = index.updateValue(id, forKey: original) {
+                ambiguous.insert(previous)
+                ambiguous.insert(id)
+            }
+            guard ids.contains(id) else { return }
+            found += 1
+            let reflected = loop.compactMap { pairs[$0] }
+            if reflected.count == loop.count { wanted[id] = key(reflected) }
+        }
+        if domain == .edge {
+            for edge in edges { visit(edge.id, [edge.v0, edge.v1]) }
+        } else {
+            let buffer = corners
+            for face in faces {
+                let start = Int(face.cornerStart), end = start + Int(face.cornerCount)
+                guard face.cornerCount >= 3, end <= buffer.count else {
+                    throw PolyCoreError.invalidOperation("A face has invalid corners.")
+                }
+                visit(face.id, buffer[start..<end].map(\.vertexID))
+            }
+        }
+        guard found == ids.count else { throw stale }
+        var result = [UInt64: UInt64]()
+        for (id, target) in wanted where !ambiguous.contains(id) {
+            if let match = index[target], !ambiguous.contains(match) { result[id] = match }
+        }
+        return result
+    }
+}

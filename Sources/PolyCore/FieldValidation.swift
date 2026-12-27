@@ -30,6 +30,29 @@ public extension NodeValue {
 
 private func fieldFailure(_ text: String) -> PolyCoreError { .invalidOperation(text) }
 
+private let fieldGroupDepthLimit = 12
+
+// Cached types can hide nesting from the active call stack. Each body
+// completed before its callers, so one forward pass finds the longest path
+// per group. Equal paths keep the first node in source order.
+private func validateFieldGroupDepth(_ completed: [GeometryFieldGroup]) throws {
+    guard completed.count > fieldGroupDepthLimit else { return }
+    var paths: [String: [String]] = [:]
+    for group in completed {
+        var longest: [String] = []
+        for node in group.nodes where node.op == .group || node.op == .repeatZone || node.op == .simulationZone {
+            if let key = node.key, let path = paths[key], path.count > longest.count {
+                longest = path
+            }
+        }
+        let path = [group.id] + longest
+        guard path.count <= fieldGroupDepthLimit else {
+            throw fieldFailure("Recursive or deeply nested group path: \(path.joined(separator: " → ")).")
+        }
+        paths[group.id] = path
+    }
+}
+
 public extension GeometryFieldProgram {
     func validate() throws { _ = try nodeTypes() }
 
@@ -46,12 +69,13 @@ public extension GeometryFieldProgram {
             }
         }
         var groupTypes: [String: GeometryFieldType] = [:]
+        var completed: [GeometryFieldGroup] = []
         var building: [String] = []
         var depth = 0
 
         func groupType(_ group: GeometryFieldGroup) throws -> GeometryFieldType {
             if let cached = groupTypes[group.id] { return cached }
-            guard building.count < 12, !building.contains(group.id) else {
+            guard building.count < fieldGroupDepthLimit, !building.contains(group.id) else {
                 throw fieldFailure("Recursive or deeply nested group path: \((building + [group.id]).joined(separator: " → ")).")
             }
             building.append(group.id)
@@ -62,6 +86,7 @@ public extension GeometryFieldProgram {
                 throw fieldFailure("Missing output '\(group.id).\(group.output)'.")
             }
             groupTypes[group.id] = result
+            completed.append(group)
             return result
         }
 
@@ -94,8 +119,15 @@ public extension GeometryFieldProgram {
                     }
                 }
             }
-            func infer(_ id: String) throws -> GeometryFieldType {
-                if let type = types[id] { return type }
+            // Keep unresolved nodes off the worker stack. Ask for one dependency
+            // at a time so short-circuit checks still report the same first error.
+            // Only uncached nodes count towards the shared depth across groups.
+            struct Dependency: Error {
+                let id: String
+                let port: String
+            }
+            var pending: [GeometryFieldNode] = []
+            func push(_ id: String) throws {
                 guard let node = local[id] else {
                     throw fieldFailure("Missing field source '\(id)' at \(path.last ?? name).")
                 }
@@ -104,17 +136,16 @@ public extension GeometryFieldProgram {
                     throw fieldFailure("Field cycle or depth limit: \((path + [label]).joined(separator: " → ")).")
                 }
                 depth += 1
-                defer {
-                    depth -= 1
-                    active.remove(id)
-                }
+                pending.append(node)
+            }
+            func infer(_ node: GeometryFieldNode) throws -> GeometryFieldType {
+                let label = "\(name).\(node.id)"
                 var used = Set<String>()
                 func input(_ port: String) throws -> GeometryFieldType {
                     used.insert(port)
                     guard let target = node.inputs[port] else { throw fieldFailure("Missing socket '\(label).\(port)'.") }
-                    path.append("\(label).\(port)")
-                    defer { path.removeLast() }
-                    return try infer(target)
+                    guard let type = types[target] else { throw Dependency(id: target, port: "\(label).\(port)") }
+                    return type
                 }
                 func check(_ condition: Bool, _ expected: String) throws {
                     if !condition { throw fieldFailure("Invalid field '\(label)' (\(node.op.rawValue)). Expected \(expected).") }
@@ -160,9 +191,8 @@ public extension GeometryFieldProgram {
                     type = try input("value")
                 case .attribute:
                     guard let key = node.key, let source = captures[key] else { throw fieldFailure("Unknown attribute on '\(label)'.") }
-                    path.append("\(label).attribute")
-                    type = try infer(source)
-                    path.removeLast()
+                    guard let captured = types[source] else { throw Dependency(id: source, port: "\(label).attribute") }
+                    type = captured
                 case .group, .repeatZone, .simulationZone:
                     guard let key = node.key, let body = registry[key] else { throw fieldFailure("Missing group on '\(label)'.") }
                     type = try groupType(body)
@@ -235,12 +265,33 @@ public extension GeometryFieldProgram {
                 try check(used == Set(node.inputs.keys), "only declared input sockets. Check \(node.inputs.keys.sorted())")
                 if node.muted {
                     let bypass = node.inputs["a"] ?? node.inputs["value"] ?? node.inputs["initial"] ?? node.inputs["vector"]
-                    guard let bypass, try infer(bypass) == type else { throw fieldFailure("No compatible mute bypass on '\(label)'.") }
+                    guard let bypass, types[bypass] == type else { throw fieldFailure("No compatible mute bypass on '\(label)'.") }
                 }
-                types[id] = type
                 return type
             }
-            for node in nodes { _ = try infer(node.id) }
+            // Groups nest. Type a body before infer's large frame is on the stack.
+            // infer asks for the body first, so the first error stays the same.
+            func typeBody(of node: GeometryFieldNode) throws {
+                guard node.op == .group || node.op == .repeatZone || node.op == .simulationZone,
+                      let key = node.key, let body = registry[key] else { return }
+                _ = try groupType(body)
+            }
+            for node in nodes where types[node.id] == nil {
+                try push(node.id)
+                while let current = pending.last {
+                    do {
+                        try typeBody(of: current)
+                        types[current.id] = try infer(current)
+                        pending.removeLast()
+                        active.remove(current.id)
+                        depth -= 1
+                        if !pending.isEmpty { path.removeLast() }
+                    } catch let source as Dependency {
+                        path.append(source.port)
+                        try push(source.id)
+                    }
+                }
+            }
             return types
         }
 
@@ -255,9 +306,10 @@ public extension GeometryFieldProgram {
             default: break
             }
         }
-        if groupID == nil { return types }
-        guard let requested else { throw fieldFailure("Unknown field group.") }
-        return requested
+        if groupID != nil && requested == nil { throw fieldFailure("Unknown field group.") }
+        // Keep all existing scope, output and lookup diagnostics ahead of this check.
+        try validateFieldGroupDepth(completed)
+        return requested ?? types
     }
 
     private func validIdentifier(_ id: String) -> Bool {

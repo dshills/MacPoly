@@ -64,6 +64,8 @@ A field is a small formula that gives each point, face or copy its own value. Op
 
 The table lists fields on meshes, points and copies. Fields on a curve have no table. Baking a simulation zone also works with fields that read another object or the curve under the points.
 
+A field can call up to 12 nested groups along any one path. Each repeat or simulation body counts as one level. Reordering the groups leaves this limit unchanged. A simulation zone must start at the top level. If the path is too deep, MacPoly lists the groups along it.
+
 ## Stored values
 
 A stored value is a number, yes or no, direction or color that you give a name. Every point, edge, face, corner or copy keeps its own, and a later node can read it.
@@ -162,6 +164,8 @@ The commands use Python 3, MacPoly's local MCP server and Blender in background 
 
 Use visible starter meshes with unmodified graphs and constant controls. The scene must support a temporary GLB export. The command prints conversion warnings for the preview. Scattering requires a separate, uniquely named obstacle and a surface that yields all candidate sites at zero clearance. Keep the seed and obstacle fixed. The bridge transfers the listed controls only. Blender edits to wiring, paths, materials, animation and object transforms stay in Blender.
 
-Both commands require fresh output paths. Returning edits checks the original project revision and graph IDs, applies changes in a temporary MacPoly session, saves a new package and verifies the changed inputs after reopening. A changed source, missing modifier or duplicated procedural object stops the return.
+**Animated controls.** Bringing edits back stops if a transferred control has keyframes, an NLA strip, or a driver on the object or its scene. The message names the object and control. Muting the animation still leaves keys behind. Keep the animated project and make a separate Blender copy. In that copy, remove animation from the listed controls, set the constant values you want, save and try the return again. Unrelated animation can stay in the Blender file.
 
-For a worked example, run `python3 Scripts/Parity/geometry_bridge_tests.py .build/Garden-check` with a new destination. It creates the two projects in both formats, edits the modifiers in Blender, checks cable radii and compares all six instance counts with MacPoly and checks rejection of stale changes.
+Both commands require fresh output paths. Returning edits checks the original project revision and graph IDs, applies changes in a temporary MacPoly session, saves a new package and verifies the changed inputs after reopening. A changed source, missing modifier or duplicated procedural object stops the return. A second scene may share the same object. A separate copy carrying the same MacPoly ID is ambiguous even in another scene. Fresh exports record node connections so the return can detect rewired controls. Renaming or moving a node is fine. Older exports lack the wiring check. Send a fresh copy before relying on it.
+
+For a worked example, run `python3 Scripts/Parity/geometry_bridge_tests.py .build/Garden-check` with a new destination. It creates the two projects in both formats, edits the modifiers in Blender, checks cable radii and compares all six instance counts with MacPoly and checks rejection of stale changes. Run `python3 Scripts/Parity/geometry_animation_tests.py .build/Garden-animation` with a fresh folder for the animation and driver checks.

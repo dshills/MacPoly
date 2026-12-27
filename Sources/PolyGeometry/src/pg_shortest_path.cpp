@@ -2,12 +2,58 @@
 #include <algorithm>
 #include <deque>
 #include <limits>
-#include <tuple>
-#include <set>
+#include <utility>
 
 namespace {
 using namespace pg;
 using Index = uint32_t;
+
+// Indexed binary heap with one entry per state. Entries never move past an
+// equal cost, so ties follow the order in which states were reached and the
+// heap layout, not the numeric value of stable IDs.
+class Frontier {
+    std::vector<std::pair<double,Index>> heap;
+    std::vector<Index> slots;
+
+    void swap(size_t a, size_t b) {
+        std::swap(heap[a],heap[b]);
+        slots[heap[a].second] = Index(a);
+        slots[heap[b].second] = Index(b);
+    }
+public:
+    explicit Frontier(size_t states) : slots(states,kInvalidIdx) {}
+    bool empty() const { return heap.empty(); }
+
+    // Insert a state, or lower the cost of one that is already waiting.
+    void push(double cost, Index state) {
+        size_t at = slots[state];
+        if (at == kInvalidIdx) {
+            at = heap.size();
+            heap.emplace_back(cost,state);
+            slots[state] = Index(at);
+        } else heap[at].first = cost;
+        while (at && heap[at].first < heap[(at-1)/2].first) {
+            swap(at,(at-1)/2);
+            at = (at-1)/2;
+        }
+    }
+
+    std::pair<double,Index> pop() {
+        const auto top = heap.front();
+        swap(0,heap.size()-1);
+        heap.pop_back();
+        slots[top.second] = kInvalidIdx;
+        for (size_t at = 0;;) {
+            size_t least = at;
+            for (size_t child = 2*at+1; child <= 2*at+2 && child < heap.size(); ++child) {
+                if (heap[child].first < heap[least].first) least = child;
+            }
+            if (least == at) return top;
+            swap(at,least);
+            at = least;
+        }
+    }
+};
 
 // A path uses stable IDs externally and dense topology offsets internally.
 // Expand the existing incidence rows on demand; a large polygon does not
@@ -18,8 +64,11 @@ struct PathGraph {
     bool faceStep, steps;
     Index source, target;
     std::vector<PGVec3d> centers;
+    std::vector<Index> previous;
+    PGAdjacency incident;
 
-    bool directed() const { return domain == PG_DOMAIN_EDGE && !faceStep; }
+    bool chain() const { return domain == PG_DOMAIN_EDGE && !faceStep; }
+    bool directed() const { return chain() && !steps; }
     size_t size() const {
         if (domain == PG_DOMAIN_VERTEX) return mesh.vertices.size();
         if (domain == PG_DOMAIN_FACE) return mesh.faces.size();
@@ -52,6 +101,32 @@ struct PathGraph {
         }
     }
 
+    // Visit the edges around each vertex by first use in the polygon list,
+    // starting every polygon with its closing side. Loose edges come last.
+    // With the frontier, this decides which of several equal routes wins.
+    void prepareIncidence() {
+        if (domain == PG_DOMAIN_FACE || (domain == PG_DOMAIN_EDGE && faceStep)) return;
+        std::vector<Index> order;
+        std::vector<bool> seen(mesh.edges.size());
+        order.reserve(mesh.edges.size());
+        auto use = [&](Index i) {
+            if (!seen[i]) order.push_back(i);
+            seen[i] = true;
+        };
+        for (const auto& face : mesh.faces) for (Index k = 0; k < face.cornerCount; ++k) {
+            const Index side = k ? k-1 : face.cornerCount-1;
+            use(mesh.edgeIndex.at(mesh.corners[face.cornerStart+side].edgeID));
+        }
+        for (Index i = 0; i < mesh.edges.size(); ++i) use(i);
+        incident.build(mesh.vertices.size(),[&](auto add) {
+            for (Index i : order) {
+                const Index a = mesh.vertIndex.at(mesh.edges[i].v0), b = mesh.vertIndex.at(mesh.edges[i].v1);
+                add(a,i);
+                if (a != b) add(b,i);
+            }
+        });
+    }
+
     // Metric edge and face paths favor straight crossings. Face endpoints
     // already cover their own interiors, so only charge the intervening arms.
     static double crossing(PGVec3d a, PGVec3d pivot, PGVec3d b, bool first = false, bool last = false) {
@@ -79,7 +154,7 @@ struct PathGraph {
                 const auto j = mesh.vertIndex.at(other);
                 if (state != j) visit(j,steps ? 1 : dist(vertex.position,mesh.vertices[j].position));
             };
-            for (Index i : mesh.vertexEdges[state]) {
+            for (Index i : (incident.size() ? incident : mesh.vertexEdges)[state]) {
                 const auto& edge = mesh.edges[i];
                 connect(vertex.id == edge.v0 ? edge.v1 : edge.v0);
             }
@@ -92,12 +167,21 @@ struct PathGraph {
             // touching two consecutive edges at the same corner of the third.
             const auto& edge = mesh.edges[state/2];
             const auto exit = state%2 ? edge.v1 : edge.v0;
-            for (Index i : mesh.vertexEdges[mesh.vertIndex.at(exit)]) {
+            for (Index i : incident[mesh.vertIndex.at(exit)]) {
                 if (i == state/2) continue;
                 const auto& next = mesh.edges[i];
                 const bool towardV1 = next.v0 == exit;
-                visit(2*i + towardV1,steps ? 1 : crossing(point(state%2 ? edge.v0 : edge.v1),
+                visit(2*i + towardV1,crossing(point(state%2 ? edge.v0 : edge.v1),
                     point(exit),point(towardV1 ? next.v1 : next.v0)));
+            }
+        } else if (chain()) {
+            // Unit steps need one state per edge. Everything at the corner it
+            // was entered through is already reached, so leave by the other.
+            const auto& edge = mesh.edges[state];
+            const auto* from = previous[state] == kInvalidIdx ? nullptr : &mesh.edges[previous[state]];
+            for (const uint64_t exit : {edge.v0,edge.v1}) {
+                if (from && (from->v0 == exit || from->v1 == exit)) continue;
+                for (Index i : incident[mesh.vertIndex.at(exit)]) if (i != state) visit(i,1);
             }
         } else if (domain == PG_DOMAIN_EDGE) {
             for (Index ci : mesh.edgeCorners[state]) {
@@ -129,32 +213,29 @@ struct PathGraph {
 
     std::vector<uint64_t> path() {
         prepareCenters();
+        prepareIncidence();
         const Index fan = directed() ? 2 : 1;
         std::vector<double> best(size(), std::numeric_limits<double>::infinity());
-        std::vector<Index> previous(size(), kInvalidIdx);
-        // Explicit decrease-key bounds the frontier to one entry per state.
-        std::set<std::tuple<double,uint64_t,Index>> frontier;
+        previous.assign(size(), kInvalidIdx);
+        Frontier frontier(size());
         for (Index k = 0; k < fan; ++k) {
             best[source*fan+k] = 0;
-            frontier.emplace(0,id(source),source*fan+k);
+            frontier.push(0,source*fan+k);
         }
         while (!frontier.empty()) {
-            const auto [cost, stableID, here] = *frontier.begin();
-            frontier.erase(frontier.begin());
+            const auto [cost, here] = frontier.pop();
             if (here/fan == target) {
                 std::vector<uint64_t> result;
                 for (Index i = here; i != kInvalidIdx; i = previous[i]) result.push_back(id(i/fan));
                 std::reverse(result.begin(),result.end());
                 return result;
             }
-            neighbors(here,[&](Index j, double step) {
+            neighbors(here,[&, cost = cost, here = here](Index j, double step) {
                 const double candidate = cost + step;
                 if (!(candidate < best[j])) return;
-                const auto key = id(j/fan);
-                if (std::isfinite(best[j])) frontier.erase({best[j],key,j});
                 previous[j] = here;
                 best[j] = candidate;
-                frontier.emplace(candidate,key,j);
+                frontier.push(candidate,j);
             });
         }
         return {};
@@ -191,10 +272,13 @@ struct PathGraph {
         steps = true;
         faceStep = false;
         const auto from = hops(a,edgeMode), to = hops(b,edgeMode);
-        Index minimum = kInvalidIdx;
-        for (Index i = 0; i < from.size(); ++i) if (to[i] == 0) minimum = std::min(minimum, from[i]);
-        if (minimum == kInvalidIdx) return {};
-        auto inside = [&](Index i) { return uint64_t(from[i]) + to[i] == minimum; };
+        // Blender measures from the other edge to BOTH ends of the active
+        // edge. The farther end sets the limit, so swapping edges can matter.
+        const Index limit = edgeMode
+            ? std::max(to[mesh.vertIndex.at(mesh.edges[a].v0)], to[mesh.vertIndex.at(mesh.edges[a].v1)])
+            : to[a];
+        if (limit == kInvalidIdx) return {};
+        auto inside = [&](Index i) { return uint64_t(from[i]) + to[i] <= limit; };
         std::vector<uint64_t> selected;
         if (edgeMode) {
             for (const auto& e : mesh.edges) {
@@ -220,7 +304,7 @@ PGStatus pg_mesh_shortest_path(PGMeshRef mesh, PGDomain domain, uint64_t start, 
         const auto& indices = domain == PG_DOMAIN_VERTEX ? mesh->vertIndex :
                               domain == PG_DOMAIN_EDGE ? mesh->edgeIndex : mesh->faceIndex;
         if (!indices.count(start) || !indices.count(end)) return PG_ERR_INVALID_ARGUMENT;
-        PathGraph graph{*mesh, domain, faceStep, topologyOnly, indices.at(start), indices.at(end), {}};
+        PathGraph graph{*mesh, domain, faceStep, topologyOnly, indices.at(start), indices.at(end), {}, {}, {}};
         if (graph.size() >= pg::kInvalidIdx) return PG_ERR_LIMIT_EXCEEDED;
         auto path = fill ? graph.fill() : graph.path();
         if (path.empty()) return PG_ERR_EMPTY_RESULT;

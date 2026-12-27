@@ -34,7 +34,7 @@ The [focused native tests](../Tests/PolyCoreTests/ModelingInventoryTests.swift) 
 
 ## Follow-up
 
-With both flags, the [modeling follow-up](../Fixtures/Parity/Catalogue/modeling_followup.json) revisits explicit gaps while retaining the original 45 decisions when only `--modeling` is specified. [Shortest paths](PARITY_SHORTEST_PATH.md) have endpoint, checker and tie-breaking limits. The Mesh menu now also exposes Mark Sharp, Clear Sharp, Shade Smooth and Shade Flat on selected components in Edit mode. These actions apply across cages with a single Undo. Custom split normals still take precedence.
+With both flags, the [modeling follow-up](../Fixtures/Parity/Catalogue/modeling_followup.json) revisits explicit gaps while retaining the original 45 decisions when only `--modeling` is specified. [Select Mirror and Side of Active](PARITY_AXIS_SELECTION.md) work in local coordinates. [Shortest paths](PARITY_SHORTEST_PATH.md) match the 72 reference selections, with additional edge cases under study. The Mesh menu now also exposes Mark Sharp, Clear Sharp, Shade Smooth and Shade Flat on selected components in Edit mode. These actions apply across cages with a single Undo. Custom split normals still take precedence.
 
 [Delete Loose Selected](PARITY_TOPOLOGY.md#delete-loose-selected) supports one domain per operation. [Dissolve Faces and Triangles to Quads](PARITY_FACE_MERGE.md) now have selected-region workflows with boundary protection. The original 45 decisions above remain available.
 

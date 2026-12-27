@@ -217,6 +217,11 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         if menuItem.action == #selector(selectMeshTopology(_:)) {
             let selection = state.selection
             guard selection.mode == .edit, !state.hasActivePreview else { return false }
+            if menuItem.tag == 15 || menuItem.tag == 16 {
+                return state.preferences.commandRegistry.evaluateAvailability(
+                    commandID: menuItem.tag == 15 ? "select.mirror" : "select.sideOfActive",
+                    context: state.currentCommandContext).isEnabled
+            }
             if menuItem.tag == 14 { return selection.domain == .face && selection.componentCount(in: .face) > 0 }
             if menuItem.tag == 13 { return selection.componentCount(in: selection.domain) > 0 }
             if menuItem.tag >= 10 {
@@ -545,6 +550,8 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         case 12: state.executeCommand(id: "select.largerRegion"); return
         case 13: state.executeCommand(id: "select.checkerDeselect"); return
         case 14: state.executeCommand(id: "select.linkedFlat"); return
+        case 15: state.executeCommand(id: "select.mirror"); return
+        case 16: state.executeCommand(id: "select.sideOfActive"); return
         default: return
         }
         var next = state.selection
@@ -557,7 +564,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     private func selectShortestPath() {
         let dialog = NSAlert()
         dialog.messageText = "Select Shortest Path"
-        dialog.informativeText = "Choose two endpoints per mesh. Repeats start at the active element. Both endpoints stay selected. Fill uses all shortest routes by step count and ignores the other options."
+        dialog.informativeText = "Choose two endpoints per mesh. Repeats start at the active element. A path with only the two endpoints clears the pair unless a checker pattern keeps one or both. Fill ignores the other options and depends on the active edge in edge mode."
         let route = NSPopUpButton()
         route.addItems(withTitles: ["Local Distance", "Fewest Steps", "Fill Shortest Region"])
         route.setAccessibilityLabel("Path calculation")

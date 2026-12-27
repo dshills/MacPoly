@@ -7,6 +7,51 @@ import PolyCore
 final class GeometryFieldTests: XCTestCase {
     private typealias Program = GeometryFieldProgram
 
+    func testLongFieldOnWorkerStackSkipsUnusedBranches() {
+        let completed = expectation(description: "Field evaluated on a worker stack")
+        let thread = Thread {
+            defer { completed.fulfill() }
+            var nodes: [GeometryFieldNode] = [
+                .init("one", .constant, value: .float(1)),
+                .init("zero", .constant, value: .float(0)),
+                .init("bad", .divide, inputs: ["a": "one", "b": "zero"]),
+                .init("yes", .constant, value: .bool(true)),
+                .init("choice", .select, inputs: ["condition": "yes", "a": "one", "b": "bad"]),
+                .init("start", .add, inputs: ["a": "choice", "b": "bad"], muted: true)
+            ]
+            var last = "start"
+            for index in 1...90 {
+                let next = "step\(index)"
+                nodes.append(.init(next, .add, inputs: ["a": last, "b": "one"]))
+                last = next
+            }
+            do {
+                let result = try GeometryFieldInterpreter.evaluate(
+                    Program(nodes: nodes, outputs: ["density": last]), positions: [.zero], ids: [1])
+                XCTAssertEqual(result.density, [91])
+
+                var groups: [GeometryFieldGroup] = []
+                for i in 0..<12 {
+                    let source: GeometryFieldNode = i == 0
+                        ? .init("input", .constant, value: .float(1))
+                        : .init("input", .group, key: "group\(i-1)")
+                    groups.append(.init(id: "group\(i)", name: "Group", sockets: [], nodes: [
+                        source, .init("double", .add, inputs: ["a": "input", "b": "input"])
+                    ], output: "double"))
+                }
+                let nested = Program(nodes: [.init("rootNode", .group, key: "group11")],
+                                     groups: groups, outputs: ["density": "rootNode"])
+                let doubled = try GeometryFieldInterpreter.evaluate(nested, positions: [.zero], ids: [1])
+                XCTAssertEqual(doubled.density, [4096])
+            } catch {
+                XCTFail("Valid field evaluation failed with \(error)")
+            }
+        }
+        thread.stackSize = 512 * 1024
+        thread.start()
+        wait(for: [completed], timeout: 10)
+    }
+
     func testQ13SeededScatterAcrossPermutationAndRenamedSocket() throws {
         var program = Program.scatter(seed: 778, coverage: 0.42, density: 2.5)
         let ids = (0..<512).map { UInt64(17 + $0 * 11) }

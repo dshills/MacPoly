@@ -193,7 +193,8 @@ PGStatus pg_mesh_select_shrink(PGMeshRef mesh, PGDomain domain, const uint64_t* 
         if (domain == PG_DOMAIN_VERTEX) {
             for (uint64_t vid : sel) {
                 uint32_t vi = mesh->vertIndex.at(vid);
-                bool allNeighborsSelected = !mesh->vertexEdges[vi].empty();
+                // A loose vertex has no unselected neighbor, just as in the dense path.
+                bool allNeighborsSelected = true;
                 for (uint32_t ei : mesh->vertexEdges[vi]) {
                     const auto& e = mesh->edges[ei];
                     uint64_t other = (e.v0 == vid) ? e.v1 : e.v0;
@@ -204,53 +205,53 @@ PGStatus pg_mesh_select_shrink(PGMeshRef mesh, PGDomain domain, const uint64_t* 
                 }
                 if (allNeighborsSelected) res.push_back(vid);
             }
-        } else if (domain == PG_DOMAIN_EDGE) {
-            for (uint64_t eid : sel) {
-                const auto& e = mesh->edges[mesh->edgeIndex.at(eid)];
-                uint64_t verts[2] = {e.v0, e.v1};
-                bool interior = true;
-                for (uint64_t vid : verts) {
-                    uint32_t vi = mesh->vertIndex.at(vid);
-                    for (uint32_t nei : mesh->vertexEdges[vi]) {
-                        if (sel.find(mesh->edges[nei].id) == sel.end()) {
-                            interior = false;
-                            break;
-                        }
+        } else if (domain == PG_DOMAIN_EDGE || domain == PG_DOMAIN_FACE) {
+            // Sparse selections can include an entire fan on a very large mesh.
+            // Test each touched vertex once, even if thousands of faces use it.
+            std::unordered_map<uint32_t, bool> interior;
+            auto surrounded = [&](uint64_t vertexID) {
+                const auto v = mesh->vertIndex.at(vertexID);
+                auto [it, fresh] = interior.try_emplace(v, true);
+                if (!fresh) return it->second;
+                if (domain == PG_DOMAIN_EDGE) {
+                    for (auto e : mesh->vertexEdges[v]) {
+                        if (!sel.count(mesh->edges[e].id)) return it->second = false;
                     }
-                    if (!interior) break;
-                }
-                if (interior) res.push_back(eid);
-            }
-        } else if (domain == PG_DOMAIN_FACE) {
-            for (uint64_t fid : sel) {
-                const auto& f = mesh->faces[mesh->faceIndex.at(fid)];
-                bool interior = true;
-                for (uint32_t k = 0; k < f.cornerCount && interior; ++k) {
-                    uint32_t vi = mesh->vertIndex.at(mesh->corners[f.cornerStart + k].vertexID);
-                    for (uint32_t ci : mesh->vertexCorners[vi]) {
-                        uint32_t nfi = mesh->cornerFace[ci];
-                        if (nfi != kInvalidIdx && sel.find(mesh->faces[nfi].id) == sel.end()) {
-                            interior = false;
-                            break;
-                        }
+                } else {
+                    for (auto c : mesh->vertexCorners[v]) {
+                        const auto f = mesh->cornerFace[c];
+                        if (f != kInvalidIdx && !sel.count(mesh->faces[f].id)) return it->second = false;
                     }
                 }
-                if (interior) res.push_back(fid);
+                return true;
+            };
+            for (uint64_t id : sel) {
+                if (domain == PG_DOMAIN_EDGE) {
+                    const auto& e = mesh->edges[mesh->edgeIndex.at(id)];
+                    if (surrounded(e.v0) && surrounded(e.v1)) res.push_back(id);
+                } else {
+                    const auto& f = mesh->faces[mesh->faceIndex.at(id)];
+                    uint32_t k = 0;
+                    while (k < f.cornerCount && surrounded(mesh->corners[f.cornerStart + k].vertexID)) ++k;
+                    if (k == f.cornerCount) res.push_back(id);
+                }
             }
         } else if (domain == PG_DOMAIN_CORNER) {
+            // A polygon contributes either its whole loop or no corners.
+            std::unordered_set<uint32_t> visited;
             for (uint64_t cid : sel) {
-                uint32_t ci = mesh->cornerIndex.at(cid);
-                uint32_t fi = mesh->cornerFace[ci];
-                if (fi == kInvalidIdx) continue;
+                const auto fi = mesh->cornerFace[mesh->cornerIndex.at(cid)];
+                if (fi == kInvalidIdx || !visited.insert(fi).second) continue;
                 const auto& f = mesh->faces[fi];
-                bool allInFace = true;
+                const size_t before = res.size();
                 for (uint32_t k = 0; k < f.cornerCount; ++k) {
-                    if (sel.find(mesh->corners[f.cornerStart + k].id) == sel.end()) {
-                        allInFace = false;
+                    const auto id = mesh->corners[f.cornerStart + k].id;
+                    if (!sel.count(id)) {
+                        res.resize(before);
                         break;
                     }
+                    res.push_back(id);
                 }
-                if (allInFace) res.push_back(cid);
             }
         }
 

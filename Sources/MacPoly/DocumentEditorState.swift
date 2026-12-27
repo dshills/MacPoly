@@ -163,6 +163,7 @@ public final class DocumentEditorState {
     var similarityRequest: VertexPathRequest?
     var checkerRequest: VertexPathRequest?
     var linkedFlatRequest: VertexPathRequest?
+    var axisSelectionRequest: AxisSelectionRequest?
     var meshJoinRequest: MeshJoinRequest?
     public var faceMergeRequest: FaceMergeMode?
     var quadRemeshRequest: QuadRemeshRequest?
@@ -898,6 +899,7 @@ public final class DocumentEditorState {
         // end of the change comes back here without `follows`, so what stays is always the exact pose.
         if follows, previews.follow(snapshot: evalSnapshot, clipID: clipID, frame: currentFrame, selection: visibleSelection,
                                     cameraOverride: camOverride, cameraObjectID: camObjectID, aspectRatio: aspect, quality: quality,
+                                    meshPreview: history.hasMeshPreview,
                                     publish: { [weak self] in self?.publishScene($0, repairIssues: evalSnapshot.repairIssues) }) { return }
         let request = history.request
         let packet = evaluator.evaluate(
@@ -910,7 +912,8 @@ public final class DocumentEditorState {
             cameraObjectID: camObjectID,
             aspectRatio: aspect,
             changes: painted != nil || drafted != nil || showedPaint || staged != nil || showedShapeStage ? nil :
-                history.hasActivePreview ? history.previewSession?.latestOutcome?.changes : history.lastChanges
+                history.hasActivePreview ? history.previewSession?.latestOutcome?.changes : history.lastChanges,
+            meshPreview: history.hasMeshPreview
         )
         showedPaint = painted != nil || drafted != nil
         showedShapeStage = staged != nil
@@ -4773,6 +4776,13 @@ public final class DocumentEditorState {
                 } catch {
                     if let self, history.accepts(stamp), selection == seeds { reportTransientError(error.localizedDescription) }
                 }
+            }
+        case "select.mirror", "select.sideOfActive":
+            guard !hasActivePreview else { reportTransientError("Finish the active preview first."); return }
+            let request = AxisSelectionRequest(mirror: id == "select.mirror", stamp: history.request, selection: selection)
+            Task { @MainActor [weak self] in
+                await Task.yield()
+                self?.axisSelectionRequest = request
             }
         case "select.linkedFlat":
             guard !hasActivePreview else { reportTransientError("Finish the active preview first."); return }

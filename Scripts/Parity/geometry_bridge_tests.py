@@ -4,6 +4,7 @@ import json
 import math
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 
@@ -56,7 +57,29 @@ def edit_in_blender(root):
     assert after["Fence"] == 11 and after["Tower"] == 84
     assert math.isclose(bpy.data.objects["Tower"].dimensions.z, 24.14, abs_tol=1e-4)
     (root / "Blender.json").write_text(json.dumps([before, after]))
+    spiral = bpy.data.objects["Spiral"]
+    tree = spiral.modifiers[0].node_group
+    group = next(n for n in tree.nodes if n.type == "GROUP_INPUT")
+    group.name = "Artist controls"
+    group.location.x -= 40
+    alternative = bpy.data.scenes.new("Alternative")
+    alternative.collection.objects.link(spiral)  # Sharing one object is safe.
     bpy.ops.wm.save_as_mainfile(filepath=str(root / "Edited.blend"))
+
+    copy = spiral.copy()
+    alternative.collection.objects.link(copy)
+    slots = json.loads(tree["mp_interface"])
+    copy.modifiers[0].properties.inputs[slots["count"]]["value"] = 8
+    bpy.ops.wm.save_as_mainfile(filepath=str(root / "Duplicate.blend"))
+    bpy.data.objects.remove(copy, do_unlink=True)
+
+    # Swap two compatible inputs while leaving all slider IDs unchanged.
+    outputs = {socket.identifier: socket for socket in group.outputs}
+    radius, rise = outputs[slots["radius"]], outputs[slots["rise"]]
+    a, b = radius.links[0].to_socket, rise.links[0].to_socket
+    tree.links.new(radius, b)
+    tree.links.new(rise, a)
+    bpy.ops.wm.save_as_mainfile(filepath=str(root / "Swapped.blend"))
 
 
 def fixture(call, source):
@@ -92,6 +115,21 @@ def check(root):
     cli = os.getenv("MACPOLY_CLI", "/Applications/MacPoly.app/Contents/Helpers/macpoly")
     blender = os.getenv("BLENDER", "/Applications/Blender.app/Contents/MacOS/Blender")
     root.mkdir()
+    # The six-object path bypasses the original radial graph for staging.
+    # Export it alone too, exercising the field interpreter on the CLI worker.
+    with bridge.macpoly(cli) as call:
+        call("scene_new", template="empty")
+        call("object_add_primitive", kind="cube", name="Host")
+        call("geo_nodes_apply_starter", object="Host", starter="radial")
+        call("scene_save", path=str(root / "Host.macpoly"))
+        count = call("geo_nodes_spreadsheet", object="Host", node="Spiral", domain="instance", limit=1)["total"]
+        call("export_glb", outputPath=str(root / "Host.glb"), allowLoss=["all"])
+        with (root / "Host.glb").open("rb") as glb:
+            glb.seek(12)
+            size, chunk = struct.unpack("<I4s", glb.read(8))
+            assert chunk == b"JSON"
+            nodes = json.loads(glb.read(size))["nodes"]
+            assert sum("mesh" in node for node in nodes) == count == 16
     old, new = root / "Original.macpoly", root / "Returned.macpoly"
     with bridge.macpoly(cli) as call:
         fixture(call, old)
@@ -123,11 +161,18 @@ def check(root):
                     assert math.isclose(entry["value"], inputs[key], rel_tol=1e-6)
             else:
                 assert entry["value"] == values[key]
-    refused = root / "Stale.macpoly"
-    stale = subprocess.run(command + [new, refused] + edited, capture_output=True, text=True)
-    assert stale.returncode and not refused.exists() and "Source revision differs" in stale.stdout + stale.stderr
+    for name, source, scene, reason in [
+            ("Stale", new, "Edited", "Source revision differs"),
+            ("Duplicate", old, "Duplicate", "More than one object uses the MacPoly ID for Spiral"),
+            ("Swapped", old, "Swapped", "The Geometry Nodes connections changed on Spiral")]:
+        refused = root / f"{name}.macpoly"
+        attempt = subprocess.run(command + [source, refused, "--edited", root / f"{scene}.blend"],
+                                 capture_output=True, text=True)
+        assert attempt.returncode and not refused.exists(), name
+        # The app reads the argparse message, not the Blender traceback.
+        assert f"geometry_bridge.py: error: {reason}" in attempt.stderr, attempt.stderr
     assert prior == fingerprint()
-    print("Blender and MacPoly", before, "→", after, "• original unchanged • stale edit refused")
+    print("Blender and MacPoly", before, "→", after, "• original unchanged • stale, duplicate and rewired edits refused")
 
 
 if __name__ == "__main__":

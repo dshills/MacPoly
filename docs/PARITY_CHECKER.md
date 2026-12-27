@@ -6,7 +6,7 @@ In Edit mode, select an area, chain or edge ring. Choose **Edit → Mesh Selecti
 - Skip 2, Keep 1 leaves every third element.
 - Try selecting a grid of faces, applying the default pattern, then extruding individual faces.
 
-Each mesh starts at its selected active component, falling back to the smallest selected ID. The first step is zero. Skip comes first and a positive offset advances through the period. Steps count shortest distances in the selected island. Other selected islands are left alone. Vertices connect across edges and faces across shared edges. Edges connect at shared vertices. An isolated starting edge follows opposite edges through quads. Non-quad rings and Blender’s full selection history are outside this comparison. Keep and Skip range from 1 to 1,000 in the sheet. Offset ranges from −1,000 to 1,000.
+Each mesh starts at its selected active component, falling back to the smallest selected ID. The first step is zero. Skip comes first and a positive offset advances through the period. Steps count shortest distances in the selected island. Other selected islands are left alone. Vertices connect across edges and faces across shared edges. Edges connect at shared vertices. An isolated starting edge follows opposite edges through visible quads. Edges belonging only to hidden faces cannot connect vertex islands. Non-quad rings and Blender’s full selection history are outside this comparison. Keep and Skip range from 1 to 1,000 in the sheet. Offset ranges from −1,000 to 1,000.
 
 ## Reproduce the comparison
 

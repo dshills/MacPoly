@@ -217,3 +217,157 @@ final class GeometryGraphInputTests: XCTestCase {
         XCTAssertEqual(try DocumentReducer.apply(command: same, to: doc, selection: .init()).get().snapshot.propertyAnimation, doc.propertyAnimation)
     }
 }
+
+final class GeometryFieldValidationTests: XCTestCase {
+    private static func chain(_ count: Int, startingAt source: GeometryFieldNode = .init("n0", .mask)) -> [GeometryFieldNode] {
+        var nodes = [source]
+        for i in 1..<count {
+            nodes.append(.init("n\(i)", .absolute, inputs: ["value": "n\(i - 1)"]))
+        }
+        return nodes.reversed()
+    }
+
+    private static func failure(_ program: GeometryFieldProgram) -> String? {
+        do {
+            try program.validate()
+            return nil
+        } catch PolyCoreError.invalidOperation(let message) {
+            return message
+        } catch { return String(describing: error) }
+    }
+
+    func testFieldValidationOnWorkerStack() {
+        let done = expectation(description: "Validate fields without running them")
+        let worker = Thread {
+            defer { done.fulfill() }
+            do { try Self.checkWorkerPrograms() }
+            catch { XCTFail("Unexpected field failure: \(error)") }
+        }
+        worker.stackSize = 512 << 10
+        worker.start()
+        wait(for: [done], timeout: 10)
+    }
+
+    private static func checkWorkerPrograms() throws {
+        // Depth counts unresolved dependencies. Earlier producers are already typed.
+        let full = GeometryFieldProgram(nodes: Self.chain(96), outputs: ["density": "n95"])
+        XCTAssertEqual(try full.nodeTypes().count, 96)
+        let ordered = GeometryFieldProgram(nodes: Self.chain(1024).reversed(), outputs: ["density": "n1023"])
+        XCTAssertEqual(try ordered.nodeTypes().count, 1024)
+        let deep = GeometryFieldProgram(nodes: Self.chain(97), outputs: ["density": "n96"])
+        let path = (1...96).reversed().map { "root.n\($0).value" } + ["root.n0"]
+        XCTAssertEqual(Self.failure(deep), "Field cycle or depth limit: \(path.joined(separator: " → ")).")
+
+        let missing = GeometryFieldNode("n0", .absolute, inputs: ["value": "lost"])
+        let invalid = GeometryFieldProgram(nodes: Self.chain(90, startingAt: missing), outputs: ["density": "n89"])
+        XCTAssertEqual(Self.failure(invalid), "Missing field source 'lost' at root.n0.value.")
+
+        // Twelve group bodies share the same 96-node budget until their results are cached.
+        let groups = (0..<12).map { i in
+            let source = i == 11 ? GeometryFieldNode("n0", .mask) : .init("n0", .group, key: "g\(i + 1)")
+            return GeometryFieldGroup(id: "g\(i)", name: "Group", sockets: [],
+                                      nodes: Self.chain(8, startingAt: source), output: "n7")
+        }
+        var nested = GeometryFieldProgram(nodes: [.init("call", .group, key: "g0")], groups: groups,
+                                          outputs: ["density": "call"])
+        XCTAssertEqual(try nested.nodeTypes(in: "g11")["n7"], .float)
+        nested.groups[11].nodes.insert(.init("n8", .absolute, inputs: ["value": "n7"]), at: 0)
+        nested.groups[11].output = "n8"
+        XCTAssertTrue(Self.failure(nested)?.hasPrefix("Field cycle or depth limit: g11.n8.value → ") == true)
+        nested.groups.reverse()
+        XCTAssertEqual(try nested.nodeTypes()["call"], .float)
+    }
+
+    private static func nested(_ count: Int, root: GeometryFieldOperation, inner: GeometryFieldOperation) -> GeometryFieldProgram {
+        func call(_ op: GeometryFieldOperation, _ target: Int) -> [GeometryFieldNode] {
+            if op == .group { return [.init("out", .group, key: "g\(target)")] }
+            return [.init("start", .constant, value: .float(0)),
+                    .init("out", op, inputs: ["initial": "start"], key: "g\(target)", iterations: op == .repeatZone ? 1 : nil)]
+        }
+        let state = GeometryFieldSocket(id: "state", name: "State", value: .float(1))
+        let groups = (1...count).map { i in
+            GeometryFieldGroup(id: "g\(i)", name: "Group", sockets: [state],
+                               nodes: i == count ? [.init("out", .input, key: "state")] : call(inner, i + 1),
+                               output: "out")
+        }
+        return .init(nodes: call(root, 1), groups: groups, outputs: ["density": "out"])
+    }
+
+    func testGroupDepthIncludesCachedBodiesInEveryDeclarationOrder() throws {
+        let path = (1...13).map { "g\($0)" }.joined(separator: " → ")
+        let error = "Recursive or deeply nested group path: \(path)."
+        let operations: [(GeometryFieldOperation, GeometryFieldOperation)] = [
+            (.group, .group), (.repeatZone, .group), (.repeatZone, .repeatZone),
+            (.simulationZone, .group), (.simulationZone, .repeatZone)
+        ]
+        for (root, inner) in operations {
+            for count in [12, 13] {
+                var program = Self.nested(count, root: root, inner: inner)
+                let groups = program.groups
+                for order in [groups, Array(groups.reversed()), [groups[count - 1]] + groups.dropLast()] {
+                    program.groups = order
+                    let context = "\(root) / \(inner), \(order.map(\.id))"
+                    if count == 12 {
+                        XCTAssertEqual(try program.nodeTypes()["out"], .float, context)
+                    } else {
+                        XCTAssertEqual(Self.failure(program), error, context)
+                        XCTAssertThrowsError(try program.nodeTypes(in: "g13"), context)
+                    }
+                }
+            }
+        }
+    }
+
+    func testGroupDepthCountsTheLongestBranchAndBreaksTiesInNodeOrder() throws {
+        var program = Self.nested(12, root: .group, inner: .group)
+        let alternate = program.groups[1]
+        let sibling = GeometryFieldGroup(id: "other", name: "Other", sockets: alternate.sockets,
+                                         nodes: alternate.nodes, output: alternate.output)
+        program.groups.append(sibling)
+        program.groups[0].nodes.insert(.init("short", .group, key: "g12"), at: 0)
+        program.groups[0].nodes.append(.init("second", .group, key: sibling.id))
+        program.groups.reverse()
+        // Thirteen declarations, two equally long branches sharing the same tail.
+        XCTAssertEqual(try program.nodeTypes()["out"], .float)
+        program.groups.insert(.init(id: "leaf", name: "Leaf", sockets: [], nodes: [.init("out", .mask)], output: "out"), at: 0)
+        let index = try XCTUnwrap(program.groups.firstIndex { $0.id == "g12" })
+        program.groups[index].nodes = [.init("out", .group, key: "leaf")]
+        let path = ((1...12).map { "g\($0)" } + ["leaf"]).joined(separator: " → ")
+        XCTAssertEqual(Self.failure(program), "Recursive or deeply nested group path: \(path).")
+    }
+
+    func testCachedGroupDepthPreservesEarlierDiagnostics() {
+        var program = Self.nested(13, root: .repeatZone, inner: .group)
+        program.groups.reverse()
+        program.nodes[1].iterations = 4097
+        XCTAssertEqual(Self.failure(program), "Invalid field 'root.out' (repeatZone). Expected 0–4096 iterations.")
+        program.nodes[1].iterations = 1
+        program.outputs = ["selection": "out"]
+        XCTAssertEqual(Self.failure(program), "Wrong output type float for 'selection'.")
+        program.outputs = ["density": "out"]
+        XCTAssertThrowsError(try program.nodeTypes(in: "unknown")) { error in
+            guard case PolyCoreError.invalidOperation(let message) = error else { return XCTFail("\(error)") }
+            XCTAssertEqual(message, "Unknown field group.")
+        }
+        let nestedSimulation = Self.nested(2, root: .group, inner: .simulationZone)
+        XCTAssertEqual(Self.failure(nestedSimulation), "Invalid field 'g1.out' (simulationZone). Expected a top-level simulation zone.")
+    }
+
+    func testFieldDependencyDiagnosticsFollowSocketOrder() throws {
+        let cycle = GeometryFieldProgram(nodes: [
+            .init("read", .attribute, key: "saved"),
+            .init("write", .capture, inputs: ["value": "read"], key: "saved")
+        ], outputs: ["value": "read"])
+        XCTAssertEqual(Self.failure(cycle), "Field cycle or depth limit: root.read.attribute → root.write.value → root.read.")
+
+        var sum = GeometryFieldProgram(nodes: [
+            .init("sum", .add, inputs: ["a": "first", "b": "missing"], muted: true),
+            .init("first", .constant, value: .bool(true))
+        ], outputs: ["density": "sum"])
+        XCTAssertEqual(Self.failure(sum), "Invalid field 'root.sum' (add). Expected numeric a and b.")
+        sum.nodes[1].value = .float(1)
+        XCTAssertEqual(Self.failure(sum), "Missing field source 'missing' at root.sum.b.")
+        sum.nodes[0].inputs["b"] = "first"
+        XCTAssertEqual(try sum.nodeTypes()["sum"], .float)
+    }
+}
