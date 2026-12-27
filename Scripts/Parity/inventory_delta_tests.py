@@ -1,8 +1,10 @@
 """Tests for the overlay. No Blender or saved factory snapshot required."""
 from copy import deepcopy
+import hashlib
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import inventory_delta as inv
 
@@ -135,6 +137,48 @@ class InventoryDeltaTests(unittest.TestCase):
             self.assertEqual(evidence[1]["kind"], "test")
         with self.assertRaises(ValueError):
             inv.overlay(merged, changes)
+
+    def testMovedSourcesEmitCurrentEvidenceAndKeepReviewedLocators(self):
+        counts = {"CommandRegistry": 16, "AutomationRegistry": 5, "ExtensionManifest": 2, "ExtensionHost": 1}
+        rows = self.review["rows"]
+        cat = {**self.cat, "rows": dict.fromkeys(rows)}
+        cache = {}
+        for name, count in counts.items():
+            old = f"Sources/PolyCore/{name}.swift"
+            current = f"Sources/PolyAutomation/{name}.swift"
+            digest = hashlib.sha256((inv.ROOT / current).read_bytes()).hexdigest()
+            matches = [(key, fields) for key, fields in rows.items() if fields[3].startswith(old + "#")]
+            self.assertEqual(len(matches), count)
+            for key, fields in matches:
+                with self.subTest(key=key):
+                    locator = fields[3]
+                    item, evidence = inv.proposal(key, fields, cat, cache)
+                    self.assertEqual(fields[3], locator)
+                    self.assertEqual(item["evidence"], current)
+                    self.assertEqual(evidence[0]["path"], current)
+                    self.assertEqual(evidence[0]["sha256"], digest)
+                    self.assertEqual(evidence[0], inv.anchor(locator.replace(old, current), "source", cache))
+
+    def testRelocationIsExactAndStillRequiresOneRealAnchor(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(inv, "ROOT", Path(temp).resolve()):
+            folder = inv.ROOT / "Sources/PolyAutomation"
+            folder.mkdir(parents=True)
+            other = folder / "AutomationHair.swift"
+            other.write_text("token")
+            registry = folder / "CommandRegistry.swift"
+            registry.write_text("token")
+            for path in ("Sources/PolyCore/AutomationHair.swift", "Sources/PolyCore/./CommandRegistry.swift"):
+                with self.subTest(path=path), self.assertRaisesRegex(ValueError, "missing or indirect"):
+                    inv.anchor(path + "#token", "source", {})
+            locator = "Sources/PolyCore/CommandRegistry.swift#token"
+            for text, count in [("other", 0), ("token\ntoken", 2)]:
+                registry.write_text(text)
+                with self.assertRaisesRegex(ValueError, f"found {count}"):
+                    inv.anchor(locator, "source", {})
+            registry.unlink()
+            registry.symlink_to(other)
+            with self.assertRaisesRegex(ValueError, "missing or indirect"):
+                inv.anchor(locator, "source", {})
 
     def testMissingAndAmbiguousEvidence(self):
         for target in ["Sources/*#Mirror", "Sources/../Scripts/Parity/catalogue.py#ROOT",

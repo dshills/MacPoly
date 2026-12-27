@@ -15,10 +15,19 @@ ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / "Fixtures/Parity/Catalogue"
 WORK = ROOT / ".build/parity/catalogue"
 BLENDER = os.environ.get("BLENDER", "/Applications/Blender.app/Contents/MacOS/Blender")
-REGISTRY = "Sources/PolyAutomation/CommandRegistry.swift"
+REGISTRY = "Sources/PolyCore/CommandRegistry.swift"
+# Keep the historical paths in the pinned reviews and P00 output. Translate only on lookup.
+RELOCATED_SOURCES = {
+    f"Sources/PolyCore/{name}.swift": f"Sources/PolyAutomation/{name}.swift"
+    for name in ("CommandRegistry", "AutomationRegistry", "ExtensionManifest", "ExtensionHost")
+}
 MENUS = "Sources/MacPoly/MainMenuBuilder.swift"
 PLAN = "specs/BLENDER_PARITY_PLAN.md"
 TESTS = "specs/BLENDER_PARITY_ACCEPTANCE.md"
+
+
+def current_source(path):
+    return RELOCATED_SOURCES.get(path, path)
 
 
 def no_duplicates(pairs):
@@ -170,7 +179,7 @@ def reviewed(ref, review):
     result = {}
 
     def record(key, test, action, constraints, source):
-        if key in result or key not in entries or not constraints or not (ROOT / source).is_file():
+        if key in result or key not in entries or not constraints or not (ROOT / current_source(source)).is_file():
             raise ValueError(f"missing, stale or duplicate map: {key}")
         result[key] = (test, action, constraints, source)
 
@@ -184,7 +193,7 @@ def reviewed(ref, review):
         note = ("Check the documented subset, editability and denied losses in an independent consumer."
                 if action else "No verified file-menu counterpart. Check preservation and unsupported channels.")
         record("operator:" + op, "Q30", action, note, MENUS)
-    registry = (ROOT / REGISTRY).read_text()
+    registry = (ROOT / current_source(REGISTRY)).read_text()
     for key, (test, action, note) in review["commands"].items():
         if f'id: "{action}"' not in registry:
             raise ValueError("missing command: " + action)
