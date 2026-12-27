@@ -74,6 +74,18 @@ final class BodyDynamicsDeliveryTests: XCTestCase {
         paint.breastDynamics?.garmentSupport = 1
         let restrained = try preview.prepare(paint, animated: true)
         XCTAssertEqual(restrained.scene.skeletons[displayed.skeletonID]?.bodyDynamics?.first?.settings.support, 1)
+        // Removing the supporting top invalidates geometry and the cached
+        // response. Reattaching it must restore support with the new joint IDs.
+        paint.fittings.outerwear = .none
+        let free = try preview.prepare(paint, animated: true)
+        let freeRig = try XCTUnwrap(free.scene.skeletons[free.skeletonID])
+        let freeControls = try XCTUnwrap(freeRig.bodyDynamics)
+        XCTAssertEqual(freeControls.map { $0.settings.support }, [0, 0])
+        paint.fittings.outerwear = .shirt
+        let refit = try preview.prepare(paint, animated: true)
+        let refitted = try XCTUnwrap(refit.scene.skeletons[refit.skeletonID]?.bodyDynamics)
+        XCTAssertEqual(refitted.map { $0.settings.support }, [1, 1])
+        XCTAssertNotEqual(refitted.map { $0.joint }, freeControls.map { $0.joint })
         let initial = DocumentSnapshot.makeEmpty()
         let made = try draft.make(in: initial)
         let inserted = try DocumentReducer.apply(command: made.command, to: initial, selection: .init()).get().snapshot

@@ -89,7 +89,12 @@ if args.contains("--contacts") {
                     reference[frame, default: [:]][vertex.id] = gap
                 } else {
                     let previous = reference[frame]![vertex.id]!
-                    if previous >= -0.01 && gap < -0.01 { added += 1; worst = min(worst, gap) }
+                    if previous >= -0.01 && gap < -0.01 {
+                        added += 1
+                        worst = min(worst, gap)
+                        print("new contact", k, "frame", frame, "vertex", vertex.id,
+                              "gap mm", previous, "to", gap)
+                    }
                     if previous < -0.01 && gap >= -0.01 { removed += 1 }
                 }
             }
