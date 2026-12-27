@@ -523,8 +523,7 @@ final class RiggingExchangeTests: XCTestCase {
 
     // MARK: - Editable shape keys on subdivided meshes
 
-    private func panel(_ modifiers: [ModifierSpec], lift: Double = 0, corner: Double? = nil) -> DocumentSnapshot {
-        let mesh = MeshHandle.plane()
+    private func panel(_ modifiers: [ModifierSpec], mesh: MeshHandle = .plane(), lift: Double = 0, corner: Double? = nil) -> DocumentSnapshot {
         var keys = [ShapeKey(name: "Lift", weight: lift,
                              vertexDeltas: Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, [0, 1, 0]) }))]
         if let corner {
@@ -646,6 +645,135 @@ final class RiggingExchangeTests: XCTestCase {
         }
     }
 
+    private func splitPlane(columns: UInt32 = 1) throws -> MeshHandle {
+        let plane = MeshHandle.plane(segX: columns)
+        let split = try plane.transformVertices(vertexIDs: [plane.vertices[0].id],
+            transform: Transform(translation: [0, 0.25, 0]).matrix, pivot: .zero).get().mesh
+        XCTAssertTrue(split.hasQuadSplits)
+        return split
+    }
+
+    private func assertEditableExportBlocked(_ doc: DocumentSnapshot, code: String, reason: String) throws {
+        let report = preflightGLBExport(snapshot: doc)
+        let problem = try XCTUnwrap(report.errors.first { $0.code == code })
+        XCTAssertTrue(problem.message.contains(reason), problem.message)
+        XCTAssertTrue(problem.suggestedAction?.contains("Current Pose") == true)
+        let options = GLBExportOptions(approvedLosses: Set(ExchangeLossCode.allCases))
+        XCTAssertThrowsError(try exportGLB(snapshot: doc, options: options)) { error in
+            guard case ExchangeError.blocked(let blocked) = error else { return XCTFail("\(error)") }
+            XCTAssertTrue(blocked.errors.contains { $0.code == code })
+        }
+    }
+
+    func testGLBSplitCageCanChangeTopologyBetweenTargets() throws {
+        let split = try splitPlane(), right = try splitPlane(columns: 2)
+        let v = split.vertices, r = right.vertices
+        let x = ShapeKey(name: "X", vertexDeltas: [v[3].id: [-1.25, 0, 0]])
+        let z = ShapeKey(name: "Z", vertexDeltas: [v[3].id: [0, 0, -1.25]])
+        let bend = ShapeKey(name: "Bend", vertexDeltas: [
+            v[1].id: [-1, 0, 1.5], v[2].id: [0, 0, -2], v[3].id: [0.5, 0, -2]
+        ])
+        // A fold on the untouched quad can stop restoration of the other quad.
+        let near = ShapeKey(name: "Near", vertexDeltas: [r[2].id: [0, 0, 1.2]])
+        let far = ShapeKey(name: "Far", vertexDeltas: [r[5].id: [0, 0, -1.2]])
+
+        func check(_ mesh: MeshHandle, _ keys: [ShapeKey], _ weights: [[Double]], faces: [Int]) throws {
+            var doc = panel([subdivision], mesh: mesh)
+            let id = try XCTUnwrap(doc.objectOrder.first)
+            var data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+            data.shapeKeys = keys
+            for (values, count) in zip(weights, faces) {
+                for i in keys.indices { data.shapeKeys[i].weight = values[i] }
+                doc.objects[id]?.kind = .mesh(data)
+                let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: nil, frame: 0, quality: .full)
+                let instance = try XCTUnwrap(packet.instances.first)
+                let native = try XCTUnwrap(packet.meshes[instance.contentKey]?.meshHandle)
+                XCTAssertEqual(native.faceCount, count, "\(keys[0].name) \(values)")
+                try assertEditableExportBlocked(doc, code: "GLB_SUBDIVIDED_SHAPE", reason: "split quads")
+                let frozen = try exportGLB(snapshot: doc, options: .init(currentPoseFrame: 0)).data
+                let raw = try rawPanel(frozen)
+                XCTAssertTrue(raw.deltas.isEmpty)
+                XCTAssertEqual(raw.base.count, count * 4)
+                XCTAssertEqual(try positions(importGLB(data: frozen).snapshot), try positions(doc))
+            }
+        }
+        try check(split, [x, z], [[0, 0], [1, 0], [0, 1], [1, 1]], faces: [4, 4, 4, 6])
+        try check(split, [bend], [[0], [1], [0.5]], faces: [4, 4, 6])
+        try check(right, [near, far], [[0, 0], [1, 0], [0, 1], [1, 1]], faces: [8, 8, 8, 10])
+    }
+
+    func testGLBSplitCageControlsRemainEditable() throws {
+        let split = try splitPlane()
+        let sub = subdivision
+        let applied = try ModifierStackEvaluator.applyThrough(modifierID: sub.id, in: [sub], baseMesh: split).mesh
+        XCTAssertFalse(applied.hasQuadSplits)
+        var hidden = sub, disabled = sub
+        hidden.hiddenIn = .finalRender
+        disabled.enabled = false
+        let zero = ModifierSpec(kind: .subdivide(levels: 0, viewportLevels: nil, preserveBoundaries: true))
+        for (mesh, stack) in [(split, [hidden]), (split, [disabled]), (split, [zero]), (applied, []), (applied, [sub])] {
+            let doc = panel(stack, mesh: mesh, lift: 0.5)
+            let bytes = try exportGLB(snapshot: doc).data
+            XCTAssertEqual(try rawPanel(bytes).weights, [0.5])
+            XCTAssertEqual(try positions(importGLB(data: bytes).snapshot), try positions(doc))
+        }
+        var doc = panel([sub], mesh: split)
+        let id = try XCTUnwrap(doc.objectOrder.first)
+        var data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+        data.shapeKeys[0].vertexDeltas = [split.vertices[0].id: .zero]
+        doc.objects[id]?.kind = .mesh(data)
+        XCTAssertEqual(try rawPanel(exportGLB(snapshot: doc).data).weights, [0])
+        data.shapeKeys = []
+        doc.objects[id]?.kind = .mesh(data)
+        XCTAssertEqual(try rawPanel(exportGLB(snapshot: doc).data).base.count, 16)
+    }
+
+    func testGLBPlayingCacheCannotBeDeformedAgainByKeysOrBones() throws {
+        for skin in [false, true] {
+            var doc = panel([], lift: 0.5)
+            let id = try XCTUnwrap(doc.objectOrder.first)
+            let mesh = try XCTUnwrap(doc.meshes.values.first)
+            if skin {
+                var data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+                data.shapeKeys = []
+                let rig = SkeletonResource.makeTwoBoneRig()
+                doc.skeletons[rig.id] = rig
+                data.skinBinding = .computeAutomaticWeights(mesh: mesh, meshWorldMatrix: matrix_identity_double4x4, skeleton: rig)
+                doc.objects[id]?.kind = .mesh(data)
+                let move = AnimationTrack(target: .jointTranslation(rig.id, rig.joints[0].id), keyframes: [
+                    .init(tick: 0, value: .vec3(.zero)),
+                    .init(tick: TimeClock.frameToTicks(frame: 1, fps: 24), value: .vec3([0, 0.5, 0]))
+                ])
+                let clip = AnimationClip(name: "Lift", fps: 24, startFrame: 0, endFrame: 1, tracks: [move])
+                doc.clips[clip.id] = clip
+                doc.renderSettings.activeClipID = clip.id
+            }
+            let raised = mesh.vertices.map { SIMD3($0.position.x, 3.0, $0.position.z) }
+            let motion = try MeshMotion(mesh: mesh, fps: 24, startFrame: 0, frames: [raised, raised])
+            doc.meshCaches[id] = MeshCache(motion: motion, name: "Raised")
+            let expected = try positions(doc, frame: 1)
+            XCTAssertTrue(expected.allSatisfy { $0.y == 3 })
+            try assertEditableExportBlocked(doc, code: "GLB_CACHED_DEFORMATION", reason: "motion cache")
+            let approved = Set(ExchangeLossCode.allCases)
+            let frozen = try exportGLB(snapshot: doc, options: .init(currentPoseFrame: 1, approvedLosses: approved)).data
+            XCTAssertTrue(try rawPanel(frozen).deltas.isEmpty)
+            XCTAssertNil(try RawGLBInspector.parse(frozen).json["skins"])
+            XCTAssertEqual(try positions(importGLB(data: frozen).snapshot), expected)
+
+            doc.meshCaches[id]?.isPlaying = false
+            let editable = try exportGLB(snapshot: doc, options: .init(approvedLosses: approved)).data
+            let back = try positions(importGLB(data: editable).snapshot, frame: 1)
+            XCTAssertTrue(back.allSatisfy { abs($0.y - 0.5) < 1e-5 })
+
+            // A stale cache is ignored by playback and must not prevent editable export.
+            let cube = MeshHandle.cube()
+            let rest = cube.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+            let stale = try MeshMotion(mesh: cube, fps: 24, startFrame: 0, frames: [rest, rest])
+            doc.meshCaches[id] = MeshCache(motion: stale, name: "Wrong mesh")
+            XCTAssertFalse(preflightGLBExport(snapshot: doc).isBlocked)
+        }
+    }
+
     func testGLBSubdivisionDoesNotSubtractACachedPoseFromEditableKeys() throws {
         var doc = panel([subdivision], lift: 0.5)
         let id = try XCTUnwrap(doc.objectOrder.first)
@@ -654,7 +782,7 @@ final class RiggingExchangeTests: XCTestCase {
         let motion = try MeshMotion(mesh: mesh, fps: 24, startFrame: 0, frames: [raised, raised])
         doc.meshCaches[id] = MeshCache(motion: motion, name: "Raised")
         let report = preflightGLBExport(snapshot: doc)
-        XCTAssertTrue(report.errors.contains { $0.code == "GLB_SUBDIVIDED_SHAPE" })
+        XCTAssertTrue(report.errors.contains { $0.code == "GLB_CACHED_DEFORMATION" })
         let frozen = try exportGLB(snapshot: doc, options: .init(currentPoseFrame: 0, approvedLosses: [.animation])).data
         let raw = try rawPanel(frozen)
         XCTAssertTrue(raw.deltas.isEmpty)

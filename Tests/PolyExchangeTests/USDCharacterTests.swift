@@ -489,6 +489,58 @@ final class USDCharacterTests: XCTestCase {
 
     // MARK: - Smoothing by the other program
 
+    func testSplitSubdivisionMotionMustFitTheUSDMesh() throws {
+        for panel in [AnimatedPanel.bend, .mix, .remote] {
+            for mixed in [false, true] {
+                let doc = try panel.scene(mixed: mixed)
+                try panel.checkBlocked(.usda, doc)
+                let id = try XCTUnwrap(doc.objectOrder.first)
+                let clip = try XCTUnwrap(doc.renderSettings.activeClipID)
+                for (frame, faces) in panel.faces.enumerated() {
+                    let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: clip, frame: frame, quality: .full)
+                    let item = try XCTUnwrap(packet.instances.first { $0.objectID == id })
+                    XCTAssertEqual(packet.meshes[item.contentKey]?.meshHandle.faceCount, faces)
+                }
+            }
+        }
+        let bend = try AnimatedPanel.bend.scene(mixed: true)
+        try AnimatedPanel.bend.checkBlocked(.usdz, bend)
+        // The point-cache path would otherwise freeze the surface at frame zero.
+        var cached = bend
+        let panel = try XCTUnwrap(bend.objectOrder.first)
+        let motion = try MotionRecording(bend, objectID: panel).motion()
+        cached.meshCaches[panel] = MeshCache(motion: motion, name: "Bend")
+        try AnimatedPanel.bend.checkBlocked(.usda, cached)
+        let selected = SelectionState(selectedObjectIDs: [try XCTUnwrap(bend.objectOrder.last)])
+        XCTAssertFalse(ExchangeRegistry.preflight(.usda, snapshot: bend, selection: selected).isBlocked)
+        let pose = try USDExporter.exportUSDA(snapshot: bend, options: options(bend, frame: 1)).usdaString
+        XCTAssertFalse(pose.contains("catmullClark"))
+        XCTAssertFalse(pose.contains("points.timeSamples"))
+    }
+
+    func testFixedSubdivisionMotionInUSD() throws {
+        let plain = try AnimatedPanel.lift.scene()
+        let editable = try text(plain)
+        XCTAssertTrue(editable.contains("catmullClark") && editable.contains("blendShapeWeights.timeSamples"))
+        let split = try AnimatedPanel.splitLift.scene()
+        let sampled = try text(split)
+        XCTAssertFalse(sampled.contains("catmullClark"))
+        XCTAssertTrue(sampled.contains("points.timeSamples"))
+        let copy = try USDImporter.importUSD(data: Data(sampled.utf8)).snapshot
+        let first = try XCTUnwrap(split.clips.values.first), second = try XCTUnwrap(copy.clips.values.first)
+        for frame in 0...2 {
+            let expected = try points(split, "Panel", clip: first, frame: frame, isRead: false)
+            let got = try points(copy, "Panel", clip: second, frame: frame, isRead: true)
+            for p in expected { XCTAssertLessThan(try XCTUnwrap(got.map { simd_distance($0, p) }.min()), close) }
+            for p in got { XCTAssertLessThan(try XCTUnwrap(expected.map { simd_distance($0, p) }.min()), close) }
+        }
+        var still = split
+        still.clips.removeAll()
+        still.renderSettings.activeClipID = nil
+        let geometry = try text(still)
+        XCTAssertFalse(geometry.contains("catmullClark") || geometry.contains("points.timeSamples"))
+    }
+
     func testSubdividedCharactersKeepTheirBones() throws {
         for pins in [false, true] { for creased in [nil, Float(1)] {
             let (doc, id) = try chain([smooth(pins: pins)], creased: creased), made = try text(doc), note = "corners \(pins), creases \(creased ?? 0)"
@@ -633,4 +685,81 @@ final class USDCharacterTests: XCTestCase {
 private struct MTLFloat3 {
     let x: Float, y: Float, z: Float
     var simd: SIMD3<Float> { [x, y, z] }
+}
+
+/// The same animated cages exercise both public writers. The bend has no authored midpoint.
+enum AnimatedPanel {
+    case bend, mix, remote, lift, splitLift
+
+    var faces: [Int] {
+        switch self {
+        case .bend: [4, 6, 4]
+        case .mix: [4, 4, 4, 6]
+        case .remote: [8, 8, 8, 10]
+        case .lift, .splitLift: [4, 4, 4]
+        }
+    }
+
+    func scene(mixed: Bool = false) throws -> DocumentSnapshot {
+        var doc = DocumentSnapshot.makeEmpty()
+        doc.environment = EnvironmentSettings(preset: .transparent, ambientIntensity: 0)
+        let plane = MeshHandle.plane(segX: self == .remote ? 2 : 1)
+        let mesh = self == .lift ? plane : try plane.transformVertices(vertexIDs: [plane.vertices[0].id],
+            transform: Transform(translation: [0, 0.25, 0]).matrix, pivot: .zero).get().mesh
+        XCTAssertEqual(mesh.hasQuadSplits, self != .lift)
+        let v = mesh.vertices
+        let keys: [ShapeKey]
+        switch self {
+        case .bend:
+            keys = [.init(name: "Bend", vertexDeltas: [v[1].id: [-1, 0, 1.5], v[2].id: [0, 0, -2], v[3].id: [0.5, 0, -2]])]
+        case .mix:
+            keys = [.init(name: "X", vertexDeltas: [v[3].id: [-1.25, 0, 0]]),
+                    .init(name: "Z", vertexDeltas: [v[3].id: [0, 0, -1.25]])]
+        case .remote:
+            keys = [.init(name: "Near", vertexDeltas: [v[2].id: [0, 0, 1.2]]),
+                    .init(name: "Far", vertexDeltas: [v[5].id: [0, 0, -1.2]])]
+        case .lift, .splitLift:
+            keys = [.init(name: "Lift", vertexDeltas: Dictionary(uniqueKeysWithValues: v.map { ($0.id, [0, 1, 0]) }))]
+        }
+        let sub = ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: 0, preserveBoundaries: true))
+        let object = SceneObject(name: "Panel", collectionID: doc.rootCollectionID, kind: .mesh(.init(
+            meshID: mesh.meshID, modifiers: [sub], shapeKeys: keys)))
+        doc.objects[object.id] = object
+        doc.meshes[mesh.meshID] = mesh
+        doc.objectOrder = [object.id]
+        if mixed {
+            let box = MeshHandle.cube()
+            let other = SceneObject(name: "Box", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: box.meshID)))
+            doc.meshes[box.meshID] = box
+            doc.objects[other.id] = other
+            doc.objectOrder.append(other.id)
+        }
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        var clip = AnimationClip(name: "Motion", fps: 24, startFrame: 0, endFrame: faces.count - 1)
+        for (i, key) in keys.enumerated() {
+            let frames = keys.count == 1 ? [0, 2] : [0, 1, 2, 3]
+            let weights: [Double] = keys.count == 1 ? [0, 1] : (i == 0 ? [0, 1, 0, 1] : [0, 0, 1, 1])
+            let samples = zip(frames, weights).map { Keyframe(tick: clip.tick(atFrame: $0), value: .scalar($1), interpolation: .linear) }
+            clip.tracks.append(.init(target: .shapeKeyWeight(object.id, key.id), keyframes: samples))
+        }
+        doc.clips[clip.id] = clip
+        doc.renderSettings.activeClipID = clip.id
+        return doc
+    }
+
+    func checkBlocked(_ format: ExchangeFormat, _ doc: DocumentSnapshot) throws {
+        let id = try XCTUnwrap(doc.objectOrder.first)
+        let report = ExchangeRegistry.preflight(format, snapshot: doc)
+        XCTAssertTrue(report.isBlocked, "\(self) \(format)")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).\(format.rawValue)")
+        defer { try? FileManager.default.removeItem(at: url) }
+        XCTAssertThrowsError(try ExchangeRegistry.write(format, snapshot: doc, to: url, approved: Set(ExchangeLossCode.allCases))) { error in
+            guard case ExchangeError.blocked(let refusal) = error else { return XCTFail("\(error)") }
+            XCTAssertTrue(refusal.errors.contains { $0.targetEntity.flatMap(UUID.init(uuidString:)) == id.rawValue })
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        let issue = try XCTUnwrap(report.errors.first { $0.targetEntity.flatMap(UUID.init(uuidString:)) == id.rawValue })
+        XCTAssertTrue(issue.message.contains("Panel"))
+        XCTAssertTrue(issue.suggestedAction?.contains("Alembic") == true)
+    }
 }

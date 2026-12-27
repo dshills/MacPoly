@@ -398,6 +398,13 @@ struct FBXExporter {
         let index = scene.geometries.count
         if deforms {
             let data = data.leavingOutHiddenPoints(of: snapshot.meshes[data.meshID], shown: mesh)
+            // SmoothMotion has already replaced eligible skinned takes with evaluated poses.
+            // Remaining keys address cage points, missing the new edge and face points.
+            if data.hasRenderSubdivision && data.shapeKeys.contains(where: { $0.vertexDeltas.values.contains { $0 != .zero } }) {
+                fail("FBX cannot keep editable shape keys on ‘\(object.name)’ with live subdivision. The offsets belong to the original mesh.",
+                     object.id.rawValue, "Disable Subdivide, export a single pose or use Alembic for the animation.")
+                return -1
+            }
             try bind(data, to: &result, points: point, object: object, mesh: mesh, world: instance.worldMatrix)
             if !data.shapeKeys.isEmpty {
                 for key in data.shapeKeys {

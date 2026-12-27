@@ -182,6 +182,19 @@ public enum USDExporter {
                 let tracks = try MeshMotionExport.sample(snapshot, solved + unrigged.keys.sorted(), everyFrame: Set(unrigged.keys), clip: activeClip, first: packet, evaluator: evaluator, writing: writing)
                 shapes = tracks.samples
                 errors += tracks.diagnostics
+                // A split cage that fails sampling must block even a mixed scene. Otherwise
+                // approving losses could silently freeze the cache or omit the moving mesh.
+                let unsafe = tracks.frozen.compactMap { id -> DiagnosticItem? in
+                    guard let object = snapshot.objects[id], let data = object.kind.meshData,
+                          data.hasRenderSubdivision, snapshot.meshes[data.meshID]?.hasQuadSplits == true else { return nil }
+                    return .init(code: "EXCHANGE_UNBAKED_MOTION", severity: .error,
+                        message: "USD cannot verify a fixed set of faces for ‘\(object.name)’. Subdivision can restore split quads differently across frames.",
+                        targetEntity: id.uuidString,
+                        suggestedAction: "Export a single pose or use Alembic for changing faces.")
+                }
+                if !unsafe.isEmpty {
+                    return (ExchangeConversionReport(losses: losses, informationalNotes: notes, warnings: warnings, errors: errors + unsafe), nil)
+                }
                 let still = Set(tracks.frozen), stillSolved = solved.filter(still.contains), names = MeshMotionExport.names(solved.filter { !still.contains($0) }, snapshot)
                 if !names.isEmpty { notes.append("The motion of cloth, soft bodies and motion caches is written as point samples for \(names.joined(separator: ", ")).") }
                 if !stillSolved.isEmpty {
