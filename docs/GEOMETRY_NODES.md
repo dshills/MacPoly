@@ -141,11 +141,20 @@ For animated growth, select the **Leaves** node. Open **Fields & Spreadsheet →
 
 ## Edit starter controls in Blender
 
-Use the Geometry bridge when a collaborator wants to adjust a vine, cable, fence, scattering or building in Blender. Keep the original MacPoly project. The bridge creates a separate Blender project with standard Geometry Nodes modifiers. Opening the result needs no add-on or embedded script.
+Use the Geometry bridge to adjust starter sliders, a nested ring’s Copy Scale or existing animation keys in Blender. Keep the original MacPoly project. The bridge creates a separate Blender project with standard Geometry Nodes modifiers. Opening the result needs no add-on or embedded script.
 
-1. Start with the ready graphs in a saved project. Use unique, short object names. With Blender 5.3 installed in Applications, choose **File → Blender Geometry Nodes → Send a Copy**. Choose a fresh file name. The commands below also work from the MacPoly source folder.
+1. Start with the ready graphs in a saved project. Use unique, short object names. With Blender 5.3 installed in Applications, choose **File → Blender Geometry Nodes…**, leave **Starter Sliders** selected and click **Send a Copy…**. Choose a fresh file name. The commands below also work from the MacPoly source folder.
 2. Open `Garden.blend` in Blender 5.3. Select the vine, cable, fence, building or scatter surface and open **Modifiers**. Adjust the **MacPoly** sliders. For example, change **Post Spacing** from 0.8 m to 0.4 m on a four-metre fence and watch the post count go from six to eleven.
-3. Save as `Garden-edited.blend`. From the unchanged original project, choose **File → Blender Geometry Nodes → Bring Edits Back** and select the edited Blender file. Choose a new MacPoly file name. Open `Garden-returned.macpoly` and adjust the same values under **Procedural Shape**.
+3. Save as `Garden-edited.blend`. From the unchanged original project, open **File → Blender Geometry Nodes…** with the same mode, click **Bring Edits Back…** and select the edited Blender file. Choose a new MacPoly file name. Open `Garden-returned.macpoly` and adjust the same values under **Procedural Shape**.
+
+The panel opens in **Starter Sliders** each time. For any other mode, choose the **same mode and object** on both trips. The list shows Radial Array meshes from the saved project. Their names must be unique across all objects, on one line and at most 63 UTF-8 bytes. Spaces and Unicode are supported. If an object is missing, check its graph and name, save and send a fresh copy. The bridge checks the graph and keys for the chosen mode. If a check fails, the exchange stops without switching modes or writing the destination.
+
+| Mode | What you can change in Blender | Command-line equivalent |
+| --- | --- | --- |
+| Starter Sliders | Constant controls on supported starters | No mode or object flag |
+| Static Nested Ring | Only Copy Scale on a Ring inside Marked Ring | `--nested-ring --object "Dial"` |
+| Animated Copy Scale | Interior values of 3–8 linear Copy Scale keys on a nested ring | `--animated-scale --object "Dial"` |
+| Animated Copies | Integer values of existing linear Copies keys on a stock Radial Array | `--animated-copies --object "Drum"` |
 
 ```sh
 python3 Scripts/geometry_bridge.py Garden.macpoly Garden.blend
@@ -164,21 +173,21 @@ The commands use Python 3, MacPoly's local MCP server and Blender in background 
 
 ### Default slider exchange
 
-The app and the default command use visible starter meshes with unmodified graphs and constant controls. The scene must support a temporary GLB export. The command prints conversion warnings for the preview. Scattering requires a separate, uniquely named obstacle and a surface that yields all candidate sites at zero clearance. Keep the seed and obstacle fixed. The bridge transfers the listed controls only. Blender edits to wiring, paths, materials, animation and object transforms stay in Blender.
+**Starter Sliders** and the default command use visible starter meshes with unmodified graphs and constant controls. The scene must support a temporary GLB export. The command prints conversion warnings for the preview. Scattering requires a separate, uniquely named obstacle and a surface that yields all candidate sites at zero clearance. Keep the seed and obstacle fixed. The bridge transfers the listed controls only. Blender edits to wiring, paths, materials, animation and object transforms stay in Blender.
 
 **Animation in MacPoly.** Both sending and returning stop if a listed control on a selected object has MacPoly keyframes in any clip or a driver. For example, a keyed **Copies** slider would override the count brought back from Blender. The message names the object and control. Your keys and drivers stay editable. You can select other starters with `--object` or keep the animated project and send a separate MacPoly copy with constant controls. Use that same copy for the return. Unrelated animation and drivers that only read a transferred control can stay.
 
 **Animation in Blender.** Bringing edits back stops if a transferred control has keyframes, an NLA strip, or a driver on the object or its scene. Muting the animation still leaves keys behind. Keep the animated project and make a separate Blender copy. In that copy, remove animation from the listed controls, set the constant values you want, save and try the return again. Unrelated animation can stay in the Blender file.
 
-**Custom groups.** The default commands reject added geometry group nodes on Radial Array, Cable or Vine, Fence and Scatter. Building supports its built-in Window group. Additional or nested groups stop the exchange. The default bridge does not check every possible edit to a starter or transfer custom groups and named attributes. The CLI has separate opt-ins for static and animated Copy Scale on the nested ring described below. Keep the original MacPoly project.
+**Custom groups.** The default commands reject added geometry group nodes on Radial Array, Cable or Vine, Fence and Scatter. Building supports its built-in Window group. Additional or nested groups stop the exchange. The default bridge does not check every possible edit to a starter or transfer custom groups and named attributes. Choose **Static Nested Ring** or **Animated Copy Scale** for the nested ring described below. Keep the original MacPoly project.
 
 Both commands require fresh output paths. Returning edits checks the original project revision and graph IDs, applies changes in a temporary MacPoly session, saves a new package and verifies the changed inputs after reopening. A changed source, missing modifier or duplicated procedural object stops the return. A second scene may share the same object. A separate copy carrying the same MacPoly ID is ambiguous even in another scene. Fresh exports record node connections so the return can detect rewired controls. Renaming or moving a node is fine. Older exports lack the wiring check. Send a fresh copy before relying on it.
 
 For a worked example, run `python3 Scripts/Parity/geometry_bridge_tests.py .build/Garden-check` with a new destination. It creates the two projects in both formats, edits the modifiers in Blender, checks cable radii and compares all six instance counts with MacPoly and checks rejection of stale changes. Run `python3 Scripts/Parity/geometry_animation_tests.py .build/Garden-animation` with a fresh folder for the animation and driver checks.
 
-### Edit a nested ring in Blender (CLI only)
+### Edit a nested ring in Blender
 
-Use `--nested-ring` and exactly one `--object` in **both** directions. This profile sends just the selected object to Blender 5.3. The only value that returns is the **Copy Scale** float on the modifier. Other objects, including users of the same graph, stay in the MacPoly project. The ordinary commands, app menus and `--animated-copies` do not enable this profile.
+Choose **Static Nested Ring** and one object in both directions. On the command line, use `--nested-ring` and exactly one `--object`. This profile sends just the selected object to Blender 5.3. The only value that returns is the **Copy Scale** float on the modifier. Other objects, including users of the same graph, stay in the MacPoly project.
 
 For a working example, run `python3 Scripts/Parity/geometry_nested_tests.py .build/Ring-check` with a fresh folder. Use its `Dial/original.macpoly` as the source. From the repository root, send a new copy.
 
@@ -200,11 +209,11 @@ python3 Scripts/geometry_bridge.py .build/Ring-check/Dial/original.macpoly .buil
 
 **Limits.** This is a static geometry preview. It excludes scene context, materials and UV transfer. Use the example’s node names, group boundaries, field program and input bindings. Canvas positions can vary. Arbitrary groups and fields, host animation, drivers reading the host, and action clips are unsupported. A changed source, ambiguous object, mesh or transform edit, changed group, renamed or retyped attribute, animation, or another changed slider stops the return. Blender labels and layout stay in Blender. Keep a separate Blender file for those edits.
 
-**Finder previews.** Both `--nested-ring` and `--animated-scale` omit the optional root `preview.png` from the returned package to avoid a stale Finder thumbnail, even when no value changed. The command reports the omission and leaves the original package and its preview intact. A missing unrelated file, including a nested `preview.png`, or a symbolic link stops the return before the destination is written.
+**Finder previews.** Both `--nested-ring` and `--animated-scale` omit the optional root `preview.png` from the returned package to avoid a stale Finder thumbnail, even when no value changed. The app’s status message and the command-line output report the omission. The original package keeps its preview. A missing unrelated file, including a nested `preview.png`, or a symbolic link stops the return before the destination is written.
 
-### Edit animated Copy Scale in Blender (CLI only)
+### Edit animated Copy Scale in Blender
 
-Use `--animated-scale` and exactly one `--object` in **both** directions. The nested ring described above can have **3 to 8 existing Copy Scale keys**. Change any combination of interior key values in Blender. Keep the first and last keys fixed. The base slider stays in MacPoly. The static `--nested-ring` command still refuses animation, and `--animated-copies` is for a different control on a stock Radial Array.
+Choose **Animated Copy Scale** and one object in both directions. On the command line, use `--animated-scale` and exactly one `--object`. The nested ring described above can have **3 to 8 existing Copy Scale keys**. Change any combination of interior key values in Blender. Keep the first and last keys fixed. The base slider stays in MacPoly. The static `--nested-ring` command still refuses animation, and `--animated-copies` is for a different control on a stock Radial Array.
 
 For an example, run `python3 Scripts/Parity/geometry_scale_tests.py .build/Scale-check` with a fresh folder. Send its `Dial5.macpoly` to a new file.
 
@@ -223,9 +232,9 @@ python3 Scripts/geometry_bridge.py .build/Scale-check/Dial5.macpoly .build/Scale
 - Keep the original action, slot, frame rate, range, time mapping, key times, endpoints, modifier, graph and other sliders. A change to the saved key count or any key time stops the entire return, even if the new count is in range. Replacing a point at the same frame is indistinguishable from editing its value. Extra curves, NLA tracks, muted curves, drivers, curve modifiers and edits to the face field stop the return. Blender labels and layout stay in Blender.
 - The bridge checks scalar playback at every quarter frame to within 0.000001. It evaluates the mesh and face heights at each key and half a frame on either side of each interior key (at most 20 samples). On return it updates changed values by the original native key IDs, reopens a temporary package and checks all key IDs, times, values, the scene and other package contents before publishing. The example test compares vertices and stored heights at 11 whole frames and eight subframes. It uses an unsaved 96 fps view to sample the same native key ticks at quarter-frame times.
 
-### Edit animated Copies in Blender (CLI only)
+### Edit animated Copies in Blender
 
-Use `--animated-copies` in both directions to change the **values of existing Copies keys** on one stock Radial Array. For example, give an object named Drum a linear Copies curve with 4 copies at frame 1 and 10 at frame 11. Save the project and send a fresh copy.
+Choose **Animated Copies** and one stock Radial Array in both directions to change the **values of existing Copies keys**. On the command line, use `--animated-copies` and exactly one `--object`. For example, give an object named Drum a linear Copies curve with 4 copies at frame 1 and 10 at frame 11. Save the project and send a fresh copy.
 
 ```sh
 python3 Scripts/geometry_bridge.py Drum.macpoly Drum.blend --animated-copies --object Drum
