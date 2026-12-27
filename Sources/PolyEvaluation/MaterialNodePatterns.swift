@@ -127,9 +127,11 @@ enum NodePattern {
         }
 
         private static func fade(_ t: Float) -> Float {
-            // Round the quintic once to limit cancellation near the upper cell edge.
+            // Blender 5.3 CPU readings match a Float cube and a Double quadratic.
+            // Narrow ramps amplify a one-ULP change in Fac if the cube is promoted too early.
+            let cube = t * t * t
             let d = Double(t)
-            return Float(d * d * d * (10 + d * (6 * d - 15)))
+            return Float(Double(cube) * (10 + d * (6 * d - 15)))
         }
 
         private static func noise(_ p: Point) -> Float {
