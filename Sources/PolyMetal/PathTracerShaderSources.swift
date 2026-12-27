@@ -3755,6 +3755,30 @@ inline float ptAimAtBall(thread float3& L, thread float& distance, float radius,
     return factor;
 }
 
+// Measure only the surface shadow from its actual origin. Keep the emitter sample intact.
+inline float ptBallShadowLimit(float3 center, float3 p, float3 origin, float3 L,
+                               float radius, float sampled, float nearRay) {
+#pragma METAL fp contract(off)
+    // Recover the low part of center - origin before removing the much larger
+    // projection along L. An uncorrected subtraction can lose the whole rim.
+    float3 d = center - origin;
+    float3 z = d - center;
+    float3 low = (center - (d - z)) - (origin + z);
+    float a = dot(L, L);
+    float t = dot(d, L) / a;
+    float3 residual = fma(float3(-t), L, d) + low;
+    float shift = dot(residual, L) / a;
+    float3 perpendicular = residual - shift * L;
+    float h2 = radius * radius - dot(perpendicular, perpendicular);
+    float bias = 2.0f * nearRay;
+    if (h2 < 0.0f) {
+        // A shifted miss cannot see a blocker past the sampled endpoint or closest approach.
+        float advance = max(0.0f, dot(origin - p, L) / a);
+        return max(nearRay, min(t + shift, sampled - advance) - bias);
+    }
+    return max(nearRay, t + ((shift - sqrt(h2 / a)) - bias));
+}
+
 // Rough brightness at a place, to choose lights by. Never 0 for a light that can reach it.
 inline float ptLightGuess(PTLightUniform light, device const PTLightShape& shape, bool calibrated, float3 place, float3 normal) {
     uint kind = uint(light.positionAndKind.w + 0.5f);
@@ -5537,8 +5561,12 @@ kernel void pathtrace_rows_kernel(
                         lightColor *= ptLightPattern(lightExtra, shape, kind, -L, float2(0.0f));
                         if (shape.size > 0.0f) {
                             if (dist < shape.size) attenuation *= distSq / (shape.size * shape.size);
-                            attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated), dot(toLight, toLight) < distSq);
-                            shadowMaxDist = max(dist - 2.0f * nearRay, nearRay);
+                            bool clamped = dot(toLight, toLight) < distSq;
+                            bool outsideBall = !clamped && dist > shape.size;
+                            attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated), clamped);
+                            shadowMaxDist = outsideBall
+                                ? ptBallShadowLimit(light.positionAndKind.xyz, worldP, shadowOrigin, L, shape.size, dist, nearRay)
+                                : max(dist - 2.0f * nearRay, nearRay);
                         }
                     }
                 }
@@ -7124,8 +7152,12 @@ kernel void wf_bounce0(
                         lightColor *= ptLightPattern(lightExtra, shape, kind, -L, float2(0.0f));
                         if (shape.size > 0.0f) {
                             if (dist < shape.size) attenuation *= distSq / (shape.size * shape.size);
-                            attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated), dot(toLight, toLight) < distSq);
-                            shadowMaxDist = max(dist - 2.0f * nearRay, nearRay);
+                            bool clamped = dot(toLight, toLight) < distSq;
+                            bool outsideBall = !clamped && dist > shape.size;
+                            attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated), clamped);
+                            shadowMaxDist = outsideBall
+                                ? ptBallShadowLimit(light.positionAndKind.xyz, worldP, shadowOrigin, L, shape.size, dist, nearRay)
+                                : max(dist - 2.0f * nearRay, nearRay);
                         }
                     }
                 }
@@ -8344,8 +8376,12 @@ kernel void wf_shade(
                             lightColor *= ptLightPattern(lightExtra, shape, kind, -L, float2(0.0f));
                             if (shape.size > 0.0f) {
                                 if (dist < shape.size) attenuation *= distSq / (shape.size * shape.size);
-                                attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated), dot(toLight, toLight) < distSq);
-                                shadowMaxDist = max(dist - 2.0f * nearRay, nearRay);
+                                bool clamped = dot(toLight, toLight) < distSq;
+                                bool outsideBall = !clamped && dist > shape.size;
+                                attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated), clamped);
+                                shadowMaxDist = outsideBall
+                                    ? ptBallShadowLimit(light.positionAndKind.xyz, worldP, shadowOrigin, L, shape.size, dist, nearRay)
+                                    : max(dist - 2.0f * nearRay, nearRay);
                             }
                         }
                     }

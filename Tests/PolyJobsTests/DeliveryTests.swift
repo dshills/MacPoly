@@ -27,17 +27,53 @@ final class DeliveryTests: XCTestCase {
         XCTAssertThrowsError(try plan.validate())
     }
 
+    func testOnlySourceEXRAddsTracingToQuickDeliveryIdentity() throws {
+        var plan = DeliveryPlan(package: "Turn.macpoly", generation: "Review", width: 64, height: 64,
+                                shots: [.init(name: "Turn", start: 0, end: 0)], rate: try .init(24))
+        let backend = MockFrameRenderBackend()
+        let previous = "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v2/\(backend.engineName)/delivery-1"
+        func identity() -> String { DeliveryRunner.rendererIdentity(plan, backend: backend, glow: "") }
+        XCTAssertEqual(identity(), previous)
+        plan.shots.append(.init(name: "Grade", start: 0, end: 0, image: .exr, graph: "grade.json", output: "Result"))
+        XCTAssertEqual(identity(), previous)
+        plan.shots[0].image = .exr
+        XCTAssertEqual(identity(), previous + "/exr-v7")
+        plan.version = 3
+        plan.engine = .raster
+        plan.tracing = .init(enableDenoiser: true, motionBlurShutter: 0.5)
+        let current = identity()
+        XCTAssertEqual(current, previous + "/exr-v8")
+        let restored = try JSONDecoder().decode(DeliveryPlan.self, from: JSONEncoder().encode(plan))
+        try restored.validate()
+        XCTAssertEqual(DeliveryRunner.rendererIdentity(restored, backend: MockFrameRenderBackend(), glow: ""), current)
+    }
+
     func testResumeRejectsEarlierRendererInStagedAndPublishedDeliveries() throws {
+        try checkDeliveryResume(previous: "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)",
+                                current: RenderJobRequest.defaultRendererBuild)
+        // The same product and settings previously produced different shadow visibility.
+        let base = PathTracedFrameRenderBackend.defaultRendererBuild
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        for denoise in [false, true] {
+            let settings = PathTracerSettings(enableDenoiser: denoise)
+            let digest = RenderSequenceManifest.sha256Hex(try encoder.encode(settings))
+            let previous = "\(base)-metal-visibility-\(denoise ? "v6" : "v5")-\(digest)"
+            try checkDeliveryResume(previous: previous,
+                                    current: PathTracedFrameRenderBackend.sequenceBuild(base, settings: settings))
+        }
+    }
+
+    private func checkDeliveryResume(previous: String, current build: String) throws {
         let (root, plan) = try fixture(count: 2)
         let files = DeliveryFiles(root: root, plan: plan)
-        let previous = "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)"
         func contents(_ folder: URL) throws -> [String: Data] {
             let entries = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             return try Dictionary(uniqueKeysWithValues: entries.map { ($0.lastPathComponent, try Data(contentsOf: $0)) })
         }
         func refuse(_ folder: URL) throws {
             let original = try contents(folder)
-            let current = MockFrameRenderBackend()
+            let current = MockFrameRenderBackend(rendererBuild: build)
             XCTAssertThrowsError(try DeliveryRunner.run(plan, root: root, resume: true, backend: current)) { error in
                 XCTAssertTrue((error as? DeliveryError)?.errorDescription?.contains("Stale delivery") == true)
             }
@@ -60,8 +96,11 @@ final class DeliveryTests: XCTestCase {
 
         var fresh = plan
         fresh.generation = "Current"
-        let current = MockFrameRenderBackend()
-        _ = try DeliveryRunner.run(fresh, root: root, backend: current)
+        let current = MockFrameRenderBackend(rendererBuild: build)
+        XCTAssertThrowsError(try DeliveryRunner.run(fresh, root: root, backend: current, boundary: { point in
+            if point == .afterReceipt { throw CancellationError() }
+        })) { XCTAssertTrue($0 is CancellationError) }
+        XCTAssertEqual(try DeliveryRunner.run(fresh, root: root, resume: true, backend: current).reused, 1)
         let resumed = try DeliveryRunner.run(fresh, root: root, resume: true, backend: current)
         XCTAssertEqual(resumed.reused, 2)
         XCTAssertEqual(current.renderedCallCount, 2)
