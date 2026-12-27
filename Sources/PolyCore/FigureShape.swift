@@ -72,6 +72,11 @@ public extension DocumentSnapshot {
             was["jawOpen"] = oldJaw
             will["jawOpen"] = newJaw
         }
+        if face.style == .natural, let binding = data.skinBinding,
+           mesh.vertexCount >= before.mesh.vertexCount + 50 * 18 {
+            try StudioLashRefit.refit(mesh, binding: binding, before: before.mesh,
+                                      moves: &moves, was: &was, will: &will)
+        }
         let places = withExtendedLifetime(mesh) { mesh.vertices.map { SIMD3(pgVec3d: $0.position) + (moves[$0.id] ?? .zero) } }
         let moved = try mesh.rebuildingWithPositions(places).get()
         let shaped = try moved.refreshingFacePaint(from: before.mesh, to: after.mesh)
@@ -159,5 +164,92 @@ private extension MeshHandle {
             }
         }
         return changed ? try replacingLayerColors(layer.id, colors: current) : self
+    }
+}
+
+/// Identify the generated tapered tubes by their full connectivity, skin
+/// and attachment to the eyelids. Material names are editable.
+private enum StudioLashRefit {
+    typealias Point = SIMD3<Double>
+    typealias Deltas = [UInt64: Point]
+
+    static func refit(_ mesh: MeshHandle, binding: MeshSkinBinding, before: MeshHandle,
+                      moves: inout Deltas, was: inout [String: Deltas], will: inout [String: Deltas]) throws {
+        defer { withExtendedLifetime((mesh, before)) {} }
+        let original = Set(before.vertices.map(\.id))
+        let faces = mesh.faces, corners = mesh.corners
+        let bySlot = Dictionary(grouping: faces.indices, by: { faces[$0].materialSlot })
+        for indices in bySlot.values {
+            // Between 25 and 56 guides per eye. Each has six triangular
+            // rings with two triangles per side between successive rings.
+            guard (50...112).contains(indices.count / 30), indices.count.isMultiple(of: 30),
+                  indices.allSatisfy({ faces[$0].cornerCount == 3 }) else { continue }
+            var ids = Set<UInt64>()
+            for index in indices {
+                let start = Int(faces[index].cornerStart)
+                for i in 0..<3 { ids.insert(corners[start + i].vertexID) }
+            }
+            guard ids.count == indices.count / 30 * 18, ids.isDisjoint(with: original) else { continue }
+            let ordered = mesh.vertices.map(\.id).filter { ids.contains($0) }
+            guard indices.enumerated().allSatisfy({ offset, index in
+                let ring = (offset / 30) * 18 + (offset % 30 / 6) * 3
+                let side = offset / 2 % 3
+                let a = ring + side, b = ring + (side + 1) % 3
+                let start = Int(faces[index].cornerStart)
+                let triangle = offset.isMultiple(of: 2) ? [a, b, b + 3] : [a, b + 3, a + 3]
+                return (0..<3).allSatisfy { corners[start + $0].vertexID == ordered[triangle[$0]] }
+            }) else { continue }
+            try followLids(mesh, ordered: ordered, binding: binding, before: before,
+                           moves: &moves, was: &was, will: &will)
+        }
+    }
+
+    private static func followLids(_ mesh: MeshHandle, ordered: [UInt64], binding: MeshSkinBinding,
+                                   before: MeshHandle, moves: inout Deltas,
+                                   was: inout [String: Deltas], will: inout [String: Deltas]) throws {
+        let points = Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, Point(pgVec3d: $0.position)) })
+        // Search the actual edited lid, excluding lash triangles and teeth.
+        let positions = before.vertices.compactMap { points[$0.id] }
+        guard positions.count == before.vertexCount, let lid = before.deformedKeepingFolds(to: positions) else {
+            return
+        }
+        let index = try lid.makeSurfaceIndex().get()
+        let vertices = Dictionary(uniqueKeysWithValues: lid.corners.map { ($0.id, $0.vertexID) })
+        let names = Set(was.keys).intersection(will.keys)
+        // Validate every root before moving any. Keep the artist's own tip
+        // offsets and curl by transferring only the change at each root.
+        var roots = [([UInt64], Point)]()
+        for start in stride(from: 0, to: ordered.count, by: 18) {
+            let group = ordered[start..<(start + 18)]
+            let center = group.prefix(3).reduce(Point.zero) { $0 + points[$1]! } / 3
+            guard let hit = index.nearest(to: center, maxDistance: 0.0001) else { return }
+            let anchors = (0..<3).compactMap { vertices[hit.cornerIDs[$0]] }
+            guard anchors.count == 3, let pull = binding.vertexWeights[anchors[0]],
+                  anchors.allSatisfy({ binding.vertexWeights[$0] == pull }),
+                  group.allSatisfy({ binding.vertexWeights[$0] == pull }),
+                  anchors.contains(where: { was["eyeBlinkLeft"]?[$0] != nil || was["eyeBlinkRight"]?[$0] != nil })
+            else { return }
+            roots.append((anchors, hit.barycentric))
+        }
+        for (strand, (anchors, barycentric)) in roots.enumerated() {
+            let start = strand * 18
+            let group = ordered[start..<(start + 18)]
+            func sample(_ field: Deltas) -> Point {
+                var value = Point.zero
+                for j in 0..<3 { value += (field[anchors[j]] ?? .zero) * barycentric[j] }
+                return value
+            }
+            let shift = sample(moves)
+            for id in group { moves[id] = shift }
+            for name in names {
+                let a = sample(was[name]!)
+                let b = sample(will[name]!)
+                guard a != b else { continue }
+                for id in group {
+                    was[name]![id] = a
+                    will[name]![id] = b
+                }
+            }
+        }
     }
 }
