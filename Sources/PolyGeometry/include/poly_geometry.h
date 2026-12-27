@@ -1097,6 +1097,12 @@ PGStatus pg_modifier_solidify(
 );
 
 PGPreflightResult pg_modifier_preflight_subdivide(PGMeshRef mesh, uint32_t levels, uint64_t maxTriangles);
+// Whole subdivision uses validated transform split history. Use these paired
+// entry points for partial influence or a stack prefix that needs explicit faces.
+PGPreflightResult pg_modifier_preflight_subdivide_faces(PGMeshRef mesh, uint32_t levels, uint64_t maxTriangles);
+PGStatus pg_modifier_subdivide_faces(
+    PGMeshRef mesh, uint32_t levels, bool preserveBoundaries, bool pinBoundaryCorners, bool keepsFolds,
+    uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
 PGStatus pg_modifier_subdivide_with_corners(
     PGMeshRef mesh, uint32_t levels, bool preserveBoundaries, bool pinBoundaryCorners,
     uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics);
@@ -1374,6 +1380,8 @@ PGStatus pg_mesh_mask_clear(PGMeshRef mesh, PGMeshRef* outMesh);
 // Binary Codec (.mpmesh) (DOC-01 / DOC-02)
 // ============================================================================
 
+/// Whether encoding this mesh requires the MPMS quad-split history section.
+bool pg_mesh_has_quad_splits(PGMeshRef mesh);
 PGStatus pg_mesh_encode_mpmesh(PGMeshRef mesh, PGByteBuffer* outBuffer, PGDiagnosticList* outDiagnostics);
 PGStatus pg_mesh_decode_mpmesh(
     const uint8_t* data,

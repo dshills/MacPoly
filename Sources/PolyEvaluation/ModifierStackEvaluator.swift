@@ -432,7 +432,16 @@ public struct ModifierStackEvaluator: Sendable {
     }
 
     static func keepsFoldsUntilSubdivision(_ modifiers: [ModifierSpec], quality: EvaluationQuality) -> Bool {
+        reachesSubdivision(modifiers, quality: quality, allowCurveArrays: false)
+    }
+
+    private static func reachesSubdivision(
+        _ modifiers: [ModifierSpec], quality: EvaluationQuality, allowCurveArrays: Bool
+    ) -> Bool {
         for modifier in modifiers where modifier.enabled {
+            // Rigid curve placements preserve disjoint split pairs. The
+            // placement API requires valid faces, so never pass folds to it.
+            if allowCurveArrays, modifier.reach == nil, case .surface(.curveArray) = modifier.kind { continue }
             guard takesFolds(modifier) else { return false }
             guard case .subdivide(let levels, let viewport, _, _) = modifier.kind else { continue }
             // Without a level at this quality it passes the mesh on as it is.
@@ -444,9 +453,9 @@ public struct ModifierStackEvaluator: Sendable {
     static func evaluateStages(
         baseMesh: MeshHandle, modifiers: [ModifierSpec], quality: EvaluationQuality, maxTriangles: Int,
         sceneContext: ModifierSceneContext?, resourceBroker: ResourceBroker, priority: ResourcePriority,
-        documentID: DocumentID?, prefixes: PrefixCache?
+        documentID: DocumentID?, prefixes: PrefixCache?, baseMeshHash: String? = nil
     ) -> EvaluatedStackResult {
-        let baseHash = quality.key(of: baseMesh)
+        let baseHash = baseMeshHash ?? quality.key(of: baseMesh)
         let key = contentKey(baseMeshHash: baseHash, modifiers: modifiers, quality: quality, sceneContext: sceneContext)
         let triLimit = UInt64(max(1, maxTriangles))
 
@@ -460,6 +469,9 @@ public struct ModifierStackEvaluator: Sendable {
         var enabledStageIdx = 0
 
         let enabled = modifiers.filter(\.enabled)
+        // Only whole disjoint replicas may precede restoration. A partial
+        // modifier's whole-operation callback must keep the editable faces.
+        let useSplitHistory = reachesSubdivision(enabled, quality: quality, allowCurveArrays: true)
         func sources(after index: Int) -> Set<ModifierReach.Source> { Set(enabled.dropFirst(index + 1).compactMap(\.reach?.source)) }
         var fields = ReachFields()
         var prefixKeys: [String] = []
@@ -496,6 +508,7 @@ public struct ModifierStackEvaluator: Sendable {
                     priority: priority,
                     documentID: documentID,
                     reach: modifier.reach.map { ($0, fields) },
+                    useSplitHistory: useSplitHistory,
                     usedViewportReducedLevel: &usedViewportReducedLevel
                 )
             }
@@ -920,6 +933,7 @@ public struct ModifierStackEvaluator: Sendable {
         priority: ResourcePriority,
         documentID: DocumentID?,
         reach: (ModifierReach, ReachFields)? = nil,
+        useSplitHistory: Bool = false,
         usedViewportReducedLevel: inout Bool
     ) -> StageOutcome {
         if let (area, fields) = reach {
@@ -1173,7 +1187,9 @@ public struct ModifierStackEvaluator: Sendable {
             let effectiveLevels = quality.subdivisionLevel(levels, viewport: viewportLevels)
             if effectiveLevels < levels { usedViewportReducedLevel = true }
 
-            let preflight = mesh.preflightSubdivide(levels: UInt32(effectiveLevels), maxTriangles: maxTriangles)
+            let preflight = mesh.preflightSubdivide(
+                levels: UInt32(effectiveLevels), maxTriangles: maxTriangles, useSplitHistory: useSplitHistory
+            )
             guard preflight.isAcceptable else {
                 return .failure(makePreflightDiagnostic(
                     modifier: modifier,
@@ -1189,7 +1205,7 @@ public struct ModifierStackEvaluator: Sendable {
             switch mesh.applySubdivide(
                 levels: UInt32(effectiveLevels),
                 preserveBoundaries: preserveBoundaries, pinBoundaryCorners: pin,
-                maxTriangles: maxTriangles, keepsFolds: true
+                maxTriangles: maxTriangles, keepsFolds: true, useSplitHistory: useSplitHistory
             ) {
             case .success(let output):
                 return .success(mesh: output.mesh, diagnostics: output.diagnostics)

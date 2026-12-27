@@ -289,8 +289,13 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
         db.flush(diagnostics);
         return status;
     };
+    // Reserve retired parent and corner IDs after all live domains. Neither
+    // the layout of live replicas nor the cached topology offsets change.
+    // Explicit placements use the same disjoint ID layout and per-copy
+    // winding as a linear array. They still require ordinary valid input.
+    const size_t history = src.quadSplits ? src.quadSplits->size() : 0;
     if (std::max({nv, ne, nf, nc}) > UINT32_MAX / count ||
-        (count > 1 && stride > (UINT64_MAX - src.nextID) / (count - 1))) {
+        (count > 1 && stride + 5 * history > (UINT64_MAX - src.nextID) / (count - 1))) {
         return fail(PG_ERR_OVERFLOW, "Replicated mesh exceeds index or element ID capacity");
     }
 
@@ -463,6 +468,28 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
             }
         }
         transferMapLayers(src, dst, indices);
+    }
+    if (history) {
+        auto splits = std::make_shared<PGQuadSplits>();
+        splits->reserve(history * count);
+        splits->insert(splits->end(), src.quadSplits->begin(), src.quadSplits->end());
+        for (size_t copy = 1; copy < count; ++copy) {
+            for (const auto& q : *src.quadSplits) {
+                PGQuadSplit replica{};
+                replica.parent = dst.nextID++;
+                replica.first = dst.faces[copy * nf + src.faceIndex.at(q.first)].id;
+                replica.second = dst.faces[copy * nf + src.faceIndex.at(q.second)].id;
+                replica.diagonal = dst.edges[copy * ne + src.edgeIndex.at(q.diagonal)].id;
+                for (unsigned k = 0; k < 4; ++k) {
+                    const auto vertex = q.vertices[reversed[copy] ? 3 - k : k];
+                    replica.vertices[k] = dst.vertices[copy * nv + src.vertIndex.at(vertex)].id;
+                    replica.corners[k] = dst.nextID++;
+                }
+                splits->push_back(replica);
+            }
+        }
+        dst.quadSplits = std::move(splits);
+        dst.steadyCuts = src.steadyCuts;
     }
     if (folded) {
         // Do not mark a folded cage as an ordinary validated mesh. Recheck
@@ -687,7 +714,7 @@ std::vector<uint64_t> filterBevelEdges(const PGMeshOpaque& mesh, PGBevelFilter f
 // ============================================================================
 
 PGPreflightResult pg_modifier_preflight_mirror(PGMeshRef mesh, PGAxis axis, bool weldCenter, uint64_t maxTriangles) {
-    (void)weldCenter;
+
     if (axis != PG_AXIS_X && axis != PG_AXIS_Y && axis != PG_AXIS_Z) return makePreflightError(PG_ERR_INVALID_ARGUMENT, "Invalid mirror axis");
     if (!mesh) return makePreflightError(PG_ERR_INVALID_ARGUMENT, "Null mesh");
     uint64_t limit = effectiveLimit(maxTriangles);
@@ -698,6 +725,8 @@ PGPreflightResult pg_modifier_preflight_mirror(PGMeshRef mesh, PGAxis axis, bool
     uint64_t estT = safeMul(tris, 2, ov);
     uint64_t estC = safeMul(mesh->corners.size(), 2, ov);
     uint64_t estB = estimateBytes(estV, estF, estC);
+    if (!weldCenter && mesh->quadSplits)
+        estB += sizeof(PGQuadSplits) + 2 * mesh->quadSplits->size() * sizeof(PGQuadSplit);
     if (ov || estT > limit) {
         return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "Mirror modifier exceeds triangle limit", estV, estF, estT, estB);
     }
@@ -775,6 +804,8 @@ PGPreflightResult pg_modifier_preflight_array(PGMeshRef mesh, uint32_t count, ui
         return makePreflightError(PG_ERR_OVERFLOW, "Array exceeds index or memory capacity", estV, estF, estT, UINT64_MAX);
     }
     estB += edgeBytes + matrixBytes;
+    if (mesh->quadSplits && count > 1)
+        estB += sizeof(PGQuadSplits) + count * mesh->quadSplits->size() * sizeof(PGQuadSplit);
     if (count > 256 && !maxTriangles) {
         return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "More than 256 copies requires an explicit triangle budget", estV, estF, estT, estB);
     }
@@ -1170,7 +1201,103 @@ PGStatus pg_modifier_solidify(
 #include <array>
 #include <mutex>
 
-PGPreflightResult pg_modifier_preflight_subdivide(PGMeshRef mesh, uint32_t levels, uint64_t maxTriangles) {
+namespace {
+
+bool continuousCorner(const PGMeshOpaque& m, uint32_t i, uint32_t j) {
+    const auto& a = m.corners[i];
+    const auto& b = m.corners[j];
+    if (a.vertexID != b.vertexID || a.flags != b.flags || a.uv.x != b.uv.x || a.uv.y != b.uv.y ||
+        a.splitNormal.x != b.splitNormal.x || a.splitNormal.y != b.splitNormal.y ||
+        a.splitNormal.z != b.splitNormal.z) return false;
+    if (!m.layers) return true;
+    for (const auto& layer : m.layers->uv.maps) {
+        if (!layer.data) continue; // Active UVs and pins are on the corners.
+        const auto& data = *layer.data;
+        const auto u = data.uv[i], v = data.uv[j];
+        if (u.x != v.x || u.y != v.y || data.flags[i] != data.flags[j]) return false;
+    }
+    for (const auto& layer : m.layers->color.maps) {
+        const auto u = layer.data->color[i], v = layer.data->color[j];
+        if (u.x != v.x || u.y != v.y || u.z != v.z || u.w != v.w) return false;
+    }
+    return true;
+}
+
+// No allocation during preflight. Recheck the live samples even on a topology
+// cache hit. An edit to one half must never be erased by restoring its parent.
+bool usableQuad(const PGMeshOpaque& m, const PGQuadSplit& q, std::array<uint32_t, 4>& loop) {
+    if (!m.splitBoundary(q, loop)) return false;
+    const auto& a = m.faces[m.faceIndex.at(q.first)];
+    const auto& b = m.faces[m.faceIndex.at(q.second)];
+    const auto edge = m.edgeIndex.at(q.diagonal);
+    if (m.edges[edge].flags || a.flags != b.flags || a.materialSlot != b.materialSlot ||
+        (a.flags & PG_FACE_SCULPT_HIDDEN)) return false;
+    for (auto ci : m.edgeCorners[edge])
+        if (!continuousCorner(m, ci, m.cornerNext[m.cornerTwin[ci]])) return false;
+
+    // A moving cage already selected these parents at rest. Keep checking
+    // its live boundary and attributes above, even when another face folds.
+    if (m.steadyCuts) return true;
+
+    // Require all turns to agree in the mean tangent plane. Concave,
+    // collapsed and folded outlines keep their explicit triangulation.
+    auto pos = [&](unsigned k) { return m.vertices[m.cornerVert[loop[k % 4]]].position; };
+    const auto normal = normalize(cross(sub(pos(2), pos(0)), sub(pos(3), pos(1))));
+    for (unsigned k = 0; k < 4; ++k) {
+        const auto in = normalize(sub(pos(k + 1), pos(k)));
+        const auto out = normalize(sub(pos(k + 2), pos(k + 1)));
+        if (!(dot(cross(in, out), normal) > 1e-10)) return false;
+    }
+    return true;
+}
+
+std::unique_ptr<PGMeshOpaque> subdivisionCage(const PGMeshOpaque& src) {
+    auto dst = std::make_unique<PGMeshOpaque>();
+    std::memcpy(dst->uuid, src.uuid, sizeof(dst->uuid));
+    dst->nextID = src.nextID;
+    dst->vertices = src.vertices;
+    std::vector<const PGQuadSplit*> parents(src.faces.size());
+    std::vector<uint8_t> remove(src.edges.size());
+    std::array<uint32_t, 4> loop;
+    for (const auto& q : *src.quadSplits) {
+        if (!usableQuad(src, q, loop)) continue;
+        parents[src.faceIndex.at(q.first)] = parents[src.faceIndex.at(q.second)] = &q;
+        remove[src.edgeIndex.at(q.diagonal)] = 1;
+    }
+    dst->edges.reserve(src.edges.size());
+    for (size_t i = 0; i < src.edges.size(); ++i)
+        if (!remove[i]) dst->edges.push_back(src.edges[i]);
+
+    std::vector<uint32_t> source;
+    if (src.layers) source.reserve(src.corners.size());
+    dst->faces.reserve(src.faces.size());
+    dst->corners.reserve(src.corners.size());
+    for (size_t i = 0; i < src.faces.size(); ++i) {
+        const auto* q = parents[i];
+        auto face = src.faces[i];
+        if (q && face.id == q->second) continue;
+        if (q) {
+            src.splitBoundary(*q, loop);
+            face.id = q->parent;
+            face.cornerCount = 4;
+        }
+        face.cornerStart = static_cast<uint32_t>(dst->corners.size());
+        dst->faces.push_back(face);
+        for (uint32_t k = 0; k < face.cornerCount; ++k) {
+            const auto ci = q ? loop[k] : src.faces[i].cornerStart + k;
+            auto corner = src.corners[ci];
+            if (q) corner.id = q->corners[k];
+            dst->corners.push_back(corner);
+            if (src.layers) source.push_back(ci);
+        }
+    }
+    dst->rebuildTopology();
+    transferMapLayers(src, *dst, source);
+    return dst;
+}
+
+PGPreflightResult subdivisionBudget(PGMeshRef mesh, uint32_t levels, uint64_t maxTriangles,
+                                    bool useHistory, bool& restore) {
     PGTraceSpan trace("Subdivide.preflight");
     if (!mesh) return makePreflightError(PG_ERR_INVALID_ARGUMENT, "Null mesh");
     if ((!maxTriangles && levels > 3) || levels > 32)
@@ -1185,6 +1312,26 @@ PGPreflightResult pg_modifier_preflight_subdivide(PGMeshRef mesh, uint32_t level
             tris <= limit ? "OK" : "Mesh already exceeds triangle limit", v, f, tris, estimateBytes(v, f, c));
     }
 
+    uint64_t cageBytes = 0;
+    if (useHistory && mesh->quadSplits && (!mesh->folded || mesh->steadyCuts)) {
+        std::array<uint32_t, 4> loop;
+        for (const auto& q : *mesh->quadSplits) {
+            if (!usableQuad(*mesh, q, loop)) continue;
+            --e;
+            --f;
+            c -= 2;
+            restore = true;
+        }
+        if (restore) {
+            // The transient control mesh, lookup tables, provenance mapping,
+            // copied layers and validation scratch coexist with the source.
+            const uint64_t stride = mesh->layers ? 9 * (mesh->layers->uv.maps.size() - 1) +
+                                                   16 * mesh->layers->color.maps.size() : 0;
+            cageBytes = 4096 + v * 384 + mesh->edges.size() * 320 + mesh->faces.size() * 320 +
+                        mesh->corners.size() * (320 + stride);
+        }
+    }
+
     // Every step consumes 32-bit-indexable domains, so these 64-bit sums and
     // products are bounded independently of user-supplied levels and limits.
     constexpr uint64_t maxIndex = UINT32_MAX - 1;
@@ -1195,7 +1342,7 @@ PGPreflightResult pg_modifier_preflight_subdivide(PGMeshRef mesh, uint32_t level
         const uint64_t newV = v + e + f, newE = 2 * e + c, newF = c, newC = 4 * c;
         const uint64_t freshIDs = e + f + newE + newF + newC;
         // Include index tables, adjacency, old/new levels and stencil scratch.
-        bytes = 2 * (newV * 256 + newE * 192 + newF * 128 + newC * 176);
+        bytes = cageBytes + 2 * (newV * 256 + newE * 192 + newF * 128 + newC * 176);
         if (newV > maxIndex || newE > maxIndex || newC > maxIndex ||
             !nextID || freshIDs >= UINT64_MAX - nextID)
             return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "Subdivision exceeds index or ID capacity",
@@ -1207,6 +1354,37 @@ PGPreflightResult pg_modifier_preflight_subdivide(PGMeshRef mesh, uint32_t level
         return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "Catmull-Clark subdivision exceeds triangle limit",
                                   v, f, 2 * f, bytes);
     return makePreflightError(PG_OK, "OK", v, f, 2 * f, bytes);
+}
+
+} // namespace
+
+// Only the transient pose gets the eligible subset. Usually it can share the
+// entire immutable list. The editable mesh always retains its full history.
+namespace pg {
+std::shared_ptr<const PGQuadSplits> splitsForPose(const PGMeshOpaque& rest) {
+    const auto& splits = *rest.quadSplits;
+    std::shared_ptr<PGQuadSplits> kept;
+    std::array<uint32_t, 4> loop;
+    for (auto it = splits.begin(); it != splits.end(); ++it) {
+        if (!usableQuad(rest, *it, loop)) {
+            if (!kept) kept = std::make_shared<PGQuadSplits>(splits.begin(), it);
+        } else if (kept) {
+            kept->push_back(*it);
+        }
+    }
+    if (!kept) return rest.quadSplits;
+    return kept->empty() ? nullptr : kept;
+}
+} // namespace pg
+
+PGPreflightResult pg_modifier_preflight_subdivide(PGMeshRef mesh, uint32_t levels, uint64_t maxTriangles) {
+    bool restore = false;
+    return subdivisionBudget(mesh, levels, maxTriangles, true, restore);
+}
+
+PGPreflightResult pg_modifier_preflight_subdivide_faces(PGMeshRef mesh, uint32_t levels, uint64_t maxTriangles) {
+    bool restore = false;
+    return subdivisionBudget(mesh, levels, maxTriangles, false, restore);
 }
 
 namespace {
@@ -1551,7 +1729,7 @@ std::unique_ptr<PGMeshOpaque> catmullClarkOnce(
 
 static PGStatus subdivideMesh(
     PGMeshRef mesh, uint32_t levels, bool preserveBoundaries, bool pinBoundaryCorners, uint64_t maxTriangles,
-    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics, bool sculptLevel, bool keepsFolds
+    PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics, bool sculptLevel, bool keepsFolds, bool useHistory = true
 ) {
     PGTraceSpan operation("Subdivide");
     if (!mesh || !outMesh) return PG_ERR_INVALID_ARGUMENT;
@@ -1562,7 +1740,8 @@ static PGStatus subdivideMesh(
         db.flush(outDiagnostics);
         return PG_ERR_UNSUPPORTED_OPERATION;
     }
-    const auto pre = pg_modifier_preflight_subdivide(mesh, levels, maxTriangles);
+    bool restore = false;
+    const auto pre = subdivisionBudget(mesh, levels, maxTriangles, useHistory && !sculptLevel, restore);
     if (pre.status != PG_OK) {
         DiagBuilder db;
         db.add(pre.status, PG_DOMAIN_FACE, 0, static_cast<double>(pre.estimatedTriangles),
@@ -1584,6 +1763,13 @@ static PGStatus subdivideMesh(
             if (status != PG_OK) return status;
         }
         std::unique_ptr<PGMeshOpaque> current;
+        if (restore) {
+            current = subdivisionCage(*mesh);
+            current->steadyCuts = mesh->steadyCuts;
+            const auto status = current->steadyCuts ? validateLevel(current.get(), outDiagnostics)
+                                                    : pg_mesh_validate(current.get(), outDiagnostics);
+            if (status != PG_OK) return status;
+        }
         for (uint32_t level = 0; level < levels; ++level) {
             const auto& input = current ? *current : *mesh;
             if (input.layers && !input.layers->withinBudget(input.corners.size() * 4)) return PG_ERR_LIMIT_EXCEEDED;
@@ -1626,6 +1812,14 @@ PGStatus pg_modifier_subdivide_keeping_folds(
     PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
 ) {
     return subdivideMesh(mesh, levels, preserveBoundaries, pinBoundaryCorners, maxTriangles, outMesh, outDiagnostics, false, true);
+}
+
+PGStatus pg_modifier_subdivide_faces(
+    PGMeshRef mesh, uint32_t levels, bool preserveBoundaries, bool pinBoundaryCorners, bool keepsFolds,
+    uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics
+) {
+    return subdivideMesh(mesh, levels, preserveBoundaries, pinBoundaryCorners, maxTriangles, outMesh, outDiagnostics,
+                         false, keepsFolds, false);
 }
 
 PGStatus pg_multires_subdivide(PGMeshRef mesh, uint64_t maxTriangles, PGMeshRef* outMesh, PGDiagnosticList* outDiagnostics) {

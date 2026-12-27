@@ -85,7 +85,21 @@ std::unique_ptr<PGMeshOpaque> orientedCopy(const PGMeshOpaque& mesh,
         }
         out->rebuildTopology();
         transferMapLayers(mesh, *out, source);
+        if (mesh.quadSplits) {
+            auto splits = std::make_shared<PGQuadSplits>();
+            for (auto q : *mesh.quadSplits) {
+                const auto flipFirst = reversed[mesh.faceIndex.at(q.first)];
+                if (flipFirst != reversed[mesh.faceIndex.at(q.second)]) continue;
+                if (flipFirst) {
+                    std::reverse(q.vertices.begin(), q.vertices.end());
+                    std::reverse(q.corners.begin(), q.corners.end());
+                }
+                splits->push_back(q);
+            }
+            if (!splits->empty()) out->quadSplits = std::move(splits);
+        }
     } else {
+        out->quadSplits = mesh.quadSplits;
         out->layers = mesh.layers;
         out->refreshBounds();
     }
@@ -465,6 +479,35 @@ PGStatus pg_mesh_transform_vertices(
         }
         bool anyWarped = !warpedFaces.empty();
 
+        // Both builders emit the actual descendants together per parent.
+        // Keep previous splits across subsequent drags, never across a
+        // general topology rebuild or a user triangulation.
+        auto rememberSplits = [&](PGMeshOpaque& result, const RemapBuilder& remap) {
+            auto splits = std::make_shared<PGQuadSplits>();
+            if (mesh->quadSplits) *splits = *mesh->quadSplits;
+            const auto& entries = remap.faceRemaps;
+            for (size_t i = 0, end; i < entries.size(); i = end) {
+                const auto parent = entries[i].sourceID;
+                end = i + 1;
+                while (end < entries.size() && entries[end].sourceID == parent) ++end;
+                const auto& f = mesh->faces[mesh->faceIndex.at(parent)];
+                if (f.cornerCount != 4 || end - i != 2) continue;
+                PGQuadSplit q{parent, entries[i].targetID, entries[i + 1].targetID, 0, {}, {}};
+                for (unsigned k = 0; k < 4; ++k) {
+                    const auto& c = mesh->corners[f.cornerStart + k];
+                    q.vertices[k] = c.vertexID;
+                    q.corners[k] = c.id;
+                }
+                const auto& child = result.faces[result.faceIndex.at(q.first)];
+                for (uint32_t j = 0; j < child.cornerCount; ++j) {
+                    const auto edge = result.corners[child.cornerStart + j].edgeID;
+                    if (mesh->edgeIndex.find(edge) == mesh->edgeIndex.end()) q.diagonal = edge;
+                }
+                if (q.diagonal) splits->push_back(q);
+            }
+            if (result.validSplitHistory(*splits)) result.quadSplits = std::move(splits);
+        };
+
         // Fast topology-preserving path when no polygon warped (zero-rebuild shared topology clone!)
         if (!anyWarped) {
             auto candidate = mesh->copyForVertexEdit(std::move(newVerts));
@@ -609,6 +652,7 @@ PGStatus pg_mesh_transform_vertices(
                 candidate->corners = std::move(outCorners);
                 candidate->rebuildTopology();
                 transferMapLayers(*mesh, *candidate, source);
+                rememberSplits(*candidate, remap);
                 *outMesh = candidate.release();
                 remap.flush(outRemap);
                 return PG_OK;
@@ -671,6 +715,7 @@ PGStatus pg_mesh_transform_vertices(
             if (mesh->edgeCorners[e].empty()) candidate->edges.push_back(mesh->edges[e]);
         if (candidate->edges.size() != candidate->edgeIndex.size()) candidate->rebuildTopology();
         transferMapLayers(*mesh, *candidate, source);
+        rememberSplits(*candidate, remap);
         PGStatus st = validateAndPublish(candidate.release(), outMesh, outDiagnostics);
         if (st == PG_OK) remap.flush(outRemap);
         return st;
@@ -2155,6 +2200,10 @@ bool validDeformation(PGMeshOpaque& mesh, const uint32_t* moved, size_t movedCou
 
 } // namespace
 
+namespace pg {
+std::shared_ptr<const PGQuadSplits> splitsForPose(const PGMeshOpaque& rest);
+}
+
 static PGStatus deformPositions(PGMeshRef mesh, const PGVec3d* positions, size_t count, bool keepFolds, PGMeshRef* outMesh) {
     if (outMesh) *outMesh = nullptr;
     if (!mesh || !outMesh || mesh->readOnlyPreview || count != mesh->vertices.size() || (count && !positions)) return PG_ERR_INVALID_ARGUMENT;
@@ -2181,7 +2230,8 @@ static PGStatus deformPositions(PGMeshRef mesh, const PGVec3d* positions, size_t
         candidate->setBounds(bounds);
         const bool sparse = edits < moved.size() && mesh->tolerance == candidate->tolerance;
         candidate->folded = false;
-        candidate->steadyCuts = true;
+        candidate->steadyCuts = keepFolds;
+        if (keepFolds && mesh->quadSplits) candidate->quadSplits = splitsForPose(*mesh);
         if (validDeformation(*candidate, sparse ? moved.data() : nullptr, edits, keepFolds))
             candidate->validated.store(!candidate->folded);
         else if (!keepFolds || validateLevel(candidate.get(), nullptr) != PG_OK) return PG_ERR_DEGENERATE_GEOMETRY;
