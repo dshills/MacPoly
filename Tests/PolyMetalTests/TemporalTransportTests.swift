@@ -85,6 +85,14 @@ final class TemporalTransportTests: XCTestCase {
                                    checkpointDirectory: legacy, consume: { _ in }, trace: { _ in coldA })
         try compare(render(scene, b.id, in: legacy), coldB)
 
+        // Even a matching camera with a pre-correction calibrated tile must retrace once.
+        let oldPower = directory.appendingPathComponent("old-power")
+        _ = try plan(scene).render(packet: opening(b.id), settings: settings,
+                                   engine: "temporal-camera-v1-\(b.id.uuidString)-v8-cpu-5-\(opening(b.id).calibratedLighting)",
+                                   checkpointDirectory: oldPower, consume: { _ in }, trace: { _ in coldA })
+        try compare(render(scene, b.id, in: oldPower), coldB)
+        try compare(render(scene, b.id, in: oldPower, hit: true), coldB)
+
         var edited = scene
         edited.clips[clip.id]?.tracks[0].keyframes[1].value = .vec3([0.5, 0, 3])
         XCTAssertNotEqual(edited.semanticHash(), scene.semanticHash())

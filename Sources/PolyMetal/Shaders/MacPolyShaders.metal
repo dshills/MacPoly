@@ -9,6 +9,28 @@ using namespace metal;
 constant float kPI = 3.14159265358979323846f;
 constant uint kMaxLights = 16;
 
+// The smoothstep penumbra integrates to half its cosine interval. Subtract before
+// adding so a narrow cone retains every step of the packed cosines.
+inline float spotSolidAngle(float2 profile) {
+    float omega = M_PI_F * ((1.0f - profile.x) + (1.0f - profile.y));
+    // Two packed ones can also mean a positive sub-resolution cone. Keep the old Metal limit.
+    return omega > 0.0f ? omega : 1e-6f;
+}
+
+inline float spotFalloff(float2 profile, float3 L, float3 axis, bool units, bool clamped) {
+    float inner = profile.x, outer = profile.y, cosine = dot(-L, axis);
+    if (!units || outer == 1.0f) {
+        return inner > outer + 1e-5f ? smoothstep(outer, inner, cosine) : (cosine >= outer ? 1.0f : 0.0f);
+    }
+    // Half the squared chord is 1 - cos(angle) for unit vectors. A distance
+    // floor in the surface or smoke path can leave L shorter than one.
+    float3 chord = L + axis;
+    float inside = outer >= 0.5f && !clamped ? (1.0f - outer) - 0.5f * dot(chord, chord) : cosine - outer;
+    if (inner <= outer) return inside >= 0.0f ? 1.0f : 0.0f;
+    float t = saturate(inside / (inner - outer));
+    return t * t * (3.0f - 2.0f * t);
+}
+
 // In calibrated mode directional intensity is irradiance. Local emitters use
 // total radiant power, normalized by the integral of their emission profile.
 // The library is compiled with safe math, which keeps corner points and random patterns the same in every pass.
@@ -20,11 +42,7 @@ constant uint kMaxLights = 16;
 inline float radiantIntensity(uint kind, float power, float2 profile) {
 #pragma METAL fp math_mode(relaxed)
     if (kind == 1u) return power / (4.0f * M_PI_F);
-    if (kind == 2u) {
-        // The smoothstep penumbra integrates to half of its cosine interval.
-        float omega = 2.0f * M_PI_F * (1.0f - 0.5f * (profile.x + profile.y));
-        return power / max(omega, 1e-6f);
-    }
+    if (kind == 2u) return power / spotSolidAngle(profile);
     if (kind == 3u) return power / (M_PI_F * max(profile.x, 1e-3f) * max(profile.y, 1e-3f));
     return power;
 }
@@ -5015,16 +5033,7 @@ fragment float4 pbr_fragment_instanced(
 
                 if (kind == 2u) {
                     float3 spotAxis = safeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
-                    float cosAngle = dot(-L, spotAxis);
-                    float innerCos = light.spotParams.x;
-                    float outerCos = light.spotParams.y;
-                    float cone = 0.0f;
-                    if (innerCos > outerCos + 1e-5f) {
-                        cone = smoothstep(outerCos, innerCos, cosAngle);
-                    } else {
-                        cone = (cosAngle >= outerCos) ? 1.0f : 0.0f;
-                    }
-                    attenuation *= cone;
+                    attenuation *= spotFalloff(light.spotParams.xy, L, spotAxis, (frame.flags & 8u) != 0u, dot(toLight, toLight) < distSq);
                 }
             }
 
@@ -5846,8 +5855,7 @@ inline float lampLight(float3 place, float3 N, float2 pixel, constant FrameUnifo
         if (kind == 3u) {
             part = max(dot(-L, axis), 0.0f) * size.x * size.y / (squared + 0.25f * size.x * size.y);
         } else if (kind == 2u) {
-            float inner = light.spotParams.x, outer = light.spotParams.y, along = dot(-L, axis);
-            part *= inner > outer + 1e-5f ? smoothstep(outer, inner, along) : (along >= outer ? 1.0f : 0.0f);
+            part *= spotFalloff(light.spotParams.xy, L, axis, (frame.flags & 8u) != 0u, dot(way, way) < squared);
         }
         // Light of flames, which are wide. They mark themselves with a number below zero.
         if (light.spotParams.z < -0.5f) part = 1.0f / (squared + light.spotParams.w);

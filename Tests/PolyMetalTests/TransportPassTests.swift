@@ -78,6 +78,98 @@ final class TransportPassTests: XCTestCase {
         XCTAssertLessThan(simd_distance(back.direction,-camera.forward),1e-8)
     }
 
+    // Integrate in q = 1 - cos(angle), where each equal interval covers equal solid angle.
+    // Tilt the lamp so rounding a normalized dot product to one cannot hide a broken penumbra.
+    private func checkSpotPower(_ backend: String, sample: (EvaluatedLight, [SIMD3<Float>], Bool) throws -> [Float]) throws {
+        let axis = simd_normalize(SIMD3<Double>(1, 2, 3)), side = simd_normalize(SIMD3<Double>(2, -1, 0))
+        func lamp(_ inner: Double, _ outer: Double, _ direction: SIMD3<Double>) -> EvaluatedLight {
+            EvaluatedLight(objectID: ObjectID(), name: "Spot", kind: .spot(innerConeDegrees: inner, outerConeDegrees: outer),
+                           worldPosition: .zero, cameraRelativePosition: .zero, worldDirection: direction,
+                           linearColor: .one, intensity: 1, range: nil,
+                           innerCosine: cos(inner * .pi / 180), outerCosine: cos(outer * .pi / 180),
+                           castsShadows: true, viewportVisible: true, renderVisible: true)
+        }
+        let cones: [(Double, Double)] = [(0, 0.05), (0, 0.15), (0.98, 1), (0.05, 0.05), (1, 1),
+                                         (0, 0.255), (0, 0.26), (4.995, 5), (30, 60), (20, 70)]
+        for (inner, outer) in cones {
+            let light = lamp(inner, outer, axis), label = "\(backend) \(inner)/\(outer)"
+            let x = 1 - Double(Float(light.innerCosine)), y = 1 - Double(Float(light.outerCosine))
+            func ray(_ q: Double) -> SIMD3<Float> {
+                SIMD3<Float>(axis * (1 - q) + side * sqrt(q * (2 - q)))
+            }
+            let count = 4096, span = 1.125 * y
+            var points = (0..<count).map { ray(span * (Double($0) + 0.5) / Double(count)) }
+            points += [ray(0), ray((x + y) / 2), ray(span)]
+            let values = try sample(light, points, true)
+            let watts = values.prefix(count).reduce(0.0) { $0 + Double($1) } * (2 * .pi * span / Double(count))
+            XCTAssertEqual(watts, 1, accuracy: 0.001, label)
+            XCTAssertEqual(Double(values[count]) * .pi * (x + y), 1, accuracy: 0.00001, label)
+            if x < y { XCTAssertEqual(values[count + 1] / values[count], 0.5, accuracy: 0.002, label) }
+            XCTAssertEqual(values[count + 2], 0, label)
+        }
+
+        // Both zero and a positive sub-resolution angle pack to 1/1. Retain each backend's legacy limit.
+        let z = SIMD3<Double>(0, 0, 1)
+        for outer in [0.0, 0.01] {
+            let values = try sample(lamp(0, outer, z), [[0, 0, 1], [1, 0, 0]], true)
+            XCTAssertEqual(values[0], backend == "CPU" ? 0 : 1e6, accuracy: backend == "CPU" ? 0 : 0.25, backend)
+            XCTAssertEqual(values[1], 0, backend)
+        }
+        let legacy = try sample(lamp(0, 0.05, z), [[0, 0, 1], [0.0006, 0, 1]], false)
+        if backend != "CPU" { XCTAssertEqual(legacy[1], 1, backend) }
+        XCTAssertEqual(legacy[0], backend == "CPU" ? 0.29221353 : 1, accuracy: 0.000001, backend)
+    }
+
+    func testCalibratedSpotPowerCPU() throws {
+        try checkSpotPower("CPU") { lamp, points, units in
+            points.map { LampSample(lamp, at: $0, draw: .zero, calibrated: units)?.flux.x ?? 0 }
+        }
+    }
+
+    func testCalibratedSpotPowerLiveAndFinal() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw XCTSkip("Metal unavailable.") }
+        for (name, source, version) in [("live", VolumeShaderSource.raster(), MTLLanguageVersion.version2_4),
+                                        ("final", VolumeShaderSource.tracer(), .version3_1)] {
+            let options = MTLCompileOptions()
+            options.mathMode = .safe
+            options.languageVersion = version
+            let library = try device.makeLibrary(source: source + """
+
+            kernel void sampleSpot(device const float3* points [[buffer(0)]], device float* result [[buffer(1)]],
+                                   constant float3& axis [[buffer(2)]], constant float4& params [[buffer(3)]],
+                                   uint i [[thread_position_in_grid]]) {
+                bool units = params.z > 0.0f;
+                float power = units ? radiantIntensity(2u, 1.0f, params.xy) : 1.0f;
+                result[i] = power * spotFalloff(params.xy, -normalize(points[i]), axis, units, false);
+                // Surface and smoke distance floors leave some rays shorter than one.
+                if (i == 0) result[uint(params.w)] = spotFalloff(float2(1.0f, 0.99999964f), -0.9999f * axis, axis, true, true);
+            }
+            """, options: options)
+            let pipeline = try device.makeComputePipelineState(function: XCTUnwrap(library.makeFunction(name: "sampleSpot")))
+            try checkSpotPower(name) { lamp, points, units in
+                var axis = SIMD3<Float>(lamp.worldDirection)
+                var params = SIMD4<Float>(Float(lamp.innerCosine), Float(lamp.outerCosine), units ? 1 : 0, Float(points.count))
+                let input = try XCTUnwrap(device.makeBuffer(bytes: points, length: points.count * MemoryLayout<SIMD3<Float>>.stride))
+                let output = try XCTUnwrap(device.makeBuffer(length: (points.count + 1) * MemoryLayout<Float>.stride, options: .storageModeShared))
+                let command = try XCTUnwrap(queue.makeCommandBuffer()), encoder = try XCTUnwrap(command.makeComputeCommandEncoder())
+                encoder.setComputePipelineState(pipeline)
+                encoder.setBuffer(input, offset: 0, index: 0)
+                encoder.setBuffer(output, offset: 0, index: 1)
+                encoder.setBytes(&axis, length: MemoryLayout.size(ofValue: axis), index: 2)
+                encoder.setBytes(&params, length: MemoryLayout.size(ofValue: params), index: 3)
+                encoder.dispatchThreads(MTLSize(width: points.count, height: 1, depth: 1),
+                                        threadsPerThreadgroup: MTLSize(width: 32, height: 1, depth: 1))
+                encoder.endEncoding()
+                command.commit()
+                command.waitUntilCompleted()
+                XCTAssertEqual(command.status, .completed, name)
+                let values = output.contents().bindMemory(to: Float.self, capacity: points.count + 1)
+                XCTAssertEqual(values[points.count], 0, "\(name) clamped ray")
+                return Array(UnsafeBufferPointer(start: values, count: points.count))
+            }
+        }
+    }
+
     func testRadiometricUnitsAndInverseSquareFalloff() throws {
         let renderer = try tracer()
         let cases: [(LightKind,Double,Double)] = [

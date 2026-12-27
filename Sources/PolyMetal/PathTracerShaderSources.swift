@@ -3585,15 +3585,33 @@ inline bool ptGather(ray r, instance_acceleration_structure tlas, device const P
 // Compute Kernel 1: Hardware Ray-Traced Path Tracer (`pathtrace_rows_kernel`)
 // ============================================================================
 
+// The smoothstep penumbra integrates to half its cosine interval. Subtract before
+// adding so a narrow cone retains every step of the packed cosines.
+inline float spotSolidAngle(float2 profile) {
+    float omega = M_PI_F * ((1.0f - profile.x) + (1.0f - profile.y));
+    // Two packed ones can also mean a positive sub-resolution cone. Keep the old Metal limit.
+    return omega > 0.0f ? omega : 1e-6f;
+}
+
+inline float spotFalloff(float2 profile, float3 L, float3 axis, bool units, bool clamped) {
+    float inner = profile.x, outer = profile.y, cosine = dot(-L, axis);
+    if (!units || outer == 1.0f) {
+        return inner > outer + 1e-5f ? smoothstep(outer, inner, cosine) : (cosine >= outer ? 1.0f : 0.0f);
+    }
+    // Half the squared chord is 1 - cos(angle) for unit vectors. A distance
+    // floor in the surface or smoke path can leave L shorter than one.
+    float3 chord = L + axis;
+    float inside = outer >= 0.5f && !clamped ? (1.0f - outer) - 0.5f * dot(chord, chord) : cosine - outer;
+    if (inner <= outer) return inside >= 0.0f ? 1.0f : 0.0f;
+    float t = saturate(inside / (inner - outer));
+    return t * t * (3.0f - 2.0f * t);
+}
+
 // In calibrated mode directional intensity is irradiance. Local emitters use
 // total radiant power, normalized by the integral of their emission profile.
 inline float radiantIntensity(uint kind, float power, float2 profile) {
     if (kind == 1u) return power / (4.0f * M_PI_F);
-    if (kind == 2u) {
-        // The smoothstep penumbra integrates to half of its cosine interval.
-        float omega = 2.0f * M_PI_F * (1.0f - 0.5f * (profile.x + profile.y));
-        return power / max(omega, 1e-6f);
-    }
+    if (kind == 2u) return power / spotSolidAngle(profile);
     if (kind == 3u) return power / (M_PI_F * max(profile.x, 1e-4f) * max(profile.y, 1e-4f));
     return power;
 }
@@ -4359,8 +4377,7 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
             power /= square;
             if (kind == 3u) power *= max(cosine, 0.0f) * light.spotParams.x * light.spotParams.y;
             if (kind == 2u) {
-                power *= light.spotParams.x > light.spotParams.y + 1e-5f ? smoothstep(light.spotParams.y, light.spotParams.x, cosine)
-                                                                          : (cosine >= light.spotParams.y ? 1.0f : 0.0f);
+                power *= spotFalloff(light.spotParams.xy, L, axis, units, dot(offset, offset) < square);
             }
             if (light.directionAndRange.w > 0.0f) {
                 float q = away / light.directionAndRange.w, w = saturate(1.0f - q * q * q * q);
@@ -5513,13 +5530,7 @@ kernel void pathtrace_rows_kernel(
                     }
                     if (kind == 2u) {
                         float3 spotDir = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
-                        float cosAngle = dot(-L, spotDir);
-                        float innerCos = light.spotParams.x;
-                        float outerCos = light.spotParams.y;
-                        float cone = (innerCos > outerCos + 1e-5f)
-                            ? smoothstep(outerCos, innerCos, cosAngle)
-                            : ((cosAngle >= outerCos) ? 1.0f : 0.0f);
-                        attenuation *= cone;
+                        attenuation *= spotFalloff(light.spotParams.xy, L, spotDir, units, dot(toLight, toLight) < distSq);
                     }
                     if (kShapedLights) {
                         device const PTLightShape& shape = ptLightShape(lightExtra, li);
@@ -7106,9 +7117,7 @@ kernel void wf_bounce0(
                     }
                     if (kind == 2u) {
                         float3 spotDir = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
-                        float cosAngle = dot(-L, spotDir);
-                        float innerCos = light.spotParams.x, outerCos = light.spotParams.y;
-                        attenuation *= (innerCos > outerCos + 1e-5f) ? smoothstep(outerCos, innerCos, cosAngle) : ((cosAngle >= outerCos) ? 1.0f : 0.0f);
+                        attenuation *= spotFalloff(light.spotParams.xy, L, spotDir, units, dot(toLight, toLight) < distSq);
                     }
                     if (kShapedLights) {
                         device const PTLightShape& shape = ptLightShape(lightExtra, li);
@@ -8328,11 +8337,7 @@ kernel void wf_shade(
                         }
                         if (kind == 2u) {
                             float3 spotDir = ptSafeNormalize(light.directionAndRange.xyz, float3(0.0f, -1.0f, 0.0f));
-                            float cosAngle = dot(-L, spotDir);
-                            float innerCos = light.spotParams.x;
-                            float outerCos = light.spotParams.y;
-                            float cone = (innerCos > outerCos + 1e-5f) ? smoothstep(outerCos, innerCos, cosAngle) : ((cosAngle >= outerCos) ? 1.0f : 0.0f);
-                            attenuation *= cone;
+                            attenuation *= spotFalloff(light.spotParams.xy, L, spotDir, units, dot(toLight, toLight) < distSq);
                         }
                         if (kShapedLights) {
                             device const PTLightShape& shape = ptLightShape(lightExtra, li);

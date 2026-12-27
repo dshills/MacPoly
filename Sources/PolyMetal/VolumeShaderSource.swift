@@ -486,8 +486,7 @@ enum VolumeShaderSource {
             // Flames are wide, so their light does not grow without end near the middle. For lamps w is 0.
             power /= light.spotParams.z < -0.5f ? square + light.spotParams.w : square;
             if (kind == 2u) {
-                power *= light.spotParams.x > light.spotParams.y + 1e-5f ? smoothstep(light.spotParams.y, light.spotParams.x, cosine)
-                                                                          : (cosine >= light.spotParams.y ? 1.0f : 0.0f);
+                power *= spotFalloff(light.spotParams.xy, toLight, axis, calibrated, dot(offset, offset) < square);
             }
         }
         return light.colorAndIntensity.rgb * power;
