@@ -1,6 +1,6 @@
 # Photorealistic portraits in MacPoly
 
-The [first portrait study](../Scripts/Portrait/README.md) records the setup and timings for 14 hardware renders on an M4 Pro. Its [licensed head scan](../Scripts/Portrait/CREDIT.md) has closed eyes. It provides a baseline for skin and lighting. The open eyes, hair and translucent ears below remain targets for later work.
+The [first portrait study](../Scripts/Portrait/README.md) records the setup and timings for 14 hardware renders on an M4 Pro. Its [licensed head scan](../Scripts/Portrait/CREDIT.md) has closed eyes. It provides a baseline for skin and lighting. The follow-up studies add a skin profile, optical eyes and editable hair to two static portraits.
 
 **First deliverable** — Open a saved head study, light it with one command and render the same person from the front, three-quarter view and profile. At full size the viewer should see pores through a broad highlight, depth behind a corneal reflection, fine hairs catching the rim light and a translucent ear with no glow through the skull.
 
@@ -67,6 +67,14 @@ specific to the native path tracer. Rigged Studio attachment is a separate check
 - Measure [SceneEvaluator](../Sources/PolyEvaluation/SceneEvaluator.swift) at 64,000 live segments and up to 500,000 segments per groom. Six triangles per segment can produce three million triangles for one full groom. Start sparse, report total triangles and acceleration-structure memory, and reduce preview density before considering a native curve renderer.
 
 **Exit** — Rim light reveals individual hairs without a bright outline. No roots in excluded areas, no detached brows after head rotation, no loss of existing guides after undo or reload. Compare final and preview silhouettes, adjacent camera angles, and denoising on/off. Test a masked lash card against a nearly coincident opaque surface in both draw orders.
+
+**Prototype** — [Build and check both grooms](../Scripts/Portrait/README.md#groom-study).
+The local study has 13,330 Lee guides and 9,380 Mira guides. Both use the
+existing mesh hosts, native brushes and mesh_groom tool. Configuration and
+comb strokes matched through native commands, MCP and scripting. Regeneration
+preserved edited guides. The Metal Hair change handles direct lighting.
+Raster aliasing, the hairline, the clipped profile and a Studio deformation
+adapter remain separate follow-ups.
 
 ## 5. Ship Portrait Studio
 
