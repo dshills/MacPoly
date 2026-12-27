@@ -15,9 +15,6 @@ let poses = try (0...96).map { i -> Anchor in
         head: bones[human.head]! * bind[human.head]!.inverse,
         shoulder: bones[human.chest]! * bind[human.chest]!.inverse, t: Double(i) / 12)
 }
-func gust(_ t: Double) -> Double {
-    0.48 + 0.24 * sin(2.15 * t - 1.6) + 0.17 * sin(3.4 * t + 1.8) + 0.10 * sin(5.3 * t)
-}
 let dye = [
     material("Madder • wool", [0.59, 0.026, 0.006], 0.75, [0.045, 0.002, 0.001]),
     material("Cardinal • lining", [0.28, 0.009, 0.008], 0.68, [0.024, 0.001, 0]),
@@ -88,65 +85,3 @@ func mantle() throws {
     try cowl.add("Embroidered cowl", silk, dye, cframes)
 }
 try mantle()
-struct Strand {
-    var x, y, z, l, w, phase, fan: Double
-}
-func tresses() throws {
-    let mats = [
-        material("Chestnut", [0.093, 0.022, 0.008], 0.45), material("Burnt umber", [0.053, 0.012, 0.005], 0.5),
-        material("Russet", [0.167, 0.039, 0.011], 0.44), material("Copper glints", [0.215, 0.068, 0.021], 0.41),
-    ]
-    var locks = [Strand]()
-    var hair = Geo()
-    let n = 24
-    let m = 5
-    for j in 0..<136 {
-        let fine = j >= 64
-        let a = rand() * 2 - 1
-        let b = rand() * 2 - 1
-        let width = fine ? 0.00086 + rand() * 0.0021 : 0.012 + rand() * 0.0138
-        let lock = Strand(
-            x: 0.085 * a, y: 1.623 + 0.079 * b, z: -0.021 - 0.031 * rand(), l: 0.49 + 0.31 * rand(), w: width,
-            phase: rand() * tau, fan: a * 0.09 + b * 0.067)
-        locks.append(lock)
-        let slot = j % 13 == 0 ? 3 : j % 3
-        for k in 0..<n {
-            for i in 0..<m {
-                let a = (j * (n + 1) + k) * m
-                let b = a + (i + 1) % m
-                hair.quad(a + i, a + i + m, b + m, b, slot)
-            }
-        }
-    }
-    let frames = poses.map { pose -> [V] in
-        var verts = [V]()
-        for lock in locks {
-            let root = pose.point([0.57 * lock.x, 1.62 + 0.51 * (lock.y - 1.62), lock.z], pose.head)
-            let crown = pose.point([lock.x, lock.y, lock.z], pose.head)
-            for j in 0...n {
-                let u = Double(j) / Double(n)
-                let t = pose.t
-                let phase = lock.phase
-                let origin = blend(root, crown, ease(u * 6.5))
-                let force = gust(t - u * 0.31)
-                let wave = sin(5 * u - 4.4 * t + 0.56 * sin(phase))
-                let curl = sin(7 * u - 5.3 * t + phase)
-                let dx = u * (lock.fan + 0.026 * wave + 0.013 * curl + 0.019 * sin(2.4 * t))
-                var dy =
-                    0.028 * sin(6 * u - 4.4 * t) * sin(pi * u) + u
-                    * (force * 0.155 - 0.139 + 0.043 * wave + 0.013 * curl)
-                dy += 0.033 * sin(pi * u) + 0.023 * sin(phase) * u
-                let dz = -u * lock.l * (0.93 + 0.085 * force + 0.034 * curl)
-                let w = lock.w * (1.018 - pow(u, 1.85))
-                for i in 0..<m {
-                    let a = Double(i) * tau / Double(m) + phase + u * 1.7
-                    verts.append(origin + V(dx + cos(a) * w, dy + sin(a) * w * 0.61, dz))
-                }
-            }
-        }
-        return verts
-    }
-    hair.p = frames[0]
-    try hair.add("Seaward   /   136 windblown locks", silk, mats, frames)
-}
-try tresses()

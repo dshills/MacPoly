@@ -7,9 +7,9 @@ cli="/Applications/MacPoly.app/Contents/Helpers/macpoly"
 "$cli" validate Saltwind.macpoly --json > validation.json
 output=$(mktemp -d "$PWD/flight.XXXXXX")
 echo "$output"
-for start in 0 32 64 96 128 160; do
-    "$cli" render Saltwind.macpoly --range "$start:$((start+31))" --format png \
-        --width 2880 --height 1224 --samples 4 --output "$output/$start" --prefix sea
+for ((start=0; start<192; start+=16)); do
+    "$cli" render Saltwind.macpoly --range "$start:$((start+15))" --format png \
+        --width 3840 --height 1632 --samples 4 --output "$output/$start" --prefix sea
 done
 mkdir "$output/print"
 for f in "$output"/[0-9]*/sea-*.png; do ln "$f" "$output/print/"; done

@@ -1,29 +1,3 @@
-// Saltwind • an original coastal tracking shot, in meters and seconds.
-import Foundation
-import PolyCore
-import PolyEvaluation
-import PolyStorage
-import simd
-
-typealias V = SIMD3<Double>
-let pi = Double.pi
-let tau = pi * 2
-let fps = 24
-let end = 191
-func sat(_ x: Double) -> Double { max(0, min(1, x)) }
-func ease(_ x: Double) -> Double {
-    let u = sat(x)
-    return u * u * (3 - 2 * u)
-}
-func blend(_ a: V, _ b: V, _ t: Double) -> V { a + (b - a) * t }
-var seed: UInt64 = 19746
-func rand() -> Double {
-    seed = 6_364_136_223_846_793_005 &* seed &+ 1_442_695_040_888_963_407
-    return Double(seed >> 32) / 4_294_967_296
-}
-func file(_ s: String) -> URL {
-    URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent(s)
-}
 var hero = StudioCharacter(.mira)
 hero.name = "Iona"
 hero.head = 0.14
@@ -159,3 +133,4 @@ light("Last light", [1, 0.141, 0.19], [1, 0.57, 0.32], 5.05, true)
 light("Sky rim", [0.92, 0.85, 0.29], [1, 0.54, 0.21], 1.17)
 light("Ocean bounce", [-0.41, 0.74, 0.4], [0.53, 0.67, 1], 1.22)
 doc.environment = EnvironmentSettings(preset: .sunset, ambientIntensity: 0.52)
+let hairID = item("Seaward", silk, .mesh(MeshObjectData(meshID: MeshID(), materialSlots: [])))

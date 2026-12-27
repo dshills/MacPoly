@@ -1,3 +1,5 @@
+// Pin the original coastline stream independently of strand count.
+seed = 14_860_935_736_653_099_791
 // Wind-scoured, inclined basalt and tilted sediment, with broken collars.
 let basalt = [
     material("Basalt", [0.036, 0.046, 0.062]), material("Cobalt slate", [0.064, 0.075, 0.091]),
