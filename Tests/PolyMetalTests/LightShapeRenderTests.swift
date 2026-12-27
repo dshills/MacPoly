@@ -97,6 +97,90 @@ final class LightShapeRenderTests: XCTestCase {
         }
     }
 
+    func testBallDistanceThroughTheRim() {
+        let middle = simd_normalize(SIMD3<Float>(1, 2, 3))
+        // Include the capped cone just outside the surface and origins on and inside it.
+        let sizes: [(Float, Float)] = [(100, 0.001), (900, 0.001), (30, 0.001), (30, 0.005), (1, 0.001),
+                                       (3, 0.2), (0.02, 0.019), (1, 0.99999), (1, 1), (1, 1.1), (1, 0)]
+        for (distance, radius) in sizes {
+            let d = Double(distance), r = Double(radius)
+            let share = min(r * r / (d * d), 0.9999)
+            let cap = share / (1 + sqrt(1 - share))
+            for u: Float in [0, 0.73175806, 0.9999, Float(1).nextDown, 1] {
+                let draw = SIMD2(u, 0.65014106)
+                let aim = LightShapes.Shape.aim(middle, distance: distance, radius: radius, draw)
+                // Double precision perpendicular distance from the center to the sampled ray.
+                let low = Double(u) * cap
+                let perpendicular = d * sqrt(low * (2 - low))
+                let chord = sqrt(max(0, (r - perpendicular) * (r + perpendicular)))
+                let expected = max(0, d * (1 - low) - chord)
+                XCTAssertEqual(Double(aim.distance), expected, accuracy: 4 * Double(distance.ulp),
+                               "distance \(d), radius \(r), draw \(u)")
+                let fraction = min(radius * radius / (distance * distance), 0.9999)
+                let cone = LightShapes.Shape.aim(middle, cap: fraction / (1 + sqrt(1 - fraction)), draw)
+                XCTAssertEqual(aim.direction, cone.direction)
+                XCTAssertEqual(aim.factor, cone.factor)
+            }
+        }
+    }
+
+    func testDistantBallShadowOnCPU() throws { try checkDistantBallShadow(onChip: false) }
+    func testDistantBallShadowOnMetal() throws { try checkDistantBallShadow(onChip: true) }
+
+    /// Each screen is below the entire emitting sphere and covers every ray from the floor to it.
+    private func checkDistantBallShadow(onChip: Bool) throws {
+        let lamp = SIMD3<Double>(26.72612381, 53.45224762, 80.17836761)
+        let near = lamp - SIMD3<Double>(0, 0.02, 0)
+        var scene = DocumentSnapshot.makeEmpty()
+        scene.environment.ambientIntensity = 0
+        let view = CameraMath.cameraWorldTransform(eye: [0.4, 1, 0], target: .zero)
+        let camera = SceneObject(name: "Camera", collectionID: scene.rootCollectionID, transform: view,
+                                 kind: .camera(CameraData(projection: .perspective(focalLengthMM: 50))))
+        let floor = MeshHandle.plane(width: 8, depth: 8), screen = MeshHandle.plane(width: 12, depth: 12)
+        func slab(_ mesh: MeshHandle, _ place: SIMD3<Double>, _ name: String) -> DocumentCommand {
+            let data = MeshObjectData(meshID: mesh.meshID, materialSlots: [chalk.id])
+            let object = SceneObject(name: name, collectionID: scene.rootCollectionID,
+                                     transform: Transform(translation: place), kind: .mesh(data))
+            return .addObject(object: object, mesh: mesh)
+        }
+        let base: [DocumentCommand] = [.createMaterial(material: chalk), slab(floor, .zero, "Floor"),
+                                       .addObject(object: camera), .setActiveCamera(camera.id)]
+        func energy(_ blocker: SIMD3<Double>?, radius: Double = 0.001, intensity: Double = 400_000,
+                    center: SIMD3<Double> = lamp, side: Int = 32) throws -> Double {
+            let data = LightData(kind: .point, intensity: intensity, shaping: LightShaping(sourceRadius: radius))
+            let light = SceneObject(name: "Lamp", collectionID: scene.rootCollectionID,
+                                    transform: Transform(translation: center), kind: .light(data))
+            var commands = base + [.addObject(object: light)]
+            if let blocker { commands.append(slab(screen, blocker, "Screen")) }
+            let doc = try DocumentReducer.apply(command: .batch(commands: commands, label: "Ball shadow"),
+                                                to: scene, selection: SelectionState()).get().snapshot
+            let packet = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full, aspectRatio: 1)
+            let picture = try render(packet, onChip: onChip, calibrated: true, samples: 64, side: side)
+            XCTAssertEqual(picture.beauty.count, side * side)
+            XCTAssertEqual(picture.position.count, side * side)
+            XCTAssertTrue(picture.beauty.allSatisfy { $0.w > 0.99 })
+            XCTAssertTrue(picture.position.allSatisfy { abs($0.y) < 0.001 && abs($0.x) < 1 && abs($0.z) < 1 })
+            return picture.mean
+        }
+        let open = try energy(nil)
+        XCTAssertGreaterThan(open, 0.01)
+        XCTAssertEqual(try energy(nil, intensity: 0), 0, accuracy: 1e-6)
+        XCTAssertEqual(try energy(lamp * 0.5), 0, accuracy: open * 1e-4)
+        XCTAssertEqual(try energy(near), 0, accuracy: open * 1e-4)
+        XCTAssertEqual(try energy(near, radius: 0), 0, accuracy: open * 1e-4)
+        XCTAssertEqual(try energy(nil, radius: 0), open, accuracy: open * 0.01)
+
+        // At 30 m the larger sphere clears the screen by just 3 mm.
+        let studio = simd_normalize(SIMD3<Double>(1, 2, 3)) * 30
+        let screenBelow = studio - SIMD3<Double>(0, 0.008, 0)
+        for radius in [0.001, 0.005] {
+            let lit = try energy(nil, radius: radius, intensity: 36_000, center: studio, side: 24)
+            let blocked = try energy(screenBelow, radius: radius, intensity: 36_000, center: studio, side: 24)
+            XCTAssertGreaterThan(lit, 0.01)
+            XCTAssertEqual(blocked, 0, accuracy: lit * 1e-4, "30 m lamp, radius \(radius) m, 8 mm gap")
+        }
+    }
+
     /// Making a light softer keeps its brightness.
     func testSizeKeepsTheBrightness() throws {
         for (kind, shaping) in [(LightKind.directional, LightShaping(sunAngleDegrees: 20)), (.point, LightShaping(sourceRadius: 0.4)),
@@ -153,6 +237,137 @@ final class LightShapeRenderTests: XCTestCase {
         }
         let few = try render(packet(Array(lamps.prefix(16)), roof: true, close: true), onChip: true, samples: 64, side: 64)
         XCTAssertLessThan(few.mean, chip.mean * 0.5)
+    }
+
+    /// A point lamp with no rotation measures from -Y, around +X towards -Z.
+    /// Use exact directions here because camera jitter would usually miss the poles.
+    private func checkProfilePoles(_ sample: (LightShapes, [SIMD3<Float>], SIMD3<Float>) throws -> [SIMD3<Float>]) throws {
+        let wash = try XCTUnwrap(LightProfile.builtIn.first { $0.name == "Wall Washer" })
+        let radial = try XCTUnwrap(LightProfile.builtIn.first { $0.name == "Up and Down" })
+        let constant = try LightProfile(name: "Constant", columns: LightProfile.fullColumns,
+                                        levels: Array(repeating: 32768, count: LightProfile.rows * LightProfile.fullColumns))
+        let prior = SIMD3<Float>(0.125, 0.25, 0.375)
+        let tiny: Float = 1e-12
+        let sides: [(x: Float, z: Float, degrees: Double)] = [
+            (0, 0, 0), (-0.0, 0, 0), (0, -0.0, 0), (-0.0, -0.0, 0),
+            (tiny, 0, 0), (-tiny, 0, 180), (0, -tiny, 90), (0, tiny, 270), (tiny, -tiny, 45)
+        ]
+        let rays = [-1, 1].flatMap { y in sides.map { (SIMD3($0.x, Float(y), $0.z), $0.degrees) } }
+        for profile in [wash, constant, radial] {
+            let data = LightData(kind: .point, intensity: 1, shaping: LightShaping(pattern: .profile(profile)))
+            let scene = try packet([Lamp(data: data, place: [0, 3, 0], turn: Quatd(axis: [1, 0, 0], angleRadians: 0))])
+            let shapes = LightShapes(LightShapes.used(in: scene, forRender: true), images: scene.images)
+            XCTAssertEqual(shapes.shapes.count, 1)
+            let values = try sample(shapes, rays.map { $0.0 }, prior)
+            XCTAssertEqual(values.count, rays.count)
+            for ((ray, degrees), value) in zip(rays, values) {
+                let level = profile.strength(ahead: ray.y < 0 ? 0 : 180, around: degrees)
+                let expected = prior + SIMD3<Float>(repeating: Float(level / 9))
+                XCTAssertLessThan(simd_distance(value, expected), 2e-6, "\(profile.name), \(ray)")
+            }
+        }
+    }
+
+    func testProfilePolesOnCPU() throws {
+        try checkProfilePoles { shapes, rays, prior in
+            let shape = try XCTUnwrap(shapes.shapes.first)
+            return rays.map { prior + shape.color(away: $0) / 9 }
+        }
+    }
+
+    func testProfilePolesOnMetal() throws {
+        let device = try chip(), options = MTLCompileOptions()
+        options.languageVersion = .version3_1
+        options.mathMode = .safe
+        let library = try device.makeLibrary(source: PathTracerShaderSources.pathTracerMSL + """
+
+        kernel void profilePoles(uint i [[thread_position_in_grid]], device const uint* extra [[buffer(0)]],
+                                 constant float3* rays [[buffer(1)]], constant float3& prior [[buffer(2)]],
+                                 device float3* result [[buffer(3)]]) {
+            float3 pattern = ptLightPattern(extra, ptLightShape(extra, 0u), 1u, rays[i], float2(0.0f));
+            float3 radiance = prior + pattern / 9.0f;
+            result[i] = all(isfinite(radiance)) ? radiance : float3(0.0f);
+        }
+        """, options: options)
+        let pipeline = try device.makeComputePipelineState(function: XCTUnwrap(library.makeFunction(name: "profilePoles")))
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        try checkProfilePoles { shapes, rays, prior in
+            let words = try XCTUnwrap(shapes.packed(for: [], transport: TransportOptions()).words)
+            let extra = try XCTUnwrap(device.makeBuffer(bytes: words, length: words.count * MemoryLayout<UInt32>.stride))
+            let bytes = rays.count * MemoryLayout<SIMD3<Float>>.stride
+            let result = try XCTUnwrap(device.makeBuffer(length: bytes, options: .storageModeShared))
+            let command = try XCTUnwrap(queue.makeCommandBuffer()), encoder = try XCTUnwrap(command.makeComputeCommandEncoder())
+            encoder.setComputePipelineState(pipeline)
+            encoder.setBuffer(extra, offset: 0, index: 0)
+            encoder.setBytes(rays, length: bytes, index: 1)
+            var prior = prior
+            encoder.setBytes(&prior, length: MemoryLayout<SIMD3<Float>>.stride, index: 2)
+            encoder.setBuffer(result, offset: 0, index: 3)
+            encoder.dispatchThreads(MTLSize(width: rays.count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+            encoder.endEncoding()
+            command.commit()
+            command.waitUntilCompleted()
+            XCTAssertEqual(command.status, .completed)
+            let values = result.contents().bindMemory(to: SIMD3<Float>.self, capacity: rays.count)
+            return Array(UnsafeBufferPointer(start: values, count: rays.count))
+        }
+    }
+
+    func testProfileAxisPixelOnCPU() throws { try checkProfileAxisPixel(onChip: false) }
+    func testProfileAxisPixelOnMetal() throws { try checkProfileAxisPixel(onChip: true) }
+
+    /// A nonfinite profile can erase just one pixel when the tracer cleans up the final radiance.
+    private func checkProfileAxisPixel(onChip: Bool) throws {
+        let side = 32, center = 16 * side + 16
+        let settings = PathTracerSettings(samplesPerPixel: 1, maxBounces: 1, enableDenoiser: false, enableAOVExport: true)
+        let plan = PathTraceTilePlan(width: side, height: side, tileSize: side, transparentBackground: true, calibrated: true)
+        let tracer = onChip ? try MetalPathTracer(device: chip()) : nil
+        typealias Pixel = (position: SIMD4<Float>, direct: SIMD4<Float>, beauty: SIMD4<Float>)
+        func pixel(at place: SIMD3<Double>, profile: LightProfile? = nil) throws -> Pixel {
+            let shaping = LightShaping(sourceRadius: 0, pattern: profile.map(LightPattern.profile))
+            let data = LightData(kind: .point, intensity: 30, shaping: shaping)
+            let scene = try packet([Lamp(data: data, place: place, turn: .identity)])
+            var output: PathTraceTile?
+            if let tracer {
+                _ = try tracer.renderTiles(packet: scene, settings: settings, plan: plan) { output = $0 }
+            } else {
+                _ = try CPUPathTracer().renderTiles(packet: scene, settings: settings, plan: plan) { output = $0 }
+            }
+            let tile = try XCTUnwrap(output)
+            let pick = try XCTUnwrap(tile.passes["ObjectID"]?[center].x.bitPattern)
+            XCTAssertEqual(scene.pickIDToObjectID[pick], floorID)
+            XCTAssertEqual(tile.beauty[center].w, 1)
+            return (try XCTUnwrap(tile.passes["Position"]?[center]), try XCTUnwrap(tile.passes["Direct"]?[center]), tile.beauty[center])
+        }
+
+        // The two renderers jitter this pixel differently. With one sample its Position is the actual hit.
+        let hit = try pixel(at: [0, 2, 0]).position
+        XCTAssertEqual(hit.y, 0, accuracy: 1e-5)
+        func flat(_ columns: Int) throws -> LightProfile {
+            try LightProfile(name: "Flat \(columns)", columns: columns,
+                             levels: Array(repeating: UInt16.max, count: LightProfile.rows * columns))
+        }
+        let radial = try flat(1), full = try flat(LightProfile.fullColumns)
+        let wash = try XCTUnwrap(LightProfile.builtIn.first { $0.name == "Wall Washer" })
+        for dx in [0.0, 0.015625] {
+            let place = SIMD3(Double(hit.x) + dx, Double(hit.y) + 2, Double(hit.z))
+            let bare = try pixel(at: place)
+            XCTAssertEqual(bare.position, hit)
+            // A positive lamp offset puts the receiver on the negative X side of the profile.
+            let level = wash.strength(ahead: atan2(dx, 2) * 180 / .pi, around: dx == 0 ? 0 : 180)
+            for (profile, gain) in [(radial, 1.0), (full, 1.0), (wash, level)] {
+                let lit = try pixel(at: place, profile: profile)
+                XCTAssertEqual(lit.position, hit)
+                for (pass, actual, reference) in [("Direct", lit.direct, bare.direct), ("Beauty", lit.beauty, bare.beauty)] {
+                    for c in 0..<3 {
+                        let label = "\(profile.name), dx \(dx), \(pass)[\(c)]"
+                        XCTAssertGreaterThan(reference[c], 0.01, label)
+                        XCTAssertGreaterThan(actual[c], 0, label)
+                        XCTAssertEqual(actual[c] / reference[c], Float(gain), accuracy: gain == 1 ? 1e-5 : 1e-3, label)
+                    }
+                }
+            }
+        }
     }
 
     /// Profiles and pictures look the same from both renderers.
