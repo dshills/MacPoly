@@ -194,7 +194,7 @@ png = shot.pictures[0].data
 
 ## Body dynamics and versioned recipes
 
-A draft starts at version 1. To opt in, send an object under `changes.breastDynamics`. An empty object takes Studio’s defaults. The native editor moves the draft to version 2. For example, a fitted shirt can add support during a wave.
+A draft starts at version 1. To opt in, send an object under `changes.breastDynamics`. An empty object takes Studio’s defaults. Without a mask, Studio saves these settings in version 2. For example, a fitted shirt can add support during a wave.
 
 ```json
 {"tool":"character_studio_recipe","settings":{"preset":"Theo","changes":{"name":"Vale","motion":"wave","customization":{"outerwear":"shirt"},"breastDynamics":{"shape":{"projection":0.32},"garmentSupport":0.4,"armContact":true,"left":{"frequency":3.25,"damping":0.8}}}}}
@@ -214,6 +214,40 @@ A toggle or response adjustment keeps the static outerwear, boots and gloves if 
 | `travel`, `tiltDegrees` | Three XYZ distances of 0 to 0.5 metres, and 0 to 60 degrees respectively |
 
 The bone settings from `frequency` through `tiltDegrees`, plus `support`, belong under `left` or `right`. Inspect an inserted character’s `bodyDynamics` to see the actual rig controls. Fitting may limit travel and increase support.
+
+### Paint and sample motion influence
+
+Use `changes.breastDynamics.mask` to protect points on the body and fitted top from motion. Send the complete list of 1 to 256 brush stamps in painting order. A painted draft uses recipe version 3. Send `{"breastDynamics":{"mask":null}}` in `changes` to clear the paint and return to version 2 with the dynamics settings intact. To remove dynamics as well, send `{"breastDynamics":null}` and Studio returns version 1.
+
+Each stamp needs all five fields.
+
+| Field | Meaning |
+| --- | --- |
+| `side` | `left` or `right` on the character. Use `both` to mirror the same local coordinates. |
+| `x`, `y` | Each from −1 to 1, measured from that side’s center. Positive X moves outward and positive Y moves up. A brush centered outside the unit circle can overlap its edge. |
+| `radius` | 0.08 to 2 in those same coordinates. |
+| `value` | 0 pins, 1 restores the original response and intermediate values retain a fraction of the motion. |
+
+The brush applies the full value through half its radius, then fades smoothly to the edge. Each stamp blends over the previous result. For example, pin both centers and restore only the left center.
+
+```json
+{"tool":"character_studio_recipe","settings":{"preset":"Kai","changes":{"customization":{"outerwear":"shirt"},"breastDynamics":{"mask":[{"side":"both","x":0,"y":0,"radius":0.9,"value":0},{"side":"left","x":0,"y":0,"radius":0.9,"value":1}]}},"maskSamples":[{"side":"left","x":0,"y":0},{"side":"right","x":0,"y":0}]}}
+```
+
+Use `maskSamples` to query 1 to 256 locations on a draft with dynamics. Each location needs a single side (`left` or `right`) and `x` and `y` in the same range. The reply preserves their order and adds `influence` after the edits. The two centers above return 1 and 0. Unpainted points inside the circle return 1. Points on or outside the circle return 0.
+
+```python
+pin = {"side": "both", "x": 0, "y": 0, "radius": 0.9, "value": 0}
+restore = {**pin, "side": "left", "value": 1}
+draft = scene.tools.character_studio_recipe(
+    preset="Kai",
+    changes={"customization": {"outerwear": "shirt"},
+             "breastDynamics": {"mask": [pin, restore]}},
+    mask_samples=[{"side": side, "x": 0, "y": 0} for side in ("left", "right")])
+assert [p["influence"] for p in draft["maskSamples"]] == [1, 0]
+```
+
+A sample measures the fraction retained by the mask alone. Shape, shoulder protection, garment fit and existing skinning also affect each vertex. After insertion, use `character_studio_inspect` to find the body’s `characterID` and the top’s `parts[].objectID`. Pass each ID as `object` to `rig_get_weights` with `bone` set to `Breast.L` or `Breast.R` to read actual shares. The Python equivalent is `scene.tools.rig_get_weights(object=object_id, bone="Breast.L")`. Pass the returned `continueAfter` as `after` to read the next page.
 
 ### Bake one dynamic bone
 
