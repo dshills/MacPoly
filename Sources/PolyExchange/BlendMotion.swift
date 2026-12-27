@@ -131,16 +131,28 @@ struct BlendMotion {
     /// composition itself. Resolve slots before deciding which owners to sample.
     static func stripOwners(_ clip: AnimationClip, in doc: DocumentSnapshot) throws -> Set<BlendMotionOwner> {
         guard let layers = clip.action?.layers, !layers.isEmpty else { return [] }
-        var owners = Set(clip.actionTargets(in:doc).map(BlendMotionOwner.init))
-        // Scalar curves are stored outside the clip. Apply the same slot
-        // filtering as PropertyDriverEvaluator when a strip rebinds an object.
-        if let curves = doc.propertyAnimation?.curves, !curves.isEmpty {
-            let byClip = Dictionary(grouping:curves,by:\.clipID)
-            var unsupported = [ClipID:[ActionSlot?:AnimatedChannel]]()
-            for strip in layers.lazy.flatMap(\.strips) {
-                for curve in byClip[strip.clipID] ?? [] {
+        // actionTargets includes muted controls and omits scalar curves.
+        // Visit each source and slot once, when it actually contributes.
+        struct Source: Hashable { let clip: ClipID; let slot: ActionSlot? }
+        var pending = Set(layers.lazy.flatMap(\.strips).map { Source(clip:$0.clipID,slot:$0.slot) })
+        guard !pending.isEmpty else { return [] }
+        let direct = try BlendMotion(doc,clip:clip)
+        let curves = Dictionary(grouping:doc.propertyAnimation?.curves ?? [],by:\.clipID)
+        var owners = Set<BlendMotionOwner>()
+        for frame in try BlendSamples.frameRange(clip) {
+            if pending.isEmpty { break }
+            try Task.checkCancellation()
+            for sample in clip.actionSamples(at:clip.tick(atFrame:frame)) {
+                guard pending.remove(Source(clip:sample.clipID,slot:sample.slot)) != nil else { continue }
+                for track in doc.clips[sample.clipID]?.tracks ?? [] where !track.keyframes.isEmpty {
+                    if let slot = sample.slot {
+                        if let target = slot.remap(track.target) { owners.insert(BlendMotionOwner(target)) }
+                    } else { owners.insert(BlendMotionOwner(track.target)) }
+                }
+                // Scalar curves live outside the clip. Match PropertyDriverEvaluator's slot filtering.
+                for curve in curves[sample.clipID] ?? [] {
                     var path = curve.target
-                    if let slot = strip.slot {
+                    if let slot = sample.slot {
                         guard path.channel.isObjectProperty, path.owner == slot.source.rawValue else { continue }
                         path = AnimatedPath(slot.target.rawValue,path.channel,element:path.element,key:path.key)
                     }
@@ -150,27 +162,15 @@ struct BlendMotion {
                         // Face sliders are baked into the mesh's shape weights.
                         owners.insert(.shapes(ObjectID(rawValue:path.owner)))
                     } else {
-                        unsupported[strip.clipID,default:[:]][strip.slot] = path.channel
-                    }
-                }
-            }
-            // Use the evaluator's strip selection so muted, zero-weight and
-            // out-of-range strips cannot block an otherwise valid composition.
-            if !unsupported.isEmpty {
-                for frame in try BlendSamples.frameRange(clip) {
-                    try Task.checkCancellation()
-                    for sample in clip.actionSamples(at:clip.tick(atFrame:frame)) {
-                        if let channel = unsupported[sample.clipID]?[sample.slot] {
-                            throw ExchangeError.unsupportedFeature(
-                                "Keep Poses cannot save \(channel.rawValue) from a strip in \(clip.name).")
-                        }
+                        throw ExchangeError.unsupportedFeature(
+                            "Keep Poses cannot save \(path.channel.rawValue) from a strip in \(clip.name).")
                     }
                 }
             }
         }
         // Direct tracks, properties and drivers use the ordinary projection
         // rules, including baking animated constraint influences.
-        owners.subtract(try BlendMotion(doc,clip:clip).needs.keys)
+        owners.subtract(direct.needs.keys)
         return owners
     }
 

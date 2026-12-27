@@ -578,6 +578,65 @@ extension BlendCharacterTests {
         }
     }
 
+    func testKeepPosesOnlyKeysContributingLightAndLensChannels() throws {
+        enum Mode { case direct, propertyOnly, mixed, raw }
+        for mode in [Mode.direct,.propertyOnly,.mixed,.raw] {
+            var doc = empty()
+            let light = add(&doc,"Glow",kind:.light(.init(kind:.point,intensity:100)))
+            let lens = add(&doc,"Lens",kind:.camera(.init(projection:.perspective(focalLengthMM:35))))
+            let other = add(&doc,"Spare",kind:.light(.init(kind:.point,intensity:40)))
+            let camera = add(&doc,"Other",kind:.camera(.init(projection:.perspective(focalLengthMM:25))))
+            var pulse = AnimationClip(name:"Pulse",endFrame:24)
+            func keys(_ base: Double, _ delta: Double) -> [Keyframe] {
+                [0,6,12,24].map { frame in
+                    .init(tick:pulse.tick(atFrame:frame),value:.scalar(base + (frame == 6 ? delta : 0)),interpolation:.linear)
+                }
+            }
+            let spare = AnimationClip(name:"Unused",endFrame:24,tracks:[
+                .init(target:.cameraFocalLength(camera),keyframes:keys(25,50))])
+            doc.propertyAnimation = .init(curves:[
+                .init(clipID:spare.id,target:.init(other.rawValue,.lightIntensity),keys:keys(40,80))])
+            if mode == .raw {
+                pulse.tracks = [.init(target:.lightIntensity(light),keyframes:keys(100,400))]
+            } else {
+                doc.propertyAnimation?.curves.append(.init(clipID:pulse.id,target:.init(light.rawValue,.lightIntensity),keys:keys(100,400)))
+            }
+            if mode == .mixed { pulse.tracks = [.init(target:.cameraFocalLength(lens),keyframes:keys(35,50))] }
+            doc.clips = [pulse.id:pulse,spare.id:spare]
+            doc.renderSettings.activeClipID = pulse.id
+            if mode != .direct {
+                let clip = AnimationClip(name:"Layered",endFrame:24,action:.init(layers:[
+                    .init(name:"Pulse",strips:[.init(clip:pulse,blendIn:pulse.tick(atFrame:1))]),
+                    .init(name:"Unused",strips:[.init(clip:spare,muted:true),.init(clip:spare,influence:0),
+                        .init(clip:spare,start:spare.tick(atFrame:36),end:spare.tick(atFrame:60))])]))
+                doc.clips[clip.id] = clip
+                doc.renderSettings.activeClipID = clip.id
+            }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+            defer { try? FileManager.default.removeItem(at:url) }
+            try BlendSave.write(snapshot:doc,to:url,acceptLosses:true,editableMotion:false)
+            let project = try BlendProject(from:url)
+            let copy = try project.convert(acceptLosses:true)
+            let active = try XCTUnwrap(copy.renderSettings.activeClipID)
+            let glow = try XCTUnwrap(copy.objects.values.first { $0.name == "Glow" })
+            let savedLens = try XCTUnwrap(copy.objects.values.first { $0.name == "Lens" })
+            var expected = [AnimatedPath(glow.id.rawValue,.lightIntensity)]
+            if mode == .mixed { expected.append(.init(savedLens.id.rawValue,.cameraFocalLength)) }
+            let curves = try XCTUnwrap(copy.propertyAnimation?.curves)
+            XCTAssertEqual(curves.count,expected.count)
+            XCTAssertEqual(Set(curves.map(\.target)),Set(expected))
+            // The two unused source actions stay on disk, unbound to the active scene.
+            XCTAssertEqual(project.inventory.structures["bAction"],2 + expected.count * (mode == .direct ? 1 : 2))
+            for frame in 0...24 {
+                let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:copy,clipID:active,frame:frame)
+                XCTAssertFalse(result.hasErrors)
+                let t = max(0,1 - Double(abs(frame - 6)) / 6)
+                XCTAssertEqual(try XCTUnwrap(result.pose.lightIntensities[glow.id]),100 + 400 * t,accuracy:1e-5)
+                XCTAssertEqual(try XCTUnwrap(result.pose.cameraFocalLengths[savedLens.id]),35 + (mode == .mixed ? 50 * t : 0),accuracy:1e-5)
+            }
+        }
+    }
+
     func testKeepPosesRefusesUnsupportedStripPropertyBeforePublishing() throws {
         var doc = empty()
         let light = add(&doc,"Glow",kind:.light(.init(kind:.point,intensity:100)))
