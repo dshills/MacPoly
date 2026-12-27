@@ -8687,13 +8687,28 @@ impl Fields for ObjectAddHelixTool<'_> {
 pub struct StudioStageSceneTool<'a> {
     /// Show seamless curved cyclorama infinity backdrop (default true).
     pub include_cyclorama: Option<bool>,
-    /// Studio look-dev preset style (default 'brightProduct'). One of: brightProduct, darkDramatic, warmGallery.
+    /// Left eye focus object name or UUID. Use the iris origin.
+    pub left_eye: Option<&'a str>,
+    /// Exclude other visible lights from portrait renders. Defaults to false.
+    pub mute_other_lights: Option<bool>,
+    /// Right eye focus object name or UUID. Use the iris origin.
+    pub right_eye: Option<&'a str>,
+    /// Lighting preset. Defaults to brightProduct. One of: brightProduct, darkDramatic, warmGallery, portraitNeutral, portraitRim.
     pub style: Option<&'a str>,
+    /// Portrait head mesh name or UUID. Local +Y is up and +Z faces forward.
+    pub subject: Option<&'a str>,
+    /// Portrait view. Defaults to threeQuarter. One of: front, threeQuarter, profile.
+    pub view: Option<&'a str>,
 }
 impl Fields for StudioStageSceneTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.optional("includeCyclorama", &self.include_cyclorama);
+        out.optional("leftEye", &self.left_eye);
+        out.optional("muteOtherLights", &self.mute_other_lights);
+        out.optional("rightEye", &self.right_eye);
         out.optional("style", &self.style);
+        out.optional("subject", &self.subject);
+        out.optional("view", &self.view);
     }
 }
 
@@ -16156,7 +16171,7 @@ impl Tools<'_> {
         self.0.tool("object_add_helix", &settings)
     }
 
-    /// One-click Auto Studio Stage: automatically measures visible scene subjects and atomically installs a scaled seamless studio cyclorama backdrop, 3-point Rect Area Softbox lighting rig (Key/Fill/Rim), auto-framed 50mm Hero Camera with calibrated Path Tracer focus distance, and Cinema Post-FX.
+    /// Set up a photo studio in one undo step. Product styles frame the visible scene. Portrait styles require a head mesh and two eye targets, frame its hair and focus an 85 mm f/5.6 camera on the nearer eye at 1600 by 2000.
     pub fn studio_stage_scene(&self, settings: StudioStageSceneTool) -> Result<ToolReply> {
         self.0.tool("studio_stage_scene", &settings)
     }

@@ -718,6 +718,74 @@ final class PolyCoreTests: XCTestCase {
         XCTAssertNil(history.currentSnapshot.images[imageResource.id])
     }
 
+    func testPortraitStageTargetsLocksAndOwnership() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let head = try XCTUnwrap(scene.defaultInitialSelection.activeObjectID)
+        scene.objects[head]?.name = "StudioStage_UserMesh"
+        func marker(_ pos: SIMD3<Double>) -> SceneObject {
+            SceneObject(name: "Target", collectionID: scene.rootCollectionID,
+                        transform: Transform(translation: pos), kind: .empty)
+        }
+        let left = marker([0.3,0.0,0.45]), right = marker([-0.3,0.0,0.30])
+        let history = TransactionHistory(initialSnapshot: scene)
+        for o in [left,right] { XCTAssertTrue(history.commit(command: .addObject(object: o, mesh: nil, meshName: nil)).isCommitted) }
+        scene = history.currentSnapshot
+        func plan(_ doc: DocumentSnapshot, _ view: PortraitView, _ rim: Bool = false, _ eye: ObjectID? = nil) throws -> PortraitStagePlan {
+            try StudioStageBuilder.portrait(for: doc, subject: head, leftEye: left.id, rightEye: eye ?? right.id,
+                view: view, rimLit: rim, muteOtherLights: true) { mesh,_ in mesh }
+        }
+        XCTAssertThrowsError(try plan(scene, .front, false, left.id))
+        let front = try plan(scene,.front)
+        XCTAssertEqual(front.focusTarget, left.id)
+        XCTAssertEqual(front.distance, front.camera.transform.translation.z - 0.45, accuracy: 1e-8)
+        XCTAssertEqual(front.camera.kind.cameraData?.optics.focus?.fStop, 5.6)
+        XCTAssertEqual(front.camera.kind.cameraData?.projection, .perspective(focalLengthMM: 85))
+        XCTAssertTrue(front.lights.allSatisfy { $0.kind.lightData?.castsShadows == true })
+        XCTAssertEqual(front.lights[0].kind.lightData!.intensity, 4 * front.lights[1].kind.lightData!.intensity)
+        var far = scene
+        var prop = marker([200,500,900])
+        prop.kind = scene.objects[head]!.kind
+        far.objects[prop.id] = prop
+        far.objectOrder.append(prop.id)
+        far.collections[scene.rootCollectionID]?.objectIDs.append(prop.id)
+        XCTAssertEqual(try plan(far,.front).camera, front.camera)
+        let mesh = try XCTUnwrap(scene.meshes[scene.objects[head]!.kind.meshData!.meshID])
+        far.grooms[head] = try .bind(to: mesh, count: 50, length: 1.5, radius: 0.001, segments: 4, children: 1)
+        XCTAssertGreaterThan(try plan(far,.front).distance, front.distance)
+        let profile = try plan(scene,.profile)
+        XCTAssertEqual(profile.focusTarget, right.id)
+        XCTAssertEqual(profile.distance, -profile.camera.transform.translation.x - 0.3, accuracy: 1e-8)
+        XCTAssertTrue(history.commit(command: front.command).isCommitted)
+        let first = history.currentSnapshot
+        XCTAssertEqual(first.renderSettings.width, 1600)
+        XCTAssertEqual(first.renderSettings.height, 2000)
+        XCTAssertEqual(first.renderSettings.activeCameraID, front.camera.id)
+        let again = try plan(first,.front,true)
+        XCTAssertEqual(again.replaced.count, 4)
+        XCTAssertEqual(again.camera, front.camera)
+        XCTAssertEqual(again.lights.prefix(2), front.lights.prefix(2))
+        XCTAssertNotEqual(again.lights.last, front.lights.last)
+        XCTAssertTrue(history.commit(command: again.command).isCommitted)
+        let second = history.currentSnapshot
+        XCTAssertEqual(first.objects.count,second.objects.count)
+        XCTAssertEqual(second.objects[head],scene.objects[head])
+        XCTAssertEqual(first.environment, second.environment)
+        var locked = second
+        locked.objects[front.lights[0].id]?.locked = true
+        XCTAssertThrowsError(try plan(locked,.front))
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), first.semanticHash())
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), scene.semanticHash())
+        _ = try history.redo().get()
+        _ = try history.redo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(), second.semanticHash())
+        let product = try StudioStageBuilder.makeAtomicCommand(for: second)
+        XCTAssertFalse(product.plan.replacedObjectIDs.contains(head))
+        XCTAssertTrue(history.commit(command: product.command).isCommitted)
+        XCTAssertEqual(history.currentSnapshot.objects[head],scene.objects[head])
+    }
+
     func testV22ParametricHardSurfaceGeneratorsAndAutoStudioStageAtomicUndo() throws {
         // 1. Rounded Box: watertight manifold with valid UVs and accurate bounding dimensions
         let box = try ParametricMeshGenerators.roundedBox(width: 2.4, height: 1.2, depth: 1.8, bevelRadius: 0.25, segments: 3)

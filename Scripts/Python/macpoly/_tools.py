@@ -3601,13 +3601,18 @@ class Tools:
         """
         return self._run('object_add_helix', {"material": material, "name": name, "pitch": pitch, "profileSegments": profile_segments, "radius": radius, "rotationDegrees": rotation_degrees, "scale": scale, "stepsPerTurn": steps_per_turn, "translation": translation, "turns": turns, "wireRadius": wire_radius})
 
-    def studio_stage_scene(self, *, include_cyclorama: bool | None = None, style: Literal["brightProduct", "darkDramatic", "warmGallery"] | None = None) -> Any:
-        """One-click Auto Studio Stage: automatically measures visible scene subjects and atomically installs a scaled seamless studio cyclorama backdrop, 3-point Rect Area Softbox lighting rig (Key/Fill/Rim), auto-framed 50mm Hero Camera with calibrated Path Tracer focus distance, and Cinema Post-FX.
+    def studio_stage_scene(self, *, include_cyclorama: bool | None = None, left_eye: str | None = None, mute_other_lights: bool | None = None, right_eye: str | None = None, style: Literal["brightProduct", "darkDramatic", "warmGallery", "portraitNeutral", "portraitRim"] | None = None, subject: str | None = None, view: Literal["front", "threeQuarter", "profile"] | None = None) -> Any:
+        """Set up a photo studio in one undo step. Product styles frame the visible scene. Portrait styles require a head mesh and two eye targets, frame its hair and focus an 85 mm f/5.6 camera on the nearer eye at 1600 by 2000.
 
         include_cyclorama: Show seamless curved cyclorama infinity backdrop (default true).
-        style: Studio look-dev preset style (default 'brightProduct').
+        left_eye: Left eye focus object name or UUID. Use the iris origin.
+        mute_other_lights: Exclude other visible lights from portrait renders. Defaults to false.
+        right_eye: Right eye focus object name or UUID. Use the iris origin.
+        style: Lighting preset. Defaults to brightProduct.
+        subject: Portrait head mesh name or UUID. Local +Y is up and +Z faces forward.
+        view: Portrait view. Defaults to threeQuarter.
         """
-        return self._run('studio_stage_scene', {"includeCyclorama": include_cyclorama, "style": style})
+        return self._run('studio_stage_scene', {"includeCyclorama": include_cyclorama, "leftEye": left_eye, "muteOtherLights": mute_other_lights, "rightEye": right_eye, "style": style, "subject": subject, "view": view})
 
     def animation_create_turntable(self, *, clip_name: str | None = None, elevation_degrees: float | None = None, focal_length_mm: float | None = None, fps: int | None = None, frame_count: int | None = None, mode: Literal["orbitCamera", "spinObject"] | None = None, object: str | None = None) -> Any:
         """One-click 360° seamless looping turntable animation generator: creates an auto-framed orbital 50mm camera clip or object spin clip ready for MP4/HEVC/ProRes export.

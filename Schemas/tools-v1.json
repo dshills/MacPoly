@@ -18806,19 +18806,46 @@
             "description" : "Show seamless curved cyclorama infinity backdrop (default true).",
             "type" : "boolean"
           },
+          "leftEye" : {
+            "description" : "Left eye focus object name or UUID. Use the iris origin.",
+            "type" : "string"
+          },
+          "muteOtherLights" : {
+            "description" : "Exclude other visible lights from portrait renders. Defaults to false.",
+            "type" : "boolean"
+          },
+          "rightEye" : {
+            "description" : "Right eye focus object name or UUID. Use the iris origin.",
+            "type" : "string"
+          },
           "style" : {
-            "description" : "Studio look-dev preset style (default 'brightProduct').",
+            "description" : "Lighting preset. Defaults to brightProduct.",
             "enum" : [
               "brightProduct",
               "darkDramatic",
-              "warmGallery"
+              "warmGallery",
+              "portraitNeutral",
+              "portraitRim"
+            ],
+            "type" : "string"
+          },
+          "subject" : {
+            "description" : "Portrait head mesh name or UUID. Local +Y is up and +Z faces forward.",
+            "type" : "string"
+          },
+          "view" : {
+            "description" : "Portrait view. Defaults to threeQuarter.",
+            "enum" : [
+              "front",
+              "threeQuarter",
+              "profile"
             ],
             "type" : "string"
           }
         },
         "type" : "object"
       },
-      "summary" : "One-click Auto Studio Stage: automatically measures visible scene subjects and atomically installs a scaled seamless studio cyclorama backdrop, 3-point Rect Area Softbox lighting rig (Key/Fill/Rim), auto-framed 50mm Hero Camera with calibrated Path Tracer focus distance, and Cinema Post-FX."
+      "summary" : "Set up a photo studio in one undo step. Product styles frame the visible scene. Portrait styles require a head mesh and two eye targets, frame its hair and focus an 85 mm f/5.6 camera on the nearer eye at 1600 by 2000."
     },
     {
       "changes" : true,

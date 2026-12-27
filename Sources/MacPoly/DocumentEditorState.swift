@@ -5005,6 +5005,31 @@ public final class DocumentEditorState {
         addShape(.spring(radius: radius, pitch: pitch, turns: turns, wire: wireRadius), name: "HelixSpring", title: "Helix Spring")
     }
 
+    @discardableResult
+    public func applyPortraitStage(subject: ObjectID, leftEye: ObjectID, rightEye: ObjectID, view: PortraitView,
+                                   rimLit: Bool, muteOtherLights: Bool) -> Bool {
+        do {
+            let plan = try StudioStageBuilder.portrait(
+                for: snapshot, subject: subject, leftEye: leftEye, rightEye: rightEye, view: view,
+                rimLit: rimLit, muteOtherLights: muteOtherLights) { base, modifiers in
+                    let result = ModifierStackEvaluator.evaluate(baseMesh: base, modifiers: modifiers, quality: .full)
+                    guard result.isValid, result.instanceSets.isEmpty else {
+                        throw PolyCoreError.invalidOperation("Apply or fix the head modifiers before framing this portrait.")
+                    }
+                    return result.mesh
+                }
+            guard commit(plan.command) else { return false }
+            shadingMode = .sceneLit
+            let eye = snapshot.objects[plan.focusTarget]?.name ?? "near eye"
+            statusBannerMessage = "Portrait camera focused on \(eye) at \(Int((plan.distance * 1000).rounded())) mm. " + PortraitStagePlan.lensNote
+            reevaluateScene()
+            return true
+        } catch {
+            reportTransientError("Could not set up the portrait. \(error.localizedDescription)")
+            return false
+        }
+    }
+
     public func applyAutoStudioStage(style: StudioStageStyle = .brightProduct, includeCyclorama: Bool = true) {
         do {
             let (cmd, plan) = try StudioStageBuilder.makeAtomicCommand(

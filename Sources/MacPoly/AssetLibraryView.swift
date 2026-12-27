@@ -285,8 +285,61 @@ struct AssetLibraryView: View {
         }
     }
 
+    @State private var portraitHead: ObjectID?
+    @State private var portraitLeft: ObjectID?
+    @State private var portraitRight: ObjectID?
+    @State private var portraitView: PortraitView = .threeQuarter
+    @State private var portraitRim = true
+    @State private var muteLights = false
+
+    @ViewBuilder private var portraitControls: some View {
+        let snapshot = editorState.snapshot
+        let objects = snapshot.objectOrder.compactMap { snapshot.objects[$0] }
+        let mesh = objects.filter { $0.kind.meshData != nil }
+        VStack(alignment: .leading, spacing: 8) {
+            StudioCaption("Portrait Studio")
+            Text("Choose a head mesh and two iris centers. The new camera sets the picture to 1600 × 2000.")
+                .font(.caption).foregroundStyle(.secondary)
+            portraitTarget("Head", $portraitHead, mesh)
+            portraitTarget("Left eye", $portraitLeft, objects)
+            portraitTarget("Right eye", $portraitRight, objects)
+            Picker("View", selection: $portraitView) {
+                ForEach(PortraitView.allCases, id: \.self) { view in Text(view.title).tag(view) }
+            }
+            Picker("Lighting", selection: $portraitRim) {
+                Text("Neutral").tag(false)
+                Text("Rim-lit").tag(true)
+            }
+            Toggle("Exclude other lights from renders", isOn: $muteLights)
+            Text(PortraitStagePlan.lensNote).font(.caption).foregroundStyle(.secondary)
+            Button("Set Up Portrait Studio") {
+                guard let head = portraitHead, let left = portraitLeft, let right = portraitRight else { return }
+                if editorState.applyPortraitStage(subject: head, leftEye: left, rightEye: right, view: portraitView,
+                                                  rimLit: portraitRim, muteOtherLights: muteLights) { close() }
+            }.disabled(portraitHead == nil || portraitLeft == nil || portraitRight == nil || portraitLeft == portraitRight
+                       || portraitHead == portraitLeft || portraitHead == portraitRight)
+        }
+        .onAppear {
+            if portraitHead == nil {
+                portraitHead = mesh.first { $0.id == editorState.selection.activeObjectID }?.id
+                    ?? mesh.first { $0.name.localizedCaseInsensitiveCompare("Head") == .orderedSame }?.id
+                    ?? (mesh.count == 1 ? mesh.first?.id : nil)
+            }
+            if portraitLeft == nil { portraitLeft = objects.first { $0.name == "Left iris" }?.id }
+            if portraitRight == nil { portraitRight = objects.first { $0.name == "Right iris" }?.id }
+        }
+    }
+
+    private func portraitTarget(_ title: String, _ choice: Binding<ObjectID?>, _ objects: [SceneObject]) -> some View {
+        Picker(title, selection: choice) {
+            Text("Choose an object").tag(nil as ObjectID?)
+            ForEach(objects) { obj in Text(obj.name).tag(Optional(obj.id)) }
+        }
+    }
+
     private var studiosGrid: some View {
         VStack(alignment: .leading, spacing: 18) {
+            if matches("Portrait Studio", "Head, eyes, camera, focus, neutral and rim lighting") { portraitControls }
             VStack(alignment: .leading, spacing: 4) {
                 StudioCaption("Complete Sets")
                 stage("Bright Product", "White backdrop, three soft lights and a camera", "camera.metering.center.weighted", .brightProduct)

@@ -6280,13 +6280,23 @@ static inline mp_tool_reply mp_tool_object_add_helix(mp_scene *scene, mp_tool_ob
 
 typedef struct {
     mp_flag include_cyclorama; /* Show seamless curved cyclorama infinity backdrop (default true). */
-    const char *style; /* Studio look-dev preset style (default 'brightProduct'). One of: brightProduct, darkDramatic, warmGallery. */
+    const char *left_eye; /* Left eye focus object name or UUID. Use the iris origin. */
+    mp_flag mute_other_lights; /* Exclude other visible lights from portrait renders. Defaults to false. */
+    const char *right_eye; /* Right eye focus object name or UUID. Use the iris origin. */
+    const char *style; /* Lighting preset. Defaults to brightProduct. One of: brightProduct, darkDramatic, warmGallery, portraitNeutral, portraitRim. */
+    const char *subject; /* Portrait head mesh name or UUID. Local +Y is up and +Z faces forward. */
+    const char *view; /* Portrait view. Defaults to threeQuarter. One of: front, threeQuarter, profile. */
 } mp_tool_studio_stage_scene_settings;
-/* One-click Auto Studio Stage: automatically measures visible scene subjects and atomically installs a scaled seamless studio cyclorama backdrop, 3-point Rect Area Softbox lighting rig (Key/Fill/Rim), auto-framed 50mm Hero Camera with calibrated Path Tracer focus distance, and Cinema Post-FX. */
+/* Set up a photo studio in one undo step. Product styles frame the visible scene. Portrait styles require a head mesh and two eye targets, frame its hair and focus an 85 mm f/5.6 camera on the nearer eye at 1600 by 2000. */
 static inline mp_tool_reply mp_tool_studio_stage_scene(mp_scene *scene, mp_tool_studio_stage_scene_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_flag(&w, "includeCyclorama", settings.include_cyclorama);
+    mp_set_text(&w, "leftEye", settings.left_eye);
+    mp_set_flag(&w, "muteOtherLights", settings.mute_other_lights);
+    mp_set_text(&w, "rightEye", settings.right_eye);
     mp_set_text(&w, "style", settings.style);
+    mp_set_text(&w, "subject", settings.subject);
+    mp_set_text(&w, "view", settings.view);
     return mp_tool(scene, "studio_stage_scene", mp_end(&w));
 }
 

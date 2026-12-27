@@ -7487,11 +7487,21 @@ func (t Tools) ObjectAddHelix(settings ObjectAddHelixTool) (*ToolReply, error) {
 type StudioStageSceneTool struct {
 	// Show seamless curved cyclorama infinity backdrop (default true).
 	IncludeCyclorama *bool `json:"includeCyclorama,omitempty"`
-	// Studio look-dev preset style (default 'brightProduct'). One of: brightProduct, darkDramatic, warmGallery.
+	// Left eye focus object name or UUID. Use the iris origin.
+	LeftEye *string `json:"leftEye,omitempty"`
+	// Exclude other visible lights from portrait renders. Defaults to false.
+	MuteOtherLights *bool `json:"muteOtherLights,omitempty"`
+	// Right eye focus object name or UUID. Use the iris origin.
+	RightEye *string `json:"rightEye,omitempty"`
+	// Lighting preset. Defaults to brightProduct. One of: brightProduct, darkDramatic, warmGallery, portraitNeutral, portraitRim.
 	Style *string `json:"style,omitempty"`
+	// Portrait head mesh name or UUID. Local +Y is up and +Z faces forward.
+	Subject *string `json:"subject,omitempty"`
+	// Portrait view. Defaults to threeQuarter. One of: front, threeQuarter, profile.
+	View *string `json:"view,omitempty"`
 }
 
-// StudioStageScene: One-click Auto Studio Stage: automatically measures visible scene subjects and atomically installs a scaled seamless studio cyclorama backdrop, 3-point Rect Area Softbox lighting rig (Key/Fill/Rim), auto-framed 50mm Hero Camera with calibrated Path Tracer focus distance, and Cinema Post-FX.
+// StudioStageScene: Set up a photo studio in one undo step. Product styles frame the visible scene. Portrait styles require a head mesh and two eye targets, frame its hair and focus an 85 mm f/5.6 camera on the nearer eye at 1600 by 2000.
 func (t Tools) StudioStageScene(settings StudioStageSceneTool) (*ToolReply, error) {
 	return t.scene.Tool("studio_stage_scene", settings)
 }

@@ -84,6 +84,13 @@ adapter remain separate follow-ups.
 
 **Exit** — Adding a distant prop leaves framing unchanged. Reapplying produces one rig. Undo, redo and reopen preserve the intended state. Deliver a 1600 × 2000 three-view series, eye/cheek/ear/hair crops at 100%, and a matched before/after with only one feature changed per comparison. Review the unretouched images before enabling creative grading.
 
+**Implementation** — [Portrait Studio controls, script and checks](../Scripts/Portrait/README.md#portrait-studio).
+The static head study uses iris origins for focus and projected head and groom
+bounds for the three views. Both lighting modes share the same camera and
+exposure. A new stage owns its lights and camera by ID. Legacy sets with
+only a name prefix remain untouched. Keep animated Studio adaptation and
+full release validation separate from these static reference pictures.
+
 ## Verification and release criteria
 
 - **Compatibility.** Default new fields to absent. Audit [package versioning](../Sources/PolyStorage/PackageSchema.swift), image references, library merge, material hashes, shader specialization, cached renders, texture baking and export warnings. Preserve editing data when a renderer approximates it. The current [CPU tracer](../Sources/PolyMetal/CPUPathTracer.swift) reads a smaller material set without the Metal skin or fiber controls. Report reduced fidelity explicitly on CPU. Do not silently approve a CPU fallback as the Metal reference.

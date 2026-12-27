@@ -1370,10 +1370,15 @@ internal struct MCPToolRegistry: Sendable {
         ),
         MCPToolSchema(
             name: "studio_stage_scene",
-            description: "One-click Auto Studio Stage: automatically measures visible scene subjects and atomically installs a scaled seamless studio cyclorama backdrop, 3-point Rect Area Softbox lighting rig (Key/Fill/Rim), auto-framed 50mm Hero Camera with calibrated Path Tracer focus distance, and Cinema Post-FX.",
+            description: "Set up a photo studio in one undo step. Product styles frame the visible scene. Portrait styles require a head mesh and two eye targets, frame its hair and focus an 85 mm f/5.6 camera on the nearer eye at 1600 by 2000.",
             inputSchema: MCPSchemaBuilder.object(
                 properties: [
-                    "style": MCPSchemaBuilder.string("Studio look-dev preset style (default 'brightProduct').", enumValues: ["brightProduct", "darkDramatic", "warmGallery"]),
+                    "style": MCPSchemaBuilder.string("Lighting preset. Defaults to brightProduct.", enumValues: ["brightProduct", "darkDramatic", "warmGallery", "portraitNeutral", "portraitRim"]),
+                    "subject": MCPSchemaBuilder.string("Portrait head mesh name or UUID. Local +Y is up and +Z faces forward."),
+                    "leftEye": MCPSchemaBuilder.string("Left eye focus object name or UUID. Use the iris origin."),
+                    "rightEye": MCPSchemaBuilder.string("Right eye focus object name or UUID. Use the iris origin."),
+                    "view": MCPSchemaBuilder.string("Portrait view. Defaults to threeQuarter.", enumValues: ["front", "threeQuarter", "profile"]),
+                    "muteOtherLights": MCPSchemaBuilder.boolean("Exclude other visible lights from portrait renders. Defaults to false."),
                     "includeCyclorama": MCPSchemaBuilder.boolean("Show seamless curved cyclorama infinity backdrop (default true).")
                 ]
             )
@@ -10210,11 +10215,44 @@ internal struct MCPToolRegistry: Sendable {
     private func handleStudioStageScene(_ args: [String: JSONValue]) async throws -> MCPToolCallResult {
         let snapshot = await host.readSnapshot()
         let styleStr = args["style"]?.stringValue ?? "brightProduct"
+        if styleStr == "portraitNeutral" || styleStr == "portraitRim" {
+            guard args["includeCyclorama"] == nil, let view = PortraitView(rawValue: args["view"]?.stringValue ?? "threeQuarter") else {
+                throw MCPToolError(code: "INVALID_PORTRAIT_OPTIONS", message: "Choose a portrait view and omit the product backdrop.")
+            }
+            let subject = try resolveObject(requireString("subject", in: args), in: snapshot).id
+            let left = try resolveObject(requireString("leftEye", in: args), in: snapshot).id
+            let right = try resolveObject(requireString("rightEye", in: args), in: snapshot).id
+            let plan = try StudioStageBuilder.portrait(
+                for: snapshot, subject: subject, leftEye: left, rightEye: right, view: view,
+                rimLit: styleStr == "portraitRim", muteOtherLights: args["muteOtherLights"]?.boolValue ?? false) { base, modifiers in
+                    let result = ModifierStackEvaluator.evaluate(baseMesh: base, modifiers: modifiers, quality: .full)
+                    guard result.isValid, result.instanceSets.isEmpty else {
+                        throw PolyCoreError.invalidOperation("Apply or fix the head modifiers before framing this portrait.")
+                    }
+                    return result.mesh
+                }
+            let (updated, _, _) = try await host.applyCommand(plan.command, label: plan.command.undoLabel)
+            let hist = await host.readHistorySummary()
+            return .json(.object([
+                "style": .string(styleStr), "view": .string(view.rawValue),
+                "subject": .string(subject.uuidString), "focusTarget": .string(plan.focusTarget.uuidString),
+                "focusDistance": .double(plan.distance), "fStop": .double(5.6),
+                "lensNote": .string(PortraitStagePlan.lensNote),
+                "heroCameraID": .string(plan.camera.id.uuidString), "heroCameraName": .string(updated.objects[plan.camera.id]?.name ?? plan.camera.name),
+                "lightIDs": .array(plan.lights.map { .string($0.id.uuidString) }),
+                "mutedLightIDs": .array(plan.muted.map { .string($0.uuidString) }),
+                "replacedStageObjectCount": .int(Int64(plan.replaced.count)),
+                "revision": .int(Int64(updated.revision)), "history": historySummaryJSON(hist)
+            ]))
+        }
+        guard ["subject", "leftEye", "rightEye", "view", "muteOtherLights"].allSatisfy({ args[$0] == nil }) else {
+            throw MCPToolError(code: "INVALID_PORTRAIT_OPTIONS", message: "Choose portraitNeutral or portraitRim for head and eye framing.")
+        }
         guard let style = StudioStageStyle(rawValue: styleStr) else {
             throw MCPToolError(
                 code: "INVALID_STUDIO_STYLE",
                 message: "Unknown studio stage style '\(styleStr)'.",
-                suggestedAction: "Use one of: brightProduct, darkDramatic, warmGallery."
+                suggestedAction: "Use brightProduct, darkDramatic, warmGallery, portraitNeutral or portraitRim."
             )
         }
         let includeCyclorama = args["includeCyclorama"]?.boolValue ?? true

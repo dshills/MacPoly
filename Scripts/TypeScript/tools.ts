@@ -5096,8 +5096,18 @@ export interface ObjectAddHelixTool {
 export interface StudioStageSceneTool {
   /** Show seamless curved cyclorama infinity backdrop (default true). */
   readonly includeCyclorama?: boolean;
-  /** Studio look-dev preset style (default 'brightProduct'). */
-  readonly style?: "brightProduct" | "darkDramatic" | "warmGallery";
+  /** Left eye focus object name or UUID. Use the iris origin. */
+  readonly leftEye?: string;
+  /** Exclude other visible lights from portrait renders. Defaults to false. */
+  readonly muteOtherLights?: boolean;
+  /** Right eye focus object name or UUID. Use the iris origin. */
+  readonly rightEye?: string;
+  /** Lighting preset. Defaults to brightProduct. */
+  readonly style?: "brightProduct" | "darkDramatic" | "warmGallery" | "portraitNeutral" | "portraitRim";
+  /** Portrait head mesh name or UUID. Local +Y is up and +Z faces forward. */
+  readonly subject?: string;
+  /** Portrait view. Defaults to threeQuarter. */
+  readonly view?: "front" | "threeQuarter" | "profile";
 }
 
 export interface AnimationCreateTurntableTool {
@@ -9877,7 +9887,7 @@ export class Tools {
     return this.session.tool("object_add_helix", settings);
   }
 
-  /** One-click Auto Studio Stage: automatically measures visible scene subjects and atomically installs a scaled seamless studio cyclorama backdrop, 3-point Rect Area Softbox lighting rig (Key/Fill/Rim), auto-framed 50mm Hero Camera with calibrated Path Tracer focus distance, and Cinema Post-FX. */
+  /** Set up a photo studio in one undo step. Product styles frame the visible scene. Portrait styles require a head mesh and two eye targets, frame its hair and focus an 85 mm f/5.6 camera on the nearer eye at 1600 by 2000. */
   studioStageScene(settings: StudioStageSceneTool = {}): Promise<ToolReply> {
     return this.session.tool("studio_stage_scene", settings);
   }
