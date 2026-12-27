@@ -1923,3 +1923,201 @@ final class PolyGeometryTests: XCTestCase {
         XCTAssertEqual(pg_mesh_signed_volume(fixed), 8.0, accuracy: 0.05, "Repaired cube must preserve positive 8 m³ outward volume")
     }
 }
+
+// MARK: - Triangles of large faces
+
+extension PolyGeometryTests {
+    private struct Ring {
+        var name: String
+        /// Whole numbers keep every product exact, so equal ears really tie and the order is decided by the rule alone.
+        var points: [SIMD3<Int>]
+    }
+
+    /// The rule written plainly: look at every ear again after each cut, and take the best shaped one.
+    private func plainTriangles(_ points: [SIMD3<Int>]) -> [[Int]] {
+        var area = 0
+        for i in points.indices {
+            let a = points[i], b = points[(i + 1) % points.count]
+            area += a.x * b.y - b.x * a.y
+        }
+        let flat = points.map { SIMD2<Double>(Double(area < 0 ? -$0.x : $0.x), Double($0.y)) }
+        func cross(_ a: Int, _ b: Int, _ c: Int) -> Double {
+            let u = flat[b] - flat[a], v = flat[c] - flat[a]
+            return u.x * v.y - u.y * v.x
+        }
+        func length(_ a: Int, _ b: Int) -> Double {
+            let d = flat[b] - flat[a]
+            return (d.x * d.x + d.y * d.y).squareRoot()
+        }
+        var left = Array(points.indices), result = [[Int]]()
+        while left.count > 3 {
+            let m = left.count
+            var best: Int?, bestScore = -1.0
+            for i in 0..<m {
+                let a = left[(i + m - 1) % m], b = left[i], c = left[(i + 1) % m]
+                let double = cross(a, b, c)
+                if double <= 0 || left.contains(where: {
+                    $0 != a && $0 != b && $0 != c && cross(a, b, $0) >= 0 && cross(b, c, $0) >= 0 && cross(c, a, $0) >= 0
+                }) { continue }
+                let around = length(a, b) + length(b, c) + length(c, a)
+                let score = double / (around * around)
+                if best == nil || score > bestScore + 1e-14 { (best, bestScore) = (i, score) }
+            }
+            // Folded outlines can run out of clean ears. Then a flat one will do, and at last a fan.
+            guard let i = best ?? left.indices.first(where: { cross(left[($0 + m - 1) % m], left[$0], left[($0 + 1) % m]) >= 0 }) else {
+                return result + (1..<(m - 1)).map { [left[0], left[$0], left[$0 + 1]] }
+            }
+            result.append([left[(i + m - 1) % m], left[i], left[(i + 1) % m]])
+            left.remove(at: i)
+        }
+        return result + [left]
+    }
+
+    private func rings() -> [Ring] {
+        var random = RepeatableRandom(seed: 20261226), rings = [Ring]()
+        // Not 4: the display cuts quads by a rule of its own.
+        for count in [5, 8, 11, 12, 13, 16, 24, 48, 96] {
+            for (name, inner) in [("convex", 1.0), ("concave", 0.25), ("barely concave", 0.97)] {
+                rings.append(Ring(name: "\(name) \(count)", points: (0..<count).map { i in
+                    let angle = 2 * Double.pi * Double(i) / Double(count), r = 100_000 * random.next(in: inner...1)
+                    return SIMD3(Int((r * cos(angle)).rounded()), Int((r * sin(angle)).rounded()), 0)
+                }))
+            }
+        }
+        // Many equal ears, and corners that lie exactly on straight sides.
+        let side = 9
+        var square = [SIMD3<Int>]()
+        for i in 0..<side { square.append(SIMD3(i, 0, 0)) }
+        for i in 0..<side { square.append(SIMD3(side, i, 0)) }
+        for i in 0..<side { square.append(SIMD3(side - i, side, 0)) }
+        for i in 0..<side { square.append(SIMD3(0, side - i, 0)) }
+        rings.append(Ring(name: "square with straight corners", points: square))
+        // Deep teeth: ears stay blocked for a long time and open up one by one.
+        var comb = [SIMD3<Int>(0, 0, 0), SIMD3<Int>(200, 0, 0)]
+        for tooth in (0..<20).reversed() {
+            let x = tooth * 10
+            comb.append(SIMD3(x + 8, 300, 0))
+            comb.append(SIMD3(x + 5, 20, 0))
+            comb.append(SIMD3(x + 2, 300, 0))
+        }
+        rings.append(Ring(name: "comb", points: comb))
+        var stairs = [SIMD3<Int>(0, 0, 0), SIMD3<Int>(20, 0, 0)]
+        for step in 1...20 {
+            stairs.append(SIMD3(21 - step, step, 0))
+            stairs.append(SIMD3(20 - step, step, 0))
+        }
+        rings.append(Ring(name: "stairs", points: stairs))
+        return rings
+    }
+
+    func testLargeFacesKeepTheirExactTriangles() throws {
+        var random = RepeatableRandom(seed: 5)
+        for ring in rings() {
+            for variant in 0..<4 {
+                var points = ring.points
+                if variant & 1 == 1 { points.reverse() }
+                if variant & 2 == 2 {
+                    // Another first corner, and a face that is not quite flat.
+                    let start = Int(random.next(in: 0...Double(points.count - 1)))
+                    points = Array(points[start...] + points[..<start])
+                    let top = ring.name.contains { $0.isNumber } ? 500.0 : 0
+                    for i in points.indices { points[i].z = Int(random.next(in: 0...top)) }
+                }
+                let label = "\(ring.name), variant \(variant)", count = points.count
+                let expected = plainTriangles(points)
+                XCTAssertEqual(expected.count, count - 2, label)
+
+                var mesh: PGMeshRef?
+                defer { pg_mesh_release(mesh) }
+                let positions = points.map { PGVec3d(x: Double($0.x), y: Double($0.y), z: Double($0.z)) }
+                let order = Array(0..<UInt32(count))
+                let uvs = order.map { PGVec2f(x: Float($0), y: -Float($0)) }
+                let status = pg_mesh_build_from_raw(nil, positions, count, [UInt32(count)], 1, order, count,
+                                                    uvs, nil, [7], false, &mesh, nil)
+                XCTAssertEqual(status, PG_OK, label)
+                var winding = 0.0
+                for _ in 0..<2 {
+                    let display = try XCTUnwrap(pg_mesh_triangulate_display(mesh, nil), label)
+                    defer { pg_display_mesh_release(display) }
+                    let vertices = try XCTUnwrap(pg_display_mesh_vertices(display)), indices = try XCTUnwrap(pg_display_mesh_indices(display))
+                    XCTAssertEqual(pg_display_mesh_submeshes(display)?[0].materialSlot, 7, label)
+                    let corners = (0..<pg_display_mesh_index_count(display)).map { vertices[Int(indices[$0])] }
+                    // The coordinates of the picture name the corner, so this also checks what each corner carries.
+                    let names = corners.map { Int($0.uv.x) }
+                    let made = stride(from: 0, to: names.count, by: 3).map { Array(names[$0..<($0 + 3)]) }
+                    XCTAssertEqual(made, expected, label)
+                    for corner in corners {
+                        let point = points[Int(corner.uv.x)]
+                        XCTAssertEqual(corner.uv.y, -corner.uv.x, label)
+                        XCTAssertTrue(corner.position.x == Float(point.x) && corner.position.y == Float(point.y) && corner.position.z == Float(point.z), label)
+                    }
+                    winding = Double(try XCTUnwrap(corners.first).normal.z)
+                }
+                // Every triangle faces the way of its polygon.
+                for t in expected {
+                    let u = points[t[1]] &- points[t[0]], v = points[t[2]] &- points[t[0]]
+                    XCTAssertGreaterThan(Double(u.x * v.y - u.y * v.x) * winding, 0, label)
+                }
+            }
+        }
+    }
+
+    /// An import with a damaged outline is still shown, for reading only.
+    func testFoldedLargeFacesInPreviewsKeepTheirExactTriangles() throws {
+        var random = RepeatableRandom(seed: 99)
+        for ring in 0..<40 {
+            let count = 12 + ring % 20
+            // A small grid, so that corners often touch the edges of an ear exactly.
+            var points = [SIMD3<Int>]()
+            while points.count < count {
+                let x = Int(random.next(in: 0...9)), y = Int(random.next(in: 0...9))
+                let point = SIMD3(x, y, 0)
+                if points.last == point || (points.count == count - 1 && points[0] == point) { continue }
+                points.append(point)
+            }
+            var mesh: PGMeshRef?
+            defer { pg_mesh_release(mesh) }
+            let positions = points.map { PGVec3d(x: Double($0.x), y: Double($0.y), z: 0) }
+            let order = Array(0..<UInt32(count))
+            let uvs = order.map { PGVec2f(x: Float($0), y: 0) }
+            XCTAssertNotEqual(pg_mesh_build_from_raw(nil, positions, count, [UInt32(count)], 1, order, count,
+                                                     uvs, nil, nil, true, &mesh, nil), PG_OK, "\(ring)")
+            let display = try XCTUnwrap(pg_mesh_triangulate_display(mesh, nil), "\(ring)")
+            defer { pg_display_mesh_release(display) }
+            let vertices = try XCTUnwrap(pg_display_mesh_vertices(display)), indices = try XCTUnwrap(pg_display_mesh_indices(display))
+            let names = (0..<pg_display_mesh_index_count(display)).map { Int(vertices[Int(indices[$0])].uv.x) }
+            let made = stride(from: 0, to: names.count, by: 3).map { Array(names[$0..<($0 + 3)]) }
+            XCTAssertEqual(made, plainTriangles(points), "\(ring)")
+        }
+    }
+
+    func testLargeFacesThatCannotBeCutAreStillRefused() {
+        func build(_ points: [PGVec3d]) -> PGStatus {
+            var mesh: PGMeshRef?
+            defer { pg_mesh_release(mesh) }
+            let order = Array(0..<UInt32(points.count))
+            return pg_mesh_build_from_raw(nil, points, points.count, [UInt32(points.count)], 1,
+                                          order, order.count, nil, nil, nil, false, &mesh, nil)
+        }
+        let circle = (0..<24).map { i in
+            PGVec3d(x: cos(Double(i) * .pi / 12), y: sin(Double(i) * .pi / 12), z: 0)
+        }
+        XCTAssertEqual(build(circle), PG_OK)
+        var crossed = circle
+        crossed.swapAt(3, 15)
+        XCTAssertNotEqual(build(crossed), PG_OK)
+        XCTAssertNotEqual(build((0..<24).map { PGVec3d(x: Double($0), y: 0, z: 0) }), PG_OK)
+        var broken = circle
+        broken[5].x = .nan
+        XCTAssertNotEqual(build(broken), PG_OK)
+    }
+}
+
+/// The same numbers in every run.
+private struct RepeatableRandom {
+    var seed: UInt64
+    mutating func next(in range: ClosedRange<Double>) -> Double {
+        seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+        return range.lowerBound + (range.upperBound - range.lowerBound) * Double(seed >> 32) / Double(UInt32.max)
+    }
+}

@@ -281,6 +281,95 @@ bool isPolygonSelfCrossing2D(const std::vector<PGVec3d>& pts, const PGVec3d& nor
     return false;
 }
 
+// Ear clipping for larger faces. It makes the same choices as the plain loop in
+// triangulateFaceLocal, in the same order, but remembers each ear until it can change.
+// Clipping changes only the two neighboring ears. Corners only ever leave the outline,
+// so an open ear stays open, and a blocked one stays blocked until its blocker leaves.
+// The time grows with the square of the corner count instead of its cube.
+static void clipRememberedEars(const std::vector<Vec2d>& p2, std::vector<std::array<uint32_t, 3>>& outTris) {
+    constexpr uint32_t kOpen = UINT32_MAX;
+    constexpr double kAreaEps = 1e-12;
+    struct Ear {
+        double score = 0.0;
+        uint32_t blocker = kOpen; // first remaining corner inside this ear
+        bool convex = false;
+        bool clipped = false;
+    };
+    const uint32_t n = static_cast<uint32_t>(p2.size());
+    std::vector<Ear> ears(n);
+    std::vector<uint32_t> poly(n); // always in ascending order
+    std::iota(poly.begin(), poly.end(), 0u);
+
+    auto findBlocker = [&](size_t i, uint32_t first) {
+        const size_t m = poly.size();
+        const uint32_t iPrev = poly[(i + m - 1) % m], iCurr = poly[i], iNext = poly[(i + 1) % m];
+        const Vec2d &a = p2[iPrev], &b = p2[iCurr], &c = p2[iNext];
+        ears[iCurr].blocker = kOpen;
+        for (auto it = std::lower_bound(poly.begin(), poly.end(), first); it != poly.end(); ++it) {
+            if (*it == iPrev || *it == iCurr || *it == iNext) continue;
+            if (pointInTriangle2D(p2[*it], a, b, c, 1e-12)) {
+                ears[iCurr].blocker = *it;
+                return;
+            }
+        }
+    };
+    auto measure = [&](size_t i) {
+        const size_t m = poly.size();
+        const Vec2d &a = p2[poly[(i + m - 1) % m]], &b = p2[poly[i]], &c = p2[poly[(i + 1) % m]];
+        Ear& ear = ears[poly[i]];
+        const double cross2 = (b - a).cross(c - a);
+        ear.convex = !(cross2 <= kAreaEps); // written like the plain loop, also for NaN
+        if (!ear.convex) return;
+        const double perim = (b - a).length() + (c - b).length() + (a - c).length();
+        ear.score = (perim > 1e-15) ? (cross2 / (perim * perim)) : 0.0;
+        findBlocker(i, 0);
+    };
+    auto clip = [&](size_t i) {
+        const size_t m = poly.size();
+        outTris.push_back({poly[(i + m - 1) % m], poly[i], poly[(i + 1) % m]});
+        ears[poly[i]].clipped = true;
+        poly.erase(poly.begin() + static_cast<ptrdiff_t>(i));
+        measure((i + m - 2) % (m - 1));
+        measure(i % (m - 1));
+    };
+
+    outTris.reserve(n - 2);
+    for (size_t i = 0; i < n; ++i) measure(i);
+    while (poly.size() > 3) {
+        const size_t m = poly.size();
+        size_t bestIdx = m;
+        double bestScore = -1.0;
+        // The scores are compared in index order, because the margin makes the order matter.
+        for (size_t i = 0; i < m; ++i) {
+            const Ear& ear = ears[poly[i]];
+            if (!ear.convex) continue;
+            if (ear.blocker != kOpen && ears[ear.blocker].clipped) findBlocker(i, ear.blocker);
+            if (ear.blocker != kOpen) continue;
+            if (bestIdx == m || ear.score > bestScore + 1e-14) {
+                bestScore = ear.score;
+                bestIdx = i;
+            }
+        }
+        if (bestIdx == m) {
+            // Relax collinearity epsilon for nearly-collinear vertices
+            for (size_t i = 0; i < m; ++i) {
+                const Vec2d& a = p2[poly[(i + m - 1) % m]];
+                if ((p2[poly[i]] - a).cross(p2[poly[(i + 1) % m]] - a) >= -1e-12) {
+                    bestIdx = i;
+                    break;
+                }
+            }
+        }
+        if (bestIdx == m) {
+            // Fallback fan from poly[0]
+            for (size_t i = 1; i + 1 < m; ++i) outTris.push_back({poly[0], poly[i], poly[i + 1]});
+            return;
+        }
+        clip(bestIdx);
+    }
+    outTris.push_back({poly[0], poly[1], poly[2]});
+}
+
 bool triangulateFaceLocal(
     const std::vector<PGVec3d>& pts,
     const PGVec3d& faceNormal,
@@ -306,6 +395,12 @@ bool triangulateFaceLocal(
     }
     if (signedArea2 < 0.0) {
         for (auto& p : p2) p.x = -p.x;
+    }
+
+    // Below about eight corners the bookkeeping costs more than it saves.
+    if (n >= 12) {
+        clipRememberedEars(p2, outTris);
+        return true;
     }
 
     // Deterministic ear clipping: iterate in index order; pick valid ear
