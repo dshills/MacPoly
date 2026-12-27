@@ -39,10 +39,10 @@ public enum StudioDelivery {
         }) == true {
             lines.append("Facial animation is baked as morph weights at the clip frame rate. Keep the Studio recipe to edit the poses.")
         }
-        if ids.contains(where: { id in
-            snapshot.objects[id]?.kind.meshData?.materialSlots.contains { slot in
-                slot.flatMap { snapshot.materials[$0]?.subsurfaceFactor } ?? 0 > 0
-            } == true
+        let reportedSkin = result.report.losses.contains { $0.message == PlacementExport.skinProfileMessage }
+        if !reportedSkin, result.surfaces.contains(where: { id, mesh in
+            guard let data = scene.objects[id]?.kind.meshData else { return false }
+            return usedMaterials(data, mesh, in: scene).contains { $0.subsurfaceFactor > 0 }
         }) {
             lines.append("Skin subsurface scattering stays in MacPoly. GLB carries base color and roughness.")
         }
