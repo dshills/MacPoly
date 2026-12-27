@@ -104,6 +104,14 @@ wrist = studio.character_studio_keys(
 
 Copy a face or eye pose by listing at the source frame and passing the returned `sample` as the `cue` at the destination. For a hand, copy the stored `cue` of the chosen key. Read the hand track’s `gestures` and `digits` for supported gestures, digit names, `only` indices and per-axis degree limits in index order. Gesture values include `open`, `fist`, `point`, `hold` and `pinch`. Set `only` to a digit number from 0 for thumb through 4 for little finger. The `fingers` object accepts `curl`, `spread` and `thumb` from −1 to 1. A sparse `angles` map such as `{"Index":{"1":37}}` sets an individual joint in degrees.
 
+Choosing a keyed gesture starts from its preset, as in **Motion → Hands**. Setting `cue.gesture`, even to the current gesture, resets earlier finger angles, curl, spread and thumb adjustments. The digit restriction (`only`), frame and other hand stay unchanged unless explicitly edited. Include `fingers` in the same call to override the new preset, or omit `gesture` to patch existing finger settings. Select `source` or JSON null to follow the original motion. A stored Source key has no `gesture` field, so pass `gesture="source"` explicitly to replace a different gesture.
+
+```python
+opened = studio.character_studio_keys(
+    recipe=draft["recipe"], track="hand", side="left",
+    frame=7, action="replace", cue={"gesture":"open"})
+```
+
 ## Layered hair
 
 Call `character_studio_groom` with just a layered recipe for the fitted layers. Select one by `layer` to see its settings and guide points in head heights. The `numbers` map edits supported settings. A null value restores the default for that control.

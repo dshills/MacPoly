@@ -1165,6 +1165,61 @@ extension CharacterToolTests {
         }
     }
 
+    func testStudioKeyGestureSelectionStartsFreshButSparseEditsKeepAngles() async throws {
+        var original = StudioCharacter(.theo)
+        original.wearsHair = false
+        original.motion = .wave
+        var tuned = StudioCharacter.Fingers()
+        tuned.curl = 0.4; tuned.spread = -0.17; tuned.thumb = 0.22
+        tuned[.index, axis: 1] = 37
+        let fist = StudioCharacter.HandCue(.fist, fingers: tuned, only: .index)
+        let last = try await StudioWork.run { [original] in
+            var model = StudioCharacter.Preview()
+            let source = try model.prepare(original, animated: true)
+            return try XCTUnwrap(source.clipID.flatMap { source.scene.clips[$0]?.endFrame })
+        }
+        try original.editHand(.add(fist), left: true, frame: 7, last: last)
+        try original.editHand(.add(.init(.hold)), left: true, frame: 16, last: last)
+        try original.editHand(.add(.init(.point)), left: false, frame: 7, last: last)
+        let args: [String: JSONValue] = [
+            "recipe": try JSONDecoder().decode(JSONValue.self, from: original.encoded()),
+            "track": .string("hand"), "side": .string("left"), "action": .string("replace"), "frame": .int(7)
+        ]
+        func check(_ cue: JSONValue, _ expected: StudioCharacter.HandCue, script: Bool = false,
+                   line: UInt = #line) async throws {
+            let fields = args.merging(["cue": cue]) { $1 }
+            let reply: JSONValue
+            if script {
+                let copy = MCPScriptTools(folder: nil, isConfined: true)
+                let name = "character_studio_keys"
+                let input = try copy.prepare(name, settings: JSONEncoder().encode(fields))
+                let result = try copy.run(name, settings: input.settings, scene: .makeEmpty(), selection: .init(), cancelled: { false })
+                reply = try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: result.reply)["result"])
+            } else {
+                reply = try await studio("keys", fields)
+            }
+            var native = original
+            try native.editHand(.replace(frame: 7, with: expected), left: true, frame: 7, last: last)
+            let reopened = try StudioCharacter.read(JSONEncoder().encode(XCTUnwrap(reply["recipe"])))
+            XCTAssertEqual(reopened, native, line: line)
+            XCTAssertEqual(reopened.handKeys(left: true, last: last).map(\.frame), [7, 16], line: line)
+            XCTAssertEqual(reopened.handKeys(left: false, last: last), original.handKeys(left: false, last: last), line: line)
+        }
+        try await check(.object(["gesture": .string("open")]), .init(.open, only: .index))
+        try await check(.object(["gesture": .string("source")]), .init(nil, only: .index), script: true)
+        try await check(.object(["gesture": .null]), .init(nil, only: .index))
+        let patch: JSONValue = .object(["angles": .object(["Index": .object(["0": .int(12)])])])
+        var fresh = StudioCharacter.Fingers()
+        fresh[.index, axis: 0] = 12
+        try await check(.object(["gesture": .string("fist"), "fingers": patch]),
+                        .init(.fist, fingers: fresh, only: .index), script: true)
+        tuned[.index, axis: 0] = 12
+        try await check(.object(["fingers": patch]), .init(.fist, fingers: tuned, only: .index))
+        for bad: JSONValue in [.object(["gesture": .string("source"), "fingers": patch]), .object(["gesture": .string("hip")])] {
+            try await studio("keys", args.merging(["cue": bad]) { $1 }, fails: true)
+        }
+    }
+
     func testStudioKeysFaceEyesHandsAndPose() async throws {
         var draft = StudioCharacter(.theo)
         draft.wearsHair = false
@@ -1205,7 +1260,7 @@ extension CharacterToolTests {
         XCTAssertEqual(digits.compactMap { $0["only"]?.intValue }, [0, 1, 2, 3, 4])
         XCTAssertEqual(digits.first?["degrees"]?.arrayValue?.last?["max"]?.intValue, 75)
         XCTAssertEqual(digits.last?["degrees"]?.arrayValue?.last?["min"]?.intValue, -30)
-        XCTAssertEqual(hand["gestures"]?.arrayValue?.compactMap(\.stringValue), HandPose.Ready.allCases.filter { $0 != .hip }.map(\.rawValue))
+        XCTAssertEqual(hand["gestures"]?.arrayValue?.compactMap(\.stringValue), ["source"] + HandPose.Ready.allCases.filter { $0 != .hip }.map(\.rawValue))
         let moved = try await studio("keys", [
             "recipe": try XCTUnwrap(hand["recipe"]), "track": .string("face"), "action": .string("replace"),
             "frame": .int(14), "fromFrame": .int(7), "cue": .object(["jaw": .double(0.3)])

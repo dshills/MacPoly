@@ -1382,7 +1382,7 @@ extension MCPToolRegistry {
               (0...last).contains(frame), (0...last).contains(from) else {
             throw Self.refused("Choose a playable frame.")
         }
-        let patch = args["cue"]?.objectValue ?? [:]
+        var patch = args["cue"]?.objectValue ?? [:]
         var reply: [String: JSONValue] = ["lastFrame": .int(Int64(last)), "track": .string(track),
                                           "motion": .string(draft.motion.rawValue), "frame": .int(Int64(frame))]
         if let side { reply["side"] = .string(side) }
@@ -1416,13 +1416,27 @@ extension MCPToolRegistry {
             reply["sample"] = try Self.studioJSON(draft.eyeSample(left: left, frame: frame, last: last))
             reply["limit"] = .int(Int64(StudioCharacter.maxEyeKeys))
         case "hand":
-            let previous = draft.handKeys(left: left, last: last).first { $0.frame == from }?.cue
-            if let change = try edit(previous ?? StudioCharacter.HandCue(nil)) {
+            var hand = draft.handKeys(left: left, last: last).first { $0.frame == from }?.cue ?? .init(nil)
+            if let requested = patch.removeValue(forKey: "gesture") {
+                // Match chooseKeyGesture, including selecting the same preset
+                // again. Apply only the finger overrides supplied on this call.
+                let gesture: HandPose.Ready?
+                if requested.isNull || requested.stringValue == "source" {
+                    gesture = nil
+                } else {
+                    guard let name = requested.stringValue, let preset = HandPose.Ready(rawValue: name), preset != .hip else {
+                        throw Self.refused("Choose source or a supported hand gesture.")
+                    }
+                    gesture = preset
+                }
+                hand = .init(gesture, only: hand.only)
+            }
+            if let change = try edit(hand) {
                 try draft.editHand(change, left: left, frame: frame, last: last)
             }
             reply["keys"] = try Self.studioJSON(draft.handKeys(left: left, last: last))
             reply["limit"] = .int(Int64(StudioCharacter.maxHandKeys))
-            reply["gestures"] = .array(HandPose.Ready.allCases.filter { $0 != .hip }.map { .string($0.rawValue) })
+            reply["gestures"] = .array([.string("source")] + HandPose.Ready.allCases.filter { $0 != .hip }.map { .string($0.rawValue) })
             reply["digits"] = .array(HandModel.Finger.allCases.map { digit in
                 let axes: [JSONValue] = (0..<4).map { axis in
                     let range = StudioCharacter.Fingers.limits(digit, axis: axis)
