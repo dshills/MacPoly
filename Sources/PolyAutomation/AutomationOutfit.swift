@@ -15,10 +15,13 @@ public struct OutfitRequest: Sendable {
 
     public init() {}
 
+    fileprivate var hasSettings: Bool {
+        looseness != nil || length != nil || sleeves != nil || color != nil || trim != nil || bootShape != nil || shirtShape != nil
+    }
+
     /// What the character wears afterward.
     public func wardrobe(from worn: [Garment]) throws -> [Garment] {
         if let both = pieces.first(where: takeOff.contains) { throw PolyCoreError.invalidOperation("“\(both.rawValue)” is to be put on and taken off. Name it once.") }
-        let settings = looseness != nil || length != nil || sleeves != nil || color != nil || trim != nil || bootShape != nil || shirtShape != nil
         guard outfit != nil || !pieces.isEmpty || !takeOff.isEmpty || !worn.isEmpty else {
             throw PolyCoreError.invalidOperation("Name an outfit (\(Outfit.allCases.map(\.rawValue).joined(separator: ", "))) or pieces (\(Garment.Kind.allCases.map(\.rawValue).joined(separator: ", "))).")
         }
@@ -29,7 +32,7 @@ public struct OutfitRequest: Sendable {
         for piece in outfit?.pieces ?? [] { all[piece.kind] = piece }
         for kind in pieces where all[kind] == nil { all[kind] = old[kind] ?? Garment(kind) }
         for kind in takeOff { all[kind] = nil }
-        guard settings else { return Garment.Kind.allCases.compactMap { all[$0] } }
+        guard hasSettings else { return Garment.Kind.allCases.compactMap { all[$0] } }
         let changed = pieces.isEmpty ? Set(all.keys) : Set(pieces)
         if shirtShape != nil, !changed.contains(.shirt) { throw PolyCoreError.invalidOperation("shirtShape changes shirts. Add shirt to pieces.") }
         if bootShape != nil, !changed.contains(.boots) { throw PolyCoreError.invalidOperation("bootShape changes boots. Add boots to pieces.") }
@@ -84,7 +87,10 @@ enum AutomationOutfit {
             }
             request.color = try color(a.color, "color")
             request.trim = try color(a.trim, "trim")
-            let made = try scene.dressCommand(request.wardrobe(from: scene.wardrobe(on: wearer)), on: wearer, triangles: a.triangles)
+            // Only the rig by itself means Fit Again. An explicit empty list or
+            // replace: false is still a wardrobe update, not a request to recut.
+            let refit = a.outfit == nil && a.pieces == nil && a.takeOff == nil && a.replace == nil && a.triangles == nil && !request.hasSettings
+            let made = try scene.dressCommand(request.wardrobe(from: scene.wardrobe(on: wearer)), on: wearer, triangles: a.triangles, refit: refit)
             let pieces: [[String: Any]] = made.pieces.map { ["piece": $0.kind.rawValue, "id": $0.id.uuidString, "triangles": $0.triangles] }
             // Braids that lie on other clothes swing in another way.
             let command = try scene.objects[wearer]?.kind.meshData?.skinBinding.flatMap { try services.swingHair?(made.command, $0.skeletonID, scene) } ?? made.command
