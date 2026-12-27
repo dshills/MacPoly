@@ -136,7 +136,8 @@ public extension DocumentSnapshot {
         let animated = Set(clip.propertyAnimation?.curves.map(\.clipID) ?? [])
         for (id, var value) in clips {
             value.tracks.removeAll { !owns($0.target) }
-            value.setBlockHeels((value.blockHeels ?? []).filter { clip.skeletons[$0.rig] != nil })
+            // The keys of a goal say what a block heel added to them, also when they are copied without the figure.
+            value.setBlockHeels((value.blockHeels ?? []).filter { clip.skeletons[$0.rig] != nil || clip.objects[$0.goal] != nil })
             if !value.tracks.isEmpty || animated.contains(id) { clip.clips[id] = value }
         }
         // Layers can play a copied action. A layered action that plays none of them says nothing about the copy.
@@ -372,6 +373,26 @@ public extension DocumentSnapshot {
             } else {
                 next.clips[moved.id] = moved
                 newClips.append(id)
+            }
+        }
+        if home {
+            // A rig that is taken up again kept the keys of its feet. Those of its goals come from the copy, together with what a block heel added to them.
+            for (id, value) in source.clips where second.clips[id] == nil {
+                guard var clip = next.clips[ns.map(id)] else { continue }
+                let theirs = (value.blockHeels ?? []).filter { !newRigs.contains($0.rig) }
+                func isBack(_ goal: ObjectID) -> Bool { objects[goal] == nil && addedObjects.contains(goal) }
+                var heels = (clip.blockHeels ?? []).map { heel in
+                    guard !newRigs.contains(heel.rig), isBack(heel.goal) else { return heel }
+                    let keys = value.tracks.first { $0.target == .objectTranslation(heel.goal) }?.keyframes ?? []
+                    // Goals that were copied on flat feet have nothing to give back.
+                    let ways = theirs.first { ($0.rig, $0.foot, $0.goal) == (heel.rig, heel.foot, heel.goal) }?.ways ?? keys.map { .init(key: $0.id, tick: $0.tick, change: [0, 0, 0]) }
+                    return BlockHeel(rig: heel.rig, foot: heel.foot, goal: ns.map(heel.goal), ways: ways, turns: heel.turns)
+                }
+                for heel in theirs where isBack(heel.goal) && figures[heel.rig] != nil && !heels.contains(where: { ($0.rig, $0.foot) == (heel.rig, heel.foot) }) {
+                    heels.append(BlockHeel(rig: heel.rig, foot: heel.foot, goal: ns.map(heel.goal), ways: heel.ways, turns: []))
+                }
+                clip.setBlockHeels(heels)
+                next.clips[clip.id] = clip
             }
         }
         if next.renderSettings.activeClipID == nil, !newClips.isEmpty {

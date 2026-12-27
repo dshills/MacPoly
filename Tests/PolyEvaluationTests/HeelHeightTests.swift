@@ -792,6 +792,125 @@ final class HeelHeightTests: XCTestCase {
         XCTAssertNoThrow(try run(gone.dressCommand([Garment(.boots)], on: walk.id).command, gone))
     }
 
+    /// Two figures that walk in one clip.
+    private struct Pair {
+        let ids = [ObjectID(), ObjectID()], bare: DocumentSnapshot, clip: ClipID, rigs: [SkeletonID]
+        init() throws {
+            var scene = DocumentSnapshot.makeEmpty()
+            for (id, build) in zip(ids, [CharacterBody.Build.hero, .tall]) {
+                scene = try DocumentReducer.apply(command: scene.characterCommand(CharacterBody(build), name: build.rawValue, objectID: id, expressions: false, blinks: false, moves: .init(moves: [.walk])).command, to: scene, selection: .init()).get().snapshot
+            }
+            let made = scene, all = made.clips.values.sorted { $0.name < $1.name }
+            rigs = try ids.map { try XCTUnwrap(made.objects[$0]?.kind.meshData?.skinBinding?.skeletonID) }
+            clip = all[0].id
+            scene.clips[clip]!.tracks += all[1].tracks
+            scene.clips[clip]!.endFrame = max(all[0].endFrame, all[1].endFrame)
+            scene.clips[clip]!.terminalKeyFrame = nil
+            scene.clips[all[1].id] = nil
+            scene.renderSettings.activeClipID = clip
+            bare = scene
+        }
+    }
+
+    private func wearing(_ boot: Garment.BootShape, _ rig: SkeletonID, _ scene: DocumentSnapshot) throws -> DocumentSnapshot {
+        let id = try XCTUnwrap(scene.objectOrder.first { scene.objects[$0]?.garment == nil && scene.objects[$0]?.kind.meshData?.skinBinding?.skeletonID == rig })
+        return try run(scene.dressCommand([Garment(.boots, boot: boot)], on: id).command, scene)
+    }
+
+    private func reopened(_ scene: DocumentSnapshot) throws -> DocumentSnapshot {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        _ = try PackageWriter().write(snapshot: scene, to: url)
+        return try PackageReader().read(at: url).snapshot
+    }
+
+    /// The keys of the bones of a figure and of what leads its feet, in the same order for every copy of it.
+    private func keys(_ clip: ClipID, _ rig: SkeletonID, _ scene: DocumentSnapshot) throws -> [[Keyframe]] {
+        let bones = try XCTUnwrap(scene.skeletons[rig]), tracks = try XCTUnwrap(scene.clips[clip]).tracks
+        let targets = bones.joints.flatMap { [TrackTarget.jointTranslation(rig, $0.id), .jointRotation(rig, $0.id)] } + bones.ikConstraints.flatMap(\.objectIDs).map { .objectTranslation($0) }
+        return targets.map { target in tracks.filter { $0.target == target }.flatMap(\.keyframes) }
+    }
+
+    /// Every key says the same on both sides.
+    private func expectSameKeys(_ a: [[Keyframe]], _ b: [[Keyframe]], _ name: String, limit: Double = 1e-6, line: UInt = #line) {
+        XCTAssertEqual(a.map { $0.map(\.tick) }, b.map { $0.map(\.tick) }, name, line: line)
+        XCTAssertGreaterThan(a.joined().count, 0, name, line: line)
+        var far = 0.0
+        for (a, b) in zip(a.joined(), b.joined()) {
+            switch (a.value, b.value) {
+            case (.vec3(let a), .vec3(let b)): far = max(far, simd_distance(a, b))
+            case (.quat(let a), .quat(let b)): far = max(far, a.angularDistanceRadians(to: b))
+            default: XCTFail(name, line: line)
+            }
+        }
+        XCTAssertLessThan(far, limit, name, line: line)
+    }
+
+    /// Each foot of these figures has one record, which names the goal that leads it and exactly the keys that are there.
+    private func expectOwnKeys(_ clip: ClipID, _ rigs: [SkeletonID], _ scene: DocumentSnapshot, _ name: String, line: UInt = #line) throws {
+        let own = try XCTUnwrap(scene.clips[clip]), heels = own.blockHeels ?? []
+        XCTAssertEqual(heels.map(\.rig).sorted(), rigs.flatMap { [$0, $0] }.sorted(), name, line: line)
+        for heel in heels {
+            func ids(_ target: TrackTarget) -> [KeyID] { own.tracks.filter { $0.target == target }.flatMap(\.keyframes).map(\.id).sorted() }
+            XCTAssertTrue(scene.skeletons[heel.rig]?.ikConstraints.contains { $0.endEffectorJointID == heel.foot && $0.targetObjectID == heel.goal } == true, name, line: line)
+            XCTAssertEqual(heel.ways.map(\.key).sorted(), ids(.objectTranslation(heel.goal)), name, line: line)
+            XCTAssertEqual(heel.turns.map(\.key).sorted(), ids(.jointRotation(heel.rig, heel.foot)), name, line: line)
+            XCTAssertFalse(heel.ways.isEmpty || heel.turns.isEmpty, name, line: line)
+        }
+    }
+
+    /// A figure that is cut and pasted in its own project gets new goals. What its boots added stays with their keys, and the figure beside it keeps its own.
+    func testACutFigureTakesItsHeelsOffAfterPaste() throws {
+        let pair = try Pair(), clip = pair.clip, rig = pair.rigs[0], other = pair.rigs[1], high = try wearing(.heeled, other, wearing(.heeled, rig, pair.bare)), beside = try XCTUnwrap(high.clips[clip]?.blockHeels).filter { $0.rig == other }
+        func pasted(_ scene: DocumentSnapshot, _ copy: ObjectClip, _ offset: SIMD3<Double> = .zero) throws -> DocumentSnapshot { try run(scene.paste(copy, offset: offset).command, scene) }
+        for offset in [SIMD3<Double>.zero, [1, 0, 0.5]] {
+            func moved(_ scene: DocumentSnapshot) throws -> DocumentSnapshot { try pasted(run(scene.cutObjects([pair.ids[0]]), scene), scene.copyObjects([pair.ids[0]]), offset) }
+            let wanted = try moved(pair.bare), back = try moved(high)
+            for (place, scene) in [("memory", back), ("disk", try reopened(back)), ("cut on disk", try pasted(reopened(run(high.cutObjects([pair.ids[0]]), high)), high.copyObjects([pair.ids[0]]), offset))] {
+                try expectOwnKeys(clip, pair.rigs, scene, place)
+                XCTAssertEqual(scene.clips[clip]?.blockHeels?.filter { $0.rig == other }, beside, place)
+                let off = try wearing(.soft, rig, scene)
+                try expectSameKeys(keys(clip, rig, off), keys(clip, rig, wanted), "\(place) \(offset)")
+                try expectSameKeys(keys(clip, other, off), keys(clip, other, high), "\(place) \(offset), beside")
+                try expectOwnKeys(clip, [other], off, place)
+                XCTAssertNil(try wearing(.soft, other, off).clips[clip]?.blockHeels, place)
+            }
+            // A second one is a figure of its own, with keys of its own.
+            let copy = try high.copyObjects([pair.ids[0]]), twice = try pasted(back, copy, [2, 0, 0]), second = try XCTUnwrap(twice.skeletons.keys.first { !pair.rigs.contains($0) }), its = try XCTUnwrap(twice.clips.keys.first { $0 != clip })
+            XCTAssertEqual(twice.clips[clip], back.clips[clip])
+            try expectOwnKeys(its, [second], twice, "second")
+        }
+        // Undo brings back what was there.
+        let history = TransactionHistory(initialSnapshot: high), copy = try high.copyObjects([pair.ids[0]])
+        XCTAssertTrue(try history.commit(command: high.cutObjects([pair.ids[0]])).isCommitted)
+        XCTAssertTrue(try history.commit(command: history.currentSnapshot.paste(copy).command).isCommitted)
+        _ = try history.undo().get()
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.clips, high.clips)
+    }
+
+    /// Goals that are cut and pasted without their figure lead no foot any more, and still go down with the boots.
+    func testCutGoalsKeepTheirWays() throws {
+        let walk = try Walk(), clip = walk.clip, high = try wearing(.heeled, walk.rig.id, walk.bare)
+        func moved(_ scene: DocumentSnapshot, _ copied: DocumentSnapshot) throws -> DocumentSnapshot { let gone = try run(scene.cutObjects(walk.goals), scene); return try run(gone.paste(copied.copyObjects(walk.goals)).command, gone) }
+        func goals(_ scene: DocumentSnapshot) throws -> [[Keyframe]] {
+            try walk.goals.map { old in
+                let name = try XCTUnwrap(walk.bare.objects[old]).name, id = try XCTUnwrap(scene.objects.values.first { $0.name == name }).id
+                return try XCTUnwrap(scene.clips[clip]?.tracks.first { $0.target == .objectTranslation(id) }).keyframes
+            }
+        }
+        let wanted = try goals(walk.bare)
+        // Goals that were copied before the boots went on were never raised.
+        for (name, copied) in [("raised", high), ("flat", walk.bare)] {
+            let back = try moved(high, copied)
+            XCTAssertTrue(try XCTUnwrap(back.clips[clip]?.blockHeels).allSatisfy { back.objects[$0.goal] != nil }, name)
+            for scene in [back, try reopened(back)] { try expectSameKeys(goals(wearing(.soft, walk.rig.id, scene)), wanted, name) }
+        }
+        // A copy beside the goals that are there changes nothing about them.
+        let beside = try run(high.paste(high.copyObjects(walk.goals), offset: [1, 0, 0]).command, high)
+        XCTAssertEqual(beside.clips[clip]?.blockHeels, high.clips[clip]?.blockHeels)
+    }
+
     /// Feet that cannot bend are not raised, and nothing about their walk changes.
     func testFeetWithoutToesKeepTheirWalk() throws {
         let id = ObjectID(), empty = DocumentSnapshot.makeEmpty()
