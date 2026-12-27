@@ -161,7 +161,7 @@ class Tools:
         object: Host mesh object name or UUID.
         checkpoint_json: Earlier compatible field checkpoint.
         domain: Domain, default face.
-        frame: Simulation frame starting at zero.
+        frame: Nonnegative frame for active clip inputs and simulation, default zero.
         include_checkpoint: Include a resumable checkpoint for the field domain.
         limit: Page size, 1 through 256.
         node: Geometry node name or UUID. Defaults to the first distribution node.

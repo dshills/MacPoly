@@ -1,6 +1,7 @@
 import XCTest
 import simd
-@testable import PolyCore
+@_spi(Automation) @testable import PolyCore
+@testable import PolyAutomation
 
 final class HairLayerTests: XCTestCase {
     private func run(_ command: DocumentCommand, _ scene: DocumentSnapshot) throws -> DocumentSnapshot { try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot }

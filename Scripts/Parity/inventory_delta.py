@@ -29,6 +29,8 @@ def anchor(spec, role, cache):
     if not isinstance(spec, str) or spec.count("#") != 1:
         raise ValueError(f"invalid {role} locator")
     path, needle = spec.split("#")
+    if role == "source":
+        path = catalogue.current_source(path)
     parts = Path(path).parts
     roots = ("Sources",) if role == "source" else ("Tests", "Scripts", "docs")
     if not needle.strip() or not parts or parts[0] not in roots or ".." in parts:
@@ -61,11 +63,11 @@ def proposal(key, fields, cat, cache):
         raise ValueError(f"empty action for {key}")
     state = "candidate" if action else "gap"
     assignment = cat["tests"][test]
+    evidence = [anchor(source, "source", cache), anchor(check, "check", cache)]
     record = dict(state=state, action=action, constraints=remaining, test=test,
                   requirement=assignment["requirement"], phase=assignment["phase"],
                   testOwner=assignment["testOwner"], dataOwner=catalogue.data_owner(test),
-                  evidence=source.split("#")[0] if isinstance(source, str) else None)
-    evidence = [anchor(source, "source", cache), anchor(check, "check", cache)]
+                  evidence=evidence[0]["path"])
     return record, evidence
 
 

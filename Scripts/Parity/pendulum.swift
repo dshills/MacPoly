@@ -2,6 +2,7 @@
 import Foundation
 import simd
 import PolyCore
+import PolyAutomation
 import PolyStorage
 import PolyEvaluation
 

@@ -207,7 +207,7 @@ public struct HairHead: Sendable {
     static func way(_ turn: Double, _ tilt: Double) -> SIMD3<Double> { [sin(turn) * cos(tilt), sin(tilt), cos(turn) * cos(tilt)] }
 
     /// How far the skin is from the middle in this direction.
-    func radius(_ way: SIMD3<Double>) -> Double {
+    @_spi(Automation) public func radius(_ way: SIMD3<Double>) -> Double {
         let turn = atan2(way.x, way.z) / (2 * .pi), tilt = asin(max(-1, min(1, way.y))) / .pi + 0.5
         let a = (turn < 0 ? turn + 1 : turn) * Double(Self.turns), b = tilt * Double(Self.tilts - 1)
         let i = Int(a) % Self.turns, j = min(Int(b), Self.tilts - 2), u = a - a.rounded(.down), v = b - Double(j)

@@ -2,6 +2,7 @@
 import AppKit
 import SwiftUI
 import PolyCore
+import PolyAutomation
 import simd
 
 /// Interface pictures of the curve tools. "curve-panel-check" also drives the inspector's changes and stops at the first wrong result.

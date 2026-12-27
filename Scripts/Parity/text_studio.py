@@ -51,7 +51,7 @@ def main():
     subprocess.run(["xcrun", "swiftc", "-j", "1", "-parse-as-library", "-swift-version", "6",
                     "-target", f"{platform.machine()}-apple-macos15.0", "-module-cache-path", work / "cache",
                     "-I", products, "-I", options.repo.resolve() / "Sources/PolyGeometry/include", "-L", products,
-                    "-lPolyExchange", "-lPolyStorage", "-lPolyEvaluation", "-lPolyCore", "-lPolyGeometry",
+                    "-lPolyExchange", "-lPolyStorage", "-lPolyEvaluation", "-lPolyAutomation", "-lPolyCore", "-lPolyGeometry",
                     "-lc++", "-lz", here / "text_studio.swift", "-o", work / "probe"], check=True, timeout=120)
     subprocess.run([work / "probe"], env=dict(env, PATH=""), cwd=work, check=True, timeout=90)
     result = json.loads((work / "result.json").read_text())

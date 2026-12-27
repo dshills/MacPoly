@@ -1,5 +1,6 @@
 import XCTest
 @testable import PolyCore
+import PolyAutomation
 
 final class ScriptReportTests: XCTestCase {
     func testErrorsAndOutputNeverPushEachOtherOutOfTheLog() {

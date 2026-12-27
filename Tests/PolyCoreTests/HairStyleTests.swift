@@ -1,6 +1,7 @@
 import XCTest
 import simd
-@testable import PolyCore
+@_spi(Automation) @testable import PolyCore
+import PolyAutomation
 
 final class HairStyleTests: XCTestCase {
     private func dressed(_ style: HairStyle, build: CharacterBody.Build = .hero, turn: Double = 0) throws -> (scene: DocumentSnapshot, hero: ObjectID, hair: ObjectID) {

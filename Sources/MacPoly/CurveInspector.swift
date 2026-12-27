@@ -1,5 +1,6 @@
 import SwiftUI
 import PolyCore
+import PolyAutomation
 import simd
 
 /// The settings of a curve object, in the order an artist needs them: its points, its path, how thick it is, and its cross-section.

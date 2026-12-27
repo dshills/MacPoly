@@ -1,6 +1,7 @@
 import XCTest
 import simd
 @testable import PolyCore
+import PolyAutomation
 @testable import PolyEvaluation
 
 /// Held objects while many objects change at once, and while rows move in the scene list.

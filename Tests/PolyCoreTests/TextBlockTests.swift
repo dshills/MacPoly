@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 import PolyCore
+import PolyAutomation
 
 final class TextBlockTests: XCTestCase {
     func testDocumentEditsUndoRedoAndStaleBuffer() throws {

@@ -54,7 +54,7 @@ public extension DocumentSnapshot {
 
     /// Makes a gun that fits this character, puts it in the right hand and writes its moves, in one undo step. A gun of the same
     /// kind that is there already is used again. `attach` ties the gun to the hand.
-    func gunCommand(_ request: GunRequest, attach: AutomationServices.Attachments) throws -> MadeGun {
+    func gunCommand(_ request: GunRequest, attach: @Sendable (BoneAttachmentRequest, DocumentSnapshot) throws -> (command: DocumentCommand, notes: [String])) throws -> MadeGun {
         let gun = request.gun
         guard let rig = skeletons[request.skeletonID], let grip = try gunGrip(gun, skeletonID: rig.id) else { throw PolyCoreError.invalidOperation("Choose a character with a right hand.") }
         guard request.settings.moves.allSatisfy({ $0.gun == gun }) else {

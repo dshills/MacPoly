@@ -10,9 +10,12 @@ fi
 mkdir "$3"
 build() {
   local lib="$1/Build/Products/Release"
+  # Before the module split, automation was part of PolyCore.
+  local automation=""
+  if [[ -f "$lib/libPolyAutomation.a" ]]; then automation=-lPolyAutomation; fi
   xcrun swiftc -swift-version 6 -O -whole-module-optimization -target arm64-apple-macos15.0 \
     -I "$lib" -L "$lib" -I Sources/PolyGeometry/include -lPolyMCP -lPolyExchange -lPolyJobs \
-    -lPolyMetal -lPolyEvaluation -lPolyStorage -lPolyCore -lPolyGeometry -lc++ -lz \
+    -lPolyMetal -lPolyEvaluation -lPolyStorage $automation -lPolyCore -lPolyGeometry -lc++ -lz \
     -module-name MacPolyCLI Sources/MacPolyCLI/*.swift -o "$2"
 }
 build "$1" "$3/before"

@@ -1,6 +1,6 @@
 import XCTest
 import simd
-@testable import PolyCore
+@_spi(Automation) @testable import PolyCore
 @testable import PolyEvaluation
 
 /// Hands with a bone in every finger joint: made, posed and closed around things.

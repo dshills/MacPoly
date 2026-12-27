@@ -15,9 +15,9 @@ CORE = "MacPoly-Focused-CoreTests"
 FULL = "MacPoly-Focused"
 METAL = "MacPoly-Focused-MetalTests"
 BUILD_METAL = "--build-metal-tests"
-BASE = {"PolyGeometry", "PolyCore"}
+BASE = {"PolyGeometry", "PolyCore", "PolyAutomation"}
 LIBRARIES = {
-    "PolyGeometryTests": BASE,
+    "PolyGeometryTests": {"PolyGeometry", "PolyCore"},
     "PolyCoreTests": BASE,
     "PolyStorageTests": BASE | {"PolyStorage"},
     "PolyEvaluationTests": BASE | {"PolyStorage", "PolyEvaluation"},

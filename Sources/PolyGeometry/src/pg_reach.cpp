@@ -199,6 +199,58 @@ SolidifyLayout solidifyLayout(PGMeshRef mesh, bool createRim, const float* weigh
     return layout;
 }
 
+constexpr const char* kSolidifyIDLimit = "Selected solidify exceeds element ID capacity";
+
+bool solidifyIDsFit(PGMeshRef mesh, const SolidifyLayout& layout, const float* weights) {
+    if (!layout.backCorners) return true;
+    const uint64_t available = UINT64_MAX - mesh->nextID;
+    // Front faces and edges keep their IDs. All corners, including front loops, are rebuilt.
+    uint64_t needed = layout.corners + (layout.faces - mesh->faces.size());
+    if (needed > available) return false;
+    // At most one vertex and edge per back corner, and two extra edges per rim.
+    if (needed + 2 * layout.backCorners + 2 * layout.rims <= available) return true;
+
+    // Only near exhaustion, count shared back vertices and edges once, without allocating.
+    auto hasBack = [&](std::span<const uint32_t> loops) {
+        if (layout.backCorners == mesh->corners.size()) return !loops.empty();
+        return std::any_of(loops.begin(), loops.end(), [&](uint32_t c) {
+            return thickFace(mesh, mesh->faces[mesh->cornerFace[c]], weights);
+        });
+    };
+    for (size_t v = 0; v < mesh->vertices.size(); ++v)
+        needed += hasBack(mesh->vertexCorners[v]);
+    for (size_t e = 0; e < mesh->edges.size(); ++e) {
+        const auto loops = mesh->edgeCorners[e];
+        needed += hasBack(loops);
+        if (!layout.rims || loops.size() != 1) continue;
+        const auto c = loops[0];
+        const bool a = weights[mesh->cornerVert[c]] > kNothing;
+        const bool b = weights[mesh->cornerVert[mesh->cornerNext[c]]] > kNothing;
+        // Each raised boundary vertex starts one directed edge. Tapers also add a diagonal.
+        needed += a + (a != b);
+    }
+    return needed <= available;
+}
+
+// Only the displaced candidate reveals which quads split. Match splitFolds in face order,
+// including its choice of distinct diagonals. Each cut adds an edge, a face and two corners.
+bool solidifyFoldIDsFit(const PGMeshOpaque& mesh, uint64_t quads) {
+    const uint64_t capacity = (UINT64_MAX - mesh.nextID) / 4;
+    if (quads <= capacity) return true;
+    const double tol = mesh.tolerance, areaTol = tol * tol;
+    FoldEdges taken;
+    std::vector<PGVec3d> points(4);
+    std::vector<std::array<uint32_t, 3>> triangles;
+    for (const auto& face : mesh.faces) {
+        if (face.cornerCount != 4) continue;
+        for (uint32_t k = 0; k < 4; ++k)
+            points[k] = mesh.vertices[mesh.cornerVert[face.cornerStart + k]].position;
+        if (soundFace(points, tol, areaTol, triangles)) continue;
+        if (foldCut(mesh, face, areaTol, taken) >= 0 && taken.size() > capacity) return false;
+    }
+    return true;
+}
+
 uint64_t solidifyScratch(PGMeshRef mesh, const SolidifyLayout& layout, uint64_t vertices) {
     const uint64_t faces = layout.faces, corners = layout.corners, surfaceEdges = layout.surfaceEdges;
     // Each back edge copies an original edge. A rim adds at most two
@@ -246,6 +298,7 @@ PGPreflightResult pg_modifier_preflight_solidify_within(PGMeshRef mesh, bool cre
                                                         size_t count, uint64_t maxTriangles) {
     if (!validWeights(mesh, weights, count)) return preflightResult(PG_ERR_INVALID_ARGUMENT, "Invalid solidify area");
     const auto layout = solidifyLayout(mesh, createRim, weights);
+    if (!solidifyIDsFit(mesh, layout, weights)) return preflightResult(PG_ERR_OVERFLOW, kSolidifyIDLimit);
     const uint64_t tris = layout.corners - 2 * layout.faces;
     const uint64_t vertices = count + std::min<uint64_t>(count, layout.backCorners);
     const uint64_t cuts = layout.backCorners ? layout.quads : 0;
@@ -433,6 +486,13 @@ PGStatus pg_modifier_solidify_within_reserving(PGMeshRef mesh, double thickness,
             *outMesh = mesh;
             return PG_OK;
         }
+        auto overflow = [&] {
+            DiagBuilder error;
+            error.add(PG_ERR_OVERFLOW, PG_DOMAIN_FACE, 0, kSolidifyIDLimit);
+            error.flush(outDiagnostics);
+            return PG_ERR_OVERFLOW;
+        };
+        if (!solidifyIDsFit(mesh, layout, weights)) return overflow();
         std::unique_ptr<PGMeshOpaque> candidate;
         const auto built = buildSolidify(mesh, thickness, offset, createRim, weights, layout, candidate, outDiagnostics);
         if (built != PG_OK) return built;
@@ -443,6 +503,7 @@ PGStatus pg_modifier_solidify_within_reserving(PGMeshRef mesh, double thickness,
         }
         if (status != PG_ERR_DEGENERATE_GEOMETRY || !layout.quads) return status;
         if (outDiagnostics) pg_diagnostic_list_free(outDiagnostics);
+        if (!solidifyFoldIDsFit(*candidate, layout.quads)) return overflow();
         if (reserve && !reserve(context, foldScratch(*candidate, layout.quads))) return PG_ERR_LIMIT_EXCEEDED;
         return publishSplittingFolds(candidate.release(), outMesh, outDiagnostics);
     } catch (const std::exception& e) {

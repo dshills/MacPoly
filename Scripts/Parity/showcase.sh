@@ -7,7 +7,7 @@ mkdir "$out"
 bin="${MACPOLY_DERIVED_DATA:-.build/DerivedData}/Build/Products/${2:-Release}"
 xcrun swiftc -parse-as-library -swift-version 6 -target arm64-apple-macos15.0 -O \
     -I "$bin" -L "$bin" -I Sources/PolyGeometry/include \
-    -lPolyJobs -lPolyMetal -lPolyExchange -lPolyStorage -lPolyEvaluation -lPolyCore -lPolyGeometry -lc++ -lz \
+    -lPolyJobs -lPolyMetal -lPolyExchange -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ -lz \
     Scripts/Parity/showcase.swift -o "$out/showcase"
 mkdir "$out/Media"
 for asset in docs/milestones/*.{png,mp4,mov}; do cp "$asset" "$out/Media/"; done

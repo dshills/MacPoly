@@ -79,6 +79,15 @@ class CatalogueTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             json.loads('{"a":1,"a":2}', object_pairs_hook=c.no_duplicates)
 
+    def test_frozen_registry_evidence_reads_current_commands(self):
+        historical = "Sources/PolyCore/CommandRegistry.swift"
+        self.assertEqual(c.REGISTRY, historical)
+        registry = (c.ROOT / "Sources/PolyAutomation/CommandRegistry.swift").read_text()
+        for key, (_, action, _) in self.review["commands"].items():
+            with self.subTest(key=key):
+                self.assertEqual(self.cat["rows"][key]["evidence"], historical)
+                self.assertIn(f'id: "{action}"', registry)
+
     def test_declared_command_must_exist(self):
         self.review["commands"]["operator:mesh.bevel"][1] = "missing.command"
         with self.assertRaisesRegex(ValueError, "missing command"):

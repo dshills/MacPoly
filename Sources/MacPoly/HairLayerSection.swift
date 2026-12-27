@@ -1,4 +1,5 @@
 import PolyCore
+import PolyAutomation
 import SwiftUI
 
 /// The drawn styles, each with a picture.

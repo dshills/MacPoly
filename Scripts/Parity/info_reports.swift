@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import PolyCore
+import MacPoly
 
 @main
 struct InfoReportsProbe {
@@ -60,7 +61,3 @@ struct InfoReportsProbe {
         init(_ detail: String) { self.detail = detail }
     }
 }
-
-// No windows are created in this command-line host. UserPreferences needs
-// this type only to filter open windows when a tabbing setting changes.
-final class StudioWindowController: NSWindowController {}
