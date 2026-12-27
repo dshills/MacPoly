@@ -299,7 +299,23 @@ Freeze stable presets and migration fixtures. Profile single and multiple figure
 
 **Exit** — Publish an A–H result matrix with per-backend timing and memory, a visual comparison pack, reproducible examples, user guidance and explicitly accepted exceptions. Release and installation remain separate decisions.
 
-Each milestone includes matching native, MCP and scripting paths, a local tested commit, a dressed example and a coordinator handoff. M12 is scheduled separately after review of their dependencies.
+#### Natural v1 · 27 December 2026
+
+Primary integrated `deac40ebb` from the closing M11 base `046e12b68`. The [Body Dynamics guide](../docs/BODY_DYNAMICS.md#add-natural-v1) covers the opt-in Studio command, automation and refitting. No recipe version or package change. Primary verified that restoring the omitted lower group on the painted v7 control produced the exact original recipe and four identical portrait images.
+
+Recheck with testable Debug products in `MACPOLY_DERIVED_DATA` and a disposable working directory for the results.
+
+```sh
+MACPOLY_STUDIO_DYNAMICS=1 MACPOLY_SIMULATE_NO_METAL=1 bash Scripts/check-character-studio.sh
+bash Scripts/render-anatomy-review.sh --session
+bash Scripts/render-anatomy-review.sh --panel
+python3 Scripts/scripting/generate.py --check
+python3 Scripts/Parity/body-dynamics-clients.py "$MACPOLY_DERIVED_DATA/Build/Products/Debug/macpoly"
+```
+
+The session and panel checks link the testable app library. If it was linked separately from the Debug app objects, set `MACPOLY_DEBUG_BIN` to the directory containing `MacPoly.debug.dylib`. The offscreen accessibility press exposed the chest, lower and upper controls, disabled the completed action, restored the starting draft with one undo and reapplied it with redo. Python, TypeScript, Go, Rust, C and C++ returned v5 on clean Theo. Python without `tools.run` was refused and wrote no document. Physical keyboard traversal and the installed app remain outside this check.
+
+Each milestone includes matching native, MCP and scripting paths, a local tested commit, a dressed example and a coordinator handoff. Primary owns integration for M12.
 
 ## Acceptance matrix
 

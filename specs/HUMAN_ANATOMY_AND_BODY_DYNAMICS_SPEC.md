@@ -1,6 +1,6 @@
 # Human Anatomy & Body Dynamics
 
-**M1–M8 published · M9–M10 research prototypes · M11 baseline verified · M12 planned**
+**M1–M8 published · M9–M10 research prototypes · M11 baseline verified · M12 Natural v1 integrated**
 
 [Implementation plan and scheduling](HUMAN_ANATOMY_AND_BODY_DYNAMICS_PLAN.md)
 
@@ -140,6 +140,10 @@ Combine finalized pose, IK, expression, gaze, lid motion, breathing, body region
 ### M12 · Production readiness
 
 Freeze versioned response presets, migrations and delivery contracts. Bound memory and seek latency with multiple figures and layered garments. Require cancellation, rollback, repeatable previews, visual review, client parity, backward compatibility and measured interchange results. Document unsupported inputs, repair instructions and the verified hardware and release revisions.
+
+**Natural v1 contract.** The opt-in command adds only absent groups on a supported adult. Existing profiles are authoritative, including masks, asymmetry, disabled switches and explicit zeroes. An explicit group patch or null clear takes precedence in the same operation. Invalid values fail before publication. Repeating the edit on a fully configured character creates no history entry. Save expanded profiles using the minimum existing version, preserving guide locks and portrait settings. The neutral rest profile retains the fitted cut. Invalidate a fit tied to a changed motion, and invalidate the full cut on a shape change.
+
+The [Studio guide](../docs/BODY_DYNAMICS.md#add-natural-v1) covers usage. `testNaturalV1ResponseContract` pins the six response curves, contacts, limits, support, breathing and helper count. Change those defaults only under a new preset contract. Volume and pressure studies remain offline.
 
 ## Release decision
 
