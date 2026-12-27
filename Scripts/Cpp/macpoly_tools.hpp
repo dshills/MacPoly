@@ -483,7 +483,7 @@ public:
     mp_tool_reply object_add_gear(mp_tool_object_add_gear_settings settings = {}) const { auto reply = mp_tool_object_add_gear(raw, settings); check(raw); return reply; }
     /// Add a parametric 3D helical spring/coil mesh swept with parallel-transport framing and capped ends.
     mp_tool_reply object_add_helix(mp_tool_object_add_helix_settings settings = {}) const { auto reply = mp_tool_object_add_helix(raw, settings); check(raw); return reply; }
-    /// One-click Auto Studio Stage: automatically measures visible scene subjects and atomically installs a scaled seamless studio cyclorama backdrop, 3-point Rect Area Softbox lighting rig (Key/Fill/Rim), auto-framed 50mm Hero Camera with calibrated Path Tracer focus distance, and Cinema Post-FX.
+    /// Set up a photo studio in one undo step. Product styles frame the visible scene. Portrait styles require a head mesh and two eye targets, frame its hair and focus an 85 mm f/5.6 camera on the nearer eye at 1600 by 2000.
     mp_tool_reply studio_stage_scene(mp_tool_studio_stage_scene_settings settings = {}) const { auto reply = mp_tool_studio_stage_scene(raw, settings); check(raw); return reply; }
     /// One-click 360° seamless looping turntable animation generator: creates an auto-framed orbital 50mm camera clip or object spin clip ready for MP4/HEVC/ProRes export.
     mp_tool_reply animation_create_turntable(mp_tool_animation_create_turntable_settings settings = {}) const { auto reply = mp_tool_animation_create_turntable(raw, settings); check(raw); return reply; }
