@@ -76,7 +76,7 @@ Choose **Body → Dynamics → Add Lower Body Dynamics** on a medium or high det
 4. Increase **Fitted bottom support** for trousers or shorts. At 1 both pairs stay at rest relative to their parents. Skirts have a separate swing rig. Studio reduces the movement under skirts and near long shirt and jacket hems to leave room for the fabric.
 5. For a seated pose turn on **Seat contact** and enter the surface height in metres above the character’s floor. This is an infinite horizontal support plane. It damps movement near the seat, including on approach and release. It cannot place the feet, reposition the body or repair an existing intersection. Turn it off for unsupported movement.
 
-Keep the Studio recipe to edit the plane and masks. Any lower setup uses v4, even when disabled. Removing it chooses v3 with chest paint, v2 with unpainted chest settings or v1 without chest settings. The native scene keeps skin weights and ordinary animation keys. The seat restraint is baked into Studio keys. Rebuilding a custom bone separately does not recreate the Studio plane. GLB retains baked playback.
+Keep the Studio recipe to edit the plane and masks. Without an upper setup, any lower setup uses v4, even when disabled. Removing it chooses v3 with chest paint, v2 with unpainted chest settings or v1 without chest settings. The native scene keeps skin weights and ordinary animation keys. The seat restraint is baked into Studio keys. Rebuilding a custom bone separately does not recreate the Studio plane. GLB retains baked playback.
 
 ### Lower body automation and replay
 
@@ -109,13 +109,48 @@ bash Scripts/render-anatomy-review.sh --lower --seat --export
 
 Open `replay.html`. Use **Highlight changes** to reveal pixel differences at the original motion amplitude. The readouts compare actual vertex positions. The leg lift, sit and stand are authored in the generated scene. Open `frames/Study.macpoly` for that motion. The companion Studio recipe stores only its settings.
 
+## Upper body motion
+
+1. Open **Character Studio → Body → Dynamics → Add Upper Body Dynamics**. Use a fitted shirt and Idle. Switch **Upper body motion** off and on at the same frame to see just the added response.
+2. Choose **Follow Idle pose** to expand the abdomen and waist with the existing chest movement. This follows the evaluated posture on Idle, including a companion Idle. Other clips keep inertia alone. **Hold expansion** maintains a constant target. **Off** removes added expansion. Both leave the source pose and spring response intact. Use **Breath amount** to set the target from 0 to 1.
+3. Choose **Abdomen**, **Waist** or **Upper arms**. Adjust a linked pair or unlink to tune the sides independently. Paint on the neutral figure. Positive Y runs up. Positive X runs outward on each side or from shoulder toward elbow on the extended arm. Pinning a region removes its secondary motion while keeping the authored movement.
+4. **Arm and torso contact** reduces response near the other surface using approximate capsules. **Fitted top support** acts when a fitted top is present. Check the sleeve and elbow during reaches. These controls can reduce new crossings. They cannot repair an existing fit.
+
+### Upper body automation and replay
+
+Pass the member to `try recipe.applyingUpperBodyDynamicsPatch(data)` or use `changes.upperBodyDynamics` in `character_studio_recipe`. Choose `breathing` from `followPose`, `hold` and `off`. The remaining global keys are `enabled`, `armContact`, `breathAmount` (default 0.55) and `garmentSupport`. Each of `abdomen`, `waist` and `upperArms` accepts the same pair edits as a thigh. Use that exact name for `maskSamples[].region`.
+
+```python
+import macpoly
+
+with macpoly.script("Inspect waist response", needs=["tools.run"]) as scene:
+    stroke = {"side": "both", "x": 0, "y": 0, "radius": 0.8, "value": 0}
+    result = scene.tools.character_studio_recipe(
+        preset="Kai",
+        changes={"upperBodyDynamics": {"waist": {"mask": [stroke]}}},
+        mask_samples=[{"region": "waist", "side": "left", "x": 0.5, "y": 0}])
+    assert result["recipe"]["version"] == 5
+    assert abs(result["maskSamples"][0]["influence"] - 0.15625) < 1e-10
+```
+
+Keep the recipe to edit breathing, contact and masks. Even a disabled upper setup selects v5. Setting `upperBodyDynamics` to null restores the version required by the remaining profiles. Studio bakes these effects into ordinary joint keys for the scene and GLB. Rebuilding an individual dynamic bone outside Studio omits the Studio pose and contact inputs.
+
+```sh
+bash Scripts/render-anatomy-review.sh --upper --export
+bash Scripts/render-anatomy-review.sh --upper --run --combined --export
+bash Scripts/render-anatomy-review.sh --upper --reach --theo --combined --export
+bash Scripts/render-anatomy-review.sh --upper --short --sample --run --export
+```
+
+Open `replay.html` and select **Highlight changes** for small differences. The combined runs keep lower motion active in every column, including Off. Free disables arm contact. Left arm pinned keeps contact and restricts only that arm. The native project and GLB contain the second case, Follow or Contact. Use the short sleeves to check exposed upper-arm points in GLB. Long sleeves can hide the entire moving patch.
+
 ## A custom rig
 
 Select an unposed, unlocked, disconnected leaf joint with a parent and skin weights. In the rig pose controls open **Dynamic bone**, set the response and choose **Bake Dynamics to New Clip**. The source clip stays available. Edit the source and bake again to follow changed animation. The solver rejects conflicting channels. Edited keys on the driven joint are protected. For layered clips, return to the original action to change the bake.
 
 ## Native contracts
 
-- A lower setup selects v4. Without one, `StudioCharacter.breastDynamics` determines the version. Ordinary recipes retain v1. A setup without a mask uses v2. A painted setup uses v3, even with motion off. Clearing paint returns to v2. Clearing the setup returns to v1. Use `StudioCharacter.read(_:)` and `encoded()`.
+- An upper setup selects v5. Otherwise a lower setup selects v4. Without either, `StudioCharacter.breastDynamics` determines the version. Ordinary recipes retain v1. A setup without a mask uses v2. A painted setup uses v3, even with motion off. Clearing paint returns to v2. Clearing the setup returns to v1. Use `StudioCharacter.read(_:)` and `encoded()`.
 - `try recipe.applyingBreastDynamicsPatch(data)` returns a validated value. For example, `{"shape":{"projection":0.6},"left":{"frequency":3},"right":{"support":0.4}}` inherits the updated left settings on the first right edit. `{"right":null}` links the sides and a patch of `null` clears the entire profile. Unknown names and out-of-range values fail before publication.
 - `try DynamicMotion.bakeCommand(in: scene, rigID: rigID, clipID: clipID, joint: id, settings: DynamicBone())` returns one revision-guarded document edit. The rig carries `bodyDynamics` only when configured. The package then requires `body-dynamics.v1`. Native bindings store the driven joint, response and collider references. The sample cache stays transient.
 - Reuse the same service for scripted and MCP workflows. Automation bindings are maintained separately. The native implementation alone does not establish client parity.

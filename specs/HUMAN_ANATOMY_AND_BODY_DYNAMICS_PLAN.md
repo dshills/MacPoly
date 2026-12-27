@@ -206,6 +206,21 @@ Depends on M6 and the overlap rules from M7. Add abdomen, waist and upper-arm co
 
 **Exit** — No duplicate breathing, motion on locked shoulders or elbows, drift during breath hold or new visible garment crossings. Exercise each region separately and with M7 enabled through all clients.
 
+#### M8 implementation and review · 27 December 2026
+
+The coordinator cleared native work from published M7 at `02a8ef2ba`. The commits are `b5332da1c` for binding and v5, `1e3ce485b` for Studio editing and `8ba6779d9` for posture calibration and sleeve clearance. See [Upper body motion](../docs/BODY_DYNAMICS.md#upper-body-motion) for replay commands. Run and Reach retain M7 on both sides. Reach uses keyed arm lift, elbow and spine turn over Idle.
+
+| Fitted study | Frames | Abdomen / waist peak mm | Arm L / R peak mm | Top peak mm | Existing / active negative samples | New near samples | Worst new near mm |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Morgan Idle, Follow | 72 | 2.69 / 1.64 | 0.33 / 0.25 | 2.77 | 4609 / 4609 | 0 | 0 |
+| Morgan Run, Contact | 18 | 5.42 / 4.25 | 3.64 / 3.64 | 5.89 | 1162 / 1157 | 3 | 0.276 |
+| Robin Reach, Contact | 72 | 2.73 / 1.84 | 3.42 / 0.56 | 3.48 | 4527 / 4533 | 5 | 0.167 |
+
+- **Geometry.** Compare the same surface points with upper motion disabled. Group shared torso points by their first upper helper. Fixed points moved 0 mm and no sampled triangle reversed orientation. Pinning the left arm retained the opposing arm and torso within 0.001 mm of Contact. Hold fixes the expansion target while authored motion and inertia continue.
+- **Contact limits.** Count signed nearest-normal gaps below −0.01 mm, including concealed skin and trim, once per vertex and frame. New near counts exclude sign changes larger than the summed peak displacements plus 0.01 mm. CSV records those separately as `distant` (6, 4 and 9 respectively). Free peaked at 0.813 mm on Run and 1.021 mm on Reach. Four high-detail Robin Run frames peaked at 0.777 mm with contact and 1.346 mm free. The metric cannot certify visual clearance or resolve pre-existing fit. Keep sleeve review open.
+- **Delivery.** Native projects reopened with matching semantic hashes. Whole and half frames in GLB reimport gave 466,669 visible point comparisons including the short sleeve control. Maximum error was below 0.00013 mm. Long sleeves hid every moving upper body point in the Idle export. Use a reader supporting eight influences for these studies.
+- **Verification.** The private Debug app and 34 focused native tests passed. Isolated session checks exercised undo, redo, cancellation, stale paint and reopening. The six script probes returned 0.15625 for the waist sample. Combined MCP and client acceptance belongs to the coordinator. Physical desktop input, GPU playback, exhaustive high-detail and performance coverage remain unverified.
+
 ### M9 · Volume preservation
 
 Use M5, M7 and M8 surface measurements as references. Prototype a bounded local cage after skinning. Measure signed volume, tangential sliding, rim motion, compression, face orientation, contact and cost. Agree on cache, fallback and delivery contracts before enabling production use.
@@ -230,7 +245,7 @@ Freeze stable presets and migration fixtures. Profile single and multiple figure
 
 **Exit** — Publish an A–H result matrix with per-backend timing and memory, a visual comparison pack, reproducible examples, user guidance and explicitly accepted exceptions. Release and installation remain separate decisions.
 
-Each milestone includes matching native, MCP and scripting paths, a local tested commit, a dressed example and a coordinator handoff. M7–M12 are scheduled separately after review of their dependencies.
+Each milestone includes matching native, MCP and scripting paths, a local tested commit, a dressed example and a coordinator handoff. M9–M12 are scheduled separately after review of their dependencies.
 
 ## Acceptance matrix
 

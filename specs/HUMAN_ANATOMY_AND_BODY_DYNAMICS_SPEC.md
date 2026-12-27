@@ -1,6 +1,6 @@
 # Human Anatomy & Body Dynamics
 
-**M1–M6 published · M7 implemented locally · M8–M12 planned**
+**M1–M7 published · M8 implemented locally · M9–M12 planned**
 
 [Implementation plan and scheduling](HUMAN_ANATOMY_AND_BODY_DYNAMICS_PLAN.md)
 
@@ -73,7 +73,7 @@ Character Studio candidate `3c2105b8a` adds editable torso contours, chest depth
 
 ## Regional anatomy and whole-body requirements · M6–M12
 
-M6 extends the existing paired chest implementation. M7 adds paired lower profiles. M8–M12 are planned work. Each stage must stay opt-in, preserve earlier saved projects and expose shared validated operations through native controls, MCP and supported scripting clients. Keep the same authored anatomy across preview, insertion, save, reopening and delivery. Record approximate and unsupported behavior. Use clothed adult characters and matched, repeatable motions for review.
+M6 extends the existing paired chest implementation. M7 adds paired lower profiles. M8 extends the same controls to the torso and upper arms. M9–M12 are planned work. Each stage must stay opt-in, preserve earlier saved projects and expose shared validated operations through native controls, MCP and supported scripting clients. Keep the same authored anatomy across preview, insertion, save, reopening and delivery. Record approximate and unsupported behavior. Use clothed adult characters and matched, repeatable motions for review.
 
 ### M6 · Anatomical regions and weight painting
 
@@ -90,11 +90,16 @@ Attach independently adjustable gluteal and upper-thigh profiles to the pelvis a
 - **LOW-01 · Attachment.** Append Glute.L/R on the pelvis and UpperThigh.L/R on the respective femurs after any chest controls. In neutral body space center the rear patches on the two seat lobes and the thigh patches 40% down the resized femurs. Use side-local outward X and upward Y. Reserve the central seam, front hip crease, belt, knee and lower leg. Each patch splits at most 80% of its own original donor share. Do not truncate other influences. Evaluate all controls against the same completed pose.
 - **LOW-02 · Contact.** Fitted Studio panels share body vertices. Transfer the same field to fitted trouser meshes present at bind time. Preserve independent skirt motion. Retain 20% of the mobile fraction beneath a skirt and near a long shirt or jacket hem, fading to full transfer between 4.2% and 9.7% of body height below the hip for the latter. This conservative allowance does not model fabric pressure. For an optional seat plane, reserve space below each control and reuse the solver’s contact envelope. The plane cannot push an existing pose out of the seat.
 - **LOW-03 · Controls.** Use independent enabled, left, optional right and optional mask values for glutes and thighs, plus global enable, fitted bottom support from 0 to 1 and optional seat height from 0.1 to 1.5 m. Travel on each axis respects the smaller of the authored value, 25% of vertical extent and 22% of patch radius. Preserve the authored values for reopening.
-- **LOW-04 · Delivery.** Require Studio recipe v4 exactly when `lowerBodyDynamics` is present. Otherwise apply REG-04. Reject unknown settings, invalid ranges and version mismatches before changing a draft. Store no new package fields. Preserve the existing helper-weight and key paths for native scenes and GLB. See [editing, patch semantics and replay](../docs/BODY_DYNAMICS.md#lower-body-motion).
+- **LOW-04 · Delivery.** In the absence of M8, require Studio recipe v4 exactly when `lowerBodyDynamics` is present. Otherwise apply REG-04. Reject unknown settings, invalid ranges and version mismatches before changing a draft. Store no new package fields. Preserve the existing helper-weight and key paths for native scenes and GLB. See [editing, patch semantics and replay](../docs/BODY_DYNAMICS.md#lower-body-motion).
 
 ### M8 · Torso and upper-body dynamics
 
 Add optional abdominal, waist and upper-arm profiles. Preserve ribs, spine, elbows and shoulder attachments through twists and reaches. Compose posture and breathing with keyed poses before sampling soft motion. Do not add a second breathing cycle over a keyed one. Expose independent side controls and distinguish continuous breathing from inertial movement.
+
+- **UP-01 · Binding.** Append paired Abdomen and Waist helpers to the spine and UpperArmSoft to the respective upper arms. Partition the original spine weights across front and flanks before applying masks. Center each arm field 51% toward the elbow with a radius of 27% of arm length. Protect fixed points and existing helpers. Transfer the same fields to fitted tops with room for sleeves.
+- **UP-02 · Breathing.** Read the evaluated chest pitch relative to the pelvis on Idle. Account for posture style and authored cues. Follow the source timing without a second oscillator. Offer a fixed target and zero added expansion on any clip. Apply support, local travel limits and inertial response to the pose.
+- **UP-03 · Contact.** Attenuate secondary movement near arm, forearm and torso capsules. Preserve source keys and leave a painted pin fixed relative to its original skin. Report residual garment overlap separately from baseline.
+- **UP-04 · Delivery.** Require recipe v5 exactly when `upperBodyDynamics` is present. Otherwise apply LOW-04. Reject invalid and unknown settings atomically. Bake poses and contact into scene and GLB keys. Retain the existing package format. See [Upper body motion](../docs/BODY_DYNAMICS.md#upper-body-motion).
 
 ### M9 · Volume preservation
 
