@@ -2,7 +2,57 @@
 
 **The slide matched. The lift changed the surface.** On a 32 × 32 grid, the median slide took 1.411 ms through MacPoly’s direct stack, 2.865 ms through its scene evaluator and 1.369 ms through Blender’s dependency graph. The scene path also prepares CPU display geometry. These paths have different endpoints, and a small timing difference cannot establish a general speed ranking.
 
-## Smoke measurements
+## Preview retention and cancellation
+
+The editor now marks a solve as a mesh preview only when the active history transaction has an outcome with changed meshes. The synchronous editor refresh, queued playback submission and followed updates carry that signal. Edit mode, viewport quality and committed change hints alone leave the ordinary cache policy in place.
+
+The evaluator reuses existing entries and keeps the latest preview's visible stack outputs and display buffers per document. It skips new intermediate modifier prefixes during the preview. Overlapping requests can share a build. The newest solve retires older transient entries, releasing their broker leases. The next ordinary evaluation promotes matching entries after commit or drops provisional entries after cancellation. Calling `cancelPreview()` alone does not notify an evaluator. The editor follows it with a scene refresh.
+
+The general limit remains **512 MiB**. Under a tight budget transient entries are evicted first, so a preview may need rebuilding if both states cannot fit. Broker admission and critical pressure still take precedence. Render packets held by callers can outlive cache eviction. This policy targets stack and display residency and leaves the existing per-object deformation and transform policies in place.
+
+### Measured before and after
+
+On an 8 × 8 grid with a 5 MiB limit, first evaluate the committed edit cage, then slide the center through 12 distinct positions, repeat the last preview unchanged, cancel once and evaluate the restored document. The committed cache began at 1,345,440 bytes.
+
+| Measurement | Original | Bounded previews |
+|---|---:|---:|
+| Last preview estimate, bytes | 4,999,120 | 2,309,264 |
+| Unchanged preview mesh hits | 1 | 1 |
+| First restored mesh / display hits | 0 / 0 | 1 / 2 |
+| Cache after cancellation refresh, bytes | 4,999,120 | 1,345,440 |
+
+The 32 × 32 follow-up used the default limit and a cold start without a primed committed mesh. Each path ran 83 changed samples including 80 warm steps. Both unchanged controls hit. The new estimate stayed constant for the entire drag. Final surface data matched the original MacPoly output exactly, including the existing lift discrepancy with Blender.
+
+| Gesture | Final cache MiB before → after | Process peak RSS MiB before → after |
+|---|---:|---:|
+| Slide | 509.9 → 14.5 | 568.1 → 94.2 |
+| Lift | 510.9 → 14.5 | 601.9 → 74.6 |
+
+Three more alternating pairs of runs reproduced the same final surfaces, unchanged hits and cache estimates. Process peaks ranged from 546.1–562.2 MiB before and 70.5–74.3 MiB after for the slide, and 599.2–696.5 MiB before and 71.6–74.7 MiB after for the lift. The first updated slide had an 11.185 ms warm p95. Its three repeats ranged from 2.387 to 2.686 ms. These runs establish the residency change, with too much timing variability to claim a tail-latency improvement.
+
+The table gives individual optimized CPU runs. The comparison used the same Release PolyCore and PolyGeometry libraries from `d6a8fd8fd` on both sides. The only library source change through the starting checkout `75f2aab4e` was unrelated shortest-path selection. The updated evaluator and driver were compiled with Swift `-O`. Peak RSS is a process high-water mark through the final edit, separate from estimated cache residency.
+
+To repeat, build the current driver from the repository root, then run the optional cancellation input directly. Only this input primes the committed mesh and records restored hits.
+
+```sh
+python3 Scripts/Comparison/drag.py --grids 32 --samples 80
+python3 -B - <<'PY'
+import json
+from pathlib import Path
+from subprocess import run
+folder = Path(".build/drag")
+source, result = folder / "cancel.json", folder / "restored.json"
+source.write_text(json.dumps(dict(n=8, axis=0, offsets=[i/512 for i in range(1, 13)],
+                                  cache_limit_bytes=5*1024**2)))
+run([folder / "drag", source, "scene", result], check=True)
+data = json.loads(result.read_text())
+print({k: v for k, v in data.items() if k not in ("samples", "surface")})
+assert data["repeat_hits"] == data["cancel_mesh_hits"] == 1
+assert data["cancel_display_hits"] == 2 and data["cancel_bytes"] == data["committed_bytes"]
+PY
+```
+
+## Original smoke measurements before preview retention changes
 
 26 December 2026, MacPoly libraries at `d6a8fd8fd`, Apple Swift 6.4.4, Blender 5.3.0 `02f0899d78e3`, macOS 27.2.1, Apple M4 Pro, 14 CPU cores, 64 GiB. Three consecutive default-size runs used the same optimized binary. Cold is the median of three first edits. Warm p50 and p95 are ranks 32 and 60 in the sorted pool of 63 changed edits per row. Peak is the highest process RSS observed through the last sample across those runs.
 
@@ -48,7 +98,7 @@ python3 Scripts/Comparison/drag.py --reuse
 python3 Scripts/Comparison/drag.py --reuse --strict
 ```
 
-Rebuild after source changes. The runner accepts distinct even grid sizes from 4 to 64 and 1–100 warm steps. Use `--grids 8 --samples 5` for a quick harness check. Strict mode exits 1 after saving results if either gesture differs. The ordinary smoke run allows the observed lift mismatch counts with four extra cage faces and no attribute errors on matched faces. It requires agreement on the slide and between the two MacPoly paths. To reproduce the table, use the three commands above in order, take cold from each raw sample 0, pool samples from index 3 onward and take the maximum final `peak_bytes` divided by 2²⁰.
+Rebuild after source changes. The runner accepts distinct even grid sizes from 4 to 64 and 1–100 warm steps. Use `--grids 8 --samples 5` for a quick harness check. Strict mode exits 1 after saving results if either gesture differs. The ordinary smoke run allows the observed lift mismatch counts with four extra cage faces and no attribute errors on matched faces. It requires agreement on the slide and between the two MacPoly paths. To reproduce the original smoke table, use the three commands above in order at the original harness revision `4d5da3aee`, take cold from each raw sample 0, pool samples from index 3 onward and take the maximum final `peak_bytes` divided by 2²⁰.
 
 ## Inputs and timing
 

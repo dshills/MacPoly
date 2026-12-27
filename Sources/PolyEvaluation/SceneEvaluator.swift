@@ -14,6 +14,12 @@ public enum SceneEvaluationMode: Sendable {
     case differential
 }
 
+public extension TransactionHistory {
+    /// Capture before dispatching a solve. A selection, an animation frame
+    /// or a committed mesh edit alone never opts into transient residency.
+    var hasMeshPreview: Bool { previewSession?.latestOutcome?.changes.meshes.isEmpty == false }
+}
+
 private final class PreviewCancellation: Sendable {
     private let flag = OSAllocatedUnfairLock(initialState: false)
     var isCancelled: Bool { flag.withLock { $0 } }
@@ -49,6 +55,7 @@ public final class ScenePreviewSession {
         snapshot: DocumentSnapshot, clipID: ClipID? = nil, frame: Int,
         selection: SelectionState = SelectionState(), cameraOverride: CameraOverride? = nil,
         cameraObjectID: ObjectID? = nil, aspectRatio: Double? = nil, quality: EvaluationQuality = .viewport,
+        meshPreview: Bool = false,
         publish: @escaping @MainActor (RenderPacket) -> Void
     ) -> Bool {
         guard !closed else { return false }
@@ -64,7 +71,7 @@ public final class ScenePreviewSession {
                 let packet = await Task.detached(priority: .userInitiated) {
                     evaluator.solve(snapshot: snapshot, clipID: clip, tick: tick, quality: quality,
                         selection: selection, cameraOverride: cameraOverride, cameraObjectID: cameraObjectID,
-                        aspectRatio: aspectRatio, maxTriangles: ModifierStackEvaluator.defaultMaxTriangles, cancellation: token)
+                        aspectRatio: aspectRatio, maxTriangles: ModifierStackEvaluator.defaultMaxTriangles, meshPreview: meshPreview, cancellation: token)
                 }.value
                 guard let self, self.following === token else { return }
                 self.following = nil
@@ -94,6 +101,7 @@ public final class ScenePreviewSession {
         guard !closed else { return nil }
         cancel()
         let request = history?.request
+        let meshPreview = history?.hasMeshPreview == true
         // An active preview may have a provisional revision distinct from its base.
         if let history {
             let active = history.effectiveSnapshot
@@ -108,7 +116,7 @@ public final class ScenePreviewSession {
             let packet = await Task.detached(priority: .userInitiated) {
                 evaluator.solve(snapshot: snapshot, clipID: clip, tick: tick, quality: quality,
                     selection: selection, cameraOverride: cameraOverride, cameraObjectID: cameraObjectID,
-                    aspectRatio: aspectRatio, maxTriangles: ModifierStackEvaluator.defaultMaxTriangles,
+                    aspectRatio: aspectRatio, maxTriangles: ModifierStackEvaluator.defaultMaxTriangles, meshPreview: meshPreview,
                     cancellation: token)
             }.value
             guard let self, self.pending === token, !Task.isCancelled, let packet else { return }
@@ -210,7 +218,14 @@ public final class SceneEvaluator: Sendable {
     private static let geometryTrace = OSSignposter(subsystem: "com.macpoly.geometry", category: "Stack")
     public static let defaultMaxCacheBytes: Int = 512 * 1024 * 1024 // 512 MiB
 
+    // Content keys stay unchanged. A preview serial only governs admission.
+    private struct CacheEpoch: Sendable {
+        let generation: UInt64
+        let previewSerial: UInt64?
+    }
+
     private struct StackCacheEntry: Sendable {
+        var previewOwner: DocumentID?
         let result: EvaluatedStackResult
         let evaluatedMeshHash: String
         let localBounds: BoundingBox3d
@@ -220,6 +235,7 @@ public final class SceneEvaluator: Sendable {
     }
 
     private struct DisplayCacheEntry: Sendable {
+        var previewOwner: DocumentID?
         let displayMesh: DisplayMeshHandle
         let diagnostics: [DiagnosticItem]
         let triangleCount: Int
@@ -259,7 +275,43 @@ public final class SceneEvaluator: Sendable {
         var maxCacheBytes: Int
         var packetSerial: UInt64 = 0
         var accessClock: UInt64 = 0
-        var epoch: UInt64 = 0
+        var generation: UInt64 = 0
+        // Overlapping requests must share a single in-flight computation. The
+        // newest solve sweeps the whole batch, then closes admission to late
+        // workers. A committed solve closes preview admission immediately.
+        struct PreviewBatch: Sendable {
+            var first: UInt64
+            var newest: UInt64
+        }
+        var previews: [DocumentID: PreviewBatch] = [:]
+
+        func accepts(_ epoch: CacheEpoch, documentID: DocumentID) -> Bool {
+            guard generation == epoch.generation, maxCacheBytes > 0 else { return false }
+            guard let serial = epoch.previewSerial else { return true }
+            guard let batch = previews[documentID] else { return false }
+            return serial >= batch.first
+        }
+
+        // Entries that predate the gesture are never marked. Keep only the
+        // visible working set across preview packets. The next ordinary solve
+        // promotes matching entries (commit) and drops unused ones (cancel).
+        mutating func finishPreview(documentID: DocumentID, serial: UInt64, continuing: Bool,
+                                    stacks: Set<String>, displays: Set<String>) {
+            guard previews[documentID]?.newest == serial else { return }
+            let stackKeys = stackCache.compactMap { $0.value.previewOwner == documentID ? $0.key : nil }
+            let displayKeys = displayCache.compactMap { $0.value.previewOwner == documentID ? $0.key : nil }
+            for key in stackKeys {
+                if !stacks.contains(key) { stackCache.removeValue(forKey: key) }
+                else if !continuing { stackCache[key]?.previewOwner = nil }
+            }
+            for key in displayKeys {
+                if !displays.contains(key) { displayCache.removeValue(forKey: key) }
+                else if !continuing { displayCache[key]?.previewOwner = nil }
+            }
+            if continuing { previews[documentID]?.first = serial &+ 1 }
+            else { previews[documentID] = nil }
+        }
+
         var transforms: (plan: TransformPlan, residency: ResourceLease)?
         var deformations: [ObjectID: DeformationEntry] = [:]
         var inFlight: [String: DispatchGroup] = [:]
@@ -313,7 +365,8 @@ public final class SceneEvaluator: Sendable {
         meshMotions.clear()
         roundedMeshes.clear()
         state.withLock { s in
-            s.epoch &+= 1
+            s.generation &+= 1
+            s.previews.removeAll()
             s.transforms = nil
             s.deformations.removeAll()
             s.stackCache.removeAll()
@@ -351,7 +404,8 @@ public final class SceneEvaluator: Sendable {
         cameraObjectID: ObjectID? = nil,
         aspectRatio: Double? = nil,
         maxTriangles: Int = ModifierStackEvaluator.defaultMaxTriangles,
-        changes: DocumentChangeSet? = nil
+        changes: DocumentChangeSet? = nil,
+        meshPreview: Bool = false
     ) -> RenderPacket {
         let effectiveClipID = clipID ?? snapshot.renderSettings.activeClipID
         let tick = effectiveClipID.flatMap { snapshot.clips[$0]?.tick(atFrame: frame) } ?? TimeClock.frameToTicks(frame: frame, fps: 24)
@@ -365,7 +419,8 @@ public final class SceneEvaluator: Sendable {
             cameraObjectID: cameraObjectID,
             aspectRatio: aspectRatio,
             maxTriangles: maxTriangles,
-            changes: changes
+            changes: changes,
+            meshPreview: meshPreview
         )
     }
 
@@ -381,12 +436,13 @@ public final class SceneEvaluator: Sendable {
         cameraObjectID: ObjectID? = nil,
         aspectRatio: Double? = nil,
         maxTriangles: Int = ModifierStackEvaluator.defaultMaxTriangles,
-        changes: DocumentChangeSet? = nil
+        changes: DocumentChangeSet? = nil,
+        meshPreview: Bool = false
     ) -> RenderPacket {
         // Synchronous requests have no cancellation token and always return a packet.
         var packet = solve(snapshot: snapshot, clipID: clipID, tick: tick, quality: quality,
                            selection: selection, cameraOverride: cameraOverride, cameraObjectID: cameraObjectID,
-                           aspectRatio: aspectRatio, maxTriangles: maxTriangles, cancellation: nil)!
+                           aspectRatio: aspectRatio, maxTriangles: maxTriangles, meshPreview: meshPreview, cancellation: nil)!
         // Hints describe the transaction. Cache validity always uses the actual sampled inputs.
         if let changes, changes.documentID == snapshot.documentID, changes.toRevision == snapshot.revision {
             packet.stats.changeDomains = changes.domains
@@ -452,13 +508,17 @@ public final class SceneEvaluator: Sendable {
     fileprivate func solve(
         snapshot: DocumentSnapshot, clipID: ClipID?, tick: Int64, quality: EvaluationQuality,
         selection: SelectionState, cameraOverride: CameraOverride?, cameraObjectID: ObjectID?,
-        aspectRatio: Double?, maxTriangles: Int, cancellation: PreviewCancellation?
+        aspectRatio: Double?, maxTriangles: Int, meshPreview: Bool, cancellation: PreviewCancellation?
     ) -> RenderPacket? {
         guard cancellation?.isCancelled != true else { return nil }
         if mode != .reference && resourceBroker.snapshot.pressure == .critical { clearCaches() }
         let (serial, epoch) = state.withLock { s in
             s.packetSerial &+= 1
-            return (s.packetSerial, s.epoch)
+            if mode != .reference, meshPreview || s.previews[snapshot.documentID] != nil {
+                let first = meshPreview ? s.previews[snapshot.documentID]?.first : nil
+                s.previews[snapshot.documentID] = .init(first: first ?? s.packetSerial, newest: s.packetSerial)
+            }
+            return (s.packetSerial, CacheEpoch(generation: s.generation, previewSerial: meshPreview ? s.packetSerial : nil))
         }
         func run(reference: Bool) -> RenderPacket? {
             buildPacket(snapshot: snapshot, clipID: clipID, tick: tick, quality: quality,
@@ -466,7 +526,12 @@ public final class SceneEvaluator: Sendable {
                         aspectRatio: aspectRatio, maxTriangles: maxTriangles, cancellation: cancellation,
                         serial: serial, epoch: epoch, reference: reference)
         }
-        guard let packet = run(reference: mode == .reference) else { return nil }
+        guard let packet = run(reference: mode == .reference) else {
+            state.withLock {
+                $0.finishPreview(documentID: snapshot.documentID, serial: serial, continuing: false, stacks: [], displays: [])
+            }
+            return nil
+        }
         guard mode == .differential, let clean = run(reference: true) else { return packet }
         return verify(packet, against: clean)
     }
@@ -484,7 +549,7 @@ public final class SceneEvaluator: Sendable {
         snapshot: DocumentSnapshot, clipID: ClipID?, tick: Int64, quality: EvaluationQuality,
         selection: SelectionState, cameraOverride: CameraOverride?, cameraObjectID: ObjectID?,
         aspectRatio: Double?, maxTriangles: Int, cancellation: PreviewCancellation?,
-        serial: UInt64, epoch: UInt64, reference: Bool
+        serial: UInt64, epoch: CacheEpoch, reference: Bool
     ) -> RenderPacket? {
         let startTime = CFAbsoluteTimeGetCurrent()
         let previous: TransformPlan? = reference ? nil : state.withLock {
@@ -532,6 +597,12 @@ public final class SceneEvaluator: Sendable {
             }
             diagnostics += plan.missing + evaluatedSkeletons.flatMap(\.missing)
         } catch {
+            // World evaluation failed before the normal end-of-packet sweep.
+            if !reference {
+                state.withLock {
+                    $0.finishPreview(documentID: snapshot.documentID, serial: serial, continuing: false, stacks: [], displays: [])
+                }
+            }
             let diagnostic = (error as? WorldEvaluationError)?.diagnostic ?? DiagnosticItem(
                 code: "EVAL_INVALID_CONSTRAINT", severity: .error, message: error.localizedDescription)
             diagnostics.append(diagnostic)
@@ -786,11 +857,12 @@ public final class SceneEvaluator: Sendable {
                         diagnostics.append(contentsOf: pre.diagnostics)
                     }
                     state.withLock { s in
-                        guard !reference, s.epoch == epoch, s.maxCacheBytes > 0,
+                        guard !reference, s.accepts(epoch, documentID: snapshot.documentID),
                               s.displayCache[scopedDisplayHash] == nil,
                               let reservation = retainCache(bytes: pre.bytes, documentID: snapshot.documentID) else { return }
                         s.accessClock &+= 1
                         s.displayCache[scopedDisplayHash] = DisplayCacheEntry(
+                            previewOwner: epoch.previewSerial == nil ? nil : snapshot.documentID,
                             displayMesh: pre.displayMesh,
                             diagnostics: pre.diagnostics,
                             triangleCount: pre.triangleCount,
@@ -1166,7 +1238,9 @@ public final class SceneEvaluator: Sendable {
         let finalProtectedDisplayKeys = protectedDisplayKeys
         let finalProtectedDeformationIDs = protectedDeformationIDs
         let (cachedMeshCount, estimatedCacheBytes) = state.withLock { s -> (Int, Int) in
-            guard !reference, s.epoch == epoch else { return (0, 0) }
+            guard !reference, s.generation == epoch.generation else { return (0, 0) }
+            s.finishPreview(documentID: snapshot.documentID, serial: serial, continuing: epoch.previewSerial != nil,
+                            stacks: finalProtectedStackKeys, displays: finalProtectedDisplayKeys)
             if serial == s.packetSerial {
                 s.transforms = nil
                 if plan.estimatedBytes > 0, plan.estimatedBytes <= s.maxCacheBytes,
@@ -1354,7 +1428,7 @@ public final class SceneEvaluator: Sendable {
     private func visibleSkin(
         _ mesh: MeshHandle, data: MeshObjectData, host: ObjectID, snapshot: DocumentSnapshot,
         world: simd_double4x4, matrices: [ObjectID: simd_double4x4], quality: EvaluationQuality,
-        limit: Int, scope: String, epoch: UInt64, reference: Bool
+        limit: Int, scope: String, epoch: CacheEpoch, reference: Bool
     ) -> MeshHandle? {
         let enabled = data.modifiers.filter(\.enabled)
         guard !enabled.isEmpty, enabled.allSatisfy({ modifier in
@@ -1386,7 +1460,7 @@ public final class SceneEvaluator: Sendable {
     private func prepareBranch(
         oid: ObjectID, snapshot: DocumentSnapshot, pose: EvaluatedPose, quality: EvaluationQuality,
         worldMatrices: [ObjectID: simd_double4x4], evaluatedSkeletonsByID: [SkeletonID: EvaluatedSkeleton],
-        timeSeconds: Double, frame: Int, scope: String, motionKeys: [ObjectID: String], maxTriangles: Int, epoch: UInt64, reference: Bool,
+        timeSeconds: Double, frame: Int, scope: String, motionKeys: [ObjectID: String], maxTriangles: Int, epoch: CacheEpoch, reference: Bool,
         authored: [ObjectID: MeshHandle] = [:],
         sources: SourceBranches = SourceBranches()
     ) -> Branch? {
@@ -1465,7 +1539,7 @@ public final class SceneEvaluator: Sendable {
                     let bytes = effectiveBaseMesh.estimatedMemoryBytes + 96 * (deltas + (input.binding?.vertexWeights.count ?? 0))
                         + 768 * (input.joints?.count ?? 0)
                     state.withLock { [positionKey] state in
-                        guard state.epoch == epoch, bytes <= state.maxCacheBytes,
+                        guard state.accepts(epoch, documentID: snapshot.documentID), bytes <= state.maxCacheBytes,
                               let reservation = retainCache(bytes: bytes, documentID: snapshot.documentID) else { return }
                         state.accessClock &+= 1
                         state.deformations[oid] = DeformationEntry(input: input, positionKey: positionKey, mesh: effectiveBaseMesh,
@@ -1546,7 +1620,9 @@ public final class SceneEvaluator: Sendable {
             let prefixes: ModifierStackEvaluator.PrefixCache? = reference || maxCacheBytes == 0 ? nil : .init(
                 lookup: { [self] key in lookupStackCache(key: prefixScope + key)?.result },
                 store: { [self] key, result in
-                    guard result.mesh.estimatedMemoryBytes <= maxCacheBytes else { return }
+                    // Moving the cage changes every prefix. Read existing
+                    // prefixes, but don't retain new intermediate surfaces.
+                    guard epoch.previewSerial == nil, result.mesh.estimatedMemoryBytes <= maxCacheBytes else { return }
                     // Prefix entries are never displayed directly. The full stack
                     // computes its display hash only after the last stage.
                     storeStackCache(key: prefixScope + key, documentID: snapshot.documentID, result: result,
@@ -1692,7 +1768,7 @@ public final class SceneEvaluator: Sendable {
     /// Runs before the reading object takes its own cache address, so a chain of
     /// objects never holds two addresses at once.
     private func resolveScene(_ graph: GeometryNodeGraph, host: ObjectID, snapshot: DocumentSnapshot,
-                              matrices: [ObjectID: simd_double4x4], scope: String, epoch: UInt64, reference: Bool,
+                              matrices: [ObjectID: simd_double4x4], scope: String, epoch: CacheEpoch, reference: Bool,
                               sources: SourceBranches, branch: (ObjectID) -> Branch?) -> Result<GeometryNodeScene, PolyCoreError> {
         do {
             // The first reader prepares everything below it in order. The readers
@@ -1746,7 +1822,7 @@ public final class SceneEvaluator: Sendable {
         for (id, skeleton) in projected.skeletons {
             skeletons[id] = try plan.skeletons[id] ?? SkinningEvaluator.checkedSkeleton(skeleton, pose: pose, objectWorldMatrices: matrices, curves: curves)
         }
-        let epoch = state.withLock { $0.epoch }
+        let epoch = state.withLock { CacheEpoch(generation: $0.generation, previewSerial: nil) }
         let scope = snapshot.documentID.uuidString + ":"
         let reference = mode == .reference
         let sources = SourceBranches()
@@ -1803,17 +1879,18 @@ public final class SceneEvaluator: Sendable {
         key: String, documentID: DocumentID,
         result: EvaluatedStackResult,
         evaluatedMeshHash: String,
-        localBounds: BoundingBox3d, epoch: UInt64
+        localBounds: BoundingBox3d, epoch: CacheEpoch
     ) {
         let trace = Self.geometryTrace
         let interval = trace.beginInterval("CacheHandoff", id: trace.makeSignpostID())
         defer { trace.endInterval("CacheHandoff", interval) }
         let bytes = max(64, result.residentBytes)
         state.withLock { s in
-            guard s.epoch == epoch, s.maxCacheBytes > 0,
+            guard s.accepts(epoch, documentID: documentID), s.stackCache[key] == nil,
                   let reservation = retainCache(bytes: bytes, documentID: documentID) else { return }
             s.accessClock &+= 1
             s.stackCache[key] = StackCacheEntry(
+                previewOwner: epoch.previewSerial == nil ? nil : documentID,
                 result: result,
                 evaluatedMeshHash: evaluatedMeshHash,
                 localBounds: localBounds,
@@ -1836,7 +1913,7 @@ public final class SceneEvaluator: Sendable {
     private func resolveDisplayMesh(
         mesh: MeshHandle,
         meshHash: String, documentID: DocumentID,
-        reference: Bool, epoch: UInt64, allocatedBytes: inout Int,
+        reference: Bool, epoch: CacheEpoch, allocatedBytes: inout Int,
         displayTriangulations: inout Int,
         displayCacheHits: inout Int,
         diagnostics: inout [DiagnosticItem]
@@ -1877,10 +1954,11 @@ public final class SceneEvaluator: Sendable {
             let bytes = Self.estimateDisplayBytes(dm)
             allocatedBytes += bytes
             state.withLock { s in
-                guard !reference, s.epoch == epoch, s.maxCacheBytes > 0,
+                guard !reference, s.accepts(epoch, documentID: documentID), s.displayCache[meshHash] == nil,
                       let reservation = retainCache(bytes: bytes, documentID: documentID) else { return }
                 s.accessClock &+= 1
                 s.displayCache[meshHash] = DisplayCacheEntry(
+                    previewOwner: epoch.previewSerial == nil ? nil : documentID,
                     displayMesh: dm,
                     diagnostics: output.diagnostics,
                     triangleCount: triCount,
@@ -1924,20 +2002,22 @@ public final class SceneEvaluator: Sendable {
             case deformation(ObjectID)
         }
 
-        var candidates: [(kind: CandidateKind, lastAccess: UInt64, bytes: Int)] = []
-        for (key, entry) in state.stackCache where !protectedStackKeys.contains(key) {
-            candidates.append((.stack(key), entry.lastAccess, entry.estimatedBytes))
+        // Packet references keep geometry alive even if we decline to cache
+        // it. Sacrifice transient residency before evicting committed results.
+        var candidates: [(kind: CandidateKind, lastAccess: UInt64, preview: Bool)] = []
+        for (key, entry) in state.stackCache where entry.previewOwner != nil || !protectedStackKeys.contains(key) {
+            candidates.append((.stack(key), entry.lastAccess, entry.previewOwner != nil))
         }
-        for (key, entry) in state.displayCache where !protectedDisplayKeys.contains(key) {
-            candidates.append((.display(key), entry.lastAccess, entry.estimatedBytes))
+        for (key, entry) in state.displayCache where entry.previewOwner != nil || !protectedDisplayKeys.contains(key) {
+            candidates.append((.display(key), entry.lastAccess, entry.previewOwner != nil))
         }
 
         for (key, entry) in state.deformations where !protectedDeformationIDs.contains(key) {
-            candidates.append((.deformation(key), entry.lastAccess, entry.estimatedBytes))
+            candidates.append((.deformation(key), entry.lastAccess, false))
         }
 
         // Oldest accesses evicted first.
-        candidates.sort { $0.lastAccess < $1.lastAccess }
+        candidates.sort { $0.preview != $1.preview ? $0.preview : $0.lastAccess < $1.lastAccess }
 
         for candidate in candidates {
             guard totalBytes > state.maxCacheBytes else { break }
