@@ -2298,15 +2298,23 @@ extension StudioCharacter {
 }
 
 extension StudioCharacter.Preview {
+    /// An automatic blink is timed by the temporary body's ID. A closed lid
+    /// can trigger triangulation of the entire skin, changing contact even
+    /// at a sleeve. Keep authored poses and expressions in both fit passes.
+    mutating func clothingSource(_ recipe: StudioCharacter) throws -> FrameSource {
+        try recipe.validate()
+        var clean = recipe
+        clean.clearGarmentFits()
+        clean.autoBlink = false
+        return try prepare(clean, animated: true)
+    }
+
     /// Keep the character and animation cache warm while comparing two cuts.
     /// Only the garment-local offsets change between the two measurements.
     public mutating func clothing(_ recipe: StudioCharacter, frame: Int, adjusting: Garment.Kind? = nil,
                                   region: StudioCharacter.Clearance.Region? = nil,
                                   budgetMM: Double = 6) throws -> StudioCharacter.PoseClothing {
-        try recipe.validate()
-        var clean = recipe
-        clean.clearGarmentFits()
-        let base = try prepare(clean, animated: true)
+        let base = try clothingSource(recipe)
         guard let clip = base.clipID else { throw PolyCoreError.invalidOperation("Choose a motion to check clothing.") }
         return try recipe.inspectClothing(base.scene, rig: base.skeletonID, wearer: base.bodyID,
                                           clip: clip, frame: frame, adjusting: adjusting, region: region, budgetMM: budgetMM)
@@ -2448,10 +2456,8 @@ public struct StudioClothingRange: Sendable {
     /// evaluating independent viewpoints and exact frames during the scan.
     public init(model: StudioCharacter.Preview, recipe: StudioCharacter,
                 kind: Garment.Kind, trial: StudioCharacter.MotionFit?) throws {
-        try recipe.validate()
-        var model = model, clean = recipe
-        clean.clearGarmentFits()
-        self.base = try model.prepare(clean, animated: true)
+        var model = model
+        self.base = try model.clothingSource(recipe)
         self.recipe = recipe
         self.kind = kind
         self.fit = trial

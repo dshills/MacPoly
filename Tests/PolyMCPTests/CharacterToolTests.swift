@@ -651,7 +651,10 @@ extension CharacterToolTests {
             "profileSculpt": .object(["nose": .double(0.21)]),
             "contours": .object(["left": .object(["jaw": .double(-0.15)])]),
             "face": .object(["settings": .object(["eyeWidth": .int(0), "eyeTilt": .double(0.17)])]),
-            "posture": .object(["tilt": .double(6)]),
+            "posture": .object(["tilt": .double(6), "offsets": .object([
+                "headTurn": .int(-13), "left": .object(["wristRoll": .int(23)]),
+                "right": .object(["pitch": .int(11), "step": .double(0.08)])
+            ])]),
             "rightLook": .array([.double(0.2), .double(-0.1)])
         ])
         let result = try await studio("recipe", ["changes": settings])
@@ -662,7 +665,28 @@ extension CharacterToolTests {
         expected.faceDepth.nose = 0.21; expected[contour: true].jaw = -0.15
         expected.face[.eyeWidth] = 0; expected.face[.eyeTilt] = 0.17
         expected.stance.tilt = 6; expected.look([0.2, -0.1], left: false)
+        expected.stance.joints.headTurn = -13
+        expected.stance.joints.left.wristRoll = 23
+        expected.stance.joints.right.pitch = 11
+        expected.stance.joints.right.step = 0.08
         XCTAssertEqual(value, expected)
+        let offset: JSONValue = .object(["posture": .object(["offsets": .object([
+            "left": .object(["wristBend": .int(16)])
+        ])])])
+        let updated = try await studio("recipe", ["recipe": try XCTUnwrap(result["recipe"]), "changes": offset])
+        let malformed = try await studio("recipe", ["changes": .object([
+            "posture": .object(["offsets": .object(["left": .object(["pitch": .string("wrong")])])])
+        ])], fails: true)
+        XCTAssertEqual(malformed["code"]?.stringValue, "INVALID_SETTING")
+        XCTAssertTrue(malformed["message"]?.stringValue?.contains("posture.offsets.left.pitch") == true)
+        expected.stance.joints.left.wristBend = 16
+        XCTAssertEqual(try StudioCharacter.read(JSONEncoder().encode(XCTUnwrap(updated["recipe"]))), expected)
+        for bad in ["wristTypo", "pitch"] {
+            let invalid: JSONValue = .object(["posture": .object(["offsets": .object([
+                "right": .object([bad: .int(bad == "pitch" ? 50 : 7)])
+            ])])])
+            try await studio("recipe", ["changes": invalid], fails: true)
+        }
         let cleared = try await studio("recipe", ["recipe": try XCTUnwrap(result["recipe"]), "changes": .object(["posture": .null])])
         expected.posture = nil
         XCTAssertEqual(try StudioCharacter.read(JSONEncoder().encode(XCTUnwrap(cleared["recipe"]))), expected)
@@ -759,13 +783,153 @@ extension CharacterToolTests {
             "recipe": recipe, "view": .string("leftHand"), "azimuth": .int(90), "size": .int(96)
         ])
         guard case .image(let data, _)? = reply.content.last else { return XCTFail("Missing hand image") }
-        let png = try await StudioWork.run { [draft] in
+        guard case .text(let text)? = reply.content.first else { return XCTFail("Missing finger pins") }
+        let response = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+        let (png, pins) = try await StudioWork.run { [draft] in
             var model = StudioCharacter.Preview()
             let source = try model.prepare(draft, animated: false)
             let hand = try StudioSoftwarePreview.hand(source, frame: 0, left: true, angle: .pi / 2, side: 96)
-            return try MCPRenderEngine.encodePNG(cgImage: hand.image)
+            return (try MCPRenderEngine.encodePNG(cgImage: hand.image), hand.pins)
         }
         XCTAssertEqual(png, Data(base64Encoded: data))
+        let points = try JSONDecoder().decode([[SIMD2<Double>]].self, from: JSONEncoder().encode(XCTUnwrap(response["fingerPins"])))
+        XCTAssertEqual(points, pins)
+        XCTAssertEqual(points.map(\.count), [3, 3, 3, 3, 3])
+    }
+
+    func testStudioLockedViewsUseNeutralDraftAndNativeEditorFraming() async throws {
+        var draft = StudioCharacter(.theo)
+        draft.stance.leftArm = 93
+        draft.stance.leftForearm = 148
+        draft.stance.tilt = 12
+        draft.stance.joints.headTurn = -13
+        let recipe = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+        let base: [String: JSONValue] = ["recipe": recipe, "size": .int(160)]
+        let name = "character_studio_preview"
+        let hostCopy = MCPScriptTools(folder: nil, isConfined: true)
+        let settings = base.merging(["view": .string("editFigure")]) { $1 }
+        let input = try hostCopy.prepare(name, settings: JSONEncoder().encode(settings))
+        let capture = try hostCopy.run(name, settings: input.settings, scene: .makeEmpty(), selection: .init(), cancelled: { false })
+        let figure = try JSONDecoder().decode(JSONValue.self, from: capture.reply)
+        let (widthPNG, widths, facePNG, faceMarks) = try await StudioWork.run { [draft] in
+            // CharacterStudioSession.previewRecipe, editFigure and editPortrait
+            // reset posture and use distinct camera regions on a neutral copy.
+            var neutral = draft
+            neutral.posture = nil
+            var model = StudioCharacter.Preview()
+            let source = try model.prepare(neutral, animated: false)
+            let h = neutral.height, unit = neutral.head * h
+            let focus = SIMD3(0, h * (neutral.legs + 0.42 * (1 - neutral.head - 0.022 - neutral.legs)), 0)
+            let half = SIMD3(0.285, 0.285, 0.17) * h
+            let body = try StudioSoftwarePreview.figure(source,
+                measurements: neutral.bodyMeasurements(in: source.scene, bodyID: source.bodyID),
+                region: .init(min: focus - half, max: focus + half), side: 160)
+            let rig = try XCTUnwrap(source.scene.skeletons[source.skeletonID])
+            let head = try HumanBones(rig).head
+            let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: source.scene, clipID: source.clipID, frame: 0).pose
+            let joints = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, inOwnSpace: true).jointWorldMatrices
+            let shift = try XCTUnwrap(joints[head]) * XCTUnwrap(rig.restWorldMatrices()[head]).inverse
+            let center = shift.transformPoint(SIMD3(0, h - 0.67 * unit, 0))
+            let radius = SIMD3(0.68, 0.81, 0.4) * unit / 1.45
+            let portrait = try StudioSoftwarePreview.portrait(source, candidates: model.contourVertices(profile: true),
+                region: .init(min: center - radius, max: center + radius), side: 160, azimuth: -90, hideHair: true)
+            return (try MCPRenderEngine.encodePNG(cgImage: body.image), body.widths,
+                    try MCPRenderEngine.encodePNG(cgImage: portrait.image), portrait.marks)
+        }
+        let image = try XCTUnwrap(figure["pictures"]?.arrayValue?.first?["data"]?.stringValue)
+        XCTAssertEqual(Data(base64Encoded: image), widthPNG)
+        XCTAssertEqual(figure["result"]?["zoom"]?.doubleValue, 1)
+        XCTAssertEqual(widths.count, 3)
+        for (part, pair) in widths {
+            let pins = try XCTUnwrap(figure["result"]?["widthPins"]?[part.rawValue])
+            XCTAssertEqual(try JSONDecoder().decode([SIMD2<Double>].self, from: JSONEncoder().encode(pins)), [pair.negative, pair.positive])
+        }
+        let profile = base.merging(["view": .string("editProfile"), "hideHair": .bool(true)]) { $1 }
+        let response = await tools.serve(name, profile)
+        guard case .text(let text)? = response.content.first,
+              case .image(let data, _)? = response.content.last else { return XCTFail("Missing profile capture") }
+        let info = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+        XCTAssertEqual(Data(base64Encoded: data), facePNG)
+        XCTAssertEqual(info["hideHair"]?.boolValue, true)
+        XCTAssertEqual(info["azimuth"]?.intValue, -90)
+        XCTAssertEqual(info["zoom"]?.doubleValue, 1.45)
+        XCTAssertEqual(faceMarks.count, 2)
+        for (pin, mark) in faceMarks {
+            let actual = try XCTUnwrap(info["facePins"]?[pin == .nose ? "nose" : "chin"])
+            XCTAssertEqual(actual["point"]?.arrayValue?.compactMap(\.doubleValue), [mark.point.x, mark.point.y])
+            XCTAssertEqual(actual["occluded"]?.boolValue, mark.occluded)
+        }
+        let front = try await studio("preview", base.merging(["view": .string("editPortrait")]) { $1 })
+        XCTAssertEqual(front["azimuth"]?.intValue, 0)
+        XCTAssertEqual(front["zoom"]?.doubleValue, 1.45)
+        XCTAssertEqual(front["facePins"]?.objectValue?.count, 4)
+        let ordinary = try await studio("preview", base.merging(["view": .string("portrait"), "zoom": .double(1.45)]) { $1 })
+        XCTAssertNotEqual(ordinary["facePins"], front["facePins"])
+        for fields: [String: JSONValue] in [
+            ["view": .string("editFigure"), "frame": .int(0)],
+            ["view": .string("editProfile"), "azimuth": .int(0)],
+            ["view": .string("editPortrait"), "azimuth": .int(-90)],
+            ["view": .string("portrait"), "hideHair": .bool(true)]
+        ] { try await studio("preview", base.merging(fields) { $1 }, fails: true) }
+        let history = await host.readHistorySummary()
+        XCTAssertFalse(history.canUndo)
+    }
+
+    func testStudioPreviewProjectsBodyAndContourControlsOnTheReturnedFilm() async throws {
+        var draft = StudioCharacter(.theo)
+        draft.wearsHair = false
+        draft[contour: true].jaw = 0.3
+        draft.faceDepth.nose = 0.4
+        let recipe = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+        let args: [String: JSONValue] = ["recipe": recipe, "size": .int(192)]
+        let body = try await studio("preview", args)
+        let widths = try XCTUnwrap(body["widthPins"]?.objectValue)
+        XCTAssertEqual(Set(widths.keys), Set(StudioCharacter.BodyFeature.figure.map(\.rawValue)))
+        for pair in widths.values {
+            let endpoints = try JSONDecoder().decode([SIMD2<Double>].self, from: JSONEncoder().encode(pair))
+            XCTAssertEqual(endpoints.count, 2)
+            XCTAssertLessThan(try XCTUnwrap(endpoints.first).x, try XCTUnwrap(endpoints.last).x)
+        }
+        let front = args.merging(["view": .string("portrait")]) { $1 }
+        let face = try await studio("preview", front)
+        let marks = try XCTUnwrap(face["facePins"]?.objectValue)
+        XCTAssertEqual(Set(marks.keys), ["leftJaw", "leftCheek", "rightJaw", "rightCheek"])
+        for pin in marks.values { XCTAssertEqual(pin["occluded"]?.boolValue, false) }
+        let script = MCPScriptTools(folder: nil, isConfined: true)
+        let name = "character_studio_preview"
+        let profile = front.merging(["azimuth": .int(-90)]) { $1 }
+        let settings = try script.prepare(name, settings: JSONEncoder().encode(profile))
+        let captured = try script.run(name, settings: settings.settings, scene: .makeEmpty(), selection: .init(), cancelled: { false })
+        let reply = try JSONDecoder().decode(JSONValue.self, from: captured.reply)
+        let pins = try XCTUnwrap(reply["result"]?["facePins"]?.objectValue)
+        XCTAssertEqual(Set(pins.keys), ["nose", "chin"])
+        let (png, nose) = try await StudioWork.run { [draft] in
+            var model = StudioCharacter.Preview()
+            let source = try model.prepare(draft, animated: false)
+            let unit = draft.height * draft.head
+            let rig = try XCTUnwrap(source.scene.skeletons[source.skeletonID])
+            let head = try HumanBones(rig).head
+            let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: source.scene, clipID: source.clipID, frame: 0).pose
+            let joints = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, inOwnSpace: true).jointWorldMatrices
+            let shift = try XCTUnwrap(joints[head]) * XCTUnwrap(rig.restWorldMatrices()[head]).inverse
+            let center = shift.transformPoint(SIMD3(0, draft.height - 0.67 * unit, 0))
+            let radius = SIMD3(0.68, 0.81, 0.4) * unit
+            let picture = try StudioSoftwarePreview.portrait(source, candidates: model.contourVertices(profile: true),
+                region: .init(min: center - radius, max: center + radius), side: 192, azimuth: -90)
+            return (try MCPRenderEngine.encodePNG(cgImage: picture.image), picture.marks[.nose])
+        }
+        let image = try XCTUnwrap(reply["pictures"]?.arrayValue?.first?["data"]?.stringValue)
+        XCTAssertEqual(Data(base64Encoded: image), png)
+        let expected = try XCTUnwrap(nose)
+        XCTAssertEqual(pins["nose"]?["vertexID"]?.stringValue, String(expected.vertexID))
+        XCTAssertEqual(pins["nose"]?["point"]?.arrayValue?.compactMap(\.doubleValue), [expected.point.x, expected.point.y])
+        XCTAssertEqual(pins["nose"]?["position"]?.arrayValue?.compactMap(\.doubleValue),
+                       [expected.position.x, expected.position.y, expected.position.z])
+        XCTAssertEqual(pins["nose"]?["occluded"]?.boolValue, expected.occluded)
+        let motion = try await studio("preview", front.merging(["frame": .int(0)]) { $1 })
+        XCTAssertNil(motion["facePins"])
+        let numeric = try await studio("preview", front.merging(["capture": .bool(false)]) { $1 })
+        XCTAssertNil(numeric["facePins"])
     }
 }
 
@@ -972,6 +1136,35 @@ extension CharacterToolTests {
         ] { try await studio("shape", args.merging(bad) { $1 }, fails: true) }
     }
 
+    func testStudioDiscoversSupportedSlidersAndIndependentStandingEyes() async throws {
+        for preset in [StudioCharacter.Preset.theo, .mira] {
+            let native = StudioCharacter(preset)
+            let start = try await studio("recipe", ["preset": .string(preset.rawValue)])
+            let sliders = try XCTUnwrap(start["faceSettings"]?.objectValue)
+            XCTAssertEqual(Set(sliders.keys), Set(native.face.supportedSettings.map(\.rawValue)))
+            for setting in native.face.supportedSettings { XCTAssertEqual(sliders[setting.rawValue]?.doubleValue, native.face[setting]) }
+            let savedRight = try XCTUnwrap(start["rightEye"]?["gaze"])
+            let args: [String: JSONValue] = ["recipe": try XCTUnwrap(start["recipe"]), "changes": .object([
+                "gaze": .double(0.15), "rightLook": savedRight,
+                "customization": .object(["lookUp": .double(-0.2), "asymmetricSmile": .double(0.41)]),
+                "contours": .object(["left": .object(["jaw": .double(0.25)])]),
+                "profileSculpt": .object(["nose": .double(0.3)])
+            ])]
+            let script = MCPScriptTools(folder: nil, isConfined: true)
+            let input = try script.prepare("character_studio_recipe", settings: JSONEncoder().encode(args))
+            let copy = try script.run("character_studio_recipe", settings: input.settings, scene: .makeEmpty(), selection: .init(), cancelled: { false })
+            let edited = try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: copy.reply)["result"])
+            let live = try await studio("recipe", args)
+            XCTAssertEqual(live, edited)
+            XCTAssertEqual(edited["leftEye"]?["gaze"]?.arrayValue?.compactMap(\.doubleValue), [0.15, -0.2])
+            XCTAssertEqual(edited["rightEye"], start["rightEye"])
+            XCTAssertEqual(edited["face"]?["smileR"], start["face"]?["smileR"])
+            XCTAssertEqual(edited["face"]?["smileL"]?.doubleValue, native.smile + 0.41)
+            let relinked = try await studio("recipe", ["recipe": try XCTUnwrap(edited["recipe"]), "changes": .object(["rightLook": .null])])
+            XCTAssertEqual(relinked["leftEye"], relinked["rightEye"])
+        }
+    }
+
     func testStudioKeysFaceEyesHandsAndPose() async throws {
         var draft = StudioCharacter(.theo)
         draft.wearsHair = false
@@ -990,6 +1183,16 @@ extension CharacterToolTests {
         let input = try script.prepare("character_studio_keys", settings: JSONEncoder().encode(eyeArgs))
         let copy = try script.run("character_studio_keys", settings: input.settings, scene: .makeEmpty(), selection: .init(), cancelled: { false })
         recipe = try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: copy.reply)["result"]?["recipe"])
+        let path = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mpcharacter")
+        defer { try? FileManager.default.removeItem(at: path) }
+        try await studio("save", ["recipe": recipe, "outputPath": .string(path.path)])
+        let opened = try await studio("open", ["inputPath": .string(path.path)])
+        XCTAssertEqual(opened["recipe"], recipe)
+        let replay = try await studio("preview", ["recipe": try XCTUnwrap(opened["recipe"]), "frame": .int(7), "capture": .bool(false)])
+        XCTAssertEqual(replay["face"]?["smileL"]?.doubleValue, 0.65)
+        XCTAssertEqual(replay["face"]?["smileR"], opened["face"]?["smileR"])
+        XCTAssertEqual(replay["rightEye"]?["gaze"], eyeArgs["cue"]?["gaze"])
+        XCTAssertEqual(replay["leftEye"], opened["leftEye"])
         let arm = try await studio("keys", ["recipe": recipe, "track": .string("rightWrist"), "action": .string("add"),
                                             "frame": .int(7), "cue": .object(["degrees": .object(["bend": .int(23)])])])
         XCTAssertEqual(arm["axes"]?["bend"]?["max"]?.intValue, 55)
@@ -997,6 +1200,12 @@ extension CharacterToolTests {
             "recipe": try XCTUnwrap(arm["recipe"]), "track": .string("hand"), "side": .string("left"),
             "action": .string("add"), "frame": .int(9), "cue": .object(["gesture": .string("fist")])
         ])
+        let digits = try XCTUnwrap(hand["digits"]?.arrayValue)
+        XCTAssertEqual(digits.compactMap { $0["name"]?.stringValue }, HandModel.Finger.allCases.map(\.bone))
+        XCTAssertEqual(digits.compactMap { $0["only"]?.intValue }, [0, 1, 2, 3, 4])
+        XCTAssertEqual(digits.first?["degrees"]?.arrayValue?.last?["max"]?.intValue, 75)
+        XCTAssertEqual(digits.last?["degrees"]?.arrayValue?.last?["min"]?.intValue, -30)
+        XCTAssertEqual(hand["gestures"]?.arrayValue?.compactMap(\.stringValue), HandPose.Ready.allCases.filter { $0 != .hip }.map(\.rawValue))
         let moved = try await studio("keys", [
             "recipe": try XCTUnwrap(hand["recipe"]), "track": .string("face"), "action": .string("replace"),
             "frame": .int(14), "fromFrame": .int(7), "cue": .object(["jaw": .double(0.3)])
@@ -1053,6 +1262,31 @@ extension CharacterToolTests {
         XCTAssertEqual(first["tip"]?.vec3Value, .zero)
         let leftRoot = try XCTUnwrap(result["guides"]?.arrayValue?.first?["points"]?.arrayValue?.first?.vec3Value)
         XCTAssertEqual(first["points"]?.arrayValue?.first?.vec3Value, SIMD3(-leftRoot.x, leftRoot.y, leftRoot.z))
+        // Change the underlying head, then reopen. Preserve offsets while
+        // comparing the resulting geometry with freshly fitted native guides.
+        let updated = try await studio("recipe", ["recipe": edited, "changes": .object(["head": .double(0.185)])])
+        draft.head = 0.185
+        let path = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mpcharacter")
+        defer { try? FileManager.default.removeItem(at: path) }
+        try await studio("save", ["recipe": try XCTUnwrap(updated["recipe"]), "outputPath": .string(path.path)])
+        let reopened = try await studio("open", ["inputPath": .string(path.path)])
+        XCTAssertEqual(reopened["recipe"], try JSONDecoder().decode(JSONValue.self, from: draft.encoded()))
+        let fitted = try await StudioWork.run { [draft] in
+            var model = StudioCharacter.Preview()
+            let source = try model.prepare(draft, animated: false)
+            return try XCTUnwrap(source.fittedLayers.first { $0.name == name })
+        }
+        for side in [StudioCharacter.Groom.Side.left, .right] {
+            let refit = try await studio("groom", [
+                "recipe": try XCTUnwrap(reopened["recipe"]), "layer": .string(name), "side": .string(side.rawValue.lowercased())
+            ])
+            let guides = try XCTUnwrap(refit["guides"]?.arrayValue)
+            let points = guides.map { $0["points"]?.arrayValue?.compactMap(\.vec3Value) ?? [] }
+            XCTAssertEqual(points, draft[groom: name].lines(in: fitted, side: side))
+            XCTAssertEqual(guides.first?["combed"]?.boolValue, true)
+            XCTAssertEqual(guides.first?["tip"]?.vec3Value, draft[groom: name][guide: 0, side: side, bend: false])
+            XCTAssertEqual(guides.first?["length"]?.doubleValue, 1.12)
+        }
         let reset = try await studio("groom", ["recipe": edited, "layer": .string(name), "reset": .bool(true)])
         XCTAssertEqual(reset["recipe"], recipe)
         for bad: [String: JSONValue] in [["guides": .array([.int(0), .int(0)])], ["side": .string("linked")],

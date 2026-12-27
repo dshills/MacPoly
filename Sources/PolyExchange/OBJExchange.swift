@@ -198,6 +198,13 @@ public enum OBJExchange {
         axisProfile: OBJAxisProfile = OBJAxisProfile(),
         allowPartialPreview: Bool = false
     ) throws -> ExchangeImportResult {
+        try parseGeometry(data: data, name: name, axisProfile: axisProfile,
+                          allowPartialPreview: allowPartialPreview, reportOmittedLibraries: true)
+    }
+
+    /// Geometry parsing never opens sidecars. The authorized MTL reader reports its own results.
+    static func parseGeometry(data: Data, name: String, axisProfile: OBJAxisProfile,
+                              allowPartialPreview: Bool, reportOmittedLibraries: Bool) throws -> ExchangeImportResult {
         try Task.checkCancellation()
         guard let text = String(data: data, encoding: .utf8) else {
             throw ExchangeError.invalidInput("OBJ file is not valid UTF-8.")
@@ -275,6 +282,7 @@ public enum OBJExchange {
 
             case "mtllib":
                 // SECURITY (IO-02 / ARCH-04): NEVER read external material library paths!
+                guard reportOmittedLibraries else { continue }
                 let mtlPath = parts.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespaces)
                 ignoredMtlLibs.append(mtlPath.isEmpty ? "(unnamed)" : mtlPath)
                 warnings.append(DiagnosticItem(

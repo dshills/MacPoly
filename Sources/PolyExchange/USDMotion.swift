@@ -602,6 +602,26 @@ extension USDSceneBuilder {
         return shapeWeights.indices.compactMap { active.contains($0) ? shapeWeights[$0] : nil }
     }
 
+    /// USD combines all motion into one timeline. Only a shared label on
+    /// contributing joint or blend-shape animations can name it unambiguously.
+    private func animationName(_ weights: [ShapeWeight]) -> String {
+        let activeShapes = Set(weights.compactMap { $0.property.samples })
+        var seen = Set<Range<Int>>()
+        var name: String?
+        for rig in rigs {
+            guard let animation = rig.animation else { continue }
+            let shapes = animation.property("blendShapeWeights")?.samples
+            guard rig.moves || shapes.map(activeShapes.contains) == true else { continue }
+            guard let range = animation.metadata("displayName") else { return "Animation" }
+            guard seen.insert(range).inserted else { continue }
+            guard let label = layer.quotedString(range),
+                  !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "Animation" }
+            if let name, !name.utf8.elementsEqual(label.utf8) { return "Animation" }
+            name = label
+        }
+        return name ?? "Animation"
+    }
+
     mutating func addMotion() throws {
         let objects = places.indices.filter { places[$0].object != nil && (places[$0].moves || placement(places[$0].node).resets && places[$0].parent.flatMap(carrier) != nil) }
         let moving = rigs.filter { !$0.isStandIn && ($0.moves || carrier($0.place) != nil) }
@@ -637,7 +657,7 @@ extension USDSceneBuilder {
         var (start, stop) = (setting("startTimeCode") ?? first, setting("endTimeCode") ?? last)
         if stop <= start { (start, stop) = (first, last) }
         var made: MotionClip
-        do { made = try MotionClip(name: "Animation", rate: MotionClip.rate(rate), start: start, stop: stop, perSecond: perSecond, keys: keys) } catch let error as ExchangeError {
+        do { made = try MotionClip(name: animationName(weights), rate: MotionClip.rate(rate), start: start, stop: stop, perSecond: perSecond, keys: keys) } catch let error as ExchangeError {
             return warn(error.localizedDescription + " Objects are where they start.")
         }
         guard made.samples.count * (objects.count + moving.reduce(0) { $0 + $1.joints.count } + lenses.count + weights.count) <= MotionClip.maximumSamples else {

@@ -103,6 +103,32 @@ struct USDReader {
 
     func text(_ range: Range<Int>) -> String { with(range) { String(decoding: $0, as: UTF8.self) } }
 
+    /// Read a single string token, including the triple quotes usdcat uses for multiline names.
+    func quotedString(_ range: Range<Int>) -> String? {
+        var bytes = data[range]
+        guard let quote = bytes.first, quote == 34 || quote == 39 else { return nil }
+        let width = bytes.starts(with: [quote, quote, quote]) ? 3 : 1
+        guard bytes.count >= 2 * width, bytes.suffix(width).allSatisfy({ $0 == quote }) else { return nil }
+        bytes = bytes.dropFirst(width).dropLast(width)
+        var result = [UInt8]()
+        while let byte = bytes.popFirst() {
+            guard byte == 92 else { result.append(byte); continue }
+            guard let code = bytes.popFirst() else { return nil }
+            switch code {
+            case 34, 39, 92: result.append(code)
+            case 110: result.append(10) // \n
+            case 114: result.append(13) // \r
+            case 116: result.append(9)  // \t
+            case 120: // \xHH
+                guard bytes.count >= 2, let value = UInt8(String(decoding: bytes.prefix(2), as: UTF8.self), radix: 16) else { return nil }
+                result.append(value)
+                bytes = bytes.dropFirst(2)
+            default: return nil
+            }
+        }
+        return String(bytes: result, encoding: .utf8)
+    }
+
     /// Everything between the first pair of these marks.
     func enclosed(_ range: Range<Int>, _ open: Character, _ close: Character) -> String? { all(range, open, close, limit: 1).first }
 

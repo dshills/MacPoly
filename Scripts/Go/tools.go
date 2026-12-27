@@ -2358,17 +2358,19 @@ func (t Tools) CharacterStudioFit(settings CharacterStudioFitTool) (*ToolReply, 
 type CharacterStudioPreviewTool struct {
 	// Complete editable draft returned by character_studio_recipe or character_studio_open.
 	Recipe map[string]any `json:"recipe"`
-	// Degrees around the wearer. Default 0, facing the camera.
+	// Degrees around the wearer. Default 0. Locked to -90 for editProfile and 0 for other editor views.
 	Azimuth *float64 `json:"azimuth,omitempty"`
 	// Include the inline PNG. False reports only measurements and timing.
 	Capture *bool `json:"capture,omitempty"`
 	// Playable frame starting at zero. Omit for the standing pose.
 	Frame *int `json:"frame,omitempty"`
+	// In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged.
+	HideHair *bool `json:"hideHair,omitempty"`
 	// Square image side from 64 to 1024 pixels. Default 384.
 	Size *int `json:"size,omitempty"`
-	// Camera crop. Default body. One of: body, portrait, leftHand, rightHand.
+	// Camera crop. Default body. Editor views ignore standing posture and lock the camera. Omit frame for those views. One of: body, portrait, leftHand, rightHand, editFigure, editPortrait, editProfile.
 	View *string `json:"view,omitempty"`
-	// Crop magnification from 0.5 to 3. Default 1. Hands use fixed magnification.
+	// Crop magnification from 0.5 to 3. Default 1.45 for editPortrait and editProfile, otherwise 1. Hands use fixed magnification.
 	Zoom *float64 `json:"zoom,omitempty"`
 }
 

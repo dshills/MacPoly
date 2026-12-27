@@ -525,9 +525,11 @@ extension MCPToolRegistry {
                 inputSchema: S.object(properties: [
                     "recipe": studioRecipeField,
                     "frame": S.integer("Playable frame starting at zero. Omit for the standing pose."),
-                    "view": S.string("Camera crop. Default body.", enumValues: ["body", "portrait", "leftHand", "rightHand"]),
-                    "azimuth": S.number("Degrees around the wearer. Default 0, facing the camera."),
-                    "zoom": S.number("Crop magnification from 0.5 to 3. Default 1. Hands use fixed magnification."),
+                    "view": S.string("Camera crop. Default body. Editor views ignore standing posture and lock the camera. Omit frame for those views.",
+                                     enumValues: ["body", "portrait", "leftHand", "rightHand", "editFigure", "editPortrait", "editProfile"]),
+                    "hideHair": S.boolean("In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged."),
+                    "azimuth": S.number("Degrees around the wearer. Default 0. Locked to -90 for editProfile and 0 for other editor views."),
+                    "zoom": S.number("Crop magnification from 0.5 to 3. Default 1.45 for editPortrait and editProfile, otherwise 1. Hands use fixed magnification."),
                     "size": S.integer("Square image side from 64 to 1024 pixels. Default 384."),
                     "capture": S.boolean("Include the inline PNG. False reports only measurements and timing.")
                 ], required: ["recipe"])),
@@ -739,7 +741,21 @@ extension MCPToolRegistry {
             }
         } catch let error as PolyCoreError {
             throw MCPToolError(code: "CHARACTER_REFUSED", message: error.localizedDescription + " Nothing was changed.")
+        } catch let error as DecodingError {
+            throw Self.invalidStudioField(error)
         } catch is CancellationError { throw ServedCall.stopped }
+    }
+
+    private static func invalidStudioField(_ error: DecodingError, prefix: [String] = []) -> MCPToolError {
+        let path: [any CodingKey]
+        switch error {
+        case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
+            path = context.codingPath
+        case .keyNotFound(let key, let context): path = context.codingPath + [key]
+        @unknown default: path = []
+        }
+        let field = (prefix + path.map(\.stringValue)).joined(separator: ".")
+        return refused(field.isEmpty ? "Check the Studio document format." : "Check the type and size of \(field).")
     }
 
     private func studioFigure(_ name: String, in scene: DocumentSnapshot) throws -> StudioFigure {
@@ -1028,15 +1044,7 @@ extension MCPToolRegistry {
             do {
                 draft = try draft.applyingBreastDynamicsPatch(JSONEncoder().encode(patch))
             } catch let error as DecodingError {
-                let path: [any CodingKey]
-                switch error {
-                case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
-                    path = context.codingPath
-                case .keyNotFound(let key, let context): path = context.codingPath + [key]
-                @unknown default: path = []
-                }
-                let field = (["breastDynamics"] + path.map(\.stringValue)).joined(separator: ".")
-                throw refused("Check the type and size of \(field).")
+                throw invalidStudioField(error, prefix: ["breastDynamics"])
             }
         }
         // Optional sections are omitted from an untouched native recipe. Start
@@ -1047,6 +1055,13 @@ extension MCPToolRegistry {
             fields[key] = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
         }
         try seed("posture", draft.stance)
+        // A plain standing pose omits its entire joint articulation. An edit
+        // to one ankle or wrist still needs the other native defaults.
+        if changes["posture"]?["offsets"]?.objectValue != nil,
+           var pose = fields["posture"]?.objectValue, pose["offsets"] == nil {
+            pose["offsets"] = try studioJSON(draft.stance.joints)
+            fields["posture"] = .object(pose)
+        }
         try seed("customization", draft.fittings)
         try seed("adjustments", draft.controls)
         try seed("tiers", draft.skirt)
@@ -1111,7 +1126,17 @@ extension MCPToolRegistry {
             else { draft = base }
         default: throw MCPToolGuide.unknownTool(tool)
         }
-        return .json(.object(["recipe": try Self.recipeJSON(draft)]))
+        // Sparse recipes omit neutral sliders. Report supported controls for
+        // this face style without materializing any new fields in the recipe.
+        let sliders = Dictionary(uniqueKeysWithValues: draft.face.supportedSettings.map { setting in
+            (setting.rawValue, JSONValue.double(draft.face[setting]))
+        })
+        return .json(.object([
+            "recipe": try Self.recipeJSON(draft), "faceSettings": .object(sliders),
+            "face": try Self.studioJSON(draft.baseFacePose),
+            "leftEye": try Self.studioJSON(draft.baseEye(left: true)),
+            "rightEye": try Self.studioJSON(draft.baseEye(left: false))
+        ]))
     }
 
     private func studioLocation(_ key: String, _ args: [String: JSONValue], extension suffix: String) throws -> URL {
@@ -1132,13 +1157,26 @@ extension MCPToolRegistry {
     }
 
     private func studioPreview(_ args: [String: JSONValue]) throws -> MCPToolCallResult {
-        let draft = try Self.readRecipe(args["recipe"])
+        var draft = try Self.readRecipe(args["recipe"])
         let frame = args["frame"]?.intValue, capture = args["capture"]?.boolValue ?? true
-        let side = args["size"]?.intValue ?? 384, zoom = args["zoom"]?.doubleValue ?? 1
-        let view = args["view"]?.stringValue ?? "body", angle = args["azimuth"]?.doubleValue ?? 0
-        guard ["body", "portrait", "leftHand", "rightHand"].contains(view), (64...1024).contains(side),
-              (0.5...3).contains(zoom), zoom == 1 || !view.hasSuffix("Hand") else {
+        let view = args["view"]?.stringValue ?? "body"
+        let figureEditor = view == "editFigure", faceEditor = view == "editPortrait" || view == "editProfile"
+        let locked = figureEditor || faceEditor
+        let editorAngle = view == "editProfile" ? -90.0 : 0
+        let angle = args["azimuth"]?.doubleValue ?? editorAngle
+        let side = args["size"]?.intValue ?? 384, zoom = args["zoom"]?.doubleValue ?? (faceEditor ? 1.45 : 1)
+        let hideHair = args["hideHair"]?.boolValue ?? false
+        guard locked || ["body", "portrait", "leftHand", "rightHand"].contains(view),
+              (64...1024).contains(side), (0.5...3).contains(zoom), zoom == 1 || !view.hasSuffix("Hand") else {
             throw Self.refused("Check the camera view, size and zoom. Hand views use a fixed crop.")
+        }
+        guard !hideHair || faceEditor else { throw Self.refused("Hide hair only in editPortrait or editProfile.") }
+        if locked {
+            guard frame == nil, angle == editorAngle else {
+                throw Self.refused("Editor views use the neutral stance and a locked angle. Omit frame and azimuth.")
+            }
+            // Match CharacterStudioSession.previewRecipe on a disposable copy.
+            draft.posture = nil
         }
         var model = StudioCharacter.Preview()
         let source = try model.prepare(draft, animated: frame != nil)
@@ -1146,7 +1184,8 @@ extension MCPToolRegistry {
         guard let body = scene.objects[source.bodyID], let figure = StudioFigure(body, in: scene) else {
             throw Self.refused("This recipe has no measurable Studio body.")
         }
-        let dimensions = draft.bodyDimensions(in: scene, bodyID: source.bodyID)
+        let measurements = draft.bodyMeasurements(in: scene, bodyID: source.bodyID)
+        let dimensions = measurements.metres
         var reply: [String: JSONValue] = [
             "name": .string(draft.name), "measurements": try figure.measurements(in: scene),
             "dimensions": .object(Dictionary(uniqueKeysWithValues: dimensions.map { ($0.key.rawValue, .double($0.value)) })),
@@ -1164,17 +1203,27 @@ extension MCPToolRegistry {
             reply["face"] = try Self.studioJSON(draft.facePose(frame: frame, last: last))
             reply["leftEye"] = try Self.studioJSON(draft.eyeSample(left: true, frame: frame, last: last))
             reply["rightEye"] = try Self.studioJSON(draft.eyeSample(left: false, frame: frame, last: last))
+        } else {
+            reply["face"] = try Self.studioJSON(draft.baseFacePose)
+            reply["leftEye"] = try Self.studioJSON(draft.baseEye(left: true))
+            reply["rightEye"] = try Self.studioJSON(draft.baseEye(left: false))
         }
+        if faceEditor { reply["hideHair"] = .bool(hideHair) }
         guard capture else { return .json(.object(reply)) }
         let image: CGImage
         if view.hasSuffix("Hand") {
             let radians = angle.truncatingRemainder(dividingBy: 360) * .pi / 180
-            image = try StudioSoftwarePreview.hand(source, frame: sample, left: view == "leftHand", angle: radians, side: side).image
+            let hand = try StudioSoftwarePreview.hand(source, frame: sample, left: view == "leftHand", angle: radians, side: side)
+            image = hand.image
+            reply["fingerPins"] = try Self.studioJSON(hand.pins)
         } else {
             // Use the editor's body crop and follow the posed head for a portrait.
             let h = draft.height, u = draft.head * h
             var middle = SIMD3<Double>(0, h * 0.51, 0), radius = SIMD3(0.36, 0.51, 0.18) * h
-            if view == "portrait" {
+            if figureEditor {
+                middle.y = h * (draft.legs + 0.42 * (1 - draft.head - 0.022 - draft.legs))
+                radius = SIMD3(0.285, 0.285, 0.17) * h
+            } else if faceEditor || view == "portrait" {
                 middle.y = h - 0.67 * u
                 let head = figure.bones.head, rig = figure.bones.skeleton
                 let pose = AnimationEvaluator.evaluate(snapshot: scene, clipID: source.clipID, frame: sample)
@@ -1186,7 +1235,40 @@ extension MCPToolRegistry {
             }
             radius /= zoom
             let region = BoundingBox3d(min: middle - radius, max: middle + radius)
-            image = try StudioSoftwarePreview.draw(scene, frame: sample, azimuth: angle, region: region, width: side, height: side)
+            // The editor projects from the same film as the image. The figure
+            // and contour helpers render frame zero of a standing source only.
+            let yaw = angle.remainder(dividingBy: 360)
+            if frame == nil, figureEditor || view == "body", yaw == 0 {
+                let front = try StudioSoftwarePreview.figure(source, measurements: measurements, region: region, side: side)
+                image = front.image
+                var widths = [String: JSONValue]()
+                for (part, pair) in front.widths {
+                    widths[part.rawValue] = try Self.studioJSON([pair.negative, pair.positive])
+                }
+                reply["widthPins"] = .object(widths)
+            } else if frame == nil, faceEditor || view == "portrait", yaw == 0 || yaw == -90 {
+                let candidates = model.contourVertices(profile: yaw == -90)
+                let portrait = try StudioSoftwarePreview.portrait(source, candidates: candidates, region: region,
+                                                                  side: side, azimuth: angle, hideHair: hideHair)
+                image = portrait.image
+                var marks = [String: JSONValue]()
+                for (pin, mark) in portrait.marks {
+                    let key: String
+                    switch pin {
+                    case .leftCheek: key = "leftCheek"
+                    case .leftJaw: key = "leftJaw"
+                    case .rightCheek: key = "rightCheek"
+                    case .rightJaw: key = "rightJaw"
+                    case .nose: key = "nose"
+                    case .chin: key = "chin"
+                    }
+                    marks[key] = .object(["vertexID": .string(String(mark.vertexID)), "point": try Self.studioJSON(mark.point),
+                                          "position": try Self.studioJSON(mark.position), "occluded": .bool(mark.occluded)])
+                }
+                reply["facePins"] = .object(marks)
+            } else {
+                image = try StudioSoftwarePreview.draw(scene, frame: sample, azimuth: angle, region: region, width: side, height: side)
+            }
         }
         try Task.checkCancellation()
         let png = try MCPRenderEngine.encodePNG(cgImage: image)
@@ -1340,6 +1422,14 @@ extension MCPToolRegistry {
             }
             reply["keys"] = try Self.studioJSON(draft.handKeys(left: left, last: last))
             reply["limit"] = .int(Int64(StudioCharacter.maxHandKeys))
+            reply["gestures"] = .array(HandPose.Ready.allCases.filter { $0 != .hip }.map { .string($0.rawValue) })
+            reply["digits"] = .array(HandModel.Finger.allCases.map { digit in
+                let axes: [JSONValue] = (0..<4).map { axis in
+                    let range = StudioCharacter.Fingers.limits(digit, axis: axis)
+                    return .object(["min": .double(range.lowerBound), "max": .double(range.upperBound)])
+                }
+                return .object(["name": .string(digit.bone), "only": .int(Int64(digit.rawValue)), "degrees": .array(axes)])
+            })
         default:
             guard let region else { throw Self.refused("Unknown pose region.") }
             if let change = try edit(draft.poseOffset(region, frame: from, last: last)) {

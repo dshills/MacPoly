@@ -128,6 +128,72 @@ final class DeletedAnimationTests: XCTestCase {
         XCTAssertEqual(markers.map(\.camera), [nil, nil])
     }
 
+    func testPasteKeepsMarkerTimingAndOnlyBindsCamerasThatTravelWithTheClip() throws {
+        let original = try XCTUnwrap(scene.objects[camera])
+        let second = SceneObject(name: "Wide", collectionID: original.collectionID, kind: original.kind)
+        scene.objects[second.id] = second
+        scene.objectOrder.append(second.id)
+        scene.collections[second.collectionID]?.objectIDs.append(second.id)
+        scene.clips[clip]?.action?.markers.append(.init(name: "Wide", tick: 720, camera: second.id))
+        try scene.validateActions()
+        let markers = try XCTUnwrap(scene.clips[clip]?.action?.markers)
+        let sourceHash = scene.semanticHash()
+        for cameras in [[], [camera], [camera, second.id]] {
+            let copy = try scene.copyObjects([other] + cameras)
+            for home in [true, false] {
+                let label = "home \(home), cameras \(cameras.count)"
+                var destination = home ? scene : DocumentSnapshot.makeDefault()
+                if !home {
+                    // The same ID in a different project does not identify the source camera.
+                    let unrelated = SceneObject(id: camera, name: "Unrelated", collectionID: destination.rootCollectionID, kind: original.kind)
+                    destination.objects[camera] = unrelated
+                    destination.objectOrder.append(camera)
+                    destination.collections[destination.rootCollectionID]?.objectIDs.append(camera)
+                }
+                let paste = try destination.paste(copy)
+                let history = TransactionHistory(initialSnapshot: destination)
+                XCTAssertTrue(history.commit(command: paste.command).isCommitted, label)
+                let after = history.currentSnapshot
+                try after.validateActions()
+                let shot = try XCTUnwrap(after.clips.values.first { $0.name == "Shot" })
+                let moves = try XCTUnwrap(after.clips.values.first { $0.name == "Moves" })
+                let ids = Dictionary(uniqueKeysWithValues: zip(copy.objects, paste.objects))
+                let expected = markers.map { marker in
+                    var marker = marker
+                    if !home { marker.camera = marker.camera.flatMap { ids[$0] } }
+                    return marker
+                }
+                XCTAssertEqual(shot.action?.markers, expected, label)
+                XCTAssertEqual(shot.action?.layers.first?.strips.first?.clipID, moves.id, label)
+                XCTAssertEqual(shot.tracks.count, home ? 4 : 1, label)
+                XCTAssertEqual(moves.tracks.count, home ? 4 : 1, label)
+                XCTAssertEqual(after.objects.count, destination.objects.count + 1 + cameras.count, label)
+                XCTAssertEqual(after.shotCamera(clipID: shot.id, tick: 480), expected[1].camera ?? destination.renderSettings.activeCameraID, label)
+                XCTAssertEqual(after.shotCamera(clipID: shot.id, tick: 720), expected[2].camera ?? expected[1].camera ?? destination.renderSettings.activeCameraID, label)
+                XCTAssertEqual(paste.notes.count, !home && cameras.count < 2 ? 1 : 0, label)
+                if !home && cameras.count < 2 {
+                    XCTAssertTrue(paste.notes.first?.contains("camera") == true, label)
+                    XCTAssertTrue(paste.notes.first?.contains("\(2 - cameras.count) marker") == true, label)
+                }
+                _ = try history.undo().get()
+                XCTAssertEqual(history.currentSnapshot.semanticHash(), destination.semanticHash(), label)
+                _ = try history.redo().get()
+                XCTAssertEqual(history.currentSnapshot.clips, after.clips, label)
+                XCTAssertEqual(history.currentSnapshot.semanticHash(), after.semanticHash(), label)
+                XCTAssertEqual(scene.semanticHash(), sourceHash)
+            }
+        }
+    }
+
+    func testCopyDoesNotRepairInvalidCameraMarkers() throws {
+        for invalid in [other, ObjectID()] {
+            scene.clips[clip]?.action?.markers[1].camera = invalid
+            XCTAssertThrowsError(try scene.copyObjects([other])) { error in
+                XCTAssertTrue(error.localizedDescription.contains("Cut"))
+            }
+        }
+    }
+
     func testDeletingEveryAnimatedObjectLeavesNoAnimation() throws {
         let made = try delete([box, other, camera])
         try assertGone([box, other, child, camera], in: made)
@@ -203,6 +269,91 @@ final class DeletedAnimationTests: XCTestCase {
         try scene.validateLibraryClosure()
         try scene.propertyAnimation?.validate(in: scene)
         return (rig, bone, paint)
+    }
+
+    func testCopyOnlyTakesPropertiesOfTheSelectedOwner() throws {
+        let (_, bone, paint) = try sharedOwners()
+        let target = AnimatedPath(other.rawValue, .locationZ)
+        let external = PropertyDriver(target: target, expression: "x + r", variables: ["x": bone, "r": paint])
+        scene.propertyAnimation?.drivers.append(external)
+        try scene.propertyAnimation?.validate(in: scene)
+        for linked in [false, true] {
+            let command = DocumentCommand.duplicateObjects(objectIDs: [other], linked: linked)
+            let duplicate = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
+            XCTAssertEqual(duplicate.propertyAnimation, scene.propertyAnimation)
+        }
+
+        let copy = try scene.copyObjects([other])
+        let contents = try XCTUnwrap(copy.contents.scene.propertyAnimation)
+        XCTAssertEqual(contents.curves.map(\.target.channel), [.scaleX, .custom])
+        XCTAssertEqual(contents.drivers.map(\.target.channel), [.locationY, .locationZ])
+        XCTAssertEqual(copy.contents.looseDrivers, 1)
+        for home in [true, false] {
+            let destination = home ? scene : DocumentSnapshot.makeEmpty()
+            let paste = try destination.paste(copy)
+            let id = try XCTUnwrap(paste.objects.first)
+            XCTAssertNotEqual(id, other)
+            let history = TransactionHistory(initialSnapshot: destination)
+            let result = history.commit(command: paste.command)
+            XCTAssertTrue(result.isCommitted, "\(result)")
+            let after = history.currentSnapshot
+            try after.propertyAnimation?.validate(in: after)
+            let motion = try XCTUnwrap(after.propertyAnimation)
+            XCTAssertEqual(motion.curves.count, (destination.propertyAnimation?.curves.count ?? 0) + 2)
+            XCTAssertEqual(motion.drivers.count, (destination.propertyAnimation?.drivers.count ?? 0) + (home ? 2 : 1))
+            let driver = motion.drivers.first { $0.target == AnimatedPath(id.rawValue, .locationZ) }
+            if home {
+                XCTAssertEqual(driver?.variables, external.variables)
+                XCTAssertEqual(after.objects[other], scene.objects[other])
+                XCTAssertTrue(paste.notes.isEmpty)
+            } else {
+                XCTAssertNil(driver)
+                XCTAssertTrue(paste.notes.contains { $0.contains("1 driver") })
+                XCTAssertTrue(paste.notes.contains { $0.contains("camera") })
+            }
+            _ = try history.undo().get()
+            XCTAssertEqual(history.currentSnapshot.semanticHash(), destination.semanticHash())
+        }
+    }
+
+    func testPastingSharedIDsIncludesBoundRigAndMaterialOnlyOnce() throws {
+        let (rig, bone, paint) = try sharedOwners()
+        let material = MaterialID(rawValue: paint.owner)
+        var data = try XCTUnwrap(scene.objects[other]?.kind.meshData)
+        data.materialSlots = [material]
+        let vertices = try XCTUnwrap(scene.meshes[data.meshID]).vertices
+        data.skinBinding = MeshSkinBinding(skeletonID: rig, vertexWeights: Dictionary(uniqueKeysWithValues: vertices.map {
+            ($0.id, VertexSkinInfluence(jointIndices: [0, 0, 0, 0], weights: [1, 0, 0, 0]))
+        }))
+        scene.objects[other]?.kind = .mesh(data)
+        let driver = PropertyDriver(target: .init(other.rawValue, .locationZ), expression: "x + r", variables: ["x": bone, "r": paint])
+        scene.propertyAnimation?.drivers.append(driver)
+        try scene.validateLibraryClosure()
+        try scene.propertyAnimation?.validate(in: scene)
+        let copy = try scene.copyObjects([other])
+        XCTAssertEqual(copy.contents.looseDrivers, 0)
+        XCTAssertEqual(Set(copy.contents.scene.materials.keys), [material])
+        XCTAssertEqual(Set(copy.contents.scene.skeletons.keys), [rig])
+        for home in [true, false] {
+            let destination = home ? scene : DocumentSnapshot.makeEmpty()
+            let paste = try destination.paste(copy)
+            let id = try XCTUnwrap(paste.objects.first)
+            XCTAssertNotEqual(id, other)
+            let after = try DocumentReducer.apply(command: paste.command, to: destination, selection: .init()).get().snapshot
+            try after.validateLibraryClosure()
+            try after.propertyAnimation?.validate(in: after)
+            let skin = try XCTUnwrap(after.objects[id]?.kind.meshData)
+            let newRig = try XCTUnwrap(skin.skinBinding?.skeletonID)
+            XCTAssertNotEqual(newRig, rig)
+            let joint = try XCTUnwrap(after.skeletons[newRig]?.joints.first)
+            XCTAssertEqual(skin.materialSlots, [material])
+            let motion = try XCTUnwrap(after.propertyAnimation)
+            let copied = try XCTUnwrap(motion.drivers.first { $0.target == AnimatedPath(id.rawValue, .locationZ) })
+            XCTAssertEqual(copied.variables["x"], AnimatedPath(newRig.rawValue, .jointX, element: joint.id.rawValue))
+            XCTAssertEqual(copied.variables["r"], paint)
+            XCTAssertEqual(motion.curves.filter { $0.target == paint }.count, 1)
+            XCTAssertTrue(motion.curves.contains { $0.target == copied.variables["x"] })
+        }
     }
 
     func testDeletingOneOwnerPreservesTheOthersWithTheSameUUID() throws {

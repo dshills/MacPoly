@@ -88,6 +88,51 @@ final class ExchangeProfileTests: XCTestCase {
         XCTAssertThrowsError(try root.read("triangle.bin", relativeTo: file, maximumBytes: 1))
     }
 
+    func testOBJReportsOnlyTheMaterialLibraryPolicyActuallyUsed() throws {
+        let folder = try sandbox(), file = folder.appendingPathComponent("Pair.obj")
+        let bytes = Data("""
+        mtllib colors.mtl
+        v 0 0 0
+        v 1 0 0
+        v 0 1 0
+        v 1 1 0
+        usemtl Red
+        f 1 2 3
+        usemtl Blue
+        f 2 4 3
+        """.utf8)
+        try bytes.write(to: file)
+        XCTAssertThrowsError(try OBJMaterials.read(from: file, authorizedRoot: folder))
+        let library = folder.appendingPathComponent("colors.mtl")
+        try Data("newmtl Red\nmap_Kd red.png\nnewmtl Blue\nmap_Kd blue.png\n".utf8).write(to: library)
+        XCTAssertThrowsError(try OBJMaterials.read(from: file, authorizedRoot: folder))
+        for (name, color) in [("red", [255, 0, 0, 255] as [UInt8]), ("blue", [0, 0, 255, 255])] {
+            let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(color), width: 1, height: 1).get()
+            try png.write(to: folder.appendingPathComponent(name + ".png"))
+        }
+        let plain = try OBJExchange.importOBJ(from: file)
+        XCTAssertTrue(plain.snapshot.images.isEmpty)
+        XCTAssertEqual(plain.report.warnings.map(\.code), ["OBJ_MTLLIB_IGNORED"])
+        let omitted = "Omitted external material libraries (colors.mtl)."
+        XCTAssertTrue(plain.report.informationalNotes.contains(omitted))
+        let loaded = try OBJMaterials.read(from: file, authorizedRoot: folder)
+        XCTAssertEqual(Set(loaded.snapshot.materials.values.compactMap { $0.baseColorTexture?.imageID }).count, 2)
+        XCTAssertTrue(loaded.report.warnings.isEmpty)
+        let shared = plain.report.informationalNotes.filter { $0 != omitted }
+        XCTAssertEqual(loaded.report.informationalNotes, shared + ["Loaded 1 authorized MTL library."])
+
+        try Data("newmtl Red\nNs 25\n".utf8).write(to: library)
+        let partial = try OBJMaterials.read(from: file, authorizedRoot: folder)
+        XCTAssertEqual(Set(partial.report.warnings.map(\.code)), ["OBJ_MATERIAL_MISSING", "OBJ_MTL_PARTIAL"])
+        XCTAssertEqual(partial.report.informationalNotes, loaded.report.informationalNotes)
+
+        try Data("newmtl Blue\nKd 0 0 1\n".utf8).write(to: folder.appendingPathComponent("extra.mtl"))
+        try (Data("mtllib extra.mtl\nmtllib colors.mtl\n".utf8) + bytes).write(to: file)
+        let both = try ExchangeRegistry.read(.obj, from: file, authorizedRoot: folder)
+        XCTAssertEqual(both.report.warnings.map(\.code), ["OBJ_MTL_PARTIAL"])
+        XCTAssertEqual(both.report.informationalNotes, shared + ["Loaded 2 authorized MTL libraries."])
+    }
+
     func testOBJMaterialIdentityUsesExactUTF8OnEachFace() throws {
         let folder = try sandbox(), file = folder.appendingPathComponent("Pair.obj")
         let library = folder.appendingPathComponent("colors.mtl")

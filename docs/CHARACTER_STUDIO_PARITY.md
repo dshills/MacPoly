@@ -33,10 +33,13 @@ Drafts use version one by default. Body dynamics opts into version two. Clearing
 
 ## Draft control checks
 
+- `character_studio_recipe` accepts a partial standing pose under `posture.offsets`. A wrist edit keeps the other side and fills missing joint settings with native defaults.
+- `character_studio_preview` returns projected width, facial or finger controls for supported views. The [preview guide](CHARACTER_STUDIO_MCP.md) describes the view conditions. `testStudioLockedViewsUseNeutralDraftAndNativeEditorFraming` checks `editPortrait`, `editProfile` and `editFigure` with a tilted, raised-arm draft. These views clear posture on a copy, match the native editor crop and project the controls. Ordinary body and portrait captures retain the requested pose. A Python replay preserved all six facial landmark IDs through save and reopen.
+
 - `testStudioShapeLocksResetAndScript` compares ten diagram controls. Pass the locks on each call. A reset leaves locked values alone.
 - `testStudioKeysFaceEyesHandsAndPose` checks independent cues and timing. A Python example changed a head turn, expression and two mirrored hair guides at the same camera angle and clip frame.
-- `testStudioMirroredGroomEditsKeepRootsAndNativeOffsets` checks side-specific strokes against native offsets. Layered cuts expose editable guide points.
-- `testStudioFitPosePiecesAndHemAreDisposable` checks the returned jacket proposal on fresh geometry, preserving gloves and boots. Independent solves can differ slightly. Review the proposed recipe before keeping it and check the worst frames even when total contact counts improve.
+- `testStudioMirroredGroomEditsKeepRootsAndNativeOffsets` checks side-specific strokes against native offsets. Layered cuts expose editable guide points. A mirrored comb stroke and tip adjustment survived a head refit and recipe reopen.
+- `testStudioFitPosePiecesAndHemAreDisposable` checks the returned jacket proposal on fresh geometry, preserving gloves and boots. Clothing analysis excludes procedural blinks so sleeve contacts stay reproducible. Playback retains automatic blinks and authored expressions. Review the proposed recipe before keeping it and check the worst frames even when total contact counts improve.
 
 ## How to verify a change
 
