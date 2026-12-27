@@ -23,6 +23,18 @@ compile() {
         -lPolyExchange -lPolyEvaluation -lPolyAutomation -lPolyStorage -lPolyCore -lPolyGeometry -lc++ "$@"
 }
 case "$mode" in
+    --performance)
+        shift
+        [[ $# -gt 0 ]] || set -- Jump Idle Walk Reach Combined Breathing Retimed
+        compile -parse-as-library Sources/PolyMetal/StudioSoftwarePreview.swift \
+            Scripts/Parity/body-dynamics-performance{,-fixtures}.swift -lz -o "$run/performance"
+        "$run/performance" "$run/frames" "$@" | tee "$run/controls.log"
+        if [[ " $* " == *" --movie "* ]] && command -v ffmpeg >/dev/null; then
+            for folder in "$run/frames"/*; do
+                bash Scripts/Parity/body-dynamics-performance-film.sh "$folder"
+            done
+        fi
+        exit 0 ;;
     --pressure-checks)
         [[ $# == 1 ]] || exit 2
         compile -parse-as-library Scripts/Parity/body-dynamics-pressure{,-tests}.swift -o "$run/check"
