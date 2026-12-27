@@ -470,7 +470,7 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         if xRay { frameFlags |= FrameUniforms.flagXRay }
         if bakedLight { frameFlags |= FrameUniforms.flagBakedLight }
         if useStudioRig { frameFlags |= FrameUniforms.flagStudioOverride }
-        if packet.realisticSurfaces && !packet.calibratedLighting && !useStudioRig && env.hdriImageID != nil {
+        if Self.showsFullSky(packet, studio: useStudioRig) {
             frameFlags |= FrameUniforms.flagSurfaceSky
         }
         if highContrast { frameFlags |= FrameUniforms.flagHighContrast }
@@ -539,6 +539,14 @@ public final class SceneRenderEncoder: @unchecked Sendable {
         frame.waterLight = SIMD4(Float(packet.cameraPositionWorld.x), Float(packet.cameraPositionWorld.z), water.seconds, water.strength)
 
         return (frame, gpuLights, enableShadows)
+    }
+
+    /// Whether polished surfaces reflect the sky as brightly as in final pictures, however faint the ambient light is.
+    /// A built-in or calculated sky has no picture, so it counts while it can be seen.
+    static func showsFullSky(_ packet: RenderPacket, studio: Bool) -> Bool {
+        let environment = packet.environment
+        return packet.realisticSurfaces && !packet.calibratedLighting && !studio
+            && (environment.hdriImageID != nil || environment.hdriVisibleInBackground)
     }
 
     /// The color and density of the air, and how it thins out with height, as the shaders want them.
