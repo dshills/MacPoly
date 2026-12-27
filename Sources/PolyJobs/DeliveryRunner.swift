@@ -117,7 +117,9 @@ public enum DeliveryRunner {
             var old: DeliveryManifest?
             if published || pending {
                 let previous = try DeliveryFiles.decode(DeliveryManifest.self, at: metadata, limit: 128 << 20)
-                guard previous.source == frozen && (!published || previous.complete) else {
+                // Receipt keys include the renderer's exact bytes, even for canonically equivalent names.
+                guard previous.source.renderer.utf8.elementsEqual(frozen.renderer.utf8),
+                      previous.source == frozen, !published || previous.complete else {
                     throw DeliveryError("Stale delivery. Package, dependency, renderer or settings changed. The finished files are untouched. Choose a new generation.")
                 }
                 old = previous

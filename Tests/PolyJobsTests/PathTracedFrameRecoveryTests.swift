@@ -297,6 +297,42 @@ extension PathTracedFrameRecoveryTests {
         }
     }
 
+    func testSequenceRequiresByteExactRendererBuild() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let scene = DocumentSnapshot.makeDefault()
+        let target = RenderOutputTarget.sequence(startFrame: 0, endFrame: 1, outputDirectory: root, filenamePrefix: "Frame")
+        let original = MockFrameRenderBackend(rendererBuild: "Caf\u{e9}")
+        let other = MockFrameRenderBackend(rendererBuild: "Cafe\u{301}")
+        func request(_ backend: MockFrameRenderBackend, _ policy: RenderCollisionPolicy) -> RenderJobRequest {
+            RenderJobRequest(snapshot: scene, settings: .init(width: 64, height: 48), target: target,
+                             collisionPolicy: policy, rendererBuild: backend.rendererBuild)
+        }
+
+        // A different backend must not be able to use the original request or its preflight.
+        let start = request(original, .refuseExisting)
+        let plan = try RenderJobRunner.preflight(request: start)
+        XCTAssertNotNil(RenderJobRunner.sequenceMismatch(start, backend: other))
+        XCTAssertNotNil(RenderJobRunner.sequenceMismatch(request(other, .refuseExisting), backend: other, preflight: plan))
+
+        let token = RenderCancellationToken()
+        let stopped = RenderJobRunner.execute(jobID: RenderJobID(), request: start, preflight: plan,
+            backend: original, cancellationToken: token, onProgress: { if $0.completedFrames == 1 { token.cancel() } })
+        XCTAssertEqual(stopped.state, .cancelled)
+        let files = [try XCTUnwrap(target.manifestURL), target.frameURL(for: 0)]
+        let bytes = try files.map { try Data(contentsOf: $0) }
+        XCTAssertThrowsError(try RenderJobRunner.preflight(request: request(other, .resume))) { error in
+            guard case RenderJobError.staleResumeManifest = error else { return XCTFail("Unexpected error \(error)") }
+        }
+        XCTAssertEqual(try files.map { try Data(contentsOf: $0) }, bytes)
+        let resume = request(original, .resume)
+        let completed = RenderJobRunner.execute(jobID: RenderJobID(), request: resume,
+            preflight: try RenderJobRunner.preflight(request: resume), backend: original)
+        XCTAssertEqual(completed.state, .completed)
+        XCTAssertEqual(completed.skippedVerifiedFrames, 1)
+        XCTAssertEqual(original.renderedFrames, [0, 1])
+    }
+
     func testInterruptedSequenceRejectsDifferentBackendBeforeAnyWrite() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

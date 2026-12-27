@@ -64,6 +64,10 @@ final class DeliveryTests: XCTestCase {
         }
     }
 
+    func testDeliveryRequiresByteExactRendererBuild() throws {
+        try checkDeliveryResume(previous: "Caf\u{e9}", current: "Cafe\u{301}")
+    }
+
     private func checkDeliveryResume(previous: String, current build: String) throws {
         let (root, plan) = try fixture(count: 2)
         let files = DeliveryFiles(root: root, plan: plan)

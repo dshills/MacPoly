@@ -30,7 +30,8 @@ public final class RenderCancellationToken: Sendable {
 fileprivate struct RenderPlanInputs: Equatable, Sendable {
     let target: RenderOutputTarget
     let policy: RenderCollisionPolicy
-    let rendererBuild: String
+    // Renderer IDs are opaque. Swift String equality folds distinct UTF-8 spellings.
+    let rendererBuild: Data
     let settings: RenderSettings
     let region: FilmRegion?
     let cameraID: ObjectID?
@@ -41,7 +42,7 @@ fileprivate struct RenderPlanInputs: Equatable, Sendable {
     init(_ request: RenderJobRequest) {
         target = request.target
         policy = request.collisionPolicy
-        rendererBuild = request.rendererBuild
+        rendererBuild = Data(request.rendererBuild.utf8)
         settings = request.settings
         region = request.region
         cameraID = request.cameraID
@@ -531,12 +532,13 @@ public enum RenderJobRunner {
             return "The preflight does not match this render request. Run preflight again before rendering."
         }
         guard request.target.isSequence else { return nil }
-        guard request.rendererBuild == backend.rendererBuild else {
+        guard request.rendererBuild.utf8.elementsEqual(backend.rendererBuild.utf8) else {
             return "The sequence request and renderer have different builds. Create a request for the selected renderer."
         }
         guard let preflight else { return nil }
         if let previous = preflight.existingManifest {
-            guard request.collisionPolicy == .resume, previous.rendererBuild == request.rendererBuild else {
+            guard request.collisionPolicy == .resume,
+                  previous.rendererBuild.utf8.elementsEqual(request.rendererBuild.utf8) else {
                 return "The sequence preflight belongs to a different render. Check the sequence again."
             }
         } else if !preflight.verifiedFramesToSkip.isEmpty {
@@ -1169,7 +1171,7 @@ public enum RenderJobRunner {
         expectedStartFrame: Int,
         expectedEndFrame: Int
     ) throws {
-        if manifest.rendererBuild != expectedRendererBuild {
+        if !manifest.rendererBuild.utf8.elementsEqual(expectedRendererBuild.utf8) {
             throw RenderJobError.staleResumeManifest(
                 "Renderer build changed (manifest '\(manifest.rendererBuild)' vs current '\(expectedRendererBuild)'); a new output set is required."
             )
