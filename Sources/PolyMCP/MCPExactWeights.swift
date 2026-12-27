@@ -53,6 +53,7 @@ extension MCPToolRegistry {
                 guard let only else { return true }
                 return binding.vertexWeights[id]?.shares.contains { Int($0.bone) == only } ?? false
             }.sorted()
+            let keys = Self.boneKeys(in: rig)
             var reply: [String: JSONValue] = [
                 "object": .string(object.name), "skeleton": .string(rig.name), "matching": .int(Int64(wanted.count)),
                 "points": .array(wanted.prefix(Int(limit)).map { id in
@@ -60,7 +61,11 @@ extension MCPToolRegistry {
                     var totals = [UInt16: Float]()
                     for one in binding.vertexWeights[id]?.shares ?? [] { totals[one.bone, default: 0] += one.share }
                     var bones = [String: JSONValue]()
-                    for (bone, share) in totals { bones[Self.boneName(Int(bone), in: rig)] = .double(Double(share)) }
+                    for (bone, share) in totals {
+                        let index = Int(bone)
+                        let key = keys.indices.contains(index) ? keys[index] : String(index)
+                        bones[key] = .double(Double(share))
+                    }
                     return .object(["vertexID": .int(Int64(id)), "bones": .object(bones)])
                 })
             ]
@@ -94,10 +99,15 @@ extension MCPToolRegistry {
         }
     }
 
-    /// Bones that share their name are told apart by their ID.
-    private static func boneName(_ index: Int, in rig: SkeletonResource) -> String {
-        guard rig.joints.indices.contains(index) else { return "\(index)" }
-        let bone = rig.joints[index]
-        return rig.joints.filter { $0.name == bone.name }.count == 1 ? bone.name : bone.id.uuidString
+    /// resolveJoint checks IDs before names. Reserve every ID, even for bones absent from this page.
+    private static func boneKeys(in rig: SkeletonResource) -> [String] {
+        let ids = Set(rig.joints.map(\.id))
+        var counts = [String: Int]()
+        for joint in rig.joints { counts[joint.name, default: 0] += 1 }
+        return rig.joints.map { joint in
+            if counts[joint.name] != 1 { return joint.id.uuidString }
+            if let id = JointID(uuidString: joint.name), ids.contains(id) { return joint.id.uuidString }
+            return joint.name
+        }
     }
 }
