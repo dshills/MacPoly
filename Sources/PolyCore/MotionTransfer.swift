@@ -158,6 +158,8 @@ private struct Body {
     private(set) var frames = [Int: Quatd]()
     var forward: SIMD3<Double> { axes.rotate([0, 0, 1]) }
     var left: SIMD3<Double> { axes.rotate([1, 0, 0]) }
+    /// Where the body faces over the ground. A trunk that rests level has its front below, so the line from hip to hip tells the way as well.
+    var ahead: SIMD3<Double> { (MotionTransfer.flat(forward) + simd_cross(MotionTransfer.flat(left), V(0, 1, 0))).normalized() ?? [0, 0, 1] }
 
     init(_ rig: SkeletonResource, bones: [BodyPart: JointID], size: BodyMeasure?) {
         self.rig = rig
@@ -522,7 +524,7 @@ private struct Work {
         guard lock == .automatic || (hasLegs && !motion.loops) else {
             throw PolyCoreError.invalidOperation("To lock a foot, choose a recording with both legs and trim it to a single stance.")
         }
-        let belt = lock == .automatic ? treadmill(all, dt) : .zero
+        let belt = lock == .automatic ? treadmill(all, dt, ahead: heading.rotate(a.ahead)) : .zero
         for f in all.indices {
             let way = belt * (Double(f - first) * dt)
             all[f].hips -= way
@@ -685,8 +687,8 @@ private struct Work {
         return level(floor < a.floor || abs(a.places[sourceHips].y) < long * 0.3 || near > 0.3 ? floor : a.floor)
     }
 
-    /// How fast the ground goes by below feet that stand, or zero when they stand still.
-    private func treadmill(_ all: [Moment], _ dt: Double) -> V {
+    /// How fast the ground goes by below feet that stand, or zero when they stand still. `ahead` is level and turns with the motion.
+    private func treadmill(_ all: [Moment], _ dt: Double, ahead: V) -> V {
         guard hasLegs, all.count > 2 else { return .zero }
         var ways = [V]()
         for side in 0..<2 {
@@ -696,7 +698,9 @@ private struct Work {
                 ways.append(MotionTransfer.flat(q[c] - p[c]) / dt)
             }
         }
-        let way = V(MotionTransfer.median(ways.map(\.x)), 0, MotionTransfer.median(ways.map(\.z))), speed = simd_length(way)
+        // Each median is taken along the body that walks, not along the world, so that the answer turns with the motion.
+        let across = simd_cross(V(0, 1, 0), ahead)
+        let way = across * MotionTransfer.median(ways.map { simd_dot($0, across) }) + ahead * MotionTransfer.median(ways.map { simd_dot($0, ahead) }), speed = simd_length(way)
         guard speed > leg * 0.06, Double(ways.count { simd_distance($0, way) < speed * 0.35 }) > Double(ways.count) * 0.5 else { return .zero }
         return way
     }
