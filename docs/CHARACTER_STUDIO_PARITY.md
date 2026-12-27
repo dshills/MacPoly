@@ -12,11 +12,11 @@ Drafts use version one by default. Body dynamics opts into version two. Clearing
 | Inspect a fitted character, review edits and accept or discard | Scene, `character_studio_inspect`, `character_studio_review`, `character_studio_apply` | `character_studio_inspect` and `character_studio_edit` on the script copy | Compare measurements and proposed results, reject a stale proposal, undo once |
 | Save and reopen an editable `.mpcharacter` | `character_studio_save` and `character_studio_open` | Same tools with folder permission | Reopen across clients with all settings and keys intact. Reject unsupported versions without overwriting the input |
 | Add a draft to a scene | `character_studio_review_add` then `character_studio_apply` | `character_studio_add` | Verify independent rig, meshes, materials, bound parts, shape keys and clips, including undo and redo |
-| Set proportions, rest shape, profile, locks and resets | Partial, `character_add` | Partial, `character_add` | Compare dimensions and rest joints, reset unlocked controls only |
-| Sculpt the face, set appearance, aim each eye and animate expressions | Partial, `character_face`, `face_slider_edit` | Partial, same tools | Check a one-sided change and keyed samples across a save and reopen |
-| Comb hair, edit individual guides, mirror and lock them | Partial, `character_hair` | Partial, `character_hair` | Compare guide positions and locks after changing the head |
-| Dress, adjust hems and trim, inspect and refine motion fit | Partial, `character_dress`, `character_strap`, `character_ruffle` | Partial, same tools | Compare fit metrics and sample frames, cancel without changes, then apply and reopen |
-| Pose and key the spine, limbs, feet, wrists and fingers | Partial, `character_hands`, `character_moves` | Partial, same tools | Add, replace and delete keys on one side. Compare joint transforms and timing |
+| Set proportions, rest shape, profile, locks and resets | `character_studio_shape` and `character_studio_recipe` | Same draft tools | Compare dimensions and rest joints, reset unlocked controls only |
+| Sculpt the face, set appearance, aim each eye and animate expressions | Partial, `character_studio_keys` for face and eyes, `character_face`, `face_slider_edit` | Partial, same tools | Check a one-sided change and keyed samples across a save and reopen |
+| Comb hair, edit individual guides, mirror and lock them | Partial, `character_studio_groom` and `character_hair` | Partial, same tools | Compare guide positions and locks after changing the head |
+| Dress, adjust hems and trim, inspect and refine motion fit | Partial, `character_studio_fit`, `character_dress`, `character_strap`, `character_ruffle` | Partial, same tools | Compare fit metrics and sample frames, cancel without changes, then apply and reopen |
+| Pose and key the spine, limbs, feet, wrists and fingers | `character_studio_keys` | `character_studio_keys` | Add, replace and delete keys on one side. Compare joint transforms and timing |
 | Preview a draft, measure, scrub and capture a frame | `character_studio_preview` | `character_studio_preview` | Match the chosen character, camera, expression and sample time before insertion |
 | Export just the edited character to rigged GLB | `character_studio_export` with a reviewed report | `character_studio_export` with file permission and review | Reimport and compare joints, weights, morphs, materials, motion, timing and reported losses. Exclude unrelated objects |
 | Configure, preview and bake body dynamics | `character_studio_recipe`, `character_studio_preview`, `character_studio_review_bake` then `character_studio_apply` | Same draft tools, then `character_studio_bake` on the script copy | Disabled output matches the baseline. Preserve asymmetric settings, garment response and editable source clips |
@@ -30,6 +30,13 @@ Drafts use version one by default. Body dynamics opts into version two. Clearing
 - In CharacterToolTests, `testStudioPreviewAndScriptCaptureMatchNative` compares draft captures. `testStudioHandViewUsesDegreesLikeBodyView` checks camera angles. Choose a whole clip frame for motion. Measurements describe the body at rest.
 - `testStudioExportRequiresReviewedSourceAndReopensOnlyThatCharacter` checks GLB delivery and review. Changing the source invalidates approval.
 - `testStudioDynamicsOptInRelinkClearAndRoundTrip`, `testStudioBakeReviewScriptAndHandAuthoredProtection` and `testStudioDynamicsInspectionAndBoundRigLock` cover the [body dynamics](BODY_DYNAMICS.md) workflow. A Python script previewed Vale at frame 33, reopened both version-two drafts and baked a separate take while keeping the original Wave clip.
+
+## Draft control checks
+
+- `testStudioShapeLocksResetAndScript` compares ten diagram controls. Pass the locks on each call. A reset leaves locked values alone.
+- `testStudioKeysFaceEyesHandsAndPose` checks independent cues and timing. A Python example changed a head turn, expression and two mirrored hair guides at the same camera angle and clip frame.
+- `testStudioMirroredGroomEditsKeepRootsAndNativeOffsets` checks side-specific strokes against native offsets. Layered cuts expose editable guide points.
+- `testStudioFitPosePiecesAndHemAreDisposable` checks the returned jacket proposal on fresh geometry, preserving gloves and boots. Independent solves can differ slightly. Review the proposed recipe before keeping it and check the worst frames even when total contact counts improve.
 
 ## How to verify a change
 
