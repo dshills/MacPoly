@@ -14,6 +14,11 @@ from the lead. For a standalone session, follow the user's task directly.
   a provider. Give each writer a **new worktree** and disjoint files.
   Report assignments, completions and measured Blender comparisons in concise
   updates, with a phone-readable visual when it clarifies the result.
+- As each agent finishes, review its result and assign the next independent
+  task from the agreed priorities. Wait for dependencies on the affected work
+  only. Keep long checks on their original revision and distinguish them
+  from focused tests on newer changes. During active development, give
+  brief team updates about once a minute and call out completions and blockers.
 - Start each worker from the lead's committed baseline. Give it the base SHA,
   allowed paths, acceptance criteria and targeted checks. Each worker verifies
   `pwd`, `git branch --show-current`, `git rev-parse HEAD` and `git status --short`
