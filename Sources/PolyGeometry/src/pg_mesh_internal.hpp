@@ -692,6 +692,11 @@ bool triangulateFaceLocal(
     std::vector<std::array<uint32_t, 3>>& outTris
 );
 
+// Split a face warped by a vertex edit. The source loop supplies stable tie breakers.
+void triangulateWarpedFace(const std::vector<PGVec3d>& pts, const PGVec3d& faceNormal,
+                           const PGMeshOpaque& mesh, uint32_t start, double lenTol,
+                           std::vector<std::array<uint32_t, 3>>& outTris);
+
 // Compute Newell normal of a polygon
 PGVec3d computeNewellNormal(const std::vector<PGVec3d>& pts);
 double computePolygonArea(const std::vector<PGVec3d>& pts, const PGVec3d& normal);

@@ -445,10 +445,63 @@ static void clipRememberedEars(const std::vector<Vec2d>& p2, std::vector<std::ar
     outTris.push_back({poly[0], poly[1], poly[2]});
 }
 
-bool triangulateFaceLocal(
+// Another face using both endpoints could introduce the same diagonal during
+// this edit. Keep the legacy choice in that case, or for an existing loose edge.
+static bool availableDiagonal(const PGMeshOpaque& mesh, uint32_t start, uint32_t offset) {
+    auto a = mesh.cornerVert[start + offset], b = mesh.cornerVert[start + offset + 2];
+    if (mesh.vertexEdges[a].size() > mesh.vertexEdges[b].size()) std::swap(a, b);
+    const auto id = mesh.vertices[b].id;
+    for (auto ei : mesh.vertexEdges[a]) {
+        const auto& edge = mesh.edges[ei];
+        if (edge.v0 == id || edge.v1 == id) return false;
+    }
+    // Vertex corners are stored in increasing corner index, each loop contiguous.
+    const auto other = mesh.vertexCorners[b];
+    for (auto ci : mesh.vertexCorners[a]) {
+        const auto& face = mesh.faces[mesh.cornerFace[ci]];
+        if (face.cornerStart == start || face.cornerCount < 4) continue;
+        const auto it = std::lower_bound(other.begin(), other.end(), face.cornerStart);
+        if (it != other.end() && *it - face.cornerStart < face.cornerCount) return false;
+    }
+    return true;
+}
+
+// A rigid rotation can change projected triangle quality even when the
+// projection still accepts both diagonals. Check both children of each cut
+// against the parent normal before choosing by spatial area / perimeter².
+static size_t warpedQuadEar(const std::vector<PGVec3d>& pts, const PGVec3d& normal,
+                            const PGMeshOpaque& mesh, uint32_t start, double lenTol, size_t projected) {
+    std::array<double, 4> scores;
+    for (size_t i = 0; i < 4; ++i) {
+        const auto& a = pts[(i + 3) % 4];
+        const auto& b = pts[i];
+        const auto& c = pts[(i + 1) % 4];
+        const auto area = cross(sub(b, a), sub(c, a));
+        const double twiceArea = length(area);
+        const double diagonal = dist(a, c);
+        if (!(dot(area, normal) > 0 && twiceArea > 2 * lenTol * lenTol && diagonal > lenTol)) return projected;
+        const double perimeter = dist(a, b) + dist(b, c) + diagonal;
+        scores[i] = twiceArea / (perimeter * perimeter);
+        if (!std::isfinite(scores[i])) return projected;
+    }
+
+    // Resolve ties against the same maximum for every loop start and winding.
+    const auto* corners = mesh.corners.data() + start;
+    const auto best = std::max_element(scores.begin(), scores.end());
+    size_t ear = size_t(best - scores.begin());
+    for (size_t i = 0; i < 4; ++i) {
+        if (scores[i] + 1e-14 >= *best && corners[i].vertexID < corners[ear].vertexID) ear = i;
+    }
+    if (ear != projected && (!availableDiagonal(mesh, start, 0) || !availableDiagonal(mesh, start, 1)))
+        return projected;
+    return ear;
+}
+
+static bool triangulateFace(
     const std::vector<PGVec3d>& pts,
     const PGVec3d& faceNormal,
-    std::vector<std::array<uint32_t, 3>>& outTris
+    std::vector<std::array<uint32_t, 3>>& outTris,
+    const PGMeshOpaque* editMesh, uint32_t start, double lenTol
 ) {
     outTris.clear();
     size_t n = pts.size();
@@ -488,7 +541,7 @@ bool triangulateFaceLocal(
         size_t m = poly.size();
         bool clipped = false;
         // Prefer convex ear with best minimum angle / non-degenerate quality while deterministic
-        size_t bestIdx = m;
+        size_t bestIdx = m, validEars = 0;
         double bestScore = -1.0;
 
         for (size_t i = 0; i < m; ++i) {
@@ -512,6 +565,7 @@ bool triangulateFaceLocal(
                 }
             }
             if (containsOther) continue;
+            ++validEars;
 
             // Quality metric: area / perimeter^2 (favors well-shaped triangles deterministically)
             double perim = (b - a).length() + (c - b).length() + (a - c).length();
@@ -521,6 +575,9 @@ bool triangulateFaceLocal(
                 bestIdx = i;
             }
         }
+
+        if (editMesh && n == 4 && validEars == 4)
+            bestIdx = warpedQuadEar(pts, faceNormal, *editMesh, start, lenTol, bestIdx);
 
         if (bestIdx < m) {
             uint32_t iPrev = poly[(bestIdx + m - 1) % m];
@@ -558,6 +615,22 @@ bool triangulateFaceLocal(
         outTris.push_back({poly[0], poly[1], poly[2]});
     }
     return !outTris.empty();
+}
+
+bool triangulateFaceLocal(
+    const std::vector<PGVec3d>& pts,
+    const PGVec3d& faceNormal,
+    std::vector<std::array<uint32_t, 3>>& outTris
+) {
+    return triangulateFace(pts, faceNormal, outTris, nullptr, 0, 0);
+}
+
+void triangulateWarpedFace(const std::vector<PGVec3d>& pts, const PGVec3d& faceNormal,
+                           const PGMeshOpaque& mesh, uint32_t start, double lenTol,
+                           std::vector<std::array<uint32_t, 3>>& outTris) {
+    const bool oriented = lengthSq(faceNormal) > 0.5;
+    triangulateFace(pts, oriented ? faceNormal : PGVec3d{0, 1, 0}, outTris,
+                    oriented ? &mesh : nullptr, start, lenTol);
 }
 
 // ============================================================================
