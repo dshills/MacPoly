@@ -354,11 +354,17 @@ def check_ring_package(source, original, result, expected):
 
     actual = ring_files(result)
     allowed = {"scene.json", "manifest.json"}
+    # CLI saves omit the Finder thumbnail. Even a directory at that path is a replacement.
+    omitted_preview = ("preview.png" in original and "preview.png" not in actual
+                       and not (result / "preview.png").exists())
+    if omitted_preview:
+        allowed.add("preview.png")
     changed = sorted(k for k in (original.keys() | actual.keys()) - allowed if original.get(k) != actual.get(k))
     if changed:
         raise ValueError("Reopened package differs outside the ring edit: " + ", ".join(changed[:3]))
     if metadata(source) != metadata(result) or json.loads((result / "scene.json").read_bytes()) != expected:
         raise ValueError("Reopened package differs outside the requested Copy Scale edit.")
+    return omitted_preview
 
 
 def copies_profile(call, source, scene, host, row, motion):
@@ -605,6 +611,7 @@ def exchange(args):
         flag = "--animated-scale" if args.animated_scale else "--nested-ring"
         raise ValueError(f"{flag} requires exactly one --object.")
     original = ring_files(source) if ring else None
+    omitted_preview = False
     digest = identity(source)
     with tempfile.TemporaryDirectory(prefix=".mp-geometry-", dir=dest.parent) as tmp, macpoly(args.cli) as call:
         folder = Path(tmp)
@@ -651,7 +658,7 @@ def exchange(args):
             call("scene_save", path=str(result))
             call("scene_open", path=str(result))
             if ring:
-                check_ring_package(source, original, result, expected)
+                omitted_preview = check_ring_package(source, original, result, expected)
                 if args.animated_scale:
                     host, = records
                     verify_scale(call, records[host]["scale"], replies[host]["keys"])
@@ -673,6 +680,8 @@ def exchange(args):
         if digest != identity(source) or dest.exists() or dest.is_symlink():
             raise ValueError("Source or destination changed during exchange")
         result.rename(dest)
+        if omitted_preview:
+            print("Omitted preview.png from the returned package to avoid a stale Finder thumbnail.")
         print(f"{dest} • {len(records)} editable modifier(s)")
 
 

@@ -361,6 +361,8 @@ def check(root):
             cmd.extend(["--edited", root / (edited + ".blend")])
         existed = output.exists()
         run = subprocess.run(cmd, capture_output=True, text=True)
+        omitted = not reason and edited is not None and (package / "preview.png").is_file()
+        assert ("Omitted preview.png" in run.stdout) == omitted, (cmd, run.stdout, run.stderr)
         if reason:
             message = run.stderr.partition("geometry_bridge.py: error: ")[2]
             assert run.returncode and reason in message and output.exists() == existed, (cmd, reason, run.stderr)
@@ -375,6 +377,8 @@ def check(root):
             for f, size in KEYS[count]:
                 call("geo_nodes_key_input", object="Dial", input="size", frame=f, value=size)
             call("scene_save", path=str(source))
+    # The five-key cases cover both an unchanged return and two edited values.
+    shutil.copyfile(script.parents[2] / "Fixtures/Compositing/OwnGraph-Preview.png", sources[5] / "preview.png")
     before = {source: fingerprint(source) for source in sources.values()}
     for count, source in sources.items():
         exchange(source, root / f"source-{count}.blend")
@@ -384,6 +388,7 @@ def check(root):
         source = sources[count]
         result = root / (case + ".macpoly")
         exchange(source, result, case)
+        assert not (result / "preview.png").exists()
         expected = read(source / "scene.json")
         keys = expected["propertyAnimation"]["curves"][0]["keys"]
         ids = [k["id"] for k in keys]
@@ -394,6 +399,20 @@ def check(root):
         assert bridge.other_members(result) == bridge.other_members(source)
         with bridge.macpoly(cli) as call:
             compare(call, result, read(root / (case + ".json")), ids, expected_keys(case))
+
+    # Only the root preview may go missing. A nested namesake is an unrelated file.
+    extra = root / "sidecar.macpoly"
+    shutil.copytree(sources[5], extra)
+    (extra / "notes").mkdir()
+    shutil.copyfile(extra / "preview.png", extra / "notes/preview.png")
+    before[extra] = fingerprint(extra)
+    exchange(extra, root / "reject-sidecar.macpoly", "pair", "notes/preview.png")
+    linked = root / "linked.macpoly"
+    shutil.copytree(sources[3], linked)
+    (linked / "preview.png").symlink_to("scene.json")
+    exchange(linked, root / "reject-link.macpoly", "edited", "symbolic links")
+    assert (linked / "preview.png").is_symlink()
+    assert not any(root.glob(".mp-geometry-*"))
 
     source = sources[3]
     # Prove the observer reads the stored layer independently of current positions.
