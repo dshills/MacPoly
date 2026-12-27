@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyEvaluation
 import PolyStorage
 import simd
 import XCTest
@@ -1243,6 +1244,225 @@ final class USDFilesTests: XCTestCase {
         XCTAssertEqual(take.replacements.first?.added.count, 0)
         XCTAssertEqual(try widths([badge.id], in: take.snapshot), [8])
         XCTAssertEqual(take.snapshot.worldMatrix(objectID: badge.id).columns.3.x, 18, accuracy: 1e-6)
+    }
+
+    // A separate common shape makes replacement eligible. In particular there is
+    // no second child keeping Panel open in the scale-only transition.
+    private func readPanel(_ url: URL, scaled: Bool, x: Int = 3, childScale: String? = nil,
+                           camera: Bool = false, childMotion: Bool = false, parentMotion: Bool = false,
+                           offset: Bool = false) throws -> ExchangeImportResult {
+        let scale = scaled ? "(2, 0.5, -1.25)" : "(1, 1, 1)"
+        let child = childScale ?? (scaled ? "(0.5, 2, 0.8)" : "")
+        let lightOps: String
+        if childMotion {
+            lightOps = """
+            double3 xformOp:scale.timeSamples = { 0: (1,1,1), 24: (2,1,1) }
+            uniform token[] xformOpOrder = ["xformOp:scale"]
+            """
+        } else if offset {
+            lightOps = """
+            double3 xformOp:translate = (2,0,0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+            """
+        } else if !child.isEmpty {
+            lightOps = """
+            double3 xformOp:scale = \(child)
+            uniform token[] xformOpOrder = ["xformOp:scale"]
+            """
+        } else { lightOps = "" }
+        let text = """
+        #usda 1.0
+        (
+            defaultPrim = "Scene"
+            upAxis = "Y"
+            metersPerUnit = 1
+        )
+        def Xform "Scene" {
+            def Cube "Anchor" {}
+            def Xform "Panel" {
+                double3 xformOp:translate = (\(x),1,-2)
+                double3 xformOp:scale = \(scale)
+                \(parentMotion ? "double3 xformOp:translate.timeSamples = { 0: (3,1,-2), 24: (6,1,-2) }" : "")
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+                def RectLight "Light" {
+                    float inputs:width = 2.5
+                    float inputs:height = 1.5
+                    float inputs:intensity = 17
+                    \(lightOps)
+                }
+                \(camera ? """
+                def Camera "Marker" {
+                    double3 xformOp:translate = (1,2,4)
+                    uniform token[] xformOpOrder = ["xformOp:translate"]
+                }
+                """ : "")
+            }
+        }
+        """
+        try Data(text.utf8).write(to: url)
+        return try SceneImportSettings().read(url)
+    }
+
+    func testUSDReplacementKeepsAreaLightIdentityAcrossChildScaleBothWays() throws {
+        let url = try sandbox().appendingPathComponent("Area.usda")
+        for start in [false, true] {
+            let first = try readPanel(url, scaled: start)
+            let light = try XCTUnwrap(first.snapshot.objects.values.first { $0.kind.lightData != nil })
+            XCTAssertEqual(light.parentID != nil, start)
+            let source = try XCTUnwrap(light.importSource?.part)
+            XCTAssertEqual(source, start ? #""Scene":"Panel"/"Light""# : #""Scene":"Panel"."Light""#)
+            for add in [false, true] {
+                var scene = try reopen(first.snapshot)
+                for (index, scaled) in [start, !start, !start, start, start].enumerated() {
+                    let file = try readPanel(url, scaled: scaled)
+                    let result = try SceneImportPlan.add([file], to: scene, replacing: [.init(edited: .replace, addsNew: add)])
+                    let report = try XCTUnwrap(result.replacements.first)
+                    XCTAssertEqual(Set(report.matched), Set(first.snapshot.objectOrder))
+                    XCTAssertTrue(report.added.isEmpty && report.missing.isEmpty)
+                    if index.isMultiple(of: 2) { XCTAssertFalse(report.changesAnything) }
+                    scene = try reopen(result.snapshot)
+                    XCTAssertEqual(scene.objectOrder, first.snapshot.objectOrder)
+                    XCTAssertEqual(scene.objects[light.id]?.parentID, light.parentID)
+                    XCTAssertEqual(scene.objects[light.id]?.importSource?.part, source)
+                    let packet = SceneEvaluator().evaluate(snapshot: scene, frame: 0, quality: .full)
+                    XCTAssertEqual(packet.lights.map(\.objectID), [light.id])
+                    let lamp = try XCTUnwrap(packet.lights.first)
+                    XCTAssertEqual(lamp.areaWidth, 2.5)
+                    XCTAssertEqual(lamp.areaHeight, 1.5)
+                    XCTAssertEqual(lamp.intensity, 17)
+                    XCTAssertEqual(lamp.worldPosition, [3, 1, -2])
+                    XCTAssertEqual(lamp.worldRight, [1, 0, 0])
+                    XCTAssertEqual(lamp.worldUp, [0, 1, 0])
+                    XCTAssertEqual(lamp.worldDirection, [0, 0, scaled ? 1 : -1])
+                    let world = try XCTUnwrap(packet.worldMatrices[light.id])
+                    XCTAssertEqual(world[0].x, 1)
+                    XCTAssertEqual(world[1].y, 1)
+                    XCTAssertEqual(world[2].z, scaled ? -1 : 1, accuracy: 1e-12)
+                }
+            }
+        }
+    }
+
+    func testUSDReplacementPreservesCustomLightScaleAndCameraSibling() throws {
+        let url = try sandbox().appendingPathComponent("Area.usda")
+        let bare = try readPanel(url, scaled: true, childScale: "")
+        let initial = try reopen(bare.snapshot)
+        let light = try XCTUnwrap(initial.objects.values.first { $0.kind.lightData != nil })
+        XCTAssertNil(light.parentID)
+        let custom = try readPanel(url, scaled: true, x: 8, childScale: "(1.5,-2,0.4)", camera: true)
+        let camera = try XCTUnwrap(custom.snapshot.objects.values.first { $0.kind.cameraData != nil })
+        for add in [false, true] {
+            var scene = initial
+            var marker: ObjectID?
+            for (index, file) in [bare, custom, custom, bare, custom].enumerated() {
+                let result = try SceneImportPlan.add([file], to: scene, replacing: [.init(addsNew: add)])
+                let report = try XCTUnwrap(result.replacements.first)
+                XCTAssertTrue(report.matched.contains(light.id))
+                XCTAssertEqual(report.added.count, add && index == 1 ? 2 : 0)
+                if index == 0 { XCTAssertFalse(report.changesAnything) }
+                scene = try reopen(result.snapshot)
+                XCTAssertEqual(scene.objects.values.filter { $0.kind.lightData != nil }.count, 1)
+                XCTAssertNil(scene.objects[light.id]?.parentID)
+                let moved = index != 0 && index != 3
+                let world = scene.worldMatrix(objectID: light.id)
+                XCTAssertEqual(world[0].x, moved ? 3 : 2)
+                XCTAssertEqual(world[1].y, moved ? -1 : 0.5)
+                XCTAssertEqual(world[2].z, moved ? -0.5 : -1.25, accuracy: 1e-12)
+                XCTAssertEqual(world[3].x, moved ? 8 : 3)
+                if add && index > 0 {
+                    let sibling = try XCTUnwrap(scene.objects.values.first { $0.kind.cameraData != nil })
+                    if let marker { XCTAssertEqual(sibling.id, marker) }
+                    marker = sibling.id
+                    XCTAssertNotNil(sibling.parentID)
+                    XCTAssertEqual(sibling.importSource?.part, camera.importSource?.part)
+                    if moved {
+                        XCTAssertEqual(scene.worldMatrix(objectID: sibling.id)[3], [10, 2, -7, 1])
+                    }
+                } else { XCTAssertFalse(scene.objects.values.contains { $0.kind.cameraData != nil }) }
+            }
+        }
+    }
+
+    func testUSDReplacementKeepsTheExistingLightParentAndItsOtherChild() throws {
+        let url = try sandbox().appendingPathComponent("Area.usda")
+        let split = try readPanel(url, scaled: true, x: 8, camera: true)
+        let single = try readPanel(url, scaled: false)
+        let light = try XCTUnwrap(split.snapshot.objects.values.first { $0.kind.lightData != nil })
+        let camera = try XCTUnwrap(split.snapshot.objects.values.first { $0.kind.cameraData != nil })
+        let owner = try XCTUnwrap(light.parentID)
+        var moved = try XCTUnwrap(split.snapshot.objects[owner]?.transform)
+        moved.translation.x = 34
+        let start = try DocumentReducer.apply(command: .setTransform(objectID: owner, transform: moved),
+                                              to: split.snapshot, selection: .init()).get().snapshot
+        for add in [false, true] {
+            var scene = try reopen(start)
+            for (file, scaled) in [(single, false), (single, false), (split, true)] {
+                let result = try SceneImportPlan.add([file], to: scene, replacing: [.init(addsNew: add)])
+                let report = try XCTUnwrap(result.replacements.first)
+                XCTAssertTrue(report.matched.contains(owner) && report.matched.contains(light.id))
+                XCTAssertTrue(report.added.isEmpty)
+                scene = try reopen(result.snapshot)
+                XCTAssertEqual(scene.objectOrder, start.objectOrder)
+                XCTAssertEqual(scene.objects[light.id]?.parentID, owner)
+                XCTAssertEqual(scene.objects[camera.id]?.parentID, owner)
+                let world = scene.worldMatrix(objectID: light.id)
+                XCTAssertEqual(world[3].x, 34)
+                XCTAssertEqual(world[2].z, scaled ? -1 : 1, accuracy: 1e-12)
+                XCTAssertEqual(scene.worldMatrix(objectID: camera.id)[3].x, scaled ? 36 : 35)
+            }
+        }
+    }
+
+    func testUSDReplacementKeepsEditedAndLockedAreaLights() throws {
+        let url = try sandbox().appendingPathComponent("Area.usda")
+        let first = try readPanel(url, scaled: false)
+        let light = try XCTUnwrap(first.snapshot.objects.values.first { $0.kind.lightData != nil })
+        let changed = try readPanel(url, scaled: true, x: 12)
+        for locked in [false, true] {
+            let edit: DocumentCommand = locked ? .setLocked(objectIDs: [light.id], locked: true)
+                : .setTransform(objectID: light.id, transform: Transform(translation: [34, 1, -2]))
+            let edited = try DocumentReducer.apply(command: edit, to: first.snapshot, selection: .init()).get().snapshot
+            for add in [false, true] {
+                var scene = try reopen(edited)
+                for (file, signed) in [(changed, true), (changed, true), (first, false)] {
+                    let plan = try SceneImportPlan.add([file], to: scene, replacing: [.init(edited: .keep, addsNew: add)])
+                    let report = try XCTUnwrap(plan.replacements.first)
+                    XCTAssertTrue(report.matched.contains(light.id))
+                    XCTAssertTrue(report.added.isEmpty && report.missing.isEmpty)
+                    scene = try reopen(plan.snapshot)
+                    let world = scene.worldMatrix(objectID: light.id)
+                    XCTAssertEqual(world[3].x, locked ? 3 : 34)
+                    XCTAssertEqual(world[2].z, locked || !signed ? 1 : -1, accuracy: 1e-12)
+                }
+            }
+        }
+    }
+
+    func testUSDReplacementRefusesUnsafeAreaLightProjectionBeforeChanges() throws {
+        let url = try sandbox().appendingPathComponent("Area.usda")
+        let plain = try readPanel(url, scaled: false)
+        let moving = try readPanel(url, scaled: false, childMotion: true)
+        let parent = try readPanel(url, scaled: true, parentMotion: true)
+        XCTAssertFalse(moving.snapshot.clips.isEmpty)
+        XCTAssertFalse(parent.snapshot.clips.isEmpty)
+        let offset = try readPanel(url, scaled: false, offset: true)
+        let scaled = try readPanel(url, scaled: true)
+        var detached = scaled.snapshot
+        let light = try XCTUnwrap(detached.objects.values.first { $0.kind.lightData != nil })
+        detached = try DocumentReducer.apply(command: .reparentObject(objectID: light.id, newParentID: nil),
+                                             to: detached, selection: .init()).get().snapshot
+        detached.objects[light.id]?.locked = true
+        for (source, incoming) in [(plain.snapshot, moving), (plain.snapshot, parent), (moving.snapshot, plain),
+                                   (parent.snapshot, plain), (plain.snapshot, offset), (detached, plain)] {
+            let saved = try reopen(source)
+            let before = saved.semanticHash(), fresh = incoming.snapshot.semanticHash()
+            for add in [false, true] {
+                XCTAssertThrowsError(try incoming.replacement(in: saved, .init(addsNew: add)))
+                XCTAssertThrowsError(try SceneImportPlan.add([incoming], to: saved, replacing: [.init(addsNew: add)]))
+                XCTAssertEqual(saved.semanticHash(), before)
+                XCTAssertEqual(incoming.snapshot.semanticHash(), fresh)
+            }
+        }
     }
 
     private func readSkin(_ url: URL, moving: Bool, child: Bool, still: Bool, x: Int = 10, width: Int = 1) throws -> ExchangeImportResult {

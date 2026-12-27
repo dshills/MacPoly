@@ -38,7 +38,7 @@ public enum USDImporter {
         return try USDLayerExchange.compose(layer, at: URL(fileURLWithPath: "/" + main), files: .archive(files), name: name, variants: variants)
     }
 
-    /// One USD path can arrive as a group and a mesh or as one object.
+    /// A mesh or area light can arrive with its own group or folded into it.
     /// Replacement preserves scene parenting, so present the incoming pose
     /// in the saved layout. Never change the source notes of held copies.
     static func replacementFile(_ input: ExchangeImportResult, from origin: ImportSource, in scene: DocumentSnapshot) throws -> DocumentSnapshot? {
@@ -64,7 +64,7 @@ public enum USDImporter {
             let start = part.lastIndex(of: "/").map { part.index(after: $0) } ?? part.startIndex
             return Data(part[start...].utf8)
         }
-        func foldedLeaf(_ part: String) -> (group: String, mesh: String)? {
+        func foldedLeaf(_ part: String) -> (group: String, path: String)? {
             guard part.hasSuffix("\""), let pair = part.range(of: "\".\"", options: [.literal, .backwards]) else { return nil }
             let dot = part.index(after: pair.lowerBound)
             let group = String(part[..<dot]), child = part[part.index(after: dot)...]
@@ -90,10 +90,22 @@ public enum USDImporter {
             saved[path, default: []].append(id)
             if !incoming.contains(path) { missing.insert(leaf(part)) }
         }
-        let parents = Set(file.objects.values.compactMap(\.parentID))
+        // A light can be the only visible child of a group that is also
+        // needed as a skin's authored parent or a skeleton's carrier.
+        var parents = Set<ObjectID>(), shared = Set(input.authoredParents.values)
+        for object in file.objects.values {
+            if let parent = object.parentID, !parents.insert(parent).inserted { shared.insert(parent) }
+        }
+        shared.formUnion(file.skeletons.values.compactMap { $0.carrier?.objectID })
+        func isArea(_ object: SceneObject) -> Bool {
+            if case .area? = object.kind.lightData?.kind { return true }
+            return false
+        }
+        let driven = Set((scene.propertyAnimation?.curves.map(\.target.owner) ?? [])
+            + (scene.propertyAnimation?.drivers.map(\.target.owner) ?? []))
         let animated = Set(file.clips.values.flatMap { $0.tracks.map(\.target.objectID) })
         func unsafe(_ object: SceneObject) -> PolyCoreError {
-            .invalidOperation("Cannot replace “\(object.name)” from “\(origin.file)” safely because the USD group and mesh have different placements. Import the file as a new copy instead.")
+            .invalidOperation("Cannot replace “\(object.name)” from “\(origin.file)” safely because its USD group and contents cannot share the saved placement. Import the file as a new copy instead.")
         }
         func plain(_ object: SceneObject) -> Bool {
             object.physics == nil && object.constraints.isEmpty && object.kind.meshData?.skinBinding == nil
@@ -106,90 +118,120 @@ public enum USDImporter {
         }
 
         enum Change {
-            case expand(ObjectID, group: String, mesh: String)
-            case fold(ObjectID, under: ObjectID, mesh: String)
+            case expand(ObjectID, group: String, path: String)
+            case fold(ObjectID, under: ObjectID, path: String, transform: PolyCore.Transform)
         }
         var changes = [Change]()
+        var foldedGroups = Set<ObjectID>(), heldGroups = [ObjectID]()
         for id in file.objectOrder {
-            guard let mesh = file.objects[id], let source = mesh.importSource else { continue }
+            guard let item = file.objects[id], let source = item.importSource else { continue }
             let ids = saved[key(source.part)] ?? []
             let old = ids.first.flatMap { scene.objects[$0]?.importSource }
             let folded = foldedLeaf(source.part)
+            let light = isArea(item)
             if let old {
-                guard mesh.kind.meshData != nil else { continue }
-                guard ids.allSatisfy({ scene.objects[$0]?.importSource?.part.utf8.elementsEqual(old.part.utf8) == true }) else { throw unsafe(mesh) }
-                // A prior expansion may have left the folded mesh beside a
+                guard item.kind.meshData != nil || light else {
+                    if !source.part.utf8.elementsEqual(old.part.utf8),
+                       ids.contains(where: { scene.objects[$0].map(isArea) == true }) { throw unsafe(item) }
+                    continue
+                }
+                guard ids.allSatisfy({ scene.objects[$0]?.importSource?.part.utf8.elementsEqual(old.part.utf8) == true }) else { throw unsafe(item) }
+                // A prior expansion may have left the folded object beside a
                 // separate group. It cannot inherit that group's local edits.
                 if let prior = foldedLeaf(old.part), let owners = saved[key(prior.group)] {
                     guard owners.count == 1, let owner = owners.first.flatMap({ scene.objects[$0] }),
                           case .empty = owner.kind, !retained(owner),
-                          ids.allSatisfy({ scene.objects[$0]?.parentID == owner.parentID }) else { throw unsafe(mesh) }
+                          ids.allSatisfy({ scene.objects[$0]?.parentID == owner.parentID }) else { throw unsafe(item) }
                 }
                 if source.part.utf8.elementsEqual(old.part.utf8) { continue }
             } else {
                 // Core retains the full path privately when the label is
                 // truncated. A shortened label cannot identify a saved group.
                 if source.part.count == ImportSource.maximumText, input.authoredNames?[id]?.contains("\".\"") == true {
-                    throw PolyCoreError.invalidOperation("The USD path of “\(mesh.name)” is too long to identify its group safely. Import the file as a new copy instead.")
+                    throw PolyCoreError.invalidOperation("The USD path of “\(item.name)” is too long to identify its group safely. Import the file as a new copy instead.")
                 }
-                if missing.contains(leaf(source.part)) || folded.map({ missing.contains(leaf($0.mesh)) }) == true {
-                    throw PolyCoreError.invalidOperation("“\(mesh.name)” in “\(origin.file)” has a different USD parent. Import the file as a new copy instead.")
+                if missing.contains(leaf(source.part)) || folded.map({ missing.contains(leaf($0.path)) }) == true {
+                    throw PolyCoreError.invalidOperation("“\(item.name)” in “\(origin.file)” has a different USD parent. Import the file as a new copy instead.")
                 }
                 // A new sole child still belongs to the existing group. The
                 // normal append path can attach it only if the group matches.
                 let group = key(folded?.group ?? source.part)
-                if retainedFolds.contains(group), saved[group] == nil { throw unsafe(mesh) }
+                // A held leaf can take the same source path again only if
+                // the new group is entirely absorbed into that leaf.
+                if retainedFolds.contains(group), saved[group] == nil { heldGroups.append(id) }
                 guard folded != nil, let groups = saved[group] else { continue }
-                guard groups.count == 1, mesh.kind.meshData != nil else { throw unsafe(mesh) }
+                guard groups.count == 1, item.kind.meshData != nil || light else { throw unsafe(item) }
             }
             let copies = ids.compactMap { scene.objects[$0] }
+            // Replacement updates placement and keeps the authored light dimensions.
+            // If those differ there is no unambiguous way to reconcile them.
+            func canProject(_ copy: SceneObject) -> Bool {
+                guard plain(copy), !savedMotion.contains(copy.id),
+                      scene.meshCaches[copy.id] == nil, scene.meshMotions[copy.id] == nil else { return false }
+                if light { return copy.kind.lightData?.kind == item.kind.lightData?.kind && !driven.contains(copy.id.rawValue) }
+                return copy.kind.meshData != nil
+            }
 
-            // Only an unambiguous, untruncated final group/mesh pair can
+            // Only an unambiguous, untruncated final group/leaf pair can
             // change representation. Leave animated and detached spaces alone.
             guard source.part.count < ImportSource.maximumText, (old?.part.count ?? 0) < ImportSource.maximumText,
-                  !source.part.contains("\\"), !source.part.unicodeScalars.contains("∕"), plain(mesh),
-                  mesh.transform == source.transform,
+                  !source.part.contains("\\"), !source.part.unicodeScalars.contains("∕"), plain(item),
+                  item.transform == source.transform,
                   source.file == origin.file, source.place == origin.place,
                   !parents.contains(id), !animated.contains(id), input.authoredParents[id] == nil,
                   file.meshCaches[id] == nil, file.meshMotions[id] == nil,
-                  copies.allSatisfy({ $0.kind.meshData != nil && plain($0) && !savedMotion.contains($0.id)
-                      && scene.meshCaches[$0.id] == nil && scene.meshMotions[$0.id] == nil }) else {
-                throw unsafe(mesh)
+                  copies.allSatisfy(canProject) else {
+                throw unsafe(item)
             }
             if let folded {
-                guard let groups = saved[key(folded.group)] else { throw unsafe(mesh) }
-                if let old, !old.part.utf8.elementsEqual(folded.mesh.utf8) { throw unsafe(mesh) }
+                guard let groups = saved[key(folded.group)] else { throw unsafe(item) }
+                if let old, !old.part.utf8.elementsEqual(folded.path.utf8) { throw unsafe(item) }
                 let valid = Set(groups)
-                guard copies.allSatisfy({ $0.parentID.map(valid.contains) == true }) else { throw unsafe(mesh) }
+                guard copies.allSatisfy({ $0.parentID.map(valid.contains) == true }) else { throw unsafe(item) }
                 for group in groups {
                     guard let parent = scene.objects[group], case .empty = parent.kind,
-                          !savedMotion.contains(group), parent.importSource?.place == place,
+                          !savedMotion.contains(group), !light || !driven.contains(group.rawValue),
+                          parent.importSource?.place == place,
                           parent.importSource?.part.utf8.elementsEqual(folded.group.utf8) == true,
-                          sameParent(parent.parentID, mesh.parentID), plain(parent) else { throw unsafe(mesh) }
+                          sameParent(parent.parentID, item.parentID), plain(parent) else { throw unsafe(item) }
                 }
-                changes.append(.expand(id, group: folded.group, mesh: folded.mesh))
+                changes.append(.expand(id, group: folded.group, path: folded.path))
             } else {
-                guard let old, let parent = mesh.parentID.flatMap({ file.objects[$0] }), case .empty = parent.kind,
+                guard let old, let parent = item.parentID.flatMap({ file.objects[$0] }), case .empty = parent.kind,
                       parent.importSource?.file == origin.file, parent.importSource?.place == origin.place,
                       let group = parent.importSource?.part, let leaf = input.authoredNames?[id],
                       (group + "." + leaf).utf8.elementsEqual(old.part.utf8),
                       (group + "/" + leaf).utf8.elementsEqual(source.part.utf8),
-                      parent.transform == parent.importSource?.transform, mesh.transform == .identity,
+                      parent.transform == parent.importSource?.transform,
                       plain(parent), !animated.contains(parent.id),
-                      copies.allSatisfy({ sameParent($0.parentID, parent.parentID) }) else { throw unsafe(mesh) }
-                changes.append(.fold(id, under: parent.id, mesh: old.part))
+                      copies.allSatisfy({ sameParent($0.parentID, parent.parentID) }) else { throw unsafe(item) }
+                var transform = parent.transform
+                if light {
+                    // A scale on the light acts along the group's local axes.
+                    // Compose it exactly, including reflections and custom scale.
+                    // Decomposing the matrix could move signs into the rotation.
+                    guard item.transform.translation == .zero, item.transform.rotation == .identity else { throw unsafe(item) }
+                    transform.scale *= item.transform.scale
+                    guard transform.isValid else { throw unsafe(item) }
+                    // Keep the original parent for siblings, but never append
+                    // a second, empty owner just for the folded light.
+                    if !shared.contains(parent.id), saved[key(group)] == nil { foldedGroups.insert(parent.id) }
+                } else if item.transform != .identity { throw unsafe(item) }
+                changes.append(.fold(id, under: parent.id, path: old.part, transform: transform))
             }
         }
+
+        for id in heldGroups where !foldedGroups.contains(id) { throw unsafe(file.objects[id]!) }
 
         // Validate the whole batch before constructing a private projection.
         var result = file
         for change in changes {
             switch change {
             case let .expand(id, group, path):
-                let mesh = file.objects[id]!
-                let parent = SceneObject(name: mesh.name, collectionID: mesh.collectionID, parentID: mesh.parentID,
-                                         childOrder: mesh.childOrder, transform: mesh.transform, kind: .empty,
-                                         importSource: ImportSource(file: origin.file, place: origin.place, part: group, transform: mesh.transform))
+                let item = file.objects[id]!
+                let parent = SceneObject(name: item.name, collectionID: item.collectionID, parentID: item.parentID,
+                                         childOrder: item.childOrder, transform: item.transform, kind: .empty,
+                                         importSource: ImportSource(file: origin.file, place: origin.place, part: group, transform: item.transform))
                 result.objects[parent.id] = parent
                 result.objectOrder.append(parent.id)
                 result.collections[parent.collectionID]?.objectIDs.append(parent.id)
@@ -197,12 +239,19 @@ public enum USDImporter {
                 result.objects[id]?.transform = .identity
                 result.objects[id]?.importSource?.part = path
                 result.objects[id]?.importSource?.transform = .identity
-            case let .fold(id, parent, path):
+            case let .fold(id, parent, path, transform):
                 let group = file.objects[parent]!
                 result.objects[id]?.parentID = group.parentID
-                result.objects[id]?.transform = group.transform
+                result.objects[id]?.transform = transform
                 result.objects[id]?.importSource?.part = path
-                result.objects[id]?.importSource?.transform = group.transform
+                result.objects[id]?.importSource?.transform = transform
+            }
+        }
+        if !foldedGroups.isEmpty {
+            for id in foldedGroups { result.objects[id] = nil }
+            result.objectOrder.removeAll { foldedGroups.contains($0) }
+            for id in result.collections.keys {
+                result.collections[id]?.objectIDs.removeAll { foldedGroups.contains($0) }
             }
         }
         return result
