@@ -1,6 +1,6 @@
 # Human Anatomy & Body Dynamics
 
-**M1–M5 published · M6 in development · M7–M12 planned**
+**M1–M5 published · M6 implemented locally · M7–M12 planned**
 
 [Implementation plan and scheduling](HUMAN_ANATOMY_AND_BODY_DYNAMICS_PLAN.md)
 
