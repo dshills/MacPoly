@@ -1,5 +1,7 @@
 import PolyCore
-import PolyExchange
+import PolyEvaluation
+import simd
+@testable import PolyExchange
 import XCTest
 
 final class LightUSDTests: XCTestCase {
@@ -21,6 +23,125 @@ final class LightUSDTests: XCTestCase {
         XCTAssertTrue(oval.contains("inputs:radius = 1\n") && oval.contains("double3 xformOp:scale = (1, 0.5, 1)"), oval)
         let plain = try USDExporter.exportUSDA(snapshot: scene([("Panel", .init(kind: area))]), options: .init()).0
         XCTAssertTrue(plain.contains("def RectLight") && plain.contains("inputs:width = 2") && !plain.contains("DiskLight"))
+    }
+
+    private func rig(_ light: LightData, parent: Transform = .identity, panel: Transform) -> DocumentSnapshot {
+        var doc = DocumentSnapshot.makeEmpty()
+        let root = doc.rootCollectionID
+        let mount = SceneObject(name: "Mount", collectionID: root, transform: parent, kind: .empty)
+        let lamp = SceneObject(name: "Panel", collectionID: root, parentID: mount.id, transform: panel, kind: .light(light))
+        // A sibling of the USD Light prim must still inherit the full object transform.
+        let marker = SceneObject(name: "Marker", collectionID: root, parentID: lamp.id,
+                                 transform: Transform(translation: [1, 2, 3]), kind: .light(.init(kind: .point)))
+        for object in [mount, lamp, marker] {
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+            doc.collections[root]?.objectIDs.append(object.id)
+        }
+        return doc
+    }
+
+    // Compose the actual authored ops without converting the light through the importer.
+    private func checkArea(_ doc: DocumentSnapshot, options: USDExportOptions = .init(), frames: [Int] = []) throws {
+        let result = try USDExporter.exportUSDA(snapshot: doc, options: options)
+        let layer = try USDReader(Data(result.usdaString.utf8))
+        let reader = USDSceneBuilder(layer: layer, images: [:], usesCopies: false, name: "Area", warnings: [])
+        let mount = try XCTUnwrap(reader.locate("/Scene/Mount"))
+        let panel = try XCTUnwrap(reader.locate("/Scene/Mount/Panel"))
+        let source = try XCTUnwrap(reader.locate("/Scene/Mount/Panel/Light"))
+        let lampID = doc.objectOrder[1]
+        let disk = doc.objects[lampID]?.kind.lightData?.shaping.outline == .ellipse
+        XCTAssertEqual(source.type, disk ? "DiskLight" : "RectLight")
+        let width = try XCTUnwrap(reader.number(source, disk ? "inputs:radius" : "inputs:width")) * (disk ? 2 : 1)
+        let height = disk ? width : try XCTUnwrap(reader.number(source, "inputs:height"))
+        for frame in [nil] + frames.map(Optional.some) {
+            let time = frame.map { Double($0) }
+            let packet = SceneEvaluator().evaluate(snapshot: doc, frame: frame ?? options.currentPoseFrame ?? 0, quality: .full)
+            let light = try XCTUnwrap(packet.lights.first { $0.objectID == lampID })
+            let base = reader.placement(mount, at: time).matrix * reader.placement(panel, at: time).matrix
+            let world = base * reader.placement(source, at: time).matrix
+            XCTAssertLessThan(simd_distance(world.transformPoint(.zero), light.worldPosition), 1e-8)
+            XCTAssertLessThan(simd_distance(world.transformDirection([width, 0, 0]), light.worldRight * light.areaWidth), 1e-8)
+            XCTAssertLessThan(simd_distance(world.transformDirection([0, height, 0]), light.worldUp * light.areaHeight), 1e-8)
+            XCTAssertLessThan(simd_distance(world.transformDirection([0, 0, -1]), light.worldDirection), 1e-8)
+            if options.selectedObjectIDs == nil {
+                let marker = try XCTUnwrap(reader.locate("/Scene/Mount/Panel/Marker"))
+                let point = try XCTUnwrap(reader.locate("/Scene/Mount/Panel/Marker/Light"))
+                XCTAssertNil(point.property("xformOp:scale"))
+                let actual = base * reader.placement(marker, at: time).matrix
+                let expected = try XCTUnwrap(packet.worldMatrices[doc.objectOrder[2]])
+                for column in 0..<4 { XCTAssertLessThan(simd_distance(actual[column], expected[column]), 1e-8) }
+            }
+        }
+    }
+
+    func testAreaDimensionsIgnoreSignedScale() throws {
+        for outline: LightOutline in [.rectangle, .ellipse] {
+            for height in [2.5, 1.5] {
+                let light = LightData(kind: .area(width: 2.5, height: height), shaping: .init(outline: outline))
+                for scale: SIMD3<Double> in [.one, [2, 0.5, 1.25], [-2, 0.5, -1.25], [2, -0.5, 1.25]] {
+                    try checkArea(rig(light, panel: Transform(translation: [3, 1, -2], scale: scale)))
+                }
+            }
+        }
+    }
+
+    func testScaledParentAndRotatedPanelKeepEvaluatedAxes() throws {
+        let parent = Transform(translation: [1, 2, 3], rotation: .fromEulerXYZDegrees([10, 20, 30]), scale: [2, -0.5, 1.25])
+        let panel = Transform(translation: [3, 1, -2], rotation: .fromEulerXYZDegrees([0, 0, 45]), scale: [-1, 2, 1])
+        for outline: LightOutline in [.rectangle, .ellipse] {
+            let doc = rig(.init(kind: .area(width: 3, height: 1), shaping: .init(outline: outline)), parent: parent, panel: panel)
+            try checkArea(doc)
+            try checkArea(doc, options: .init(selectedObjectIDs: [doc.objectOrder[1]]))
+        }
+    }
+
+    func testAreaMotionKeepsRigidTravelAndRefusesChangingSizeEvenWithApprovals() throws {
+        let parent = Transform(scale: [2, 0.5, 1.25])
+        var doc = rig(.init(kind: .area(width: 2.5, height: 1), shaping: .init(outline: .ellipse)),
+                      parent: parent, panel: Transform(translation: [1, 2, 3]))
+        let mount = doc.objectOrder[0], panel = doc.objectOrder[1]
+        var clip = AnimationClip(name: "Travel", fps: 24, startFrame: 0, endFrame: 4)
+        let turn = [Keyframe(tick: 0, value: .quat(.identity)),
+                    Keyframe(tick: clip.endTick, value: .quat(.fromEulerXYZDegrees([0, 30, 0])))]
+        clip.tracks = [.init(target: .objectRotation(mount), keyframes: turn)]
+        doc.clips[clip.id] = clip
+        doc.renderSettings.activeClipID = clip.id
+        try checkArea(doc, frames: [0, 2, 4])
+
+        let options = USDExportOptions(approvedLosses: Set(ExchangeLossCode.allCases))
+        func rejected(_ changed: DocumentSnapshot) {
+            let report = USDExporter.preflightUSDExport(snapshot: changed, options: options)
+            XCTAssertTrue(report.errors.contains { $0.code == "exchange.usd.areaMotion" && $0.targetEntity == panel.uuidString })
+            XCTAssertThrowsError(try USDExporter.exportUSDA(snapshot: changed, options: options))
+        }
+        clip.tracks = [.init(target: .objectRotation(panel), keyframes: turn)]
+        doc.clips[clip.id] = clip
+        rejected(doc)
+        for id in [mount, panel] {
+            clip.tracks = [.init(target: .objectScale(id), keyframes: [
+                .init(tick: 0, value: .vec3(.one)), .init(tick: clip.endTick, value: .vec3([2, 1, 1]))])]
+            doc.clips[clip.id] = clip
+            rejected(doc)
+            try checkArea(doc, options: .init(currentPoseFrame: 2, approvedLosses: [.animation]))
+            // A transform-only ancestor has no light payload to compensate.
+            let selected = USDExportOptions(selectedObjectIDs: [doc.objectOrder[2]])
+            XCTAssertNoThrow(try USDExporter.exportUSDA(snapshot: doc, options: selected))
+        }
+    }
+
+    func testUnwritableAreaScaleBlocksPreflightAndWriting() throws {
+        // The reciprocal of this otherwise finite scale would serialize as zero.
+        let doc = rig(.init(kind: .area(width: 2, height: 1)), panel: Transform(scale: [2e12, 1, 1]))
+        let options = USDExportOptions(approvedLosses: Set(ExchangeLossCode.allCases))
+        let report = USDExporter.preflightUSDExport(snapshot: doc, options: options)
+        XCTAssertTrue(report.errors.contains { $0.code == "exchange.usd.areaScale" })
+        XCTAssertThrowsError(try USDExporter.exportUSDZ(snapshot: doc, options: options))
+
+        let collapsed = rig(.init(kind: .area(width: 2, height: 2), shaping: .init(outline: .ellipse)),
+                            parent: Transform(scale: [1, 0, 1]), panel: .identity)
+        XCTAssertTrue(USDExporter.preflightUSDExport(snapshot: collapsed, options: options).isBlocked)
+        XCTAssertThrowsError(try USDExporter.exportUSDA(snapshot: collapsed, options: options))
     }
 
     func testNamesTheLightSettingsThatAreLeftOut() throws {
