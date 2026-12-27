@@ -653,7 +653,10 @@ public extension MeshEditOperation {
             let part = try mesh.separateFaces(faceIDs: faces).get()
             var copied = data
             copied.meshID = part.separated.meshID
-            copied.modifiers = data.modifiers.map { ModifierSpec(name: $0.name, enabled: $0.enabled, kind: $0.kind) }
+            try copied.carryVertexGroups(from: mesh, to: part.separated)
+            copied.modifiers = data.modifiers.map {
+                ModifierSpec(name: $0.name, enabled: $0.enabled, kind: $0.kind, reach: $0.reach, hiddenIn: $0.hiddenIn)
+            }
             let base = object.name + " Part"
             var name = base, serial = 1
             while !names.insert(name).inserted {

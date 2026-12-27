@@ -1,6 +1,7 @@
 import XCTest
 import simd
 import PolyCore
+import PolyStorage
 @testable import PolyEvaluation
 
 final class VertexGroupTests: XCTestCase {
@@ -136,6 +137,72 @@ final class VertexGroupTests: XCTestCase {
         for vertex in other.vertices {
             XCTAssertEqual(carried[vertex.id], vertex.position.x > 0.01 ? 1 : 0, accuracy: 0.01)
         }
+    }
+
+    @MainActor
+    func testSeparateFacesKeepsModifierReachAndCanvasVisibility() throws {
+        let mesh = MeshHandle.plane(width: 3, depth: 2, segX: 3, segZ: 2)
+        let weights = VertexWeights(Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map {
+            ($1.id, Float($0 % 5) / 4)
+        }))
+        let group = VertexGroup(name: "Panel", weights: weights)
+        let displace = ModifierSpec(name: "Relief", kind: .displace(strength: 0.45, scale: 2.7, octaves: 3, seed: 853),
+                                    reach: .init(.group(group.id)), hiddenIn: [.canvas])
+        let smooth = ModifierSpec(enabled: false, kind: .smooth(factor: 0.25, iterations: 1),
+                                  reach: .init(.group(group.id), inverted: true), hiddenIn: [.editMode])
+        let (initial, id) = try document(mesh, groups: [group], modifiers: [displace, smooth])
+        let parent = SceneObject(name: "Frame", collectionID: initial.rootCollectionID,
+            transform: Transform(translation: [4, 2, 1], rotation: Quatd(axis: [1, 0, 0], angleRadians: 0.5), scale: [1.5, 2, 1]), kind: .empty)
+        var scene = try DocumentReducer.apply(command: .addObject(object: parent), to: initial, selection: SelectionState()).get().snapshot
+        scene.objects[id]?.parentID = parent.id
+        var selection = SelectionState(domain: .face, selectedObjectIDs: [id], activeObjectID: id)
+        try selection.beginMeshEditing(in: scene)
+        selection.selectedFaceIDs = Set(mesh.faces.prefix(2).map(\.id))
+
+        func points(_ doc: DocumentSnapshot, _ object: ObjectID, _ quality: EvaluationQuality) throws -> [SIMD3<Double>] {
+            let packet = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: quality)
+            let instance = try XCTUnwrap(packet.instances.first { $0.objectID == object })
+            let evaluated = try XCTUnwrap(packet.meshes[instance.contentKey]?.meshHandle)
+            return evaluated.vertices.map { instance.worldMatrix.transformPoint(.init(pgVec3d: $0.position)) }
+        }
+        let full = try points(scene, id, .full), canvas = try points(scene, id, .viewport)
+        XCTAssertNotEqual(full, canvas)
+        let history = TransactionHistory(initialSnapshot: scene, initialSelection: selection)
+        XCTAssertTrue(history.commit(command: try MeshEditOperation.separate(snapshot: scene, selection: selection)).isCommitted)
+        let parts = history.committedSnapshot
+        let part = try XCTUnwrap(parts.objectOrder.first { scene.objects[$0] == nil })
+        let copied = try XCTUnwrap(parts.objects[part]?.kind.meshData?.modifiers)
+        XCTAssertEqual(Set((copied + [displace, smooth]).map(\.id)).count, 4)
+        let expected = zip(copied, [displace, smooth]).map { copy, source in
+            ModifierSpec(id: copy.id, name: source.name, enabled: source.enabled, kind: source.kind,
+                         reach: source.reach, hiddenIn: source.hiddenIn)
+        }
+        func check(_ doc: DocumentSnapshot) throws {
+            for item in [id, part] {
+                XCTAssertEqual(doc.objects[item]?.kind.meshData?.modifiers, item == id ? [displace, smooth] : expected)
+                let data = try XCTUnwrap(doc.objects[item]?.kind.meshData)
+                let raw = try XCTUnwrap(doc.meshes[data.meshID])
+                let ids = Set(raw.vertices.map(\.id))
+                XCTAssertEqual(data.vertexGroups.first?.weights.dictionary, weights.dictionary.filter { ids.contains($0.key) })
+                // Displace can renumber evaluated vertices. Match the distinct world positions on this flat grid.
+                for (quality, reference) in [(EvaluationQuality.full, full), (.viewport, canvas)] {
+                    let positions = try points(doc, item, quality)
+                    XCTAssertEqual(positions.count, ids.count)
+                    let error = positions.map { p in reference.map { simd_distance(p, $0) }.min() ?? .infinity }.max()
+                    XCTAssertLessThan(try XCTUnwrap(error), 1e-10, "\(item) \(quality)")
+                }
+            }
+        }
+        try check(parts)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.committedSnapshot, scene)
+        XCTAssertEqual(history.currentSelection, selection)
+        _ = try history.redo().get()
+        try check(history.committedSnapshot)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        _ = try PackageWriter().write(snapshot: history.committedSnapshot, to: url)
+        try check(PackageReader().read(at: url).snapshot)
     }
 
     func testVisibilityPerPlace() throws {
