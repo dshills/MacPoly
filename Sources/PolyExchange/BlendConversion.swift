@@ -514,7 +514,14 @@ extension BlendRecord {
 enum BlendSolidify {
     static let thickness = Double(Float(0.0001))...Double(Float(0.1))
 
+    static let minimumEdge = 0.001
+    enum CageIssue { case unsupported, shortEdge }
+
     static func accepts(_ mesh: MeshHandle, thickness value: Double) -> Bool {
+        cageIssue(mesh,thickness:value) == nil
+    }
+
+    static func cageIssue(_ mesh: MeshHandle, thickness value: Double) -> CageIssue? {
         defer { withExtendedLifetime(mesh) {} }
         guard thickness.contains(value), (1...2).contains(mesh.faceCount),
               mesh.vertexCount == 2 + 2*mesh.faceCount, mesh.edgeCount == 1 + 3*mesh.faceCount,
@@ -522,38 +529,43 @@ enum BlendSolidify {
               mesh.colorLayers.isEmpty, !mesh.hasFaceSets,
               mesh.edges.allSatisfy({ $0.flags == 0 }),
               mesh.faces.allSatisfy({ $0.cornerCount == 4 && $0.flags == 0 && $0.materialSlot == 0 }),
-              mesh.validate().isValid else { return false }
+              mesh.validate().isValid else { return .unsupported }
         var points = [UInt64:SIMD3<Double>]()
         for vertex in mesh.vertices {
             let p = SIMD3(vertex.position.x,vertex.position.y,vertex.position.z)
-            guard vertex.mask == 0, abs(p).max() <= 8 else { return false }
+            guard vertex.mask == 0, abs(p).max() <= 8 else { return .unsupported }
             points[vertex.id] = p
         }
         let normal = mesh.faceNormal(faceID:mesh.faces[0].id)
         guard let axis = (0..<3).first(where:{ abs(normal[$0]) == 1 }),
-              let height = points.values.first?[axis], points.values.allSatisfy({ $0[axis] == height }) else { return false }
+              let height = points.values.first?[axis], points.values.allSatisfy({ $0[axis] == height }) else { return .unsupported }
         let back = Float(height) - Float(normal[axis])*Float(value)
-        guard back != Float(height), abs(Double(back) - (height - normal[axis]*value)) <= 1e-6 else { return false }
+        guard back != Float(height), abs(Double(back) - (height - normal[axis]*value)) <= 1e-6 else { return .unsupported }
         var coordinates = [UInt64:SIMD2<Float>]()
         var starts = [UInt64:UInt64]()
         for face in mesh.faces {
-            guard mesh.faceNormal(faceID:face.id) == normal else { return false }
+            guard mesh.faceNormal(faceID:face.id) == normal else { return .unsupported }
             for i in 0..<4 {
                 let start = Int(face.cornerStart)
                 let corner = mesh.corners[start+i], next = mesh.corners[start+(i+1)%4]
-                guard let p = points[corner.vertexID], let q = points[next.vertexID] else { return false }
+                guard let p = points[corner.vertexID], let q = points[next.vertexID] else { return .unsupported }
                 // Adjacent faces must traverse their common edge in opposite directions.
-                if let previous = starts[corner.edgeID], previous != next.vertexID { return false }
+                if let previous = starts[corner.edgeID], previous != next.vertexID { return .unsupported }
                 starts[corner.edgeID] = corner.vertexID
-                let delta = abs(p-q)
-                guard delta.max() >= 0.001, (0..<3).filter({ delta[$0] != 0 }).count == 1 else { return false }
+                let axes = (0..<3).filter { p[$0] != q[$0] }
+                guard axes.count == 1, let along = axes.first else { return .unsupported }
+                // The writer rounds each endpoint to Float32. The reader widens both before subtracting.
+                let a = p[along], b = q[along]
+                guard abs(a-b) >= minimumEdge,
+                      abs(Double(Float(a)) - Double(Float(b))) >= minimumEdge else { return .shortEdge }
                 let uv = SIMD2(corner.uv.x,corner.uv.y)
                 guard corner.flags == 0, (0...1).contains(uv.x), (0...1).contains(uv.y),
-                      coordinates[corner.vertexID] == nil || coordinates[corner.vertexID] == uv else { return false }
+                      coordinates[corner.vertexID] == nil || coordinates[corner.vertexID] == uv else { return .unsupported }
                 coordinates[corner.vertexID] = uv
             }
         }
-        return coordinates.count == mesh.vertexCount && starts.count == mesh.edgeCount
+        guard coordinates.count == mesh.vertexCount, starts.count == mesh.edgeCount else { return .unsupported }
+        return nil
     }
 }
 
