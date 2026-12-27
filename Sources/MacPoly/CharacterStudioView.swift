@@ -28,14 +28,14 @@ struct CharacterStudioView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header.disabled(session.previewingKey)
+            header.disabled(session.previewingKey || session.sculpting)
             Divider()
             HStack(spacing: 0) {
-                rail.frame(width: 172).disabled(session.editingKey || session.checkingPoseClothing)
+                rail.frame(width: 172).disabled(session.editingKey || session.checkingPoseClothing || session.sculpting)
                 Divider()
                 stage
                 Divider()
-                inspector.frame(width: 326)
+                inspector.frame(width: 326).disabled(session.sculpting && session.editingPortrait)
             }
             Divider()
             status
@@ -157,23 +157,33 @@ struct CharacterStudioView: View {
                 } else if session.error.isEmpty {
                     ProgressView("Building \(draft.name)…")
                 }
+                if session.frontLocked {
+                    StudioPortraitHandles(session: session)
+                        .frame(width: size, height: size).offset(y: 8)
+                }
                 if (session.activeRange == nil ? session.fitRegion != nil : session.activeRange?.point != nil) && !session.portrait && !session.updating {
                     Circle().stroke(.black.opacity(0.55), lineWidth: 3).frame(width: 44, height: 44)
                         .overlay(Circle().stroke(accent, lineWidth: 1.5)).offset(y: 8).allowsHitTesting(false)
                 }
                 VStack {
                     HStack {
-                        Picker("Framing", selection: $session.portrait) {
-                            Text(session.armTrial != nil ? "Wrist" : (session.activeRange == nil ? session.focusPoint : session.activeRange?.point) != nil ? "Contact" : (session.inspectionFrame == nil ? "Full body" : "Garment")).tag(false)
-                            Text(session.armTrial != nil ? "Full body" : session.showingDepth ? "Torso" : session.poseTimeline ? (session.poseRegion.lowerBody ? "Legs & feet" : "Upper body") : session.section == .hands ? "Hand" : "Portrait").tag(true)
-                        }.pickerStyle(.segmented).labelsHidden().frame(width: session.poseTimeline ? 188 : 158)
-                            .onChange(of: session.portrait) { session.refresh() }
-                        Spacer()
-                        Menu("View") {
-                            ForEach([0, 45, 90, 180, -90, -45], id: \.self) { value in
-                                Button("\(value)°") { session.angle = value; session.refresh() }
-                            }
-                        }.fixedSize()
+                        if session.editingPortrait {
+                            Label("Front sculpt", systemImage: "lock.fill")
+                                .padding(.horizontal, 13).padding(.vertical, 7)
+                                .background(.black.opacity(0.5), in: Capsule())
+                        } else {
+                            Picker("Framing", selection: $session.portrait) {
+                                Text(session.armTrial != nil ? "Wrist" : (session.activeRange == nil ? session.focusPoint : session.activeRange?.point) != nil ? "Contact" : (session.inspectionFrame == nil ? "Full body" : "Garment")).tag(false)
+                                Text(session.armTrial != nil ? "Full body" : session.showingDepth ? "Torso" : session.poseTimeline ? (session.poseRegion.lowerBody ? "Legs & feet" : "Upper body") : session.section == .hands ? "Hand" : "Portrait").tag(true)
+                            }.pickerStyle(.segmented).labelsHidden().frame(width: session.poseTimeline ? 188 : 158)
+                                .onChange(of: session.portrait) { session.refresh() }
+                            Spacer()
+                            Menu("View") {
+                                ForEach([0, 45, 90, 180, -90, -45], id: \.self) { value in
+                                    Button("\(value)°") { session.angle = value; session.refresh() }
+                                }
+                            }.fixedSize()
+                        }
                     }
                     if let region = session.fitRegion, !session.portrait,
                        let review = session.motionReview, let frame = session.inspectionFrame {
@@ -204,28 +214,35 @@ struct CharacterStudioView: View {
                             .background(.black.opacity(0.55), in: Capsule())
                     }
                     Spacer()
-                    HStack(spacing: 12) {
-                        Button { turn(-15) } label: { Image(systemName: "rotate.left") }.help("Rotate left")
-                        Text("\(session.angle)°").monospacedDigit().frame(width: 44)
-                        Button { turn(15) } label: { Image(systemName: "rotate.right") }.help("Rotate right")
-                        Divider().frame(height: 16)
-                        Button { magnify(-0.1) } label: { Image(systemName: "minus.magnifyingglass") }.help("Zoom out")
-                        Button { session.angle = 0; session.zoom = 1; session.refresh() } label: {
-                            Image(systemName: "viewfinder")
-                        }.help("Front view")
-                        Button { magnify(0.1) } label: { Image(systemName: "plus.magnifyingglass") }.help("Zoom in")
+                    if session.editingPortrait {
+                        Label("Drag sideways   ·   ⇧ Fine   ·   Esc Cancel", systemImage: "arrow.left.and.right")
+                            .padding(.horizontal, 16).padding(.vertical, 9)
+                            .background(.black.opacity(0.58), in: Capsule())
+                    } else {
+                        HStack(spacing: 12) {
+                            Button { turn(-15) } label: { Image(systemName: "rotate.left") }.help("Rotate left")
+                            Text("\(session.angle)°").monospacedDigit().frame(width: 44)
+                            Button { turn(15) } label: { Image(systemName: "rotate.right") }.help("Rotate right")
+                            Divider().frame(height: 16)
+                            Button { magnify(-0.1) } label: { Image(systemName: "minus.magnifyingglass") }.help("Zoom out")
+                            Button { session.angle = 0; session.zoom = 1; session.refresh() } label: {
+                                Image(systemName: "viewfinder")
+                            }.help("Front view")
+                            Button { magnify(0.1) } label: { Image(systemName: "plus.magnifyingglass") }.help("Zoom in")
+                        }
+                        .buttonStyle(.plain).padding(.vertical, 10).padding(.horizontal, 17)
+                        .background(.black.opacity(0.46), in: Capsule())
                     }
-                    .buttonStyle(.plain).padding(.vertical, 10).padding(.horizontal, 17)
-                    .background(.black.opacity(0.46), in: Capsule())
                 }.padding(18)
             }
             .frame(width: g.size.width, height: g.size.height).clipped()
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 6).onChanged { drag in
+                guard !session.editingPortrait else { return }
                 if dragStart == nil { dragStart = session.angle }
                 session.angle = ((dragStart ?? 0) + Int(drag.translation.width / 2)) % 360
                 session.refresh()
-            }.onEnded { _ in dragStart = nil })
+            }.onEnded { _ in dragStart = nil }, including: session.editingPortrait ? .subviews : .all)
         }
     }
 
@@ -1497,8 +1514,48 @@ struct CharacterStudioView: View {
         })
     }
 
+    @ViewBuilder private var portraitTools: some View {
+        let paired = session.contourSide == "Linked"
+        let left = session.contourSide == "Left"
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Image(systemName: "scope").foregroundStyle(accent)
+                Text("Front sculpt").fontWeight(.semibold)
+                Spacer()
+                Label("Locked", systemImage: "lock.fill").font(.caption).foregroundStyle(.secondary)
+            }
+            Text("Drag the dots sideways on the face. Hold Shift as you start for fine control. Escape cancels.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            if let pin = session.activePin {
+                let label = (pin.left ? "Left " : "Right ") + (pin.cheek ? "cheek" : "jaw")
+                Text(paired ? "Both " + (pin.cheek ? "cheeks" : "jaw sides") : label)
+                    .foregroundStyle(accent).fontWeight(.medium)
+            }
+            if !session.updating && session.portraitMarks.count < 4 {
+                Text("Some landmarks are hidden. Use the sliders or switch to the map.")
+                    .font(.callout).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+        }.padding(12).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 10))
+        if paired {
+            row("Cheek fullness", setting(.cheeks), -1...1)
+            row("Jaw width", setting(.jaw), -1...1)
+            Text("Linked changes the shared shape and keeps both side offsets. A shared shape change clears garment fits.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else {
+            row("Cheek prominence", session.field(\.[contour: left].cheek), -1...1)
+            row("Jaw contour", session.field(\.[contour: left].jaw), -1...1)
+            Button("Reset " + session.contourSide.lowercased() + " side") { session.resetContour() }
+                .disabled(draft[contour: left] == .init()).accessibilityIdentifier("studio.contourReset")
+            Text("L and R follow the character. Drag either side to select it.").foregroundStyle(.secondary)
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+        }
+        Button("Done · Enable orbit") { session.editPortrait(false) }
+            .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.portraitDone")
+    }
+
     @ViewBuilder private var facial: some View {
         tabs(["Front", "Profile"], Binding(get: { facePage }, set: { page in
+            if session.editingPortrait { session.editPortrait(false) }
             facePage = page
             session.angle = page == "Profile" ? -90 : 0
             session.portrait = true
@@ -1507,11 +1564,19 @@ struct CharacterStudioView: View {
         }), "facePage")
         let independent = facePage == "Front" && session.contourSide != "Linked"
         if facePage == "Front" {
+            if !session.editingPortrait {
+                Button("Edit on face", systemImage: "scope") { session.editPortrait(true) }
+                    .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.portraitEdit")
+            }
             tabs(["Linked", "Left", "Right"], $session.contourSide, "contourSide")
         }
-        StudioFaceMap(face: session.field(\.face), profile: facePage == "Profile", editing: session.editing, session: session)
-            .id(facePage)
-        if independent {
+        if session.editingPortrait {
+            portraitTools
+        } else {
+            StudioFaceMap(face: session.field(\.face), profile: facePage == "Profile", editing: session.editing, session: session)
+                .id(facePage)
+        }
+        if independent && !session.editingPortrait {
             let left = session.contourSide == "Left"
             HStack {
                 Text("\(session.contourSide) • Rest shape").fontWeight(.semibold)
@@ -1524,7 +1589,7 @@ struct CharacterStudioView: View {
             row("Jaw contour", session.field(\.[contour: left].jaw), -1...1)
             Text("Sides follow the character. Linked keeps both offsets. Escape cancels a drag.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        } else {
+        } else if !session.editingPortrait {
             if draft.hasContours {
                 HStack {
                     Text("Side offsets retained").font(.caption)

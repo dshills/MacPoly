@@ -664,6 +664,49 @@ final class StudioContourTests: XCTestCase {
         return Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, V(pgVec3d: $0.position)) })
     }
 
+    func testPortraitHandlesFollowTheSameSkinThroughSideEdits() throws {
+        typealias Pin = StudioCharacter.FacePin
+        for preset: StudioCharacter.Preset in [.mira, .theo] {
+            var cache = StudioCharacter.Preview()
+            XCTAssertTrue(cache.contourVertices().isEmpty)
+            let original = StudioCharacter(preset)
+            let first = try cache.prepare(original, animated: false)
+            let markers = cache.contourVertices()
+            let rest = points(try mesh(first))
+            XCTAssertEqual(markers.count, 4)
+            XCTAssertEqual(Set(markers.values.compactMap { $0.first }).count, 4)
+            let unit = original.height * original.head
+            for pin in Pin.allCases {
+                let tip = try XCTUnwrap(markers[pin]?.first)
+                let start = try XCTUnwrap(rest[tip])
+                XCTAssertEqual(start.x > 0, pin.left)
+                XCTAssertGreaterThan(start.z, 0.09 * unit)
+                var draft = original
+                if pin.cheek { draft[contour: pin.left].cheek = 0.8 }
+                else { draft[contour: pin.left].jaw = 0.8 }
+                let after = try cache.prepare(draft, animated: false)
+                XCTAssertEqual(cache.contourVertices(), markers)
+                let changed = points(try mesh(after))
+                let result = try XCTUnwrap(changed[tip])
+                XCTAssertGreaterThan(abs(result.x) - abs(start.x), 0.001)
+                XCTAssertEqual(result.y, start.y)
+                for other in Pin.allCases where other.left != pin.left {
+                    for id in try XCTUnwrap(markers[other]) { XCTAssertEqual(rest[id], changed[id]) }
+                }
+                let reopened = try StudioCharacter.read(draft.encoded())
+                XCTAssertEqual(reopened, draft)
+            }
+            var linked = original
+            linked.face[.jaw] = -0.4
+            let relinked = try cache.prepare(linked, animated: false)
+            let current = points(try mesh(relinked))
+            XCTAssertEqual(cache.contourVertices().count, 4)
+            for ids in cache.contourVertices().values {
+                XCTAssertTrue(ids.allSatisfy { current[$0] != nil })
+            }
+        }
+    }
+
     func testRestLandmarksAreLocalAndKeepTheCenterAndWinding() throws {
         for preset: StudioCharacter.Preset in [.mira, .theo] {
             let original = StudioCharacter(preset)

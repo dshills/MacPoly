@@ -27,6 +27,16 @@ With the Studio window active, Command-O opens recipes and Command-S saves the c
 
 The diagram is schematic. Falloff depends on head size, face proportions and the lower lid. The center strip stays fixed. Hair and clothing still fit the shared shape, so inspect close-fitting locks at large offsets. Automatic blinks use the figure’s object ID. Rebuilding a character can shift the timing of an unkeyed blink. Author eyelid keys for exact timing.
 
+### Edit directly on the portrait
+
+Choose **Face → Front → Edit on face**. Studio switches to a front portrait and locks the camera. It temporarily sets aside the standing pose so a head turn cannot swap the handles. The current facial expression remains visible. **Done · Enable orbit** restores the previous view.
+
+- Start on **Linked** to adjust shared cheek fullness or jaw width. Existing side offsets stay in place. Changes to the shared face can invalidate a garment fit as they do on the map.
+- Select **Left** or **Right** for side offsets. Drag a dot on either side to select that side. **L** is the character’s left, on the viewer’s right. Drag outward to build up a cheek or widen the jaw. Drag inward to reduce it. Hold **Shift** when starting to reduce sensitivity to one quarter.
+- **Escape** restores the starting shape. Returning to the starting point leaves history alone. A completed drag makes one undo step. Use the sliders for fine changes and **Reset** to clear the selected side.
+
+The portrait follows vertices near each landmark on the generated head. The same software camera, evaluated mesh and depth buffer supply the image and handle positions. A point hidden by hair may move to a nearby visible vertex or be unavailable. Use the map or sliders if a point is hidden. Drag distance controls a normalized feature value, so a vertex can travel less than the pointer. Check the silhouette from other angles after leaving the locked view.
+
 ## Comb selected hair guides
 
 Choose **Hair → Comb** on a guided cut. **Use Layered cut for combing** switches a sculpted style to a guided one in one undoable step. It starts from the Layered design, without converting the sculpted mesh. Comb works on lock layers. Braids, bows and individual tip or bend offsets stay under **Guides**.
@@ -239,6 +249,8 @@ Build the tracked `MacPoly` scheme in Debug. Set `MACPOLY_DERIVED_DATA` to its D
 Set `MACPOLY_STUDIO_CONTROLS=1` when running the focused script to also check the native workspace. The Debug app uses the software renderer, a private defaults and recovery directory, an offscreen window and in-process accessibility actions. It exercises individual fingers, both wrists, torso and foot controls, ease and local motion fitting, frame scrubbing, profile edits, independent guide handles, paused and cancelled drags, recipe undo and redo, save, reopening over a changed draft, insertion, scene undo and redo, and GLB export with reimport. The input and output file URLs replace the file panels in this check. It writes full-window and inspector-only PNGs, before and after Wave recipes, per-frame fabric and trim measurements in `Motion-clearance.csv`, the final recipe, a GLB and a reimport report under `controls` in the run directory.
 
 Set `MACPOLY_STUDIO_PROFILE=1` for focused body depth, placement, garment, legacy and body-shape checks. For software replay set `MACPOLY_STUDIO_CONTROLS=1` and point `MACPOLY_STUDIO_PROFILE_INPUT` to the previous contour replay’s fitted Mira and Theo Wave recipes. The harness checks both ends of profile handles, reset, lock, cancellation, history, measured dimensions, neutral and motion previews, save/reopen, insertion and GLB. The native package beside each GLB records the exact inserted figure and automatic-blink identity for playback comparisons.
+
+Set `MACPOLY_STUDIO_PORTRAIT=1` for focused face landmark tests. Add `MACPOLY_STUDIO_CONTROLS=1` to replay on the original Mira and Theo presets with software captures, saved recipes, inserted native scenes and reimported GLBs.
 
 Set `MACPOLY_STUDIO_CONTOUR=1` for focused face tests. For the offscreen software replay, set `MACPOLY_STUDIO_CONTROLS=1` and point `MACPOLY_STUDIO_CONTOUR_INPUT` at the previous comb replay’s unsculpted Mira and Theo Wave recipes. The replay drags both cheeks and jaws, tests cancellation, history, reset, linking, save and reopen, then inserts, undoes, redoes and exports each figure.
 

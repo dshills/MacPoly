@@ -46,7 +46,10 @@ suites+=(RiggingSkinningTests/testLBSAndDualQuaternionSkinningAndShapeKeys Riggi
 while read -r method; do
     suites+=("CharacterToolTests/$method")
 done < <(awk '/func testStudio/ { sub(/\(.*/,"",$2); print $2 }' Tests/PolyMCPTests/CharacterToolTests.swift)
-if [[ -n "${MACPOLY_STUDIO_ARM_INPUT:-}" ]]; then
+if [[ "${MACPOLY_STUDIO_PORTRAIT:-0}" == 1 ]]; then
+    suites=(StudioContourTests StudioPerformanceTests/testNaturalFacePreviewUpdatesOnSameMeshAndLoopsToFirstPose
+            StudioCharacterTests/testExpressionSidesDriveSeparateMorphsAndSurviveReopen)
+elif [[ -n "${MACPOLY_STUDIO_ARM_INPUT:-}" ]]; then
     suites=(StudioArmClearanceTests StudioWearTests/testCoverageAndMotionInvalidation
             StudioUpperBodyTests/testArmPlaneLimitsSpineAndIdleLoop StudioUpperBodyTests/testKeyedWristHeadAndFingerInInsertedAndReopenedGLB
             StudioPoseClothingTests/testRangeCoverageUsesProjectedJointKeysAndOnlyPlayableFrames)
@@ -108,6 +111,7 @@ if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
     mkdir -p "$MACPOLY_SNAPSHOT_DIR" "$MACPOLY_RECOVERY_DIR"
     log="$run/controls.log"
     output=Controls
+    if [[ "${MACPOLY_STUDIO_PORTRAIT:-0}" == 1 ]]; then output=Mira; fi
     if [[ -n "${MACPOLY_STUDIO_ARM_INPUT:-}${MACPOLY_STUDIO_WEAR_INPUT:-}${MACPOLY_STUDIO_PROFILE_INPUT:-}${MACPOLY_STUDIO_CONTOUR_INPUT:-}${MACPOLY_STUDIO_COMB_INPUT:-}${MACPOLY_STUDIO_EYE_KEYS_INPUT:-}${MACPOLY_STUDIO_EYES_INPUT:-}${MACPOLY_STUDIO_CLOTH_INPUT:-}${MACPOLY_STUDIO_LEG_INPUT:-}${MACPOLY_STUDIO_POSE_INPUT:-}${MACPOLY_STUDIO_REFINE_INPUT:-}${MACPOLY_STUDIO_HAND_INPUT:-}" ]]; then output=Mira; fi
     if "$products/MacPoly.app/Contents/MacOS/MacPoly" --isolated-defaults --empty > "$log" 2>&1 &&
         grep -q '^STUDIO PASS ' "$log" && grep -q '^READY character-studio true' "$log" &&
@@ -115,7 +119,13 @@ if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
         grep -E '^STUDIO PASS |^READY |^SNAPSHOT ' "$log"
         views=(body left digits right thumb face expression hair wardrobe standing spine legs wave fit
                clearance-before clearance-after strength profile-before profile-after locks-before locks-after)
-        if [[ -n "${MACPOLY_STUDIO_ARM_INPUT:-}" ]]; then
+        if [[ "${MACPOLY_STUDIO_PORTRAIT:-0}" == 1 ]]; then
+            views=({Mira,Theo}-{clean-before,before,after,clean-after,reopened})
+            for file in {Mira,Theo}.{glb,mpcharacter} {Mira,Theo}-audit.txt Presets/{Mira,Theo}.mpcharacter; do
+                test -s "$MACPOLY_SNAPSHOT_DIR/$file"
+            done
+            for who in Mira Theo; do test -d "$MACPOLY_SNAPSHOT_DIR/$who.macpoly"; done
+        elif [[ -n "${MACPOLY_STUDIO_ARM_INPUT:-}" ]]; then
             views=({Mira,Theo}-{trial,f{35,36,37}-{before,after},reopened})
             for file in {Mira,Theo}.{glb,mpcharacter} {Mira,Theo}-arm.csv {Mira,Theo}-audit.txt; do
                 test -s "$MACPOLY_SNAPSHOT_DIR/$file"

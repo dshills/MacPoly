@@ -12,6 +12,34 @@ public enum StudioSoftwarePreview {
     /// Azimuth is in degrees, looking from +Z at zero. The crop stays fixed as the pose changes.
     public static func draw(_ scene: DocumentSnapshot, frame: Int, azimuth: Double, region: BoundingBox3d,
                             width: Int, height: Int) throws -> CGImage {
+        try render(scene, frame: frame, azimuth: azimuth, region: region, width: width, height: height,
+                   body: nil, candidates: [:]).image
+    }
+
+    public struct FaceMark: Sendable, Equatable {
+        public let vertexID: UInt64
+        /// Unit image coordinates. Origin is the top left, before AppKit layout.
+        public let point: SIMD2<Double>
+        public let position: SIMD3<Double>
+    }
+
+    public struct Portrait: Sendable {
+        public let image: CGImage
+        public let marks: [StudioCharacter.FacePin: FaceMark]
+    }
+
+    /// Front editing uses the same evaluated vertices, film and occlusion
+    /// buffer as the displayed image. A hidden feature has no hit target.
+    public static func portrait(_ source: StudioCharacter.Preview.FrameSource,
+                                candidates: [StudioCharacter.FacePin: [UInt64]],
+                                region: BoundingBox3d, side: Int) throws -> Portrait {
+        try render(source.scene, frame: 0, azimuth: 0, region: region, width: side, height: side,
+                   body: source.bodyID, candidates: candidates)
+    }
+
+    private static func render(_ scene: DocumentSnapshot, frame: Int, azimuth: Double, region: BoundingBox3d,
+                               width: Int, height: Int, body: ObjectID?,
+                               candidates: [StudioCharacter.FacePin: [UInt64]]) throws -> Portrait {
         guard width > 0, height > 0, width <= sampleLimit / height,
               region.isValid, region.center.isFinite, region.extents.isFinite, region.extents.min() >= 0,
               azimuth.isFinite else { throw PolyCoreError.invalidOperation("Invalid studio preview size or framing.") }
@@ -34,7 +62,8 @@ public enum StudioSoftwarePreview {
                                                cameraOverride: camera, aspectRatio: aspect)
         var film = Film(camera: packet.activeCamera, width: width, height: height)
         try film.render(packet)
-        return try film.image()
+        let marks = body.map { film.landmarks(packet, body: $0, candidates: candidates) } ?? [:]
+        return Portrait(image: try film.image(), marks: marks)
     }
 
     private typealias RGB = SIMD3<Float>
@@ -168,6 +197,40 @@ public enum StudioSoftwarePreview {
                     try draw(batch.prototype, in: packet, blend: blend, textures: &textures, placements: batch.placements)
                 }
             }
+        }
+
+        func landmarks(_ packet: RenderPacket, body: ObjectID, candidates: [StudioCharacter.FacePin: [UInt64]])
+            -> [StudioCharacter.FacePin: FaceMark] {
+            guard let object = packet.frustumCulledInstances(forRender: true).first(where: { $0.objectID == body }),
+                  let mesh = packet.meshes[object.contentKey] else { return [:] }
+            let display = mesh.displayMesh
+            defer { withExtendedLifetime(display) {} }
+            let view = packet.activeCamera.cameraRelativeViewMatrix * object.cameraRelativeModelMatrix
+            let chosen = Set(candidates.values.joined())
+            var marks = [UInt64: FaceMark]()
+            for v in display.vertices where chosen.contains(v.vertexID) && marks[v.vertexID] == nil {
+                let p = v.position
+                let eye = view * SIMD4(p.x, p.y, p.z, 1)
+                guard -eye.z > near else { continue }
+                let xy = center + focal * XY(eye.x, eye.y) * (-1 / eye.z)
+                guard xy.x >= 1, xy.x < Float(width-1), xy.y >= 1, xy.y < Float(height-1) else { continue }
+                // A vertex lies between samples. Require a neighboring depth
+                // on its surface within two supersampled pixel footprints.
+                let epsilon = max(0.0005, -2 * eye.z / focal.x)
+                let x = Int(xy.x), y = Int(xy.y)
+                var visible = false
+                for j in (y-1)...(y+1) {
+                    for i in (x-1)...(x+1) {
+                        let inverse = depth[j * width + i]
+                        if inverse > 0, abs(1 / inverse + eye.z) <= epsilon { visible = true }
+                    }
+                }
+                guard visible else { continue }
+                let point = SIMD2<Double>(xy / (center * 2))
+                let local = SIMD3(Double(p.x), Double(p.y), Double(p.z))
+                marks[v.vertexID] = FaceMark(vertexID: v.vertexID, point: point, position: object.worldMatrix.transformPoint(local))
+            }
+            return candidates.compactMapValues { ids in ids.lazy.compactMap { marks[$0] }.first }
         }
 
         mutating func draw(_ object: RenderInstance, in packet: RenderPacket, blend: Bool,

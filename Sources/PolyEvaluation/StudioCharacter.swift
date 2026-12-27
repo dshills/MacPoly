@@ -35,6 +35,13 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var hand = HandModel.Look.ordinary
     public var face = FaceShape.Preset.atelier.face
 
+    /// Anatomical side, independent of where the character appears on screen.
+    public enum FacePin: Int, CaseIterable, Sendable {
+        case leftCheek, leftJaw, rightCheek, rightJaw
+        public var left: Bool { self == .leftCheek || self == .leftJaw }
+        public var cheek: Bool { self == .leftCheek || self == .rightCheek }
+    }
+
     /// Signed offsets from the shared FaceShape, in the character's own frame.
     /// A missing pair is exactly the original version-one document.
     public struct Contour: Codable, Sendable, Equatable {
@@ -1725,6 +1732,36 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         private var performance: (HumanMove, HumanMove.Style, Double, DocumentSnapshot)?
         private var posed: ([String: MotionTrack<PoseCue>]?, DocumentSnapshot, [Bool: [FootFrame]])?
         public init() {}
+
+        /// Bind to the unsculpted cage, then follow these vertex IDs through
+        /// the displayed expression and asymmetric rest offsets. Prefer the
+        /// front of each contour over a point on the grazing silhouette.
+        public func contourVertices() -> [FacePin: [UInt64]] {
+            guard let recipe = geometry, let standing,
+                  let data = standing.scene.objects[standing.bodyID]?.kind.meshData,
+                  let mesh = standing.scene.meshes[data.meshID] else { return [:] }
+            let pins = FaceLandmarks.project(recipe.face, height: 1)
+            let u = recipe.head * recipe.height, chin = recipe.height - u
+            let origin = SIMD3<Double>(0, chin, 0)
+            var ranked = [FacePin: [(id: UInt64, score: Double)]]()
+            defer { withExtendedLifetime(mesh) {} }
+            for vertex in mesh.vertices {
+                let p = (SIMD3<Double>(pgVec3d: vertex.position) - origin) / u
+                guard (0.12...0.40).contains(abs(p.x)), (0.03...0.46).contains(p.y), p.z > 0.09 else { continue }
+                for cheek in [true, false] {
+                    guard let target = cheek ? pins.cheek : pins.jaw else { continue }
+                    let dy = p.y - (1 - target.y)
+                    let dx = abs(p.x) - (target.x - 0.5) * 0.88
+                    let dz = p.z - 0.19
+                    guard abs(dy) < 0.063, abs(dx) < 0.095 else { continue }
+                    let key: FacePin = p.x > 0 ? (cheek ? .leftCheek : .leftJaw) : (cheek ? .rightCheek : .rightJaw)
+                    ranked[key, default: []].append((vertex.id, dx*dx + 4*dy*dy + 0.2*dz*dz))
+                }
+            }
+            return ranked.mapValues { values in
+                values.sorted { $0.score == $1.score ? $0.id < $1.id : $0.score < $1.score }.prefix(12).map(\.id)
+            }
+        }
 
         public mutating func prepare(_ recipe: StudioCharacter, animated: Bool, inspectLegs: Bool = false) throws -> FrameSource {
             try recipe.validate()

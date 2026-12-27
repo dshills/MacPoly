@@ -1,5 +1,6 @@
 import PolyCore
 import PolyEvaluation
+import PolyMetal
 import SwiftUI
 
 /// Shared face landmarks and optional, signed offsets on the front map.
@@ -310,6 +311,25 @@ struct StudioFaceMap: View {
     }
 }
 
+/// Shares the square image's exact layout, including its offset and crop.
+struct StudioPortraitHandles: NSViewRepresentable {
+    let session: CharacterStudioSession
+
+    func makeNSView(context: Context) -> StudioContourCanvas { StudioContourCanvas() }
+    func updateNSView(_ view: StudioContourCanvas, context: Context) {
+        view.session = session
+        view.projected = Dictionary(uniqueKeysWithValues: session.portraitMarks.map { pin, mark in
+            (pin.rawValue, CGPoint(x: mark.point.x, y: mark.point.y))
+        })
+        view.left = session.contourSide == "Left"
+        view.linked = session.contourSide == "Linked"
+        view.selected = session.activePin?.rawValue
+        view.ready = !session.updating && session.error.isEmpty
+        view.window?.invalidateCursorRects(for: view)
+        view.needsDisplay = true
+    }
+}
+
 private struct ContourHandles: NSViewRepresentable {
     let session: CharacterStudioSession
     let left: Bool
@@ -329,16 +349,72 @@ final class StudioContourCanvas: NSView {
     weak var session: CharacterStudioSession?
     var left = true
     var pins = [CGPoint]()
-    private var drag: (index: Int, x: CGFloat)?
+    var projected: [Int: CGPoint]?
+    var selected: Int?
+    var linked = false
+    var ready = true
+    private var drag: (index: Int, x: CGFloat, scale: CGFloat)?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
 
     func marker(_ i: Int) -> NSPoint {
+        if let point = projected?[i] {
+            return NSPoint(x: point.x * bounds.width, y: point.y * bounds.height)
+        }
         let p = pins[i]
         return NSPoint(x: bounds.midX + (i < 2 ? p.x : -p.x), y: p.y)
     }
 
+    private func drawPortrait(_ points: [Int: CGPoint]) {
+        let accent = NSColor(srgbRed: 0.38, green: 0.94, blue: 0.82, alpha: 1)
+        let dark = NSColor(srgbRed: 0.055, green: 0.08, blue: 0.11, alpha: 0.92)
+        for i in points.keys.sorted() {
+            let p = marker(i), rightOfScreen = i < 2
+            let sign: CGFloat = rightOfScreen ? 1 : -1
+            let active = linked || rightOfScreen == left
+            let ink: NSColor = drag?.index == i ? .systemOrange : active ? accent : .white
+            let name = (rightOfScreen ? "L  " : "R  ") + (i.isMultiple(of: 2) ? "Cheek" : "Jaw")
+            let label = name as NSString
+            let style: [NSAttributedString.Key: Any] = [.foregroundColor: ink, .font: NSFont.systemFont(ofSize: 13, weight: .semibold)]
+            let size = label.size(withAttributes: style)
+            let x = p.x + sign * 40 - (rightOfScreen ? 0 : size.width + 20)
+            let rect = CGRect(x: x, y: p.y - 13, width: size.width + 20, height: 26)
+            let leader = NSBezierPath()
+            leader.move(to: CGPoint(x: p.x + sign * 8, y: p.y))
+            leader.line(to: CGPoint(x: p.x + sign * 43, y: p.y))
+            dark.setStroke()
+            leader.lineWidth = 3
+            leader.stroke()
+            ink.setStroke()
+            leader.lineWidth = 1
+            leader.stroke()
+            dark.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 9, yRadius: 9).fill()
+            label.draw(at: CGPoint(x: rect.minX + 10, y: p.y - size.height / 2), withAttributes: style)
+            let dot = NSBezierPath(ovalIn: CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16))
+            dot.fill()
+            dot.lineWidth = 2
+            dot.stroke()
+            ink.setFill()
+            NSBezierPath(ovalIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)).fill()
+            if i == selected && active {
+                let ring = NSBezierPath(ovalIn: CGRect(x: p.x - 12, y: p.y - 12, width: 24, height: 24))
+                ring.lineWidth = 1.5
+                ring.stroke()
+            }
+        }
+    }
+
+    override func resetCursorRects() {
+        guard let projected, ready else { return }
+        for i in projected.keys {
+            let p = marker(i)
+            addCursorRect(NSRect(x: p.x - 14, y: p.y - 14, width: 28, height: 28), cursor: .resizeLeftRight)
+        }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
+        if let projected { drawPortrait(projected); return }
         let mint = NSColor(srgbRed: 0.38, green: 0.94, blue: 0.82, alpha: 1)
         let muted = NSColor(srgbRed: 0.63, green: 0.72, blue: 0.82, alpha: 1)
         for i in pins.indices {
@@ -370,16 +446,24 @@ final class StudioContourCanvas: NSView {
     override func mouseDown(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         func distance(_ i: Int) -> CGFloat { hypot(marker(i).x - p.x, marker(i).y - p.y) }
-        guard let i = pins.indices.min(by: { distance($0) < distance($1) }), distance(i) <= 13 else { return }
+        let targets = projected?.keys.sorted() ?? Array(pins.indices)
+        guard ready, let i = targets.min(by: { distance($0) < distance($1) }), distance(i) <= 14 else { return }
         window?.makeFirstResponder(self)
-        session?.beginContour(left: i < 2)
-        drag = (i, event.locationInWindow.x)
+        var scale: CGFloat = 64
+        if projected != nil {
+            guard let pin = StudioCharacter.FacePin(rawValue: i), session?.startPin(pin) == true else { return }
+            scale = max(18, bounds.width * 0.035)
+            if event.modifierFlags.contains(.shift) { scale *= 4 }
+        } else {
+            session?.beginContour(left: i < 2)
+        }
+        drag = (i, event.locationInWindow.x, scale)
         needsDisplay = true
     }
 
     override func mouseDragged(with event: NSEvent) {
         guard let drag else { return }
-        let delta = (event.locationInWindow.x - drag.x) / 64
+        let delta = (event.locationInWindow.x - drag.x) / drag.scale
         session?.changeContour(cheek: drag.index.isMultiple(of: 2), by: drag.index < 2 ? delta : -delta)
     }
 
@@ -393,6 +477,11 @@ final class StudioContourCanvas: NSView {
         drag = nil
         session?.finishContour(cancel: cancel)
         needsDisplay = true
+    }
+
+    override func resignFirstResponder() -> Bool {
+        end(cancel: true)
+        return super.resignFirstResponder()
     }
 
     override func cancelOperation(_ sender: Any?) { end(cancel: true) }
