@@ -2,6 +2,7 @@
 import json
 import math
 from pathlib import Path
+import re
 import struct
 import sys
 
@@ -333,11 +334,62 @@ def build(folder, request):
     bpy.ops.wm.save_as_mainfile(filepath=str(folder / "result.blend"), compress=True)
 
 
+def animation_paths(owner):
+    """Yield (source, data path) for this data-block's own action slots, NLA strips and drivers."""
+    data = owner.animation_data
+    if data is None:
+        return
+
+    def keys(action, slot):
+        if action and slot:
+            for layer in action.layers:
+                for strip in layer.strips:
+                    channels = strip.channelbag(slot)
+                    for curve in channels.fcurves if channels else ():
+                        yield curve.data_path
+
+    def clips(strips):
+        for strip in strips:
+            yield from keys(strip.action, strip.action_slot)
+            yield from clips(strip.strips)
+
+    yield from (("keyframes", path) for path in keys(data.action, data.action_slot))
+    # While an NLA strip is tweaked, the object's own action waits here.
+    stored = data.action_tweak_storage
+    if stored:
+        slot = next((s for s in stored.slots if s.handle == data.action_slot_handle_tweak_storage), None)
+        yield from (("keyframes", path) for path in keys(stored, slot))
+    for track in data.nla_tracks:
+        yield from (("NLA strip", path) for path in clips(track.strips))
+    yield from (("driver", curve.data_path) for curve in data.drivers)
+
+
+def animated_inputs(host, modifier):
+    """Map socket identifiers of one modifier to the kinds of animation found on them."""
+    found = {}
+    # A scene action can reach its objects too.
+    for owner in (host, bpy.context.scene):
+        for source, path in animation_paths(owner):
+            # Blender accepts both inputs.Socket_2.value and inputs["Socket_2"]["value"].
+            match = re.fullmatch(r'(.+)\.properties\.inputs(?:\.(\w+)|\["(\w+)"\])(?:\.\w+|\["\w+"\])', path)
+            if not match:
+                continue
+            try:
+                owner.path_resolve(path)
+                target = owner.path_resolve(match[1])
+            except ValueError:
+                continue  # A stale path has no effect in Blender.
+            if target == modifier:
+                found.setdefault(match[2] or match[3], set()).add(source)
+    return found
+
+
 def extract(folder, request, edited):
     bpy.ops.wm.open_mainfile(filepath=edited, load_ui=False, use_scripts=False)
     if bpy.context.scene.get("mp_source") != request["source"]:
         raise ValueError("Source revision differs. Choose the unchanged original .macpoly package.")
     edits = {}
+    animated = []
     for host in bpy.context.scene.objects:
         if "mp_object" not in host:
             continue
@@ -348,7 +400,10 @@ def extract(folder, request, edited):
                      and "mp_interface" in m.node_group]
         tree = modifier.node_group
         values = {}
+        motion = animated_inputs(host, modifier)
         for name, identifier in json.loads(tree["mp_interface"]).items():
+            if identifier in motion:
+                animated.append(f"{host.name} {name} ({', '.join(sorted(motion[identifier]))})")
             setting = modifier.properties.inputs[identifier]
             if setting["type"] != 1:
                 raise ValueError(f"{name} requires a constant modifier value")
@@ -358,6 +413,10 @@ def extract(folder, request, edited):
             # The same network can serve several original graph identities.
             graph = host["mp_graph"]
         edits[key] = {"graph": graph, "values": values}
+    if animated:
+        raise ValueError("Animated controls cannot return to MacPoly: " + "; ".join(animated)
+                         + ". Only constant values transfer. Remove this animation in Blender, set the"
+                         " values to keep, save and return the file again.")
     (folder / "changes.json").write_text(json.dumps(edits, allow_nan=False))
 
 
