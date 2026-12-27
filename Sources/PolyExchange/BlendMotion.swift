@@ -320,11 +320,29 @@ struct BlendMotion {
 
     // MARK: - Sampled keys
 
-    /// One key per frame. Channels that never leave their static value stay
+    /// Sample every frame. Channels that never leave their static value stay
     /// unkeyed, so sampled armatures remain readable.
     private mutating func sampled(_ owner: BlendMotionOwner, _ samples: BlendSamples) throws {
         func keys(_ values: [KeyframeValue]) -> [Keyframe] {
             zip(samples.frames,values).map { .init(tick:TimeClock.frameToTicks(frame:$0,fps:clip.fps),value:$1) }
+        }
+        // On linear light and lens ramps a float key at every frame rounds
+        // values that interpolation between the endpoints can recover exactly.
+        func opticalKeys(_ values: [Double]) -> [Keyframe] {
+            guard clip.action?.layers.isEmpty == false else { return keys(values.map { .scalar($0) }) }
+            var anchor = 0
+            return values.indices.compactMap { i in
+                if i > anchor, i+1 < values.count {
+                    // Samples are consecutive. Allow only the rounding from
+                    // evaluating the same straight line in double precision.
+                    let next = values[i+1]
+                    let interpolated = next + (values[anchor]-next)/Double(i+1-anchor)
+                    if abs(values[i]-interpolated) <= 2*values[i].ulp { return nil }
+                }
+                anchor = i
+                return Keyframe(tick:TimeClock.frameToTicks(frame:samples.frames[i],fps:clip.fps),
+                                value:.scalar(values[i]),interpolation:.linear)
+            }
         }
         func moves(_ values: [Transform], _ rest: Transform) -> (t: Bool, r: Bool, s: Bool) {
             (values.contains { simd_distance($0.translation,rest.translation) > 1e-9 },
@@ -365,10 +383,10 @@ struct BlendMotion {
             }
         case .lamp(let id):
             guard let values = samples.powers[id] else { throw ExchangeError.invalidInput("Missing sampled power.") }
-            try power(keys(values.map { .scalar($0) }),id,[])
+            try power(opticalKeys(values),id,[])
         case .lens(let id):
             guard let values = samples.lenses[id] else { throw ExchangeError.invalidInput("Missing sampled lens.") }
-            try lens(keys(values.map { .scalar($0) }),id,[])
+            try lens(opticalKeys(values),id,[])
         case .shapes(let id):
             guard let shapes = doc.objects[id]?.kind.meshData?.shapeKeys, let weights = samples.shapes[id] else { return }
             for (i,key) in shapes.enumerated() where weights.contains(where: { abs($0[i]-key.weight) > 1e-9 }) {
