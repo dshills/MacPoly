@@ -289,8 +289,11 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
         db.flush(diagnostics);
         return status;
     };
+    // Reserve retired parent and corner IDs after all live domains. Neither
+    // the layout of live replicas nor the cached topology offsets change.
+    const size_t history = src.quadSplits && !placements ? src.quadSplits->size() : 0;
     if (std::max({nv, ne, nf, nc}) > UINT32_MAX / count ||
-        (count > 1 && stride > (UINT64_MAX - src.nextID) / (count - 1))) {
+        (count > 1 && stride + 5 * history > (UINT64_MAX - src.nextID) / (count - 1))) {
         return fail(PG_ERR_OVERFLOW, "Replicated mesh exceeds index or element ID capacity");
     }
 
@@ -463,6 +466,27 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
             }
         }
         transferMapLayers(src, dst, indices);
+    }
+    if (history) {
+        auto splits = std::make_shared<PGQuadSplits>();
+        splits->reserve(history * count);
+        splits->insert(splits->end(), src.quadSplits->begin(), src.quadSplits->end());
+        for (size_t copy = 1; copy < count; ++copy) {
+            for (const auto& q : *src.quadSplits) {
+                PGQuadSplit replica{};
+                replica.parent = dst.nextID++;
+                replica.first = dst.faces[copy * nf + src.faceIndex.at(q.first)].id;
+                replica.second = dst.faces[copy * nf + src.faceIndex.at(q.second)].id;
+                replica.diagonal = dst.edges[copy * ne + src.edgeIndex.at(q.diagonal)].id;
+                for (unsigned k = 0; k < 4; ++k) {
+                    const auto vertex = q.vertices[reversed[copy] ? 3 - k : k];
+                    replica.vertices[k] = dst.vertices[copy * nv + src.vertIndex.at(vertex)].id;
+                    replica.corners[k] = dst.nextID++;
+                }
+                splits->push_back(replica);
+            }
+        }
+        dst.quadSplits = std::move(splits);
     }
     if (folded) {
         // Do not mark a folded cage as an ordinary validated mesh. Recheck
@@ -687,7 +711,7 @@ std::vector<uint64_t> filterBevelEdges(const PGMeshOpaque& mesh, PGBevelFilter f
 // ============================================================================
 
 PGPreflightResult pg_modifier_preflight_mirror(PGMeshRef mesh, PGAxis axis, bool weldCenter, uint64_t maxTriangles) {
-    (void)weldCenter;
+
     if (axis != PG_AXIS_X && axis != PG_AXIS_Y && axis != PG_AXIS_Z) return makePreflightError(PG_ERR_INVALID_ARGUMENT, "Invalid mirror axis");
     if (!mesh) return makePreflightError(PG_ERR_INVALID_ARGUMENT, "Null mesh");
     uint64_t limit = effectiveLimit(maxTriangles);
@@ -698,6 +722,8 @@ PGPreflightResult pg_modifier_preflight_mirror(PGMeshRef mesh, PGAxis axis, bool
     uint64_t estT = safeMul(tris, 2, ov);
     uint64_t estC = safeMul(mesh->corners.size(), 2, ov);
     uint64_t estB = estimateBytes(estV, estF, estC);
+    if (!weldCenter && mesh->quadSplits)
+        estB += sizeof(PGQuadSplits) + 2 * mesh->quadSplits->size() * sizeof(PGQuadSplit);
     if (ov || estT > limit) {
         return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "Mirror modifier exceeds triangle limit", estV, estF, estT, estB);
     }
@@ -775,6 +801,8 @@ PGPreflightResult pg_modifier_preflight_array(PGMeshRef mesh, uint32_t count, ui
         return makePreflightError(PG_ERR_OVERFLOW, "Array exceeds index or memory capacity", estV, estF, estT, UINT64_MAX);
     }
     estB += edgeBytes + matrixBytes;
+    if (mesh->quadSplits && count > 1)
+        estB += sizeof(PGQuadSplits) + count * mesh->quadSplits->size() * sizeof(PGQuadSplit);
     if (count > 256 && !maxTriangles) {
         return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "More than 256 copies requires an explicit triangle budget", estV, estF, estT, estB);
     }

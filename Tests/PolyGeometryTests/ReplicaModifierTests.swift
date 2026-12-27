@@ -178,6 +178,27 @@ final class ReplicaModifierTests: XCTestCase {
         }
     }
 
+    func testDisjointReplicasCarryOnlyRealTransformDescendants() throws {
+        let base = try twoSeamedQuads()
+        defer { pg_mesh_release(base) }
+        let split = try preview(base, slide: 0, lift: 0.2)
+        defer { pg_mesh_release(split) }
+        var mirror: PGMeshRef?, array: PGMeshRef?, welded: PGMeshRef?
+        defer { pg_mesh_release(mirror); pg_mesh_release(array); pg_mesh_release(welded) }
+        XCTAssertEqual(pg_modifier_mirror(split, PG_AXIS_X, false, 0, false, 8, &mirror, nil), PG_OK)
+        let reflection = try roundTrip(XCTUnwrap(mirror), version: 3)
+        defer { pg_mesh_release(reflection) }
+        XCTAssertEqual(pg_mesh_face_count(reflection), 8)
+        XCTAssertEqual(pg_modifier_array(reflection, 3, .init(x: 8, y: 0, z: 0), .init(),
+                                         .init(x: -1, y: 1, z: 1), 24, &array, nil), PG_OK)
+        let copies = try roundTrip(XCTUnwrap(array), version: 3)
+        defer { pg_mesh_release(copies) }
+        XCTAssertEqual(pg_mesh_face_count(copies), 24)
+        XCTAssertEqual(pg_modifier_mirror(split, PG_AXIS_X, true, 1e-6, false, 8, &welded, nil), PG_OK)
+        XCTAssertEqual(try encoded(XCTUnwrap(welded))[4], 1)
+        XCTAssertEqual(pg_mesh_face_count(split), 4)
+    }
+
     func testReplicaChangesRecheckWindingWeldSplitsAndBudgets() throws {
         let base = try twoSeamedQuads(offset: -1)
         defer { pg_mesh_release(base) }
