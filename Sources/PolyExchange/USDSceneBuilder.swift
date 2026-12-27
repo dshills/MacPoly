@@ -13,13 +13,10 @@ struct USDSceneBuilder {
     struct Node {
         let prims: [USDPrim]
         var prim: USDPrim { prims[0] }
-        /// Children inherited from another prim live at the instance's path.
-        var instancePath: String?
-        var path: String { instancePath ?? prim.path }
         // Earlier imports recorded displayName, which can itself look like a
         // path. Neither a USD identifier nor the old quoted-label reader can
         // supply a literal double quote, so keep the delimiters in the key.
-        var importName: String { "\"\(path)\"" }
+        var importName: String { "\"\(prim.name)\"" }
         var type: String { prims.first { !$0.type.isEmpty }?.type ?? "" }
         var isDrawn: Bool { prims.contains { $0.specifier == .define } && prim.specifier != .abstract }
 
@@ -59,6 +56,7 @@ struct USDSceneBuilder {
     private var shapes = [String: Shape?]()
     var authoredNames = [ObjectID: String]()
     var authoredParents = [ObjectID: ObjectID]()
+    var splitMeshes = [ObjectID: ObjectID]()
     private var drawnMeshes = 0, visits = 0
     private var missing = Set<String>()
 
@@ -80,28 +78,24 @@ struct USDSceneBuilder {
 
     // MARK: - Lookup
 
-    private func node(_ prims: [USDPrim], below parent: Node? = nil) -> Node {
+    private func node(_ prims: [USDPrim]) -> Node {
         var all = [USDPrim](), seen = Set<ObjectIdentifier>(), pending = Array(prims.reversed())
         while let prim = pending.popLast(), all.count < 64 {
             guard seen.insert(ObjectIdentifier(prim)).inserted else { continue }
             all.append(prim)
             if let range = prim.metadata["references"] { pending += layer.all(range, "<", ">", limit: 64).compactMap { layer.prims[$0] }.reversed() }
         }
-        var result = Node(prims: all)
-        if let parent, parent.instancePath != nil || result.prim.parent !== parent.prim {
-            result.instancePath = parent.path + "/" + result.prim.name
-        }
-        return result
+        return Node(prims: all)
     }
 
     func children(_ parent: Node) -> [Node] {
-        if parent.prims.count == 1 { return parent.prim.children.map { node([$0], below: parent) } }
+        if parent.prims.count == 1 { return parent.prim.children.map { node([$0]) } }
         var order = [String](), named = [String: [USDPrim]]()
         for prim in parent.prims { for child in prim.children {
             if named[child.name] == nil { order.append(child.name) }
             named[child.name, default: []].append(child)
         } }
-        return order.map { node(named[$0]!, below: parent) }
+        return order.map { node(named[$0]!) }
     }
 
     /// The prim at a path, which may lead through a reference.
@@ -154,7 +148,7 @@ struct USDSceneBuilder {
                !uses("PhysicsRigidBodyAPI", on: child), child.property("material:binding:physics") == nil,
                case let place = placement(child), place.matrix == matrix_identity_double4x4,
                !place.moves, child.isDrawn, !isHidden(child), !isInactive(child) {
-                for inner in children(child) { try add(inner, parent: nil, binding: binding(child), skin: SkinSource().below(child, layer), hidden: false, depth: 0, bodies: &bodies) }
+                for inner in children(child) { try add(inner, parent: nil, prefix: child.importName + ":", binding: binding(child), skin: SkinSource().below(child, layer), hidden: false, depth: 0, bodies: &bodies) }
             } else { try add(child, parent: nil, binding: nil, skin: SkinSource(), hidden: false, depth: 0, bodies: &bodies) }
         }
         // MacPoly attaches one rigid body to one mesh. An inherited body is safe
@@ -165,6 +159,15 @@ struct USDSceneBuilder {
         }
         try addRigs()
         for item in skinned { try finish(item) }
+        // Children still follow the holder in the scene, but their source
+        // path goes through the authored mesh, including for nested splits.
+        if !splitMeshes.isEmpty {
+            for object in snapshot.objects.values {
+                if let parent = authoredParents[object.id] ?? object.parentID, let mesh = splitMeshes[parent] {
+                    authoredParents[object.id] = mesh
+                }
+            }
+        }
         try addMotion()
         applyRigidParentScales()
         report()
@@ -187,7 +190,7 @@ struct USDSceneBuilder {
     private static func isContent(_ type: String) -> Bool { isSurface(type) || type == "Camera" || lights.contains(type) }
     private static func isSurface(_ type: String) -> Bool { type == "Mesh" || type == "BasisCurves" || USDShapes.types.contains(type) }
 
-    private mutating func add(_ node: Node, parent: Int?, binding inherited: String?, skin inheritedSkin: SkinSource, hidden: Bool, depth: Int, bodies: inout [Int: [ObjectID]]) throws {
+    private mutating func add(_ node: Node, parent: Int?, prefix: String = "", binding inherited: String?, skin inheritedSkin: SkinSource, hidden: Bool, depth: Int, bodies: inout [Int: [ObjectID]]) throws {
         visits += 1
         guard visits <= 1_000_000 else { throw ExchangeError.invalidInput("The USD file repeats too many parts.") }
         guard node.isDrawn, !isInactive(node) else { return }
@@ -261,10 +264,11 @@ struct USDSceneBuilder {
             object.physics = physics(of: object.id, at: index, geometry: content, binding: contentBinding,
                                      title: title, bodies: &bodies)
         }
-        // Keep the complete content path as one component. A group can fold
-        // around its last mesh, and the replacement matcher can follow a unique
-        // leaf across that change without mistaking a different group's mesh for it.
-        authoredNames[object.id] = (content ?? node).importName
+        // The parent chain already records the path, including the instance
+        // through which we reached a reference. Only add prims folded here.
+        var localName = prefix + node.importName
+        if let content, content.prim !== node.prim { localName += "." + content.importName }
+        authoredNames[object.id] = localName
         snapshot.objects[object.id] = object
         snapshot.objectOrder.append(object.id)
         snapshot.collections[snapshot.rootCollectionID]?.objectIDs.append(object.id)
