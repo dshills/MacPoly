@@ -574,6 +574,13 @@ final class PolyStorageTests: XCTestCase {
         let destination = tempRoot.appendingPathComponent("Migrated.macpoly")
         XCTAssertThrowsError(try PackageMigration.migrateCopy(from: pkgURL, to: pkgURL))
         XCTAssertThrowsError(try PackageMigration.migrateCopy(from: pkgURL, to: pkgURL.appendingPathComponent("Nested.macpoly")))
+        let alias = tempRoot.appendingPathComponent("LegacyAlias", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: pkgURL)
+        let nested = alias.appendingPathComponent("Missing/Child.macpoly")
+        XCTAssertThrowsError(try PackageMigration.migrateCopy(from: pkgURL, to: nested)) { error in
+            guard case StorageError.readOnlyDocument = error else { return XCTFail("Unexpected error: \(error)") }
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: pkgURL.appendingPathComponent("Missing").path))
         XCTAssertThrowsError(try PackageWriter().write(snapshot: result.snapshot, to: pkgURL))
         _ = try PackageMigration.migrateCopy(from: pkgURL, to: destination)
         let migrated = try PackageReader().read(at: destination)
