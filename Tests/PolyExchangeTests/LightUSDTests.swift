@@ -96,6 +96,85 @@ final class LightUSDTests: XCTestCase {
         }
     }
 
+    func testTinyStaticPanelTurnsKeepSignedAxesAndCameraSibling() throws {
+        let tiny = Quatd(axis: [0, 1, 0], angleRadians: 1e-8)
+        let oblique = Quatd(axis: [2, -3, 4], angleRadians: -1e-7)
+        for sign: Double in [-1, 1] {
+            let parent = Transform(translation: [1, 2, 3], rotation: .fromEulerXYZDegrees([10, 20, 30]),
+                                   scale: [sign * 2e-6, 1e-5, 1])
+            for turn in [tiny, oblique.negated, Quatd(axis: [0, 0, 1], angleDegrees: 45)] {
+                let panel = Transform(translation: [3, 1, -2], rotation: turn, scale: [-1, 2, 1])
+                var doc = rig(.init(kind: .area(width: 2.5, height: 1.5)), parent: parent, panel: panel)
+                let cameraID = doc.objectOrder[2]
+                doc.objects[cameraID]?.kind = .camera(CameraData())
+                doc.objects[cameraID]?.transform.rotation = tiny
+                let pre = USDExporter.preflightUSDExport(snapshot: doc)
+                XCTAssertFalse(pre.isBlocked)
+                XCTAssertTrue(pre.requiredLossCodes.isEmpty)
+                let data = Data(try USDExporter.exportUSDA(snapshot: doc).usdaString.utf8)
+                let layer = try USDReader(data)
+                let reader = USDSceneBuilder(layer: layer, images: [:], usesCopies: false, name: "Area", warnings: [])
+                let mount = try XCTUnwrap(reader.locate("/Scene/Mount"))
+                let node = try XCTUnwrap(reader.locate("/Scene/Mount/Panel"))
+                let source = try XCTUnwrap(reader.locate("/Scene/Mount/Panel/Light"))
+                let camera = try XCTUnwrap(reader.locate("/Scene/Mount/Panel/Marker"))
+                XCTAssertNotNil(reader.locate("/Scene/Mount/Panel/Marker/Camera"))
+                XCTAssertNotNil(camera.property("xformOp:orient"))
+                // The native quaternion reader alone would also pass the broken OpenUSD case.
+                let op = turn == tiny || turn == oblique.negated ? "xformOp:rotateXYZ" : "xformOp:orient"
+                XCTAssertEqual(reader.words(node, "xformOpOrder"), ["xformOp:translate", op, "xformOp:scale"])
+                XCTAssertNotNil(node.property(op))
+
+                // Use the serialized scale before the native reader's independent 1e-5 floor.
+                let range = try XCTUnwrap(mount.property("xformOp:scale").flatMap(reader.current))
+                var base = try XCTUnwrap(reader.placement(mount).exact)
+                base.scale = try XCTUnwrap(layer.triples(range).first)
+                XCTAssertEqual(base.scale, parent.scale)
+                let world = base.matrix * reader.placement(node).matrix
+                let lamp = world * reader.placement(source).matrix
+                let packet = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full)
+                let light = try XCTUnwrap(packet.lights.first { $0.objectID == doc.objectOrder[1] })
+                let width = try XCTUnwrap(reader.number(source, "inputs:width"))
+                let height = try XCTUnwrap(reader.number(source, "inputs:height"))
+                XCTAssertLessThan(simd_distance(lamp.transformDirection([width, 0, 0]), light.worldRight * light.areaWidth), 1e-8)
+                XCTAssertLessThan(simd_distance(lamp.transformDirection([0, height, 0]), light.worldUp * light.areaHeight), 1e-8)
+                XCTAssertLessThan(simd_distance(lamp.transformDirection([0, 0, -1]), light.worldDirection), 1e-8)
+                let cameraWorld = world * reader.placement(camera).matrix
+                let expected = try XCTUnwrap(packet.worldMatrices[cameraID])
+                let reopened = try USDImporter.importUSD(data: data).snapshot
+                let local = try XCTUnwrap(reopened.objects.values.first { $0.name == "Panel" }).transform.matrix
+                for i in 0..<4 {
+                    XCTAssertLessThan(simd_distance(cameraWorld[i], expected[i]), 1e-10)
+                    XCTAssertLessThan(simd_distance(local[i], panel.matrix[i]), 1e-12)
+                }
+            }
+        }
+    }
+
+    func testTinyAreaAncestorUsesXYZOnlyForStaticExport() throws {
+        let turn = Quatd(axis: [-2, 5, 1], angleRadians: 1e-8)
+        let width = Double(Float(5.3))
+        var doc = rig(.init(kind: .area(width: width, height: 2), shaping: .init(outline: .ellipse)),
+                      parent: Transform(rotation: turn), panel: .identity)
+        let mount = doc.objectOrder[0]
+        let selected = USDExportOptions(selectedObjectIDs: [doc.objectOrder[1]])
+        try checkArea(doc, options: selected)
+        let text = try USDExporter.exportUSDA(snapshot: doc, options: selected).usdaString
+        XCTAssertTrue(text.contains("double3 xformOp:rotateXYZ = "))
+        XCTAssertTrue(text.contains("quatd xformOp:orient = (1, 0, 0, 0)"))
+
+        var clip = AnimationClip(name: "Turn", fps: 24, startFrame: 0, endFrame: 4)
+        clip.tracks = [.init(target: .objectRotation(mount), keyframes: [
+            .init(tick: 0, value: .quat(turn)),
+            .init(tick: clip.endTick, value: .quat(.fromEulerXYZDegrees([10, 20, 30])))])]
+        doc.clips[clip.id] = clip
+        doc.renderSettings.activeClipID = clip.id
+        let animated = try USDExporter.exportUSDA(snapshot: doc, options: selected).usdaString
+        XCTAssertTrue(animated.contains("quatd xformOp:orient.timeSamples"))
+        XCTAssertFalse(animated.contains("xformOp:rotateXYZ"))
+        try checkArea(doc, options: selected, frames: [0, 2, 4])
+    }
+
     func testAreaMotionKeepsRigidTravelAndRefusesChangingSizeEvenWithApprovals() throws {
         let parent = Transform(scale: [2, 0.5, 1.25])
         var doc = rig(.init(kind: .area(width: 2.5, height: 1), shaping: .init(outline: .ellipse)),
