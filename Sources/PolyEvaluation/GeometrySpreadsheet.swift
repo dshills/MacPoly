@@ -80,7 +80,10 @@ public struct GeometrySpreadsheet: Sendable {
                 inspector.lookups.stored = { upstream.held ?? .init() }
                 realization = try .init(node, upstream.instanceSets, inspector)
             } else {
-                evaluated = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input, frame: frame,
+                // Point fields run below with their checkpoint. Stop at their source so
+                // placement cannot replay the field or fail an otherwise valid query.
+                let inputs = source.map { upstreamGraph(through: $0, in: graph) } ?? graph
+                evaluated = try GeometryNodeEvaluator.evaluate(graph: inputs, inputMesh: input, frame: frame,
                                                                inspectionNodeID: source, scene: scene).get()
                 realization = nil
             }
@@ -183,9 +186,19 @@ public struct GeometrySpreadsheet: Sendable {
         guard let link = graph.links.first(where: { $0.toNodeID == node.id && $0.toSocket == "Geometry" }),
               let source = graph.nodes.first(where: { $0.id == link.fromNodeID }), source.kind != .groupInput
         else { return nil }
+        var subgraph = upstreamGraph(through: source.id, in: graph)
+        let output = GeometryNode(name: "Inspection", kind: .groupOutput)
+        subgraph.nodes.append(output)
+        subgraph.links.append(NodeLink(fromNodeID: source.id, fromSocket: link.fromSocket,
+                                       toNodeID: output.id, toSocket: "Geometry"))
+        return try GeometryNodeEvaluator.evaluate(graph: subgraph, inputMesh: base, frame: frame, scene: scene).get()
+    }
+
+    /// Keep the source and all its dependencies from the validated, resolved graph.
+    private static func upstreamGraph(through source: NodeID, in graph: GeometryNodeGraph) -> GeometryNodeGraph {
         let incoming = Dictionary(grouping: graph.links, by: \.toNodeID)
         var required = Set<NodeID>()
-        var stack = [source.id]
+        var stack = [source]
         while let id = stack.popLast() {
             guard required.insert(id).inserted else { continue }
             for edge in incoming[id] ?? [] { stack.append(edge.fromNodeID) }
@@ -193,11 +206,7 @@ public struct GeometrySpreadsheet: Sendable {
         var subgraph = graph
         subgraph.nodes.removeAll { !required.contains($0.id) }
         subgraph.links.removeAll { !required.contains($0.toNodeID) }
-        let output = GeometryNode(name: "Inspection", kind: .groupOutput)
-        subgraph.nodes.append(output)
-        subgraph.links.append(NodeLink(fromNodeID: source.id, fromSocket: link.fromSocket,
-                                       toNodeID: output.id, toSocket: "Geometry"))
-        return try GeometryNodeEvaluator.evaluate(graph: subgraph, inputMesh: base, frame: frame, scene: scene).get()
+        return subgraph
     }
 
     private static func page(ids: [UInt64], columns: [String], offset: Int, limit: Int,
