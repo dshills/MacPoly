@@ -327,3 +327,114 @@ Metal change at 192 × 240 and 24 spp. Both CLIs reported the original
 Hair approximation notice. The updated wording was tested separately.
 Both optical controls at 160 × 200 and 16 spp remained byte-identical.
 No graphics reset was reported in these runs.
+
+## Portrait Studio
+
+Open a groomed static portrait, then choose **Asset Library → Studios →
+Portrait Studio**. Select the head mesh and the two iris objects. Choose
+Front, Three-quarter or Profile and Neutral or Rim-lit. For the supplied
+studies, check **Exclude other lights from renders** so the old key, fill
+and rim do not double the exposure. Click **Set Up Portrait Studio**.
+Render from the active camera. To reverse all changes use Undo once.
+
+The same operation is available through MCP `studio_stage_scene` and the
+generated clients. The MCP arguments for an example mesh named Head are
+
+```json
+{
+  "style": "portraitRim",
+  "subject": "Head",
+  "leftEye": "Left iris",
+  "rightEye": "Right iris",
+  "view": "threeQuarter",
+  "muteOtherLights": true
+}
+```
+
+Use names or object UUIDs. Both eyes and the subject are required. Supply
+an object with its origin at each iris. The stage uses head-local +Y up and
++Z forward. Omit the product-only `includeCyclorama` option. Use
+`portraitNeutral` for the lower strip intensity. The view defaults to
+`threeQuarter`. Other scene lights remain enabled by default. Muting
+sets their render flags off and preserves their viewport flags. To recover
+a previous lighting arrangement use Undo or restore the render flags.
+
+[portrait.py](portrait.py) exercises the same tool from Python.
+
+```python
+scene.tools.studio_stage_scene(
+    style="portraitNeutral", subject="Head", left_eye="Left iris",
+    right_eye="Right iris", view="profile", mute_other_lights=True,
+)
+```
+
+The stage frames the chosen head and renderable descendant meshes at
+their authored transforms. Full modifier geometry, strand children and tube
+radii contribute to the projection. The framing ignores bust vertices more
+than 2.35 eye spacings below the eye line and keeps long strand tips.
+A separate prop outside the head hierarchy does not affect framing.
+Apply unsupported instances first. Reapply after changing the pose or hair.
+There is no tracking of an animated head or automatic discovery of anatomical
+landmarks on a body mesh. The camera focus does follow its target object.
+
+The 85 mm lens uses horizontal sensor fit, a 4:5 frame, f/5.6 and the nearer
+iris depth along the optical axis. The project size becomes 1600 × 2000.
+An explicit render aperture or focus override takes priority for that shot.
+The neutral and rim-lit options share camera, exposure, gray background,
+key and fill. All three rectangles cast shadows. The mirrored key and fill
+have equal area and distance to their aim point and a 4:1 power ratio.
+The rear strip changes from 1.5 to 9. No creative grade is added.
+
+The rig uses stable IDs derived from the root collection and role. Renaming
+a rig light does not lose it. A user copy has an independent ID. Prefixes
+alone no longer grant deletion rights, including for older unmarked product
+studios. Inspect an old set manually before restaging. Reapplying a portrait
+updates the owned lights and camera in place. Unlock the rig before editing.
+A product backdrop belonging to this studio is removed on a portrait switch.
+
+### Reproduce and check the portrait series
+
+Use matching Debug libraries and CLI from the private build. The editor
+check also needs the Debug app from the same build. Each study or check
+destination must be new. The script and MCP tests use the original projects
+as read-only inputs. The editor harness invokes the native button action
+without launching the app or simulating pointer events.
+
+```sh
+export PRODUCTS="$PWD/.build/DerivedData/Build/Products/Debug"
+Scripts/Portrait/stage.sh build .build/Hair .build/Scenes
+Scripts/Portrait/stage.sh check .build/Hair .build/Scenes .build/Checked
+Scripts/Portrait/stage.sh editor .build/Hair .build/Scenes .build/Checked
+python3 Scripts/Portrait/stage_render.py .build/Scenes .build/Pilots \
+  --cli "$CLI" --revision "$CLI_REVISION" --views front
+python3 Scripts/Portrait/stage_render.py .build/Scenes .build/Full \
+  --cli "$CLI" --revision "$CLI_REVISION" --width 1600 --samples 48
+```
+
+Set CLI and CLI_REVISION to the actual rendering binary and its source
+revision. The renderer uses the saved camera focus, six bounces, MacPoly
+denoising, no shutter and no glow. Each render runs serially. The runner
+stops on a warning, unexpected resolution, sample count or CPU fallback.
+Review the small pair before increasing the resolution. Keep the source
+credit and license with exported studies.
+
+### Measured study
+
+The authoring baseline was 4e5611465 plus the Portrait Studio changes.
+The signed 49fbf0b83 CLI rendered all twelve saved projects sequentially on
+an M4 Pro. Each report confirmed hardware ray tracing and no warnings.
+These are single runs, including the cost of the unmodified Milestone 4
+hair and skin. They do not establish an orbit rate or a warm-run median.
+
+| Subject | Front, neutral / rim | Three-quarter, neutral / rim | Profile, neutral / rim |
+| --- | --- | --- | --- |
+| Lee | 24.05 / 27.12 s | 20.78 / 21.26 s | 13.92 / 14.80 s |
+| Mira | 60.69 / 60.67 s | 62.42 / 54.60 s | 45.61 / 44.42 s |
+
+Peak process RSS was 2,443,640,832 bytes. In separate 240 × 300 tests
+at 16 samples and four bounces with denoising off, disabling shadows one
+light at a time increased mean image brightness for both portraits. Key,
+fill and rim changed Lee by 3.18%, 1.11% and 8.76% and Mira by 7.93%,
+5.09% and 5.94%. The two head studies keep their original hairlines.
+Individual hairs can still look coarse at full resolution. Mira’s ear
+is mostly covered by her hairstyle.

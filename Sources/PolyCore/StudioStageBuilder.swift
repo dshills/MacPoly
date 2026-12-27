@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import simd
 
@@ -36,12 +37,11 @@ public enum StudioStageBuilder {
         var bMin = SIMD3<Double>(repeating: Double.greatestFiniteMagnitude)
         var bMax = SIMD3<Double>(repeating: -Double.greatestFiniteMagnitude)
         var foundSubject = false
-        var previousStageIDs: [ObjectID] = []
+        let previousStageIDs = try owned(snapshot)
 
         for oid in snapshot.objectOrder {
             guard let obj = snapshot.objects[oid] else { continue }
-            if obj.name.hasPrefix(objectNamePrefix) {
-                previousStageIDs.append(oid)
+            if previousStageIDs.contains(oid) {
                 continue
             }
             guard obj.viewportVisible,
@@ -138,6 +138,7 @@ public enum StudioStageBuilder {
             doubleSided: true
         )
         let cycObj = SceneObject(
+            id: stageID(snapshot, .backdrop),
             name: "\(objectNamePrefix)Cyclorama",
             collectionID: snapshot.rootCollectionID,
             transform: Transform(translation: SIMD3<Double>(center.x, floorY, center.z)),
@@ -160,6 +161,7 @@ public enum StudioStageBuilder {
         let rimPos = center + SIMD3<Double>(-distKey * 0.28, distKey * 0.90, -distKey * 0.82)
 
         let keyLight = SceneObject(
+            id: stageID(snapshot, .key),
             name: "\(objectNamePrefix)KeySoftbox",
             collectionID: snapshot.rootCollectionID,
             transform: CameraMath.cameraWorldTransform(eye: keyPos, target: center),
@@ -171,6 +173,7 @@ public enum StudioStageBuilder {
             ))
         )
         let fillLight = SceneObject(
+            id: stageID(snapshot, .fill),
             name: "\(objectNamePrefix)FillSoftbox",
             collectionID: snapshot.rootCollectionID,
             transform: CameraMath.cameraWorldTransform(eye: fillPos, target: center),
@@ -182,6 +185,7 @@ public enum StudioStageBuilder {
             ))
         )
         let rimLight = SceneObject(
+            id: stageID(snapshot, .rim),
             name: "\(objectNamePrefix)RimSoftbox",
             collectionID: snapshot.rootCollectionID,
             transform: CameraMath.cameraWorldTransform(eye: rimPos, target: center),
@@ -198,6 +202,7 @@ public enum StudioStageBuilder {
         let camEye = center + SIMD3<Double>(camDist * 0.52, camDist * 0.34, camDist * 0.88)
         let focusDist = simd_length(center - camEye)
         let heroCam = SceneObject(
+            id: stageID(snapshot, .camera),
             name: "\(objectNamePrefix)HeroCamera",
             collectionID: snapshot.rootCollectionID,
             transform: CameraMath.cameraWorldTransform(eye: camEye, target: center),
@@ -226,7 +231,7 @@ public enum StudioStageBuilder {
     }
 
     /// Builds a single atomic, undoable `DocumentCommand.batch` that installs the complete Studio Stage
-    /// (replacing any previous `StudioStage_*` objects, adding cyclorama, 3-point Rect Area Softboxes,
+    /// (replacing its own objects, adding cyclorama, 3-point Rect Area Softboxes,
     /// Hero Camera, environment + Cinema Post-FX, and Path Tracer focus distance).
     public static func makeAtomicCommand(
         for snapshot: DocumentSnapshot,
@@ -247,5 +252,231 @@ public enum StudioStageBuilder {
         cmds.append(.setActiveCamera(plan.heroCamera.id))
         cmds.append(.updateEnvironment(plan.environment))
         return (.batch(commands: cmds, label: "Set Up Photo Studio"), plan)
+    }
+}
+
+public enum PortraitView: String, CaseIterable, Sendable {
+    case front, threeQuarter, profile
+
+    public var title: String {
+        switch self {
+        case .front: "Front"
+        case .threeQuarter: "Three-quarter"
+        case .profile: "Profile"
+        }
+    }
+
+    var angle: Double {
+        switch self {
+        case .front: 0
+        case .threeQuarter: -37
+        case .profile: -90
+        }
+    }
+}
+
+public struct PortraitStagePlan: Sendable {
+    public let command: DocumentCommand
+    public let camera: SceneObject
+    public let lights: [SceneObject]
+    public let focusTarget: ObjectID
+    public let distance: Double
+    public let muted: [ObjectID]
+    public let replaced: [ObjectID]
+    public static let lensNote =
+        "85 mm · f/5.6 · 4:5. A render override takes priority over the camera aperture or focus."
+}
+
+extension StudioStageBuilder {
+    // A root collection persists across package round trips. Names can change,
+    // and copies made by the user acquire fresh IDs. Never claim legacy names.
+    private enum Role: String, CaseIterable { case backdrop, key, fill, rim, camera }
+    private static func stageID(_ doc: DocumentSnapshot, _ role: Role) -> ObjectID {
+        let label = "MacPoly.StudioStage.1." + role.rawValue
+        let digest = SHA256.hash(data: Data(doc.rootCollectionID.bytes16 + Array(label.utf8)))
+        return ObjectID(bytes16: Array(digest.prefix(16)))
+    }
+
+    private static func owned(_ doc: DocumentSnapshot) throws -> [ObjectID] {
+        guard !doc.collectionChainLocked(doc.rootCollectionID) else {
+            throw PolyCoreError.invalidOperation("Unlock the root collection before staging.")
+        }
+        var found: [ObjectID] = []
+        for role in Role.allCases {
+            let id = stageID(doc, role)
+            guard let obj = doc.objects[id] else { continue }
+            switch (role, obj.kind) {
+            case (.backdrop, .mesh), (.camera, .camera), (.key, .light), (.fill, .light), (.rim, .light): break
+            default:
+                throw PolyCoreError.invalidOperation(
+                    "A studio object has been converted. Move it to a copy before restaging.")
+            }
+            guard !doc.effectiveLocked(objectID: id) else {
+                throw PolyCoreError.invalidOperation("Unlock \(obj.name) before restaging.")
+            }
+            found.append(id)
+        }
+        return found
+    }
+
+    /// Frame the head and its descendants in their authored pose. The caller
+    /// supplies full modifier evaluation so Core does not import PolyEvaluation.
+    public static func portrait(
+        for doc: DocumentSnapshot, subject: ObjectID, leftEye: ObjectID, rightEye: ObjectID,
+        view: PortraitView, rimLit: Bool, muteOtherLights: Bool,
+        evaluate: (MeshHandle, [ModifierSpec]) throws -> MeshHandle
+    ) throws -> PortraitStagePlan {
+        typealias V = SIMD3<Double>
+        let old = try owned(doc)
+        let targets = [subject, leftEye, rightEye]
+        guard Set(targets).count == 3, targets.allSatisfy({ doc.objects[$0] != nil && !old.contains($0) }),
+            let head = doc.objects[subject], head.kind.meshData != nil,
+            doc.effectiveRenderVisible(objectID: subject)
+        else { throw PolyCoreError.invalidOperation("Choose a renderable head mesh and two distinct eye targets.") }
+        let a = doc.worldMatrix(objectID: leftEye).transformPoint(.zero)
+        let b = doc.worldMatrix(objectID: rightEye).transformPoint(.zero)
+        let origin = (a + b) * 0.5
+        let span = simd_distance(a, b)
+        let basis = doc.worldMatrix(objectID: subject)
+        guard span.isFinite, span > 0.001,
+            let up = basis.transformDirection([0, 1, 0]).normalized(),
+            let lateral = simd_cross(up, basis.transformDirection([0, 0, 1])).normalized()
+        else { throw PolyCoreError.invalidOperation("Separate the eye targets and check the head scale.") }
+        let forward = simd_cross(lateral, up)
+        let angle = view.angle * Double.pi / 180
+        let z = forward * cos(angle) + lateral * sin(angle)
+        let x = simd_cross(up, z)
+
+        let optics = CameraOptics(fit: .horizontal)
+        let aspect = 4.0 / 5
+        let slopeX = 0.89 * optics.horizontalSpanMM(aspectRatio: aspect) / 170
+        let slopeY = slopeX / aspect
+        // Each sample limits both sides of the permitted camera-center interval.
+        // The first distance at which the intervals overlap gives a tight
+        // perspective fit. Include strand children and their tube radii.
+        var support = SIMD4<Double>(repeating: -.infinity)
+        var scaleTop = 0.0
+        func include(_ p: V, radius: Double) {
+            let v = p - origin
+            let u = simd_dot(x, v)
+            let h = simd_dot(up, v)
+            let depth = simd_dot(z, v) + radius
+            scaleTop = max(scaleTop, h)
+            let bounds = SIMD4(
+                (u + radius) / slopeX, (-u + radius) / slopeX, (h + radius) / slopeY, (-h + radius) / slopeY)
+            support = simd_max(support, bounds + SIMD4(repeating: depth))
+        }
+        include(a, radius: 0)
+        include(b, radius: 0)
+        var count = 0
+        for id in [subject] + doc.descendantObjectIDs(of: subject) where doc.effectiveRenderVisible(objectID: id) {
+            guard let data = doc.objects[id]?.kind.meshData, let base = doc.meshes[data.meshID] else { continue }
+            let mesh = try evaluate(base, data.modifiers)
+            let world = doc.worldMatrix(objectID: id)
+            for vertex in mesh.vertices {
+                let p = world.transformPoint(V(pgVec3d: vertex.position))
+                // Exclude shoulders on a bust. Keep all groom tips below the chin.
+                if simd_dot(p - origin, up) >= -2.35 * span {
+                    include(p, radius: 0)
+                    count += 1
+                }
+            }
+            if let groom = doc.grooms[id] {
+                let scale = max(
+                    simd_length(world.columns.0), simd_length(world.columns.1), simd_length(world.columns.2))
+                for strand in try groom.deformed(on: mesh) {
+                    for point in strand.points {
+                        include(world.transformPoint(point), radius: strand.radius * scale)
+                    }
+                }
+            }
+        }
+        // Leave space ahead of the face without sacrificing the rear hair margin.
+        let lead = view == .front ? 0.0 : span * (view == .profile ? 0.38 : 0.16)
+        support.x += lead / slopeX
+        let dist = 0.5 * max(support.x + support.y, support.z + support.w)
+        let aim =
+            origin + x * ((support.x - support.y) * 0.5 * slopeX) + up * ((support.z - support.w) * 0.5 * slopeY)
+        let eye = aim + z * dist
+        let da = simd_dot(eye - a, z)
+        let db = simd_dot(eye - b, z)
+        let target = da <= db ? leftEye : rightEye
+        let distance = min(da, db)
+        guard count > 0, CameraFocus.distanceRange.contains(distance), dist.isFinite else {
+            throw PolyCoreError.invalidOperation("The head and eye targets cannot be framed at this scale.")
+        }
+        var lens = optics
+        lens.focus = CameraFocus(distance: distance, objectID: target, fStop: 5.6)
+        let camera = SceneObject(
+            id: stageID(doc, .camera), name: "Portrait Camera", collectionID: doc.rootCollectionID,
+            transform: CameraMath.cameraWorldTransform(eye: eye, target: aim, up: up),
+            kind: .camera(
+                CameraData(
+                    projection: .perspective(focalLengthMM: 85), nearClip: min(0.01, distance / 10),
+                    farClip: max(500, dist * 8), optics: lens)))
+        let size = span / 0.063
+        func softbox(_ role: Role, _ name: String, _ offset: V, _ w: Double, _ h: Double, _ power: Double, _ to: V)
+            -> SceneObject
+        {
+            let pos = to + (x * offset.x + up * offset.y + z * offset.z) * size
+            return SceneObject(
+                id: stageID(doc, role), name: name, collectionID: doc.rootCollectionID,
+                transform: CameraMath.cameraWorldTransform(eye: pos, target: to, up: up),
+                kind: .light(
+                    LightData(
+                        kind: .area(width: w * size, height: h * size), color: .one, intensity: power,
+                        castsShadows: true)))
+        }
+        let face = origin - up * (span * 0.31)
+        let crown = origin + up * (scaleTop * 0.78) - forward * span
+        // Keep the key on the facial side as the camera turns toward the ear.
+        let side = view == .front ? -1.0 : 1.0
+        let lights = [
+            softbox(.key, "Portrait Key", [side * 0.54, 0.27, 0.54], 0.58, 0.70, 8.0, face),
+            softbox(.fill, "Portrait Fill", [-side * 0.54, 0.27, 0.54], 0.58, 0.70, 2.0, face),
+            softbox(.rim, "Portrait Rim", [-side * 0.32, 0.40, -0.47], 0.21, 0.51, rimLit ? 9.0 : 1.5, crown),
+        ]
+        let muted =
+            muteOtherLights
+            ? doc.objectOrder.filter { id in
+                !old.contains(id) && doc.objects[id]?.kind.lightData != nil
+                    && doc.effectiveRenderVisible(objectID: id)
+            } : []
+        guard !muted.contains(where: { doc.effectiveLocked(objectID: $0) }) else {
+            throw PolyCoreError.invalidOperation("Unlock the existing lights or keep them in the render.")
+        }
+        var commands: [DocumentCommand] = []
+        let backdrop = stageID(doc, .backdrop)
+        if old.contains(backdrop) { commands.append(.deleteObjects(objectIDs: [backdrop], keepChildren: true)) }
+        if !muted.isEmpty { commands.append(.setRenderIncluded(objectIDs: muted, renderVisible: false)) }
+        // Update the owned lights and camera in place. Deleting them would
+        // sever references from other objects, children and camera markers.
+        for obj in lights + [camera] {
+            guard let existing = doc.objects[obj.id] else {
+                commands.append(.addObject(object: obj, mesh: nil, meshName: nil))
+                continue
+            }
+            guard existing.parentID == nil, existing.constraints.isEmpty,
+                  existing.collectionID == doc.rootCollectionID, !doc.isPlacedByAnimation(obj.id) else {
+                throw PolyCoreError.invalidOperation("Remove parenting, animation or constraints from the studio rig first.")
+            }
+            commands.append(.setTransform(objectID: obj.id, transform: obj.transform))
+            if let data = obj.kind.cameraData { commands.append(.updateCamera(objectID: obj.id, camera: data)) }
+            if let data = obj.kind.lightData { commands.append(.updateLight(objectID: obj.id, light: data)) }
+            if !existing.renderVisible { commands.append(.setRenderIncluded(objectIDs: [obj.id], renderVisible: true)) }
+            if !existing.viewportVisible { commands.append(.setVisibility(objectIDs: [obj.id], viewportVisible: true)) }
+        }
+        let env = EnvironmentSettings(
+            backgroundColor: [0.045, 0.052, 0.063], exposureStops: -0.85, ambientIntensity: 0.10)
+        commands.append(.updateEnvironment(env))
+        commands.append(.setCalibratedLighting(true))
+        var render = doc.renderSettings
+        render.width = 1600
+        render.height = 2000
+        render.activeCameraID = camera.id
+        commands.append(.updateRenderSettings(render))
+        return PortraitStagePlan(
+            command: .batch(commands: commands, label: "Set Up Portrait Studio"), camera: camera,
+            lights: lights, focusTarget: target, distance: distance, muted: muted, replaced: old)
     }
 }

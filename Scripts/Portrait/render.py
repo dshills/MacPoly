@@ -9,14 +9,14 @@ import statistics
 import subprocess
 
 
-def render(cli, source, output, variant, camera, width, spp, label, *, height=None, bounces=4, denoise=False):
+def render(cli, source, output, variant, camera, width, spp, label, *, height=None, bounces=4, denoise=False, camera_focus=False):
     if height is None:
         height = width * 5 // 4
     dest = output / (label + ".png")
     command = [str(cli), "render", str(source / (variant + ".macpoly")), "--camera", camera,
                "--engine", "pathtracer", "--frame", "1", "--width", str(width),
                "--height", str(height), "--spp", str(spp), "--bounces", str(bounces),
-               "--shutter", "0", "--dof-fstop", "0", "--no-glow", *([] if denoise else ["--no-denoise"]),
+               "--shutter", "0", *([] if camera_focus else ["--dof-fstop", "0"]), "--no-glow", *([] if denoise else ["--no-denoise"]),
                "--output", str(dest), "--json"]
     usage = output / (label + ".time")
     run = subprocess.run(["/usr/bin/time", "-l", "-o", str(usage), *command],
