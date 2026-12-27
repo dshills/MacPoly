@@ -2,6 +2,71 @@ import Foundation
 import PolyCore
 import simd
 
+/// A reusable mask in the neutral frame of a paired anatomical region.
+/// Local X points away from the midline on both sides. Y points up.
+public enum AnatomyMask {
+    public enum Side: String, Sendable, Codable { case left, right, both }
+    public static let capacity = 256
+
+    public struct Stamp: Hashable, Sendable, Codable {
+        public let side: Side
+        public let x, y, radius, value: Double
+
+        public init(side: Side, x: Double, y: Double, radius: Double, value: Double) {
+            self.side = side
+            self.x = x
+            self.y = y
+            self.radius = radius
+            self.value = value
+        }
+
+        fileprivate func validate() throws {
+            guard (-1...1).contains(x), (-1...1).contains(y), (0.08...2).contains(radius),
+                  (0...1).contains(value) else {
+                throw PolyCoreError.invalidOperation("Use coordinates from −1 to 1, radius 0.08 to 2 and influence 0 to 1.")
+            }
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let fields = try decoder.container(keyedBy: BreastDynamics.Field.self)
+            for key in fields.allKeys where CodingKeys(stringValue: key.stringValue) == nil {
+                throw DecodingError.dataCorruptedError(forKey: key, in: fields,
+                    debugDescription: "Unknown mask field ‘\(key.stringValue)’.")
+            }
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            try self.init(side: c.decode(Side.self, forKey: .side), x: c.decode(Double.self, forKey: .x),
+                          y: c.decode(Double.self, forKey: .y), radius: c.decode(Double.self, forKey: .radius),
+                          value: c.decode(Double.self, forKey: .value))
+            try validate()
+        }
+    }
+
+    /// Validate once before rasterizing the editor or binding thousands of points.
+    public struct Field: Sendable {
+        private let stamps: [Stamp]
+        public init(_ stamps: [Stamp]?) throws {
+            if let stamps, !(1...capacity).contains(stamps.count) {
+                throw PolyCoreError.invalidOperation("Use 1 to \(capacity) mask stamps, or clear the mask.")
+            }
+            self.stamps = stamps ?? []
+            for stamp in self.stamps { try stamp.validate() }
+        }
+
+        public func influence(left: Bool, x: Double, y: Double) -> Double {
+            guard x*x + y*y < 1 else { return 0 }
+            var fraction = 1.0
+            for stamp in stamps where stamp.side == .both || stamp.side == (left ? .left : .right) {
+                let dx = x - stamp.x, dy = y - stamp.y
+                let d2 = dx*dx + dy*dy
+                guard d2 < stamp.radius * stamp.radius else { continue }
+                let t = min(1, 2 * (1 - d2.squareRoot() / stamp.radius))
+                fraction += (stamp.value - fraction) * (t*t*(3 - 2*t))
+            }
+            return min(1, max(0, fraction))
+        }
+    }
+}
+
 /// Authored in a Studio recipe, independent of scene or generated joint IDs.
 public struct BreastDynamics: Hashable, Codable, Sendable {
     public struct Shape: Hashable, Codable, Sendable {
@@ -19,9 +84,19 @@ public struct BreastDynamics: Hashable, Codable, Sendable {
     public var right: DynamicBone?
     public var garmentSupport = 0.0
     public var armContact = true
+    public var mask: [AnatomyMask.Stamp]?
+
+    public func maskInfluence(left: Bool, x: Double, y: Double) throws -> Double {
+        guard (-1...1).contains(x), (-1...1).contains(y) else {
+            throw PolyCoreError.invalidOperation("Mask coordinates must be between −1 and 1.")
+        }
+        return try AnatomyMask.Field(mask).influence(left: left, x: x, y: y)
+    }
+
     public init() {}
 
     public func validate() throws {
+        _ = try AnatomyMask.Field(mask)
         guard left.valid, right?.valid != false, (0...1).contains(garmentSupport),
               (0...1).contains(shape.projection),
               [shape.spacing, shape.placement, shape.fullness].allSatisfy({ (-1...1).contains($0) }) else {
@@ -51,11 +126,15 @@ public struct BreastDynamics: Hashable, Codable, Sendable {
             min(height * 0.008, min(radius, vertical) * 0.024 + depth * 0.07)
         }
 
+        func coordinates(_ p: V) -> SIMD2<Double> {
+            [(abs(p.x) - spread) / radius, (p.y - center) / vertical]
+        }
+
         func amount(_ p: V) -> Double {
             let x = abs(p.x)
             guard p.z > 0, x > width * 0.035, x < spread + radius, abs(p.y - center) < vertical else { return 0 }
-            let a = (x - spread) / radius, b = (p.y - center) / vertical
-            let distance = a * a + b * b
+            let uv = coordinates(p)
+            let distance = simd_length_squared(uv)
             guard distance < 1 else { return 0 }
             func fade(_ x: Double) -> Double {
                 let t = min(1, max(0, x))
@@ -105,6 +184,7 @@ public struct BreastDynamics: Hashable, Codable, Sendable {
             throw PolyCoreError.invalidOperation("Choose the original cut before adding breast controls.")
         }
         let region = Region(recipe, shape)
+        let field = try AnatomyMask.Field(mask)
         let frame = source.matrix(of: body, asSeenBy: rig)
         let original = rig.joints.count
         let armIndices = rig.joints.indices.filter {
@@ -149,7 +229,7 @@ public struct BreastDynamics: Hashable, Codable, Sendable {
             scene.skeletons[rigID] = rig
         }
         var counts = [ObjectID: Int](), protected = [ObjectID: Int]()
-        var mobile = [0, 0]
+        var eligible = [0, 0]
         for id in [body] + tops {
             try Task.checkCancellation()
             guard var data = scene.objects[id]?.kind.meshData, var skin = data.skinBinding,
@@ -174,7 +254,15 @@ public struct BreastDynamics: Hashable, Codable, Sendable {
                 // attached and fade smoothly to the mobile chest farther inside.
                 let arm = armIndices.reduce(Float(0)) { $0 + old.total(of: $1) }
                 let t = max(0, 1 - arm / 0.08)
-                let taken = old.total(of: base) * Float(0.90 * weight) * t * t * (3 - 2 * t)
+                // The rest lift and rig solve stay independent of paint. Return
+                // the attenuated share to the chest on both skin and clothing.
+                let available = old.total(of: base) * Float(0.90 * weight) * t * t * (3 - 2 * t)
+                guard available > 1e-6 else { continue }
+                let uv = region.coordinates(p)
+                let taken = available * Float(field.influence(left: side == 0, x: uv.x, y: uv.y))
+                // A fully pinned side is a valid edit. Distinguish it from a
+                // generated cut that had no eligible points before masking.
+                if taken <= 1e-6, id == body { eligible[side] += 1 }
                 guard taken > 1e-6 else { continue }
                 let next = UInt16(original + side)
                 var pairs = old.shares.filter { $0.bone != base }
@@ -187,7 +275,7 @@ public struct BreastDynamics: Hashable, Codable, Sendable {
                 }
                 skin.vertexWeights[v.id] = changed
                 counts[id, default: 0] += 1
-                if id == body { mobile[side] += 1 }
+                if id == body { eligible[side] += 1 }
             }
             if region.depth > 0 {
                 scene.meshes[data.meshID] = try mesh.rebuildingWithPositions(points).get()
@@ -195,7 +283,7 @@ public struct BreastDynamics: Hashable, Codable, Sendable {
             data.skinBinding = skin
             scene.objects[id]?.kind = .mesh(data)
         }
-        guard !enabled || (mobile.min() ?? 0) > 0 else {
+        guard !enabled || (eligible.min() ?? 0) > 0 else {
             throw PolyCoreError.invalidOperation("The selected chest region has no mobile points. Check its weights.")
         }
         return Setup(scene: scene, controls: controls, rigID: rigID, influenced: counts, protected: protected)
@@ -205,7 +293,7 @@ public struct BreastDynamics: Hashable, Codable, Sendable {
 /// Decode against the exact keys in the native schema. Swift's default Codable
 /// decoder ignores unknown keys, which would drop misspelled edits on save.
 extension BreastDynamics {
-    private struct Field: CodingKey {
+    fileprivate struct Field: CodingKey {
         var stringValue: String
         var intValue: Int? { nil }
         init?(stringValue: String) { self.stringValue = stringValue }
@@ -220,7 +308,7 @@ extension BreastDynamics {
                     debugDescription: "Unknown body dynamics field ‘\(key.stringValue)’.")
             }
         }
-        try check(decoder, ["shape", "enabled", "armContact", "garmentSupport", "left", "right"])
+        try check(decoder, ["shape", "enabled", "armContact", "garmentSupport", "left", "right", "mask"])
         let c = try decoder.container(keyedBy: CodingKeys.self)
         try check(c.superDecoder(forKey: .shape), ["projection", "spacing", "placement", "fullness"])
         for side: CodingKeys in [.left, .right] where c.contains(side) {
@@ -228,6 +316,7 @@ extension BreastDynamics {
             try check(c.superDecoder(forKey: side),
                       ["frequency", "damping", "inertia", "gravityResponse", "travel", "support", "tiltDegrees"])
         }
+        mask = try c.decodeIfPresent([AnatomyMask.Stamp].self, forKey: .mask)
         shape = try c.decode(Shape.self, forKey: .shape)
         left = try c.decode(DynamicBone.self, forKey: .left)
         right = try c.decodeIfPresent(DynamicBone.self, forKey: .right)
@@ -252,7 +341,7 @@ extension StudioCharacter {
             guard let changes = patch as? Object,
                   var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(breastDynamics ?? .init())) as? Object
             else { throw PolyCoreError.invalidOperation("Supply an object or null for Body Dynamics.") }
-            for key in ["shape", "left", "right", "enabled", "armContact", "garmentSupport"] {
+            for key in ["shape", "left", "right", "enabled", "armContact", "garmentSupport", "mask"] {
                 guard let value = changes[key] else { continue }
                 if let fields = value as? Object, var base = (object[key] ?? (key == "right" ? object["left"] : nil)) as? Object {
                     for name in fields.keys where base[name] == nil {
@@ -276,7 +365,7 @@ extension StudioCharacter {
         } else if motionFit?.clip != nil, !result.sameFitMotion(as: self) {
             result.motionFit = nil
         }
-        try result.validate()
+        _ = try result.encoded()
         return result
     }
 }
