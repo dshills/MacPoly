@@ -333,6 +333,48 @@ final class USDFilesTests: XCTestCase {
         XCTAssertFalse(marker.renderVisible)
     }
 
+    func testMeshLabelSurvivesAnAccessoryWithoutFoldingItsParent() throws {
+        let text = """
+        #usda 1.0
+        class Mesh "Shape" {
+            point3f[] points = [(0,0,0), (1,0,0), (0,1,0)]
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0,1,2]
+        }
+        def Xform "Hero" (displayName = "Héro") {
+            def Xform "Hair" { def Mesh "Mesh" (references = </Shape>) {} }
+            def Mesh "Mesh" (references = </Shape>) {}
+        }
+        def Xform "Prop" {
+            def Mesh "Mesh" (
+                displayName = "Blade"
+                references = </Shape>
+            ) {}
+            def Xform "Grip" {}
+        }
+        def Xform "Placed" {
+            def Mesh "Mesh" (references = </Shape>) {
+                double3 xformOp:translate = (4,0,0)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+            def Xform "Marker" {}
+        }
+        """
+        let result = try USDImporter.importUSD(data: Data(text.utf8)), scene = result.snapshot
+        let meshes = scene.objects.values.filter { $0.kind.meshData != nil }
+        XCTAssertEqual(meshes.map(\.name).sorted(), ["Blade", "Hair", "Héro", "Mesh"])
+        let body = try XCTUnwrap(meshes.first { $0.name == "Héro" })
+        let hair = try XCTUnwrap(meshes.first { $0.name == "Hair" })
+        let group = try XCTUnwrap(body.parentID.flatMap { scene.objects[$0] })
+        XCTAssertEqual(hair.parentID, group.id)
+        XCTAssertNil(group.kind.meshData)
+        XCTAssertNotEqual(group.name, body.name)
+        XCTAssertEqual(result.authoredNames[group.id], #""Hero""#)
+        XCTAssertEqual(result.authoredNames[body.id], #""Mesh""#)
+        XCTAssertEqual(result.authoredNames[hair.id], #""Hair"."Mesh""#)
+        XCTAssertEqual(meshes.first { $0.name == "Mesh" }?.transform.translation.x, 4)
+    }
+
     func testTextOutsideTheUsualLayout() throws {
         let text = """
         #usda 1.0

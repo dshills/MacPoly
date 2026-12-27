@@ -202,7 +202,7 @@ struct USDSceneBuilder {
         !node.isDrawn || isInactive(node) || Self.resources.contains(node.type) || isResourceGroup(node)
     }
 
-    private mutating func add(_ node: Node, parent: Int?, prefix: String = "", binding inherited: String?, skin inheritedSkin: SkinSource, hidden: Bool, depth: Int, bodies: inout [Int: [ObjectID]]) throws {
+    private mutating func add(_ node: Node, parent: Int?, prefix: String = "", displayName: String? = nil, binding inherited: String?, skin inheritedSkin: SkinSource, hidden: Bool, depth: Int, bodies: inout [Int: [ObjectID]]) throws {
         visits += 1
         guard visits <= 1_000_000 else { throw ExchangeError.invalidInput("The USD file repeats too many parts.") }
         guard node.isDrawn, !isInactive(node) else { return }
@@ -229,23 +229,29 @@ struct USDSceneBuilder {
         // A group around one mesh, camera or light is one object here.
         var content = Self.isContent(type) ? node : nil
         var rest = kids, contentBinding = binding
+        var namedMesh: USDPrim?
         if content == nil {
             let inside = kids.filter { Self.isContent($0.type) && $0.isDrawn && !isInactive($0) }
             // A folded path can identify a leaf. Folding a branch would
             // give siblings of the mesh and its children the same parent.
-            if inside.count == 1,
-               kids.allSatisfy({ $0.prim === inside[0].prim || canSkipWhenFolding($0) }),
-               children(inside[0]).allSatisfy(canSkipWhenFolding),
-               !isHidden(inside[0]) || hidden, case let own = placement(inside[0]),
-               !own.resets, !own.moves, own.matrix == matrix_identity_double4x4 {
-                content = inside[0]
-                contentBinding = self.binding(inside[0]) ?? binding
-                skin = skin.below(inside[0], layer)
-                rest = kids.filter { $0.prim !== inside[0].prim }
+            if inside.count == 1, let child = inside.first, !isHidden(child) || hidden,
+               case let own = placement(child), !own.resets, !own.moves, own.matrix == matrix_identity_double4x4 {
+                if kids.allSatisfy({ $0.prim === child.prim || canSkipWhenFolding($0) }),
+                   children(child).allSatisfy(canSkipWhenFolding) {
+                    content = child
+                    contentBinding = self.binding(child) ?? binding
+                    skin = skin.below(child, layer)
+                    rest = kids.filter { $0.prim !== child.prim }
+                } else if child.type == "Mesh", child.prim.name == "Mesh", child.metadata("displayName") == nil {
+                    // MacPoly writes the object's name on the transform and
+                    // its geometry as "Mesh". Keep the same mesh label when
+                    // an accessory requires a separate group. Both paths stay intact.
+                    namedMesh = child.prim
+                }
             }
         }
 
-        let title = authoredName(node)
+        let title = displayName ?? authoredName(node)
         let index = places.count
         places.append(Place(node: node, parent: parent))
         let local = self.local(index, at: nil, worlds: &restWorlds)
@@ -272,7 +278,8 @@ struct USDSceneBuilder {
         case let light?: kind = .light(self.light(content!, light, title: title))
         case nil: kind = .empty
         }
-        var object = SceneObject(name: title, collectionID: snapshot.rootCollectionID, parentID: parent.flatMap { places[$0].object }, childOrder: snapshot.objectOrder.count,
+        var object = SceneObject(name: namedMesh == nil ? title : "\(title)_Group", collectionID: snapshot.rootCollectionID,
+                                 parentID: parent.flatMap { places[$0].object }, childOrder: snapshot.objectOrder.count,
                                  transform: transform, viewportVisible: !hidden, renderVisible: !hidden, kind: kind)
         if kind.meshData != nil, let content {
             object.physics = physics(of: object.id, at: index, geometry: content, binding: contentBinding,
@@ -296,7 +303,10 @@ struct USDSceneBuilder {
         }
         if waits { skinned.append(Skinned(place: index, content: content!, title: title, binding: contentBinding, source: skin)) }
         if content != nil, kind.cameraData != nil || kind.lightData != nil { settings.append(Setting(object: object.id, content: content!)) }
-        for child in rest { try add(child, parent: index, binding: binding, skin: skin, hidden: hidden, depth: depth + 1, bodies: &bodies) }
+        for child in rest {
+            try add(child, parent: index, displayName: child.prim === namedMesh ? title : nil,
+                    binding: binding, skin: skin, hidden: hidden, depth: depth + 1, bodies: &bodies)
+        }
     }
 
     struct Placement {
