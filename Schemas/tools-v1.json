@@ -6189,7 +6189,7 @@
       "settings" : {
         "properties" : {
           "azimuth" : {
-            "description" : "Degrees around the wearer. Default 0, facing the camera.",
+            "description" : "Degrees around the wearer. Default 0. Locked to -90 for editProfile and 0 for other editor views.",
             "type" : "number"
           },
           "capture" : {
@@ -6200,6 +6200,10 @@
             "description" : "Playable frame starting at zero. Omit for the standing pose.",
             "type" : "integer"
           },
+          "hideHair" : {
+            "description" : "In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged.",
+            "type" : "boolean"
+          },
           "recipe" : {
             "description" : "Complete editable draft returned by character_studio_recipe or character_studio_open.",
             "type" : "object"
@@ -6209,17 +6213,20 @@
             "type" : "integer"
           },
           "view" : {
-            "description" : "Camera crop. Default body.",
+            "description" : "Camera crop. Default body. Editor views ignore standing posture and lock the camera. Omit frame for those views.",
             "enum" : [
               "body",
               "portrait",
               "leftHand",
-              "rightHand"
+              "rightHand",
+              "editFigure",
+              "editPortrait",
+              "editProfile"
             ],
             "type" : "string"
           },
           "zoom" : {
-            "description" : "Crop magnification from 0.5 to 3. Default 1. Hands use fixed magnification.",
+            "description" : "Crop magnification from 0.5 to 3. Default 1.45 for editPortrait and editProfile, otherwise 1. Hands use fixed magnification.",
             "type" : "number"
           }
         },

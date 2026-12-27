@@ -2785,17 +2785,19 @@ impl Fields for CharacterStudioFitTool<'_> {
 pub struct CharacterStudioPreviewTool<'a> {
     /// Complete editable draft returned by character_studio_recipe or character_studio_open.
     pub recipe: &'a Json,
-    /// Degrees around the wearer. Default 0, facing the camera.
+    /// Degrees around the wearer. Default 0. Locked to -90 for editProfile and 0 for other editor views.
     pub azimuth: Option<f64>,
     /// Include the inline PNG. False reports only measurements and timing.
     pub capture: Option<bool>,
     /// Playable frame starting at zero. Omit for the standing pose.
     pub frame: Option<i64>,
+    /// In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged.
+    pub hide_hair: Option<bool>,
     /// Square image side from 64 to 1024 pixels. Default 384.
     pub size: Option<i64>,
-    /// Camera crop. Default body. One of: body, portrait, leftHand, rightHand.
+    /// Camera crop. Default body. Editor views ignore standing posture and lock the camera. Omit frame for those views. One of: body, portrait, leftHand, rightHand, editFigure, editPortrait, editProfile.
     pub view: Option<&'a str>,
-    /// Crop magnification from 0.5 to 3. Default 1. Hands use fixed magnification.
+    /// Crop magnification from 0.5 to 3. Default 1.45 for editPortrait and editProfile, otherwise 1. Hands use fixed magnification.
     pub zoom: Option<f64>,
 }
 impl Fields for CharacterStudioPreviewTool<'_> {
@@ -2804,6 +2806,7 @@ impl Fields for CharacterStudioPreviewTool<'_> {
         out.optional("azimuth", &self.azimuth);
         out.optional("capture", &self.capture);
         out.optional("frame", &self.frame);
+        out.optional("hideHair", &self.hide_hair);
         out.optional("size", &self.size);
         out.optional("view", &self.view);
         out.optional("zoom", &self.zoom);
