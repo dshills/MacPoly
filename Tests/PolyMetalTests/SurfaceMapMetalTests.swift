@@ -489,6 +489,62 @@ final class SurfaceMapMetalTests: XCTestCase {
         XCTAssertEqual(outside[16*64+16], SIMD4(1,0,1,1), "U = 10 must never wrap to tile 1011")
     }
 
+    func testSecondaryNormalsWithOffsetCollinearAndNarrowUVs() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = try OffscreenRenderer(device: device)
+        let normal = try image(215, 128, 215)
+        let size = 97
+        let square: [SIMD2<Float>] = [[0,0], [1,0], [1,1], [0,1]]
+        func render(_ uv: [SIMD2<Float>], shift: SIMD2<Double>) throws -> [SIMD4<Float>] {
+            let positions = square.map { corner -> SIMD3<Double> in
+                let p = (SIMD2<Double>(corner) + shift / Double(size)) * 2 - 1
+                return [p.x, p.y, 0]
+            }
+            let mesh = try MeshHandle.buildFromRaw(positions: positions, faceCornerCounts: [4],
+                faceVertexIndices: [0,1,2,3], cornerUVs: square).get().mesh.addingUVLayer(name: "Detail", coordinates: uv)
+            let secondary = try XCTUnwrap(mesh.uvLayers.first { $0.name == "Detail" }).id
+            XCTAssertNotEqual(secondary, mesh.renderUVLayerID)
+            let material = MaterialResource(normalTexture: .init(imageID: normal.id, uvLayerID: secondary))
+            return try renderer.renderDiagnosticLinear(packet: packet(mesh, material, [normal]), width: size,
+                                                       height: size, mode: .worldNormals)
+        }
+
+        // A mirrored island over two million times wider than tall. Its
+        // small V coordinates still resolve the sign across adjacent pixels.
+        let narrow = square.map { SIMD2(-$0.x / 32, $0.y / 67_108_864) }
+        let thin = try render(narrow, shift: .zero)
+        XCTAssertEqual(thin[size * (size / 2) + size / 2].x * 2 - 1, -0.707, accuracy: 0.015)
+
+        // U and V are dyadic at the vertices. Their determinant in unit-square
+        // coordinates is width / 32, exactly zero for the offset line.
+        for width: Float in [0, 1.0 / 4096, -1.0 / 4096] {
+            let uv = square.map { point -> SIMD2<Float> in
+                let u = (point.x + 0.5 * point.y) / 32
+                return [u, 0.5 * u + 0.25 + width * point.y]
+            }
+            // A collapsed layer must keep the primary +X tangent. Otherwise
+            // solve for dP/dU from the vertex UVs, including reversed winding.
+            let tangent: SIMD2<Float> = width == 0 ? [1,0]
+                : simd_normalize(SIMD2(1.0 / 128 + width, -1.0 / 64) / width)
+            let expected = tangent / Float(2).squareRoot()
+            let a = try render(uv, shift: .zero)
+            let b = try render(uv, shift: [0.25, 0.125])
+            var worst: Float = 0, change: Float = 0
+            for y in 8..<(size - 8) {
+                for x in 8..<(size - 8) {
+                    let i = y * size + x
+                    let p = SIMD2(a[i].x, a[i].y) * 2 - 1
+                    let q = SIMD2(b[i].x, b[i].y) * 2 - 1
+                    worst = max(worst, simd_distance(p, expected), simd_distance(q, expected))
+                    change = max(change, simd_distance(p, q))
+                }
+            }
+            print("Secondary UV width", width, "maximum XY error", worst, "maximum shift delta", change)
+            XCTAssertLessThan(worst, 0.015, "Secondary UV width \(width)")
+            XCTAssertLessThan(change, 0.005, "Subpixel motion at UV width \(width)")
+        }
+    }
+
     func testSecondaryNormalMapHandednessOnReflectedObject() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
         let renderer = try OffscreenRenderer(device: device)

@@ -4750,7 +4750,12 @@ fragment float4 pbr_fragment_instanced(
         float3 px = dfdx(in.worldPos), py = dfdy(in.worldPos);
         float2 ux = dfdx(in.normalUV), uy = dfdy(in.normalUV);
         float det = ux.x * uy.y - ux.y * uy.x;
-        if (abs(det) > 1e-14f) {
+        // Each derivative subtracts two interpolated floats. Propagate their
+        // rounding through the determinant before trusting its sign. Keep U
+        // and V separate so a narrow, well-resolved island still has a basis.
+        float2 span = abs(ux) + abs(uy);
+        float2 error = (abs(in.normalUV) + span) * (2.0f * FLT_EPSILON);
+        if (abs(det) > max(1e-14f, dot(span, error.yx))) {
             float3 rawT = (px * uy.y - py * ux.y) / det;
             float3 rawB = (py * ux.x - px * uy.x) / det;
             T = safeNormalize(rawT - geomN * dot(rawT, geomN), T);
