@@ -14,7 +14,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         case fitted, shorts, layered, pleated
     }
 
-    public static let motions: [HumanMove] = [.idle, .wave, .walk, .nod, .cheer, .dance]
+    public static let motions: [HumanMove] = [.idle, .wave, .walk, .nod, .cheer, .dance, .point, .shakeHead, .run, .jump]
     public static let heights = 1.3...2.25, widths = 0.62...1.5
     public var headRange: ClosedRange<Double> { 0.10...max(0.10, min(0.25, 0.78 - legs)) }
     public var legRange: ClosedRange<Double> { 0.36...max(0.36, min(0.59, 0.78 - head)) }
@@ -41,6 +41,40 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var motion = HumanMove.idle
     public var speed = 1.0
     public var autoBlink = true
+    public var posture: Posture?
+    public var stance: Posture {
+        get { posture ?? Posture() }
+        set { posture = newValue }
+    }
+    private var adjustments: Adjustments?
+    public var controls: Adjustments {
+        get { adjustments ?? Adjustments() }
+        set { adjustments = newValue == Adjustments() ? nil : newValue }
+    }
+
+    /// Face pads add a common amount and a signed one-sided contribution.
+    /// UI values always refer to the wearer's left and right.
+    public enum Pair: Sendable, Hashable { case smile, eyelid, squint }
+    public subscript(_ pair: Pair, left left: Bool) -> Double {
+        get {
+            let common: Double, side: Double
+            switch pair {
+            case .smile: (common, side) = (smile, fittings.asymmetricSmile)
+            case .eyelid: (common, side) = (blink, fittings.wink)
+            case .squint: (common, side) = (fittings.squint, controls.squintSide)
+            }
+            return min(1, common + max(0, left ? side : -side))
+        }
+        set {
+            let a = left ? newValue : self[pair, left: true]
+            let b = left ? self[pair, left: false] : newValue
+            switch pair {
+            case .smile: smile = min(a, b); fittings.asymmetricSmile = a - b
+            case .eyelid: blink = min(a, b); fittings.wink = a - b
+            case .squint: fittings.squint = min(a, b); controls.squintSide = a - b
+            }
+        }
+    }
     private var grooming: [String: [String: Groom]]?
     private var tiers: Skirt?
     public var skirt: Skirt {
@@ -111,15 +145,20 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             throw PolyCoreError.invalidOperation("Give the character a name of 1 to 80 characters.")
         }
         if let problem = body.problem { throw PolyCoreError.invalidOperation(problem) }
+        _ = try posture?.pose()
         if let problem = skirt.fitted(to: body).problem { throw PolyCoreError.invalidOperation(problem) }
         for (cut, edits) in grooming ?? [:] {
-            guard LayeredCut(rawValue: cut) != nil, edits.count <= HairStyle.mostLayers,
+            guard let style = LayeredCut(rawValue: cut), edits.count <= HairStyle.mostLayers,
                   edits.allSatisfy({ !$0.key.isEmpty && $0.key.count <= HairLayer.longestName && $0.value.valid }) else {
                 throw PolyCoreError.invalidOperation("Check the hair layers and their guide settings.")
             }
+            var template = HairStyle(.long)
+            template.drawn = style
+            template.layers = style.validationLayers
+            _ = try template.applying(edits.map { try $0.value.edit($0.key, in: template) })
         }
         let unit = [roughness, scatter, curl, fringe, swing, stiffness, smile, blink, jaw, hem, flare, drape]
-        guard fittings.valid, Self.heights.contains(height), Self.widths.contains(width), headRange.contains(head), legRange.contains(legs),
+        guard controls.valid, fittings.valid, Self.heights.contains(height), Self.widths.contains(width), headRange.contains(head), legRange.contains(legs),
               FaceShape.Setting.allCases.allSatisfy({ face[$0] == 0 || face.supportedSettings.contains($0) }),
               unit.allSatisfy({ (0...1).contains($0) }), [part, brows, gaze].allSatisfy({ (-1...1).contains($0) }),
               (0.3...3).contains(length), (0.3...2.5).contains(volume), (0.5...1.5).contains(speed),
@@ -150,6 +189,21 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         public let command: DocumentCommand
     }
 
+    public func sceneName(in scene: DocumentSnapshot) -> String {
+        let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let taken = Set(scene.objects.values.map(\.name))
+        let counted = NumberedName.counted(label, among: taken)
+        guard counted.count > 80, label.count <= 80 else { return counted }
+        let names = Set(taken.map { $0.lowercased() })
+        var number = 2
+        while true {
+            let suffix = " \(number)"
+            let candidate = String(label.prefix(80 - suffix.count)) + suffix
+            if !names.contains(candidate.lowercased()) { return candidate }
+            number += 1
+        }
+    }
+
     /// The same graph powers the draft, the one-step insertion and delivery. A static
     /// preview omits clip solving. Delivery includes idle plus the selected performance.
     public func make(in base: DocumentSnapshot = .makeEmpty(), at place: SIMD3<Double> = .zero,
@@ -168,9 +222,18 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         try apply(made.command)
         if scene.objects[id]?.figure == nil { try apply(.setFigure(objectID: id, FigureShape(body))) }
         if let meshID = scene.objects[id]?.kind.meshData?.meshID, let original = scene.meshes[meshID] {
-            let shaped = try torso(original)
+            var shaped = try torso(original)
+            if controls.resizesLimbs {
+                guard var rig = scene.skeletons[made.skeletonID], let skin = scene.objects[id]?.kind.meshData?.skinBinding else {
+                    throw PolyCoreError.invalidOperation("The Studio figure is missing its skin or skeleton.")
+                }
+                var keys = scene.objects[id]?.kind.meshData?.shapeKeys ?? []
+                shaped = try resizeLimbs(shaped, skin: skin, keys: &keys, rig: &rig, at: place)
+                scene.skeletons[rig.id] = rig
+                if tone > 0 { try apply(.setShapeKeys(objectID: id, keys: keys, label: "Fit bend corrections")) }
+            }
             if shaped !== original {
-                try apply(.replaceMesh(meshID: meshID, newMesh: shaped, label: "Shape torso"))
+                try apply(.replaceMesh(meshID: meshID, newMesh: shaped, label: "Shape body"))
             }
         }
         let layersToFit = garments
@@ -203,8 +266,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         guard let data = scene.objects[id]?.kind.meshData, let rig = scene.skeletons[made.skeletonID] else {
             throw PolyCoreError.invalidOperation("The Studio figure is missing its skin or skeleton.")
         }
-        let bones = try HumanBones(rig)
-        scene.skeletons[rig.id] = rig.applying(try bones.stance(size: BodyMeasure(bones, in: scene)))
+        scene.skeletons[rig.id] = try posedRig(rig, in: scene)
         try apply(expression(on: id, data: data))
         for case let slot? in data.materialSlots {
             guard var material = scene.materials[slot], material.name == "\(label) \(CharacterBody.Part.skin.title)" else { continue }
@@ -216,9 +278,13 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         var clipID: ClipID?
         if animated {
             let moves = motion == .idle ? [motion] : [motion, .idle]
-            let clips = try scene.humanMovesCommand(.init(moves: moves, speed: speed), skeletonID: rig.id, name: label)
+            let clips = try scene.humanMovesCommand(.init(moves: moves, style: controls.style, speed: speed), skeletonID: rig.id, name: label)
             try apply(clips.command)
             clipID = clips.moves.first?.clipID
+            if let posture {
+                let pose = try scene.picturePoseCommand(posture.pose(), skeletonID: rig.id, height: height, name: label)
+                try apply(pose.command)
+            }
             scene = try HairMotion.onNewFigure(rig.id, in: scene)
         }
         scene = try posingHands(scene, rig: rig.id)
@@ -233,7 +299,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     private func expression(on id: ObjectID, data: MeshObjectData) -> DocumentCommand {
         var controls = data.faceControls
         let values = ["Smile": SIMD2(fittings.asymmetricSmile, smile), "Open Mouth": [0, -jaw], "Blink": [fittings.wink, blink],
-                      "Brows": [0, brows], "Look": [gaze, fittings.lookUp], "Squint": [0, fittings.squint]]
+                      "Brows": [0, brows], "Look": [gaze, fittings.lookUp], "Squint": [self.controls.squintSide, fittings.squint]]
         for i in controls.indices {
             if let value = values[controls[i].name] { controls[i].value = value }
         }
@@ -251,7 +317,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         }
         private var geometry: StudioCharacter?
         private var standing: FrameSource?
-        private var performance: (HumanMove, Double, DocumentSnapshot)?
+        private var performance: (HumanMove, HumanMove.Style, Double, DocumentSnapshot)?
         public init() {}
 
         public mutating func prepare(_ recipe: StudioCharacter, animated: Bool) throws -> FrameSource {
@@ -260,10 +326,13 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             var key = recipe
             key.name = "Studio"
             key.motion = .idle; key.speed = 1
+            key.posture = nil
             key.smile = 0; key.brows = 0; key.blink = 0; key.jaw = 0; key.gaze = 0
             key.fittings.asymmetricSmile = 0; key.fittings.wink = 0; key.fittings.lookUp = 0
             key.fittings.squint = 0
             key.fittings.leftHand = nil; key.fittings.rightHand = nil
+            key.controls.left = .init(); key.controls.right = .init()
+            key.controls.squintSide = 0; key.controls.style = .natural
             key.skin = .zero; key.eyes = .zero; key.roughness = 0; key.scatter = 0
             if recipe.fittings.outerwear == .none { key.top = .zero }
             if !recipe.fittings.gloves && !recipe.fittings.boots { key.shoes = .zero }
@@ -271,6 +340,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             if geometry != key || standing == nil {
                 var original = recipe
                 original.name = key.name
+                original.posture = nil
                 original.fittings.leftHand = nil
                 original.fittings.rightHand = nil
                 let made = try original.make(animated: false)
@@ -284,16 +354,20 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             }
             var scene = standing.scene
             if animated {
-                if let (move, speed, cached) = performance, move == recipe.motion, speed == recipe.speed {
+                if let (move, style, speed, cached) = performance,
+                   move == recipe.motion, style == recipe.controls.style, speed == recipe.speed {
                     scene = cached
                 } else {
-                    let clips = try scene.humanMovesCommand(.init(moves: [recipe.motion], speed: recipe.speed),
+                    let clips = try scene.humanMovesCommand(.init(moves: [recipe.motion], style: recipe.controls.style, speed: recipe.speed),
                                                             skeletonID: standing.skeletonID, name: object.name)
                     scene = try DocumentReducer.apply(command: clips.command, to: scene, selection: .init()).get().snapshot
                     scene = try HairMotion.onNewFigure(standing.skeletonID, in: scene)
                     scene.renderSettings.activeClipID = clips.moves.first?.clipID
-                    performance = (recipe.motion, recipe.speed, scene)
+                    performance = (recipe.motion, recipe.controls.style, recipe.speed, scene)
                 }
+            }
+            if !animated, recipe.posture != nil, let rig = scene.skeletons[standing.skeletonID] {
+                scene.skeletons[rig.id] = try recipe.posedRig(rig, in: scene)
             }
             let colors = recipe.body.colors
             var commands = [recipe.expression(on: standing.bodyID, data: data)]

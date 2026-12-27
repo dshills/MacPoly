@@ -6,6 +6,153 @@ import PolyStorage
 import XCTest
 
 final class StudioCharacterTests: XCTestCase {
+    func testLimbProportionsMoveTheRestRigAndSkinAtAnOffset() throws {
+        var draft = StudioCharacter()
+        draft.wearsHair = false
+        draft.tone = 0.65
+        let place = SIMD3<Double>(2, 0.1, -1)
+        let original = try draft.make(at: place, animated: false)
+        draft.controls.upperArm = 1.18
+        draft.controls.forearm = 0.94
+        draft.controls.knee = 0.57
+        let resized = try draft.make(at: place, animated: false)
+        let before = try XCTUnwrap(original.scene.skeletons[original.skeletonID])
+        let after = try XCTUnwrap(resized.scene.skeletons[resized.skeletonID])
+        try after.validateRig()
+        XCTAssertEqual(before.joints.map(\.name), after.joints.map(\.name))
+        func positions(_ rig: SkeletonResource) -> [String: SIMD3<Double>] {
+            let worlds = rig.restWorldMatrices()
+            return Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.name, worlds[$0.id]!.transformPoint(.zero) - place) })
+        }
+        let old = positions(before), new = positions(after)
+        let beforeKeys = try XCTUnwrap(original.scene.objects[original.bodyID]?.kind.meshData?.shapeKeys)
+        let fittedKeys = try XCTUnwrap(resized.scene.objects[resized.bodyID]?.kind.meshData?.shapeKeys)
+        let corrections = try XCTUnwrap(after.rigAuthoring?.correctives)
+        XCTAssertEqual(corrections.count, 4)
+        for corrective in corrections {
+            let key = try XCTUnwrap(fittedKeys.first { $0.id == corrective.shapeKeyID })
+            let start = try XCTUnwrap(beforeKeys.first { $0.name == key.name })
+            XCTAssertNotEqual(key.vertexDeltas, start.vertexDeltas)
+        }
+        for suffix in [".L", ".R"] {
+            func span(_ table: [String: SIMD3<Double>], _ a: String, _ b: String) -> Double {
+                abs(table[a + suffix]!.x - table[b + suffix]!.x)
+            }
+            for (a, b, scale) in [("Upper Arm", "Forearm", 1.18), ("Forearm", "Hand", 0.94)] {
+                XCTAssertEqual(span(new, a, b), span(old, a, b) * scale, accuracy: 1e-8)
+            }
+            let y = new["Foot" + suffix]!.y
+            XCTAssertEqual(y, old["Foot" + suffix]!.y, accuracy: 1e-8)
+            XCTAssertEqual((new["Shin" + suffix]!.y - y) / (new["Thigh" + suffix]!.y - y), 0.57, accuracy: 1e-8)
+            XCTAssertEqual(span(new, "Forearm", "Forearm Twist"), 0.6 * span(new, "Forearm", "Hand"), accuracy: 1e-8)
+            for finger in ["Index 3", "Thumb 3"] {
+                let start = try XCTUnwrap(old[finger + suffix]) - old["Hand" + suffix]!
+                let end = try XCTUnwrap(new[finger + suffix]) - new["Hand" + suffix]!
+                XCTAssertLessThan((start - end).length, 1e-8)
+            }
+        }
+        let posed = SkinningEvaluator.evaluateSkeleton(after, inOwnSpace: true)
+        XCTAssertEqual(after.ikConstraints.count, 4)
+        for goal in after.ikConstraints {
+            let head = try XCTUnwrap(posed.jointWorldMatrices[goal.endEffectorJointID]).transformPoint(.zero)
+            XCTAssertLessThan((head - goal.targetWorldPosition).length, 0.001)
+        }
+        func points(_ made: StudioCharacter.Result) throws -> [SIMD3<Double>] {
+            let data = try XCTUnwrap(made.scene.objects[made.bodyID]?.kind.meshData)
+            let mesh = try XCTUnwrap(made.scene.meshes[data.meshID])
+            XCTAssertEqual(data.skinBinding?.vertexWeights.count, mesh.vertexCount)
+            return mesh.vertices.map { SIMD3(pgVec3d: $0.position) }
+        }
+        let originalPoints = try points(original), fitted = try points(resized)
+        let i = try XCTUnwrap(originalPoints.indices.max { originalPoints[$0].x < originalPoints[$1].x })
+        XCTAssertEqual(fitted[i].x - originalPoints[i].x, new["Hand.L"]!.x - old["Hand.L"]!.x, accuracy: 1e-8)
+        XCTAssertEqual(fitted.map(\.y).min(), originalPoints.map(\.y).min())
+        XCTAssertEqual(fitted.map(\.y).max(), originalPoints.map(\.y).max())
+        let history = TransactionHistory(initialSnapshot: DocumentSnapshot.makeEmpty())
+        let made = try draft.make(in: history.committedSnapshot, at: place, animated: false)
+        XCTAssertTrue(history.commit(command: made.command).isCommitted)
+        XCTAssertEqual(history.committedSnapshot.skeletons[made.skeletonID], made.scene.skeletons[made.skeletonID])
+        _ = try history.undo().get()
+        XCTAssertTrue(history.committedSnapshot.skeletons.isEmpty)
+        draft.controls.knee = 1
+        XCTAssertThrowsError(try draft.encoded())
+    }
+
+    func testCustomPoseReusesTheRigAndIsDeliveredAlongsideMotion() throws {
+        var draft = StudioCharacter(.theo)
+        draft.motion = .wave
+        var preview = StudioCharacter.Preview()
+        let first = try preview.prepare(draft, animated: false)
+        draft.stance.leftArm = 66
+        draft.stance.leftForearm = 145
+        draft.stance.rightArm = 20
+        draft.stance.rightForearm = -24
+        draft.stance.tilt = 11
+        draft.stance.stance = 0.20
+        let posed = try preview.prepare(draft, animated: false)
+        XCTAssertEqual(first.skeletonID, posed.skeletonID)
+        let before = try XCTUnwrap(first.scene.skeletons[first.skeletonID])
+        let after = try XCTUnwrap(posed.scene.skeletons[first.skeletonID])
+        let bones = try HumanBones(before)
+        let low = try XCTUnwrap(SkinningEvaluator.evaluateSkeleton(before).jointWorldMatrices[bones.left.hand])
+        let high = try XCTUnwrap(SkinningEvaluator.evaluateSkeleton(after).jointWorldMatrices[bones.left.hand])
+        XCTAssertGreaterThan(high.transformPoint(.zero).y, low.transformPoint(.zero).y + 0.3)
+        draft.fittings.leftHand = .open
+        let reopened = try StudioCharacter.read(draft.encoded())
+        XCTAssertEqual(reopened, draft)
+        let made = try reopened.make()
+        XCTAssertEqual(made.scene.clips.count, 3)
+        XCTAssertTrue(made.scene.clips.values.contains { $0.name.hasSuffix("Picture Pose") })
+        let output = try StudioDelivery.export(made.scene, bodyID: made.bodyID)
+        let imported = try GLBImporter.importGLB(data: output.data).snapshot
+        XCTAssertEqual(imported.clips.count, 3)
+        draft.stance.tilt = 28
+        XCTAssertThrowsError(try draft.encoded())
+    }
+
+    func testExpressionSidesDriveSeparateMorphsAndSurviveReopen() throws {
+        var draft = StudioCharacter()
+        draft.autoBlink = false
+        draft[.smile, left: true] = 0.72
+        draft[.smile, left: false] = 0.23
+        draft[.eyelid, left: false] = 0.85
+        draft[.eyelid, left: true] = 0.12
+        draft[.squint, left: true] = 0.15
+        draft[.squint, left: false] = 0.65
+        let read = try StudioCharacter.read(draft.encoded())
+        XCTAssertEqual(draft, read)
+        let made = try read.make(animated: false)
+        let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: made.scene, clipID: nil, frame: 0).pose
+        let keys = try XCTUnwrap(made.scene.objects[made.bodyID]?.kind.meshData?.shapeKeys)
+        for (name, amount) in [("mouthSmileLeft", 0.72), ("mouthSmileRight", 0.23), ("eyeBlinkLeft", 0.12),
+                               ("eyeBlinkRight", 0.85), ("eyeSquintLeft", 0.15), ("eyeSquintRight", 0.65)] {
+            let key = try XCTUnwrap(keys.first { $0.name == name }, name)
+            XCTAssertEqual(try XCTUnwrap(pose.shapeKeyWeights[key.id]), amount, accuracy: 1e-8)
+        }
+    }
+
+    func testRejectsExcessLocksBeforeReplacingDraftEvenOnInactiveCut() throws {
+        var draft = StudioCharacter()
+        draft[groom: "Fringe"].numbers = ["locks": 24, "split": 6]
+        XCTAssertThrowsError(try draft.encoded())
+        draft.layers = nil
+        XCTAssertThrowsError(try StudioCharacter.read(JSONEncoder().encode(draft)))
+        draft.layers = .layered
+        draft[groom: "Fringe"] = .init()
+        XCTAssertNoThrow(try draft.encoded())
+    }
+
+    func testSceneNameTrimsAndReservesRoomForTheSuffix() throws {
+        var draft = StudioCharacter()
+        draft.wearsHair = false
+        draft.name = String(repeating: "N", count: 80)
+        let made = try draft.make(animated: false)
+        XCTAssertEqual(draft.sceneName(in: made.scene), String(repeating: "N", count: 78) + " 2")
+        draft.name = "  Nina  "
+        let second = try draft.make(animated: false)
+        XCTAssertEqual(draft.sceneName(in: second.scene), "Nina 2")
+    }
+
     func testGroomingFollowsTheFittedHeadAndIsScopedToItsCut() throws {
         var draft = StudioCharacter()
         let shift = SIMD3(0.045, -0.04, 0.07)
@@ -108,6 +255,12 @@ final class StudioCharacterTests: XCTestCase {
         draft.fittings.wink = -0.5
         draft.fittings.leftHand = .fist
         draft.fittings.rightHand = .point
+        draft.controls.upperArm = 0.94
+        draft.controls.forearm = 1.12
+        draft.controls.knee = 0.46
+        draft.controls.left.thumb = -0.5
+        draft.controls.right.spread = 0.54
+        draft.controls.style = .bouncy
         draft.motion = .wave
         let read = try StudioCharacter.read(draft.encoded())
         XCTAssertEqual(read, draft)
@@ -135,6 +288,13 @@ final class StudioCharacterTests: XCTestCase {
         XCTAssertEqual(initial.skeletonID, fist.skeletonID)
         let rigID = initial.skeletonID
         XCTAssertNotEqual(initial.scene.skeletons[rigID]?.poseOverrides, fist.scene.skeletons[rigID]?.poseOverrides)
+        draft.controls.left.curl = -0.65
+        let loosened = try preview.prepare(draft, animated: true)
+        XCTAssertEqual(loosened.skeletonID, rigID)
+        let first = try XCTUnwrap(fist.scene.skeletons[rigID]), second = try XCTUnwrap(loosened.scene.skeletons[rigID])
+        let bones = try HumanBones(first)
+        XCTAssertTrue(bones.left.fingers.contains { first.poseOverrides[$0.0] != second.poseOverrides[$0.0] })
+        XCTAssertTrue(bones.right.fingers.allSatisfy { first.poseOverrides[$0.0] == second.poseOverrides[$0.0] })
         draft.fittings.leftHand = nil
         let restored = try preview.prepare(draft, animated: true)
         XCTAssertEqual(initial.scene.skeletons[rigID], restored.scene.skeletons[rigID])
