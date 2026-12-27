@@ -268,13 +268,32 @@ Coordinate facial, eye, clothing and animation owners. Repeat the shared Theo Ju
 
 **Exit** — Compare head, socket, gaze, lid, garment and body landmarks at whole and half frames. Keep authored controls dominant, no doubled effects or drift. Record surface and shading defects separately from trajectory errors.
 
+#### M11 production controls · 27 December 2026
+
+Measured on `e52c20c33` with private Debug libraries, an optimized CPU driver and Studio software renders. The [performance review](../docs/BODY_DYNAMICS.md#m11-performance-review) regenerates the seven clothed fixtures. Keep the reference subjects unchanged. The combined v5 recipe is identical to the coordinator’s shared Theo, SHA256 `61327e4e0ae9161aa0ca38736cc7b48e043c100d950381dad9bc68983c728e1a`.
+
+| Control | Times | Helpers | Peak lid frame | Maximum GLB position error (mm) |
+| --- | ---: | ---: | ---: | ---: |
+| Theo Jump | 83 | 2 | 21 | 0.000300 |
+| Theo Idle | 143 | 2 | 56 | 0.000207 |
+| Theo Walk | 51 | 2 | open | 0.000220 |
+| Robin Reach | 143 | 10 | 62 | 0.000204 |
+| Combined Jump | 83 | 12 | 21 | 0.000300 |
+| Combined Idle | 143 | 12 | 56 | 0.000207 |
+| Combined Jump at speed 1.25 | 73 | 12 | 18 | 0.000477 |
+
+- Across 719 whole and half times, native recipe, reducer insertion, package reopen and restored preview matched. Reverse and shuffled seeks repeated the same measured joint and eye values in all five stages. Compared 8,695,072 GLB surface pairs including seams. Maximum lid weight error was 0.000001171.
+- Replacing the wink with 35% closure changed the left lid by 0.65 and left pose and helpers intact. Checked both eyes against all projected horizontal gaze cues. Turning off breathing changed helper positions by up to 4.408 mm on combined Idle and 4.433 mm on Reach. Head, pose and facial measurements stayed fixed. Returning to the original recipe recovered the reference.
+- The GLB lid crease and sleeve shading warrant visual review. Nineteen vertices on combined Theo and Robin need eight-weight support. This review covers generated eye surfaces and the skinned haircut. It cannot demonstrate studio lighting, groom fibers in GLB, general cloth clearance or physical UI behavior.
+- M9 and M10 remain excluded from these graphs. This milestone exercises existing product paths without introducing any new product control.
+
 ### M12 · Production readiness
 
 Freeze stable presets and migration fixtures. Profile single and multiple figures with layered clothing on supported hardware. Review UI keyboard access, automation permissions, client discovery, undo, cancellation, recovery, export and fallback. Schedule integrated checks and record exact versions with the coordinator.
 
 **Exit** — Publish an A–H result matrix with per-backend timing and memory, a visual comparison pack, reproducible examples, user guidance and explicitly accepted exceptions. Release and installation remain separate decisions.
 
-Each milestone includes matching native, MCP and scripting paths, a local tested commit, a dressed example and a coordinator handoff. M11–M12 are scheduled separately after review of their dependencies.
+Each milestone includes matching native, MCP and scripting paths, a local tested commit, a dressed example and a coordinator handoff. M12 is scheduled separately after review of their dependencies.
 
 ## Acceptance matrix
 
