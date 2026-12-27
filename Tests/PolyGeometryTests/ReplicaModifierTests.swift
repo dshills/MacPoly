@@ -178,6 +178,156 @@ final class ReplicaModifierTests: XCTestCase {
         }
     }
 
+    func testSplitLookupPreservesShuffledRecordsAndRejectsBadDiagonals() throws {
+        let base = try twoSeamedQuads()
+        defer { pg_mesh_release(base) }
+        let cut = try preview(base, slide: 0, lift: 0.25)
+        defer { pg_mesh_release(cut) }
+        let original = try encoded(cut)
+        // This fixture has no extra layers. Its last section contains two 96-byte splits.
+        let start = original.count - 192
+        func swapped(_ bytes: [UInt8]) -> [UInt8] {
+            var result = bytes
+            for i in start..<(start + 96) { result.swapAt(i, i + 96) }
+            return result
+        }
+        let shuffled = swapped(original)
+        var decoded: PGMeshRef?
+        defer { pg_mesh_release(decoded) }
+        XCTAssertEqual(pg_mesh_decode_mpmesh(shuffled, shuffled.count, false, &decoded, nil), PG_OK)
+        let reopened = try XCTUnwrap(decoded)
+        XCTAssertEqual(try encoded(reopened), shuffled)
+        XCTAssertNotEqual(digest(reopened), digest(cut))
+        let ordered = try roundTrip(cut, version: 3)
+        defer { pg_mesh_release(ordered) }
+        XCTAssertGreaterThanOrEqual(pg_mesh_estimated_memory_bytes(reopened),
+                                    pg_mesh_estimated_memory_bytes(ordered) + 2 * MemoryLayout<UInt32>.stride)
+        let direct = try preview(ordered, slide: 0.125, lift: 0.0625)
+        defer { pg_mesh_release(direct) }
+        let moved = try preview(reopened, slide: 0.125, lift: 0.0625)
+        defer { pg_mesh_release(moved) }
+        XCTAssertEqual(try encoded(moved), swapped(try encoded(direct)))
+        XCTAssertEqual(try encoded(reopened), shuffled)
+        XCTAssertEqual(try encoded(cut), original)
+
+        var zero = shuffled, duplicate = shuffled, missing = shuffled, empty = shuffled
+        let diagonal = start + 24
+        zero.replaceSubrange(diagonal..<(diagonal + 8), with: [UInt8](repeating: 0, count: 8))
+        duplicate.replaceSubrange(diagonal..<(diagonal + 8), with: shuffled[(diagonal + 96)..<(diagonal + 104)])
+        // The next unassigned element ID cannot identify a live diagonal.
+        missing.replaceSubrange(diagonal..<(diagonal + 8), with: shuffled[24..<32])
+        // Zero the count and byte length of the fifth directory entry.
+        let count = 40 + 4 * 32 + 16
+        empty.replaceSubrange(count..<(count + 16), with: [UInt8](repeating: 0, count: 16))
+        empty.removeLast(192)
+        for bad in [zero, duplicate, missing, empty] {
+            for fallback in [false, true] {
+                var result: PGMeshRef?
+                defer { pg_mesh_release(result) }
+                XCTAssertEqual(pg_mesh_decode_mpmesh(bad, bad.count, fallback, &result, nil), PG_ERR_MALFORMED_BINARY)
+                XCTAssertNil(result)
+            }
+        }
+    }
+
+    func testReplicaBudgetsIncludeSplitLookupStorage() throws {
+        let base = try twoSeamedQuads()
+        defer { pg_mesh_release(base) }
+        let cut = try preview(base, slide: 0, lift: 0.25)
+        defer { pg_mesh_release(cut) }
+        let source = try roundTrip(cut, version: 3)
+        defer { pg_mesh_release(source) }
+        var triangles: PGMeshRef?
+        defer { pg_mesh_release(triangles) }
+        XCTAssertEqual(pg_mesh_commit_triangulate(source, &triangles, nil, nil), PG_OK)
+        let plain = try XCTUnwrap(triangles)
+        // Identical topology. The ordered source owns a header and two 96-byte records.
+        let history = UInt64(pg_mesh_estimated_memory_bytes(source) - pg_mesh_estimated_memory_bytes(plain))
+        XCTAssertGreaterThan(history, 192)
+        let mirror = pg_modifier_preflight_mirror(source, PG_AXIS_X, false, 8)
+        let array = pg_modifier_preflight_array(source, 3, 12)
+        XCTAssertEqual(mirror.status, PG_OK)
+        XCTAssertEqual(array.status, PG_OK)
+        // Replicas may require a UInt32 slot for every original and copied split.
+        let indexBytes = UInt64(MemoryLayout<UInt32>.stride)
+        let plainMirror = pg_modifier_preflight_mirror(plain, PG_AXIS_X, false, 8)
+        let plainArray = pg_modifier_preflight_array(plain, 3, 12)
+        XCTAssertGreaterThanOrEqual(mirror.estimatedBytes, plainMirror.estimatedBytes + history + 192 + 4 * indexBytes)
+        XCTAssertGreaterThanOrEqual(array.estimatedBytes, plainArray.estimatedBytes + history + 384 + 6 * indexBytes)
+        XCTAssertEqual(pg_modifier_preflight_array(source, 1, 4).estimatedBytes,
+                       pg_modifier_preflight_array(plain, 1, 4).estimatedBytes)
+        XCTAssertEqual(pg_modifier_preflight_mirror(source, PG_AXIS_X, true, 8).estimatedBytes,
+                       pg_modifier_preflight_mirror(plain, PG_AXIS_X, true, 8).estimatedBytes)
+    }
+
+    func testSplitLookupRechecksLiveDiagonalSeamsAcrossSiblingEdits() throws {
+        let base = try twoSeamedQuads()
+        defer { pg_mesh_release(base) }
+        let cut = try preview(base, slide: 0, lift: 0.25)
+        defer { pg_mesh_release(cut) }
+        let saved = try encoded(cut)
+        let old = Set(UnsafeBufferPointer(start: pg_mesh_edges(base), count: pg_mesh_edge_count(base)).map(\.id))
+        let diagonals = UnsafeBufferPointer(start: pg_mesh_edges(cut), count: pg_mesh_edge_count(cut))
+            .map(\.id).filter { !old.contains($0) }
+        XCTAssertEqual(diagonals.count, 2)
+        var marked: PGMeshRef?, explicit: PGMeshRef?
+        defer { pg_mesh_release(marked); pg_mesh_release(explicit) }
+        XCTAssertEqual(pg_mesh_set_edge_flags(cut, diagonals, diagonals.count, UInt32(PG_EDGE_SEAM.rawValue),
+                                              0, &marked, nil), PG_OK)
+        XCTAssertEqual(pg_mesh_commit_triangulate(marked, &explicit, nil, nil), PG_OK)
+        func movedNormals(_ source: PGMeshRef) throws -> [SIMD3<Float>] {
+            let moved = try preview(source, slide: 0.125, lift: 0.0625)
+            defer { pg_mesh_release(moved) }
+            return UnsafeBufferPointer(start: pg_mesh_corners(moved), count: pg_mesh_corner_count(moved))
+                .map { SIMD3($0.splitNormal.x, $0.splitNormal.y, $0.splitNormal.z) }
+        }
+        let initial = try movedNormals(cut)
+        let broken = try movedNormals(XCTUnwrap(marked))
+        XCTAssertEqual(broken, try movedNormals(XCTUnwrap(explicit)))
+        XCTAssertNotEqual(broken, initial)
+        XCTAssertEqual(try movedNormals(cut), initial)
+        XCTAssertEqual(try encoded(cut), saved)
+    }
+
+    func testWideSplitEditMatchesIndependentLocalEdits() throws {
+        let base = try twoSeamedQuads()
+        defer { pg_mesh_release(base) }
+        let cut = try preview(base, slide: 0, lift: 0.25)
+        defer { pg_mesh_release(cut) }
+        var array: PGMeshRef?
+        defer { pg_mesh_release(array) }
+        XCTAssertEqual(pg_modifier_array(cut, 32, .init(x: 4, y: 0, z: 0), .init(),
+                                         .init(x: 1, y: 1, z: 1), 128, &array, nil), PG_OK)
+        let mesh = try XCTUnwrap(array)
+        let before = try encoded(mesh)
+        let vertices = try XCTUnwrap(pg_mesh_vertices(mesh))
+        let ids = (0..<32).map { vertices[6 * $0 + 1].id }
+        func lifted(_ source: PGMeshRef, _ selection: [UInt64]) throws -> PGMeshRef {
+            var matrix = PGMat4d()
+            matrix.m.0 = 1
+            matrix.m.5 = 1
+            matrix.m.10 = 1
+            matrix.m.15 = 1
+            matrix.m.14 = 0.0625
+            var output: PGMeshRef?
+            XCTAssertEqual(pg_mesh_transform_vertices(source, selection, selection.count, matrix, .init(),
+                                                      false, 0, PG_FALLOFF_SMOOTH, &output, nil, nil), PG_OK)
+            return try XCTUnwrap(output)
+        }
+        let wide = try lifted(mesh, ids)
+        defer { pg_mesh_release(wide) }
+        var local = try XCTUnwrap(pg_mesh_clone(mesh))
+        defer { pg_mesh_release(local) }
+        // Each replica is disjoint, so the edit order cannot change its fan.
+        for id in ids.reversed() {
+            let next = try lifted(local, [id])
+            pg_mesh_release(local)
+            local = next
+        }
+        XCTAssertEqual(try encoded(wide), try encoded(local))
+        XCTAssertEqual(try encoded(mesh), before)
+    }
+
     func testDisjointReplicasCarryOnlyRealTransformDescendants() throws {
         let base = try twoSeamedQuads()
         defer { pg_mesh_release(base) }
@@ -283,6 +433,35 @@ final class ReplicaModifierTests: XCTestCase {
         try check(source, 8)
     }
 
+    // Analytic reference for twoSeamedQuads. The sharp shared edge gives each
+    // corner a single-face fan. Both unit squares start with +Z normals and
+    // a quarter-turn wedge, with the authored tilt pointing along +X.
+    private func liftedQuadNormals(_ points: [PGVec3d]) -> [PGVec3f] {
+        let tilt = atan2(Double(Float(0.6)), Double(Float(0.8)))
+        var result: [PGVec3f] = []
+        for indices in [[0, 1, 4, 3], [1, 2, 5, 4]] {
+            let p = indices.map { SIMD3<Double>(points[$0].x, points[$0].y, points[$0].z) }
+            let n = simd_normalize(simd_cross(p[2] - p[0], p[3] - p[1]))
+            for i in 0..<4 {
+                let a = simd_normalize(p[(i + 1) % 4] - p[i])
+                let b = simd_normalize(p[(i + 3) % 4] - p[i])
+                let u = simd_normalize(a - simd_dot(a, n) * n)
+                let v = simd_normalize(b - simd_dot(b, n) * n)
+                let wedge = acos(simd_dot(u, v))
+                // +X starts on the first ray at corner 0 and the last ray
+                // at corner 3. Corners 1 and 2 divide the outside arc in thirds.
+                let third = (2 * Double.pi - wedge) / 3
+                let azimuth = [0, wedge + 2 * third, wedge + third, wedge][i]
+                let tangent = cos(azimuth) * u + sin(azimuth) * simd_cross(n, u)
+                // The original mean angle to the two rays was pi/2.
+                let polar = tilt * (acos(simd_dot(a, n)) + acos(simd_dot(b, n))) / Double.pi
+                let direction = cos(polar) * n + sin(polar) * tangent
+                result.append(.init(x: Float(direction.x), y: Float(direction.y), z: Float(direction.z)))
+            }
+        }
+        return result
+    }
+
     func testLiftMatchesIntactQuadSamplesAfterReload() throws {
         let base = try twoSeamedQuads()
         defer { pg_mesh_release(base) }
@@ -293,7 +472,15 @@ final class ReplicaModifierTests: XCTestCase {
         let colors = (0..<8).map { PGVec4f(x: Float($0) / 8, y: 0, z: 1, w: 1) }
         XCTAssertEqual(pg_mesh_edit_layer(pinned, true, PG_LAYER_ADD, 0, 0, "Paint", nil, colors, 8, &colored), PG_OK)
         XCTAssertEqual(pg_mesh_edit_layer(colored, false, PG_LAYER_ADD, 0, 0, "Back", nil, nil, 0, &layered), PG_OK)
-        let split = try preview(XCTUnwrap(layered), slide: 0, lift: 0.2)
+        let source = try XCTUnwrap(layered)
+        let originalBytes = try encoded(source)
+        guard pg_mesh_vertex_count(source) == 6, pg_mesh_corner_count(source) == 8 else {
+            return XCTFail("Expected two quads sharing one edge")
+        }
+        var points = UnsafeBufferPointer(start: pg_mesh_vertices(source), count: 6).map(\.position)
+        points[1].z += 0.2
+        let directions = liftedQuadNormals(points)
+        let split = try preview(source, slide: 0, lift: 0.2)
         defer { pg_mesh_release(split) }
         let reloaded = try roundTrip(split, version: 3)
         defer { pg_mesh_release(reloaded) }
@@ -307,8 +494,34 @@ final class ReplicaModifierTests: XCTestCase {
         XCTAssertEqual(pg_modifier_preflight_subdivide(flipped, 1, 16).status, PG_OK)
         XCTAssertEqual(pg_mesh_flip_normals(flipped, nil, 0, &restored, nil), PG_OK)
         XCTAssertEqual(try encoded(XCTUnwrap(restored)), try encoded(reloaded))
-        let points = UnsafeBufferPointer(start: pg_mesh_vertices(split), count: 6).map(\.position)
-        XCTAssertEqual(pg_mesh_replace_positions_and_normals(layered, points, 6, nil, 0, &intact, nil), PG_OK)
+        guard pg_mesh_vertex_count(split) == points.count, pg_mesh_corner_count(split) == 12 else {
+            return XCTFail("Expected four triangles on the six input vertices")
+        }
+        let moved = try XCTUnwrap(pg_mesh_vertices(split))
+        for (i, p) in points.enumerated() {
+            let actual = moved[i].position
+            XCTAssertEqual([actual.x, actual.y, actual.z], [p.x, p.y, p.z])
+        }
+        // The same vertex can have distinct normals on opposite sides of the seam.
+        let original = UnsafeBufferPointer(start: pg_mesh_corners(source), count: pg_mesh_corner_count(source))
+        let edited = UnsafeBufferPointer(start: pg_mesh_corners(split), count: pg_mesh_corner_count(split))
+        for (i, corner) in original.enumerated() {
+            let authored = corner.splitNormal
+            XCTAssertEqual([authored.x, authored.y, authored.z], [0.6, 0, 0.8])
+            let samples = edited.filter {
+                $0.vertexID == corner.vertexID && $0.uv.x == corner.uv.x && $0.uv.y == corner.uv.y
+            }
+            XCTAssertFalse(samples.isEmpty)
+            let expected = directions[i]
+            for sample in samples {
+                let value = sample.splitNormal
+                XCTAssertEqual([value.x, value.y, value.z], [expected.x, expected.y, expected.z])
+            }
+        }
+        XCTAssertTrue(directions.prefix(4).allSatisfy { $0.x < 0.6 && $0.y > 0 })
+        XCTAssertTrue(directions.suffix(4).allSatisfy { $0.x > 0.6 && $0.y > 0 })
+        XCTAssertEqual(pg_mesh_replace_positions_and_normals(layered, points, 6, directions, directions.count,
+                                                             &intact, nil), PG_OK)
         XCTAssertEqual(pg_mesh_face_count(intact), 2)
         var actual: PGMeshRef?, control: PGMeshRef?
         defer { pg_mesh_release(actual); pg_mesh_release(control) }
@@ -330,6 +543,7 @@ final class ReplicaModifierTests: XCTestCase {
             let x = a[i].splitNormal, y = b[i].splitNormal
             XCTAssertEqual([x.x, x.y, x.z], [y.x, y.y, y.z])
         }
+        XCTAssertEqual(try encoded(source), originalBytes)
     }
 
     func testSplitHistoryRechecksConcaveFoldedAndCollapsedOutlines() throws {

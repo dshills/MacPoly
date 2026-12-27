@@ -470,9 +470,9 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
         transferMapLayers(src, dst, indices);
     }
     if (history) {
-        auto splits = std::make_shared<PGQuadSplits>();
-        splits->reserve(history * count);
-        splits->insert(splits->end(), src.quadSplits->begin(), src.quadSplits->end());
+        PGQuadSplits splits;
+        splits.reserve(history * count);
+        splits.insert(splits.end(), src.quadSplits->begin(), src.quadSplits->end());
         for (size_t copy = 1; copy < count; ++copy) {
             for (const auto& q : *src.quadSplits) {
                 PGQuadSplit replica{};
@@ -485,10 +485,10 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
                     replica.vertices[k] = dst.vertices[copy * nv + src.vertIndex.at(vertex)].id;
                     replica.corners[k] = dst.nextID++;
                 }
-                splits->push_back(replica);
+                splits.push_back(replica);
             }
         }
-        dst.quadSplits = std::move(splits);
+        dst.quadSplits = std::make_shared<const PGQuadHistory>(std::move(splits));
         dst.steadyCuts = src.steadyCuts;
     }
     if (folded) {
@@ -726,7 +726,7 @@ PGPreflightResult pg_modifier_preflight_mirror(PGMeshRef mesh, PGAxis axis, bool
     uint64_t estC = safeMul(mesh->corners.size(), 2, ov);
     uint64_t estB = estimateBytes(estV, estF, estC);
     if (!weldCenter && mesh->quadSplits)
-        estB += sizeof(PGQuadSplits) + 2 * mesh->quadSplits->size() * sizeof(PGQuadSplit);
+        estB += mesh->quadSplits->replicatedBytes(2);
     if (ov || estT > limit) {
         return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "Mirror modifier exceeds triangle limit", estV, estF, estT, estB);
     }
@@ -805,7 +805,7 @@ PGPreflightResult pg_modifier_preflight_array(PGMeshRef mesh, uint32_t count, ui
     }
     estB += edgeBytes + matrixBytes;
     if (mesh->quadSplits && count > 1)
-        estB += sizeof(PGQuadSplits) + count * mesh->quadSplits->size() * sizeof(PGQuadSplit);
+        estB += mesh->quadSplits->replicatedBytes(count);
     if (count > 256 && !maxTriangles) {
         return makePreflightError(PG_ERR_LIMIT_EXCEEDED, "More than 256 copies requires an explicit triangle budget", estV, estF, estT, estB);
     }
@@ -1223,9 +1223,11 @@ bool continuousCorner(const PGMeshOpaque& m, uint32_t i, uint32_t j) {
     return true;
 }
 
+} // namespace
+
 // No allocation during preflight. Recheck the live samples even on a topology
 // cache hit. An edit to one half must never be erased by restoring its parent.
-bool usableQuad(const PGMeshOpaque& m, const PGQuadSplit& q, std::array<uint32_t, 4>& loop) {
+bool pg::usableQuad(const PGMeshOpaque& m, const PGQuadSplit& q, std::array<uint32_t, 4>& loop) {
     if (!m.splitBoundary(q, loop)) return false;
     const auto& a = m.faces[m.faceIndex.at(q.first)];
     const auto& b = m.faces[m.faceIndex.at(q.second)];
@@ -1250,6 +1252,8 @@ bool usableQuad(const PGMeshOpaque& m, const PGQuadSplit& q, std::array<uint32_t
     }
     return true;
 }
+
+namespace {
 
 std::unique_ptr<PGMeshOpaque> subdivisionCage(const PGMeshOpaque& src) {
     auto dst = std::make_unique<PGMeshOpaque>();
@@ -1361,19 +1365,19 @@ PGPreflightResult subdivisionBudget(PGMeshRef mesh, uint32_t levels, uint64_t ma
 // Only the transient pose gets the eligible subset. Usually it can share the
 // entire immutable list. The editable mesh always retains its full history.
 namespace pg {
-std::shared_ptr<const PGQuadSplits> splitsForPose(const PGMeshOpaque& rest) {
+std::shared_ptr<const PGQuadHistory> splitsForPose(const PGMeshOpaque& rest) {
     const auto& splits = *rest.quadSplits;
-    std::shared_ptr<PGQuadSplits> kept;
+    std::optional<PGQuadSplits> kept;
     std::array<uint32_t, 4> loop;
     for (auto it = splits.begin(); it != splits.end(); ++it) {
         if (!usableQuad(rest, *it, loop)) {
-            if (!kept) kept = std::make_shared<PGQuadSplits>(splits.begin(), it);
+            if (!kept) kept.emplace(splits.begin(), it);
         } else if (kept) {
             kept->push_back(*it);
         }
     }
     if (!kept) return rest.quadSplits;
-    return kept->empty() ? nullptr : kept;
+    return kept->empty() ? nullptr : std::make_shared<const PGQuadHistory>(std::move(*kept));
 }
 } // namespace pg
 
