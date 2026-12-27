@@ -487,6 +487,102 @@ final class GeometrySceneNodeTests: XCTestCase {
         try check()
     }
 
+    func testLookupKeyFollowsTheResolvedSurfaceAndItsSlotMapping() throws {
+        let red = MaterialResource(name: "Red"), blue = MaterialResource(name: "Blue")
+        for item in [red, blue] { try apply(.createMaterial(material: item)) }
+        let wall = try add("Wall", .plane(), material: red.id), host = try add("Host", .cube(), material: blue.id)
+        let path = try addCurve("Path", [.zero, [1, 0, 0]])
+        let graph = GraphSketch(nodes: [
+            ("Wall", .objectInfo, ["object": .string(wall.uuidString)], nil),
+            ("Path", .objectCurve, ["object": .string(path.uuidString)], nil), ("Out", .groupOutput, [:], nil)
+        ], links: ["Wall.Geometry > Out.Geometry"]).graph()
+        let reader = GeometryFieldNode("slot", .sampleNearest, inputs: ["vector": "p"], value: .string("materialIndex"), key: wall.uuidString)
+        let program = GeometryFieldProgram(nodes: [.init("p", .position), reader], outputs: ["value": "slot"])
+        let evaluator = SceneEvaluator()
+        func sample(_ slot: Int) throws -> (digest: String, key: Data) {
+            let resolved = try XCTUnwrap(evaluator.geometryScene(for: host, graph: graph, snapshot: scene))
+            let context = GeometryFieldContext(positions: [[0, 2, 0]], ids: [1])
+            let lookups = GeometrySurfaceLookups(resolved, maxTriangles: 1000)
+            context.lookups = lookups
+            let base = try XCTUnwrap(lookups.memoryBase(reader))
+            let result = try GeometryFieldInterpreter.evaluate(program, context: context, domain: .point, frame: 0)
+            XCTAssertEqual(result.value("value", at: 0), .int(slot))
+            return (lookups.digest, Data(base.finalize()))
+        }
+        let first = try sample(1)
+        try apply(.setTransform(objectID: path, transform: Transform(translation: [2, 0, 0])))
+        let other = try sample(1)
+        XCTAssertNotEqual(first.digest, other.digest, "Scene results and checkpoints still depend on the path")
+        XCTAssertEqual(first.key, other.key, "The wall and query did not change")
+        try apply(.assignMaterial(objectID: host, slotIndex: 0, materialID: red.id))
+        let remapped = try sample(0)
+        XCTAssertNotEqual(other.key, remapped.key)
+    }
+
+    func testPointLookupReuseAcrossSameFrameEdits() throws {
+        let floor = MeshHandle.plane(), wall = MeshHandle.plane(width: 10, depth: 10)
+        let host = try add("Host", floor), source = try add("Wall", wall, at: [0, 3, 0])
+        let prototype = try add("Prototype", .plane(width: 10, depth: 10), at: [0, 5, 0])
+        let path = try addCurve("Path", [.zero, [2, 0, 0]])
+        func ray(_ reach: Double) -> GeometryFieldProgram {
+            .init(nodes: [.init("p", .position), .init("up", .constant, value: .vec3([0, 1, 0])),
+                          .init("d", .raycastDistance, inputs: ["origin": "p", "direction": "up"],
+                                value: .float(reach), key: source.uuidString)], outputs: ["scale": "d"])
+        }
+        let graph = GraphSketch(nodes: [
+            ("In", .groupInput, [:], nil), ("Points", .distributePointsOnFaces, ["count": .int(128)], nil),
+            ("Box", .primitiveCube, [:], nil), ("Copies", .instanceOnPoints, [:], ray(10)),
+            ("Path", .objectCurve, ["object": .string(path.uuidString)], nil), ("Out", .groupOutput, [:], nil)
+        ], links: ["In.Geometry > Points.Geometry", "Points.Points > Copies.Points",
+                   "Box.Geometry > Copies.Instance", "Copies.Geometry > Out.Geometry"]).graph()
+        let node = try XCTUnwrap(graph.nodes.first { $0.kind == .instanceOnPoints }?.id)
+        let history = TransactionHistory(initialSnapshot: scene)
+        let evaluator = SceneEvaluator()
+        func check(_ expected: Double, using variant: GeometryNodeGraph? = nil, line: UInt = #line) throws {
+            let draft = variant ?? graph
+            let snapshot = history.currentSnapshot
+            let live = try XCTUnwrap(evaluator.geometryScene(for: host, graph: draft, snapshot: snapshot, frame: 4))
+            var fresh = try XCTUnwrap(SceneEvaluator(mode: .reference).geometryScene(for: host, graph: draft, snapshot: snapshot, frame: 4))
+            fresh.digest = "" // Bypass the shared lookup columns as well as the evaluator's own caches.
+            func rows(_ scene: GeometryNodeScene) throws -> [GeometrySpreadsheet.Row] {
+                try GeometrySpreadsheet.inspect(graph: draft, input: floor, nodeID: node, domain: .point,
+                                                frame: 4, limit: 256, scene: scene).rows
+            }
+            let actual = try rows(live)
+            XCTAssertEqual(actual.count, 128, line: line)
+            XCTAssertEqual(actual, try rows(fresh), line: line)
+            XCTAssertTrue(actual.allSatisfy { abs(($0.values["field.scale"]?.floatValue ?? -1) - expected) < 1e-8 }, line: line)
+        }
+        try check(3)
+        var unavailable = try XCTUnwrap(evaluator.geometryScene(for: host, graph: graph, snapshot: scene, frame: 4))
+        unavailable.objects[source] = nil
+        XCTAssertThrowsError(try GeometrySpreadsheet.inspect(graph: graph, input: floor, nodeID: node, domain: .point,
+                                                              frame: 4, scene: unavailable))
+        let longer = CurveSource(points: [CurvePoint(.zero), CurvePoint([5, 0, 0])], basis: .poly)
+        XCTAssertTrue(history.commit(command: .reviseGeometry(objectID: path, source: .curve(longer))).isCommitted)
+        try check(3)
+        try check(1, using: graph.replacingFields(of: node, with: ray(1)))
+        XCTAssertTrue(history.commit(command: .setTransform(objectID: source, transform: Transform(translation: [0, 6, 0]))).isCommitted)
+        try check(6)
+        XCTAssertTrue(history.commit(command: .setTransform(objectID: host, transform: Transform(translation: [0, 1, 0]))).isCommitted)
+        try check(5)
+        let raised = try wall.applyTransform(Transform(translation: [0, 2, 0]).matrix).get().mesh
+        XCTAssertTrue(history.commit(command: .replaceMesh(meshID: wall.meshID, newMesh: raised, label: "Raise")).isCommitted)
+        try check(7)
+        evaluator.clearCaches()
+        try check(7)
+        _ = try history.undo().get()
+        try check(5)
+        _ = try history.redo().get()
+        try check(7)
+
+        let copy = reads(.objectInfo, ["object": .string(prototype.uuidString), "asInstance": .bool(true)])
+        XCTAssertTrue(history.commit(command: .setGeometryGraph(objectID: source, graph: copy)).isCommitted)
+        try check(4)
+        XCTAssertTrue(history.commit(command: .setTransform(objectID: prototype, transform: Transform(translation: [0, 4, 0]))).isCommitted)
+        try check(3)
+    }
+
     func testTheLookupMemoryStaysWithinItsLimit() {
         let memory = GeometryLookupMemory(maxBytes: 4096)
         func key(_ i: Int) -> Data { Data([UInt8(i)]) }
