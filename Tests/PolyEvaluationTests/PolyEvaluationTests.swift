@@ -1500,7 +1500,7 @@ final class PolyEvaluationTests: XCTestCase {
 }
 
 final class MeshPreviewResidencyTests: XCTestCase {
-    private func fixture(count: Int = 1) throws -> TransactionHistory {
+    private func fixture(count: Int = 1, shape: Bool = false) throws -> TransactionHistory {
         var doc = DocumentSnapshot.makeEmpty()
         var centers = [UInt64]()
         for i in 0..<count {
@@ -1512,8 +1512,11 @@ final class MeshPreviewResidencyTests: XCTestCase {
                 .init(kind: .subdivide(levels: 1, viewportLevels: 1, preserveBoundaries: true)),
                 .init(kind: .array(count: 2, offset: [10, 0, 0], rotationDegrees: .zero, scale: .one))
             ]
-            let obj = SceneObject(name: "Grid", collectionID: doc.rootCollectionID,
-                                  kind: .mesh(.init(meshID: mesh.meshID, modifiers: modifiers)))
+            var data = MeshObjectData(meshID: mesh.meshID, modifiers: modifiers)
+            if shape {
+                data.shapeKeys = [ShapeKey(name: "Lift", weight: 0.6, vertexDeltas: [mesh.vertices[40].id: [0, 0.15, 0]])]
+            }
+            let obj = SceneObject(name: "Grid", collectionID: doc.rootCollectionID, kind: .mesh(data))
             doc.objects[obj.id] = obj
             doc.objectOrder.append(obj.id)
             doc.collections[doc.rootCollectionID]?.objectIDs.append(obj.id)
@@ -1539,6 +1542,70 @@ final class MeshPreviewResidencyTests: XCTestCase {
         let delta = SIMD3<Double>(Double(step) / 512, 0, 0)
         try MeshEditOperation.transform(.init(.move(delta), pivot: .zero)).preview(in: history)
         XCTAssertTrue(history.hasMeshPreview)
+    }
+
+    @MainActor func testShapeKeyPreviewReusesCommittedAndTransientDeformations() throws {
+        for commit in [false, true] {
+            let history = try fixture(shape: true), broker = ResourceBroker()
+            let evaluator = SceneEvaluator(mode: .differential, resourceBroker: broker)
+            let original = solve(history, evaluator)
+            let baseline = broker.usage(for: original.documentID).cacheBytes
+            XCTAssertEqual(solve(history, evaluator).stats.deformationCacheHits, 1)
+            try history.beginPreview(label: "Drag").get()
+            for step in 1...3 {
+                try move(history, step: step)
+                let preview = solve(history, evaluator)
+                XCTAssertEqual(preview.stats.deformationEvaluations, 1)
+                XCTAssertTrue(preview.stats.replayDifferences.isEmpty)
+                XCTAssertEqual(preview.stats.estimatedCacheBytes, broker.usage(for: original.documentID).cacheBytes)
+                XCTAssertEqual(solve(history, evaluator).stats.deformationCacheHits, 1)
+            }
+            if commit { XCTAssertTrue(history.commitPreview().isCommitted) }
+            else { history.cancelPreview() }
+            let final = solve(history, evaluator)
+            XCTAssertEqual(final.stats.deformationCacheHits, 1)
+            XCTAssertEqual(final.stats.deformationEvaluations, 0)
+            XCTAssertTrue(final.stats.replayDifferences.isEmpty)
+            XCTAssertEqual(solve(history, evaluator).stats.deformationCacheHits, 1)
+            XCTAssertEqual(final.stats.estimatedCacheBytes, broker.usage(for: original.documentID).cacheBytes)
+            if !commit {
+                XCTAssertTrue(final.differences(from: original).isEmpty)
+                XCTAssertEqual(final.stats.estimatedCacheBytes, baseline)
+            }
+            evaluator.clearCaches()
+            XCTAssertEqual(broker.snapshot.activeLeases, 0)
+        }
+    }
+
+    @MainActor func testShapeKeyReplacementFitsExactlyOnePreview() throws {
+        let history = try fixture(shape: true)
+        let probe = SceneEvaluator()
+        _ = solve(history, probe)
+        try history.beginPreview(label: "Size one preview").get()
+        try move(history, step: 1)
+        var limits = ResourceRequest.systemLimits
+        limits.cacheBytes = solve(history, probe).stats.estimatedCacheBytes
+        history.cancelPreview()
+        probe.clearCaches()
+
+        let broker = ResourceBroker(limits: limits)
+        let evaluator = SceneEvaluator(resourceBroker: broker)
+        _ = solve(history, evaluator)
+        try history.beginPreview(label: "Drag").get()
+        for step in 1...3 {
+            try move(history, step: step)
+            let preview = solve(history, evaluator)
+            XCTAssertEqual(preview.stats.estimatedCacheBytes, limits.cacheBytes)
+            XCTAssertEqual(preview.stats.estimatedCacheBytes, broker.snapshot.usage.cacheBytes)
+        }
+        XCTAssertTrue(history.commitPreview().isCommitted)
+        let final = solve(history, evaluator)
+        XCTAssertEqual(final.stats.deformationCacheHits, 1)
+        XCTAssertEqual(final.stats.meshCacheHits, 1)
+        XCTAssertEqual(final.stats.displayCacheHits, 2)
+        XCTAssertLessThanOrEqual(broker.snapshot.highWater.cacheBytes, limits.cacheBytes)
+        evaluator.clearCaches()
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
     }
 
     @MainActor func testCancelRestoresCommittedWorkingSet() throws {

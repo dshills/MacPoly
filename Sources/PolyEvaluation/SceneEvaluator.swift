@@ -282,6 +282,9 @@ public final class SceneEvaluator: Sendable {
         struct PreviewBatch: Sendable {
             var first: UInt64
             var newest: UInt64
+            // One temporary result per edited object. Dropping the batch releases
+            // its leases without displacing the pre-gesture deformation.
+            var deformations: [ObjectID: DeformationEntry] = [:]
         }
         var previews: [DocumentID: PreviewBatch] = [:]
 
@@ -296,7 +299,8 @@ public final class SceneEvaluator: Sendable {
         // visible working set across preview packets. The next ordinary solve
         // promotes matching entries (commit) and drops unused ones (cancel).
         mutating func finishPreview(documentID: DocumentID, serial: UInt64, continuing: Bool,
-                                    stacks: Set<String>, displays: Set<String>) -> Bool {
+                                    stacks: Set<String>, displays: Set<String>,
+                                    deformed: Set<ObjectID> = []) -> Bool {
             guard previews[documentID]?.newest == serial else { return false }
             var retired = false
             let stackKeys = stackCache.compactMap { $0.value.previewOwner == documentID ? $0.key : nil }
@@ -313,8 +317,14 @@ public final class SceneEvaluator: Sendable {
                     retired = true
                 } else if !continuing { displayCache[key]?.previewOwner = nil }
             }
-            if continuing { previews[documentID]?.first = serial &+ 1 }
-            else { previews[documentID] = nil }
+            if continuing {
+                previews[documentID]?.first = serial &+ 1
+                let unused = previews[documentID]?.deformations.keys.filter { !deformed.contains($0) } ?? []
+                for id in unused {
+                    previews[documentID]?.deformations[id] = nil
+                    retired = true
+                }
+            } else { previews[documentID] = nil }
             return retired
         }
 
@@ -328,7 +338,10 @@ public final class SceneEvaluator: Sendable {
             let stackBytes = stackCache.values.reduce(0) { $0 + $1.estimatedBytes }
             let displayBytes = displayCache.values.reduce(0) { $0 + $1.estimatedBytes }
             let deformBytes = deformations.values.reduce(0) { $0 + $1.estimatedBytes }
-            return stackBytes + displayBytes + deformBytes + (transforms?.plan.estimatedBytes ?? 0)
+            let previewBytes = previews.values.reduce(0) { bytes, batch in
+                bytes + batch.deformations.values.reduce(0) { $0 + $1.estimatedBytes }
+            }
+            return stackBytes + displayBytes + deformBytes + previewBytes + (transforms?.plan.estimatedBytes ?? 0)
         }
     }
 
@@ -521,8 +534,9 @@ public final class SceneEvaluator: Sendable {
         let (serial, epoch) = state.withLock { s in
             s.packetSerial &+= 1
             if mode != .reference, meshPreview || s.previews[snapshot.documentID] != nil {
-                let first = meshPreview ? s.previews[snapshot.documentID]?.first : nil
-                s.previews[snapshot.documentID] = .init(first: first ?? s.packetSerial, newest: s.packetSerial)
+                let serial = s.packetSerial
+                s.previews[snapshot.documentID, default: .init(first: serial, newest: serial)].newest = serial
+                if !meshPreview { s.previews[snapshot.documentID]?.first = serial }
             }
             return (s.packetSerial, CacheEpoch(generation: s.generation, previewSerial: meshPreview ? s.packetSerial : nil))
         }
@@ -1235,7 +1249,8 @@ public final class SceneEvaluator: Sendable {
             guard !reference, s.generation == epoch.generation else { return (0, 0) }
             let retired = s.finishPreview(documentID: snapshot.documentID, serial: serial,
                                          continuing: epoch.previewSerial != nil,
-                                         stacks: finalProtectedStackKeys, displays: finalProtectedDisplayKeys)
+                                         stacks: finalProtectedStackKeys, displays: finalProtectedDisplayKeys,
+                                         deformed: finalProtectedDeformationIDs)
             // Only the newest packet can retire leases. Retry its visible outputs
             // once, under the same lock, before another solve can supersede it.
             if retired, epoch.previewSerial != nil, s.maxCacheBytes > 0 {
@@ -1381,6 +1396,29 @@ public final class SceneEvaluator: Sendable {
         }
     }
 
+    // Called under the per-object lease. Compare large inputs outside the state
+    // lock. Release a superseded preview before requesting its replacement.
+    private func cachedDeformation(_ id: ObjectID, input: DeformationInput, epoch: CacheEpoch) -> DeformationEntry? {
+        let doc = input.documentID
+        let (base, preview) = state.withLock { ($0.deformations[id], $0.previews[doc]?.deformations[id]) }
+        let useBase = base?.input == input
+        let usePreview = !useBase && preview?.input == input
+        state.withLock { s in
+            guard s.accepts(epoch, documentID: doc) else { return }
+            s.accessClock &+= 1
+            if useBase { s.deformations[id]?.lastAccess = s.accessClock }
+            if usePreview {
+                s.previews[doc]?.deformations[id]?.lastAccess = s.accessClock
+                if epoch.previewSerial == nil, let entry = s.previews[doc]?.deformations.removeValue(forKey: id) {
+                    s.deformations[id] = entry
+                }
+            } else if let serial = epoch.previewSerial, s.previews[doc]?.newest == serial {
+                s.previews[doc]?.deformations[id] = nil
+            }
+        }
+        return useBase ? base : (usePreview ? preview : nil)
+    }
+
     private enum Deformation: Sendable { case inactive, reused, computed }
 
     private struct Branch: Sendable {
@@ -1519,15 +1557,10 @@ public final class SceneEvaluator: Sendable {
             let lease = "deform:" + oid.uuidString
             if !reference { acquire(lease) }
             defer { if !reference { release(lease) } }
-            let cached = reference ? nil : state.withLock { $0.deformations[oid] }
-            if let cached, cached.input == input {
+            if !reference, let cached = cachedDeformation(oid, input: input, epoch: epoch) {
                 deformation = .reused
                 effectiveBaseMesh = cached.mesh
                 positionKey = cached.positionKey
-                state.withLock {
-                    $0.accessClock &+= 1
-                    $0.deformations[oid]?.lastAccess = $0.accessClock
-                }
             } else {
                 deformation = .computed
                 let shownKeys = meshData.shownShapeKeys()
@@ -1548,8 +1581,13 @@ public final class SceneEvaluator: Sendable {
                         guard state.accepts(epoch, documentID: snapshot.documentID), bytes <= state.maxCacheBytes,
                               let reservation = retainCache(bytes: bytes, documentID: snapshot.documentID) else { return }
                         state.accessClock &+= 1
-                        state.deformations[oid] = DeformationEntry(input: input, positionKey: positionKey, mesh: effectiveBaseMesh,
+                        let entry = DeformationEntry(input: input, positionKey: positionKey, mesh: effectiveBaseMesh,
                             estimatedBytes: bytes, residency: reservation, lastAccess: state.accessClock)
+                        if let serial = epoch.previewSerial {
+                            if state.previews[input.documentID]?.newest == serial {
+                                state.previews[input.documentID]?.deformations[oid] = entry
+                            }
+                        } else { state.deformations[oid] = entry }
                     }
                 }
             }
@@ -2045,6 +2083,7 @@ public final class SceneEvaluator: Sendable {
             case stack(String)
             case display(String)
             case deformation(ObjectID)
+            case previewDeformation(DocumentID, ObjectID)
         }
 
         // Packet references keep geometry alive even if we decline to cache
@@ -2061,12 +2100,22 @@ public final class SceneEvaluator: Sendable {
             candidates.append((.deformation(key), entry.lastAccess, false))
         }
 
+        for (doc, batch) in state.previews {
+            for (id, entry) in batch.deformations {
+                candidates.append((.previewDeformation(doc, id), entry.lastAccess, true))
+            }
+        }
+
         // Oldest accesses evicted first.
         candidates.sort { $0.preview != $1.preview ? $0.preview : $0.lastAccess < $1.lastAccess }
 
         for candidate in candidates {
             guard totalBytes > state.maxCacheBytes else { break }
             switch candidate.kind {
+            case .previewDeformation(let doc, let id):
+                if let removed = state.previews[doc]?.deformations.removeValue(forKey: id) {
+                    totalBytes -= removed.estimatedBytes
+                }
             case .deformation(let id):
                 if let removed = state.deformations.removeValue(forKey: id) {
                     totalBytes -= removed.estimatedBytes
