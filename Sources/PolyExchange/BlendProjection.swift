@@ -24,18 +24,41 @@ struct BlendSamples {
         return start...stop
     }
 
+    /// Only compare at file precision when the authored factor goes straight
+    /// to a float socket or viewport field. A shader graph can replace it.
+    static func storesMaterialFloat(_ path: AnimatedPath, in source: DocumentSnapshot) -> Bool {
+        if path.channel == .roughness { return true }
+        guard let material = source.materials[MaterialID(rawValue:path.owner)], material.shaderGraph == nil else { return false }
+        switch path.channel {
+        case .baseRed, .baseGreen, .baseBlue, .metallic:
+            return true
+        case .opacity:
+            // A change inside one float can still cross a mask cutoff.
+            if case .mask = material.alphaMode { return false }
+            return true
+        case .emissionRed, .emissionGreen, .emissionBlue:
+            // BlendNodeTree divides brighter colors by their peak and writes
+            // the peak separately. Only unit-strength emission is direct.
+            let peak = material.emissiveFactor.max()
+            return Float(peak) > 0 && peak <= 1
+        default:
+            return false
+        }
+    }
+
     /// Equal endpoints can hide pulses and constant offsets. Check against
     /// the value the file will use without a curve at every whole frame.
     static func firstUnrepresentedFrame(_ clip: AnimationClip, paths: Set<AnimatedPath>,
                                         in source: DocumentSnapshot) throws -> Int? {
         guard !paths.isEmpty else { return nil }
-        var defaults = [AnimatedPath:Double]()
+        var defaults = [(path:AnimatedPath, authored:Double, floatFactor:Bool)]()
         for path in paths {
             // The compact camera has no depth-of-field fields. Lens conversion
             // already accounts for the authored sensor size, so the sensor
             // channels only need to match that size throughout the clip.
             if path.channel == .cameraFocusDistance || path.channel == .cameraFStop { return clip.startFrame }
-            defaults[path] = try path.defaultValue(in:source,custom:source.propertyAnimation?.custom ?? [])
+            let authored = try path.defaultValue(in:source,custom:source.propertyAnimation?.custom ?? [])
+            defaults.append((path,authored,storesMaterialFloat(path,in:source)))
         }
         for frame in try frameRange(clip) {
             try Task.checkCancellation()
@@ -43,17 +66,17 @@ struct BlendSamples {
             guard !result.hasErrors else {
                 throw ExchangeError.unsupportedFeature(result.diagnostics.map(\.message).joined(separator:" "))
             }
-            for (path,authored) in defaults {
+            for (path,authored,floatFactor) in defaults {
                 let value = result.pose.propertyValues[path] ?? authored
                 switch path.channel {
                 case .cameraShiftX, .cameraShiftY:
                     // Blender reads zero shift. In strip gaps the source falls
                     // back to the authored shift, which can be nonzero.
                     if value != 0 { return frame }
-                case .roughness:
-                    // The surface stores a float. Reject even an adjacent float,
-                    // while allowing roundoff within the same stored value.
-                    if Float(value) != Float(authored) { return frame }
+                case _ where floatFactor:
+                    // Crossing one changes emission normalization even if the
+                    // component still rounds to one. Reject adjacent floats too.
+                    if value > 1 || Float(value) != Float(authored) { return frame }
                 default:
                     if value != authored { return frame }
                 }

@@ -56,7 +56,7 @@ public struct ImportReplacement: Sendable {
 public extension DocumentSnapshot {
     /// Nil when nothing in the scene came from this file. `file` needs `rememberingImport(of:)` first.
     func replacingImport(with file: DocumentSnapshot, edited choice: ImportReplacement.Edited = .ask, addsNew: Bool = true) throws -> ImportReplacement? {
-        let known = importMatches(in: file)
+        let known = try importMatches(in: file)
         guard !known.pairs.isEmpty, let name = file.objects.values.lazy.compactMap(\.importSource?.file).first else { return nil }
         var result = ImportReplacement(snapshot: self, before: self, label: "Replace " + name)
         result.isSameFile = known.isSameFile
@@ -166,7 +166,7 @@ public extension DocumentSnapshot {
             guard var object = after.objects[id], let part = known.pairs[id].flatMap({ file.objects[$0] }), let source = part.importSource else { continue }
             // In the file this piece now hangs below the body. Its place there says nothing about one that hangs elsewhere here.
             let isElsewhere = part.parentID.map { up in file.skeletons.values.contains { $0.carrier?.objectID == up } && object.parentID.flatMap { known.pairs[$0] } != up } ?? false
-            if let old = object.importSource, old.part == source.part, !effectiveLocked(objectID: id), !animated.contains(id), !isElsewhere {
+            if let old = object.importSource, old.matchingPath == source.matchingPath, !effectiveLocked(objectID: id), !animated.contains(id), !isElsewhere {
                 let next = object.transform.following(from: old.transform, to: source.transform)
                 if next != object.transform {
                     object.transform = next
@@ -222,7 +222,7 @@ public extension DocumentSnapshot {
         var isSameFile = false
     }
 
-    private func importMatches(in file: DocumentSnapshot) -> ImportMatches {
+    private func importMatches(in file: DocumentSnapshot) throws -> ImportMatches {
         func fits(_ a: SceneObject, _ b: SceneObject) -> Bool {
             switch (a.kind, b.kind) {
             case (.mesh, .mesh), (.empty, .empty), (.camera, .camera), (.light, .light): true
@@ -237,17 +237,37 @@ public extension DocumentSnapshot {
         // Another file of the same name is not mixed up with this one.
         let earlier = same.isEmpty ? named : same
         if !earlier.isEmpty {
-            let byPart = Dictionary(parts.compactMap { part in part.importSource.map { ($0.part, part) } }) { a, _ in a }
-            let byLeaf = Dictionary(grouping: parts) { $0.importSource?.leaf ?? "" }
-            let present = Set(earlier.compactMap(\.importSource?.part))
-            for object in earlier {
-                guard let source = object.importSource else { continue }
-                if let part = byPart[source.part], fits(object, part) { result.pairs[object.id] = part.id; continue }
-                // It moved to another parent in the file.
-                let leaf = byLeaf[source.leaf] ?? []
-                let rivals = Set(earlier.compactMap(\.importSource).filter { $0.leaf == source.leaf }.map(\.part))
-                if leaf.count == 1, rivals.count == 1, let part = leaf[0].importSource?.part, !present.contains(part), fits(object, leaf[0]) { result.pairs[object.id] = leaf[0].id }
-                else { result.missing.append(object.id) }
+            typealias Path = [ImportSource.Component]
+            func path(_ source: ImportSource) throws -> Path {
+                guard let path = source.matchingPath, !path.isEmpty else {
+                    throw PolyCoreError.invalidOperation("The saved part “\(source.part)” in “\(source.file)” is ambiguous. Import the file as a new copy instead.")
+                }
+                return path
+            }
+            var byPart = [Path: SceneObject](), byLeaf = [Data: [SceneObject]]()
+            for part in parts {
+                guard let source = part.importSource else { continue }
+                let key = try path(source)
+                guard byPart.updateValue(part, forKey: key) == nil else {
+                    throw PolyCoreError.invalidOperation("More than one part in “\(source.file)” matches “\(source.part)”. Give the parts distinct names and import again.")
+                }
+                byLeaf[key.last!.name, default: []].append(part)
+            }
+            // Scene copies share one source. Distinct source paths must never
+            // consume the same file object, even through the moved-part fallback.
+            let old = try earlier.compactMap { object -> (SceneObject, Path)? in
+                guard let source = object.importSource else { return nil }
+                return (object, try path(source))
+            }
+            let present = Set(old.map(\.1))
+            let rivals = Dictionary(grouping: present, by: { $0.last!.name })
+            for (object, key) in old {
+                if let part = byPart[key], fits(object, part) { result.pairs[object.id] = part.id; continue }
+                let name = key.last!.name
+                if let leaf = byLeaf[name], leaf.count == 1, rivals[name]?.count == 1,
+                   let incoming = leaf[0].importSource?.matchingPath, !present.contains(incoming), fits(object, leaf[0]) {
+                    result.pairs[object.id] = leaf[0].id
+                } else { result.missing.append(object.id) }
             }
             result.isSameFile = !same.isEmpty
         } else {

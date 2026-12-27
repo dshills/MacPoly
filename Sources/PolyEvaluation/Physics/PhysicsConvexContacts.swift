@@ -37,6 +37,7 @@ enum PhysicsConvexContacts {
     /// Writes unreduced contacts. Needs room for the largest faces of both shapes and one more.
     static func touch(_ a: PlacedConvex, _ b: PlacedConvex, margin: Double, _ out: PhysicsClipping.Contacts) -> (SIMD3<Double>, Int)? {
         let size = a.shape.reach + b.shape.reach
+        if a.shape.kind == .capsule, b.shape.kind == .capsule { return capsules(a, b, size, margin, out) }
         if a.shape.kind == .box, b.shape.kind == .box {
             guard let (normal, gap) = boxes(a, b, margin) else { return nil }
             let count = PhysicsClipping.contacts(a, b, normal: normal, size: size, margin: margin, out)
@@ -88,7 +89,6 @@ enum PhysicsConvexContacts {
     }
 
     private static func separation(_ a: PlacedConvex, _ b: PlacedConvex, size: Double, margin: Double) -> Hit? {
-        if a.shape.kind == .capsule, b.shape.kind == .capsule { return capsules(a, b, margin) }
         var overlaps = false
         guard var hit = separation(a, b, guess: a.p - b.p, size: size, margin: margin, overlaps: &overlaps) else { return nil }
         if a.isCurved || b.isCurved { settle(a, b, &hit, size) }
@@ -131,33 +131,72 @@ enum PhysicsConvexContacts {
         }
     }
 
-    private static func capsules(_ a: PlacedConvex, _ b: PlacedConvex, _ margin: Double) -> Hit? {
+    private static func capsules(_ a: PlacedConvex, _ b: PlacedConvex, _ size: Double, _ margin: Double,
+                                 _ out: PhysicsClipping.Contacts) -> (SIMD3<Double>, Int)? {
         let d = a.m.columns.1 * (2 * a.shape.half.y), e = b.m.columns.1 * (2 * b.shape.half.y)
         let p = a.p - d / 2, q = b.p - e / 2
         let (s, t) = segments(p, d, q, e)
         let x = p + d * s, y = q + e * t
         let delta = y - x, l = simd_length(delta), radii = a.shape.radius + b.shape.radius
         guard l < radii + margin else { return nil }
-        var n = delta / l
-        if l <= 1e-10 * (a.shape.reach + b.shape.reach) {
-            // Crossing lines separate fastest across both.
+        var n: SIMD3<Double>
+        if l <= 1e-10 * size {
+            // Crossing lines separate fastest across both. A zero-length axis
+            // contributes no direction, so use the other line for the tangent.
             let cross = simd_cross(d, e)
-            n = simd_length(cross) > 1e-9 * simd_length(d) * simd_length(e) ? simd_normalize(cross) : physicsTangents(a.m.columns.1).u
+            let axis = a.shape.half.y > 0 ? a.m.columns.1 : b.m.columns.1
+            n = simd_length(cross) > 1e-9 * simd_length(d) * simd_length(e) ? simd_normalize(cross) : physicsTangents(axis).u
             if simd_dot(b.p - a.p, n) < 0 { n = -n }
+        } else {
+            n = delta / l
         }
-        return .init(normal: n, depth: radii - l, a: x + n * a.shape.radius, b: y - n * b.shape.radius)
+        let hit = Hit(normal: n, depth: radii - l, a: x + n * a.shape.radius, b: y - n * b.shape.radius)
+        let count = spread(a, b, hit, size: size, margin: margin, out)
+        // Line clipping projects B's ends onto A. At A's ends the cut is along A
+        // instead of perpendicular to B. Use the same nearest-point construction
+        // on those ends as well, retaining the clipped features for warm starts.
+        let length2 = simd_length_squared(e)
+        for i in 0..<count where length2 > 0 {
+            let end: SIMD3<Double>
+            switch out[i].feature {
+            case PhysicsFeature.corner(0, second: false): end = p
+            case PhysicsFeature.corner(1, second: false): end = p + d
+            default: continue
+            }
+            let foot = q + e * min(1, max(0, simd_dot(end - q, e) / length2))
+            out[i].position = (end + foot + n * (a.shape.radius - b.shape.radius)) / 2
+            out[i].depth = radii - simd_distance(end, foot)
+        }
+        return (n, count)
     }
 
-    /// Closest points of two lines with ends, as fractions along each.
+    /// Closest points of two finite segments, as fractions along each.
     static func segments(_ p: SIMD3<Double>, _ d: SIMD3<Double>, _ q: SIMD3<Double>, _ e: SIMD3<Double>) -> (Double, Double) {
         let r = p - q, a = simd_length_squared(d), b = simd_length_squared(e), f = simd_dot(e, r), c = simd_dot(d, r), k = simd_dot(d, e)
         func clamp(_ x: Double) -> Double { min(max(x, 0), 1) }
         if a <= 0 { return (0, b <= 0 ? 0 : clamp(f / b)) }
         if b <= 0 { return (clamp(-c / a), 0) }
-        let det = a * b - k * k
-        var s = det > 1e-12 * a * b ? clamp((k * f - c * b) / det) : 0.5
-        var t = (k * s + f) / b
-        if t < 0 { t = 0; s = clamp(-c / a) } else if t > 1 { t = 1; s = clamp((k - c) / a) }
+
+        // a*b - k*k loses the angle of nearly parallel axes. Even the cross product can
+        // lose the direction of their common normal when the two products nearly cancel.
+        func minor(_ x: Double, _ y: Double, _ z: Double, _ w: Double) -> Double {
+            let zw = z * w
+            return (-zw).addingProduct(x, y) + zw.addingProduct(-z, w)
+        }
+        let n = SIMD3(minor(d.y, e.z, d.z, e.y), minor(d.z, e.x, d.x, e.z), minor(d.x, e.y, d.y, e.x))
+        let det = simd_length_squared(n), roundoff = 4 * Double.ulpOfOne
+        if det <= roundoff * roundoff * a * b {
+            // Parallel to working precision. Bisect the shared interval on each axis.
+            // For disjoint segments both projections clamp to the same nearest end.
+            return ((clamp(-c / a) + clamp((k - c) / a)) / 2, (clamp(f / b) + clamp((k + f) / b)) / 2)
+        }
+
+        // Constrain the line minimum to the first segment and project onto the second.
+        // If its end intervenes, that end fixes the pair and we project it back.
+        let s = clamp(simd_dot(-r, simd_cross(e, n)) / det)
+        let t = (k * s + f) / b
+        if t < 0 { return (clamp(-c / a), 0) }
+        if t > 1 { return (clamp((k - c) / a), 1) }
         return (s, t)
     }
 

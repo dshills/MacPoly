@@ -6,7 +6,7 @@ public struct ImportSource: Codable, Hashable, Sendable {
     public var file: String
     /// Tells apart two files of the same name. Made from the whole path, which cannot be read back.
     public var place: String
-    /// The object in that file: its name after the names of its parents.
+    /// Display label including parents. Replacement uses matchingPath.
     public var part: String
     /// The mesh as it came in. Nil on objects without one.
     public var mesh: String?
@@ -35,6 +35,13 @@ public struct ImportSource: Codable, Hashable, Sendable {
 
     /// Why this cannot be stored, in one sentence.
     public var problem: String? {
+        if let components {
+            guard (1...257).contains(components.count), components.allSatisfy({ component in
+                component.occurrence > 0 && String(data: component.name, encoding: .utf8) != nil
+            }) else {
+                return "The path of the imported part is out of range."
+            }
+        }
         let texts = [file, place, part, mesh ?? ""] + materials
         return (credit?.utf8.count ?? 0) <= 2048 && texts.allSatisfy { $0.count <= Self.maximumText } && materials.count <= Self.maximumSlots && figure?.isInRange != false
             && (shapes ?? [:]).allSatisfy { $0.key.count <= Self.maximumText && $0.value.count <= Self.maximumText } && (shapes?.count ?? 0) <= Self.maximumShapes
@@ -45,8 +52,38 @@ public struct ImportSource: Codable, Hashable, Sendable {
         String(ImageResource.computeSHA256Hex(Data(url.standardizedFileURL.resolvingSymlinksInPath().path.utf8)).prefix(32))
     }
 
-    /// The object's own name, without its parents.
-    var leaf: String { part.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? part }
+    /// Exact UTF-8 and the position among equally named siblings. Unlike a display
+    /// label, neither a literal slash nor a number in the name has special meaning.
+    struct Component: Codable, Hashable, Sendable {
+        let name: Data
+        let occurrence: Int
+
+        var label: String {
+            var text = String(decoding: name, as: UTF8.self)
+            text = text.replacingOccurrences(of: "\\", with: "\\\\", options: .literal).replacingOccurrences(of: "/", with: "\\/", options: .literal)
+            if Self.isNumbered(text) { text = text.replacingOccurrences(of: " (", with: " \\(") }
+            return occurrence == 1 ? text : "\(text) (\(occurrence))"
+        }
+
+        static func isNumbered(_ text: String) -> Bool {
+            guard text.hasSuffix(")"), let start = text.range(of: " (", options: .backwards),
+                  let number = Int(text[start.upperBound...].dropLast()), number >= 2 else { return false }
+            return text.hasSuffix(" (\(number))")
+        }
+    }
+
+    /// Only store extra information when the ordinary path cannot be read back
+    /// exactly. Old notes folded "/" into "∕", numbered whole paths and kept
+    /// just the tail of long paths. None of those labels proves identity.
+    fileprivate var components: [Component]?
+
+    var matchingPath: [Component]? {
+        if let components { return components }
+        guard part.count < Self.maximumText, !part.unicodeScalars.contains("∕"), !Component.isNumbered(part) else { return nil }
+        let names = part.utf8.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false)
+        guard names.count <= 256 else { return nil }
+        return names.map { Component(name: Data($0), occurrence: 1) }
+    }
 }
 
 extension MeshHandle {
@@ -65,23 +102,31 @@ public extension DocumentSnapshot {
 
     /// The scene of a file that was just read, with every object knowing where it came from.
     func rememberingImport(of url: URL) -> DocumentSnapshot {
-        var next = self, used = [String: Int]()
+        struct Sibling: Hashable { let parent: ObjectID?; let name: Data }
+        var next = self, counts = [Sibling: Int](), components = [ObjectID: ImportSource.Component]()
         let file = url.lastPathComponent, place = ImportSource.place(of: url)
+        // Children may precede their parents. Number siblings once in source order.
         for id in objectOrder {
             guard let object = objects[id] else { continue }
-            var names = [object.name], parent = object.parentID, steps = 0
-            while let up = parent.flatMap({ objects[$0] }), steps < 256 {
-                names.append(up.name)
-                parent = up.parentID
-                steps += 1
+            let key = Sibling(parent: object.parentID, name: Data(object.name.utf8))
+            let occurrence = counts[key, default: 0] + 1
+            counts[key] = occurrence
+            components[id] = .init(name: key.name, occurrence: occurrence)
+        }
+        for id in objectOrder {
+            guard let object = objects[id], let own = components[id] else { continue }
+            var path = [own], parent = object.parentID
+            while let up = parent, let component = components[up], path.count <= 256 {
+                path.append(component)
+                parent = objects[up]?.parentID
             }
-            // A slash inside a name would look like another parent.
-            var part = names.reversed().map { $0.replacingOccurrences(of: "/", with: "∕") }.joined(separator: "/")
-            used[part, default: 0] += 1
-            if let count = used[part], count > 1 { part += " (\(count))" }
+            path.reverse()
+            let part = path.map(\.label).joined(separator: "/")
             let data = object.kind.meshData
-            next.objects[id]?.importSource = ImportSource(file: file, place: place, part: part, mesh: data.flatMap { meshes[$0.meshID]?.importHash },
-                                                          materials: data?.materialSlots.map { $0.flatMap { materials[$0]?.name } ?? "" } ?? [], transform: object.transform, shapes: data.flatMap(Self.shapeNotes))
+            var source = ImportSource(file: file, place: place, part: part, mesh: data.flatMap { meshes[$0.meshID]?.importHash },
+                                      materials: data?.materialSlots.map { $0.flatMap { materials[$0]?.name } ?? "" } ?? [], transform: object.transform, shapes: data.flatMap(Self.shapeNotes))
+            if parent == nil, source.matchingPath != path { source.components = path }
+            next.objects[id]?.importSource = source
         }
         for (id, figure) in next.importedFigures() { next.objects[id]?.importSource?.figure = figure }
         return next

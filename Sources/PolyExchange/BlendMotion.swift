@@ -247,7 +247,7 @@ struct BlendMotion {
                 " Blender adjusts the focal length for a 36 mm wide sensor. The original sensor dimensions stay in MacPoly."
             case (true,.cameraShiftX), (true,.cameraShiftY):
                 " The file uses zero shift for every action."
-            case (true,.roughness):
+            case (true,_) where BlendSamples.storesMaterialFloat(path,in:doc):
                 " Every whole frame matches the stored 32-bit value."
             default:
                 " The stored value matches every whole frame."
