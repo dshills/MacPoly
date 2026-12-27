@@ -15,15 +15,22 @@ public enum StudioDelivery {
         var scene = scopedClips(snapshot, ids: ids, rig: rig)
         // glTF skins carry the fitted locks. Attached strand instances cannot
         // follow a skinned host in GLB. Keep all native grooms in the source.
-        let strandHosts = ids.filter { scene.grooms[$0] != nil }
-        for host in strandHosts {
-            guard let groom = scene.grooms.removeValue(forKey: host),
-                  scene.objects[host]?.hair != nil, var data = scene.objects[host]?.kind.meshData,
+        var usedFittedHair = false
+        for host in scene.grooms.keys.sorted() where ids.contains(host) {
+            guard let groom = scene.grooms[host], !groom.guides.isEmpty else { continue }
+            guard let style = scene.objects[host]?.hair, style.finish == .locks, style.layers == nil,
+                  var data = scene.objects[host]?.kind.meshData, data.skinBinding?.skeletonID == id,
                   data.materialSlots.count == 2, groom.materialSlot == 1,
                   let first = data.materialSlots[0], let emitter = scene.materials[first],
                   emitter.alphaMode == .mask(cutoff: 0.5), emitter.baseColorFactor.w == 0,
                   let fiberID = data.materialSlots[1], let fibers = scene.materials[fiberID],
-                  fibers.hairRoughness != nil else { continue }
+                  fibers.hairRoughness != nil, fibers.alphaMode == .opaque,
+                  let mesh = scene.meshes[data.meshID], mesh.faces.allSatisfy({ $0.materialSlot == 0 }) else {
+                let name = scene.objects[host]?.name ?? host.uuidString
+                throw failure("The groom on “\(name)” has no fitted hair mesh for GLB. Keep the native project or remove the groom from an export copy.")
+            }
+            scene.grooms[host] = nil
+            usedFittedHair = true
             // The hidden strand emitter is the fitted, weighted haircut. Give
             // it the artist's fiber tint on the export copy so it stays visible.
             data.materialSlots = [fiberID]
@@ -47,8 +54,8 @@ public enum StudioDelivery {
         }
         let summary = try audit(scene, ids: ids, rigID: id, reimported: imported.snapshot, surfaces: result.surfaces)
         var lines = [summary], seen = Set<String>()
-        if !strandHosts.isEmpty {
-            lines.append("Attached strands stay in MacPoly. GLB carries the underlying skinned meshes and their motion.")
+        if usedFittedHair {
+            lines.append("Attached strands and individual guide edits stay in MacPoly. GLB uses the fitted hair mesh with its tint and motion.")
         }
         if let parts = scene.objects[bodyID]?.kind.meshData?.materialSlots,
            parts.contains(where: { slot in
