@@ -136,6 +136,44 @@ final class ModelingToolsUITests: XCTestCase {
 
     // MARK: - Tests
 
+    @MainActor
+    func testAxisSelectionPreviewsCancelAndApply() {
+        startEditing()
+        defer { app.terminate() }
+        pick("1", 7)
+
+        func open(_ name: String) {
+            app.menuBars.menuBarItems["Edit"].click()
+            app.menuBars.menuItems["Mesh Selection"].firstMatch.hover()
+            let item = app.menuBars.menuItems[name].firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 5))
+            XCTAssertTrue(item.isEnabled)
+            item.click()
+        }
+        open("Select Mirror…")
+        let keep = app.checkBoxes["Keep original selection"].firstMatch
+        XCTAssertTrue(keep.waitForExistence(timeout: 5))
+        keep.click()
+        XCTAssertTrue(app.staticTexts["1 → 2 selected"].firstMatch.waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(keep.waitForNonExistence(timeout: 5))
+        waitForCanvas("1 vertex selected")
+
+        open("Side of Active…")
+        let aligned = app.radioButtons["Aligned"].firstMatch
+        XCTAssertTrue(aligned.waitForExistence(timeout: 5))
+        aligned.click()
+        let preview = app.staticTexts["1 → 4 selected"].firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        let picture = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        picture.name = "Side of Active"
+        picture.lifetime = .keepAlways
+        add(picture)
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(preview.waitForNonExistence(timeout: 5))
+        waitForCanvas("4 vertices selected")
+    }
+
     /// The value follows the drag, Escape takes everything back, a typed value is exact, and one Undo removes it.
     @MainActor
     func testPushPullDragsTypesCancelsAndUndoes() throws {
