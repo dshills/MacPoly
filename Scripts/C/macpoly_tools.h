@@ -1902,6 +1902,52 @@ static inline mp_tool_reply mp_tool_motion_check(mp_scene *scene, mp_tool_motion
 }
 
 typedef struct {
+    const char *changes; /* JSON. Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field. */
+    const char *preset; /* Starting design. One of: Mira, Theo, Aya, Kai. */
+    const char *recipe; /* JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
+} mp_tool_character_studio_recipe_settings;
+/* Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Returns the full validated recipe without changing the scene. */
+static inline mp_tool_reply mp_tool_character_studio_recipe(mp_scene *scene, mp_tool_character_studio_recipe_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "changes", settings.changes);
+    mp_set_text(&w, "preset", settings.preset);
+    mp_set_json(&w, "recipe", settings.recipe);
+    return mp_tool(scene, "character_studio_recipe", mp_end(&w));
+}
+
+typedef struct {
+    const char *input_path; /* Required. Existing .mpcharacter file. */
+} mp_tool_character_studio_open_settings;
+/* Read and validate a .mpcharacter recipe. The current scene and Studio window are unchanged. */
+static inline mp_tool_reply mp_tool_character_studio_open(mp_scene *scene, mp_tool_character_studio_open_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "inputPath", settings.input_path);
+    return mp_tool(scene, "character_studio_open", mp_end(&w));
+}
+
+typedef struct {
+    const char *output_path; /* Required. New .mpcharacter file. */
+    const char *recipe; /* Required. JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
+} mp_tool_character_studio_save_settings;
+/* Save a validated Studio recipe to a new .mpcharacter file. Existing files are preserved. */
+static inline mp_tool_reply mp_tool_character_studio_save(mp_scene *scene, mp_tool_character_studio_save_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "outputPath", settings.output_path);
+    mp_set_json(&w, "recipe", settings.recipe);
+    return mp_tool(scene, "character_studio_save", mp_end(&w));
+}
+
+typedef struct {
+    const char *character; /* Body or armature name or UUID from character_studio_inspect. */
+} mp_tool_character_studio_inspect_settings;
+/* List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing. */
+static inline mp_tool_reply mp_tool_character_studio_inspect(mp_scene *scene, mp_tool_character_studio_inspect_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "character", settings.character);
+    return mp_tool(scene, "character_studio_inspect", mp_end(&w));
+}
+
+typedef struct {
     const char *name; /* Required. Name of the animal. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
     const char *animal; /* The animal to begin with. Default dog. One of: dog, horse, deer. */
     mp_flag antlers; /* Antlers on the head. */
@@ -10677,6 +10723,34 @@ static inline mp_tool_reply mp_tool_geonodes_add_v95_preset(mp_scene *scene, mp_
 /* List MacPoly capability counts for modifiers, sculpt brushes, constraints, geometry/shader/compositor nodes, AOVs, shaders, HDRI domes, and MCP tool count. */
 static inline mp_tool_reply mp_tool_scene_blender_parity_report(mp_scene *scene) {
     return mp_tool(scene, "scene_blender_parity_report", NULL);
+}
+
+typedef struct {
+    const char *recipe; /* Required. JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
+    mp_vector translation; /* Floor position in meters. Omit to find open floor space. */
+} mp_tool_character_studio_add_settings;
+/* Insert an editable Studio figure on the script's copy of the scene. */
+static inline mp_tool_reply mp_tool_character_studio_add(mp_scene *scene, mp_tool_character_studio_add_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "recipe", settings.recipe);
+    mp_set_vector(&w, "translation", settings.translation);
+    return mp_tool(scene, "character_studio_add", mp_end(&w));
+}
+
+typedef struct {
+    const char *character; /* Required. Body or armature name or UUID from character_studio_inspect. */
+    const char *face; /* JSON. */
+    mp_number height_meters; /* Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin. */
+    const char *weights; /* JSON. Shape key weights by exact name or UUID, such as {"jawOpen":0.25}. */
+} mp_tool_character_studio_edit_settings;
+/* Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements. */
+static inline mp_tool_reply mp_tool_character_studio_edit(mp_scene *scene, mp_tool_character_studio_edit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "character", settings.character);
+    mp_set_json(&w, "face", settings.face);
+    mp_set_number(&w, "heightMeters", settings.height_meters);
+    mp_set_json(&w, "weights", settings.weights);
+    return mp_tool(scene, "character_studio_edit", mp_end(&w));
 }
 
 #endif

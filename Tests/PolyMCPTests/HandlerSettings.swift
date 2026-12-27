@@ -60,7 +60,8 @@ struct HandlerSettings {
 
     /// Some tools share a handler that picks by the tool's name. This leaves out the work of the others.
     private static func only(_ tool: String, among names: Set<String>, in body: Substring) -> Substring {
-        let cases = body.matches(of: /case ((?:"\w+"(?:,\s*)?)+):|\bdefault:/).map { match in
+        // A dictionary subscript such as totals[key, default: 0] does not end the switch.
+        let cases = body.matches(of: /case ((?:"\w+"(?:,\s*)?)+):|(?m:^[ \t]*default:)/).map { match in
             (range: match.range, names: match.1.map { $0.matches(of: /"(\w+)"/).map { String($0.1) } })
         }
         guard let first = cases.firstIndex(where: { $0.names.map { !$0.isEmpty && names.isSuperset(of: $0) } ?? false }) else { return body }

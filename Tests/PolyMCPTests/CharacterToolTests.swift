@@ -525,7 +525,9 @@ extension CharacterToolTests {
         XCTAssertTrue(MCPToolGuide.onlyLooks("character_studio_inspect"))
         XCTAssertTrue(MCPToolGuide.onlyLooks("character_studio_review"))
         XCTAssertFalse(MCPToolGuide.onlyLooks("character_studio_apply", ["accept": .bool(true)]))
-        XCTAssertFalse(MCPScriptTools.schemas.contains { $0.name.hasPrefix("character_studio_") })
+        let scripts = Set(MCPScriptTools.schemas.map(\.name))
+        XCTAssertTrue(scripts.contains("character_studio_inspect"))
+        XCTAssertTrue(scripts.isDisjoint(with: ["character_studio_review", "character_studio_review_add", "character_studio_apply"]))
         try await call("character_add", #"{"name":"Ada","moves":["idle"]}"#)
         let scene = await host.readSnapshot()
         let target: [String: JSONValue] = ["character": .string("Ada"), "heightMeters": .double(1.78)]
@@ -560,5 +562,108 @@ extension CharacterToolTests {
             let history = await host.readHistorySummary()
             XCTAssertFalse(history.canUndo)
         }
+    }
+}
+
+extension CharacterToolTests {
+    func testStudioDraftFileReviewAndInsertion() async throws {
+        let start = await host.readSnapshot()
+        let preset = try await studio("recipe", ["preset": .string("Theo")])
+        let draft = try await studio("recipe", [
+            "recipe": try XCTUnwrap(preset["recipe"]),
+            "changes": .object(["name": .string("Aster"), "height": .double(1.86), "motion": .string("wave"),
+                                "wearsHair": .bool(false), "smile": .double(0.42), "eyes": .array([.double(0.2), .double(0.3), .double(0.4)])])
+        ])
+        let recipe = try XCTUnwrap(draft["recipe"])
+        let path = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mpcharacter")
+        defer { try? FileManager.default.removeItem(at: path) }
+        try await studio("save", ["recipe": recipe, "outputPath": .string(path.path)])
+        var expected = StudioCharacter(.theo)
+        expected.name = "Aster"; expected.height = 1.86; expected.motion = .wave
+        expected.wearsHair = false; expected.smile = 0.42; expected.eyes = [0.2, 0.3, 0.4]
+        XCTAssertEqual(try Data(contentsOf: path), try expected.encoded())
+        try await studio("save", ["recipe": try XCTUnwrap(preset["recipe"]), "outputPath": .string(path.path)], fails: true)
+        let opened = try await studio("open", ["inputPath": .string(path.path)])
+        XCTAssertEqual(opened["recipe"], recipe)
+        let args: [String: JSONValue] = ["recipe": recipe, "translation": .from(SIMD3<Double>(2, 0, -1))]
+        try await studio("add", args, fails: true)
+        try await studio("edit", ["character": .string("Aster")], fails: true)
+        let added = try await studio("review_add", args)
+        let token = try XCTUnwrap(added["checkpoint"])
+        try await studio("apply", ["checkpoint": token, "accept": .bool(false)], fails: true)
+        let unchanged = await host.readSnapshot()
+        XCTAssertEqual(start.semanticHash(), unchanged.semanticHash())
+        let accepted: [String: JSONValue] = ["checkpoint": token, "accept": .bool(true)]
+        let result = try await studio("apply", accepted)
+        try await studio("apply", accepted, fails: true)
+        XCTAssertEqual(result["characterID"], added["characterID"])
+        let inspected = try await studio("inspect", ["character": .string("Aster")])
+        XCTAssertEqual(added["after"], inspected["state"])
+        let scene = await host.readSnapshot()
+        XCTAssertEqual(scene.clips.values.map(\.name).sorted(), ["Aster Idle", "Aster Wave"])
+        XCTAssertEqual(scene.skeletons.values.first?.joints.count, 57)
+        let history = await host.readHistorySummary()
+        XCTAssertEqual(history.undoCount, 1)
+        _ = try await host.undo()
+        let undone = await host.readSnapshot()
+        XCTAssertEqual(start.semanticHash(), undone.semanticHash())
+    }
+
+    func testStudioRejectsUnsupportedDraftsAndProtectedInsertions() async throws {
+        let preset = try await studio("recipe")
+        let recipe = try XCTUnwrap(preset["recipe"])
+        let bad: [[String: JSONValue]] = [
+            ["version": .int(1)], ["foo": .null], ["foo": .int(1)], ["face": .object(["typo": .int(0)])],
+            ["height": .int(42)], ["name": .null], ["motion": .string("invalid")], ["face": .string("round")]
+        ]
+        for change in bad { try await studio("recipe", ["recipe": recipe, "changes": .object(change)], fails: true) }
+        try await studio("recipe", ["recipe": recipe, "preset": .string("Kai")], fails: true)
+        try await studio("recipe", ["preset": .string("stranger")], fails: true)
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mpcharacter")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var fields = try XCTUnwrap(recipe.objectValue)
+        for (key, value) in ["version": JSONValue.int(99), "unknown": .object(["more": .bool(true)])] {
+            let data = try JSONEncoder().encode(JSONValue.object(fields.merging([key: value]) { $1 }))
+            try data.write(to: file)
+            try await studio("open", ["inputPath": .string(file.path)], fails: true)
+            XCTAssertEqual(try Data(contentsOf: file), data)
+        }
+        fields["version"] = .int(99)
+        try await studio("review_add", ["recipe": .object(fields)], fails: true)
+        try Data(repeating: 32, count: 256 * 1024 + 1).write(to: file)
+        try await studio("open", ["inputPath": .string(file.path)], fails: true)
+        let start = await host.readSnapshot()
+        for readOnly in [true, false] {
+            var protected = start
+            if readOnly { protected.isReadOnly = true } else { protected.collections[start.rootCollectionID]?.locked = true }
+            try await host.replaceDocument(snapshot: protected, selection: .init(), fileURL: nil)
+            try await studio("review_add", ["recipe": recipe], fails: true)
+        }
+    }
+}
+
+extension CharacterToolTests {
+    func testStudioPartialChangesSeedNativeDefaultsAndPreserveOtherSettings() async throws {
+        let settings: JSONValue = .object([
+            "customization": .object(["outerwear": .string("shirt"), "gloves": .bool(true), "shoulders": .double(0.42)]),
+            "adjustments": .object(["upperArm": .double(1.12), "right": .object(["curl": .double(-0.2)])]),
+            "profileSculpt": .object(["nose": .double(0.21)]),
+            "contours": .object(["left": .object(["jaw": .double(-0.15)])]),
+            "face": .object(["settings": .object(["eyeWidth": .int(0), "eyeTilt": .double(0.17)])]),
+            "posture": .object(["tilt": .double(6)]),
+            "rightLook": .array([.double(0.2), .double(-0.1)])
+        ])
+        let result = try await studio("recipe", ["changes": settings])
+        let value = try StudioCharacter.read(JSONEncoder().encode(XCTUnwrap(result["recipe"])))
+        var expected = StudioCharacter(.mira)
+        expected.fittings.outerwear = .shirt; expected.fittings.gloves = true; expected.fittings.shoulders = 0.42
+        expected.controls.upperArm = 1.12; expected.controls.right.curl = -0.2
+        expected.faceDepth.nose = 0.21; expected[contour: true].jaw = -0.15
+        expected.face[.eyeWidth] = 0; expected.face[.eyeTilt] = 0.17
+        expected.stance.tilt = 6; expected.look([0.2, -0.1], left: false)
+        XCTAssertEqual(value, expected)
+        let cleared = try await studio("recipe", ["recipe": try XCTUnwrap(result["recipe"]), "changes": .object(["posture": .null])])
+        expected.posture = nil
+        XCTAssertEqual(try StudioCharacter.read(JSONEncoder().encode(XCTUnwrap(cleared["recipe"]))), expected)
     }
 }

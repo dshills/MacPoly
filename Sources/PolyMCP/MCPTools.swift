@@ -4744,7 +4744,8 @@ internal struct MCPToolRegistry: Sendable {
             case "character_strap": return try await handleStrap(arguments)
             case "character_ruffle": return try await handleRuffle(arguments)
             case "character_face": return try await handleFace(arguments)
-            case "character_studio_inspect", "character_studio_review", "character_studio_apply":
+            case "character_studio_inspect", "character_studio_review", "character_studio_apply",
+                 "character_studio_recipe", "character_studio_open", "character_studio_save", "character_studio_review_add":
                 return try await handleStudio(name, arguments)
             case "move_transfer": return try await handleMoveTransfer(arguments)
             case "match_video": return try await handleMatchVideo(arguments)

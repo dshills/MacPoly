@@ -12,10 +12,10 @@ public final class MCPScriptTools: ScriptTools {
         "session_status", "session_say", "session_wait", "tools_find", "tools_run", "build_steps", "build_commands", "automation_run",
         "script_run", "script_wait", "script_guide",
         // Character Studio reviews belong to one MCP connection and its live undo history.
-        "character_studio_inspect", "character_studio_review", "character_studio_apply",
+        "character_studio_review_add", "character_studio_review", "character_studio_apply",
         "scene_new", "scene_open", "scene_save", "scene_undo", "scene_redo", "scene_history", "history_go", "action_adjust"
     ]
-    static let schemas = MCPToolRegistry.allSchemas.filter { !leftOut.contains($0.name) }
+    static let schemas = MCPToolRegistry.allSchemas.filter { !leftOut.contains($0.name) } + MCPToolRegistry.studioCopySchemas
     private static let byName = Dictionary(schemas.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
 
     /// Settings that name a file, and settings that name a folder.
@@ -152,7 +152,12 @@ public final class MCPScriptTools: ScriptTools {
         let box = OSAllocatedUnfairLock<(MCPToolCallResult, DocumentSnapshot, SelectionState)?>(initialState: nil)
         let work = Task.detached { [host, registry] in
             await host.start(scene, selection)
-            let result = await registry.callTool(name: tool, arguments: given)
+            let result: MCPToolCallResult
+            if MCPToolRegistry.studioCopySchemas.contains(where: { $0.name == tool }) {
+                result = await registry.runStudioCopyTool(tool, arguments: given)
+            } else {
+                result = await registry.callTool(name: tool, arguments: given)
+            }
             let after = (result, await host.readSnapshot(), await host.readSelection())
             box.withLock { $0 = after }
             ended.signal()

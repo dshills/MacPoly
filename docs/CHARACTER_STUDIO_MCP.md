@@ -1,8 +1,53 @@
-# Character Studio over MCP
+# Character Studio over MCP and scripts
 
-Use one MacPoly MCP connection for inspection, review and acceptance. The tools work on characters already in the scene, including bodies created by Character Studio through `NewFigure.add`. They require a mesh that carries its own recognizable human armature. Hair and garments bound to that armature are separate parts.
+A Studio recipe is a portable draft. Draft tools return new values without changing the Studio window or open scene. Keep earlier drafts for comparison, undo and redo. An inserted figure is independent of its recipe. Save the scene to preserve later sculpting, rig changes and other scene edits.
 
-The examples below are arguments to `tools_run`. With the full tool list, call the named tool directly with the contents of `settings`. Search for `character_studio_inspect`, `character_studio_review` or `character_studio_apply` with `tools_find`.
+## Create, edit and insert
+
+Examples use `tools_run`. With the full MCP list, call the named tool directly with the contents of `settings`. Use `tools_find` to inspect each schema.
+
+```json
+{"tool":"character_studio_recipe","settings":{"preset":"Kai","changes":{"name":"Sol","height":1.78,"motion":"wave","face":{"settings":{"eyeTilt":0.25}},"customization":{"outerwear":"shirt","ease":0.42},"adjustments":{"upperArm":1.04},"rightLook":[0.3,-0.2]}}}
+```
+
+Choose Mira, Theo, Aya or Kai. For another edit, send the returned `recipe` object in place of `preset` and supply `changes`. Omitting both starts with Mira. Objects merge recursively. Arrays replace their previous value. Set a stored optional section to JSON null to clear it. The reader checks native validation, the 256 KiB size limit and whether re-encoding preserves the input. Unsupported versions, misspellings and attempts to set `changes.version` fail.
+
+| Native settings | Meaning |
+| --- | --- |
+| `height`, `head`, `legs`, `width`, `tone`, `detail` | Height in metres from 1.3 to 2.25, head and leg fractions, build, definition and medium or high detail. |
+| `customization`, `adjustments`, `profileDepths` | Torso widths, clothing and expressions, limb proportions and hands, then chest, waist and hip depth as three values. |
+| `face.settings`, `profileSculpt`, `contours` | Face sliders, nose and chin depth, independent cheek and jaw offsets. A zero resets a face slider. |
+| `skin`, `eyes`, `hair`, `top`, `bottom`, `shoes` | Linear RGB triples. Use `roughness`, `scatter` and `teeth` for surface and mouth detail. |
+| `smile`, `blink`, `jaw`, `brows`, `gaze`, `rightLook` | Expressions, horizontal gaze and an optional independent right-eye pair. Sides belong to the wearer. |
+| `wearsHair`, `layers`, `cut`, `length`, `volume`, `curl`, `fringe`, `part`, `swing`, `stiffness` | Layered or procedural hair and its dynamics. Clear an existing layered cut before switching to procedural hair. |
+| `outfit`, `hem`, `flare`, `drape`, `tiers` | Base clothes and skirt. Outerwear, boots and gloves live under `customization`. A cut or motion change invalidates applicable saved fits. |
+| `posture`, `motion`, `speed`, `autoBlink` | Optional picture pose, selected action, speed from 0.5 to 1.5, and automatic blinking. Insertion uses Idle, the chosen action and any picture pose. |
+
+Call `character_studio_save` with the complete recipe and a fresh `outputPath` ending in `.mpcharacter`. Read it with `character_studio_open` and `inputPath`. Existing files are preserved. Save a new copy for each revision.
+
+Call `character_studio_review_add` with the recipe and optional `translation` in metres. Without a position it finds floor space. Review the assigned name, placement, measurements, parts and clips with the person. After approval, call `character_studio_apply` with the returned checkpoint and `accept` set to true. Use the same connection throughout. Insertion and edits share one pending checkpoint.
+
+## Use a script
+
+All six generated libraries expose the draft tools and `character_studio_inspect`. Scripts use `character_studio_add` and `character_studio_edit` on their private scene copy. The whole script commits as one undo step. Folder approval is separate, and scene undo leaves saved files in place. Confined scripts cannot open or save recipes.
+
+```python
+import macpoly
+
+with macpoly.script("Cast Sol", needs=["tools.run"]) as scene:
+    studio = scene.tools
+    draft = studio.character_studio_recipe(preset="Kai", changes={"name":"Sol", "height":1.78, "motion":"wave"})
+    studio.character_studio_save(recipe=draft["recipe"], output_path="Sol.mpcharacter")
+    opened = studio.character_studio_open(input_path="Sol.mpcharacter")
+    assert draft["recipe"] == opened["recipe"]
+    added = studio.character_studio_add(recipe=opened["recipe"], translation=(1,0,0))
+    studio.character_studio_edit(character=added["characterID"], height_meters=1.81)
+    measured = studio.character_studio_inspect(character="Sol")["state"]["measurements"]["height"]
+    assert abs(measured - 1.81) < 1e-6
+    print("Sol", measured)
+```
+
+Run the script in an approved folder. In the CLI, grant `--allow tools.run` and `--files <folder>`. Other language conventions are in [Scripts](SCRIPTING.md).
 
 ## Inspect and measure
 
@@ -48,7 +93,7 @@ Show the proposed differences to the person. If they decline, stop. A new succes
 
 Apply accepts only those two arguments. It checks the document identity, revision, semantic hash, read-only state and locks, then submits the reviewed commands through the host in one guarded undo step. The checkpoint is consumed on a matching accepted attempt. After an intervening edit, failed attempt or reconnection, inspect again and obtain fresh approval. Use `session_wait` if the person has control. The acceptance flag records the caller's decision and cannot grant edit permission or independently prove a person's consent.
 
-The checkpoint exists in memory for the review. It does not create a saved copy of the scene. If the accepted edit is still the latest step, `scene_undo` can take it back. Check `scene_history` first when others are working. These three tools belong to the MCP session and are excluded from the scripting API. Existing tools such as `character_hair`, `character_dress`, `character_hands`, `character_moves` and `face_slider_edit` make their own edits and do not use the pending checkpoint.
+The checkpoint exists in memory for the review. It does not create a saved copy of the scene. If the accepted edit is still the latest step, `scene_undo` can take it back. Check `scene_history` first when others are working. Review, insertion review and apply belong to the MCP session and are excluded from scripts. Existing tools such as `character_hair`, `character_dress`, `character_hands`, `character_moves` and `face_slider_edit` make their own edits and do not use the pending checkpoint.
 
 ## Capture the committed result
 

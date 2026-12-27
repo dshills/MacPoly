@@ -374,3 +374,47 @@ final class ScriptToolsTests: XCTestCase {
         }
     }
 }
+
+extension ScriptToolsTests {
+    func testStudioRecipeFileScopeAndSingleScriptUndo() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let start = DocumentSnapshot.makeEmpty()
+        var session = try session(start, folder: folder, permissions: #"["tools.run"]"#)
+        let draft = try tool(&session, "character_studio_recipe", #"{"preset":"Kai","changes":{"motion":"nod","name":"Sol","wearsHair":false}}"#)
+        let result = try XCTUnwrap(draft["result"] as? [String: Any])
+        let recipe = try XCTUnwrap(result["recipe"] as? [String: Any])
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: recipe), as: UTF8.self)
+        let save = #"{"recipe":\#(text),"outputPath":"Sol.mpcharacter"}"#
+        allowsFolders = false
+        XCTAssertEqual(try refusal(&session, "character_studio_save", save).code, "not_permitted")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appending(path: "Sol.mpcharacter").path))
+        allowsFolders = true
+        try tool(&session, "character_studio_save", save)
+        let opened = try tool(&session, "character_studio_open", #"{"inputPath":"Sol.mpcharacter"}"#)
+        let loaded = try XCTUnwrap((opened["result"] as? [String: Any])?["recipe"] as? [String: Any])
+        XCTAssertEqual(recipe as NSDictionary, loaded as NSDictionary)
+        for forbidden in ["character_studio_review", "character_studio_review_add", "character_studio_apply"] {
+            XCTAssertEqual(try refusal(&session, forbidden).code, "unknown_command")
+        }
+        let add = try tool(&session, "character_studio_add", #"{"recipe":\#(text)}"#)
+        let inserted = try XCTUnwrap(add["result"] as? [String: Any])
+        XCTAssertNil(inserted["checkpoint"])
+        let id = try XCTUnwrap(inserted["characterID"] as? String)
+        let edit = try tool(&session, "character_studio_edit", #"{"character":"\#(id)","heightMeters":1.91}"#)
+        let change = try XCTUnwrap(edit["result"] as? [String: Any])
+        XCTAssertNil(change["checkpoint"])
+        let inspect = try tool(&session, "character_studio_inspect", #"{"character":"Sol"}"#)
+        let state = try XCTUnwrap((inspect["result"] as? [String: Any])?["state"] as? [String: Any])
+        XCTAssertEqual(state as NSDictionary, change["after"] as? NSDictionary)
+        let measurements = try XCTUnwrap(state["measurements"] as? [String: Any])
+        XCTAssertEqual(try XCTUnwrap(measurements["height"] as? Double), 1.91, accuracy: 1e-8)
+        _ = try send(&session, "session.finish", "{}")
+        let history = TransactionHistory(initialSnapshot: start)
+        let outcome = try XCTUnwrap(session.outcome())
+        guard case .committed? = outcome.apply(to: history) else { return XCTFail("The script was not applied.") }
+        XCTAssertEqual(history.undoCount, 1)
+        XCTAssertTrue(history.committedSnapshot.objects.values.contains { $0.name == "Sol" })
+        guard case .success = history.undo() else { return XCTFail("Undo") }
+        XCTAssertEqual(history.committedSnapshot.semanticHash(), start.semanticHash())
+    }
+}

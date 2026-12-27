@@ -177,6 +177,14 @@ public:
     mp_tool_reply character_gun(mp_tool_character_gun_settings settings) const { auto reply = mp_tool_character_gun(raw, settings); check(raw); return reply; }
     /// Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.
     mp_tool_reply motion_check(mp_tool_motion_check_settings settings = {}) const { auto reply = mp_tool_motion_check(raw, settings); check(raw); return reply; }
+    /// Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Returns the full validated recipe without changing the scene.
+    mp_tool_reply character_studio_recipe(mp_tool_character_studio_recipe_settings settings = {}) const { auto reply = mp_tool_character_studio_recipe(raw, settings); check(raw); return reply; }
+    /// Read and validate a .mpcharacter recipe. The current scene and Studio window are unchanged.
+    mp_tool_reply character_studio_open(mp_tool_character_studio_open_settings settings) const { auto reply = mp_tool_character_studio_open(raw, settings); check(raw); return reply; }
+    /// Save a validated Studio recipe to a new .mpcharacter file. Existing files are preserved.
+    mp_tool_reply character_studio_save(mp_tool_character_studio_save_settings settings) const { auto reply = mp_tool_character_studio_save(raw, settings); check(raw); return reply; }
+    /// List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing.
+    mp_tool_reply character_studio_inspect(mp_tool_character_studio_inspect_settings settings = {}) const { auto reply = mp_tool_character_studio_inspect(raw, settings); check(raw); return reply; }
     /// Add a four-legged game animal that is ready to move: a low-poly body of about 860 triangles with bones, weights, colors and clips for standing, walking, trotting, galloping and turning, in one undo step. Dog, horse and deer are the same body with other numbers. Start from the closest one and set a few more to get a fox, a wolf, a cow, a donkey or a pig. Feet stay where they step. The reply gives the speed in meters per second at which the game has to move the animal in each clip. It faces +Z and stands on the floor.
     mp_tool_reply animal_add(mp_tool_animal_add_settings settings) const { auto reply = mp_tool_animal_add(raw, settings); check(raw); return reply; }
     /// Change the shape, size or colors of an animal from animal_add in one undo step. What you leave out stays as it is. Naming an animal starts again from its usual numbers. The animal keeps its place, bones, materials and clips, and its moves are made again for the new legs, so read the new speeds in the reply. Edits by hand on its mesh are lost.
@@ -869,6 +877,10 @@ public:
     mp_tool_reply geonodes_add_v95_preset(mp_tool_geonodes_add_v95_preset_settings settings) const { auto reply = mp_tool_geonodes_add_v95_preset(raw, settings); check(raw); return reply; }
     /// List MacPoly capability counts for modifiers, sculpt brushes, constraints, geometry/shader/compositor nodes, AOVs, shaders, HDRI domes, and MCP tool count.
     mp_tool_reply scene_blender_parity_report() const { auto reply = mp_tool_scene_blender_parity_report(raw); check(raw); return reply; }
+    /// Insert an editable Studio figure on the script's copy of the scene.
+    mp_tool_reply character_studio_add(mp_tool_character_studio_add_settings settings) const { auto reply = mp_tool_character_studio_add(raw, settings); check(raw); return reply; }
+    /// Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements.
+    mp_tool_reply character_studio_edit(mp_tool_character_studio_edit_settings settings) const { auto reply = mp_tool_character_studio_edit(raw, settings); check(raw); return reply; }
 };
 
 } // namespace macpoly

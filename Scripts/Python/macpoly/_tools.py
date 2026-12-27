@@ -1114,6 +1114,37 @@ class Tools:
         """
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
 
+    def character_studio_recipe(self, *, changes: Mapping[str, Any] | None = None, preset: Literal["Mira", "Theo", "Aya", "Kai"] | None = None, recipe: Mapping[str, Any] | None = None) -> Any:
+        """Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Returns the full validated recipe without changing the scene.
+
+        changes: Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field.
+        preset: Starting design.
+        recipe: Complete editable draft returned by character_studio_recipe or character_studio_open.
+        """
+        return self._run('character_studio_recipe', {"changes": changes, "preset": preset, "recipe": recipe})
+
+    def character_studio_open(self, *, input_path: str) -> Any:
+        """Read and validate a .mpcharacter recipe. The current scene and Studio window are unchanged.
+
+        input_path: Existing .mpcharacter file.
+        """
+        return self._run('character_studio_open', {"inputPath": input_path})
+
+    def character_studio_save(self, *, output_path: str, recipe: Mapping[str, Any]) -> Any:
+        """Save a validated Studio recipe to a new .mpcharacter file. Existing files are preserved.
+
+        output_path: New .mpcharacter file.
+        recipe: Complete editable draft returned by character_studio_recipe or character_studio_open.
+        """
+        return self._run('character_studio_save', {"outputPath": output_path, "recipe": recipe})
+
+    def character_studio_inspect(self, *, character: str | None = None) -> Any:
+        """List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing.
+
+        character: Body or armature name or UUID from character_studio_inspect.
+        """
+        return self._run('character_studio_inspect', {"character": character})
+
     def animal_add(self, *, name: str, animal: Literal["dog", "horse", "deer"] | None = None, antlers: bool | None = None, cannon: float | None = None, colors: Mapping[str, Any] | None = None, ears: float | None = None, fps: int | None = None, head: float | None = None, head_angle: float | None = None, height: float | None = None, hooves: bool | None = None, legs: float | None = None, length: float | None = None, mane: bool | None = None, moves: Sequence[Literal["idle", "walk", "trot", "run", "turnLeft", "turnRight"]] | None = None, neck: float | None = None, neck_angle: float | None = None, snout: float | None = None, speed: float | None = None, tail: float | None = None, tail_angle: float | None = None, tail_width: float | None = None, translation: Vector | None = None, turn_degrees: float | None = None, width: float | None = None) -> Any:
         """Add a four-legged game animal that is ready to move: a low-poly body of about 860 triangles with bones, weights, colors and clips for standing, walking, trotting, galloping and turning, in one undo step. Dog, horse and deer are the same body with other numbers. Start from the closest one and set a few more to get a fox, a wolf, a cow, a donkey or a pig. Feet stay where they step. The reply gives the speed in meters per second at which the game has to move the animal in each clip. It faces +Z and stands on the floor.
 
@@ -6201,3 +6232,20 @@ class Tools:
 
         """
         return self._run('scene_blender_parity_report', {})
+
+    def character_studio_add(self, *, recipe: Mapping[str, Any], translation: Vector | None = None) -> Any:
+        """Insert an editable Studio figure on the script's copy of the scene.
+
+        recipe: Complete editable draft returned by character_studio_recipe or character_studio_open.
+        translation: Floor position in meters. Omit to find open floor space.
+        """
+        return self._run('character_studio_add', {"recipe": recipe, "translation": translation})
+
+    def character_studio_edit(self, *, character: str, face: Mapping[str, Any] | None = None, height_meters: float | None = None, weights: Mapping[str, Any] | None = None) -> Any:
+        """Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements.
+
+        character: Body or armature name or UUID from character_studio_inspect.
+        height_meters: Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.
+        weights: Shape key weights by exact name or UUID, such as {"jawOpen":0.25}.
+        """
+        return self._run('character_studio_edit', {"character": character, "face": face, "heightMeters": height_meters, "weights": weights})

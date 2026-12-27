@@ -1490,6 +1490,32 @@ export interface MotionCheckTool {
   readonly speed?: number;
 }
 
+export interface CharacterStudioRecipeTool {
+  /** Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field. */
+  readonly changes?: Json;
+  /** Starting design. */
+  readonly preset?: "Mira" | "Theo" | "Aya" | "Kai";
+  /** Complete editable draft returned by character_studio_recipe or character_studio_open. */
+  readonly recipe?: Json;
+}
+
+export interface CharacterStudioOpenTool {
+  /** Existing .mpcharacter file. */
+  readonly inputPath: string;
+}
+
+export interface CharacterStudioSaveTool {
+  /** New .mpcharacter file. */
+  readonly outputPath: string;
+  /** Complete editable draft returned by character_studio_recipe or character_studio_open. */
+  readonly recipe: Json;
+}
+
+export interface CharacterStudioInspectTool {
+  /** Body or armature name or UUID from character_studio_inspect. */
+  readonly character?: string;
+}
+
 export interface AnimalAddTool {
   /** Name of the animal. The armature is called '<name> Rig' and the clips '<name> Walk' and so on. */
   readonly name: string;
@@ -8530,6 +8556,23 @@ export interface GeonodesAddV95PresetTool {
   readonly preset: "helixSpline" | "spikedTorus" | "grassyGrid";
 }
 
+export interface CharacterStudioAddTool {
+  /** Complete editable draft returned by character_studio_recipe or character_studio_open. */
+  readonly recipe: Json;
+  /** Floor position in meters. Omit to find open floor space. */
+  readonly translation?: Vector;
+}
+
+export interface CharacterStudioEditTool {
+  /** Body or armature name or UUID from character_studio_inspect. */
+  readonly character: string;
+  readonly face?: { readonly amount?: number; readonly blush?: number; readonly browArch?: number; readonly browHeight?: number; readonly browThickness?: number; readonly browTilt?: number; readonly cheeks?: number; readonly chin?: number; readonly definition?: number; readonly eyeHeight?: number; readonly eyeLevel?: number; readonly eyeSpacing?: number; readonly eyeTilt?: number; readonly eyeWidth?: number; readonly faceLength?: number; readonly faceWidth?: number; readonly highlight?: number; readonly iris?: number; readonly jaw?: number; readonly lashTips?: number; readonly lashes?: number; readonly lipColor?: number; readonly lips?: number; readonly look?: "calm" | "smirk" | "fierce"; readonly lowerLashes?: number; readonly mouthLevel?: number; readonly mouthWidth?: number; readonly noseLevel?: number; readonly noseShade?: number; readonly noseSize?: number; readonly preset?: "classic" | "fighter" | "gentle" | "resolute" | "defiant" | "atelier"; readonly reset?: boolean; readonly upperLid?: number; };
+  /** Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin. */
+  readonly heightMeters?: number;
+  /** Shape key weights by exact name or UUID, such as {"jawOpen":0.25}. */
+  readonly weights?: Json;
+}
+
 /** Every tool that agents have. Scripts need the permission "tools.run". Objects are named by their ID or their name. */
 export class Tools {
   private readonly session: Session;
@@ -8930,6 +8973,26 @@ export class Tools {
   /** Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps. */
   motionCheck(settings: MotionCheckTool = {}): Promise<ToolReply> {
     return this.session.tool("motion_check", settings);
+  }
+
+  /** Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Returns the full validated recipe without changing the scene. */
+  characterStudioRecipe(settings: CharacterStudioRecipeTool = {}): Promise<ToolReply> {
+    return this.session.tool("character_studio_recipe", settings);
+  }
+
+  /** Read and validate a .mpcharacter recipe. The current scene and Studio window are unchanged. */
+  characterStudioOpen(settings: CharacterStudioOpenTool): Promise<ToolReply> {
+    return this.session.tool("character_studio_open", settings);
+  }
+
+  /** Save a validated Studio recipe to a new .mpcharacter file. Existing files are preserved. */
+  characterStudioSave(settings: CharacterStudioSaveTool): Promise<ToolReply> {
+    return this.session.tool("character_studio_save", settings);
+  }
+
+  /** List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing. */
+  characterStudioInspect(settings: CharacterStudioInspectTool = {}): Promise<ToolReply> {
+    return this.session.tool("character_studio_inspect", settings);
   }
 
   /** Add a four-legged game animal that is ready to move: a low-poly body of about 860 triangles with bones, weights, colors and clips for standing, walking, trotting, galloping and turning, in one undo step. Dog, horse and deer are the same body with other numbers. Start from the closest one and set a few more to get a fox, a wolf, a cow, a donkey or a pig. Feet stay where they step. The reply gives the speed in meters per second at which the game has to move the animal in each clip. It faces +Z and stands on the floor. */
@@ -10660,5 +10723,15 @@ export class Tools {
   /** List MacPoly capability counts for modifiers, sculpt brushes, constraints, geometry/shader/compositor nodes, AOVs, shaders, HDRI domes, and MCP tool count. */
   sceneBlenderParityReport(): Promise<ToolReply> {
     return this.session.tool("scene_blender_parity_report");
+  }
+
+  /** Insert an editable Studio figure on the script's copy of the scene. */
+  characterStudioAdd(settings: CharacterStudioAddTool): Promise<ToolReply> {
+    return this.session.tool("character_studio_add", settings);
+  }
+
+  /** Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements. */
+  characterStudioEdit(settings: CharacterStudioEditTool): Promise<ToolReply> {
+    return this.session.tool("character_studio_edit", settings);
   }
 }

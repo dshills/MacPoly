@@ -2203,6 +2203,56 @@ func (t Tools) MotionCheck(settings MotionCheckTool) (*ToolReply, error) {
 	return t.scene.Tool("motion_check", settings)
 }
 
+// CharacterStudioRecipeTool holds the settings of Tools.CharacterStudioRecipe.
+type CharacterStudioRecipeTool struct {
+	// Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field.
+	Changes map[string]any `json:"changes,omitempty"`
+	// Starting design. One of: Mira, Theo, Aya, Kai.
+	Preset *string `json:"preset,omitempty"`
+	// Complete editable draft returned by character_studio_recipe or character_studio_open.
+	Recipe map[string]any `json:"recipe,omitempty"`
+}
+
+// CharacterStudioRecipe: Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Returns the full validated recipe without changing the scene.
+func (t Tools) CharacterStudioRecipe(settings CharacterStudioRecipeTool) (*ToolReply, error) {
+	return t.scene.Tool("character_studio_recipe", settings)
+}
+
+// CharacterStudioOpenTool holds the settings of Tools.CharacterStudioOpen.
+type CharacterStudioOpenTool struct {
+	// Existing .mpcharacter file.
+	InputPath string `json:"inputPath"`
+}
+
+// CharacterStudioOpen: Read and validate a .mpcharacter recipe. The current scene and Studio window are unchanged.
+func (t Tools) CharacterStudioOpen(settings CharacterStudioOpenTool) (*ToolReply, error) {
+	return t.scene.Tool("character_studio_open", settings)
+}
+
+// CharacterStudioSaveTool holds the settings of Tools.CharacterStudioSave.
+type CharacterStudioSaveTool struct {
+	// New .mpcharacter file.
+	OutputPath string `json:"outputPath"`
+	// Complete editable draft returned by character_studio_recipe or character_studio_open.
+	Recipe map[string]any `json:"recipe"`
+}
+
+// CharacterStudioSave: Save a validated Studio recipe to a new .mpcharacter file. Existing files are preserved.
+func (t Tools) CharacterStudioSave(settings CharacterStudioSaveTool) (*ToolReply, error) {
+	return t.scene.Tool("character_studio_save", settings)
+}
+
+// CharacterStudioInspectTool holds the settings of Tools.CharacterStudioInspect.
+type CharacterStudioInspectTool struct {
+	// Body or armature name or UUID from character_studio_inspect.
+	Character *string `json:"character,omitempty"`
+}
+
+// CharacterStudioInspect: List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing.
+func (t Tools) CharacterStudioInspect(settings CharacterStudioInspectTool) (*ToolReply, error) {
+	return t.scene.Tool("character_studio_inspect", settings)
+}
+
 // AnimalAddColors is one part of AnimalAddColors.
 type AnimalAddColors struct {
 	// Color of the belly, such as #c98a5e.
@@ -12060,4 +12110,103 @@ func (t Tools) GeonodesAddV95Preset(settings GeonodesAddV95PresetTool) (*ToolRep
 // SceneBlenderParityReport: List MacPoly capability counts for modifiers, sculpt brushes, constraints, geometry/shader/compositor nodes, AOVs, shaders, HDRI domes, and MCP tool count.
 func (t Tools) SceneBlenderParityReport() (*ToolReply, error) {
 	return t.scene.Tool("scene_blender_parity_report", nil)
+}
+
+// CharacterStudioAddTool holds the settings of Tools.CharacterStudioAdd.
+type CharacterStudioAddTool struct {
+	// Complete editable draft returned by character_studio_recipe or character_studio_open.
+	Recipe map[string]any `json:"recipe"`
+	// Floor position in meters. Omit to find open floor space.
+	Translation *Vector `json:"translation,omitempty"`
+}
+
+// CharacterStudioAdd: Insert an editable Studio figure on the script's copy of the scene.
+func (t Tools) CharacterStudioAdd(settings CharacterStudioAddTool) (*ToolReply, error) {
+	return t.scene.Tool("character_studio_add", settings)
+}
+
+// CharacterStudioEditFace is one part of CharacterStudioEditFace.
+type CharacterStudioEditFace struct {
+	// How strong the look is, 0 to 1. Default 1.
+	Amount *float64 `json:"amount,omitempty"`
+	// -1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.
+	Blush *float64 `json:"blush,omitempty"`
+	// -1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.
+	BrowArch *float64 `json:"browArch,omitempty"`
+	// -1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.
+	BrowHeight *float64 `json:"browHeight,omitempty"`
+	// -1 to 1, 0 is the plain style. Thinner or stronger brows.
+	BrowThickness *float64 `json:"browThickness,omitempty"`
+	// -1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.
+	BrowTilt *float64 `json:"browTilt,omitempty"`
+	// -1 to 1, 0 is the plain style. Flatter or fuller cheeks.
+	Cheeks *float64 `json:"cheeks,omitempty"`
+	// -1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.
+	Chin *float64 `json:"chin,omitempty"`
+	// -1 to 1, 0 is the plain style. Soften the face or bring out the cheekbones, eyelids, irises, nose and lip contours.
+	Definition *float64 `json:"definition,omitempty"`
+	// -1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.
+	EyeHeight *float64 `json:"eyeHeight,omitempty"`
+	// -1 to 1, 0 is the plain style. Eyes lower or higher in the face.
+	EyeLevel *float64 `json:"eyeLevel,omitempty"`
+	// -1 to 1, 0 is the plain style. Eyes closer together, or farther apart.
+	EyeSpacing *float64 `json:"eyeSpacing,omitempty"`
+	// -1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.
+	EyeTilt *float64 `json:"eyeTilt,omitempty"`
+	// -1 to 1, 0 is the plain style. Narrower or wider eyes.
+	EyeWidth *float64 `json:"eyeWidth,omitempty"`
+	// -1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.
+	FaceLength *float64 `json:"faceLength,omitempty"`
+	// -1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.
+	FaceWidth *float64 `json:"faceWidth,omitempty"`
+	// -1 to 1, 0 is the plain style. No lights in the eyes, or large ones and a shining iris.
+	Highlight *float64 `json:"highlight,omitempty"`
+	// -1 to 1, 0 is the plain style. A smaller or larger iris.
+	Iris *float64 `json:"iris,omitempty"`
+	// -1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.
+	Jaw *float64 `json:"jaw,omitempty"`
+	// -1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.
+	LashTips *float64 `json:"lashTips,omitempty"`
+	// -1 to 1, 0 is the plain style. No lashes, or long and thick ones.
+	Lashes *float64 `json:"lashes,omitempty"`
+	// -1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.
+	LipColor *float64 `json:"lipColor,omitempty"`
+	// -1 to 1, 0 is the plain style. A thin line, or full lips.
+	Lips *float64 `json:"lips,omitempty"`
+	// An expression, set with the face sliders. calm puts every slider back to its middle. One of: calm, smirk, fierce.
+	Look *string `json:"look,omitempty"`
+	// -1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.
+	LowerLashes *float64 `json:"lowerLashes,omitempty"`
+	// -1 to 1, 0 is the plain style. The mouth lower or higher.
+	MouthLevel *float64 `json:"mouthLevel,omitempty"`
+	// -1 to 1, 0 is the plain style. A smaller or wider mouth.
+	MouthWidth *float64 `json:"mouthWidth,omitempty"`
+	// -1 to 1, 0 is the plain style. The nose lower or higher.
+	NoseLevel *float64 `json:"noseLevel,omitempty"`
+	// -1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.
+	NoseShade *float64 `json:"noseShade,omitempty"`
+	// -1 to 1, 0 is the plain style. A smaller or larger nose.
+	NoseSize *float64 `json:"noseSize,omitempty"`
+	// A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. resolute: focused gaze and defined lips. defiant: narrow eyes, low brows and wide red lips. atelier: defined cheeks, a shaded nose and low angled brows. The settings below change it further. One of: classic, fighter, gentle, resolute, defiant, atelier.
+	Preset *string `json:"preset,omitempty"`
+	// True starts from the plain style before the settings below are used. Default false: what is not named stays.
+	Reset *bool `json:"reset,omitempty"`
+	// -1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.
+	UpperLid *float64 `json:"upperLid,omitempty"`
+}
+
+// CharacterStudioEditTool holds the settings of Tools.CharacterStudioEdit.
+type CharacterStudioEditTool struct {
+	// Body or armature name or UUID from character_studio_inspect.
+	Character string                   `json:"character"`
+	Face      *CharacterStudioEditFace `json:"face,omitempty"`
+	// Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.
+	HeightMeters *float64 `json:"heightMeters,omitempty"`
+	// Shape key weights by exact name or UUID, such as {"jawOpen":0.25}.
+	Weights map[string]any `json:"weights,omitempty"`
+}
+
+// CharacterStudioEdit: Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements.
+func (t Tools) CharacterStudioEdit(settings CharacterStudioEditTool) (*ToolReply, error) {
+	return t.scene.Tool("character_studio_edit", settings)
 }

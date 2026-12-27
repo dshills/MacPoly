@@ -5633,6 +5633,87 @@
       "summary" : "Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps."
     },
     {
+      "changes" : false,
+      "name" : "character_studio_recipe",
+      "settings" : {
+        "properties" : {
+          "changes" : {
+            "description" : "Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field.",
+            "type" : "object"
+          },
+          "preset" : {
+            "description" : "Starting design.",
+            "enum" : [
+              "Mira",
+              "Theo",
+              "Aya",
+              "Kai"
+            ],
+            "type" : "string"
+          },
+          "recipe" : {
+            "description" : "Complete editable draft returned by character_studio_recipe or character_studio_open.",
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {\"height\":1.8,\"motion\":\"wave\"}. Returns the full validated recipe without changing the scene."
+    },
+    {
+      "changes" : false,
+      "name" : "character_studio_open",
+      "settings" : {
+        "properties" : {
+          "inputPath" : {
+            "description" : "Existing .mpcharacter file.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "inputPath"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Read and validate a .mpcharacter recipe. The current scene and Studio window are unchanged."
+    },
+    {
+      "changes" : false,
+      "name" : "character_studio_save",
+      "settings" : {
+        "properties" : {
+          "outputPath" : {
+            "description" : "New .mpcharacter file.",
+            "type" : "string"
+          },
+          "recipe" : {
+            "description" : "Complete editable draft returned by character_studio_recipe or character_studio_open.",
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "recipe",
+          "outputPath"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Save a validated Studio recipe to a new .mpcharacter file. Existing files are preserved."
+    },
+    {
+      "changes" : false,
+      "name" : "character_studio_inspect",
+      "settings" : {
+        "properties" : {
+          "character" : {
+            "description" : "Body or armature name or UUID from character_studio_inspect.",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "summary" : "List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing."
+    },
+    {
       "changes" : true,
       "name" : "animal_add",
       "settings" : {
@@ -28019,6 +28100,211 @@
         "type" : "object"
       },
       "summary" : "List MacPoly capability counts for modifiers, sculpt brushes, constraints, geometry/shader/compositor nodes, AOVs, shaders, HDRI domes, and MCP tool count."
+    },
+    {
+      "changes" : true,
+      "name" : "character_studio_add",
+      "settings" : {
+        "properties" : {
+          "recipe" : {
+            "description" : "Complete editable draft returned by character_studio_recipe or character_studio_open.",
+            "type" : "object"
+          },
+          "translation" : {
+            "description" : "Floor position in meters. Omit to find open floor space.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "recipe"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Insert an editable Studio figure on the script's copy of the scene."
+    },
+    {
+      "changes" : true,
+      "name" : "character_studio_edit",
+      "settings" : {
+        "properties" : {
+          "character" : {
+            "description" : "Body or armature name or UUID from character_studio_inspect.",
+            "type" : "string"
+          },
+          "face" : {
+            "properties" : {
+              "amount" : {
+                "description" : "How strong the look is, 0 to 1. Default 1.",
+                "type" : "number"
+              },
+              "blush" : {
+                "description" : "-1 to 1, 0 is the plain style. No blush, or strong, warm cheeks.",
+                "type" : "number"
+              },
+              "browArch" : {
+                "description" : "-1 to 1, 0 is the plain style. Straight strokes, or brows with a high arch.",
+                "type" : "number"
+              },
+              "browHeight" : {
+                "description" : "-1 to 1, 0 is the plain style. Brows closer to the eyes, or higher.",
+                "type" : "number"
+              },
+              "browThickness" : {
+                "description" : "-1 to 1, 0 is the plain style. Thinner or stronger brows.",
+                "type" : "number"
+              },
+              "browTilt" : {
+                "description" : "-1 to 1, 0 is the plain style. Inner ends up and worried, or down and stern.",
+                "type" : "number"
+              },
+              "cheeks" : {
+                "description" : "-1 to 1, 0 is the plain style. Flatter or fuller cheeks.",
+                "type" : "number"
+              },
+              "chin" : {
+                "description" : "-1 to 1, 0 is the plain style. A chin that steps back, or one that comes forward.",
+                "type" : "number"
+              },
+              "definition" : {
+                "description" : "-1 to 1, 0 is the plain style. Soften the face or bring out the cheekbones, eyelids, irises, nose and lip contours.",
+                "type" : "number"
+              },
+              "eyeHeight" : {
+                "description" : "-1 to 1, 0 is the plain style. Eyes nearly closed, or wide open.",
+                "type" : "number"
+              },
+              "eyeLevel" : {
+                "description" : "-1 to 1, 0 is the plain style. Eyes lower or higher in the face.",
+                "type" : "number"
+              },
+              "eyeSpacing" : {
+                "description" : "-1 to 1, 0 is the plain style. Eyes closer together, or farther apart.",
+                "type" : "number"
+              },
+              "eyeTilt" : {
+                "description" : "-1 to 1, 0 is the plain style. Outer corners lower and gentle, or higher and sharp.",
+                "type" : "number"
+              },
+              "eyeWidth" : {
+                "description" : "-1 to 1, 0 is the plain style. Narrower or wider eyes.",
+                "type" : "number"
+              },
+              "faceLength" : {
+                "description" : "-1 to 1, 0 is the plain style. Shorter and younger, or longer and more grown-up.",
+                "type" : "number"
+              },
+              "faceWidth" : {
+                "description" : "-1 to 1, 0 is the plain style. Narrower or wider at the cheekbones.",
+                "type" : "number"
+              },
+              "highlight" : {
+                "description" : "-1 to 1, 0 is the plain style. No lights in the eyes, or large ones and a shining iris.",
+                "type" : "number"
+              },
+              "iris" : {
+                "description" : "-1 to 1, 0 is the plain style. A smaller or larger iris.",
+                "type" : "number"
+              },
+              "jaw" : {
+                "description" : "-1 to 1, 0 is the plain style. A slim jaw, or a broad, strong one.",
+                "type" : "number"
+              },
+              "lashTips" : {
+                "description" : "-1 to 1, 0 is the plain style. One clean line, or single pointed lashes at its end.",
+                "type" : "number"
+              },
+              "lashes" : {
+                "description" : "-1 to 1, 0 is the plain style. No lashes, or long and thick ones.",
+                "type" : "number"
+              },
+              "lipColor" : {
+                "description" : "-1 to 1, 0 is the plain style. Lips in the color of the skin, or painted ones.",
+                "type" : "number"
+              },
+              "lips" : {
+                "description" : "-1 to 1, 0 is the plain style. A thin line, or full lips.",
+                "type" : "number"
+              },
+              "look" : {
+                "description" : "An expression, set with the face sliders. calm puts every slider back to its middle.",
+                "enum" : [
+                  "calm",
+                  "smirk",
+                  "fierce"
+                ],
+                "type" : "string"
+              },
+              "lowerLashes" : {
+                "description" : "-1 to 1, 0 is the plain style. Nothing under the eye, or a strong line with small lashes.",
+                "type" : "number"
+              },
+              "mouthLevel" : {
+                "description" : "-1 to 1, 0 is the plain style. The mouth lower or higher.",
+                "type" : "number"
+              },
+              "mouthWidth" : {
+                "description" : "-1 to 1, 0 is the plain style. A smaller or wider mouth.",
+                "type" : "number"
+              },
+              "noseLevel" : {
+                "description" : "-1 to 1, 0 is the plain style. The nose lower or higher.",
+                "type" : "number"
+              },
+              "noseShade" : {
+                "description" : "-1 to 1, 0 is the plain style. Only a small mark, or a whole shaded side.",
+                "type" : "number"
+              },
+              "noseSize" : {
+                "description" : "-1 to 1, 0 is the plain style. A smaller or larger nose.",
+                "type" : "number"
+              },
+              "preset" : {
+                "description" : "A face to start from. classic: calm. fighter: bold lids, strong brows, confident. gentle: open, soft eyes. resolute: focused gaze and defined lips. defiant: narrow eyes, low brows and wide red lips. atelier: defined cheeks, a shaded nose and low angled brows. The settings below change it further.",
+                "enum" : [
+                  "classic",
+                  "fighter",
+                  "gentle",
+                  "resolute",
+                  "defiant",
+                  "atelier"
+                ],
+                "type" : "string"
+              },
+              "reset" : {
+                "description" : "True starts from the plain style before the settings below are used. Default false: what is not named stays.",
+                "type" : "boolean"
+              },
+              "upperLid" : {
+                "description" : "-1 to 1, 0 is the plain style. A light, round upper lid, or a heavy, flat one.",
+                "type" : "number"
+              }
+            },
+            "type" : "object"
+          },
+          "heightMeters" : {
+            "description" : "Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.",
+            "type" : "number"
+          },
+          "weights" : {
+            "additionalProperties" : {
+              "description" : "Base weight within this shape key's range.",
+              "type" : "number"
+            },
+            "description" : "Shape key weights by exact name or UUID, such as {\"jawOpen\":0.25}.",
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "character"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements."
     }
   ]
 }

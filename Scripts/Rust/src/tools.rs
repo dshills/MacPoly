@@ -2589,6 +2589,63 @@ impl Fields for MotionCheckTool<'_> {
     }
 }
 
+/// The settings of `Tools::character_studio_recipe`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterStudioRecipeTool<'a> {
+    /// Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field.
+    pub changes: Option<&'a Json>,
+    /// Starting design. One of: Mira, Theo, Aya, Kai.
+    pub preset: Option<&'a str>,
+    /// Complete editable draft returned by character_studio_recipe or character_studio_open.
+    pub recipe: Option<&'a Json>,
+}
+impl Fields for CharacterStudioRecipeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("changes", &self.changes);
+        out.optional("preset", &self.preset);
+        out.optional("recipe", &self.recipe);
+    }
+}
+
+/// The settings of `Tools::character_studio_open`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterStudioOpenTool<'a> {
+    /// Existing .mpcharacter file.
+    pub input_path: &'a str,
+}
+impl Fields for CharacterStudioOpenTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("inputPath", &self.input_path);
+    }
+}
+
+/// The settings of `Tools::character_studio_save`.
+#[derive(Clone, Copy)]
+pub struct CharacterStudioSaveTool<'a> {
+    /// New .mpcharacter file.
+    pub output_path: &'a str,
+    /// Complete editable draft returned by character_studio_recipe or character_studio_open.
+    pub recipe: &'a Json,
+}
+impl Fields for CharacterStudioSaveTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("outputPath", &self.output_path);
+        out.field("recipe", &self.recipe);
+    }
+}
+
+/// The settings of `Tools::character_studio_inspect`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterStudioInspectTool<'a> {
+    /// Body or armature name or UUID from character_studio_inspect.
+    pub character: Option<&'a str>,
+}
+impl Fields for CharacterStudioInspectTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.optional("character", &self.character);
+    }
+}
+
 /// The settings of `Tools::animal_add`.
 #[derive(Clone, Copy, Default)]
 pub struct AnimalAddTool<'a> {
@@ -14665,6 +14722,41 @@ impl Fields for GeonodesAddV95PresetTool<'_> {
     }
 }
 
+/// The settings of `Tools::character_studio_add`.
+#[derive(Clone, Copy)]
+pub struct CharacterStudioAddTool<'a> {
+    /// Complete editable draft returned by character_studio_recipe or character_studio_open.
+    pub recipe: &'a Json,
+    /// Floor position in meters. Omit to find open floor space.
+    pub translation: Option<Vector>,
+}
+impl Fields for CharacterStudioAddTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("recipe", &self.recipe);
+        out.optional("translation", &self.translation);
+    }
+}
+
+/// The settings of `Tools::character_studio_edit`.
+#[derive(Clone, Copy, Default)]
+pub struct CharacterStudioEditTool<'a> {
+    /// Body or armature name or UUID from character_studio_inspect.
+    pub character: &'a str,
+    pub face: Option<&'a Json>,
+    /// Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin.
+    pub height_meters: Option<f64>,
+    /// Shape key weights by exact name or UUID, such as {"jawOpen":0.25}.
+    pub weights: Option<&'a Json>,
+}
+impl Fields for CharacterStudioEditTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("character", &self.character);
+        out.optional("face", &self.face);
+        out.optional("heightMeters", &self.height_meters);
+        out.optional("weights", &self.weights);
+    }
+}
+
 impl Tools<'_> {
     /// Relax a keyed pose toward the keys around it, push it to exaggerate it, or carry it forward to later keys. One undo step.
     pub fn rig_pose_shape(&self, settings: RigPoseShapeTool) -> Result<ToolReply> {
@@ -15059,6 +15151,26 @@ impl Tools<'_> {
     /// Check whether clips of an armature look right in a game, without changing anything: how fast the game has to move the character, whether feet slide or sink into the floor, whether loops start again without a jump, whether a flight falls the way gravity makes it fall, and whether the mesh comes apart at a joint. Each finding names the frame, the size and what helps.
     pub fn motion_check(&self, settings: MotionCheckTool) -> Result<ToolReply> {
         self.0.tool("motion_check", &settings)
+    }
+
+    /// Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Returns the full validated recipe without changing the scene.
+    pub fn character_studio_recipe(&self, settings: CharacterStudioRecipeTool) -> Result<ToolReply> {
+        self.0.tool("character_studio_recipe", &settings)
+    }
+
+    /// Read and validate a .mpcharacter recipe. The current scene and Studio window are unchanged.
+    pub fn character_studio_open(&self, settings: CharacterStudioOpenTool) -> Result<ToolReply> {
+        self.0.tool("character_studio_open", &settings)
+    }
+
+    /// Save a validated Studio recipe to a new .mpcharacter file. Existing files are preserved.
+    pub fn character_studio_save(&self, settings: CharacterStudioSaveTool) -> Result<ToolReply> {
+        self.0.tool("character_studio_save", &settings)
+    }
+
+    /// List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing.
+    pub fn character_studio_inspect(&self, settings: CharacterStudioInspectTool) -> Result<ToolReply> {
+        self.0.tool("character_studio_inspect", &settings)
     }
 
     /// Add a four-legged game animal that is ready to move: a low-poly body of about 860 triangles with bones, weights, colors and clips for standing, walking, trotting, galloping and turning, in one undo step. Dog, horse and deer are the same body with other numbers. Start from the closest one and set a few more to get a fox, a wolf, a cow, a donkey or a pig. Feet stay where they step. The reply gives the speed in meters per second at which the game has to move the animal in each clip. It faces +Z and stands on the floor.
@@ -16789,5 +16901,15 @@ impl Tools<'_> {
     /// List MacPoly capability counts for modifiers, sculpt brushes, constraints, geometry/shader/compositor nodes, AOVs, shaders, HDRI domes, and MCP tool count.
     pub fn scene_blender_parity_report(&self) -> Result<ToolReply> {
         self.0.tool("scene_blender_parity_report", &NoFields)
+    }
+
+    /// Insert an editable Studio figure on the script's copy of the scene.
+    pub fn character_studio_add(&self, settings: CharacterStudioAddTool) -> Result<ToolReply> {
+        self.0.tool("character_studio_add", &settings)
+    }
+
+    /// Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements.
+    pub fn character_studio_edit(&self, settings: CharacterStudioEditTool) -> Result<ToolReply> {
+        self.0.tool("character_studio_edit", &settings)
     }
 }

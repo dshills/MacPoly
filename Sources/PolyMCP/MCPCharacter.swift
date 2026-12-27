@@ -376,12 +376,45 @@ extension MCPToolRegistry {
 // MARK: - Character Studio
 
 extension MCPToolRegistry {
+    private static let studioRecipeField = JSONValue.object([
+        "type": .string("object"), "description": .string("Complete editable draft returned by character_studio_recipe or character_studio_open.")
+    ])
+    private static let studioAddFields = MCPSchemaBuilder.object(properties: [
+        "recipe": studioRecipeField,
+        "translation": MCPSchemaBuilder.vec3("Floor position in meters. Omit to find open floor space.")
+    ], required: ["recipe"])
+
+    // Only the private script host dispatches these. Neither action is an MCP entry point.
+    static let studioCopySchemas = [
+        MCPToolSchema(name: "character_studio_add",
+                      description: "Insert an editable Studio figure on the script's copy of the scene.", inputSchema: studioAddFields),
+        MCPToolSchema(name: "character_studio_edit",
+                      description: "Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements.",
+                      inputSchema: studioSchemas.first { $0.name == "character_studio_review" }!.inputSchema)
+    ]
+
     static let studioSchemas: [MCPToolSchema] = {
         typealias S = MCPSchemaBuilder
         let target = S.string("Body or armature name or UUID from character_studio_inspect.")
         var face = faceSchemas.first?.inputSchema["properties"]?.objectValue ?? [:]
         face.removeValue(forKey: "character")
         return [
+            MCPToolSchema(name: "character_studio_recipe",
+                description: "Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {\"height\":1.8,\"motion\":\"wave\"}. Returns the full validated recipe without changing the scene.",
+                inputSchema: S.object(properties: [
+                    "preset": S.string("Starting design.", enumValues: StudioCharacter.Preset.allCases.map(\.rawValue)),
+                    "recipe": studioRecipeField,
+                    "changes": .object(["type": .string("object"), "description": .string("Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field.")])
+                ])),
+            MCPToolSchema(name: "character_studio_open",
+                description: "Read and validate a .mpcharacter recipe. The current scene and Studio window are unchanged.",
+                inputSchema: S.object(properties: ["inputPath": S.string("Existing .mpcharacter file.")], required: ["inputPath"])),
+            MCPToolSchema(name: "character_studio_save",
+                description: "Save a validated Studio recipe to a new .mpcharacter file. Existing files are preserved.",
+                inputSchema: S.object(properties: ["recipe": studioRecipeField, "outputPath": S.string("New .mpcharacter file.")], required: ["recipe", "outputPath"])),
+            MCPToolSchema(name: "character_studio_review_add",
+                description: "Prepare a new editable figure, rig, appearance and clips for the current scene. Review the generated state and placement with the person before character_studio_apply.",
+                inputSchema: studioAddFields),
             MCPToolSchema(name: "character_studio_inspect",
                 description: "List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing.",
                 inputSchema: S.object(properties: ["character": target])),
@@ -543,6 +576,10 @@ extension MCPToolRegistry {
         let scene = await host.readSnapshot()
         do {
             switch tool {
+            case "character_studio_recipe", "character_studio_open", "character_studio_save":
+                return try studioDraft(tool, args)
+            case "character_studio_review_add":
+                return try publishReview(prepareAddition(args, in: scene))
             case "character_studio_inspect":
                 if args["character"] == nil {
                     let list = scene.objectOrder.compactMap { scene.objects[$0] }.compactMap { StudioFigure($0, in: scene) }
@@ -553,7 +590,7 @@ extension MCPToolRegistry {
                 return .json(try figure.inspect(in: scene))
             case "character_studio_review":
                 let figure = try studioFigure(requireString("character", in: args), in: scene)
-                return try reviewStudio(args, figure: figure, in: scene)
+                return try publishReview(reviewStudio(args, figure: figure, in: scene))
             case "character_studio_apply":
                 return try await applyStudio(args, in: scene)
             default: throw MCPToolGuide.unknownTool(tool)
@@ -577,7 +614,12 @@ extension MCPToolRegistry {
         return figure
     }
 
-    private func reviewStudio(_ args: [String: JSONValue], figure: StudioFigure, in scene: DocumentSnapshot) throws -> MCPToolCallResult {
+    private struct Proposal {
+        let review: StudioReview
+        let details: [String: JSONValue]
+    }
+
+    private func reviewStudio(_ args: [String: JSONValue], figure: StudioFigure, in scene: DocumentSnapshot) throws -> Proposal {
         let id = figure.body.id
         guard !scene.isReadOnly else { throw PolyCoreError.readOnlyDocument }
         guard !scene.effectiveLocked(objectID: id) else { throw PolyCoreError.objectLocked(id) }
@@ -633,13 +675,64 @@ extension MCPToolRegistry {
         guard before != after else { throw Self.refused("These settings already match the character.") }
         try Task.checkCancellation()
         let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: id, command: .batch(commands: commands, label: label))
+        return Proposal(review: review, details: ["before": before, "after": after])
+    }
+
+    private func prepareAddition(_ args: [String: JSONValue], in scene: DocumentSnapshot) throws -> Proposal {
+        guard !scene.isReadOnly else { throw PolyCoreError.readOnlyDocument }
+        guard !scene.collectionChainLocked(scene.rootCollectionID) else { throw Self.refused("Unlock the destination collection.") }
+        var draft = try Self.readRecipe(args["recipe"])
+        draft.name = draft.sceneName(in: scene)
+        let place = args["translation"]?.vec3Value ?? Self.figurePlace(in: scene, height: draft.height, turn: 0)
+        let made = try draft.make(in: scene, at: place)
+        guard let body = made.scene.objects[made.bodyID], let figure = StudioFigure(body, in: made.scene),
+              !made.scene.effectiveLocked(objectID: body.id) else { throw Self.refused("Cannot insert an editable figure here.") }
+        let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: body.id, command: made.command)
+        return Proposal(review: review, details: [
+            "character": .string(body.name), "skeletonID": .string(made.skeletonID.uuidString),
+            "translation": .from(place), "before": .null, "after": try figure.state(in: made.scene)
+        ])
+    }
+
+    private func publishReview(_ proposal: Proposal) throws -> MCPToolCallResult {
+        try Task.checkCancellation()
+        let review = proposal.review
         studioReview.withLock { $0 = review }
-        return .json(.object([
-            "applied": .bool(false), "checkpoint": .string(review.checkpoint), "characterID": .string(id.uuidString),
-            "documentID": .string(scene.documentID.uuidString), "revision": .int(Int64(clamping: scene.revision)),
-            "semanticHash": .string(review.hash), "undoLabel": .string(label), "before": before, "after": after,
-            "next": .string("Show the proposed changes to the person. Only after approval, call character_studio_apply with this checkpoint and accept true.")
-        ]))
+        var fields = proposal.details
+        fields["applied"] = .bool(false)
+        fields["checkpoint"] = .string(review.checkpoint)
+        fields["characterID"] = .string(review.character.uuidString)
+        fields["documentID"] = .string(review.mark.project.uuidString)
+        fields["revision"] = .int(Int64(clamping: review.mark.revision))
+        fields["semanticHash"] = .string(review.hash)
+        fields["undoLabel"] = .string(review.command.undoLabel)
+        fields["next"] = .string("Show the proposed changes to the person. Only after approval, call character_studio_apply with this checkpoint and accept true.")
+        return .json(.object(fields))
+    }
+
+    func runStudioCopyTool(_ name: String, arguments: [String: JSONValue]) async -> MCPToolCallResult {
+        do {
+            let args = arguments.filter { !$0.value.isNull }
+            guard let schema = Self.studioCopySchemas.first(where: { $0.name == name })?.inputSchema,
+                  args.keys.allSatisfy({ schema["properties"]?[$0] != nil }) else { throw Self.refused("Unknown Studio script setting.") }
+            if let problem = Self.mistyped(.object(args), schema, "arguments") { throw Self.refused(problem) }
+            let scene = await host.readSnapshot()
+            let proposal: Proposal
+            if name == "character_studio_add" {
+                proposal = try prepareAddition(args, in: scene)
+            } else {
+                let figure = try studioFigure(requireString("character", in: args), in: scene)
+                proposal = try reviewStudio(args, figure: figure, in: scene)
+            }
+            try Task.checkCancellation()
+            let command = proposal.review.command
+            _ = try await applyRigging(command, from: scene, label: command.undoLabel)
+            var fields = proposal.details
+            fields["characterID"] = .string(proposal.review.character.uuidString)
+            return .json(.object(fields))
+        } catch let error as MCPToolError {
+            return .error(code: error.code, message: error.message)
+        } catch { return .error(code: "CHARACTER_REFUSED", message: error.localizedDescription) }
     }
 
     private func applyStudio(_ args: [String: JSONValue], in scene: DocumentSnapshot) async throws -> MCPToolCallResult {
@@ -670,5 +763,130 @@ extension MCPToolRegistry {
             "undoLabel": .string(review.command.undoLabel),
             "next": .string("Inspect or capture the result. If this is still the last edit, scene_undo takes it back in one step.")
         ]))
+    }
+}
+
+// MARK: - Editable Studio drafts
+
+extension MCPToolRegistry {
+    private static func recipeJSON(_ draft: StudioCharacter) throws -> JSONValue {
+        try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+    }
+
+    private static func readRecipe(_ value: JSONValue?) throws -> StudioCharacter {
+        guard let value, value.objectValue != nil else { throw refused("Give a complete Studio recipe.") }
+        return try checkedRecipe(JSONEncoder().encode(value))
+    }
+
+    private static func checkedRecipe(_ data: Data) throws -> StudioCharacter {
+        let draft = try StudioCharacter.read(data)
+        // Codable ignores extra keys, including future nested fields. A round
+        // trip must preserve the entire supplied draft before we allow edits.
+        let supplied = try JSONDecoder().decode(JSONValue.self, from: data)
+        guard try recipeJSON(draft) == supplied else {
+            throw refused("This draft contains unknown or lossy settings. Use a recipe from this version of Studio.")
+        }
+        return draft
+    }
+
+    private static func patched(_ base: JSONValue, with changes: [String: JSONValue], depth: Int = 0) throws -> JSONValue {
+        guard depth < 32 else { throw refused("Studio changes are nested too deeply.") }
+        var fields = base.objectValue ?? [:]
+        for (name, value) in changes {
+            if value.isNull {
+                guard fields.removeValue(forKey: name) != nil else { throw refused("No stored setting named \(name) to clear.") }
+            } else if let nested = value.objectValue {
+                fields[name] = try patched(fields[name] ?? .object([:]), with: nested, depth: depth + 1)
+            } else {
+                fields[name] = value
+            }
+        }
+        return .object(fields)
+    }
+
+    private static func editing(_ draft: StudioCharacter, changes: [String: JSONValue]) throws -> StudioCharacter {
+        guard changes["version"] == nil else { throw refused("Studio chooses the document version.") }
+        // Optional sections are omitted from an untouched native recipe. Start
+        // from Studio's own defaults when editing one of them for the first time.
+        var fields = try recipeJSON(draft).objectValue ?? [:]
+        func seed<T: Encodable>(_ key: String, _ value: T) throws {
+            guard fields[key] == nil, changes[key]?.objectValue != nil else { return }
+            fields[key] = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value))
+        }
+        try seed("posture", draft.stance)
+        try seed("customization", draft.fittings)
+        try seed("adjustments", draft.controls)
+        try seed("tiers", draft.skirt)
+        try seed("profileSculpt", draft.faceDepth)
+        try seed("contours", ["left": draft[contour: true], "right": draft[contour: false]])
+        let merged = try patched(.object(fields), with: changes)
+        // A zero landmark is the sparse native spelling for "remove this override".
+        var normalized = merged
+        if var root = merged.objectValue, var face = root["face"]?.objectValue,
+           let settings = face["settings"]?.objectValue {
+            face["settings"] = .object(settings.filter {
+                $0.value.doubleValue != 0 || FaceShape.Setting(rawValue: $0.key) == nil
+            })
+            root["face"] = .object(face)
+            normalized = .object(root)
+        }
+        let data = try JSONEncoder().encode(normalized)
+        guard data.count <= 256 * 1024 else { throw refused("This Studio document exceeds 256 KB.") }
+        var value = try JSONDecoder().decode(StudioCharacter.self, from: data)
+        guard try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(value)) ==
+                JSONDecoder().decode(JSONValue.self, from: data) else { throw refused("Unknown or lossy Studio setting.") }
+
+        // Match Studio's cut and clip invalidation before validating old
+        // offsets against a changed garment, body, or motion.
+        if value.fittings.outerwear != draft.fittings.outerwear { value.hemRoomMM = 0 }
+        if draft.hasGarmentFit && !value.sameCut(as: draft) {
+            var sameBase = draft
+            sameBase.hemRoomMM = value.hemRoomMM
+            if sameBase.sameCut(as: value) { value.motionFit = nil }
+            else { value.clearGarmentFits() }
+        } else if draft.motionFit?.clip != nil && !value.sameFitMotion(as: draft) {
+            value.motionFit = nil
+        }
+        return try StudioCharacter.read(value.encoded())
+    }
+
+    private func studioDraft(_ tool: String, _ args: [String: JSONValue]) throws -> MCPToolCallResult {
+        let draft: StudioCharacter
+        switch tool {
+        case "character_studio_open":
+            let url = try studioLocation("inputPath", args, extension: "mpcharacter")
+            let info = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            guard info.isRegularFile == true, let size = info.fileSize, size <= 256 * 1024 else {
+                throw Self.refused("Choose a regular .mpcharacter document up to 256 KB.")
+            }
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            draft = try Self.checkedRecipe(handle.read(upToCount: 256 * 1024 + 1) ?? Data())
+        case "character_studio_save":
+            draft = try Self.readRecipe(args["recipe"])
+            let url = try studioLocation("outputPath", args, extension: "mpcharacter")
+            let data = try draft.encoded()
+            try Task.checkCancellation()
+            try data.write(to: url, options: .withoutOverwriting)
+            return .json(.object(["outputPath": .string(url.path), "bytes": .int(Int64(data.count))]))
+        case "character_studio_recipe":
+            guard args["preset"] == nil || args["recipe"] == nil else { throw Self.refused("Choose either preset or recipe.") }
+            let base: StudioCharacter
+            if let recipe = args["recipe"] { base = try Self.readRecipe(recipe) }
+            else { base = try StudioCharacter(Self.choice(StudioCharacter.Preset.self, args["preset"], "preset") ?? .mira) }
+            if let changes = args["changes"]?.objectValue { draft = try Self.editing(base, changes: changes) }
+            else { draft = base }
+        default: throw MCPToolGuide.unknownTool(tool)
+        }
+        return .json(.object(["recipe": try Self.recipeJSON(draft)]))
+    }
+
+    private func studioLocation(_ key: String, _ args: [String: JSONValue], extension suffix: String) throws -> URL {
+        let path = try requireString(key, in: args)
+        let url = resolvePathURL(path).standardizedFileURL
+        guard !path.utf8.contains(0), url.pathExtension.lowercased() == suffix else {
+            throw Self.refused("Give a .\(suffix) location for \(key).")
+        }
+        return url
     }
 }
