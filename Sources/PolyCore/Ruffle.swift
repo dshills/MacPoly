@@ -245,6 +245,8 @@ extension Ruffle {
     struct Cloth { var garment = FittedGarment(), marks = [[SIMD2<Float>]](), shades = [[Float]]()
         /// Where the points of the bloomers begin.
         var lining = Int.max
+        /// Visible points near the waist and how freely they follow the skirt underneath.
+        fileprivate var waistband = [(index: Int, free: Double)]()
         /// The points of the body that lie below the bloomers, with every face around them.
         var covered = Set<UInt64>()
     }
@@ -261,6 +263,8 @@ extension Ruffle {
     /// The strips of one ring. `height` is how tall the figure is, and `pull` tells which bones move a place.
     func strips(on ring: RuffleRing, drop: Double, height: Double, detail: Detail, facing: Double = 0, salt: UInt64 = 0, close: RuffleRing? = nil, pull: (_ place: V, _ angle: Double, _ down: Double) -> VertexSkinInfluence) -> Cloth {
         var made = FittedGarment(), marks = [[SIMD2<Float>]](), shades = [[Float]](), state = (seed &+ salt &* 7919) &* 0x9E37_79B9_7F4A_7C15 | 1
+        var waistband = [(index: Int, free: Double)]()
+        let band = height * 0.03
         func next() -> Double {
             state ^= state << 13; state ^= state >> 7; state ^= state << 17
             return Double(state >> 11) / Double(1 << 53) * 2 - 1
@@ -576,6 +580,10 @@ extension Ruffle {
                 let first = made.points.count
                 for k in 0..<columns {
                     let (p, angle, down) = spot(k, row.t, lift: row.lift, more: row.more)
+                    // Measure down the cloth before it flies up. A lifted hem can reach waist height.
+                    if place == .waist, layer == 0, down < band {
+                        waistband.append((made.points.count, ease(down / band)))
+                    }
                     made.points.append(p)
                     made.pulls.append(pull(p, angle, down))
                 }
@@ -601,7 +609,7 @@ extension Ruffle {
                 before = now
             }
         }
-        return Cloth(garment: made, marks: marks, shades: shades)
+        return Cloth(garment: made, marks: marks, shades: shades, waistband: waistband)
     }
 
     /// How far down the thighs the bloomers reach.
@@ -1014,7 +1022,14 @@ public extension DocumentSnapshot {
             made.garment.pulls = made.garment.pulls.map { moved($0) { rig.joints.indices.contains($0) ? before[rig.joints[$0].id] ?? top : top } }
             var fresh = [JointNode]()
             if !below.isEmpty {
-                made.garment.pulls = Ruffle.following(made.garment.points, on: under.filter { objects[$0]?.ruffle?.place == ruffle.place }.flatMap { layer(of: $0, on: rig, world: world) }, reach: body.height * 0.03) ?? made.garment.pulls
+                let layerBelow = under.filter { objects[$0]?.ruffle?.place == ruffle.place }.flatMap { layer(of: $0, on: rig, world: world) }
+                if var pulls = Ruffle.following(made.garment.points, on: layerBelow, reach: body.height * 0.03) {
+                    // The nearest fold can hang well below the waistband. Keep the seam on the hips
+                    // and ease into the underlying skirt's weights over one sampling distance.
+                    let held = Ruffle.influence([(hips, 1)])
+                    for (i, free) in made.waistband { pulls[i] = Garment.mix(held, pulls[i], free) }
+                    made.garment.pulls = pulls
+                }
             } else if isHung {
                 let taken = Set(bare.joints.map(\.name))
                 let number = mine.first.flatMap { $0.name.split(separator: " ").dropFirst().first.flatMap { Int($0) } } ?? (1...).first { n in !taken.contains { $0.hasPrefix("\(HairSwing.clothName)\(n) ") } }!
