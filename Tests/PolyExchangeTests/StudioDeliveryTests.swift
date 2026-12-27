@@ -169,6 +169,38 @@ final class StudioDeliveryTests: XCTestCase {
         }
     }
 
+    func testOnlyFittedPortraitHairCanReplaceASelectedGroom() throws {
+        let start = DocumentSnapshot.makeDefault(), body = ObjectID()
+        let made = try NewFigure.add(CharacterBody(), name: "Kai", objectID: body, hair: nil, to: start)
+        let base = try adding(made, to: start)
+        let cut = try base.hairCommand(HairStyle(.short), on: body)
+        var scene = try DocumentReducer.apply(command: cut.command, to: base, selection: .init()).get().snapshot
+        let hair = cut.objectID
+        let cube = try XCTUnwrap(start.defaultInitialSelection.activeObjectID)
+        func surface(_ host: ObjectID) throws -> MeshHandle {
+            let meshID = try XCTUnwrap(scene.objects[host]?.kind.meshData?.meshID)
+            return try XCTUnwrap(scene.meshes[meshID])
+        }
+        // An unrelated groom and a brush with no planted guides cost no strands.
+        scene.grooms[cube] = try .bind(to: surface(cube), count: 3, length: 0.04, radius: 0.001)
+        scene.grooms[body] = try .empty(on: surface(body))
+        let ordinary = try StudioDelivery.export(scene, bodyID: body)
+        XCTAssertFalse(ordinary.report.contains("Attached strands"))
+        for host in [body, hair] {
+            let name = try XCTUnwrap(scene.objects[host]?.name)
+            let custom = try GroomResource.bind(to: surface(host), count: 3, length: 0.04, radius: 0.001)
+            let edited = try DocumentReducer.apply(command: .setGroom(objectID: host, groom: custom),
+                                                   to: scene, selection: .init()).get().snapshot
+            let before = edited.semanticHash()
+            XCTAssertThrowsError(try StudioDelivery.export(edited, bodyID: body)) { error in
+                XCTAssertTrue(error.localizedDescription.contains("groom"), error.localizedDescription)
+                XCTAssertTrue(error.localizedDescription.contains("“\(name)”"), error.localizedDescription)
+            }
+            XCTAssertEqual(edited.semanticHash(), before)
+            XCTAssertEqual(edited.grooms[host], custom)
+        }
+    }
+
     func testStyledFigureDeliversOnlyItsOwnSkinsAndClips() throws {
         let start = DocumentSnapshot.makeDefault(), body = ObjectID()
         let style = CharacterBody(.realistic, detail: .medium, face: .init(.anime), hand: .ordinary)
