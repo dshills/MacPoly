@@ -13,6 +13,7 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
     private(set) var previewPanel: NSPanel?
     var scriptWindow: ScriptWindow?
     var cadLinkWindow: CADLinkWindow?
+    var characterStudio: CharacterStudioWindow?
     private(set) var previewSession: QuickRenderSession?
     private(set) var chrome: StudioChrome
     private var hostingController: NSHostingController<StudioRootView>
@@ -61,6 +62,8 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         scriptWindow = nil
         cadLinkWindow?.close()
         cadLinkWindow = nil
+        // The independent recipe survives a revert. Insert resolves the current
+        // editor through its owner and rejects a command made for the old one.
         // Panels act on the document they were opened for, so a reverted document gets a fresh set.
         chrome = StudioChrome(editor: macPolyDocument.editorState)
         hostingController.rootView = StudioRootView(editorState: macPolyDocument.editorState, chrome: chrome)
@@ -963,6 +966,8 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
             scriptWindow?.close()
             cadLinkWindow?.close()
             cadLinkWindow = nil
+            characterStudio?.close()
+            characterStudio = nil
         }
         if closing === previewPanel {
             previewSession?.stop()

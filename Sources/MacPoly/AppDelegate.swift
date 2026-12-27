@@ -116,6 +116,10 @@ public final class MacPolyDocumentController: NSDocumentController {
     }
 
     @objc public func openDocumentAction(_ sender: Any?) {
+        if let studio = NSApp.keyWindow?.windowController as? CharacterStudioWindow {
+            if !studio.session.busy { studio.session.open() }
+            return
+        }
         presentOpenPanel(inNewWindow: false)
     }
 
@@ -283,7 +287,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         comeForward()
         #endif
 
-        if needsStartupDocument(notification) {
+        if ProcessInfo.processInfo.arguments.contains("--character-studio") {
+            documentController.openCharacterStudio(nil)
+        } else if needsStartupDocument(notification) {
             _ = applicationOpenUntitledFile(NSApp)
         }
 
@@ -315,7 +321,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if InterfaceSnapshots.isRunning { return true }
         #endif
         guard documentController.canOpenStarter else { return true }
-        if ProcessInfo.processInfo.arguments.contains("--empty") {
+        if ProcessInfo.processInfo.arguments.contains("--empty") || ProcessInfo.processInfo.arguments.contains("--character-studio") {
             documentController.newEmptyDocumentAction(nil)
         } else {
             documentController.newDefaultDocumentAction(nil)

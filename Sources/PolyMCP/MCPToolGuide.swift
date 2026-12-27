@@ -51,6 +51,7 @@ enum MCPToolGuide {
         "mesh_inspect", "pose_evaluate", "animation_curves", "constraint_list", "node_graph_validate", "material_list_patterns", "shader_nodes_inspect_msl",
         "material_nodes_catalog", "material_nodes_get", "geo_nodes_spreadsheet", "deliver_asset_package", "collection_export_all",
         "game_asset_check", "game_asset_export", "game_set_looks", "game_set_check", "motion_check",
+        "character_studio_inspect", "character_studio_review",
         "geo_nodes_catalog", "geo_nodes_get", "geo_group_list", "geo_group_get", "rig_get_weights", "motion_trails", "mesh_points",
         "cad_link_status", "cad_link_return", "deliver_shots", "light_layers"
     ]
@@ -110,6 +111,8 @@ enum MCPToolGuide {
         "rig_reduce_bones": ["bones", "joints", "fewer", "reduce", "remove", "game", "optimize", "budget", "skeleton"],
         "character_hair": ["hair", "hairstyle", "haircut", "ponytail", "braid", "bun", "curls", "curly", "spiky", "bob", "wig", "blond", "cards", "strands", "fringe", "anime", "locks", "plaits", "pigtails", "ribbon"],
         "character_face": ["face", "anime", "eyes", "eyelashes", "lashes", "jaw", "chin", "cheeks", "brows", "eyebrows", "nose", "mouth", "lips", "expression", "smirk", "fierce", "iris", "manga"],
+        "character_studio_inspect": ["measure", "measurements", "height", "proportions", "landmarks", "armspan"],
+        "character_studio_review": ["resize", "preview", "taller", "shorter"],
         "game_set_looks": ["set", "sets", "assets", "matching", "low", "poly", "kit", "pack", "props", "forest", "pirate", "space", "castle", "game"],
         "game_set_build": ["set", "sets", "assets", "matching", "low", "poly", "kit", "pack", "props", "restyle", "game"],
         "game_set_check": ["set", "matching", "fit", "consistent", "rules", "guide", "game"],
@@ -290,6 +293,7 @@ enum MCPToolGuide {
         ("scene_auto_light", ["three", "3", "studio", "automatic"], ["lighting", "lights", "softboxes"]),
         ("camera_frame_subject", ["fit", "everything", "frame", "squeeze"], ["shot", "picture", "camera", "view", "photo"]),
         ("cad_link_studio", ["photo", "photograph", "studio", "lighting", "light"], ["assembly", "linked", "maccad", "cad"]),
+        ("character_studio_inspect", ["studio", "measure", "measurements", "proportions", "height"], ["character", "body", "figure"]),
         ("character_add", ["human", "humanoid", "person"], ["figure", "character", "body"]),
         ("rig_add_human", ["rig", "rigging", "bones", "skeleton"], ["person", "human", "humanoid", "biped"]),
         ("animal_moves", ["walk", "run", "idle", "turn", "locomotion", "walking", "running", "gallop", "trot"], ["horse", "deer", "dog", "animal", "pony", "fox", "wolf"]),
@@ -513,6 +517,9 @@ enum MCPToolGuide {
         case "game_set_check": return "Checking what fits the set"
         case "mesh_turn_right_side_out": return "Turning parts right side out"
         case "character_add": return "Bringing \(name ?? "a character") to life"
+        case "character_studio_inspect": return "Inspecting character measurements"
+        case "character_studio_review": return "Previewing a Character Studio edit"
+        case "character_studio_apply": return "Applying the reviewed Character Studio edit"
         case "animal_add": return "Bringing \(name ?? "an animal") to life"
         case "animal_shape": return "Shaping \(settings["skeleton"]?.stringValue ?? "an animal")"
         case "animal_moves": return "Teaching \(settings["skeleton"]?.stringValue ?? "an animal") to move"

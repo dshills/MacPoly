@@ -62,12 +62,21 @@ public extension DocumentSnapshot {
                 if simd_length_squared(d) > 1e-18 { moves[a.id] = d }
             }
         }
+        var was = Dictionary(uniqueKeysWithValues: before.expressions.map { ($0.expression.rawValue, $0.deltas) })
+        var will = Dictionary(uniqueKeysWithValues: after.expressions.map { ($0.expression.rawValue, $0.deltas) })
+        if let slot = data.materialSlots.firstIndex(where: { slot in
+            slot.flatMap { materials[$0]?.name.hasSuffix(" Teeth Enamel") } == true
+        }), var oldJaw = was["jawOpen"], var newJaw = will["jawOpen"] {
+            try StudioDentition.refit(mesh, slot: UInt32(slot), before: before.mesh, after: after.mesh,
+                                      oldJaw: &oldJaw, newJaw: &newJaw, moves: &moves)
+            was["jawOpen"] = oldJaw
+            will["jawOpen"] = newJaw
+        }
         let places = withExtendedLifetime(mesh) { mesh.vertices.map { SIMD3(pgVec3d: $0.position) + (moves[$0.id] ?? .zero) } }
         let moved = try mesh.rebuildingWithPositions(places).get()
         let shaped = try moved.refreshingFacePaint(from: before.mesh, to: after.mesh)
         let present = Set(withExtendedLifetime(mesh) { mesh.vertices.map(\.id) })
         // Expressions belong to the shape of the face, so they change with it.
-        let was = Dictionary(uniqueKeysWithValues: before.expressions.map { ($0.expression.rawValue, $0.deltas) }), will = Dictionary(uniqueKeysWithValues: after.expressions.map { ($0.expression.rawValue, $0.deltas) })
         let keys = data.shapeKeys.map { key -> ShapeKey in
             guard let a = was[key.name], let b = will[key.name] else { return key }
             var key = key

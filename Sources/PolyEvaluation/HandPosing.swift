@@ -10,7 +10,8 @@ public enum HandPosing {
         try command(for: request, in: start, carriedMesh: nil)
     }
 
-    static func command(for request: HandRequest, in start: DocumentSnapshot, carriedMesh: MeshHandle?) throws -> HandResult {
+    static func command(for request: HandRequest, in start: DocumentSnapshot, carriedMesh: MeshHandle?,
+                        plainOverride: HandPose? = nil) throws -> HandResult {
         var scene = start
         if let problem = request.problem { throw PolyCoreError.invalidOperation(problem) }
         guard let rig = scene.skeletons[request.skeletonID] else { throw PolyCoreError.invalidOperation("The armature is missing.") }
@@ -91,7 +92,7 @@ public enum HandPosing {
                 if let resting, clip == request.clipID {
                     return try onHip(HandObstacle(triangles: hipSurface(resting, clip, tick)))
                 }
-                guard let grip = request.gripID else { return (request.plain, 0) }
+                guard let grip = request.gripID else { return (plainOverride ?? request.plain, 0) }
                 let shown = try BoneAttachmentMotion.Shown(scene, clipID: clip, tick: tick)
                 let bone = try shown.bone(link), rest = rig.restWorldMatrices()[hand.hand] ?? matrix_identity_double4x4
                 guard abs(simd_determinant(bone)) > 1e-18 else { throw PolyCoreError.invalidOperation("The hand has no size here.") }

@@ -4,11 +4,24 @@ import PolyCore
 /// glTF keeps time in seconds. Its keys still show how many frames a second they were made for.
 enum GLBFrameRate {
     private static let key = "macpolyFramesPerSecond"
+    private static let inclusiveEnd = "macpolyInclusiveLastFrame"
 
     /// What our own export notes beside a clip, because a few keys often fit several rates.
-    static func extras(_ clip: AnimationClip) -> [String: Any] {
+    static func extras(_ clip: AnimationClip, preservePlayback: Bool = false) -> [String: Any] {
         let rate = clip.preciseFPS
-        return [key: rate == rate.rounded() ? Int(rate) as Any : rate]
+        var extras = [key: rate == rate.rounded() ? Int(rate) as Any : rate]
+        if preservePlayback, clip.terminalKeyFrame == nil,
+           let last = Int(exactly: Int128(clip.endFrame) - Int128(clip.startFrame)) {
+            extras[inclusiveEnd] = last
+        }
+        return extras
+    }
+
+    /// A one-shot gesture plays its final key. Only use the hint when both
+    /// timing values agree with the actual samples and the import timebase.
+    static func includesLastFrame(_ animation: Any, fps: Int, last: Int) -> Bool {
+        let extras = (animation as? [String: Any])?["extras"] as? [String: Any]
+        return noted(animation) == fps && GLBImporter.intValue(extras?[inclusiveEnd]) == last
     }
 
     /// The whole rate that our own export noted.

@@ -372,3 +372,303 @@ extension MCPToolRegistry {
         return .json(.object(["ok": .bool(isGood), "clips": .array(list)]))
     }
 }
+
+// MARK: - Character Studio
+
+extension MCPToolRegistry {
+    static let studioSchemas: [MCPToolSchema] = {
+        typealias S = MCPSchemaBuilder
+        let target = S.string("Body or armature name or UUID from character_studio_inspect.")
+        var face = faceSchemas.first?.inputSchema["properties"]?.objectValue ?? [:]
+        face.removeValue(forKey: "character")
+        return [
+            MCPToolSchema(name: "character_studio_inspect",
+                description: "List human characters. Give character to measure the actual body mesh and rest joints in meters and inspect its rig, face, morphs, clothing and clips. Changes nothing.",
+                inputSchema: S.object(properties: ["character": target])),
+            MCPToolSchema(name: "character_studio_review",
+                description: "Preview an editable Character Studio change. Returns before and after values and a single-use checkpoint. Show the changes to the person before calling character_studio_apply. Changes nothing in the project.",
+                inputSchema: S.object(properties: [
+                    "character": target,
+                    "heightMeters": S.number("Target height of the base mesh from 0.1 to 20 meters. Uniformly scales the body and its rig about the body origin."),
+                    "face": S.object(properties: face),
+                    "weights": .object(["type": .string("object"), "additionalProperties": S.number("Base weight within this shape key's range."),
+                                        "description": .string("Shape key weights by exact name or UUID, such as {\"jawOpen\":0.25}.")])
+                ], required: ["character"])),
+            MCPToolSchema(name: "character_studio_apply",
+                description: "Apply the last reviewed Character Studio edit as one undo step, only with approval and on the same unchanged project. No replacement settings are accepted.",
+                inputSchema: S.object(properties: [
+                    "checkpoint": S.string("The checkpoint from character_studio_review on this connection."),
+                    "accept": S.boolean("Set true only after the person approves this specific edit.")
+                ], required: ["checkpoint", "accept"]))
+        ]
+    }()
+
+    struct StudioReview: Sendable {
+        let checkpoint = UUID().uuidString
+        let mark: SceneMark
+        let hash: String
+        let character: ObjectID
+        let command: DocumentCommand
+    }
+
+    /// A native body carries its armature, including when the face has no saved FigureShape.
+    /// An accessory can share the armature but must never become the edit target.
+    private struct StudioFigure {
+        let body: SceneObject
+        let bones: HumanBones
+
+        init?(_ object: SceneObject, in scene: DocumentSnapshot) {
+            guard let id = object.kind.meshData?.skinBinding?.skeletonID, let rig = scene.skeletons[id],
+                  rig.carrier?.objectID == object.id, let human = try? HumanBones(rig) else { return nil }
+            body = object
+            bones = human
+        }
+
+        func identity(in scene: DocumentSnapshot) -> [String: JSONValue] {
+            ["character": .string(body.name), "characterID": .string(body.id.uuidString),
+             "skeleton": .string(bones.skeleton.name), "skeletonID": .string(bones.skeleton.id.uuidString),
+             "locked": .bool(scene.effectiveLocked(objectID: body.id)), "hasFittedFace": .bool(body.figure != nil)]
+        }
+
+        /// Project every base vertex onto the character's own axes after placement. Transform
+        /// joint origins by the rig carrier exactly once, since the bind pose includes initial placement.
+        func measurements(in scene: DocumentSnapshot) throws -> JSONValue {
+            let rig = bones.skeleton, placement = scene.rigPlace(of: rig) ?? matrix_identity_double4x4
+            guard let data = body.kind.meshData, let mesh = scene.meshes[data.meshID], let skin = data.skinBinding,
+                  let side = placement.transformDirection(bones.side).normalized(),
+                  let up = placement.transformDirection(bones.up).normalized(),
+                  let forward = placement.transformDirection(bones.forward).normalized() else {
+                throw refused("This character needs a bound body mesh and a valid transform.")
+            }
+            let world = scene.worldMatrix(objectID: body.id), origin = world.transformPoint(.zero)
+            let head = rig.joints.firstIndex { $0.id == bones.head }
+            var bounds = BoundingBox3d.empty, headBounds = BoundingBox3d.empty, weighted = 0
+            for (index, vertex) in mesh.vertices.enumerated() {
+                if index.isMultiple(of: 4096) { try Task.checkCancellation() }
+                let point = world.transformPoint(SIMD3(pgVec3d: vertex.position)) - origin
+                let local = SIMD3(simd_dot(point, side), simd_dot(point, up), simd_dot(point, forward))
+                guard local.isFinite else { throw refused("The body has a non-finite point.") }
+                bounds = bounds.expanded(by: local)
+                guard let pull = skin.vertexWeights[vertex.id],
+                      let slot = pull.slots.max(by: { pull.share($0) < pull.share($1) }), pull.share(slot) > 0 else { continue }
+                weighted += 1
+                if Int(pull.joint(slot)) == head { headBounds = headBounds.expanded(by: local) }
+            }
+            guard bounds.isValid, bounds.extents.isFinite, bounds.extents.y > 0 else { throw refused("The body has no measurable height.") }
+            let rest = rig.restWorldMatrices()
+            func joint(_ id: JointID) throws -> SIMD3<Double> {
+                guard let point = rest[id].map({ placement.transformPoint($0.transformPoint(.zero)) }), point.isFinite else {
+                    throw refused("A required rest joint is missing or misplaced.")
+                }
+                return point
+            }
+            func limbs(_ part: HumanBones.Side) throws -> JSONValue {
+                let hip = try joint(part.thigh), knee = try joint(part.shin), ankle = try joint(part.foot)
+                let shoulder = try joint(part.upperArm), elbow = try joint(part.forearm), wrist = try joint(part.hand)
+                return .object([
+                    "hip": .from(hip), "knee": .from(knee), "ankle": .from(ankle),
+                    "shoulder": .from(shoulder), "elbow": .from(elbow), "wrist": .from(wrist),
+                    "legLength": .double(simd_distance(hip, knee) + simd_distance(knee, ankle)),
+                    "armLength": .double(simd_distance(shoulder, elbow) + simd_distance(elbow, wrist))
+                ])
+            }
+            let hips = try joint(bones.hips)
+            var values: [String: JSONValue] = [
+                "units": .string("meters"), "space": .string("Base mesh along body axes. Rest joints in world space."),
+                "height": .double(bounds.extents.y), "span": .double(bounds.extents.x), "depth": .double(bounds.extents.z),
+                "hipHeight": .double(simd_dot(hips - origin, up) - bounds.min.y),
+                "shoulderWidth": .double(try simd_distance(joint(bones.left.upperArm), joint(bones.right.upperArm))),
+                "hipWidth": .double(try simd_distance(joint(bones.left.thigh), joint(bones.right.thigh))),
+                "hips": .from(hips), "chest": .from(try joint(bones.chest)), "head": .from(try joint(bones.head)),
+                "left": try limbs(bones.left), "right": try limbs(bones.right),
+                "vertices": .int(Int64(mesh.vertexCount)), "weightedVertices": .int(Int64(weighted)),
+                "triangles": .int(Int64(mesh.cornerCount - 2 * mesh.faceCount))
+            ]
+            if headBounds.isValid { values["headWeightedSize"] = .from(headBounds.extents) }
+            return .object(values)
+        }
+
+        func state(in scene: DocumentSnapshot) throws -> JSONValue {
+            let keys = body.kind.meshData?.shapeKeys ?? []
+            let controls = body.kind.meshData?.faceControls ?? []
+            var face = MCPToolRegistry.faceState(on: body.id, in: scene)
+            face["sliders"] = .array(controls.map { slider in
+                .object(["name": .string(slider.name), "x": .double(slider.value.x), "y": .double(slider.value.y)])
+            })
+            return .object([
+                "measurements": try measurements(in: scene), "scale": .from(body.transform.scale), "face": .object(face),
+                "shapeKeys": .array(keys.map { key in
+                    .object(["name": .string(key.name), "id": .string(key.id.uuidString), "weight": .double(key.weight),
+                             "minimum": .double(key.range.lowerBound), "maximum": .double(key.range.upperBound),
+                             "muted": .bool(key.isMuted), "solo": .bool(key.isSolo)])
+                })
+            ])
+        }
+
+        func inspect(in scene: DocumentSnapshot) throws -> JSONValue {
+            let rig = bones.skeleton
+            var result = identity(in: scene)
+            result["documentID"] = .string(scene.documentID.uuidString)
+            result["revision"] = .int(Int64(clamping: scene.revision))
+            result["readOnly"] = .bool(scene.isReadOnly)
+            result["state"] = try state(in: scene)
+            result["bones"] = .int(Int64(rig.joints.count))
+            result["clips"] = .array(MotionCheck.clips(of: rig, in: scene).map { clip in
+                .object(["name": .string(clip.name), "clipID": .string(clip.id.uuidString),
+                         "firstFrame": .int(Int64(clip.startFrame)), "lastFrame": .int(Int64(clip.endFrame))])
+            })
+            result["parts"] = .array(scene.objectOrder.compactMap { id -> JSONValue? in
+                guard id != body.id, let item = scene.objects[id], item.kind.meshData?.skinBinding?.skeletonID == rig.id else { return nil }
+                let kind: String
+                if item.hair != nil { kind = "hair" }
+                else if item.garment != nil { kind = "garment" }
+                else if item.strap != nil { kind = "strap" }
+                else if item.ruffle != nil { kind = "ruffle" }
+                else { kind = "mesh" }
+                return .object(["object": .string(item.name), "objectID": .string(id.uuidString), "kind": .string(kind)])
+            })
+            result["next"] = .string("Use character_studio_review to preview changes. Use render_frame or render_multiview_contact_sheet to see the current scene.")
+            return .object(result)
+        }
+    }
+}
+
+extension MCPToolRegistry {
+    func handleStudio(_ tool: String, _ args: [String: JSONValue]) async throws -> MCPToolCallResult {
+        let args = args.filter { !$0.value.isNull }
+        if let schema = Self.studioSchemas.first(where: { $0.name == tool })?.inputSchema,
+           let problem = Self.mistyped(.object(args), schema, "arguments") {
+            throw MCPToolError(code: "INVALID_TYPE", message: problem + " Nothing was changed.")
+        }
+        let scene = await host.readSnapshot()
+        do {
+            switch tool {
+            case "character_studio_inspect":
+                if args["character"] == nil {
+                    let list = scene.objectOrder.compactMap { scene.objects[$0] }.compactMap { StudioFigure($0, in: scene) }
+                    return .json(.object(["characters": .array(list.map { .object($0.identity(in: scene)) }),
+                                          "readOnly": .bool(scene.isReadOnly)]))
+                }
+                let figure = try studioFigure(requireString("character", in: args), in: scene)
+                return .json(try figure.inspect(in: scene))
+            case "character_studio_review":
+                let figure = try studioFigure(requireString("character", in: args), in: scene)
+                return try reviewStudio(args, figure: figure, in: scene)
+            case "character_studio_apply":
+                return try await applyStudio(args, in: scene)
+            default: throw MCPToolGuide.unknownTool(tool)
+            }
+        } catch let error as PolyCoreError {
+            throw MCPToolError(code: "CHARACTER_REFUSED", message: error.localizedDescription + " Nothing was changed.")
+        } catch is CancellationError { throw ServedCall.stopped }
+    }
+
+    private func studioFigure(_ name: String, in scene: DocumentSnapshot) throws -> StudioFigure {
+        let word = name.lowercased()
+        let matches = scene.objectOrder.compactMap { scene.objects[$0] }.filter { object in
+            guard let id = object.kind.meshData?.skinBinding?.skeletonID, let rig = scene.skeletons[id],
+                  rig.carrier?.objectID == object.id else { return false }
+            return [object.id.uuidString, id.uuidString, object.name.lowercased(), rig.name.lowercased()].contains(word)
+        }
+        guard matches.count == 1, let body = matches.first, let figure = StudioFigure(body, in: scene) else {
+            throw MCPToolError(code: "INVALID_CHARACTER", message: "‘\(name)’ must identify exactly one human body with its own armature.",
+                               suggestedAction: "Call character_studio_inspect without arguments and use a characterID.")
+        }
+        return figure
+    }
+
+    private func reviewStudio(_ args: [String: JSONValue], figure: StudioFigure, in scene: DocumentSnapshot) throws -> MCPToolCallResult {
+        let id = figure.body.id
+        guard !scene.isReadOnly else { throw PolyCoreError.readOnlyDocument }
+        guard !scene.effectiveLocked(objectID: id) else { throw PolyCoreError.objectLocked(id) }
+        guard let data = figure.body.kind.meshData else { throw Self.refused("Choose a bound body mesh.") }
+        let target = args["heightMeters"]?.doubleValue
+        if let target, !(0.1...20).contains(target) { throw Self.refused("heightMeters goes from 0.1 to 20.") }
+        var commands = [DocumentCommand]()
+        if let face = args["face"]?.objectValue {
+            guard face["character"] == nil else { throw Self.refused("Give character only at the top level.") }
+            try Self.checkSettings(of: "character_face", in: face)
+            guard scene.objectsUsingMesh(data.meshID).count == 1 else { throw Self.refused("Make the body mesh unique before shaping its face.") }
+            commands += try Self.faceEdits(face, on: id, in: scene)
+        }
+        if let weights = args["weights"]?.objectValue {
+            guard !weights.isEmpty else { throw Self.refused("Give at least one shape key weight.") }
+            var used = Set<ShapeKeyID>()
+            for (name, input) in weights.sorted(by: { $0.key < $1.key }) {
+                let keys = data.shapeKeys.filter { $0.name == name || $0.id.uuidString == name.lowercased() }
+                guard keys.count == 1, let key = keys.first, used.insert(key.id).inserted else {
+                    throw Self.refused("‘\(name)’ must identify one shape key only once. Use its UUID from character_studio_inspect.")
+                }
+                guard let weight = input.doubleValue, key.range.contains(weight) else {
+                    throw Self.refused("‘\(key.name)’ takes a number from \(key.range.lowerBound) to \(key.range.upperBound).")
+                }
+                commands.append(.setShapeKeyWeight(objectID: id, shapeKeyID: key.id, weight: weight))
+            }
+        }
+        guard target != nil || !commands.isEmpty else { throw Self.refused("Give heightMeters, face or weights to review.") }
+
+        // Use the same reducer as a commit, on a disposable snapshot. Resizing comes last because
+        // shaping the face can change the crown. It leaves mesh, bind data and authored clips editable.
+        let label = "Character Studio – \(figure.body.name)"
+        let before = try figure.state(in: scene)
+        var preview = scene
+        func simulate(_ edits: [DocumentCommand]) throws -> StudioFigure {
+            preview = try DocumentReducer.apply(command: .batch(commands: edits, label: label), to: preview, selection: .init()).get().snapshot
+            guard let object = preview.objects[id], let changed = StudioFigure(object, in: preview) else { throw Self.refused("This edit would detach the rig.") }
+            return changed
+        }
+        var after = before
+        if !commands.isEmpty {
+            let changed = try simulate(commands)
+            after = try changed.state(in: preview)
+        }
+        if let target, let height = after["measurements"]?["height"]?.doubleValue, abs(height - target) > 1e-9 {
+            var transform = figure.body.transform
+            transform.scale *= target / height
+            let scale = DocumentCommand.setTransform(objectID: id, transform: transform)
+            commands.append(scale)
+            let resized = try simulate([scale])
+            after = try resized.state(in: preview)
+        }
+        guard before != after else { throw Self.refused("These settings already match the character.") }
+        try Task.checkCancellation()
+        let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: id, command: .batch(commands: commands, label: label))
+        studioReview.withLock { $0 = review }
+        return .json(.object([
+            "applied": .bool(false), "checkpoint": .string(review.checkpoint), "characterID": .string(id.uuidString),
+            "documentID": .string(scene.documentID.uuidString), "revision": .int(Int64(clamping: scene.revision)),
+            "semanticHash": .string(review.hash), "undoLabel": .string(label), "before": before, "after": after,
+            "next": .string("Show the proposed changes to the person. Only after approval, call character_studio_apply with this checkpoint and accept true.")
+        ]))
+    }
+
+    private func applyStudio(_ args: [String: JSONValue], in scene: DocumentSnapshot) async throws -> MCPToolCallResult {
+        let checkpoint = try requireString("checkpoint", in: args)
+        guard args["accept"]?.boolValue == true else {
+            throw MCPToolError(code: "REVIEW_REQUIRED", message: "The reviewed change needs explicit acceptance. Nothing was changed.")
+        }
+        // Claim it once, even if two calls arrive together. Never accept a replacement target or edit at this point.
+        let review = studioReview.withLock { pending -> StudioReview? in
+            guard pending?.checkpoint == checkpoint else { return nil }
+            defer { pending = nil }
+            return pending
+        }
+        guard let review else {
+            throw MCPToolError(code: "REVIEW_REQUIRED", message: "No matching pending checkpoint. Review the edit again on this connection.")
+        }
+        guard !scene.isReadOnly else { throw PolyCoreError.readOnlyDocument }
+        guard !scene.effectiveLocked(objectID: review.character) else { throw PolyCoreError.objectLocked(review.character) }
+        guard SceneMark(scene) == review.mark, scene.semanticHash() == review.hash else {
+            throw MCPToolError(code: "DOCUMENT_CHANGED", message: "The project changed after review. Inspect and review again. Nothing was applied.")
+        }
+        try Task.checkCancellation()
+        let done = try await applyRigging(review.command, from: scene, label: review.command.undoLabel)
+        return .json(.object([
+            "applied": .bool(true), "characterID": .string(review.character.uuidString),
+            "documentID": .string(done.documentID.uuidString), "revision": .int(Int64(clamping: done.revision)),
+            "semanticHash": .string(done.semanticHash()), "previousHash": .string(review.hash),
+            "undoLabel": .string(review.command.undoLabel),
+            "next": .string("Inspect or capture the result. If this is still the last edit, scene_undo takes it back in one step.")
+        ]))
+    }
+}

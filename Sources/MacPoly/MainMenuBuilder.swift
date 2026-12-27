@@ -122,6 +122,9 @@ public enum MainMenuBuilder {
         let liveLink = NSMenuItem(title: "MacCad Live Link…", action: #selector(MacPolyDocumentController.openCADLink(_:)), keyEquivalent: "")
         liveLink.target = docController
         menu.addItem(liveLink)
+        let characters = NSMenuItem(title: "Character Studio…", action: #selector(MacPolyDocumentController.openCharacterStudio(_:)), keyEquivalent: "")
+        characters.target = docController
+        menu.addItem(characters)
         menu.addItem(withTitle: "Import…", action: #selector(StudioWindowController.importSceneAction(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Save Blender Scene Copy…", action: #selector(StudioWindowController.saveBlenderSceneCopy(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Blender Geometry Nodes…", action: #selector(StudioWindowController.exchangeGeometryNodes(_:)), keyEquivalent: "")

@@ -102,8 +102,9 @@ enum InterfaceSnapshots {
         document.addWindowController(controller)
         guard let window = controller.window else { return }
         window.tabbingMode = .disallowed
-        window.setFrame(NSRect(origin: origin, size: picture.size), display: true)
-        window.makeKeyAndOrderFront(nil)
+        let studioOnly = picture.name == "character-studio" && ProcessInfo.processInfo.environment["MACPOLY_SIMULATE_NO_METAL"] == "1"
+        window.setFrame(NSRect(origin: origin, size: picture.size), display: !studioOnly)
+        if !studioOnly { window.makeKeyAndOrderFront(nil) }
         try await Task.sleep(for: .milliseconds(700))
         (cutout, subject, isReady, usesStandInScreen) = (nil, nil, nil, false)
         GraphicsResetNotice.staged = nil
@@ -117,7 +118,7 @@ enum InterfaceSnapshots {
             ((view as? ViewportMTKView).map { [$0] } ?? []) + view.subviews.flatMap(canvases)
         }
         // Off screen, the window server shows a canvas only after it has presented a few frames.
-        for _ in 0..<4 {
+        for _ in 0..<(studioOnly ? 0 : 4) {
             for canvas in window.contentView.map(canvases) ?? [] { canvas.renderer.requestRedraw() }
             try await Task.sleep(for: .milliseconds(150))
         }
@@ -359,12 +360,36 @@ enum InterfaceSnapshots {
     }
 
     /// Saves one window as it looks now, for a check that runs in a window of its own.
-    static func save(_ window: NSWindow, as name: String) throws {
-        guard let folder else { return }
-        guard let image = capture(near: window, alone: true),
-              let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
-        try data.write(to: folder.appendingPathComponent(name + ".png"))
+    @discardableResult
+    static func save(_ window: NSWindow, as name: String, inspectorWidth: CGFloat? = nil,
+                     acceptPanel: (Data) -> Bool = { _ in true }) throws -> Bool {
+        guard let folder else { return false }
+        guard let image = capture(near: window, alone: true) else {
+            if inspectorWidth != nil { return false }
+            throw CocoaError(.fileWriteUnknown)
+        }
+        var panelData: Data?
+        if let inspectorWidth {
+            guard let content = window.contentView else { return false }
+            let scale = CGFloat(image.width) / window.frame.width
+            let top = window.frame.height - content.bounds.height + 59
+            let rect = CGRect(x: (window.frame.width - inspectorWidth) * scale, y: top * scale,
+                              width: inspectorWidth * scale, height: (content.bounds.height - 96) * scale)
+            guard let panel = image.cropping(to: rect.integral),
+                  let png = NSBitmapImageRep(cgImage: panel).representation(using: .png, properties: [:]) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            // A rejected frame must leave neither half of the pair on disk.
+            guard acceptPanel(png) else { return false }
+            panelData = png
+        }
+        guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try data.write(to: folder.appendingPathComponent(name + ".png"), options: .atomic)
+        try panelData?.write(to: folder.appendingPathComponent(name + "-panel.png"), options: .atomic)
         print("SNAPSHOT \(name) \(image.width)x\(image.height)")
+        return true
     }
 
     private static func capture(near window: NSWindow, alone: Bool = false) -> CGImage? {
@@ -1017,6 +1042,9 @@ struct InterfacePicture {
     static let all: [InterfacePicture] = [resetNotices, footage, firstStart, turning, comparisons, basics, meshTools, budgets, modifiers, scripts, [sculptDetail], lights, sunSky, lightHandles, lightMix, lightLayers, references, assets, geometry, building, firstBuilding, street, parts, geometryGroups, painting, uvPictures, rigs, shapes, boneAttachments, boneGroups, poseRoom, objectRules, materialNodes, [materialNodeKeys], curveTools, curvePanel, keyPictures, strips, timelineChecks, physics, physicsCanvas, volumes, recordedMotion, screenFaults, cameras, everyday, editMany, pointColors, collisions, projectPalettes, reliefHints, returningFiles, hairPictures, outfitPictures, rufflePictures, strapPictures, deletions, motionKeys].flatMap { $0 }
 
     private static let basics: [InterfacePicture] = [
+        InterfacePicture("character-studio", size: NSSize(width: 1300, height: 850)) { controller in
+            try await CharacterStudioWindow.checkWorkspace(controller)
+        },
         sculpt("sets", open: ["macpoly.sculpt.faceSets", "Protect Areas"], sculptSets),
         sculpt("sets-light", open: ["macpoly.sculpt.faceSets", "Protect Areas"], appearance: .light, sculptSets),
         sculpt("trim", open: ["macpoly.sculpt.stamp", "macpoly.sculpt.trim"], sculptTrim),

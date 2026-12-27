@@ -7,16 +7,26 @@ public enum LayeredCut: String, Sendable, CaseIterable, Codable, Identifiable {
     public var id: String { rawValue }
 
     public func layers(on head: HairHead) -> [HairLayer] {
+        layers(brow: head.brow, radius: { head.radius($0) })
+    }
+
+    /// Same names, lock counts and guide topology as a fitted cut, without a
+    /// mesh. Use only to validate saved layer edits before replacing a draft.
+    public var validationLayers: [HairLayer] {
+        layers(brow: 0, radius: { _ in 0.45 })
+    }
+
+    private func layers(brow: Double, radius: (SIMD3<Double>) -> Double) -> [HairLayer] {
         /// A place over the skin. The turn goes from the face to the left, both in degrees.
         func over(_ turn: Double, _ tilt: Double, _ lift: Double) -> SIMD3<Double> {
             let way = HairHead.way(turn * .pi / 180, tilt * .pi / 180)
             // Hair stands off most at the sides and at the height of the eyes, so that it frames the face.
             let aside = 0.35 + 0.65 * way.x * way.x, high = (way.y + 0.05) / 0.95, wide = puff * aside * max(0, 1 - high * high)
-            return way * (head.radius(way) + lift * close + wide)
+            return way * (radius(way) + lift * close + wide)
         }
-        let face = head.radius([0, 0, 1]), close = self == .highPonytail ? 1 : 0.70, puff = self == .highPonytail ? 0.04 : 0.145
+        let face = radius([0, 0, 1]), close = self == .highPonytail ? 1 : 0.70, puff = self == .highPonytail ? 0.04 : 0.145
         /// The fringe goes down to the brows of whoever wears it.
-        let brows = min(0.08, max(-0.20, head.brow - 0.025))
+        let brows = min(0.08, max(-0.20, brow - 0.025))
         func front(_ x: Double, _ y: Double, _ off: Double) -> SIMD3<Double> { let bend = max(0, 1 - pow(x / (face * 1.12), 2)); return [x, y, face * bend.squareRoot() + off] }
         // Hair leaves a clear parting a little to the left of the middle, rises from it and falls in arcs.
         func parting(_ share: Double, _ side: Double) -> SIMD3<Double> { over(12 - share * 6, 54 + share * 34, 0.075 / close) + [side * 0.010, 0, 0] }
