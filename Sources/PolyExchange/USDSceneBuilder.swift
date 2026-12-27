@@ -190,6 +190,18 @@ struct USDSceneBuilder {
     private static func isContent(_ type: String) -> Bool { isSurface(type) || type == "Camera" || lights.contains(type) }
     private static func isSurface(_ type: String) -> Bool { type == "Mesh" || type == "BasisCurves" || USDShapes.types.contains(type) }
 
+    private func isResourceGroup(_ node: Node, children known: [Node]? = nil) -> Bool {
+        guard node.type == "Scope" || node.type.isEmpty else { return false }
+        let kids = known ?? children(node)
+        return !kids.isEmpty && kids.allSatisfy { Self.resources.contains($0.type) }
+    }
+
+    // Invisible objects still have a place in the scene. Only skip branches
+    // that add no object, such as a prototype's material library.
+    private func canSkipWhenFolding(_ node: Node) -> Bool {
+        !node.isDrawn || isInactive(node) || Self.resources.contains(node.type) || isResourceGroup(node)
+    }
+
     private mutating func add(_ node: Node, parent: Int?, prefix: String = "", binding inherited: String?, skin inheritedSkin: SkinSource, hidden: Bool, depth: Int, bodies: inout [Int: [ObjectID]]) throws {
         visits += 1
         guard visits <= 1_000_000 else { throw ExchangeError.invalidInput("The USD file repeats too many parts.") }
@@ -212,7 +224,7 @@ struct USDSceneBuilder {
         let binding = binding(node) ?? inherited, hidden = hidden || isHidden(node)
         var skin = inheritedSkin.below(node, layer)
         let kids = children(node)
-        if type == "Scope" || type.isEmpty, !kids.isEmpty, !kids.contains(where: { !Self.resources.contains($0.type) }) { return }
+        if isResourceGroup(node, children: kids) { return }
 
         // A group around one mesh, camera or light is one object here.
         var content = Self.isContent(type) ? node : nil
@@ -222,8 +234,8 @@ struct USDSceneBuilder {
             // A folded path can identify a leaf. Folding a branch would
             // give siblings of the mesh and its children the same parent.
             if inside.count == 1,
-               kids.allSatisfy({ $0.prim === inside[0].prim || Self.resources.contains($0.type) }),
-               children(inside[0]).allSatisfy({ Self.resources.contains($0.type) }),
+               kids.allSatisfy({ $0.prim === inside[0].prim || canSkipWhenFolding($0) }),
+               children(inside[0]).allSatisfy(canSkipWhenFolding),
                !isHidden(inside[0]) || hidden, case let own = placement(inside[0]),
                !own.resets, !own.moves, own.matrix == matrix_identity_double4x4 {
                 content = inside[0]
