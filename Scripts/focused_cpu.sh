@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Opt-in fast Debug CPU edit-to-test loop for a single named XCTest class (or method).
+# Opt-in Debug CPU test loop or build-only preparation of PolyMetalTests.
 #
 # PolyCoreTests builds only its own bundle and dependencies. Other selectors
-# use MacPoly-Focused to refresh all five bundles. Both schemes share the same
+# use MacPoly-Focused to refresh all five bundles. --build-metal-tests builds just the Metal
+# test bundle and its dependencies, without running it. All modes share the same
 # lock and isolated checkout paths under .build/ (.build/FocusedDerivedData, .build/FocusedLogs,
 # .build/tmp) so it never modifies Scripts/check.sh caches (.build/DerivedData) or
 # reports (.build/reports).
 #
 # Usage:
 #   Scripts/focused_cpu.sh [--jobs N] <Bundle.TestClass[/testMethod]>
+#   Scripts/focused_cpu.sh [--jobs N] --build-metal-tests
 #   Scripts/focused_cpu.sh --list-bundles
 #   Scripts/focused_cpu.sh --help
 #
@@ -56,14 +58,16 @@ CASE_RE = re.compile(r"Test Case '.*'\s+(passed|failed|skipped)\b")
 
 USAGE = """\
 Usage: Scripts/focused_cpu.sh [--jobs N] <Bundle.TestClass[/testMethod]>
+       Scripts/focused_cpu.sh [--jobs N] --build-metal-tests
        Scripts/focused_cpu.sh --list-bundles
        Scripts/focused_cpu.sh --help
 
-Builds Debug into .build/FocusedDerivedData, then runs one XCTest class or method.
+Builds Debug into .build/FocusedDerivedData. A CPU selector runs one XCTest class or method.
 PolyCoreTests uses MacPoly-Focused-CoreTests to build only that bundle and its
 dependencies. Other selectors use MacPoly-Focused to rebuild all five CPU bundles.
-After a Core-only build, run this script with the desired non-Core selector before
-using another bundle. Its existing binary may be stale.
+--build-metal-tests uses MacPoly-Focused-MetalTests to build PolyMetalTests.xctest
+and its dependencies only. It accepts no selector and runs no tests or app.
+Other bundles may be stale after a narrow build. Rebuild them before use.
 
 Supported CPU test bundles:
   PolyGeometryTests
@@ -73,14 +77,16 @@ Supported CPU test bundles:
   PolyExchangeTests
 
 Examples:
+  Scripts/focused_cpu.sh --jobs 2 --build-metal-tests
   Scripts/focused_cpu.sh PolyCoreTests.AnimationCurveEditingTests
   Scripts/focused_cpu.sh --jobs 3 PolyEvaluationTests.AnimationCurveEvaluationTests
   Scripts/focused_cpu.sh PolyEvaluationTests.AnimationCurveEvaluationTests/testRotationOvershootsItsKey
 
 Options:
-  -j, --jobs N        Limit concurrent xcodebuild jobs (positive integer)
-      --list-bundles  Print supported CPU test bundles and exit
-  -h, --help          Show this help message and exit
+  -j, --jobs N             Limit concurrent xcodebuild jobs (positive integer)
+      --build-metal-tests  Build the Metal test bundle only, without running it
+      --list-bundles       Print supported CPU test bundles and exit
+  -h, --help               Show this help message and exit
 
 Environment override:
   MACPOLY_FOCUSED_JOBS  Default -jobs value when --jobs is not passed"""
@@ -93,7 +99,9 @@ def die(msg: str, code: int = 2, show_usage: bool = False) -> None:
     sys.exit(code)
 
 
-def parse_args(argv: list[str]) -> tuple[str | None, str]:
+def parse_args(argv: list[str]) -> tuple[str | None, str | None]:
+    """Return jobs and the CPU selector. Only explicit Metal build mode returns no selector."""
+    build_metal = False
     jobs = os.environ.get("MACPOLY_FOCUSED_JOBS") or None
     selector: str | None = None
     i = 0
@@ -105,6 +113,12 @@ def parse_args(argv: list[str]) -> tuple[str | None, str]:
         if arg == "--list-bundles":
             print("\n".join(ALLOWED_BUNDLES))
             sys.exit(0)
+        if arg == "--build-metal-tests":
+            if build_metal:
+                die("ERROR: --build-metal-tests may only be specified once.")
+            build_metal = True
+            i += 1
+            continue
         if arg in ("-j", "--jobs"):
             if i + 1 >= len(argv):
                 die(f"ERROR: {arg} requires a positive integer argument.")
@@ -128,7 +142,9 @@ def parse_args(argv: list[str]) -> tuple[str | None, str]:
         selector = arg
         i += 1
 
-    if not selector:
+    if build_metal and selector is not None:
+        die("ERROR: --build-metal-tests cannot be combined with a test selector.")
+    if not build_metal and not selector:
         die("ERROR: Missing required selector <Bundle.TestClass[/testMethod]>.", show_usage=True)
     if jobs is not None and not POS_INT_RE.match(jobs):
         die(f"ERROR: jobs must be a positive integer (got '{jobs}').")
@@ -176,22 +192,25 @@ def main() -> int:
     root = Path(sys.argv[1])
     jobs, selector = parse_args(sys.argv[2:])
 
-    m = SELECTOR_RE.match(selector)
-    if not m:
-        die(
-            f"ERROR: Invalid test selector '{selector}'.\n"
-            "Expected <Bundle.TestClass> or <Bundle.TestClass/testMethod> "
-            "(e.g., PolyCoreTests.AnimationCurveEditingTests)."
-        )
+    if selector is None:
+        bundle, scheme = "PolyMetalTests", "MacPoly-Focused-MetalTests"
+    else:
+        m = SELECTOR_RE.match(selector)
+        if not m:
+            die(
+                f"ERROR: Invalid test selector '{selector}'.\n"
+                "Expected <Bundle.TestClass> or <Bundle.TestClass/testMethod> "
+                "(e.g., PolyCoreTests.AnimationCurveEditingTests)."
+            )
 
-    bundle, test_class, test_method = m.group(1), m.group(2), m.group(3)
-    if bundle not in ALLOWED_BUNDLES:
-        die(
-            f"ERROR: Unknown or non-CPU test bundle '{bundle}'.\n"
-            f"Allowed CPU bundles: {' '.join(ALLOWED_BUNDLES)}"
-        )
+        bundle = m.group(1)
+        if bundle not in ALLOWED_BUNDLES:
+            die(
+                f"ERROR: Unknown or non-CPU test bundle '{bundle}'.\n"
+                f"Allowed CPU bundles: {' '.join(ALLOWED_BUNDLES)}"
+            )
 
-    scheme = "MacPoly-Focused-CoreTests" if bundle == "PolyCoreTests" else "MacPoly-Focused"
+        scheme = "MacPoly-Focused-CoreTests" if bundle == "PolyCoreTests" else "MacPoly-Focused"
     project_path = root / "MacPoly.xcodeproj"
     scheme_path = project_path / "xcshareddata" / "xcschemes" / f"{scheme}.xcscheme"
     if not project_path.is_dir() or not scheme_path.is_file():
@@ -230,21 +249,22 @@ def main() -> int:
     signal.signal(signal.SIGTERM, handle_term)
 
     try:
-        sanitized = f"{bundle}_{test_class}" + (f"__{test_method}" if test_method else "")
         stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         run_log_dir = Path(tempfile.mkdtemp(prefix=f"run-{stamp}-", dir=str(log_dir)))
         build_log = run_log_dir / "build.log"
-        test_log = run_log_dir / f"xctest-{sanitized}.log"
 
         child_env = os.environ.copy()
         child_env["TMPDIR"] = str(tmp_dir) + "/"
 
         total_start = time.monotonic()
 
-        print("=== MacPoly Focused CPU Test ===", flush=True)
-        print(f"Selector:    {selector}", flush=True)
+        if selector is None:
+            print("=== MacPoly Focused Metal Tests (build only) ===", flush=True)
+        else:
+            print("=== MacPoly Focused CPU Test ===", flush=True)
+            print(f"Selector:    {selector}", flush=True)
         print(f"Scheme:      {scheme} (Debug)", flush=True)
-        if bundle == "PolyCoreTests":
+        if selector is None or bundle == "PolyCoreTests":
             print("Other bundles may be stale. Rebuild them with this runner before use.", flush=True)
         print(f"DerivedData: {derived_data}", flush=True)
         if jobs is not None:
@@ -287,6 +307,13 @@ def main() -> int:
             print(f"ERROR: Built test bundle not found at {bundle_path}", file=sys.stderr)
             return 1
 
+        if selector is None:
+            print(f"Built: {bundle_path} ({build_sec:.3f}s). No tests or app were run.")
+            print(f"Log: {build_log}")
+            return 0
+
+        sanitized = selector.replace(".", "_").replace("/", "__")
+        test_log = run_log_dir / f"xctest-{sanitized}.log"
         test_start = time.monotonic()
         with test_log.open("wb") as tf:
             test_proc = subprocess.run(
