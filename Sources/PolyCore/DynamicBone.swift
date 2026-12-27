@@ -90,6 +90,37 @@ public struct DynamicBone: Codable, Hashable, Sendable {
         if support == 1 { return Response(offsets: offsets, interval: h) }
 
         func gravity(_ a: Anchor) -> V { (g - a.axes.act(localGravity)) * (gravityResponse * free) }
+        // Add resistance only in the last 30% of each degree of freedom.
+        // The stiffness and its first derivative meet the linear spring at
+        // the transition. Leave the orthogonal axes free when one compresses.
+        func resistance(_ distance: Double, _ bound: Double) -> Double {
+            guard bound > 1e-10 else { return 1 }
+            let t = min(1, max(0, (abs(distance) / bound - 0.7) / 0.3))
+            return 1 + 4 * t * t
+        }
+        // Invert x * (base + spring * resistance(x)) = target. In the
+        // transition band the function is strictly increasing. Solving at
+        // the midpoint keeps the spring from adding energy on release.
+        func displacement(_ target: Double, base: Double, spring: Double, bound: Double) -> Double {
+            guard bound > 1e-10 else { return 0 }
+            let linear = target / (base + spring)
+            guard abs(linear) > 0.7 * bound else { return linear }
+            let stiff = target / (base + spring * 5)
+            guard abs(stiff) < bound else { return stiff }
+            var lo = max(0.7 * bound, abs(stiff)), hi = min(bound, abs(linear))
+            for _ in 0..<28 {
+                let mid = (lo + hi) * 0.5
+                if mid * (base + spring * resistance(mid, bound)) < abs(target) { lo = mid } else { hi = mid }
+            }
+            return target < 0 ? -hi : hi
+        }
+        func equilibrium(_ a: Anchor) -> V {
+            var target = a.axes.inverse.act(gravity(a))
+            for j in 0..<3 {
+                target[j] = displacement(target[j], base: 0, spring: w * w, bound: limit[j])
+            }
+            return a.axes.act(target)
+        }
         func acceleration(_ i: Int) -> V {
             if !cycle && (i == 0 || i == last) { return .zero }
             if anchors[i].cut || (i < last && anchors[i + 1].cut) { return .zero }
@@ -145,7 +176,7 @@ public struct DynamicBone: Codable, Hashable, Sendable {
             }
             offsets[i] = a.axes.inverse.act(x)
         }
-        x = gravity(anchors[0]) / (w * w)
+        x = equilibrium(anchors[0])
         try project(0)
         for _ in 0..<(cycle ? 32 : 1) {
             let start = x, velocity = v
@@ -154,14 +185,28 @@ public struct DynamicBone: Codable, Hashable, Sendable {
                     if i % 32 == 1, cancelled() { throw CancellationError() }
                     let a = anchors[i]
                     if a.cut {
-                        x = gravity(a) / (w * w)
+                        x = equilibrium(a)
                         v = .zero
                     } else {
-                        // Implicit midpoint for the linear spring. Average adjacent
-                        // accelerations so a sudden stop contributes one impulse.
+                        // Solve the midpoint in the current attachment axes.
+                        // Average accelerations so a stop contributes one impulse.
                         let drive = (gravity(a) + gravity(anchors[i - 1])) * 0.5
                         let force = drive - (acceleration(i) + acceleration(i - 1)) * (0.5 * inertia * free)
-                        let mid = (v + (force - x * (w * w)) * (h * 0.5)) / (1 + drag * h * 0.5 + w * w * h * h * 0.25)
+                        let local = a.axes.inverse.act(x)
+                        let speed = a.axes.inverse.act(v)
+                        let load = a.axes.inverse.act(force)
+                        var velocity = V.zero
+                        for j in 0..<3 {
+                            let damping = drag * resistance(local[j], limit[j]).squareRoot()
+                            let base = 1 + damping * h * 0.5
+                            let target = base * local[j] + (speed[j] + load[j] * h * 0.5) * (h * 0.5)
+                            let middle = displacement(target, base: base, spring: w * w * h * h * 0.25,
+                                                      bound: limit[j])
+                            let stiffness = w * w * resistance(middle, limit[j])
+                            velocity[j] = (speed[j] + (load[j] - local[j] * stiffness) * (h * 0.5))
+                                / (base + stiffness * h * h * 0.25)
+                        }
+                        let mid = a.axes.act(velocity)
                         x += mid * h
                         v = 2 * mid - v
                     }

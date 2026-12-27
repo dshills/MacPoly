@@ -125,11 +125,19 @@ final class BreastDynamicsTests: XCTestCase {
         settings.shape.projection = 0.6
         settings.right = .init()
         settings.right?.support = 1
+        settings.right?.travel.z = 0.001
         let setup = try settings.prepare(recipe, in: source.scene, body: source.bodyID)
         XCTAssertTrue(setup.protected.isEmpty)
         XCTAssertEqual(setup.influenced.count, 2)
         let scene = try setup.animated([clip])
         let rig = try XCTUnwrap(scene.skeletons[source.skeletonID])
+        let controls = try XCTUnwrap(rig.bodyDynamics)
+        XCTAssertEqual(controls.count, 2)
+        let limit = controls[0].settings.travel
+        XCTAssertGreaterThan(limit.z, 0.001)
+        XCTAssertLessThan(limit.z, 0.006)
+        XCTAssertEqual(limit.y, settings.left.travel.y)
+        XCTAssertEqual(controls[1].settings.travel.z, 0.001)
         XCTAssertEqual(Array(rig.joints.prefix(original.joints.count)), original.joints)
         let after = try XCTUnwrap(scene.meshes[oldData.meshID])
         let skin = try XCTUnwrap(scene.objects[source.bodyID]?.kind.meshData?.skinBinding)
