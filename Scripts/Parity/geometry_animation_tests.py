@@ -38,6 +38,25 @@ ACCEPTED = {
 }
 
 
+COPIES_EDITS = {"unchanged": None, "endpoint": 12, "half": 9, "interior": 9}
+# Key frames, matching values, mismatching values, first difference (frame, MacPoly, Blender).
+# Shared also differs on its second segment. Precision is just below a half step.
+PLAYBACK_CASES = {
+    "Descending": ([0, 14], [22, 2], [22, 1], (9, 8, 9)),
+    "Shared": ([20, 34, 44], [22, 2, 7], [22, 1, 86], (29, 8, 9)),
+    "Precision": ([0, 4097], [2048, 2047], [2050, 2049], (2049, 2049, 2050)),
+}
+SHARED_EDIT = [17, 10, 5]
+COPIES_REFUSED = {
+    "retime": "frame numbers", "insert": "key count", "retarget": "exactly one Copies",
+    "bezier": "linear integer", "fraction": "linear integer", "flat": "distinct values",
+    "timing": "clip range", "socket_driver": "Additional animation", "extra_curve": "curve targets",
+    "strip": "NLA", "slider": "Other sliders changed", "muted": "active unmodified",
+    "range": "starter range", "modifier": "active unmodified", "wrong_clip": "curve targets",
+    "missing": "exactly one Copies", "remapped": "clip range",
+}
+
+
 def make_cases(root):
     import bpy
 
@@ -228,6 +247,110 @@ def make_cases(root):
         print("Prepared", name)
 
 
+    # Reopen both sides of the editable Copies exchange.
+    def copies_action(stem):
+        bpy.ops.wm.open_mainfile(filepath=str(root / f"{stem}.blend"), load_ui=False, use_scripts=False)
+        owner = bpy.data.objects["Drum"]
+        data = owner.animation_data
+        bag = data.action.layers[0].strips[0].channelbag(data.action_slot)
+        curve, = [f for f in bag.fcurves if f.data_path == path("Drum", "count")]
+        return owner, bag, curve
+
+    def evaluated_count(owner, curve, frame):
+        bpy.context.scene.frame_set(frame)
+        graph = bpy.context.evaluated_depsgraph_get()
+        evaluated = owner.evaluated_get(graph)
+        count = sum(i.is_instance and i.parent == evaluated for i in graph.object_instances)
+        assert count == evaluated.path_resolve(curve.data_path) == curve.evaluate(frame)
+        return count
+
+    def measure(stem):
+        owner, bag, curve = copies_action(stem)
+        scene = bpy.context.scene
+        counts = [evaluated_count(owner, curve, f) for f in range(scene.frame_start, scene.frame_end + 1)]
+        keys = [[k.co.x, k.co.y, k.interpolation] for k in curve.keyframe_points]
+        def transforms(channels):
+            return [[f.data_path, f.array_index, [list(k.co) for k in f.keyframe_points]]
+                    for f in channels.fcurves if f != curve]
+
+        # The original GLB action survives in a muted strip. Its sampled
+        # transforms must match the active action without any frame shift.
+        track, = owner.animation_data.nla_tracks
+        strip, = track.strips
+        assert track.mute and strip.action != owner.animation_data.action
+        imported = strip.action.layers[0].strips[0].channelbag(strip.action_slot)
+        assert transforms(imported) == transforms(bag)
+        return dict(keys=keys, counts=counts, transforms=transforms(bag))
+
+    measured = {stem: measure(stem) for stem in ("Two", "Three")}
+    for case in [*COPIES_EDITS, *COPIES_REFUSED]:
+        stem = "Three" if case == "interior" else "Two"
+        owner, bag, curve = copies_action(stem)
+        point = curve.keyframe_points[1]
+        if case in COPIES_EDITS:
+            if COPIES_EDITS[case] is not None:
+                point.co_ui.y = COPIES_EDITS[case]
+        elif case == "retime":
+            point.co_ui.x = 10
+        elif case == "insert":
+            curve.keyframe_points.insert(6, 7).interpolation = "LINEAR"
+        elif case == "retarget":
+            curve.data_path = path("Drum", "radius")
+        elif case == "bezier":
+            curve.keyframe_points[0].interpolation = "BEZIER"
+        elif case == "fraction":
+            point.co_ui.y = 10.5
+        elif case == "flat":
+            point.co_ui.y = 4
+        elif case == "timing":
+            bpy.context.scene.render.fps = 30
+        elif case == "socket_driver":
+            drive("Drum", "count")
+        elif case == "extra_curve":
+            bag.fcurves.new(path("Drum", "radius")).keyframe_points.insert(1, 2)
+        elif case == "strip":
+            data = owner.animation_data
+            track = data.nla_tracks.new()
+            track.strips.new("More", 1, data.action).action_slot = data.action_slot
+        elif case == "slider":
+            put("Drum", "radius", 4.25)
+        elif case == "muted":
+            curve.mute = True
+        elif case == "range":
+            point.co_ui.y = 4097
+        elif case == "modifier":
+            curve.modifiers.new("CYCLES")
+        elif case == "wrong_clip":
+            owner.animation_data.action["mp_copies"] = "wrong clip"
+        elif case == "missing":
+            bag.fcurves.remove(curve)
+        elif case == "remapped":
+            bpy.context.scene.render.frame_map_new = 50
+        if case != "missing":
+            curve.update()
+        bpy.context.scene.frame_set(4)  # Saving between keys must not set the native base.
+        bpy.ops.wm.save_as_mainfile(filepath=str(root / f"{case}.blend"))
+        if case in COPIES_EDITS:
+            measured[case] = measure(case)
+            assert measured[case]["transforms"] == measured[stem]["transforms"]
+    def change_values(stem, values, output):
+        _, _, curve = copies_action(stem)
+        for point, value in zip(curve.keyframe_points, values):
+            point.co_ui.y = value
+        curve.update()
+        bpy.ops.wm.save_as_mainfile(filepath=str(root / f"{output}.blend"))
+
+    for stem, (_, _, values, (frame, _, blender)) in PLAYBACK_CASES.items():
+        change_values(stem, values, stem + "-bad")
+        owner, _, curve = copies_action(stem + "-bad")
+        assert evaluated_count(owner, curve, frame) == blender
+    change_values("Shared", SHARED_EDIT, "Shared-edit")
+    measured["Shared"] = measure("Shared")
+    measured["Shared-edit"] = measure("Shared-edit")
+    assert measured["Shared"]["transforms"] == measured["Shared-edit"]["transforms"]
+    (root / "Copies.json").write_text(json.dumps(measured, indent=2))
+
+
 def native_fixture(call, source):
     """Three users of one graph. The constant slider is also read by another object's driver."""
     call("scene_new", template="empty")
@@ -257,6 +380,13 @@ def native_fixture(call, source):
     axis = next(n for n in objects["Constant"]["geometryGraph"]["nodes"] if n["name"] == "Axis")
     unrelated = dict(read, element=axis["id"].upper(), key="radius")
     animation["drivers"].append(dict(target=unrelated, variables={}, expression="0.05 + time"))
+    write_scene(source, scene)
+    call("scene_open", path=str(source))
+    return animation
+
+
+def write_scene(source, scene):
+    scene_path = source / "scene.json"
     data = json.dumps(scene, separators=(",", ":")).encode()
     scene_path.write_bytes(data)
     manifest = source / "manifest.json"
@@ -264,8 +394,6 @@ def native_fixture(call, source):
     entry, = [e for e in info["inventory"] if e["path"] == "scene.json"]
     entry.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
     manifest.write_text(json.dumps(info))
-    call("scene_open", path=str(source))
-    return animation
 
 
 def check_native(root, command, cli, bridge, animation):
@@ -299,6 +427,142 @@ def check_native(root, command, cli, bridge, animation):
     print("PASS native keys and driver refused both ways • shared graph constant returned • animation editable")
 
 
+def copies_fixtures(call, root):
+    call("scene_new", template="empty")
+    for obj in ("Drum", "Badge"):
+        call("object_add_primitive", kind="cube", name=obj)
+        call("mesh_paint_colors", action="fill", objects=[obj], color=[.75, .5, .25])
+        call("geo_nodes_apply_starter", object=obj, starter="radial")
+        call("geo_nodes_set_inputs", object=obj, values={"count": 6})
+    # Preserve an unrelated animated graph with a named face attribute.
+    call("geo_nodes_edit_graph", object="Badge", steps=[
+        {"do": "add", "kind": "storeValue", "name": "Stamp",
+         "settings": {"name": "heat", "on": "face", "value": .375}},
+        {"do": "connect", "from": "Shape", "to": "Stamp"},
+        {"do": "connect", "from": "Stamp", "to": "Face Outward", "toSocket": "Instance"}])
+    call("clip_create", name="Grow", fps=24, startFrame=1, endFrame=11)
+    for frame, value in ((1, 4), (11, 10)):
+        call("geo_nodes_key_input", object="Drum", input="count", frame=frame, value=value)
+        call("geo_nodes_key_input", object="Badge", input="radius", frame=frame, value=value / 4)
+        call("keyframe_insert", object="Drum", channel="translation", frame=frame, value=[frame - 1, 0, 0])
+    call("scene_save", path=str(root / "Two.macpoly"))
+    call("geo_nodes_key_input", object="Drum", input="count", frame=6, value=7)
+    call("scene_save", path=str(root / "Three.macpoly"))
+
+
+def playback_fixtures(call, root):
+    for stem, (frames, original, edited, _) in PLAYBACK_CASES.items():
+        call("scene_new", template="empty")
+        call("object_add_primitive", kind="cube", name="Drum")
+        call("geo_nodes_apply_starter", object="Drum", starter="radial")
+        call("clip_create", name="Grow", fps=24, startFrame=frames[0], endFrame=frames[-1])
+        if stem == "Shared":
+            call("object_add_primitive", kind="cube", name="Partner")
+            call("geo_nodes_share", object="Drum", targets=["Partner"])
+            for frame, count in ((20, 3), (44, 7)):
+                call("geo_nodes_key_input", object="Partner", input="count", frame=frame, value=count)
+                call("keyframe_insert", object="Drum", channel="translation", frame=frame, value=[frame - 20, 0, 0])
+        for name, values in [(stem, original), (stem + "-bad", edited)]:
+            for frame, value in zip(frames, values):
+                call("geo_nodes_key_input", object="Drum", input="count", frame=frame, value=value)
+            call("scene_save", path=str(root / f"{name}.macpoly"))
+
+
+def check_copies(root, command, cli, bridge):
+    opt = command + ["--animated-copies", "--object", "Drum"]
+    measured = json.loads((root / "Copies.json").read_bytes())
+
+    def counts(call, package, frames=range(1, 12), name="Drum"):
+        call("scene_open", path=str(package))
+        call("geo_nodes_realize", object=name)
+        return [call("mesh_points", object=name, frame=f, limit=1)["vertexCount"] // 8 for f in frames]
+
+    def refused(args, dest, reason):
+        run = subprocess.run(args + [dest], capture_output=True, text=True)
+        assert run.returncode and not dest.exists() and reason in run.stderr.splitlines()[-1], run.stderr
+
+    two = root / "Two.macpoly"
+    with bridge.macpoly(cli) as call:
+        for stem, (_, _, _, (frame, native, blender)) in PLAYBACK_CASES.items():
+            bad = root / f"{stem}-bad.macpoly"
+            assert counts(call, bad, [frame]) == [native]
+            reason = f"Drum Copies differs at frame {frame}: MacPoly {native}, Blender {blender}."
+            refused(opt + [bad], root / f"reject-{stem}.blend", reason)
+            refused(opt + [root / f"{stem}.macpoly", "--edited", root / f"{stem}-bad.blend"],
+                    root / f"reject-{stem}.macpoly", reason)
+            assert not list(root.glob(".mp-geometry-*"))
+            print("PASS refused both ways without output", reason)
+        old, new = root / "Shared.macpoly", root / "Shared-returned.macpoly"
+        subprocess.run(opt + [old, new, "--edited", root / "Shared-edit.blend"], check=True)
+        frames = range(20, 45)
+        assert counts(call, old, frames) == measured["Shared"]["counts"]
+        assert counts(call, new, frames) == measured["Shared-edit"]["counts"]
+        assert counts(call, old, frames, "Partner") == counts(call, new, frames, "Partner")
+        expected = json.loads((old / "scene.json").read_bytes())
+        assert len({o["geometryGraph"]["id"] for o in expected["objects"]}) == 1
+        drum = next(o["id"] for o in expected["objects"] if o["name"] == "Drum")
+        track, = [c for c in expected["propertyAnimation"]["curves"] if c["target"]["owner"].lower() == drum]
+        for key, value in zip(track["keys"], SHARED_EDIT):
+            key["value"]["scalar"]["_0"] = value
+        assert json.loads((new / "scene.json").read_bytes()) == expected
+        print("PASS descending half steps, multiple edits and shared graph on frames 20–44")
+        for stem in ("Two", "Three"):
+            before = counts(call, root / f"{stem}.macpoly")
+            assert before == measured[stem]["counts"] and before[::5] == [4, 7, 10]
+        for case, value in COPIES_EDITS.items():
+            stem = "Three" if case == "interior" else "Two"
+            old, new = root / f"{stem}.macpoly", root / f"{case}.macpoly"
+            subprocess.run(opt + [old, new, "--edited", root / f"{case}.blend"], check=True)
+            expected = json.loads((old / "scene.json").read_bytes())
+            curve, = [c for c in expected["propertyAnimation"]["curves"] if c["target"]["key"] == "count"]
+            if value is not None:
+                curve["keys"][1]["value"]["scalar"]["_0"] = value
+            assert expected == json.loads((new / "scene.json").read_bytes())
+            assert all(f.read_bytes() == (new / f.relative_to(old)).read_bytes() for f in old.rglob("*")
+                       if f.is_file() and f.name not in ("scene.json", "manifest.json"))
+            clip = json.loads((old / "clips" / (curve["clipID"] + ".json")).read_bytes())
+            keys = [[k["tick"] * clip["fps"] / clip["ticksPerSecond"], k["value"]["scalar"]["_0"], "LINEAR"]
+                    for k in curve["keys"]]
+            after = counts(call, new)
+            assert measured[case]["keys"] == keys and measured[case]["counts"] == after
+            assert after[::5] == {"endpoint": [4, 8, 12], "interior": [4, 9, 10],
+                                  "half": [4, 7, 9], "unchanged": [4, 7, 10]}[case]
+            print("PASS Copies", case, after)
+        for case, reason in (("rate", "24 fps"), ("other", "Radius"), ("step", "linear"),
+                             ("subframe", "whole frames"), ("driven", "driver")):
+            call("scene_open", path=str(two))
+            package = root / f"{case}.macpoly"
+            if case == "rate":
+                call("animation_clip", frameRate=30)
+            elif case == "other":
+                call("geo_nodes_key_input", object="Drum", input="radius", frame=1, value=2)
+            elif case in ("step", "subframe"):
+                track, = [c for c in call("animation_curves", object="Drum")["curves"] if c.get("property")]
+                edit = (dict(operation="interpolation", interpolation="step") if case == "step"
+                        else dict(operation="move", frames=.5))
+                call("animation_edit", keys=[track["keys"][0]["key"]], **edit)
+            call("scene_save", path=str(package))
+            if case == "driven":
+                scene = json.loads((package / "scene.json").read_bytes())
+                anim = scene["propertyAnimation"]
+                target, = [c["target"] for c in anim["curves"] if c["target"]["key"] == "count"]
+                anim["drivers"].append(dict(target=target, expression="4 + time", variables={}))
+                write_scene(package, scene)
+            refused(opt + [package], root / f"reject-{case}.blend", reason)
+    flag = command + ["--animated-copies"]
+    refused(flag + [two], root / "no-host.blend", "exactly one")
+    refused(opt + [two, "--object", "Badge"], root / "two-hosts.blend", "exactly one")
+    refused(flag + [root / "Original.macpoly", "--object", "Spiral"], root / "static.blend", "existing animated")
+    refused(flag + [two, "--object", "Badge"], root / "custom.blend", "stock Radial")
+    refused(flag + [root / "Native.macpoly", "--object", "Keyed"], root / "multi.blend", "one active")
+    refused(command + [two], root / "default.blend", "Animated MacPoly controls")
+    refused(command + [two, "--edited", root / "Two.blend"], root / "default.macpoly", "Animated MacPoly controls")
+    refused(opt + [two, "--edited", root / "Three.blend"], root / "stale.macpoly", "Source revision differs")
+    for case, reason in COPIES_REFUSED.items():
+        refused(opt + [two, "--edited", root / f"{case}.blend"], root / f"reject-{case}.macpoly", reason)
+    print("PASS Copies source, timing, target, curve, driver, slider, default and stale refusals")
+
+
 def check(root):
     script = Path(__file__).resolve()
     sys.path.insert(0, str(script.parents[1]))
@@ -317,19 +581,28 @@ def check(root):
     native = root / "Native.macpoly"
 
     def fingerprint():
-        return {f: hashlib.sha256(f.read_bytes()).digest() for p in (old, native) for f in p.rglob("*") if f.is_file()}
+        return {f: hashlib.sha256(f.read_bytes()).digest() for p in sources
+                for f in p.rglob("*") if f.is_file()}
 
     with bridge.macpoly(cli) as call:
         fixture(call, old)
         original = values(call, old)
         animation = native_fixture(call, native)
+        copies_fixtures(call, root)
+        playback_fixtures(call, root)
+    exports = [root / f"{name}.macpoly" for name in ("Two", "Three", *PLAYBACK_CASES)]
+    sources = [old, native, *exports, *(root / f"{name}-bad.macpoly" for name in PLAYBACK_CASES)]
     prior = fingerprint()
     command = [sys.executable, bridge.__file__, "--cli", cli, "--blender", blender]
+    for source in exports:
+        subprocess.run(command + [source, source.with_suffix(".blend"), "--animated-copies", "--object", "Drum"],
+                       check=True)
     subprocess.run(command + [native, root / "Native.blend", "--object", "Constant"], check=True)
     subprocess.run(command + [old, root / "Original.blend"], check=True)
     subprocess.run([blender, "--background", "--factory-startup", "--disable-autoexec",
                     "--python-exit-code", "1", "--python", script, "--", root], check=True)
     check_native(root, command, cli, bridge, animation)
+    check_copies(root, command, cli, bridge)
 
     def attempt(name):
         """Return one edited file through the real bridge, into its own package."""

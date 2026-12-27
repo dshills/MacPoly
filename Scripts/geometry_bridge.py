@@ -57,15 +57,19 @@ def identity(project):
     return hashlib.sha256((project / "manifest.json").read_bytes()).hexdigest()
 
 
+def geometry_target(path):
+    if path["channel"] == "geometryInput":
+        return path["owner"].lower(), path["element"].lower(), path["key"]
+
+
 def native_motion(animation):
     # Check every clip, including inactive ones. A driver's variables only read
     # their inputs. Its target is the control it overrides.
     motion = {}
     for collection, reason in (("curves", "keyframes"), ("drivers", "driver")):
         for track in animation.get(collection, []):
-            path = track["target"]
-            if path["channel"] == "geometryInput":
-                target = (path["owner"].lower(), path["element"].lower(), path["key"])
+            target = geometry_target(track["target"])
+            if target:
                 motion.setdefault(target, set()).add(reason)
     return motion
 
@@ -101,7 +105,65 @@ def supported_groups(graph, kind):
     return window is not None and not any(n["kind"] == "group" for n in window["nodes"])
 
 
-def profiles(call, source, choices):
+def radial_structure(graph):
+    # Starter node IDs are stable. Graph and link IDs are allocated per copy.
+    result = dict(graph)
+    result.pop("id")
+    result.pop("inputValues", None)
+    result["links"] = [dict(link, id=None) for link in graph["links"]]
+    result["nodes"] = [dict(node, canvasPosition=None) for node in graph["nodes"]]
+    return result
+
+
+def stock_radial(call, folder):
+    # Ask this version of MacPoly for the actual fields and input bindings.
+    # Use only the disposable session, before opening the user's project.
+    package = folder / "Starter.macpoly"
+    call("scene_new", template="empty")
+    call("object_add_primitive", kind="cube", name="Reference")
+    call("geo_nodes_apply_starter", object="Reference", starter="radial")
+    call("scene_save", path=str(package))
+    return radial_structure(json.loads((package / "scene.json").read_bytes())["objects"][0]["geometryGraph"])
+
+
+def copies_profile(call, source, scene, host, row, motion):
+    label = host["name"] + " Copies"
+    target = (host["id"].lower(), row["graph"].lower(), "count")
+    if "driver" in motion.get(target, ()):
+        raise ValueError(f"{label} has a driver. Only existing linear key values can transfer.")
+    if target not in motion:
+        raise ValueError(f"{label} needs an existing animated Copies curve.")
+    clips = call("animation_clip")["clips"]
+    if len(clips) != 1 or not clips[0]["active"] or clips[0]["readOnly"]:
+        raise ValueError(f"{label} requires one active, editable clip.")
+    clip = json.loads((source / "clips" / (clips[0]["clip"] + ".json")).read_bytes())
+    start, end = clip["startFrame"], clip["endFrame"]
+    if (clip["fps"] != 24 or clip.get("action") or clip.get("terminalFrame") is not None
+            or not 0 <= start < end <= 1048574):
+        raise ValueError(f"{label} requires a plain 24 fps clip with nonnegative Blender frames and no terminal key.")
+    tracks = [c for c in scene["propertyAnimation"]["curves"] if geometry_target(c["target"]) == target]
+    if (len(tracks) != 1 or tracks[0]["clipID"].lower() != clip["id"].lower()
+            or tracks[0].get("channel") or tracks[0]["extrapolation"] != "constant"):
+        raise ValueError(f"{label} requires one unmodified curve with constant extrapolation.")
+    keys = []
+    control = row["controls"]["count"]
+    for key in tracks[0]["keys"]:
+        frame, remainder = divmod(key["tick"] * clip["fps"], clip["ticksPerSecond"])
+        value = key["value"]["scalar"]["_0"]
+        if (remainder or not start <= frame <= end or key["interpolation"] != "linear"
+                or key.get("inTangent") is not None or key.get("outTangent") is not None
+                or int(value) != value or not control["minimum"] <= value <= control["maximum"]):
+            raise ValueError(f"{label} needs linear, in-range integer keys on whole frames within the clip.")
+        keys.append([frame, int(value)])
+    if len({v for _, v in keys}) < 2:
+        raise ValueError(f"{label} needs at least two distinct values.")
+    # Exempt only this exact target from the normal checks, including those
+    # for older node bindings that MacPoly redirects on edit.
+    del motion[target]
+    return dict(clip=clip["id"], curve=tracks[0]["id"], start=start, end=end, keys=keys)
+
+
+def profiles(call, source, choices, stock=None):
     scene = json.loads((source / "scene.json").read_bytes())
     motion = native_motion(scene.get("propertyAnimation", {}))
     objects = scene["objects"]
@@ -129,6 +191,10 @@ def profiles(call, source, choices):
             raise ValueError(f"{host['name']} needs the unmodified {kind} starter interface")
         row = dict(kind=kind, name=host["name"], graph=graph["graphID"],
                    controls={k: inputs[k] for k in keys.split()})
+        if stock is not None:
+            if kind != "radial" or radial_structure(host["geometryGraph"]) != stock:
+                raise ValueError(f"{host['name']} needs the stock Radial Array for --animated-copies.")
+            row["copies"] = copies_profile(call, source, scene, host, row, motion)
         animated.extend(animated_controls(host, row["controls"], motion))
         if not supported_groups(host["geometryGraph"], kind):
             grouped.append(host["name"])
@@ -184,7 +250,8 @@ def apply(call, records, replies):
     for key, row in records.items():
         controls = row["controls"]
         reply = replies[key]
-        if row["graph"] != reply["graph"] or set(reply["values"]) != set(controls):
+        sliders = set(controls) - ({"count"} if "copies" in row else set())
+        if row["graph"] != reply["graph"] or set(reply["values"]) != sliders:
             raise ValueError("The starter interface changed. Export the source again.")
         edits = {}
         for k, value in reply["values"].items():
@@ -206,9 +273,41 @@ def apply(call, records, replies):
                 raise ValueError(f"{row['name']} {k} outside starter range")
             edits[k] = value
         if edits:
+            if "copies" in row:
+                raise ValueError("Only Copies key values can change with --animated-copies. Other sliders changed: "
+                                 + ", ".join(edits))
             call("geo_nodes_set_inputs", object=key, values=edits)
             expected[key] = edits
     return expected
+
+
+def edit_copies(call, source, row, reply):
+    # Use IDs from the original, never an editable Blender property, to
+    # select the existing keys. Keep a complete expected scene for reopening.
+    spec, keys = row["copies"], reply["keys"]
+    if (reply["curve"] != spec["curve"] or [f for f, _ in keys] != [f for f, _ in spec["keys"]]
+            or len({v for _, v in keys}) < 2):
+        raise ValueError("Keep the original Copies curve, key count and frame numbers with distinct values.")
+    scene = json.loads((source / "scene.json").read_bytes())
+    track, = [c for c in scene["propertyAnimation"]["curves"] if c["id"] == spec["curve"]]
+    control = row["controls"]["count"]
+    moves = {}
+    for key, (_, value) in zip(track["keys"], keys):
+        if type(value) is not int or not control["minimum"] <= value <= control["maximum"]:
+            raise ValueError("Copies must be an integer within the starter range.")
+        scalar = key["value"]["scalar"]
+        if value != scalar["_0"]:
+            moves.setdefault(value - scalar["_0"], []).append(key["id"])
+            scalar["_0"] = value
+    for delta, ids in moves.items():
+        call("animation_edit", operation="move", clip=spec["clip"], curves=[spec["curve"]],
+             keys=ids, frames=0, value=delta)
+    return scene
+
+
+def other_members(project):
+    manifest = json.loads((project / "manifest.json").read_bytes())
+    return {m["path"]: m["sha256"] for m in manifest["inventory"] if m["path"] != "scene.json"}
 
 
 def exchange(args):
@@ -219,11 +318,14 @@ def exchange(args):
         raise ValueError(f"Choose a new {suffix} destination")
     if any(parent.suffix.lower() == ".macpoly" for parent in dest.resolve().parents):
         raise ValueError("Keep the destination outside the source package")
+    if args.animated_copies and len(args.object) != 1:
+        raise ValueError("--animated-copies requires exactly one --object.")
     digest = identity(source)
     with tempfile.TemporaryDirectory(prefix=".mp-geometry-", dir=dest.parent) as tmp, macpoly(args.cli) as call:
         folder = Path(tmp)
+        stock = stock_radial(call, folder) if args.animated_copies else None
         call("scene_open", path=str(source))
-        records = profiles(call, source, args.object)
+        records = profiles(call, source, args.object, stock)
         if not returning:
             prepare(call, records, folder)
         (folder / "inputs.json").write_text(json.dumps({"source": digest, "objects": records}))
@@ -246,9 +348,18 @@ def exchange(args):
             raise ValueError(f"Blender could not complete the Geometry Nodes exchange (exit {exc.returncode}).") from exc
         result = folder / ("result" + suffix)
         if returning:
-            changes = apply(call, records, json.loads((folder / "changes.json").read_text()))
+            replies = json.loads((folder / "changes.json").read_text())
+            changes = apply(call, records, replies)
+            if args.animated_copies:
+                host, = records
+                expected = edit_copies(call, source, records[host], replies[host])
             call("scene_save", path=str(result))
             call("scene_open", path=str(result))
+            if args.animated_copies:
+                if (json.loads((result / "scene.json").read_bytes()) != expected
+                        or other_members(result) != other_members(source)):
+                    raise ValueError("Reopened scene differs from the requested Copies key edits.")
+                print(records[host]["name"], "Copies keys", replies[host]["keys"])
             for key, values in changes.items():
                 actual = {x["id"]: x["value"] for x in call("geo_nodes_get", object=key)["inputs"]}
                 if any(actual[k] != v for k, v in values.items()):
@@ -265,6 +376,8 @@ def main():
     parser.add_argument("source", type=Path, help="Original .macpoly package, unchanged in both directions")
     parser.add_argument("output", type=Path, help="New .blend file, or new .macpoly package with --edited")
     parser.add_argument("--edited", type=Path, help="Return modifier values from this edited .blend")
+    parser.add_argument("--animated-copies", action="store_true",
+                        help="Edit only existing linear Copies keys on one --object with a stock Radial Array.")
     parser.add_argument("--object", action="append", default=[], help="Limit to named starters. Repeat on return.")
     parser.add_argument("--cli", default=os.getenv("MACPOLY_CLI") or shutil.which("macpoly")
                         or "/Applications/MacPoly.app/Contents/Helpers/macpoly")
