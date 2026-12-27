@@ -19,7 +19,7 @@ def build(products, target):
                     "-module-cache-path", str(target.parent / "modules"), "-I", str(products),
                     "-I", str(ROOT / "Sources/PolyGeometry/include"), "-L", str(products),
                     str(HERE / "sequence_probe.swift"), "-lPolyJobs", "-lPolyMetal", "-lPolyEvaluation",
-                    "-lPolyStorage", "-lPolyExchange", "-lPolyCore", "-lPolyGeometry", "-lc++", "-lz",
+                    "-lPolyStorage", "-lPolyExchange", "-lPolyAutomation", "-lPolyCore", "-lPolyGeometry", "-lc++", "-lz",
                     "-o", str(target)], check=True)
 
 
