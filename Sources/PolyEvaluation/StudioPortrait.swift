@@ -5,6 +5,12 @@ import simd
 // Only operate on the generated, unpainted Studio preview. Keep the original
 // eye vertices so that every authored look, arc and lid key stays on its rig.
 public extension StudioCharacter.Preview.FrameSource {
+    /// Keep the frame's binding and motion data for the editor and hand cameras.
+    func withPortraitMaterials() throws -> Self {
+        try Self(scene: portraitScene(), bodyID: bodyID, skeletonID: skeletonID,
+                 fittedLayers: fittedLayers, steps: steps)
+    }
+
     /// A display-only copy. The recipe, motion, fitted layers and delivery mesh stay untouched.
     func portraitScene() throws -> DocumentSnapshot {
         var result = scene

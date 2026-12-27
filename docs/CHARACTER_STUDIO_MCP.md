@@ -162,6 +162,17 @@ if check["proposal"]:
 
 Use `character_studio_preview` with a complete `recipe`. It uses the software renderer from the Studio window and returns the picture inline. The default view shows the standing figure. Set `view` to `portrait`, `leftHand` or `rightHand` for a closer look. Set `azimuth` in degrees and `size` in pixels from 64 to 1024. Body and portrait accept `zoom` from 0.5 to 3.
 
+To inspect the eyes on a natural face at medium or high detail, set `portraitMaterials` to true. This choice is independent of the camera crop. It applies iris fibers, eye coatings and a skin profile to the preview copy. The software renderer samples the iris texture. Use the [native portrait study](../Scripts/StudioPortrait/README.md) to compare path-traced skin and highlights.
+
+```python
+kai = studio.character_studio_recipe(preset="Kai")
+shot = studio.character_studio_preview(
+    recipe=kai["recipe"], view="portrait", portrait_materials=True, size=640)
+png = shot.pictures[0].data
+```
+
+The reply includes `portraitMaterials: true` when enabled. Omit the option or set it to false for the original image and reply. Supply a Boolean. Drawn faces reject the opt-in even with `capture: false`. Previewing leaves the recipe, inserted character and GLB materials unchanged.
+
 For the neutral editing camera, use one of the three editor views. They clear the posture on a preview copy and leave the draft untouched. Omit `frame` and `azimuth`. A frame or a conflicting angle is refused. Choose `size` of 1024 to match the settled editor image. Ordinary `portrait` and `body` keep the standing pose or selected animation frame.
 
 | Studio editor | Preview view | Angle and initial zoom |

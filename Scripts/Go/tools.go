@@ -2382,6 +2382,8 @@ type CharacterStudioPreviewTool struct {
 	Frame *int `json:"frame,omitempty"`
 	// In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged.
 	HideHair *bool `json:"hideHair,omitempty"`
+	// Use display-only iris and skin materials on a natural medium or high detail face. Default false. Leaves the recipe and scene unchanged.
+	PortraitMaterials *bool `json:"portraitMaterials,omitempty"`
 	// Square image side from 64 to 1024 pixels. Default 384.
 	Size *int `json:"size,omitempty"`
 	// Camera crop. Default body. Editor views ignore standing posture and lock the camera. Omit frame for those views. One of: body, portrait, leftHand, rightHand, editFigure, editPortrait, editProfile.
