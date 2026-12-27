@@ -262,9 +262,11 @@ public enum ExchangeRegistry {
                 guard let meshID = obj.kind.meshData?.meshID, let mesh = snapshot.meshes[meshID] else { continue }
                 bounds = bounds.union(mesh.bounds.transformed(by: snapshot.worldMatrix(objectID: obj.id)))
             }
-            return .init(snapshot: snapshot, bounds: bounds,
+            var result = ExchangeImportResult(snapshot: snapshot, bounds: bounds,
                 report: .init(informationalNotes: profile(format, direction: .read).notes,
                               warnings: value.warnings.map { .init(code:"exchange.usd.import", severity: .warning, message: $0) }), variants: value.variants)
+            result.authoredNames = value.authoredNames
+            return result
         default: return try AdditionalExchange.read(format, from: url, authorizedRoot: authorizedRoot, options: options)
         }
     }

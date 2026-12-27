@@ -13,6 +13,13 @@ struct USDSceneBuilder {
     struct Node {
         let prims: [USDPrim]
         var prim: USDPrim { prims[0] }
+        /// Children inherited from another prim live at the instance's path.
+        var instancePath: String?
+        var path: String { instancePath ?? prim.path }
+        // Earlier imports recorded displayName, which can itself look like a
+        // path. Neither a USD identifier nor the old quoted-label reader can
+        // supply a literal double quote, so keep the delimiters in the key.
+        var importName: String { "\"\(path)\"" }
         var type: String { prims.first { !$0.type.isEmpty }?.type ?? "" }
         var isDrawn: Bool { prims.contains { $0.specifier == .define } && prim.specifier != .abstract }
 
@@ -50,6 +57,7 @@ struct USDSceneBuilder {
     }
     private var maps = [MaterialID: TextureMap]()
     private var shapes = [String: Shape?]()
+    private var authoredNames = [ObjectID: String]()
     private var drawnMeshes = 0, visits = 0
     private var missing = Set<String>()
 
@@ -71,24 +79,28 @@ struct USDSceneBuilder {
 
     // MARK: - Lookup
 
-    private func node(_ prims: [USDPrim]) -> Node {
+    private func node(_ prims: [USDPrim], below parent: Node? = nil) -> Node {
         var all = [USDPrim](), seen = Set<ObjectIdentifier>(), pending = Array(prims.reversed())
         while let prim = pending.popLast(), all.count < 64 {
             guard seen.insert(ObjectIdentifier(prim)).inserted else { continue }
             all.append(prim)
             if let range = prim.metadata["references"] { pending += layer.all(range, "<", ">", limit: 64).compactMap { layer.prims[$0] }.reversed() }
         }
-        return Node(prims: all)
+        var result = Node(prims: all)
+        if let parent, parent.instancePath != nil || result.prim.parent !== parent.prim {
+            result.instancePath = parent.path + "/" + result.prim.name
+        }
+        return result
     }
 
     func children(_ parent: Node) -> [Node] {
-        if parent.prims.count == 1 { return parent.prim.children.map { node([$0]) } }
+        if parent.prims.count == 1 { return parent.prim.children.map { node([$0], below: parent) } }
         var order = [String](), named = [String: [USDPrim]]()
         for prim in parent.prims { for child in prim.children {
             if named[child.name] == nil { order.append(child.name) }
             named[child.name, default: []].append(child)
         } }
-        return order.map { node(named[$0]!) }
+        return order.map { node(named[$0]!, below: parent) }
     }
 
     /// The prim at a path, which may lead through a reference.
@@ -151,12 +163,20 @@ struct USDSceneBuilder {
             omit("Compound rigid bodies keep only their geometry", places[index].node.prim.name)
         }
         try addRigs()
-        for item in skinned { try finish(item) }
+        for item in skinned {
+            let count = snapshot.objectOrder.count
+            try finish(item)
+            // Skinning can split the mesh off its transform into a separate object.
+            if snapshot.objectOrder.count > count {
+                authoredNames[snapshot.objectOrder[count]] = item.content.importName + ".mesh"
+            }
+        }
         try addMotion()
         applyRigidParentScales()
         report()
         return USDImportResult(snapshot: snapshot, importedObjectCount: snapshot.objects.count, importedMeshCount: drawnMeshes,
-                               importedMaterialCount: snapshot.materials.count, importedImageCount: snapshot.images.count, warnings: warnings)
+                               importedMaterialCount: snapshot.materials.count, importedImageCount: snapshot.images.count, warnings: warnings,
+                               authoredNames: authoredNames)
     }
 
     private func isHidden(_ node: Node) -> Bool {
@@ -247,6 +267,10 @@ struct USDSceneBuilder {
             object.physics = physics(of: object.id, at: index, geometry: content, binding: contentBinding,
                                      title: title, bodies: &bodies)
         }
+        // Keep the complete content path as one component. A group can fold
+        // around its last mesh, and the replacement matcher can follow a unique
+        // leaf across that change without mistaking a different group's mesh for it.
+        authoredNames[object.id] = (content ?? node).importName
         snapshot.objects[object.id] = object
         snapshot.objectOrder.append(object.id)
         snapshot.collections[snapshot.rootCollectionID]?.objectIDs.append(object.id)
@@ -529,6 +553,9 @@ struct USDSceneBuilder {
         guard set.isValid else { return warn("‘\(title)’ has curves that are damaged. It came in empty.") }
         guard set.counts.count <= CurveSet.maximum else { return omit("Hair and other large groups of curves were left out", title) }
         guard let made = try snapshot.add(set, to: id, title: title, materialSlots: binding.flatMap { material($0) }.map { [$0] } ?? []) else { return omit("Curves of an unusual kind were left out", title) }
+        for (index, item) in made.enumerated() where item.object != id {
+            authoredNames[item.object] = node.importName + ".curve\(index)"
+        }
         if node.property("points").map(samples.varies) == true { for item in made { movers.append(Mover(object: item.object, mesh: item.mesh.meshID, content: node, points: nil, strand: item.strand)) } }
     }
 

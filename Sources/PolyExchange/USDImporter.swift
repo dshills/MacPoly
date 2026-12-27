@@ -10,6 +10,8 @@ public struct USDImportResult: Sendable {
     public let importedMaterialCount: Int
     public let importedImageCount: Int
     public let warnings: [String]
+    /// Composed USD prim paths used for replacement, independent of displayName.
+    var authoredNames: [ObjectID: String] = [:]
     /// Parts of the file that come in several versions.
     public var variants: [SceneVariant] = []
 }
