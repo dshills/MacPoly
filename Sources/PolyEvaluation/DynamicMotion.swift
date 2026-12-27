@@ -19,6 +19,7 @@ public struct DynamicMotion: Sendable {
         let hips, chest: JointID
         let chestUp, hipsForward: SIMD3<Double>
         let mode: UpperBodyDynamics.Breathing
+        let style: HumanMove.Style
         var attachments = [JointID: Attachment]()
 
         func breath(followsIdle: Bool, matrix: (JointID) throws -> simd_double4x4) throws -> Double {
@@ -28,9 +29,13 @@ public struct DynamicMotion: Sendable {
             case .followPose:
                 guard followsIdle else { return 0 }
                 let direction = try matrix(hips).inverse.transformDirection(matrix(chest).transformDirection(chestUp))
-                let pitch = simd_dot(simd_normalize(direction), hipsForward)
-                // Studio's neutral Idle has about 2.2 degrees of pitch excursion.
-                return min(1, max(0, 0.5 - pitch / 0.045))
+                let pitch = asin(min(1, max(-1, simd_dot(simd_normalize(direction), hipsForward)))) * 180 / .pi
+                // Calibrate against HumanMoves.ready and idle. The heavy
+                // stance already leans forward five degrees. Keep the pose
+                // as the only clock, including Bouncy's second inhale.
+                let exhaled = style == .heavy ? 6.0 : 2.0
+                let excursion = 2.2 * (style == .heavy ? 1.4 : style == .bouncy ? 1.8 : 1.0)
+                return min(1, max(0, (exhaled - pitch) / excursion))
             }
         }
     }
