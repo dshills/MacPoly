@@ -1,0 +1,199 @@
+import Foundation
+import PolyCore
+import PolyEvaluation
+import simd
+
+/// Character Studio only hands out bytes that MacPoly has opened and checked.
+public enum StudioDelivery {
+    public static func export(_ snapshot: DocumentSnapshot, bodyID: ObjectID) throws -> (data: Data, report: String) {
+        try Task.checkCancellation()
+        // This starts with every skin on the rig, including parts outside the
+        // body's subtree, then adds children and things held by its bones.
+        let ids = try snapshot.characterGLBSelection(bodyID)
+        guard let id = snapshot.objects[bodyID]?.kind.meshData?.skinBinding?.skeletonID,
+              let rig = snapshot.skeletons[id] else { throw failure("The character has no skeleton.") }
+        let scene = scopedClips(snapshot, ids: ids, rig: rig)
+        var options = GLBExportOptions(selectedObjectIDs: ids)
+        options.expandObjectSelection = false
+        options.eightBones = true
+        // This is an in-memory conversion. Return its losses with the bytes so
+        // the caller can present them before saving. Bake the actions just once.
+        options.approvedLosses = Set(ExchangeLossCode.allCases)
+        let result = try GLBExporter.exportGLB(snapshot: scene, options: options)
+        let imported = try GLBImporter.importGLB(data: result.data)
+        guard !imported.isPartialPreview, !imported.report.isBlocked, imported.report.errors.isEmpty else {
+            throw failure(imported.report.errors.first?.message ?? "Only a partial preview could be opened.")
+        }
+        // The general importer can repair a missing weight by assigning bone
+        // zero. A normalized repair would otherwise pass the skin check.
+        if let repair = imported.report.warnings.first(where: { $0.code == "GLB_LOOSE_VERTICES" || $0.code == "GLB_EXTRA_INFLUENCES" }) {
+            throw failure(repair.message)
+        }
+        let summary = try audit(scene, ids: ids, rigID: id, reimported: imported.snapshot)
+        var lines = [summary], seen = Set<String>()
+        for report in [result.report, imported.report] {
+            for loss in report.losses where seen.insert(loss.message).inserted {
+                lines.append(loss.isSampledMotion ? "Motion is sampled at the clip rate. Editable rig controls stay in MacPoly." : loss.message)
+            }
+            for warning in report.warnings where seen.insert(warning.message).inserted { lines.append(warning.message) }
+        }
+        if let count = result.report.pointsWithMoreBones { lines.append("\(count) vertices need a reader that supports eight skin weights.") }
+        return (result.data, lines.joined(separator: "\n"))
+    }
+
+    // Baking a controlled rig produces joint keys even for another character's
+    // clips. Decide which clips belong to this figure before that happens.
+    private static func scopedClips(_ snapshot: DocumentSnapshot, ids: Set<ObjectID>, rig: SkeletonResource) -> DocumentSnapshot {
+        var owners = ids.union(rig.ikConstraints.flatMap(\.objectIDs))
+        owners.formUnion(rig.relations.compactMap(\.kind.objectID))
+        if let carrier = rig.carrier { owners.insert(carrier.objectID) }
+        for id in owners {
+            var next = snapshot.objects[id]?.parentID
+            while let parent = next, owners.insert(parent).inserted { next = snapshot.objects[parent]?.parentID }
+        }
+        // TrackTarget.objectID uses the armature's UUID for joint channels.
+        owners.insert(ObjectID(rawValue: rig.id.rawValue))
+        let curves = snapshot.propertyAnimation?.curves ?? []
+        let driven = Set(curves.filter { owners.contains(ObjectID(rawValue: $0.target.owner)) && !$0.keys.isEmpty }.map(\.clipID))
+        var scene = snapshot.withoutCompanions()
+        scene.clips = snapshot.clips.filter { id, clip in
+            driven.contains(id) || clip.actionTargets(in: snapshot).contains { owners.contains($0.objectID) }
+        }
+        let kept = Set(scene.clips.keys)
+        scene.propertyAnimation?.curves.removeAll { !kept.contains($0.clipID) }
+        if let active = scene.renderSettings.activeClipID, !kept.contains(active) { scene.renderSettings.activeClipID = nil }
+        var names = UniqueNameAllocator()
+        for id in kept.sorted() {
+            if let clip = scene.clips[id] { scene.clips[id]?.name = names.allocate(clip.name, fallback: "Clip") }
+        }
+        return scene
+    }
+
+    private static func failure(_ reason: String) -> ExchangeError {
+        .invalidInput("Character GLB verification failed. \(reason)")
+    }
+
+    static func audit(_ source: DocumentSnapshot, ids: Set<ObjectID>, rigID: SkeletonID,
+                      reimported copy: DocumentSnapshot) throws -> String {
+        let expected = try source.deliveringShapeKeys().settlingRigs()
+        guard let rig = expected.skeletons[rigID], !rig.joints.isEmpty,
+              copy.skeletons.count == 1, let other = copy.skeletons.values.first,
+              rig.joints.count == other.joints.count else { throw failure("The skeleton or its joint count changed.") }
+        try other.validateRig()
+        // The native GLB reader keeps the first skin's joint order. IDs are new.
+        let joints = Dictionary(uniqueKeysWithValues: zip(rig.joints, other.joints).map { ($0.id, $1.id) })
+        var bones = UniqueNameAllocator()
+        for (a, b) in zip(rig.joints, other.joints) {
+            guard bones.allocate(a.name, fallback: "Joint") == b.name,
+                  a.parentJointID.flatMap({ joints[$0] }) == b.parentJointID,
+                  a.restLocalTransform.matrix.distance(to: b.restLocalTransform.matrix) < 1e-4,
+                  a.inverseBindMatrix.distance(to: b.inverseBindMatrix) < 1e-4 else {
+                throw failure("The hierarchy or bind pose changed at “\(a.name)”.")
+            }
+        }
+
+        var names = UniqueNameAllocator(reserving: BoneNames(expected, rigs: [rigID]).taken)
+        var parts = Dictionary(grouping: copy.objects.values.filter { $0.kind.meshData != nil }, by: \.name)
+        var skins = 0, vertices = 0, morphs = 0, materials = Set<MaterialID>()
+        var shapes = [(before: [ShapeKey], after: [ShapeKey])]()
+        for id in expected.objectOrder where ids.contains(id) {
+            try Task.checkCancellation()
+            guard let object = expected.objects[id] else { continue }
+            if !expected.effectiveRenderVisible(objectID: id) {
+                if object.kind.meshData?.skinBinding != nil { throw failure("Enable rendering for “\(object.name)” to include its skin.") }
+                continue
+            }
+            let name = names.allocate(object.name, fallback: "Node")
+            guard let before = object.kind.meshData else { continue }
+            guard let original = expected.meshes[before.meshID], let part = parts.removeValue(forKey: name)?.first,
+                  let after = part.kind.meshData, let mesh = copy.meshes[after.meshID], mesh.vertexCount > 0,
+                  mesh.faceCount > 0 else { throw failure("The mesh “\(name)” is missing.") }
+            if let originalSkin = before.skinBinding {
+                guard let binding = after.skinBinding, binding.weightReport(mesh: mesh, skeleton: other).isValid,
+                      before.modifiers.contains(where: \.enabled) || weightedBones(originalSkin) == weightedBones(binding) else {
+                    throw failure("“\(name)” lost its binding or normalized skin weights.")
+                }
+                skins += 1
+                vertices += mesh.vertexCount
+            } else if after.skinBinding != nil { throw failure("“\(name)” acquired an unexpected skin.") }
+
+            guard before.shapeKeys.map(\.name) == after.shapeKeys.map(\.name) else { throw failure("Morph targets changed on “\(name)”.") }
+            if !before.shapeKeys.isEmpty { shapes.append((before.shapeKeys, after.shapeKeys)) }
+            for (a, b) in zip(before.shapeKeys, after.shapeKeys) {
+                // UV and material seams can split vertices. Compare movement
+                // independently of vertex counts and newly allocated IDs.
+                func reach(_ key: ShapeKey) -> Double { key.vertexDeltas.values.lazy.map { simd_length($0) }.max() ?? 0 }
+                guard abs(a.weight - b.weight) <= 1e-4, abs(reach(a) - reach(b)) <= 1e-5 else {
+                    throw failure("The weight or movement of “\(a.name)” changed on “\(name)”.")
+                }
+                morphs += 1
+            }
+            var found = usedMaterials(after, mesh, in: copy)
+            for a in usedMaterials(before, original, in: expected) {
+                let texture = a.baseColorTexture.flatMap { expected.images[$0.imageID]?.sha256 }
+                guard let index = found.firstIndex(where: { b in
+                    simd_distance(a.baseColorFactor, b.baseColorFactor) < 1e-5 &&
+                    abs(a.metallicFactor - b.metallicFactor) < 1e-5 && abs(a.roughnessFactor - b.roughnessFactor) < 1e-5 &&
+                    texture == b.baseColorTexture.flatMap { copy.images[$0.imageID]?.sha256 }
+                }) else { throw failure("The material “\(a.name)” changed on “\(name)”.") }
+                materials.insert(found.remove(at: index).id)
+            }
+            guard found.isEmpty else { throw failure("“\(name)” acquired unexpected materials.") }
+        }
+        guard skins > 0, parts.isEmpty else { throw failure("The set of character meshes changed.") }
+        try checkMotion(expected, rig, copy, other, shapes)
+        return "MacPoly GLB reimport verified\n1 skeleton · \(other.joints.count) joints · \(skins) skinned \(skins == 1 ? "mesh" : "meshes")" +
+            "\n\(vertices) vertices with normalized weights · \(morphs) morphs · \(copy.clips.count) clips · \(materials.count) materials"
+    }
+
+    private static func weightedBones(_ skin: MeshSkinBinding) -> Set<UInt16> {
+        var bones = Set<UInt16>()
+        for pull in skin.vertexWeights.values {
+            for i in pull.slots where pull.share(i) > 0 { bones.insert(pull.joint(i)) }
+        }
+        return bones
+    }
+
+    private static func usedMaterials(_ data: MeshObjectData, _ mesh: MeshHandle, in scene: DocumentSnapshot) -> [MaterialResource] {
+        let slots = Set(mesh.faces.lazy.map { Int($0.materialSlot) })
+        let used = Set(data.materialSlots.indices.filter(slots.contains).compactMap { data.materialSlots[$0] })
+        return used.compactMap { scene.materials[$0] }
+    }
+
+    private static func checkMotion(_ source: DocumentSnapshot, _ rig: SkeletonResource,
+                                    _ copy: DocumentSnapshot, _ other: SkeletonResource,
+                                    _ shapes: [(before: [ShapeKey], after: [ShapeKey])]) throws {
+        guard source.clips.count == copy.clips.count else { throw failure("The number of animation clips changed.") }
+        func pose(_ scene: DocumentSnapshot, _ rig: SkeletonResource, _ clip: AnimationClip, _ frame: Int) throws -> (EvaluatedPose, EvaluatedSkeleton) {
+            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, frame: frame)
+            guard !result.hasErrors else { throw failure("Cannot play “\(clip.name)” at frame \(frame).") }
+            let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: result.pose)
+            return (result.pose, SkinningEvaluator.evaluateSkeleton(rig, pose: result.pose, objectWorldMatrices: worlds, curves: scene.rigCurves))
+        }
+        for clip in source.clips.values {
+            try Task.checkCancellation()
+            guard let found = copy.clips.values.first(where: { $0.name == clip.name }), found.fps == clip.fps,
+                  found.tracks.contains(where: { !$0.keyframes.isEmpty }),
+                  !clip.moves(rig.id, in: source) || found.moves(other.id, in: copy) else {
+                throw failure("Animation is missing or the frame rate changed in “\(clip.name)”.")
+            }
+            let last = (clip.terminalKeyFrame ?? clip.endFrame) - clip.startFrame
+            for offset in Set([0, last / 2, last]).sorted() {
+                let (before, a) = try pose(source, rig, clip, clip.startFrame + offset)
+                let (after, b) = try pose(copy, other, found, found.startFrame + offset)
+                for (joint, twin) in zip(rig.joints, other.joints) {
+                    guard let p = a.jointWorldMatrices[joint.id], let q = b.jointWorldMatrices[twin.id],
+                          p.distance(to: q) < 1e-3 else {
+                        throw failure("“\(joint.name)” moved differently in “\(clip.name)” at frame \(offset).")
+                    }
+                }
+                for pair in shapes {
+                    let weights = SkinningEvaluator.correctedWeights(shapeKeys: pair.before, skeleton: rig, evaluated: a, pose: before)
+                    for (weight, key) in zip(weights, pair.after) where abs(weight - (after.shapeKeyWeights[key.id] ?? key.weight)) > 1e-4 {
+                        throw failure("“\(key.name)” changed in “\(clip.name)” at frame \(offset).")
+                    }
+                }
+            }
+        }
+    }
+}
