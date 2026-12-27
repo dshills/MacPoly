@@ -33,7 +33,7 @@ public extension ExchangeImportResult {
         let incoming: DocumentSnapshot
         if authoredNames != nil, let origin = snapshot.objects.values.lazy.compactMap(\.importSource).first,
            ["usd", "usda", "usdc", "usdz"].contains((origin.file as NSString).pathExtension.lowercased()) {
-            guard let projected = try USDImporter.replacementFile(self, from: origin, in: scene) else { return nil }
+            guard let projected = try USDImporter.replacementFile(self, from: origin, in: scene, addsNew: choice.addsNew) else { return nil }
             incoming = projected
         } else { incoming = snapshot }
         return try scene.replacingImport(with: incoming, edited: choice.edited, addsNew: choice.addsNew, requiresUniquePaths: authoredNames != nil)

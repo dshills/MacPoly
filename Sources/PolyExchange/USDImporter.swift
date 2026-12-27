@@ -41,7 +41,8 @@ public enum USDImporter {
     /// A mesh or area light can arrive with its own group or folded into it.
     /// Replacement preserves scene parenting, so present the incoming pose
     /// in the saved layout. Never change the source notes of held copies.
-    static func replacementFile(_ input: ExchangeImportResult, from origin: ImportSource, in scene: DocumentSnapshot) throws -> DocumentSnapshot? {
+    static func replacementFile(_ input: ExchangeImportResult, from origin: ImportSource, in scene: DocumentSnapshot,
+                                addsNew: Bool) throws -> DocumentSnapshot? {
         let file = input.snapshot
         let named = scene.objectOrder.filter {
             scene.objects[$0]?.importSource?.file.caseInsensitiveCompare(origin.file) == .orderedSame
@@ -88,7 +89,6 @@ public enum USDImporter {
         }
         let incoming = Set(file.objects.values.compactMap { $0.importSource.map { key($0.part) } })
         var saved = [Data: [ObjectID]](), missing = Set<Data>(), retainedFolds = Set<Data>()
-        var protectedParents = [ObjectID: String]()
         for id in previous {
             guard let object = scene.objects[id], let part = object.importSource?.part else { continue }
             // Earlier imports could fold an entire branch. Descendants of
@@ -97,16 +97,6 @@ public enum USDImporter {
                 throw PolyCoreError.invalidOperation("The saved USD parent of “\(part)” in “\(origin.file)” is ambiguous. Import the file as a new copy instead.")
             }
             if let folded = foldedLeaf(part), retained(object) { retainedFolds.insert(key(folded.group)) }
-            // A local lock or driver cannot keep a child in place when an
-            // ancestor moves. Include copies, even if absent in this revision.
-            if object.parentID != nil, object.kind.meshData != nil || isArea(object),
-               scene.effectiveLocked(objectID: id) || drivenPlacement.contains(id) {
-                var next = object.parentID
-                while let parent = next, protectedParents[parent] == nil {
-                    protectedParents[parent] = object.name
-                    next = scene.objects[parent]?.parentID
-                }
-            }
             let path = key(part)
             saved[path, default: []].append(id)
             if !incoming.contains(path) { missing.insert(leaf(part)) }
@@ -279,21 +269,162 @@ public enum USDImporter {
                 result.collections[id]?.objectIDs.removeAll { foldedGroups.contains($0) }
             }
         }
-        // Check the placement in the saved hierarchy. A folded child's
-        // original local transform says nothing about its projected parent.
-        if !protectedParents.isEmpty {
-            for id in result.objectOrder {
-                guard let source = result.objects[id]?.importSource, let matches = saved[key(source.part)] else { continue }
-                for match in matches {
-                    guard let child = protectedParents[match], let parent = scene.objects[match],
-                          let old = parent.importSource, old.part.utf8.elementsEqual(source.part.utf8),
-                          old.transform != source.transform, parent.transform != source.transform,
-                          !scene.effectiveLocked(objectID: match), !savedMotion.contains(match) else { continue }
-                    throw PolyCoreError.invalidOperation("Changing the placement of “\(parent.name)” in “\(origin.file)” could move its locked or driven descendant “\(child)”. Import the file as a new copy instead.")
+        let verified = try checkLightMotion(in: result, against: scene, previous: previous, addsNew: addsNew) {
+            saved[key($0)] ?? []
+        }
+
+        // Only a matched object that will follow the projected placement
+        // can move an existing descendant. New or skipped parts cannot.
+        var moving = [ObjectID: String]()
+        for id in result.objectOrder {
+            guard let source = result.objects[id]?.importSource, let matches = saved[key(source.part)] else { continue }
+            for match in matches {
+                guard let parent = scene.objects[match], let old = parent.importSource,
+                      old.part.utf8.elementsEqual(source.part.utf8), old.transform != source.transform,
+                      !savedMotion.contains(match), !scene.effectiveLocked(objectID: match),
+                      followsPlacement(parent.transform, from: old.transform, to: source.transform) else { continue }
+                moving[match] = parent.name
+            }
+        }
+        guard !moving.isEmpty else { return result }
+
+        // A matching USD take can follow its static parent. Local and foreign
+        // animation, including targets assigned through slots, stays here.
+        var held = Set<ObjectID>()
+        for clip in scene.clips.values {
+            let layered = clip.action?.layers.isEmpty == false
+            for target in clip.actionTargets(in: scene) where target.isTransformChannel {
+                if layered || !verified.contains(target) { held.insert(target.objectID) }
+            }
+        }
+        // Walk the saved hierarchy, including local objects, duplicates and
+        // missing parts. Each ancestor and its chain need checking only once.
+        var visited = Set<ObjectID>()
+        for id in scene.objectOrder {
+            guard let child = scene.objects[id], var parent = child.parentID else { continue }
+            let reason: String
+            if scene.effectiveLocked(objectID: id) { reason = "locked" }
+            else if drivenPlacement.contains(id) { reason = "driven" }
+            else if held.contains(id) { reason = "animated" }
+            else { continue }
+            while visited.insert(parent).inserted {
+                if let name = moving[parent] {
+                    throw PolyCoreError.invalidOperation("Changing the placement of “\(name)” in “\(origin.file)” could move its \(reason) descendant “\(child.name)”. Import the file as a new copy instead.")
                 }
+                guard let next = scene.objects[parent]?.parentID else { break }
+                parent = next
             }
         }
         return result
+    }
+
+    /// Mirror ImportReplacement's component-wise following rule. A local edit
+    /// can hold translation while the same object still takes a new scale.
+    private static func followsPlacement(_ current: PolyCore.Transform, from old: PolyCore.Transform,
+                                         to new: PolyCore.Transform) -> Bool {
+        func near(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Bool {
+            (0..<3).allSatisfy { abs(a[$0] - b[$0]) <= 1e-9 * max(1, abs(b[$0])) }
+        }
+        func near(_ a: Quatd, _ b: Quatd) -> Bool {
+            abs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w) >= 1 - 1e-12
+        }
+        return near(current.translation, old.translation) && !near(current.translation, new.translation)
+            || near(current.rotation, old.rotation) && !near(current.rotation, new.rotation)
+            || near(current.scale, old.scale) && !near(current.scale, new.scale)
+    }
+
+    /// Replacement retains scene clips and appends new objects without their
+    /// clips. A static parent can move safely only if the saved child tracks
+    /// still describe the incoming motion in that space.
+    private static func checkLightMotion(in file: DocumentSnapshot, against scene: DocumentSnapshot,
+                                         previous: [ObjectID], addsNew: Bool, copies: (String) -> [ObjectID]) throws -> Set<TrackTarget> {
+        guard !file.clips.isEmpty || !scene.clips.isEmpty else { return [] }
+        func owners(in snapshot: DocumentSnapshot, among ids: [ObjectID]) -> Set<ObjectID> {
+            var result = Set<ObjectID>()
+            for id in ids where snapshot.objects[id]?.kind.lightData != nil {
+                var next: ObjectID? = id
+                while let owner = next, result.insert(owner).inserted {
+                    next = snapshot.objects[owner]?.parentID
+                }
+            }
+            return result
+        }
+        func unsafe(_ object: SceneObject) -> PolyCoreError {
+            .invalidOperation("Cannot replace “\(object.name)” safely. Replacement keeps the scene’s animation, which would change the light’s motion or intensity from the file. Import the file as a new copy instead.")
+        }
+        func channel(_ target: TrackTarget, on id: ObjectID) -> TrackTarget? {
+            switch target {
+            case .objectTranslation: .objectTranslation(id)
+            case .objectRotation: .objectRotation(id)
+            case .objectScale: .objectScale(id)
+            case .lightIntensity: .lightIntensity(id)
+            default: nil
+            }
+        }
+
+        // Use the exact projected paths, never a display name or the active
+        // clip. Every saved copy of a prim has to carry the same channels.
+        let incoming = owners(in: file, among: file.objectOrder)
+        var saved = owners(in: scene, among: previous).intersection(previous)
+        guard !incoming.isEmpty || !saved.isEmpty else { return [] }
+        // USD imports one timeline. Compare ticks, including keys between
+        // frames, so changes of time-code units alone are harmless.
+        let timeline = file.clips.values.first
+        let tracks = Dictionary(grouping: timeline?.tracks ?? []) { $0.target.objectID }
+        var expected = [TrackTarget: AnimationTrack]()
+        var required = Set<TrackTarget>()
+        for id in file.objectOrder where incoming.contains(id) {
+            guard let item = file.objects[id], let source = item.importSource else { continue }
+            let matches = copies(source.part)
+            // A saved group can still have keys after its last light was
+            // deleted. New lights would inherit them even in a static file.
+            saved.formUnion(matches)
+            for track in tracks[id] ?? [] where channel(track.target, on: id) != nil {
+                if matches.isEmpty {
+                    if addsNew { throw unsafe(item) }
+                    continue
+                }
+                guard source.part.count < ImportSource.maximumText else { throw unsafe(item) }
+                required.insert(track.target)
+                for old in matches {
+                    // Even an intensity track holds its owner's entire placement.
+                    guard let object = scene.objects[old], let note = object.importSource,
+                          note.part.utf8.elementsEqual(source.part.utf8), note.transform == source.transform,
+                          let target = channel(track.target, on: old) else { throw unsafe(item) }
+                    switch (object.kind, item.kind) {
+                    case (.light, .light), (.empty, .empty), (.mesh, .mesh), (.camera, .camera): break
+                    default: throw unsafe(item)
+                    }
+                    expected[target] = track
+                }
+            }
+        }
+        var found = Set<TrackTarget>()
+        for clip in scene.clips.values {
+            var covered = Set<TrackTarget>()
+            for track in clip.tracks {
+                let id = track.target.objectID
+                guard saved.contains(id), channel(track.target, on: id) != nil else { continue }
+                guard let other = expected[track.target], let timeline,
+                      clip.startTick == timeline.startTick, clip.endTick == timeline.endTick,
+                      clip.terminalKeyTick == timeline.terminalKeyTick,
+                      track.extrapolation == other.extrapolation,
+                      track.keyframes.elementsEqual(other.keyframes, by: { a, b in
+                          a.tick == b.tick && a.value == b.value && a.interpolation == b.interpolation
+                              && a.inTangent == b.inTangent && a.outTangent == b.outTangent
+                      }) else { throw unsafe(scene.objects[id]!) }
+                covered.insert(other.target)
+                found.insert(track.target)
+            }
+            // Separate actions cannot supply different pieces of one take.
+            if let target = covered.first, covered != required || clip.requiresActionBake {
+                throw unsafe(file.objects[target.objectID]!)
+            }
+        }
+        if let missing = expected.keys.first(where: { !found.contains($0) }) {
+            throw unsafe(scene.objects[missing.objectID]!)
+        }
+        return found
     }
 
     // MARK: - Uncompressed ZIP Reader (USDZ Spec)
