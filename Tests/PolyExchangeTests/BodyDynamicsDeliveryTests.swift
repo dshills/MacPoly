@@ -7,6 +7,44 @@ import simd
 import XCTest
 
 final class BodyDynamicsDeliveryTests: XCTestCase {
+    func testPaintedPreviewInsertionAndPinnedDelivery() throws {
+        var recipe = StudioCharacter(.kai)
+        recipe.motion = .jump
+        recipe.fittings.outerwear = .shirt
+        recipe.breastDynamics = .init()
+        recipe.breastDynamics?.shape.projection = 0.6
+        var preview = StudioCharacter.Preview()
+        let normal = try preview.prepare(recipe, animated: true)
+        let first = try XCTUnwrap(normal.scene.skeletons[normal.skeletonID]).joints.count - 2
+        func shares(_ scene: DocumentSnapshot, body: ObjectID) throws -> [Int] {
+            let layer = try XCTUnwrap(scene.objects.values.first { $0.garment?.kind == .shirt })
+            return try [body, layer.id].flatMap { id -> [Int] in
+                let weights = try XCTUnwrap(scene.objects[id]?.kind.meshData?.skinBinding).vertexWeights
+                return [first, first+1].map { slot in
+                    weights.values.filter { $0.total(of: UInt16(slot)) > 0 }.count
+                }
+            }
+        }
+        let full = try shares(normal.scene, body: normal.bodyID)
+        XCTAssertTrue(full.allSatisfy { $0 > 0 })
+        recipe.breastDynamics?.mask = [.init(side: .left, x: 0, y: 0, radius: 2, value: 0)]
+        let left = try preview.prepare(recipe, animated: true)
+        let expected = [0, full[1], 0, full[3]]
+        XCTAssertEqual(try shares(left.scene, body: left.bodyID), expected)
+        let initial = DocumentSnapshot.makeEmpty()
+        let inserted = try StudioCharacter.read(recipe.encoded()).make(in: initial)
+        let doc = try DocumentReducer.apply(command: inserted.command, to: initial, selection: .init()).get().snapshot
+        XCTAssertEqual(try shares(doc, body: inserted.bodyID), expected)
+        recipe.breastDynamics?.mask = [.init(side: .both, x: 0, y: 0, radius: 2, value: 0)]
+        let pinned = try preview.prepare(recipe, animated: true)
+        XCTAssertEqual(try shares(pinned.scene, body: pinned.bodyID), [0,0,0,0])
+        let exported = try StudioDelivery.export(pinned.scene, bodyID: pinned.bodyID)
+        XCTAssertFalse(exported.data.isEmpty)
+        recipe.breastDynamics?.mask = nil
+        let restored = try preview.prepare(recipe, animated: true)
+        XCTAssertEqual(try shares(restored.scene, body: restored.bodyID), full)
+    }
+
     func testAppendRemapsControlsAndGLBRigAcceptsAnIndependentBake() throws {
         var draft = StudioCharacter(.kai)
         draft.motion = .walk

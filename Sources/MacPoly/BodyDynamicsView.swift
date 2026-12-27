@@ -107,6 +107,204 @@ struct BoneResponseEditor: View {
     }
 }
 
+extension CharacterStudioSession {
+    /// The gesture stays local to the map until release. A single validated
+    /// edit then owns the undo step, including any affected clip fit.
+    func applyAnatomyMask(_ stamps: [AnatomyMask.Stamp]?, to origin: StudioCharacter) throws {
+        guard !busy, !previewingKey, recipe == origin, origin.breastDynamics != nil else {
+            throw PolyCoreError.invalidOperation("The draft changed. Try painting again.")
+        }
+        let patch = try JSONEncoder().encode(["mask": stamps])
+        edit(try origin.applyingBreastDynamicsPatch(patch))
+    }
+}
+
+/// Front-facing region map. The character's left is screen right.
+/// Always show the retained fraction, independent of the natural falloff.
+private struct AnatomyMaskEditor: View {
+    @Bindable var session: CharacterStudioSession
+    typealias Stamp = AnatomyMask.Stamp
+    @State private var mirror = true
+    @State private var left = true
+    @State private var x = 0.0
+    @State private var y = 0.0
+    @State private var radius = 0.65
+    @State private var influence = 0.0
+    @State private var pending = [Stamp]()
+    @State private var origin: StudioCharacter?
+    @State private var monitor: Any?
+    @State private var cancelled = false
+    @State private var message = ""
+
+    private var saved: [Stamp] { session.recipe.breastDynamics?.mask ?? [] }
+    private var field: AnatomyMask.Field? { try? AnatomyMask.Field(saved + pending) }
+    private var stamp: Stamp {
+        Stamp(side: mirror ? .both : (left ? .left : .right), x: x, y: y, radius: radius, value: influence)
+    }
+
+    private func apply(_ items: [Stamp]?, to original: StudioCharacter) {
+        do {
+            try session.applyAnatomyMask(items, to: original)
+            message = ""
+        } catch { message = error.localizedDescription }
+    }
+
+    private func finish(commit: Bool) {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        if commit, !cancelled, let origin, !pending.isEmpty {
+            apply((origin.breastDynamics?.mask ?? []) + pending, to: origin)
+        }
+        origin = nil
+        pending = []
+        monitor = nil
+        cancelled = false
+    }
+
+    private func dab(_ location: CGPoint, size: CGSize) {
+        if origin == nil {
+            origin = session.recipe
+            left = location.x >= size.width / 2
+            let window = NSApp.keyWindow
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                guard event.window === window, event.keyCode == 53 else { return event }
+                cancelled = true
+                pending = []
+                return nil
+            }
+            message = ""
+        }
+        guard !cancelled else { return }
+        let r = min(size.width / 4, size.height / 2) - 3
+        guard r > 0 else { return }
+        let u = (location.x - size.width * (left ? 0.75 : 0.25)) / r * (left ? 1.0 : -1.0)
+        let v = (size.height / 2 - location.y) / r
+        guard u*u + v*v <= 1 else { return }
+        let start = pending.last
+        let dx = u - (start?.x ?? u), dy = v - (start?.y ?? v)
+        let distance = hypot(dx, dy)
+        if start != nil && distance < radius * 0.2 { return }
+        let steps = max(1, Int(ceil(distance / (radius * 0.45))))
+        guard saved.count + pending.count + steps <= AnatomyMask.capacity else {
+            cancelled = true
+            pending = []
+            message = "The stroke exceeds 256 marks. Undo a stroke or clear the mask."
+            return
+        }
+        for i in 1...steps {
+            x = min(1, max(-1, u - dx * Double(steps - i) / Double(steps)))
+            y = min(1, max(-1, v - dy * Double(steps - i) / Double(steps)))
+            pending.append(stamp)
+        }
+    }
+
+    private var map: some View {
+        let sample = field
+        return GeometryReader { proxy in
+            Canvas { context, size in
+                let r = min(size.width / 4, size.height / 2) - 3
+                guard r > 0, let sample else { return }
+                for side in [false, true] {
+                    let center = CGPoint(x: size.width * (side ? 0.75 : 0.25), y: size.height / 2)
+                    let circle = Path(ellipseIn: CGRect(x: center.x-r, y: center.y-r, width: r*2, height: r*2))
+                    let n = 36
+                    let step = r*2 / Double(n)
+                    var paint = context
+                    paint.clip(to: circle)
+                    for row in 0..<n {
+                        for col in 0..<n {
+                            let u = (Double(col) + 0.5) / Double(n) * 2 - 1
+                            let v = 1 - (Double(row) + 0.5) / Double(n) * 2
+                            let amount = sample.influence(left: side, x: side ? u : -u, y: v)
+                            let rect = CGRect(x: center.x-r + Double(col)*step, y: center.y-r + Double(row)*step,
+                                              width: step + 0.5, height: step + 0.5)
+                            let color = Color(red: 0.13, green: 0.19 + 0.6*amount, blue: 0.30 + 0.43*amount)
+                            paint.fill(Path(rect), with: .color(color))
+                        }
+                    }
+                    context.stroke(circle, with: .color(.secondary), lineWidth: 1)
+                    if side == left || mirror {
+                        let point = CGPoint(x: center.x + (side ? x : -x)*r, y: center.y - y*r)
+                        let d = radius*r
+                        let outline = Path(ellipseIn: CGRect(x: point.x-d, y: point.y-d, width: d*2, height: d*2))
+                        paint.stroke(outline, with: .color(.black.opacity(0.6)), lineWidth: 2)
+                        paint.stroke(outline, with: .color(.white), lineWidth: 1)
+                        paint.fill(Path(ellipseIn: CGRect(x: point.x-2, y: point.y-2, width: 4, height: 4)), with: .color(.white))
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { dab($0.location, size: proxy.size) }
+                .onEnded { _ in finish(commit: true) })
+            .accessibilityLabel("Paired chest influence map")
+            .accessibilityIdentifier("studio.dynamics.mask.map")
+        }
+        .aspectRatio(2, contentMode: .fit)
+        .onDisappear { finish(commit: false) }
+    }
+
+    private func control(_ title: String, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
+        let limited = Binding(get: { value.wrappedValue }, set: { number in
+            if number.isFinite { value.wrappedValue = min(range.upperBound, max(range.lowerBound, number)) }
+        })
+        return HStack {
+            Text(title)
+            Slider(value: limited, in: range).accessibilityLabel(title)
+            DynamicsNumber(title: title, value: limited)
+        }
+    }
+
+    private func readout(_ side: Bool) -> some View {
+        let value = field?.influence(left: side, x: x, y: y) ?? 0
+        return Text("\(side ? "Left" : "Right") · \(Int((100 * value).rounded()))%")
+            .monospacedDigit().frame(maxWidth: .infinity)
+    }
+
+    var body: some View {
+        DisclosureGroup("Paint motion mask") {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Drag inside either region. Release to update the dressed preview. Escape cancels the stroke.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack { readout(false); readout(true) }
+                map
+                HStack {
+                    Label("Pinned", systemImage: "circle.fill").foregroundStyle(Color(red: 0.32, green: 0.44, blue: 0.60))
+                    Spacer()
+                    Label("Original", systemImage: "circle.fill").foregroundStyle(.teal)
+                }.font(.caption)
+                Toggle("Mirror strokes", isOn: $mirror)
+                    .accessibilityIdentifier("studio.dynamics.mask.mirror")
+                control("Radius", $radius, 0.08...2)
+                control("Influence", $influence, 0...1)
+                HStack {
+                    Button("Pin") { influence = 0 }
+                    Button("Soften") { influence = 0.5 }
+                    Button("Restore") { influence = 1 }
+                }
+                DisclosureGroup("Exact position") {
+                    if !mirror {
+                        Picker("Side", selection: $left) {
+                            Text("Right").tag(false)
+                            Text("Left").tag(true)
+                        }.pickerStyle(.segmented)
+                    }
+                    control("Outward", $x, -1...1)
+                    control("Up", $y, -1...1)
+                    Button("Apply at point") { apply(saved + [stamp], to: session.recipe) }
+                        .accessibilityIdentifier("studio.dynamics.mask.point")
+                }
+                HStack {
+                    Button("Clear mask") { apply(nil, to: session.recipe) }
+                        .disabled(saved.isEmpty).accessibilityIdentifier("studio.dynamics.mask.clear")
+                    Spacer()
+                    Text("\(saved.count + pending.count) / \(AnatomyMask.capacity)").monospacedDigit()
+                }
+                if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
+            }.controlSize(.small)
+        }
+    }
+}
+
 struct StudioBodyDynamicsView: View {
     @Bindable var session: CharacterStudioSession
     @State private var left = true
@@ -155,6 +353,7 @@ struct StudioBodyDynamicsView: View {
                     Button("Reset shape") { change { $0.shape = .init() } }
                 }
                 Group {
+                    AnatomyMaskEditor(session: session)
                     Toggle("Arm contact", isOn: field(\.armContact))
                     slider("Garment support", \.garmentSupport, 0...1)
                         .disabled(session.recipe.fittings.outerwear == .none)

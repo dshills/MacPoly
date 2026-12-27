@@ -45,6 +45,37 @@ import PolyEvaluation
         precondition(entered.breastDynamics == number)
         let read = try StudioCharacter.read(entered.encoded())
         precondition(read.breastDynamics == number)
+        let stroke = [AnatomyMask.Stamp(side: .left, x: 0, y: 0, radius: 0.9, value: 0),
+                      AnatomyMask.Stamp(side: .left, x: 0.15, y: 0, radius: 0.9, value: 0)]
+        try studio.applyAnatomyMask(stroke, to: entered)
+        let painted = studio.recipe
+        precondition(painted.version == 3 && painted.breastDynamics?.mask == stroke)
+        let reopened = try StudioCharacter.read(painted.encoded())
+        precondition(reopened == painted)
+        studio.undo()
+        precondition(studio.recipe == entered && studio.canRedo)
+        func mustRefuse(_ items: [AnatomyMask.Stamp]?, _ base: StudioCharacter) {
+            do {
+                try studio.applyAnatomyMask(items, to: base)
+                fatalError("Accepted invalid paint")
+            } catch { precondition(studio.recipe == entered && studio.canRedo) }
+        }
+        mustRefuse(nil, painted)
+        mustRefuse([], entered)
+        mustRefuse(Array(repeating: stroke[0], count: 257), entered)
+        studio.redo()
+        precondition(studio.recipe == painted)
+        try studio.applyAnatomyMask([.init(side: .both, x: 0, y: 0, radius: 0.9, value: 0)], to: painted)
+        let mirrored = studio.recipe
+        let sample = try mirrored.breastDynamics!.maskInfluence(left: false, x: 0, y: 0)
+        precondition(sample == 0)
+        try studio.applyAnatomyMask(nil, to: mirrored)
+        precondition(studio.recipe == entered && studio.recipe.version == 2)
+        for previous in [mirrored, painted, entered] {
+            studio.undo()
+            precondition(studio.recipe == previous)
+        }
+        print("Passed multi-mark stroke, stale origin, empty/oversize refusal, redo, mirror, clear and v3 reopening.")
         for previous in [dragged, split, linked, legacy] {
             studio.undo()
             precondition(studio.recipe == previous)
