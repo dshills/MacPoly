@@ -21,15 +21,42 @@ public enum ViewLight {
     /// Light the artist made stays in charge: a sky, a picture of one, a calculated sun and sky, fog, a lamp with settings of its own, or any
     /// lamp besides a new project's "Key Light". A calculated sky counts even while it is hidden, because it lights the scene all the same.
     public static func suits(_ scene: DocumentSnapshot) -> Bool {
-        let environment = scene.environment
-        guard environment.sunSky == nil, environment.hdriImageID == nil, !environment.hdriVisibleInBackground, environment.atmosphere.fogDensity <= 0,
-              environment.preset == .studio || environment.preset == .transparent else { return false }
-        let lamps = lamps(in: scene)
-        return lamps.count <= 1 && lamps.allSatisfy { $0.kind.lightData.map { $0.kind == .directional && $0.shaping.isUntouchedSun } ?? false }
+        fallback(in: scene) != nil
     }
 
-    private static func lamps(in scene: DocumentSnapshot) -> [SceneObject] {
-        scene.objects.values.filter { $0.renderVisible && $0.kind.lightData != nil && scene.belongsToSelectedScene($0.id) }
+    // The template assigns a fresh ID to every lamp. Match the starter in DocumentSnapshot.makeDefault
+    // and the two sun widths accepted by asNewScene, without constructing a document for each preview.
+    private static let starterTransform = Transform(translation: [4, 6, 4], rotation: .fromEulerXYZDegrees([-45, 35, 0]))
+
+    private struct Fallback {
+        var replacing: ObjectID?
+        var shaping: LightShaping = .standard
+    }
+
+    private static func fallback(in scene: DocumentSnapshot) -> Fallback? {
+        let environment = scene.environment
+        guard environment.sunSky == nil, environment.hdriImageID == nil, !environment.hdriVisibleInBackground, environment.atmosphere.fogDensity <= 0,
+              environment.preset == .studio || environment.preset == .transparent else { return nil }
+
+        var fallback = Fallback()
+        for object in scene.objects.values {
+            guard object.renderVisible, case .light(let light) = object.kind, scene.belongsToSelectedScene(object.id) else { continue }
+            guard fallback.replacing == nil, object.name == "Key Light", object.collectionID == scene.rootCollectionID,
+                  object.childOrder == 2, object.importSource == nil, object.parentID == nil, object.constraints.isEmpty,
+                  object.transform == starterTransform, (scene.placementTransform(for: object.collectionID) ?? .identity) == .identity,
+                  light.kind == .directional, light.color == [1, 0.98, 0.95], light.intensity == 5, light.range == nil,
+                  light.castsShadows, light.shaping.isUntouchedSun else { return nil }
+            fallback = Fallback(replacing: object.id, shaping: light.shaping)
+        }
+
+        // A lamp can have the starter's rest values and still change during the shot.
+        if let id = fallback.replacing {
+            if scene.clips.values.contains(where: { $0.tracks.contains { $0.target.objectID == id } }) { return nil }
+            if let animation = scene.propertyAnimation,
+               animation.curves.contains(where: { $0.target.owner == id.rawValue }) ||
+               animation.drivers.contains(where: { $0.target.owner == id.rawValue }) { return nil }
+        }
+        return fallback
     }
 
     private static let skies = OSAllocatedUnfairLock(initialState: [String: ImageResource]())
@@ -47,12 +74,14 @@ public enum ViewLight {
 
     /// A copy of the scene in the light of `look`, or the scene itself if it brings its own light. The copy is only for drawing.
     public static func lit(_ scene: DocumentSnapshot, by look: StageLook, dark: Bool) -> DocumentSnapshot {
-        guard suits(scene) else { return scene }
+        guard let fallback = fallback(in: scene) else { return scene }
         let light = StageLight.values(look, dark: dark)
         var scene = scene
         // The sun of the view casts shadows as soft as those of the light it replaces.
-        let shaping = lamps(in: scene).first?.kind.lightData?.shaping ?? .standard
-        for lamp in lamps(in: scene) { scene.objects[lamp.id]?.renderVisible = false; scene.objects[lamp.id]?.viewportVisible = false }
+        if let id = fallback.replacing {
+            scene.objects[id]?.renderVisible = false
+            scene.objects[id]?.viewportVisible = false
+        }
         scene.images[skyID] = sky(light, key: "\(look.rawValue) \(dark)")
         scene.environment.hdriImageID = skyID
         scene.environment.hdriRotationDegrees = 0
@@ -63,7 +92,7 @@ public enum ViewLight {
         // Lamps shine along their own -Z, like cameras look.
         let lamp = SceneObject(id: lampID, name: "Light of the View", collectionID: scene.rootCollectionID, childOrder: scene.objectOrder.count,
                                transform: CameraMath.cameraWorldTransform(eye: SIMD3<Double>(light.toKey) * 10, target: .zero),
-                               kind: .light(LightData(kind: .directional, color: SIMD3<Double>(light.keyColor), intensity: Double(light.keyIntensity), shaping: shaping)))
+                               kind: .light(LightData(kind: .directional, color: SIMD3<Double>(light.keyColor), intensity: Double(light.keyIntensity), shaping: fallback.shaping)))
         scene.objects[lampID] = lamp
         scene.objectOrder.append(lampID)
         scene.collections[scene.rootCollectionID]?.objectIDs.append(lampID)

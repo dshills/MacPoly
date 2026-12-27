@@ -37,6 +37,115 @@ final class ViewLightTests: XCTestCase {
         XCTAssertFalse(ViewLight.suits(shaped))
     }
 
+    private func assertKeepsLamp(_ scene: DocumentSnapshot, _ reason: String, line: UInt = #line) throws {
+        XCTAssertFalse(ViewLight.suits(scene), reason, line: line)
+        let lit = try XCTUnwrap(ViewLight.lit(scene, named: "goldenHour"), line: line)
+        XCTAssertEqual(lit, scene, reason, line: line)
+    }
+
+    func testGoldenHourPreservesEditsUntilTheStarterIsRestored() throws {
+        var start = DocumentSnapshot.makeDefault().asNewScene()
+        start.renderSettings.viewLight = true
+        let lamp = try XCTUnwrap(start.objects.values.first { $0.kind.lightData != nil })
+        let original = try XCTUnwrap(lamp.kind.lightData)
+        var scene = start
+        func edit(_ reason: String, _ change: (inout LightData) -> Void) throws {
+            var data = original
+            change(&data)
+            scene.objects[lamp.id]?.kind = .light(data)
+            try assertKeepsLamp(scene, reason)
+        }
+        try edit("intensity") { $0.intensity = 0 }
+        try edit("color") { $0.color.z = 0.2 }
+        try edit("shadows") { $0.castsShadows = false }
+        try edit("range") { $0.range = 8 }
+        try edit("shaping") { $0.shaping.exposureStops = 1 }
+        scene.objects[lamp.id]?.kind = .light(original)
+        scene.objects[lamp.id]?.transform.rotation = .identity
+        try assertKeepsLamp(scene, "direction")
+        scene.objects[lamp.id]?.transform = lamp.transform
+        scene.objects[lamp.id]?.transform.translation.x += 1
+        try assertKeepsLamp(scene, "position")
+        scene.objects[lamp.id]?.transform = lamp.transform
+        scene.objects[lamp.id]?.transform.scale.y = 2
+        try assertKeepsLamp(scene, "scale")
+
+        scene.objects[lamp.id]?.transform = lamp.transform
+        XCTAssertTrue(ViewLight.suits(scene))
+        let lit = try XCTUnwrap(ViewLight.lit(scene, named: "goldenHour"))
+        XCTAssertEqual(lit.objects[lamp.id]?.renderVisible, false)
+        XCTAssertNotNil(lit.environment.hdriImageID)
+        XCTAssertEqual(scene, start)
+    }
+
+    func testNoLampUsesTheViewButAReplacementKeepsItsLight() throws {
+        var scene = DocumentSnapshot.makeDefault()
+        let lamp = try XCTUnwrap(scene.objects.values.first { $0.kind.lightData != nil })
+        scene.objects[lamp.id] = nil
+        scene.objectOrder.removeAll { $0 == lamp.id }
+        scene.collections[scene.rootCollectionID]?.objectIDs.removeAll { $0 == lamp.id }
+        XCTAssertTrue(ViewLight.suits(scene))
+        let lit = try XCTUnwrap(ViewLight.lit(scene, named: "goldenHour"))
+        XCTAssertNotNil(lit.environment.hdriImageID)
+        XCTAssertEqual(lit.objects.values.filter(\.renderVisible).compactMap { $0.kind.lightData }.count, 1)
+        XCTAssertNil(scene.environment.hdriImageID)
+
+        let own = SceneObject(name: lamp.name, collectionID: scene.rootCollectionID, childOrder: lamp.childOrder,
+                              transform: lamp.transform, kind: .light(LightData(kind: .directional)))
+        scene.objects[own.id] = own
+        scene.objectOrder.append(own.id)
+        scene.collections[scene.rootCollectionID]?.objectIDs.append(own.id)
+        try assertKeepsLamp(scene, "same name and transform, different directional light")
+        scene.objects[own.id]?.name = "Sun"
+        scene.objects[own.id]?.kind = lamp.kind
+        try assertKeepsLamp(scene, "custom sun with starter settings")
+    }
+
+    func testGoldenHourRespectsTheLampsParentPlacementAndConstraints() throws {
+        let start = DocumentSnapshot.makeDefault()
+        let id = try XCTUnwrap(start.objects.values.first { $0.kind.lightData != nil }?.id)
+        let box = try XCTUnwrap(start.defaultInitialSelection.activeObjectID)
+        var scene = start
+        scene.objects[id]?.parentID = box
+        try assertKeepsLamp(scene, "parent")
+        scene = start
+        scene.objects[id]?.constraints = [.init(kind: .copyRotation(targetObjectID: box, useX: true, useY: true, useZ: true))]
+        try assertKeepsLamp(scene, "constraint")
+        scene = start
+        var layout = scene.editableSceneLayout()
+        layout.updateScene { $0.placements[start.rootCollectionID] = Transform(translation: [0, 1, 0]) }
+        scene.sceneLayout = layout
+        try assertKeepsLamp(scene, "collection placement")
+    }
+
+    func testLampAnimationWinsEvenWhenTheRestValuesMatch() throws {
+        var scene = DocumentSnapshot.makeDefault().asNewScene()
+        let id = try XCTUnwrap(scene.objects.values.first { $0.kind.lightData != nil }?.id)
+        let box = try XCTUnwrap(scene.defaultInitialSelection.activeObjectID)
+        var clip = AnimationClip(name: "Shot", tracks: [
+            .init(target: .objectRotation(id), keyframes: [.init(tick: 0, value: .quat(.identity))])
+        ])
+        scene.clips[clip.id] = clip
+        try assertKeepsLamp(scene, "rotation track")
+        clip.tracks = [.init(target: .lightIntensity(id), keyframes: [.init(tick: 0, value: .scalar(12))])]
+        scene.clips[clip.id] = clip
+        try assertKeepsLamp(scene, "intensity track")
+        let lit = try XCTUnwrap(ViewLight.lit(scene, named: "goldenHour"))
+        let packet = SceneEvaluator().evaluate(snapshot: lit, clipID: clip.id, frame: 0, quality: .full)
+        XCTAssertEqual(packet.lights.filter(\.renderVisible).map(\.intensity), [12])
+
+        scene.clips[clip.id]?.tracks = []
+        scene.propertyAnimation = PropertyAnimation(curves: [
+            .init(clipID: clip.id, target: .init(id.rawValue, .lightGreen), keys: [.init(tick: 0, value: .scalar(0.1))])
+        ])
+        try assertKeepsLamp(scene, "color curve")
+        scene.propertyAnimation = PropertyAnimation(drivers: [.init(target: .init(id.rawValue, .lightIntensity), expression: "8")])
+        try assertKeepsLamp(scene, "driver")
+        scene.clips[clip.id]?.tracks = [.init(target: .objectRotation(box), keyframes: [.init(tick: 0, value: .quat(.identity))])]
+        scene.propertyAnimation = PropertyAnimation(drivers: [.init(target: .init(box.rawValue, .locationX), expression: "2")])
+        XCTAssertTrue(ViewLight.suits(scene), "Animation on the cube leaves the starter alone")
+    }
+
     func testLeavesTheArtistsLightAlone() {
         var sky = DocumentSnapshot.makeDefault()
         sky.environment.hdriVisibleInBackground = true
