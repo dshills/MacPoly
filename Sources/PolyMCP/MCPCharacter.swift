@@ -1159,7 +1159,8 @@ extension MCPToolRegistry {
         guard let body = scene.objects[source.bodyID], let figure = StudioFigure(body, in: scene) else {
             throw Self.refused("This recipe has no measurable Studio body.")
         }
-        let dimensions = draft.bodyDimensions(in: scene, bodyID: source.bodyID)
+        let measurements = draft.bodyMeasurements(in: scene, bodyID: source.bodyID)
+        let dimensions = measurements.metres
         var reply: [String: JSONValue] = [
             "name": .string(draft.name), "measurements": try figure.measurements(in: scene),
             "dimensions": .object(Dictionary(uniqueKeysWithValues: dimensions.map { ($0.key.rawValue, .double($0.value)) })),
@@ -1182,7 +1183,9 @@ extension MCPToolRegistry {
         let image: CGImage
         if view.hasSuffix("Hand") {
             let radians = angle.truncatingRemainder(dividingBy: 360) * .pi / 180
-            image = try StudioSoftwarePreview.hand(source, frame: sample, left: view == "leftHand", angle: radians, side: side).image
+            let hand = try StudioSoftwarePreview.hand(source, frame: sample, left: view == "leftHand", angle: radians, side: side)
+            image = hand.image
+            reply["fingerPins"] = try Self.studioJSON(hand.pins)
         } else {
             // Use the editor's body crop and follow the posed head for a portrait.
             let h = draft.height, u = draft.head * h
@@ -1199,7 +1202,40 @@ extension MCPToolRegistry {
             }
             radius /= zoom
             let region = BoundingBox3d(min: middle - radius, max: middle + radius)
-            image = try StudioSoftwarePreview.draw(scene, frame: sample, azimuth: angle, region: region, width: side, height: side)
+            // The editor projects from the same film as the image. The figure
+            // and contour helpers render frame zero of a standing source only.
+            let yaw = angle.remainder(dividingBy: 360)
+            if frame == nil, view == "body", yaw == 0 {
+                let front = try StudioSoftwarePreview.figure(source, measurements: measurements, region: region, side: side)
+                image = front.image
+                var widths = [String: JSONValue]()
+                for (part, pair) in front.widths {
+                    widths[part.rawValue] = try Self.studioJSON([pair.negative, pair.positive])
+                }
+                reply["widthPins"] = .object(widths)
+            } else if frame == nil, view == "portrait", yaw == 0 || yaw == -90 {
+                let candidates = model.contourVertices(profile: yaw == -90)
+                let portrait = try StudioSoftwarePreview.portrait(source, candidates: candidates, region: region,
+                                                                  side: side, azimuth: angle)
+                image = portrait.image
+                var marks = [String: JSONValue]()
+                for (pin, mark) in portrait.marks {
+                    let key: String
+                    switch pin {
+                    case .leftCheek: key = "leftCheek"
+                    case .leftJaw: key = "leftJaw"
+                    case .rightCheek: key = "rightCheek"
+                    case .rightJaw: key = "rightJaw"
+                    case .nose: key = "nose"
+                    case .chin: key = "chin"
+                    }
+                    marks[key] = .object(["vertexID": .string(String(mark.vertexID)), "point": try Self.studioJSON(mark.point),
+                                          "position": try Self.studioJSON(mark.position), "occluded": .bool(mark.occluded)])
+                }
+                reply["facePins"] = .object(marks)
+            } else {
+                image = try StudioSoftwarePreview.draw(scene, frame: sample, azimuth: angle, region: region, width: side, height: side)
+            }
         }
         try Task.checkCancellation()
         let png = try MCPRenderEngine.encodePNG(cgImage: image)
