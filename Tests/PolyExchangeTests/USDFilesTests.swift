@@ -660,10 +660,13 @@ final class USDFilesTests: XCTestCase {
     }
 
     private func readCar(_ url: URL, _ wheels: [(String, String, Int)], staticOnly: Bool = false,
-                         title: String = "Car", referenced: Bool = false) throws -> ExchangeImportResult {
+                         title: String = "Car", referenced: Bool = false, x: Int = 0, frontOffset: Int = 0,
+                         group: String = "Car") throws -> ExchangeImportResult {
         func wheel(_ name: String, _ label: String, _ width: Int) -> String {
             """
             def Mesh "\(name)" (displayName = "\(label)") {
+                double3 xformOp:translate = (\(name == "front" ? frontOffset : 0),0,0)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
                 point3f[] points = [(0,0,0), (\(width),0,0), (0,1,0), (0,0,1)]
                 int[] faceVertexCounts = [3,3,3,3]
                 int[] faceVertexIndices = [0,2,1, 0,1,3, 0,3,2, 1,2,3]
@@ -686,7 +689,8 @@ final class USDFilesTests: XCTestCase {
 
             """
         }
-        text += "def Xform \"Car\" (displayName = \"\(title)\") {\n"
+        text += "def Xform \"\(group)\" (displayName = \"\(title)\") {\n"
+        text += "double3 xformOp:translate = (\(x),0,0)\nuniform token[] xformOpOrder = [\"xformOp:translate\"]\n"
         for (name, label, width) in wheels {
             if referenced {
                 text += """
@@ -802,6 +806,138 @@ final class USDFilesTests: XCTestCase {
         XCTAssertThrowsError(try SceneImportPlan.add([duplicate], to: initial.snapshot, replacing: [.init()]))
     }
 
+    func testUSDReplacementRefusesUnrelatedPrimWithSameLeaf() throws {
+        let url = try sandbox().appendingPathComponent("Car.usda")
+        for referenced in [false, true] {
+            let original = try readCar(url, [("front", "Wheel", 1), ("rear", "Wheel", 2)], referenced: referenced)
+            let scene = try reopen(original.snapshot)
+            let changed = try readCar(url, [("front", "Wheel", 7), ("rear", "Wheel", 8)], referenced: referenced, group: "Bike")
+            let before = scene.semanticHash()
+            XCTAssertThrowsError(try SceneImportPlan.add([changed], to: scene, replacing: [.init()])) { error in
+                XCTAssertTrue(error.localizedDescription.contains("USD parent"), "\(error)")
+            }
+            XCTAssertEqual(scene.semanticHash(), before)
+        }
+    }
+
+    func testUSDReplacementStoresOneLocalComponentPerLevel() throws {
+        let url = try sandbox().appendingPathComponent("Deep.usda")
+        func bytes(_ depth: Int) throws -> Int {
+            let name = String(repeating: "A", count: 20)
+            var text = "#usda 1.0\n" + String(repeating: "def Xform \"\(name)\" {\n", count: depth)
+            for i in 0..<12 { text += "def Cube \"\(name)_\(i)\" {}\n" }
+            text += String(repeating: "}\n", count: depth)
+            try Data(text.utf8).write(to: url)
+            let read = try SceneImportSettings().read(url)
+            let components = try XCTUnwrap(read.authoredNames)
+            XCTAssertEqual(components.count, depth + 12)
+            XCTAssertTrue(components.values.allSatisfy { $0.utf8.count <= 25 })
+            let scene = try reopen(read.snapshot)
+            let leaves = scene.objects.values.filter { $0.kind.meshData != nil }
+            XCTAssertEqual(leaves.count, 12)
+            let sizes = try leaves.map { object in
+                let note = try XCTUnwrap(object.importSource)
+                return try JSONEncoder().encode(note).count
+            }
+            return try XCTUnwrap(sizes.max())
+        }
+        let small = try bytes(16), medium = try bytes(32), deep = try bytes(64)
+        XCTAssertLessThan(medium, 3 * small)
+        // Bound a larger fanout without allocating thousands of meshes.
+        XCTAssertLessThan(1200 * deep, 12 << 20)
+    }
+
+    func testUSDReplacementRepeatsAcrossTranslatedGroupFoldsBothWays() throws {
+        let url = try sandbox().appendingPathComponent("Car.usda")
+        func car(_ single: Bool, _ x: Int, _ width: Int) throws -> ExchangeImportResult {
+            var wheels = [("front", "Wheel", width)]
+            if !single { wheels.append(("rear", "Wheel", 2)) }
+            return try readCar(url, wheels, x: x)
+        }
+        for single in [false, true] {
+            var scene = try reopen(car(single, 10, 1).snapshot)
+            let front = try XCTUnwrap(scene.objectOrder.first { scene.objects[$0]?.kind.meshData != nil })
+            let parent = scene.objects[front]?.parentID
+            let note = scene.objects[front]?.importSource?.part
+            for (index, x) in [0, 10, 10, 12, 10].enumerated() {
+                let fresh = try car(index < 3 ? !single : single, x, index + 3)
+                let plan = try SceneImportPlan.add([fresh], to: scene, replacing: [.init()])
+                let report = try XCTUnwrap(plan.replacements.first)
+                XCTAssertTrue(report.replaced.contains(front))
+                if index != 0 || !single { XCTAssertTrue(report.added.isEmpty) }
+                scene = try reopen(plan.snapshot)
+                XCTAssertEqual(scene.objects[front]?.parentID, parent)
+                XCTAssertEqual(scene.objects[front]?.importSource?.part, note)
+                XCTAssertEqual(try widths([front], in: scene), [Double(index + 3)])
+                XCTAssertEqual(scene.worldMatrix(objectID: front).columns.3.x, Double(x), accuracy: 1e-6)
+                XCTAssertEqual(scene.objects.values.filter { $0.kind.meshData != nil }.count, 2)
+            }
+        }
+    }
+
+    func testUSDReplacementPreservesKeptAndLockedCopiesAcrossFolds() throws {
+        let url = try sandbox().appendingPathComponent("Car.usda")
+        let original = try readCar(url, [("front", "Wheel", 1), ("rear", "Wheel", 2)], x: 10)
+        var scene = try reopen(original.snapshot)
+        func apply(_ command: DocumentCommand) throws {
+            scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
+        }
+        let front = try XCTUnwrap(scene.objectOrder.first { scene.objects[$0]?.kind.meshData != nil })
+        try apply(.duplicateObjects(objectIDs: [front], linked: false, offset: [0, 0, 2]))
+        let kept = try XCTUnwrap(scene.objectOrder.last)
+        let id = try XCTUnwrap(scene.objects[kept]?.kind.meshData?.meshID), mesh = try XCTUnwrap(scene.meshes[id])
+        let wider = try mesh.rebuildingWithPositions(mesh.vertices.map { SIMD3($0.position.x * 8, $0.position.y, $0.position.z) }).get()
+        try apply(.replaceMesh(meshID: id, newMesh: wider.clone(withNewID: id), label: "Wider"))
+        try apply(.duplicateObjects(objectIDs: [front], linked: false, offset: [0, 0, 4]))
+        let locked = try XCTUnwrap(scene.objectOrder.last)
+        try apply(.setLocked(objectIDs: [locked], locked: true))
+        let single = try readCar(url, [("front", "Wheel", 3)], x: 10)
+        let result = try SceneImportPlan.add([single], to: scene, replacing: [.init(edited: .keep)])
+        scene = try reopen(result.snapshot)
+        XCTAssertEqual(try widths([front, kept, locked], in: scene), [3, 8, 1])
+        try apply(.setLocked(objectIDs: [locked], locked: false))
+        let revised = try readCar(url, [("front", "Wheel", 4)], x: 12)
+        let again = try SceneImportPlan.add([revised], to: scene, replacing: [.init(edited: .replace)])
+        XCTAssertEqual(try widths([front, kept, locked], in: again.snapshot), [4, 4, 4])
+        XCTAssertEqual([front, kept, locked].map { again.snapshot.worldMatrix(objectID: $0).columns.3.z }, [0, 2, 4])
+        XCTAssertEqual([front, kept, locked].map { again.snapshot.worldMatrix(objectID: $0).columns.3.x }, [12, 12, 12])
+    }
+
+    func testUSDReplacementRefusesUnsafeFoldBeforeChangingEitherSnapshot() throws {
+        let url = try sandbox().appendingPathComponent("Car.usda")
+        let single = try readCar(url, [("front", "Wheel", 1)], x: 10)
+        let saved = try reopen(single.snapshot)
+        let wheels = [("front", "Wheel", 4), ("rear", "Wheel", 2)]
+        let offset = try readCar(url, wheels, x: 12, frontOffset: 2)
+        let before = saved.semanticHash(), source = offset.snapshot.semanticHash()
+        XCTAssertThrowsError(try SceneImportPlan.add([offset], to: saved, replacing: [.init(edited: .replace)]))
+        XCTAssertEqual(saved.semanticHash(), before)
+        XCTAssertEqual(offset.snapshot.semanticHash(), source)
+    }
+
+    func testUSDReplacementRefusesFoldWithReparentedLockedCopy() throws {
+        let url = try sandbox().appendingPathComponent("Car.usda")
+        let original = try readCar(url, [("front", "Wheel", 1), ("rear", "Wheel", 2)], x: 10)
+        var scene = original.snapshot
+        let front = try XCTUnwrap(scene.objectOrder.first { scene.objects[$0]?.kind.meshData != nil })
+        let duplicate = DocumentCommand.duplicateObjects(objectIDs: [front], linked: false)
+        scene = try DocumentReducer.apply(command: duplicate, to: scene, selection: .init()).get().snapshot
+        let copy = try XCTUnwrap(scene.objectOrder.last)
+        let detach = DocumentCommand.reparentObject(objectID: copy, newParentID: nil)
+        scene = try DocumentReducer.apply(command: detach, to: scene, selection: .init()).get().snapshot
+        scene = try DocumentReducer.apply(command: .setLocked(objectIDs: [copy], locked: true), to: scene, selection: .init()).get().snapshot
+        scene = try reopen(scene)
+        XCTAssertNil(scene.objects[copy]?.parentID)
+        XCTAssertEqual(scene.objects[copy]?.importSource?.part, scene.objects[front]?.importSource?.part)
+        let single = try readCar(url, [("front", "Wheel", 7)], x: 12)
+        let before = scene.semanticHash(), source = single.snapshot.semanticHash()
+        XCTAssertThrowsError(try single.replacement(in: scene, .init(edited: .keep)))
+        XCTAssertThrowsError(try SceneImportPlan.add([single], to: scene, replacing: [.init(edited: .replace)]))
+        XCTAssertEqual(scene.semanticHash(), before)
+        XCTAssertEqual(single.snapshot.semanticHash(), source)
+        XCTAssertEqual(try widths([front, copy], in: scene), [1, 1])
+    }
+
     private func readSkin(_ url: URL, moving: Bool, child: Bool, still: Bool, x: Int = 10, width: Int = 1) throws -> ExchangeImportResult {
         let placement = moving ? "double3 xformOp:translate.timeSamples = {0: (\(x),0,0), 24: (\(x+1),0,0)}" : "double3 xformOp:translate = (\(x),0,0)"
         let unit = "((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))"
@@ -856,7 +992,9 @@ final class USDFilesTests: XCTestCase {
                         let holder = try XCTUnwrap(scene.objects.values.first { $0.name == "Body" })
                         XCTAssertEqual(holder.parentID, rig.id)
                         XCTAssertNotEqual(holder.importSource?.part, body.importSource?.part)
-                        XCTAssertEqual(scene.objects.values.first { $0.name == "Tag" }?.parentID, holder.id)
+                        let tag = try XCTUnwrap(scene.objects.values.first { $0.name == "Tag" })
+                        XCTAssertEqual(tag.parentID, holder.id)
+                        XCTAssertEqual(first.authoredParents[tag.id], body.id)
                     }
                     let same = try readSkin(url, moving: moving, child: child, still: still)
                     let after = try SceneImportPlan.add([same], to: scene, replacing: [.init()])

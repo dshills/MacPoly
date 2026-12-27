@@ -344,8 +344,11 @@ extension USDSceneBuilder {
                                      viewportVisible: object.viewportVisible, renderVisible: object.renderVisible, kind: .empty)
                 // The mesh keeps the prim's identity. Only the transform for
                 // its children is synthetic, even if motion is later stripped.
-                authoredNames[object.id] = authoredNames[id]
-                authoredNames[id] = item.content.importName + ".holder"
+                if let name = authoredNames[id] {
+                    authoredNames[object.id] = name
+                    authoredNames[id] = name + ".holder"
+                    splitMeshes[id] = object.id
+                }
                 snapshot.objectOrder.append(object.id)
                 snapshot.collections[snapshot.rootCollectionID]?.objectIDs.append(object.id)
             } else {
