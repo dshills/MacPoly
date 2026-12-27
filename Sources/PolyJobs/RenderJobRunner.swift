@@ -24,6 +24,33 @@ public final class RenderCancellationToken: Sendable {
 
 // MARK: - Preflight Summary
 
+/// The manifest hash is for reuse on disk. A preflight also authorizes a particular
+/// destination, collision policy and camera choice. Retain the frozen values (sharing
+/// the snapshot's copy-on-write storage) so execution need not hash the scene again.
+fileprivate struct RenderPlanInputs: Equatable, Sendable {
+    let target: RenderOutputTarget
+    let policy: RenderCollisionPolicy
+    let rendererBuild: String
+    let settings: RenderSettings
+    let region: FilmRegion?
+    let cameraID: ObjectID?
+    let clipID: ClipID?
+    let documentName: String
+    let snapshot: DocumentSnapshot
+
+    init(_ request: RenderJobRequest) {
+        target = request.target
+        policy = request.collisionPolicy
+        rendererBuild = request.rendererBuild
+        settings = request.settings
+        region = request.region
+        cameraID = request.cameraID
+        clipID = request.clipID
+        documentName = request.documentName
+        snapshot = request.snapshot
+    }
+}
+
 /// Verified preflight plan produced before enqueuing or starting a render job (`REND-03`).
 public struct RenderPreflightSummary: Sendable, Equatable {
     public let contentHash: String
@@ -40,7 +67,10 @@ public struct RenderPreflightSummary: Sendable, Equatable {
     public let estimatedRequiredBytes: Int64
     public let availableDiskBytes: Int64
     public let diagnostics: [DiagnosticItem]
+    fileprivate var inputs: RenderPlanInputs?
 
+    /// A manually constructed summary is for inspection only. Use RenderJobRunner.preflight
+    /// to obtain an executable plan.
     public init(
         contentHash: String,
         resolvedCameraID: ObjectID?,
@@ -434,7 +464,7 @@ public enum RenderJobRunner {
             }
         }
 
-        return RenderPreflightSummary(
+        var summary = RenderPreflightSummary(
             contentHash: contentHash,
             resolvedCameraID: resolvedCameraID,
             resolvedCameraName: resolvedCameraName,
@@ -450,12 +480,18 @@ public enum RenderJobRunner {
             availableDiskBytes: availableBytes,
             diagnostics: diagnostics
         )
+        summary.inputs = RenderPlanInputs(request)
+        return summary
     }
 
     /// Queue submission checks before preflight creates a directory. Direct callers can
     /// also supply a plan from an earlier renderer, so check again before any writes.
     static func sequenceMismatch(_ request: RenderJobRequest, backend: any FrameRenderBackend,
                                  preflight: RenderPreflightSummary? = nil) -> String? {
+        // Check before the still shortcut so a sequence plan cannot be redirected to one file.
+        if let preflight, preflight.inputs != RenderPlanInputs(request) {
+            return "The preflight does not match this render request. Run preflight again before rendering."
+        }
         guard request.target.isSequence else { return nil }
         guard request.rendererBuild == backend.rendererBuild else {
             return "The sequence request and renderer have different builds. Create a request for the selected renderer."
@@ -501,6 +537,9 @@ public enum RenderJobRunner {
         let manifestURL = request.target.manifestURL
         let createdAt = preflight.existingManifest?.createdAt ?? RenderSequenceManifest.utcRFC3339Now()
 
+        // “Keep It” claims a new manifest, then updates only this job's checkpoints.
+        let keepExisting = request.collisionPolicy == .refuseExisting
+        var manifestIdentity: FileIdentity?
         var manifestFrames = preflight.verifiedFramesToSkip
         var diagnostics = preflight.diagnostics
         if backend.engineKind == .pathTracer, let note = RenderNotice.leftOut(settings, backend.tracing) {
@@ -524,7 +563,13 @@ public enum RenderJobRunner {
             errorMessage: String? = nil,
             failedFrame: Int? = nil
         ) -> RenderJobProgress {
-            RenderJobProgress(
+            // The CLI reads the final manifest to report verified outputs.
+            var reportedManifest = manifestURL
+            if keepExisting, state.isTerminal, let manifestURL {
+                let current = try? fileSystem.fileIdentity(at: manifestURL)
+                if current == nil || current != manifestIdentity { reportedManifest = nil }
+            }
+            return RenderJobProgress(
                 id: jobID,
                 documentName: request.documentName,
                 state: state,
@@ -535,7 +580,7 @@ public enum RenderJobRunner {
                 elapsedSeconds: max(0.0, CFAbsoluteTimeGetCurrent() - startTime),
                 destinationURL: request.target.destinationURL,
                 writtenFiles: sortedWrittenURLs(),
-                manifestURL: manifestURL,
+                manifestURL: reportedManifest,
                 diagnostics: diagnostics,
                 errorMessage: errorMessage,
                 failedFrame: failedFrame
@@ -571,8 +616,11 @@ public enum RenderJobRunner {
                 data: data,
                 to: mURL,
                 fileSystem: fileSystem,
-                cancellationToken: nil
+                cancellationToken: nil,
+                exclusive: keepExisting && manifestIdentity == nil,
+                expectedIdentity: manifestIdentity
             )
+            if keepExisting { manifestIdentity = try fileSystem.fileIdentity(at: mURL) }
         }
 
         func checkCancelled() -> Bool {
@@ -806,7 +854,8 @@ public enum RenderJobRunner {
                     data: pngData,
                     to: frameURL,
                     fileSystem: fileSystem,
-                    cancellationToken: cancellationToken
+                    cancellationToken: cancellationToken,
+                    exclusive: keepExisting
                 )
             } catch RenderJobError.cancelled {
                 try? persistSequenceManifest(status: "cancelled")
@@ -814,13 +863,21 @@ public enum RenderJobRunner {
                 onProgress?(cancelled)
                 return cancelled
             } catch let jobErr as RenderJobError {
-                let msg = jobErr.localizedDescription
+                let msg: String
+                let action: String
+                if case .targetCollision = jobErr {
+                    msg = "Another file appeared at '\(frameURL.path)'. The existing file was kept."
+                    action = "Choose a new output folder or move the conflicting file before retrying."
+                } else {
+                    msg = jobErr.localizedDescription
+                    action = "Verify disk space and folder permissions, then resume."
+                }
                 diagnostics.append(DiagnosticItem(
                     code: "RENDER_IO_FAILURE",
                     severity: .error,
                     message: msg,
                     targetEntity: frameFilename,
-                    suggestedAction: "Verify disk space and folder permissions, then resume."
+                    suggestedAction: action
                 ))
                 try? persistSequenceManifest(status: "failed")
                 let failed = makeProgress(state: .failed(msg), currentFrame: frame, errorMessage: msg, failedFrame: frame)
@@ -849,17 +906,18 @@ public enum RenderJobRunner {
             )
             manifestFrames[frame] = entry
 
-            if manifestURL != nil {
+            if let manifestURL {
                 do {
                     let isLast = verifiedCount() == totalFrames
                     try persistSequenceManifest(status: isLast ? "completed" : "in_progress")
-                } catch let jobErr as RenderJobError {
-                    let msg = jobErr.localizedDescription
-                    let failed = makeProgress(state: .failed(msg), currentFrame: frame, errorMessage: msg, failedFrame: frame)
-                    onProgress?(failed)
-                    return failed
                 } catch {
-                    let msg = RenderJobError.ioError(error.localizedDescription).localizedDescription
+                    let jobError = error as? RenderJobError ?? .ioError(error.localizedDescription)
+                    let msg = jobError.localizedDescription
+                    diagnostics.append(DiagnosticItem(
+                        code: "RENDER_IO_FAILURE", severity: .error, message: msg,
+                        targetEntity: manifestURL.lastPathComponent,
+                        suggestedAction: "Check the sequence manifest and output folder before retrying."
+                    ))
                     let failed = makeProgress(state: .failed(msg), currentFrame: frame, errorMessage: msg, failedFrame: frame)
                     onProgress?(failed)
                     return failed
@@ -899,7 +957,9 @@ public enum RenderJobRunner {
         data: Data,
         to destinationURL: URL,
         fileSystem: any StorageFileSystem,
-        cancellationToken: RenderCancellationToken?
+        cancellationToken: RenderCancellationToken?,
+        exclusive: Bool = false,
+        expectedIdentity: FileIdentity? = nil
     ) throws {
         let dir = destinationURL.deletingLastPathComponent()
         let tempName = ".\(destinationURL.lastPathComponent).tmp.\(UUID().uuidString.lowercased())"
@@ -920,7 +980,22 @@ public enum RenderJobRunner {
                 throw RenderJobError.cancelled
             }
 
-            try fileSystem.replaceItem(at: destinationURL, withItemAt: tempURL)
+            if exclusive {
+                // RENAME_EXCL makes the collision decision at publication. The existence
+                // checks only distinguish a late arrival from another storage failure.
+                do {
+                    try fileSystem.publishNewPackage(at: destinationURL, from: tempURL)
+                } catch StorageError.ioError where fileSystem.itemExists(at: tempURL)
+                    && fileSystem.itemExists(at: destinationURL) {
+                    throw RenderJobError.targetCollision(destinationURL)
+                }
+            } else {
+                // Check after staging, including best-effort failure and cancellation checkpoints.
+                if let expectedIdentity, (try? fileSystem.fileIdentity(at: destinationURL)) != expectedIdentity {
+                    throw RenderJobError.ioError("The manifest at '\(destinationURL.path)' changed or disappeared. Choose a new output folder.")
+                }
+                try fileSystem.replaceItem(at: destinationURL, withItemAt: tempURL)
+            }
             published = true
         } catch let jobErr as RenderJobError {
             throw jobErr
