@@ -158,6 +158,22 @@ Authorized from published M5 `7371e2eee`. The anatomy worktree owns native bindi
 
 **Exit** — A local edit changes the intended side on body and garment while preserving the other side, rest shape, helper solve and protected attachments. Mirrored input affects both sides. Clearing recovers M5, and opening a painted draft recovers editable strokes. Apply D–G below to the new fixtures.
 
+#### M6 implementation and review · 27 December 2026
+
+Native mask evaluation and opt-in v3 recipes landed on the local branch at `d0e97aaa7`. Studio editing and delivery checks followed at `5a5a71669`. See [painting and replay instructions](../docs/BODY_DYNAMICS.md#painting-motion-masks). The map represents normalized retained motion in region coordinates. It is independent of the posed camera and does not project brush hits from the 3D viewport.
+
+Both Jump studies used projection 0.6 and a centered pin at radius 0.9, first on the character’s left and then mirrored. Distances are maximum garment surface displacement relative to motion off at the original peak frame. The feathered boundary retains some movement.
+
+| Fixture | Frame | M5 left → M6 left | Opposite side before mirroring | Mirrored right |
+| --- | ---: | ---: | ---: | ---: |
+| Medium Kai, fitted shirt | 8 | 22.458 → 5.951 mm | 22.457 mm unchanged | 5.951 mm |
+| High Theo, blouse | 33 | 19.452 → 6.089 mm | 19.452 mm unchanged | 6.089 mm |
+
+- The unpainted opposite side retained its original weights. Disabled and painted rest surfaces matched. The medium study had 1,133 negative garment samples in every condition. The high-detail motion-off baseline had 4,116. Unmasked M5, one-sided paint and mirrored paint each had two extra readings at frame 39, no deeper than 0.015 mm. These are signed nearest-surface diagnostics including hidden skin and trim.
+- Across both projects the GLB reimport check compared 503,680 visible skin and garment point samples at whole and half frames of Jump and Idle. Maximum difference was below 0.000166 mm. The high-detail GLB has 24 vertices requiring an eight-weight reader.
+- The private Debug application and disposable native session verified one-step multi-mark undo, stale edit and size refusal, redo, mirror, clear and v3 reopening. The session calls compiled methods. Physical input and visible window event routing remain unverified.
+- The coordinator reported 13 passing automation cases on the native pin and matching influence 0.15625 in all six language probes. The Python left pin changed 22 body and 20 shirt shares on Kai, preserving the right side exactly. Mirroring also changed 22 body and 20 shirt shares on the right. Restore returned the original preview bytes and weights. Versions 1–3 reopened and the 256/257 limit checks passed.
+
 ### M7 · Lower-body dynamics
 
 Depends on M6. Bind paired gluteal and upper-thigh regions, resolve overlapping shares and extend transfer to fitted lower garments. Test walk, run, single-leg lift, jump, seat contact, stand and mirrored edits with fitted trousers and a skirt. Compare against response off at matching source times.
