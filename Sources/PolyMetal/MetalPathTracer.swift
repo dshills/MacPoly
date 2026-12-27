@@ -982,8 +982,8 @@ public final class MetalPathTracer: @unchecked Sendable {
             frameUniforms.shutterParams.z = Float(tile.plan.transport.eyeOffset)
             frameUniforms.shutterParams.w = Float(tile.plan.transport.convergenceDistance)
         }
-        // Keep at most two batches in flight. When cancelled, drain the
-        // outstanding write before releasing the buffers and their leases.
+        // When cancelled, drain the outstanding write before releasing the
+        // buffers and their leases.
         let pixelCount = max(width * height, 1)
         // Smoke takes many more steps per ray, so each command buffer covers fewer pixels.
         let pixelBudget = prepared.volumes.map { max(min(1024, pixelBudget), pixelBudget / $0.work(lights: min(ShaderConstants.maxLights, Int(prepared.lightCount)))) } ?? pixelBudget
@@ -1000,10 +1000,12 @@ public final class MetalPathTracer: @unchecked Sendable {
         // shader uses full-frame coordinates for RNG, lens, motion and AOVs.
         let rows = pixelCount <= pixelBudget ? height : max(1, pixelBudget / width)
         // The CPU may encode one new batch while the GPU runs the previous
-        // one. For dense geometry and AOVs, never commit the new work until
-        // the last command completed successfully. Both writes to the shared
-        // pass textures and visibility replay require this ordering.
-        let serial = pixelBudget <= 64 * 64 || (tile != nil && settings.enableAOVExport)
+        // one, but with surfaces to hit it never commits the new work until the
+        // last command completed. With two batches in flight, about one in 500
+        // found no surface at all and still reported success, so all of its
+        // samples showed the sky. Writes to the shared pass textures and the
+        // visibility replay require this ordering too.
+        let serial = prepared.hasGeometry || pixelBudget <= 64 * 64 || (tile != nil && settings.enableAOVExport)
         let work = TraceWork(start: pixelBudget, fixed: !multiSampleAllowed || tile != nil)
         var amounts: [ObjectIdentifier: Int] = [:]
         var flight = TraceFlight<any MTLCommandBuffer>(serial: serial, commit: { $0.commit() }) { [self] buffer in
