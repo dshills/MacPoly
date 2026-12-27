@@ -1903,6 +1903,7 @@ static inline mp_tool_reply mp_tool_motion_check(mp_scene *scene, mp_tool_motion
 
 typedef struct {
     const char *changes; /* JSON. Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field. */
+    const char *face_preset; /* Replace the face style and sliders before merging changes.face.settings. Omit to keep the current face. One of: natural, classic, fighter, gentle, resolute, defiant, atelier. */
     const char *preset; /* Starting design. One of: Mira, Theo, Aya, Kai. */
     const char *recipe; /* JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
 } mp_tool_character_studio_recipe_settings;
@@ -1910,6 +1911,7 @@ typedef struct {
 static inline mp_tool_reply mp_tool_character_studio_recipe(mp_scene *scene, mp_tool_character_studio_recipe_settings settings) {
     mp_writer w = mp_begin(scene);
     mp_set_json(&w, "changes", settings.changes);
+    mp_set_text(&w, "facePreset", settings.face_preset);
     mp_set_text(&w, "preset", settings.preset);
     mp_set_json(&w, "recipe", settings.recipe);
     return mp_tool(scene, "character_studio_recipe", mp_end(&w));
@@ -1941,7 +1943,7 @@ typedef struct {
     const char *recipe; /* Required. JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
     const char *track; /* Required. Face, eye, hand or joint region. One of: face, eye, hand, leftArm, rightArm, spine, leftWrist, rightWrist, head, leftLeg, rightLeg, leftFoot, rightFoot. */
     const char *action; /* Default list. Replace moves a key when given fromFrame. One of: list, add, replace, delete, clear. */
-    const char *cue; /* JSON. Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. Pose takes degrees and centimeters dictionaries. */
+    const char *cue; /* JSON. Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. An explicit gesture resets the fingers before applying overrides. Use source to follow the original motion. Pose takes degrees and centimeters dictionaries. */
     mp_integer frame; /* Destination or sampled frame. Required for add, replace and delete. */
     mp_integer from_frame; /* Original frame to move from, only with replace. */
     const char *side; /* Wearer's side, required only for eye and hand. One of: left, right. */

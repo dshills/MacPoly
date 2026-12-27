@@ -2594,6 +2594,8 @@ impl Fields for MotionCheckTool<'_> {
 pub struct CharacterStudioRecipeTool<'a> {
     /// Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field.
     pub changes: Option<&'a Json>,
+    /// Replace the face style and sliders before merging changes.face.settings. Omit to keep the current face. One of: natural, classic, fighter, gentle, resolute, defiant, atelier.
+    pub face_preset: Option<&'a str>,
     /// Starting design. One of: Mira, Theo, Aya, Kai.
     pub preset: Option<&'a str>,
     /// Complete editable draft returned by character_studio_recipe or character_studio_open.
@@ -2602,6 +2604,7 @@ pub struct CharacterStudioRecipeTool<'a> {
 impl Fields for CharacterStudioRecipeTool<'_> {
     fn write(&self, out: &mut Writer) {
         out.optional("changes", &self.changes);
+        out.optional("facePreset", &self.face_preset);
         out.optional("preset", &self.preset);
         out.optional("recipe", &self.recipe);
     }
@@ -2643,7 +2646,7 @@ pub struct CharacterStudioKeysTool<'a> {
     pub track: &'a str,
     /// Default list. Replace moves a key when given fromFrame. One of: list, add, replace, delete, clear.
     pub action: Option<&'a str>,
-    /// Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze \[x,y\] and squint. Hand takes gesture, fingers and optional only. Pose takes degrees and centimeters dictionaries.
+    /// Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze \[x,y\] and squint. Hand takes gesture, fingers and optional only. An explicit gesture resets the fingers before applying overrides. Use source to follow the original motion. Pose takes degrees and centimeters dictionaries.
     pub cue: Option<&'a Json>,
     /// Destination or sampled frame. Required for add, replace and delete.
     pub frame: Option<i64>,

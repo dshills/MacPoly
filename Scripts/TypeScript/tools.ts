@@ -1493,6 +1493,8 @@ export interface MotionCheckTool {
 export interface CharacterStudioRecipeTool {
   /** Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field. */
   readonly changes?: Json;
+  /** Replace the face style and sliders before merging changes.face.settings. Omit to keep the current face. */
+  readonly facePreset?: "natural" | "classic" | "fighter" | "gentle" | "resolute" | "defiant" | "atelier";
   /** Starting design. */
   readonly preset?: "Mira" | "Theo" | "Aya" | "Kai";
   /** Complete editable draft returned by character_studio_recipe or character_studio_open. */
@@ -1518,7 +1520,7 @@ export interface CharacterStudioKeysTool {
   readonly track: "face" | "eye" | "hand" | "leftArm" | "rightArm" | "spine" | "leftWrist" | "rightWrist" | "head" | "leftLeg" | "rightLeg" | "leftFoot" | "rightFoot";
   /** Default list. Replace moves a key when given fromFrame. */
   readonly action?: "list" | "add" | "replace" | "delete" | "clear";
-  /** Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. Pose takes degrees and centimeters dictionaries. */
+  /** Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. An explicit gesture resets the fingers before applying overrides. Use source to follow the original motion. Pose takes degrees and centimeters dictionaries. */
   readonly cue?: Json;
   /** Destination or sampled frame. Required for add, replace and delete. */
   readonly frame?: number;
