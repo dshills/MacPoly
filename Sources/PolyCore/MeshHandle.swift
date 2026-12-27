@@ -993,6 +993,9 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
 
     // MARK: - Binary Codec (.mpmesh)
 
+    /// True when the saved mesh carries the original quads of a vertex edit.
+    public var hasQuadSplits: Bool { pg_mesh_has_quad_splits(rawRef) }
+
     public func encodeMPMesh() -> Result<Data, PolyCoreError> {
         var buf = PGByteBuffer(data: nil, size: 0)
         var diagList = PGDiagnosticList(items: nil, count: 0)
@@ -1812,8 +1815,11 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         return .success((MeshHandle(takingOwnership: ref), diags))
     }
 
-    public func preflightSubdivide(levels: UInt32, maxTriangles: UInt64 = UInt64(MeshBudget.triangles)) -> MeshPreflightResult {
-        Self.convertPreflight(pg_modifier_preflight_subdivide(rawRef, levels, maxTriangles))
+    public func preflightSubdivide(
+        levels: UInt32, maxTriangles: UInt64 = UInt64(MeshBudget.triangles), useSplitHistory: Bool = true
+    ) -> MeshPreflightResult {
+        let preflight = useSplitHistory ? pg_modifier_preflight_subdivide : pg_modifier_preflight_subdivide_faces
+        return Self.convertPreflight(preflight(rawRef, levels, maxTriangles))
     }
 
     /// With `keepsFolds`, small faces that a pose folds over themselves stay whole, so every frame has the same faces.
@@ -1823,13 +1829,17 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         preserveBoundaries: Bool,
         pinBoundaryCorners: Bool = false,
         maxTriangles: UInt64 = UInt64(MeshBudget.triangles),
-        keepsFolds: Bool = false
+        keepsFolds: Bool = false,
+        useSplitHistory: Bool = true
     ) -> Result<(mesh: MeshHandle, diagnostics: [DiagnosticItem]), PolyCoreError> {
         var outMesh: PGMeshRef?
         var diagList = PGDiagnosticList(items: nil, count: 0)
         defer { pg_diagnostic_list_free(&diagList) }
         let subdivide = keepsFolds ? pg_modifier_subdivide_keeping_folds : pg_modifier_subdivide_with_corners
-        let st = subdivide(rawRef, levels, preserveBoundaries, pinBoundaryCorners, maxTriangles, &outMesh, &diagList)
+        let st = useSplitHistory
+            ? subdivide(rawRef, levels, preserveBoundaries, pinBoundaryCorners, maxTriangles, &outMesh, &diagList)
+            : pg_modifier_subdivide_faces(rawRef, levels, preserveBoundaries, pinBoundaryCorners, keepsFolds,
+                                          maxTriangles, &outMesh, &diagList)
         let diags = extractDiagnostics(diagList)
         guard st == PG_OK, let ref = outMesh else {
             return .failure(makeGeometryError(st, diagnostics: diags, fallback: "Subdivide modifier failed"))

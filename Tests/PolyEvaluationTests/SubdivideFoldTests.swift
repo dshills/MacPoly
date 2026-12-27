@@ -53,6 +53,92 @@ final class SubdivideFoldTests: XCTestCase {
         withExtendedLifetime(mesh) { mesh.edges.filter { !whole.contains($0.id) }.map { SIMD2(min($0.v0, $0.v1), max($0.v0, $0.v1)) } }
     }
 
+    @MainActor func testLiftUsesControlQuadsOnlyForWholeSubdivision() throws {
+        let plane = try MeshHandle.plane(segX: 8, segZ: 8)
+            .applyTransform(Transform(translation: [2, 0, 0]).matrix).get().mesh
+        let center = try XCTUnwrap(plane.vertices.first { SIMD3<Double>(pgVec3d: $0.position) == [2, 0, 0] }).id
+        let mirror = ModifierSpec(kind: .mirror(axis: .x, weldCenter: false, weldTolerance: 0, bisect: false))
+        let sub = ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: 1, preserveBoundaries: true))
+        let array = ModifierSpec(kind: .array(count: 2, offset: [8, 0, 0], rotationDegrees: .zero, scale: .one))
+        let stack = [mirror, sub, array]
+        var doc = DocumentSnapshot.makeEmpty()
+        let obj = SceneObject(name: "Grid", collectionID: doc.rootCollectionID,
+                              kind: .mesh(.init(meshID: plane.meshID, modifiers: stack)))
+        doc.objects[obj.id] = obj
+        doc.objectOrder.append(obj.id)
+        doc.collections[doc.rootCollectionID]?.objectIDs.append(obj.id)
+        doc.meshes[plane.meshID] = plane
+        let selection = SelectionState(mode: .edit, domain: .vertex, selectedObjectIDs: [obj.id],
+                                       activeObjectID: obj.id, selectedVertexIDs: [center], activeElementID: center)
+        let history = TransactionHistory(initialSnapshot: doc, initialSelection: selection)
+        try history.beginPreview(label: "Lift").get()
+        let lift = 0.0625
+        _ = try MeshEditOperation.transform(.init(.move([0, lift, 0]), pivot: .zero)).preview(in: history)
+        let cage = try XCTUnwrap(history.effectiveSnapshot.meshes[plane.meshID])
+        XCTAssertEqual(cage.faceCount, 68)
+        let display = try cage.triangulateDisplay().get().displayMesh
+        XCTAssertEqual(Set(display.vertices.map(\.faceID)), Set(cage.faces.map(\.id)))
+        XCTAssertEqual(display.indexCount, 3 * 128)
+        let direct = ModifierStackEvaluator.evaluate(baseMesh: cage, modifiers: stack)
+        XCTAssertTrue(direct.baseCage === cage)
+        XCTAssertTrue(direct.isValid)
+        XCTAssertEqual(direct.mesh.faceCount, 1024)
+        XCTAssertEqual(direct.mesh.vertexCount, 1156)
+        XCTAssertEqual(try XCTUnwrap(direct.mesh.vertices.first { $0.id == center }).position.y, lift * 9 / 16, accuracy: 1e-12)
+        let expected = direct.mesh.contentHashHex
+        let restored = try MeshHandle.decodeMPMesh(data: cage.encodeMPMesh().get()).get().mesh
+        let applied = try ModifierStackEvaluator.applyThrough(modifierID: array.id, in: stack, baseMesh: restored)
+        // Apply intentionally detaches linked meshes. Compare every encoded
+        // sample and element ID with just the document mesh UUID normalized.
+        XCTAssertNotEqual(applied.mesh.meshID, cage.meshID)
+        let bytesBeforeApply = try direct.mesh.encodeMPMesh().get()
+        XCTAssertEqual(try applied.mesh.clone(withNewID: cage.meshID).encodeMPMesh().get(), bytesBeforeApply)
+        let prefix = try ModifierStackEvaluator.applyThrough(modifierID: mirror.id, in: stack, baseMesh: restored)
+        XCTAssertEqual(prefix.mesh.faceCount, 136)
+        XCTAssertNotEqual(prefix.mesh.meshID, cage.meshID)
+        let resumed = ModifierStackEvaluator.evaluate(baseMesh: prefix.mesh, modifiers: prefix.remainingModifiers)
+        XCTAssertTrue(resumed.isValid)
+        XCTAssertEqual(try resumed.mesh.clone(withNewID: cage.meshID).encodeMPMesh().get(), bytesBeforeApply)
+
+        let evaluator = SceneEvaluator()
+        let preview = evaluator.evaluate(snapshot: history.effectiveSnapshot, quality: .viewport,
+                                         selection: history.effectiveSelection, meshPreview: true)
+        let instance = try XCTUnwrap(preview.instances.first)
+        let key = try XCTUnwrap(instance.editCageContentKey)
+        XCTAssertEqual(preview.meshes[key]?.meshHandle.contentHashHex, cage.contentHashHex)
+        XCTAssertEqual(preview.meshes[instance.contentKey]?.meshHandle.contentHashHex, expected)
+        XCTAssertTrue(history.commitPreview().isCommitted)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.meshes[plane.meshID]?.contentHashHex, plane.contentHashHex)
+        _ = try history.redo().get()
+        XCTAssertEqual(history.currentSelection.selectedVertexIDs, [center])
+        XCTAssertEqual(history.currentSnapshot.meshes[plane.meshID]?.contentHashHex, cage.contentHashHex)
+        var linked = history.currentSnapshot
+        let second = SceneObject(name: "Shared", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: plane.meshID)))
+        linked.objects[second.id] = second
+        linked.objectOrder.append(second.id)
+        linked.collections[doc.rootCollectionID]?.objectIDs.append(second.id)
+        let packet = evaluator.evaluate(snapshot: linked, quality: .full)
+        for id in [obj.id, second.id] {
+            let item = try XCTUnwrap(packet.instances.first { $0.objectID == id })
+            XCTAssertEqual(packet.meshes[item.contentKey]?.meshHandle.contentHashHex, id == obj.id ? expected : cage.contentHashHex)
+        }
+        evaluator.clearCaches()
+        XCTAssertEqual(evaluator.cacheSummary().estimatedCacheBytes, 0)
+
+        let bytes = Int(cage.preflightSubdivide(levels: 1).estimatedBytes)
+        for available in [bytes - 1, bytes] {
+            let broker = ResourceBroker(limits: .init(cpuScratchBytes: available))
+            let result = ModifierStackEvaluator.evaluate(baseMesh: cage, modifiers: [sub], resourceBroker: broker)
+            XCTAssertEqual(result.isValid, available == bytes)
+            XCTAssertEqual(result.mesh.faceCount, available == bytes ? 256 : 68)
+            XCTAssertEqual(broker.snapshot.activeLeases, 0)
+        }
+        let failure = ModifierStackEvaluator.evaluate(baseMesh: cage, modifiers: stack, maxTriangles: 1023)
+        XCTAssertEqual(failure.firstFailingModifierID, sub.id)
+        XCTAssertEqual(failure.mesh.faceCount, 136)
+    }
+
     func testDisjointCopiesRetainFoldedCageThroughSubdivision() throws {
         var doc = DocumentSnapshot.makeDefault()
         let id = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil }?.id)

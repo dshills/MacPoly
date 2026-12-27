@@ -418,7 +418,22 @@ inline uint32_t joinEdgeFlags(uint32_t a, uint32_t b) {
 }
 } // namespace pg
 
+// Only a transform that actually split a control quad can create this record.
+// The retired IDs never belong to the editable domains. MPMS stores these
+// twelve words in field order, independent of host byte order.
+struct PGQuadSplit {
+    uint64_t parent, first, second, diagonal;
+    std::array<uint64_t, 4> vertices, corners;
+    using Words = std::array<uint64_t, 12>;
+};
+static_assert(sizeof(PGQuadSplit) == sizeof(PGQuadSplit::Words));
+using PGQuadSplits = std::vector<PGQuadSplit>;
+
 struct PGMeshOpaque {
+    std::shared_ptr<const PGQuadSplits> quadSplits;
+    bool splitBoundary(const PGQuadSplit& split, std::array<uint32_t, 4>& boundary) const;
+    bool validSplitHistory(const PGQuadSplits& splits) const;
+
     std::atomic<uint32_t> refCount{1};
     uint8_t uuid[16]{};
     uint64_t nextID{1};
