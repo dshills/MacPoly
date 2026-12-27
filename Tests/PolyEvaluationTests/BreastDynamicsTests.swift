@@ -7,6 +7,11 @@ import XCTest
 final class BreastDynamicsTests: XCTestCase {
     func testPartialUpdatesLinkAndClearWithoutLosingSettings() throws {
         let base = StudioCharacter(.kai)
+        let unchanged = try base.encoded()
+        for typo in [#"{"shape":{"projecton":0.3}}"#, #"{"left":{"typo":2}}"#, #"{"right":{"typo":2}}"#] {
+            XCTAssertThrowsError(try base.applyingBreastDynamicsPatch(Data(typo.utf8)), typo)
+            XCTAssertEqual(try base.encoded(), unchanged)
+        }
         let first = try base.applyingBreastDynamicsPatch(Data(#"{"left":{"frequency":4},"right":{"support":0.6}}"#.utf8))
         XCTAssertEqual(first.breastDynamics?.right?.frequency, 4)
         XCTAssertEqual(first.breastDynamics?.right?.support, 0.6)

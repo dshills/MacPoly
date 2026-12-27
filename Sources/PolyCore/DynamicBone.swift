@@ -165,3 +165,25 @@ public struct DynamicBone: Codable, Hashable, Sendable {
         throw Failure.unclosedLoop
     }
 }
+
+extension DynamicBone {
+    public struct Control: Hashable, Codable, Sendable {
+        public var joint: JointID
+        public var settings: DynamicBone
+        public var colliders: [Collider]
+        public struct Collider: Hashable, Codable, Sendable {
+            public var start, end: JointID
+            public var radius: Double
+            public init(_ start: JointID, _ end: JointID, radius: Double) {
+                self.start = start
+                self.end = end
+                self.radius = radius
+            }
+        }
+        public init(_ joint: JointID, settings: DynamicBone = .init(), colliders: [Collider] = []) {
+            self.joint = joint
+            self.settings = settings
+            self.colliders = colliders
+        }
+    }
+}

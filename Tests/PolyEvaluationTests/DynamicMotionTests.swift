@@ -55,6 +55,25 @@ final class DynamicMotionTests: XCTestCase {
         }
     }
 
+    func testEditableRebakePreservesManualEditsAndRevision() throws {
+        let (scene, rig, clip) = example()
+        let tip = rig.joints[2].id
+        func redo(_ s: DocumentSnapshot, _ id: ClipID) throws -> DocumentSnapshot {
+            let command = try DynamicMotion.bakeCommand(in: s, rigID: rig.id, clipID: id, joint: tip, settings: .init())
+            return try DocumentReducer.apply(command: command, to: s, selection: .init()).get().snapshot
+        }
+        var first = try redo(scene, clip.id)
+        let firstID = try XCTUnwrap(first.renderSettings.activeClipID)
+        let second = try redo(first, firstID)
+        let secondID = try XCTUnwrap(second.renderSettings.activeClipID)
+        XCTAssertEqual(second.clips[firstID], first.clips[firstID])
+        XCTAssertEqual(second.clips[firstID]?.tracks.count, second.clips[secondID]?.tracks.count)
+        XCTAssertEqual(second.skeletons[rig.id]?.bodyDynamics?.count, 1)
+        let i = try XCTUnwrap(first.clips[firstID]?.tracks.firstIndex { $0.target == .jointTranslation(rig.id, tip) })
+        first.clips[firstID]?.tracks[i].keyframes[10].value = .vec3([0.01,0,0])
+        XCTAssertThrowsError(try redo(first, firstID))
+    }
+
     func testProtectionAndCancellation() throws {
         var (scene, rig, clip) = example()
         let tip = rig.joints[2].id

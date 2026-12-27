@@ -1233,6 +1233,7 @@
 		7A602B588E2DA91EA0F0D252 /* PhysicsEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = E84C856E80CB6DDDA8315B0C /* PhysicsEditing.swift */; };
 		7A6AA75628215FF8129D2AC8 /* pg_trim.cpp in Sources */ = {isa = PBXBuildFile; fileRef = C20F52C306963ADBD934395E /* pg_trim.cpp */; };
 		7A97C24C68C0611490B58F44 /* VolumeAgentHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31D6AE6E76D06A747AA33413 /* VolumeAgentHost.swift */; };
+		CF03DA084FF054D891683773 /* BodyDynamicsDeliveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD5BAB59ED9E548B8FE27E33 /* BodyDynamicsDeliveryTests.swift */; };
 		7A9D1931BD96FFD60A769A42 /* GLBCharacterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A6E6D65F43F23BFF8799120 /* GLBCharacterTests.swift */; };
 		7AA89B13A7A6FC67BFE593BA /* PhysicsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6376D8A69C7F4D77A5076B4 /* PhysicsController.swift */; };
 		7AB13F20827A3A5A46AA0E83 /* PaintFixToolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56E1A0D95A89F8204A67D119 /* PaintFixToolTests.swift */; };
@@ -1949,6 +1950,7 @@
 		C4AE61728CD53E46457A2D59 /* LibraryLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9793554D49152B0D9831EE4D /* LibraryLink.swift */; };
 		C4BD6BE8AAA1E5849BE5AED4 /* SkyStrengthTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23D8263E011F380CEA994A9E /* SkyStrengthTests.swift */; };
 		C4C722BC7FEB7F03E7D9883D /* DeliveryPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F7853728CEFE8BC59A509D3 /* DeliveryPlan.swift */; };
+		FEB6CB3E2C0E5409A8664A6A /* BodyDynamicsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78E38C3A5CF2533EA2E7498B /* BodyDynamicsView.swift */; };
 		C4DFE7331A2E94F5FA9AA229 /* RigWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39A71BC070C2E49D47B91CFB /* RigWorkspace.swift */; };
 		C533ECC78F9FE4A9EBC8FB8B /* StrapSnapshots.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F76E32001C2673D7CCF0204 /* StrapSnapshots.swift */; };
 		C53905A4D6098A26BE67BC07 /* MotionKeysTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C14A368929EB584E214C5BDE /* MotionKeysTests.swift */; };
@@ -3872,6 +3874,7 @@
 		397B87FE8BC77714A6F49C78 /* BevelAnywhereTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BevelAnywhereTests.swift; sourceTree = "<group>"; };
 		3987EBB2B4C2A652459B3B4D /* VolumeEdge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VolumeEdge.swift; sourceTree = "<group>"; };
 		39A1927371A35AE9D6E04241 /* GeometrySettingPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeometrySettingPanels.swift; sourceTree = "<group>"; };
+		78E38C3A5CF2533EA2E7498B /* BodyDynamicsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyDynamicsView.swift; sourceTree = "<group>"; };
 		39A71BC070C2E49D47B91CFB /* RigWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RigWorkspace.swift; sourceTree = "<group>"; };
 		39BF603D0C980304877FAC63 /* SkinInfluence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkinInfluence.swift; sourceTree = "<group>"; };
 		39DF299EF613D549CC7CDC49 /* BodyAnatomy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyAnatomy.swift; sourceTree = "<group>"; };
@@ -4308,6 +4311,7 @@
 		6A2772A24D857E7F58B156DF /* AnimationTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimationTypes.swift; sourceTree = "<group>"; };
 		6A4083556D3B79D00807F169 /* TemporalTransportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TemporalTransportTests.swift; sourceTree = "<group>"; };
 		6A68BAEC51E580DDBAC81E75 /* ImportSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImportSource.swift; sourceTree = "<group>"; };
+		CD5BAB59ED9E548B8FE27E33 /* BodyDynamicsDeliveryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BodyDynamicsDeliveryTests.swift; sourceTree = "<group>"; };
 		6A6E6D65F43F23BFF8799120 /* GLBCharacterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GLBCharacterTests.swift; sourceTree = "<group>"; };
 		6A7BB451D07D97FEAD02EB6B /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
 		6ADA90482F1ECF80C3598B43 /* pg_surface_trace.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = pg_surface_trace.cpp; sourceTree = "<group>"; };
@@ -6427,6 +6431,7 @@
 				6EA0B5F098E13408AAFB79DB /* RigHUD.swift */,
 				5BCB7227D5F6F87A07C5E421 /* RigSnapshots.swift */,
 				BFE8A1B48DA0D1EF87A4D615 /* RigTool.swift */,
+				78E38C3A5CF2533EA2E7498B /* BodyDynamicsView.swift */,
 				39A71BC070C2E49D47B91CFB /* RigWorkspace.swift */,
 				69512DDDC83B01F4A1EE3B41 /* RuffleSection.swift */,
 				1915259DFB44AE144D9DF991 /* RuffleSnapshots.swift */,
@@ -6728,6 +6733,7 @@
 				1A5DC545B8F3D180365D9FBF /* GameAssetGLBTests.swift */,
 				DA6D153B74C74860AC509B40 /* GeometrySceneExportTests.swift */,
 				D6D60353E53F5C9C417F4725 /* GeometryScenePackageOpenTests.swift */,
+				CD5BAB59ED9E548B8FE27E33 /* BodyDynamicsDeliveryTests.swift */,
 				6A6E6D65F43F23BFF8799120 /* GLBCharacterTests.swift */,
 				F6FEA576B9EF6AFBF2BD9556 /* GLBLayerTests.swift */,
 				F614D2755A4D776DA60DEDE2 /* HairExportTests.swift */,
@@ -10570,6 +10576,7 @@
 				E3FDDA6475AD95FE0F5FF64B /* FigureReplacementTests.swift in Sources */,
 				B6425C8FAFAFBD5F627F0BE4 /* FileFaultTests.swift in Sources */,
 				3D7FA4812BB9E6A5ADE6B9C2 /* FollowingCollisionTests.swift in Sources */,
+				CF03DA084FF054D891683773 /* BodyDynamicsDeliveryTests.swift in Sources */,
 				7A9D1931BD96FFD60A769A42 /* GLBCharacterTests.swift in Sources */,
 				39FAB40E6882DC947446BA7D /* GLBLayerTests.swift in Sources */,
 				8395A840AA3B1BE97ECD3D59 /* GameAssetFBXTests.swift in Sources */,
@@ -11720,6 +11727,7 @@
 				DB3DCE18718725A4FC35AB3D /* RigHUD.swift in Sources */,
 				95F1D45C940F46E04634CC8B /* RigSnapshots.swift in Sources */,
 				D0AA8381DF7526B8D2543696 /* RigTool.swift in Sources */,
+				FEB6CB3E2C0E5409A8664A6A /* BodyDynamicsView.swift in Sources */,
 				C4DFE7331A2E94F5FA9AA229 /* RigWorkspace.swift in Sources */,
 				245C15A534A55715F806F8CC /* RuffleSection.swift in Sources */,
 				9C464668264174E80517571B /* RuffleSnapshots.swift in Sources */,

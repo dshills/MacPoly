@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import PolyCore
 import simd
@@ -5,25 +6,7 @@ import simd
 /// A single immutable timeline solve. Each response table is both the seek cache
 /// and the source of the editable bake. No mutable simulation crosses documents.
 public struct DynamicMotion: Sendable {
-    public struct Control: Hashable, Codable, Sendable {
-        public var joint: JointID
-        public var settings: DynamicBone
-        public var colliders: [Collider]
-        public struct Collider: Hashable, Codable, Sendable {
-            public var start, end: JointID
-            public var radius: Double
-            public init(_ start: JointID, _ end: JointID, radius: Double) {
-                self.start = start
-                self.end = end
-                self.radius = radius
-            }
-        }
-        public init(_ joint: JointID, settings: DynamicBone = .init(), colliders: [Collider] = []) {
-            self.joint = joint
-            self.settings = settings
-            self.colliders = colliders
-        }
-    }
+    public typealias Control = DynamicBone.Control
 
     private struct Channel: Sendable {
         let joint: JointNode
@@ -174,7 +157,7 @@ public struct DynamicMotion: Sendable {
             let rotation = AnimationTrack(target: .jointRotation(rigID, joint), keyframes: zip(ticks, local).map {
                 Keyframe(tick: $0, value: .quat($1.rotation), interpolation: .linear)
             })
-            return [translation, rotation]
+            return [translation.markedResponse(), rotation.markedResponse()]
         }
     }
 
@@ -203,5 +186,61 @@ public struct DynamicMotion: Sendable {
         }
         commands.insert(.requireRevision(documentID: scene.documentID, revision: scene.revision), at: 0)
         return .batch(commands: commands, label: "Bake Body Dynamics")
+    }
+}
+
+public extension DynamicMotion {
+    /// Author a new take. Only untouched generated controls are eligible for
+    /// replacement. A hand key, curve modifier or pose override blocks the edit.
+    static func bakeCommand(in scene: DocumentSnapshot, rigID: SkeletonID, clipID: ClipID,
+                            joint: JointID, settings: DynamicBone) throws -> DocumentCommand {
+        guard var rig = scene.skeletons[rigID], var source = scene.clips[clipID] else {
+            throw PolyCoreError.invalidOperation("Select a clip and a deform joint.")
+        }
+        var controls = rig.bodyDynamics ?? []
+        var control = controls.first { $0.joint == joint } ?? .init(joint)
+        control.settings = settings
+        if let i = controls.firstIndex(where: { $0.joint == joint }) { controls[i] = control }
+        else { controls.append(control) }
+        rig.bodyDynamics = controls
+        try rig.validateRig()
+        let modified = Set(source.action?.channels.map(\.trackID) ?? [])
+        source.tracks.removeAll { track in
+            (track.target == .jointTranslation(rigID, joint) || track.target == .jointRotation(rigID, joint))
+                && !modified.contains(track.id) && track.isDynamicResponse
+        }
+        var input = scene
+        input.clips[clipID] = source
+        let solve = try DynamicMotion(scene: input, rigID: rigID, clipID: clipID, controls: [control])
+        let command = try solve.baked(in: input)
+        return .batch(commands: [.requireRevision(documentID: scene.documentID, revision: scene.revision),
+                                 command, .updateSkeleton(skeleton: rig)], label: "Bake Body Dynamics")
+    }
+}
+
+extension AnimationTrack {
+    /// Count the keys and verify each sample so deleting a key or changing
+    /// a tangent releases ownership. Keep these marks separate from HairMotion.
+    func markedResponse() -> AnimationTrack {
+        var marked = self
+        marked.keyframes = keyframes.map { key in
+            let vector: [Double]
+            switch key.value {
+            case .quat(let q): vector = [q.x, q.y, q.z, q.w]
+            case .vec3(let p): vector = [p.x, p.y, p.z]
+            case .scalar(let s): vector = [s]
+            }
+            let numbers = vector.map { String(($0 * 1e9).rounded()) }.joined(separator: ",")
+            let payload = "body.v1 \(id.uuidString) \(keyframes.count) \(key.tick) \(numbers)"
+            let tag = KeyID(bytes16: Array(SHA256.hash(data: Data(payload.utf8)).prefix(16)))
+            return Keyframe(id: tag, tick: key.tick, value: key.value, interpolation: key.interpolation)
+        }
+        return marked
+    }
+
+    var isDynamicResponse: Bool {
+        !keyframes.isEmpty && extrapolation == .constant &&
+            keyframes.allSatisfy { $0.interpolation == .linear && $0.inTangent == nil && $0.outTangent == nil } &&
+            markedResponse() == self
     }
 }

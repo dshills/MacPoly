@@ -1832,6 +1832,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 return Self(scene: result.snapshot, bodyID: bodyID, skeletonID: skeletonID, fittedLayers: fittedLayers)
             }
         }
+        // One private result per preview. Exclude only material properties that
+        // we can reapply without changing object IDs, pose tracks or the cut.
+        private var response: (StudioCharacter, Bool, Bool, FrameSource)?
         private var geometry: StudioCharacter?
         private var standing: FrameSource?
         private var performance: (HumanMove, HumanMove.Style, Double, DocumentSnapshot)?
@@ -1926,6 +1929,38 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             guard let standing, let object = standing.scene.objects[standing.bodyID], let data = object.kind.meshData else {
                 throw PolyCoreError.invalidOperation("Missing preview body.")
             }
+            func appearance(in scene: DocumentSnapshot) -> [DocumentCommand] {
+                var commands = [DocumentCommand]()
+                let colors = recipe.body.colors
+                for case let id? in data.materialSlots {
+                    guard var material = scene.materials[id], material.colorLink == nil,
+                          let part = CharacterBody.Part.allCases.first(where: { material.name == "\(object.name) \($0.title)" }),
+                          let tint = colors[part] else { continue }
+                    material.baseColorFactor = SIMD4(tint, 1)
+                    if part == .skin {
+                        material.roughnessFactor = recipe.roughness
+                        material.subsurfaceFactor = recipe.scatter
+                        material.subsurfaceColor = recipe.skin
+                    }
+                    if material != scene.materials[id] { commands.append(.updateMaterial(material: material)) }
+                }
+                return commands
+            }
+            var motionKey = recipe
+            motionKey.skin = .zero
+            motionKey.eyes = .zero
+            motionKey.roughness = 0
+            motionKey.scatter = 0
+            if let (saved, playing, inspecting, cached) = response, saved == motionKey,
+               playing == animated, inspecting == inspectLegs, standing.bodyID == cached.bodyID {
+                let changes = appearance(in: cached.scene)
+                guard !changes.isEmpty else { return cached }
+                let paint = DocumentCommand.batch(commands: changes, label: "Preview Studio colors")
+                let updated = try DocumentReducer.apply(command: paint, to: cached.scene, selection: .init()).get().snapshot
+                return FrameSource(scene: updated, bodyID: cached.bodyID, skeletonID: cached.skeletonID,
+                                   fittedLayers: cached.fittedLayers, steps: cached.steps)
+            }
+            response = nil
             var scene = standing.scene
             var steps = [Bool: [FootFrame]]()
             if animated {
@@ -1958,23 +1993,11 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             }
             scene = try recipe.shapingProfile(scene, on: standing.bodyID)
             scene = try recipe.shapingHem(scene, on: standing.bodyID)
-            let colors = recipe.body.colors
             var commands = [DocumentCommand]()
             if let sculpt = try recipe.sculpt(in: scene, on: standing.bodyID) { commands.append(sculpt) }
             commands.append(recipe.expression(on: standing.bodyID, data: data))
             commands += try recipe.fitCommands(in: scene, on: standing.bodyID)
-            for case let id? in data.materialSlots {
-                guard var material = scene.materials[id], material.colorLink == nil,
-                      let part = CharacterBody.Part.allCases.first(where: { material.name == "\(object.name) \($0.title)" }),
-                      let tint = colors[part] else { continue }
-                material.baseColorFactor = SIMD4(tint, 1)
-                if part == .skin {
-                    material.roughnessFactor = recipe.roughness
-                    material.subsurfaceFactor = recipe.scatter
-                    material.subsurfaceColor = recipe.skin
-                }
-                if material != scene.materials[id] { commands.append(.updateMaterial(material: material)) }
-            }
+            commands += appearance(in: scene)
             try Task.checkCancellation()
             let change = DocumentCommand.batch(commands: commands, label: "Preview Studio appearance")
             scene = try DocumentReducer.apply(command: change, to: scene, selection: .init()).get().snapshot
@@ -1989,7 +2012,11 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 let setup = try settings.prepare(recipe, in: scene, body: standing.bodyID)
                 scene = try setup.animated(clips.map { $0.1 })
             }
-            return FrameSource(scene: scene, bodyID: standing.bodyID, skeletonID: standing.skeletonID, fittedLayers: standing.fittedLayers, steps: steps)
+            let output = FrameSource(scene: scene, bodyID: standing.bodyID, skeletonID: standing.skeletonID,
+                                     fittedLayers: standing.fittedLayers, steps: steps)
+            try Task.checkCancellation()
+            if recipe.breastDynamics != nil { response = (motionKey, animated, inspectLegs, output) }
+            return output
         }
     }
 }

@@ -100,6 +100,9 @@ public struct BreastDynamics: Hashable, Codable, Sendable {
         let region = Region(recipe, shape)
         let frame = source.matrix(of: body, asSeenBy: rig)
         let original = rig.joints.count
+        let armIndices = rig.joints.indices.filter {
+            rig.joints[$0].id == human.left.upperArm || rig.joints[$0].id == human.right.upperArm
+        }.map { UInt16($0) }
         var scene = source, controls = [DynamicMotion.Control]()
         let tops = source.objectOrder.filter { id in
             guard let obj = source.objects[id], obj.parentID == body, let garment = obj.garment else { return false }
@@ -128,6 +131,7 @@ public struct BreastDynamics: Hashable, Codable, Sendable {
                 }
                 controls.append(.init(helper.id, settings: response, colliders: proxies))
             }
+            rig.bodyDynamics = controls
             scene.skeletons[rigID] = rig
         }
         var counts = [ObjectID: Int](), protected = [ObjectID: Int]()
@@ -148,10 +152,16 @@ public struct BreastDynamics: Hashable, Codable, Sendable {
                 let position = SIMD3<Double>(pgVec3d: v.position)
                 let p = into.transformPoint(position)
                 let weight = region.amount(p)
-                points.append(weight > 0 && region.depth > 0 ? back.transformPoint(p + SIMD3(0,0,weight * region.depth)) : position)
+                let lift = weight * region.depth
+                points.append(lift > 0 ? back.transformPoint(p + SIMD3(0,0,lift)) : position)
                 guard enabled, weight > 1e-5, let old = skin.vertexWeights[v.id], old.total(of: base) > 0 else { continue }
                 let side = p.x > 0 ? 0 : 1
-                let taken = old.total(of: base) * Float(0.90 * weight)
+                // The underarm shares triangles with the sleeve. Keep that seam
+                // attached and fade smoothly to the mobile chest farther inside.
+                let arm = armIndices.reduce(Float(0)) { $0 + old.total(of: $1) }
+                let t = max(0, 1 - arm / 0.08)
+                let taken = old.total(of: base) * Float(0.90 * weight) * t * t * (3 - 2 * t)
+                guard taken > 1e-6 else { continue }
                 let next = UInt16(original + side)
                 var pairs = old.shares.filter { $0.bone != base }
                 pairs.append((base, old.total(of: base) - taken))
@@ -231,6 +241,9 @@ extension StudioCharacter {
             for key in ["shape", "left", "right", "enabled", "armContact", "garmentSupport"] {
                 guard let value = changes[key] else { continue }
                 if let fields = value as? Object, var base = (object[key] ?? (key == "right" ? object["left"] : nil)) as? Object {
+                    for name in fields.keys where base[name] == nil {
+                        throw PolyCoreError.invalidOperation("Unknown body dynamics setting ‘\(key).\(name)’.")
+                    }
                     base.merge(fields) { _, new in new }
                     object[key] = base
                 } else {

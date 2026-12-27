@@ -846,7 +846,7 @@ extension StudioCharacter {
     /// of offsets. Appearance, gestures and clips can reuse the same shell.
     public func sameCut(as old: Self) -> Bool {
         let f = fittings, g = old.fittings
-        return f.outerwear == g.outerwear && f.ease == g.ease && f.sleeves == g.sleeves
+        return breastDynamics?.shape == old.breastDynamics?.shape && f.outerwear == g.outerwear && f.ease == g.ease && f.sleeves == g.sleeves
             && f.shoulders == g.shoulders && f.chest == g.chest && f.waist == g.waist && f.hips == g.hips
             && controls.forearm == old.controls.forearm && controls.upperArm == old.controls.upperArm
             && controls.knee == old.controls.knee && height == old.height && width == old.width
