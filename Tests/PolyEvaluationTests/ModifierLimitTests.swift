@@ -395,6 +395,26 @@ extension ModifierLimitTests {
 }
 
 extension ModifierLimitTests {
+    func testSelectedPointBevelOnUnitCubeCorners() throws {
+        let mesh = MeshHandle.cube(size: .one)
+        let shape = BevelShape(points: true)
+        for count in [1, 2, 4] {
+            // Start at the minimum XYZ corner, then select its edge and its face.
+            let weights: [Float] = mesh.vertices.map { vertex in
+                let p = vertex.position
+                return p.x < 0 && (count == 4 || p.y < 0) && (count >= 2 || p.z < 0) ? 0.875 : 0
+            }
+            XCTAssertEqual(weights.filter { $0 > 0 }.count, count)
+            for (segments, perCorner) in [(1, 4), (2, 12), (4, 48)] {
+                let bevel = ModifierKind.bevel(width: 0.07, segments: segments, filter: .all, angleDegrees: 30, shape: shape)
+                let native = try mesh.applyBevel(width: 0.07, segments: UInt32(segments), filter: .all,
+                                                 angleDegrees: 30, shape: shape, within: weights).get().mesh
+                XCTAssertEqual(native.triangleCount, 12 + count * perCorner, "corners=\(count), segments=\(segments)")
+                checkLimited(mesh, bevel, weights, expected: native)
+            }
+        }
+    }
+
     func testSelectedPointBevelBudgetsCuboidPatches() throws {
         let mesh = MeshHandle.cube(size: [1.37, 0.89, 2.04])
         let weights: [Float] = [0.875, 0.75, 0.25, 0.625, 0.125, 0.5, 0, 0.375]
