@@ -802,46 +802,49 @@ final class USDFilesTests: XCTestCase {
         XCTAssertThrowsError(try SceneImportPlan.add([duplicate], to: initial.snapshot, replacing: [.init()]))
     }
 
+    private func readSkin(_ url: URL, moving: Bool, child: Bool, still: Bool, x: Int = 10, width: Int = 1) throws -> ExchangeImportResult {
+        let placement = moving ? "double3 xformOp:translate.timeSamples = {0: (\(x),0,0), 24: (\(x+1),0,0)}" : "double3 xformOp:translate = (\(x),0,0)"
+        let unit = "((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))"
+        let text = """
+        #usda 1.0
+        (
+            metersPerUnit = 1
+            upAxis = "Y"
+        )
+        def SkelRoot "Rig" {
+            \(placement)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+            def Skeleton "Bones" {
+                uniform token[] joints = ["root", "root/tip"]
+                uniform matrix4d[] restTransforms = [\(unit), \(unit)]
+            }
+            def Mesh "Body" (prepend apiSchemas = ["SkelBindingAPI"]) {
+                point3f[] points = [(0,0,0), (\(width),0,0), (0,1,0)]
+                int[] faceVertexCounts = [3]
+                int[] faceVertexIndices = [0,1,2]
+                int[] primvars:skel:jointIndices = [0,0,1]
+                float[] primvars:skel:jointWeights = [1,1,1]
+                rel skel:skeleton = </Rig/Bones>
+                \(child ? "def Xform \"Tag\" {}" : "")
+            }
+            def Cube "Prop" {
+                double3 xformOp:translate = (3,0,0)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+        }
+        """
+        try Data(text.utf8).write(to: url)
+        var settings = SceneImportSettings()
+        settings.staticOnly = still
+        return try settings.read(url)
+    }
+
     func testUSDReplacementKeepsTheAuthoredSkinParentAndRefusesSpaceChanges() throws {
         let url = try sandbox().appendingPathComponent("Body.usda")
-        func read(moving: Bool, child: Bool, still: Bool) throws -> ExchangeImportResult {
-            let placement = moving ? "double3 xformOp:translate.timeSamples = {0: (10,0,0), 24: (12,0,0)}" : "double3 xformOp:translate = (10,0,0)"
-            let unit = "((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))"
-            let text = """
-            #usda 1.0
-            (
-                metersPerUnit = 1
-                upAxis = "Y"
-            )
-            def SkelRoot "Rig" {
-                \(placement)
-                uniform token[] xformOpOrder = ["xformOp:translate"]
-                def Skeleton "Bones" {
-                    uniform token[] joints = ["root", "root/tip"]
-                    uniform matrix4d[] restTransforms = [\(unit), \(unit)]
-                }
-                def Mesh "Body" (prepend apiSchemas = ["SkelBindingAPI"]) {
-                    point3f[] points = [(0,0,0), (1,0,0), (0,1,0)]
-                    int[] faceVertexCounts = [3]
-                    int[] faceVertexIndices = [0,1,2]
-                    int[] primvars:skel:jointIndices = [0,0,1]
-                    float[] primvars:skel:jointWeights = [1,1,1]
-                    rel skel:skeleton = </Rig/Bones>
-                    \(child ? "def Xform \"Tag\" {}" : "")
-                }
-                def Cube "Other" {}
-            }
-            """
-            try Data(text.utf8).write(to: url)
-            var settings = SceneImportSettings()
-            settings.staticOnly = still
-            return try settings.read(url)
-        }
-
         for still in [false, true] {
             for child in [false, true] {
                 for moving in [false, true] {
-                    let first = try read(moving: moving, child: child, still: still)
+                    let first = try readSkin(url, moving: moving, child: child, still: still)
                     let scene = try reopen(first.snapshot)
                     let rig = try XCTUnwrap(scene.objects.values.first { $0.name == "Rig" })
                     let body = try XCTUnwrap(scene.objects.values.first { $0.name.hasPrefix("Body") && $0.kind.meshData != nil })
@@ -855,17 +858,45 @@ final class USDFilesTests: XCTestCase {
                         XCTAssertNotEqual(holder.importSource?.part, body.importSource?.part)
                         XCTAssertEqual(scene.objects.values.first { $0.name == "Tag" }?.parentID, holder.id)
                     }
-                    let same = try read(moving: moving, child: child, still: still)
+                    let same = try readSkin(url, moving: moving, child: child, still: still)
                     let after = try SceneImportPlan.add([same], to: scene, replacing: [.init()])
                     XCTAssertTrue(try XCTUnwrap(after.replacements.first).matched.contains(body.id))
                     XCTAssertEqual(after.snapshot.worldMatrix(objectID: body.id), scene.worldMatrix(objectID: body.id))
 
-                    let other = try read(moving: !moving, child: child, still: still)
-                    let incoming = try XCTUnwrap(other.snapshot.objects.values.first { $0.name.hasPrefix("Body") && $0.kind.meshData != nil })
-                    XCTAssertEqual(incoming.importSource?.part, body.importSource?.part)
-                    XCTAssertThrowsError(try SceneImportPlan.add([other], to: scene, replacing: [.init()])) { error in
-                        XCTAssertTrue(error.localizedDescription.contains("world space"), "\(error)")
+                    let before = scene.semanticHash()
+                    for x in moving ? [12, 0] : [0, 10] {
+                        let other = try readSkin(url, moving: !moving, child: child, still: still, x: x, width: 2)
+                        let incoming = try XCTUnwrap(other.snapshot.objects.values.first { $0.name.hasPrefix("Body") && $0.kind.meshData != nil })
+                        XCTAssertEqual(incoming.importSource?.part, body.importSource?.part)
+                        XCTAssertThrowsError(try SceneImportPlan.add([other], to: scene, replacing: [.init(edited: .replace)])) { error in
+                            XCTAssertTrue(error.localizedDescription.contains("world space"), "\(error)")
+                        }
+                        XCTAssertEqual(scene.semanticHash(), before)
                     }
+                }
+            }
+        }
+    }
+
+    func testUSDReplacementOfStaticSkinPreservesOneBodyWhenItsHolderChanges() throws {
+        let url = try sandbox().appendingPathComponent("Body.usda")
+        for moving in [false, true] {
+            for child in [false, true] {
+                var scene = try reopen(readSkin(url, moving: moving, child: child, still: true).snapshot)
+                let body = try XCTUnwrap(scene.objects.values.first { $0.name.hasPrefix("Body") && $0.kind.meshData != nil }).id
+                let prop = try XCTUnwrap(scene.objects.values.first { $0.name == "Prop" }).id
+                for (step, x) in [0, 10, 12].enumerated() {
+                    let update = try readSkin(url, moving: moving, child: step == 2 ? child : !child, still: true, x: x, width: step + 2)
+                    let plan = try SceneImportPlan.add([update], to: scene, replacing: [.init()])
+                    XCTAssertTrue(try XCTUnwrap(plan.replacements.first).replaced.contains(body))
+                    scene = plan.snapshot
+                    XCTAssertEqual(Set(scene.objectOrder.filter { scene.objects[$0]?.kind.meshData != nil }), [body, prop])
+                    let mesh = try XCTUnwrap(scene.objects[body]?.kind.meshData.flatMap { scene.meshes[$0.meshID] })
+                    let world = scene.worldMatrix(objectID: body)
+                    let xs = mesh.vertices.map { world.transformPoint(SIMD3($0.position.x, $0.position.y, $0.position.z)).x }
+                    XCTAssertEqual(try XCTUnwrap(xs.min()), Double(x), accuracy: 1e-6)
+                    XCTAssertEqual(try XCTUnwrap(xs.max()), Double(x + step + 2), accuracy: 1e-6)
+                    XCTAssertEqual(scene.worldMatrix(objectID: prop).columns.3.x, Double(x + 3), accuracy: 1e-6)
                 }
             }
         }
