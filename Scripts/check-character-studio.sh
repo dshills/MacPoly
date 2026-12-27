@@ -46,7 +46,11 @@ suites+=(RiggingSkinningTests/testLBSAndDualQuaternionSkinningAndShapeKeys Riggi
 while read -r method; do
     suites+=("CharacterToolTests/$method")
 done < <(awk '/func testStudio/ { sub(/\(.*/,"",$2); print $2 }' Tests/PolyMCPTests/CharacterToolTests.swift)
-if [[ "${MACPOLY_STUDIO_PORTRAIT:-0}" == 1 ]]; then
+if [[ "${MACPOLY_STUDIO_FIGURE:-0}" == 1 ]]; then
+    suites=(StudioBodyShapingTests StudioBodyProfileTests/testIsolatedRestDepthAndFittedSurfacesOnBothStyles
+            StudioBodyProfileTests/testFigureEndpointsAndDressedDraftAreIndependentOfPreviousDragSamples
+            StudioWearTests/testCoverageAndMotionInvalidation StudioContourTests/testDefaultEncodingResetAndInvalidOffsets)
+elif [[ "${MACPOLY_STUDIO_PORTRAIT:-0}" == 1 ]]; then
     suites=(StudioContourTests StudioPerformanceTests/testNaturalFacePreviewUpdatesOnSameMeshAndLoopsToFirstPose
             StudioCharacterTests/testExpressionSidesDriveSeparateMorphsAndSurviveReopen)
 elif [[ -n "${MACPOLY_STUDIO_ARM_INPUT:-}" ]]; then
@@ -139,8 +143,13 @@ if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
             done
             for who in Mira Theo; do test -d "$MACPOLY_SNAPSHOT_DIR/$who.macpoly"; done
         elif [[ -n "${MACPOLY_STUDIO_PROFILE_INPUT:-}" ]]; then
+            measurements=profile
             views=({Mira,Theo}-{before,chest,profile,front,reopened,wave15,wave36})
-            for file in {Mira,Theo}.{glb,mpcharacter} {Mira,Theo}-profile.csv {Mira,Theo}-audit.txt; do
+            if [[ "${MACPOLY_STUDIO_FIGURE:-0}" == 1 ]]; then
+                measurements=widths
+                views=({Mira,Theo}-{before,clean-before,draft,after,clean-after,reopened,profile,wave36,map})
+            fi
+            for file in {Mira,Theo}.{glb,mpcharacter} {Mira,Theo}-"$measurements".csv {Mira,Theo}-audit.txt; do
                 test -s "$MACPOLY_SNAPSHOT_DIR/$file"
             done
             for who in Mira Theo; do test -d "$MACPOLY_SNAPSHOT_DIR/$who.macpoly"; done

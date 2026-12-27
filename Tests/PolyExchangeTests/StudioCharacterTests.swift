@@ -411,6 +411,51 @@ final class StudioBodyProfileTests: XCTestCase {
         return m.vertices.map { V(pgVec3d: $0.position) }
     }
 
+    func testFigureEndpointsAndDressedDraftAreIndependentOfPreviousDragSamples() throws {
+        for preset in [StudioCharacter.Preset.mira, .theo] {
+            var d = StudioCharacter(preset)
+            d.fittings.outerwear = preset == .mira ? .shirt : .jacket
+            d[shape: .chest] = 0.42
+            d[shape: .waistDepth] = -0.33
+            d[contour: true].jaw = 0.32
+            var cache = StudioCharacter.Preview()
+            let base = try cache.prepare(d, animated: false)
+            let cloth = try XCTUnwrap(base.scene.garments(on: base.bodyID).first)
+            let body = try mesh(base, base.bodyID)
+            defer { withExtendedLifetime(body) {} }
+            let vertices = Dictionary(uniqueKeysWithValues: body.vertices.map { ($0.id, V(pgVec3d: $0.position)) })
+            let measurements = d.bodyMeasurements(in: base.scene, bodyID: base.bodyID)
+            XCTAssertEqual(measurements.metres, d.bodyDimensions(in: base.scene, bodyID: base.bodyID))
+            let packet = SceneEvaluator().evaluate(snapshot: base.scene, frame: 0, quality: .full)
+            let posed = measurements.posedEndpoints(in: base.scene, bodyID: base.bodyID, packet: packet)
+            for part in Part.figure {
+                let ends = try XCTUnwrap(measurements.endpoints[part])
+                let left = try XCTUnwrap(vertices[ends.x]), right = try XCTUnwrap(vertices[ends.y])
+                XCTAssertLessThan(left.x, 0)
+                XCTAssertGreaterThan(right.x, 0)
+                XCTAssertEqual(right.x - left.x, try XCTUnwrap(measurements.metres[part]), accuracy: 1e-10)
+                XCTAssertNotNil(posed[ends.x])
+                XCTAssertNotNil(posed[ends.y])
+            }
+            var wide = d
+            wide[shape: .waist] = 0.8
+            let before = try points(mesh(base, cloth))
+            let first = try base.previewWidths(from: d, to: wide)
+            let fabric = try points(mesh(first, cloth))
+            XCTAssertNotEqual(before, fabric)
+            XCTAssertNotEqual(points(body), try points(mesh(first, base.bodyID)))
+            let returned = try base.previewWidths(from: d, to: d)
+            XCTAssertEqual(before, try points(mesh(returned, cloth)))
+            XCTAssertEqual(before, try points(mesh(base, cloth)))
+            let repeated = try base.previewWidths(from: d, to: wide)
+            XCTAssertEqual(fabric, try points(mesh(repeated, cloth)))
+            let final = try cache.prepare(StudioCharacter.read(wide.encoded()), animated: false)
+            let result = wide.bodyDimensions(in: final.scene, bodyID: final.bodyID)
+            XCTAssertGreaterThan(try XCTUnwrap(result[.waist]), try XCTUnwrap(measurements.metres[.waist]))
+            XCTAssertFalse(final.scene.garments(on: final.bodyID).isEmpty)
+        }
+    }
+
     func testIsolatedRestDepthAndFittedSurfacesOnBothStyles() throws {
         for preset: StudioCharacter.Preset in [.mira, .theo] {
             var d = StudioCharacter(preset)

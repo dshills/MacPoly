@@ -1778,6 +1778,33 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             public var clipID: ClipID? { scene.renderSettings.activeClipID }
             public let fittedLayers: [HairLayer]
             public fileprivate(set) var steps: [Bool: [FootFrame]] = [:]
+
+            /// Apply an approximate width change to the dressed rest pose.
+            /// Every drag sample starts at the same source. Release performs
+            /// the normal cut and garment fit, independent of this image.
+            public func previewWidths(from origin: StudioCharacter, to value: StudioCharacter) throws -> Self {
+                guard let binding = scene.objects[bodyID]?.kind.meshData?.skinBinding, clipID == nil else { return self }
+                var delta = origin
+                delta.fittings.chest = 0
+                delta.fittings.shoulders = value.fittings.shoulders - origin.fittings.shoulders
+                delta.fittings.waist = value.fittings.waist - origin.fittings.waist
+                delta.fittings.hips = value.fittings.hips - origin.fittings.hips
+                var edits = [DocumentCommand]()
+                for id in scene.objectOrder {
+                    guard let obj = scene.objects[id], let data = obj.kind.meshData,
+                          id == bodyID || (obj.parentID == bodyID && obj.hair == nil
+                            && data.skinBinding?.skeletonID == binding.skeletonID),
+                          let mesh = scene.meshes[data.meshID] else { continue }
+                    try Task.checkCancellation()
+                    let draft = try delta.torso(mesh)
+                    if draft !== mesh {
+                        edits.append(.replaceMesh(meshID: data.meshID, newMesh: draft, label: "Preview width"))
+                    }
+                }
+                let result = try DocumentReducer.apply(command: .batch(commands: edits, label: "Preview widths"),
+                                                       to: scene, selection: .init(), nextRevision: scene.revision).get()
+                return Self(scene: result.snapshot, bodyID: bodyID, skeletonID: skeletonID, fittedLayers: fittedLayers)
+            }
         }
         private var geometry: StudioCharacter?
         private var standing: FrameSource?

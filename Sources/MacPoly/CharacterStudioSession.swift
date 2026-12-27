@@ -491,7 +491,7 @@ extension MacPolyDocumentController {
 
     private func replayShapeDrag(_ part: StudioCharacter.BodyFeature, _ points: CGFloat, side: CGFloat = 1,
                                  cancel: Bool = false, pause: Bool = false, returnToStart: Bool = false,
-                                 pictureName: String? = nil,
+                                 fine: Bool = false, pictureName: String? = nil,
                                  picture: @MainActor (String) async throws -> Void) async throws {
         func findCanvas(_ view: NSView) -> StudioBodyCanvas? {
             if let pad = view as? StudioBodyCanvas { return pad }
@@ -506,10 +506,17 @@ extension MacPolyDocumentController {
             throw PolyCoreError.invalidOperation("Missing native shape map.")
         }
         let p = canvas.convert(canvas.marker(part, side: side), to: nil)
+        if session.editingFigure {
+            guard let mark = canvas.projected?[part], session.widthMarkers[part] == mark,
+                  session.angle == 0, session.portrait, !session.animated,
+                  content.hitTest(content.convert(p, from: nil)) === canvas else {
+                throw PolyCoreError.invalidOperation("Missing projected body hit target.")
+            }
+        }
         func event(_ type: NSEvent.EventType, _ travel: CGFloat) throws -> NSEvent {
             let x = p.x + (part.horizontal ? travel * side : 0)
             let y = p.y + (part.horizontal ? 0 : (part == .knee ? travel : -travel))
-            guard let e = NSEvent.mouseEvent(with: type, location: .init(x: x, y: y), modifierFlags: [],
+            guard let e = NSEvent.mouseEvent(with: type, location: .init(x: x, y: y), modifierFlags: fine ? [.shift] : [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else {
                 throw PolyCoreError.invalidOperation("Missing mouse event.")
@@ -714,6 +721,116 @@ extension MacPolyDocumentController {
         try await act("open")
         try await picture(tag + "-reopened")
         try expect(session.recipe == applied && !session.isEdited && !session.canUndo, "reopen")
+    }
+
+    private func checkFigure(_ tag: String, prior: StudioCharacter, folder: URL,
+                             press: @MainActor (String, Bool, Bool) async throws -> Void,
+                             picture: @MainActor (String) async throws -> Void,
+                             settle: @MainActor () async throws -> Void) async throws {
+        typealias Part = StudioCharacter.BodyFeature
+        func act(_ name: String) async throws { try await press(name, false, false) }
+        func expect(_ ok: Bool, _ why: String) throws {
+            if !ok { throw PolyCoreError.invalidOperation("\(tag) on-figure check failed at \(why).") }
+        }
+        func drag(_ part: Part, _ points: CGFloat, side: CGFloat, cancel: Bool = false, back: Bool = false,
+                  fine: Bool = false, capture: Bool = false) async throws {
+            try await settle()
+            let before = session.widthMarkers[part]
+            let start = ContinuousClock.now
+            try await replayShapeDrag(part, points, side: side, cancel: cancel, returnToStart: back,
+                                      fine: fine, pictureName: capture ? tag + "-draft" : nil, picture: picture)
+            try await settle()
+            guard let a = before, let b = session.widthMarkers[part] else {
+                throw PolyCoreError.invalidOperation("No projected width.")
+            }
+            let dx = (b.positive.x - a.positive.x) - (b.negative.x - a.negative.x)
+            print("STUDIO WIDTH \(tag) \(part) \(a) → \(b) span dx \(dx), replay \(ContinuousClock.now - start)")
+            if back || cancel || session.bodyLocks.contains(part) {
+                try expect(a == b, "unchanged \(part)")
+            } else {
+                try expect(dx * Double(points) > 0, "projected direction \(part)")
+            }
+        }
+        try await act("Body")
+        try await act("shapeView.Front")
+        session.angle = 45
+        session.refresh()
+        try await act("figureEdit")
+        try await picture(tag + "-before")
+        try expect(session.widthMarkers.count == 3 && !session.canUndo && session.recipe == prior, "initial figure")
+        let initial = session.bodyDimensions
+        try await act("figureMarkers")
+        try await picture(tag + "-clean-before")
+        try await act("figureMarkers")
+        try await drag(.waist, 18, side: -1, cancel: true, capture: true)
+        try expect(session.recipe == prior && !session.canUndo && prior.hasGarmentFit, "cancel restores fit")
+        try await drag(.shoulders, -60, side: 1)
+        let shoulders = session.recipe
+        try expect(!shoulders.hasGarmentFit && !shoulders.sameCut(as: prior), "invalidate previous correction")
+        try await act("undo")
+        try await settle()
+        try expect(session.recipe == prior && !session.canUndo, "one undo restores fit")
+        try await drag(.shoulders, 9, side: -1, back: true)
+        try expect(session.canRedo && session.recipe == prior, "return to origin preserves redo")
+        try await act("redo")
+        try await settle()
+        try expect(session.recipe == shoulders, "redo width")
+        try await act("width.Waist")
+        try await act("bodyLock")
+        try await drag(.waist, 13, side: 1)
+        try expect(session.recipe == shoulders && session.bodyLocks.contains(.waist), "locked width")
+        try await act("bodyLock")
+        try await drag(.waist, 24, side: 1, fine: true)
+        try expect(abs(session.recipe[shape: .waist] - prior[shape: .waist] - 0.125) < 1e-8, "fine input")
+        try await act("undo")
+        try await drag(.waist, 60, side: -1)
+        try await drag(.hips, -60, side: -1)
+        let edited = session.recipe
+        var expected = prior
+        expected.clearGarmentFits()
+        var rows = ["feature,prior_cm,edited_cm,setting"]
+        for part in Part.figure {
+            expected[shape: part] += part == .waist ? 1.25 : -1.25
+            guard let a = initial[part], let b = session.bodyDimensions[part] else {
+                throw PolyCoreError.invalidOperation("Missing measurement.")
+            }
+            try expect((b - a) * (part == .waist ? 1 : -1) > 0, "rest width \(part)")
+            rows.append("\(part.rawValue),\(a*100),\(b*100),\(edited[shape: part])")
+        }
+        try expect(edited == expected, "only chosen widths and fits changed")
+        try await drag(.hips, 12, side: 1, cancel: true)
+        try await act("resetPart")
+        var reset = edited
+        reset[shape: .hips] = 0
+        try expect(session.recipe == reset, "reset selected width")
+        try await act("undo")
+        try await picture(tag + "-after")
+        try expect(session.recipe == edited, "undo reset")
+        try await act("figureMarkers")
+        try await picture(tag + "-clean-after")
+        try await act("figureDone")
+        try expect(!session.editingFigure && session.angle == 45 && session.widthMarkers.isEmpty, "restore orbit")
+        try await act("save")
+        try await act("undo")
+        try await act("open")
+        try await settle()
+        try expect(session.recipe == edited && !session.canUndo && !session.isEdited, "save and reopen")
+        try await act("figureEdit")
+        try await picture(tag + "-reopened")
+        try await act("shapeView.Profile")
+        try await picture(tag + "-profile")
+        try expect(!session.editingFigure && session.showingDepth, "profile diagram")
+        try await act("profilePreview.Wave")
+        try await settle()
+        session.scrubProfile(36)
+        try await picture(tag + "-wave36")
+        try expect(session.bodySample == 36 && session.recipe == edited && !session.isEdited, "scrub Wave")
+        try await act("profilePreview.Neutral")
+        try await act("shapeView.Front")
+        try await picture(tag + "-map")
+        try rows.joined(separator: "\n").write(to: folder.appendingPathComponent(tag + "-widths.csv"),
+                                               atomically: true, encoding: .utf8)
+        print("STUDIO FIGURE \(tag) both sides, history, reset, lock, fitted garment, reopen and Wave passed")
     }
 
     private func checkBodyProfile(_ tag: String, prior: StudioCharacter, folder: URL,
@@ -1478,7 +1595,11 @@ extension MacPolyDocumentController {
                 let unchanged = try Data(contentsOf: url) == original
                 try expect(unchanged, "unchanged dressed input")
             } else if profile {
-                try await checkBodyProfile(tag, prior: prior, folder: folder, press: press, picture: picture, settle: settle)
+                if ProcessInfo.processInfo.environment["MACPOLY_STUDIO_FIGURE"] == "1" {
+                    try await checkFigure(tag, prior: prior, folder: folder, press: press, picture: picture, settle: settle)
+                } else {
+                    try await checkBodyProfile(tag, prior: prior, folder: folder, press: press, picture: picture, settle: settle)
+                }
                 let unchanged = try Data(contentsOf: url) == original
                 try expect(unchanged, "unchanged profile input")
             } else if contour {
@@ -2887,11 +3008,14 @@ private actor CharacterStudioPreview {
         var reviewLeftArm: Bool?
         var editFace: Bool
         var hidePortraitHair: Bool
+        var editFigure: Bool
+        var draftWidth: Bool
     }
     struct Frame: Sendable {
         let image: CGImage
         let wrist: SIMD3<Double>?
         let portraitMarks: [StudioCharacter.FacePin: StudioSoftwarePreview.FaceMark]
+        let widths: [StudioCharacter.BodyFeature: StudioSoftwarePreview.WidthMarkers]
         let layers: [HairLayer]
         let joints: Int, vertices: Int, keys: Int, last: Int
         let arm: Double, leg: Double
@@ -2903,7 +3027,10 @@ private actor CharacterStudioPreview {
 
     func draw(_ recipe: StudioCharacter, view: Viewpoint, step: Int, exactFrame: Int?) async throws -> Frame {
         try Task.checkCancellation()
-        if previous != recipe || lastView?.animated != view.animated || cached == nil
+        var draft: StudioCharacter.Preview.FrameSource?
+        if view.draftWidth, let cached, let previous, lastView?.editFigure == true {
+            draft = try cached.previewWidths(from: previous, to: recipe)
+        } else if previous != recipe || lastView?.animated != view.animated || cached == nil
             || (view.lowerBody && cached?.steps.isEmpty == true) {
             let result = try model.prepare(recipe, animated: view.animated, inspectLegs: view.lowerBody)
             try Task.checkCancellation()
@@ -2919,7 +3046,7 @@ private actor CharacterStudioPreview {
             images.removeAll()
             lastView = view
         }
-        guard let result = cached, let rig = result.scene.skeletons[result.skeletonID] else {
+        guard let result = draft ?? cached, let rig = result.scene.skeletons[result.skeletonID] else {
             throw PolyCoreError.invalidOperation("No Studio skeleton.")
         }
         let scene = result.scene
@@ -2927,6 +3054,7 @@ private actor CharacterStudioPreview {
         let sample = min(end, exactFrame ?? step * end / 24)
         var wrist: SIMD3<Double>?
         var marks = [StudioCharacter.FacePin: StudioSoftwarePreview.FaceMark]()
+        var widths = [StudioCharacter.BodyFeature: StudioSoftwarePreview.WidthMarkers]()
         let image: CGImage
         if let existing = images[sample] {
             image = existing
@@ -2934,7 +3062,10 @@ private actor CharacterStudioPreview {
             let h = recipe.height, u = recipe.head * h
             var middle = SIMD3<Double>(0, h * 0.51, 0)
             var radius = SIMD3(0.36, 0.51, 0.18) * h
-            if view.torso && view.portrait {
+            if view.editFigure {
+                middle.y = h * (recipe.legs + 0.42 * (1 - recipe.head - 0.022 - recipe.legs))
+                radius = SIMD3(0.285, 0.285, 0.17) * h
+            } else if view.torso && view.portrait {
                 middle.y = h * (recipe.legs + 0.29 * (1 - recipe.head - recipe.legs))
                 radius = SIMD3(0.29, 0.29, 0.19) * h
             } else if let focus = view.focus, view.fitting && !view.portrait {
@@ -2981,7 +3112,13 @@ private actor CharacterStudioPreview {
             radius /= view.zoom
             let region = BoundingBox3d(min: middle - radius, max: middle + radius)
             let side = view.animated ? 656 : 1024
-            if view.editFace {
+            if view.editFigure {
+                let sampled = recipe.bodyMeasurements(in: scene, bodyID: result.bodyID)
+                let front = try StudioSoftwarePreview.figure(result, measurements: sampled, region: region,
+                                                              side: view.draftWidth ? 512 : side)
+                image = front.image
+                widths = front.widths
+            } else if view.editFace {
                 let candidates = model.contourVertices(profile: view.azimuth == -90)
                 let result = try StudioSoftwarePreview.portrait(result, candidates: candidates, region: region,
                                                                side: side, azimuth: Double(view.azimuth),
@@ -2996,12 +3133,12 @@ private actor CharacterStudioPreview {
                 image = rendered
             } else { throw PolyCoreError.invalidOperation("No image was returned by the preview renderer.") }
             try Task.checkCancellation()
-            if !view.fitting, !view.editFace, lastView == view, previous == recipe {
+            if !view.fitting, !view.editFace, !view.editFigure, lastView == view, previous == recipe {
                 if images.count >= 25, let old = images.keys.first { images.removeValue(forKey: old) }
                 images[sample] = image
             }
         }
-        return Frame(image: image, wrist: wrist, portraitMarks: marks, layers: result.fittedLayers, joints: rig.joints.count, vertices: scene.meshes.values.reduce(0) { $0 + $1.vertexCount },
+        return Frame(image: image, wrist: wrist, portraitMarks: marks, widths: widths, layers: result.fittedLayers, joints: rig.joints.count, vertices: scene.meshes.values.reduce(0) { $0 + $1.vertexCount },
                      keys: scene.objects[result.bodyID]?.kind.meshData?.shapeKeys.count ?? 0, last: end,
                      arm: measure?.arm ?? 0, leg: measure?.leg ?? 0, steps: result.steps, dimensions: dimensions)
     }
@@ -3430,7 +3567,7 @@ private actor CharacterStudioPreview {
 
     private func previewRecipe() throws -> StudioCharacter {
         var copy = recipe
-        if (showingDepth || editingPortrait) && !animated { copy.posture = nil }
+        if (showingDepth || cameraLocked) && !animated { copy.posture = nil }
         if checkingPoseClothing, showingFit, attemptedFit, let selectedPiece, let fit = clothing?.replacement {
             copy[fit: selectedPiece] = fit
         } else if showingPoseSource {
@@ -3608,8 +3745,39 @@ private actor CharacterStudioPreview {
     var bodyPage = "Shape"
     var bodyPart = BodyFeature.waist
     var showingDepth: Bool { section == .body && bodyPage == "Shape" && bodyPart.isDepth }
+    private(set) var editingFigure = false
+    private(set) var widthMarkers = [BodyFeature: StudioSoftwarePreview.WidthMarkers]()
+    var hideWidthMarkers = false
+    private var priorFigure: (angle: Int, zoom: Double, portrait: Bool)?
+    var cameraLocked: Bool { editingPortrait || editingFigure }
+    var draggingMarker: Bool { sculpting || draggingBody != nil && editingFigure }
+
+    func editFigure(_ enable: Bool) {
+        guard enable != editingFigure, section == .body else { return }
+        finishBody(cancel: true)
+        editing(false)
+        editingFigure = enable
+        hideWidthMarkers = false
+        widthMarkers.removeAll()
+        if enable {
+            priorFigure = (angle, zoom, portrait)
+            if !BodyFeature.figure.contains(bodyPart) { bodyPart = .waist }
+            playing = false
+            animated = false
+            portrait = true
+            angle = 0
+            zoom = 1
+        } else if let previous = priorFigure {
+            priorFigure = nil
+            angle = previous.angle
+            zoom = previous.zoom
+            portrait = previous.portrait
+        }
+        refresh()
+    }
 
     func showBodyMap(profile: Bool) {
+        if editingFigure { editFigure(false) }
         finishBody(cancel: true)
         playing = false
         animated = false
@@ -3666,6 +3834,7 @@ private actor CharacterStudioPreview {
 
     func beginBody(_ part: BodyFeature) {
         guard section == .body, !busy else { return }
+        if editingFigure && (updating || !error.isEmpty || hideWidthMarkers || widthMarkers[part] == nil) { return }
         editing(false)
         bodyPart = part
         guard !bodyLocks.contains(part) else { return }
@@ -3690,6 +3859,7 @@ private actor CharacterStudioPreview {
         if cancel, let start = dragOrigin {
             dragOrigin = nil
             if recipe != start { restore(start) }
+            else if editingFigure { refresh() }
             notice = bodyNotice
         }
         editing(false)
@@ -3881,6 +4051,7 @@ private actor CharacterStudioPreview {
     var canRedo: Bool { armTrial == nil && !previewingKey && !next.isEmpty }
 
     func choosePreset(_ preset: StudioCharacter.Preset) {
+        if editingFigure { editFigure(false) }
         if editingPortrait { editPortrait(false) }
         editing(false)
         bodyLocks.removeAll()
@@ -3890,8 +4061,9 @@ private actor CharacterStudioPreview {
     func select(_ target: Section) {
         guard !editingKey, !checkingPoseClothing else { return }
         if editingPortrait && section != target { editPortrait(false) }
+        if editingFigure && section != target { editFigure(false) }
         editing(false)
-        if section == target && (usingTimeline || reviewingFit || editingPortrait) { return }
+        if section == target && (usingTimeline || reviewingFit || cameraLocked) { return }
         if showingDepth && target != .body { angle = 0 }
         if section == .outfit && target != .outfit { clearFit() }
         showingHandSource = false
@@ -3961,6 +4133,9 @@ private actor CharacterStudioPreview {
                 refresh()
             }
             if start != recipe { remember(start) }
+            // Replace even a zero-travel draft with the exact cut. A late
+            // approximate frame must never supersede a released gesture.
+            if editingFigure { refresh() }
         }
         lastChange = .distantPast
         continuousField = nil
@@ -4016,6 +4191,7 @@ private actor CharacterStudioPreview {
 
     func undo() {
         if sculpting { finishContour(cancel: true); return }
+        if draggingBody != nil { finishBody(cancel: true); return }
         guard armTrial == nil, !previewingKey, !busy else { return }
         editing(false)
         guard let old = previous.popLast() else { return }
@@ -4024,6 +4200,7 @@ private actor CharacterStudioPreview {
     }
 
     func redo() {
+        if draggingBody != nil { finishBody(cancel: true); return }
         if sculpting { finishContour(cancel: true); return }
         guard armTrial == nil, !previewingKey, !busy else { return }
         editing(false)
@@ -4060,7 +4237,8 @@ private actor CharacterStudioPreview {
                                                     fitting: reviewingArm ? !portrait : inspectionFrame != nil || focus != nil,
                                                     torso: showingDepth, focus: focus,
                                                     reviewLeftArm: portrait ? nil : armTrial?.left, editFace: portraitLocked,
-                                                    hidePortraitHair: hidePortraitHair)
+                                                    hidePortraitHair: hidePortraitHair, editFigure: editingFigure,
+                                                    draftWidth: editingFigure && dragOrigin != nil)
         updating = true
         error = ""
         drawing = Task { [weak self, preview] in
@@ -4095,6 +4273,7 @@ private actor CharacterStudioPreview {
                     guard let self else { return }
                     image = frame.image
                     portraitMarks = frame.portraitMarks
+                    widthMarkers = frame.widths
                     joints = frame.joints; vertices = frame.vertices; keys = frame.keys; frameCount = frame.last
                     arm = frame.arm; leg = frame.leg
                     if armTrial != nil && inspectionFrame == nil { inspectionFrame = frame.last / 2 }
@@ -4531,6 +4710,7 @@ private actor CharacterStudioPreview {
 
     func open(from url: URL) throws {
         let value = try StudioCharacter.read(Data(contentsOf: url, options: .mappedIfSafe))
+        if editingFigure { editFigure(false) }
         if editingPortrait { editPortrait(false) }
         previous.removeAll(); next.removeAll()
         bodyLocks.removeAll()

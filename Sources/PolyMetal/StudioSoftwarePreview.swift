@@ -24,9 +24,21 @@ public enum StudioSoftwarePreview {
         public let occluded: Bool
     }
 
+    public struct WidthMarkers: Sendable, Equatable {
+        public let negative, positive: SIMD2<Double>
+    }
+
     public struct Portrait: Sendable {
         public let image: CGImage
         public let marks: [StudioCharacter.FacePin: FaceMark]
+        public let widths: [StudioCharacter.BodyFeature: WidthMarkers]
+    }
+
+    public static func figure(_ source: StudioCharacter.Preview.FrameSource,
+                              measurements: StudioCharacter.BodyMeasurements, region: BoundingBox3d,
+                              side: Int) throws -> Portrait {
+        try render(source.scene, frame: 0, azimuth: 0, region: region, width: side, height: side,
+                   body: source.bodyID, candidates: [:], measurements: measurements)
     }
 
     /// Front and profile editing use the same evaluated vertices, film and occlusion
@@ -43,7 +55,8 @@ public enum StudioSoftwarePreview {
 
     private static func render(_ scene: DocumentSnapshot, frame: Int, azimuth: Double, region: BoundingBox3d,
                                width: Int, height: Int, body: ObjectID?,
-                               candidates: [StudioCharacter.FacePin: [UInt64]], omitted: Set<ObjectID> = []) throws -> Portrait {
+                               candidates: [StudioCharacter.FacePin: [UInt64]], omitted: Set<ObjectID> = [],
+                               measurements: StudioCharacter.BodyMeasurements? = nil) throws -> Portrait {
         guard width > 0, height > 0, width <= sampleLimit / height,
               region.isValid, region.center.isFinite, region.extents.isFinite, region.extents.min() >= 0,
               azimuth.isFinite else { throw PolyCoreError.invalidOperation("Invalid studio preview size or framing.") }
@@ -66,8 +79,30 @@ public enum StudioSoftwarePreview {
                                                cameraOverride: camera, aspectRatio: aspect)
         var film = Film(camera: packet.activeCamera, width: width, height: height)
         try film.render(packet, omitting: omitted)
-        let marks = body.map { film.landmarks(packet, body: $0, candidates: candidates) } ?? [:]
-        return Portrait(image: try film.image(), marks: marks)
+        var marks = [StudioCharacter.FacePin: FaceMark]()
+        var widths = [StudioCharacter.BodyFeature: WidthMarkers]()
+        if let body, let measurements {
+            let points = measurements.posedEndpoints(in: scene, bodyID: body, packet: packet)
+            if let object = packet.instances.first(where: { $0.objectID == body }) {
+                let view = packet.activeCamera.cameraRelativeViewMatrix * object.cameraRelativeModelMatrix
+                func project(_ id: UInt64) -> SIMD2<Double>? {
+                    guard let p = points[id] else { return nil }
+                    let eye = view * SIMD4(SIMD3<Float>(p), 1)
+                    guard -eye.z > film.near else { return nil }
+                    let xy = film.center + film.focal * XY(eye.x, eye.y) * (-1 / eye.z)
+                    let uv = SIMD2<Double>(xy / (film.center * 2))
+                    return uv.min() > 0 && uv.max() < 1 ? uv : nil
+                }
+                for part in StudioCharacter.BodyFeature.figure {
+                    if let ids = measurements.endpoints[part], let a = project(ids.x), let b = project(ids.y), a.x < b.x {
+                        widths[part] = WidthMarkers(negative: a, positive: b)
+                    }
+                }
+            }
+        } else if let body {
+            marks = film.landmarks(packet, body: body, candidates: candidates)
+        }
+        return Portrait(image: try film.image(), marks: marks, widths: widths)
     }
 
     private typealias RGB = SIMD3<Float>

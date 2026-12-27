@@ -453,6 +453,7 @@ extension StudioCharacter {
         public var horizontal: Bool { isWidth || isDepth }
         public static let front = allCases.filter { !$0.isDepth }
         public static let profile: [Self] = [.chestDepth, .waistDepth, .hipDepth]
+        public static let figure: [Self] = [.shoulders, .waist, .hips]
         public var id: Self { self }
         public var isWidth: Bool {
             switch self {
@@ -492,13 +493,42 @@ extension StudioCharacter {
         }
     }
 
+    public struct BodyMeasurements: Sendable {
+        public fileprivate(set) var metres = [BodyFeature: Double]()
+        /// Negative and positive ends of each measured width in bind space.
+        public fileprivate(set) var endpoints = [BodyFeature: SIMD2<UInt64>]()
+
+        /// Skin under clothes can be omitted from the display triangles.
+        /// Evaluate the same pose before that mask, without changing the scene.
+        public func posedEndpoints(in scene: DocumentSnapshot, bodyID: ObjectID, packet: RenderPacket)
+            -> [UInt64: SIMD3<Double>] {
+            let rigs = Dictionary(uniqueKeysWithValues: packet.skeletons.map { ($0.id, $0) })
+            guard let mesh = SceneEvaluator.posedMesh(bodyID, snapshot: scene, pose: packet.evaluatedPose,
+                                                      quality: .full, matrices: packet.worldMatrices, skeletons: rigs)
+            else { return [:] }
+            defer { withExtendedLifetime(mesh) {} }
+            let ids = Set(endpoints.values.flatMap { [$0.x, $0.y] })
+            var result = [UInt64: SIMD3<Double>]()
+            for v in mesh.vertices where ids.contains(v.id) {
+                result[v.id] = SIMD3<Double>(pgVec3d: v.position)
+            }
+            return result
+        }
+    }
+
     /// Metres in the generated rest pose. Widths are sampled spans on
     /// the base figure, not circumferences, clothing sizes or joint spans.
     /// The four bands follow the centers of the torso shaping falloffs.
     public func bodyDimensions(in scene: DocumentSnapshot, bodyID: ObjectID) -> [BodyFeature: Double] {
+        bodyMeasurements(in: scene, bodyID: bodyID).metres
+    }
+
+    public func bodyMeasurements(in scene: DocumentSnapshot, bodyID: ObjectID) -> BodyMeasurements {
+        var measurements = BodyMeasurements()
         guard let data = scene.objects[bodyID]?.kind.meshData, let mesh = scene.meshes[data.meshID],
               let skin = data.skinBinding, let rig = scene.skeletons[skin.skeletonID],
-              let bones = try? HumanBones(rig) else { return [:] }
+              let bones = try? HumanBones(rig) else { return measurements }
+        defer { withExtendedLifetime(mesh) {} }
         let rest = rig.restWorldMatrices()
         func point(_ id: JointID) -> SIMD3<Double>? { rest[id]?.transformPoint(.zero) }
         var result = [BodyFeature: Double]()
@@ -517,6 +547,7 @@ extension StudioCharacter {
         let indices = Set(rig.joints.indices.filter { trunk.contains(rig.joints[$0].id) }.map { UInt16($0) })
         let span = height * (1 - head - 0.022 - legs)
         var lo = [BodyFeature: Double](), hi = lo
+        var ends = [BodyFeature: SIMD2<UInt64>]()
         for vertex in mesh.vertices {
             let p = SIMD3<Double>(pgVec3d: vertex.position)
             let t = (p.y - height * legs) / span
@@ -530,8 +561,14 @@ extension StudioCharacter {
             }
             guard let pulls = skin.vertexWeights[vertex.id],
                   pulls.slots.contains(where: { pulls.share($0) >= 0.10 && indices.contains(pulls.joint($0)) }) else { continue }
-            lo[band] = min(lo[band] ?? p.x, p.x)
-            hi[band] = max(hi[band] ?? p.x, p.x)
+            if p.x < (lo[band] ?? .infinity) {
+                lo[band] = p.x
+                ends[band, default: .zero].x = vertex.id
+            }
+            if p.x > (hi[band] ?? -.infinity) {
+                hi[band] = p.x
+                ends[band, default: .zero].y = vertex.id
+            }
             if band != .shoulders {
                 let depth: BodyFeature = band == .chest ? .chestDepth : band == .waist ? .waistDepth : .hipDepth
                 lo[depth] = min(lo[depth] ?? p.z, p.z)
@@ -541,7 +578,9 @@ extension StudioCharacter {
         for (band, left) in lo {
             if let right = hi[band], left < 0, right > 0 { result[band] = right - left }
         }
-        return result
+        measurements.metres = result
+        measurements.endpoints = ends.filter { result[$0.key] != nil }
+        return measurements
     }
 
     /// The native cut, trim and any sewn-in body strips share the wearer's

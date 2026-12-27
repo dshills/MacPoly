@@ -2,6 +2,7 @@ import SwiftUI
 import simd
 import PolyCore
 import PolyEvaluation
+import PolyMetal
 
 struct CharacterStudioView: View {
     @Bindable var session: CharacterStudioSession
@@ -28,14 +29,14 @@ struct CharacterStudioView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header.disabled(session.previewingKey || session.sculpting)
+            header.disabled(session.previewingKey || session.draggingMarker)
             Divider()
             HStack(spacing: 0) {
-                rail.frame(width: 172).disabled(session.editingKey || session.checkingPoseClothing || session.sculpting)
+                rail.frame(width: 172).disabled(session.editingKey || session.checkingPoseClothing || session.draggingMarker)
                 Divider()
                 stage
                 Divider()
-                inspector.frame(width: 326).disabled(session.sculpting && session.editingPortrait)
+                inspector.frame(width: 326).disabled(session.draggingMarker && session.cameraLocked)
             }
             Divider()
             status
@@ -157,6 +158,12 @@ struct CharacterStudioView: View {
                 } else if session.error.isEmpty {
                     ProgressView("Building \(draft.name)…")
                 }
+                if session.editingFigure && !session.hideWidthMarkers {
+                    StudioBodyMap(session: session, draft: draft, part: session.bodyPart, locks: session.bodyLocks,
+                                  readings: session.updating ? [:] : session.bodyDimensions,
+                                  dragging: session.draggingBody != nil, projected: session.widthMarkers)
+                        .frame(width: size, height: size).offset(y: 8)
+                }
                 if session.portraitLocked {
                     StudioPortraitHandles(session: session)
                         .frame(width: size, height: size).offset(y: 8)
@@ -167,8 +174,8 @@ struct CharacterStudioView: View {
                 }
                 VStack {
                     HStack {
-                        if session.editingPortrait {
-                            Label(session.editingProfile ? "Profile sculpt" : "Front sculpt", systemImage: "lock.fill")
+                        if session.cameraLocked {
+                            Label(session.editingFigure ? "Front · Body shape" : session.editingProfile ? "Profile sculpt" : "Front sculpt", systemImage: "lock.fill")
                                 .padding(.horizontal, 13).padding(.vertical, 7)
                                 .background(.black.opacity(0.5), in: Capsule())
                         } else {
@@ -214,7 +221,7 @@ struct CharacterStudioView: View {
                             .background(.black.opacity(0.55), in: Capsule())
                     }
                     Spacer()
-                    if session.editingPortrait {
+                    if session.cameraLocked {
                         Label("Drag sideways   ·   ⇧ Fine   ·   Esc Cancel", systemImage: "arrow.left.and.right")
                             .padding(.horizontal, 16).padding(.vertical, 9)
                             .background(.black.opacity(0.58), in: Capsule())
@@ -233,16 +240,16 @@ struct CharacterStudioView: View {
                         .buttonStyle(.plain).padding(.vertical, 10).padding(.horizontal, 17)
                         .background(.black.opacity(0.46), in: Capsule())
                     }
-                }.padding(18)
+                }.padding(18).opacity(session.editingFigure && session.hideWidthMarkers ? 0 : 1)
             }
             .frame(width: g.size.width, height: g.size.height).clipped()
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 6).onChanged { drag in
-                guard !session.editingPortrait else { return }
+                guard !session.cameraLocked else { return }
                 if dragStart == nil { dragStart = session.angle }
                 session.angle = ((dragStart ?? 0) + Int(drag.translation.width / 2)) % 360
                 session.refresh()
-            }.onEnded { _ in dragStart = nil }, including: session.editingPortrait ? .subviews : .all)
+            }.onEnded { _ in dragStart = nil }, including: session.cameraLocked ? .subviews : .all)
         }
     }
 
@@ -261,9 +268,11 @@ struct CharacterStudioView: View {
             if session.busy || session.updating { ProgressView().controlSize(.small) }
             else { Circle().fill(session.error.isEmpty ? accent : .orange).frame(width: 7, height: 7) }
             if !session.error.isEmpty { Text(session.error).foregroundStyle(.orange).textSelection(.enabled) }
+            else if session.editingFigure && session.draggingBody != nil { Text("Preview · Release to refit clothes") }
+            else if session.editingFigure && session.updating { Text("Updating dressed figure…") }
             else if !session.notice.isEmpty { Text(session.notice) }
             else if session.updating { Text("Updating preview…") }
-            else if session.editingPortrait { Text("Camera locked · Drag a landmark") }
+            else if session.cameraLocked { Text("Camera locked · Drag a landmark") }
             else { Text("Drag to orbit") }
             Spacer()
             Text(draft.face.style == .natural ? "Natural" : "Stylized")
@@ -357,6 +366,7 @@ struct CharacterStudioView: View {
 
     @ViewBuilder private var proportions: some View {
         tabs(["Shape", "Sliders"], Binding(get: { session.bodyPage }, set: { page in
+            if page == "Sliders" && session.editingFigure { session.editFigure(false) }
             if page == "Sliders" && session.showingDepth { session.showBodyMap(profile: false) }
             session.bodyPage = page
         }), "bodyMode")
@@ -370,6 +380,43 @@ struct CharacterStudioView: View {
             .disabled(locked).overlay(alignment: .topTrailing) {
                 if locked { Image(systemName: "lock.fill").font(.caption).padding(.trailing, 36) }
             }
+    }
+
+    private var figurePanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Drag either dot out to widen or in to narrow. Start with Shift for fine control. Escape cancels.")
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            ForEach(Part.figure) { part in
+                let selected = session.bodyPart == part
+                Button { session.bodyPart = part } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: session.bodyLocks.contains(part) ? "lock.fill" : "arrow.left.and.right")
+                            .frame(width: 18)
+                        Text(part.rawValue).fontWeight(.medium)
+                        Spacer()
+                        if let value = session.bodyDimensions[part], !session.updating, session.draggingBody == nil {
+                            Text(String(format: "≈ %.1f cm", value * 100)).monospacedDigit()
+                        } else { Text("—") }
+                    }
+                    .padding(10).background(selected ? accent.opacity(0.13) : .white.opacity(0.04),
+                                            in: RoundedRectangle(cornerRadius: 8))
+                    .foregroundStyle(selected ? accent : Color.primary)
+                }.buttonStyle(.plain).accessibilityIdentifier("studio.width." + part.rawValue)
+            }
+            Text("Dots follow the body beneath clothing. Widths are estimated rest spans. Drag previews are approximate until release refits the outfit.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !session.updating && session.widthMarkers.count != Part.figure.count {
+                Text("A marker is unavailable. Select its row and use the slider.").foregroundStyle(.orange)
+            }
+            HStack {
+                Button(session.hideWidthMarkers ? "Show handles" : "Hide handles") { session.hideWidthMarkers.toggle() }
+                    .accessibilityIdentifier("studio.figureMarkers")
+                Spacer()
+                Button("Done · Enable orbit") { session.editFigure(false) }
+                    .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.figureDone")
+            }
+            Divider()
+        }
     }
 
     private var shapePanel: some View {
@@ -391,14 +438,26 @@ struct CharacterStudioView: View {
                 Spacer()
                 Text("Rest pose · cm").foregroundStyle(.secondary)
             }.font(.callout)
-            StudioBodyMap(session: session, draft: draft, part: part, locks: session.bodyLocks,
-                          readings: busy ? [:] : session.bodyDimensions, dragging: session.draggingBody != nil)
-                .frame(height: depth ? 270 : 344).frame(maxWidth: .infinity)
-                .background(.black.opacity(0.23), in: RoundedRectangle(cornerRadius: 10))
+            if session.editingFigure {
+                figurePanel
+            } else {
+                if !depth {
+                    Button("Edit on figure", systemImage: "scope") { session.editFigure(true) }
+                        .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.figureEdit")
+                }
+                StudioBodyMap(session: session, draft: draft, part: part, locks: session.bodyLocks,
+                              readings: busy ? [:] : session.bodyDimensions, dragging: session.draggingBody != nil)
+                    .frame(height: depth ? 270 : 344).frame(maxWidth: .infinity)
+                    .background(.black.opacity(0.23), in: RoundedRectangle(cornerRadius: 10))
+            }
             HStack(spacing: 8) {
-                Picker("Feature", selection: $session.bodyPart) {
-                    ForEach(depth ? Part.profile : Part.front) { p in Text(p.rawValue).tag(p) }
-                }.labelsHidden().fixedSize().accessibilityIdentifier("studio.bodyFeature")
+                if session.editingFigure {
+                    Text(part.rawValue).fontWeight(.semibold)
+                } else {
+                    Picker("Feature", selection: $session.bodyPart) {
+                        ForEach(depth ? Part.profile : Part.front) { p in Text(p.rawValue).tag(p) }
+                    }.labelsHidden().fixedSize().accessibilityIdentifier("studio.bodyFeature")
+                }
                 Spacer()
                 Button { session.toggleBodyLock() } label: {
                     Label(locked ? "Locked" : "Lock", systemImage: locked ? "lock.fill" : "lock.open")
@@ -442,7 +501,7 @@ struct CharacterStudioView: View {
                 }
                 Text("Diagram only. Depth ≈ sampled skin span. Width and height stay fixed.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            } else {
+            } else if !session.editingFigure {
                 Text("Diagram only. Widths ≈ sampled body spans. Arms use joint lengths. Knees are measured from the sole.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -2950,11 +3009,13 @@ private struct StudioBodyMap: NSViewRepresentable {
     let locks: Set<Part>
     let readings: [Part: Double]
     let dragging: Bool
+    var projected: [Part: StudioSoftwarePreview.WidthMarkers]?
 
     func makeNSView(context: Context) -> StudioBodyCanvas { StudioBodyCanvas() }
     func updateNSView(_ view: StudioBodyCanvas, context: Context) {
         view.session = session
         view.readings = readings
+        view.projected = projected
         view.needsDisplay = true
         view.window?.invalidateCursorRects(for: view)
     }
@@ -2966,6 +3027,8 @@ final class StudioBodyCanvas: NSView {
     typealias Part = StudioCharacter.BodyFeature
     weak var session: CharacterStudioSession?
     var readings = [Part: Double]()
+    var projected: [Part: StudioSoftwarePreview.WidthMarkers]?
+    private var fine = false
     private var origin: NSPoint?
     private var sign: CGFloat = 1
     override var isFlipped: Bool { true }
@@ -2974,9 +3037,16 @@ final class StudioBodyCanvas: NSView {
     private let gold = NSColor(srgbRed: 1, green: 0.74, blue: 0.36, alpha: 1)
     private let ink = NSColor(srgbRed: 0.065, green: 0.08, blue: 0.115, alpha: 1)
 
-    private var parts: [Part] { session?.bodyPart.isDepth == true ? Part.profile : Part.front }
+    private var parts: [Part] {
+        if let projected { return Part.figure.filter { projected[$0] != nil } }
+        return session?.bodyPart.isDepth == true ? Part.profile : Part.front
+    }
 
     func marker(_ part: Part, side: CGFloat) -> NSPoint {
+        if let pair = projected?[part] {
+            let uv = side < 0 ? pair.negative : pair.positive
+            return NSPoint(x: uv.x * bounds.width, y: uv.y * bounds.height)
+        }
         guard let d = session?.recipe else { return .zero }
         let build = min(1.14, max(0.89, d.width + 0.09))
         let elbow = 72 + 53 * d.controls.upperArm
@@ -3033,7 +3103,7 @@ final class StudioBodyCanvas: NSView {
     override func resetCursorRects() {
         for part in parts {
             let locked = session?.bodyLocks.contains(part) == true
-            addCursorRect(labelRect(part), cursor: .pointingHand)
+            if projected == nil { addCursorRect(labelRect(part), cursor: .pointingHand) }
             for side: CGFloat in [-1, 1] {
                 let m = marker(part, side: side)
                 let rect = NSRect(x: m.x - 11, y: m.y - 11, width: 22, height: 22)
@@ -3049,8 +3119,9 @@ final class StudioBodyCanvas: NSView {
         if let (part, side) = target(p) {
             window?.makeFirstResponder(self)
             session.beginBody(part)
+            fine = projected != nil && event.modifierFlags.contains(.shift)
             if session.draggingBody != nil { origin = event.locationInWindow; sign = side }
-        } else if let part = parts.first(where: { labelRect($0).contains(p) }) {
+        } else if projected == nil, let part = parts.first(where: { labelRect($0).contains(p) }) {
             session.bodyPart = part
         }
         needsDisplay = true
@@ -3060,7 +3131,7 @@ final class StudioBodyCanvas: NSView {
         guard let origin, let part = session?.draggingBody else { return }
         let p = event.locationInWindow
         let d = part.horizontal ? sign * (p.x - origin.x) : (part == .knee ? p.y - origin.y : origin.y - p.y)
-        session?.dragBody(by: d)
+        session?.dragBody(by: fine ? d * 0.25 : d)
         needsDisplay = true
     }
 
@@ -3087,6 +3158,55 @@ final class StudioBodyCanvas: NSView {
         super.viewWillMove(toWindow: newWindow)
     }
 
+
+    override func resignFirstResponder() -> Bool {
+        if origin != nil { cancelOperation(nil) }
+        return super.resignFirstResponder()
+    }
+
+    private func drawFigure(_ session: CharacterStudioSession) {
+        for part in parts {
+            let a = marker(part, side: -1), b = marker(part, side: 1)
+            let selected = session.bodyPart == part
+            let locked = session.bodyLocks.contains(part)
+            let color = locked || session.draggingBody == part ? gold : selected ? mint : NSColor.white
+            let span = NSBezierPath()
+            span.move(to: a)
+            span.line(to: b)
+            ink.withAlphaComponent(0.55).setStroke()
+            span.lineWidth = 3
+            span.stroke()
+            color.setStroke()
+            span.setLineDash([4, 4], count: 2, phase: 0)
+            span.lineWidth = 1.4
+            span.stroke()
+            let label = (part.rawValue + (locked ? " · Locked" : "")) as NSString
+            let style: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+                                                        .foregroundColor: color]
+            let size = label.size(withAttributes: style)
+            let center = NSPoint(x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5)
+            let dy: CGFloat = b.x - a.x > size.width + 50 ? 0 : -21
+            let rect = NSRect(x: center.x - size.width / 2 - 9, y: center.y - 12 + dy,
+                              width: size.width + 18, height: 24)
+            ink.withAlphaComponent(0.94).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 8, yRadius: 8).fill()
+            label.draw(at: .init(x: rect.minX + 9, y: rect.midY - size.height / 2), withAttributes: style)
+            for p in [a, b] {
+                let dot = NSBezierPath(ovalIn: .init(x: p.x - 8, y: p.y - 8, width: 16, height: 16))
+                (selected ? color : ink).setFill()
+                dot.fill()
+                (selected ? ink : color).setStroke()
+                dot.lineWidth = 2
+                dot.stroke()
+                if selected {
+                    color.setStroke()
+                    let halo = NSBezierPath(ovalIn: .init(x: p.x - 11, y: p.y - 11, width: 22, height: 22))
+                    halo.lineWidth = 2
+                    halo.stroke()
+                }
+            }
+        }
+    }
 
     private func drawProfile(_ session: CharacterStudioSession) {
         let mid = bounds.midX - 17
@@ -3160,6 +3280,7 @@ final class StudioBodyCanvas: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let session else { return }
+        if projected != nil { drawFigure(session); return }
         if session.bodyPart.isDepth { drawProfile(session); return }
         func offset(_ point: NSPoint, _ dx: CGFloat, _ dy: CGFloat) -> NSPoint {
             NSPoint(x: point.x + dx, y: point.y + dy)
