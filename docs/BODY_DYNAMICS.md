@@ -174,6 +174,30 @@ xcrun swiftc -j 2 -swift-version 6 Scripts/Parity/body-dynamics-{cage,cage-tests
 
 The experiment accepts no export option. The original native and GLB bone keys cannot reproduce this per-vertex correction. It adds no Studio settings, MCP tools, scripting calls, project features or persistent caches. The established M1–M8 workflows remain available. See the [research contract](../specs/HUMAN_ANATOMY_AND_BODY_DYNAMICS_SPEC.md#m9--volume-preservation) for the production prerequisites.
 
+## M10 clothing interaction
+
+This offline experiment measures pressure between a posed body and a fitted shirt or blouse, including its trim. The extra colored pieces are local patches cut from the fitted mesh. Blue is a loose panel, gold is lining and orange is an overlap. They help test pressure and layer order without changing the original garment.
+
+Use the same Debug products as M9. Run from the repository root.
+
+```sh
+bash Scripts/render-anatomy-review.sh --pressure-checks
+bash Scripts/render-anatomy-review.sh --pressure
+bash Scripts/render-anatomy-review.sh --pressure --theo --blouse
+bash Scripts/render-anatomy-review.sh --pressure --loose
+bash Scripts/render-anatomy-review.sh --pressure --stack
+bash Scripts/render-anatomy-review.sh --pressure --swap
+bash Scripts/render-anatomy-review.sh --pressure --theo --blouse --stack
+bash Scripts/render-anatomy-review.sh --pressure --run
+bash Scripts/render-anatomy-review.sh --pressure --run --off
+```
+
+Open the printed replay pages. The first 23 frames of the lift and stop use support 0%, 50% and 100% in separate folders. Run uses the 18 frames of the original M8 upper movement. **One-way** includes M9. **Two-way** adds pressure. The graph compares the maximum shifts of skin and primary fabric from the one-way result. Select **Highlight changes** for small differences. Use `contact.csv` for signed gaps, added near crossings, trim, convergence, panel movement and the Run control. In that file, positive gaps indicate clearance.
+
+Use `--off` to leave the one-way response intact and suppress pressure. Use `--measure-only` to skip rendering or `--sample` to inspect selected frames. A sample run cannot establish full-clip clearance. The checker stops an unsupported run before generating review pages. The stacked running cut exceeds the 1 mm limit. Do not use it as a passing example.
+
+The trial has no persistent Studio control, MCP tool or scripting API. Generated fitted tops and experimental conforming panels are the supported inputs. Independent imported garments, wrapped sleeve layers and arbitrary clothing stacks need their own fit, collision and delivery work. Export is disabled. The existing Studio support controls and ordinary saves remain unchanged.
+
 ## A custom rig
 
 Select an unposed, unlocked, disconnected leaf joint with a parent and skin weights. In the rig pose controls open **Dynamic bone**, set the response and choose **Bake Dynamics to New Clip**. The source clip stays available. Edit the source and bake again to follow changed animation. The solver rejects conflicting channels. Edited keys on the driven joint are protected. For layered clips, return to the original action to change the bake.

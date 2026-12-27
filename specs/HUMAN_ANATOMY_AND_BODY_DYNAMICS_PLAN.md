@@ -252,6 +252,16 @@ Use M9 contact surfaces to test coverage, support and layered pressure. Begin wi
 
 **Exit** — Pass E under agreed layer combinations. No residual support after removal, unstable feedback or damaged unrelated fits. Record any limits for imported outfits and unsupported combinations.
 
+#### M10 trial and review · 27 December 2026
+
+Offline CPU study on the published M9 base `70fe71296`. See [M10 clothing interaction](../docs/BODY_DYNAMICS.md#m10-clothing-interaction) for replay commands. The solver (`ec5b927e2`), fit checks (`4687ba0b6`) and replay (`84d8d6e47`) stay outside the app.
+
+- **Support and contact.** Six clothing configurations × 23 frames × three support levels, plus 18 fitted Run frames with pressure enabled and disabled, gave 450 evaluations. Peak movement over stop frames 15–21 at 0%, 50% and 100% support fell from 2.204 to 0.777 to below 0.00001 mm for Morgan’s shirt and from 2.415 to 0.803 to below 0.00001 mm for Robin’s blouse. Maximum pressure-induced skin and primary cloth changes were 0.1404 and 0.2658 mm. All accepted frames converged within 17 of 32 passes, with fixed points unchanged, no flips, no fallback and no new negative samples.
+- **Run regression.** Morgan’s fixed shirt vertex 1535 at frame 0 went from 0.03825 mm penetration to 0.01511 mm clearance as the skin yielded. Disabling pressure reproduced M9. Negative readings over the fitted Run went from 1,159 to 1,158. The shirt and blouse lift clips retained 615 and 616 existing negative readings per support level. These include concealed skin and trim. Sampled gaps cannot certify triangle clearance.
+- **Local layers.** Minimum gaps were 3.628 mm for the loose panel, 1.214 mm for both orders on the shirt and 1.203 mm for the blouse stack. Check layer identity and load after reordering as well as minimum gap. Wrapped sleeves and the blouse placket required narrower cuts. Stacked Run remains excluded. Frame 1 exceeded the 1 mm threshold with 1.399 mm overlap even with pressure off. The checker rejected it.
+- **Release.** A recut rejected the stale top fit. The replacement reopened with glove and boot offsets intact. After removal all 84 helper samples matched the free Jump. Synthetic checks covered pressure release, reordering, iteration exhaustion, invalid input and cancellation.
+- **Decision.** Accept the bounded offline study for the listed cuts. Keep arbitrary stacks, imported garments and export unsupported. Any product integration needs separate authorization and native, MCP and scripting parity.
+
 ### M11 · Integrated human performance
 
 Coordinate facial, eye, clothing and animation owners. Repeat the shared Theo Jump with wink, gaze and arm lift, unkeyed Idle and Walk with a head turn. Add breathing, torso and lower-body response. Test retiming and forward, reverse and random seeks across preview, insertion, reopening and delivery.
@@ -264,7 +274,7 @@ Freeze stable presets and migration fixtures. Profile single and multiple figure
 
 **Exit** — Publish an A–H result matrix with per-backend timing and memory, a visual comparison pack, reproducible examples, user guidance and explicitly accepted exceptions. Release and installation remain separate decisions.
 
-Each milestone includes matching native, MCP and scripting paths, a local tested commit, a dressed example and a coordinator handoff. M10–M12 are scheduled separately after review of their dependencies.
+Each milestone includes matching native, MCP and scripting paths, a local tested commit, a dressed example and a coordinator handoff. M11–M12 are scheduled separately after review of their dependencies.
 
 ## Acceptance matrix
 
