@@ -546,45 +546,95 @@ final class ImportReplacementTests: XCTestCase {
         }
     }
 
-    func testGLBSkinDetachedByBindSpaceCannotReplaceParentedSkin() throws {
-        // The joint holds the triangle at scale two. A different parent scale
-        // makes glTF import detach the skin even without an animation.
+    func testGLBSkinKeepsItsSpaceAcrossNormalAndStaticOnlyReads() throws {
+        // The joint holds the triangle at scale two. Both motion and a scale
+        // that disagrees with the bind pose detach Body before stripping skins.
+        enum Variant: CaseIterable { case parented, moving, rescaled }
         let url = folder.appendingPathComponent("Bind.glb")
-        func readSkin(_ scale: Int) throws -> ExchangeImportResult {
+        func readSkin(_ variant: Variant, staticOnly: Bool) throws -> ExchangeImportResult {
             var bytes = Data()
             for value: Float in [0, 0, 0, 1, 0, 0, 0, 1, 0] {
                 withUnsafeBytes(of: value.bitPattern.littleEndian) { bytes.append(contentsOf: $0) }
             }
             bytes.append(Data(count: 12))
             for _ in 0..<3 { bytes.append(contentsOf: [255, 0, 0, 0]) }
-            let root: [String: Any] = [
-                "asset": ["version": "2.0"], "scene": 0, "scenes": [["nodes": [0, 2]]],
-                "nodes": [["name": "Rig", "scale": [scale, scale, scale], "children": [1]],
-                          ["name": "Skin", "mesh": 0, "skin": 0], ["name": "Bone", "scale": [2, 2, 2]]],
-                "skins": [["joints": [2]]],
+            // Two time samples and a translation of one metre for the moving variant.
+            for value: Float in [0, 1, 0, 0, 0, 1, 0, 0] {
+                withUnsafeBytes(of: value.bitPattern.littleEndian) { bytes.append(contentsOf: $0) }
+            }
+            let scale = variant == .rescaled ? 1.5 : 1.0
+            var root: [String: Any] = [
+                "asset": ["version": "2.0"], "scene": 0, "scenes": [["nodes": [0]]],
+                "nodes": [["name": "Rig", "scale": [2, 2, 2], "children": [1]],
+                          ["name": "Body", "mesh": 0, "skin": 0, "scale": [scale, scale, scale]]],
+                "skins": [["joints": [0]]],
                 "meshes": [["primitives": [["attributes": ["POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2]]]]],
                 "accessors": [
                     ["bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]],
                     ["bufferView": 1, "componentType": 5121, "count": 3, "type": "VEC4"],
-                    ["bufferView": 2, "componentType": 5121, "count": 3, "type": "VEC4", "normalized": true]
+                    ["bufferView": 2, "componentType": 5121, "count": 3, "type": "VEC4", "normalized": true],
+                    ["bufferView": 3, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0], "max": [1]],
+                    ["bufferView": 4, "componentType": 5126, "count": 2, "type": "VEC3"]
                 ],
                 "bufferViews": [["buffer": 0, "byteLength": 36], ["buffer": 0, "byteOffset": 36, "byteLength": 12],
-                                ["buffer": 0, "byteOffset": 48, "byteLength": 12]],
+                                ["buffer": 0, "byteOffset": 48, "byteLength": 12], ["buffer": 0, "byteOffset": 60, "byteLength": 8],
+                                ["buffer": 0, "byteOffset": 68, "byteLength": 24]],
                 "buffers": [["byteLength": bytes.count]]
             ]
-            try GLTFExchange.pack(root: root, bytes: bytes).write(to: url)
-            return try read(url)
-        }
-        let local = try readSkin(2), detached = try readSkin(3)
-        XCTAssertNotNil(try object("Skin", local.snapshot).parentID)
-        XCTAssertNil(try object("Skin", detached.snapshot).parentID)
-        for (first, second) in [(local, detached), (detached, local)] {
-            let saved = try reopen(first.snapshot)
-            XCTAssertNotNil(try first.replacement(in: saved))
-            XCTAssertThrowsError(try second.replacement(in: saved)) { error in
-                XCTAssertTrue(error.localizedDescription.contains("world space"), "\(error)")
+            if variant == .moving {
+                root["animations"] = [["name": "Drive", "samplers": [["input": 3, "output": 4]],
+                                       "channels": [["sampler": 0, "target": ["node": 0, "path": "translation"]]]]]
             }
-            XCTAssertThrowsError(try SceneImportPlan.add([second], to: saved, replacing: [.init()]))
+            try GLTFExchange.pack(root: root, bytes: bytes).write(to: url)
+            var settings = SceneImportSettings()
+            settings.staticOnly = staticOnly
+            return try settings.read(url)
+        }
+        var reads = [ExchangeImportResult]()
+        for still in [false, true] {
+            for variant in Variant.allCases {
+                let result = try readSkin(variant, staticOnly: still)
+                let body = try object("Body", result.snapshot)
+                XCTAssertEqual(body.importSource?.part, "Rig/Body")
+                XCTAssertEqual(body.parentID == nil, variant != .parented)
+                XCTAssertEqual(body.kind.meshData?.skinBinding == nil, still)
+                XCTAssertEqual(simd_length(result.snapshot.worldMatrix(objectID: body.id).columns.0), 2, accuracy: 1e-6)
+                reads.append(result)
+            }
+        }
+        for first in reads {
+            let saved = try reopen(first.snapshot)
+            let body = try object("Body", saved)
+            for second in reads {
+                let next = try object("Body", second.snapshot)
+                if (body.parentID == nil) == (next.parentID == nil) {
+                    let preview = try XCTUnwrap(second.replacement(in: saved))
+                    XCTAssertTrue(preview.matched.contains(body.id))
+                    let after = try SceneImportPlan.add([second], to: saved, replacing: [.init(edited: .replace)]).snapshot
+                    XCTAssertEqual(after.worldMatrix(objectID: body.id), saved.worldMatrix(objectID: body.id))
+                } else {
+                    let hash = saved.semanticHash()
+                    XCTAssertThrowsError(try second.replacement(in: saved)) { error in
+                        XCTAssertTrue(error.localizedDescription.contains("world space"), "\(error)")
+                    }
+                    XCTAssertThrowsError(try SceneImportPlan.add([second], to: saved, replacing: [.init(edited: .replace)]))
+                    XCTAssertEqual(saved.semanticHash(), hash)
+                }
+            }
+        }
+    }
+
+    func testAnAuthoredReparentToOrFromTheRootStillMatches() throws {
+        let url = folder.appendingPathComponent("Parts.glb")
+        for startedAtRoot in [false, true] {
+            let original = parts(["Rig", "Body"], order: [0, 1], parents: startedAtRoot ? [:] : [1: 0])
+            let changed = parts(["Rig", "Body"], order: [0, 1], change: 0.5, parents: startedAtRoot ? [1: 0] : [:])
+            let scene = try reopen(original.rememberingImport(of: url))
+            let body = try object("Body", scene)
+            let result = try XCTUnwrap(scene.replacingImport(with: changed.rememberingImport(of: url)))
+            XCTAssertTrue(result.replaced.contains(body.id))
+            XCTAssertEqual(result.snapshot.objects[body.id]?.parentID, body.parentID)
+            XCTAssertEqual(try width("Body", result.snapshot), 2.5)
         }
     }
 

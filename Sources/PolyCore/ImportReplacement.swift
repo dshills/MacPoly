@@ -320,15 +320,22 @@ public extension DocumentSnapshot {
         // take a skin's transform and motion in the same coordinate space.
         for id in objectOrder {
             guard let incoming = result.pairs[id], let object = objects[id], let part = file.objects[incoming],
-                  object.kind.meshData?.skinBinding != nil || part.kind.meshData?.skinBinding != nil else { continue }
+                  let old = object.kind.meshData, let new = part.kind.meshData else { continue }
             switch (object.parentID, part.parentID) {
             case (nil, nil): continue
             case let (here?, there?) where result.pairs[here] == there: continue
             default:
+                // Static-only reads strip the binding after detachment. An
+                // unchanged authored parent still identifies the space switch.
+                // A genuine reparent matches by leaf and keeps its scene transform.
+                if old.skinBinding == nil && new.skinBinding == nil {
+                    guard let path = object.importSource?.matchingPath, path.count > 1,
+                          path == part.importSource?.matchingPath else { continue }
+                }
                 let reason = object.parentID == nil || part.parentID == nil
                     ? "One version places the mesh in world space and the other relative to its parent."
                     : "The mesh is positioned relative to different parents."
-                throw PolyCoreError.invalidOperation("Cannot replace the skinned mesh “\(object.name)” from “\(origin.file)”. \(reason) Import the file as a new copy instead.")
+                throw PolyCoreError.invalidOperation("Cannot replace the mesh “\(object.name)” from “\(origin.file)”. \(reason) Import the file as a new copy instead.")
             }
         }
         let found = Set(result.pairs.values)
