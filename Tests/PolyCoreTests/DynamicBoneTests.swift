@@ -33,6 +33,18 @@ final class DynamicBoneTests: XCTestCase {
         XCTAssertEqual(path.offsets[2], .zero)
     }
 
+    func testCloseArmSupportsMotionWithoutOverridingHardContact() throws {
+        let leaning = simd_quatd(angle: 0.5, axis: SIMD3<Double>(1, 0, 0))
+        func settled(_ gap: Double) throws -> SIMD3<Double> {
+            let wall = DynamicBone.Capsule([gap + 0.04, -1, 0], [gap + 0.04, 1, 0], radius: 0.04)
+            let rest = A(.zero, axes: leaning, contacts: [wall])
+            return try DynamicBone().solve([rest], neutral: identity).offsets[0]
+        }
+        XCTAssertEqual(try settled(0.01), .zero)
+        XCTAssertGreaterThan(try simd_length(settled(0.1)), 0.001)
+        XCTAssertEqual(try settled(-0.003).x, -0.003, accuracy: 1e-7)
+    }
+
     func testContactAndDiagnostics() throws {
         var anchor = A(.zero, contacts: [.init([-0.02, -1, 0], [-0.02, 1, 0], radius: 0.025)])
         var spring = DynamicBone()

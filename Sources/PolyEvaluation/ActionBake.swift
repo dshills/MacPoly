@@ -27,9 +27,9 @@ public extension AnimationEvaluator {
     /// On export, use it on a copy without the procedural rig and constraints.
     /// The flat motion format contains TRS, joints, shapes and optical channels.
     /// `inWorld` is for files that keep bones apart from the object that carries them. Such a sample says nothing about block heels, which only a scene can take off.
-    static func bakedAction(snapshot: DocumentSnapshot, clipID: ClipID, inWorld: Bool = false) throws -> AnimationClip {
+    static func bakedAction(snapshot: DocumentSnapshot, clipID: ClipID, inWorld: Bool = false, includeHalfFrames: Bool = false) throws -> AnimationClip {
         let snapshot = snapshot.withoutCompanions()
-        var baked = try sampledAction(snapshot: snapshot, clipID: clipID, inWorld: inWorld)
+        var baked = try sampledAction(snapshot: snapshot, clipID: clipID, inWorld: inWorld, includeHalfFrames: includeHalfFrames && inWorld)
         if !inWorld { baked.setBlockHeels(try bakedHeels(on: baked, of: clipID, in: snapshot)) }
         return baked
     }
@@ -100,7 +100,7 @@ public extension AnimationEvaluator {
         return false
     }
 
-    private static func sampledAction(snapshot: DocumentSnapshot, clipID: ClipID, inWorld: Bool) throws -> AnimationClip {
+    private static func sampledAction(snapshot: DocumentSnapshot, clipID: ClipID, inWorld: Bool, includeHalfFrames: Bool = false) throws -> AnimationClip {
         guard let clip = snapshot.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
         try snapshot.validateActions()
         let stop = clip.terminalKeyFrame ?? clip.endFrame
@@ -117,8 +117,19 @@ public extension AnimationEvaluator {
         let objects = snapshot.objects.keys.sorted()
         let skeletons = snapshot.skeletons.keys.sorted().compactMap { snapshot.skeletons[$0] }
         var trackIndices = [TrackTarget: Int]()
-        for frame in clip.startFrame...stop {
-            let tick = clip.tick(atFrame: frame)
+        // Dynamics can reverse between integer frames. Sample the entire solved
+        // hierarchy together, preserving the original time base and endpoint.
+        let rate = includeHalfFrames ? 2 : 1
+        let samples = (Int(count) - 1) * rate + 1
+        func sampleTick(_ index: Int) -> Int64 {
+            let frame = clip.startFrame + index / rate
+            let first = clip.tick(atFrame: frame)
+            return index % rate == 0 ? first : first + (clip.tick(atFrame: frame + 1) - first) / 2
+        }
+        for sample in 0..<samples {
+            try Task.checkCancellation()
+            let frame = clip.startFrame + sample / rate
+            let tick = sampleTick(sample)
             let result = evaluateWithDiagnostics(snapshot: snapshot, clipID: clipID, tick: tick)
             guard !result.hasErrors else {
                 throw PolyCoreError.invalidAnimationParameter(result.diagnostics.map(\.message).joined(separator: " "))
@@ -131,7 +142,7 @@ public extension AnimationEvaluator {
                 if let previous = trackIndices[target] { index = previous }
                 else {
                     index = baked.tracks.count
-                    guard Int128(index + 1) * count <= 2_000_000 else {
+                    guard Int128(index + 1) * Int128(samples) <= 2_000_000 else {
                         throw PolyCoreError.invalidAnimationParameter("Bake exceeds two million keys. Shorten the frame range.")
                     }
                     trackIndices[target] = index
@@ -188,8 +199,8 @@ public extension AnimationEvaluator {
                     let known = trackIndices[size] != nil
                     guard known || pose.jointScales[joint.id] != nil else { continue }
                     try append(size, .vec3(pose.jointScales[joint.id] ?? rest))
-                    if !known, frame > clip.startFrame, let index = trackIndices[size] {
-                        let before = (clip.startFrame..<frame).map { Keyframe(tick: clip.tick(atFrame: $0), value: .vec3(rest)) }
+                    if !known, sample > 0, let index = trackIndices[size] {
+                        let before = (0..<sample).map { Keyframe(tick: sampleTick($0), value: .vec3(rest)) }
                         baked.tracks[index].keyframes.insert(contentsOf: before, at: 0)
                     }
                 }

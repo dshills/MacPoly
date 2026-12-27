@@ -31,6 +31,9 @@ public enum StudioDelivery {
         }
         let summary = try audit(scene, ids: ids, rigID: id, reimported: imported.snapshot, surfaces: result.surfaces)
         var lines = [summary], seen = Set<String>()
+        if rig.bodyDynamics != nil && !scene.clips.isEmpty {
+            lines.append("Body dynamics are baked into joint keys. Keep the native project for the controls. Motion was checked at every frame and half frame.")
+        }
         if scene.propertyAnimation?.curves.contains(where: {
             $0.target.owner == bodyID.rawValue && ($0.target.channel == .faceControlX || $0.target.channel == .faceControlY)
         }) == true {
@@ -45,6 +48,7 @@ public enum StudioDelivery {
         }
         for report in [result.report, imported.report] {
             for loss in report.losses where seen.insert(loss.message).inserted {
+                if loss.isSampledMotion && rig.bodyDynamics != nil { continue }
                 lines.append(loss.isSampledMotion ? "Motion is sampled at the clip rate. Editable rig controls stay in MacPoly." : loss.message)
             }
             for warning in report.warnings where seen.insert(warning.message).inserted { lines.append(warning.message) }
@@ -209,8 +213,10 @@ public enum StudioDelivery {
                                     _ copy: DocumentSnapshot, _ other: SkeletonResource,
                                     _ shapes: [(before: [ShapeKey], after: [ShapeKey])]) throws {
         guard source.clips.count == copy.clips.count else { throw failure("The number of animation clips changed.") }
-        func pose(_ scene: DocumentSnapshot, _ rig: SkeletonResource, _ clip: AnimationClip, _ frame: Int) throws -> (EvaluatedPose, EvaluatedSkeleton) {
-            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, frame: frame)
+        func pose(_ scene: DocumentSnapshot, _ rig: SkeletonResource, _ clip: AnimationClip, _ frame: Int, halfway: Bool) throws -> (EvaluatedPose, EvaluatedSkeleton) {
+            let first = clip.tick(atFrame: frame)
+            let tick = halfway ? first + (clip.tick(atFrame: frame + 1) - first) / 2 : first
+            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: clip.id, tick: tick)
             guard !result.hasErrors else { throw failure("Cannot play “\(clip.name)” at frame \(frame).") }
             let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: result.pose)
             return (result.pose, SkinningEvaluator.evaluateSkeleton(rig, pose: result.pose, objectWorldMatrices: worlds, curves: scene.rigCurves))
@@ -227,20 +233,24 @@ public enum StudioDelivery {
                   (found.terminalKeyFrame ?? found.endFrame) - found.startFrame == last else {
                 throw failure("The playback range changed in “\(clip.name)”.")
             }
-            for offset in 0...last {
+            let stride = rig.bodyDynamics == nil ? 1 : 2
+            guard last <= Int.max / stride else { throw failure("Motion range too long.") }
+            for sample in 0...(last * stride) {
                 try Task.checkCancellation()
-                let (before, a) = try pose(source, rig, clip, clip.startFrame + offset)
-                let (after, b) = try pose(copy, other, found, found.startFrame + offset)
+                let offset = sample / stride, halfway = sample % stride != 0
+                let at = halfway ? "\(offset).5" : String(offset)
+                let (before, a) = try pose(source, rig, clip, clip.startFrame + offset, halfway: halfway)
+                let (after, b) = try pose(copy, other, found, found.startFrame + offset, halfway: halfway)
                 for (joint, twin) in zip(rig.joints, other.joints) {
                     guard let p = a.jointWorldMatrices[joint.id], let q = b.jointWorldMatrices[twin.id],
                           p.distance(to: q) < 1e-3 else {
-                        throw failure("“\(joint.name)” moved differently in “\(clip.name)” at frame \(offset).")
+                        throw failure("“\(joint.name)” moved differently in “\(clip.name)” at frame \(at).")
                     }
                 }
                 for pair in shapes {
                     let weights = SkinningEvaluator.correctedWeights(shapeKeys: pair.before, skeleton: rig, evaluated: a, pose: before)
                     for (weight, key) in zip(weights, pair.after) where abs(weight - (after.shapeKeyWeights[key.id] ?? key.weight)) > 1e-4 {
-                        throw failure("“\(key.name)” changed in “\(clip.name)” at frame \(offset).")
+                        throw failure("“\(key.name)” changed in “\(clip.name)” at frame \(at).")
                     }
                 }
             }

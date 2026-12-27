@@ -59,4 +59,29 @@ final class BodyDynamicsDeliveryTests: XCTestCase {
         XCTAssertNil(legacy.scene.skeletons[legacy.skeletonID]?.bodyDynamics)
         XCTAssertEqual(legacy.scene.skeletons[legacy.skeletonID]?.joints.count, rig.joints.count - 2)
     }
+
+    func testStudioExportsHalfFrameResponsesAndChecksReimport() throws {
+        var draft = StudioCharacter(.kai)
+        draft.motion = .jump
+        draft.fittings.outerwear = .shirt
+        draft.breastDynamics = .init()
+        draft.breastDynamics?.shape.projection = 0.6
+        let made = try draft.make()
+        let source = made.scene
+        let clip = try XCTUnwrap(source.clips[try XCTUnwrap(made.clipID)])
+        let delivery = try StudioDelivery.export(source, bodyID: made.bodyID)
+        XCTAssertTrue(delivery.report.contains("half frame"))
+        let copy = try GLBImporter.importGLB(data: delivery.data).snapshot
+        let imported = try XCTUnwrap(copy.clips.values.first { $0.name == clip.name })
+        let before = try XCTUnwrap(source.skeletons[made.skeletonID])
+        let after = try XCTUnwrap(copy.skeletons.values.first)
+        XCTAssertNil(after.bodyDynamics)
+        let controls = try XCTUnwrap(before.bodyDynamics)
+        for control in controls {
+            let index = try XCTUnwrap(before.joints.firstIndex { $0.id == control.joint })
+            let target = after.joints[index].id
+            let track = try XCTUnwrap(imported.tracks.first { $0.target == .jointTranslation(after.id, target) })
+            XCTAssertGreaterThanOrEqual(track.keyframes.count, 2 * (clip.endFrame - clip.startFrame) + 1)
+        }
+    }
 }

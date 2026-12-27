@@ -124,9 +124,16 @@ public struct BreastDynamics: Hashable, Codable, Sendable {
                 response.travel.z = min(response.travel.z, region.height * 0.008)
                 var proxies = [DynamicMotion.Control.Collider]()
                 if armContact {
+                    // Match DetailedBody.Size.armR and the outer deltoid
+                    // extent. Use Studio's individual girth controls so a slim
+                    // runner isn't constrained by a taller, wider arm proxy.
+                    let base = region.height * (recipe.body.face.style == .anime ? 0.0245 : 0.030)
+                        * recipe.width.squareRoot()
+                    let upper = base * 1.24 * recipe.controls.upperArm
+                    let lower = base * 1.02 * recipe.controls.forearm
                     for arm in [human.left, human.right] {
-                        proxies.append(.init(arm.upperArm, arm.forearm, radius: region.height * 0.043))
-                        proxies.append(.init(arm.forearm, arm.hand, radius: region.height * 0.037))
+                        proxies.append(.init(arm.upperArm, arm.forearm, radius: upper))
+                        proxies.append(.init(arm.forearm, arm.hand, radius: lower))
                     }
                 }
                 controls.append(.init(helper.id, settings: response, colliders: proxies))

@@ -100,17 +100,29 @@ public struct DynamicBone: Codable, Hashable, Sendable {
         func project(_ i: Int) throws {
             let a = anchors[i]
             // Keep the allowed box in attachment space. Remove only outward velocity.
-            func constrain() {
+            func constrain(_ bounds: V) {
                 var p = a.axes.inverse.act(x), speed = a.axes.inverse.act(v)
                 for j in 0..<3 {
-                    let edge = min(limit[j], max(-limit[j], p[j]))
+                    let edge = min(bounds[j], max(-bounds[j], p[j]))
                     if (p[j] - edge) * speed[j] > 0 || limit[j] == 0 { speed[j] = 0 }
                     p[j] = edge
                 }
                 x = a.axes.act(p)
                 v = a.axes.act(speed)
             }
-            constrain()
+            // Reserve room for the moving region, not only its center.
+            // Inside one travel envelope the adjacent surface supports the
+            // region. Fade back to free motion over the next envelope. Hard
+            // contact below may still push the center up to its authored limit.
+            let envelope = simd_length(travel)
+            var room = 1.0
+            if envelope > 1e-8 {
+                for capsule in a.contacts where capsule.radius > 0 {
+                    let clearance = simd_length(capsule.separation(at: a.point)) - capsule.radius
+                    room = min(room, max(0, clearance / envelope - 1))
+                }
+            }
+            constrain(limit * (room * room * (3 - 2 * room)))
             if !a.contacts.isEmpty {
                 for _ in 0..<8 {
                     var moved = false
@@ -124,7 +136,7 @@ public struct DynamicBone: Codable, Hashable, Sendable {
                         moved = true
                     }
                     if !moved { break }
-                    constrain()
+                    constrain(limit)
                 }
                 for (j, shape) in a.contacts.enumerated() where
                     simd_length(shape.separation(at: a.point + x)) < shape.radius - 1e-5 {
