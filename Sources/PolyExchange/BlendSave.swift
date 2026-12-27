@@ -302,16 +302,22 @@ struct BlendSavePlan {
                     switch mod.kind {
                     case .solidify(let thickness,let offset,_):
                         hasSolidify = true
+                        let requirements = "Keep Solidify alone on a stationary, unweighted rectangular sheet of one or two flat quads with one UV map, unit scale, offset −1 and thickness 0.0001–0.1 m. Otherwise apply it first."
                         guard stationary, let author = original.objects[id], author.parentID == nil, author.constraints.isEmpty,
                               abs(author.transform.translation).max() <= 8, author.transform.scale == SIMD3(repeating:1),
                               let cage = author.kind.meshData, cage.modifiers == [mod], cage.vertexGroups.isEmpty,
                               cage.faceControls.isEmpty, cage.blinking == nil,
                               cage.shapeKeys.isEmpty, cage.skinBinding == nil, cage.geometryGraph == nil,
                               meshUsers[data.meshID] == 1, data.materialSlots.count <= 1,
-                              mod.reach == nil, mod.hiddenIn == nil, offset == -1,
-                              BlendSolidify.accepts(mesh,thickness:thickness) else {
-                            errors.insert("Keep Solidify alone on a stationary, unweighted rectangular sheet of one or two flat quads with one UV map, unit scale, offset −1 and thickness 0.0001–0.1 m. Otherwise apply it first.")
+                              mod.reach == nil, mod.hiddenIn == nil, offset == -1 else {
+                            errors.insert(requirements)
                             continue
+                        }
+                        switch BlendSolidify.cageIssue(mesh,thickness:thickness) {
+                        case .shortEdge:
+                            errors.insert("Solidify requires edges at least \(BlendSolidify.minimumEdge) m long before and after rounding vertex coordinates to Blender’s Float32 precision. Widen the sheet or apply Solidify first.")
+                        case .unsupported: errors.insert(requirements)
+                        case nil: break
                         }
                     case .subdivide(let levels,let viewport,true,_) where
                             (0...6).contains(levels) && (0...6).contains(viewport ?? levels):

@@ -526,6 +526,53 @@ extension BlendSaveTests {
         }
     }
 
+    func testSolidifyMinimumEdgeAtBlenderPrecision() throws {
+        let shell = ModifierKind.solidify(thickness:0.015625,offset:-1,createRim:true)
+        func check(_ x: Double, _ width: Double, blocked: Bool) throws {
+            let label = "x=\(x), width=\(width)"
+            let positions: [SIMD3<Double>] = [[x,0,1],[x+width,0,1],[x+width,0,-1],[x,0,-1]]
+            let mesh = try MeshHandle.buildFromRaw(positions:positions,faceCornerCounts:[4],faceVertexIndices:[0,1,2,3],
+                                                   cornerUVs:[[0,0],[1,0],[1,1],[0,1]]).get().mesh
+            var doc = sheet()
+            let id = doc.objectOrder[0]
+            var data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+            data.meshID = mesh.meshID
+            data.modifiers[0].kind = shell
+            doc.meshes = [mesh.meshID:mesh]
+            doc.objects[id]?.kind = .mesh(data)
+            let dir = try scratch(), url = dir.appendingPathComponent("Sheet.blend")
+            let report = BlendSave.preflight(snapshot:doc)
+            XCTAssertEqual(report.isBlocked,blocked,label)
+            if blocked {
+                XCTAssertTrue(report.errors.contains { $0.contains("Solidify") && $0.contains("0.001") && $0.contains("Float32") },label)
+                XCTAssertThrowsError(try BlendSave.write(snapshot:doc,to:url,acceptLosses:true)) { error in
+                    XCTAssertEqual(error as? ExchangeError,.unsupportedFeature(report.errors.joined(separator:" ")),label)
+                }
+                XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath:dir.path).isEmpty,label)
+            } else {
+                try BlendSave.write(snapshot:doc,to:url,acceptLosses:true)
+                let copy = try BlendProject(from:url).convert(acceptLosses:true)
+                XCTAssertEqual(copy.objects.values.first?.kind.meshData?.modifiers.first?.kind,shell,label)
+                let cage = try XCTUnwrap(copy.meshes.values.first)
+                XCTAssertEqual(cage.uvLayers.count,1,label)
+                XCTAssertEqual(cage.faceCount,1,label)
+                XCTAssertEqual(cage.vertices.map { $0.position.x },positions.map { Double(Float($0.x)) },label)
+                try BlendSave.write(snapshot:copy,to:dir.appendingPathComponent("Resaved.blend"),acceptLosses:true)
+            }
+            XCTAssertEqual(doc.meshes[mesh.meshID]?.vertices.map { SIMD3($0.position.x,$0.position.y,$0.position.z) },positions,label)
+            XCTAssertEqual(doc.objects[id]?.kind.meshData?.modifiers,data.modifiers,label)
+        }
+
+        for x in [0.0,7.75,-7.75,7.75+2e-7,-7.75+2e-7] {
+            try check(x,0.00099,blocked:true)
+            try check(x,0.001,blocked:abs(x) == 7.75)
+            try check(x,0.001001,blocked:false)
+            try check(x,0.125,blocked:false)
+        }
+        // These widths round up to more than 1 mm in Blender but start below the minimum.
+        for x in [7.75+2e-7,-7.75+2e-7] { try check(x,0.00099999,blocked:true) }
+    }
+
     func testSolidifyRefusesUnsupportedAuthoringEvenWithLosses() throws {
         let url = try scratch().appendingPathComponent("rejected.blend")
         func denied(_ edit:(inout DocumentSnapshot,inout MeshObjectData)->Void) throws {
