@@ -290,7 +290,7 @@ public enum GLBExporter {
     /// for every weight and for mixtures of independently animated keys.
     private static func exportShapes(
         _ data: MeshObjectData, cage: MeshHandle, rest: MeshHandle, object: SceneObject,
-        cache: MeshCache?, errors: inout [DiagnosticItem]
+        errors: inout [DiagnosticItem]
     ) -> [ShapeKey] {
         guard !data.shapeKeys.isEmpty else { return [] }
         let stack = data.modifiers.filter { $0.enabled && $0.hiddenIn?.contains(.finalRender) != true }
@@ -310,16 +310,17 @@ public enum GLBExporter {
         }
         guard subdivides, !invalid else { return data.shapeKeys }
 
-        func refuse(_ reason: String) -> [ShapeKey] {
+        func refuse(_ reason: String, disable modifier: String = "the incompatible modifier") -> [ShapeKey] {
             errors.append(.init(code: "GLB_SUBDIVIDED_SHAPE", severity: .error,
                                 message: "Cannot keep editable shape keys on '\(object.name)'. \(reason)",
                                 targetEntity: object.id.uuidString,
-                                suggestedAction: "Disable the incompatible modifier or export Current Pose for a single frame."))
+                                suggestedAction: "Disable \(modifier) or export Current Pose for a single frame."))
             return []
         }
-        // Playing cached points replace the cage and its keys before subdivision.
-        if let cache, cache.isPlaying, cache.motion.matches(cage) {
-            return refuse("Stop the motion cache to use the authored shape keys.")
+        // A split quad may be restored at both endpoints but not between them.
+        // Even a fold elsewhere on the cage can suppress restoration for every pair.
+        if cage.hasQuadSplits && data.shapeKeys.contains(where: { $0.vertexDeltas.values.contains { $0 != .zero } }) {
+            return refuse("Subdivision can change the face count of split quads as shape keys blend.", disable: "Subdivide")
         }
         guard data.skinBinding == nil, data.geometryGraph == nil else {
             return refuse("Subdivision combined with skinning or geometry nodes requires a separate bake.")
@@ -749,6 +750,16 @@ public enum GLBExporter {
                         meshContentKey = instancesByID[oid]?.contentKey
                         if options.currentPoseFrame == nil {
                             let meshData = meshData.leavingOutHiddenPoints(of: baseMesh, shown: evalMesh.meshHandle)
+                            // Playback replaces both deformers. The cached surface is not a bind pose.
+                            if let cache = snapshot.meshCaches[oid], cache.isPlaying,
+                               meshData.skinBinding != nil || !meshData.shapeKeys.isEmpty,
+                               snapshot.sculpts[meshData.meshID] == nil, cache.motion.matches(baseMesh) {
+                                errors.append(.init(code: "GLB_CACHED_DEFORMATION", severity: .error,
+                                    message: "The playing motion cache on '\(obj.name)' replaces its shape keys or skinning. An editable GLB would deform the cached points again.",
+                                    targetEntity: oid.uuidString,
+                                    suggestedAction: "Stop the motion cache to export editable controls or export Current Pose for a single frame."))
+                                break
+                            }
                             if let sb = meshData.skinBinding,
                                let skel = snapshot.skeletons[sb.skeletonID],
                                !skel.joints.isEmpty {
@@ -792,7 +803,7 @@ public enum GLBExporter {
                                     message: "Missing or empty armature for '\(obj.name)'.", targetEntity: oid.uuidString))
                             }
                             shapeKeys = exportShapes(meshData, cage: baseMesh, rest: evalMesh.meshHandle,
-                                                     object: obj, cache: snapshot.meshCaches[oid], errors: &errors)
+                                                     object: obj, errors: &errors)
                         }
                     } else {
                         warnings.append(DiagnosticItem(
