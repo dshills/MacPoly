@@ -288,6 +288,93 @@ final class USDFilesTests: XCTestCase {
 
     """
 
+    func testFoldingReferencedCopiesIgnoresResourcesButKeepsHiddenObjects() throws {
+        let text = """
+        #usda 1.0
+        over "Part" {
+            def Mesh "Block" {
+                point3f[] points = [(0,0,0), (1,0,0), (0,1,0)]
+                int[] faceVertexCounts = [3]
+                int[] faceVertexIndices = [0,1,2]
+                rel material:binding = </Part/Looks/Painted>
+                def Scope "Shaders" { def Shader "Unused" {} }
+            }
+            def "Looks" { def Material "Painted" {} }
+        }
+        def Xform "Copy0" (references = </Part>) {}
+        def Xform "Copy1" (references = </Part>) {
+            double3 xformOp:translate = (10,0,0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+        def Xform "Copy2" (references = </Part>) {
+            double3 xformOp:translate.timeSamples = { 0: (20,0,0), 24: (25,0,0) }
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+        def Xform "Assembly" (references = </Part>) {
+            def Xform "Marker" { token visibility = "invisible" }
+        }
+        """
+        let result = try USDImporter.importUSD(data: Data(text.utf8)), scene = result.snapshot
+        func object(_ name: String) throws -> SceneObject { try XCTUnwrap(scene.objects.values.first { $0.name == name }, name) }
+        let copies = try ["Copy0", "Copy1", "Copy2"].map(object)
+        XCTAssertEqual(scene.objects.count, 6)
+        XCTAssertEqual(copies.map { $0.transform.translation.x }, [0, 10, 20])
+        for copy in copies {
+            XCTAssertEqual(result.authoredNames[copy.id], "\"\(copy.name)\".\"Block\"")
+            let data = try XCTUnwrap(copy.kind.meshData)
+            XCTAssertEqual(data.meshID, try object("Block").kind.meshData?.meshID)
+            XCTAssertEqual(data.materialSlots.first.flatMap { $0 }.flatMap { scene.materials[$0]?.name }, "Painted")
+        }
+        XCTAssertEqual(scene.clips.values.first?.tracks.map(\.target), [.objectTranslation(copies[2].id)])
+        let group = try object("Assembly"), marker = try object("Marker")
+        XCTAssertNil(group.kind.meshData)
+        XCTAssertEqual(try object("Block").parentID, group.id)
+        XCTAssertEqual(marker.parentID, group.id)
+        XCTAssertFalse(marker.renderVisible)
+    }
+
+    func testMeshLabelSurvivesAnAccessoryWithoutFoldingItsParent() throws {
+        let text = """
+        #usda 1.0
+        class Mesh "Shape" {
+            point3f[] points = [(0,0,0), (1,0,0), (0,1,0)]
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0,1,2]
+        }
+        def Xform "Hero" (displayName = "Héro") {
+            def Xform "Hair" { def Mesh "Mesh" (references = </Shape>) {} }
+            def Mesh "Mesh" (references = </Shape>) {}
+        }
+        def Xform "Prop" {
+            def Mesh "Mesh" (
+                displayName = "Blade"
+                references = </Shape>
+            ) {}
+            def Xform "Grip" {}
+        }
+        def Xform "Placed" {
+            def Mesh "Mesh" (references = </Shape>) {
+                double3 xformOp:translate = (4,0,0)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+            def Xform "Marker" {}
+        }
+        """
+        let result = try USDImporter.importUSD(data: Data(text.utf8)), scene = result.snapshot
+        let meshes = scene.objects.values.filter { $0.kind.meshData != nil }
+        XCTAssertEqual(meshes.map(\.name).sorted(), ["Blade", "Hair", "Héro", "Mesh"])
+        let body = try XCTUnwrap(meshes.first { $0.name == "Héro" })
+        let hair = try XCTUnwrap(meshes.first { $0.name == "Hair" })
+        let group = try XCTUnwrap(body.parentID.flatMap { scene.objects[$0] })
+        XCTAssertEqual(hair.parentID, group.id)
+        XCTAssertNil(group.kind.meshData)
+        XCTAssertNotEqual(group.name, body.name)
+        XCTAssertEqual(result.authoredNames[group.id], #""Hero""#)
+        XCTAssertEqual(result.authoredNames[body.id], #""Mesh""#)
+        XCTAssertEqual(result.authoredNames[hair.id], #""Hair"."Mesh""#)
+        XCTAssertEqual(meshes.first { $0.name == "Mesh" }?.transform.translation.x, 4)
+    }
+
     func testTextOutsideTheUsualLayout() throws {
         let text = """
         #usda 1.0
