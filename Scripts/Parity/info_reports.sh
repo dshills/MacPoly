@@ -10,5 +10,5 @@ xcrun swiftc -j 1 -target "$(uname -m)-apple-macos15.0" -swift-version 6 \
     -module-name InfoReportsProbe -I "$products" -I "$root/Sources/PolyGeometry/include" \
     "$root/Scripts/Parity/info_reports.swift" \
     "$root/Sources/MacPoly"/{DocumentEditorState,UserPreferences,EditorCameraController,SculptLevelsView,GroomInspector}.swift \
-    -L "$products" -lPolyMetal -lPolyStorage -lPolyEvaluation -lPolyCore -lPolyGeometry -lc++ -lz -o "$work/info-reports"
+    -L "$products" -lPolyMetal -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ -lz -o "$work/info-reports"
 "$work/info-reports" --isolated-defaults
