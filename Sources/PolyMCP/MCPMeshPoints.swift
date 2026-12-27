@@ -32,7 +32,6 @@ extension MCPToolRegistry {
             }
             (mesh, place) = (made, shown.worldMatrix)
         }
-        let isRemade = mesh.vertexCount != base.vertexCount
         var places = [UInt64: SIMD3<Double>](minimumCapacity: mesh.vertexCount)
         for vertex in mesh.vertices { places[vertex.id] = SIMD3(pgVec3d: vertex.position) }
         let wanted = try args["vertexIDs"]?.arrayValue.map { ids in
@@ -52,9 +51,16 @@ extension MCPToolRegistry {
                 return .object(["vertexID": .int(Int64(id)), "position": .array([round(p.x), round(p.y), round(p.z)])])
             })
         ]
-        if let frame = args["frame"]?.intValue { reply["frame"] = .int(Int64(frame)) }
+        if let frame = args["frame"]?.intValue {
+            reply["frame"] = .int(Int64(frame))
+            // A modifier stack can replace points without changing the count. Check the whole mesh, even for a page.
+            let countChanged = mesh.vertexCount != base.vertexCount
+            if countChanged || base.vertices.contains(where: { places[$0.id] == nil }) {
+                let change = countChanged ? "the number of points" : "which points are present"
+                reply["note"] = .string("Modifiers changed \(change), so these IDs are not the ones of the mesh you edit.")
+            }
+        }
         if left.count > limit { reply["continueAfter"] = .int(Int64(left[limit - 1])) }
-        if isRemade { reply["note"] = .string("Modifiers changed the number of points, so these IDs are not the ones of the mesh you edit.") }
         return .json(.object(reply))
     }
 }

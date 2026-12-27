@@ -56,8 +56,11 @@ extension MCPToolRegistry {
             var reply: [String: JSONValue] = [
                 "object": .string(object.name), "skeleton": .string(rig.name), "matching": .int(Int64(wanted.count)),
                 "points": .array(wanted.prefix(Int(limit)).map { id in
+                    // Files can store a joint in several slots. Sum in Float as the binding does.
+                    var totals = [UInt16: Float]()
+                    for one in binding.vertexWeights[id]?.shares ?? [] { totals[one.bone, default: 0] += one.share }
                     var bones = [String: JSONValue]()
-                    for one in binding.vertexWeights[id]?.shares ?? [] { bones[Self.boneName(Int(one.bone), in: rig)] = .double((Double(one.share) * 1e5).rounded() / 1e5) }
+                    for (bone, share) in totals { bones[Self.boneName(Int(bone), in: rig)] = .double(Double(share)) }
                     return .object(["vertexID": .int(Int64(id)), "bones": .object(bones)])
                 })
             ]
