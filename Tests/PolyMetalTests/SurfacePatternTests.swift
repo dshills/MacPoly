@@ -33,8 +33,56 @@ final class SurfacePatternTests: XCTestCase {
     }
 
     func testEnamelCenterInLiveAndFinalShaders() throws {
+        let samples = enamelSamples
+        try checkSamples(.cloisonneEnamel, points: samples.map(\.point)) { name, results in
+            for (i, sample) in samples.enumerated() {
+                let label = "\(name) \(sample.point)", value = results[i]
+                let x = value.point.x * 3, y = value.point.y * 3
+                XCTAssertEqual(x - floor(x) == 0.5 && y - floor(y) == 0.5 && value.point.z == 0, i == 0, label)
+                XCTAssertEqual(value.height, sample.wire ? 1 : 0, accuracy: 1e-5, label)
+                checkEnamel(value.base, wire: sample.wire, label: label)
+            }
+        }
+    }
+
+    func testEmissiveAxesInLiveAndFinalShaders() throws {
+        // At the axis the CPU uses angle zero (+X). Include the nearest +X neighbor
+        // for height and a transverse neighbor whose angle must not be reset.
+        let shift = SIMD3<Float>(0.0017, 0.0031, 0.0023)
+        for pattern in [ProceduralSurfacePattern.auroraPlasmaCore, .bioluminescentJellyfish] {
+            let plasma = pattern == .auroraPlasmaCore
+            var points = [SIMD3<Float>]()
+            for t: Float in [0, 0.25, 0.5] {
+                let center = (plasma ? SIMD3<Float>(0, 0, t) : SIMD3<Float>(0, t, 0)) - shift
+                points.append(center)
+                points.append([center.x.nextUp, center.y, center.z])
+                points.append(center + (plasma ? [0, 1e-6, 0] : [0, 0, 1e-6]))
+            }
+            try checkSamples(pattern, points: points) { name, results in
+                for (i, value) in results.enumerated() {
+                    let p = points[i], label = "\(name) \(pattern) \(p)"
+                    var color: [Float] = [0.6, 0.45, 0.3], glow: [Float] = [0, 0, 0], roughness: Float = 0.5
+                    pg_surface_pattern_color(pattern.shaderCode, 1, [p.x, p.y, p.z], &color, &roughness, &glow)
+                    for j in 0..<3 {
+                        XCTAssertEqual(value.glow[j], glow[j], accuracy: 1e-4, label)
+                        XCTAssertEqual(value.base[j], color[j], accuracy: 1e-4, label)
+                    }
+                    XCTAssertEqual(value.base.w, roughness, accuracy: 1e-4, label)
+                    if i % 3 == 0 {
+                        XCTAssertEqual(value.point.x, 0, label)
+                        XCTAssertEqual(plasma ? value.point.y : value.point.z, 0, label)
+                        XCTAssertEqual(value.height, results[i+1].height, accuracy: 1e-5, label)
+                    }
+                }
+            }
+        }
+    }
+
+    private typealias Sample = (base: SIMD4<Float>, glow: SIMD3<Float>, height: Float, point: SIMD3<Float>)
+
+    private func checkSamples(_ pattern: ProceduralSurfacePattern, points: [SIMD3<Float>],
+                              check: (String, [Sample]) -> Void) throws {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw XCTSkip("Metal unavailable.") }
-        let samples = enamelSamples, points = samples.map(\.point)
         let input = try XCTUnwrap(device.makeBuffer(bytes: points, length: points.count * MemoryLayout<SIMD3<Float>>.stride))
         let options = MTLCompileOptions()
         options.mathMode = .safe
@@ -45,34 +93,33 @@ final class SurfacePatternTests: XCTestCase {
             options.languageVersion = version
             let library = try device.makeLibrary(source: source + """
 
-            kernel void enamelCenter(device const float3* points [[buffer(0)]], device float4* result [[buffer(1)]],
+            kernel void patternSamples(device const float3* points [[buffer(0)]], device float4* result [[buffer(1)]],
                                      uint i [[thread_position_in_grid]]) {
                 float3 base = float3(0.6f, 0.45f, 0.3f);
                 float rough = 0.5f;
-                \(color)(39u, 1.0f, points[i], base, rough);
+                float3 glow = \(color)(\(pattern.shaderCode)u, 1.0f, points[i], base, rough);
                 float3 p = points[i] + float3(0.0017f, 0.0031f, 0.0023f);
-                result[2*i] = float4(base, rough);
-                result[2*i+1] = float4(fract(p.xy * 3.0f) - 0.5f, p.z, \(height)(39u, p));
+                result[3*i] = float4(base, rough);
+                result[3*i+1] = float4(glow, \(height)(\(pattern.shaderCode)u, p));
+                result[3*i+2] = float4(p, 0.0f);
             }
             """, options: options)
-            let pipeline = try device.makeComputePipelineState(function: XCTUnwrap(library.makeFunction(name: "enamelCenter")))
-            let output = try XCTUnwrap(device.makeBuffer(length: 2 * samples.count * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared))
+            let pipeline = try device.makeComputePipelineState(function: XCTUnwrap(library.makeFunction(name: "patternSamples")))
+            let output = try XCTUnwrap(device.makeBuffer(length: 3 * points.count * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared))
             let command = try XCTUnwrap(queue.makeCommandBuffer()), encoder = try XCTUnwrap(command.makeComputeCommandEncoder())
             encoder.setComputePipelineState(pipeline)
             encoder.setBuffer(input, offset: 0, index: 0)
             encoder.setBuffer(output, offset: 0, index: 1)
-            encoder.dispatchThreads(MTLSize(width: samples.count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+            encoder.dispatchThreads(MTLSize(width: points.count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
             encoder.endEncoding()
             command.commit()
             command.waitUntilCompleted()
             XCTAssertEqual(command.status, .completed, name)
-            let values = output.contents().bindMemory(to: SIMD4<Float>.self, capacity: 2 * samples.count)
-            for (i, sample) in samples.enumerated() {
-                let label = "\(name) \(sample.point)", offset = values[2*i+1]
-                XCTAssertEqual(offset.x == 0 && offset.y == 0 && offset.z == 0, i == 0, label)
-                XCTAssertEqual(offset.w, sample.wire ? 1 : 0, accuracy: 1e-5, label)
-                checkEnamel(values[2*i], wire: sample.wire, label: label)
-            }
+            let values = output.contents().bindMemory(to: SIMD4<Float>.self, capacity: 3 * points.count)
+            check(name, points.indices.map { i in
+                let glow = values[3*i+1], p = values[3*i+2]
+                return (values[3*i], SIMD3(glow.x, glow.y, glow.z), glow.w, SIMD3(p.x, p.y, p.z))
+            })
         }
     }
 
