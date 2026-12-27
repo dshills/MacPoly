@@ -145,6 +145,10 @@ python3 Scripts/Parity/editable_motion.py --products .build/dd/Build/Products/De
 
 Point `--products` at the built `PolyExchangeTests.xctest` directory's parent. Choose a fresh output path. The test writes a short animated arm to `Rig.blend`, opens the file in Blender, retimes a strip, moves a key and saves `Edited.blend`. Both scenes become editable MacPoly packages and reopen before measurement. The two tracks share one of their actions between forward and reverse strips. The hand moved 227.4 mm in the Blender 5.3.0 test. Across 49 frames the largest difference between Blender and MacPoly was 0.201 mm at the hand before editing and 0.192 mm after editing. This measures the target and hand positions, without testing skin deformation or bone roll.
 
+Add `--edit-walk` to the same command on Apple silicon with matching Debug libraries and Blender 5.3. A second scene exercises a skinned character with four live hand and foot goals. Blender moves one interior left-hand key 20 mm toward the shoulder along one axis, saves the walk and reads it back. MacPoly imports the original and edited files, then saves and reopens each as an editable package. The comparison checks the key times and values, the four IK bindings and all four endpoint positions over frames 0 through 24 including the closing key. See `edited-walk/summary.json` for per-joint errors and import warnings. The limits are 0.001 mm for goals and 0.5 mm for endpoints.
+
+The prepared walk uses a world-space rig without blinking or shape keys. The comparison covers the four endpoints. Pole angles and stretch settings do not transfer, so knees and elbows may bend differently even when the hands and feet agree.
+
 ## Object action round trips
 
 [Open the animated Pendulum scene](milestones/Pendulum.blend) or [inspect the verified matrix errors](milestones/Pendulum-Verification.json). The Blender actions are editable. The native file retains materials, the embedded script and the original clip structure.

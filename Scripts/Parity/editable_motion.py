@@ -79,11 +79,36 @@ def check_walk(root):
     (root / "walk-errors.json").write_text(json.dumps(errors))
 
 
+def check_edited_walk(args, root, env):
+    """Run the optional native comparison using the same libraries that exported Walk.blend."""
+    import shutil
+
+    scripts = Path(__file__).resolve().parent
+    products = args.products.resolve()
+    run = root / "edited-walk"
+    run.mkdir()
+    shutil.copyfile(root / "Walk.blend", run / "Walk.blend")
+    executable = run / "compare"
+    subprocess.run(["xcrun", "swiftc", "-swift-version", "6", "-parse-as-library",
+                    "-target", "arm64-apple-macos15.0", "-module-cache-path", run / "cache",
+                    "-I", products, "-L", products, "-I", scripts.parents[1] / "Sources/PolyGeometry/include",
+                    "-lPolyExchange", "-lPolyStorage", "-lPolyEvaluation", "-lPolyAutomation",
+                    "-lPolyCore", "-lPolyGeometry", "-lc++", "-lz",
+                    scripts / "edited_walk.swift", "-o", executable], env=env, check=True, timeout=180)
+    subprocess.run([args.blender, "--background", "--factory-startup", "--disable-autoexec",
+                    "--offline-mode", "--threads", "1", "--python-exit-code", "1",
+                    "--python", scripts / "blender_guard.py", "--python", scripts / "edited_walk.py",
+                    "--", run], env=env, check=True, timeout=120)
+    subprocess.run([executable, run], env=env, check=True, timeout=120)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--products", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--blender", type=Path, default=Path("/Applications/Blender.app/Contents/MacOS/Blender"))
+    parser.add_argument("--edit-walk", action="store_true",
+                        help="Edit the walking character in Blender 5.3 and verify both reopened packages")
     args = parser.parse_args()
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
@@ -115,6 +140,8 @@ def main():
         summary[a] = {"max_target_error_m": target, "max_hand_error_m": hand}
     (root / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(summary)
+    if args.edit_walk:
+        check_edited_walk(args, root, env)
 
 
 if __name__ == "__main__":
