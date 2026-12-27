@@ -525,9 +525,11 @@ extension MCPToolRegistry {
                 inputSchema: S.object(properties: [
                     "recipe": studioRecipeField,
                     "frame": S.integer("Playable frame starting at zero. Omit for the standing pose."),
-                    "view": S.string("Camera crop. Default body.", enumValues: ["body", "portrait", "leftHand", "rightHand"]),
-                    "azimuth": S.number("Degrees around the wearer. Default 0, facing the camera."),
-                    "zoom": S.number("Crop magnification from 0.5 to 3. Default 1. Hands use fixed magnification."),
+                    "view": S.string("Camera crop. Default body. Editor views ignore standing posture and lock the camera. Omit frame for those views.",
+                                     enumValues: ["body", "portrait", "leftHand", "rightHand", "editFigure", "editPortrait", "editProfile"]),
+                    "hideHair": S.boolean("In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged."),
+                    "azimuth": S.number("Degrees around the wearer. Default 0. Locked to -90 for editProfile and 0 for other editor views."),
+                    "zoom": S.number("Crop magnification from 0.5 to 3. Default 1.45 for editPortrait and editProfile, otherwise 1. Hands use fixed magnification."),
                     "size": S.integer("Square image side from 64 to 1024 pixels. Default 384."),
                     "capture": S.boolean("Include the inline PNG. False reports only measurements and timing.")
                 ], required: ["recipe"])),
@@ -1155,13 +1157,26 @@ extension MCPToolRegistry {
     }
 
     private func studioPreview(_ args: [String: JSONValue]) throws -> MCPToolCallResult {
-        let draft = try Self.readRecipe(args["recipe"])
+        var draft = try Self.readRecipe(args["recipe"])
         let frame = args["frame"]?.intValue, capture = args["capture"]?.boolValue ?? true
-        let side = args["size"]?.intValue ?? 384, zoom = args["zoom"]?.doubleValue ?? 1
-        let view = args["view"]?.stringValue ?? "body", angle = args["azimuth"]?.doubleValue ?? 0
-        guard ["body", "portrait", "leftHand", "rightHand"].contains(view), (64...1024).contains(side),
-              (0.5...3).contains(zoom), zoom == 1 || !view.hasSuffix("Hand") else {
+        let view = args["view"]?.stringValue ?? "body"
+        let figureEditor = view == "editFigure", faceEditor = view == "editPortrait" || view == "editProfile"
+        let locked = figureEditor || faceEditor
+        let editorAngle = view == "editProfile" ? -90.0 : 0
+        let angle = args["azimuth"]?.doubleValue ?? editorAngle
+        let side = args["size"]?.intValue ?? 384, zoom = args["zoom"]?.doubleValue ?? (faceEditor ? 1.45 : 1)
+        let hideHair = args["hideHair"]?.boolValue ?? false
+        guard locked || ["body", "portrait", "leftHand", "rightHand"].contains(view),
+              (64...1024).contains(side), (0.5...3).contains(zoom), zoom == 1 || !view.hasSuffix("Hand") else {
             throw Self.refused("Check the camera view, size and zoom. Hand views use a fixed crop.")
+        }
+        guard !hideHair || faceEditor else { throw Self.refused("Hide hair only in editPortrait or editProfile.") }
+        if locked {
+            guard frame == nil, angle == editorAngle else {
+                throw Self.refused("Editor views use the neutral stance and a locked angle. Omit frame and azimuth.")
+            }
+            // Match CharacterStudioSession.previewRecipe on a disposable copy.
+            draft.posture = nil
         }
         var model = StudioCharacter.Preview()
         let source = try model.prepare(draft, animated: frame != nil)
@@ -1193,6 +1208,7 @@ extension MCPToolRegistry {
             reply["leftEye"] = try Self.studioJSON(draft.baseEye(left: true))
             reply["rightEye"] = try Self.studioJSON(draft.baseEye(left: false))
         }
+        if faceEditor { reply["hideHair"] = .bool(hideHair) }
         guard capture else { return .json(.object(reply)) }
         let image: CGImage
         if view.hasSuffix("Hand") {
@@ -1204,7 +1220,10 @@ extension MCPToolRegistry {
             // Use the editor's body crop and follow the posed head for a portrait.
             let h = draft.height, u = draft.head * h
             var middle = SIMD3<Double>(0, h * 0.51, 0), radius = SIMD3(0.36, 0.51, 0.18) * h
-            if view == "portrait" {
+            if figureEditor {
+                middle.y = h * (draft.legs + 0.42 * (1 - draft.head - 0.022 - draft.legs))
+                radius = SIMD3(0.285, 0.285, 0.17) * h
+            } else if faceEditor || view == "portrait" {
                 middle.y = h - 0.67 * u
                 let head = figure.bones.head, rig = figure.bones.skeleton
                 let pose = AnimationEvaluator.evaluate(snapshot: scene, clipID: source.clipID, frame: sample)
@@ -1219,7 +1238,7 @@ extension MCPToolRegistry {
             // The editor projects from the same film as the image. The figure
             // and contour helpers render frame zero of a standing source only.
             let yaw = angle.remainder(dividingBy: 360)
-            if frame == nil, view == "body", yaw == 0 {
+            if frame == nil, figureEditor || view == "body", yaw == 0 {
                 let front = try StudioSoftwarePreview.figure(source, measurements: measurements, region: region, side: side)
                 image = front.image
                 var widths = [String: JSONValue]()
@@ -1227,10 +1246,10 @@ extension MCPToolRegistry {
                     widths[part.rawValue] = try Self.studioJSON([pair.negative, pair.positive])
                 }
                 reply["widthPins"] = .object(widths)
-            } else if frame == nil, view == "portrait", yaw == 0 || yaw == -90 {
+            } else if frame == nil, faceEditor || view == "portrait", yaw == 0 || yaw == -90 {
                 let candidates = model.contourVertices(profile: yaw == -90)
                 let portrait = try StudioSoftwarePreview.portrait(source, candidates: candidates, region: region,
-                                                                  side: side, azimuth: angle)
+                                                                  side: side, azimuth: angle, hideHair: hideHair)
                 image = portrait.image
                 var marks = [String: JSONValue]()
                 for (pin, mark) in portrait.marks {
