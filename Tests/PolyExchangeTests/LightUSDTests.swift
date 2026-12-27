@@ -262,6 +262,124 @@ final class LightUSDTests: XCTestCase {
         }
     }
 
+    func testMinimumScaleDoesNotChangeReflectionDuringUSDRotation() throws {
+        // At 124° the rotated X column measures just under the minimum in Double.
+        let parent = Transform(translation: [3, -2, 1], rotation: .fromEulerXYZDegrees([12, 35, -72])).matrix
+        let scale = SIMD3<Double>(-1e-6, 2, 1)
+        for (kind, order) in [
+            ("pivot", ["translate", "translate:pivot", "orient", "rotateXYZ", "scale", "!invert!xformOp:translate:pivot"]),
+            ("inverse", ["translate", "orient", "!invert!xformOp:orient", "rotateXYZ", "scale"]),
+            ("reset", ["!resetXformStack!", "translate", "orient", "rotateXYZ", "scale"]),
+            ("suffix", ["translate", "orient", "orient:second", "scale"])
+        ] {
+            let ops = order.map { $0.hasPrefix("!") ? $0 : "xformOp:" + $0 }
+            let text = """
+            #usda 1.0
+            (
+                metersPerUnit = 1
+                upAxis = "Y"
+                framesPerSecond = 24
+                timeCodesPerSecond = 24
+                startTimeCode = 0
+                endTimeCode = 2
+            )
+            def Xform "Parent" {
+                double3 xformOp:translate = (3, -2, 1)
+                double3 xformOp:rotateXYZ = (12, 35, -72)
+                double3 xformOp:scale = (1, 1, 1)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+                def Xform "Child" {
+                    double3 xformOp:translate = (0.2, 0.5, -1)
+                    double3 xformOp:translate:pivot = (0.7, -0.2, 0.1)
+                    quatd xformOp:orient = (1, 0, 0, 0)
+                    double3 xformOp:rotateXYZ = (0, 0, 0)
+                    double3 xformOp:rotateXYZ.timeSamples = { 0: (0, 0, 0), 1: (0, 124, 0), 2: (0, 0, 0) }
+                    quatd xformOp:orient:second = (1, 0, 0, 0)
+                    quatd xformOp:orient:second.timeSamples = {
+                        0: (1, 0, 0, 0), 1: (0.46947156278589086, 0, 0.8829475928589269, 0), 2: (1, 0, 0, 0)
+                    }
+                    double3 xformOp:scale = (-1e-6, 2, 1)
+                    uniform token[] xformOpOrder = \(ops)
+                    def RectLight "Panel" {}
+                }
+            }
+            """
+            let result = try USDImporter.importUSD(data: Data(text.utf8))
+            let doc = result.snapshot, clip = try XCTUnwrap(doc.clips.values.first)
+            let child = try XCTUnwrap(doc.objects.values.first { $0.name == "Child" })
+            XCTAssertEqual(child.transform.scale, scale, kind)
+            XCTAssertFalse(clip.tracks.contains { $0.target == .objectScale(child.id) }, kind)
+            XCTAssertFalse(result.warnings.contains { $0.contains("Slanted scale") }, kind)
+            let pivot: SIMD3<Double> = kind == "pivot" ? [0.7, -0.2, 0.1] : .zero
+            let base = kind == "reset" ? matrix_identity_double4x4 : parent
+            func world(_ angle: Double) -> simd_double4x4 {
+                let turn = Quatd(axis: [0, 1, 0], angleDegrees: angle)
+                let local = Transform(translation: [0.2, 0.5, -1] + pivot, rotation: turn, scale: scale)
+                return base * local.matrix * Transform(translation: -pivot).matrix
+            }
+            for (half, angle) in [0.0, 62, 124, 62, 0].enumerated() {
+                let tick = TimeClock.secondsToTicks(Double(half) / 48)
+                let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: clip.id, tick: tick, quality: .full)
+                XCTAssertFalse(packet.diagnostics.contains { $0.code == "ANIM_SCALE_ZERO_CROSSING" }, kind)
+                let actual = try XCTUnwrap(packet.worldMatrices[child.id])
+                var expected = world(angle)
+                // The pivot's arc is sampled as linear translation between frames.
+                if kind == "pivot" && half % 2 == 1 { expected[3] = (world(0)[3] + world(124)[3]) * 0.5 }
+                for i in 0..<4 {
+                    XCTAssertLessThan(simd_distance(actual[i], expected[i]), 1e-12, "\(kind), half frame \(half), column \(i)")
+                }
+            }
+        }
+    }
+
+    func testResetReflectionStaysOnOneAxisAsParentScaleChanges() throws {
+        let text = """
+        #usda 1.0
+        def Xform "Parent" {
+            double3 xformOp:scale.timeSamples = { 0: (1, 1, 1), 1: (0.5, 0.5, 0.5), 2: (1, 1, 1) }
+            uniform token[] xformOpOrder = ["xformOp:scale"]
+            def RectLight "Panel" {
+                double3 xformOp:scale = (2, -1e-6, 1)
+                uniform token[] xformOpOrder = ["!resetXformStack!", "xformOp:scale"]
+            }
+        }
+        """
+        let doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+        let clip = try XCTUnwrap(doc.clips.values.first)
+        let panel = try XCTUnwrap(doc.objects.values.first { $0.name == "Panel" })
+        for frame in 0...2 {
+            let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: clip.id, frame: frame, quality: .full)
+            XCTAssertFalse(packet.diagnostics.contains { $0.code == "ANIM_SCALE_ZERO_CROSSING" })
+            let world = try XCTUnwrap(packet.worldMatrices[panel.id])
+            XCTAssertEqual(world[0].x, 2, accuracy: 1e-12)
+            XCTAssertEqual(world[1].y, -1e-6, accuracy: 1e-15)
+        }
+    }
+
+    func testUSDScaleRecoveryRequiresARepresentableLocalTransform() throws {
+        let mixed = try importedPanel("""
+        double3 xformOp:translate:pivot = (1, 2, 3)
+        double3 xformOp:scale = (-5e-7, 2e-6, 1)
+        uniform token[] xformOpOrder = ["xformOp:translate:pivot", "xformOp:scale", "!invert!xformOp:translate:pivot"]
+        """)
+        XCTAssertEqual(mixed.scale, [-1e-5, 2e-6, 1])
+
+        let text = """
+        #usda 1.0
+        def Xform "Parent" {
+            double3 xformOp:scale = (2, 1, 3)
+            uniform token[] xformOpOrder = ["xformOp:scale"]
+            def RectLight "Panel" {
+                double3 xformOp:rotateXYZ = (0, 0, 45)
+                double3 xformOp:scale = (1, 2, 1)
+                uniform token[] xformOpOrder = ["!resetXformStack!", "xformOp:rotateXYZ", "xformOp:scale"]
+            }
+        }
+        """
+        let result = try USDImporter.importUSD(data: Data(text.utf8))
+        XCTAssertTrue(result.warnings.contains { $0.contains("Slanted scale") })
+    }
+
     func testTinyAreaAncestorUsesXYZOnlyForStaticExport() throws {
         let turn = Quatd(axis: [-2, 5, 1], angleRadians: 1e-8)
         let width = Double(Float(5.3))
