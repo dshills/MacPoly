@@ -341,7 +341,11 @@ def ring_snapshot(obj, row):
     mod = obj.modifiers[0]
     if not mod.show_viewport or not mod.show_render or obj.hide_render or not obj.visible_get():
         raise ValueError("Keep the nested ring and modifier visible.")
-    if any(owner.animation_data for owner in (bpy.context.scene, obj, obj.data, *bpy.data.node_groups)):
+    # Only --animated-scale may supply an object action, checked by read_scale.
+    owners = (bpy.context.scene, obj.data, *bpy.data.node_groups)
+    if "scale" not in row:
+        owners += (obj,)
+    if any(owner.animation_data for owner in owners):
         raise ValueError("Nested ring animation or drivers cannot transfer. Keep the modifier and groups static.")
     if not obj.matrix_world.is_identity or obj.parent or obj.constraints:
         raise ValueError("Nested ring object transforms cannot transfer.")
@@ -374,16 +378,116 @@ def ring_snapshot(obj, row):
     return base, trees
 
 
-def check_ring_output(obj, row):
+def check_ring_output(obj, row, scale=None):
     mesh = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
     count = row["controls"]["count"]["value"]
     height = mesh.attributes.get("height_m")
     if (len(mesh.vertices) != 8 * count or len(mesh.polygons) != 6 * count or not height
             or height.domain != "FACE" or height.data_type != "FLOAT" or len(height.data) != len(mesh.polygons)):
         raise ValueError("Nested ring did not produce the expected cubes with Float face attribute height_m.")
+    if scale is not None:
+        # Copy zero is centered on Z=0. All later copies rise in the
+        # same direction, so the opposite extreme measures the actual scale.
+        z = (v.co.z for v in mesh.vertices)
+        measured = -min(z) if row["controls"]["rise"]["value"] >= 0 else max(z)
+        if not math.isclose(measured, scale, rel_tol=0, abs_tol=1.e-6):
+            raise ValueError(f"Evaluated Copy Scale {measured:g} differs from the curve value {scale:g}.")
     for face in mesh.polygons:
         if not math.isclose(height.data[face.index].value, face.center.z, rel_tol=1.e-5, abs_tol=1.e-5):
             raise ValueError("Nested ring height_m differs from evaluated face height.")
+
+
+def scale_binding(obj, interface, row):
+    """Build the action from native IDs and sockets, even when preparing a return."""
+    spec = row["scale"]
+    scene = bpy.context.scene
+    scene.frame_start, scene.frame_end = spec["start"], spec["end"]
+    scene.render.fps, scene.render.fps_base = 24, 1
+    mod = obj.modifiers[0]
+    path = f'{mod.path_from_id()}.properties.inputs.{interface["size"]}.value'
+    for frame, value in spec["keys"]:
+        # Native whole-valued floats may arrive as JSON integers. This socket
+        # must stay continuous, unlike the Copies count.
+        mod.properties.inputs[interface["size"]]["value"] = float(value)
+        if not obj.keyframe_insert(data_path=path, frame=frame):
+            raise ValueError(f"Could not insert Copy Scale at frame {frame}.")
+    data = obj.animation_data
+    action = data.action
+    bag = action.layers[0].strips[0].channelbag(data.action_slot)
+    curve, = bag.fcurves
+    for point in curve.keyframe_points:
+        point.interpolation = "LINEAR"
+    curve.extrapolation = "CONSTANT"
+    curve.update()
+    binding = json.dumps([obj["mp_object"], row["graph"], spec["clip"], spec["curve"], spec["ids"]])
+    action["mp_scale"] = binding
+    return path, data.action_slot.identifier, binding
+
+
+def check_scale_playback(obj, row, curve, keys):
+    # Evaluate the scalar F-curve alone, including quarter frames and both
+    # constant tails. No scene or mesh evaluation in this loop.
+    spec = row["scale"]
+    (first, a), (middle, b), (last, c) = keys
+    for quarter in range(spec["start"] * 4, spec["end"] * 4 + 1):
+        frame = quarter / 4
+        if frame <= first:
+            expected = a
+        elif frame < middle:
+            expected = a + (b - a) * ((frame - first) / (middle - first))
+        elif frame < last:
+            expected = b + (c - b) * ((frame - middle) / (last - middle))
+        else:
+            expected = c
+        if not math.isclose(curve.evaluate(frame), expected, rel_tol=0, abs_tol=1.e-6):
+            raise ValueError(f"Copy Scale playback differs at frame {frame}. Choose representable linear values.")
+
+    # Bound geometry evaluation to the three keys and two subframes.
+    for frame in (first, middle - .5, middle, middle + .5, last):
+        bpy.context.scene.frame_set(int(frame), subframe=frame - int(frame))
+        check_ring_output(obj, row, curve.evaluate(frame))
+
+
+def read_scale(obj, row, binding):
+    path, slot, identity = binding
+    spec = row["scale"]
+    scene = bpy.context.scene
+    render = scene.render
+    if (scene.frame_start != spec["start"] or scene.frame_end != spec["end"] or render.fps != 24
+            or render.fps_base != 1 or render.frame_map_old != render.frame_map_new):
+        raise ValueError("Keep the original Copy Scale range, 24 fps rate and frame mapping.")
+    data = obj.animation_data
+    if (not data or not data.action or not data.action_slot or data.nla_tracks or data.drivers
+            or data.use_tweak_mode or data.action_tweak_storage or data.action_influence != 1
+            or data.action_blend_type != "REPLACE" or data.action_extrapolation != "HOLD"):
+        raise ValueError("Copy Scale needs one active, full-weight action without drivers or NLA tracks.")
+    action = data.action
+    if (len(bpy.data.scenes) != 1 or len(bpy.data.actions) != 1 or action.get("mp_scale") != identity
+            or data.action_slot.identifier != slot or len(action.slots) != 1 or len(action.layers) != 1
+            or len(action.layers[0].strips) != 1 or action.use_cyclic or action.use_frame_range):
+        raise ValueError("Keep the original Copy Scale action, slot and timing.")
+    bag = action.layers[0].strips[0].channelbag(data.action_slot)
+    if (not bag or len(bag.fcurves) != 1 or bag.fcurves[0].data_path != path or bag.fcurves[0].array_index != 0
+            or not path.startswith(obj.modifiers[0].path_from_id() + ".")):
+        raise ValueError("Keep just one curve on the original Copy Scale modifier socket.")
+    curve, = bag.fcurves
+    if (not curve.is_valid or curve.mute or (curve.group and curve.group.mute)
+            or curve.modifiers or curve.sampled_points or curve.extrapolation != "CONSTANT"):
+        raise ValueError("Copy Scale must be active and unmodified with constant extrapolation.")
+    if len(curve.keyframe_points) != 3:
+        raise ValueError("Keep the three original Copy Scale keys.")
+    control = row["controls"]["size"]
+    keys = []
+    for index, (point, (frame, original)) in enumerate(zip(curve.keyframe_points, spec["keys"])):
+        time, value = point.co
+        if point.interpolation != "LINEAR" or time != frame:
+            raise ValueError("Keep the original Copy Scale key times and linear interpolation.")
+        if not control["minimum"] <= value <= control["maximum"]:
+            raise ValueError(f"Copy Scale at frame {frame} is outside the starter range.")
+        if index != 1 and value != original:
+            raise ValueError("Keep the Copy Scale endpoints. Edit only the middle key value.")
+        keys.append([frame, value])
+    return curve, keys
 
 
 def nested_ring(folder, request, edited):
@@ -391,8 +495,19 @@ def nested_ring(folder, request, edited):
     row = request["objects"][key]
     obj = make_ring(key, row)
     bpy.context.scene["mp_source"] = request["source"]
+    interface = json.loads(obj.modifiers[0].node_group["mp_interface"])
+    spec = row.get("scale")
+    if spec:
+        binding = scale_binding(obj, interface, row)
     if not edited:
-        check_ring_output(obj, row)
+        if spec:
+            curve, keys = read_scale(obj, row, binding)
+            if keys != spec["keys"]:
+                raise ValueError("Blender changed the original Copy Scale keys.")
+            check_scale_playback(obj, row, curve, keys)
+            bpy.context.scene.frame_set(spec["start"])
+        else:
+            check_ring_output(obj, row)
         for area in bpy.context.screen.areas:
             if area.type == "PROPERTIES":
                 area.spaces.active.context = "MODIFIER"
@@ -400,7 +515,6 @@ def nested_ring(folder, request, edited):
         return
 
     base, expected = ring_snapshot(obj, row)
-    interface = json.loads(obj.modifiers[0].node_group["mp_interface"])
     bpy.ops.wm.open_mainfile(filepath=edited, load_ui=False, use_scripts=False)
     if bpy.context.scene.get("mp_source") != request["source"]:
         raise ValueError("Source revision differs. Choose the unchanged original .macpoly package.")
@@ -413,7 +527,9 @@ def nested_ring(folder, request, edited):
     for part in ("interface", "wiring", "nodes"):
         for name in expected:
             if actual[name][part] != expected[name][part]:
-                raise ValueError(f"{name} {part} changed. Only Copy Scale can return with --nested-ring.")
+                raise ValueError(f"{name} {part} changed. Keep the original nested ring graph.")
+    if spec:
+        curve, keys = read_scale(obj, row, binding)
     settings = obj.modifiers[0].properties.inputs
     for name, identifier in interface.items():
         item = settings[identifier]
@@ -425,12 +541,18 @@ def nested_ring(folder, request, edited):
             if control["kind"] == "float":
                 original, = struct.unpack("f", struct.pack("f", original))
             if item["value"] != original:
-                raise ValueError(f"Only Copy Scale can return with --nested-ring. Changed input: {name}.")
-    size = settings[interface["size"]]["value"]
-    if type(size) is not float or not math.isfinite(size):
-        raise ValueError("Copy Scale must be a finite float.")
-    check_ring_output(obj, row)
-    reply = {key: {"graph": row["graph"], "values": {"size": size}}}
+                raise ValueError(f"Only Copy Scale can return. Changed input: {name}.")
+    if spec:
+        check_scale_playback(obj, row, curve, keys)
+        # The current modifier value is evaluated at the saved frame. Never
+        # copy it to the native base slider or substitute it for a key.
+        reply = {key: {"graph": row["graph"], "curve": spec["curve"], "keys": keys}}
+    else:
+        size = settings[interface["size"]]["value"]
+        if type(size) is not float or not math.isfinite(size):
+            raise ValueError("Copy Scale must be a finite float.")
+        check_ring_output(obj, row)
+        reply = {key: {"graph": row["graph"], "values": {"size": size}}}
     (folder / "changes.json").write_text(json.dumps(reply, allow_nan=False))
 
 
