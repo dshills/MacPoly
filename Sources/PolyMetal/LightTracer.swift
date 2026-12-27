@@ -45,7 +45,11 @@ public struct LightTracer: Sendable {
 
     public init(_ packet: RenderPacket, isCancelled: @Sendable () -> Bool = { Task.isCancelled }) throws {
         guard !packet.hasBlockingErrors else { throw PolyCoreError.invalidOperation("Repair the scene before its light can be baked.") }
-        scene = try CPURayScene(packet: packet, isCancelled: isCancelled)
+        let masks = Set(packet.materials.compactMap { id, material -> MaterialID? in
+            if case .mask = material.alphaMode { return id }
+            return nil
+        })
+        scene = try CPURayScene(packet: packet, filteredMaterials: masks, isCancelled: isCancelled)
         all = packet.lights.filter { $0.renderVisible && $0.intensity > 0 }
         let shapes = Dictionary(zip(all.map(\.objectID), LightShapes(all, images: packet.images).shapes).filter { !$0.1.isPlain }) { first, _ in first }
         wide = all.filter { LampSample.isWide($0, shape: shapes[$0.objectID]) }
@@ -159,7 +163,7 @@ public struct LightTracer: Sendable {
     private func through(from start: RGB, _ d: RGB, until end: Float, random: inout RaySampler) -> RGB {
         var left = RGB.one, near = Self.near
         for _ in 0..<16 {
-            guard near < end, let hit = scene.intersect(origin: start, direction: d, near: near, far: end) else { return left }
+            guard near < end, let hit = firstSurface(from: start, d, near: near, far: end) else { return left }
             let look = look(hit)
             if !isGap(look, &random) {
                 guard look.glass > 0 else { return .zero }
@@ -175,7 +179,7 @@ public struct LightTracer: Sendable {
     private func arriving(from start: RGB, _ d: RGB, bounces: Int, inside: inout Bool, random: inout RaySampler) -> RGB {
         var origin = start, d = d, carried = RGB.one, sum = RGB.zero, bounce = 0, skipped = 0
         while true {
-            guard let hit = scene.intersect(origin: origin, direction: d, near: Self.near, far: 1e6) else { return sum + carried * sky.light(d) }
+            guard let hit = firstSurface(from: origin, d, near: Self.near, far: 1e6) else { return sum + carried * sky.light(d) }
             let look = look(hit), place = origin + d * hit.distance
             if skipped < 32, isGap(look, &random) || (look.glass > 0 && random.unit() < look.glass) {
                 if look.glass > 0 { carried *= look.color }
@@ -210,12 +214,17 @@ public struct LightTracer: Sendable {
         }
     }
 
-    private func isGap(_ look: Surface, _ random: inout RaySampler) -> Bool {
-        switch look.mode {
-        case .opaque: false
-        case .mask(let cutoff): look.alpha < Float(cutoff)
-        case .blend: random.unit() >= look.alpha
+    // Discard masked holes during traversal. Stepping past them would hide any
+    // blocker or emitter at the same depth and spend a transmission step.
+    private func firstSurface(from origin: RGB, _ direction: RGB, near: Float, far: Float) -> CPURayHit? {
+        scene.intersect(origin: origin, direction: direction, near: near, far: far) { hit in
+            guard let id = hit.materialID, case .mask(let cutoff)? = surfaces[id]?.mode else { return true }
+            return look(hit).alpha >= Float(cutoff)
         }
+    }
+
+    private func isGap(_ look: Surface, _ random: inout RaySampler) -> Bool {
+        look.mode == .blend && random.unit() >= look.alpha
     }
 
     private func look(_ hit: CPURayHit) -> Surface {
