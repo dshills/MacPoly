@@ -38,8 +38,8 @@ Drafts use version one by default. Body dynamics opts into version two. Clearing
 
 - `testStudioShapeLocksResetAndScript` compares ten diagram controls. Pass the locks on each call. A reset leaves locked values alone.
 - `testStudioKeysFaceEyesHandsAndPose` checks independent cues and timing. A Python example changed a head turn, expression and two mirrored hair guides at the same camera angle and clip frame.
-- `testStudioMirroredGroomEditsKeepRootsAndNativeOffsets` checks side-specific strokes against native offsets. Layered cuts expose editable guide points.
-- `testStudioFitPosePiecesAndHemAreDisposable` checks the returned jacket proposal on fresh geometry, preserving gloves and boots. Independent solves can differ slightly. Review the proposed recipe before keeping it and check the worst frames even when total contact counts improve.
+- `testStudioMirroredGroomEditsKeepRootsAndNativeOffsets` checks side-specific strokes against native offsets. Layered cuts expose editable guide points. A mirrored comb stroke and tip adjustment survived a head refit and recipe reopen.
+- `testStudioFitPosePiecesAndHemAreDisposable` checks the returned jacket proposal on fresh geometry, preserving gloves and boots. Clothing analysis excludes procedural blinks so sleeve contacts stay reproducible. Playback retains automatic blinks and authored expressions. Review the proposed recipe before keeping it and check the worst frames even when total contact counts improve.
 
 ## How to verify a change
 
