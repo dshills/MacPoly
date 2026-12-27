@@ -1159,7 +1159,7 @@ public enum PackageCodec {
 
     private static let clipKnownKeys: Set<String> = [
         "id", "name", "ticksPerSecond", "fps", "startFrame",
-        "endFrame", "terminalFrame", "loop", "channels", "action"
+        "endFrame", "terminalFrame", "loop", "channels", "action", "blockHeels"
     ]
 
     public static func encodeClip(
@@ -1273,6 +1273,12 @@ public enum PackageCodec {
             "channels": .array(channelValues)
         ]
 
+        let heels = clip.storedBlockHeels
+        // A file that says something else could not be opened again.
+        guard BlockHeel.areValid(heels) else { throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'blockHeels'.") }
+        if !heels.isEmpty {
+            obj["blockHeels"] = .array(try heels.map { .object(try CanonicalJSONParser.parseObject(data: JSONEncoder().encode($0), memberName: member, limits: limits)) })
+        }
         if let settings = clip.action {
             try clip.validateAction()
             let bytes = try JSONEncoder().encode(settings)
@@ -1492,7 +1498,7 @@ public enum PackageCodec {
             tracks.append(AnimationTrack(id: trackID, target: target, keyframes: keyframes, extrapolation: extrap))
         }
 
-        let lossless = captureUnknownKeys(
+        var lossless = captureUnknownKeys(
             from: dict,
             knownKeys: clipKnownKeys,
             prefix: "clip:\(id.uuidString):",
@@ -1509,6 +1515,15 @@ public enum PackageCodec {
             terminalKeyFrame: terminalFrame,
             tracks: tracks
         )
+        if let stored = dict["blockHeels"], !stored.isNull {
+            guard let heels = try? stored.arrayValue?.map({ try JSONDecoder().decode(BlockHeel.self, from: CanonicalJSONEncoder.encode($0, memberName: member, limits: limits)) }), BlockHeel.areValid(heels) else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'blockHeels'.")
+            }
+            clip.setBlockHeels(heels)
+            // Decoding passes over fields that a later version may have added to a record.
+            let again = try heels.map { CanonicalJSONValue.object(try CanonicalJSONParser.parseObject(data: JSONEncoder().encode($0), memberName: member, limits: limits)) }
+            if hasUnknownFields(stored, comparedTo: .array(again)) { lossless = false }
+        }
         if let raw = dict["action"] {
             let bytes = try CanonicalJSONEncoder.encode(raw, memberName: member, limits: limits)
             let settings = try JSONDecoder().decode(ActionSettings.self, from: bytes)

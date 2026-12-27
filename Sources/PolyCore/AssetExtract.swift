@@ -270,6 +270,7 @@ private extension DocumentSnapshot {
             clip.tracks = clip.tracks.filter { owners.contains($0.target.objectID.rawValue) }
             let tracks = Set(clip.tracks.map(\.id))
             clip.action?.channels.removeAll { !tracks.contains($0.trackID) }
+            clip.setBlockHeels((clip.blockHeels ?? []).filter { skeletons[$0.rig] != nil })
             kept[id] = clip
         }
         func moves(_ id: ClipID) -> Bool { kept[id]?.tracks.isEmpty == false || curves.contains { $0.clipID == id } }

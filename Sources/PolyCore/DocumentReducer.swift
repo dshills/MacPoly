@@ -227,7 +227,9 @@ public indirect enum DocumentCommand: Sendable {
         startFrame: Int? = nil,
         endFrame: Int? = nil,
         terminalKeyFrame: Int?? = nil,
-        name: String? = nil
+        name: String? = nil,
+        /// The feet that stand on block heels afterwards. It goes with the keys that were moved for them.
+        blockHeels: [BlockHeel]? = nil
     )
     case insertKeyframe(clipID: ClipID, target: TrackTarget, keyframe: Keyframe, replaceExisting: Bool = true)
     case deleteKeyframes(clipID: ClipID, keyIDs: Set<KeyID>)
@@ -1868,11 +1870,12 @@ public enum DocumentReducer {
                 switch command {
                 // MARK: Animation
 
-                case .createClip(let clip):
+                case .createClip(var clip):
                     guard next.clips[clip.id] == nil else {
                         throw PolyCoreError.duplicateIdentifier("Clip \(clip.id.uuidString)")
                     }
                     try validateClip(clip)
+                    if let heels = clip.blockHeels { clip.setBlockHeels(try checkedHeels(heels, in: next)) }
                     for rig in Set(next.skeletons.keys) where clip.moves(rig, in: next) { next.offerClip(clip, to: rig) }
                     next.clips[clip.id] = clip
                     if next.renderSettings.activeClipID == nil {
@@ -1904,8 +1907,9 @@ public enum DocumentReducer {
                         next.renderSettings.activeClipID = next.clips.keys.sorted().first
                     }
 
-                case .updateClipRange(let clipID, let fps, let startFrame, let endFrame, let terminalKeyFrame, let name):
+                case .updateClipRange(let clipID, let fps, let startFrame, let endFrame, let terminalKeyFrame, let name, let blockHeels):
                     guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
+                    let heels = try blockHeels.map { try checkedHeels($0, in: next, beside: clip.blockHeels ?? []) }
                     if let fps { clip.fps = fps; clip.action?.frameRate = nil }
                     if let startFrame { clip.startFrame = startFrame }
                     if let endFrame { clip.endFrame = endFrame }
@@ -1915,7 +1919,9 @@ public enum DocumentReducer {
                         guard !trimmed.isEmpty else { throw PolyCoreError.invalidAnimationParameter("Clip name cannot be empty.") }
                         clip.name = trimmed
                     }
-                    try validateClip(clip)
+                    if let heels { clip.setBlockHeels(heels) }
+                    // The note alone changes nothing that is checked here, so boots still go on in a file whose loop ends too early, which can be opened as well.
+                    if blockHeels == nil || fps != nil || startFrame != nil || endFrame != nil || terminalKeyFrame != nil || name != nil { try validateClip(clip) }
                     next.clips[clipID] = clip
 
                 case .insertKeyframe(let clipID, let target, let rawKey, let replaceExisting):
@@ -2209,9 +2215,10 @@ public enum DocumentReducer {
                         throw PolyCoreError.invalidOperation("Reordering or deleting joints would invalidate skin indices. Unbind first.")
                     }
                     // An edit of the bones may have started before the figure got its clip.
-                    let clip = next.skeletons[skeleton.id]?.carrier?.clipID
+                    let before = next.skeletons.filter { $0.key == skeleton.id }, clip = before[skeleton.id]?.carrier?.clipID
                     next.skeletons[skeleton.id] = skeleton
                     if skeleton.carrier?.clipID == nil { next.skeletons[skeleton.id]?.carrier?.clipID = clip }
+                    next.forgetHeels(ofFeetGoneFrom: before)
 
                 case .deleteSkeleton(let skeletonID):
                     guard next.skeletons[skeletonID] != nil else {
@@ -2230,6 +2237,7 @@ public enum DocumentReducer {
                     let owner = ObjectID(rawValue: skeletonID.rawValue)
                     for cid in next.clips.keys {
                         next.clips[cid]?.tracks.removeAll { $0.target.objectID == owner }
+                        if let heels = next.clips[cid]?.blockHeels { next.clips[cid]?.setBlockHeels(heels.filter { $0.rig != skeletonID }) }
                     }
                     next.propertyAnimation = next.propertyAnimation?.removingOwners([owner])
 
@@ -2251,7 +2259,9 @@ public enum DocumentReducer {
 
                 case .removeBones(let removal):
                     for id in removal.objectIDs { try ensureUnlocked(id, in: next) }
+                    let before = next.skeletons
                     try removal.apply(to: &next)
+                    next.forgetHeels(ofFeetGoneFrom: before)
                     affectedObjectIDs = removal.objectIDs
 
                 case .setVertexGroups(let objectID, let groups, _):
@@ -2901,6 +2911,17 @@ public enum DocumentReducer {
         for track in clip.tracks where track.target.expectedComponentCount == 4 && !track.extrapolation.worksOnRotation {
             throw PolyCoreError.invalidAnimationParameter("Rotation cannot use \(track.extrapolation.displayName). Choose Constant, Cycle or Ping-Pong.")
         }
+    }
+
+    /// `present` is what the clip has already. It may name a foot that is missing, so that an edit of something else does not lose it.
+    private static func checkedHeels(_ heels: [BlockHeel], in snapshot: DocumentSnapshot, beside present: [BlockHeel] = []) throws -> [BlockHeel] {
+        // An older version can leave an armature in here that is gone.
+        let known = heels.filter { snapshot.skeletons[$0.rig] != nil }, new = known.filter { !present.contains($0) }
+        guard snapshot.standing(new).count == new.count else { throw PolyCoreError.invalidOperation("What a block heel added names a foot that its armature does not have.") }
+        guard BlockHeel.areValid(known) else {
+            throw PolyCoreError.invalidAnimationParameter("What a block heel added has to be finite ways and turns, and the same foot, key or time cannot have two different ones.")
+        }
+        return known
     }
 
     /// What gets a key has to exist and must not be locked.

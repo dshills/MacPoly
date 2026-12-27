@@ -327,8 +327,18 @@ public enum LibraryService {
         ],name:{ $0.name }) { value,_ in try ns.remap(value) }
         try merge.merge(.action,remote:source.clips,local:&target.clips,fields:[
             .init("name",\.name),.init("FPS",\.fps),.init("start",\.startFrame),.init("end",\.endFrame),
-            .init("terminal",\.terminalKeyFrame),.init("tracks",\.tracks),.init("action",\.action)
-        ],name:{ $0.name }) { value,_ in try ns.remap(value) }
+            .init("terminal",\.terminalKeyFrame),
+            // What block heels added belongs to the keys it is in, so one side is taken for both.
+            .init("tracks",hash:{ LibraryCoding.digest(try LibraryCoding.data($0.tracks) + ($0.blockHeels.map(LibraryCoding.data) ?? Data())) },retain:{
+                $0.tracks = $1.tracks
+                $0.setBlockHeels($1.blockHeels ?? [])
+            }),
+            .init("action",\.action)
+        ],name:{ $0.name }) { value,_ in
+            var clip = try ns.remap(value)
+            clip.setBlockHeels(clip.blockHeels ?? [])
+            return clip
+        }
         try merge.merge(.groom,remote:source.grooms,local:&target.grooms,fields:[
             .init("guides",hash:{ LibraryCoding.digest($0.encoded()) })
         ],name:{ _ in "Groom guides" }) { value,_ in value }
