@@ -2141,3 +2141,95 @@ extension PolyJobsTests {
 
     func testQueueReservesManifestAgainstCaseVariantStill() async throws { try await checkQueueReservation(.manifest) }
 }
+
+extension PolyJobsTests {
+    private struct PreflightGateFS: StorageFileSystem {
+        let directory: URL
+        let pause: @Sendable () -> Void
+        private let base = LocalFileSystem()
+
+        func contentsOfDirectory(at url: URL) throws -> [URL] {
+            let entries = try base.contentsOfDirectory(at: url)
+            if url == directory { pause() }
+            return entries
+        }
+
+        func readData(at url: URL) throws -> Data { try base.readData(at: url) }
+        func writeData(_ data: Data, to url: URL) throws { try base.writeData(data, to: url) }
+        func createDirectory(at url: URL, withIntermediateDirectories parents: Bool) throws {
+            try base.createDirectory(at: url, withIntermediateDirectories: parents)
+        }
+        func removeItem(at url: URL) throws { try base.removeItem(at: url) }
+        func replaceItem(at url: URL, withItemAt source: URL) throws { try base.replaceItem(at: url, withItemAt: source) }
+        func publishNewPackage(at url: URL, from stage: URL) throws { try base.publishNewPackage(at: url, from: stage) }
+        func itemExists(at url: URL) -> Bool { base.itemExists(at: url) }
+        func attributes(at url: URL) throws -> FileAttributes { try base.attributes(at: url) }
+        func fileIdentity(at url: URL) throws -> FileIdentity { try base.fileIdentity(at: url) }
+        func fsync(at url: URL) throws { try base.fsync(at: url) }
+        func isSymlink(at url: URL) throws -> Bool { try base.isSymlink(at: url) }
+        func availableSpaceBytes(at url: URL) throws -> UInt64 { try base.availableSpaceBytes(at: url) }
+    }
+
+    private func checkCancelDuringSubmission(slots: Int, duringProvider: Bool) async throws {
+        let folder = try makeTempDirectory(), freshFolder = try makeTempDirectory()
+        let scene = sequenceSources().a
+        let request = twoFrames(scene, in: folder, .refuseExisting)
+        let old = MockFrameRenderBackend(), fresh = MockFrameRenderBackend()
+        let entered = expectation(description: "submission suspended with \(slots) slots")
+        let release = DispatchSemaphore(value: 0)
+        let didPause = OSAllocatedUnfairLock(initialState: false)
+        let pause: @Sendable () -> Void = {
+            guard didPause.withLock({ paused in
+                if paused { return false }
+                paused = true
+                return true
+            }) else { return }
+            entered.fulfill()
+            XCTAssertEqual(release.wait(timeout: .now() + 30), .success)
+            XCTAssertTrue(Task.isCancelled, "The detached step must observe cancellation too")
+        }
+        let fs = PreflightGateFS(directory: folder, pause: { if !duringProvider { pause() } })
+        let queue = RenderJobQueue(backendProvider: {
+            if duringProvider { pause() }
+            return old
+        }, fileSystem: fs, maxConcurrentJobs: slots)
+
+        let pending = Task { try await queue.submit(request) }
+        let freshID: RenderJobID
+        do {
+            defer { release.signal() }
+            await fulfillment(of: [entered], timeout: 10)
+            let before = await queue.allJobs()
+            XCTAssertTrue(before.isEmpty)
+            await queue.cancelAll()
+
+            // New submissions can run while a cancelled backend or filesystem call unwinds.
+            freshID = try await queue.submit(twoFrames(scene, in: freshFolder, .refuseExisting), backend: fresh)
+            let completed = await queue.waitForJob(freshID)
+            XCTAssertEqual(completed.state, .completed)
+            XCTAssertEqual(fresh.renderedFrames, [0, 1])
+            let draining = await queue.hasUnfinishedJobs()
+            XCTAssertTrue(draining)
+        }
+        do {
+            let unexpected = try await pending.value
+            _ = await queue.waitForJob(unexpected)
+            XCTFail("Cancelled submission became job \(unexpected)")
+        } catch RenderJobError.cancelled { }
+
+        let jobs = await queue.allJobs()
+        let unfinished = await queue.hasUnfinishedJobs()
+        XCTAssertEqual(jobs.map(\.id), [freshID])
+        XCTAssertFalse(unfinished)
+        XCTAssertEqual(old.renderedCallCount, 0)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+    }
+
+    func testCancelAllDuringBackendCreation() async throws {
+        for slots in [1, 2] { try await checkCancelDuringSubmission(slots: slots, duringProvider: true) }
+    }
+
+    func testCancelAllDuringFilesystemPreflight() async throws {
+        for slots in [1, 2] { try await checkCancelDuringSubmission(slots: slots, duringProvider: false) }
+    }
+}
