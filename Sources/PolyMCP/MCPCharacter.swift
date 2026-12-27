@@ -464,6 +464,62 @@ extension MCPToolRegistry {
             MCPToolSchema(name: "character_studio_review_bake",
                 description: "Review a separate take of body dynamics for one free leaf joint. Supply partial controls or {} for existing settings or defaults. Show the new take and rig settings before calling character_studio_apply.",
                 inputSchema: bakeFields),
+            MCPToolSchema(name: "character_studio_keys",
+                description: "Inspect, add, edit, move or remove native motion keys in a Studio recipe. Returns a new draft, current keys and limits. Times are playable frames of the selected motion.",
+                inputSchema: S.object(properties: [
+                    "recipe": studioRecipeField,
+                    "track": S.string("Face, eye, hand or joint region.", enumValues: ["face", "eye", "hand"] + StudioCharacter.PoseRegion.allCases.map(\.rawValue)),
+                    "side": S.string("Wearer's side, required only for eye and hand.", enumValues: ["left", "right"]),
+                    "action": S.string("Default list. Replace moves a key when given fromFrame.", enumValues: ["list", "add", "replace", "delete", "clear"]),
+                    "frame": S.integer("Destination or sampled frame. Required for add, replace and delete."),
+                    "fromFrame": S.integer("Original frame to move from, only with replace."),
+                    "cue": .object(["type": .string("object"), "description": .string("Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. Pose takes degrees and centimeters dictionaries.")])
+                ], required: ["recipe", "track"])),
+            MCPToolSchema(name: "character_studio_shape",
+                description: "Read or adjust the Studio diagram's ten body controls. Returns settings and limits. Locks are separate from the draft and apply to this request.",
+                inputSchema: S.object(properties: [
+                    "recipe": studioRecipeField,
+                    "values": .object(["type": .string("object"), "additionalProperties": .bool(true),
+                                       "properties": .object(Dictionary(uniqueKeysWithValues: StudioCharacter.BodyFeature.allCases.map {
+                        ($0.rawValue, S.number("\($0.range.lowerBound) to \($0.range.upperBound)"))
+                    }))]),
+                    "reset": S.array(items: S.string("Diagram control.", enumValues: StudioCharacter.BodyFeature.allCases.map(\.rawValue)), description: "Reset these unlocked controls to neutral."),
+                    "locked": S.array(items: S.string("Diagram control.", enumValues: StudioCharacter.BodyFeature.allCases.map(\.rawValue)), description: "Protected controls, skipped on reset.")
+                ], required: ["recipe"])),
+            MCPToolSchema(name: "character_studio_groom",
+                description: "List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only.",
+                inputSchema: S.object(properties: [
+                    "recipe": studioRecipeField,
+                    "layer": S.string("Omit for the layer list. Use an exact layer name to inspect or edit."),
+                    "side": S.string("Wearer's side. Default linked. Select one side to comb a mirrored lock.", enumValues: ["left", "right", "linked"]),
+                    "numbers": .object(["type": .string("object"), "description": .string("Layer control names to numbers. Null restores one control.")]),
+                    "guides": S.array(items: S.integer("Zero-based index."), description: "One or more distinct guide indices for handle or comb edits."),
+                    "tip": S.vec3("Set tip offset in head heights, each component -0.5 to 0.5."),
+                    "bend": S.vec3("Set bend offset on guides having at least three points, each component -0.5 to 0.5."),
+                    "sweep": S.vec3("Add this comb stroke across the selected guides, each component -1 to 1."),
+                    "lengthDelta": S.number("Add to the current comb length. Native length is limited to 0.65 through 1.45."),
+                    "mirror": S.boolean("Reflect the new comb stroke or reset on the opposite side."),
+                    "clearComb": S.boolean("Remove selected strokes without moving handles."),
+                    "reset": S.boolean("Restore all settings and handles of this layer.")
+                ], required: ["recipe"])),
+            MCPToolSchema(name: "character_studio_fit",
+                description: "Inspect fitted clothing and compare native corrections on a draft. A proposed recipe is separate. Review the measurements and preview before keeping it. Nothing in the project changes.",
+                inputSchema: S.object(properties: [
+                    "recipe": studioRecipeField,
+                    "action": S.string("Default pose. Measure one frame, check clearance or review a native correction.", enumValues: ["pose", "measure", "ease", "motion", "refine", "wear", "arm", "hem", "reset", "strength"]),
+                    "frame": S.integer("Playable frame for pose or hem, default zero."),
+                    "garment": S.string("For pose, request a local adjustment of one piece. Required for reset and strength.", enumValues: ["shirt", "jacket", "boots", "gloves"]),
+                    "region": S.string("Target one contact region of the chosen garment.", enumValues: StudioCharacter.Clearance.Region.allCases.map(\.rawValue)),
+                    "budgetMM": S.number("Pose adjustment budget, 1 to 10 mm. Default 6."),
+                    "coverage": S.string("Compare the chosen piece across playable frames. Default frame.", enumValues: ["frame", "keys", "sample", "all"]),
+                    "allFrames": S.boolean("For measure and wear, check all frames instead of training frames."),
+                    "limitMM": S.number("Motion or wear offset limit, 2 to 16 mm. Default 14."),
+                    "side": S.string("For arm, wearer’s side.", enumValues: ["left", "right"]),
+                    "lift": S.number("Arm lift adjustment in degrees."),
+                    "bend": S.number("Wrist bend adjustment in degrees."),
+                    "hemRoomMM": S.integer("For hem, compare against this much opening in mm, 0 through 6."),
+                    "amount": S.number("For strength, scale an existing fit from 0 to 1.")
+                ], required: ["recipe"])),
             MCPToolSchema(name: "character_studio_preview",
                 description: "Measure a draft and preview its standing pose or exact motion frame. Returns a square PNG and numeric controls without changing the scene.",
                 inputSchema: S.object(properties: [
@@ -652,6 +708,14 @@ extension MCPToolRegistry {
                 return try await StudioWork.run { try studioDraft(tool, args) }
             case "character_studio_review_bake":
                 return try await publishReview(StudioWork.run { try prepareBake(args, in: scene) })
+            case "character_studio_shape":
+                return try await StudioWork.run { try studioShape(args) }
+            case "character_studio_keys":
+                return try await StudioWork.run { try studioKeys(args) }
+            case "character_studio_groom":
+                return try await StudioWork.run { try studioGroom(args) }
+            case "character_studio_fit":
+                return try await StudioWork.run { try studioFit(args) }
             case "character_studio_preview":
                 return try await StudioWork.run { try studioPreview(args) }
             case "character_studio_export":
@@ -1166,5 +1230,413 @@ extension MCPToolRegistry {
             fields["written"] = .bool(true)
         }
         return .json(.object(fields))
+    }
+}
+
+// MARK: - Native draft controls
+
+extension MCPToolRegistry {
+    private func studioShape(_ args: [String: JSONValue]) throws -> MCPToolCallResult {
+        typealias Feature = StudioCharacter.BodyFeature
+        let base = try Self.readRecipe(args["recipe"])
+        var draft = base
+        func names(_ key: String) throws -> Set<Feature> {
+            let list = args[key]?.arrayValue ?? []
+            let values = Set(list.compactMap { $0.stringValue.flatMap(Feature.init(rawValue:)) })
+            guard values.count == list.count else { throw Self.refused("Use each valid control once in \(key).") }
+            return values
+        }
+        let locked = try names("locked"), reset = try names("reset")
+        for feature in reset.subtracting(locked) { draft[shape: feature] = feature.neutral }
+        for (key, item) in args["values"]?.objectValue ?? [:] {
+            guard let feature = Feature(rawValue: key), !locked.contains(feature), !reset.contains(feature),
+                  let value = item.doubleValue, feature.range.contains(value) else {
+                throw Self.refused("Check the name, limits, lock and reset for \(key).")
+            }
+            draft[shape: feature] = value
+        }
+        if !draft.sameCut(as: base) { draft.clearGarmentFits() }
+        let controls: [String: JSONValue] = Dictionary(uniqueKeysWithValues: Feature.allCases.map { feature in
+            let range = feature.range
+            return (feature.rawValue, .object([
+                "value": .double(draft[shape: feature]), "neutral": .double(feature.neutral),
+                "min": .double(range.lowerBound), "max": .double(range.upperBound),
+                "locked": .bool(locked.contains(feature))
+            ]))
+        })
+        return .json(.object(["recipe": try Self.recipeJSON(draft), "controls": .object(controls)]))
+    }
+
+    private static func cue<T: Codable>(_ sample: T, patch: [String: JSONValue]) throws -> T {
+        let fields = try patched(studioJSON(sample), with: patch)
+        let data = try JSONEncoder().encode(fields)
+        let value = try JSONDecoder().decode(T.self, from: data)
+        guard try studioJSON(value) == JSONDecoder().decode(JSONValue.self, from: data) else {
+            throw refused("Unknown or unsupported cue setting.")
+        }
+        return value
+    }
+
+    private func studioKeys(_ args: [String: JSONValue]) throws -> MCPToolCallResult {
+        let base = try Self.readRecipe(args["recipe"])
+        var draft = base
+        let track = try requireString("track", in: args)
+        let action = args["action"]?.stringValue ?? "list", side = args["side"]?.stringValue
+        let region = StudioCharacter.PoseRegion(rawValue: track)
+        let paired = track == "eye" || track == "hand", left = side == "left"
+        let writing = ["add", "replace"].contains(action)
+        guard paired || track == "face" || region != nil,
+              paired ? left || side == "right" : side == nil,
+              ["list", "add", "replace", "delete", "clear"].contains(action),
+              args["frame"] != nil || ["list", "clear"].contains(action),
+              action != "clear" || args["frame"] == nil,
+              action == "replace" || args["fromFrame"] == nil, writing || args["cue"] == nil else {
+            throw Self.refused("Check track, side, action, cue and frame settings.")
+        }
+        var model = StudioCharacter.Preview()
+        let source = try model.prepare(draft, animated: true)
+        let frame = args["frame"]?.intValue ?? 0, from = args["fromFrame"]?.intValue ?? frame
+        guard let last = source.clipID.flatMap({ source.scene.clips[$0]?.endFrame }),
+              (0...last).contains(frame), (0...last).contains(from) else {
+            throw Self.refused("Choose a playable frame.")
+        }
+        let patch = args["cue"]?.objectValue ?? [:]
+        var reply: [String: JSONValue] = ["lastFrame": .int(Int64(last)), "track": .string(track),
+                                          "motion": .string(draft.motion.rawValue), "frame": .int(Int64(frame))]
+        if let side { reply["side"] = .string(side) }
+        func edit<Cue: Codable & Sendable>(_ original: Cue) throws -> StudioCharacter.MotionEdit<Cue>? {
+            switch action {
+            case "add": return .add(try Self.cue(original, patch: patch))
+            case "replace": return .replace(frame: from, with: try Self.cue(original, patch: patch))
+            case "delete": return .delete
+            case "clear": return .clear
+            default: return nil
+            }
+        }
+        switch track {
+        case "face":
+            if action == "clear" {
+                for key in draft.faceKeys(last: last).reversed() { try draft.editFace(.delete, frame: key.frame, last: last) }
+            } else if action == "delete" { try draft.editFace(.delete, frame: frame, last: last) }
+            else if writing {
+                let value = try Self.cue(draft.facePose(frame: from, last: last), patch: patch)
+                if from != frame { try draft.editFace(.delete, frame: from, last: last) }
+                try draft.editFace(action == "replace" && from == frame ? .replace(value) : .add(value), frame: frame, last: last)
+            }
+            reply["keys"] = try Self.studioJSON(draft.faceKeys(last: last))
+            reply["sample"] = try Self.studioJSON(draft.facePose(frame: frame, last: last))
+            reply["limit"] = .int(Int64(StudioCharacter.maxFaceKeys))
+        case "eye":
+            if let change = try edit(draft.eyeSample(left: left, frame: from, last: last)) {
+                try draft.editEye(change, left: left, frame: frame, last: last)
+            }
+            reply["keys"] = try Self.studioJSON(draft.eyeKeys(left: left, last: last))
+            reply["sample"] = try Self.studioJSON(draft.eyeSample(left: left, frame: frame, last: last))
+            reply["limit"] = .int(Int64(StudioCharacter.maxEyeKeys))
+        case "hand":
+            let previous = draft.handKeys(left: left, last: last).first { $0.frame == from }?.cue
+            if let change = try edit(previous ?? StudioCharacter.HandCue(nil)) {
+                try draft.editHand(change, left: left, frame: frame, last: last)
+            }
+            reply["keys"] = try Self.studioJSON(draft.handKeys(left: left, last: last))
+            reply["limit"] = .int(Int64(StudioCharacter.maxHandKeys))
+        default:
+            guard let region else { throw Self.refused("Unknown pose region.") }
+            if let change = try edit(draft.poseOffset(region, frame: from, last: last)) {
+                try draft.editPose(change, region: region, frame: frame, last: last)
+            }
+            reply["keys"] = try Self.studioJSON(draft.poseKeys(region, last: last))
+            reply["sample"] = try Self.studioJSON(draft.poseOffset(region, frame: frame, last: last))
+            reply["limit"] = .int(Int64(StudioCharacter.maxPoseKeys))
+            reply["axes"] = .object(Dictionary(uniqueKeysWithValues: region.axes.map { axis in
+                let limits = region.limits(axis)
+                return (axis.rawValue, .object(["units": .string(axis.isLength ? "centimeters" : "degrees"),
+                                                "min": .double(limits.lowerBound), "max": .double(limits.upperBound)]))
+            }))
+        }
+        if base.motionFit?.clip != nil && !draft.sameFitMotion(as: base) { draft.motionFit = nil }
+        reply["recipe"] = try Self.recipeJSON(draft)
+        return .json(.object(reply))
+    }
+}
+
+extension MCPToolRegistry {
+    private func studioGroom(_ args: [String: JSONValue]) throws -> MCPToolCallResult {
+        typealias Side = StudioCharacter.Groom.Side
+        var draft = try Self.readRecipe(args["recipe"])
+        guard draft.wearsHair, let cut = draft.layers else {
+            throw Self.refused("Choose layered hair before editing its guides.")
+        }
+        var model = StudioCharacter.Preview()
+        let layers = try model.prepare(draft, animated: false).fittedLayers
+        var result: [String: JSONValue] = [
+            "cut": .string(cut.rawValue), "recipe": try Self.recipeJSON(draft),
+            "layers": .array(layers.map { layer in
+                .object(["name": .string(layer.name), "kind": .string(layer.kind.rawValue),
+                         "mirrored": .bool(layer.isMirrored), "count": .int(Int64(layer.guides.count))])
+            })
+        ]
+        guard let name = args["layer"]?.stringValue else {
+            guard args.count == 1 else { throw Self.refused("Name one hair layer to inspect or edit.") }
+            return .json(.object(result))
+        }
+        guard let layer = layers.first(where: { $0.name == name }) else { throw Self.refused("Use a layer from this cut.") }
+        let paired = layer.kind == .locks && layer.isMirrored
+        let sideName = args["side"]?.stringValue ?? "linked"
+        guard let side = Side.allCases.first(where: { $0.rawValue.lowercased() == sideName }),
+              side == .linked || paired else { throw Self.refused("Only mirrored locks have separate left and right handles.") }
+        let reset = args["reset"]?.boolValue == true
+        let mirror = args["mirror"]?.boolValue == true
+        let clear = args["clearComb"]?.boolValue == true
+        let stroke = args["lengthDelta"] != nil || args["sweep"] != nil
+        let handles = args["tip"] != nil || args["bend"] != nil
+        let numbers = args["numbers"]?.objectValue ?? [:]
+        let list = args["guides"]?.arrayValue ?? []
+        let indices = Set(list.compactMap(\.intValue))
+        guard indices.count == list.count, indices.allSatisfy(layer.guides.indices.contains),
+              (handles || clear || stroke) == !indices.isEmpty,
+              args["guides"] == nil || !indices.isEmpty,
+              !reset || (!handles && !clear && !stroke && numbers.isEmpty),
+              !clear || !stroke, !mirror || (paired && (clear || stroke)),
+              !(clear || stroke) || (layer.kind == .locks && (side != .linked) == paired) else {
+            throw Self.refused("Check the guide list, side and stroke. Use a separate call to reset a layer.")
+        }
+        var groom = reset ? StudioCharacter.Groom() : draft[groom: name]
+        for (key, value) in numbers {
+            guard let setting = layer.settings.first(where: { $0.key == key }) else {
+                throw Self.refused("This layer has no control named \(key).")
+            }
+            if value.isNull { groom.numbers[key] = nil; continue }
+            guard let number = value.doubleValue, setting.range.contains(number),
+                  !setting.isWhole || number.rounded() == number else { throw Self.refused("Check the range and type of \(key).") }
+            groom.numbers[key] = number
+        }
+        for index in indices {
+            if let tip = args["tip"]?.vec3Value { groom[guide: index, side: side, bend: false] = tip }
+            if let bend = args["bend"]?.vec3Value {
+                guard layer.guides[index].count > 2 else { throw Self.refused("Guide \(index) has no bend handle.") }
+                groom[guide: index, side: side, bend: true] = bend
+            }
+        }
+        if stroke || clear {
+            let sweep = args["sweep"]?.vec3Value ?? .zero, delta = args["lengthDelta"]?.doubleValue ?? 0
+            guard simd_abs(sweep).max() <= 1, (-1...1).contains(delta) else {
+                throw Self.refused("Use a sweep and length change between -1 and 1.")
+            }
+            groom.comb(indices, side: side, mirror: mirror, sweep: sweep, length: delta, reset: clear)
+        }
+        draft[groom: name] = groom
+        result["recipe"] = try Self.recipeJSON(draft)
+        result["layer"] = .string(name)
+        result["side"] = .string(sideName)
+        result["settings"] = .object(Dictionary(uniqueKeysWithValues: layer.settings.map { setting in
+            let base = setting.get(layer)
+            return (setting.key, .object([
+                "value": .double(groom.numbers[setting.key] ?? base), "default": .double(base),
+                "min": .double(setting.range.lowerBound), "max": .double(setting.range.upperBound),
+                "whole": .bool(setting.isWhole)
+            ]))
+        }))
+        let lines = groom.lines(in: layer, side: side)
+        result["guides"] = .array(lines.indices.map { i in
+            .object(["index": .int(Int64(i)), "points": .array(lines[i].map { .from($0) }),
+                     "tip": .from(groom[guide: i, side: side, bend: false]),
+                     "bend": .from(groom[guide: i, side: side, bend: true]),
+                     "combed": .bool(groom.combed(i, side: side)), "length": .double(groom.lengthScale(i, side: side))])
+        })
+        return .json(.object(result))
+    }
+}
+
+// MARK: - Clothing review on disposable drafts
+
+extension MCPToolRegistry {
+    private static func distance(_ value: Double) -> JSONValue {
+        value.isFinite ? .double(value) : .null
+    }
+
+    private static func clothingReport(_ piece: StudioCharacter.PoseClothing.Piece) -> JSONValue {
+        func surface(_ sample: StudioCharacter.PoseClothing.Surface) -> JSONValue {
+            .object(["crossed": .int(Int64(sample.crossed)), "pairs": .int(Int64(sample.pairs)),
+                     "inside": .int(Int64(sample.inside)), "near": .int(Int64(sample.near)),
+                     "lengthMM": .double(sample.lengthMM), "minimumMM": distance(sample.minimumMM)])
+        }
+        var regions = [String: JSONValue]()
+        for (region, area) in piece.regions {
+            regions[region.rawValue] = .object(["count": .int(Int64(area.count)), "point": .from(area.point)])
+        }
+        return .object(["name": .string(piece.name), "kind": .string(piece.kind.rawValue),
+                        "fabric": surface(piece.fabric), "trim": surface(piece.trim), "regions": .object(regions)])
+    }
+
+    private static func clearanceReport(_ value: StudioCharacter.Clearance) -> JSONValue {
+        func frame(_ row: StudioCharacter.Clearance.Frame) -> JSONValue {
+            .object(["frame": .int(Int64(row.number)), "inside": .int(Int64(row.inside)), "tight": .int(Int64(row.tight)),
+                     "trimInside": .int(Int64(row.trimInside)), "minimumMM": distance(row.minimum),
+                     "trimMinimumMM": distance(row.trimMinimum), "training": .bool(row.usedForFit)])
+        }
+        var regions = [String: JSONValue]()
+        for region in StudioCharacter.Clearance.Region.allCases {
+            func contact(_ trim: Bool) -> JSONValue {
+                guard let c = value.lowest(region, trim: trim) else { return .null }
+                return .object(["frame": .int(Int64(c.frame)), "point": .from(c.point), "gapMM": distance(c.gap)])
+            }
+            regions[region.rawValue] = .object(["fabric": contact(false), "trim": contact(true)])
+        }
+        return .object([
+            "ease": .double(value.ease), "frames": .int(Int64(value.frames)), "samples": .int(Int64(value.samples)),
+            "inside": .int(Int64(value.inside)), "tight": .int(Int64(value.tight)), "minimumMM": distance(value.minimum),
+            "trimSamples": .int(Int64(value.trimSamples)), "trimInside": .int(Int64(value.trimInside)), "trimMinimumMM": distance(value.trimMinimum),
+            "betweenFrames": .int(Int64(value.betweenFrames)), "betweenInside": .int(Int64(value.betweenInside)),
+            "betweenTrimInside": .int(Int64(value.betweenTrimInside)), "worstFrame": .int(Int64(value.worstFrame)),
+            "worstIsPose": .bool(value.worstIsPose), "regions": .object(regions),
+            "standing": value.standing.map(frame) ?? .null, "bind": value.bind.map(frame) ?? .null,
+            "timeline": .array(value.timeline.map(frame))
+        ])
+    }
+
+    private static func wearReport(_ row: StudioCharacter.WearReview.Frame) -> JSONValue {
+        func sample(_ value: StudioCharacter.WearReview.Sample) -> JSONValue {
+            .object(["fabric": .int(Int64(value.fabric)), "trim": .int(Int64(value.trim)),
+                     "near": .int(Int64(value.near)), "arm": .int(Int64(value.arm)),
+                     "exposed": .int(Int64(value.exposed)), "lengthMM": .double(value.lengthMM),
+                     "focus": value.focus.map { .from($0) } ?? .null, "angle": .int(Int64(value.angle))])
+        }
+        return .object(["frame": .int(Int64(row.number)), "before": sample(row.before),
+                        "after": sample(row.after), "worse": .bool(row.worse)])
+    }
+
+    private func studioFit(_ args: [String: JSONValue]) throws -> MCPToolCallResult {
+        let base = try Self.readRecipe(args["recipe"])
+        let action = args["action"]?.stringValue ?? "pose"
+        let allowed: [String: Set<String>] = [
+            "pose": ["frame", "garment", "region", "budgetMM", "coverage"],
+            "measure": ["allFrames"], "ease": [], "motion": ["limitMM"], "refine": [],
+            "wear": ["limitMM", "allFrames"], "arm": ["side", "lift", "bend"], "hem": ["frame", "hemRoomMM"],
+            "reset": ["garment"], "strength": ["garment", "amount"]
+        ]
+        guard let fields = allowed[action], Set(args.keys).subtracting(["recipe", "action"]).isSubset(of: fields) else {
+            throw Self.refused("Check the fit action and its settings.")
+        }
+        let kind = try Self.choice(Garment.Kind.self, args["garment"], "garment")
+        if let kind {
+            let worn: Bool
+            switch kind {
+            case .shirt: worn = base.fittings.outerwear == .shirt || base.fittings.outerwear == .blouse
+            case .jacket: worn = base.fittings.outerwear == .jacket
+            case .boots: worn = base.fittings.boots
+            case .gloves: worn = base.fittings.gloves
+            default: worn = false
+            }
+            guard worn else { throw Self.refused("Choose a garment worn by this figure.") }
+        }
+        let frame = args["frame"]?.intValue ?? 0, limit = args["limitMM"]?.doubleValue ?? 14
+        let all = args["allFrames"]?.boolValue ?? false
+        var candidate = base, model = StudioCharacter.Preview()
+        var result: [String: JSONValue] = ["action": .string(action), "proposal": .null]
+        switch action {
+        case "pose":
+            let coverage = args["coverage"]?.stringValue ?? "frame"
+            let area = try Self.choice(StudioCharacter.Clearance.Region.self, args["region"], "region")
+            guard ["frame", "keys", "sample", "all"].contains(coverage),
+                  kind != nil || (area == nil && args["budgetMM"] == nil && coverage == "frame") else {
+                throw Self.refused("Choose a garment for a local trial or range comparison.")
+            }
+            let check = try model.clothing(base, frame: frame, adjusting: kind, region: area,
+                                           budgetMM: args["budgetMM"]?.doubleValue ?? 6)
+            result["frame"] = .int(Int64(frame))
+            result["pieces"] = .array(check.pieces.map(Self.clothingReport))
+            result["trial"] = check.trial.map(Self.clothingReport) ?? .null
+            result["moved"] = .int(Int64(check.moved))
+            result["maximumMM"] = .double(check.maximumMM)
+            if let kind {
+                guard check.pieces.contains(where: { $0.kind == kind }) else { throw Self.refused("Choose a garment worn by this figure.") }
+                if let fit = check.replacement { candidate[fit: kind] = fit }
+                if coverage != "frame" {
+                    var clean = base
+                    clean.clearGarmentFits()
+                    let source = try model.prepare(clean, animated: true)
+                    guard let last = source.clipID.flatMap({ source.scene.clips[$0]?.endFrame }) else { throw Self.refused("Choose a clip.") }
+                    let range = try StudioClothingRange(model: model, recipe: base, kind: kind, trial: check.replacement)
+                    let scope: StudioClothingRange.Coverage = coverage == "all" ? .all : coverage == "keys" ? .keys : .sampled
+                    let frames = scope.frames(in: base, anchor: frame, last: last)
+                    result["lastFrame"] = .int(Int64(last))
+                    result["coverage"] = .string(coverage)
+                    result["rows"] = .array(try frames.map { index in
+                        try Task.checkCancellation()
+                        let row = try range.measure(index)
+                        return .object(["frame": .int(Int64(index)), "before": Self.clothingReport(row.source),
+                                        "after": row.adjusted.map(Self.clothingReport) ?? .null])
+                    })
+                }
+            }
+        case "measure":
+            result["current"] = Self.clearanceReport(try base.measureFit(allFrames: all))
+        case "ease":
+            let review = try base.reviewFit()
+            result["trials"] = .int(Int64(review.trials))
+            result["before"] = Self.clearanceReport(review.current)
+            result["after"] = review.proposal.map(Self.clearanceReport) ?? .null
+            if let value = review.proposal {
+                candidate.fittings.ease = value.ease
+                candidate.clearGarmentFits()
+            }
+        case "motion", "refine":
+            guard base.motionFit == nil || args["limitMM"] == nil else { throw Self.refused("Reset the existing fit before changing the limit.") }
+            let review = try action == "motion" ? base.reviewMotion(limitMM: limit) : base.refineMotion()
+            result["before"] = Self.clearanceReport(review.before)
+            result["after"] = Self.clearanceReport(review.after)
+            result["moved"] = .int(Int64(review.moved))
+            result["largestMM"] = .double(review.largestMM)
+            result["averageMM"] = .double(review.averageMM)
+            if let fit = review.fit { candidate.motionFit = fit }
+        case "wear", "arm":
+            let review: StudioCharacter.WearReview
+            if action == "wear" {
+                review = try base.reviewWear(model: model, limitMM: limit, allFrames: all)
+                if let fit = review.fit { candidate.motionFit = fit }
+            } else {
+                let side = try requireString("side", in: args)
+                guard side == "left" || side == "right" else { throw Self.refused("Choose left or right.") }
+                var offset = StudioCharacter.ArmAdjustment()
+                offset.left = side == "left"
+                offset.lift = args["lift"]?.doubleValue ?? 0
+                offset.bend = args["bend"]?.doubleValue ?? 0
+                let source = try model.prepare(base, animated: true)
+                guard let last = source.clipID.flatMap({ source.scene.clips[$0]?.endFrame }) else { throw Self.refused("Choose a clip.") }
+                review = try base.reviewArm(model: model, adjustment: offset, last: last)
+                candidate = try base.adjustingArm(offset, last: last)
+            }
+            result["rows"] = .array(review.rows.map(Self.wearReport))
+            result["training"] = .array(review.training.map { .int(Int64($0)) })
+            result["lastFrame"] = .int(Int64(review.last))
+            result["moved"] = .int(Int64(review.moved))
+            result["maximumMM"] = .double(review.maximumMM)
+            result["trimMM"] = .double(review.trimMM)
+            result["warnings"] = .array(review.warnings.map { .int(Int64($0.number)) })
+        case "hem":
+            guard let amount = args["hemRoomMM"]?.intValue, StudioCharacter.hemRange.contains(amount) else {
+                throw Self.refused("Choose a hem opening from 0 to 6 mm.")
+            }
+            let source = try model.prepare(base, animated: true)
+            let pair = try base.compareHem(in: source, model: model, frame: frame, original: base.hemRoomMM, adjusted: amount)
+            result["comparison"] = Self.wearReport(pair)
+            candidate.hemRoomMM = amount
+        case "reset", "strength":
+            guard let kind, var fit = base[fit: kind] else { throw Self.refused("Choose a garment with an existing fit.") }
+            if action == "reset" { candidate[fit: kind] = nil }
+            else {
+                guard let amount = args["amount"]?.doubleValue, (0...1).contains(amount) else { throw Self.refused("Use an amount from 0 to 1.") }
+                fit.amount = amount
+                candidate[fit: kind] = fit
+            }
+        default: throw Self.refused("Unknown fit action.")
+        }
+        try Task.checkCancellation()
+        if candidate != base {
+            result["proposal"] = try Self.recipeJSON(StudioCharacter.read(candidate.encoded()))
+            result["next"] = .string("Compare the draft and proposal with character_studio_preview. Keep the proposed recipe only after review.")
+        }
+        return .json(.object(result))
     }
 }

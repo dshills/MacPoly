@@ -2634,6 +2634,152 @@ impl Fields for CharacterStudioSaveTool<'_> {
     }
 }
 
+/// The settings of `Tools::character_studio_keys`.
+#[derive(Clone, Copy)]
+pub struct CharacterStudioKeysTool<'a> {
+    /// Complete editable draft returned by character_studio_recipe or character_studio_open.
+    pub recipe: &'a Json,
+    /// Face, eye, hand or joint region. One of: face, eye, hand, leftArm, rightArm, spine, leftWrist, rightWrist, head, leftLeg, rightLeg, leftFoot, rightFoot.
+    pub track: &'a str,
+    /// Default list. Replace moves a key when given fromFrame. One of: list, add, replace, delete, clear.
+    pub action: Option<&'a str>,
+    /// Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze \[x,y\] and squint. Hand takes gesture, fingers and optional only. Pose takes degrees and centimeters dictionaries.
+    pub cue: Option<&'a Json>,
+    /// Destination or sampled frame. Required for add, replace and delete.
+    pub frame: Option<i64>,
+    /// Original frame to move from, only with replace.
+    pub from_frame: Option<i64>,
+    /// Wearer's side, required only for eye and hand. One of: left, right.
+    pub side: Option<&'a str>,
+}
+impl Fields for CharacterStudioKeysTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("recipe", &self.recipe);
+        out.field("track", &self.track);
+        out.optional("action", &self.action);
+        out.optional("cue", &self.cue);
+        out.optional("frame", &self.frame);
+        out.optional("fromFrame", &self.from_frame);
+        out.optional("side", &self.side);
+    }
+}
+
+/// The settings of `Tools::character_studio_shape`.
+#[derive(Clone, Copy)]
+pub struct CharacterStudioShapeTool<'a> {
+    /// Complete editable draft returned by character_studio_recipe or character_studio_open.
+    pub recipe: &'a Json,
+    /// Protected controls, skipped on reset.
+    pub locked: Option<&'a [&'a str]>,
+    /// Reset these unlocked controls to neutral.
+    pub reset: Option<&'a [&'a str]>,
+    pub values: Option<&'a Json>,
+}
+impl Fields for CharacterStudioShapeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("recipe", &self.recipe);
+        out.optional("locked", &self.locked);
+        out.optional("reset", &self.reset);
+        out.optional("values", &self.values);
+    }
+}
+
+/// The settings of `Tools::character_studio_groom`.
+#[derive(Clone, Copy)]
+pub struct CharacterStudioGroomTool<'a> {
+    /// Complete editable draft returned by character_studio_recipe or character_studio_open.
+    pub recipe: &'a Json,
+    /// Set bend offset on guides having at least three points, each component -0.5 to 0.5.
+    pub bend: Option<Vector>,
+    /// Remove selected strokes without moving handles.
+    pub clear_comb: Option<bool>,
+    /// One or more distinct guide indices for handle or comb edits.
+    pub guides: Option<&'a [usize]>,
+    /// Omit for the layer list. Use an exact layer name to inspect or edit.
+    pub layer: Option<&'a str>,
+    /// Add to the current comb length. Native length is limited to 0.65 through 1.45.
+    pub length_delta: Option<f64>,
+    /// Reflect the new comb stroke or reset on the opposite side.
+    pub mirror: Option<bool>,
+    /// Layer control names to numbers. Null restores one control.
+    pub numbers: Option<&'a Json>,
+    /// Restore all settings and handles of this layer.
+    pub reset: Option<bool>,
+    /// Wearer's side. Default linked. Select one side to comb a mirrored lock. One of: left, right, linked.
+    pub side: Option<&'a str>,
+    /// Add this comb stroke across the selected guides, each component -1 to 1.
+    pub sweep: Option<Vector>,
+    /// Set tip offset in head heights, each component -0.5 to 0.5.
+    pub tip: Option<Vector>,
+}
+impl Fields for CharacterStudioGroomTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("recipe", &self.recipe);
+        out.optional("bend", &self.bend);
+        out.optional("clearComb", &self.clear_comb);
+        out.optional("guides", &self.guides);
+        out.optional("layer", &self.layer);
+        out.optional("lengthDelta", &self.length_delta);
+        out.optional("mirror", &self.mirror);
+        out.optional("numbers", &self.numbers);
+        out.optional("reset", &self.reset);
+        out.optional("side", &self.side);
+        out.optional("sweep", &self.sweep);
+        out.optional("tip", &self.tip);
+    }
+}
+
+/// The settings of `Tools::character_studio_fit`.
+#[derive(Clone, Copy)]
+pub struct CharacterStudioFitTool<'a> {
+    /// Complete editable draft returned by character_studio_recipe or character_studio_open.
+    pub recipe: &'a Json,
+    /// Default pose. Measure one frame, check clearance or review a native correction. One of: pose, measure, ease, motion, refine, wear, arm, hem, reset, strength.
+    pub action: Option<&'a str>,
+    /// For measure and wear, check all frames instead of training frames.
+    pub all_frames: Option<bool>,
+    /// For strength, scale an existing fit from 0 to 1.
+    pub amount: Option<f64>,
+    /// Wrist bend adjustment in degrees.
+    pub bend: Option<f64>,
+    /// Pose adjustment budget, 1 to 10 mm. Default 6.
+    pub budget_mm: Option<f64>,
+    /// Compare the chosen piece across playable frames. Default frame. One of: frame, keys, sample, all.
+    pub coverage: Option<&'a str>,
+    /// Playable frame for pose or hem, default zero.
+    pub frame: Option<i64>,
+    /// For pose, request a local adjustment of one piece. Required for reset and strength. One of: shirt, jacket, boots, gloves.
+    pub garment: Option<&'a str>,
+    /// For hem, compare against this much opening in mm, 0 through 6.
+    pub hem_room_mm: Option<i64>,
+    /// Arm lift adjustment in degrees.
+    pub lift: Option<f64>,
+    /// Motion or wear offset limit, 2 to 16 mm. Default 14.
+    pub limit_mm: Option<f64>,
+    /// Target one contact region of the chosen garment. One of: Left sleeve, Right sleeve, Torso, Hip / hem.
+    pub region: Option<&'a str>,
+    /// For arm, wearer’s side. One of: left, right.
+    pub side: Option<&'a str>,
+}
+impl Fields for CharacterStudioFitTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("recipe", &self.recipe);
+        out.optional("action", &self.action);
+        out.optional("allFrames", &self.all_frames);
+        out.optional("amount", &self.amount);
+        out.optional("bend", &self.bend);
+        out.optional("budgetMM", &self.budget_mm);
+        out.optional("coverage", &self.coverage);
+        out.optional("frame", &self.frame);
+        out.optional("garment", &self.garment);
+        out.optional("hemRoomMM", &self.hem_room_mm);
+        out.optional("lift", &self.lift);
+        out.optional("limitMM", &self.limit_mm);
+        out.optional("region", &self.region);
+        out.optional("side", &self.side);
+    }
+}
+
 /// The settings of `Tools::character_studio_preview`.
 #[derive(Clone, Copy)]
 pub struct CharacterStudioPreviewTool<'a> {
@@ -15237,6 +15383,26 @@ impl Tools<'_> {
     /// Save a validated Studio recipe to a new .mpcharacter file. Existing files are preserved.
     pub fn character_studio_save(&self, settings: CharacterStudioSaveTool) -> Result<ToolReply> {
         self.0.tool("character_studio_save", &settings)
+    }
+
+    /// Inspect, add, edit, move or remove native motion keys in a Studio recipe. Returns a new draft, current keys and limits. Times are playable frames of the selected motion.
+    pub fn character_studio_keys(&self, settings: CharacterStudioKeysTool) -> Result<ToolReply> {
+        self.0.tool("character_studio_keys", &settings)
+    }
+
+    /// Read or adjust the Studio diagram's ten body controls. Returns settings and limits. Locks are separate from the draft and apply to this request.
+    pub fn character_studio_shape(&self, settings: CharacterStudioShapeTool) -> Result<ToolReply> {
+        self.0.tool("character_studio_shape", &settings)
+    }
+
+    /// List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only.
+    pub fn character_studio_groom(&self, settings: CharacterStudioGroomTool) -> Result<ToolReply> {
+        self.0.tool("character_studio_groom", &settings)
+    }
+
+    /// Inspect fitted clothing and compare native corrections on a draft. A proposed recipe is separate. Review the measurements and preview before keeping it. Nothing in the project changes.
+    pub fn character_studio_fit(&self, settings: CharacterStudioFitTool) -> Result<ToolReply> {
+        self.0.tool("character_studio_fit", &settings)
     }
 
     /// Measure a draft and preview its standing pose or exact motion frame. Returns a square PNG and numeric controls without changing the scene.

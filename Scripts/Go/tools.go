@@ -2242,6 +2242,115 @@ func (t Tools) CharacterStudioSave(settings CharacterStudioSaveTool) (*ToolReply
 	return t.scene.Tool("character_studio_save", settings)
 }
 
+// CharacterStudioKeysTool holds the settings of Tools.CharacterStudioKeys.
+type CharacterStudioKeysTool struct {
+	// Complete editable draft returned by character_studio_recipe or character_studio_open.
+	Recipe map[string]any `json:"recipe"`
+	// Face, eye, hand or joint region. One of: face, eye, hand, leftArm, rightArm, spine, leftWrist, rightWrist, head, leftLeg, rightLeg, leftFoot, rightFoot.
+	Track string `json:"track"`
+	// Default list. Replace moves a key when given fromFrame. One of: list, add, replace, delete, clear.
+	Action *string `json:"action,omitempty"`
+	// Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. Pose takes degrees and centimeters dictionaries.
+	Cue map[string]any `json:"cue,omitempty"`
+	// Destination or sampled frame. Required for add, replace and delete.
+	Frame *int `json:"frame,omitempty"`
+	// Original frame to move from, only with replace.
+	FromFrame *int `json:"fromFrame,omitempty"`
+	// Wearer's side, required only for eye and hand. One of: left, right.
+	Side *string `json:"side,omitempty"`
+}
+
+// CharacterStudioKeys: Inspect, add, edit, move or remove native motion keys in a Studio recipe. Returns a new draft, current keys and limits. Times are playable frames of the selected motion.
+func (t Tools) CharacterStudioKeys(settings CharacterStudioKeysTool) (*ToolReply, error) {
+	return t.scene.Tool("character_studio_keys", settings)
+}
+
+// CharacterStudioShapeTool holds the settings of Tools.CharacterStudioShape.
+type CharacterStudioShapeTool struct {
+	// Complete editable draft returned by character_studio_recipe or character_studio_open.
+	Recipe map[string]any `json:"recipe"`
+	// Protected controls, skipped on reset.
+	Locked []string `json:"locked,omitempty"`
+	// Reset these unlocked controls to neutral.
+	Reset  []string       `json:"reset,omitempty"`
+	Values map[string]any `json:"values,omitempty"`
+}
+
+// CharacterStudioShape: Read or adjust the Studio diagram's ten body controls. Returns settings and limits. Locks are separate from the draft and apply to this request.
+func (t Tools) CharacterStudioShape(settings CharacterStudioShapeTool) (*ToolReply, error) {
+	return t.scene.Tool("character_studio_shape", settings)
+}
+
+// CharacterStudioGroomTool holds the settings of Tools.CharacterStudioGroom.
+type CharacterStudioGroomTool struct {
+	// Complete editable draft returned by character_studio_recipe or character_studio_open.
+	Recipe map[string]any `json:"recipe"`
+	// Set bend offset on guides having at least three points, each component -0.5 to 0.5.
+	Bend *Vector `json:"bend,omitempty"`
+	// Remove selected strokes without moving handles.
+	ClearComb *bool `json:"clearComb,omitempty"`
+	// One or more distinct guide indices for handle or comb edits.
+	Guides []int `json:"guides,omitempty"`
+	// Omit for the layer list. Use an exact layer name to inspect or edit.
+	Layer *string `json:"layer,omitempty"`
+	// Add to the current comb length. Native length is limited to 0.65 through 1.45.
+	LengthDelta *float64 `json:"lengthDelta,omitempty"`
+	// Reflect the new comb stroke or reset on the opposite side.
+	Mirror *bool `json:"mirror,omitempty"`
+	// Layer control names to numbers. Null restores one control.
+	Numbers map[string]any `json:"numbers,omitempty"`
+	// Restore all settings and handles of this layer.
+	Reset *bool `json:"reset,omitempty"`
+	// Wearer's side. Default linked. Select one side to comb a mirrored lock. One of: left, right, linked.
+	Side *string `json:"side,omitempty"`
+	// Add this comb stroke across the selected guides, each component -1 to 1.
+	Sweep *Vector `json:"sweep,omitempty"`
+	// Set tip offset in head heights, each component -0.5 to 0.5.
+	Tip *Vector `json:"tip,omitempty"`
+}
+
+// CharacterStudioGroom: List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only.
+func (t Tools) CharacterStudioGroom(settings CharacterStudioGroomTool) (*ToolReply, error) {
+	return t.scene.Tool("character_studio_groom", settings)
+}
+
+// CharacterStudioFitTool holds the settings of Tools.CharacterStudioFit.
+type CharacterStudioFitTool struct {
+	// Complete editable draft returned by character_studio_recipe or character_studio_open.
+	Recipe map[string]any `json:"recipe"`
+	// Default pose. Measure one frame, check clearance or review a native correction. One of: pose, measure, ease, motion, refine, wear, arm, hem, reset, strength.
+	Action *string `json:"action,omitempty"`
+	// For measure and wear, check all frames instead of training frames.
+	AllFrames *bool `json:"allFrames,omitempty"`
+	// For strength, scale an existing fit from 0 to 1.
+	Amount *float64 `json:"amount,omitempty"`
+	// Wrist bend adjustment in degrees.
+	Bend *float64 `json:"bend,omitempty"`
+	// Pose adjustment budget, 1 to 10 mm. Default 6.
+	BudgetMm *float64 `json:"budgetMM,omitempty"`
+	// Compare the chosen piece across playable frames. Default frame. One of: frame, keys, sample, all.
+	Coverage *string `json:"coverage,omitempty"`
+	// Playable frame for pose or hem, default zero.
+	Frame *int `json:"frame,omitempty"`
+	// For pose, request a local adjustment of one piece. Required for reset and strength. One of: shirt, jacket, boots, gloves.
+	Garment *string `json:"garment,omitempty"`
+	// For hem, compare against this much opening in mm, 0 through 6.
+	HemRoomMm *int `json:"hemRoomMM,omitempty"`
+	// Arm lift adjustment in degrees.
+	Lift *float64 `json:"lift,omitempty"`
+	// Motion or wear offset limit, 2 to 16 mm. Default 14.
+	LimitMm *float64 `json:"limitMM,omitempty"`
+	// Target one contact region of the chosen garment. One of: Left sleeve, Right sleeve, Torso, Hip / hem.
+	Region *string `json:"region,omitempty"`
+	// For arm, wearer’s side. One of: left, right.
+	Side *string `json:"side,omitempty"`
+}
+
+// CharacterStudioFit: Inspect fitted clothing and compare native corrections on a draft. A proposed recipe is separate. Review the measurements and preview before keeping it. Nothing in the project changes.
+func (t Tools) CharacterStudioFit(settings CharacterStudioFitTool) (*ToolReply, error) {
+	return t.scene.Tool("character_studio_fit", settings)
+}
+
 // CharacterStudioPreviewTool holds the settings of Tools.CharacterStudioPreview.
 type CharacterStudioPreviewTool struct {
 	// Complete editable draft returned by character_studio_recipe or character_studio_open.

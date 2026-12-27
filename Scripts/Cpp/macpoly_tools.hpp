@@ -183,6 +183,14 @@ public:
     mp_tool_reply character_studio_open(mp_tool_character_studio_open_settings settings) const { auto reply = mp_tool_character_studio_open(raw, settings); check(raw); return reply; }
     /// Save a validated Studio recipe to a new .mpcharacter file. Existing files are preserved.
     mp_tool_reply character_studio_save(mp_tool_character_studio_save_settings settings) const { auto reply = mp_tool_character_studio_save(raw, settings); check(raw); return reply; }
+    /// Inspect, add, edit, move or remove native motion keys in a Studio recipe. Returns a new draft, current keys and limits. Times are playable frames of the selected motion.
+    mp_tool_reply character_studio_keys(mp_tool_character_studio_keys_settings settings) const { auto reply = mp_tool_character_studio_keys(raw, settings); check(raw); return reply; }
+    /// Read or adjust the Studio diagram's ten body controls. Returns settings and limits. Locks are separate from the draft and apply to this request.
+    mp_tool_reply character_studio_shape(mp_tool_character_studio_shape_settings settings) const { auto reply = mp_tool_character_studio_shape(raw, settings); check(raw); return reply; }
+    /// List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only.
+    mp_tool_reply character_studio_groom(mp_tool_character_studio_groom_settings settings) const { auto reply = mp_tool_character_studio_groom(raw, settings); check(raw); return reply; }
+    /// Inspect fitted clothing and compare native corrections on a draft. A proposed recipe is separate. Review the measurements and preview before keeping it. Nothing in the project changes.
+    mp_tool_reply character_studio_fit(mp_tool_character_studio_fit_settings settings) const { auto reply = mp_tool_character_studio_fit(raw, settings); check(raw); return reply; }
     /// Measure a draft and preview its standing pose or exact motion frame. Returns a square PNG and numeric controls without changing the scene.
     mp_tool_reply character_studio_preview(mp_tool_character_studio_preview_settings settings) const { auto reply = mp_tool_character_studio_preview(raw, settings); check(raw); return reply; }
     /// Build and verify a rigged GLB for exactly one draft or scene character. Review the returned report with the person before calling again with approval and a new .glb destination.

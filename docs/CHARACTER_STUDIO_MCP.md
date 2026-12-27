@@ -49,6 +49,78 @@ with macpoly.script("Cast Sol", needs=["tools.run"]) as scene:
 
 Run the script in an approved folder. In the CLI, grant `--allow tools.run` and `--files <folder>`. Other language conventions are in [Scripts](SCRIPTING.md).
 
+## Body diagram
+
+Call `character_studio_shape` with a recipe to list the ten native controls and their current, neutral, minimum and maximum values. The keys match the diagram labels, including spaces and capitalization. Pass `values` to change any subset. Pass `reset` for controls to return to neutral and `locked` for controls to protect in this call. An explicit edit of a locked or reset control fails. Reset skips locked controls.
+
+```python
+shaped = studio.character_studio_shape(
+    recipe=draft["recipe"], values={"Upper arm":1.08, "Chest depth":0.15},
+    reset=["Waist", "Hips"], locked=["Hips"])
+```
+
+## Motion keys
+
+`character_studio_keys` works on the selected motion in the recipe. Supply `track` and, for eyes and hands only, `side` set to `left` or `right`. The default action lists keys. Inspect `lastFrame` and `limit` before editing. Use `add`, `replace` or `delete` with a playable `frame`. Replace can move an existing key from `fromFrame` and preserves unspecified values. Use `clear` without a frame to clear just that track. Colliding keys, unavailable axes and out-of-range settings fail.
+
+| Track | Cue fields |
+| --- | --- |
+| `face` | `smileL`, `smileR`, `lidL`, `lidR` and `jaw` from 0 to 1. `browL` and `browR` from −1 to 1. |
+| `eye` | `gaze` as two values from −1 to 1 and `squint` from 0 to 1. |
+| `hand` | `gesture`, `fingers` and optional `only` finger index. An empty cue keeps the source motion. |
+| `head`, `spine`, `leftArm`, `rightArm`, `leftWrist`, `rightWrist`, `leftFoot`, `rightFoot` | A `degrees` object. Read the returned `axes` for the limits and names. |
+| `leftLeg`, `rightLeg` | A `centimeters` object with `raise`, `stride` or `outward` offsets. |
+
+```python
+look = studio.character_studio_keys(
+    recipe=shaped["recipe"], track="eye", side="right",
+    action="add", frame=7, cue={"gaze":[-0.24,0.11]})
+wrist = studio.character_studio_keys(
+    recipe=look["recipe"], track="rightWrist",
+    action="add", frame=7, cue={"degrees":{"bend":23}})
+```
+
+Copy a face or eye pose by listing at the source frame and passing the returned `sample` as the `cue` at the destination. For a hand, copy the stored `cue` of the chosen key. Gesture values include `open`, `fist`, `point`, `hold` and `pinch`. Set `only` to a digit number from 0 for thumb through 4 for little finger. The `fingers` object accepts `curl`, `spread` and `thumb` from −1 to 1. A sparse `angles` map such as `{"Index":{"1":37}}` sets an individual joint in degrees.
+
+## Layered hair
+
+Call `character_studio_groom` with just a layered recipe for the fitted layers. Select one by `layer` to see its settings and guide points in head heights. The `numbers` map edits supported settings. A null value restores the default for that control.
+
+Pass distinct zero-based `guides` and set absolute `tip` or `bend` offsets. Comb locks by adding a `sweep` vector and a `lengthDelta` between −1 and 1. Native length saturates at 0.65 and 1.45. Choose `linked` for unpaired locks. For mirrored locks use `left` or `right`, and enable `mirror` to reflect the new stroke on the other side. Existing asymmetry survives. Use `clearComb` to remove strokes while preserving handles, or `reset` to restore the whole layer. Each cut keeps its own edits.
+
+```python
+mira = studio.character_studio_recipe(preset="Mira")
+combed = studio.character_studio_groom(
+    recipe=mira["recipe"], layer="Side Locks", side="left",
+    guides=[0,1], sweep=(0.12,0.03,0.02), length_delta=0.12, mirror=True)
+```
+
+## Check fitted garments
+
+`character_studio_fit` measures native posed surfaces. The original recipe stays unchanged. A non-null `proposal` is a separate complete recipe that can be previewed, compared, saved or discarded. A trial can have worse frames. Check those frames and the measured contact points before choosing it.
+
+| Action | Inputs and result |
+| --- | --- |
+| `pose` | Supply a playable `frame` to inspect fabric, trim and contacts by region. Add `garment` for a local trial on a shirt, jacket, gloves or boots. A blouse uses `shirt`. The optional `region` targets a sleeve, torso or hip. `budgetMM` ranges from 1 to 10. |
+| `pose` with `coverage` | Compare the selected piece at `keys`, a wider `sample` or `all` frames. The reply includes only measured rows. |
+| `measure`, `ease` | Measure outerwear clearance in millimetres or try alternate ease values. Use `allFrames` for a full motion check with `measure`. |
+| `motion`, `refine` | Check a native rest fit through the clip, or refine the existing fit. A new motion fit takes `limitMM` from 2 to 16. |
+| `wear` | Compare a clip-specific outerwear correction with the same limit range. Use `allFrames` for a complete comparison. |
+| `arm` | Compare both poses through the clip. Supply a `side` and a `lift` or wrist `bend` adjustment in degrees. |
+| `hem` | Compare the current opening with `hemRoomMM` from 0 to 6 at a single `frame`. |
+| `strength`, `reset` | Scale an existing garment fit using `amount` from 0 to 1, or remove that garment’s fit. |
+
+```python
+dressed = studio.character_studio_recipe(
+    preset="Theo", changes={"motion":"wave","customization":{"outerwear":"shirt"}})
+check = studio.character_studio_fit(
+    recipe=dressed["recipe"], frame=36, garment="shirt", coverage="keys")
+for piece in check["pieces"]:
+    print(piece["name"], piece["fabric"]["crossed"], piece["trim"]["inside"])
+if check["proposal"]:
+    trial = studio.character_studio_preview(recipe=check["proposal"], frame=36)
+```
+
 ## Preview and measure before insertion
 
 Use `character_studio_preview` with a complete `recipe`. It uses the software renderer from the Studio window and returns the picture inline. The default view shows the standing figure. Set `view` to `portrait`, `leftHand` or `rightHand` for a closer look. Set `azimuth` in degrees and `size` in pixels from 64 to 1024. Body and portrait accept `zoom` from 0.5 to 3.
