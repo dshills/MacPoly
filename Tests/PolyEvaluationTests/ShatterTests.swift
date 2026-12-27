@@ -26,10 +26,11 @@ final class ShatterTests: XCTestCase {
         }
     }
 
-    private func mesh(_ shape: Shape) throws -> MeshHandle {
+    private func mesh(_ shape: Shape, allowReadOnlyFallback: Bool = false) throws -> MeshHandle {
         let triangles = shape.faces.flatMap { ring in (1..<ring.count - 1).map { [ring[0], ring[$0], ring[$0 + 1]] } }
         return try MeshHandle.buildFromRaw(positions: shape.points, faceCornerCounts: triangles.map { UInt32($0.count) },
-                                           faceVertexIndices: triangles.flatMap { $0.map(UInt32.init) }).get().mesh
+                                           faceVertexIndices: triangles.flatMap { $0.map(UInt32.init) },
+                                           allowReadOnlyFallback: allowReadOnlyFallback).get().mesh
     }
 
     /// Solid cells of a grid as one closed surface.
@@ -101,6 +102,10 @@ final class ShatterTests: XCTestCase {
             let wave: Double = sin(6 * p.x) * cos(5 * p.y + 1) * sin(7 * p.z)
             return p * (1 + 0.35 * wave)
         }
+        func spikes(_ p: SIMD3<Double>) -> SIMD3<Double> {
+            let scale = 1 + 0.6 * pow(abs(sin(20 * atan2(p.z, p.x))), 8)
+            return p * SIMD3(scale, 1, scale)
+        }
         let slivers = SIMD3<Double>(4, 0.03, 0.4), aside = SIMD3<Double>(0.8, 0.6, 0.4), away = SIMD3<Double>(800, -300, 500)
         var hollow = shape(of: sphere) { $0 * 0.97 }
         hollow.faces = hollow.faces.map { $0.reversed() }
@@ -111,6 +116,7 @@ final class ShatterTests: XCTestCase {
             ("thin sheet", shape(of: .cube(size: [4, 0.004, 4])), 80),
             ("needle", shape(of: .cube(size: [0.002, 0.002, 5])), 20),
             ("slivers", shape(of: .uvSphere(radius: 1, segments: 200, rings: 12)) { $0 * slivers }, 50),
+            ("spiky slivers", shape(of: .uvSphere(radius: 1, segments: 200, rings: 20), spikes), 60),
             // A cube with square tunnels both ways through it: 28 holes in the sense of topology.
             ("sponge", cells(9, size: 2) { x, y, z in [x, y, z].count { $0 % 3 == 1 } < 2 }, 60),
             ("comb", cells(12, size: 2) { x, y, z in y < 3 || (x % 2 == 0 && z < 2) }, 40),
@@ -185,6 +191,22 @@ final class ShatterTests: XCTestCase {
                     XCTAssertTrue(face.materialSlot == 1 || (-0.001...1.001).contains(Double(corner.uv.x)) && (-0.001...1.001).contains(Double(corner.uv.y)))
                 }
             }
+        }
+    }
+
+    func testCubesTouchingAtOneVertexCanOnlyBePreviewedAndCannotShatter() throws {
+        // Every edge has two faces, but the two fans at the shared vertex are disconnected.
+        let touching = cells(2, size: 2) { x, y, z in x == y && y == z }
+        XCTAssertThrowsError(try mesh(touching)) { error in
+            guard case PolyCoreError.geometryFailure(.nonManifold, _, _) = error else {
+                return XCTFail("Expected a nonmanifold vertex, got \(error)")
+            }
+        }
+        let preview = try mesh(touching, allowReadOnlyFallback: true)
+        XCTAssertTrue(preview.isReadOnlyPreview)
+        let centers = [SIMD3<Double>(repeating: -0.5), SIMD3<Double>(repeating: 0.5)]
+        XCTAssertThrowsError(try Shatter.pieces(of: preview, seeds: centers, insideSlot: 0)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("preview"), error.localizedDescription)
         }
     }
 
