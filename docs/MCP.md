@@ -3,7 +3,7 @@
 **Module:** `PolyMCP` v3.7.0 (**458 Native MCP Tools!**) · **Protocol:** Model Context Protocol (`2025-03-26`, JSON-RPC 2.0 over stdio)
 **CLI Helper:** `MacPoly.app/Contents/Helpers/macpoly`
 
-See [Character Studio](CHARACTER_STUDIO_MCP.md) for character measurements, reviewed edits and capture.
+Use [Character Studio](CHARACTER_STUDIO_MCP.md) to build a draft, [compare portrait previews](CHARACTER_STUDIO_MCP.md#preview-and-measure-before-insertion) and [review a rigged GLB](CHARACTER_STUDIO_MCP.md#review-a-rigged-glb) before saving. You can also measure, edit and photograph a character already in the scene.
 
 MacPoly ships with a first-party, native Swift/Metal Model Context Protocol (MCP) server built directly on the same `PolyCore`, `PolyGeometry`, `PolyEvaluation`, `PolyStorage`, `PolyExchange`, and `PolyMetal` engines as the desktop app. AI coding and design agents (Claude Desktop, Cursor, Antigravity, or any MCP-compliant client) can create, inspect, edit, render, and export 3D scenes either **headlessly** or **live inside an open MacPoly studio window**.
 

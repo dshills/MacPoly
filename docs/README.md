@@ -18,10 +18,11 @@
 | Make a shape | [Build a box](HELP.md#4-build-a-box-in-five-minutes) · [Mesh editing](MESH_EDITING.md) · [Curves](CURVE_EDITING.md) · [Modifiers](MODIFIERS.md) · [Nodes](GEOMETRY_NODES.md) |
 | Sculpt or paint | [Brushes](SCULPT_TOOLS.md) · [Retopology](RETOPOLOGY.md) · [UV islands](UV_ISLANDS.md) · [Texture painting](TEXTURE_PAINTING.md) · [Layers](LAYER_EDITING.md) |
 | Choose a finish | [Materials](REAL_MATERIALS.md) · [Material nodes](MATERIAL_NODES.md) · [Ink and clean tones](ANIME_LOOK.md) · [Wear](WEAR_AND_DIRT.md) |
+| Animate a portrait | [Give Theo a wink](studio/portrait.md) · [Character Studio](CHARACTER_STUDIO.md) · [Body dynamics](BODY_DYNAMICS.md) · [Studio over MCP and scripts](CHARACTER_STUDIO_MCP.md) |
 | Build a character | [Body](BODY_ANATOMY.md) · [Pose](CHARACTER_POSING.md) · [Hands](HANDS.md) · [Hair](HAIR.md) · [Clothes](OUTFITS.md) · [Wardrobe](PICTURE_WARDROBE.md) |
 | Make it move | [Animation curves](ANIMATION_EDITING.md) · [Shape keys](SHAPE_KEYS.md) · [Lip sync](LIP_SYNC.md) · [Motion from video](MOVES_FROM_VIDEO.md) |
 | Simulate a scene | [Physics controls](PHYSICS_CONTROLS.md) · [Rigid bodies](RIGID_BODIES.md) · [Cloth](CLOTH.md) · [Particles](PARTICLES.md) · [Smoke](VOLUMES.md) · [Forces](FORCES_AND_SHATTERING.md) |
-| Finish a film | [Camera](HELP.md#frame-a-shot-with-a-camera) · [Rendering](HELP.md#set-up-a-shot-and-render) · [Compositing](COMPOSITING.md) · [Edit picture and sound](PARITY_SEQUENCER.md) |
+| Finish a film | [Camera](HELP.md#frame-a-shot-with-a-camera) · [Rendering](HELP.md#set-up-a-shot-and-render) · [Draw over a shot](HELP.md#draw-over-a-shot) · [Compositing](COMPOSITING.md) · [Edit picture and sound](PARITY_SEQUENCER.md) |
 | Make game assets | [Game sets](GAME_SETS.md) · [Asset library](ASSET_LIBRARY.md) · [Collision](COLLISION_SHAPES.md) · [Bake textures](TEXTURE_SETS.md) · [Export](HELP.md#export-to-another-app) |
 | Automate work | [Direct your AI](studio/creator.md) · [Scripting cookbook](studio/cookbook.md) · [Connect an agent](MCP.md#2-connect-an-agent) · [Write a script](SCRIPTING.md) · [Example scripts](../Examples/Scripting/) |
 

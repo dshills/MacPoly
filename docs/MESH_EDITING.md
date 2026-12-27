@@ -8,6 +8,18 @@ Size, segments and other settings stay adjustable: select the shape in Object mo
 
 Over MCP, `object_add_primitive` adds a shape and `object_set_shape` changes one.
 
+## Separate a painted part
+
+In Edit mode, select the faces for a piece such as a sleeve. Choose **Mesh → Separate Selected Faces**. The new object keeps the group weights on its own points, along with each modifier’s **Where** and **Shown in** settings. A modifier limited to a painted cuff still affects the cuff. Switch between the canvas and a render to check any modifiers you hid in one view.
+
+[Limit a modifier to part of a mesh](MODIFIERS.md#limit-a-modifier-to-part-of-a-mesh)
+
+## Make 3D lettering
+
+Choose **Add → 3D Text…** and enter a title. Each visible character needs an outline the app can extrude. If a character such as a color emoji has no outline, MacPoly identifies it and its line and leaves the scene unchanged. Replace that character or choose a font with an outline for it, then create the title again.
+
+The same check applies to editable text and fixed meshes made with `object_add_3d_text` over MCP or `scene.tools.object_add_3d_text(text="Studio")` in Python.
+
 ## Exact edge values
 
 Select edges in Edit mode and open **Selected Edges** in the inspector. A typed value applies to all of them in one undo step. A field that shows **Mixed** has different values.

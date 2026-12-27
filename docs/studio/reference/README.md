@@ -12,7 +12,7 @@
 | [02 · Modeling](model.md) | Edit faces, bevel edges and use the modifier stack. |
 | [03 · Sculpting](sculpt.md) | Block out a silhouette, protect an edge and rebuild the surface. |
 | [04 · Materials](surface.md) | Read reflections, lay out a texture and paint in layers. |
-| [05 · Characters](people.md) | Fit hair and clothes, set joint positions and pose a hand. |
+| [05 · Characters](people.md) | Try [a portrait](../portrait.md), fit hair and clothes, rig a mesh and pose a hand. |
 | [06 · Animation](motion.md) | Read keyframes, shape the timing and transfer a performance. |
 | [07 · Simulation](physics.md) | Run a drop test, inspect collision and add cloth or particles. |
 | [08 · Camera and light](camera.md) | Set the lens, place focus and make a reflection. |

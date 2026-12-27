@@ -103,6 +103,7 @@ def check_gallery():
         require('shots/'+shot.name in sources, f'Unreferenced picture {shot}')
     files = [*shots, *(STUDIO/'thumbs').glob('*.webp'), *(STUDIO/'motion').glob('*.mp4'),
              *(examples/f'{name}.png' for name in names), DOCS/'milestones/Clockwork.mp4',
+             DOCS/'assets/Theo-wink.png', DOCS/'assets/Theo-wink.mp4',
              *(p for p in (DOCS/'assets').glob('*.webp') if p.name!='macpoly-showcase.webp')]
     with ThreadPoolExecutor(max_workers=4) as pool:
         durations = dict(zip(files,pool.map(media,files)))
