@@ -3,6 +3,160 @@ import PolyCore
 import PolyEvaluation
 
 final class GeometrySpreadsheetTests: XCTestCase {
+    private func previewScene(_ graph: GeometryNodeGraph) throws -> (DocumentSnapshot, ObjectID, MeshHandle, AnimationClip) {
+        var doc = DocumentSnapshot.makeDefault()
+        let host = try XCTUnwrap(doc.objects.values.first { $0.kind.meshData != nil })
+        let mesh = try XCTUnwrap(host.kind.meshData.flatMap { doc.meshes[$0.meshID] })
+        doc = try DocumentReducer.apply(command: .setGeometryGraph(objectID: host.id, graph: graph), to: doc, selection: .init()).get().snapshot
+        let clip = AnimationClip(name: "Grow", fps: 30, endFrame: 18)
+        doc.clips[clip.id] = clip
+        doc.renderSettings.activeClipID = nil // The editor falls back to the timeline's shown clip.
+        return (doc, host.id, mesh, clip)
+    }
+
+    func testPreviewProjectsTheFrameOntoANestedFieldReplacement() throws {
+        var height = GeometryFieldProgram(nodes: [.init("p", .position), .init("y", .y, inputs: ["vector": "p"])], outputs: ["value": "y"])
+        var root = GraphSketch(nodes: [
+            ("Cube", .primitiveCube, ["size": .float(1)], nil),
+            ("Lift", .transform, ["translation": .vec3([0, 0.375, 0])], nil),
+            ("Stamp", .storeValue, ["name": .string("Height")], height), ("Out", .groupOutput, [:], nil)
+        ], links: ["Cube.Geometry > Lift.Geometry", "Lift.Geometry > Stamp.Geometry", "Stamp.Geometry > Out.Geometry"]).graph()
+        let cube = try XCTUnwrap(root.nodes.first { $0.name == "Cube" })
+        let stamp = try XCTUnwrap(root.nodes.first { $0.name == "Stamp" })
+        try root.expose(.init(cube.id, key: "size"), name: "Size")
+        let inner = NodeID(), outer = NodeID()
+        try root.makeGroup(of: [stamp.id], name: "Field", as: inner)
+        try root.makeGroup(of: Set(root.nodes.map(\.id)), name: "Shape", as: outer)
+        let (source, host, mesh, clip) = try previewScene(root)
+        var doc = source
+        doc.propertyAnimation = .init(curves: [.init(clipID: clip.id,
+            target: .init(host.rawValue, .geometryInput, element: root.id.rawValue, key: "size"),
+            keys: [(3, 1.5), (8, 3.0), (15, 2.0)].map { .init(tick: clip.tick(atFrame: $0.0), value: .scalar($0.1), interpolation: .linear) })])
+        let saved = doc
+        let group = try XCTUnwrap(root.groups.first { $0.name == "Field" })
+        let body = group.body(with: [])
+        let local = try XCTUnwrap(body.nodes.first { $0.name == "Stamp" })
+        let unfolded = local.id.inside(inner.inside(outer)).inside(outer)
+        XCTAssertEqual(unfolded, stamp.id)
+        height.nodes += [.init("ten", .constant, value: .float(10)), .init("shift", .add, inputs: ["a": "y", "b": "ten"])]
+        height.outputs["value"] = "shift"
+        let edited = try body.replacingFields(of: local.id, with: height)
+        let draft = root.replacing([.init(body: edited)])
+        let before = draft
+        let evaluator = SceneEvaluator()
+        for (frame, halfSize) in [(3, 0.75), (5, 1.05), (8, 1.5), (15, 1.0)] {
+            let preview = try GeometrySpreadsheet.previewInputs(for: host, draft: draft, snapshot: doc, frame: frame, evaluator: evaluator)
+            XCTAssertNil(preview.scene)
+            XCTAssertEqual(preview.graph.id, root.id)
+            XCTAssertEqual(preview.graph.groups, draft.groups)
+            let page = try GeometrySpreadsheet.inspect(graph: preview.graph, input: mesh, nodeID: unfolded, domain: .face, frame: frame)
+            let values = page.rows.compactMap { $0.values["value"]?.floatValue }
+            XCTAssertEqual(values.count, 6)
+            XCTAssertEqual(try XCTUnwrap(values.min()), 10.375 - halfSize, accuracy: 1e-6)
+            XCTAssertEqual(try XCTUnwrap(values.max()), 10.375 + halfSize, accuracy: 1e-6)
+        }
+        XCTAssertEqual(draft, before)
+        XCTAssertEqual(doc, saved)
+        doc.propertyAnimation = nil
+        XCTAssertEqual(try GeometrySpreadsheet.previewInputs(for: host, draft: draft, snapshot: doc, frame: 8, evaluator: evaluator).graph, draft)
+    }
+
+    func testPreviewKeysOverrideOnlyTheAnimatedSocketAndDriveScatter() throws {
+        var root = GeometryNodeGraph.makeForestPreset(count: 6, coverage: 1, density: 0.5)
+        let scatter = try XCTUnwrap(root.nodes.first { $0.kind == .distributePointsOnFaces })
+        let forest = try XCTUnwrap(root.nodes.first { $0.kind == .instanceOnPoints })
+        try root.expose(.init(scatter.id, .field, key: "density"), name: "Density")
+        try root.expose(.init(scatter.id, key: "count"), name: "Count")
+        let (source, host, mesh, clip) = try previewScene(root)
+        var doc = source
+        let other = AnimationClip(name: "Other")
+        doc.clips[other.id] = other
+        doc.renderSettings.activeClipID = clip.id
+        let density = AnimatedPath(host.rawValue, .geometryInput, element: root.id.rawValue, key: "density")
+        let count = AnimatedPath(host.rawValue, .geometryInput, element: root.id.rawValue, key: "count")
+        doc.propertyAnimation = .init(curves: [
+            .init(clipID: clip.id, target: density, keys: [.init(tick: clip.tick(atFrame: 8), value: .scalar(1.125))]),
+            .init(clipID: other.id, target: density, keys: [.init(tick: other.tick(atFrame: 8), value: .scalar(2))])
+        ], drivers: [.init(target: count, expression: "d * 8 - 1", variables: ["d": density])])
+        let saved = doc
+        var fields = try XCTUnwrap(scatter.fields)
+        try fields.editSocket(id: "density", value: .float(2))
+        fields.nodes.append(.init("draft", .constant, value: .float(42)))
+        fields.outputs["draft"] = "draft"
+        let draft = try root.replacingFields(of: scatter.id, with: fields)
+        let evaluator = SceneEvaluator()
+        let edited = try GeometrySpreadsheet.previewInputs(for: host, draft: draft, snapshot: doc, frame: 8, evaluator: evaluator)
+        let faces = try GeometrySpreadsheet.inspect(graph: edited.graph, input: mesh, nodeID: scatter.id, domain: .face, frame: 8)
+        XCTAssertEqual(faces.rows.first?.values["density"], .float(1.125))
+        XCTAssertEqual(faces.rows.first?.values["draft"], .float(42))
+        XCTAssertEqual(draft.inputValues["density"], .float(2))
+        XCTAssertEqual(try root.replacingFields(of: scatter.id, with: fields), draft)
+        // Unedited point and instance requests use the original root, without replacing fields.
+        let original = try GeometrySpreadsheet.previewInputs(for: host, draft: root, snapshot: doc, frame: 8, evaluator: evaluator)
+        XCTAssertEqual(original.graph.inputValues["count"], .int(8))
+        for (id, domain) in [(scatter.id, GeometryFieldDomain.point), (forest.id, .instance)] {
+            func page(offset: Int = 0, limit: Int = 64, pin: UInt64? = nil) throws -> GeometrySpreadsheet {
+                try GeometrySpreadsheet.inspect(graph: original.graph, input: mesh, nodeID: id, domain: domain, frame: 8,
+                                                offset: offset, limit: limit, stableID: pin)
+            }
+            let full = try page()
+            XCTAssertEqual(full.total, 9)
+            XCTAssertEqual(try page(offset: 2, limit: 3).rows, Array(full.rows.dropFirst(2).prefix(3)))
+            let row = try XCTUnwrap(full.rows.last)
+            XCTAssertEqual(try page(pin: row.id).rows, [row])
+        }
+        XCTAssertEqual(doc, saved)
+    }
+
+    func testDraftLookupUsesTheShownClipAndOriginalSceneDriverInputs() throws {
+        var root = GeometryNodeGraph.makeForestPreset(density: 0.5)
+        let scatter = try XCTUnwrap(root.nodes.first { $0.kind == .distributePointsOnFaces })
+        try root.expose(.init(scatter.id, .field, key: "density"), name: "Density")
+        let (source, host, mesh, clip) = try previewScene(root)
+        let cube = MeshHandle.cube(size: .one)
+        let wall = SceneObject(name: "Wall", collectionID: source.rootCollectionID, kind: .mesh(.init(meshID: cube.meshID)))
+        var doc = try DocumentReducer.apply(command: .addObject(object: wall, mesh: cube), to: source, selection: .init()).get().snapshot
+        let density = AnimatedPath(host.rawValue, .geometryInput, element: root.id.rawValue, key: "density")
+        doc.propertyAnimation = .init(curves: [.init(clipID: clip.id, target: .init(wall.id.rawValue, .locationX),
+            keys: [.init(tick: 0, value: .scalar(0)), .init(tick: clip.tick(atFrame: 8), value: .scalar(4))])],
+            drivers: [.init(target: .init(wall.id.rawValue, .locationY), expression: "d", variables: ["d": density])])
+        var fields = try XCTUnwrap(scatter.fields)
+        try fields.editSocket(id: "density", value: .float(2))
+        fields.nodes += [.init("p", .position), .init("gap", .nearestDistance, inputs: ["vector": "p"], key: wall.id.uuidString)]
+        fields.outputs["gap"] = "gap"
+        let draft = try root.replacingFields(of: scatter.id, with: fields)
+        let preview = try GeometrySpreadsheet.previewInputs(for: host, draft: draft, snapshot: doc, frame: 8, evaluator: SceneEvaluator())
+        let world = try XCTUnwrap(preview.scene?.objects[wall.id]?.world)
+        XCTAssertEqual(world.columns.3.x, 4, accuracy: 1e-6)
+        XCTAssertEqual(world.columns.3.y, 0.5, accuracy: 1e-6)
+        let page = try GeometrySpreadsheet.inspect(graph: preview.graph, input: mesh, nodeID: scatter.id, domain: .face,
+                                                   frame: 8, scene: preview.scene)
+        XCTAssertEqual(page.rows.first?.values["density"], .float(2))
+        XCTAssertNotNil(page.rows.first?.values["gap"]?.floatValue)
+    }
+
+    func testPreviewResumeRequiresCompatibleProjectedFields() throws {
+        var root = GeometryNodeGraph.makeForestPreset()
+        let scatter = try XCTUnwrap(root.nodes.first { $0.kind == .distributePointsOnFaces })
+        try root.expose(.init(scatter.id, .field, key: "density"), name: "Density")
+        let (source, host, mesh, clip) = try previewScene(root)
+        var doc = source
+        doc.propertyAnimation = .init(curves: [.init(clipID: clip.id,
+            target: .init(host.rawValue, .geometryInput, element: root.id.rawValue, key: "density"),
+            keys: [.init(tick: clip.tick(atFrame: 8), value: .scalar(0.5)), .init(tick: clip.tick(atFrame: 15), value: .scalar(2))])])
+        let draft = try root.replacingFields(of: scatter.id, with: .growingForest())
+        let evaluator = SceneEvaluator()
+        func page(_ frame: Int, resume: GeometryFieldCheckpoint? = nil) throws -> GeometrySpreadsheet {
+            let preview = try GeometrySpreadsheet.previewInputs(for: host, draft: draft, snapshot: doc, frame: frame, evaluator: evaluator)
+            return try GeometrySpreadsheet.inspect(graph: preview.graph, input: mesh, nodeID: scatter.id, domain: .face,
+                                                   frame: frame, resume: resume, scene: preview.scene)
+        }
+        let checkpoint = try XCTUnwrap(page(3).checkpoint)
+        XCTAssertEqual(try page(8, resume: checkpoint).rows, try page(8).rows)
+        XCTAssertThrowsError(try page(15, resume: checkpoint))
+        XCTAssertNotNil(try page(15).checkpoint)
+    }
+
     func testQ13SeededForestReplayAndInspectionAcrossDomains() throws {
         let terrain = MeshHandle.plane(width: 6, depth: 6, segX: 8, segZ: 8)
         let graph = GeometryNodeGraph.makeForestPreset(count: 32)
