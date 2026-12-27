@@ -253,6 +253,112 @@ final class MotionTransferTests: XCTestCase {
         }
     }
 
+    /// The two bones reaching each ankle have only IK to guide them. Foot and toe keys still roll the sole.
+    func testKeyedIKWalkTransfersAcrossRolledLegAxesWithoutTargetIK() throws {
+        let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.walk]))
+        let both = try add(CharacterBody(.small), "Friend", moves: .init(moves: []), to: hero.scene)
+        var scene = both.scene
+        let source = try HumanBones(XCTUnwrap(scene.skeletons[hero.rig]))
+        var walk = try XCTUnwrap(scene.clips[hero.moves[0].clipID])
+        for side in [source.left, source.right] {
+            for bone in [side.thigh, side.shin] {
+                let track = try XCTUnwrap(walk.tracks.firstIndex { $0.target == .jointRotation(hero.rig, bone) })
+                walk.tracks.remove(at: track)
+            }
+            let ik = try XCTUnwrap(source.skeleton.ikConstraints.first { $0.endEffectorJointID == side.foot && $0.weight > 0 })
+            let goal = try XCTUnwrap(ik.targetObjectID)
+            let keys = try XCTUnwrap(walk.tracks.first { $0.target == .objectTranslation(goal) }).keyframes
+            XCTAssertGreaterThan(Set(keys.map(\.value)).count, 2)
+        }
+        scene.clips[walk.id] = walk
+        let sampled = try SkeletonMotion(walk, of: hero.rig, in: scene)
+        var disabled = scene
+        disabled.skeletons[hero.rig]?.ikConstraints = []
+        let withoutIK = try SkeletonMotion(walk, of: hero.rig, in: disabled)
+        for side in [source.left, source.right] {
+            let ankle = try XCTUnwrap(source.skeleton.joints.firstIndex { $0.id == side.foot })
+            let shifts = zip(sampled.poses, withoutIK.poses).map { simd_distance($0.places[ankle], $1.places[ankle]) }
+            XCTAssertGreaterThan(try XCTUnwrap(shifts.max()), 0.2)
+        }
+
+        var target = try XCTUnwrap(scene.skeletons[both.rig])
+        target.ikConstraints = []
+        let body = try HumanBones(target)
+        func transfer(_ rig: SkeletonResource) throws -> SkeletonMotion {
+            var input = scene
+            input.skeletons[rig.id] = rig
+            let made = try input.bringMove(sampled, to: rig.id)
+            let after = try DocumentReducer.apply(command: made.command, to: input, selection: .init()).get().snapshot
+            let clip = try XCTUnwrap(after.clips[made.clip.clipID])
+            XCTAssertTrue(try XCTUnwrap(after.skeletons[rig.id]).ikConstraints.isEmpty)
+            XCTAssertTrue(made.clip.motion.plantsFeet)
+            XCTAssertEqual(made.concerns, [])
+            let report = try MotionCheck(clip, of: rig.id, in: after, speed: made.speed)
+            XCTAssertEqual(report.findings.map(\.message), [])
+            XCTAssertLessThan(try XCTUnwrap(report.slide), 0.02)
+            let output = try SkeletonMotion(clip, of: rig.id, in: after)
+            XCTAssertTrue(output.loops)
+            XCTAssertEqual(output.poses.count, made.clip.motion.frames + 1)
+
+            // Replace a thigh key and verify the edited pose moves the ankle.
+            let track = try XCTUnwrap(clip.tracks.first { $0.target == .jointRotation(rig.id, body.left.thigh) })
+            let first = try XCTUnwrap(track.keyframes.first { $0.tick == clip.startTick })
+            guard case .quat(let turn) = first.value else { throw PolyCoreError.invalidOperation("Expected a rotation key.") }
+            let key = Keyframe(tick: first.tick, value: .quat(turn * Quatd(axis: [1, 0, 0], angleDegrees: 15)))
+            let edit = DocumentCommand.insertKeyframe(clipID: clip.id, target: track.target, keyframe: key, replaceExisting: true)
+            let edited = try DocumentReducer.apply(command: edit, to: after, selection: .init()).get().snapshot
+            let changed = try SkeletonMotion(XCTUnwrap(edited.clips[clip.id]), of: rig.id, in: edited, frames: clip.startFrame...clip.startFrame)
+            let ankle = try XCTUnwrap(rig.joints.firstIndex { $0.id == body.left.foot })
+            XCTAssertGreaterThan(simd_distance(output.poses[0].places[ankle], changed.poses[0].places[ankle]), 0.05)
+            return output
+        }
+        let plain = try transfer(target)
+        let rest = target.restWorldMatrices()
+        // Roll around each bone's local Y and compensate its children in the new basis.
+        for side in [body.left, body.right] {
+            for (id, angle) in [(side.thigh, 55.0), (side.shin, -75.0), (side.foot, 40.0)] {
+                let roll = Quatd(axis: [0, 1, 0], angleDegrees: angle)
+                let i = try XCTUnwrap(target.joints.firstIndex { $0.id == id })
+                target.joints[i].restLocalTransform.rotation = target.joints[i].restLocalTransform.rotation * roll
+                for child in target.joints.indices where target.joints[child].parentJointID == id {
+                    let local = target.joints[child].restLocalTransform
+                    target.joints[child].restLocalTransform.translation = roll.inverse.rotate(local.translation)
+                    target.joints[child].restLocalTransform.rotation = roll.inverse * local.rotation
+                }
+            }
+        }
+        target.recomputeInverseBindMatrices()
+        let rolledRest = target.restWorldMatrices()
+        for (id, matrix) in rest {
+            XCTAssertLessThan(simd_distance(matrix.transformPoint(.zero), try XCTUnwrap(rolledRest[id]).transformPoint(.zero)), 1e-10)
+        }
+        for side in [body.left, body.right] {
+            for id in [side.thigh, side.shin, side.foot] {
+                let old = SkeletonMotion.turn(try XCTUnwrap(rest[id]))
+                let new = SkeletonMotion.turn(try XCTUnwrap(rolledRest[id]))
+                XCTAssertGreaterThan(old.angularDistanceRadians(to: new), 0.5)
+            }
+        }
+        let rolled = try transfer(target)
+        XCTAssertEqual(plain.poses.count, rolled.poses.count)
+        XCTAssertEqual(plain.rate, rolled.rate)
+        for side in [body.left, body.right] {
+            for id in [side.foot, try XCTUnwrap(side.toes)] {
+                let i = try XCTUnwrap(target.joints.firstIndex { $0.id == id })
+                let path = plain.poses.map { $0.places[i] }
+                let errors = zip(path, rolled.poses).map { simd_distance($0, $1.places[i]) }
+                // The walk starts each foot's stride half a cycle apart.
+                let strike = side.foot == body.left.foot ? 0 : (path.count - 1) / 2
+                let excursion = try XCTUnwrap(path.map { simd_distance($0, path[strike]) }.max())
+                let forward = path.map { simd_dot($0, body.forward) }
+                let span = try XCTUnwrap(forward.max()) - XCTUnwrap(forward.min())
+                XCTAssertGreaterThan(excursion, 0.2)
+                XCTAssertGreaterThan(span, 0.2)
+                XCTAssertLessThan(try XCTUnwrap(errors.max()), 1e-5, target.joints[i].name)
+            }
+        }
+    }
+
     func testItIsOneUndoStepAndLeavesTheRestAlone() throws {
         let hero = try add(CharacterBody(.hero), "Hero", moves: .init(moves: [.walk])), both = try add(CharacterBody(.small), "Friend", moves: .init(moves: [.walk]), to: hero.scene)
         XCTAssertThrowsError(try bring(hero.moves[0].clipID, from: hero.rig, to: both.rig, in: both.scene)) { XCTAssertTrue($0.localizedDescription.contains("Friend Walk")) }
