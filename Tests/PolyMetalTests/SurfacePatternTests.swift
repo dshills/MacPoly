@@ -1,10 +1,81 @@
 import Metal
 import PolyCore
 import PolyGeometry
+import PolyMetal
 import XCTest
 
 /// Texture sets draw surface patterns on the processor. They have to match what the graphics chip draws.
 final class SurfacePatternTests: XCTestCase {
+    /// The center and its adjacent Float positions are enamel. The ring and the narrow and wide parts of the outline are gold.
+    private var enamelSamples: [(point: SIMD3<Float>, wire: Bool)] {
+        let c = Float(1) / 6
+        let samples: [(SIMD3<Float>, Bool)] = [
+            ([c, c, 0], false), ([c.nextDown, c, 0], false), ([c.nextUp, c, 0], false),
+            ([c, c.nextDown, 0], false), ([c, c.nextUp, 0], false),
+            ([c + 0.13 / 3, c, 0], true), ([c + 0.41 / 3, c, 0], true), ([c, c + 0.19 / 3, 0], true)
+        ]
+        // Undo the pattern's translation so the first sample lands exactly at fract(3p) = (0.5, 0.5).
+        return samples.map { ($0.0 - SIMD3<Float>(0.0017, 0.0031, 0.0023), $0.1) }
+    }
+
+    private func checkEnamel(_ value: SIMD4<Float>, wire: Bool, label: String) {
+        let expected: SIMD4<Float> = wire ? [1, 0.82, 0.28, 0.12] : [0.91533625, 0.67445832, 0.17343214, 0.08]
+        for i in 0..<4 { XCTAssertEqual(value[i], expected[i], accuracy: 0.0001, "\(label), channel \(i)") }
+    }
+
+    func testEnamelCenterOnCPU() {
+        for (point, wire) in enamelSamples {
+            var color: [Float] = [0.6, 0.45, 0.3], glow: [Float] = [0, 0, 0], roughness: Float = 0.5
+            pg_surface_pattern_color(ProceduralSurfacePattern.cloisonneEnamel.shaderCode, 1, [point.x, point.y, point.z],
+                                     &color, &roughness, &glow)
+            checkEnamel([color[0], color[1], color[2], roughness], wire: wire, label: "CPU \(point)")
+        }
+    }
+
+    func testEnamelCenterInLiveAndFinalShaders() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw XCTSkip("Metal unavailable.") }
+        let samples = enamelSamples, points = samples.map(\.point)
+        let input = try XCTUnwrap(device.makeBuffer(bytes: points, length: points.count * MemoryLayout<SIMD3<Float>>.stride))
+        let options = MTLCompileOptions()
+        options.mathMode = .safe
+        for (name, source, version, color, height) in [
+            ("live", ShaderSources.macPolyShadersMSL, MTLLanguageVersion.version2_4, "applyProceduralSurfacePattern", "procPatternHeight"),
+            ("final", PathTracerShaderSources.pathTracerMSL, MTLLanguageVersion.version3_1, "ptApplyProceduralSurfacePattern", "ptProcPatternHeight")
+        ] {
+            options.languageVersion = version
+            let library = try device.makeLibrary(source: source + """
+
+            kernel void enamelCenter(device const float3* points [[buffer(0)]], device float4* result [[buffer(1)]],
+                                     uint i [[thread_position_in_grid]]) {
+                float3 base = float3(0.6f, 0.45f, 0.3f);
+                float rough = 0.5f;
+                \(color)(39u, 1.0f, points[i], base, rough);
+                float3 p = points[i] + float3(0.0017f, 0.0031f, 0.0023f);
+                result[2*i] = float4(base, rough);
+                result[2*i+1] = float4(fract(p.xy * 3.0f) - 0.5f, p.z, \(height)(39u, p));
+            }
+            """, options: options)
+            let pipeline = try device.makeComputePipelineState(function: XCTUnwrap(library.makeFunction(name: "enamelCenter")))
+            let output = try XCTUnwrap(device.makeBuffer(length: 2 * samples.count * MemoryLayout<SIMD4<Float>>.stride, options: .storageModeShared))
+            let command = try XCTUnwrap(queue.makeCommandBuffer()), encoder = try XCTUnwrap(command.makeComputeCommandEncoder())
+            encoder.setComputePipelineState(pipeline)
+            encoder.setBuffer(input, offset: 0, index: 0)
+            encoder.setBuffer(output, offset: 0, index: 1)
+            encoder.dispatchThreads(MTLSize(width: samples.count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+            encoder.endEncoding()
+            command.commit()
+            command.waitUntilCompleted()
+            XCTAssertEqual(command.status, .completed, name)
+            let values = output.contents().bindMemory(to: SIMD4<Float>.self, capacity: 2 * samples.count)
+            for (i, sample) in samples.enumerated() {
+                let label = "\(name) \(sample.point)", offset = values[2*i+1]
+                XCTAssertEqual(offset.x == 0 && offset.y == 0 && offset.z == 0, i == 0, label)
+                XCTAssertEqual(offset.w, sample.wire ? 1 : 0, accuracy: 1e-5, label)
+                checkEnamel(values[2*i], wire: sample.wire, label: label)
+            }
+        }
+    }
+
     func testProcessorAndGraphicsAgreeOnEveryPattern() throws {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue() else { throw XCTSkip("Metal unavailable.") }
         let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

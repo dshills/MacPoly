@@ -429,8 +429,29 @@ struct PGQuadSplit {
 static_assert(sizeof(PGQuadSplit) == sizeof(PGQuadSplit::Words));
 using PGQuadSplits = std::vector<PGQuadSplit>;
 
+// Freeze the records once per history. Iteration always uses MPMS/hash order.
+// A pose may keep a subset on the same topology, so the lookup belongs here.
+class PGQuadHistory {
+    PGQuadSplits records;
+    std::vector<uint32_t> byDiagonal;
+public:
+    explicit PGQuadHistory(PGQuadSplits&& splits);
+    auto begin() const { return records.begin(); }
+    auto end() const { return records.end(); }
+    size_t size() const { return records.size(); }
+    bool empty() const { return records.empty(); }
+    const PGQuadSplit* findDiagonal(uint64_t edgeID) const;
+    size_t retainedBytes() const {
+        return sizeof(*this) + records.capacity() * sizeof(PGQuadSplit) + byDiagonal.capacity() * sizeof(uint32_t);
+    }
+    // Replicas assign new edge IDs in edge order, which can differ from history order.
+    uint64_t replicatedBytes(uint32_t copies) const {
+        return sizeof(*this) + uint64_t(copies) * size() * (sizeof(PGQuadSplit) + sizeof(uint32_t));
+    }
+};
+
 struct PGMeshOpaque {
-    std::shared_ptr<const PGQuadSplits> quadSplits;
+    std::shared_ptr<const PGQuadHistory> quadSplits;
     bool splitBoundary(const PGQuadSplit& split, std::array<uint32_t, 4>& boundary) const;
     bool validSplitHistory(const PGQuadSplits& splits) const;
 
@@ -523,6 +544,9 @@ struct PGDisplayMeshOpaque {
 };
 
 namespace pg {
+
+bool usableQuad(const PGMeshOpaque& mesh, const PGQuadSplit& split, std::array<uint32_t, 4>& loop);
+std::shared_ptr<const PGQuadHistory> splitsForPose(const PGMeshOpaque& rest);
 
 constexpr uint32_t kInvalidIdx = UINT32_MAX;
 constexpr uint64_t kDefaultMaxTriangles = 5000000ULL;

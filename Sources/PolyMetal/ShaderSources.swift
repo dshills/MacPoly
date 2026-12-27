@@ -2459,7 +2459,8 @@ static inline float3 applyProceduralSurfacePattern(
         float2 cell = floor(uvE);
         float2 f = fract(uvE) - 0.5f;
         float r = length(f);
-        float ang = atan2(f.y, f.x);
+        // At the cell center the enamel has no wire and no preferred angle.
+        float ang = (f.x == 0.0f && f.y == 0.0f) ? 0.0f : atan2(f.y, f.x);
         float petalR = 0.30f + 0.11f * cos(ang * 6.0f);
         float innerR = 0.13f;
         float wireOuter = 1.0f - smoothstep(0.018f, 0.044f, abs(r - petalR));
@@ -3294,7 +3295,8 @@ static inline float procPatternHeight(uint patternCode, float3 p) {
         float2 uvE = float2(p.x + p.z * 0.7071f, p.y + p.z * 0.7071f) * 3.0f;
         float2 f = fract(uvE) - 0.5f;
         float r = length(f);
-        float petalR = 0.30f + 0.11f * cos(atan2(f.y, f.x) * 6.0f);
+        float ang = (f.x == 0.0f && f.y == 0.0f) ? 0.0f : atan2(f.y, f.x);
+        float petalR = 0.30f + 0.11f * cos(ang * 6.0f);
         return 1.0f - smoothstep(0.018f, 0.048f, min(abs(r - petalR), abs(r - 0.13f)));
     } else if (patternCode == 40u) {
         return procNoise3(p * 4.5f) * 0.45f;

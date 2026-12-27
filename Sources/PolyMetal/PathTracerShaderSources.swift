@@ -2387,7 +2387,8 @@ static inline float3 ptApplyProceduralSurfacePattern(
         float2 cell = floor(uvE);
         float2 f = fract(uvE) - 0.5f;
         float r = length(f);
-        float ang = atan2(f.y, f.x);
+        // At the cell center the enamel has no wire and no preferred angle.
+        float ang = (f.x == 0.0f && f.y == 0.0f) ? 0.0f : atan2(f.y, f.x);
         float petalR = 0.30f + 0.11f * cos(ang * 6.0f);
         float innerR = 0.13f;
         float wireOuter = 1.0f - smoothstep(0.018f, 0.044f, abs(r - petalR));
@@ -3222,7 +3223,8 @@ static inline float ptProcPatternHeight(uint patternCode, float3 p) {
         float2 uvE = float2(p.x + p.z * 0.7071f, p.y + p.z * 0.7071f) * 3.0f;
         float2 f = fract(uvE) - 0.5f;
         float r = length(f);
-        float petalR = 0.30f + 0.11f * cos(atan2(f.y, f.x) * 6.0f);
+        float ang = (f.x == 0.0f && f.y == 0.0f) ? 0.0f : atan2(f.y, f.x);
+        float petalR = 0.30f + 0.11f * cos(ang * 6.0f);
         return 1.0f - smoothstep(0.018f, 0.048f, min(abs(r - petalR), abs(r - 0.13f)));
     } else if (patternCode == 40u) {
         return ptProcNoise3(p * 4.5f) * 0.45f;
@@ -3667,7 +3669,9 @@ inline float3 ptLightPattern(device const uint* extra, device const PTLightShape
     int columns = int(shape.columns), rows = int(shape.rows);
     if (shape.pattern == 1u) {
         float down = acos(clamp(along, -1.0f, 1.0f)) * (float(rows - 1) / M_PI_F);
-        float turn = fract(atan2(side.y, side.x) / (2.0f * M_PI_F) + 1.0f) * float(columns);
+        // Use the first column at either pole. A NaN from atan2(0, 0) would discard prior radiance.
+        float azimuth = columns == 1 || all(side == float2(0.0f)) ? 0.0f : atan2(side.y, side.x);
+        float turn = fract(azimuth / (2.0f * M_PI_F) + 1.0f) * float(columns);
         int row = min(int(down), rows - 2), column = int(turn) % columns, next = (column + 1) % columns;
         float a = down - float(row), b = columns == 1 ? 0.0f : fract(turn);
         float top = mix(as_type<float>(cells[row * columns + column]), as_type<float>(cells[row * columns + next]), b);
@@ -3702,12 +3706,34 @@ inline float ptAimInCone(thread float3& L, float cap, float2 draw) {
 }
 
 // Turns L from the middle of a ball to a point on it. Changes the distance to that of its surface.
-inline float ptAimAtBall(thread float3& L, thread float& distance, float radius, float2 draw) {
-    float share = min(radius * radius / (distance * distance), 0.9999f);
+inline float ptAimAtBall(thread float3& L, thread float& distance, float radius, float2 draw, bool clamped) {
+    float ratioSquared = radius * radius / (distance * distance);
+    float share = min(ratioSquared, 0.9999f);
+    float cap = share / (1.0f + sqrt(1.0f - share));
     float3 middle = L;
-    float factor = ptAimInCone(L, share / (1.0f + sqrt(1.0f - share)), draw);
-    float along = distance * dot(L, middle);
-    distance = max(along - sqrt(max(radius * radius - distance * distance + along * along, 0.0f)), 0.0f);
+    float factor = ptAimInCone(L, cap, draw);
+    if (clamped) {
+        // The surface and volume distance floors can leave a non-unit cone axis. Keep its projection.
+        float along = distance * dot(L, middle);
+        distance = max(along - sqrt(max(radius * radius - distance * distance + along * along, 0.0f)), 0.0f);
+        return factor;
+    }
+    if (distance <= radius) {
+        distance = 0.0f;
+        return factor;
+    }
+
+    // Match LightShapes.Shape.aim. Factor sin²(rim) - sin²(sample) using the draw,
+    // so a tiny cone survives rounding and a grazing ray has a vanishing chord.
+    float low = draw.x * cap, along = distance * (1.0f - low);
+    float halfChord;
+    if (ratioSquared > share) {
+        // The capped cone ends inside the silhouette.
+        halfChord = sqrt(max(0.0f, along * along - (distance - radius) * (distance + radius)));
+    } else {
+        halfChord = radius * sqrt(max(0.0f, (1.0f - draw.x) * (1.0f - low / (2.0f - cap))));
+    }
+    distance = radius < distance * 0.5f ? along - halfChord : (distance - radius) * ((distance + radius) / (along + halfChord));
     return factor;
 }
 
@@ -4346,7 +4372,7 @@ inline float3 ptLightSmoke(constant SmokeSet& set, SmokeMaps density, uint index
                 if (kind != 3u && shape.size > 0.0f) {
                     float distance = away;
                     if (away < shape.size) power *= square / (shape.size * shape.size);
-                    power *= ptAimAtBall(L, distance, shape.size, float2(smokeRandom(random), smokeRandom(random)));
+                    power *= ptAimAtBall(L, distance, shape.size, float2(smokeRandom(random), smokeRandom(random)), dot(offset, offset) < square);
                     reach = max(distance - 2.0f * nearRay, nearRay);
                 }
             }
@@ -5500,7 +5526,7 @@ kernel void pathtrace_rows_kernel(
                         lightColor *= ptLightPattern(lightExtra, shape, kind, -L, float2(0.0f));
                         if (shape.size > 0.0f) {
                             if (dist < shape.size) attenuation *= distSq / (shape.size * shape.size);
-                            attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated));
+                            attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated), dot(toLight, toLight) < distSq);
                             shadowMaxDist = max(dist - 2.0f * nearRay, nearRay);
                         }
                     }
@@ -7089,7 +7115,7 @@ kernel void wf_bounce0(
                         lightColor *= ptLightPattern(lightExtra, shape, kind, -L, float2(0.0f));
                         if (shape.size > 0.0f) {
                             if (dist < shape.size) attenuation *= distSq / (shape.size * shape.size);
-                            attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated));
+                            attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated), dot(toLight, toLight) < distSq);
                             shadowMaxDist = max(dist - 2.0f * nearRay, nearRay);
                         }
                     }
@@ -8313,7 +8339,7 @@ kernel void wf_shade(
                             lightColor *= ptLightPattern(lightExtra, shape, kind, -L, float2(0.0f));
                             if (shape.size > 0.0f) {
                                 if (dist < shape.size) attenuation *= distSq / (shape.size * shape.size);
-                                attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated));
+                                attenuation *= ptAimAtBall(L, dist, shape.size, ptSamplePair(rng, dimension, sequence, calibrated), dot(toLight, toLight) < distSq);
                                 shadowMaxDist = max(dist - 2.0f * nearRay, nearRay);
                             }
                         }
