@@ -2308,12 +2308,14 @@ type CharacterStudioGroomTool struct {
 	Bend *Vector `json:"bend,omitempty"`
 	// Remove selected strokes without moving handles.
 	ClearComb *bool `json:"clearComb,omitempty"`
-	// One or more distinct guide indices for handle or comb edits.
+	// One or more distinct guide indices for handle, comb or lock edits.
 	Guides []int `json:"guides,omitempty"`
 	// Omit for the layer list. Use an exact layer name to inspect or edit.
 	Layer *string `json:"layer,omitempty"`
 	// Add to the current comb length. Native length is limited to 0.65 through 1.45.
 	LengthDelta *float64 `json:"lengthDelta,omitempty"`
+	// Set protection for these guides on both sides in a separate call. Unlock before editing or resetting. Locks require recipe version 6.
+	Locked *bool `json:"locked,omitempty"`
 	// Reflect the new comb stroke or reset on the opposite side.
 	Mirror *bool `json:"mirror,omitempty"`
 	// Layer control names to numbers. Null restores one control.

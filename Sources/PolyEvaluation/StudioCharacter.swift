@@ -22,6 +22,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var legRange: ClosedRange<Double> { 0.36...max(0.36, min(0.59, 0.78 - head)) }
     public private(set) var version = 1
     private var requiredRecipeVersion: Int {
+        if hasGuideLocks { return 6 }
         if upperBodyDynamics != nil { return 5 }
         if lowerBodyDynamics != nil { return 4 }
         guard let dynamics = breastDynamics else { return 1 }
@@ -980,7 +981,12 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             }
         }
     }
-    private var grooming: [String: [String: Groom]]?
+    private var grooming: [String: [String: Groom]]? {
+        didSet { version = requiredRecipeVersion }
+    }
+    public var hasGuideLocks: Bool {
+        grooming?.values.contains { $0.values.contains { $0.lockedGuides != nil } } == true
+    }
     private var tiers: Skirt?
     public var skirt: Skirt {
         get { tiers ?? Skirt() }

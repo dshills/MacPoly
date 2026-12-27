@@ -1162,15 +1162,16 @@ class Tools:
         """
         return self._run('character_studio_shape', {"recipe": recipe, "locked": locked, "reset": reset, "values": values})
 
-    def character_studio_groom(self, *, recipe: Mapping[str, Any], bend: Vector | None = None, clear_comb: bool | None = None, guides: Sequence[int] | None = None, layer: str | None = None, length_delta: float | None = None, mirror: bool | None = None, numbers: Mapping[str, Any] | None = None, reset: bool | None = None, side: Literal["left", "right", "linked"] | None = None, sweep: Vector | None = None, tip: Vector | None = None) -> Any:
+    def character_studio_groom(self, *, recipe: Mapping[str, Any], bend: Vector | None = None, clear_comb: bool | None = None, guides: Sequence[int] | None = None, layer: str | None = None, length_delta: float | None = None, locked: bool | None = None, mirror: bool | None = None, numbers: Mapping[str, Any] | None = None, reset: bool | None = None, side: Literal["left", "right", "linked"] | None = None, sweep: Vector | None = None, tip: Vector | None = None) -> Any:
         """List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only.
 
         recipe: Complete editable draft returned by character_studio_recipe or character_studio_open.
         bend: Set bend offset on guides having at least three points, each component -0.5 to 0.5.
         clear_comb: Remove selected strokes without moving handles.
-        guides: One or more distinct guide indices for handle or comb edits.
+        guides: One or more distinct guide indices for handle, comb or lock edits.
         layer: Omit for the layer list. Use an exact layer name to inspect or edit.
         length_delta: Add to the current comb length. Native length is limited to 0.65 through 1.45.
+        locked: Set protection for these guides on both sides in a separate call. Unlock before editing or resetting. Locks require recipe version 6.
         mirror: Reflect the new comb stroke or reset on the opposite side.
         numbers: Layer control names to numbers. Null restores one control.
         reset: Restore all settings and handles of this layer.
@@ -1178,7 +1179,7 @@ class Tools:
         sweep: Add this comb stroke across the selected guides, each component -1 to 1.
         tip: Set tip offset in head heights, each component -0.5 to 0.5.
         """
-        return self._run('character_studio_groom', {"recipe": recipe, "bend": bend, "clearComb": clear_comb, "guides": guides, "layer": layer, "lengthDelta": length_delta, "mirror": mirror, "numbers": numbers, "reset": reset, "side": side, "sweep": sweep, "tip": tip})
+        return self._run('character_studio_groom', {"recipe": recipe, "bend": bend, "clearComb": clear_comb, "guides": guides, "layer": layer, "lengthDelta": length_delta, "locked": locked, "mirror": mirror, "numbers": numbers, "reset": reset, "side": side, "sweep": sweep, "tip": tip})
 
     def character_studio_fit(self, *, recipe: Mapping[str, Any], action: Literal["pose", "measure", "ease", "motion", "refine", "wear", "arm", "hem", "reset", "strength"] | None = None, all_frames: bool | None = None, amount: float | None = None, bend: float | None = None, budget_mm: float | None = None, coverage: Literal["frame", "keys", "sample", "all"] | None = None, frame: int | None = None, garment: Literal["shirt", "jacket", "boots", "gloves"] | None = None, hem_room_mm: int | None = None, lift: float | None = None, limit_mm: float | None = None, region: Literal["Left sleeve", "Right sleeve", "Torso", "Hip / hem"] | None = None, side: Literal["left", "right"] | None = None) -> Any:
         """Inspect fitted clothing and compare native corrections on a draft. A proposed recipe is separate. Review the measurements and preview before keeping it. Nothing in the project changes.

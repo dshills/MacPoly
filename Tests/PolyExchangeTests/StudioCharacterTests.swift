@@ -1056,6 +1056,48 @@ final class StudioCombTests: XCTestCase {
         zip(line, line.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) }
     }
 
+    func testGuideLocksProtectBothSidesAndRestoreEveryOlderVersion() throws {
+        var source = StudioCharacter(.mira)
+        source[groom: lockLayer][tip: 0] = [0.03, 0, 0]
+        source[groom: lockLayer].comb([0], side: .left, mirror: true, sweep: [0.2, 0, 0])
+        for version in 1...5 {
+            switch version {
+            case 2: source.breastDynamics = .init()
+            case 3: source.breastDynamics?.mask = [.init(side: .both, x: 0, y: 0, radius: 1, value: 0)]
+            case 4: source.lowerBodyDynamics = .init()
+            case 5: source.upperBodyDynamics = .init()
+            default: break
+            }
+            let old = try source.encoded()
+            XCTAssertEqual(source.version, version)
+            var draft = source
+            draft[groom: lockLayer].setLocked(true, guides: [2, 0])
+            XCTAssertEqual(draft.version, 6)
+            let saved = try draft.encoded()
+            draft = try StudioCharacter.read(saved)
+            XCTAssertEqual(draft[groom: lockLayer].lockedGuides, [0, 2])
+            draft[groom: lockLayer][tip: 0] = .zero
+            draft[groom: lockLayer][guide: 0, side: .right, bend: true] = [0.1, 0, 0]
+            draft[groom: lockLayer].comb([0, 1], side: .right, mirror: true, length: 0.2)
+            draft[groom: lockLayer].comb([0], side: .left, mirror: true, reset: true)
+            XCTAssertEqual(try draft.encoded(), saved)
+            draft.layers = nil
+            XCTAssertEqual(try StudioCharacter.read(draft.encoded()).version, 6)
+            draft.layers = .layered
+            draft[groom: lockLayer].setLocked(false, guides: [2])
+            XCTAssertEqual(draft.version, 6)
+            draft[groom: lockLayer].setLocked(false, guides: [0])
+            XCTAssertEqual(try draft.encoded(), old)
+        }
+        source[groom: lockLayer].setLocked(true, guides: [0])
+        let json = String(decoding: try source.encoded(), as: UTF8.self)
+        for list in ["[]", "[0,0]", "[-1]", "[1,0]", "[3]"] {
+            let invalid = json.replacingOccurrences(of: #""lockedGuides"\s*:\s*\[\s*0\s*\]"#, with: "\"lockedGuides\": " + list, options: .regularExpression)
+            XCTAssertNotEqual(invalid, json)
+            XCTAssertThrowsError(try StudioCharacter.read(Data(invalid.utf8)))
+        }
+    }
+
     func testGroupSweepPreservesLengthsAndOldAsymmetryAcrossCuts() throws {
         var recipe = StudioCharacter()
         recipe[groom: lockLayer][tip: 2] = [0.02,0.03,0.02]
