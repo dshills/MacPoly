@@ -100,3 +100,186 @@ final class TrackingSolverTests: XCTestCase {
         XCTAssertEqual(final.pixel.x,43.4,accuracy:0.05)
     }
 }
+
+extension TrackingSolverTests {
+    private static let window = 11...22
+
+    /// A calibrated, static scene. Only the test knows the camera path and
+    /// depths. Use a nonzero start frame to catch indexing and timing errors.
+    private func handheld(baseline: Double = 0.75, planar: Bool = false) throws -> TrackingProject {
+        let lens = TrackingCamera(width:1280,height:720,focal:960,principal:[644,357],radial:[-0.045,0.008])
+        var project = try TrackingProject(camera:lens,rate:RationalRate(24_000,1001))
+        for i in 0..<48 {
+            let depth = planar ? 6.0 : 3.5 + Double((i*i+7*i+13)%23)*0.27
+            let x = (Double(i%8)-3.5)*0.09, y = (Double(i/8)-2.5)*0.08
+            let point = SIMD3(x*depth,y*depth,-depth)
+            var marker = TrackingMarker(name:"T\(i)",heldOut:i >= 40)
+            for frame in Self.window {
+                let t = Double(frame-11)/11
+                let center = SIMD3(t,0.04*sin(2*Double.pi*t),0.03*sin(Double.pi*t))*baseline
+                let rotation = Quatd(axis:[0,1,0],angleDegrees:4*t)
+                let pixel = try lens.project(point,pose:Transform(translation:center,rotation:rotation))
+                marker.put(.init(frame:frame,pixel:[pixel.x,pixel.y]))
+            }
+            project.markers.append(marker)
+        }
+        return project
+    }
+
+    func testUnsurveyedCameraGaugeValidationAndUndo() throws {
+        var project = try handheld()
+        let anchor = Transform(translation:[4,-7,2],rotation:Quatd(axis:[1,2,-1],angleDegrees:36))
+        project.initialCamera = anchor
+        let before = try project.encoded()
+        XCTAssertThrowsError(try TrackingSolver.solve(project,frames:Self.window))
+        let result = try TrackingSolver.solveUnsurveyed(project,frames:Self.window)
+        XCTAssertEqual(result.poses.map(\.frame),Array(Self.window))
+        XCTAssertEqual(result.poses.first?.transform,anchor)
+        XCTAssertEqual(result.points.count,40)
+        XCTAssertEqual(result.epipolarInliers,40)
+        XCTAssertEqual(result.rejectedSamples,0)
+        XCTAssertEqual(result.skippedTracks,0)
+        XCTAssertGreaterThan(result.medianParallaxDegrees,1.5)
+        let end = try XCTUnwrap(result.poses.last?.transform)
+        XCTAssertLessThan(simd_distance(end.translation,anchor.translation + anchor.rotation.rotate([1,0,0])),1e-7)
+        let expected = anchor.rotation * Quatd(axis:[0,1,0],angleDegrees:4)
+        XCTAssertEqual(abs(Quatd.dot(end.rotation,expected)),1,accuracy:1e-9)
+        let errors = result.poses.flatMap(\.heldOutErrors)
+        XCTAssertEqual(errors.count,80)
+        XCTAssertLessThan(try XCTUnwrap(errors.max()),1e-5)
+        XCTAssertEqual(result.unscoredHeldOutTracks,0)
+        for pose in result.poses {
+            XCTAssertEqual(pose.inliers,40)
+            XCTAssertEqual(pose.heldOutErrors.count,(12...21).contains(pose.frame) ? 8 : 0)
+            for marker in project.markers where !marker.heldOut {
+                let point = try XCTUnwrap(result.points[marker.id])
+                let p = try project.camera.project(point,pose:pose.transform)
+                let observed = try XCTUnwrap(marker.sample(at:pose.frame))
+                XCTAssertLessThan(simd_distance(SIMD2(p.x,p.y),observed.pixel),1e-5)
+            }
+        }
+        let start = DocumentSnapshot.makeEmpty()
+        let history = TransactionHistory(initialSnapshot:start)
+        let command = try TrackingSolver.command(project,solution:result.poses,snapshot:start)
+        XCTAssertTrue(history.commit(command:command).isCommitted)
+        let doc = history.currentSnapshot
+        XCTAssertEqual(try project.encoded(),before)
+        XCTAssertEqual(doc.tracking,project)
+        let clip = try XCTUnwrap(doc.clips[try XCTUnwrap(doc.renderSettings.activeClipID)])
+        XCTAssertEqual(clip.action?.frameRate,project.rate)
+        XCTAssertEqual(clip.tracks.count,2)
+        for track in clip.tracks {
+            XCTAssertEqual(track.keyframes.map(\.tick),Self.window.map { project.rate.ticks(at:Int64($0)) })
+        }
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(),start.semanticHash())
+        _ = try history.redo().get()
+        XCTAssertEqual(history.currentSnapshot.semanticHash(),doc.semanticHash())
+    }
+
+    func testUnsurveyedOcclusionsOutliersAndHeldOutIsolation() throws {
+        var project = try handheld()
+        // Two incomplete endpoint tracks, two bad matches in the seed and
+        // one bad middle observation, all without a confidence hint.
+        project.markers[0].samples.removeFirst()
+        project.markers[1].samples.removeLast()
+        project.markers[2].samples[0].pixel += [42,-29]
+        project.markers[3].samples[11].pixel += [-31,44]
+        project.markers[4].samples[5].pixel += [36,21]
+        for i in 5..<15 { project.markers[i].samples.removeSubrange(3...6) }
+        let result = try TrackingSolver.solveUnsurveyed(project,frames:Self.window)
+        XCTAssertEqual(result.commonTracks,38)
+        XCTAssertEqual(result.points.count,36)
+        XCTAssertEqual(result.skippedTracks,4)
+        XCTAssertEqual(result.rejectedSamples,1)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(result.poses.map(\.inliers).min()),25)
+        let errors = result.poses.flatMap(\.heldOutErrors).sorted()
+        XCTAssertEqual(errors.count,80)
+        XCTAssertLessThan(try XCTUnwrap(errors.dropFirst(75).first),1.2)
+        XCTAssertEqual(try TrackingSolver.solveUnsurveyed(project,frames:Self.window),result)
+
+        project.markers[40].samples.removeFirst()
+        project.markers[41].samples[4].pixel += [200,100]
+        project.markers[42].position = [1,0,10]
+        project.markers[43].enabled = false
+        project.markers[5].put(.init(frame:15,pixel:[999,999],confidence:0))
+        let changed = try TrackingSolver.solveUnsurveyed(project,frames:Self.window)
+        XCTAssertEqual(changed.poses.map(\.transform),result.poses.map(\.transform))
+        XCTAssertEqual(changed.points,result.points)
+        XCTAssertEqual(changed.unscoredHeldOutTracks,1)
+        XCTAssertEqual(changed.poses.flatMap(\.heldOutErrors).count,60)
+        XCTAssertGreaterThan(try XCTUnwrap(changed.poses.flatMap(\.heldOutErrors).max()),200)
+        project.markers.removeAll(where:\.heldOut)
+        let blind = try TrackingSolver.solveUnsurveyed(project,frames:Self.window)
+        XCTAssertEqual(blind.poses.map(\.transform),result.poses.map(\.transform))
+        XCTAssertEqual(blind.points,result.points)
+        XCTAssertTrue(blind.poses.flatMap(\.heldOutErrors).isEmpty)
+    }
+
+    func testUnsurveyedRejectsWeakGeometryAndRecovers() throws {
+        func refuses(_ p: TrackingProject, _ reason: String) {
+            XCTAssertThrowsError(try TrackingSolver.solveUnsurveyed(p,frames:Self.window)) { error in
+                XCTAssertTrue(error is TrackingError && error.localizedDescription.contains(reason),"\(error)")
+            }
+        }
+        refuses(try handheld(baseline:0),"Rotation")
+        refuses(try handheld(baseline:0.003),"parallax")
+        refuses(try handheld(planar:true),"plane")
+        let valid = try handheld()
+        var p = valid
+        p.camera.focal = .nan
+        refuses(p,"calibration")
+        p = valid
+        p.markers[0].position = [1,0,-4]
+        refuses(p,"surveyed")
+        p = valid
+        for i in 15..<40 { p.markers[i].samples[0].confidence = 0 }
+        refuses(p,"16")
+        for count in [0,5,11,12] {
+            p = valid
+            for i in count..<40 { p.markers[i].samples[6].confidence = 0 }
+            if count < 12 {
+                refuses(p,"Frame 17 has \(count) reliable reconstructed markers")
+            } else {
+                let fit = try TrackingSolver.solveUnsurveyed(p,frames:Self.window)
+                XCTAssertEqual(fit.poses[6].inliers,12)
+            }
+        }
+        p.markers[0].samples[6].pixel += [50,40]
+        refuses(p,"Frame 17 has 11 reliable reconstructed markers")
+        p = valid
+        for i in p.markers.indices {
+            p.markers[i].samples[0].pixel = [Double(i)*12,357]
+            p.markers[i].samples[11].pixel = [Double(i)*11,357]
+        }
+        XCTAssertThrowsError(try TrackingSolver.solveUnsurveyed(p,frames:Self.window))
+        for i in p.markers.indices { p.markers[i].samples = valid.markers[0].samples }
+        XCTAssertThrowsError(try TrackingSolver.solveUnsurveyed(p,frames:Self.window))
+        XCTAssertEqual(try TrackingSolver.solveUnsurveyed(valid,frames:Self.window).poses.count,12)
+    }
+
+    func testUnsurveyedLimitsAndCancellation() async throws {
+        let p = try handheld()
+        for range in [Int.min...Int.max,0...120,12...12] {
+            XCTAssertThrowsError(try TrackingSolver.solveUnsurveyed(p,frames:range))
+        }
+        var large = p
+        let samples = (0..<120).map { MarkerSample(frame:$0,pixel:[0,0]) }
+        large.markers = (0..<257).map { TrackingMarker(name:"\($0)",samples:samples) }
+        XCTAssertThrowsError(try TrackingSolver.solveUnsurveyed(large,frames:Self.window)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("256"))
+        }
+        large.markers.removeLast()
+        XCTAssertThrowsError(try TrackingSolver.solveUnsurveyed(large,frames:0...119)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("30,000"))
+        }
+        let task = Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try TrackingSolver.solveUnsurveyed(p,frames:Self.window)
+        }
+        do {
+            _ = try await task.value
+            XCTFail("A cancelled solve must not return partial motion.")
+        } catch { XCTAssertTrue(error is CancellationError) }
+    }
+}

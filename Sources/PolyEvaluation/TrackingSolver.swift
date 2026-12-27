@@ -225,3 +225,376 @@ public enum TrackingSolver {
         return results
     }
 }
+
+/// Camera-only reconstruction in the initial camera's world frame. The distance
+/// between the first and last camera centers defines one arbitrary scene unit.
+public struct UnsurveyedTrackingSolution: Sendable, Equatable {
+    public let poses: [TrackingPose]
+    /// Estimated fitting landmarks only. Never write these back as a survey.
+    public let points: [UUID: SIMD3<Double>]
+    public let commonTracks: Int
+    public let epipolarInliers: Int
+    public let medianParallaxDegrees: Double
+    /// Visible samples of reconstructed markers outside the three-pixel pose gate.
+    public let rejectedSamples: Int
+    /// Active fitting tracks without a usable two-view reconstruction.
+    public let skippedTracks: Int
+    /// Active validation tracks with no usable pair or no scorable interior sample.
+    public let unscoredHeldOutTracks: Int
+}
+
+/// One-sided Jacobi SVD for the small 3- and 9-column systems below. Rotate
+/// the columns of A and I together to recover the right singular vectors,
+/// including the null direction of an 8 by 9 minimal sample. Forming AᵀA
+/// first would square the condition number of the epipolar fit.
+private struct TrackingSVD {
+    let vectors: [Double]
+    let order: [Int]
+    let lengths: [Double]
+    let offset: Int
+    let columns: Int
+
+    init?(_ rows: [Double], columns n: Int) {
+        let energy = rows.reduce(0) { $0 + $1*$1 }
+        guard energy.isFinite, energy > 0 else { return nil }
+        var a = rows + [Double](repeating:0,count:n*n)
+        for i in 0..<n { a[rows.count+i*n+i] = 1 }
+        for sweep in 0..<32 {
+            var changed = false
+            for i in 0..<(n-1) {
+                for j in (i+1)..<n {
+                    var p = 0.0, q = 0.0, d = 0.0
+                    for k in stride(from:0,to:rows.count,by:n) {
+                        let x = a[k+i], y = a[k+j]
+                        p += x*x
+                        q += y*y
+                        d += x*y
+                    }
+                    guard min(p,q) > energy*1e-28, abs(d) > 1e-13*sqrt(p*q) else { continue }
+                    let tau = (q-p)/(2*d)
+                    let t = (tau < 0 ? -1.0 : 1.0)/(abs(tau)+hypot(1,tau))
+                    let c = 1/sqrt(1+t*t), s = c*t
+                    for k in stride(from:0,to:a.count,by:n) {
+                        let x = a[k+i], y = a[k+j]
+                        a[k+i] = c*x - s*y
+                        a[k+j] = s*x + c*y
+                    }
+                    changed = true
+                }
+            }
+            if !changed { break }
+            if sweep == 31 { return nil }
+        }
+        var norms = [Double](repeating:0,count:n)
+        for i in rows.indices { norms[i%n] += a[i]*a[i] }
+        let indices = (0..<n).sorted { norms[$0] > norms[$1] }
+        guard norms[indices[n-2]] > energy*1e-20 else { return nil }
+        order = indices
+        lengths = indices.map { sqrt(norms[$0]) }
+        vectors = a
+        offset = rows.count
+        columns = n
+    }
+
+    func right(_ index: Int, row: Int = 0) -> SIMD3<Double> {
+        let k = offset + row*columns + order[index]
+        return [vectors[k],vectors[k+columns],vectors[k+2*columns]]
+    }
+}
+
+private enum TrackingSeed {
+    typealias Point = SIMD3<Double>
+    typealias Matrix = simd_double3x3
+
+    struct Pair {
+        let id: UUID
+        let a: Point
+        let b: Point
+    }
+
+    // All bearings use the native camera convention (+Y up, −Z forward).
+    static func ray(_ lens: TrackingCamera, _ sample: MarkerSample) throws -> Point {
+        let q = try lens.normalized(sample.pixel)
+        return Point(q.x,-q.y,-1)
+    }
+
+    static func intersect(_ first: Point, _ last: Point, baseline: Point) -> (point: Point, angle: Double)? {
+        let a = simd_normalize(first), b = simd_normalize(last)
+        let d = simd_dot(a,b), denominator = 1-d*d
+        guard denominator > 1e-8 else { return nil }
+        let u = simd_dot(a,baseline), v = simd_dot(b,baseline)
+        let za = (u-d*v)/denominator, zb = (d*u-v)/denominator
+        guard min(za,zb) > 1e-8 else { return nil }
+        let point = (a*za + baseline + b*zb)*0.5
+        return (point,acos(d)*180 / .pi)
+    }
+
+    /// Complete both leading singular frames with a cross product so each
+    /// is a proper rotation, regardless of the sign chosen by the SVD.
+    private static func axes(_ m: Matrix) -> (u: Matrix, v: Matrix, values: Point)? {
+        var rows = [Double]()
+        for i in 0..<3 { rows += [m[0][i],m[1][i],m[2][i]] }
+        guard let svd = TrackingSVD(rows,columns:3) else { return nil }
+        let a = svd.right(0), b = svd.right(1)
+        let x = simd_normalize(m*a), y = simd_normalize(m*b)
+        let u = Matrix(columns:(x,y,simd_cross(x,y)))
+        let v = Matrix(columns:(a,b,simd_cross(a,b)))
+        return (u,v,[svd.lengths[0],svd.lengths[1],0])
+    }
+
+    private enum Model {
+        case rotation, homography, epipolar
+
+        func fit(_ pairs: [Pair]) -> Matrix? {
+            if self == .rotation {
+                var m = Matrix(diagonal:.zero)
+                for pair in pairs {
+                    let a = simd_normalize(pair.a), b = simd_normalize(pair.b)
+                    m += Matrix(columns:(b*a.x,b*a.y,b*a.z))
+                }
+                guard let basis = axes(m) else { return nil }
+                return basis.u * basis.v.transpose
+            }
+            var rows = [Double]()
+            for pair in pairs {
+                let a = pair.a, b = pair.b
+                if self == .homography {
+                    rows += [a.x,a.y,a.z,0,0,0,b.x*a.x,b.x*a.y,b.x*a.z]
+                    rows += [0,0,0,a.x,a.y,a.z,b.y*a.x,b.y*a.y,b.y*a.z]
+                } else {
+                    for i in 0..<3 { rows += [b[i]*a.x,b[i]*a.y,b[i]*a.z] }
+                }
+            }
+            guard let svd = TrackingSVD(rows,columns:9) else { return nil }
+            let m = Matrix(rows:[svd.right(8),svd.right(8,row:3),svd.right(8,row:6)])
+            if self == .homography { return abs(simd_determinant(m)) > 1e-12 ? m : nil }
+            guard let basis = axes(m) else { return nil }
+            return basis.u * Matrix(diagonal:basis.values) * basis.v.transpose
+        }
+
+        func residual(_ m: Matrix, _ pair: Pair) -> Double {
+            let h = m*pair.a
+            if self != .epipolar {
+                guard abs(h.z) > 1e-12 else { return .infinity }
+                return simd_distance(h / -h.z,pair.b)
+            }
+            // Sampson distance in undistorted normalized plate coordinates.
+            let g = m.transpose*pair.b
+            let denominator = h.x*h.x + h.y*h.y + g.x*g.x + g.y*g.y
+            return denominator > 1e-20 ? abs(simd_dot(pair.b,h))/sqrt(denominator) : .infinity
+        }
+    }
+
+    /// Bounded RANSAC. The seed and tie-breaking are fixed and sampling is
+    /// without replacement. Neither Dictionary order nor held-out IDs enter it.
+    private static func consensus(_ model: Model, _ pairs: [Pair], focal: Double,
+                                  size: Int, trials: Int) throws -> (matrix: Matrix, support: [Pair])? {
+        let limit = (model == .epipolar ? 1.25 : 2.0) / focal
+        var state: UInt64 = 0xa3e4_3f17_7a6c_82b9
+        var pool = pairs
+        var best = [Pair](), bestCost = Double.infinity
+        var estimate: Matrix?
+        func score(_ m: Matrix) -> (support: [Pair], cost: Double) {
+            var support = [Pair](), cost = 0.0
+            for pair in pairs {
+                let e = model.residual(m,pair)
+                if e <= limit { support.append(pair) }
+                cost += min(e,limit)
+            }
+            return (support,cost)
+        }
+        for trial in 0..<trials {
+            if trial.isMultiple(of:16) { try Task.checkCancellation() }
+            for i in 0..<size {
+                state = state &* 6364136223846793005 &+ 1442695040888963407
+                let j = i + Int((state >> 32) % UInt64(pool.count-i))
+                pool.swapAt(i,j)
+            }
+            guard let m = model.fit(Array(pool.prefix(size))) else { continue }
+            let result = score(m)
+            if result.support.count > best.count || (result.support.count == best.count && result.cost < bestCost) {
+                best = result.support
+                bestCost = result.cost
+                estimate = m
+                if best.count == pairs.count { break }
+            }
+        }
+        guard var matrix = estimate, best.count >= size else { return nil }
+        for _ in 0..<3 {
+            guard let fit = model.fit(best) else { return nil }
+            let revised = score(fit).support
+            guard revised.count >= size else { return nil }
+            matrix = fit
+            let converged = revised.elementsEqual(best) { $0.id == $1.id }
+            best = revised
+            if converged { break }
+        }
+        return (matrix,best)
+    }
+
+    struct Reconstruction {
+        let points: [UUID: Point]
+        let inliers: Int
+        let medianAngle: Double
+    }
+
+    static func reconstruct(_ pairs: [Pair], focal: Double) throws -> Reconstruction {
+        guard pairs.count >= 16 else {
+            throw TrackingError("Use at least 16 unsurveyed markers visible in both endpoint frames.")
+        }
+        if let rotation = try consensus(.rotation,pairs,focal:focal,size:3,trials:96),
+           rotation.support.count*4 >= pairs.count*3 {
+            throw TrackingError("Rotation or too little parallax. Choose endpoints with more camera translation.")
+        }
+        if let plane = try consensus(.homography,pairs,focal:focal,size:4,trials:160),
+           plane.support.count*4 >= pairs.count*3 {
+            throw TrackingError("A single plane explains the tracks. Include landmarks at different depths.")
+        }
+        guard let fit = try consensus(.epipolar,pairs,focal:focal,size:8,trials:768),
+              fit.support.count >= 16, fit.support.count*5 >= pairs.count*3,
+              let basis = axes(fit.matrix), basis.values.y >= 0.8*basis.values.x else {
+            throw TrackingError("Weak two-view geometry. Check the fixed lens and spread reliable markers across both frames.")
+        }
+        // The four calibrated decompositions differ by a quarter-turn choice
+        // and translation sign. Only one can put the scene in front of both views.
+        let w = Matrix(columns:([0,1,0],[-1,0,0],[0,0,1]))
+        var points = [UUID:Point](), angles = [Double]()
+        for turn in [w,w.transpose] {
+            let toWorld = basis.v * turn * basis.u.transpose
+            for sign in [-1.0,1.0] {
+                let center = (toWorld * basis.u.columns.2) * sign
+                var candidate = [UUID:Point](), parallax = [Double]()
+                for pair in fit.support {
+                    guard let hit = intersect(pair.a,toWorld*pair.b,baseline:center),
+                          hit.angle >= 0.5, hit.point.z < -1e-8,
+                          (toWorld.transpose*(hit.point-center)).z < -1e-8 else { continue }
+                    candidate[pair.id] = hit.point
+                    parallax.append(hit.angle)
+                }
+                if candidate.count > points.count {
+                    points = candidate
+                    angles = parallax
+                }
+            }
+        }
+        guard points.count >= 16, points.count*5 >= fit.support.count*4 else {
+            throw TrackingError("Too few reliable points in front of both cameras. Check the tracks and parallax.")
+        }
+        let median = angles.sorted()[angles.count/2]
+        guard median >= 1.5 else {
+            throw TrackingError("Insufficient parallax. Choose frames with at least 1.5 degrees of median triangulation angle.")
+        }
+        return Reconstruction(points:points,inliers:fit.support.count,medianAngle:median)
+    }
+}
+
+public extension TrackingSolver {
+    /// Reconstruct a short, static scene with fixed intrinsics and modest motion.
+    /// The endpoints must see the same nonplanar landmarks with enough parallax.
+    /// Select 2…120 frames, up to 256 active tracks and 30,000 samples.
+    /// At least 16 common fitting tracks must seed the solution and at least
+    /// 12 reconstructed markers must support each frame. The first camera
+    /// equals project.initialCamera. Held-out errors measure interior frames
+    /// only, after endpoint triangulation.
+    static func solveUnsurveyed(_ project: TrackingProject, frames: ClosedRange<Int>) throws -> UnsurveyedTrackingSolution {
+        try Task.checkCancellation()
+        try project.validate()
+        let first = frames.lowerBound, last = frames.upperBound
+        guard first >= 0, last <= 10_000_000, first < last, last-first < 120 else {
+            throw TrackingError("Choose between 2 and 120 consecutive frames for unsurveyed tracking.")
+        }
+        let lens = project.camera
+        var training = [TrackingMarker](), held = [TrackingMarker]()
+        var pairs = [TrackingSeed.Pair]()
+        var sampleCount = 0
+        for marker in project.markers where marker.enabled {
+            try Task.checkCancellation()
+            let samples = marker.samples.filter { frames.contains($0.frame) && $0.confidence > 0 }
+            if samples.isEmpty { continue }
+            sampleCount += samples.count
+            guard training.count + held.count < 256, sampleCount <= 30_000 else {
+                throw TrackingError("Limit the selection to 256 active tracks and 30,000 samples.")
+            }
+            var selected = marker
+            selected.samples = samples
+            if marker.heldOut {
+                held.append(selected)
+                continue
+            }
+            guard marker.position == nil else {
+                throw TrackingError("Use the surveyed solver for known positions or choose only unsurveyed fitting tracks.")
+            }
+            training.append(selected)
+            if let a = selected.sample(at:first), let b = selected.sample(at:last) {
+                pairs.append(try .init(id:marker.id,a:TrackingSeed.ray(lens,a),b:TrackingSeed.ray(lens,b)))
+            }
+        }
+        let seed = try TrackingSeed.reconstruct(pairs,focal:lens.focal)
+        // Keep estimated coordinates local to this fit. The original project
+        // remains the source of the authored tracks for TrackingSolver.command.
+        let landmarks = training.compactMap { marker -> TrackingMarker? in
+            guard let point = seed.points[marker.id] else { return nil }
+            var local = marker
+            local.position = point
+            return local
+        }
+        // Check coverage before calling the surveyed fitter so a gap never
+        // prompts the artist to enter a survey. Check surviving inliers too.
+        func requireSupport(_ count: Int, frame: Int) throws {
+            guard count >= 12 else {
+                throw TrackingError("Frame \(frame) has \(count) reliable reconstructed markers. Repair tracks to provide at least 12.")
+            }
+        }
+        var coverage = [Int](repeating:0,count:frames.count)
+        for marker in landmarks {
+            for sample in marker.samples { coverage[sample.frame-first] += 1 }
+        }
+        for frame in frames { try requireSupport(coverage[frame-first],frame:frame) }
+        let local = TrackingProject(camera:lens,rate:project.rate,markers:landmarks)
+        let fit = try solve(local,frames:frames)
+        for pose in fit { try requireSupport(pose.inliers,frame:pose.frame) }
+        // Pose fitting can move both seed cameras. Fix the similarity gauge
+        // once, transforming the points and camera centers together.
+        let origin = fit[0].transform, anchor = project.initialCamera
+        let distance = simd_distance(origin.translation,fit[fit.count-1].transform.translation)
+        guard distance.isFinite, distance > 1e-6 else {
+            throw TrackingError("The fitted baseline collapsed. Choose endpoints with greater translation.")
+        }
+        let rotation = anchor.rotation * origin.rotation.conjugate
+        func world(_ point: SIMD3<Double>) -> SIMD3<Double> {
+            anchor.translation + rotation.rotate((point-origin.translation)/distance)
+        }
+        let transforms = fit.map { pose in
+            pose.frame == first ? anchor : Transform(translation:world(pose.transform.translation),
+                                                      rotation:rotation * pose.transform.rotation)
+        }
+        let end = transforms[transforms.count-1]
+        let baseline = end.translation - anchor.translation
+        var errors = [[Double]](repeating:[],count:fit.count)
+        var unscored = held.count
+        for marker in held {
+            try Task.checkCancellation()
+            guard let a = marker.sample(at:first), let b = marker.sample(at:last),
+                  let rayA = try? TrackingSeed.ray(lens,a), let rayB = try? TrackingSeed.ray(lens,b),
+                  let hit = TrackingSeed.intersect(anchor.rotation.rotate(rayA),end.rotation.rotate(rayB),baseline:baseline),
+                  hit.angle >= 0.5 else { continue }
+            var scored = false
+            for sample in marker.samples where sample.frame > first && sample.frame < last {
+                let i = sample.frame-first
+                guard let p = try? lens.project(anchor.translation+hit.point,pose:transforms[i]) else { continue }
+                errors[i].append(simd_distance(SIMD2(p.x,p.y),sample.pixel))
+                scored = true
+            }
+            if scored { unscored -= 1 }
+        }
+        let poses = fit.enumerated().map { i, pose in
+            TrackingPose(frame:pose.frame,transform:transforms[i],inliers:pose.inliers,
+                         rmsPixels:pose.rmsPixels,heldOutErrors:errors[i])
+        }
+        let samples = landmarks.reduce(0) { $0 + $1.samples.count }
+        return UnsurveyedTrackingSolution(poses:poses,points:seed.points.mapValues(world),
+            commonTracks:pairs.count,epipolarInliers:seed.inliers,medianParallaxDegrees:seed.medianAngle,
+            rejectedSamples:samples-fit.reduce(0) { $0+$1.inliers },skippedTracks:training.count-landmarks.count,
+            unscoredHeldOutTracks:unscored)
+    }
+}
