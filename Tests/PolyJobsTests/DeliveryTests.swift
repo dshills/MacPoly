@@ -37,12 +37,12 @@ final class DeliveryTests: XCTestCase {
         plan.shots.append(.init(name: "Grade", start: 0, end: 0, image: .exr, graph: "grade.json", output: "Result"))
         XCTAssertEqual(identity(), previous)
         plan.shots[0].image = .exr
-        XCTAssertEqual(identity(), previous + "/exr-v9")
+        XCTAssertEqual(identity(), previous + "/exr-va")
         plan.version = 3
         plan.engine = .raster
         plan.tracing = .init(enableDenoiser: true, motionBlurShutter: 0.5)
         let current = identity()
-        XCTAssertEqual(current, previous + "/exr-d9")
+        XCTAssertEqual(current, previous + "/exr-da")
         let restored = try JSONDecoder().decode(DeliveryPlan.self, from: JSONEncoder().encode(plan))
         try restored.validate()
         XCTAssertEqual(DeliveryRunner.rendererIdentity(restored, backend: MockFrameRenderBackend(), glow: ""), current)
@@ -58,7 +58,7 @@ final class DeliveryTests: XCTestCase {
         for denoise in [false, true] {
             let settings = PathTracerSettings(enableDenoiser: denoise)
             let digest = RenderSequenceManifest.sha256Hex(try encoder.encode(settings))
-            let previous = "\(base)-metal-visibility-\(denoise ? "v8" : "v7")-\(digest)"
+            let previous = "\(base)-metal-visibility-\(denoise ? "d9" : "v9")-\(digest)"
             try checkDeliveryResume(previous: previous,
                                     current: PathTracedFrameRenderBackend.sequenceBuild(base, settings: settings))
         }

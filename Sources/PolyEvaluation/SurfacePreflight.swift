@@ -28,11 +28,13 @@ public enum SurfacePreflight {
             diagnostics.append(.init(code: code, severity: severity, message: "\(material.name): \(detail)",
                                       targetEntity: material.id.uuidString))
         }
+        var reportedHair = false
         var mat = material
         if mat.shaderGraph?.formatVersion == 2 {
             do {
                 let ir = try MaterialIR.compile(material: mat)
                 mat = ir.resolvedMaterial(from: mat)
+                reportedHair = ir.approximations.contains(MaterialIR.hairLimit)
                 for message in ir.approximations { note(limitCode, message) }
             } catch {
                 note("MATERIAL_INVALID_GRAPH", error.localizedDescription, severity: .error)
@@ -42,8 +44,11 @@ public enum SurfacePreflight {
         if case .blend = mat.alphaMode {
             note(limitCode, "The live view can draw see-through surfaces in the wrong order where they overlap, and their shadows are simpler. Realistic pictures show them right.")
         }
-        if mat.hairRoughness > 0 || mat.volumeDensity > 0 {
-            note(limitCode, "Hair and fog in this material are shaded like a plain surface, so light does not travel through them.")
+        if mat.hairRoughness > 0 && !reportedHair {
+            note(limitCode, MaterialIR.hairLimit)
+        }
+        if mat.volumeDensity > 0 {
+            note(limitCode, "Fog in this material is shaded like a plain surface, so light does not travel through it.")
         }
         let bindings = [mat.baseColorTexture, mat.normalTexture, mat.metallicRoughnessTexture,
                         mat.emissiveTexture, mat.occlusionTexture]

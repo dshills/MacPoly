@@ -1450,6 +1450,35 @@ static inline float3 ptEvalThinFilmIridescence(float cosThetaI, float thicknessN
     return clamp(irid * 0.92f + float3(0.08f), float3(0.05f), float3(1.0f));
 }
 
+// GroomGeometry increases V from root to tip. Recover dP/dV on either
+// triangle of the tube, including mirrored UVs. A missing UV falls back
+// to the geometric edge projected onto the shading plane.
+inline float3 ptFiberAxis(PTVertex a, PTVertex b, PTVertex c, float3 ab, float3 ac, float3 N, float3 fallback) {
+    float2 u = float2(b.positionAndU.w - a.positionAndU.w, b.normalAndV.w - a.normalAndV.w);
+    float2 v = float2(c.positionAndU.w - a.positionAndU.w, c.normalAndV.w - a.normalAndV.w);
+    float det = u.x * v.y - u.y * v.x;
+    float3 along = abs(det) > 1e-12f ? (ac * u.x - ab * v.x) / det : ab;
+    return ptSafeNormalize(along - N * dot(N, along), fallback);
+}
+
+// Direct-light approximation for the existing Hair closure. A longitudinal
+// highlight follows the fiber. Pigment returns more light toward the source.
+// The weights are a convex blend with the ordinary BRDF. The new response
+// is bounded by cos(theta)/pi per channel and uses the same shadow ray.
+inline float3 ptFiberDirect(float3 base, float3 N, float3 V, float3 L, float3 axis, float rough,
+                            float3 surface, thread float3& diffuse) {
+    float width = mix(0.055f, 0.46f, saturate(rough));
+    float a = dot(axis, ptSafeNormalize(V + L, N)) / width;
+    float stripe = exp(-0.5f * a * a) * (1.0f - 0.7f * saturate(rough));
+    float retro = pow(saturate(dot(L, V)), 6.0f);
+    float cosine = saturate(dot(N, L)) / M_PI_F;
+    float3 tint = saturate(base);
+    float3 pigment = cosine * (0.53f * tint + 0.17f * retro * sqrt(tint));
+    float3 sheen = cosine * stripe * (0.08f + 0.22f * tint);
+    diffuse = mix(diffuse, pigment, 0.68f);
+    return mix(surface, pigment + sheen, 0.68f);
+}
+
 // Evaluate direct PBR 2.0 BRDF * NdotL for Next Event Estimation (NEE)
 inline float3 evaluateDirectBRDF(
     float3 N,
@@ -5423,6 +5452,7 @@ kernel void pathtrace_rows_kernel(
 
         float3 T, B;
         ptMakeOrthoBasis(N, T, B);
+        float3 fiberAxis = T;
         if (kHasExtendedBSDF) {
             if (mat.maps.closure.x > 0 || mat.maps.closure.z > 0) {
                 float3 direction = sized ? real.across : edgeA;
@@ -5435,10 +5465,8 @@ kernel void pathtrace_rows_kernel(
                 if (kHasPasses && bounce == 0u) layers.volume += throughput * baseColor * (1.0f - transmittance);
                 throughput *= transmittance;
             }
-            if (mat.maps.closure.z > 0) {
-                float fiber = pow(saturate(1.0f - abs(dot(T, V))), 1.0f / max(0.02f, mat.maps.closure.z));
-                radiance += ptIndirect(throughput * baseColor * fiber * 0.25f, limit, survival);
-                if (kHasPasses && bounce == 0u) layers.emission += throughput * baseColor * fiber * 0.25f;
+            if (mat.maps.closure.z > 0.0f) {
+                fiberAxis = ptFiberAxis(v0, v1, v2, edgeA, edgeB, N, T);
             }
         }
         // Emissive contribution
@@ -5560,7 +5588,7 @@ kernel void pathtrace_rows_kernel(
                 float areaPDF = 0.0f;
                 bool glossyRay = calibrated && (params.hasAlphaMask & 1u) == 0u && kind == 3u &&
                     roughness < (bounce == 0u ? 0.32f : 0.14f) &&
-                    mat.maps.closure.x == 0.0f && clearcoat == 0.0f && iridFactor == 0.0f &&
+                    mat.maps.closure.x == 0.0f && mat.maps.closure.z == 0.0f && clearcoat == 0.0f && iridFactor == 0.0f &&
                     all(sheenColor == float3(0.0f));
                 float3 L;
                 float attenuation = 1.0f;
@@ -5860,6 +5888,9 @@ kernel void pathtrace_rows_kernel(
                         sheenColor, sheenRoughness,
                         iridFactor, iridThicknessNM, T, mat.maps.closure.x, calibrated, energy, diffuseBRDF
                     );
+                    if (kHasExtendedBSDF && mat.maps.closure.z > 0.0f) {
+                        brdfNdotL = ptFiberDirect(baseColor, N, V, L, fiberAxis, mat.maps.closure.z, brdfNdotL, diffuseBRDF);
+                    }
                     // The glow just past the edge of the light fades in before the edge, or a dark line stays between them.
                     if (kHasExtendedBSDF && skinAmount > 0.0f) {
                         brdfNdotL -= skinReplace * diffuseBRDF;
@@ -7156,6 +7187,7 @@ kernel void wf_bounce0(
 
         float3 T, B;
         ptMakeOrthoBasis(N, T, B);
+        float3 fiberAxis = T;
         if (kHasExtendedBSDF) {
             if (mat.maps.closure.x > 0.0f || mat.maps.closure.z > 0.0f) {
                 T = ptSafeNormalize(edgeA - N * dot(N, edgeA), T);
@@ -7167,8 +7199,7 @@ kernel void wf_bounce0(
                 throughput *= tr;
             }
             if (mat.maps.closure.z > 0.0f) {
-                float fiber = pow(saturate(1.0f - abs(dot(T, V))), 1.0f / max(0.02f, mat.maps.closure.z));
-                radiance += throughput * baseColor * fiber * 0.25f;
+                fiberAxis = ptFiberAxis(v0, v1, v2, edgeA, edgeB, N, T);
             }
         }
         if (any(emissive > float3(0.0f))) radiance += throughput * emissive;
@@ -7206,7 +7237,7 @@ kernel void wf_bounce0(
 
                 float areaPDF = 0.0f;
                 bool glossyRay = calibrated && (params.hasAlphaMask & 1u) == 0u && kind == 3u && roughness < 0.32f &&
-                    mat.maps.closure.x == 0.0f && clearcoat == 0.0f && iridFactor == 0.0f && all(sheenColor == float3(0.0f));
+                    mat.maps.closure.x == 0.0f && mat.maps.closure.z == 0.0f && clearcoat == 0.0f && iridFactor == 0.0f && all(sheenColor == float3(0.0f));
                 float3 L;
                 float attenuation = 1.0f;
                 float shadowMaxDist = 1e5f;
@@ -7431,6 +7462,9 @@ kernel void wf_bounce0(
                         N, V, L, baseColor, metallic, roughness, clearcoat, clearcoatRoughness,
                         transmission, ior, sheenColor, sheenRoughness, iridFactor, iridThicknessNM, T, mat.maps.closure.x, calibrated, energy, diffuseBRDF
                     );
+                    if (kHasExtendedBSDF && mat.maps.closure.z > 0.0f) {
+                        brdfNdotL = ptFiberDirect(baseColor, N, V, L, fiberAxis, mat.maps.closure.z, brdfNdotL, diffuseBRDF);
+                    }
                     if (kHasExtendedBSDF && skinAmount > 0.0f) {
                         brdfNdotL -= skinReplace * diffuseBRDF;
                         diffuseBRDF *= 1.0f - skinReplace;
@@ -8015,6 +8049,8 @@ kernel void wf_shade(
     float3 baseColor = float3(0.0f), sheenColor = float3(0.0f), sssColor = float3(0.0f);
     float metallic = 0.0f, roughness = 0.5f, clearcoat = 0.0f, clearcoatRoughness = 0.02f;
     float transmission = 0.0f, ior = 1.5f, sheenRoughness = 0.5f;
+    float3 fiberAxis = float3(0);
+    float fiberRough = 0.0f;
     float iridFactor = 0.0f, iridThicknessNM = 420.0f, sssFactor = 0.0f, aniso = 0.0f;
     float4 energy = float4(1.0f);
     uint smLightMask = 0u;
@@ -8259,6 +8295,7 @@ kernel void wf_shade(
         // As in the row kernel, secondary skin hits use local diffuse without legacy glow.
         if (kHasExtendedBSDF && mat.maps.skin.x > 0.0f) sssFactor = 0.0f;
         sssColor = kHasExtendedBSDF ? max(mat.subsurfaceColorAndFactor.rgb, float3(0.02f)) : float3(0.02f);
+        fiberRough = kHasExtendedBSDF ? mat.maps.closure.z : 0.0f;
         aniso = kHasExtendedBSDF ? mat.maps.closure.x : 0.0f;
 
         if (kHasPatterns) {
@@ -8298,6 +8335,7 @@ kernel void wf_shade(
         }
 
         ptMakeOrthoBasis(N, T, B);
+        fiberAxis = T;
         if (kHasExtendedBSDF) {
             if (mat.maps.closure.x > 0.0f || mat.maps.closure.z > 0.0f) {
                 T = ptSafeNormalize(edgeA - N * dot(N, edgeA), T);
@@ -8309,8 +8347,7 @@ kernel void wf_shade(
                 tpEta.rgb *= tr;
             }
             if (mat.maps.closure.z > 0.0f) {
-                float fiber = pow(saturate(1.0f - abs(dot(T, V))), 1.0f / max(0.02f, mat.maps.closure.z));
-                addedRad += ptIndirect(tpEta.rgb * baseColor * fiber * 0.25f, limit, survival);
+                fiberAxis = ptFiberAxis(v0, v1, v2, edgeA, edgeB, N, T);
             }
         }
         if (any(emissive > float3(0.0f))) {
@@ -8432,7 +8469,7 @@ kernel void wf_shade(
                     float areaPDF = 0.0f;
                     bool glossyRay = calibrated && (params.hasAlphaMask & 1u) == 0u && kind == 3u &&
                         roughness < (bounce == 0u ? 0.32f : 0.14f) &&
-                        aniso == 0.0f && clearcoat == 0.0f && iridFactor == 0.0f && all(sheenColor == float3(0.0f));
+                        aniso == 0.0f && fiberRough == 0.0f && clearcoat == 0.0f && iridFactor == 0.0f && all(sheenColor == float3(0.0f));
                     float3 L = float3(0.0f, 1.0f, 0.0f);
                     float attenuation = 1.0f;
                     float shadowMaxDist = kPTSunReach;
@@ -8565,6 +8602,9 @@ kernel void wf_shade(
                                     sheenColor, sheenRoughness,
                                     iridFactor, iridThicknessNM, T, aniso, calibrated, energy, diffuseBRDF
                                 );
+                                if (fiberRough > 0.0f) {
+                                    brdfNdotL = ptFiberDirect(baseColor, N, V, L, fiberAxis, fiberRough, brdfNdotL, diffuseBRDF);
+                                }
                                 if (calibrated && sssFactor > 1e-3f) {
                                     float edge = 1.0f - saturate(NdotL);
                                     float3 glow = ptSkinGlow(N, V, L, 0.0f, sssFactor, sssColor, baseColor) * (edge * edge);

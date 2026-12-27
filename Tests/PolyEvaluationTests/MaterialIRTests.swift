@@ -8,6 +8,31 @@ final class MaterialIRTests: XCTestCase {
         try MaterialIR.compile(material: .init(alphaMode: kind.alphaMode, shaderGraph: kind.graph()))
     }
 
+    func testHairAndFogLimits() throws {
+        let packet = SceneEvaluator().evaluate(snapshot: .makeDefault(), quality: .viewport)
+        let mesh = try XCTUnwrap(packet.meshes.values.first)
+        func limits(_ material: MaterialResource) -> [String] {
+            let items = SurfacePreflight.diagnostics(mesh: mesh, material: material, slot: 0, images: [:])
+            XCTAssertTrue(items.allSatisfy { $0.code == SurfacePreflight.limitCode && $0.severity == .warning })
+            return items.map(\.message)
+        }
+        for hair in [false, true] {
+            for fog in [false, true] {
+                var mat = MaterialResource(name: "Test")
+                mat.hairRoughness = hair ? 0.3 : 0
+                mat.volumeDensity = fog ? 0.1 : 0
+                let notes = limits(mat)
+                XCTAssertEqual(notes.count, (hair ? 1 : 0) + (fog ? 1 : 0))
+                XCTAssertEqual(notes.contains { $0.contains("Metal path tracer") }, hair)
+                XCTAssertEqual(notes.contains { $0.contains("Fog") }, fog)
+            }
+        }
+        var combined = MaterialResource(shaderGraph: MaterialPreset.hair.graph())
+        combined.hairRoughness = 0.4
+        let graph = limits(combined)
+        XCTAssertEqual(graph.filter { $0.contains("Metal path tracer") }.count, 1)
+    }
+
     func testClosurePatchesAndSharedGroupEdit() throws {
         let uv = SIMD2<Double>(0.25, 0.5)
         for kind in MaterialPreset.allCases {
