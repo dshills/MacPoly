@@ -183,8 +183,11 @@ def layout(data):
     rough = input_socket(noise, "Roughness")
     field(noise, "Scale", pointer(scale+240)+4)
     field(noise, "Roughness", pointer(rough+240)+4)
-    first = pointer(nodes[ramp]+224)+8
-    for n in (0, 1):
+    band = pointer(nodes[ramp]+224)
+    stop_count = struct.unpack_from("<h", data, band)[0]
+    check(stop_count in (2, 3), "unexpected active stop count")
+    first = band + 8
+    for n in range(stop_count):
         start = first+24*n
         field(ramp, f"stop/{n}/position", start+16)
         for j, c in enumerate("rgb"):
@@ -245,6 +248,88 @@ def snapshot(expected):
         result[item.name] = sorted((l.from_node.bl_idname, l.from_socket.identifier,
                                     l.to_node.bl_idname, l.to_socket.identifier) for l in tree.links)
     return result
+
+
+# Blender 5.3.0 CPU Fac measurements from the original shared Noise graph at
+# Scale 3.25, Roughness .375. Preserve both the knot and a point that switches
+# segments when the middle stop moves. Corner 2 differs between the users.
+samples = {
+    (0, 0): .5, (1, 0): .464408814907074, (0, 1): .4829162359237671,
+    (.125, .25): .5417680740356445, (.125, .75): .4371676743030548,
+}
+
+
+def midpoint_uv(who):
+    return [(0, 0), (1, 0), (.125, .25 if who == "Left" else .75), (0, 1)]
+
+
+def measure(obj, expected):
+    # Evaluate the reopened settings on the actual corner UVs without rendering.
+    tree = obj.active_material.node_tree
+    group = bpy.data.node_groups.new("Ramp probe", "GeometryNodeTree")
+    for direction in ("INPUT", "OUTPUT"):
+        group.interface.new_socket(name="Geometry", in_out=direction, socket_type="NodeSocketGeometry")
+    add, wire = group.nodes.new, group.links.new
+    geom = add("NodeGroupInput").outputs["Geometry"]
+    uv = add("GeometryNodeInputNamedAttribute")
+    uv.data_type = "FLOAT_VECTOR"
+    uv.inputs["Name"].default_value = tree.nodes["Coordinates"].uv_map
+    source = next(n for n in tree.nodes if n.type == "TEX_NOISE")
+    noise = add("ShaderNodeTexNoise")
+    noise.noise_dimensions, noise.noise_type, noise.normalize = source.noise_dimensions, source.noise_type, source.normalize
+    for key in ("Scale", "Detail", "Roughness", "Lacunarity", "Distortion"):
+        noise.inputs[key].default_value = source.inputs[key].default_value
+    wire(uv.outputs["Attribute"], noise.inputs["Vector"])
+    palette = tree.nodes["Palette"].color_ramp
+    ramp = add("ShaderNodeValToRGB")
+    band = ramp.color_ramp
+    band.interpolation, band.color_mode = palette.interpolation, palette.color_mode
+    band.elements.new(palette.elements[1].position)
+    for target, stop in zip(band.elements, palette.elements, strict=True):
+        target.position, target.color = stop.position, stop.color
+    wire(noise.outputs["Fac"], ramp.inputs["Fac"])
+    original = tree.nodes["Color Mix"]
+    mix = add("ShaderNodeMix")
+    mix.data_type, mix.blend_type = original.data_type, original.blend_type
+    mix.clamp_factor, mix.clamp_result = original.clamp_factor, original.clamp_result
+    for key in ("Factor_Float", "B_Color"):
+        slot(mix.inputs, key).default_value = slot(original.inputs, key).default_value
+    wire(ramp.outputs["Color"], slot(mix.inputs, "A_Color"))
+    for key, kind, output in [("fac", "FLOAT", noise.outputs["Fac"]), ("ramp", "FLOAT_COLOR", ramp.outputs["Color"]),
+                              ("mix", "FLOAT_COLOR", slot(mix.outputs, "Result_Color"))]:
+        store = add("GeometryNodeStoreNamedAttribute")
+        store.domain, store.data_type = "CORNER", kind
+        store.inputs["Name"].default_value = key
+        wire(geom, store.inputs["Geometry"])
+        wire(output, store.inputs["Value"])
+        geom = store.outputs["Geometry"]
+    wire(geom, add("NodeGroupOutput").inputs["Geometry"])
+    modifier = obj.modifiers.new("Measure", "NODES")
+    modifier.node_group = group
+    try:
+        attrs = obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.attributes
+        check(all(attrs[k].domain == "CORNER" and len(attrs[k].data) == 4 for k in ("UVMap", "fac", "ramp", "mix")), obj.name)
+        rows = []
+        for i, xy in enumerate(midpoint_uv(obj.name)):
+            check(tuple(attrs["UVMap"].data[i].vector) == xy, (obj.name, "UV", i))
+            f = samples[xy]
+            # Independent piecewise-linear prediction from the intended edit.
+            j = 2 if f < expected[6] else 6
+            t = (f - expected[j]) / (expected[j+4] - expected[j])
+            rgb = [(1-t)*expected[j+k] + t*expected[j+4+k] for k in (1, 2, 3)]
+            color = [(1-expected[14])*a + expected[14]*b for a, b in zip(rgb, expected[15:], strict=True)]
+            want = [f, *rgb, 1, *color, 1]
+            actual = [attrs["fac"].data[i].value, *attrs["ramp"].data[i].color, *attrs["mix"].data[i].color]
+            check(all(abs(a-b) <= 1e-6 for a, b in zip(actual, want, strict=True)), (obj.name, xy, actual, want))
+            rows.append([*xy, *actual])
+        return rows
+    finally:
+        obj.modifiers.remove(modifier)
+        bpy.data.node_groups.remove(group)
+
+
+def midpoint_readings(expected):
+    return {who: measure(bpy.data.objects[who], expected) for who in ("Left", "Right")}
 
 
 def inspect(path, expected):
@@ -316,8 +401,8 @@ def unsupported(path, label, reason):
     refusals[label] = diagnostic
 
 
-def variant(label, reason, mutate):
-    tree = load(source)
+def variant(label, reason, mutate, base=None):
+    tree = load(base or source)
     mutate(tree)
     unsupported(save(label), label, reason)
 
@@ -357,31 +442,114 @@ refusals = {}
 scale, rough, low, high = (list(fields)[i] for i in (0, 1, 2, 6))
 
 
-def check_duplicate_ids():
-    # A second local material can reuse every numeric node ID, including the
-    # Noise ID. Only the addressed owner's two slots may see the patch.
-    load(source)
+def check_duplicate_ids(path, expected, index, value, prefix):
+    # Each owner can reuse the same numeric node IDs. Address precisely one
+    # scalar and compare the entire file, including the other owner's bytes.
+    load(path)
     twin = bpy.data.materials["Shared Grain"].copy()
     twin.name = "Twin"
     for who in ("Left", "Right"):
         mesh = bpy.data.objects[who].data.copy()
         mesh.materials[0] = twin
         bpy.context.scene.collection.objects.link(bpy.data.objects.new(who + "Twin", mesh))
-    twins = save("Twins")
+    twins = save(prefix + "Twins")
+    before = twins.read_bytes()
+    _, controls, _ = layout(before)
     shared = probe("inventory", twins)
     paths = {c["path"] for c in shared["controls"] if c["path"].startswith("MA")}
-    check(paths == set(fields) | {p.replace("MAShared Grain/", "MATwin/") for p in fields}, paths)
-    target = root / "TwinEdit.blend"
-    plan = dict(sourceSHA256=shared["sourceSHA256"], values={scale: 7.5})
+    check(paths == set(controls) | {p.replace("MAShared Grain/", "MATwin/") for p in controls}, paths)
+    target = root / (prefix + "TwinEdit.blend")
+    key = list(controls)[index]
+    plan = dict(sourceSHA256=shared["sourceSHA256"], values={key: value})
     result = probe("copy", twins, target, json.dumps(plan))
     check("error" not in result, result.get("error"))
+    wanted = bytearray(before)
+    struct.pack_into("<f", wanted, controls[key], value)
+    check(twins.read_bytes() == before and target.read_bytes() == wanted, "owner isolation")
     load(target)
+    changed = expected.copy()
+    changed[index] = value
     for who in ("Left", "Right"):
-        check(values(bpy.data.objects[who].active_material.node_tree) == [7.5] + initial[1:], who)
-        check(values(bpy.data.objects[who + "Twin"].active_material.node_tree) == initial, who + "Twin")
+        check(values(bpy.data.objects[who].active_material.node_tree) == changed, who)
+        check(values(bpy.data.objects[who + "Twin"].active_material.node_tree) == expected, who + "Twin")
 
 
-check_duplicate_ids()
+def check_midpoint():
+    tree = load(source)
+    for who in ("Left", "Right"):
+        mesh = bpy.data.objects[who].data
+        mesh.uv_layers["UVMap"].data[2].uv = midpoint_uv(who)[2]
+        mesh.update()
+    tree.nodes["Palette"].color_ramp.elements.new(.4375).color = (.25, .75, .5, 1)
+    inserted = initial[:6] + [.4375, .25, .75, .5] + initial[6:]
+    three = save("ThreeStops")
+    check(snapshot_after_load(three, inserted) == links, "Blender insertion")
+    inspect(three, inserted)
+    readings = {"inserted": midpoint_readings(inserted)}
+
+    # The old high stop's path now addresses the middle stop. Old requests
+    # must fail even when the index and proposed position still look valid.
+    before = three.read_bytes()
+    _, controls, _ = layout(before)
+    check(len(controls) == 18, controls)
+    left, middle, right = (list(controls)[i] for i in (2, 6, 10))
+    check(middle == high, "reused stop index")
+    refuse(three, "beforeInsertion", {middle: .5}, "exact source", digest=sha(data))
+    refuse(three, "wrongMaterial", {middle.replace("MAShared Grain/", "MATwin/"): .5}, "unknown")
+    refuse(three, "middleBelow", {middle: .0625}, "stop")
+    refuse(three, "middleAbove", {middle: .8125}, "stop")
+    refuse(three, "duplicateLeft", {left: .4375}, "stop")
+    refuse(three, "duplicateRight", {right: .4375}, "stop")
+    refuse(three, "roundLeft", {left: .5, middle: .500000001}, "stop")
+    refuse(three, "roundRight", {middle: .625, right: .625000001}, "stop")
+    refuse(three, "inactiveStop", {right.replace("/stop/2/", "/stop/3/"): .875}, "unknown")
+
+    moved = inserted.copy()
+    moved[6:10] = [.5, .125, .875, .625]
+    edited = edit(three, "Midpoint", moved)
+    readings["moved"] = midpoint_readings(moved)
+    tree = bpy.data.objects["Right"].active_material.node_tree
+    tree.nodes["Grain"].name = "Renamed Noise"
+    tree.nodes["Palette"].color_ramp.elements[2].color[2] = .5
+    renamed = moved.copy()
+    renamed[13] = .5
+    again = save("Renamed")
+    check(snapshot_after_load(again, renamed) == links, "artist midpoint reopen")
+    inspect(again, renamed)
+    readings["renamed"] = midpoint_readings(renamed)
+    refuse(again, "beforeRename", {right: .875}, "exact source", digest=sha(edited.read_bytes()))
+    final = renamed.copy()
+    final[13] = .375
+    edit(again, "HighBlue", final)
+    check(bpy.data.objects["Left"].active_material.node_tree.nodes["Renamed Noise"].type == "TEX_NOISE", "rename")
+    readings["final"] = midpoint_readings(final)
+    check(readings["moved"]["Right"] == readings["final"]["Right"] and
+          readings["moved"]["Left"][2] != readings["final"]["Left"][2], "upper segment")
+
+    shifted = inserted.copy()
+    shifted[2], shifted[6], shifted[10] = .5625, .625, .875
+    edit(three, "AtomicStops", shifted)
+    check_duplicate_ids(three, inserted, 6, .5, "Midpoint")
+
+    # Malformed files are inspected only by the native reader.
+    for label, key, value in [("duplicateSource", middle, .125), ("crossedSource", right, .375)]:
+        damaged = bytearray(before)
+        struct.pack_into("<f", damaged, controls[key], value)
+        path = root / (label + ".blend")
+        path.write_bytes(damaged)
+        unsupported(path, label, "stop")
+    variant("fourStops", "ramp", lambda t: t.nodes["Palette"].color_ramp.elements.new(.625), three)
+    variant("middleAlpha", "opaque", lambda t: setattr(t.nodes["Palette"].color_ramp.elements[1], "alpha", .5), three)
+    variant("highAlpha", "opaque", lambda t: setattr(t.nodes["Palette"].color_ramp.elements[2], "alpha", .5), three)
+    variant("animatedMiddle", "animation",
+            lambda t: t.nodes["Palette"].color_ramp.elements[1].keyframe_insert("position", frame=1), three)
+    variant("missingMidpointUV", "UV", lambda t: setattr(bpy.data.objects["Right"].data.uv_layers.active, "name", "Missing"), three)
+    check(three.read_bytes() == before, "three-stop source changed")
+    return dict(controls=len(controls), edits=[inserted, moved, renamed, final], readings=readings)
+
+
+check_duplicate_ids(source, initial, 0, 7.5, "")
+midpoint = check_midpoint()
 refuse(source, "stale", {scale: 1}, "exact source", digest=sha(copy.read_bytes()))
 refuse(source, "overwrite", {scale: 1}, "exist", target=copy)
 refuse(source, "unknown", {scale: 2, scale+"/other": 3}, "unknown")
@@ -404,7 +572,6 @@ variant("extraConsumer", "link", lambda t: t.links.new(t.nodes["Grain"].outputs[
 variant("extraNode", "node", lambda t: t.nodes.new("ShaderNodeRGB"))
 variant("mixMode", "mix", lambda t: setattr(t.nodes["Color Mix"], "blend_type", "MULTIPLY"))
 variant("nonlinear", "ramp", lambda t: setattr(t.nodes["Palette"].color_ramp, "interpolation", "EASE"))
-variant("threeStops", "ramp", lambda t: t.nodes["Palette"].color_ramp.elements.new(.5))
 variant("noise4D", "noise", lambda t: setattr(t.nodes["Grain"], "noise_dimensions", "4D"))
 variant("singleUser", "mesh", lambda t: bpy.data.objects["Right"].data.materials.clear())
 variant("wrongUV", "UV", lambda t: setattr(t.nodes["Coordinates"], "uv_map", "Missing"))
@@ -441,6 +608,6 @@ check(source.read_bytes() == data, "original archive changed")
 report = dict(version=bpy.app.version_string, build=bpy.app.build_hash.decode(), source=sha(data),
               ids=original_ids, links=links, images={k: v[0] for k, v in images.items()},
               controls=len(fields), users=["Left", "Right"], isolatedTwin=True, edits=[initial, first, artist, last],
-              refusals=refusals, losses=inventory["conversionLosses"])
+              midpoint=midpoint, refusals=refusals, losses=inventory["conversionLosses"])
 (root / "shared.json").write_text(json.dumps(report))
 print("SHARED OK", bpy.app.version_string, flush=True)

@@ -152,12 +152,25 @@ struct BlenderNoiseProgram: Sendable {
         }
         let field = try NodePattern.BlenderNoiseFac(scale: number(grain, "scale", maximum: 1000),
                                                     roughness: number(grain, "roughness"))
-        let low = try number(ramp, "at0"), high = try number(ramp, "at1")
-        guard ramp.parameters.keys.allSatisfy(["interpolation", "fac", "stopCount", "at0", "at1", "stop0", "stop1"].contains),
-              ramp.parameters["stopCount"] == .int(2), ramp.parameters["interpolation"] == .string("linear"),
-              high - low >= 1e-9, opaque(ramp, "stop0"), opaque(ramp, "stop1") else {
-            throw fail("Use two ordered, opaque, linear RGB stops.")
+        guard case .int(let stopCount) = ramp.parameters["stopCount"], (2...3).contains(stopCount),
+              ramp.parameters["interpolation"] == .string("linear") else {
+            throw fail("Use a linear RGB ramp with two or three stops.")
         }
+        // Validate before ShaderColorRamp can sort or drop stops. The kernel floors each Float span at 1e-9.
+        var rampKeys: Set<String> = ["interpolation", "fac", "stopCount"]
+        var previous: Float = -.infinity
+        for i in 0..<stopCount {
+            let at = "at\(i)", color = "stop\(i)"
+            let position = try number(ramp, at)
+            guard position - previous >= 1e-9 else {
+                throw fail("Keep ramp stops ordered and at least 1e-9 apart at Float precision.")
+            }
+            guard opaque(ramp, color) else { throw fail("Use opaque ramp colors in 0...1.") }
+            rampKeys.insert(at)
+            rampKeys.insert(color)
+            previous = position
+        }
+        guard rampKeys.isSuperset(of: ramp.parameters.keys) else { throw fail("Unexpected Color Ramp setting.") }
         guard mix.parameters.keys.allSatisfy(["mode", "fac", "colorA", "colorB", "clamp"].contains),
               mix.parameters["mode"] == .string("mix"), mix.parameters["clamp"] == .bool(false), opaque(mix, "colorB") else {
             throw fail("Use plain Mix with opaque B and result clamping off.")
