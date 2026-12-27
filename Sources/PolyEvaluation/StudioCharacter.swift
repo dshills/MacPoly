@@ -41,6 +41,26 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var motion = HumanMove.idle
     public var speed = 1.0
     public var autoBlink = true
+    private var grooming: [String: [String: Groom]]?
+    private var tiers: Skirt?
+    public var skirt: Skirt {
+        get { tiers ?? Skirt() }
+        set { tiers = newValue == Skirt() ? nil : newValue }
+    }
+
+    /// Each cut keeps its own named edits. The identifiers of individual
+    /// generated meshes, layers and bones are never part of the recipe.
+    public subscript(groom name: String) -> Groom {
+        get { layers.flatMap { grooming?[$0.rawValue]?[name] } ?? Groom() }
+        set {
+            guard let key = layers?.rawValue else { return }
+            var saved = grooming ?? [:], edits = saved[key] ?? [:]
+            edits[name] = newValue == Groom() ? nil : newValue
+            saved[key] = edits.isEmpty ? nil : edits
+            grooming = saved.isEmpty ? nil : saved
+        }
+    }
+
     private var customization: Fittings?
     public var fittings: Fittings {
         get { customization ?? Fittings() }
@@ -91,6 +111,13 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             throw PolyCoreError.invalidOperation("Give the character a name of 1 to 80 characters.")
         }
         if let problem = body.problem { throw PolyCoreError.invalidOperation(problem) }
+        if let problem = skirt.fitted(to: body).problem { throw PolyCoreError.invalidOperation(problem) }
+        for (cut, edits) in grooming ?? [:] {
+            guard LayeredCut(rawValue: cut) != nil, edits.count <= HairStyle.mostLayers,
+                  edits.allSatisfy({ !$0.key.isEmpty && $0.key.count <= HairLayer.longestName && $0.value.valid }) else {
+                throw PolyCoreError.invalidOperation("Check the hair layers and their guide settings.")
+            }
+        }
         let unit = [roughness, scatter, curl, fringe, swing, stiffness, smile, blink, jaw, hem, flare, drape]
         guard fittings.valid, Self.heights.contains(height), Self.widths.contains(width), headRange.contains(head), legRange.contains(legs),
               FaceShape.Setting.allCases.allSatisfy({ face[$0] == 0 || face.supportedSettings.contains($0) }),
@@ -149,7 +176,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         let layersToFit = garments
         if !layersToFit.isEmpty { try apply(scene.dressCommand(layersToFit, on: id).command) }
         if outfit == .layered {
-            try apply(scene.ruffleCommand(NewFigure.Skirt.layeredSkirt.fitted(to: body), on: id).command)
+            try apply(scene.ruffleCommand(skirt.fitted(to: body), on: id).command)
         }
         if outfit == .pleated {
             try apply(scene.studioGarmentCommand(for: id, length: hem, flare: flare, drape: drape, color: bottom))
@@ -160,6 +187,11 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             var style: HairStyle
             if let layers {
                 style = try scene.drawnStyle(layers, on: id)
+                if let edits = grooming?[layers.rawValue] {
+                    style = try style.applying(edits.keys.sorted().map { name in
+                        try self[groom: name].edit(name, in: style)
+                    })
+                }
                 style.overEyes = fringe
                 style.tones = fittings.tones
                 style.swing = HairSwing(swing: swing, stiffness: stiffness)

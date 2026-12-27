@@ -3,6 +3,69 @@ import PolyCore
 import simd
 
 extension StudioCharacter {
+    public struct Skirt: Sendable, Codable, Equatable {
+        public var count = 4, length = 1.0, fullness = 2.2, flare = 0.22, gathers = 0.5
+        public var swing = 0.55, stiffness = 0.35
+        public var edge = Ruffle.Edge.lace
+        public var trim = SIMD3(0.90, 0.83, 0.71)
+        public init() {}
+
+        func fitted(to body: CharacterBody) -> Ruffle {
+            var result = NewFigure.Skirt.layeredSkirt.fitted(to: body)
+            result.layers = count
+            result.length = length
+            result.fullness = fullness
+            result.flare = flare
+            result.gathers = gathers
+            result.swing = swing
+            result.stiffness = stiffness
+            result.edge = edge
+            result.trim = trim
+            return result
+        }
+    }
+
+    /// Offsets from the fitted guides, in head heights. Keep the roots on
+    /// the new scalp when face and proportion controls change.
+    public struct Groom: Sendable, Codable, Equatable {
+        public var numbers = [String: Double]()
+        public var tips = [Int: SIMD3<Double>]()
+        public init() {}
+        public subscript(tip index: Int) -> SIMD3<Double> {
+            get { tips[index] ?? .zero }
+            set { tips[index] = newValue == .zero ? nil : newValue }
+        }
+        var valid: Bool {
+            numbers.allSatisfy { key, value in
+                guard let setting = HairLayerSetting.all.first(where: { $0.key == key }) else { return false }
+                return setting.range.contains(value) && (!setting.isWhole || value.rounded() == value)
+            } && tips.allSatisfy { index, value in
+                (0..<HairLayer.mostGuides).contains(index) && value.isFinite && simd_abs(value).max() <= 0.5
+            }
+        }
+
+        func edit(_ name: String, in style: HairStyle) throws -> HairLayerEdit {
+            guard let layer = style.layers?.first(where: { $0.name == name }),
+                  tips.keys.allSatisfy(layer.guides.indices.contains) else {
+                throw PolyCoreError.invalidOperation("A hair guide is missing from \(name).")
+            }
+            var edit = HairLayerEdit(name)
+            edit.numbers = numbers
+            if !tips.isEmpty {
+                var guides = layer.guides
+                for (index, delta) in tips {
+                    let last = guides[index].count - 1
+                    for point in 1...last {
+                        let t = Double(point) / Double(last)
+                        guides[index][point] += delta * (t * t * (3 - 2 * t))
+                    }
+                }
+                edit.guides = guides
+            }
+            return edit
+        }
+    }
+
     /// Kept optional in the file so that the first Studio documents remain readable.
     public struct Fittings: Sendable, Codable, Equatable {
         public enum Outerwear: String, CaseIterable, Codable, Sendable {

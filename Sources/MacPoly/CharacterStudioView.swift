@@ -7,6 +7,8 @@ struct CharacterStudioView: View {
     @Bindable var session: CharacterStudioSession
     @State private var dragStart: Int?
     @State private var group = "Face"
+    @State private var layerName = "Fringe"
+    @State private var guide = 0
     private let accent = Color(red: 0.37, green: 0.91, blue: 0.79)
     private let panel = Color(red: 0.098, green: 0.116, blue: 0.148)
     private var draft: StudioCharacter { session.recipe }
@@ -353,6 +355,9 @@ struct CharacterStudioView: View {
                 slider("Root shade", \.fittings.tones.darkness)
                 slider("Swing", \.swing)
                 slider("Stiffness", \.stiffness)
+                if let layer = session.hairLayers.first(where: { $0.name == layerName }) ?? session.hairLayers.first {
+                    groom(layer)
+                }
             } else {
                 Picker("Cut", selection: session.field(\.cut)) {
                     ForEach(HairStyle.Cut.allCases) { cut in Text(cut.title).tag(cut) }
@@ -362,6 +367,37 @@ struct CharacterStudioView: View {
                 slider("Part", \.part, -1...1)
                 slider("Curl", \.curl)
             }
+        }
+    }
+
+    @ViewBuilder private func groom(_ layer: HairLayer) -> some View {
+        let index = max(0, min(guide, layer.guides.count - 1))
+        let adjustment = session.field(\.[groom: layer.name])
+        let tip = session.field(\.[groom: layer.name][tip: index])
+        Divider()
+        heading("Groom by layer")
+        Picker("Layer", selection: Binding(get: { layer.name }, set: { layerName = $0; guide = 0 })) {
+            ForEach(session.hairLayers, id: \.name) { item in Text(item.name).tag(item.name) }
+        }
+        if !layer.guides.isEmpty {
+            Stepper("Guide \(index + 1) of \(layer.guides.count)",
+                    value: Binding(get: { index }, set: { guide = $0 }), in: 0...(layer.guides.count - 1))
+                .disabled(layer.guides.count == 1)
+            StudioTipPad(tip: tip)
+                .id("\(layer.name)-\(index)")
+            row("Tip depth", tip.z, -0.5...0.5)
+            HStack {
+                Button("Reset guide") { tip.wrappedValue = .zero }.disabled(tip.wrappedValue == .zero)
+                Button("Reset layer") { adjustment.wrappedValue = .init() }.disabled(adjustment.wrappedValue == .init())
+            }
+        }
+        ForEach(HairLayerSetting.all.filter { $0.kinds.contains(layer.kind) }) { setting in
+            let value = Binding<Double>(get: {
+                adjustment.wrappedValue.numbers[setting.key] ?? setting.get(layer)
+            }, set: { newValue in
+                adjustment.wrappedValue.numbers[setting.key] = setting.isWhole ? newValue.rounded() : newValue
+            })
+            row(setting.title, value, setting.range).help(setting.words)
         }
     }
 
@@ -395,6 +431,19 @@ struct CharacterStudioView: View {
             slider("Drape", \.drape)
             Text("The fabric settles during fitting and follows the leg bones in motion.")
                 .font(.callout).foregroundStyle(.secondary)
+        } else if draft.outfit == .layered {
+            heading("Layered skirt")
+            Stepper("Tiers   \(draft.skirt.count)", value: session.field(\.skirt.count), in: 1...8)
+            Picker("Edge", selection: session.field(\.skirt.edge)) {
+                ForEach(Ruffle.Edge.allCases) { edge in Text(edge.title).tag(edge) }
+            }
+            tint("Edging", \.skirt.trim)
+            slider("Length", \.skirt.length, 0.3...2)
+            slider("Fullness", \.skirt.fullness, 1.1...4)
+            slider("Flare", \.skirt.flare)
+            slider("Gathers", \.skirt.gathers)
+            slider("Swing", \.skirt.swing)
+            if draft.skirt.swing > 0 { slider("Stiffness", \.skirt.stiffness) }
         }
     }
 
@@ -432,5 +481,42 @@ struct CharacterStudioView: View {
                 Text(pose.title).tag(Optional(pose))
             }
         }
+    }
+}
+
+private struct StudioTipPad: View {
+    @Binding var tip: SIMD3<Double>
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("Drag to position the tip").foregroundStyle(.secondary)
+            GeometryReader { box in
+                let w = box.size.width, h = box.size.height
+                let x = 9 + CGFloat(tip.x + 0.5) * (w - 18)
+                let y = 9 + CGFloat(0.5 - tip.y) * (h - 18)
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10).fill(.black.opacity(0.23))
+                    Path { path in
+                        path.move(to: CGPoint(x: w / 2, y: 0))
+                        path.addLine(to: CGPoint(x: w / 2, y: h))
+                        path.move(to: CGPoint(x: 0, y: h / 2))
+                        path.addLine(to: CGPoint(x: w, y: h / 2))
+                    }.stroke(.white.opacity(0.20), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
+                    Circle().fill(.tint).frame(width: 13, height: 13).position(x: x, y: y)
+                }
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                    guard w > 18, h > 18 else { return }
+                    let dx = Double((drag.location.x - 9) / (w - 18)) - 0.5
+                    let dy = 0.5 - Double((drag.location.y - 9) / (h - 18))
+                    tip = [min(0.5, max(-0.5, dx)), min(0.5, max(-0.5, dy)), tip.z]
+                })
+            }.frame(height: 116)
+            .accessibilityLabel("Guide tip offset")
+            .accessibilityRepresentation {
+                Slider(value: $tip.x, in: -0.5...0.5) { Text("Tip sideways") }
+                Slider(value: $tip.y, in: -0.5...0.5) { Text("Tip height") }
+            }
+        }.font(.callout)
     }
 }

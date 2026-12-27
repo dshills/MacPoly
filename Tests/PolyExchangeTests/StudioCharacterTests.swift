@@ -6,6 +6,70 @@ import PolyStorage
 import XCTest
 
 final class StudioCharacterTests: XCTestCase {
+    func testGroomingFollowsTheFittedHeadAndIsScopedToItsCut() throws {
+        var draft = StudioCharacter()
+        let shift = SIMD3(0.045, -0.04, 0.07)
+        draft[groom: "Fringe"][tip: 1] = shift
+        draft[groom: "Fringe"].numbers["taper"] = 0.65
+        draft.layers = .flowing
+        XCTAssertEqual(draft[groom: "Fringe"], StudioCharacter.Groom())
+        draft.layers = .layered
+        XCTAssertEqual(draft[groom: "Fringe"][tip: 1], shift)
+        draft.face[.faceWidth] = 0.55
+        draft.head = 0.165
+        let read = try StudioCharacter.read(draft.encoded())
+        XCTAssertEqual(draft, read)
+        func fringe(_ character: StudioCharacter) throws -> HairLayer {
+            let result = try character.make(animated: false)
+            let hair = try XCTUnwrap(result.scene.objects.values.compactMap(\.hair).first)
+            return try XCTUnwrap(hair.layers?.first { $0.name == "Fringe" })
+        }
+        let styled = try fringe(read)
+        draft[groom: "Fringe"] = .init()
+        let plain = try fringe(draft)
+        XCTAssertEqual(styled.taper, 0.65)
+        XCTAssertEqual(plain.guides[1].first, styled.guides[1].first)
+        XCTAssertEqual(try XCTUnwrap(plain.guides[1].last) + shift, styled.guides[1].last)
+        XCTAssertEqual(plain.guides[0], styled.guides[0])
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: draft.encoded()) as? [String: Any])
+        XCTAssertNil(json["grooming"])
+        XCTAssertNil(json["tiers"])
+        draft[groom: "Fringe"][tip: 1] = [0, 0.51, 0]
+        XCTAssertThrowsError(try draft.encoded())
+        draft[groom: "Fringe"][tip: 1] = .zero
+        draft[groom: "Fringe"].numbers["locks"] = 2.5
+        XCTAssertThrowsError(try draft.encoded())
+    }
+
+    func testEditedSkirtAndPonytailKeepTheirOwnSettingsAndRig() throws {
+        var draft = StudioCharacter(.aya)
+        draft.skirt.count = 3
+        draft.skirt.length = 0.87
+        draft.skirt.flare = 0.19
+        draft.skirt.swing = 0.64
+        draft.skirt.stiffness = 0.47
+        draft.skirt.edge = .folded
+        draft[groom: "Tail"][tip: 0] = [0.08, 0.03, -0.08]
+        draft[groom: "Tail"].numbers["length"] = 1.08
+        draft.swing = 0.5
+        draft.motion = .dance
+        let read = try StudioCharacter.read(draft.encoded())
+        XCTAssertEqual(read, draft)
+        let made = try read.make()
+        let skirt = try XCTUnwrap(made.scene.objects.values.first { $0.ruffle != nil })
+        let hair = try XCTUnwrap(made.scene.objects.values.first { $0.hair != nil })
+        XCTAssertEqual(skirt.ruffle?.layers, 3)
+        XCTAssertEqual(skirt.ruffle?.swing, 0.64)
+        XCTAssertEqual(skirt.ruffle?.edge, .folded)
+        XCTAssertEqual(skirt.kind.meshData?.skinBinding?.skeletonID, made.skeletonID)
+        XCTAssertEqual(hair.kind.meshData?.skinBinding?.skeletonID, made.skeletonID)
+        XCTAssertEqual(hair.hair?.layers?.first { $0.name == "Tail" }?.length, 1.08)
+        let delivery = try StudioDelivery.export(made.scene, bodyID: made.bodyID)
+        XCTAssertTrue(delivery.report.contains("2 clips"))
+        draft.skirt.count = 0
+        XCTAssertThrowsError(try draft.validate())
+    }
+
     func testTailoringChangesOnlyTheTrunkAndPreservesBinding() throws {
         var draft = StudioCharacter(.theo)
         draft.wearsHair = false

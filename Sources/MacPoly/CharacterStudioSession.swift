@@ -153,6 +153,7 @@ private actor CharacterStudioPreview {
     }
     struct Frame: Sendable {
         let image: CGImage
+        let layers: [HairLayer]
         let joints: Int, vertices: Int, keys: Int, last: Int
         let arm: Double, leg: Double
     }
@@ -210,7 +211,8 @@ private actor CharacterStudioPreview {
             try Task.checkCancellation()
             if lastView == view, previous == recipe { images[sample] = image }
         }
-        return Frame(image: image, joints: rig.joints.count, vertices: scene.meshes.values.reduce(0) { $0 + $1.vertexCount },
+        let layers = scene.objects.values.lazy.compactMap { $0.hair?.layers }.first ?? []
+        return Frame(image: image, layers: layers, joints: rig.joints.count, vertices: scene.meshes.values.reduce(0) { $0 + $1.vertexCount },
                      keys: scene.objects[result.bodyID]?.kind.meshData?.shapeKeys.count ?? 0, last: end,
                      arm: measure?.arm ?? 0, leg: measure?.leg ?? 0)
     }
@@ -249,6 +251,7 @@ private actor CharacterStudioPreview {
     var error = ""
     var notice = ""
     var image: CGImage?
+    var hairLayers = [HairLayer]()
     var joints = 0
     var vertices = 0
     var keys = 0
@@ -296,6 +299,7 @@ private actor CharacterStudioPreview {
         changeKey = key
         lastChange = now
         next.removeAll()
+        if recipe.layers != value.layers { hairLayers.removeAll() }
         recipe = value
         notice = ""
         playing = false
@@ -316,6 +320,7 @@ private actor CharacterStudioPreview {
 
     private func restore(_ value: StudioCharacter) {
         changeKey = nil
+        if recipe.layers != value.layers { hairLayers.removeAll() }
         recipe = value
         playing = false
         notice = ""
@@ -338,6 +343,7 @@ private actor CharacterStudioPreview {
                     try Task.checkCancellation()
                     guard let self else { return }
                     image = frame.image
+                    if hairLayers != frame.layers { hairLayers = frame.layers }
                     joints = frame.joints; vertices = frame.vertices; keys = frame.keys; frameCount = frame.last
                     arm = frame.arm; leg = frame.leg
                     updating = false
