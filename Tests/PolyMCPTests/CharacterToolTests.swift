@@ -938,3 +938,198 @@ extension CharacterToolTests {
         XCTAssertFalse(history.canUndo)
     }
 }
+
+extension CharacterToolTests {
+    func testStudioShapeLocksResetAndScript() async throws {
+        var draft = StudioCharacter(.theo)
+        draft.wearsHair = false
+        draft.breastDynamics = .init()
+        let recipe = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+        let args: [String: JSONValue] = [
+            "recipe": recipe,
+            "values": .object(["Waist": .double(-0.3), "Chest depth": .double(0.19), "Upper arm": .double(1.15)])
+        ]
+        let result = try await studio("shape", args)
+        XCTAssertEqual(result["controls"]?.objectValue?.count, StudioCharacter.BodyFeature.allCases.count)
+        XCTAssertEqual(result["controls"]?["Knee"]?["min"]?.doubleValue, 0.42)
+        let shaped = try XCTUnwrap(result["recipe"])
+        let script = MCPScriptTools(folder: nil, isConfined: true)
+        let input = try script.prepare("character_studio_shape", settings: JSONEncoder().encode(args))
+        let copy = try script.run("character_studio_shape", settings: input.settings, scene: .makeEmpty(), selection: .init(), cancelled: { false })
+        XCTAssertEqual(try JSONDecoder().decode(JSONValue.self, from: copy.reply)["result"], result)
+        draft[shape: .waist] = -0.3
+        draft[shape: .chestDepth] = 0.19
+        draft[shape: .upperArm] = 1.15
+        XCTAssertEqual(try JSONDecoder().decode(JSONValue.self, from: draft.encoded()), shaped)
+        let reset = try await studio("shape", ["recipe": shaped, "locked": .array([.string("Waist")]),
+                                                "reset": .array([.string("Waist"), .string("Upper arm")])])
+        XCTAssertEqual(reset["controls"]?["Waist"]?["value"]?.doubleValue, -0.3)
+        XCTAssertEqual(reset["controls"]?["Waist"]?["locked"]?.boolValue, true)
+        XCTAssertEqual(reset["controls"]?["Upper arm"]?["value"]?.doubleValue, 1)
+        for bad: [String: JSONValue] in [
+            ["values": .object(["Knee": .double(0.59)])], ["values": .object(["ChestDepth": .int(0)])],
+            ["locked": .array([.string("Upper arm")])], ["reset": .array([.string("Waist"), .string("Waist")])]
+        ] { try await studio("shape", args.merging(bad) { $1 }, fails: true) }
+    }
+
+    func testStudioKeysFaceEyesHandsAndPose() async throws {
+        var draft = StudioCharacter(.theo)
+        draft.wearsHair = false
+        draft.motion = .wave
+        var recipe = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+        let face = try await studio("keys", ["recipe": recipe, "track": .string("face"), "action": .string("add"),
+                                             "frame": .int(7), "cue": .object(["smileL": .double(0.65)])])
+        let last = try XCTUnwrap(face["lastFrame"]?.intValue)
+        XCTAssertEqual(face["sample"]?["smileL"]?.doubleValue, 0.65)
+        recipe = try XCTUnwrap(face["recipe"])
+        let eyeArgs: [String: JSONValue] = [
+            "recipe": recipe, "track": .string("eye"), "side": .string("right"), "action": .string("add"),
+            "frame": .int(7), "cue": .object(["gaze": .array([.double(-0.24), .double(0.11)])])
+        ]
+        let script = MCPScriptTools(folder: nil, isConfined: true)
+        let input = try script.prepare("character_studio_keys", settings: JSONEncoder().encode(eyeArgs))
+        let copy = try script.run("character_studio_keys", settings: input.settings, scene: .makeEmpty(), selection: .init(), cancelled: { false })
+        recipe = try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: copy.reply)["result"]?["recipe"])
+        let arm = try await studio("keys", ["recipe": recipe, "track": .string("rightWrist"), "action": .string("add"),
+                                            "frame": .int(7), "cue": .object(["degrees": .object(["bend": .int(23)])])])
+        XCTAssertEqual(arm["axes"]?["bend"]?["max"]?.intValue, 55)
+        let hand = try await studio("keys", [
+            "recipe": try XCTUnwrap(arm["recipe"]), "track": .string("hand"), "side": .string("left"),
+            "action": .string("add"), "frame": .int(9), "cue": .object(["gesture": .string("fist")])
+        ])
+        let moved = try await studio("keys", [
+            "recipe": try XCTUnwrap(hand["recipe"]), "track": .string("face"), "action": .string("replace"),
+            "frame": .int(14), "fromFrame": .int(7), "cue": .object(["jaw": .double(0.3)])
+        ])
+        let final = try StudioCharacter.read(JSONEncoder().encode(try XCTUnwrap(moved["recipe"])))
+        XCTAssertEqual(final.faceKeys(last: last).map(\.frame), [14])
+        XCTAssertEqual(final.facePose(frame: 14, last: last).smileL, 0.65)
+        XCTAssertEqual(final.facePose(frame: 14, last: last).jaw, 0.3)
+        XCTAssertEqual(final.eyeSample(left: false, frame: 7, last: last).gaze, [-0.24, 0.11])
+        XCTAssertTrue(final.eyeKeys(left: true, last: last).isEmpty)
+        XCTAssertEqual(final.poseOffset(.rightWrist, frame: 7, last: last)[.bend], 23)
+        XCTAssertEqual(final.handKeys(left: true, last: last).first?.cue.gesture, .fist)
+        let cleared = try await studio("keys", ["recipe": try XCTUnwrap(moved["recipe"]), "track": .string("face"), "action": .string("clear")])
+        XCTAssertTrue(cleared["keys"]?.arrayValue?.isEmpty == true)
+        let deleted = try await studio("keys", ["recipe": recipe, "track": .string("eye"), "side": .string("right"),
+                                                "action": .string("delete"), "frame": .int(7)])
+        XCTAssertEqual(deleted["recipe"], face["recipe"])
+        for bad: [String: JSONValue] in [
+            ["side": .string("other")], ["track": .string("head")], ["action": .string("clear")],
+            ["frame": .int(Int64(last + 1))], ["cue": .object(["blink": .double(0.5)])], ["recipe": recipe]
+        ] { try await studio("keys", eyeArgs.merging(bad) { $1 }, fails: true) }
+        let history = await host.readHistorySummary()
+        XCTAssertFalse(history.canUndo)
+    }
+}
+
+extension CharacterToolTests {
+    func testStudioMirroredGroomEditsKeepRootsAndNativeOffsets() async throws {
+        var draft = StudioCharacter(.mira)
+        let recipe = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+        let name = "Side Locks"
+        let list = try await studio("groom", ["recipe": recipe])
+        XCTAssertTrue(list["layers"]?.arrayValue?.contains { $0["name"]?.stringValue == name } == true)
+        let args: [String: JSONValue] = [
+            "recipe": recipe, "layer": .string(name), "side": .string("left"),
+            "numbers": .object(["curl": .double(0.33)]), "guides": .array([.int(0), .int(1)]),
+            "tip": .from(SIMD3<Double>(0.01, 0.04, -0.02)), "sweep": .from(SIMD3<Double>(0.12, 0.03, 0.02)),
+            "lengthDelta": .double(0.12), "mirror": .bool(true)
+        ]
+        let script = MCPScriptTools(folder: nil, isConfined: true)
+        let input = try script.prepare("character_studio_groom", settings: JSONEncoder().encode(args))
+        let copy = try script.run("character_studio_groom", settings: input.settings, scene: .makeEmpty(), selection: .init(), cancelled: { false })
+        let result = try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: copy.reply)["result"])
+        let edited = try XCTUnwrap(result["recipe"])
+        XCTAssertEqual(result["settings"]?["curl"]?["value"]?.doubleValue, 0.33)
+        XCTAssertEqual(result["guides"]?.arrayValue?.first?["length"]?.doubleValue, 1.12)
+        draft[groom: name].numbers["curl"] = 0.33
+        for i in [0, 1] { draft[groom: name][guide: i, side: .left, bend: false] = [0.01, 0.04, -0.02] }
+        draft[groom: name].comb([0, 1], side: .left, mirror: true, sweep: [0.12, 0.03, 0.02], length: 0.12)
+        XCTAssertEqual(edited, try JSONDecoder().decode(JSONValue.self, from: draft.encoded()))
+        let right = try await studio("groom", ["recipe": edited, "layer": .string(name), "side": .string("right")])
+        let first = try XCTUnwrap(right["guides"]?.arrayValue?.first)
+        XCTAssertEqual(first["combed"]?.boolValue, true)
+        XCTAssertEqual(first["tip"]?.vec3Value, .zero)
+        let leftRoot = try XCTUnwrap(result["guides"]?.arrayValue?.first?["points"]?.arrayValue?.first?.vec3Value)
+        XCTAssertEqual(first["points"]?.arrayValue?.first?.vec3Value, SIMD3(-leftRoot.x, leftRoot.y, leftRoot.z))
+        let reset = try await studio("groom", ["recipe": edited, "layer": .string(name), "reset": .bool(true)])
+        XCTAssertEqual(reset["recipe"], recipe)
+        for bad: [String: JSONValue] in [["guides": .array([.int(0), .int(0)])], ["side": .string("linked")],
+                                         ["numbers": .object(["locks": .double(0.5)])], ["layer": .string("Missing")]] {
+            try await studio("groom", args.merging(bad) { $1 }, fails: true)
+        }
+    }
+}
+
+extension CharacterToolTests {
+    func testStudioFitPosePiecesAndHemAreDisposable() async throws {
+        var draft = StudioCharacter(.theo)
+        draft.motion = .wave
+        draft.wearsHair = false
+        draft.fittings.outerwear = .jacket
+        draft.fittings.gloves = true
+        draft.fittings.boots = true
+        draft.fittings.leftHand = .fist
+        let recipe = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+        let args: [String: JSONValue] = ["recipe": recipe, "frame": .int(36), "garment": .string("jacket"),
+                                         "region": .string("Left sleeve"), "coverage": .string("keys")]
+        let result = try await studio("fit", args)
+        let pieces = try XCTUnwrap(result["pieces"]?.arrayValue)
+        XCTAssertEqual(Set(pieces.compactMap { $0["kind"]?.stringValue }), ["boots", "jacket", "gloves"])
+        let native = try await StudioWork.run { [draft] in
+            var model = StudioCharacter.Preview()
+            return try model.clothing(draft, frame: 36)
+        }
+        for item in native.pieces {
+            let match = try XCTUnwrap(pieces.first { $0["kind"]?.stringValue == item.kind.rawValue })
+            XCTAssertEqual(match["fabric"]?["inside"]?.intValue, item.fabric.inside)
+            XCTAssertEqual(match["trim"]?["pairs"]?.intValue, item.trim.pairs)
+            XCTAssertEqual(try XCTUnwrap(match["fabric"]?["minimumMM"]?.doubleValue), item.fabric.minimumMM, accuracy: 1e-6)
+        }
+        XCTAssertEqual(result["rows"]?.arrayValue?.map { $0["frame"]?.intValue }, [36])
+        // Independent native optimizations may choose different eligible
+        // offsets. Remeasure the exact returned proposal on a fresh model.
+        XCTAssertGreaterThan(try XCTUnwrap(result["moved"]?.intValue), 0)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(result["maximumMM"]?.doubleValue), 6.02)
+        let proposal = try XCTUnwrap(result["proposal"])
+        let proposed = try await StudioWork.run { try StudioCharacter.read(JSONEncoder().encode(proposal)) }
+        XCTAssertEqual(proposal, try JSONDecoder().decode(JSONValue.self, from: proposed.encoded()))
+        let replay = try await StudioWork.run {
+            var model = StudioCharacter.Preview()
+            return try model.clothing(proposed, frame: 36)
+        }
+        for piece in replay.pieces {
+            let original = try XCTUnwrap(native.pieces.first { $0.kind == piece.kind })
+            if piece.kind == .jacket {
+                XCTAssertLessThan(piece.crossed, original.crossed)
+                XCTAssertLessThanOrEqual(piece.lengthMM, original.lengthMM)
+                XCTAssertEqual(piece.fabric.crossed, result["trial"]?["fabric"]?["crossed"]?.intValue)
+                XCTAssertEqual(piece.trim.crossed, result["trial"]?["trim"]?["crossed"]?.intValue)
+                XCTAssertEqual(piece.fabric.inside, result["trial"]?["fabric"]?["inside"]?.intValue)
+            } else {
+                XCTAssertEqual(piece.fabric.inside, original.fabric.inside)
+                XCTAssertEqual(piece.trim.crossed, original.trim.crossed)
+            }
+        }
+        let reset = try await studio("fit", ["recipe": proposal, "action": .string("reset"), "garment": .string("jacket")])
+        XCTAssertEqual(reset["proposal"], recipe)
+
+        let script = MCPScriptTools(folder: nil, isConfined: true)
+        let hem: [String: JSONValue] = ["action": .string("hem"), "recipe": recipe, "frame": .int(36), "hemRoomMM": .int(4)]
+        let input = try script.prepare("character_studio_fit", settings: JSONEncoder().encode(hem))
+        let copy = try script.run("character_studio_fit", settings: input.settings, scene: .makeEmpty(), selection: .init(), cancelled: { false })
+        let report = try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: copy.reply)["result"])
+        XCTAssertEqual(report["comparison"]?["frame"]?.intValue, 36)
+        draft.hemRoomMM = 4
+        XCTAssertEqual(report["proposal"], try JSONDecoder().decode(JSONValue.self, from: draft.encoded()))
+        XCTAssertFalse(copy.changed)
+        for invalid: [String: JSONValue] in [
+            ["action": .string("measure"), "frame": .int(0)], ["garment": .string("shirt")], ["region": .string("Torso")],
+            ["action": .string("hem"), "hemRoomMM": .int(7)], ["action": .string("motion"), "limitMM": .double(20)],
+            ["action": .string("refine")], ["action": .string("wear"), "limitMM": .double(-1)]
+        ] { try await studio("fit", invalid.merging(["recipe": recipe]) { $1 }, fails: true) }
+        let history = await host.readHistorySummary()
+        XCTAssertFalse(history.canUndo)
+    }
+}

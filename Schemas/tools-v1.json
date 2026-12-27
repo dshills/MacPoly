@@ -5826,6 +5826,365 @@
     },
     {
       "changes" : false,
+      "name" : "character_studio_keys",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Default list. Replace moves a key when given fromFrame.",
+            "enum" : [
+              "list",
+              "add",
+              "replace",
+              "delete",
+              "clear"
+            ],
+            "type" : "string"
+          },
+          "cue" : {
+            "description" : "Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. Pose takes degrees and centimeters dictionaries.",
+            "type" : "object"
+          },
+          "frame" : {
+            "description" : "Destination or sampled frame. Required for add, replace and delete.",
+            "type" : "integer"
+          },
+          "fromFrame" : {
+            "description" : "Original frame to move from, only with replace.",
+            "type" : "integer"
+          },
+          "recipe" : {
+            "description" : "Complete editable draft returned by character_studio_recipe or character_studio_open.",
+            "type" : "object"
+          },
+          "side" : {
+            "description" : "Wearer's side, required only for eye and hand.",
+            "enum" : [
+              "left",
+              "right"
+            ],
+            "type" : "string"
+          },
+          "track" : {
+            "description" : "Face, eye, hand or joint region.",
+            "enum" : [
+              "face",
+              "eye",
+              "hand",
+              "leftArm",
+              "rightArm",
+              "spine",
+              "leftWrist",
+              "rightWrist",
+              "head",
+              "leftLeg",
+              "rightLeg",
+              "leftFoot",
+              "rightFoot"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "recipe",
+          "track"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Inspect, add, edit, move or remove native motion keys in a Studio recipe. Returns a new draft, current keys and limits. Times are playable frames of the selected motion."
+    },
+    {
+      "changes" : false,
+      "name" : "character_studio_shape",
+      "settings" : {
+        "properties" : {
+          "locked" : {
+            "description" : "Protected controls, skipped on reset.",
+            "items" : {
+              "description" : "Diagram control.",
+              "enum" : [
+                "Shoulders",
+                "Chest",
+                "Waist",
+                "Hips",
+                "Upper arm",
+                "Forearm",
+                "Knee",
+                "Chest depth",
+                "Waist depth",
+                "Hip depth"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "recipe" : {
+            "description" : "Complete editable draft returned by character_studio_recipe or character_studio_open.",
+            "type" : "object"
+          },
+          "reset" : {
+            "description" : "Reset these unlocked controls to neutral.",
+            "items" : {
+              "description" : "Diagram control.",
+              "enum" : [
+                "Shoulders",
+                "Chest",
+                "Waist",
+                "Hips",
+                "Upper arm",
+                "Forearm",
+                "Knee",
+                "Chest depth",
+                "Waist depth",
+                "Hip depth"
+              ],
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "values" : {
+            "additionalProperties" : true,
+            "properties" : {
+              "Chest" : {
+                "description" : "-1.0 to 1.0",
+                "type" : "number"
+              },
+              "Chest depth" : {
+                "description" : "-1.0 to 1.0",
+                "type" : "number"
+              },
+              "Forearm" : {
+                "description" : "0.8 to 1.2",
+                "type" : "number"
+              },
+              "Hip depth" : {
+                "description" : "-1.0 to 1.0",
+                "type" : "number"
+              },
+              "Hips" : {
+                "description" : "-1.0 to 1.0",
+                "type" : "number"
+              },
+              "Knee" : {
+                "description" : "0.42 to 0.58",
+                "type" : "number"
+              },
+              "Shoulders" : {
+                "description" : "-1.0 to 1.0",
+                "type" : "number"
+              },
+              "Upper arm" : {
+                "description" : "0.8 to 1.2",
+                "type" : "number"
+              },
+              "Waist" : {
+                "description" : "-1.0 to 1.0",
+                "type" : "number"
+              },
+              "Waist depth" : {
+                "description" : "-1.0 to 1.0",
+                "type" : "number"
+              }
+            },
+            "type" : "object"
+          }
+        },
+        "required" : [
+          "recipe"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Read or adjust the Studio diagram's ten body controls. Returns settings and limits. Locks are separate from the draft and apply to this request."
+    },
+    {
+      "changes" : false,
+      "name" : "character_studio_groom",
+      "settings" : {
+        "properties" : {
+          "bend" : {
+            "description" : "Set bend offset on guides having at least three points, each component -0.5 to 0.5.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "clearComb" : {
+            "description" : "Remove selected strokes without moving handles.",
+            "type" : "boolean"
+          },
+          "guides" : {
+            "description" : "One or more distinct guide indices for handle or comb edits.",
+            "items" : {
+              "description" : "Zero-based index.",
+              "type" : "integer"
+            },
+            "type" : "array"
+          },
+          "layer" : {
+            "description" : "Omit for the layer list. Use an exact layer name to inspect or edit.",
+            "type" : "string"
+          },
+          "lengthDelta" : {
+            "description" : "Add to the current comb length. Native length is limited to 0.65 through 1.45.",
+            "type" : "number"
+          },
+          "mirror" : {
+            "description" : "Reflect the new comb stroke or reset on the opposite side.",
+            "type" : "boolean"
+          },
+          "numbers" : {
+            "description" : "Layer control names to numbers. Null restores one control.",
+            "type" : "object"
+          },
+          "recipe" : {
+            "description" : "Complete editable draft returned by character_studio_recipe or character_studio_open.",
+            "type" : "object"
+          },
+          "reset" : {
+            "description" : "Restore all settings and handles of this layer.",
+            "type" : "boolean"
+          },
+          "side" : {
+            "description" : "Wearer's side. Default linked. Select one side to comb a mirrored lock.",
+            "enum" : [
+              "left",
+              "right",
+              "linked"
+            ],
+            "type" : "string"
+          },
+          "sweep" : {
+            "description" : "Add this comb stroke across the selected guides, each component -1 to 1.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          },
+          "tip" : {
+            "description" : "Set tip offset in head heights, each component -0.5 to 0.5.",
+            "items" : {
+              "type" : "number"
+            },
+            "maxItems" : 3,
+            "minItems" : 3,
+            "type" : "array"
+          }
+        },
+        "required" : [
+          "recipe"
+        ],
+        "type" : "object"
+      },
+      "summary" : "List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only."
+    },
+    {
+      "changes" : false,
+      "name" : "character_studio_fit",
+      "settings" : {
+        "properties" : {
+          "action" : {
+            "description" : "Default pose. Measure one frame, check clearance or review a native correction.",
+            "enum" : [
+              "pose",
+              "measure",
+              "ease",
+              "motion",
+              "refine",
+              "wear",
+              "arm",
+              "hem",
+              "reset",
+              "strength"
+            ],
+            "type" : "string"
+          },
+          "allFrames" : {
+            "description" : "For measure and wear, check all frames instead of training frames.",
+            "type" : "boolean"
+          },
+          "amount" : {
+            "description" : "For strength, scale an existing fit from 0 to 1.",
+            "type" : "number"
+          },
+          "bend" : {
+            "description" : "Wrist bend adjustment in degrees.",
+            "type" : "number"
+          },
+          "budgetMM" : {
+            "description" : "Pose adjustment budget, 1 to 10 mm. Default 6.",
+            "type" : "number"
+          },
+          "coverage" : {
+            "description" : "Compare the chosen piece across playable frames. Default frame.",
+            "enum" : [
+              "frame",
+              "keys",
+              "sample",
+              "all"
+            ],
+            "type" : "string"
+          },
+          "frame" : {
+            "description" : "Playable frame for pose or hem, default zero.",
+            "type" : "integer"
+          },
+          "garment" : {
+            "description" : "For pose, request a local adjustment of one piece. Required for reset and strength.",
+            "enum" : [
+              "shirt",
+              "jacket",
+              "boots",
+              "gloves"
+            ],
+            "type" : "string"
+          },
+          "hemRoomMM" : {
+            "description" : "For hem, compare against this much opening in mm, 0 through 6.",
+            "type" : "integer"
+          },
+          "lift" : {
+            "description" : "Arm lift adjustment in degrees.",
+            "type" : "number"
+          },
+          "limitMM" : {
+            "description" : "Motion or wear offset limit, 2 to 16 mm. Default 14.",
+            "type" : "number"
+          },
+          "recipe" : {
+            "description" : "Complete editable draft returned by character_studio_recipe or character_studio_open.",
+            "type" : "object"
+          },
+          "region" : {
+            "description" : "Target one contact region of the chosen garment.",
+            "enum" : [
+              "Left sleeve",
+              "Right sleeve",
+              "Torso",
+              "Hip / hem"
+            ],
+            "type" : "string"
+          },
+          "side" : {
+            "description" : "For arm, wearer’s side.",
+            "enum" : [
+              "left",
+              "right"
+            ],
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "recipe"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Inspect fitted clothing and compare native corrections on a draft. A proposed recipe is separate. Review the measurements and preview before keeping it. Nothing in the project changes."
+    },
+    {
+      "changes" : false,
       "name" : "character_studio_preview",
       "settings" : {
         "properties" : {

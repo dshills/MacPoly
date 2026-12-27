@@ -1511,6 +1511,91 @@ export interface CharacterStudioSaveTool {
   readonly recipe: Json;
 }
 
+export interface CharacterStudioKeysTool {
+  /** Complete editable draft returned by character_studio_recipe or character_studio_open. */
+  readonly recipe: Json;
+  /** Face, eye, hand or joint region. */
+  readonly track: "face" | "eye" | "hand" | "leftArm" | "rightArm" | "spine" | "leftWrist" | "rightWrist" | "head" | "leftLeg" | "rightLeg" | "leftFoot" | "rightFoot";
+  /** Default list. Replace moves a key when given fromFrame. */
+  readonly action?: "list" | "add" | "replace" | "delete" | "clear";
+  /** Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. Pose takes degrees and centimeters dictionaries. */
+  readonly cue?: Json;
+  /** Destination or sampled frame. Required for add, replace and delete. */
+  readonly frame?: number;
+  /** Original frame to move from, only with replace. */
+  readonly fromFrame?: number;
+  /** Wearer's side, required only for eye and hand. */
+  readonly side?: "left" | "right";
+}
+
+export interface CharacterStudioShapeTool {
+  /** Complete editable draft returned by character_studio_recipe or character_studio_open. */
+  readonly recipe: Json;
+  /** Protected controls, skipped on reset. */
+  readonly locked?: readonly ("Shoulders" | "Chest" | "Waist" | "Hips" | "Upper arm" | "Forearm" | "Knee" | "Chest depth" | "Waist depth" | "Hip depth")[];
+  /** Reset these unlocked controls to neutral. */
+  readonly reset?: readonly ("Shoulders" | "Chest" | "Waist" | "Hips" | "Upper arm" | "Forearm" | "Knee" | "Chest depth" | "Waist depth" | "Hip depth")[];
+  readonly values?: Json;
+}
+
+export interface CharacterStudioGroomTool {
+  /** Complete editable draft returned by character_studio_recipe or character_studio_open. */
+  readonly recipe: Json;
+  /** Set bend offset on guides having at least three points, each component -0.5 to 0.5. */
+  readonly bend?: Vector;
+  /** Remove selected strokes without moving handles. */
+  readonly clearComb?: boolean;
+  /** One or more distinct guide indices for handle or comb edits. */
+  readonly guides?: readonly number[];
+  /** Omit for the layer list. Use an exact layer name to inspect or edit. */
+  readonly layer?: string;
+  /** Add to the current comb length. Native length is limited to 0.65 through 1.45. */
+  readonly lengthDelta?: number;
+  /** Reflect the new comb stroke or reset on the opposite side. */
+  readonly mirror?: boolean;
+  /** Layer control names to numbers. Null restores one control. */
+  readonly numbers?: Json;
+  /** Restore all settings and handles of this layer. */
+  readonly reset?: boolean;
+  /** Wearer's side. Default linked. Select one side to comb a mirrored lock. */
+  readonly side?: "left" | "right" | "linked";
+  /** Add this comb stroke across the selected guides, each component -1 to 1. */
+  readonly sweep?: Vector;
+  /** Set tip offset in head heights, each component -0.5 to 0.5. */
+  readonly tip?: Vector;
+}
+
+export interface CharacterStudioFitTool {
+  /** Complete editable draft returned by character_studio_recipe or character_studio_open. */
+  readonly recipe: Json;
+  /** Default pose. Measure one frame, check clearance or review a native correction. */
+  readonly action?: "pose" | "measure" | "ease" | "motion" | "refine" | "wear" | "arm" | "hem" | "reset" | "strength";
+  /** For measure and wear, check all frames instead of training frames. */
+  readonly allFrames?: boolean;
+  /** For strength, scale an existing fit from 0 to 1. */
+  readonly amount?: number;
+  /** Wrist bend adjustment in degrees. */
+  readonly bend?: number;
+  /** Pose adjustment budget, 1 to 10 mm. Default 6. */
+  readonly budgetMM?: number;
+  /** Compare the chosen piece across playable frames. Default frame. */
+  readonly coverage?: "frame" | "keys" | "sample" | "all";
+  /** Playable frame for pose or hem, default zero. */
+  readonly frame?: number;
+  /** For pose, request a local adjustment of one piece. Required for reset and strength. */
+  readonly garment?: "shirt" | "jacket" | "boots" | "gloves";
+  /** For hem, compare against this much opening in mm, 0 through 6. */
+  readonly hemRoomMM?: number;
+  /** Arm lift adjustment in degrees. */
+  readonly lift?: number;
+  /** Motion or wear offset limit, 2 to 16 mm. Default 14. */
+  readonly limitMM?: number;
+  /** Target one contact region of the chosen garment. */
+  readonly region?: "Left sleeve" | "Right sleeve" | "Torso" | "Hip / hem";
+  /** For arm, wearer’s side. */
+  readonly side?: "left" | "right";
+}
+
 export interface CharacterStudioPreviewTool {
   /** Complete editable draft returned by character_studio_recipe or character_studio_open. */
   readonly recipe: Json;
@@ -9026,6 +9111,26 @@ export class Tools {
   /** Save a validated Studio recipe to a new .mpcharacter file. Existing files are preserved. */
   characterStudioSave(settings: CharacterStudioSaveTool): Promise<ToolReply> {
     return this.session.tool("character_studio_save", settings);
+  }
+
+  /** Inspect, add, edit, move or remove native motion keys in a Studio recipe. Returns a new draft, current keys and limits. Times are playable frames of the selected motion. */
+  characterStudioKeys(settings: CharacterStudioKeysTool): Promise<ToolReply> {
+    return this.session.tool("character_studio_keys", settings);
+  }
+
+  /** Read or adjust the Studio diagram's ten body controls. Returns settings and limits. Locks are separate from the draft and apply to this request. */
+  characterStudioShape(settings: CharacterStudioShapeTool): Promise<ToolReply> {
+    return this.session.tool("character_studio_shape", settings);
+  }
+
+  /** List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only. */
+  characterStudioGroom(settings: CharacterStudioGroomTool): Promise<ToolReply> {
+    return this.session.tool("character_studio_groom", settings);
+  }
+
+  /** Inspect fitted clothing and compare native corrections on a draft. A proposed recipe is separate. Review the measurements and preview before keeping it. Nothing in the project changes. */
+  characterStudioFit(settings: CharacterStudioFitTool): Promise<ToolReply> {
+    return this.session.tool("character_studio_fit", settings);
   }
 
   /** Measure a draft and preview its standing pose or exact motion frame. Returns a square PNG and numeric controls without changing the scene. */

@@ -1138,6 +1138,66 @@ class Tools:
         """
         return self._run('character_studio_save', {"outputPath": output_path, "recipe": recipe})
 
+    def character_studio_keys(self, *, recipe: Mapping[str, Any], track: Literal["face", "eye", "hand", "leftArm", "rightArm", "spine", "leftWrist", "rightWrist", "head", "leftLeg", "rightLeg", "leftFoot", "rightFoot"], action: Literal["list", "add", "replace", "delete", "clear"] | None = None, cue: Mapping[str, Any] | None = None, frame: int | None = None, from_frame: int | None = None, side: Literal["left", "right"] | None = None) -> Any:
+        """Inspect, add, edit, move or remove native motion keys in a Studio recipe. Returns a new draft, current keys and limits. Times are playable frames of the selected motion.
+
+        recipe: Complete editable draft returned by character_studio_recipe or character_studio_open.
+        track: Face, eye, hand or joint region.
+        action: Default list. Replace moves a key when given fromFrame.
+        cue: Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. Pose takes degrees and centimeters dictionaries.
+        frame: Destination or sampled frame. Required for add, replace and delete.
+        from_frame: Original frame to move from, only with replace.
+        side: Wearer's side, required only for eye and hand.
+        """
+        return self._run('character_studio_keys', {"recipe": recipe, "track": track, "action": action, "cue": cue, "frame": frame, "fromFrame": from_frame, "side": side})
+
+    def character_studio_shape(self, *, recipe: Mapping[str, Any], locked: Sequence[Literal["Shoulders", "Chest", "Waist", "Hips", "Upper arm", "Forearm", "Knee", "Chest depth", "Waist depth", "Hip depth"]] | None = None, reset: Sequence[Literal["Shoulders", "Chest", "Waist", "Hips", "Upper arm", "Forearm", "Knee", "Chest depth", "Waist depth", "Hip depth"]] | None = None, values: Mapping[str, Any] | None = None) -> Any:
+        """Read or adjust the Studio diagram's ten body controls. Returns settings and limits. Locks are separate from the draft and apply to this request.
+
+        recipe: Complete editable draft returned by character_studio_recipe or character_studio_open.
+        locked: Protected controls, skipped on reset.
+        reset: Reset these unlocked controls to neutral.
+        """
+        return self._run('character_studio_shape', {"recipe": recipe, "locked": locked, "reset": reset, "values": values})
+
+    def character_studio_groom(self, *, recipe: Mapping[str, Any], bend: Vector | None = None, clear_comb: bool | None = None, guides: Sequence[int] | None = None, layer: str | None = None, length_delta: float | None = None, mirror: bool | None = None, numbers: Mapping[str, Any] | None = None, reset: bool | None = None, side: Literal["left", "right", "linked"] | None = None, sweep: Vector | None = None, tip: Vector | None = None) -> Any:
+        """List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only.
+
+        recipe: Complete editable draft returned by character_studio_recipe or character_studio_open.
+        bend: Set bend offset on guides having at least three points, each component -0.5 to 0.5.
+        clear_comb: Remove selected strokes without moving handles.
+        guides: One or more distinct guide indices for handle or comb edits.
+        layer: Omit for the layer list. Use an exact layer name to inspect or edit.
+        length_delta: Add to the current comb length. Native length is limited to 0.65 through 1.45.
+        mirror: Reflect the new comb stroke or reset on the opposite side.
+        numbers: Layer control names to numbers. Null restores one control.
+        reset: Restore all settings and handles of this layer.
+        side: Wearer's side. Default linked. Select one side to comb a mirrored lock.
+        sweep: Add this comb stroke across the selected guides, each component -1 to 1.
+        tip: Set tip offset in head heights, each component -0.5 to 0.5.
+        """
+        return self._run('character_studio_groom', {"recipe": recipe, "bend": bend, "clearComb": clear_comb, "guides": guides, "layer": layer, "lengthDelta": length_delta, "mirror": mirror, "numbers": numbers, "reset": reset, "side": side, "sweep": sweep, "tip": tip})
+
+    def character_studio_fit(self, *, recipe: Mapping[str, Any], action: Literal["pose", "measure", "ease", "motion", "refine", "wear", "arm", "hem", "reset", "strength"] | None = None, all_frames: bool | None = None, amount: float | None = None, bend: float | None = None, budget_mm: float | None = None, coverage: Literal["frame", "keys", "sample", "all"] | None = None, frame: int | None = None, garment: Literal["shirt", "jacket", "boots", "gloves"] | None = None, hem_room_mm: int | None = None, lift: float | None = None, limit_mm: float | None = None, region: Literal["Left sleeve", "Right sleeve", "Torso", "Hip / hem"] | None = None, side: Literal["left", "right"] | None = None) -> Any:
+        """Inspect fitted clothing and compare native corrections on a draft. A proposed recipe is separate. Review the measurements and preview before keeping it. Nothing in the project changes.
+
+        recipe: Complete editable draft returned by character_studio_recipe or character_studio_open.
+        action: Default pose. Measure one frame, check clearance or review a native correction.
+        all_frames: For measure and wear, check all frames instead of training frames.
+        amount: For strength, scale an existing fit from 0 to 1.
+        bend: Wrist bend adjustment in degrees.
+        budget_mm: Pose adjustment budget, 1 to 10 mm. Default 6.
+        coverage: Compare the chosen piece across playable frames. Default frame.
+        frame: Playable frame for pose or hem, default zero.
+        garment: For pose, request a local adjustment of one piece. Required for reset and strength.
+        hem_room_mm: For hem, compare against this much opening in mm, 0 through 6.
+        lift: Arm lift adjustment in degrees.
+        limit_mm: Motion or wear offset limit, 2 to 16 mm. Default 14.
+        region: Target one contact region of the chosen garment.
+        side: For arm, wearer’s side.
+        """
+        return self._run('character_studio_fit', {"recipe": recipe, "action": action, "allFrames": all_frames, "amount": amount, "bend": bend, "budgetMM": budget_mm, "coverage": coverage, "frame": frame, "garment": garment, "hemRoomMM": hem_room_mm, "lift": lift, "limitMM": limit_mm, "region": region, "side": side})
+
     def character_studio_preview(self, *, recipe: Mapping[str, Any], azimuth: float | None = None, capture: bool | None = None, frame: int | None = None, size: int | None = None, view: Literal["body", "portrait", "leftHand", "rightHand"] | None = None, zoom: float | None = None) -> Any:
         """Measure a draft and preview its standing pose or exact motion frame. Returns a square PNG and numeric controls without changing the scene.
 

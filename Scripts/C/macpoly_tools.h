@@ -1939,6 +1939,112 @@ static inline mp_tool_reply mp_tool_character_studio_save(mp_scene *scene, mp_to
 
 typedef struct {
     const char *recipe; /* Required. JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
+    const char *track; /* Required. Face, eye, hand or joint region. One of: face, eye, hand, leftArm, rightArm, spine, leftWrist, rightWrist, head, leftLeg, rightLeg, leftFoot, rightFoot. */
+    const char *action; /* Default list. Replace moves a key when given fromFrame. One of: list, add, replace, delete, clear. */
+    const char *cue; /* JSON. Patch to a sampled or existing pose. Face uses smileL/R, lidL/R, browL/R, jaw. Eye takes gaze [x,y] and squint. Hand takes gesture, fingers and optional only. Pose takes degrees and centimeters dictionaries. */
+    mp_integer frame; /* Destination or sampled frame. Required for add, replace and delete. */
+    mp_integer from_frame; /* Original frame to move from, only with replace. */
+    const char *side; /* Wearer's side, required only for eye and hand. One of: left, right. */
+} mp_tool_character_studio_keys_settings;
+/* Inspect, add, edit, move or remove native motion keys in a Studio recipe. Returns a new draft, current keys and limits. Times are playable frames of the selected motion. */
+static inline mp_tool_reply mp_tool_character_studio_keys(mp_scene *scene, mp_tool_character_studio_keys_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "recipe", settings.recipe);
+    mp_set_text(&w, "track", settings.track);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_json(&w, "cue", settings.cue);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_integer(&w, "fromFrame", settings.from_frame);
+    mp_set_text(&w, "side", settings.side);
+    return mp_tool(scene, "character_studio_keys", mp_end(&w));
+}
+
+typedef struct {
+    const char *recipe; /* Required. JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
+    mp_texts locked; /* Protected controls, skipped on reset. */
+    mp_texts reset; /* Reset these unlocked controls to neutral. */
+    const char *values; /* JSON. */
+} mp_tool_character_studio_shape_settings;
+/* Read or adjust the Studio diagram's ten body controls. Returns settings and limits. Locks are separate from the draft and apply to this request. */
+static inline mp_tool_reply mp_tool_character_studio_shape(mp_scene *scene, mp_tool_character_studio_shape_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "recipe", settings.recipe);
+    mp_set_texts(&w, "locked", settings.locked);
+    mp_set_texts(&w, "reset", settings.reset);
+    mp_set_json(&w, "values", settings.values);
+    return mp_tool(scene, "character_studio_shape", mp_end(&w));
+}
+
+typedef struct {
+    const char *recipe; /* Required. JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
+    mp_vector bend; /* Set bend offset on guides having at least three points, each component -0.5 to 0.5. */
+    mp_flag clear_comb; /* Remove selected strokes without moving handles. */
+    mp_integers guides; /* One or more distinct guide indices for handle or comb edits. */
+    const char *layer; /* Omit for the layer list. Use an exact layer name to inspect or edit. */
+    mp_number length_delta; /* Add to the current comb length. Native length is limited to 0.65 through 1.45. */
+    mp_flag mirror; /* Reflect the new comb stroke or reset on the opposite side. */
+    const char *numbers; /* JSON. Layer control names to numbers. Null restores one control. */
+    mp_flag reset; /* Restore all settings and handles of this layer. */
+    const char *side; /* Wearer's side. Default linked. Select one side to comb a mirrored lock. One of: left, right, linked. */
+    mp_vector sweep; /* Add this comb stroke across the selected guides, each component -1 to 1. */
+    mp_vector tip; /* Set tip offset in head heights, each component -0.5 to 0.5. */
+} mp_tool_character_studio_groom_settings;
+/* List the draft's fitted hair layers, then inspect one layer or edit its controls and guides. Returns an updated recipe and the actual fitted guide lines. For layered hair only. */
+static inline mp_tool_reply mp_tool_character_studio_groom(mp_scene *scene, mp_tool_character_studio_groom_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "recipe", settings.recipe);
+    mp_set_vector(&w, "bend", settings.bend);
+    mp_set_flag(&w, "clearComb", settings.clear_comb);
+    mp_set_integers(&w, "guides", settings.guides);
+    mp_set_text(&w, "layer", settings.layer);
+    mp_set_number(&w, "lengthDelta", settings.length_delta);
+    mp_set_flag(&w, "mirror", settings.mirror);
+    mp_set_json(&w, "numbers", settings.numbers);
+    mp_set_flag(&w, "reset", settings.reset);
+    mp_set_text(&w, "side", settings.side);
+    mp_set_vector(&w, "sweep", settings.sweep);
+    mp_set_vector(&w, "tip", settings.tip);
+    return mp_tool(scene, "character_studio_groom", mp_end(&w));
+}
+
+typedef struct {
+    const char *recipe; /* Required. JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
+    const char *action; /* Default pose. Measure one frame, check clearance or review a native correction. One of: pose, measure, ease, motion, refine, wear, arm, hem, reset, strength. */
+    mp_flag all_frames; /* For measure and wear, check all frames instead of training frames. */
+    mp_number amount; /* For strength, scale an existing fit from 0 to 1. */
+    mp_number bend; /* Wrist bend adjustment in degrees. */
+    mp_number budget_mm; /* Pose adjustment budget, 1 to 10 mm. Default 6. */
+    const char *coverage; /* Compare the chosen piece across playable frames. Default frame. One of: frame, keys, sample, all. */
+    mp_integer frame; /* Playable frame for pose or hem, default zero. */
+    const char *garment; /* For pose, request a local adjustment of one piece. Required for reset and strength. One of: shirt, jacket, boots, gloves. */
+    mp_integer hem_room_mm; /* For hem, compare against this much opening in mm, 0 through 6. */
+    mp_number lift; /* Arm lift adjustment in degrees. */
+    mp_number limit_mm; /* Motion or wear offset limit, 2 to 16 mm. Default 14. */
+    const char *region; /* Target one contact region of the chosen garment. One of: Left sleeve, Right sleeve, Torso, Hip / hem. */
+    const char *side; /* For arm, wearer’s side. One of: left, right. */
+} mp_tool_character_studio_fit_settings;
+/* Inspect fitted clothing and compare native corrections on a draft. A proposed recipe is separate. Review the measurements and preview before keeping it. Nothing in the project changes. */
+static inline mp_tool_reply mp_tool_character_studio_fit(mp_scene *scene, mp_tool_character_studio_fit_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_json(&w, "recipe", settings.recipe);
+    mp_set_text(&w, "action", settings.action);
+    mp_set_flag(&w, "allFrames", settings.all_frames);
+    mp_set_number(&w, "amount", settings.amount);
+    mp_set_number(&w, "bend", settings.bend);
+    mp_set_number(&w, "budgetMM", settings.budget_mm);
+    mp_set_text(&w, "coverage", settings.coverage);
+    mp_set_integer(&w, "frame", settings.frame);
+    mp_set_text(&w, "garment", settings.garment);
+    mp_set_integer(&w, "hemRoomMM", settings.hem_room_mm);
+    mp_set_number(&w, "lift", settings.lift);
+    mp_set_number(&w, "limitMM", settings.limit_mm);
+    mp_set_text(&w, "region", settings.region);
+    mp_set_text(&w, "side", settings.side);
+    return mp_tool(scene, "character_studio_fit", mp_end(&w));
+}
+
+typedef struct {
+    const char *recipe; /* Required. JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
     mp_number azimuth; /* Degrees around the wearer. Default 0, facing the camera. */
     mp_flag capture; /* Include the inline PNG. False reports only measurements and timing. */
     mp_integer frame; /* Playable frame starting at zero. Omit for the standing pose. */
