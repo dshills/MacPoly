@@ -137,6 +137,100 @@ final class ImportReplacementTests: XCTestCase {
         ], bytes: bytes)
     }
 
+    private func materialGLB(_ names: [String], order: [Int], changed: Bool) throws -> Data {
+        var primitives = [[String: Any]](), views = [[String: Any]](), accessors = [[String: Any]](), bytes = Data()
+        let colors = [[1, 0, 0, 1], [0, 0, 1, 1]]
+        let materials: [[String: Any]] = names.enumerated().map { i, name in
+            ["name": name, "pbrMetallicRoughness": ["baseColorFactor": colors[i % 2]]]
+        }
+        for (i, index) in order.enumerated() {
+            let x = Float(i * 10), end = x + (changed ? 2 : 1)
+            primitives.append(["attributes": ["POSITION": i], "material": index])
+            accessors.append(["bufferView": i, "componentType": 5126, "count": 3, "type": "VEC3",
+                              "min": [x, 0, 0], "max": [end, 1, 0]])
+            views.append(["buffer": 0, "byteOffset": bytes.count, "byteLength": 36])
+            for value: Float in [x, 0, 0, end, 0, 0, x, 1, 0] {
+                withUnsafeBytes(of: value.bitPattern.littleEndian) { bytes.append(contentsOf: $0) }
+            }
+        }
+        return try GLTFExchange.pack(root: [
+            "asset": ["version": "2.0"], "scene": 0, "scenes": [["nodes": [0]]], "nodes": [["name": "Body", "mesh": 0]],
+            "materials": materials, "meshes": [["primitives": primitives]], "accessors": accessors,
+            "bufferViews": views, "buffers": [["byteLength": bytes.count]]
+        ], bytes: bytes)
+    }
+
+    func testGLBCappedMaterialSlotsAfterReopen() throws {
+        let url = folder.appendingPathComponent("Body.glb")
+        func load(_ names: [String], _ order: [Int], changed: Bool) throws -> ExchangeImportResult {
+            try materialGLB(names, order: order, changed: changed).write(to: url)
+            let result = try read(url)
+            let body = try object("Body", result.snapshot)
+            let ids = try XCTUnwrap(body.kind.meshData).materialSlots
+            var seen = Set<Int>()
+            let expected = order.filter { seen.insert($0).inserted }.map { names[$0] }
+            let actual = try ids.map { id in try XCTUnwrap(id.flatMap { result.snapshot.materials[$0]?.name }) }
+            XCTAssertEqual(actual.map { Data($0.utf8) }, expected.map { Data($0.utf8) })
+            let note = try XCTUnwrap(body.importSource)
+            XCTAssertEqual(note.materials.map { Data($0.utf8) }, expected.map { Data($0.prefix(ImportSource.maximumText).utf8) })
+            return result
+        }
+        let head = String(repeating: "Q", count: ImportSource.maximumText - 1)
+        let nfc = head + "é", nfd = head + "e\u{301}"
+        for (p, q) in [(nfc, nfd), (nfd, nfc)] {
+            let long = p + "x"
+            let cases: [(String, [String], [Int], [String], [Int], [Int]?)] = [
+                ("add short", [long], [0], ["Blue", "Red"], [0, 1], nil),
+                ("delete short", ["Blue", long], [0, 1], ["Red"], [0], nil),
+                ("insert alias", [long], [0], ["Red", p], [0, 1], nil),
+                ("delete alias", ["Blue", long], [0, 1], [p], [0], nil),
+                ("insert alternate", [long], [0], ["Red", q], [0, 1], nil),
+                ("delete alternate", ["Blue", long], [0, 1], [q], [0], nil),
+                ("literal", [p], [0], ["Red", p], [0, 1], nil),
+                ("reorder", [p, q], [0, 1], [p, q], [1, 0], [1, 0]),
+                ("shorten", [long, "Blue"], [0, 1], ["Red", "Blue"], [0, 1], [0, 1]),
+                ("same", [long, "Blue"], [0, 1], [long, "Blue"], [0, 1], [0, 1]),
+                ("ambiguous duplicate", ["Blue", long], [0, 1], ["Blue", "Blue"], [0, 1], nil),
+                ("duplicate cap", [p, p], [0, 1], [p, p], [0, 1], nil),
+                ("duplicate index", [long], [0, 0], [long], [0, 0], [0]),
+                ("equal names", ["A", "A", "B"], [0, 1, 2], ["A", "A", "B"], [0, 2, 1], [0, 2, 1]),
+                ("cross", [p + "a", p + "b"], [0, 1], [p + "a", p + "b"], [1, 0], nil)
+            ]
+            for (label, before, order, after, nextOrder, expected) in cases {
+                var scene = try load(before, order, changed: false).snapshot
+                let body = try object("Body", scene)
+                let initial = try XCTUnwrap(body.kind.meshData).materialSlots
+                for i in initial.indices {
+                    let paint = MaterialResource(name: "Edited \(i)")
+                    scene = try run(.createMaterial(material: paint), scene)
+                    scene = try run(.assignMaterial(objectID: body.id, slotIndex: i, materialID: paint.id), scene)
+                }
+                let saved = try reopen(scene)
+                let slots = try XCTUnwrap(saved.objects[body.id]?.kind.meshData).materialSlots
+                let incoming = try load(after, nextOrder, changed: true)
+                let prior = saved.semanticHash(), input = incoming.snapshot.semanticHash()
+                if let expected {
+                    let preview = try XCTUnwrap(incoming.replacement(in: saved))
+                    let mapped = expected.map { slots[$0] }
+                    XCTAssertEqual(preview.snapshot.objects[body.id]?.kind.meshData?.materialSlots, mapped, label)
+                    let history = TransactionHistory(initialSnapshot: saved)
+                    let command = try preview.command()
+                    XCTAssertTrue(history.commit(command: command).isCommitted, label)
+                    XCTAssertEqual(history.currentSnapshot.objects[body.id]?.kind.meshData?.materialSlots, mapped, label)
+                    _ = try history.undo().get()
+                    XCTAssertEqual(history.currentSnapshot.semanticHash(), prior, label)
+                } else {
+                    XCTAssertThrowsError(try incoming.replacement(in: saved), label) {
+                        XCTAssertTrue($0.localizedDescription.contains("different filename"), "\(label) \($0)")
+                    }
+                    XCTAssertThrowsError(try SceneImportPlan.add([incoming], to: saved, replacing: [.init(edited: .replace)]), label)
+                }
+                XCTAssertEqual(saved.semanticHash(), prior, label)
+                XCTAssertEqual(incoming.snapshot.semanticHash(), input, label)
+            }
+        }
+    }
+
     func testGLBReplacementUsesAuthoredNamesAcrossParents() throws {
         let file = folder.appendingPathComponent("Bolts.glb")
         for names in [["Bolt", "Bolt"], ["Bolt", "Bolt", "Bolt.001"], ["\u{e9}", "e\u{301}"]] {
