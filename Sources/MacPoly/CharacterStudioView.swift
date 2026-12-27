@@ -514,12 +514,13 @@ struct CharacterStudioView: View {
     private typealias Part = StudioCharacter.BodyFeature
 
     @ViewBuilder private var proportions: some View {
-        tabs(["Shape", "Sliders"], Binding(get: { session.bodyPage }, set: { page in
-            if page == "Sliders" && session.editingFigure { session.editFigure(false) }
-            if page == "Sliders" && session.showingDepth { session.showBodyMap(profile: false) }
+        tabs(["Shape", "Sliders", "Dynamics"], Binding(get: { session.bodyPage }, set: { page in
+            if page != "Shape" && session.editingFigure { session.editFigure(false) }
+            if page != "Shape" && session.showingDepth { session.showBodyMap(profile: false) }
             session.bodyPage = page
         }), "bodyMode")
         if session.bodyPage == "Shape" { shapePanel }
+        else if session.bodyPage == "Dynamics" { StudioBodyDynamicsView(session: session) }
         else { proportionSliders }
     }
 

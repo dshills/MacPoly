@@ -7,6 +7,35 @@
   "properties": {
     "id": { "$ref": "#/$defs/id" },
     "name": { "type": "string" },
+    "bodyDynamics": {
+      "type": "array", "minItems": 1, "maxItems": 64,
+      "items": {
+        "type": "object", "required": ["joint", "settings", "colliders"],
+        "properties": {
+          "joint": { "$ref": "#/$defs/id" },
+          "settings": {
+            "type": "object",
+            "required": ["frequency", "damping", "inertia", "gravityResponse", "travel", "support", "tiltDegrees"],
+            "properties": {
+              "frequency": { "type": "number", "minimum": 0.5, "maximum": 16 },
+              "damping": { "type": "number", "minimum": 0.1, "maximum": 3 },
+              "inertia": { "type": "number", "minimum": 0, "maximum": 2 },
+              "gravityResponse": { "type": "number", "minimum": 0, "maximum": 2 },
+              "support": { "type": "number", "minimum": 0, "maximum": 1 },
+              "tiltDegrees": { "type": "number", "minimum": 0, "maximum": 60 },
+              "travel": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number", "minimum": 0, "maximum": 0.5 } }
+            }, "additionalProperties": false
+          },
+          "colliders": {
+            "type": "array", "maxItems": 64,
+            "items": { "type": "object", "required": ["start", "end", "radius"], "properties": {
+              "start": { "$ref": "#/$defs/id" }, "end": { "$ref": "#/$defs/id" },
+              "radius": { "type": "number", "minimum": 0, "maximum": 10 }
+            }, "additionalProperties": false }
+          }
+        }, "additionalProperties": false
+      }
+    },
     "joints": {
       "type": "array",
       "items": {

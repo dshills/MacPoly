@@ -1,0 +1,262 @@
+import Foundation
+import PolyCore
+import simd
+
+/// Authored in a Studio recipe, independent of scene or generated joint IDs.
+public struct BreastDynamics: Hashable, Codable, Sendable {
+    public struct Shape: Hashable, Codable, Sendable {
+        public var projection = 0.0
+        public var spacing = 0.0
+        public var placement = 0.0
+        public var fullness = 0.0
+        public init() {}
+    }
+
+    public var shape = Shape()
+    public var enabled = true
+    public var left = DynamicBone()
+    /// Absent when the response settings are linked. Each side always has its own state.
+    public var right: DynamicBone?
+    public var garmentSupport = 0.0
+    public var armContact = true
+    public init() {}
+
+    public func validate() throws {
+        guard left.valid, right?.valid != false, (0...1).contains(garmentSupport),
+              (0...1).contains(shape.projection),
+              [shape.spacing, shape.placement, shape.fullness].allSatisfy({ (-1...1).contains($0) }) else {
+            throw PolyCoreError.invalidOperation("Check the shape, support and movement ranges in Body Dynamics.")
+        }
+    }
+
+    /// The region is defined in the neutral body's own coordinates. Use the
+    /// same smooth field through the full thickness of a fitted top and trim.
+    private struct Region {
+        typealias V = SIMD3<Double>
+        let height, width, span, center, spread, radius, vertical, depth: Double
+        init(_ body: StudioCharacter, _ shape: Shape) {
+            height = body.height
+            width = min(height * 0.112 * body.width, height * (1 - body.head - body.legs - 0.022) * 0.62)
+            span = height * (1 - body.head - body.legs - 0.022)
+            center = height * body.legs + span * (0.695 + shape.placement * 0.048)
+            spread = width * (0.465 + shape.spacing * 0.092)
+            radius = width * (0.50 + shape.fullness * 0.06)
+            vertical = span * (0.20 + shape.fullness * 0.026)
+            depth = height * shape.projection * 0.032
+        }
+        func amount(_ p: V) -> Double {
+            let x = abs(p.x)
+            guard p.z > 0, x > width * 0.035, x < spread + radius, abs(p.y - center) < vertical else { return 0 }
+            let a = (x - spread) / radius, b = (p.y - center) / vertical
+            let distance = a * a + b * b
+            guard distance < 1 else { return 0 }
+            func fade(_ x: Double) -> Double {
+                let t = min(1, max(0, x))
+                return t * t * (3 - 2 * t)
+            }
+            return fade(1 - distance) * fade((x / width - 0.035) / 0.20) * fade(p.z / (height * 0.036))
+        }
+    }
+
+    public struct Setup: Sendable {
+        public let scene: DocumentSnapshot
+        public let controls: [DynamicMotion.Control]
+        public let rigID: SkeletonID
+        public let influenced: [ObjectID: Int]
+        public let protected: [ObjectID: Int]
+
+        /// Only for newly generated Studio clips. Existing user clips use DynamicMotion.baked.
+        public func animated(_ clips: [ClipID]) throws -> DocumentSnapshot {
+            guard !controls.isEmpty else { return scene }
+            var result = scene
+            if clips.isEmpty {
+                let still = try DynamicMotion(scene: scene, rigID: rigID, clipID: nil, controls: controls)
+                for (joint, transform) in still.transforms(at: 0) {
+                    result.skeletons[rigID]?.poseOverrides[joint] = transform
+                }
+            }
+            for id in clips {
+                let motion = try DynamicMotion(scene: scene, rigID: rigID, clipID: id, controls: controls)
+                result.clips[id]?.tracks += motion.tracks()
+            }
+            return result
+        }
+    }
+
+    /// Always bind against the unmodified cut. The caller retains that cut for
+    /// cancellation, undo, or rebuilding after a fit or settings change.
+    public func prepare(_ recipe: StudioCharacter, in source: DocumentSnapshot, body: ObjectID) throws -> Setup {
+        try validate()
+        guard recipe.detail != .lowPoly, let rigID = source.objects[body]?.kind.meshData?.skinBinding?.skeletonID,
+              var rig = source.skeletons[rigID], rig.joints.count <= 65534 else {
+            throw PolyCoreError.invalidOperation("Choose a detailed Studio body with an editable skeleton.")
+        }
+        let human = try HumanBones(rig)
+        let rest = rig.restWorldMatrices()
+        guard let chest = rest[human.chest], let chestIndex = rig.joints.firstIndex(where: { $0.id == human.chest }),
+              !rig.joints.contains(where: { ["Breast.L","Breast.R"].contains($0.name) }) else {
+            throw PolyCoreError.invalidOperation("Choose the original cut before adding breast controls.")
+        }
+        let region = Region(recipe, shape)
+        let frame = source.matrix(of: body, asSeenBy: rig)
+        let original = rig.joints.count
+        let armIndices = rig.joints.indices.filter {
+            rig.joints[$0].id == human.left.upperArm || rig.joints[$0].id == human.right.upperArm
+        }.map { UInt16($0) }
+        var scene = source, controls = [DynamicMotion.Control]()
+        let tops = source.objectOrder.filter { id in
+            guard let obj = source.objects[id], obj.parentID == body, let garment = obj.garment else { return false }
+            return garment.kind == .shirt || garment.kind == .jacket
+        }
+        if enabled {
+            for leftSide in [true, false] {
+                let x = region.spread * (leftSide ? 1.0 : -1.0)
+                let p = frame.transformPoint([x, region.center, region.height * 0.061 + region.depth * 0.75])
+                let local = Transform(translation: chest.inverse.transformPoint(p))
+                let helper = JointNode(name: leftSide ? "Breast.L" : "Breast.R", parentJointID: human.chest,
+                                       restLocalTransform: local, inverseBindMatrix: (chest * local.matrix).inverse,
+                                       boneLength: region.height * 0.022)
+                rig.joints.append(helper)
+                var response = leftSide ? left : (right ?? left)
+                if !tops.isEmpty { response.support = max(response.support, garmentSupport) }
+                // The rib cage and midline remain outside the local travel envelope.
+                response.travel.x = min(response.travel.x, region.spread * 0.50)
+                response.travel.z = min(response.travel.z, region.height * 0.008)
+                var proxies = [DynamicMotion.Control.Collider]()
+                if armContact {
+                    for arm in [human.left, human.right] {
+                        proxies.append(.init(arm.upperArm, arm.forearm, radius: region.height * 0.043))
+                        proxies.append(.init(arm.forearm, arm.hand, radius: region.height * 0.037))
+                    }
+                }
+                controls.append(.init(helper.id, settings: response, colliders: proxies))
+            }
+            rig.bodyDynamics = controls
+            scene.skeletons[rigID] = rig
+        }
+        var counts = [ObjectID: Int](), protected = [ObjectID: Int]()
+        var mobile = [0, 0]
+        for id in [body] + tops {
+            try Task.checkCancellation()
+            guard var data = scene.objects[id]?.kind.meshData, var skin = data.skinBinding,
+                  skin.skeletonID == rigID, let mesh = scene.meshes[data.meshID] else {
+                throw PolyCoreError.invalidOperation("Refit the top to the selected body before enabling dynamics.")
+            }
+            let into = frame.inverse * source.matrix(of: id, asSeenBy: rig)
+            let back = into.inverse
+            let base = UInt16(chestIndex)
+            var points = [SIMD3<Double>]()
+            points.reserveCapacity(mesh.vertexCount)
+            defer { withExtendedLifetime(mesh) {} }
+            for v in mesh.vertices {
+                let position = SIMD3<Double>(pgVec3d: v.position)
+                let p = into.transformPoint(position)
+                let weight = region.amount(p)
+                let lift = weight * region.depth
+                points.append(lift > 0 ? back.transformPoint(p + SIMD3(0,0,lift)) : position)
+                guard enabled, weight > 1e-5, let old = skin.vertexWeights[v.id], old.total(of: base) > 0 else { continue }
+                let side = p.x > 0 ? 0 : 1
+                // The underarm shares triangles with the sleeve. Keep that seam
+                // attached and fade smoothly to the mobile chest farther inside.
+                let arm = armIndices.reduce(Float(0)) { $0 + old.total(of: $1) }
+                let t = max(0, 1 - arm / 0.08)
+                let taken = old.total(of: base) * Float(0.90 * weight) * t * t * (3 - 2 * t)
+                guard taken > 1e-6 else { continue }
+                let next = UInt16(original + side)
+                var pairs = old.shares.filter { $0.bone != base }
+                pairs.append((base, old.total(of: base) - taken))
+                pairs.append((next, taken))
+                guard pairs.count <= VertexSkinInfluence.most,
+                      let changed = VertexSkinInfluence(shares: pairs, limit: VertexSkinInfluence.most) else {
+                    protected[id, default: 0] += 1
+                    continue
+                }
+                skin.vertexWeights[v.id] = changed
+                counts[id, default: 0] += 1
+                if id == body { mobile[side] += 1 }
+            }
+            if region.depth > 0 {
+                scene.meshes[data.meshID] = try mesh.rebuildingWithPositions(points).get()
+            }
+            data.skinBinding = skin
+            scene.objects[id]?.kind = .mesh(data)
+        }
+        guard !enabled || (mobile.min() ?? 0) > 0 else {
+            throw PolyCoreError.invalidOperation("The selected chest region has no mobile points. Check its weights.")
+        }
+        return Setup(scene: scene, controls: controls, rigID: rigID, influenced: counts, protected: protected)
+    }
+}
+
+/// Decode against the exact keys in the native schema. Swift's default Codable
+/// decoder ignores unknown keys, which would drop misspelled edits on save.
+extension BreastDynamics {
+    private struct Field: CodingKey {
+        var stringValue: String
+        var intValue: Int? { nil }
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { return nil }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        func check(_ scope: any Decoder, _ allowed: [String]) throws {
+            let fields = try scope.container(keyedBy: Field.self)
+            for key in fields.allKeys where !allowed.contains(key.stringValue) {
+                throw DecodingError.dataCorruptedError(forKey: key, in: fields,
+                    debugDescription: "Unknown body dynamics field ‘\(key.stringValue)’.")
+            }
+        }
+        try check(decoder, ["shape", "enabled", "armContact", "garmentSupport", "left", "right"])
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        try check(c.superDecoder(forKey: .shape), ["projection", "spacing", "placement", "fullness"])
+        for side: CodingKeys in [.left, .right] where c.contains(side) {
+            if try c.decodeNil(forKey: side) { continue }
+            try check(c.superDecoder(forKey: side),
+                      ["frequency", "damping", "inertia", "gravityResponse", "travel", "support", "tiltDegrees"])
+        }
+        shape = try c.decode(Shape.self, forKey: .shape)
+        left = try c.decode(DynamicBone.self, forKey: .left)
+        right = try c.decodeIfPresent(DynamicBone.self, forKey: .right)
+        enabled = try c.decode(Bool.self, forKey: .enabled)
+        armContact = try c.decode(Bool.self, forKey: .armContact)
+        garmentSupport = try c.decode(Double.self, forKey: .garmentSupport)
+        try validate()
+    }
+}
+
+extension StudioCharacter {
+    /// Accepts just the breastDynamics member. Null removes the setup. A null
+    /// right side relinks to left, while an omitted side preserves its state.
+    public func applyingBreastDynamicsPatch(_ data: Data) throws -> StudioCharacter {
+        typealias Object = [String: Any]
+        guard data.count <= 256 * 1024 else { throw PolyCoreError.invalidOperation("Body Dynamics patch exceeds 256 KB.") }
+        var result = self
+        let patch = try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
+        if patch is NSNull {
+            result.breastDynamics = nil
+        } else {
+            guard let changes = patch as? Object,
+                  var object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(breastDynamics ?? .init())) as? Object
+            else { throw PolyCoreError.invalidOperation("Supply an object or null for Body Dynamics.") }
+            for key in ["shape", "left", "right", "enabled", "armContact", "garmentSupport"] {
+                guard let value = changes[key] else { continue }
+                if let fields = value as? Object, var base = (object[key] ?? (key == "right" ? object["left"] : nil)) as? Object {
+                    for name in fields.keys where base[name] == nil {
+                        throw PolyCoreError.invalidOperation("Unknown body dynamics setting ‘\(key).\(name)’.")
+                    }
+                    base.merge(fields) { _, new in new }
+                    object[key] = base
+                } else {
+                    object[key] = value
+                }
+            }
+            for key in changes.keys where !object.keys.contains(key) {
+                throw PolyCoreError.invalidOperation("Unknown body dynamics setting ‘\(key)’.")
+            }
+            result.breastDynamics = try JSONDecoder().decode(BreastDynamics.self, from: JSONSerialization.data(withJSONObject: object))
+        }
+        if result.breastDynamics != breastDynamics { result.clearGarmentFits() }
+        try result.validate()
+        return result
+    }
+}

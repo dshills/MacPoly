@@ -181,6 +181,19 @@ public extension SkeletonResource {
         for (id, pose) in poseOverrides where !ids.contains(id) || !pose.isValid {
             throw PolyCoreError.invalidOperation("A pose refers to a missing joint or invalid transform.")
         }
+        if let dynamics = bodyDynamics {
+            let driven = Set(dynamics.map(\.joint))
+            guard (1...64).contains(dynamics.count), driven.count == dynamics.count,
+                  driven.isSubset(of: ids),
+                  dynamics.allSatisfy({ control in
+                      control.settings.valid && control.colliders.count <= 64 && control.colliders.allSatisfy {
+                          ids.contains($0.start) && ids.contains($0.end) && !driven.contains($0.start)
+                              && !driven.contains($0.end) && (0...10).contains($0.radius)
+                      }
+                  }) else {
+                throw PolyCoreError.invalidOperation("Check dynamic bone settings and collider references on “\(name)”.")
+            }
+        }
         if let animal, let problem = animal.body.problem ?? (animal.paces.values.allSatisfy { (0.25...3).contains($0) } ? nil : "The pace goes from 0.25 to 3.") {
             throw PolyCoreError.invalidOperation("The settings of “\(name)” do not fit an animal. \(problem)")
         }
