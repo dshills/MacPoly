@@ -55,21 +55,24 @@ final class SkyAim: @unchecked Sendable {
         var light = [Float](repeating: 0, count: w * h)
         var rows = [Float16](repeating: 0, count: texture.width * 4 * step)
         for y in 0..<h {
+            let actualRows = min(step, texture.height - y * step)
+            guard actualRows > 0 else { continue }
             rows.withUnsafeMutableBytes { raw in
                 texture.getBytes(raw.baseAddress!, bytesPerRow: texture.width * 8,
-                                 from: MTLRegionMake2D(0, y * step, texture.width, min(step, texture.height - y * step)), mipmapLevel: 0)
+                                 from: MTLRegionMake2D(0, y * step, texture.width, actualRows), mipmapLevel: 0)
             }
+            let invArea = 1.0 / Float(actualRows * step)
             rows.withUnsafeBufferPointer { cells in
                 for x in 0..<w {
                     var sum: Float = 0
-                    for row in 0..<step {
+                    for row in 0..<actualRows {
                         for column in 0..<step {
                             let i = (row * texture.width + x * step + column) * 4
                             let value = 0.2126 * Float(cells[i]) + 0.7152 * Float(cells[i + 1]) + 0.0722 * Float(cells[i + 2])
                             if value.isFinite { sum += max(0, value) }
                         }
                     }
-                    light[y * w + x] = sum / Float(step * step)
+                    light[y * w + x] = sum * invArea
                 }
             }
         }

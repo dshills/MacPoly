@@ -766,6 +766,9 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
         if let ref = outMesh, status == PG_OK || (allowReadOnlyFallback && status == PG_ERR_NON_MANIFOLD) {
             return .success((MeshHandle(takingOwnership: ref), swiftStatus, diags))
         }
+        if let ref = outMesh {
+            pg_mesh_release(ref)
+        }
         return .failure(makeGeometryError(status, diagnostics: diags, fallback: "Failed to build mesh from raw buffers"))
     }
 

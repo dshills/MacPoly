@@ -63,12 +63,29 @@ fileprivate enum HistoryDelta: Sendable {
             return
         }
         let ids = changes.objects.filter { before.objects[$0] != after.objects[$0] }
-        self = .sparse(oldObjects: before.objects.filter { ids.contains($0.key) },
-                       newObjects: after.objects.filter { ids.contains($0.key) },
-                       oldMeshes: before.meshes.filter { changes.meshes[$0.key] != nil },
-                       newMeshes: after.meshes.filter { changes.meshes[$0.key] != nil },
-                       oldSculpts: before.sculpts.filter { changes.meshes[$0.key] != nil }.mapValues(\.record),
-                       newSculpts: after.sculpts.filter { changes.meshes[$0.key] != nil }.mapValues(\.record))
+        var oldObjects: [ObjectID: SceneObject] = [:]
+        var newObjects: [ObjectID: SceneObject] = [:]
+        oldObjects.reserveCapacity(ids.count)
+        newObjects.reserveCapacity(ids.count)
+        for id in ids {
+            if let v = before.objects[id] { oldObjects[id] = v }
+            if let v = after.objects[id] { newObjects[id] = v }
+        }
+        var oldMeshes: [MeshID: MeshHandle] = [:]
+        var newMeshes: [MeshID: MeshHandle] = [:]
+        var oldSculpts: [MeshID: MultiresSculpt.Record] = [:]
+        var newSculpts: [MeshID: MultiresSculpt.Record] = [:]
+        oldMeshes.reserveCapacity(changes.meshes.count)
+        newMeshes.reserveCapacity(changes.meshes.count)
+        for id in changes.meshes.keys {
+            if let v = before.meshes[id] { oldMeshes[id] = v }
+            if let v = after.meshes[id] { newMeshes[id] = v }
+            if let v = before.sculpts[id] { oldSculpts[id] = v.record }
+            if let v = after.sculpts[id] { newSculpts[id] = v.record }
+        }
+        self = .sparse(oldObjects: oldObjects, newObjects: newObjects,
+                       oldMeshes: oldMeshes, newMeshes: newMeshes,
+                       oldSculpts: oldSculpts, newSculpts: newSculpts)
     }
 
     func applying(to current: DocumentSnapshot, forward: Bool, revision: UInt64) throws -> DocumentSnapshot {

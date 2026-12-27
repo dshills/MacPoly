@@ -1,5 +1,6 @@
 import XCTest
 import Foundation
+import zlib
 import PolyMetal
 
 final class FilmTests: XCTestCase {
@@ -159,5 +160,147 @@ final class FilmTests: XCTestCase {
         XCTAssertEqual(film.metadata["cryptomatte/cf3329c/manifest"], "{\"Cube\":\"a8fce865\"}")
         XCTAssertEqual(film.channels["Front.CryptoObject00.R"], .float([0,Float(bitPattern: 0xa8fce865)]))
         XCTAssertEqual(film.channels["Front.CryptoObject00.G"], .float([0,1]))
+    }
+
+    func testConcurrentZIPAndZIPSReadWithCropAndTightBudget() throws {
+        // Encode multi-block OpenEXR scanline files using both ZIPS (2, 1 row/block) and ZIP (3, 16 rows/block),
+        // then verify full reads, cropped reads, and tight maxBytes scratch budget enforcement.
+        func deflateEXR(_ raw: [UInt8]) throws -> Data {
+            let n = raw.count
+            var shuffled = [UInt8](repeating: 0, count: n)
+            let mid = (n + 1) / 2
+            for i in 0..<n {
+                if i & 1 == 0 { shuffled[i >> 1] = raw[i] }
+                else { shuffled[mid + (i >> 1)] = raw[i] }
+            }
+            var delta = shuffled
+            for i in stride(from: n - 1, through: 1, by: -1) {
+                delta[i] = shuffled[i] &- shuffled[i - 1] &+ 128
+            }
+            var outLen = compressBound(uLong(n))
+            var out = [UInt8](repeating: 0, count: Int(outLen))
+            let rc = out.withUnsafeMutableBufferPointer { dst in
+                delta.withUnsafeBufferPointer { src in
+                    compress2(dst.baseAddress, &outLen, src.baseAddress, uLong(n), Z_DEFAULT_COMPRESSION)
+                }
+            }
+            XCTAssertEqual(rc, Z_OK)
+            return Data(out.prefix(Int(outLen)))
+        }
+
+        func appendLE<T: FixedWidthInteger>(_ v: T, to data: inout Data) {
+            var le = v.littleEndian
+            withUnsafeBytes(of: &le) { data.append(contentsOf: $0) }
+        }
+        func appendAttr(_ name: String, _ type: String, _ payload: Data, to data: inout Data) {
+            data.append(contentsOf: name.utf8); data.append(0)
+            data.append(contentsOf: type.utf8); data.append(0)
+            appendLE(UInt32(payload.count), to: &data)
+            data.append(payload)
+        }
+
+        let width = 37, height = 70 // 5 ZIP blocks (16 rows each) / 70 ZIPS blocks (1 row each)
+        var rFloats = [Float](), gHalves = [Float16](), idUInts = [UInt32]()
+        rFloats.reserveCapacity(width * height)
+        gHalves.reserveCapacity(width * height)
+        idUInts.reserveCapacity(width * height)
+        for y in 0..<height {
+            for x in 0..<width {
+                rFloats.append(Float(y * 100 + x) * 0.25)
+                gHalves.append(Float16(Float((x + y * 3) % 251) * 0.5))
+                idUInts.append(UInt32(y * 1000 + x))
+            }
+        }
+
+        for compression: UInt8 in [2, 3] {
+            let blockRows = compression == 3 ? 16 : 1
+            let url = try temporary()
+            var header = Data()
+            appendLE(UInt32(20000630), to: &header)
+            appendLE(UInt32(2), to: &header)
+            // Channels sorted alphabetically: G (half=1), ID (uint=0), R (float=2)
+            var chlist = Data()
+            for (cname, code) in [("G", UInt32(1)), ("ID", UInt32(0)), ("R", UInt32(2))] {
+                chlist.append(contentsOf: cname.utf8); chlist.append(0)
+                appendLE(code, to: &chlist)
+                chlist.append(contentsOf: [0, 0, 0, 0])
+                appendLE(UInt32(1), to: &chlist)
+                appendLE(UInt32(1), to: &chlist)
+            }
+            chlist.append(0)
+            appendAttr("channels", "chlist", chlist, to: &header)
+            appendAttr("compression", "compression", Data([compression]), to: &header)
+            var box = Data()
+            for v: Int32 in [0, 0, Int32(width - 1), Int32(height - 1)] { appendLE(v, to: &box) }
+            appendAttr("dataWindow", "box2i", box, to: &header)
+            appendAttr("displayWindow", "box2i", box, to: &header)
+            appendAttr("lineOrder", "lineOrder", Data([0]), to: &header)
+            header.append(0)
+
+            let numBlocks = (height + blockRows - 1) / blockRows
+            var payloads = [Data]()
+            let rowBytes = width * (2 + 4 + 4)
+            for b in 0..<numBlocks {
+                let y0 = b * blockRows
+                let lines = min(blockRows, height - y0)
+                var raw = [UInt8]()
+                raw.reserveCapacity(lines * rowBytes)
+                for y in y0..<(y0 + lines) {
+                    let rowStart = y * width
+                    for x in 0..<width {
+                        var h = gHalves[rowStart + x].bitPattern.littleEndian
+                        withUnsafeBytes(of: &h) { raw.append(contentsOf: $0) }
+                    }
+                    for x in 0..<width {
+                        var u = idUInts[rowStart + x].littleEndian
+                        withUnsafeBytes(of: &u) { raw.append(contentsOf: $0) }
+                    }
+                    for x in 0..<width {
+                        var f = rFloats[rowStart + x].bitPattern.littleEndian
+                        withUnsafeBytes(of: &f) { raw.append(contentsOf: $0) }
+                    }
+                }
+                let compressed = try deflateEXR(raw)
+                let chosen = compressed.count < raw.count ? compressed : Data(raw)
+                var rec = Data()
+                appendLE(Int32(y0), to: &rec)
+                appendLE(UInt32(chosen.count), to: &rec)
+                rec.append(chosen)
+                payloads.append(rec)
+            }
+            var offset = UInt64(header.count + numBlocks * 8)
+            var fileData = header
+            for p in payloads {
+                appendLE(offset, to: &fileData)
+                offset += UInt64(p.count)
+            }
+            for p in payloads { fileData.append(p) }
+            try fileData.write(to: url, options: .atomic)
+
+            // 1. Full concurrent read
+            let full = try EXRFilmReader.read(from: url)
+            XCTAssertEqual(full.channels["R"], .float(rFloats))
+            XCTAssertEqual(full.channels["G"], .half(gHalves))
+            XCTAssertEqual(full.channels["ID"], .uint(idUInts))
+
+            // 2. Cropped read spanning multiple blocks under tight maxBytes (fits only 1 worker scratch pair)
+            let crop = FilmRegion(x: 5, y: 12, width: 19, height: 41)
+            let cropAlloc = crop.width * crop.height * (2 + 4 + 4)
+            let singleScratch = 2 * blockRows * rowBytes
+            XCTAssertThrowsError(try EXRFilmReader.read(from: url, region: crop, maxBytes: cropAlloc + singleScratch - 1))
+            let parallel = try EXRFilmReader.read(from: url, region: crop, maxBytes: cropAlloc + 2 * singleScratch)
+            let tight = try EXRFilmReader.read(from: url, region: crop, maxBytes: cropAlloc + singleScratch)
+            var expR = [Float](), expG = [Float16](), expID = [UInt32]()
+            for y in crop.y..<(crop.y + crop.height) {
+                for x in crop.x..<(crop.x + crop.width) {
+                    let i = y * width + x
+                    expR.append(rFloats[i]); expG.append(gHalves[i]); expID.append(idUInts[i])
+                }
+            }
+            XCTAssertEqual(parallel, tight)
+            XCTAssertEqual(tight.channels["R"], .float(expR))
+            XCTAssertEqual(tight.channels["G"], .half(expG))
+            XCTAssertEqual(tight.channels["ID"], .uint(expID))
+        }
     }
 }

@@ -212,7 +212,8 @@ size_t pg_surface_index_estimated_bytes(PGMeshRef target) {
     if (!target) return 0;
     // Include the retained snapshot, transformed vertices, optional smooth normals,
     // and capacity for up to two BVH nodes per triangle. Valid meshes use 32-bit indices.
-    const size_t triangles = target->corners.size() - 2 * target->faces.size();
+    const size_t triangles = target->corners.size() >= 3 * target->faces.size()
+        ? target->corners.size() - 2 * target->faces.size() : target->faces.size();
     return sizeof(PGSurfaceIndexOpaque) + pg_mesh_estimated_memory_bytes(target)
         + target->vertices.size() * (sizeof(PGVertexRecord) + sizeof(PGVec3d))
         + std::max(triangles, 2 * target->faces.size()) * (2 * sizeof(TriRef) + 2 * sizeof(TriangleBVH::Node));

@@ -137,18 +137,25 @@ final class FilmPipelines: @unchecked Sendable {
 
     init(device: any MTLDevice) throws {
         let library = try device.makeLibrary(source: FilmDenoiserSource.kernels, options: nil)
-        var steps = [String: any MTLComputePipelineState]()
-        for name in [
+        let names = [
             "film_pack_inputs", "film_combine_aovs", "film_sample_scale",
             "film_prepare_hmax", "film_prepare",
             "film_smooth_variance_h", "film_smooth_variance_v",
             "film_clean_features", "film_regress_fast", "film_regress",
             "film_despeckle", "film_restore", "film_finish"
-        ] {
+        ]
+        var pending = [(String, PendingComputePipeline)]()
+        pending.reserveCapacity(names.count)
+        for name in names {
             guard let function = library.makeFunction(name: name) else {
                 throw FilmDenoiserError("The denoiser has no \(name) step.")
             }
-            steps[name] = try device.makeComputePipelineState(function: function)
+            pending.append((name, PendingComputePipeline(device, function, label: "FilmDenoiser.\(name)")))
+        }
+        var steps = [String: any MTLComputePipelineState]()
+        steps.reserveCapacity(names.count)
+        for (name, p) in pending {
+            steps[name] = try p.value()
         }
         self.steps = steps
     }
@@ -195,12 +202,12 @@ public final class FilmDenoiser: @unchecked Sendable {
         try self.init(device: device, recovery: nil)
     }
 
-    init(device: (any MTLDevice)?, recovery: TraceRecovery?, simulatedFailure: ((any MTLCommandBuffer) -> NSError?)? = nil) throws {
-        guard let device, let queue = device.makeCommandQueue() else {
+    init(device: (any MTLDevice)?, queue: (any MTLCommandQueue)? = nil, recovery: TraceRecovery?, simulatedFailure: ((any MTLCommandBuffer) -> NSError?)? = nil) throws {
+        guard let device, let resolvedQueue = queue ?? device.makeCommandQueue() else {
             throw FilmDenoiserError("Denoising needs a graphics device.")
         }
         self.device = device
-        self.queue = queue
+        self.queue = resolvedQueue
         self.pipelines = try SharedShaders.film(device: device).steps
         self.recovery = recovery
         self.simulatedFailure = simulatedFailure

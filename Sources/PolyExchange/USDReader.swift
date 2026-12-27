@@ -106,7 +106,11 @@ struct USDReader {
                 } else if byte | 32 >= 97, byte | 32 <= 122 {
                     let start = i
                     while i < end, bytes[i] | 32 >= 97, bytes[i] | 32 <= 122 { i += 1 }
-                    if i - start == 3, bytes[start] == 105 || bytes[start] == 110 { body(bytes[start] == 105 ? .infinity : .nan) }
+                    if i - start == 3 {
+                        let b0 = bytes[start] | 32, b1 = bytes[start + 1] | 32, b2 = bytes[start + 2] | 32
+                        if b0 == 105 && b1 == 110 && b2 == 102 { body(.infinity) }       // "inf"
+                        else if b0 == 110 && b1 == 97 && b2 == 110 { body(.nan) }       // "nan"
+                    }
                 } else { i += 1 }
             }
         }
@@ -132,9 +136,16 @@ struct USDReader {
             i += 1
         }
         guard seen else {
-            // A lone sign, as in -inf.
+            // A lone sign, as in -inf or +inf.
+            let wordStart = i
+            while i < end, bytes[i] | 32 >= 97, bytes[i] | 32 <= 122 { i += 1 }
+            if i - wordStart == 3,
+               (bytes[wordStart] | 32) == 105,
+               (bytes[wordStart + 1] | 32) == 110,
+               (bytes[wordStart + 2] | 32) == 102 {
+                return negative ? -.infinity : .infinity
+            }
             i = max(i, start + 1)
-            while i < end, bytes[i] >= 97, bytes[i] <= 122 { i += 1 }
             return .nan
         }
         if i < end, bytes[i] | 32 == 101 {
@@ -458,11 +469,15 @@ private struct Parser {
         let type = string(word())
         space(lines: false)
         guard next == 34 || next == 39 else { throw fail("A USD prim has no name.") }
-        let start = at + 1
+        let quoteByte = next
+        let isTriple = at + 2 < bytes.count && bytes[at + 1] == quoteByte && bytes[at + 2] == quoteByte
+        let quoteLen = isTriple ? 3 : 1
+        let start = at + quoteLen
         try quoted()
         guard prims.count < USDReader.maximumPrims else { throw fail("The USD file has too many prims.") }
         if prims.count % 256 == 0 { try Task.checkCancellation() }
-        let prim = USDPrim(specifier, type: type, name: string(start..<(at - 1)), parent: parent)
+        let nameEnd = max(start, at - quoteLen)
+        let prim = USDPrim(specifier, type: type, name: string(start..<nameEnd), parent: parent)
         space()
         prim.metadata = try metadata()
         try noteArcs(prim.metadata)
@@ -470,7 +485,9 @@ private struct Parser {
         guard next == 123 else { throw fail("The USD prim ‘\(prim.name)’ has no contents.") }
         at += 1
         parent.children.append(prim)
-        prims[prim.path] = prim
+        if prims[prim.path] == nil || specifier == .define {
+            prims[prim.path] = prim
+        }
         try body(prim, depth: depth + 1)
     }
 

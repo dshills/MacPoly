@@ -5790,7 +5790,8 @@ fragment float4 resolve_linear_to_srgb_fragment(
 
 inline float3 postReconstructViewPos(float2 uv, float depth, float4x4 invProj) {
     float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f);
-    float4 viewH = invProj * float4(ndc, depth, 1.0f);
+    // Perspective/orthographic projection inverse has columns 0/1 diagonal in xy and w in col2/col3.
+    float4 viewH = invProj[0] * ndc.x + invProj[1] * ndc.y + invProj[2] * depth + invProj[3];
     float invW = (abs(viewH.w) > 1e-6f) ? (1.0f / viewH.w) : 1.0f;
     return viewH.xyz * invW;
 }

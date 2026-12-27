@@ -62,8 +62,12 @@ PGIDList adjustGroups(const Records& records, const PGFlatIDMap& index, const PG
     for (size_t v = 0; v < groups.size(); ++v) {
         const auto group = groups[v];
         for (auto member : group) {
-            if (mask[element(member)] != grow) continue;
-            for (auto other : group) result[element(other)] = grow;
+            const uint32_t idx = element(member);
+            if (idx == kInvalidIdx || mask[idx] != grow) continue;
+            for (auto other : group) {
+                const uint32_t oidx = element(other);
+                if (oidx != kInvalidIdx) result[oidx] = grow;
+            }
             break;
         }
     }
@@ -84,6 +88,28 @@ bool adjustDense(const PGMeshOpaque& mesh, PGDomain domain, const uint64_t* ids,
     } else if (domain == PG_DOMAIN_EDGE && dense(count, mesh.edges.size())) {
         *out = adjustGroups(mesh.edges, mesh.edgeIndex, mesh.vertexEdges,
                             [](uint32_t e) { return e; }, ids, count, grow);
+    } else if (domain == PG_DOMAIN_VERTEX && dense(count, mesh.vertices.size())) {
+        const auto mask = selectionMask(mesh.vertices, mesh.vertIndex, ids, count);
+        auto result = mask;
+        const uint64_t firstID = mesh.vertices.empty() ? 0 : mesh.vertices.front().id;
+        auto vertOf = [&](uint64_t vid) -> uint32_t {
+            const uint64_t i = vid - firstID;
+            if (i < mesh.vertices.size() && mesh.vertices[i].id == vid) return static_cast<uint32_t>(i);
+            auto it = mesh.vertIndex.find(vid);
+            return it == mesh.vertIndex.end() ? kInvalidIdx : it->second;
+        };
+        for (const auto& e : mesh.edges) {
+            const uint32_t v0 = vertOf(e.v0), v1 = vertOf(e.v1);
+            if (v0 == kInvalidIdx || v1 == kInvalidIdx) continue;
+            if (grow) {
+                if (mask[v0]) result[v1] = 1;
+                if (mask[v1]) result[v0] = 1;
+            } else {
+                if (!mask[v0]) result[v1] = 0;
+                if (!mask[v1]) result[v0] = 0;
+            }
+        }
+        *out = selectedIDs(mesh.vertices, result);
     } else {
         return false;
     }
@@ -333,23 +359,28 @@ PGStatus pg_mesh_select_topology(PGMeshRef mesh, PGDomain domain, PGTopologyQuer
 PGStatus pg_mesh_select_connected(PGMeshRef mesh, PGDomain domain, const uint64_t* inputIDs, size_t count, PGIDList* outIDs) {
     if (!mesh || !outIDs) return PG_ERR_INVALID_ARGUMENT;
     try {
-        std::vector<uint8_t> visited(mesh->vertices.size());
+        const size_t nv = mesh->vertices.size();
+        std::vector<uint8_t> visited(nv, 0);
         std::vector<uint32_t> pending;
+        pending.reserve(nv);
         auto visit = [&](uint32_t v) {
             if (visited[v]) return;
             visited[v] = 1;
             pending.push_back(v);
         };
-        // On generated meshes, vertex IDs often follow record order. Check
-        // the candidate before use, since edits may leave holes or permute IDs.
-        const uint64_t firstID = mesh->vertices.empty() ? 0 : mesh->vertices.front().id;
-        auto vertex = [&](uint64_t id) {
+        // On generated meshes, vertex IDs often follow record order. Check once up front.
+        const uint64_t firstID = nv ? mesh->vertices.front().id : 0;
+        bool contiguous = nv > 0;
+        for (size_t i = 0; i < nv; ++i) {
+            if (mesh->vertices[i].id != firstID + i) { contiguous = false; break; }
+        }
+        auto vertex = [&](uint64_t id) -> uint32_t {
+            if (contiguous) return static_cast<uint32_t>(id - firstID);
             const auto i = id - firstID;
-            if (i < mesh->vertices.size() && mesh->vertices[i].id == id)
-                return static_cast<uint32_t>(i);
+            if (i < nv && mesh->vertices[i].id == id) return static_cast<uint32_t>(i);
             return mesh->vertIndex.at(id);
         };
-        auto cornerVertex = [&](size_t c) {
+        auto cornerVertex = [&](size_t c) -> uint32_t {
             const uint32_t v = mesh->cornerVert[c];
             return v == kInvalidIdx ? vertex(mesh->corners[c].vertexID) : v;
         };
@@ -379,15 +410,57 @@ PGStatus pg_mesh_select_connected(PGMeshRef mesh, PGDomain domain, const uint64_
             return PG_OK;
         }
 
-        // Traverse the vertex graph, including loose edges. Only look up the
-        // opposite endpoint of each incident edge.
-        while (!pending.empty()) {
-            uint32_t u = pending.back();
-            pending.pop_back();
-            const auto id = mesh->vertices[u].id;
-            for (uint32_t ei : mesh->vertexEdges[u]) {
-                const auto& e = mesh->edges[ei];
-                visit(vertex(e.v0 == id ? e.v1 : e.v0));
+        // Traverse the vertex graph, including loose edges.
+        const auto* edgesData = mesh->edges.data();
+        const auto* vertsData = mesh->vertices.data();
+        size_t head = 0;
+        if (contiguous) {
+            while (head < pending.size()) {
+                const uint32_t u = pending[head++];
+                const uint64_t id = firstID + u;
+                for (uint32_t ei : mesh->vertexEdges[u]) {
+                    const auto& e = edgesData[ei];
+                    const uint32_t nb = static_cast<uint32_t>((e.v0 == id ? e.v1 : e.v0) - firstID);
+                    if (!visited[nb]) {
+                        visited[nb] = 1;
+                        pending.push_back(nb);
+                    }
+                }
+            }
+        } else {
+            while (head < pending.size()) {
+                const uint32_t u = pending[head++];
+                const uint64_t id = vertsData[u].id;
+                for (uint32_t ei : mesh->vertexEdges[u]) {
+                    const auto& e = edgesData[ei];
+                    const uint32_t nb = vertex(e.v0 == id ? e.v1 : e.v0);
+                    if (!visited[nb]) {
+                        visited[nb] = 1;
+                        pending.push_back(nb);
+                    }
+                }
+            }
+        }
+
+        // Fast path: if every vertex in the mesh was reached, every non-empty face/edge/corner is selected.
+        if (pending.size() == nv) {
+            if (domain == PG_DOMAIN_VERTEX) {
+                *outIDs = selectedIDs(mesh->vertices, visited);
+                return PG_OK;
+            } else if (domain == PG_DOMAIN_FACE) {
+                std::vector<uint64_t> ids;
+                ids.reserve(mesh->faces.size());
+                for (const auto& f : mesh->faces) if (f.cornerCount) ids.push_back(f.id);
+                if (!std::is_sorted(ids.begin(), ids.end())) std::sort(ids.begin(), ids.end());
+                *outIDs = makeIDList(ids);
+                return PG_OK;
+            } else if (domain == PG_DOMAIN_EDGE) {
+                std::vector<uint64_t> ids;
+                ids.reserve(mesh->edges.size());
+                for (const auto& e : mesh->edges) ids.push_back(e.id);
+                if (!std::is_sorted(ids.begin(), ids.end())) std::sort(ids.begin(), ids.end());
+                *outIDs = makeIDList(ids);
+                return PG_OK;
             }
         }
 
@@ -573,20 +646,109 @@ PGStatus pg_mesh_convert_selection(
 ) {
     if (!mesh || !outIDs) return PG_ERR_INVALID_ARGUMENT;
     try {
-        if (fromDomain == PG_DOMAIN_FACE && toDomain == PG_DOMAIN_EDGE && inputIDs
-            && dense(count, mesh->faces.size())) {
-            const auto mask = selectionMask(mesh->faces, mesh->faceIndex, inputIDs, count);
-            std::vector<uint8_t> result(mesh->edges.size());
-            for (size_t i = 0; i < mesh->edges.size(); ++i) {
-                for (auto c : mesh->edgeCorners[i]) {
-                    if (mask[mesh->cornerFace[c]]) {
-                        result[i] = 1;
-                        break;
+        if (inputIDs && fromDomain != toDomain) {
+            auto vertOf = [&](uint64_t vid) -> uint32_t {
+                const uint64_t firstID = mesh->vertices.empty() ? 0 : mesh->vertices.front().id;
+                const uint64_t i = vid - firstID;
+                if (i < mesh->vertices.size() && mesh->vertices[i].id == vid) return static_cast<uint32_t>(i);
+                auto it = mesh->vertIndex.find(vid);
+                return it == mesh->vertIndex.end() ? kInvalidIdx : it->second;
+            };
+            if (fromDomain == PG_DOMAIN_FACE && toDomain == PG_DOMAIN_EDGE && dense(count, mesh->faces.size())) {
+                const auto mask = selectionMask(mesh->faces, mesh->faceIndex, inputIDs, count);
+                std::vector<uint8_t> result(mesh->edges.size(), 0);
+                for (size_t i = 0; i < mesh->edges.size(); ++i) {
+                    for (auto c : mesh->edgeCorners[i]) {
+                        const uint32_t fi = mesh->cornerFace[c];
+                        if (fi != kInvalidIdx && mask[fi]) {
+                            result[i] = 1;
+                            break;
+                        }
                     }
                 }
+                *outIDs = selectedIDs(mesh->edges, result);
+                return PG_OK;
             }
-            *outIDs = selectedIDs(mesh->edges, result);
-            return PG_OK;
+            const bool isDense =
+                (fromDomain == PG_DOMAIN_VERTEX && dense(count, mesh->vertices.size())) ||
+                (fromDomain == PG_DOMAIN_EDGE && dense(count, mesh->edges.size())) ||
+                (fromDomain == PG_DOMAIN_FACE && dense(count, mesh->faces.size())) ||
+                (fromDomain == PG_DOMAIN_CORNER && dense(count, mesh->corners.size()));
+            if (isDense) {
+                std::vector<uint8_t> vMask(mesh->vertices.size(), 0);
+                std::vector<uint8_t> fMask;
+                if (fromDomain == PG_DOMAIN_VERTEX) {
+                    vMask = selectionMask(mesh->vertices, mesh->vertIndex, inputIDs, count);
+                } else if (fromDomain == PG_DOMAIN_EDGE) {
+                    for (size_t i = 0; i < count; ++i) {
+                        auto it = mesh->edgeIndex.find(inputIDs[i]);
+                        if (it == mesh->edgeIndex.end()) continue;
+                        const auto& e = mesh->edges[it->second];
+                        const uint32_t v0 = vertOf(e.v0), v1 = vertOf(e.v1);
+                        if (v0 != kInvalidIdx) vMask[v0] = 1;
+                        if (v1 != kInvalidIdx) vMask[v1] = 1;
+                    }
+                } else if (fromDomain == PG_DOMAIN_FACE) {
+                    const bool hasCV = mesh->cornerVert.size() == mesh->corners.size();
+                    for (size_t i = 0; i < count; ++i) {
+                        auto it = mesh->faceIndex.find(inputIDs[i]);
+                        if (it == mesh->faceIndex.end()) continue;
+                        const auto& f = mesh->faces[it->second];
+                        for (uint32_t k = 0; k < f.cornerCount; ++k) {
+                            const uint32_t ci = f.cornerStart + k;
+                            const uint32_t vi = hasCV ? mesh->cornerVert[ci] : vertOf(mesh->corners[ci].vertexID);
+                            if (vi != kInvalidIdx) vMask[vi] = 1;
+                        }
+                    }
+                } else if (fromDomain == PG_DOMAIN_CORNER) {
+                    const bool hasCV = mesh->cornerVert.size() == mesh->corners.size();
+                    if (toDomain == PG_DOMAIN_FACE) fMask.assign(mesh->faces.size(), 0);
+                    for (size_t i = 0; i < count; ++i) {
+                        auto it = mesh->cornerIndex.find(inputIDs[i]);
+                        if (it == mesh->cornerIndex.end()) continue;
+                        const uint32_t ci = it->second;
+                        const uint32_t vi = hasCV ? mesh->cornerVert[ci] : vertOf(mesh->corners[ci].vertexID);
+                        if (vi != kInvalidIdx) vMask[vi] = 1;
+                        if (!fMask.empty()) {
+                            const uint32_t fi = mesh->cornerFace[ci];
+                            if (fi != kInvalidIdx) fMask[fi] = 1;
+                        }
+                    }
+                }
+                if (toDomain == PG_DOMAIN_VERTEX) {
+                    *outIDs = selectedIDs(mesh->vertices, vMask);
+                    return PG_OK;
+                } else if (toDomain == PG_DOMAIN_EDGE) {
+                    std::vector<uint8_t> eMask(mesh->edges.size(), 0);
+                    for (size_t i = 0; i < mesh->edges.size(); ++i) {
+                        const auto& e = mesh->edges[i];
+                        const uint32_t v0 = vertOf(e.v0), v1 = vertOf(e.v1);
+                        if (v0 != kInvalidIdx && v1 != kInvalidIdx && vMask[v0] && vMask[v1]) eMask[i] = 1;
+                    }
+                    *outIDs = selectedIDs(mesh->edges, eMask);
+                    return PG_OK;
+                } else if (toDomain == PG_DOMAIN_FACE) {
+                    if (fromDomain == PG_DOMAIN_CORNER) {
+                        *outIDs = selectedIDs(mesh->faces, fMask);
+                        return PG_OK;
+                    }
+                    const bool hasCV = mesh->cornerVert.size() == mesh->corners.size();
+                    std::vector<uint8_t> result(mesh->faces.size(), 0);
+                    for (size_t fi = 0; fi < mesh->faces.size(); ++fi) {
+                        const auto& f = mesh->faces[fi];
+                        if (f.cornerCount == 0) continue;
+                        bool allIn = true;
+                        for (uint32_t k = 0; k < f.cornerCount; ++k) {
+                            const uint32_t ci = f.cornerStart + k;
+                            const uint32_t vi = hasCV ? mesh->cornerVert[ci] : vertOf(mesh->corners[ci].vertexID);
+                            if (vi == kInvalidIdx || !vMask[vi]) { allIn = false; break; }
+                        }
+                        if (allIn) result[fi] = 1;
+                    }
+                    *outIDs = selectedIDs(mesh->faces, result);
+                    return PG_OK;
+                }
+            }
         }
         auto sel = collectValidInput(*mesh, fromDomain, inputIDs, count);
         if (fromDomain == toDomain) {

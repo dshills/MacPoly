@@ -356,7 +356,7 @@ public struct PackageWriter: Sendable {
                 guard PackageCodec.sha256Hex(readBack) == entry.sha256 else {
                     throw StorageError.inventoryMismatch(member: entry.path, detail: "Staged SHA-256 digest mismatch.")
                 }
-                try StoragePipeline.measure("MemberSync") { try fileSystem.fsync(at: url) }
+                try StoragePipeline.measure("MemberSync") { try fileSystem.fsyncBarrier(at: url) }
             }, consume: { _, _ in })
         }
 
@@ -366,15 +366,15 @@ public struct PackageWriter: Sendable {
                 guard try fileSystem.readData(at: url) == preview else {
                     throw StorageError.inventoryMismatch(member: "preview.png", detail: "Staged preview differs from encoded data.")
                 }
-                try fileSystem.fsync(at: url)
+                try fileSystem.fsyncBarrier(at: url)
             }
             guard try fileSystem.readData(at: stagedManifestURL) == manifestData else {
                 throw StorageError.inventoryMismatch(member: "manifest.json", detail: "Staged manifest differs from encoded data.")
             }
-            try fileSystem.fsync(at: stagedManifestURL)
             for subdir in createdSubdirs.sorted() {
-                try fileSystem.fsync(at: stagingURL.appendingPathComponent(subdir, isDirectory: true))
+                try fileSystem.fsyncBarrier(at: stagingURL.appendingPathComponent(subdir, isDirectory: true))
             }
+            try fileSystem.fsync(at: stagedManifestURL)
             try fileSystem.fsync(at: stagingURL)
         }
 

@@ -65,6 +65,17 @@ PGStatus validateDirtyFaces(PGSculptSessionOpaque& sess, const std::vector<uint3
                 db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, area, areaTol, "Sculpt stroke created degenerate face");
                 return PG_ERR_DEGENERATE_GEOMETRY;
             }
+            if (f.cornerCount >= 4) {
+                for (uint32_t k = 2; k + 1 < f.cornerCount; ++k) {
+                    const auto& pa = sess.working->vertices[sess.working->cornerVert[f.cornerStart + k]].position;
+                    const auto& pb = sess.working->vertices[sess.working->cornerVert[f.cornerStart + k + 1]].position;
+                    double subArea = 0.5 * length(cross(sub(pa, p0), sub(pb, p0)));
+                    if (!std::isfinite(subArea) || subArea < areaTol) {
+                        db.add(PG_ERR_DEGENERATE_GEOMETRY, PG_DOMAIN_FACE, f.id, subArea, areaTol, "Sculpt stroke created degenerate face");
+                        return PG_ERR_DEGENERATE_GEOMETRY;
+                    }
+                }
+            }
         }
     }
     return PG_OK;
@@ -610,15 +621,18 @@ static PGStatus beginSculpt(PGMeshRef mesh, PGSculptSessionRef* outSession, PGDi
                 const auto& f = mesh->faces[hidden[i]];
                 for (uint32_t k = 0; k < f.cornerCount; ++k) sess->locked[mesh->cornerVert[f.cornerStart+k]] = 1;
             }
+        }
+        // Build parent & vertex-to-leaf index for all sculpt sessions so every dab uses O(dirty log N) refitDirty.
+        {
             const auto& nodes = sess->bvh.nodes();
-            sess->parent.resize(nodes.size(),0);
+            sess->parent.resize(nodes.size(), 0);
             const auto& triangles = sess->bvh.triangles();
             sess->vertexLeaves.build(nv, [&](auto emit) {
                 for (uint32_t i = 0; i < nodes.size(); ++i) {
                     const auto& n = nodes[i];
                     if (n.isLeaf()) {
                         for (uint32_t j = n.firstTri; j < n.firstTri + n.triCount; ++j)
-                            for (uint32_t v : triangles[j].v) emit(v,i);
+                            for (uint32_t v : triangles[j].v) emit(v, i);
                     } else {
                         sess->parent[n.left] = i;
                         sess->parent[n.right] = i;
@@ -809,6 +823,26 @@ PGStatus pg_sculpt_session_stroke(
                                                 symmetryX, frontFaceOnly, viewDirection, invert}, stepDirty);
                     if (!stepDirty.empty()) {
                         recomputeVertNormalsFor(*session, stepDirty);
+                        if (!session->parent.empty()) {
+                            const auto mark = session->nextMark();
+                            auto& visited = session->faceMark;
+                            if (visited.size() < session->parent.size()) visited.resize(session->parent.size());
+                            std::vector<uint32_t> ordered;
+                            ordered.reserve(stepDirty.size());
+                            for (uint32_t v : stepDirty) {
+                                for (uint32_t leaf : session->vertexLeaves[v]) {
+                                    uint32_t idx = leaf;
+                                    while (visited[idx] != mark) {
+                                        visited[idx] = mark;
+                                        ordered.push_back(idx);
+                                        if (idx == 0) break;
+                                        idx = session->parent[idx];
+                                    }
+                                }
+                            }
+                            std::sort(ordered.rbegin(), ordered.rend());
+                            session->bvh.refitDirty(session->working->vertices, ordered);
+                        }
                         allDirty.insert(allDirty.end(), stepDirty.begin(), stepDirty.end());
                     }
                     prevStepPos = curPos;
@@ -835,8 +869,31 @@ PGStatus pg_sculpt_session_stroke(
                 return st;
             }
             session->touched = true;
-            updateWorkingBounds(*session->working);
-            session->bvh.refit(session->working->vertices);
+            if (!session->parent.empty()) {
+                const auto mark = session->nextMark();
+                auto& visited = session->faceMark;
+                if (visited.size() < session->parent.size()) visited.resize(session->parent.size());
+                std::vector<uint32_t> ordered;
+                ordered.reserve(allDirty.size());
+                for (uint32_t v : allDirty) {
+                    for (uint32_t leaf : session->vertexLeaves[v]) {
+                        uint32_t idx = leaf;
+                        while (visited[idx] != mark) {
+                            visited[idx] = mark;
+                            ordered.push_back(idx);
+                            if (idx == 0) break;
+                            idx = session->parent[idx];
+                        }
+                    }
+                }
+                std::sort(ordered.rbegin(), ordered.rend());
+                session->bvh.refitDirty(session->working->vertices, ordered);
+                const auto& bounds = session->bvh.nodes().front().bounds;
+                session->working->cachedBounds = {bounds.min, bounds.max, true};
+            } else {
+                updateWorkingBounds(*session->working);
+                session->bvh.refit(session->working->vertices);
+            }
         }
         return PG_OK;
     } catch (const std::exception& e) {

@@ -14,6 +14,7 @@ public enum OBJMaterials {
         var report = result.report
         guard let text = String(data: bytes, encoding: .utf8) else { throw ExchangeError.invalidInput("Expected UTF-8 OBJ.") }
         var loaded = Set<String>(), names = Set<String>(), ignored = Set<String>()
+        var loadedImages = [String: ImageID]()
         var total = 0
         let byName = Dictionary(uniqueKeysWithValues: snapshot.materials.values.map { ($0.name, $0.id) })
         func parts(_ line: Substring) -> [String] {
@@ -66,13 +67,19 @@ public enum OBJMaterials {
                         throw ExchangeError.unsupportedFeature("Use a plain map_Kd texture path without map modifiers.")
                     }
                     let path = values.dropFirst().joined(separator: " ")
-                    let pixels = try root.read(path, relativeTo: url, maximumBytes: (512 << 20)-total)
-                    total += pixels.count
-                    let info = try ExchangeImageValidator.validateImageHeader(data: pixels)
-                    let image = ImageResource(name: (path as NSString).lastPathComponent, format: info.format,
-                                              width: info.width, height: info.height, encodedBytes: pixels)
-                    snapshot.images[image.id] = image
-                    material.baseColorTexture = TextureBinding(imageID: image.id)
+                    let resolvedKey = URL(fileURLWithPath: path, relativeTo: url.deletingLastPathComponent()).standardizedFileURL.path
+                    if let cachedID = loadedImages[resolvedKey] {
+                        material.baseColorTexture = TextureBinding(imageID: cachedID)
+                    } else {
+                        let pixels = try root.read(path, relativeTo: url, maximumBytes: (512 << 20)-total)
+                        total += pixels.count
+                        let info = try ExchangeImageValidator.validateImageHeader(data: pixels)
+                        let image = ImageResource(name: (path as NSString).lastPathComponent, format: info.format,
+                                                  width: info.width, height: info.height, encodedBytes: pixels)
+                        snapshot.images[image.id] = image
+                        loadedImages[resolvedKey] = image.id
+                        material.baseColorTexture = TextureBinding(imageID: image.id)
+                    }
                 default: ignored.insert(field)
                 }
                 snapshot.materials[id] = material

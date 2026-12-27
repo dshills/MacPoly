@@ -311,6 +311,7 @@ public final class SceneEvaluator: Sendable {
     public func clearCaches() {
         surfaceDiagnostics.clear()
         meshMotions.clear()
+        roundedMeshes.clear()
         state.withLock { s in
             s.epoch &+= 1
             s.transforms = nil
@@ -601,19 +602,23 @@ public final class SceneEvaluator: Sendable {
 
         var protectedStackKeys = Set<String>()
         var protectedDisplayKeys = Set<String>()
+        var protectedDeformationIDs = Set<ObjectID>()
 
         let selectedSet = Set(selection.selectedObjectIDs)
         var nextPickID: UInt32 = 1
 
         // Unmodified links to the same mesh share their geometry within this
-        // snapshot. Schedule just the first one instead of making every worker
-        // contend for a single cache key. Preserve object order for pick IDs.
+        // snapshot, unless per-object AnimeLook material rounding/sharpness differs.
         var plainSources: [MeshID: ObjectID] = [:]
         var meshIDs: [ObjectID] = []
         var hosts: [(id: ObjectID, source: ObjectID)] = []
         for id in orderedObjectIDs {
             guard let data = snapshot.objects[id]?.kind.meshData else { continue }
-            if !reference, data.modifiers.isEmpty, data.geometryGraph == nil,
+            let hasAnimeRounding = data.materialSlots.contains { slot in
+                guard let mid = slot, let anime = snapshot.materials[mid]?.anime else { return false }
+                return anime.roundFaces || anime.sharpLines
+            }
+            if !reference, !hasAnimeRounding, data.modifiers.isEmpty, data.geometryGraph == nil,
                data.skinBinding == nil, data.shapeKeys.isEmpty {
                 if let source = plainSources[data.meshID] {
                     hosts.append((id, source))
@@ -636,6 +641,13 @@ public final class SceneEvaluator: Sendable {
         }
         let branches: [ObjectID: Branch]
         let wait: Double
+        struct PreBuiltDisplay {
+            let displayMesh: DisplayMeshHandle
+            let diagnostics: [DiagnosticItem]
+            let triangleCount: Int
+            let bytes: Int
+        }
+        var preBuiltDisplays: [String: PreBuiltDisplay] = [:]
         if reference {
             var computed: [ObjectID: Branch] = [:]
             for id in meshIDs { computed[id] = prepare(id) }
@@ -643,6 +655,41 @@ public final class SceneEvaluator: Sendable {
             wait = 0
         } else {
             (branches, wait) = scheduler.map(ids: meshIDs, quality: quality, cancellation: cancellation, evaluate: prepare)
+            // Pre-triangulate unique uncached display meshes in parallel across cores, keeping them locally
+            // so host assembly preserves exact build/hit/byte stats and never re-triangulates when cache is denied.
+            var seenHashes = Set<String>()
+            var uncachedDisplays: [(mesh: MeshHandle, hash: String)] = []
+            for id in meshIDs {
+                guard let branch = branches[id] else { continue }
+                let scopedHash = scope + branch.hash
+                guard seenHashes.insert(scopedHash).inserted else { continue }
+                let cached = state.withLock { $0.displayCache[scopedHash] != nil }
+                if !cached { uncachedDisplays.append((branch.result.mesh, scopedHash)) }
+            }
+            if uncachedDisplays.count >= 2 && cancellation?.isCancelled != true {
+                let items = uncachedDisplays
+                let results = ParallelWork.map(count: items.count) { idx -> (String, PreBuiltDisplay)? in
+                    let item = items[idx]
+                    switch item.mesh.triangulateDisplay() {
+                    case .success(let output):
+                        let dm = output.displayMesh
+                        return (item.hash, PreBuiltDisplay(
+                            displayMesh: dm,
+                            diagnostics: output.diagnostics,
+                            triangleCount: dm.indexCount / 3,
+                            bytes: Self.estimateDisplayBytes(dm)
+                        ))
+                    case .failure:
+                        return nil
+                    }
+                }
+                preBuiltDisplays.reserveCapacity(results.count)
+                for entry in results {
+                    if let (meshHash, built) = entry {
+                        preBuiltDisplays[meshHash] = built
+                    }
+                }
+            }
         }
         var collections: [CollectionID: (viewport: Bool, render: Bool, locked: Bool)] = [:]
         for (oid, source) in hosts {
@@ -696,8 +743,12 @@ public final class SceneEvaluator: Sendable {
             let localBounds = branch.bounds
             protectedStackKeys.insert(scope + stackKey)
             switch branch.deformation {
-            case .computed: deformations += 1
-            case .reused: deformationHits += 1
+            case .computed:
+                deformations += 1
+                protectedDeformationIDs.insert(source)
+            case .reused:
+                deformationHits += 1
+                protectedDeformationIDs.insert(source)
             case .inactive: break
             }
             reusedModifierStages += branch.reusedStages
@@ -726,18 +777,43 @@ public final class SceneEvaluator: Sendable {
                 }
                 renderMesh = existing
             } else {
-                guard let displayOutcome = resolveDisplayMesh(
-                    mesh: stackResult.mesh,
-                    meshHash: scope + evaluatedMeshHash, documentID: snapshot.documentID,
-                    reference: reference, epoch: epoch, allocatedBytes: &allocatedDisplayBytes,
-                    displayTriangulations: &displayTriangulations,
-                    displayCacheHits: &displayCacheHits,
-                    diagnostics: &diagnostics
-                ) else {
-                    if relevantForOutput {
-                        hasBlockingErrors = true
+                let scopedDisplayHash = scope + evaluatedMeshHash
+                let displayOutcome: (displayMesh: DisplayMeshHandle, triangleCount: Int)
+                if let pre = preBuiltDisplays.removeValue(forKey: scopedDisplayHash) {
+                    displayTriangulations += 1
+                    allocatedDisplayBytes += pre.bytes
+                    if !pre.diagnostics.isEmpty {
+                        diagnostics.append(contentsOf: pre.diagnostics)
                     }
-                    continue
+                    state.withLock { s in
+                        guard !reference, s.epoch == epoch, s.maxCacheBytes > 0,
+                              s.displayCache[scopedDisplayHash] == nil,
+                              let reservation = retainCache(bytes: pre.bytes, documentID: snapshot.documentID) else { return }
+                        s.accessClock &+= 1
+                        s.displayCache[scopedDisplayHash] = DisplayCacheEntry(
+                            displayMesh: pre.displayMesh,
+                            diagnostics: pre.diagnostics,
+                            triangleCount: pre.triangleCount,
+                            estimatedBytes: pre.bytes, residency: reservation,
+                            lastAccess: s.accessClock
+                        )
+                    }
+                    displayOutcome = (pre.displayMesh, pre.triangleCount)
+                } else {
+                    guard let resolved = resolveDisplayMesh(
+                        mesh: stackResult.mesh,
+                        meshHash: scopedDisplayHash, documentID: snapshot.documentID,
+                        reference: reference, epoch: epoch, allocatedBytes: &allocatedDisplayBytes,
+                        displayTriangulations: &displayTriangulations,
+                        displayCacheHits: &displayCacheHits,
+                        diagnostics: &diagnostics
+                    ) else {
+                        if relevantForOutput {
+                            hasBlockingErrors = true
+                        }
+                        continue
+                    }
+                    displayOutcome = resolved
                 }
 
                 var built = EvaluatedRenderMesh(
@@ -987,9 +1063,14 @@ public final class SceneEvaluator: Sendable {
         var awaitsParticles = false
         // 4f. Particles. They need the evaluated meshes of the objects they look like.
         if particles != .hidden {
+            var instanceByID: [ObjectID: RenderInstance] = [:]
+            instanceByID.reserveCapacity(instances.count)
+            for inst in instances where instanceByID[inst.objectID] == nil {
+                instanceByID[inst.objectID] = inst
+            }
             var alive = 0
             for id in ParticleInstancing.emitters(in: document, quality: quality) {
-                guard let object = snapshot.objects[id], let host = instances.first(where: { $0.objectID == id }) else { continue }
+                guard let object = snapshot.objects[id], let host = instanceByID[id] else { continue }
                 let isOutput = quality == .full ? host.renderVisible : host.viewportVisible
                 func report(_ code: String, _ message: String, _ action: String?, isError: Bool = true) {
                     diagnostics.append(.init(code: code, severity: isError ? .error : .warning, message: message, targetEntity: id.uuidString, suggestedAction: action))
@@ -1083,6 +1164,7 @@ public final class SceneEvaluator: Sendable {
         // 5. Evict unreferenced derived cache entries if budget exceeded and snapshot residency stats
         let finalProtectedStackKeys = protectedStackKeys
         let finalProtectedDisplayKeys = protectedDisplayKeys
+        let finalProtectedDeformationIDs = protectedDeformationIDs
         let (cachedMeshCount, estimatedCacheBytes) = state.withLock { s -> (Int, Int) in
             guard !reference, s.epoch == epoch else { return (0, 0) }
             if serial == s.packetSerial {
@@ -1095,7 +1177,8 @@ public final class SceneEvaluator: Sendable {
             Self.evictUnreferencedLRU(
                 state: &s,
                 protectedStackKeys: finalProtectedStackKeys,
-                protectedDisplayKeys: finalProtectedDisplayKeys
+                protectedDisplayKeys: finalProtectedDisplayKeys,
+                protectedDeformationIDs: finalProtectedDeformationIDs
             )
             return (s.stackCache.count, s.estimatedTotalBytes)
         }
@@ -1829,7 +1912,8 @@ public final class SceneEvaluator: Sendable {
     private static func evictUnreferencedLRU(
         state: inout CacheState,
         protectedStackKeys: Set<String>,
-        protectedDisplayKeys: Set<String>
+        protectedDisplayKeys: Set<String>,
+        protectedDeformationIDs: Set<ObjectID> = []
     ) {
         var totalBytes = state.estimatedTotalBytes
         guard totalBytes > state.maxCacheBytes else { return }
@@ -1848,7 +1932,7 @@ public final class SceneEvaluator: Sendable {
             candidates.append((.display(key), entry.lastAccess, entry.estimatedBytes))
         }
 
-        for (key, entry) in state.deformations {
+        for (key, entry) in state.deformations where !protectedDeformationIDs.contains(key) {
             candidates.append((.deformation(key), entry.lastAccess, entry.estimatedBytes))
         }
 

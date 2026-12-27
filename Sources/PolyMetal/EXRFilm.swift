@@ -178,10 +178,15 @@ public final class EXRFilmWriter {
         // Full-width inputs need only a small rolling buffer. Every byte is
         // replaced before flushing, including on short trailing rows and bands.
         let batch = tile.width == width ? max(1, 1_048_576 / rowStride) : tile.height
+        let orderedChannels = description.map { ($0, tile.channels[$0.name]!) }
         for first in stride(from: 0, to: tile.height, by: batch) {
             let rows = min(batch, tile.height - first)
             let count = rows * rowStride
-            if scratch.count < count { scratch = Data(count: count) }
+            if scratch.count < count {
+                // Allocate without redundant zero-fill since every byte in the band is overwritten before pwrite.
+                let raw = UnsafeMutableRawPointer.allocate(byteCount: count, alignment: 16)
+                scratch = Data(bytesNoCopy: raw, count: count, deallocator: .custom({ ptr, _ in ptr.deallocate() }))
+            }
             try scratch.withUnsafeMutableBytes { bytes in
                 let base = bytes.baseAddress!
                 if x == 0 {
@@ -189,13 +194,13 @@ public final class EXRFilmWriter {
                         base.storeBytes(of: rowHeader(y + first + row), toByteOffset: row * rowStride, as: UInt64.self)
                     }
                 }
-                for channel in description {
+                for (channel, plane) in orderedChannels {
                     let length = tile.width * channel.size
                     let start = base.advanced(by: 8 + channel.offset + x * channel.size)
-                    tile.channels[channel.name]!.bytes { pixels in
+                    plane.bytes { pixels in
+                        let srcBase = pixels.baseAddress!.advanced(by: first * length)
                         for row in 0..<rows {
-                            let source = pixels.baseAddress!.advanced(by: (first + row) * length)
-                            start.advanced(by: row * rowStride).copyMemory(from: source, byteCount: length)
+                            start.advanced(by: row * rowStride).copyMemory(from: srcBase.advanced(by: row * length), byteCount: length)
                         }
                     }
                 }

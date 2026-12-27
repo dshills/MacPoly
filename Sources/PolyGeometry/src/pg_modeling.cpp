@@ -509,6 +509,7 @@ PGStatus pg_mesh_transform_vertices(
 
             std::vector<std::array<uint32_t, 3>> localTris;
             std::unordered_map<EdgeKey, uint64_t, EdgeKeyHash> localEdgeMap;
+            std::unordered_set<EdgeKey, EdgeKeyHash> addedDiagonals;
 
             for (uint32_t fi = 0; fi < mesh->faces.size() && canUseFastLocalSplit; ++fi) {
                 const auto& f = mesh->faces[fi];
@@ -567,8 +568,9 @@ PGStatus pg_mesh_transform_vertices(
                         if (eit != localEdgeMap.end()) {
                             eid = eit->second;
                         } else {
-                            // Brand-new internal diagonal: verify it doesn't collide with an existing edge elsewhere
+                            // Brand-new internal diagonal: verify it doesn't collide with an existing edge or earlier split diagonal
                             if (existingEdgeConnects(srcC.vertexID, nxtC.vertexID) ||
+                                !addedDiagonals.insert(ek).second ||
                                 dist(fPts[lt[j]], fPts[lt[(j + 1) % 3]]) <= lenTol) {
                                 canUseFastLocalSplit = false;
                                 break;
@@ -597,7 +599,7 @@ PGStatus pg_mesh_transform_vertices(
                 }
             }
 
-            if (canUseFastLocalSplit) {
+            if (canUseFastLocalSplit && (!mesh->layers || mesh->layers->withinBudget(source.size()))) {
                 auto candidate = std::make_unique<PGMeshOpaque>();
                 std::memcpy(candidate->uuid, mesh->uuid, 16);
                 candidate->nextID = nextID;

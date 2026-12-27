@@ -3905,10 +3905,11 @@ inline void wetSurface(constant WeatherCover& c, float open, float3 p, float3 sm
 
 // The first place in a running sum that reaches u.
 inline uint ptSkyFind(device const float* sums, uint count, float u) {
+    float target = min(u, 0.99999994f);
     uint low = 0u, high = count - 1u;
     while (low < high) {
         uint middle = (low + high) / 2u;
-        if (sums[middle] < u) low = middle + 1u; else high = middle;
+        if (sums[middle] <= target) low = middle + 1u; else high = middle;
     }
     return low;
 }
@@ -4656,10 +4657,9 @@ kernel void pathtrace_rows_kernel(
                     if (kSettleTies && !passed && ptOverlaps(submeshes[hitSubmeshIdx], hit.primitive_id, submeshes)) tie = hit.distance;
                     if (kSettleTies && tie > 0.0f) {
                         if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {
-                            // All surfaces here let the ray through. This was no step of its own.
+                            // All surfaces here let the ray through.
                             r.min_distance = tie + max(1e-4f, tie * 1e-4f);
                             tie = 0.0f;
-                            --maskStep;
                             continue;
                         }
                         hitInstIdx = hit.instance_id;
@@ -6727,7 +6727,6 @@ kernel void wf_bounce0(
                             if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {
                                 r.min_distance = tie + max(1e-4f, tie * 1e-4f);
                                 tie = 0.0f;
-                                --maskStep;
                                 continue;
                             }
                             hitInstIdx = hit.instance_id;
@@ -7531,6 +7530,7 @@ kernel void wf_intersect(
             uint pathId = queueA[slot];
             uint rng = pathRng[pathId].x;
             bool rngChanged = false;
+            bool queuedTie = false;
             for (uint maskStep = 0u; maskStep < kPTMaxSheets; ++maskStep) {
                 auto hit = inter.intersect(r, tlas, 0xFFu);
                 if (hit.type != intersection_type::triangle) break;
@@ -7541,6 +7541,7 @@ kernel void wf_intersect(
                 if (kSettleTies && ptOverlaps(submeshes[submeshIdx], hit.primitive_id, submeshes)) {
                     uint tIdx = atomic_fetch_add_explicit(&ctrl->tieCount, 1u, memory_order_relaxed);
                     queueB[tIdx] = slot;
+                    queuedTie = true;
                     break;
                 }
                 PTSubmeshMeta smRef = submeshes[submeshIdx];
@@ -7571,7 +7572,7 @@ kernel void wf_intersect(
                 outHit.by = hit.triangle_barycentric_coord.y;
                 break;
             }
-            if (rngChanged) {
+            if (rngChanged && !queuedTie) {
                 pathRng[pathId].x = rng;
             }
         }
@@ -7662,7 +7663,6 @@ kernel void wf_settle_ties(
             if (!ptSettleTie(r, tie, passed, tlas, instances, submeshes, materials, hit)) {
                 r.min_distance = tie + max(1e-4f, tie * 1e-4f);
                 tie = 0.0f;
-                --maskStep;
                 continue;
             }
             instIdx = hit.instance_id;

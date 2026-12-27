@@ -33,14 +33,14 @@ final class LiveGlass: @unchecked Sendable {
         let painted: (any MTLRenderPipelineState)?
 
         init?(_ kind: LiveGlass, like target: any MTLTexture, stage: Bool, colors: Bool, soft: Bool = false, varied: Bool = false, rippled: Bool = false, mirrors: Bool = false, softSun: Bool = false, lamps: Bool = false) {
-            guard let surface = try? kind.surface(stage: stage, colors: false, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps), let plain = try? kind.surface(stage: stage, colors: false, plain: true, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps), let exit = try? kind.exit(),
+            guard let compiled = try? kind.preparePass(stage: stage, colors: colors, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps),
                   let pictures = kind.pictures(like: target) else { return nil }
             self.kind = kind
-            self.surface = surface
-            self.plain = plain
-            self.exit = exit
+            self.surface = compiled.surface
+            self.plain = compiled.plain
+            self.exit = compiled.exit
             self.pictures = pictures
-            painted = colors ? try? kind.surface(stage: stage, colors: true, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps) : nil
+            self.painted = compiled.painted
         }
     }
 
@@ -55,9 +55,7 @@ final class LiveGlass: @unchecked Sendable {
 
     init(library: any MTLLibrary) { self.library = library }
 
-    func surface(stage: Bool, colors: Bool, plain: Bool = false, soft: Bool = false, varied: Bool = false, rippled: Bool = false, mirrors: Bool = false, softSun: Bool = false, lamps: Bool = false) throws -> any MTLRenderPipelineState {
-        let kind = Kind(stage: stage, colors: colors, plain: plain, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps)
-        if let ready = lock.withLock({ surfaces[kind] }) { return ready }
+    private func surfaceDescriptor(stage: Bool, colors: Bool, plain: Bool, soft: Bool, varied: Bool, rippled: Bool, mirrors: Bool, softSun: Bool, lamps: Bool) throws -> MTLRenderPipelineDescriptor {
         let constants = MTLFunctionConstantValues()
         var cutout = !plain, stage = stage, colors = colors, plain = plain, clear = true, soft = soft, varied = varied, rippled = rippled, mirrors = mirrors, softSun = softSun, lamps = lamps
         constants.setConstantValue(&cutout, type: .bool, index: 0)
@@ -77,15 +75,10 @@ final class LiveGlass: @unchecked Sendable {
         descriptor.fragmentFunction = try library.makeFunction(name: "pbr_fragment_instanced", constantValues: constants)
         descriptor.colorAttachments[0].pixelFormat = .rgba16Float
         descriptor.depthAttachmentPixelFormat = .depth32Float
-        let made = try library.device.makeRenderPipelineState(descriptor: descriptor)
-        lock.withLock { surfaces[kind] = made }
-        return made
+        return descriptor
     }
 
-    func exit() throws -> any MTLRenderPipelineState {
-        lock.lock()
-        defer { lock.unlock() }
-        if let exits { return exits }
+    private func exitDescriptor() throws -> MTLRenderPipelineDescriptor {
         let constants = MTLFunctionConstantValues()
         var colors = false
         constants.setConstantValue(&colors, type: .bool, index: 2)
@@ -95,8 +88,50 @@ final class LiveGlass: @unchecked Sendable {
         descriptor.fragmentFunction = try library.makeFunction(name: "glass_exit_fragment", constantValues: constants)
         descriptor.colorAttachments[0].pixelFormat = .rgba16Float
         descriptor.depthAttachmentPixelFormat = .depth32Float
+        return descriptor
+    }
+
+    /// Starts all uncached clear-surface pipelines concurrently via PendingPipeline.
+    func preparePass(stage: Bool, colors: Bool, soft: Bool, varied: Bool, rippled: Bool, mirrors: Bool, softSun: Bool, lamps: Bool) throws -> (surface: any MTLRenderPipelineState, plain: any MTLRenderPipelineState, exit: any MTLRenderPipelineState, painted: (any MTLRenderPipelineState)?) {
+        let kSurface = Kind(stage: stage, colors: false, plain: false, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps)
+        let kPlain = Kind(stage: stage, colors: false, plain: true, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps)
+        let kPainted = Kind(stage: stage, colors: true, plain: false, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps)
+
+        let cached = lock.withLock {
+            (surfaces[kSurface], surfaces[kPlain], exits, colors ? surfaces[kPainted] : nil)
+        }
+        let pSurface: PendingPipeline? = cached.0 == nil ? PendingPipeline(library.device, try surfaceDescriptor(stage: stage, colors: false, plain: false, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps)) : nil
+        let pPlain: PendingPipeline? = cached.1 == nil ? PendingPipeline(library.device, try surfaceDescriptor(stage: stage, colors: false, plain: true, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps)) : nil
+        let pExit: PendingPipeline? = cached.2 == nil ? PendingPipeline(library.device, try exitDescriptor()) : nil
+        let pPainted: PendingPipeline? = (colors && cached.3 == nil) ? PendingPipeline(library.device, try surfaceDescriptor(stage: stage, colors: true, plain: false, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps)) : nil
+
+        let rSurface = try cached.0 ?? pSurface!.value()
+        let rPlain = try cached.1 ?? pPlain!.value()
+        let rExit = try cached.2 ?? pExit!.value()
+        let rPainted = colors ? (try? cached.3 ?? pPainted?.value()) : nil
+
+        lock.withLock {
+            if surfaces[kSurface] == nil { surfaces[kSurface] = rSurface }
+            if surfaces[kPlain] == nil { surfaces[kPlain] = rPlain }
+            if exits == nil { exits = rExit }
+            if let rPainted, surfaces[kPainted] == nil { surfaces[kPainted] = rPainted }
+        }
+        return (rSurface, rPlain, rExit, rPainted)
+    }
+
+    func surface(stage: Bool, colors: Bool, plain: Bool = false, soft: Bool = false, varied: Bool = false, rippled: Bool = false, mirrors: Bool = false, softSun: Bool = false, lamps: Bool = false) throws -> any MTLRenderPipelineState {
+        let kind = Kind(stage: stage, colors: colors, plain: plain, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps)
+        if let ready = lock.withLock({ surfaces[kind] }) { return ready }
+        let descriptor = try surfaceDescriptor(stage: stage, colors: colors, plain: plain, soft: soft, varied: varied, rippled: rippled, mirrors: mirrors, softSun: softSun, lamps: lamps)
         let made = try library.device.makeRenderPipelineState(descriptor: descriptor)
-        exits = made
+        lock.withLock { surfaces[kind] = made }
+        return made
+    }
+
+    func exit() throws -> any MTLRenderPipelineState {
+        if let ready = lock.withLock({ exits }) { return ready }
+        let made = try library.device.makeRenderPipelineState(descriptor: try exitDescriptor())
+        lock.withLock { if exits == nil { exits = made } }
         return made
     }
 

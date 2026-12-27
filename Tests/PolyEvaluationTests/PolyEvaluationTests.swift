@@ -1461,4 +1461,40 @@ final class PolyEvaluationTests: XCTestCase {
         XCTAssertTrue(screwRes.isValid)
         XCTAssertGreaterThan(screwRes.mesh.faceCount, cube.faceCount * 4)
     }
+
+    func testParallelDisplayPreTriangulationPreservesStatsAndHandlesCacheDenial() {
+        var doc = DocumentSnapshot.makeEmpty(name: "TwoColdMeshes")
+        let m1 = MeshHandle.cube(size: SIMD3(1, 1, 1))
+        let m2 = MeshHandle.uvSphere(radius: 0.5, segments: 12, rings: 8)
+        doc.meshes[m1.meshID] = m1
+        doc.meshes[m2.meshID] = m2
+        for (idx, mid) in [m1.meshID, m2.meshID].enumerated() {
+            let obj = SceneObject(
+                name: "Obj\(idx)",
+                collectionID: doc.rootCollectionID,
+                transform: Transform(translation: SIMD3(Double(idx) * 3, 0, 0)),
+                kind: .mesh(MeshObjectData(meshID: mid))
+            )
+            doc.objects[obj.id] = obj
+            doc.objectOrder.append(obj.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(obj.id)
+        }
+
+        let evaluator = SceneEvaluator()
+        let cold = evaluator.evaluate(snapshot: doc, frame: 0, quality: .viewport)
+        XCTAssertEqual(cold.stats.displayTriangulations, 2)
+        XCTAssertEqual(cold.stats.displayCacheHits, 0)
+        XCTAssertGreaterThan(cold.stats.allocatedDisplayBytes, 0)
+
+        let warm = evaluator.evaluate(snapshot: doc, frame: 0, quality: .viewport)
+        XCTAssertEqual(warm.stats.displayTriangulations, 0)
+        XCTAssertEqual(warm.stats.displayCacheHits, 2)
+
+        // When cache is disabled (maxCacheBytes == 0), pre-triangulation must still report exact stats and not fail.
+        let uncachedEval = SceneEvaluator(maxCacheBytes: 0)
+        let denied = uncachedEval.evaluate(snapshot: doc, frame: 0, quality: .viewport)
+        XCTAssertEqual(denied.stats.displayTriangulations, 2)
+        XCTAssertEqual(denied.stats.displayCacheHits, 0)
+        XCTAssertGreaterThan(denied.stats.allocatedDisplayBytes, 0)
+    }
 }

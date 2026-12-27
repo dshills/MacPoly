@@ -342,7 +342,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             if oldValue?.sceneIdentity != currentPacket?.sceneIdentity {
                 paintMaps = nil
                 motion.stop()
-                screenMirror?.forget()
+                pathTraceViewportState.invalidateScene()
             } else { motion.cameraChanged(at: CACurrentMediaTime()) }
             if let oldValue, oldValue.documentID != currentPacket?.documentID {
                 viewportTable = nil
@@ -354,8 +354,6 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                 resourceCache?.clearAll()
             }
             traceRetry.sceneChanged()
-            // A fresh evaluator can reuse a serial and camera with different geometry.
-            pathTraceViewportState.invalidateScene()
             invalidatePickCache()
             requestRedraw()
         }

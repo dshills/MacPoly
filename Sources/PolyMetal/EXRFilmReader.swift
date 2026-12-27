@@ -1,4 +1,5 @@
 import Foundation
+import os
 import zlib
 
 private struct EXRCursor {
@@ -29,6 +30,8 @@ private struct EXRCursor {
     }
 }
 
+/// These arrays become the returned film planes via copy-on-write. Only the
+/// scatter step mutates them, under one lock when blocks decode in parallel.
 private final class EXRDestination {
     let channel: FilmChannel
     var ints = [UInt32]()
@@ -165,22 +168,76 @@ public enum EXRFilmReader {
                 previousEnd = record.offset + record.size
             }
             let destinations = selected.map { EXRDestination($0, count: crop.width * crop.height) }
-            for block in records where block.y < crop.y + crop.height && block.y + block.lines > crop.y {
-                func scatter(_ source: UnsafeRawPointer) {
-                    for y in max(crop.y, block.y)..<min(crop.y + crop.height, block.y + block.lines) {
-                        let row = source.advanced(by: (y-block.y) * rowBytes)
-                        for entry in destinations {
-                            let offset = entry.channel.offset + entry.channel.size * crop.x
-                            entry.copy(from: row.advanced(by: offset), row: y - crop.y, width: crop.width)
+            let activeBlocks = records.filter { $0.y < crop.y + crop.height && $0.y + $0.lines > crop.y }
+            // The mapping stays read-only and alive until concurrentPerform joins.
+            nonisolated(unsafe) let baseAddr = data.baseAddress!
+
+            let inputStride = rowBytes
+            @Sendable func scatterBlock(_ source: UnsafeRawPointer, block: (offset: Int, size: Int, y: Int, lines: Int), into targets: [EXRDestination]) {
+                let y0 = max(crop.y, block.y)
+                let y1 = min(crop.y + crop.height, block.y + block.lines)
+                for y in y0..<y1 {
+                    let row = source.advanced(by: (y - block.y) * inputStride)
+                    for entry in targets {
+                        let offset = entry.channel.offset + entry.channel.size * crop.x
+                        entry.copy(from: row.advanced(by: offset), row: y - crop.y, width: crop.width)
+                    }
+                }
+            }
+
+            let maxCPUWorkers = max(1, ProcessInfo.processInfo.activeProcessorCount)
+            let budgetWorkers = scratch == 0 ? 1 : (maxBytes - allocation) / scratch
+            let workers = min(activeBlocks.count, maxCPUWorkers, budgetWorkers)
+
+            if workers >= 2 && activeBlocks.count >= 4 && compression != 0 {
+                let maxBlockBytes = rows * rowBytes
+                // Decompress into per-worker scratch concurrently. Serialize just
+                // the row copies so only one writer borrows the arrays at a time.
+                let scatterLock = OSAllocatedUnfairLock(uncheckedState: destinations)
+                let errorState = OSAllocatedUnfairLock<(any Error)?>(uncheckedState: nil)
+                DispatchQueue.concurrentPerform(iterations: workers) { w in
+                    let tmpIn = UnsafeMutablePointer<UInt8>.allocate(capacity: maxBlockBytes)
+                    let tmpOut = UnsafeMutablePointer<UInt8>.allocate(capacity: maxBlockBytes)
+                    defer { tmpIn.deallocate(); tmpOut.deallocate() }
+                    var idx = w
+                    while idx < activeBlocks.count {
+                        if errorState.withLockUnchecked({ $0 != nil }) { return }
+                        let block = activeBlocks[idx]
+                        idx += workers
+                        let start = baseAddr.advanced(by: block.offset)
+                        let size = inputStride * block.lines
+                        let decoded: UnsafeRawPointer
+                        if block.size == size {
+                            decoded = start
+                        } else {
+                            do {
+                                try Self.inflateZIP(start, count: block.size, size: size, compressedBuf: tmpIn, outputBuf: tmpOut)
+                                decoded = UnsafeRawPointer(tmpOut)
+                            } catch {
+                                errorState.withLockUnchecked { if $0 == nil { $0 = error } }
+                                return
+                            }
+                        }
+                        scatterLock.withLockUnchecked { targets in
+                            scatterBlock(decoded, block: block, into: targets)
                         }
                     }
                 }
-                let start = data.baseAddress!.advanced(by: block.offset)
-                let size = rowBytes * block.lines
-                if block.size == size { scatter(start) }
-                else {
-                    let raw = try inflateZIP(start, count: block.size, size: size)
-                    raw.withUnsafeBytes { scatter($0.baseAddress!) }
+                if let firstError = errorState.withLockUnchecked({ $0 }) { throw firstError }
+            } else {
+                let maxBlockBytes = compression == 0 ? 0 : rows * rowBytes
+                let tmpIn = maxBlockBytes > 0 ? UnsafeMutablePointer<UInt8>.allocate(capacity: maxBlockBytes) : nil
+                let tmpOut = maxBlockBytes > 0 ? UnsafeMutablePointer<UInt8>.allocate(capacity: maxBlockBytes) : nil
+                defer { tmpIn?.deallocate(); tmpOut?.deallocate() }
+                for block in activeBlocks {
+                    let start = baseAddr.advanced(by: block.offset)
+                    let size = inputStride * block.lines
+                    if block.size == size {
+                        scatterBlock(start, block: block, into: destinations)
+                    } else {
+                        try Self.inflateZIP(start, count: block.size, size: size, compressedBuf: tmpIn!, outputBuf: tmpOut!)
+                        scatterBlock(UnsafeRawPointer(tmpOut!), block: block, into: destinations)
+                    }
                 }
             }
             let planes = Dictionary(uniqueKeysWithValues: destinations.map { ($0.channel.name, $0.plane) })
@@ -189,19 +246,30 @@ public enum EXRFilmReader {
     }
 
     /// OpenEXR ZIP stores shuffled even/odd bytes after a biased delta filter.
-    private static func inflateZIP(_ source: UnsafeRawPointer, count: Int, size: Int) throws -> [UInt8] {
-        var bytes = [UInt8](repeating: 0, count: size)
+    private static func inflateZIP(
+        _ source: UnsafeRawPointer,
+        count: Int,
+        size: Int,
+        compressedBuf bytes: UnsafeMutablePointer<UInt8>,
+        outputBuf output: UnsafeMutablePointer<UInt8>
+    ) throws {
         var length = uLongf(size)
-        let result = bytes.withUnsafeMutableBufferPointer { output in
-            uncompress(output.baseAddress, &length, source.assumingMemoryBound(to: UInt8.self), uLong(count))
-        }
+        let result = uncompress(bytes, &length, source.assumingMemoryBound(to: UInt8.self), uLong(count))
         guard result == Z_OK, length == size else { throw EXRFilmError("Corrupt ZIP scanline payload.") }
-        var output = [UInt8](repeating: 0, count: size)
-        let mid = (size+1) / 2
-        for i in bytes.indices {
-            if i > 0 { bytes[i] = bytes[i-1] &+ bytes[i] &- 128 }
-            output[i < mid ? 2*i : 2*(i-mid)+1] = bytes[i]
+        if size == 0 { return }
+        // In-place prefix delta decode then de-interleave even/odd halves directly via raw pointers.
+        var prev = bytes[0]
+        let mid = (size + 1) >> 1
+        output[0] = prev
+        for i in 1..<mid {
+            prev = prev &+ bytes[i] &- 128
+            output[i &<< 1] = prev
         }
-        return output
+        var outIdx = 1
+        for i in mid..<size {
+            prev = prev &+ bytes[i] &- 128
+            output[outIdx] = prev
+            outIdx &+= 2
+        }
     }
 }

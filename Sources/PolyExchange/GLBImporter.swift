@@ -634,6 +634,8 @@ public enum GLBImporter {
         guard data.count % 4 == 0 else {
             throw ExchangeError.invalidInput("GLB total byte length (\(data.count)) is not 4-byte aligned.")
         }
+        // Normalize Data slices (startIndex != 0) once so all 0-based header/chunk offsets are safe.
+        let data = data.startIndex == 0 ? data : Data(data)
 
         let magic = readUInt32LE(data, at: 0)
         guard magic == GLBExporter.glbMagic else {
