@@ -57,10 +57,57 @@ def identity(project):
     return hashlib.sha256((project / "manifest.json").read_bytes()).hexdigest()
 
 
+def native_motion(animation):
+    # Check every clip, including inactive ones. A driver's variables only read
+    # their inputs. Its target is the control it overrides.
+    motion = {}
+    for collection, reason in (("curves", "keyframes"), ("drivers", "driver")):
+        for track in animation.get(collection, []):
+            path = track["target"]
+            if path["channel"] == "geometryInput":
+                target = (path["owner"].lower(), path["element"].lower(), path["key"])
+                motion.setdefault(target, set()).add(reason)
+    return motion
+
+
+def animated_controls(host, controls, motion):
+    graph = host["geometryGraph"]
+    owner = host["id"].lower()
+    animated = []
+    for entry in graph["inputs"]:
+        key = entry["id"]
+        if key not in controls:
+            continue
+        reasons = set(motion.get((owner, graph["id"].lower(), key), ()))
+        # MacPoly also moves older node-setting tracks to the input feeding
+        # that setting on edit (followingGeometryInputs).
+        for binding in entry["targets"]:
+            if binding["place"] == "setting":
+                reasons.update(motion.get((owner, binding["nodeID"].lower(), binding["key"]), ()))
+        if reasons:
+            animated.append(f"{host['name']} {entry['name']} [{key}] ({', '.join(sorted(reasons))})")
+    return animated
+
+
+def supported_groups(graph, kind):
+    # Only Building uses a group node (Window). Ignore unused definitions
+    # and field programs, which are separate from geometry group nodes.
+    groups = [n["group"].lower() for n in graph["nodes"] if n["kind"] == "group"]
+    if not groups:
+        return True
+    if kind != "building" or len(groups) != 1:
+        return False
+    window = next((g for g in graph.get("groups", []) if g["id"].lower() == groups[0]), None)
+    return window is not None and not any(n["kind"] == "group" for n in window["nodes"])
+
+
 def profiles(call, source, choices):
-    objects = json.loads((source / "scene.json").read_bytes())["objects"]
+    scene = json.loads((source / "scene.json").read_bytes())
+    motion = native_motion(scene.get("propertyAnimation", {}))
+    objects = scene["objects"]
     names = {x["id"]: x["name"] for x in objects}
     records = {}
+    animated, grouped = [], []
     for host in objects:
         if choices and host["name"] not in choices:
             continue
@@ -82,6 +129,9 @@ def profiles(call, source, choices):
             raise ValueError(f"{host['name']} needs the unmodified {kind} starter interface")
         row = dict(kind=kind, name=host["name"], graph=graph["graphID"],
                    controls={k: inputs[k] for k in keys.split()})
+        animated.extend(animated_controls(host, row["controls"], motion))
+        if not supported_groups(host["geometryGraph"], kind):
+            grouped.append(host["name"])
         if kind == "building":
             row["colors"] = {k: v["value"] for k, v in inputs.items() if v["kind"] == "color"}
         if kind == "scatter":
@@ -93,6 +143,13 @@ def profiles(call, source, choices):
             count = inputs["count"]
             count["maximum"] = min(count["maximum"], max(512, 2 * count["value"]))
         records[key] = row
+    if animated:
+        raise ValueError(f"Animated MacPoly controls: {' • '.join(animated)}. "
+                         "Only constant controls transfer. Keep the animated project and use a separate "
+                         "copy with constant controls.")
+    if grouped:
+        raise ValueError(f"Unsupported Geometry Nodes groups on {' • '.join(grouped)}. "
+                         "Use the unmodified starter. Custom groups and their attributes cannot transfer.")
     missing = set(choices) - {r["name"] for r in records.values()}
     if not records or missing:
         raise ValueError(f"Select a Radial Array, Building, Fence, Cable or Vine, or Scatter starter. Missing: {sorted(missing)}")
