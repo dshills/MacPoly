@@ -125,10 +125,7 @@ final class LightUSDTests: XCTestCase {
                 XCTAssertEqual(reader.words(node, "xformOpOrder"), ["xformOp:translate", op, "xformOp:scale"])
                 XCTAssertNotNil(node.property(op))
 
-                // Use the serialized scale before the native reader's independent 1e-5 floor.
-                let range = try XCTUnwrap(mount.property("xformOp:scale").flatMap(reader.current))
-                var base = try XCTUnwrap(reader.placement(mount).exact)
-                base.scale = try XCTUnwrap(layer.triples(range).first)
+                let base = try XCTUnwrap(reader.placement(mount).exact)
                 XCTAssertEqual(base.scale, parent.scale)
                 let world = base.matrix * reader.placement(node).matrix
                 let lamp = world * reader.placement(source).matrix
@@ -142,11 +139,125 @@ final class LightUSDTests: XCTestCase {
                 let cameraWorld = world * reader.placement(camera).matrix
                 let expected = try XCTUnwrap(packet.worldMatrices[cameraID])
                 let reopened = try USDImporter.importUSD(data: data).snapshot
+                let imported = SceneEvaluator().evaluate(snapshot: reopened, frame: 0, quality: .full)
+                let area = try XCTUnwrap(imported.lights.first)
+                XCTAssertLessThan(simd_distance(area.worldPosition, light.worldPosition), 1e-10)
+                XCTAssertLessThan(simd_distance(area.worldRight, light.worldRight), 1e-10)
+                XCTAssertLessThan(simd_distance(area.worldUp, light.worldUp), 1e-10)
+                XCTAssertLessThan(simd_distance(area.worldDirection, light.worldDirection), 1e-10)
                 let local = try XCTUnwrap(reopened.objects.values.first { $0.name == "Panel" }).transform.matrix
                 for i in 0..<4 {
                     XCTAssertLessThan(simd_distance(cameraWorld[i], expected[i]), 1e-10)
                     XCTAssertLessThan(simd_distance(local[i], panel.matrix[i]), 1e-12)
                 }
+            }
+        }
+    }
+
+    private func importedPanel(_ ops: String) throws -> Transform {
+        let text = """
+        #usda 1.0
+        (
+            metersPerUnit = 1
+            upAxis = "Y"
+        )
+        def RectLight "Panel" {
+            \(ops)
+        }
+        """
+        let doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+        return try XCTUnwrap(doc.objects.values.first { $0.name == "Panel" }).transform
+    }
+
+    func testSignedScaleAtMinimumSurvivesXYZRotation() throws {
+        // At 124° the length computed from a rotated 1e-6 column can round below
+        // the legal minimum. Retain the signed components of an ordinary TRS.
+        for sign: Double in [-1, 1] {
+            for y in [4e-6, 124.0] {
+                let x = sign * Transform.minScaleMagnitude
+                let panel = try importedPanel("""
+                double3 xformOp:translate = (3, 1, -2)
+                double3 xformOp:rotateXYZ = (0, \(y), 0)
+                double3 xformOp:scale = (\(x), -2, 1)
+                uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+                """)
+                XCTAssertEqual(panel.translation, [3, 1, -2])
+                XCTAssertEqual(panel.scale, [x, -2, 1])
+                let expected = Quatd(axis: [0, 1, 0], angleDegrees: y).toMatrix3x3()
+                XCTAssertLessThan(simd_distance(panel.rotation.toMatrix3x3()[0], expected[0]), 1e-12)
+            }
+            let mixed = try importedPanel("""
+            double3 xformOp:scale = (0, \(sign * 5e-7), \(sign * 2e-6))
+            uniform token[] xformOpOrder = ["xformOp:scale"]
+            """)
+            XCTAssertEqual(mixed.scale, [1e-5, sign * 1e-5, sign * 2e-6])
+        }
+    }
+
+    func testAdjacentRotationsPreserveMinimumScaleInBothOrders() throws {
+        let z = Quatd(x: 0, y: 0, z: 1, w: 0)
+        let y = Quatd(axis: [0, 1, 0], angleDegrees: 124)
+        for x in [-1e-6, 1e-6] {
+            for first in [true, false] {
+                let ops = first ? ["orient", "rotateXYZ"] : ["rotateXYZ", "orient"]
+                let panel = try importedPanel("""
+                quatd xformOp:orient = (0, 0, 0, 1)
+                double3 xformOp:rotateXYZ = (0, 124, 0)
+                double3 xformOp:scale = (\(x), 1, 1)
+                uniform token[] xformOpOrder = ["xformOp:\(ops[0])", "xformOp:\(ops[1])", "xformOp:scale"]
+                """)
+                let expected = (first ? z * y : y * z).toMatrix3x3()
+                XCTAssertEqual(panel.scale, [x, 1, 1])
+                for i in 0..<3 {
+                    XCTAssertLessThan(simd_distance(panel.rotation.toMatrix3x3()[i], expected[i]), 1e-12)
+                }
+            }
+        }
+    }
+
+    func testCombinedRotationsAndScaleMatchMatrix() throws {
+        // Z quarter turn after an X quarter turn. Both operations must contribute.
+        for x in [-2.0, -1e-5, -2e-6, -1e-6, 1e-6, 2e-6, 1e-5, 2.0] {
+            let combined = try importedPanel("""
+            quatd xformOp:orient = (0.7071067811865476, 0, 0, 0.7071067811865476)
+            double3 xformOp:rotateXYZ = (90, 0, 0)
+            double3 xformOp:scale = (\(x), 2, 1)
+            uniform token[] xformOpOrder = ["xformOp:orient", "xformOp:rotateXYZ", "xformOp:scale"]
+            """)
+            let matrix = try importedPanel("""
+            matrix4d xformOp:transform = ((0, \(x), 0, 0), (0, 0, 2, 0), (1, 0, 0, 0), (0, 0, 0, 1))
+            uniform token[] xformOpOrder = ["xformOp:transform"]
+            """)
+            XCTAssertEqual(matrix.scale.x, x, accuracy: 1e-15)
+            for i in 0..<4 {
+                XCTAssertLessThan(simd_distance(combined.matrix[i], matrix.matrix[i]), 1e-12)
+            }
+        }
+    }
+
+    func testSmallSignedScaleSamplesSurviveImport() throws {
+        for sign: Double in [-1, 1] {
+            let text = """
+            #usda 1.0
+            (
+                metersPerUnit = 1
+                upAxis = "Y"
+                timeCodesPerSecond = 24
+                framesPerSecond = 24
+            )
+            def Xform "Mount" {
+                double3 xformOp:scale.timeSamples = { 0: (\(sign * 2e-6), 1, 1), 2: (\(sign * 8e-6), 1, 1) }
+                uniform token[] xformOpOrder = ["xformOp:scale"]
+                def RectLight "Light" {}
+            }
+            """
+            let doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+            let clip = try XCTUnwrap(doc.clips.values.first)
+            let id = try XCTUnwrap(doc.objects.values.first { $0.name == "Mount" }).id
+            for (frame, scale) in [2e-6, 5e-6, 8e-6].enumerated() {
+                let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: clip.id, frame: frame, quality: .full)
+                let m = try XCTUnwrap(packet.worldMatrices[id])
+                XCTAssertEqual(m[0].x, sign * scale, accuracy: 1e-14)
             }
         }
     }
