@@ -29,11 +29,23 @@ extension BlendWriter {
     }
 
     func armature(_ rig: BlendArmature, object: Int, data: Int) throws {
-        try armatureObject(rig,object:object,data:data)
-        try armatureData(rig,address:data)
+        var children = [Int:[Int]](), roots = [Int]()
+        for i in rig.bones.indices {
+            if let parent = rig.bones[i].parent { children[parent,default:[]].append(i) } else { roots.append(i) }
+        }
+        // Blender's live IK indexes pose channels in depth-first armature order.
+        // Walk the same sibling lists we write below, keeping native joint indices
+        // for skin weights, constraints and animation.
+        var channelOrder = [Int](), pending = Array(roots.reversed())
+        while let i = pending.popLast() {
+            channelOrder.append(i)
+            if let family = children[i] { pending.append(contentsOf:family.reversed()) }
+        }
+        try armatureObject(rig,object:object,data:data,channelOrder:channelOrder)
+        try armatureData(rig,address:data,roots:roots,children:children)
     }
 
-    private func armatureObject(_ rig: BlendArmature, object: Int, data: Int) throws {
+    private func armatureObject(_ rig: BlendArmature, object: Int, data: Int, channelOrder: [Int]) throws {
         let id = rig.skeleton.id, count = rig.bones.count
         let identity = BlendAxes.columns(matrix_identity_double4x4)
         let stack = plan.projection?.stack
@@ -92,12 +104,15 @@ extension BlendWriter {
                     "weight":.f(1),"orientweight":.f(1)]))
         }
         var spare = first+count*16
-        for (i,bone) in rig.bones.enumerated() {
+        var channelAddresses = [Int](repeating:0,count:count)
+        for (slot,i) in channelOrder.enumerated() {
+            let bone = rig.bones[i]
+            channelAddresses[i] = first+slot*16
             let pose = rig.channel(i,rig.rest(i,skeleton)), q = bends[i] ?? pose.rotation
             let own = items[i] ?? []
             let place = bone.connected ? [0,0,0] : [pose.translation.x,pose.translation.y,pose.translation.z]
-            try block("DATA","bPoseChannel",first+i*16,links(i,count,first:first,stride:16).merging([
-                "name":.str(bone.name),"parent":.i(bone.parent.map { first+$0*16 } ?? 0),
+            try block("DATA","bPoseChannel",channelAddresses[i],links(slot,count,first:first,stride:16).merging([
+                "name":.str(bone.name),"parent":.i(bone.parent.map { channelAddresses[$0] } ?? 0),
                 "constraints":try list(own.isEmpty ? 0 : spare,own.isEmpty ? 0 : spare+(own.count-1)*16),
                 "protectflag":.i(1024),"custom_scale_xyz":.floats([1,1,1]),"custom_shape_wire_width":.f(1),
                 "loc":.floats(place),"size":.floats([pose.scale.x,pose.scale.y,pose.scale.z]),"quat":.floats([q.w,q.x,q.y,q.z]),
@@ -109,13 +124,9 @@ extension BlendWriter {
         }
     }
 
-    private func armatureData(_ rig: BlendArmature, address: Int) throws {
+    private func armatureData(_ rig: BlendArmature, address: Int, roots: [Int], children: [Int:[Int]]) throws {
         let first = 20_000, groups = rig.skeleton.rigAuthoring?.collections ?? []
         func at(_ i: Int) -> Int { first+i*16 }
-        var children = [Int:[Int]](), roots = [Int]()
-        for i in rig.bones.indices {
-            if let parent = rig.bones[i].parent { children[parent,default:[]].append(i) } else { roots.append(i) }
-        }
         var siblings = [Int:(Int,Int)]()
         for family in [roots]+Array(children.values) {
             for (k,i) in family.enumerated() {
