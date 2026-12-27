@@ -665,7 +665,7 @@ final class RiggingExchangeTests: XCTestCase {
         }
     }
 
-    func testGLBSplitCageCanChangeTopologyBetweenTargets() throws {
+    func testGLBSplitCageKeepsRestFacesButRequiresFrozenExport() throws {
         let split = try splitPlane(), right = try splitPlane(columns: 2)
         let v = split.vertices, r = right.vertices
         let x = ShapeKey(name: "X", vertexDeltas: [v[3].id: [-1.25, 0, 0]])
@@ -673,33 +673,44 @@ final class RiggingExchangeTests: XCTestCase {
         let bend = ShapeKey(name: "Bend", vertexDeltas: [
             v[1].id: [-1, 0, 1.5], v[2].id: [0, 0, -2], v[3].id: [0.5, 0, -2]
         ])
-        // A fold on the untouched quad can stop restoration of the other quad.
+        // A fold on the untouched quad must preserve the neighboring rest face.
         let near = ShapeKey(name: "Near", vertexDeltas: [r[2].id: [0, 0, 1.2]])
         let far = ShapeKey(name: "Far", vertexDeltas: [r[5].id: [0, 0, -1.2]])
 
-        func check(_ mesh: MeshHandle, _ keys: [ShapeKey], _ weights: [[Double]], faces: [Int]) throws {
+        func check(_ mesh: MeshHandle, _ keys: [ShapeKey], _ weights: [[Double]]) throws {
             var doc = panel([subdivision], mesh: mesh)
             let id = try XCTUnwrap(doc.objectOrder.first)
             var data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
             data.shapeKeys = keys
-            for (values, count) in zip(weights, faces) {
+            for values in weights {
                 for i in keys.indices { data.shapeKeys[i].weight = values[i] }
                 doc.objects[id]?.kind = .mesh(data)
                 let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: nil, frame: 0, quality: .full)
                 let instance = try XCTUnwrap(packet.instances.first)
                 let native = try XCTUnwrap(packet.meshes[instance.contentKey]?.meshHandle)
-                XCTAssertEqual(native.faceCount, count, "\(keys[0].name) \(values)")
+                XCTAssertFalse(packet.hasBlockingErrors)
+                let expected = PanelSubdivision(mesh, keys: keys, weights: values)
+                try expected.check(native, "\(keys[0].name) \(values)")
                 try assertEditableExportBlocked(doc, code: "GLB_SUBDIVIDED_SHAPE", reason: "split quads")
                 let frozen = try exportGLB(snapshot: doc, options: .init(currentPoseFrame: 0)).data
                 let raw = try rawPanel(frozen)
                 XCTAssertTrue(raw.deltas.isEmpty)
-                XCTAssertEqual(raw.base.count, count * 4)
+                XCTAssertEqual(raw.base.count, expected.corners.count)
+                // GLB packs each corner on its first use in a triangle.
+                let display = try XCTUnwrap(packet.meshes[instance.contentKey]?.displayMesh)
+                var seen = Set<UInt32>()
+                let order = withExtendedLifetime(display) { display.indices.filter { seen.insert($0).inserted } }
+                XCTAssertEqual(order.count, raw.base.count)
+                for (actual, index) in zip(raw.base, order) {
+                    guard expected.corners.indices.contains(Int(index)) else { return XCTFail("Unknown GLB corner") }
+                    XCTAssertLessThan(simd_distance(actual, SIMD3<Float>(expected.corners[Int(index)])), 1e-6)
+                }
                 XCTAssertEqual(try positions(importGLB(data: frozen).snapshot), try positions(doc))
             }
         }
-        try check(split, [x, z], [[0, 0], [1, 0], [0, 1], [1, 1]], faces: [4, 4, 4, 6])
-        try check(split, [bend], [[0], [1], [0.5]], faces: [4, 4, 6])
-        try check(right, [near, far], [[0, 0], [1, 0], [0, 1], [1, 1]], faces: [8, 8, 8, 10])
+        try check(split, [x, z], [[0, 0], [1, 0], [0, 1], [1, 1]])
+        try check(split, [bend], [[0], [1], [0.5]])
+        try check(right, [near, far], [[0, 0], [1, 0], [0, 1], [1, 1]])
     }
 
     func testGLBSplitCageControlsRemainEditable() throws {

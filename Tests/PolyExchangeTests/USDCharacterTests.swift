@@ -493,29 +493,98 @@ final class USDCharacterTests: XCTestCase {
         for panel in [AnimatedPanel.bend, .mix, .remote] {
             for mixed in [false, true] {
                 let doc = try panel.scene(mixed: mixed)
-                try panel.checkBlocked(.usda, doc)
-                let id = try XCTUnwrap(doc.objectOrder.first)
-                let clip = try XCTUnwrap(doc.renderSettings.activeClipID)
-                for (frame, faces) in panel.faces.enumerated() {
-                    let packet = SceneEvaluator().evaluate(snapshot: doc, clipID: clip, frame: frame, quality: .full)
-                    let item = try XCTUnwrap(packet.instances.first { $0.objectID == id })
-                    XCTAssertEqual(packet.meshes[item.contentKey]?.meshHandle.faceCount, faces)
-                }
+                try checkSampledPanel(panel, in: doc, format: .usda, mixed: mixed)
             }
         }
         let bend = try AnimatedPanel.bend.scene(mixed: true)
-        try AnimatedPanel.bend.checkBlocked(.usdz, bend)
-        // The point-cache path would otherwise freeze the surface at frame zero.
-        var cached = bend
-        let panel = try XCTUnwrap(bend.objectOrder.first)
-        let motion = try MotionRecording(bend, objectID: panel).motion()
-        cached.meshCaches[panel] = MeshCache(motion: motion, name: "Bend")
-        try AnimatedPanel.bend.checkBlocked(.usda, cached)
+        try checkSampledPanel(.bend, in: bend, format: .usdz, mixed: true)
         let selected = SelectionState(selectedObjectIDs: [try XCTUnwrap(bend.objectOrder.last)])
         XCTAssertFalse(ExchangeRegistry.preflight(.usda, snapshot: bend, selection: selected).isBlocked)
         let pose = try USDExporter.exportUSDA(snapshot: bend, options: options(bend, frame: 1)).usdaString
         XCTAssertFalse(pose.contains("catmullClark"))
         XCTAssertFalse(pose.contains("points.timeSamples"))
+    }
+
+    private func checkSampledPanel(_ panel: AnimatedPanel, in doc: DocumentSnapshot, format: ExchangeFormat, mixed: Bool) throws {
+        let id = try XCTUnwrap(doc.objectOrder.first)
+        let data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+        let cage = try XCTUnwrap(doc.meshes[data.meshID])
+        let expected = panel.poses.map { PanelSubdivision(cage, keys: data.shapeKeys, weights: $0) }
+        let evaluator = SceneEvaluator()
+        var triangles = [Int]()
+        for (frame, pose) in expected.enumerated() {
+            let packet = evaluator.evaluate(snapshot: doc, clipID: doc.renderSettings.activeClipID, frame: frame, quality: .full)
+            XCTAssertFalse(packet.hasBlockingErrors)
+            let item = try XCTUnwrap(packet.instances.first { $0.objectID == id })
+            let surface = try XCTUnwrap(packet.meshes[item.contentKey])
+            try pose.check(surface.meshHandle, "\(panel) frame \(frame)")
+            // USD uses the first frame's triangle cuts over the same ordered quad corners.
+            if frame == 0 {
+                triangles = surface.displayMesh.indices.map(Int.init)
+                XCTAssertEqual(triangles.count, pose.corners.count / 4 * 6)
+            }
+        }
+        try withFile(format.rawValue) { url in
+            let report = ExchangeRegistry.preflight(format, snapshot: doc)
+            XCTAssertFalse(report.isBlocked, "\(report.errors)")
+            try ExchangeRegistry.write(format, snapshot: doc, to: url, approved: report.requiredLossCodes)
+            if format == .usda {
+                let layer = try USDReader(Data(contentsOf: url))
+                let mesh = try XCTUnwrap(layer.prims.values.first { $0.properties["points"]?.samples != nil })
+                let samples = layer.samples(try XCTUnwrap(mesh.properties["points"]?.samples))
+                XCTAssertEqual(samples.map(\.time), expected.indices.map(Double.init))
+                let counts = layer.integers(try XCTUnwrap(mesh.properties["faceVertexCounts"]?.value))
+                XCTAssertEqual(counts, Array(repeating: 3, count: triangles.count / 3))
+                XCTAssertEqual(layer.integers(try XCTUnwrap(mesh.properties["faceVertexIndices"]?.value)), triangles)
+                for (sample, pose) in zip(samples, expected) {
+                    let points = layer.triples(sample.value)
+                    XCTAssertEqual(points.count, pose.corners.count)
+                    XCTAssertLessThan(FBXFixture.distance(points, pose.corners), 1e-6, "\(panel) file frame \(sample.time)")
+                }
+            }
+            let copy = try ExchangeRegistry.read(format, from: url, authorizedRoot: url.deletingLastPathComponent()).snapshot
+            XCTAssertEqual(copy.objects.values.contains { $0.name == "Box" }, mixed)
+            let object = try XCTUnwrap(copy.objects.values.first { $0.name == "Panel" })
+            let mesh = try XCTUnwrap(object.kind.meshData.flatMap { copy.meshes[$0.meshID] })
+            let index = Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { ($1.id, $0) })
+            XCTAssertEqual(mesh.corners.map { index[$0.vertexID] ?? -1 }, triangles)
+            let clip = try XCTUnwrap(copy.clips.values.first)
+            let cache = try XCTUnwrap(copy.meshCaches[object.id])
+            XCTAssertTrue(cache.isPlaying && cache.motion.matches(mesh))
+            XCTAssertEqual(cache.motion.frameCount, expected.count)
+            XCTAssertEqual([clip.startFrame, clip.endFrame], [0, expected.count - 1])
+            for (frame, pose) in expected.enumerated() {
+                // Compare by file index at the reopened clip time. The last remote
+                // fold flattens two triangles, so display repair can hide points.
+                let seconds = TimeClock.ticksToSeconds(clip.tick(atFrame: frame))
+                let actual = cache.motion.positions(at: cache.place(at: seconds))
+                XCTAssertEqual(actual.count, pose.corners.count)
+                XCTAssertLessThan(FBXFixture.distance(actual, pose.corners), close, "\(panel) reopened frame \(frame)")
+            }
+        }
+    }
+
+    func testUSDRejectsChangingSplitConnectivityInCacheSamples() throws {
+        // MeshMotionExport.posed rebuilds authored positions for each sample.
+        // Each rebuild selects its own parents from those coordinates.
+        var cached = try AnimatedPanel.bend.scene(mixed: true)
+        let id = try XCTUnwrap(cached.objectOrder.first)
+        let clip = try XCTUnwrap(cached.clips.values.first)
+        let motion = try MotionRecording(cached, objectID: id).motion()
+        cached.meshCaches[id] = MeshCache(motion: motion, name: "Bend")
+        var loops = [[UInt64]]()
+        for frame in 0...2 {
+            let sample = try MeshMotionExport.posed(cached, [id], clip: clip, frame: frame)
+            let packet = SceneEvaluator().evaluate(snapshot: sample, clipID: clip.id, frame: frame, quality: .full)
+            XCTAssertFalse(packet.hasBlockingErrors)
+            let item = try XCTUnwrap(packet.instances.first { $0.objectID == id })
+            let mesh = try XCTUnwrap(packet.meshes[item.contentKey]?.meshHandle)
+            loops.append(mesh.corners.map(\.vertexID))
+        }
+        XCTAssertEqual(loops.map(\.count), [16, 24, 16])
+        XCTAssertEqual(loops[0], loops[2])
+        try AnimatedPanel.bend.checkBlocked(.usda, cached)
+        try AnimatedPanel.bend.checkBlocked(.usdz, cached)
     }
 
     func testFixedSubdivisionMotionInUSD() throws {
@@ -691,12 +760,10 @@ private struct MTLFloat3 {
 enum AnimatedPanel {
     case bend, mix, remote, lift, splitLift
 
-    var faces: [Int] {
+    var poses: [[Double]] {
         switch self {
-        case .bend: [4, 6, 4]
-        case .mix: [4, 4, 4, 6]
-        case .remote: [8, 8, 8, 10]
-        case .lift, .splitLift: [4, 4, 4]
+        case .bend, .lift, .splitLift: [[0], [0.5], [1]]
+        case .mix, .remote: [[0, 0], [1, 0], [0, 1], [1, 1]]
         }
     }
 
@@ -735,7 +802,7 @@ enum AnimatedPanel {
             doc.objectOrder.append(other.id)
         }
         doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
-        var clip = AnimationClip(name: "Motion", fps: 24, startFrame: 0, endFrame: faces.count - 1)
+        var clip = AnimationClip(name: "Motion", fps: 24, startFrame: 0, endFrame: poses.count - 1)
         for (i, key) in keys.enumerated() {
             let frames = keys.count == 1 ? [0, 2] : [0, 1, 2, 3]
             let weights: [Double] = keys.count == 1 ? [0, 1] : (i == 0 ? [0, 1, 0, 1] : [0, 0, 1, 1])
@@ -759,7 +826,72 @@ enum AnimatedPanel {
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
         let issue = try XCTUnwrap(report.errors.first { $0.targetEntity.flatMap(UUID.init(uuidString:)) == id.rawValue })
+        if format == .usda || format == .usdz { XCTAssertEqual(issue.code, "EXCHANGE_UNBAKED_MOTION") }
         XCTAssertTrue(issue.message.contains("Panel"))
         XCTAssertTrue(issue.suggestedAction?.contains("Alembic") == true)
+    }
+}
+
+/// One Catmull-Clark step on the original strip of one or two quads. Compute
+/// the stencil directly, without invoking split restoration or Subdivide.
+struct PanelSubdivision {
+    typealias Point = SIMD3<Double>
+    let corners: [Point]
+    private let indices: [Int]
+
+    init(_ cage: MeshHandle, keys: [ShapeKey], weights: [Double]) {
+        let p = withExtendedLifetime(cage) {
+            cage.vertices.map { v in
+                var point = Point(v.position.x, v.position.y, v.position.z)
+                for (key, weight) in zip(keys, weights) { point += (key.vertexDeltas[v.id] ?? .zero) * weight }
+                return point
+            }
+        }
+        // Row-major plane vertices, with the shared interior edge joining 1 and 4.
+        let rim = p.count == 4 ? [0, 2, 3, 1] : [0, 3, 4, 5, 2, 1]
+        let faces = p.count == 4 ? [[0, 2, 3, 1]] : [[0, 3, 4, 1], [1, 4, 5, 2]]
+        var points = p
+        for (i, v) in rim.enumerated() {
+            let a = rim[(i + rim.count - 1) % rim.count], b = rim[(i + 1) % rim.count]
+            points[v] = p[v] * 0.75 + (p[a] + p[b]) * 0.125
+        }
+        let centers = faces.map { face in face.reduce(Point.zero) { $0 + p[$1] } / 4 }
+        points += centers
+        var edges = [SIMD2<Int>: Int]()
+        func edge(_ a: Int, _ b: Int) -> Int {
+            let pair = SIMD2(min(a, b), max(a, b))
+            if let index = edges[pair] { return index }
+            let index = points.count
+            edges[pair] = index
+            if faces.count == 2 && pair == SIMD2(1, 4) {
+                points.append((p[a] + p[b] + centers[0] + centers[1]) / 4)
+            } else {
+                points.append((p[a] + p[b]) / 2)
+            }
+            return index
+        }
+        var order = [Int]()
+        for (i, face) in faces.enumerated() {
+            for (j, v) in face.enumerated() {
+                order += [v, edge(v, face[(j + 1) % 4]), p.count + i, edge(v, face[(j + 3) % 4])]
+            }
+        }
+        indices = order
+        corners = order.map { points[$0] }
+    }
+
+    func check(_ mesh: MeshHandle, _ note: String) throws {
+        defer { withExtendedLifetime(mesh) {} }
+        XCTAssertEqual(mesh.faces.map(\.cornerCount), Array(repeating: 4, count: indices.count / 4), note)
+        XCTAssertEqual(mesh.vertexCount, Set(indices).count, note)
+        XCTAssertEqual(mesh.cornerCount, indices.count, note)
+        var ids = [Int: UInt64]()
+        let points = Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, Point($0.position.x, $0.position.y, $0.position.z)) })
+        for (i, corner) in mesh.corners.prefix(indices.count).enumerated() {
+            let id = corner.vertexID
+            if let previous = ids.updateValue(id, forKey: indices[i]) { XCTAssertEqual(previous, id, note) }
+            XCTAssertLessThan(simd_distance(try XCTUnwrap(points[id]), corners[i]), 1e-6, note)
+        }
+        XCTAssertEqual(Set(ids.values).count, mesh.vertexCount, note)
     }
 }
