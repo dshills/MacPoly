@@ -811,13 +811,112 @@ extension CharacterToolTests {
         XCTAssertEqual(script["pictures"]?.arrayValue?.first?["data"]?.stringValue, png.base64EncodedString())
     }
 
+    func testStudioPortraitFibersStayOnFittedHairAndOutOfDelivery() async throws {
+        var draft = StudioCharacter(.theo)
+        draft.motion = .wave
+        draft.autoBlink = false
+        let recipe = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+        let args: [String: JSONValue] = ["recipe": recipe, "view": .string("portrait"), "size": .int(256),
+                                        "frame": .int(11)]
+        let initial = await host.readSnapshot()
+        let review = try await studio("review_add", ["recipe": recipe])
+        let started = ContinuousClock.now
+        let (plain, before) = try await portraitCapture(args)
+        let defaultDone = ContinuousClock.now
+        let enabled = args.merging(["portraitMaterials": .bool(true)]) { $1 }
+        let (info, after) = try await portraitCapture(enabled)
+        let fibersDone = ContinuousClock.now
+        let (off, restored) = try await portraitCapture(args.merging(["portraitMaterials": .bool(false)]) { $1 })
+        XCTAssertEqual(off, plain)
+        XCTAssertEqual(restored, before)
+        XCTAssertNotEqual(after, before)
+        let scriptStart = ContinuousClock.now
+        let script = try portraitScript(enabled)
+        print("Theo preview default \(started.duration(to: defaultDone)), fibers \(defaultDone.duration(to: fibersDone)), " +
+              "disabled \(fibersDone.duration(to: scriptStart)), script fibers \(scriptStart.duration(to: .now))")
+        XCTAssertEqual(script["result"], info)
+        XCTAssertEqual(script["pictures"]?.arrayValue?.first?["data"]?.stringValue, after.base64EncodedString())
+        let expected = try await nativePortrait(draft, frame: 11) { source, scene in
+            let ids = source.scene.hair(on: source.bodyID)
+            XCTAssertEqual(ids.count, 1)
+            let id = try XCTUnwrap(ids.first)
+            let old = try XCTUnwrap(source.scene.objects[id]?.kind.meshData)
+            let new = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+            XCTAssertEqual(new.meshID, old.meshID)
+            let original = try XCTUnwrap(source.scene.meshes[old.meshID])
+            let fitted = try XCTUnwrap(scene.meshes[new.meshID])
+            let binding = try XCTUnwrap(old.skinBinding)
+            XCTAssertEqual(binding.skeletonID, source.skeletonID)
+            XCTAssertGreaterThan(original.vertexCount, 0)
+            XCTAssertTrue(Set(binding.vertexWeights.keys) == Set(original.vertices.map(\.id)))
+            let copy = try XCTUnwrap(new.skinBinding)
+            XCTAssertEqual(copy.skeletonID, binding.skeletonID)
+            XCTAssertEqual(copy.useDualQuaternion, binding.useDualQuaternion)
+            let points = Dictionary(uniqueKeysWithValues: fitted.vertices.map { ($0.id, SIMD3<Double>(pgVec3d: $0.position)) })
+            XCTAssertTrue(original.vertices.allSatisfy {
+                points[$0.id] == SIMD3<Double>(pgVec3d: $0.position) &&
+                    copy.vertexWeights[$0.id] == binding.vertexWeights[$0.id]
+            })
+            XCTAssertNil(source.scene.grooms[id])
+            let fibers = try XCTUnwrap(scene.grooms[id])
+            XCTAssertFalse(fibers.guides.isEmpty)
+            let fiberSlot = try XCTUnwrap(new.materialSlots.compactMap { $0 }.last)
+            XCTAssertEqual(scene.materials[fiberSlot]?.hairRoughness, 0.34)
+            XCTAssertEqual(fibers.materialSlot, 1)
+            XCTAssertTrue(fibers.guides.allSatisfy { guide in
+                (0..<3).allSatisfy { binding.vertexWeights[guide.root.vertexIDs[$0]] != nil }
+            })
+            print("Theo fitted locks \(original.vertexCount) vertices, \(fibers.guides.count) preview guides")
+        }
+        XCTAssertEqual(before, expected.0)
+        XCTAssertEqual(after, expected.1)
+        let unchanged = await host.readSnapshot()
+        XCTAssertEqual(unchanged.semanticHash(), initial.semanticHash())
+        try await studio("apply", ["checkpoint": try XCTUnwrap(review["checkpoint"]), "accept": .bool(true)])
+        let inserted = await host.readSnapshot()
+        let hair = try XCTUnwrap(inserted.objects.values.first { $0.hair != nil })
+        let actor = try XCTUnwrap(review["characterID"])
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".glb")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let report = try await studio("export", ["character": actor])
+        let saved = try await studio("export", ["character": actor, "outputPath": .string(file.path),
+                                                "acceptReview": try XCTUnwrap(report["reviewID"])])
+        XCTAssertEqual(saved["written"], .bool(true))
+        let result = try GLBImporter.importGLB(data: Data(contentsOf: file))
+        XCTAssertFalse(result.isPartialPreview)
+        for scene in [inserted, result.snapshot] {
+            XCTAssertTrue(scene.grooms.isEmpty)
+            XCTAssertFalse(scene.materials.values.contains { $0.name == "Studio strand emitter" || $0.name == "Studio fibers" })
+            let locks = try XCTUnwrap(scene.objects.values.first { $0.name == hair.name }?.kind.meshData)
+            let binding = try XCTUnwrap(locks.skinBinding)
+            let mesh = try XCTUnwrap(scene.meshes[locks.meshID])
+            let rig = try XCTUnwrap(scene.skeletons[binding.skeletonID])
+            XCTAssertTrue(binding.weightReport(mesh: mesh, skeleton: rig).isValid)
+            XCTAssertEqual(locks.materialSlots.compactMap { $0 }.count, 1)
+            let material = try XCTUnwrap(locks.materialSlots.compactMap { $0 }.first.flatMap { scene.materials[$0] })
+            XCTAssertNil(material.baseColorTexture)
+        }
+        _ = try await host.undo()
+        let undone = await host.readSnapshot()
+        XCTAssertEqual(undone.semanticHash(), initial.semanticHash())
+        if let output = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_EVIDENCE"] {
+            let folder = URL(fileURLWithPath: output, isDirectory: true)
+            try before.write(to: folder.appending(path: "Theo-plain.png"))
+            try after.write(to: folder.appending(path: "Theo-fibers.png"))
+        }
+    }
+
     // Render both snapshots directly with the camera following the animated head.
-    private func nativePortrait(_ draft: StudioCharacter, frame: Int?) async throws -> (Data, Data) {
+    private func nativePortrait(
+        _ draft: StudioCharacter, frame: Int?,
+        inspect: @escaping @Sendable (StudioCharacter.Preview.FrameSource, DocumentSnapshot) throws -> Void = { _, _ in }
+    ) async throws -> (Data, Data) {
         try await StudioWork.run {
             var model = StudioCharacter.Preview()
             let source = try model.prepare(draft, animated: frame != nil)
             let before = source.scene.semanticHash()
             let scene = try source.portraitScene()
+            try inspect(source, scene)
             XCTAssertEqual(source.scene.semanticHash(), before)
             let rig = try XCTUnwrap(scene.skeletons[source.skeletonID])
             let head = try HumanBones(rig).head
