@@ -142,6 +142,7 @@ extension MetalCompositeTests {
         let other = image { x,y in [Float(x) / 17,Float(y) / 31,0.25,0.75] }
         let depths = image { x,y in SIMD4(repeating: Float((x + y) % 10)) }
         let vectors = image { x,y in [Float(x - 16),Float(y - 4),0,0] }
+        let fastMotion = image { x,y in [Float(x - 14) * 24, Float(y - 8) * 16, 0, 0] }
         let ids = image { x,y in SIMD4(repeating: Float(bitPattern: UInt32((x + y) % 13))) }
         let crypto = image { x,y in
             let cube = Float(bitPattern: 0xa8fce865)
@@ -162,6 +163,11 @@ extension MetalCompositeTests {
             (.glare(radius: 4, threshold: 1.5, intensity: 2.3),[color]),
             (.defocus(focus: 4, aperture: 1.2, radius: 5),[color,depths]),
             (.vectorBlur(samples: 7, shutter: 1.4, radius: 5),[color,vectors]),
+            // Maximum supported kernels extend past every edge of this small canvas.
+            (.blur(radius: 256, edge: .clamp), [color]),
+            (.glare(radius: 256, threshold: 0.1, intensity: 1), [color]),
+            (.defocus(focus: 5, aperture: 256, radius: 32), [color, depths]),
+            (.vectorBlur(samples: 128, shutter: 1, radius: 256), [color, fastMotion]),
             (.transform(translation: [1.4,-3],rotation: 0.2,scale: 1.3,edge: .transparent),[color]),
             (.transform(translation: [2,1],rotation: -0.5,scale: -0.95,edge: .clamp),[color]),
             (.track(origin: [4,1.2], velocity: [0.1,0.2]),[color]),
