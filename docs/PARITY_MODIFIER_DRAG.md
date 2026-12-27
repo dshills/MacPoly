@@ -1,0 +1,75 @@
+# One vertex through Mirror → Subdivision → Array
+
+**The slide matched. The lift changed the surface.** On a 32 × 32 grid, the median slide took 1.411 ms through MacPoly’s direct stack, 2.865 ms through its scene evaluator and 1.369 ms through Blender’s dependency graph. The scene path also prepares CPU display geometry. These paths have different endpoints, and a small timing difference cannot establish a general speed ranking.
+
+## Smoke measurements
+
+26 December 2026, MacPoly libraries at `d6a8fd8fd`, Apple Swift 6.4.4, Blender 5.3.0 `02f0899d78e3`, macOS 27.2.1, Apple M4 Pro, 14 CPU cores, 64 GiB. Three consecutive default-size runs used the same optimized binary. Cold is the median of three first edits. Warm p50 and p95 are ranks 32 and 60 in the sorted pool of 63 changed edits per row. Peak is the highest process RSS observed through the last sample across those runs.
+
+| Grid and drag | Path | Cold ms | Warm p50 ms | Warm p95 ms | Peak MiB |
+|---|---|---:|---:|---:|---:|
+| 8² slide | Stack | 0.708 | 0.141 | 0.155 | 15.1 |
+| | Scene | 1.175 | 0.322 | 0.350 | 45.5 |
+| | Blender | 0.880 | 0.640 | 0.739 | 242.5 |
+| 8² lift | Stack | 0.753 | 0.152 | 0.163 | 15.4 |
+| | Scene | 1.213 | 0.342 | 0.478 | 49.9 |
+| | Blender | 0.903 | 0.642 | 0.743 | 241.3 |
+| 32² slide | Stack | 2.264 | 1.411 | 6.565 | 46.7 |
+| | Scene | 3.944 | 2.865 | 3.215 | 462.7 |
+| | Blender | 3.026 | 1.369 | 1.437 | 248.0 |
+| 32² lift | Stack | 2.531 | 1.430 | 1.768 | 41.0 |
+| | Scene | 3.927 | 2.927 | 3.347 | 495.8 |
+| | Blender | 3.174 | 1.347 | 1.510 | 246.8 |
+
+The 32² direct-stack slide was noisy. Its per-run p95 was 7.976, 1.553 and 1.642 ms. The runs were sequential on a shared machine, with no CPU isolation. The first run followed the build. The table retains the slow samples.
+
+**Cache behavior.** All 24 distinct edits in each scene run missed the mesh, prefix and display caches. The unchanged final control hit the mesh cache once every time. On the 32² slide, estimated scene cache residency rose from 20.2 to 161.4, 322.9 and 484.3 MiB at steps 1, 8, 16 and 24 in each run. This approached the default 512 MiB cache budget. Estimated residency and measured process RSS are different quantities. This short run does not establish behavior after eviction or prove a leak.
+
+**Surface findings.** The two MacPoly paths agreed in every case. On both slides, all positions, face windings and UVs matched Blender, with maximum face-normal error below 6 × 10⁻⁸. The 32² slide covered 16,900 vertices, 16,384 faces and 65,536 corners.
+
+On both lifts, [MacPoly’s transform](../Sources/PolyGeometry/src/pg_modeling.cpp#L481) split the four warped cage quads into triangles before the stack ran. Blender kept the quads. The 32² cage therefore had 1,028 versus 1,024 faces. After subdivision and replication, MacPoly had 16,932 vertices and 16,416 faces versus Blender’s 16,900 and 16,384. A 15.625 mm input lift moved the nearest evaluated center by 11.285 mm in MacPoly and 8.789 mm in Blender. Treat the lift timings as costs for **different outputs**.
+
+At both grid sizes, 132 MacPoly vertices and 100 Blender vertices lacked counterparts. That left 176 and 144 unmatched faces respectively. UVs, winding and normals agreed on the remaining faces, but none of the tilted faces had a full match. Normal parity on the raised patch remains open.
+
+## Reproduce on Apple silicon
+
+From the repository root with Xcode, Python 3 and a local Blender installation, run
+
+```sh
+python3 Scripts/Comparison/drag.py
+```
+
+The runner builds the tracked project's **Release PolyEvaluation target** and dependencies, then compiles the Swift driver with `-O`. All products, logs and evidence go under `.build/drag/`. Override `BLENDER` with the path to a Blender executable if needed. The default is `/Applications/Blender.app/Contents/MacOS/Blender`. No project generation, add-ons, UI automation, rendering or GPU tests are involved.
+
+Each invocation prints a unique `run-*/` directory. Keep its `result.json` together with each case's input `gesture.json`, raw `stack.json`, `scene.json`, `blender.json` and process logs. A raw file contains every timing and the final surface. To repeat a short run on the **same binary** or require exact coverage within tolerance, use
+
+```sh
+python3 Scripts/Comparison/drag.py --reuse
+python3 Scripts/Comparison/drag.py --reuse --strict
+```
+
+Rebuild after source changes. The runner accepts distinct even grid sizes from 4 to 64 and 1–100 warm steps. Use `--grids 8 --samples 5` for a quick harness check. Strict mode exits 1 after saving results if either gesture differs. The ordinary smoke run allows the observed lift mismatch counts with four extra cage faces and no attribute errors on matched faces. It requires agreement on the slide and between the two MacPoly paths. To reproduce the table, use the three commands above in order, take cold from each raw sample 0, pool samples from index 3 onward and take the maximum final `peak_bytes` divided by 2²⁰.
+
+## Inputs and timing
+
+Each case starts a fresh process per path. A 2 m square grid in XZ has its center at (2, 0, 0), +Y winding and one UV layer with U increasing along X and V along Z. The grid has N × N quads. Move just its center vertex in +X (slide) or +Y (lift), from zero to one quarter of a cell width. Steps use the same list of increasing absolute offsets in all three runs. The stack stays attached for the whole gesture.
+
+1. Mirror across X = 0 without welding or bisecting.
+2. Apply one Catmull–Clark level, smoothing boundary corners, with linear face-varying UVs. Blender uses `ALL` boundary smoothing, `NONE` UV smoothing and no limit projection.
+3. Array twice in total with a constant +8 m X offset. The four disjoint sheets avoid coincident vertices, making correspondence unambiguous.
+
+| Path | Start and finish of one timed step |
+|---|---|
+| MacPoly stack | Begin `MeshEditOperation.transform.preview` against the original cage in a live `TransactionHistory` session. Obtain the edited snapshot and run `ModifierStackEvaluator.evaluate` to an evaluated mesh. |
+| MacPoly scene | Same preview. Reuse one incremental `SceneEvaluator` across steps and obtain the evaluated mesh from its CPU render packet. Includes cache lookup, scene work and display triangulation for the result and edit cage. |
+| Blender | Set one original mesh vertex via Python in Object Mode, call `Mesh.update()`, update the dependency graph and read the evaluated object's mesh data directly. No `to_mesh()` copy. |
+
+MacPoly uses `.viewport` so the one requested subdivision level actually runs. Its `.interactive` setting would drop this stack to zero levels. Stack bypasses the scene cache but can reuse kernel data. Scene records actual mesh hits, prefix stages reused, display hits and cache size. An additional identical scene evaluation must hit the mesh cache and is excluded from the drag timings. Blender uses its regular background dependency graph. Neither side measures mouse handling, a frame on screen or undo commit. The two native callers and Python have different overheads.
+
+Cold is the first changed sample with no preceding evaluation of the stack. Process launch, grid creation, modifier setup and beginning the preview are outside the timer. Two subsequent changes settle the process. Warm p50 and p95 are nearest ranks over the remaining 21 changed samples by default. `edit_ms` ends after the MacPoly preview or Blender mesh update. It is part of the total. Peak memory is Darwin `getrusage(RUSAGE_SELF).ru_maxrss` in bytes converted to MiB. Setup, cold and end-of-drag readings are cumulative process high-water marks. They include the host, allocators, caches and prior untimed probes. They exclude the final cache control, surface serialization and external comparison. These numbers cannot isolate modifier allocations.
+
+## Geometry checks
+
+After each step, the evaluated vertex nearest the original center must advance. On a regular quad grid the central Catmull–Clark weight is 9/16. The harness checks that displacement and the expected 4(2N + 1)² vertices and 16N² faces on both slides and Blender lifts. The MacPoly lift can change cage topology.
+
+At the final offset, map vertices one-to-one by position within 10⁻⁵ m using neighboring spatial cells. Reject ambiguous matches. Pair faces by mapped vertex membership, then check cyclic order without allowing reversal. Compare per-corner UVs by their corresponding vertices and geometric face normals from each engine. Euclidean tolerances are 10⁻⁵ in UV space and 10⁻⁴ for normal vectors. This does not test smooth shading or custom split normals. Unmatched vertices and faces are reported on each side separately. Error maxima and winding, UV and normal checks cover **matched geometry only**. A missing face cannot count as a passing face.
