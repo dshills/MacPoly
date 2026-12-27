@@ -114,6 +114,70 @@ final class ReplicaModifierTests: XCTestCase {
         XCTAssertEqual(digest(held), original)
     }
 
+    private func encoded(_ mesh: PGMeshRef) throws -> [UInt8] {
+        var buffer = PGByteBuffer()
+        defer { pg_byte_buffer_free(&buffer) }
+        XCTAssertEqual(pg_mesh_encode_mpmesh(mesh, &buffer, nil), PG_OK)
+        return Array(UnsafeBufferPointer(start: try XCTUnwrap(buffer.data), count: buffer.size))
+    }
+
+    private func roundTrip(_ mesh: PGMeshRef, version: UInt8) throws -> PGMeshRef {
+        let bytes = try encoded(mesh)
+        XCTAssertEqual(bytes[4], version)
+        var output: PGMeshRef?
+        XCTAssertEqual(pg_mesh_decode_mpmesh(bytes, bytes.count, false, &output, nil), PG_OK)
+        let decoded = try XCTUnwrap(output)
+        XCTAssertEqual(try encoded(decoded), bytes)
+        XCTAssertEqual(digest(decoded), digest(mesh))
+        return decoded
+    }
+
+    func testTransformSplitHistoryRoundTripsAndExplicitTriangulationClearsIt() throws {
+        let base = try twoSeamedQuads()
+        defer { pg_mesh_release(base) }
+        var layered: PGMeshRef?
+        defer { pg_mesh_release(layered) }
+        XCTAssertEqual(pg_mesh_edit_layer(base, false, PG_LAYER_ADD, 0, 0, "Detail", nil, nil, 0, &layered), PG_OK)
+        for source in [base, try XCTUnwrap(layered)] {
+            let legacy: UInt8 = source == base ? 1 : 2
+            let original = try roundTrip(source, version: legacy)
+            defer { pg_mesh_release(original) }
+            let split = try preview(original, slide: 0, lift: 0.2)
+            defer { pg_mesh_release(split) }
+            XCTAssertEqual(pg_mesh_face_count(split), 4)
+            let decoded = try roundTrip(split, version: 3)
+            defer { pg_mesh_release(decoded) }
+            let moved = try preview(decoded, slide: 0.1)
+            defer { pg_mesh_release(moved) }
+            let copy = try XCTUnwrap(pg_mesh_clone(moved))
+            defer { pg_mesh_release(copy) }
+            XCTAssertEqual(try encoded(copy), try encoded(moved))
+            XCTAssertEqual(try encoded(copy)[4], 3)
+            var explicit: PGMeshRef?
+            defer { pg_mesh_release(explicit) }
+            XCTAssertEqual(pg_mesh_commit_triangulate(decoded, &explicit, nil, nil), PG_OK)
+            let triangles = try XCTUnwrap(explicit)
+            XCTAssertEqual(pg_mesh_face_count(triangles), 4)
+            XCTAssertEqual(try encoded(triangles)[4], legacy)
+            XCTAssertNotEqual(digest(triangles), digest(decoded))
+            XCTAssertEqual(try encoded(decoded), try encoded(split))
+
+            // Two records at the end. Reject retired/live ID collisions,
+            // missing children, corrupt loops and duplicate claims even in preview mode.
+            let bytes = try encoded(split), start = bytes.count - 192
+            for offset in [0, 8, 16, 24, 32, 64, 96] {
+                var corrupt = bytes
+                let field = start + offset
+                let replacement = offset == 96 ? start : start + 8
+                corrupt.replaceSubrange(field..<(field + 8), with: bytes[replacement..<(replacement + 8)])
+                if offset == 8 { corrupt[field] = 0 }
+                var refused: PGMeshRef?
+                XCTAssertEqual(pg_mesh_decode_mpmesh(corrupt, corrupt.count, true, &refused, nil), PG_ERR_MALFORMED_BINARY)
+                XCTAssertNil(refused)
+            }
+        }
+    }
+
     func testReplicaChangesRecheckWindingWeldSplitsAndBudgets() throws {
         let base = try twoSeamedQuads(offset: -1)
         defer { pg_mesh_release(base) }

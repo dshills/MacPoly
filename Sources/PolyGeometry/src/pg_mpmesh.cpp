@@ -6,7 +6,9 @@ using namespace pg;
 namespace {
 
 constexpr uint8_t kMagic[4] = {'M', 'P', 'M', 'S'};
-constexpr uint32_t kSchemaVersion = 2;
+constexpr uint32_t kSchemaVersion = 3;
+constexpr uint32_t kSecSplits = 6;
+constexpr uint32_t kStrideSplit = 96;
 constexpr uint32_t kSecLayers = 5;
 constexpr size_t kHeaderSize = 40;
 constexpr size_t kDirEntrySize = 32;
@@ -187,7 +189,8 @@ PGStatus pg_mesh_encode_mpmesh(PGMeshRef mesh, PGByteBuffer* outBuffer, PGDiagno
 
         if (mesh->layers && !mesh->layers->valid(mesh->corners.size())) return PG_ERR_TOPOLOGY_INVARIANT;
         const size_t layerBytes = mesh->layers ? layerByteCount(*mesh->layers, mesh->corners.size()) : 0;
-        const uint32_t sectionCount = mesh->layers ? 5 : 4;
+        const size_t splitCount = mesh->quadSplits ? mesh->quadSplits->size() : 0;
+        const uint32_t sectionCount = 4 + bool(mesh->layers) + bool(splitCount);
         size_t dirEnd = kHeaderSize + sectionCount * kDirEntrySize;
 
         size_t offV = align8(dirEnd);
@@ -196,7 +199,9 @@ PGStatus pg_mesh_encode_mpmesh(PGMeshRef mesh, PGByteBuffer* outBuffer, PGDiagno
         size_t offC = align8(offF + static_cast<size_t>(fBytes));
         size_t offLayers = align8(offC + static_cast<size_t>(cBytes));
         if (offLayers > SIZE_MAX - layerBytes - 7) return PG_ERR_OVERFLOW;
-        size_t totalSize = align8(offLayers + layerBytes);
+        const size_t offSplits = align8(offLayers + layerBytes);
+        if (splitCount > (SIZE_MAX - offSplits) / kStrideSplit) return PG_ERR_OVERFLOW;
+        const size_t totalSize = offSplits + kStrideSplit * splitCount;
 
         uint8_t* buf = static_cast<uint8_t*>(std::calloc(totalSize, 1));
         if (!buf) {
@@ -208,19 +213,21 @@ PGStatus pg_mesh_encode_mpmesh(PGMeshRef mesh, PGByteBuffer* outBuffer, PGDiagno
 
         // Write header
         std::memcpy(buf + 0, kMagic, 4);
-        writeU32(buf + 4, mesh->layers ? kSchemaVersion : 1);
+        writeU32(buf + 4, splitCount ? kSchemaVersion : (mesh->layers ? 2 : 1));
         std::memcpy(buf + 8, mesh->uuid, 16);
         writeU64(buf + 24, mesh->nextID);
         writeU32(buf + 32, sectionCount);
         writeU32(buf + 36, mesh->readOnlyPreview ? 1u : 0u);
 
-        DirEntry entries[5] = {
+        DirEntry entries[6] = {
             {kSecVertices, kStrideVertex, offV, mesh->vertices.size(), vBytes},
             {kSecEdges,    kStrideEdge,   offE, mesh->edges.size(),    eBytes},
             {kSecFaces,    kStrideFace,   offF, mesh->faces.size(),    fBytes},
             {kSecCorners,  kStrideCorner, offC, mesh->corners.size(),  cBytes},
-            {kSecLayers, 1, offLayers, layerBytes, layerBytes}
+            {kSecLayers, 1, offLayers, layerBytes, layerBytes},
+            {kSecSplits, kStrideSplit, offSplits, splitCount, kStrideSplit * splitCount}
         };
+        if (!mesh->layers) entries[4] = entries[5];
 
         for (uint32_t i = 0; i < sectionCount; ++i) {
             uint8_t* d = buf + kHeaderSize + i * kDirEntrySize;
@@ -280,6 +287,15 @@ PGStatus pg_mesh_encode_mpmesh(PGMeshRef mesh, PGByteBuffer* outBuffer, PGDiagno
 
         if (mesh->layers) encodeLayers(buf + offLayers, *mesh->layers, mesh->corners.size());
         outBuffer->data = buf;
+        if (mesh->quadSplits) {
+            auto* cursor = buf + offSplits;
+            for (const auto& split : *mesh->quadSplits) {
+                for (auto word : std::bit_cast<PGQuadSplit::Words>(split)) {
+                    writeU64(cursor, word);
+                    cursor += 8;
+                }
+            }
+        }
         outBuffer->size = totalSize;
         return PG_OK;
     } catch (const std::exception& e) {
@@ -315,7 +331,7 @@ PGStatus pg_mesh_decode_mpmesh(
         }
 
         uint32_t version = readU32(data + 4);
-        if (version != 1 && version != kSchemaVersion) {
+        if (version < 1 || version > kSchemaVersion) {
             db.add(PG_ERR_MALFORMED_BINARY, PG_DOMAIN_VERTEX, 0, version, kSchemaVersion, "Unsupported mpmesh schema version");
             db.flush(outDiagnostics);
             return PG_ERR_MALFORMED_BINARY;
@@ -369,6 +385,7 @@ PGStatus pg_mesh_decode_mpmesh(
                 case kSecFaces:    expectedStride = kStrideFace;   break;
                 case kSecCorners:  expectedStride = kStrideCorner; break;
                 case kSecLayers:   expectedStride = 1; break;
+                case kSecSplits:   expectedStride = kStrideSplit; break;
                 default:
                     db.add(PG_ERR_MALFORMED_BINARY, PG_DOMAIN_VERTEX, e.type, "Unknown mpmesh section type");
                     db.flush(outDiagnostics);
@@ -433,7 +450,8 @@ PGStatus pg_mesh_decode_mpmesh(
         // Require all 4 core sections
         if (!seenTypes.count(kSecVertices) || !seenTypes.count(kSecEdges) ||
             !seenTypes.count(kSecFaces) || !seenTypes.count(kSecCorners) ||
-            bool(seenTypes.count(kSecLayers)) != (version == 2)) {
+            (version < 3 && bool(seenTypes.count(kSecLayers)) != (version == 2)) ||
+            bool(seenTypes.count(kSecSplits)) != (version == 3)) {
             db.add(PG_ERR_MALFORMED_BINARY, PG_DOMAIN_VERTEX, 0, "Missing required section in mpmesh binary");
             db.flush(outDiagnostics);
             return PG_ERR_MALFORMED_BINARY;
@@ -511,11 +529,33 @@ PGStatus pg_mesh_decode_mpmesh(
         candidate->rebuildTopology();
         PGStatus st = pg_mesh_validate(candidate, outDiagnostics);
         if (st == PG_OK) {
+            for (const auto& section : sections) {
+                if (section.type != kSecSplits) continue;
+                auto splits = std::make_shared<PGQuadSplits>();
+                if (section.count <= candidate->faces.size() / 2) {
+                    splits->reserve(section.count);
+                    const auto* cursor = data + section.offset;
+                    for (uint64_t i = 0; i < section.count; ++i) {
+                        PGQuadSplit::Words words;
+                        for (auto& word : words) {
+                            word = readU64(cursor);
+                            cursor += 8;
+                        }
+                        splits->push_back(std::bit_cast<PGQuadSplit>(words));
+                    }
+                }
+                if (!candidate->validSplitHistory(*splits)) {
+                    db.add(PG_ERR_MALFORMED_BINARY, PG_DOMAIN_FACE, 0, "Invalid transform split history");
+                    db.flush(outDiagnostics);
+                    return PG_ERR_MALFORMED_BINARY;
+                }
+                candidate->quadSplits = std::move(splits);
+            }
             *outMesh = owned.release();
             return PG_OK;
         }
 
-        if (allowReadOnlyFallback && st == PG_ERR_NON_MANIFOLD && !candidate->faces.empty()) {
+        if (version < 3 && allowReadOnlyFallback && st == PG_ERR_NON_MANIFOLD && !candidate->faces.empty()) {
             bool allFinite = true;
             for (const auto& v : candidate->vertices) {
                 if (!isFinite(v.position)) { allFinite = false; break; }
