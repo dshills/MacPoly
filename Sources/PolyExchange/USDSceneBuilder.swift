@@ -481,6 +481,40 @@ struct USDSceneBuilder {
         return min(1e12, max(0, result.isFinite ? result : 0))
     }
 
+    /// Select a camera or light and its clip times from the same supported inputs.
+    /// Constant inputs can cancel each other, e.g. twice the intensity at one stop less.
+    func collectSettingTimes(_ node: Node, for kind: ObjectKind, into keys: inout Set<Double>) -> Bool {
+        // For constant samples any numeric time, including zero, gives the held value.
+        var selected = false
+        func include(_ names: [String], ifChanged changed: @autoclosure () -> Bool) {
+            let inputs = names.compactMap { node.property($0).flatMap(samples.scalarMotion) }
+            guard !inputs.isEmpty, inputs.contains(where: { $0.varying }) || changed() else { return }
+            for input in inputs { keys.formUnion(input.times.lazy.map(\.time)) }
+            selected = true
+        }
+        switch kind {
+        case .camera(let camera):
+            if case .perspective(let rest) = camera.projection {
+                include(["focalLength", "horizontalAperture"], ifChanged: focalLength(node, at: 0) != rest)
+            }
+            for (side, rest) in [("horizontal", camera.optics.shiftX), ("vertical", camera.optics.shiftY)] {
+                let offset = side + "ApertureOffset"
+                guard let property = node.property(offset), rest != 0 || samples.scalarMotion(property) != nil else { continue }
+                include([offset, "horizontalAperture"], ifChanged: shift(node, side, of: camera, at: 0) != rest)
+            }
+            if let focus = camera.optics.focus {
+                include(["focusDistance"], ifChanged: focusDistance(node, at: 0) != focus.distance)
+                include(["fStop"], ifChanged: number(node, "fStop", at: 0) != focus.fStop)
+            }
+        case .light(let light):
+            // Match intensity(_:at:) independently for each modern or legacy input.
+            let names = ["intensity", "exposure"].map { number(node, "inputs:" + $0) == nil ? $0 : "inputs:" + $0 }
+            include(names, ifChanged: intensity(node, at: 0) != light.intensity)
+        default: break
+        }
+        return selected
+    }
+
     private mutating func camera(_ node: Node, title: String) -> CameraData {
         let aperture = number(node, "horizontalAperture").flatMap { $0 > 0 ? $0 : nil }
         var data = CameraData()
