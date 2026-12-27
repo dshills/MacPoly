@@ -126,6 +126,19 @@ Use an **Apple silicon Mac running macOS 15 or later**, Xcode with the Metal too
 
 To regenerate the project from [project.yml](project.yml), install XcodeGen 2.49.x and run `bash Scripts/bootstrap.sh`. Run `bash Scripts/check.sh unit` for the CPU tests or `bash Scripts/check.sh metal` for the GPU and integration tests.
 
+### Run a focused CPU test
+
+Use `--narrow` during development to build just the selected Debug test bundle and its dependencies. Supply a class name or append `/testMethod` to run one method.
+
+```sh
+Scripts/focused_cpu.sh --jobs 2 --narrow PolyStorageTests.ShapeKeyStorageTests/testPlainKeysNeedNoNewReader
+Scripts/focused_cpu.sh --jobs 2 PolyEvaluationTests.AnimationCurveEvaluationTests
+```
+
+The second command refreshes all five CPU bundles and runs the selected class. Core selectors always build only Core tests and their dependencies. After a narrow build, other bundles may be stale. Use the runner again when switching bundles so it rebuilds the selected tests before running them.
+
+Run `Scripts/focused_cpu.sh --list-bundles` for supported CPU bundles. The separate `--build-metal-tests` mode builds the Metal test bundle without running it and accepts neither `--narrow` nor a selector.
+
 ## Guides
 
 | Task | Start here |
