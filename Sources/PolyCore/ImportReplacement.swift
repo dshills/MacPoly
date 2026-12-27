@@ -71,11 +71,9 @@ public extension DocumentSnapshot {
             guard let data = objects[id]?.kind.meshData, let next = known.pairs[id].flatMap({ file.objects[$0]?.kind.meshData }) else { continue }
             let old = objects[id]?.importSource?.materials ?? data.materialSlots.map { $0.flatMap { materials[$0]?.name } ?? "" }
             let new = next.materialSlots.map { $0.flatMap { file.materials[$0]?.name } ?? "" }
+            let sources = Self.materialSlotSources(old: old, new: new)
             slots[id] = new.indices.map { i in
-                let same = old.indices.contains(i) && old[i] == new[i] ? i : old.firstIndex(of: new[i])
-                // A slot whose name is new and whose old name is gone was renamed.
-                let renamed = old.indices.contains(i) && !new.contains(old[i]) ? i : nil
-                guard let from = same ?? renamed, data.materialSlots.indices.contains(from) else { return next.materialSlots[i] }
+                guard let from = sources[i], data.materialSlots.indices.contains(from) else { return next.materialSlots[i] }
                 if let mine = data.materialSlots[from], let theirs = next.materialSlots[i], objects[id]?.surfaceWear == nil, stand[theirs] == nil { stand[theirs] = mine }
                 return data.materialSlots[from]
             }
@@ -196,6 +194,32 @@ public extension DocumentSnapshot {
         }
         result.snapshot = after
         return result
+    }
+
+    /// Match source names by their authored bytes, independently of any material edits in the scene.
+    private static func materialSlotSources(old: [String], new: [String]) -> [Int?] {
+        if old.elementsEqual(new, by: { $0.utf8.elementsEqual($1.utf8) }) {
+            return old.indices.map { $0 }
+        }
+
+        let before = old.map { Data($0.utf8) }, after = new.map { Data($0.utf8) }
+        var sources = [Int?](repeating: nil, count: after.count)
+        var remaining = [Data: [Int]]()
+        // Reserve unchanged slots first. Pop other occurrences in their original order, once each.
+        for i in before.indices.reversed() {
+            if after.indices.contains(i), before[i] == after[i] { sources[i] = i }
+            else { remaining[before[i], default: []].append(i) }
+        }
+        let oldNames = Set(before), newNames = Set(after)
+        for i in after.indices where sources[i] == nil {
+            if let from = remaining[after[i]]?.popLast() {
+                sources[i] = from
+            } else if before.indices.contains(i), !oldNames.contains(after[i]), !newNames.contains(before[i]) {
+                // A new name in the same slot as a vanished name is a rename.
+                sources[i] = i
+            }
+        }
+        return sources
     }
 
     /// Why an object keeps its shape, in a sentence that follows its name. Nil when it can take the new one.
