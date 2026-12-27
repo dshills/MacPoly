@@ -449,6 +449,82 @@ final class PhysicsWakingTests: XCTestCase {
         }
     }
 
+    /// How far the thing goes in two seconds of a push along x, while the support is moved along `path` from a quarter second on.
+    /// Everything stands on level ground. The support comes before or after the thing in the list of bodies.
+    private func way(_ thing: Thing, near support: Thing, supportFirst: Bool, push: Double = 0.08, asleep: Bool = true, _ path: (Double) -> SIMD3<Double>) throws -> Double {
+        let all = [(thing, 1.0), (support, 0), ((PhysicsColliders.ground(height: 0), PhysicsBodyState.at(0, 0)), 0)].map { (item: Thing, mass: Double) -> (PhysicsBody, PhysicsBodyState) in
+            var body = PhysicsBody.test(.floor, mass: mass, friction: 0.75, asleep: asleep && mass > 0)
+            body.collider = item.shape
+            return (body, item.state)
+        }
+        let me = supportFirst ? 2 : 0
+        var world = try RigidWorld.test(supportFirst ? all.reversed() : all)
+        for n in 1...384 {
+            var pose = support.state.pose
+            pose.position += path(max(0, Double(n) / 192 - 0.25))
+            if pose != world.states[1].pose { world.move(1, to: pose) }
+            world.feel { _ in (air: .zero, push: [push, 0, 0]) }
+            try world.step(step)
+        }
+        return simd_distance(world.states[me].pose.position, thing.state.pose.position)
+    }
+
+    func testASupportThatLeavesAcrossAGapHoldsNothingBack() throws {
+        let ball = PhysicsConvexCollider.sphere(radius: 0.5), small = PhysicsConvexCollider.sphere(radius: 0.2)
+        let slope = simd_quatd(angle: .pi / 6, axis: [0, 0, 1])
+        // A post with an arm to one side, high above the ground.
+        let arm = PhysicsJoinedCollider([.box(half: [0.1, 1, 0.25], center: [-0.35, 0, 0]), .box(half: [0.35, 0.1, 0.25], center: [0.1, 0, 0])])
+        for gap in [0, 0.0017, 0.0019, 0.0021, 0.005, 0.0149, 0.016] {
+            let far = ((0.7 + gap) * (0.7 + gap) - 0.09).squareRoot(), below = slope.act([0, -0.7 - gap, 0])
+            let cases: [(name: String, thing: Thing, support: Thing, push: Double, path: (Double) -> SIMD3<Double>)] = [
+                ("ball leaves", (ball, .at(0, 0.5)), (small, .at(far, 0.2)), 0.08, { [0.5 * $0, 0, 0] }),
+                ("ball sinks", (ball, .at(0, 0.5)), (small, .at(far, 0.2)), 0.08, { [0, -0.5 * $0, 0] }),
+                ("ramp jumps away", (ball, .at(0, 0.5)), (PhysicsConvexCollider.box(half: [1, 0.2, 1]), .at(below.x, 0.5 + below.y, turn: slope)), 0.08, { [$0 > 0 ? 5 : 0, 0, 0] }),
+                ("block sinks", (arm, .at(arm.center.x, 1)), (PhysicsConvexCollider.box(half: [0.1, 0.45 - gap / 2, 0.25]), .at(0.35, 0.45 - gap / 2)), 0.8, { [0, -0.9 * min($0, 1), 0] })]
+            for (name, thing, support, push, path) in cases {
+                for first in [false, true] {
+                    let label = "\(name), \(gap), \(first)"
+                    XCTAssertGreaterThan(try way(thing, near: support, supportFirst: first, push: push, asleep: false, path), 0.05, "\(label), awake")
+                    XCTAssertGreaterThan(try way(thing, near: support, supportFirst: first, push: push, path), 0.05, label)
+                    // One that stays still holds it: at once if it touches, or else when the gap is closed.
+                    let waited = try way(thing, near: support, supportFirst: first, push: push) { _ in .zero }
+                    XCTAssertLessThan(waited, 2.5 * gap + 1e-3, label)
+                    if gap < 0.0018 { XCTAssertEqual(waited, 0, label) }
+                }
+            }
+        }
+    }
+
+    func testTheSmallOneAheadRollsOffFirst() throws {
+        // Both wait and feel the same push. The normal between them points well upwards.
+        for gap in [0, 0.0019, 0.0021, 0.005, 0.0149, 0.016] {
+            let far = ((0.7 + gap) * (0.7 + gap) - 0.09).squareRoot()
+            let pair: [Thing] = [(PhysicsConvexCollider.sphere(radius: 0.5), .at(0, 0.5)), (PhysicsConvexCollider.sphere(radius: 0.2), .at(far, 0.2))]
+            for things in [pair, pair.reversed()] {
+                for (a, b) in zip(try rolled(things), try rolled(things, asleep: false)) {
+                    XCTAssertGreaterThan(a, 0.1, "\(gap)")
+                    XCTAssertEqual(a, b, accuracy: 1e-9, "\(gap)")
+                }
+            }
+        }
+    }
+
+    func testWhatHoversIsJudgedByEachThingBelowIt() throws {
+        let ball = PhysicsConvexCollider.sphere(radius: 0.5), small = PhysicsConvexCollider.sphere(radius: 0.2), ground: Thing = (PhysicsColliders.ground(height: 0), .at(0, 0))
+        for gap in [0.0021, 0.005, 0.0149] {
+            let far = ((0.7 + gap) * (0.7 + gap) - (0.3 + gap) * (0.3 + gap)).squareRoot(), thing: Thing = (ball, .at(0, 0.5 + gap))
+            XCTAssertTrue(wakes(try standing([thing]), [0.08, 0, 0]), "\(gap)")
+            // The one ahead is as close as the ground, but only the ground carries it.
+            for support in [[ground, (small, .at(far, 0.2))], [(small, .at(far, 0.2)), ground]] { XCTAssertTrue(wakes(try standing([thing], on: support), [0.08, 0, 0]), "\(gap)") }
+            // Uphill it takes more than the slope.
+            let slope = simd_quatd(angle: 5 * .pi / 180, axis: [0, 0, 1]), place = slope.act([0, 0.5 + gap, 0]), above = try standing([(ball, .at(place.x, place.y))], on: [(PhysicsColliders.ground(height: 0), .at(0, 0, turn: slope))])
+            XCTAssertFalse(wakes(above, [0.8, 0, 0]), "\(gap)")
+            XCTAssertTrue(wakes(above, [1, 0, 0]), "\(gap)")
+            // What stands well goes on waiting in the air.
+            XCTAssertFalse(wakes(try standing([(PhysicsConvexCollider.box(half: [0.5, 0.5, 0.5]), .at(0, 0.5 + gap))]), [3, 0, 0]), "\(gap)")
+        }
+    }
+
     func testAWallBesideThePushHoldsNothingBack() throws {
         let ball = PhysicsConvexCollider.sphere(radius: 0.5), wall = PhysicsConvexCollider.box(half: [3, 1, 0.5])
         for degrees in stride(from: 0.0, to: 360, by: 7.5) {

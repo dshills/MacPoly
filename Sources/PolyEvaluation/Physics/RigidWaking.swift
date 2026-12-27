@@ -114,16 +114,18 @@ extension RigidWorld {
         if falls(over: { reach(members, $0) }) { return true }
 
         // Slopes, walls and several supports carry them elsewhere: what they really touch decides.
-        guard simd_length(pull) > Self.leastPull, let ground = ground(under: members, up: up, pull: pull, beside: beside()) else { return false }
-        let feet = ground.touches.map { Foot(members: [$0.member], normal: $0.normal, depth: reach([$0.member], -$0.normal)) }
-        let points = ground.points.map { $0 - center }
-        return falls { (way: SIMD3<Double>) -> Double in
-            // An edge that lies higher gives the push less of a lever.
-            let lever = simd_dot(pull, way) / pressed, along = way + up * lever
-            var out = -Double.infinity
-            for foot in feet { out = max(out, edge(foot, along)) }
-            for point in points { out = max(out, simd_dot(point, along)) }
-            return out + lever * height
+        guard simd_length(pull) > Self.leastPull else { return false }
+        return grounds(under: members, up: up, pull: pull, beside: beside()).contains { ground in
+            let feet = ground.touches.map { Foot(members: [$0.member], normal: $0.normal, depth: reach([$0.member], -$0.normal)) }
+            let points = ground.points.map { $0 - center }
+            return falls { (way: SIMD3<Double>) -> Double in
+                // An edge that lies higher gives the push less of a lever.
+                let lever = simd_dot(pull, way) / pressed, along = way + up * lever
+                var out = -Double.infinity
+                for foot in feet { out = max(out, edge(foot, along)) }
+                for point in points { out = max(out, simd_dot(point, along)) }
+                return out + lever * height
+            }
         }
     }
 
@@ -172,9 +174,21 @@ extension RigidWorld {
         return Neighbours(start: start, list: list)
     }
 
-    /// What carries the pieces, or nil if nothing does or if the fields press them against something beside them.
-    private func ground(under members: [Int], up: SIMD3<Double>, pull: SIMD3<Double>, beside: Neighbours) -> (touches: [(member: Int, normal: SIMD3<Double>)], points: [SIMD3<Double>])? {
-        var touches = [(member: Int, normal: SIMD3<Double>)](), points = [SIMD3<Double>]()
+    /// Where pieces touch what carries them, and which way it presses.
+    private struct Ground {
+        var touches = [(member: Int, normal: SIMD3<Double>)]()
+        var points = [SIMD3<Double>]()
+
+        mutating func add(_ member: Int, _ normal: SIMD3<Double>, _ manifold: PhysicsManifold) {
+            touches.append((member, normal))
+            points += manifold.points.map(\.position)
+        }
+    }
+
+    /// What carries the pieces: all that touches them together. If nothing does, they hover, and each body close below them
+    /// counts alone, so that one ahead cannot hold them in place of the floor. None if the fields press them against something.
+    private func grounds(under members: [Int], up: SIMD3<Double>, pull: SIMD3<Double>, beside: Neighbours) -> [Ground] {
+        var touching = Ground(), near = [Int: Ground]()
         let across = pull - up * simd_dot(pull, up)
         for i in members {
             for j in beside[i] where mayCollide(i, j) {
@@ -182,20 +196,23 @@ extension RigidWorld {
                 let thickness = min(properties[i].thickness, properties[j].thickness), margin = 1.5 * min(0.01, 0.1 * thickness)
                 for manifold in bodies[i].collider.contacts(current[i].pose, with: bodies[j].collider, current[j].pose, margin: margin) {
                     let normal = -manifold.normal, rise = simd_dot(normal, up)
+                    // Only what the solver is sure to call touching holds them: if that ever leaves, it wakes them.
+                    // Behind a wider gap nothing would, so they go and find out.
+                    let isTouching = manifold.points.contains { -$0.depth < 0.9 * min(0.002, 0.02 * thickness) }
                     if rise > 0.2 {
-                        touches.append((i, normal))
-                        points += manifold.points.map(\.position)
-                    } else if rise > -0.2, simd_dot(normal, across) < -1e-3 * simd_length(across),
-                              manifold.points.contains(where: { -$0.depth < 0.9 * min(0.002, 0.02 * thickness) }) {
-                        // Only what the solver is sure to call touching holds them: if that ever leaves, it wakes them.
-                        // Behind a wider gap nothing would, so they go and find out. What lies right beside their way never holds them.
-                        return nil
+                        if isTouching {
+                            touching.add(i, normal, manifold)
+                        } else if touching.touches.isEmpty {
+                            near[j, default: Ground()].add(i, normal, manifold)
+                        }
+                    } else if isTouching, rise > -0.2, simd_dot(normal, across) < -1e-3 * simd_length(across) {
+                        // What lies right beside their way never holds them.
+                        return []
                     }
                 }
             }
         }
-        guard !touches.isEmpty else { return nil }
-        return (touches, points)
+        return touching.touches.isEmpty ? Array(near.values) : [touching]
     }
 
     /// Whether the fields pull so unevenly that a bond gives way, although the whole stays where it is.
