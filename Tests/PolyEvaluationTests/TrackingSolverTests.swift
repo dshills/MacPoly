@@ -610,4 +610,54 @@ extension TrackingSolverTests {
             XCTFail("A cancelled review must not return partial diagnostics.")
         } catch { XCTAssertTrue(error is CancellationError) }
     }
+
+    func testUnsurveyedPartialTracksKeepOriginalEndpointsAndReview() throws {
+        var p = try handheld()
+        p.initialCamera = Transform(translation:[4,-7,2],rotation:Quatd(axis:[1,2,-1],angleDegrees:36))
+        let reference = try TrackingSolver.solveUnsurveyed(p,frames:Self.window)
+        for i in 11..<24 { p.markers[i].samples[6].confidence = 0 }
+        for i in 24..<40 {
+            if i.isMultiple(of:2) { p.markers[i].samples.removeFirst() }
+            else { p.markers[i].samples.removeLast() }
+        }
+        let before = p
+        let result = try TrackingSolver.solveUnsurveyed(p,frames:Self.window)
+        XCTAssertEqual(p,before)
+        XCTAssertEqual(result.commonTracks,24)
+        XCTAssertEqual(result.points.count,40)
+        XCTAssertEqual(result.poses.map(\.frame),Array(Self.window))
+        XCTAssertEqual(result.poses.first?.transform,p.initialCamera)
+        XCTAssertEqual(result.poses[6].inliers,27)
+        for (pose,expected) in zip(result.poses,reference.poses) {
+            XCTAssertLessThan(simd_distance(pose.transform.translation,expected.transform.translation),1e-6)
+            XCTAssertLessThan(abs(1-abs(Quatd.dot(pose.transform.rotation,expected.transform.rotation))),1e-9)
+            XCTAssertEqual(pose.heldOutErrors.count,(12...21).contains(pose.frame) ? 8 : 0)
+            XCTAssertLessThan(pose.heldOutErrors.max() ?? 0,1e-5)
+        }
+        _ = try TrackingSolver.unsurveyedTrackDiagnostics(p,solution:result)
+        var drift = p
+        for i in 24..<40 {
+            let index = i.isMultiple(of:2) ? 5 : 6
+            drift.markers[i].samples[index].pixel += [31,-23]
+        }
+        XCTAssertThrowsError(try TrackingSolver.solveUnsurveyed(drift,frames:Self.window))
+        p.markers[24].samples[0].pixel.x += 1
+        XCTAssertThrowsError(try TrackingSolver.unsurveyedTrackDiagnostics(p,solution:result))
+    }
+
+    func testUnsurveyedTwelfthObservationMustAddDistinctSupport() throws {
+        var p = try handheld()
+        for i in 11..<39 { p.markers[i].samples[6].confidence = 0 }
+        p.markers[39].samples.removeFirst()
+        let result = try TrackingSolver.solveUnsurveyed(p,frames:Self.window)
+        XCTAssertEqual(result.poses[6].inliers,12)
+        p.markers[11].samples[6].confidence = 1
+        let original = try TrackingSolver.solveUnsurveyed(p,frames:Self.window)
+        XCTAssertEqual(original.points.count,39)
+        XCTAssertEqual(original.skippedTracks,1)
+        p.markers[11].samples[6].confidence = 0
+        p.markers[39].samples = Array(p.markers[0].samples.dropFirst())
+        for i in p.markers[39].samples.indices { p.markers[39].samples[i].pixel += [0.06,-0.04] }
+        XCTAssertThrowsError(try TrackingSolver.solveUnsurveyed(p,frames:Self.window))
+    }
 }
