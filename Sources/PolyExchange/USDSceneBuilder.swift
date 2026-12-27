@@ -13,6 +13,10 @@ struct USDSceneBuilder {
     struct Node {
         let prims: [USDPrim]
         var prim: USDPrim { prims[0] }
+        // Earlier imports recorded displayName, which can itself look like a
+        // path. Neither a USD identifier nor the old quoted-label reader can
+        // supply a literal double quote, so keep the delimiters in the key.
+        var importName: String { "\"\(prim.name)\"" }
         var type: String { prims.first { !$0.type.isEmpty }?.type ?? "" }
         var isDrawn: Bool { prims.contains { $0.specifier == .define } && prim.specifier != .abstract }
 
@@ -50,6 +54,9 @@ struct USDSceneBuilder {
     }
     private var maps = [MaterialID: TextureMap]()
     private var shapes = [String: Shape?]()
+    var authoredNames = [ObjectID: String]()
+    var authoredParents = [ObjectID: ObjectID]()
+    var splitMeshes = [ObjectID: ObjectID]()
     private var drawnMeshes = 0, visits = 0
     private var missing = Set<String>()
 
@@ -141,7 +148,7 @@ struct USDSceneBuilder {
                !uses("PhysicsRigidBodyAPI", on: child), child.property("material:binding:physics") == nil,
                case let place = placement(child), place.matrix == matrix_identity_double4x4,
                !place.moves, child.isDrawn, !isHidden(child), !isInactive(child) {
-                for inner in children(child) { try add(inner, parent: nil, binding: binding(child), skin: SkinSource().below(child, layer), hidden: false, depth: 0, bodies: &bodies) }
+                for inner in children(child) { try add(inner, parent: nil, prefix: child.importName + ":", binding: binding(child), skin: SkinSource().below(child, layer), hidden: false, depth: 0, bodies: &bodies) }
             } else { try add(child, parent: nil, binding: nil, skin: SkinSource(), hidden: false, depth: 0, bodies: &bodies) }
         }
         // MacPoly attaches one rigid body to one mesh. An inherited body is safe
@@ -152,11 +159,21 @@ struct USDSceneBuilder {
         }
         try addRigs()
         for item in skinned { try finish(item) }
+        // Children still follow the holder in the scene, but their source
+        // path goes through the authored mesh, including for nested splits.
+        if !splitMeshes.isEmpty {
+            for object in snapshot.objects.values {
+                if let parent = authoredParents[object.id] ?? object.parentID, let mesh = splitMeshes[parent] {
+                    authoredParents[object.id] = mesh
+                }
+            }
+        }
         try addMotion()
         applyRigidParentScales()
         report()
         return USDImportResult(snapshot: snapshot, importedObjectCount: snapshot.objects.count, importedMeshCount: drawnMeshes,
-                               importedMaterialCount: snapshot.materials.count, importedImageCount: snapshot.images.count, warnings: warnings)
+                               importedMaterialCount: snapshot.materials.count, importedImageCount: snapshot.images.count, warnings: warnings,
+                               authoredNames: authoredNames, authoredParents: authoredParents)
     }
 
     private func isHidden(_ node: Node) -> Bool {
@@ -173,7 +190,19 @@ struct USDSceneBuilder {
     private static func isContent(_ type: String) -> Bool { isSurface(type) || type == "Camera" || lights.contains(type) }
     private static func isSurface(_ type: String) -> Bool { type == "Mesh" || type == "BasisCurves" || USDShapes.types.contains(type) }
 
-    private mutating func add(_ node: Node, parent: Int?, binding inherited: String?, skin inheritedSkin: SkinSource, hidden: Bool, depth: Int, bodies: inout [Int: [ObjectID]]) throws {
+    private func isResourceGroup(_ node: Node, children known: [Node]? = nil) -> Bool {
+        guard node.type == "Scope" || node.type.isEmpty else { return false }
+        let kids = known ?? children(node)
+        return !kids.isEmpty && kids.allSatisfy { Self.resources.contains($0.type) }
+    }
+
+    // Invisible objects still have a place in the scene. Only skip branches
+    // that add no object, such as a prototype's material library.
+    private func canSkipWhenFolding(_ node: Node) -> Bool {
+        !node.isDrawn || isInactive(node) || Self.resources.contains(node.type) || isResourceGroup(node)
+    }
+
+    private mutating func add(_ node: Node, parent: Int?, prefix: String = "", displayName: String? = nil, binding inherited: String?, skin inheritedSkin: SkinSource, hidden: Bool, depth: Int, bodies: inout [Int: [ObjectID]]) throws {
         visits += 1
         guard visits <= 1_000_000 else { throw ExchangeError.invalidInput("The USD file repeats too many parts.") }
         guard node.isDrawn, !isInactive(node) else { return }
@@ -195,26 +224,34 @@ struct USDSceneBuilder {
         let binding = binding(node) ?? inherited, hidden = hidden || isHidden(node)
         var skin = inheritedSkin.below(node, layer)
         let kids = children(node)
-        if type == "Scope" || type.isEmpty, !kids.isEmpty, !kids.contains(where: { !Self.resources.contains($0.type) }) { return }
+        if isResourceGroup(node, children: kids) { return }
 
         // A group around one mesh, camera or light is one object here.
         var content = Self.isContent(type) ? node : nil
         var rest = kids, contentBinding = binding
+        var namedMesh: USDPrim?
         if content == nil {
             let inside = kids.filter { Self.isContent($0.type) && $0.isDrawn && !isInactive($0) }
-            // A light beside other things does not give the whole group its name.
-            let isAlone = kids.allSatisfy { $0.prim === inside.first?.prim || Self.resources.contains($0.type) }
-            if inside.count == 1, isAlone || Self.isSurface(inside[0].type), !isHidden(inside[0]) || hidden, case let own = placement(inside[0]), !own.resets, !own.moves, own.matrix == matrix_identity_double4x4 {
-                content = inside[0]
-                contentBinding = self.binding(inside[0]) ?? binding
-                skin = skin.below(inside[0], layer)
-                rest = kids.filter { $0.prim !== inside[0].prim }
-                let nested = children(inside[0]).filter { !Self.resources.contains($0.type) }
-                rest += nested
+            // A folded path can identify a leaf. Folding a branch would
+            // give siblings of the mesh and its children the same parent.
+            if inside.count == 1, let child = inside.first, !isHidden(child) || hidden,
+               case let own = placement(child), !own.resets, !own.moves, own.matrix == matrix_identity_double4x4 {
+                if kids.allSatisfy({ $0.prim === child.prim || canSkipWhenFolding($0) }),
+                   children(child).allSatisfy(canSkipWhenFolding) {
+                    content = child
+                    contentBinding = self.binding(child) ?? binding
+                    skin = skin.below(child, layer)
+                    rest = kids.filter { $0.prim !== child.prim }
+                } else if child.type == "Mesh", child.prim.name == "Mesh", child.metadata("displayName") == nil {
+                    // MacPoly writes the object's name on the transform and
+                    // its geometry as "Mesh". Keep the same mesh label when
+                    // an accessory requires a separate group. Both paths stay intact.
+                    namedMesh = child.prim
+                }
             }
         }
 
-        let title = authoredName(node)
+        let title = displayName ?? authoredName(node)
         let index = places.count
         places.append(Place(node: node, parent: parent))
         let local = self.local(index, at: nil, worlds: &restWorlds)
@@ -241,12 +278,18 @@ struct USDSceneBuilder {
         case let light?: kind = .light(self.light(content!, light, title: title))
         case nil: kind = .empty
         }
-        var object = SceneObject(name: title, collectionID: snapshot.rootCollectionID, parentID: parent.flatMap { places[$0].object }, childOrder: snapshot.objectOrder.count,
+        var object = SceneObject(name: namedMesh == nil ? title : "\(title)_Group", collectionID: snapshot.rootCollectionID,
+                                 parentID: parent.flatMap { places[$0].object }, childOrder: snapshot.objectOrder.count,
                                  transform: transform, viewportVisible: !hidden, renderVisible: !hidden, kind: kind)
         if kind.meshData != nil, let content {
             object.physics = physics(of: object.id, at: index, geometry: content, binding: contentBinding,
                                      title: title, bodies: &bodies)
         }
+        // The parent chain already records the path, including the instance
+        // through which we reached a reference. Only add prims folded here.
+        var localName = prefix + node.importName
+        if let content, content.prim !== node.prim { localName += "." + content.importName }
+        authoredNames[object.id] = localName
         snapshot.objects[object.id] = object
         snapshot.objectOrder.append(object.id)
         snapshot.collections[snapshot.rootCollectionID]?.objectIDs.append(object.id)
@@ -260,7 +303,10 @@ struct USDSceneBuilder {
         }
         if waits { skinned.append(Skinned(place: index, content: content!, title: title, binding: contentBinding, source: skin)) }
         if content != nil, kind.cameraData != nil || kind.lightData != nil { settings.append(Setting(object: object.id, content: content!)) }
-        for child in rest { try add(child, parent: index, binding: binding, skin: skin, hidden: hidden, depth: depth + 1, bodies: &bodies) }
+        for child in rest {
+            try add(child, parent: index, displayName: child.prim === namedMesh ? title : nil,
+                    binding: binding, skin: skin, hidden: hidden, depth: depth + 1, bodies: &bodies)
+        }
     }
 
     struct Placement {
@@ -529,6 +575,9 @@ struct USDSceneBuilder {
         guard set.isValid else { return warn("‘\(title)’ has curves that are damaged. It came in empty.") }
         guard set.counts.count <= CurveSet.maximum else { return omit("Hair and other large groups of curves were left out", title) }
         guard let made = try snapshot.add(set, to: id, title: title, materialSlots: binding.flatMap { material($0) }.map { [$0] } ?? []) else { return omit("Curves of an unusual kind were left out", title) }
+        for (index, item) in made.enumerated() where item.object != id {
+            authoredNames[item.object] = node.importName + ".curve\(index)"
+        }
         if node.property("points").map(samples.varies) == true { for item in made { movers.append(Mover(object: item.object, mesh: item.mesh.meshID, content: node, points: nil, strand: item.strand)) } }
     }
 

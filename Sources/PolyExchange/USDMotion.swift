@@ -337,10 +337,18 @@ extension USDSceneBuilder {
         let isCarried = carrier(item.place) != nil
         if isCarried, !rig.isStandIn, hasWeights {
             // The skeleton alone places a skinned mesh, so it must not also follow a moving parent.
+            let parent = object.parentID
             place = FBXImporter.parts(world(item.place, at: nil, worlds: &restWorlds)).transform
             if snapshot.objects.values.contains(where: { $0.parentID == id }) {
                 object = SceneObject(name: "\(item.title)_Mesh", collectionID: object.collectionID, childOrder: snapshot.objectOrder.count, transform: place,
                                      viewportVisible: object.viewportVisible, renderVisible: object.renderVisible, kind: .empty)
+                // The mesh keeps the prim's identity. Only the transform for
+                // its children is synthetic, even if motion is later stripped.
+                if let name = authoredNames[id] {
+                    authoredNames[object.id] = name
+                    authoredNames[id] = name + ".holder"
+                    splitMeshes[id] = object.id
+                }
                 snapshot.objectOrder.append(object.id)
                 snapshot.collections[snapshot.rootCollectionID]?.objectIDs.append(object.id)
             } else {
@@ -348,6 +356,7 @@ extension USDSceneBuilder {
                 object.transform = place
                 places[item.place].object = nil
             }
+            if let parent { authoredParents[object.id] = parent }
         }
         snapshot.objects[object.id] = object
 
