@@ -388,7 +388,7 @@ public extension DocumentSnapshot {
                     let ways = theirs.first { ($0.rig, $0.foot, $0.goal) == (heel.rig, heel.foot, heel.goal) }?.ways ?? keys.map { .init(key: $0.id, tick: $0.tick, change: [0, 0, 0]) }
                     return BlockHeel(rig: heel.rig, foot: heel.foot, goal: ns.map(heel.goal), ways: ways, turns: heel.turns)
                 }
-                for heel in theirs where isBack(heel.goal) && figures[heel.rig] != nil && !heels.contains(where: { ($0.rig, $0.foot) == (heel.rig, heel.foot) }) {
+                for heel in theirs where isBack(heel.goal) && !heels.contains(where: { ($0.rig, $0.foot) == (heel.rig, heel.foot) }) && (figures[heel.rig] != nil || next.standsOnBlock(heel)) {
                     heels.append(BlockHeel(rig: heel.rig, foot: heel.foot, goal: ns.map(heel.goal), ways: heel.ways, turns: []))
                 }
                 clip.setBlockHeels(heels)
@@ -460,6 +460,12 @@ public extension DocumentSnapshot {
         return ObjectPaste(command: .batch(commands: [.applyLibrary(LibraryTransition(before: self, after: next, label: label)),
                                                       .selectObjects(ids: made)], label: label),
                            objects: made, notes: notes)
+    }
+
+    /// Whether this foot is here and its figure stands on block heels. A file keeps no record of a foot without any keys, so the record alone does not tell.
+    private func standsOnBlock(_ heel: BlockHeel) -> Bool {
+        guard !standing([heel]).isEmpty, let wearer = wearer(following: heel.rig), wardrobe(on: wearer).contains(where: \.isHeeled) else { return false }
+        return ((try? heelHeight(of: wearer).height) ?? 0) > 0
     }
 
     /// Every identity that a coded value mentions, also inside the text of node settings.

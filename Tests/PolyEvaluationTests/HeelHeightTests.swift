@@ -911,6 +911,73 @@ final class HeelHeightTests: XCTestCase {
         XCTAssertEqual(beside.clips[clip]?.blockHeels, high.clips[clip]?.blockHeels)
     }
 
+    /// A detached goal still owns the lift on its keys, even if the cut temporarily left
+    /// the clip with neither a goal channel nor a foot rotation channel for that side.
+    func testCutGoalLowersAfterReopeningWithoutFootKeys() throws {
+        let walk = try Walk(), clip = walk.clip, rig = walk.rig.id, goal = walk.goals[0], foot = walk.sides[0].foot
+        let high = try wearing(.heeled, rig, walk.bare)
+        func track(_ scene: DocumentSnapshot, _ target: TrackTarget) throws -> AnimationTrack {
+            try XCTUnwrap(scene.clips[clip]?.tracks.first { $0.target == target })
+        }
+        func position(_ key: Keyframe) -> SIMD3<Double> {
+            guard case .vec3(let p) = key.value else { XCTFail("Expected a goal position"); return .zero }
+            return p
+        }
+        let bare = try track(walk.bare, .objectTranslation(goal)).keyframes
+        let lifted = try track(high, .objectTranslation(goal)).keyframes
+        XCTAssertEqual(bare.map(\.id), lifted.map(\.id))
+        let pair = try XCTUnwrap(zip(bare, lifted).first { simd_distance(position($0.0), position($0.1)) > 1e-4 })
+        let lift = position(pair.1) - position(pair.0)
+        // Edit a genuinely raised key. Only the original lift should come off after paste.
+        let expected = SIMD3<Double>(0.125, 0.25, -0.375)
+        var edited = pair.1
+        edited.value = .vec3(expected + lift)
+        let on = try run(.insertKeyframe(clipID: clip, target: .objectTranslation(goal), keyframe: edited), high)
+        let rotation = TrackTarget.jointRotation(rig, foot)
+        let ids = Set(try track(on, rotation).keyframes.map(\.id))
+        let without = try run(.deleteKeyframes(clipID: clip, keyIDs: ids), on)
+        XCTAssertFalse(try XCTUnwrap(without.clips[clip]).tracks.contains { $0.target == rotation })
+
+        func check(_ scene: DocumentSnapshot, reopen: Bool, _ label: String) throws {
+            let copy = try scene.copyObjects([goal])
+            let cut = try run(scene.cutObjects([goal]), scene)
+            let destination = reopen ? try reopened(cut) : cut
+            XCTAssertEqual(destination.documentID, copy.sourceID, label)
+            let paste = try destination.paste(copy)
+            let newGoal = paste.objects[try XCTUnwrap(copy.objects.firstIndex(of: goal))]
+            let back = try run(paste.command, destination)
+            func sample(_ snapshot: DocumentSnapshot) throws -> Keyframe {
+                let keys = try track(snapshot, .objectTranslation(newGoal)).keyframes
+                return try XCTUnwrap(keys.first { $0.id == edited.id }, label)
+            }
+            XCTAssertEqual(try sample(back), edited, label)
+            let lowered = try sample(wearing(.soft, rig, back))
+            XCTAssertEqual(lowered.tick, edited.tick, label)
+            XCTAssertEqual(simd_distance(position(lowered), expected), 0, accuracy: 1e-8, label)
+        }
+        try check(without, reopen: false, "paste immediately")
+        try check(on, reopen: true, "foot rotation survives the cut")
+        try check(without, reopen: true, "reopen between cut and paste without foot keys")
+
+        // A second copy, a figure without its block heels, and one that somebody raised by hand get no record.
+        let copy = try without.copyObjects([goal]), gone = try reopened(run(without.cutObjects([goal]), without))
+        func pasted(_ scene: DocumentSnapshot) throws -> DocumentSnapshot { try run(scene.paste(copy).command, scene) }
+        func records(_ scene: DocumentSnapshot) -> [BlockHeel] { scene.clips[clip]?.blockHeels ?? [] }
+        XCTAssertEqual(records(gone).count, 1)
+        let first = try pasted(gone), second = try pasted(first)
+        XCTAssertEqual(records(first).count, 2)
+        XCTAssertTrue(records(first).contains(records(gone)[0]), "The other foot keeps its own.")
+        XCTAssertEqual(records(second), records(first))
+        let flat = try wearing(.soft, rig, gone)
+        XCTAssertEqual(records(try pasted(flat)), [])
+        XCTAssertEqual(records(try pasted(run(flat.heelHeightCommand(0.03, on: walk.id), flat))), [])
+        let history = TransactionHistory(initialSnapshot: gone)
+        XCTAssertTrue(try history.commit(command: gone.paste(copy).command).isCommitted)
+        XCTAssertEqual(records(history.currentSnapshot).count, 2)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.clips, gone.clips)
+    }
+
     /// A baked clip has a key on every frame. Each one knows what the heels added to it, whatever the layers made of the time.
     func testBakedKeysOwnWhatTheirHeelsAdded() throws {
         let pair = try Pair(), clip = pair.clip, rig = pair.rigs[0], other = pair.rigs[1]
