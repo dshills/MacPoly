@@ -31,7 +31,7 @@ final class DeliveryTests: XCTestCase {
         var plan = DeliveryPlan(package: "Turn.macpoly", generation: "Review", width: 64, height: 64,
                                 shots: [.init(name: "Turn", start: 0, end: 0)], rate: try .init(24))
         let backend = MockFrameRenderBackend()
-        let previous = "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v3/\(backend.engineName)/delivery-1"
+        let previous = "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v4/\(backend.engineName)/delivery-1"
         func identity() -> String { DeliveryRunner.rendererIdentity(plan, backend: backend, glow: "") }
         XCTAssertEqual(identity(), previous)
         plan.shots.append(.init(name: "Grade", start: 0, end: 0, image: .exr, graph: "grade.json", output: "Result"))
@@ -50,6 +50,8 @@ final class DeliveryTests: XCTestCase {
 
     func testResumeRejectsEarlierRendererInStagedAndPublishedDeliveries() throws {
         try checkDeliveryResume(previous: "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v2",
+                                current: RenderJobRequest.defaultRendererBuild)
+        try checkDeliveryResume(previous: "MacPoly-\(PolyCoreModule.version)+\(PolyCoreModule.build)-raster-v3",
                                 current: RenderJobRequest.defaultRendererBuild)
         // The same product and settings previously produced different sky colors at the poles.
         let base = PathTracedFrameRenderBackend.defaultRendererBuild
