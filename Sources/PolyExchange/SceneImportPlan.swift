@@ -41,7 +41,11 @@ public struct SceneImportSettings: Sendable, Equatable, Codable {
         default: return try ExchangeRegistry.read(format, from: file, authorizedRoot: folder, options: .init(staticOnly: staticOnly, scale: alembicUnit.metersPerUnit, variants: variants)).remembering(file)
         }
         if staticOnly, !result.isPartialPreview {
-            result = ExchangeImportResult(snapshot: result.snapshot.withoutMotion(), bounds: result.bounds, report: result.report, variants: result.variants)
+            // Removing motion keeps the object IDs and their original file paths.
+            var still = ExchangeImportResult(snapshot: result.snapshot.withoutMotion(), bounds: result.bounds, report: result.report, variants: result.variants)
+            still.authoredNames = result.authoredNames
+            still.authoredParents = result.authoredParents
+            result = still
         }
         return result.remembering(file)
     }

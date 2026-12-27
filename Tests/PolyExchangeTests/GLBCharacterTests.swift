@@ -173,6 +173,33 @@ private struct GLBCharacter {
 }
 
 final class GLBCharacterTests: XCTestCase {
+    func testStaticImportPreservesAuthoredNamesWhenOneSiblingDisappears() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).glb")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var pair = GLBCharacter()
+        pair.add("Bolt", GLBCharacter.column([0.5, 1, 0.5]))
+        pair.add("Bolt", GLBCharacter.column([1, 1, 1]))
+        try pair.data().write(to: file)
+        let original = try SceneImportSettings().read(file).snapshot
+        var settings = SceneImportSettings()
+        settings.staticOnly = true
+        let frozen = try settings.read(file)
+        XCTAssertTrue(frozen.snapshot.skeletons.isEmpty)
+        XCTAssertTrue(frozen.snapshot.clips.isEmpty)
+        var survivor = GLBCharacter()
+        survivor.add("Bolt", GLBCharacter.column([1.25, 1, 1.25]))
+        try survivor.data().write(to: file)
+        let changed = try settings.read(file)
+        for scene in [original, frozen.snapshot] {
+            XCTAssertThrowsError(try changed.replacement(in: scene)) { error in
+                XCTAssertTrue(error.localizedDescription.contains("siblings"), "\(error)")
+            }
+            XCTAssertThrowsError(try SceneImportPlan.add([changed], to: scene, replacing: [.init()]))
+        }
+        let single = try SceneImportSettings().read(file).snapshot
+        XCTAssertNotNil(try changed.replacement(in: single))
+    }
+
     /// Reads the character and compares every point, at rest and in every move.
     /// `shown` is what should move on screen when that differs from the file.
     @discardableResult private func check(_ character: GLBCharacter, _ options: GLBImportOptions = .init(), shown: GLBCharacter? = nil, within limit: Double = 1e-3,

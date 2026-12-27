@@ -363,6 +363,7 @@ public enum GLBImporter {
         var objectShapeKeyIDs: [ObjectID: [ShapeKeyID]] = [:]
         var firstCameraObjectID: ObjectID? = nil
         var nodeNameAllocator = UniqueNameAllocator()
+        var authoredNames = [ObjectID: String](), authoredParents = [ObjectID: ObjectID]()
 
         var rejectedInfluences = 0
         func emitNode(nodeIdx: Int, parentObjID: ObjectID?, siblingOrder: Int) {
@@ -374,12 +375,14 @@ public enum GLBImporter {
             let pNode = parsedNodes[nodeIdx]
             let oid = ObjectID()
             let uniqueName = nodeNameAllocator.allocate(pNode.name, fallback: "Node_\(nodeIdx)")
+            if !uniqueName.utf8.elementsEqual(pNode.name.utf8) { authoredNames[oid] = pNode.name }
             let hasMesh = pNode.meshIndex.flatMap { importedMeshes[$0] } != nil
             let hasCam = pNode.cameraIndex != nil
             let use = hasMesh ? rigs.uses[nodeIdx] : nil
             if hasMesh { meshObjectIDs[nodeIdx] = oid }
             // The skeleton says where a skinned mesh is. What hangs below the node still follows the node.
             let isApart = use?.place != nil
+            if isApart, let parentObjID { authoredParents[oid] = parentObjID }
             let hasMore = hasCam || pNode.lightIndex != nil || pNode.children.contains { !rigs.taken.contains($0) || nodeHasNonJointPayload($0) }
             let holder: ObjectID? = isApart ? (hasMore ? ObjectID() : nil) : oid
             if let holder { nodeIndexToObjectID[nodeIdx] = holder }
@@ -466,6 +469,7 @@ public enum GLBImporter {
             objectOrder.append(oid)
             guard let holder else { return }
             if isApart {
+                authoredNames[holder] = "\(pNode.name)_Node"
                 objects[holder] = SceneObject(
                     id: holder, name: nodeNameAllocator.allocate("\(uniqueName)_Node", fallback: "Node"), collectionID: rootCollectionID,
                     parentID: parentObjID, childOrder: siblingOrder, transform: pNode.transform, kind: .empty)
@@ -477,6 +481,7 @@ public enum GLBImporter {
             if hasMesh && hasCam, let cIdx = pNode.cameraIndex {
                 let camOID = ObjectID()
                 let camName = nodeNameAllocator.allocate("\(uniqueName)_Camera", fallback: "Camera")
+                authoredNames[camOID] = "\(pNode.name)_Camera"
                 let camObj = SceneObject(
                     id: camOID,
                     name: camName,
@@ -493,6 +498,7 @@ public enum GLBImporter {
             }
             if hasMesh || hasCam, let index = pNode.lightIndex {
                 let id = ObjectID()
+                authoredNames[id] = "\(pNode.name)_Light"
                 objects[id] = SceneObject(
                     id: id, name: nodeNameAllocator.allocate("\(uniqueName)_Light", fallback: "Light"),
                     collectionID: rootCollectionID, parentID: holder, childOrder: nextChildOrder,
@@ -617,12 +623,15 @@ public enum GLBImporter {
         )
 
         snapshot.addMaterialUnderPointColors()
-        return ExchangeImportResult(
+        var result = ExchangeImportResult(
             snapshot: snapshot,
             bounds: worldBounds,
             report: report,
             isPartialPreview: isPartialPreview
         )
+        result.authoredNames = authoredNames
+        result.authoredParents = authoredParents
+        return result
     }
 
     // MARK: - GLB Binary Container Parser

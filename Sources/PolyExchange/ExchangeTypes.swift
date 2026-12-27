@@ -326,6 +326,11 @@ public struct ExchangeImportResult: Sendable {
     public let bounds: BoundingBox3d
     public let report: ExchangeConversionReport
     public let isPartialPreview: Bool
+    /// glTF node names before display-name allocation. Only changed names
+    /// need an entry. Nil means the original names are unavailable.
+    var authoredNames: [ObjectID: String]?
+    /// A skinned mesh may have been detached from its authored parent.
+    var authoredParents: [ObjectID: ObjectID] = [:]
     /// Parts of a USD scene that come in several versions.
     public let variants: [SceneVariant]
 
