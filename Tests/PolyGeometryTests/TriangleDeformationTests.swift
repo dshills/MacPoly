@@ -128,7 +128,7 @@ final class TriangleDeformationTests: XCTestCase {
         XCTAssertEqual(pg_mesh_deform_positions(source, points, points.count, &raw), PG_ERR_DEGENERATE_GEOMETRY)
         XCTAssertNil(raw)
 
-        func pose(_ base: PGMeshRef) throws -> [UInt8] {
+        func pose(_ base: PGMeshRef, cuts: Int) throws -> [UInt8] {
             var output: PGMeshRef?, split: PGMeshRef?
             XCTAssertEqual(pg_mesh_deform_positions_keeping_folds(base, points, points.count, &output), PG_OK)
             let folded = try XCTUnwrap(output)
@@ -143,17 +143,26 @@ final class TriangleDeformationTests: XCTestCase {
             let surface = try XCTUnwrap(split)
             defer { pg_mesh_release(surface) }
             XCTAssertEqual(pg_mesh_validate(surface, nil), PG_OK)
-            XCTAssertEqual(pg_mesh_face_count(surface), pg_mesh_face_count(source) + 2)
+            XCTAssertEqual(pg_mesh_face_count(surface), pg_mesh_face_count(source) + cuts)
             var digest = [UInt8](repeating: 0, count: 32)
             pg_mesh_compute_hash(surface, &digest)
             return digest
         }
-        XCTAssertEqual(try pose(source), try pose(translated))
-        for bad in [points[1], PGVec3d(x: .nan, y: 1, z: 0)] {
-            points[0] = bad
-            XCTAssertEqual(pg_mesh_deform_positions_keeping_folds(source, points, points.count, &raw), PG_ERR_DEGENERATE_GEOMETRY)
-            XCTAssertNil(raw)
+        func compare(cuts: Int) throws {
+            XCTAssertEqual(try pose(source, cuts: cuts), try pose(translated, cuts: cuts))
+            for bad in [points[1], PGVec3d(x: .nan, y: 1, z: 0)] {
+                var invalid = points
+                invalid[0] = bad
+                XCTAssertEqual(pg_mesh_deform_positions_keeping_folds(source, invalid, invalid.count, &raw),
+                               PG_ERR_DEGENERATE_GEOMETRY)
+                XCTAssertNil(raw)
+            }
         }
+        try compare(cuts: 2)
+        // Each additional interior edit crosses two quads. Spread 66 total
+        // failures across worker slices, including the first and last faces.
+        for row in stride(from: 1, through: 94, by: 3) { points[row * 97 + 48].z += 1.2 }
+        try compare(cuts: 66)
     }
 
     func testDenseFoldsAtAndBeyondBoundPreserveNormalsAndRejectCollapsedFace() throws {
@@ -196,29 +205,143 @@ final class TriangleDeformationTests: XCTestCase {
         }
     }
 
+    func testFoldOverflowKeepsExactSplitsAcrossSparseAndDensePoses() throws {
+        func digest(_ mesh: PGMeshRef) -> [UInt8] {
+            var bytes = [UInt8](repeating: 0, count: 32)
+            pg_mesh_compute_hash(mesh, &bytes)
+            return bytes
+        }
+
+        // One moved hub folds a fan of up to 64 quads. Alternate winding
+        // between fans and move a spoke too, to revisit failed faces.
+        for count in [63, 64, 65, 511, 512, 513, 4095, 4096, 4097] {
+            var rest = [PGVec3d](), indices = [UInt32](), hubs = [Int]()
+            for start in stride(from: 0, to: count, by: 64) {
+                let hub = rest.count, n = min(count - start, 64)
+                let y = Double(hubs.count) / 32
+                hubs.append(hub)
+                rest.append(PGVec3d(x: 0, y: y, z: 0))
+                for i in 0...n { rest.append(PGVec3d(x: 1, y: y, z: Double(i + 1) / 128)) }
+                for i in 0..<n {
+                    let a = UInt32(hub + i + 1), tip = UInt32(rest.count)
+                    rest.append(PGVec3d(x: 2, y: y, z: Double(2 * i + 3) / 128))
+                    indices += hubs.count.isMultiple(of: 2) ? [UInt32(hub), a + 1, tip, a] : [UInt32(hub), a, tip, a + 1]
+                }
+            }
+            rest += [PGVec3d(x: -4, y: -4, z: -4), PGVec3d(x: 4, y: 4, z: 4)]
+            var points = rest
+            for i in hubs { points[i] = PGVec3d(x: 2, y: rest[i].y, z: -1) }
+            let lastHub = try XCTUnwrap(hubs.last)
+            points[lastHub + 2].z += 0.0001
+            let uv = indices.indices.map { PGVec2f(x: Float($0 % 7), y: Float($0 / 4)) }
+            let normals = indices.indices.map { PGVec3f(x: $0.isMultiple(of: 2) ? 0.6 : -0.6, y: 0.8, z: 0) }
+            func pose(dense: Bool) throws -> [UInt8] {
+                // Both paths end at identical absolute positions.
+                let base = dense ? rest.map { PGVec3d(x: $0.x, y: $0.y - 1, z: $0.z) } : rest
+                var raw: PGMeshRef?
+                XCTAssertEqual(pg_mesh_build_from_raw(nil, base, base.count, Array(repeating: 4, count: count), count,
+                    indices, indices.count, uv, normals, nil, false, &raw, nil), PG_OK)
+                let source = try XCTUnwrap(raw)
+                defer { pg_mesh_release(source) }
+                let before = digest(source)
+                var identity: PGMeshRef?
+                XCTAssertEqual(pg_mesh_deform_positions_keeping_folds(source, rest, rest.count, &identity), PG_OK)
+                let unchanged = try XCTUnwrap(identity)
+                defer { pg_mesh_release(unchanged) }
+                XCTAssertFalse(pg_mesh_has_folds(unchanged))
+                XCTAssertTrue(pg_mesh_has_validation_certificate(unchanged))
+                if !dense { XCTAssertEqual(digest(unchanged), before) }
+                var output: PGMeshRef?, opened: PGMeshRef?
+                XCTAssertEqual(pg_mesh_deform_positions(source, points, points.count, &output), PG_ERR_DEGENERATE_GEOMETRY)
+                XCTAssertNil(output)
+                XCTAssertEqual(pg_mesh_deform_positions_keeping_folds(source, points, points.count, &output), PG_OK)
+                let folded = try XCTUnwrap(output)
+                defer { pg_mesh_release(folded) }
+                XCTAssertTrue(pg_mesh_has_folds(folded))
+                XCTAssertFalse(pg_mesh_has_validation_certificate(folded))
+                XCTAssertEqual(pg_mesh_corners(folded), pg_mesh_corners(source))
+                XCTAssertEqual(pg_mesh_face_count(folded), count)
+                XCTAssertEqual(pg_mesh_split_folds(folded, &opened, nil), PG_OK)
+                let split = try XCTUnwrap(opened)
+                defer { pg_mesh_release(split) }
+                XCTAssertEqual(pg_mesh_validate(split, nil), PG_OK)
+                XCTAssertEqual(pg_mesh_face_count(split), 2 * count)
+                XCTAssertEqual(pg_mesh_edge_count(split), pg_mesh_edge_count(source) + count)
+                XCTAssertEqual(pg_mesh_corner_count(split), 6 * count)
+                let firstID = pg_mesh_get_next_element_id(source)
+                XCTAssertEqual(pg_mesh_get_next_element_id(split), firstID + UInt64(4 * count))
+                guard pg_mesh_face_count(split) == 2 * count, pg_mesh_corner_count(split) == 6 * count else { return [] }
+                for i in 0..<count {
+                    XCTAssertEqual(pg_mesh_faces(split)[2 * i].id, pg_mesh_faces(source)[i].id)
+                    XCTAssertEqual(pg_mesh_faces(split)[2 * i + 1].id, firstID + UInt64(4 * i + 2))
+                    for (j, k) in [0, 1, 2, 0, 2, 3].enumerated() {
+                        let a = pg_mesh_corners(source)[4 * i + k], b = pg_mesh_corners(split)[6 * i + j]
+                        XCTAssertEqual(a.vertexID, b.vertexID)
+                        XCTAssertEqual(a.flags, b.flags)
+                        XCTAssertEqual(a.uv.x, b.uv.x)
+                        XCTAssertEqual(a.uv.y, b.uv.y)
+                        XCTAssertEqual(a.splitNormal.x, b.splitNormal.x)
+                        XCTAssertEqual(a.splitNormal.y, b.splitNormal.y)
+                        XCTAssertEqual(a.splitNormal.z, b.splitNormal.z)
+                    }
+                }
+                var bad = points
+                bad[lastHub + 1] = bad[lastHub]
+                var rejected: PGMeshRef?
+                XCTAssertEqual(pg_mesh_deform_positions_keeping_folds(source, bad, bad.count, &rejected),
+                               PG_ERR_DEGENERATE_GEOMETRY)
+                XCTAssertNil(rejected)
+                XCTAssertEqual(digest(source), before)
+                return digest(unchanged) + digest(folded) + digest(split)
+            }
+            XCTAssertEqual(try pose(dense: false), try pose(dense: true), "folds=\(count)")
+        }
+    }
+
     func testSparseFoldsRespectFaceOrderAcrossDenseThreshold() throws {
+        try checkConflictingFolds(between: 0)
+        try checkConflictingFolds(between: 65)
+    }
+
+    private func checkConflictingFolds(between: Int) throws {
         // Both quads want the 1–3 diagonal. Vertex 0 visits the second face first,
         // but only the first face can use its alternate cut in the exact pose.
         var rest = [PGVec3d(x: 0, y: -1, z: 0.5), PGVec3d(x: -1, y: 0, z: 0), PGVec3d(x: 0, y: 1, z: 0),
-                    PGVec3d(x: 1, y: 0, z: 0), PGVec3d(x: 0, y: -1, z: -0.5)]
+                    PGVec3d(x: 1, y: 0, z: 0)]
+        // Put the two conflicting faces on opposite sides of the overflow
+        // in both face order and the sparse traversal of moved vertices.
+        var middle = [UInt32]()
+        for i in 0..<between {
+            let start = UInt32(rest.count)
+            middle += [start, start + 1, start + 2, start + 3]
+            rest += square.map { PGVec3d(x: (Double(i * 2) + $0.x) / 128, y: $0.y / 128, z: 1.5) }
+        }
+        let tip = rest.count
+        rest.append(PGVec3d(x: 0, y: -1, z: -0.5))
         // Two fixed extrema keep the tolerance unchanged as loose points move.
         rest += [PGVec3d(x: -2, y: -2, z: -2), PGVec3d(x: 2, y: 2, z: 2)]
+        let loose = rest.count
         rest += (0..<126).map { PGVec3d(x: Double($0 - 63) / 64, y: -1.25, z: 1.25) }
-        let first: [UInt32] = [1, 2, 3, 4], second: [UInt32] = [3, 2, 1, 0]
+        let first: [UInt32] = [1, 2, 3, UInt32(tip)], second: [UInt32] = [3, 2, 1, 0]
+        let sizes = [UInt32](repeating: 4, count: 2 + between)
         for reversed in [false, true] {
-            let indices = reversed ? second + first : first + second
+            let indices = reversed ? second + middle + first : first + middle + second
             var raw: PGMeshRef?
-            XCTAssertEqual(pg_mesh_build_from_raw(nil, rest, rest.count, [4, 4], 2, indices, indices.count,
+            XCTAssertEqual(pg_mesh_build_from_raw(nil, rest, rest.count, sizes, sizes.count, indices, indices.count,
                                                   nil, nil, nil, false, &raw, nil), PG_OK)
             let source = try XCTUnwrap(raw)
             defer { pg_mesh_release(source) }
-            for edits in [2, 127, 128] {
+            for edits in [sizes.count, 127, 128] {
                 var positions = rest
-                positions[4] = PGVec3d(x: 1, y: 1, z: 0)
-                for i in 0..<(edits - 2) { positions[7 + i].y += 0.125 }
+                positions[tip] = PGVec3d(x: 1, y: 1, z: 0)
+                for i in stride(from: 4, to: tip, by: 4) {
+                    positions[i].x += 1.25 / 128
+                    positions[i].y += 0.5 / 128
+                }
+                for i in 0..<(edits - sizes.count) { positions[loose + i].y += 0.125 }
                 for (z, alternateIsSound) in [(0.0, false), (1e-21, false), (1e-10, true)] {
                     positions[0] = PGVec3d(x: -0.5, y: 1.5, z: z)
-                    let context = "reversed=\(reversed) edits=\(edits) z=\(z)"
+                    let context = "between=\(between) reversed=\(reversed) edits=\(edits) z=\(z)"
                     var output: PGMeshRef?
                     let status = pg_mesh_deform_positions_keeping_folds(source, positions, positions.count, &output)
                     defer { if let output { pg_mesh_release(output) } }
@@ -236,7 +359,7 @@ final class TriangleDeformationTests: XCTestCase {
                     XCTAssertEqual(pg_mesh_split_folds(folded, &split, nil), PG_OK, context)
                     let surface = try XCTUnwrap(split, context)
                     defer { pg_mesh_release(surface) }
-                    XCTAssertEqual(pg_mesh_face_count(surface), 4, context)
+                    XCTAssertEqual(pg_mesh_face_count(surface), 2 * sizes.count, context)
                     XCTAssertEqual(pg_mesh_validate(surface, nil), PG_OK, context)
                 }
             }
