@@ -13,17 +13,19 @@ extension RigidWorld {
     func movedByFields(_ waiting: [Bool], changed: [Bool]) -> [Int] {
         guard changed.contains(true) else { return [] }
         let groups = hasBonds ? Dictionary(grouping: bodies.indices, by: { lumpOf[$0] }).sorted { $0.key < $1.key }.map(\.value) : bodies.indices.map { [$0] }
+        // Few ever need it, and those share it.
+        lazy var beside = neighbours()
         return groups.flatMap { group -> [Int] in
             let free = group.filter { properties[$0].inverseMass > 0 }
             guard free.contains(where: { changed[$0] }), free.allSatisfy({ waiting[$0] && current[$0].isAsleep }) else { return [] }
             let isHeld = free.count < group.count
-            return !isHeld && isMoved(free) || isTorn(free, isHeld: isHeld) ? free : []
+            return !isHeld && isMoved(free, beside: { beside }) || isTorn(free, isHeld: isHeld) ? free : []
         }
     }
 
     /// Whether the fields push the pieces harder than friction and their weight can hold on level ground.
     /// What they stand on is not known while they sleep, so it counts as just as rough as they are.
-    private func isMoved(_ members: [Int]) -> Bool {
+    private func isMoved(_ members: [Int], beside: () -> Neighbours) -> Bool {
         var mass = 0.0, center = SIMD3<Double>.zero, pull = SIMD3<Double>.zero, friction = 0.0
         for i in members {
             let m = 1 / properties[i].inverseMass
@@ -40,22 +42,160 @@ extension RigidWorld {
         guard pressed > 0 else { return simd_length(pull + gravity) > Self.leastPull }
         let across = pull - up * simd_dot(pull, up), sideways = simd_length(across)
         if sideways - friction * pressed > Self.leastPull { return true }
-        guard weight > 0, sideways > 0 else { return false }
+        return weight > 0 && isTipped(members, mass: mass, center: center, up: up, pull: pull, pressed: pressed, beside: beside)
+    }
 
-        // Something tall falls over before it slides: about its lowest edge on the side to which it is pushed.
-        let ahead = across / sideways
-        let bounds = members.dropFirst().reduce(bodies[members[0]].collider.bounds(current[members[0]].pose)) { $0.union(bodies[$1].collider.bounds(current[$1].pose)) }
-        func reach(_ way: SIMD3<Double>) -> Double {
-            simd_dot(way, SIMD3(way.x > 0 ? bounds.upper.x : bounds.lower.x, way.y > 0 ? bounds.upper.y : bounds.lower.y, way.z > 0 ? bounds.upper.z : bounds.lower.z) - center)
+    /// Pieces that stand on something, which presses against them along `normal`. `depth` is how far they reach against it.
+    private struct Foot {
+        var members: [Int]
+        var normal: SIMD3<Double>
+        var depth: Double
+    }
+
+    /// Something tall falls over before it slides: about the edge of what it stands on that the push reaches first.
+    /// So it falls if there is any level direction in which the fields turn it harder than its weight holds it on that side.
+    private func isTipped(_ members: [Int], mass: Double, center: SIMD3<Double>, up: SIMD3<Double>, pull: SIMD3<Double>, pressed: Double, beside: () -> Neighbours) -> Bool {
+        /// How far pieces reach from the middle of all along any vector, times its length. Bounds are exact along their own
+        /// axes, so the pieces are turned until the vector is one of them.
+        func reach(_ pieces: [Int], _ way: SIMD3<Double>) -> Double {
+            let length = simd_length(way), x = way / length
+            let y = simd_normalize(simd_cross(x, abs(x.x) < 0.5 ? [1, 0, 0] : [0, 1, 0]))
+            let frame = simd_double3x3(rows: [x, y, simd_cross(x, y)]), turn = simd_quatd(frame)
+            return length * pieces.reduce(-Double.infinity) { most, i in
+                let pose = current[i].pose
+                return max(most, bodies[i].collider.bounds(PhysicsPose(position: frame * (pose.position - center), rotation: turn * pose.rotation)).upper.x)
+            }
         }
-        let edge = center + ahead * reach(ahead) - up * reach(-up), arm = simd_distance(center, edge)
-        guard arm > 0, arm.isFinite else { return false }
-        var turn = 0.0
+        let height = reach(members, -up)
+        // What turns them about their middle on the ground, for each kilogram.
+        var turning = SIMD3<Double>.zero
         for i in members {
-            let r = current[i].pose.position - edge, all = forces[i].pull + gravity
-            turn += (simd_dot(r, up) * simd_dot(all, ahead) - simd_dot(r, ahead) * simd_dot(all, up)) / properties[i].inverseMass
+            let r = current[i].pose.position - center, all = forces[i].pull + gravity
+            turning += (all * (simd_dot(r, up) + height) - r * simd_dot(all, up)) / (properties[i].inverseMass * mass)
         }
-        return turn / (mass * arm) > Self.leastPull
+        turning -= up * simd_dot(turning, up)
+        let most = simd_length(turning)
+        guard most > Self.leastPull * height, most.isFinite else { return false }
+
+        /// Whether they fall in any direction, if they can turn about nothing that is further out than `edge` tells.
+        func falls(over edge: (SIMD3<Double>) -> Double) -> Bool {
+            /// Above zero if they fall that way. It grows with the length of `way`, which makes it concave between any two directions.
+            func excess(_ way: SIMD3<Double>) -> Double {
+                let length = simd_length(way), out = edge(way / length)
+                return simd_dot(turning, way) - length * (pressed * out + Self.leastPull * simd_length(SIMD2(height, max(out, 0))))
+            }
+            let ahead = turning / most, straight = excess(ahead)
+            if straight > 0 { return true }
+            let left = simd_cross(up, ahead)
+            for side in [left, -left] {
+                func probe(_ t: Double) -> (t: Double, value: Double) { (t, excess(ahead + (side - ahead) * t)) }
+                var low = (t: 0.0, value: straight), high = probe(1), middle = probe(0.5)
+                for _ in 0..<48 {
+                    if middle.value > 0 { return true }
+                    // A concave line stays below the straight one through two of its points, before and behind them.
+                    let before = middle.value - (high.value - middle.value) / (high.t - middle.t) * (middle.t - low.t)
+                    let behind = middle.value + (middle.value - low.value) / (middle.t - low.t) * (high.t - middle.t)
+                    guard max(before, behind) > 0 else { break }
+                    let next = probe(((before > behind ? low.t : high.t) + middle.t) / 2)
+                    if next.value > middle.value {
+                        if next.t < middle.t { high = middle } else { low = middle }
+                        middle = next
+                    } else if next.t < middle.t { low = next } else { high = next }
+                }
+            }
+            return false
+        }
+        // Tilted by a hair, the lowest point moves to the edge of the face, line or point they stand on.
+        let hair = 1e-3
+        func edge(_ foot: Foot, _ way: SIMD3<Double>) -> Double { (reach(foot.members, way * hair - foot.normal) - foot.depth) / hair }
+        // On level ground that is all that carries them. It is never wider than their outline, so most need no second look.
+        let level = Foot(members: members, normal: up, depth: height)
+        guard falls(over: { edge(level, $0) }) else { return false }
+        if falls(over: { reach(members, $0) }) { return true }
+
+        // Slopes, walls and several supports carry them elsewhere: what they really touch decides.
+        guard simd_length(pull) > Self.leastPull, let ground = ground(under: members, up: up, pull: pull, beside: beside()) else { return false }
+        let feet = ground.touches.map { Foot(members: [$0.member], normal: $0.normal, depth: reach([$0.member], -$0.normal)) }
+        let points = ground.points.map { $0 - center }
+        return falls { (way: SIMD3<Double>) -> Double in
+            // An edge that lies higher gives the push less of a lever.
+            let lever = simd_dot(pull, way) / pressed, along = way + up * lever
+            var out = -Double.infinity
+            for foot in feet { out = max(out, edge(foot, along)) }
+            for point in points { out = max(out, simd_dot(point, along)) }
+            return out + lever * height
+        }
+    }
+
+    /// Those of body `i` are in `list` from `start[i]` up to `start[i + 1]`.
+    private struct Neighbours {
+        var start: [Int]
+        var list: [Int]
+
+        subscript(_ i: Int) -> ArraySlice<Int> { list[start[i]..<start[i + 1]] }
+    }
+
+    /// For each sleeping body, the others whose bounds come as close as contacts are looked for. The same sweep as for pairs,
+    /// which are not known before the first step.
+    private func neighbours() -> Neighbours {
+        let places = bodies.indices.map { bodies[$0].collider.bounds(current[$0].pose) }
+        let sleeps = bodies.indices.map { properties[$0].inverseMass > 0 && current[$0].isAsleep }
+        var lower = SIMD3<Double>(repeating: .infinity), upper = -lower
+        for i in places.indices where sleeps[i] {
+            lower = simd_min(lower, current[i].pose.position)
+            upper = simd_max(upper, current[i].pose.position)
+        }
+        let spread = upper - lower, axis = spread.x >= spread.y && spread.x >= spread.z ? 0 : spread.y >= spread.z ? 1 : 2
+        let order = places.indices.map { (lower: places[$0].lower[axis], body: $0) }.sorted { $0.lower < $1.lower }
+        var pairs = [(Int, Int)](), start = [Int](repeating: 0, count: places.count + 1)
+        for n in order.indices {
+            // Contacts are never looked for farther than a centimetre and a half.
+            let i = order[n].body, near = places[i].expanded(by: 0.015), end = near.upper[axis]
+            var next = n + 1
+            while next < order.count, order[next].lower <= end {
+                let j = order[next].body
+                next += 1
+                guard sleeps[i] || sleeps[j], near.overlaps(places[j]) else { continue }
+                pairs.append((i, j))
+                if sleeps[i] { start[i] += 1 }
+                if sleeps[j] { start[j] += 1 }
+            }
+        }
+        // From how many each has to where the last of them goes, and by filling in from behind to where the first is.
+        for i in places.indices.dropFirst() { start[i] += start[i - 1] }
+        start[places.count] = start[places.count - 1]
+        var list = [Int](repeating: 0, count: start[places.count])
+        for (i, j) in pairs {
+            if sleeps[i] { start[i] -= 1; list[start[i]] = j }
+            if sleeps[j] { start[j] -= 1; list[start[j]] = i }
+        }
+        return Neighbours(start: start, list: list)
+    }
+
+    /// What carries the pieces, or nil if nothing does or if the fields press them against something beside them.
+    private func ground(under members: [Int], up: SIMD3<Double>, pull: SIMD3<Double>, beside: Neighbours) -> (touches: [(member: Int, normal: SIMD3<Double>)], points: [SIMD3<Double>])? {
+        var touches = [(member: Int, normal: SIMD3<Double>)](), points = [SIMD3<Double>]()
+        let across = pull - up * simd_dot(pull, up)
+        for i in members {
+            for j in beside[i] where mayCollide(i, j) {
+                // As close as the solver looks for contacts.
+                let thickness = min(properties[i].thickness, properties[j].thickness), margin = 1.5 * min(0.01, 0.1 * thickness)
+                for manifold in bodies[i].collider.contacts(current[i].pose, with: bodies[j].collider, current[j].pose, margin: margin) {
+                    let normal = -manifold.normal, rise = simd_dot(normal, up)
+                    if rise > 0.2 {
+                        touches.append((i, normal))
+                        points += manifold.points.map(\.position)
+                    } else if rise > -0.2, simd_dot(normal, across) < -1e-3 * simd_length(across),
+                              manifold.points.contains(where: { -$0.depth < 0.9 * min(0.002, 0.02 * thickness) }) {
+                        // Only what the solver is sure to call touching holds them: if that ever leaves, it wakes them.
+                        // Behind a wider gap nothing would, so they go and find out. What lies right beside their way never holds them.
+                        return nil
+                    }
+                }
+            }
+        }
+        guard !touches.isEmpty else { return nil }
+        return (touches, points)
     }
 
     /// Whether the fields pull so unevenly that a bond gives way, although the whole stays where it is.
