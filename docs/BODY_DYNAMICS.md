@@ -198,6 +198,33 @@ Use `--off` to leave the one-way response intact and suppress pressure. Use `--m
 
 The trial has no persistent Studio control, MCP tool or scripting API. Generated fitted tops and experimental conforming panels are the supported inputs. Independent imported garments, wrapped sleeve layers and arbitrary clothing stacks need their own fit, collision and delivery work. Export is disabled. The existing Studio support controls and ordinary saves remain unchanged.
 
+## M11 performance review
+
+Run the focused Debug build with testable PolyEvaluation, PolyExchange and PolyStorage. Choose a single fixture to start, or omit the names for the full sweep.
+
+```sh
+bash Scripts/render-anatomy-review.sh --performance --movie Jump
+bash Scripts/render-anatomy-review.sh --performance Idle Walk Reach
+bash Scripts/render-anatomy-review.sh --performance --movie Combined
+bash Scripts/render-anatomy-review.sh --performance Breathing Retimed
+```
+
+Each run creates a new review folder under `.build/anatomy`. Open the generated `.mpcharacter` to edit the recipe, `.macpoly` to inspect the inserted figure, or `.glb` to check the delivery. With FFmpeg available, `--movie` also creates `Matched.mp4`. The left column shows Studio and the right column shows the exported scene read back by MacPoly. Each column shows an overall view and a head detail. Playback is one third speed. The PNGs are whole frames. The numerical checks include half frames.
+
+| Fixture | What to watch |
+| --- | --- |
+| Jump | Theo wears a fitted shirt. Track the gaze, left arm lift and left wink at frame 21. |
+| Idle | The same recipe switches motion. Both lids close together without authored face keys on Idle. |
+| Walk | The head turns from −19° to +21° while the gaze stays local. |
+| Reach | Robin turns and reaches in the M8 fitted shirt. Follow the short haircut and sleeve. |
+| Combined | Theo adds hair, Morgan’s M6 left mask and Robin’s lower and upper settings. Twelve helpers share the rig. |
+| Breathing | Combined switches to Idle. The edit test turns off pose-driven breathing and restores it. |
+| Retimed | Combined uses Studio speed 1.25. Check the projected gesture timing. |
+
+Read `motion.csv` for source frame, lid weights, largest eye look weight, head position in metres and each helper’s displacement from its parent-relative rest point in millimetres. The look weight is a blend-shape coefficient. To check the authored direction the replay reconstructs yaw from both opposing channels. `matches.json` counts unambiguous surface matches, including GLB seam copies. `errors.json` records maximum distances in millimetres and dimensionless weight errors. The edit delta is intentional. Restore must recover the original playback.
+
+Compare the motion before judging the materials. The native skin shader, lighting and hair fibers may differ on delivery. Use a viewer with eight-weight skinning. The GLB contains sampled animation. Keep the recipe and project for edits. M9 volume and M10 clothing pressure remain independent offline studies.
+
 ## A custom rig
 
 Select an unposed, unlocked, disconnected leaf joint with a parent and skin weights. In the rig pose controls open **Dynamic bone**, set the response and choose **Bake Dynamics to New Clip**. The source clip stays available. Edit the source and bake again to follow changed animation. The solver rejects conflicting channels. Edited keys on the driven joint are protected. For layered clips, return to the original action to change the bake.

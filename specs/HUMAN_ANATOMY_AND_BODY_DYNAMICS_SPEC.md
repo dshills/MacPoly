@@ -1,6 +1,6 @@
 # Human Anatomy & Body Dynamics
 
-**M1–M8 published · M9–M10 research prototypes · M11–M12 planned**
+**M1–M8 published · M9–M10 research prototypes · M11 baseline verified · M12 planned**
 
 [Implementation plan and scheduling](HUMAN_ANATOMY_AND_BODY_DYNAMICS_PLAN.md)
 
@@ -73,7 +73,7 @@ Character Studio candidate `3c2105b8a` adds editable torso contours, chest depth
 
 ## Regional anatomy and whole-body requirements · M6–M12
 
-M6 extends the existing paired chest implementation. M7 adds paired lower profiles. M8 extends the same controls to the torso and upper arms. M9 and M10 are research prototypes. M11 and M12 are planned work. Each stage must stay opt-in, preserve earlier saved projects and expose shared validated operations through native controls, MCP and supported scripting clients. Keep the same authored anatomy across preview, insertion, save, reopening and delivery. Record approximate and unsupported behavior. Use clothed adult characters and matched, repeatable motions for review.
+M6 extends the existing paired chest implementation. M7 adds paired lower profiles. M8 extends the same controls to the torso and upper arms. M9 and M10 are research prototypes. M11 verifies integrated playback. M12 is planned work. Each stage must stay opt-in, preserve earlier saved projects and expose shared validated operations through native controls, MCP and supported scripting clients. Keep the same authored anatomy across preview, insertion, save, reopening and delivery. Record approximate and unsupported behavior. Use clothed adult characters and matched, repeatable motions for review.
 
 ### M6 · Anatomical regions and weight painting
 
@@ -129,6 +129,13 @@ Represent coverage, support and clearance per layer. Calibrate fitted, loose and
 ### M11 · Integrated human performance
 
 Combine finalized pose, IK, expression, gaze, lid motion, breathing, body regions, hair and clothing in a documented evaluation order. Preserve head and eye attachments, facial morph IDs and explicit key ownership. An authored face track owns the entire motion. Recheck automatic blinks separately on unkeyed Idle. Include the Studio eye adapter when available and report material or shading differences independently of motion.
+
+#### Integrated playback checks
+
+- **PERF-01 · Motion ownership.** Begin with the Studio rig and fitted garments. Evaluate the selected motion and authored pose, leg IK, hand keys, face, gaze and fitted garment tracks before solving secondary motion. Sample the resulting chest relative to the pelvis for Idle breathing. Evaluate helper tracks on the posed skeleton once. Resolve the facial shapes and skin the body, fitted clothing and haircut with that frame’s transforms. Bind generated fibers to the posed haircut where supported. Do not layer offline cage or pressure corrections into the production comparison.
+- **PERF-02 · Playback.** At every playable frame and midpoint, compare independent preview, recipe reload, reducer insertion, native package reopen and MacPoly GLB reimport. Measure the head origin and axes, pose landmarks, parent-relative helper displacements, eye and lid weights, exposed eye surfaces, lid vertices, body, top and haircut. Sample both eyes against projected cues. Verify the authored lid curve over the entire Jump. Confirm paired automatic blinks on Idle.
+- **PERF-03 · Edit and seek.** At each stage repeat joint and facial evaluation in reverse and seeded shuffled order. Change an authored wink, automatic blink, breathing or speed through the same preview instance, then restore. Keep injected motion out of unrelated channels. Compare the matched surfaces again after restore. Record native and delivery error separately from shading differences.
+- **PERF-04 · Delivery.** Match by unique Float32 rest positions within each mesh and include all corresponding seam copies. Count matches and exclude omitted or ambiguous points. Require native errors below 10⁻⁹ and GLB errors at most 0.01 mm for positions or 10⁻⁵ for weights. These are regression limits for the reference characters. Check groom availability and optical material behavior separately. Keep the GLB delivery report with each sample.
 
 ### M12 · Production readiness
 
