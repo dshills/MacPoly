@@ -102,7 +102,7 @@ extension BlendProjectTests {
 
 extension BlendProjectTests {
     func testSharedRampPositionsAreValidatedAsOneEdit() throws {
-        let stops = BlendRampPositions(low:("low",0.125),high:("high",0.75))
+        let stops = BlendRampPositions(stops:[("low",0.125),("high",0.75)])
         for edits: [String:Double] in [[:], ["other":42], ["low":0], ["high":1],
                                        ["low":0.8,"high":0.9], ["high":0.1,"low":0.05]] {
             try stops.validate(edits)
@@ -114,12 +114,29 @@ extension BlendProjectTests {
     }
 
     func testSharedRampPreservesStopIdentityAtBlenderPrecision() throws {
-        let stops = BlendRampPositions(low:("low",0.5),high:("high",0.75))
+        let stops = BlendRampPositions(stops:[("low",0.5),("high",0.75)])
         let next = Double(Float(0.5).nextUp)
         try stops.validate(["high":next])
         XCTAssertThrowsError(try stops.validate(["high":Double(0.5).nextUp])) { error in
             XCTAssertTrue(error.localizedDescription.contains("strictly ordered"))
         }
         XCTAssertThrowsError(try stops.validate(["low":0.25,"high":0.250000001]))
+    }
+
+    func testSharedRampMidpointChecksBothNeighborsAfterTheWholeEdit() throws {
+        let stops = BlendRampPositions(stops:[("low",0.125),("middle",0.4375),("high",0.75)])
+        try stops.validate([:])
+        try stops.validate(["middle":0.5])
+        try stops.validate(["low":0.5625,"middle":0.625,"high":0.875])
+        try stops.validate(["low":0,"middle":0.0625,"high":0.25])
+        try stops.validate(["low":Double(Float(0.4375).nextDown),"high":Double(Float(0.4375).nextUp)])
+        for edits: [String:Double] in [
+            ["middle":0.125], ["middle":0.75], ["middle":0.1], ["middle":0.8],
+            ["low":0.5], ["high":0.375], ["middle":.nan], ["middle":.infinity],
+            ["low":Double(0.4375).nextDown], ["high":Double(0.4375).nextUp],
+            ["low":0.5,"middle":0.500000001], ["middle":0.625,"high":0.625000001]
+        ] {
+            XCTAssertThrowsError(try stops.validate(edits))
+        }
     }
 }

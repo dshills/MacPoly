@@ -767,15 +767,19 @@ private extension BlendRecord {
     }
 }
 
-/// Stop identities are their ordered indices. Validate the final pair at
-/// Blender precision, so both can move together without swapping or merging.
+/// Stop indices belong to the inspected archive. Validate the entire edit at
+/// Blender precision without sorting, merging or changing the active count.
 struct BlendRampPositions {
-    let low, high: (path:String,value:Double)
+    let stops: [(path:String,value:Double)]
 
     func validate(_ edits: [String:Double]) throws {
-        let a = edits[low.path] ?? low.value, b = edits[high.path] ?? high.value
-        try BlendLimits.check(a >= 0 && b <= 1 && Float(a) < Float(b),
-                              "Color Ramp stops must stay strictly ordered in [0, 1] at Float precision.")
+        var previous: Float = -.infinity
+        for (path,original) in stops {
+            let position = edits[path] ?? original
+            try BlendLimits.check((0...1).contains(position) && Float(position) > previous,
+                                  "Color Ramp stops must stay strictly ordered in [0, 1] at Float precision.")
+            previous = Float(position)
+        }
     }
 }
 
@@ -894,9 +898,10 @@ struct BlendSharedSurface {
                               mode.byte("factor_mode") == 0 && mode.byte("clamp_factor") == 1 &&
                               mode.byte("clamp_result") == 0,"Expected RGBA Mix with only its factor clamped.")
         let band = try target(palette,"storage","ColorBand")
-        guard try band.short("tot") == 2, try band.byte("ipotype") == 0, try band.byte("color_mode") == 0,
+        let count = try band.short("tot")
+        guard (2...3).contains(count), try band.byte("ipotype") == 0, try band.byte("color_mode") == 0,
               let index = archive.typeIndex["CBData"] else {
-            throw ExchangeError.invalidInput("Expected a linear two-stop RGB Color Ramp.")
+            throw ExchangeError.invalidInput("Expected a linear RGB Color Ramp with two or three stops.")
         }
 
         var fields = [(path:String,offset:Int,maximum:Double)]()
@@ -935,7 +940,7 @@ struct BlendSharedSurface {
             for c in ["r","g","b"] { try field(palette,"stop/\(i)/"+c,s.field(c,size:4)) }
             return try field(palette,"stop/\(i)/position",s.field("pos",size:4))
         }
-        positions = try BlendRampPositions(low:stop(0),high:stop(1))
+        positions = BlendRampPositions(stops:try (0..<count).map(stop))
         try positions.validate([:])
         self.fields = fields
     }
