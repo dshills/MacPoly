@@ -1158,6 +1158,184 @@ final class HeelHeightTests: XCTestCase {
         }
     }
 
+    /// A bare figure that walks. It can be larger, with longer legs, and its shins and feet can have other axes.
+    private func walker(_ id: ObjectID, isLarge: Bool = false, isTurned: Bool = false, in scene: DocumentSnapshot, name: String = "Hero") throws -> DocumentSnapshot {
+        var body = CharacterBody(.hero, detail: .lowPoly)
+        if isLarge { (body.height, body.legs, body.width) = (1.9, 0.52, 1.1) }
+        var scene = try run(scene.characterCommand(body, name: name, objectID: id, expressions: false, blinks: false, moves: .init(moves: [.walk])).command, scene)
+        guard isTurned else { return scene }
+        let rig = try XCTUnwrap(scene.objects[id]?.kind.meshData?.skinBinding?.skeletonID), human = try HumanBones(XCTUnwrap(scene.skeletons[rig]))
+        let axes = Dictionary(uniqueKeysWithValues: [human.left, human.right].flatMap { [($0.shin, Quatd(axis: [0, 1, 0], angleDegrees: 90)), ($0.foot, Quatd(axis: [0, 0, 1], angleDegrees: 90))] })
+        var bones = human.skeleton
+        let above = Dictionary(uniqueKeysWithValues: bones.joints.map { ($0.id, $0.parentJointID.flatMap { axes[$0] } ?? .identity) })
+        for i in bones.joints.indices {
+            let id = bones.joints[i].id, rest = bones.joints[i].restLocalTransform
+            bones.joints[i].restLocalTransform = Transform(translation: above[id]!.inverse.rotate(rest.translation), rotation: above[id]!.inverse * rest.rotation * (axes[id] ?? .identity), scale: rest.scale)
+        }
+        bones.recomputeInverseBindMatrices()
+        // The toes are no longer at the tail of a foot that lies on its side.
+        bones.rigAuthoring?.connectedJoints?.removeAll { id in bones.joints.first { $0.id == id }?.parentJointID.flatMap { axes[$0] }.map { simd_distance($0.rotate([0, 1, 0]), [0, 1, 0]) > 1e-9 } ?? false }
+        scene.skeletons[rig] = bones
+        for (id, var clip) in scene.clips {
+            for t in clip.tracks.indices {
+                guard case .jointRotation(rig, let bone) = clip.tracks[t].target else { continue }
+                for k in clip.tracks[t].keyframes.indices { if case .quat(let q) = clip.tracks[t].keyframes[k].value { clip.tracks[t].keyframes[k].value = .quat(above[bone]!.inverse * q * (axes[bone] ?? .identity)) } }
+            }
+            scene.clips[id] = clip
+        }
+        return scene
+    }
+
+    /// A figure on block heels gets a changed body from a file, whose feet are flat as ever. It stands on its heels again, and without boots it is where it would be if it had never worn them.
+    func testABodyWithFlatFeetStandsOnItsHeels() throws {
+        let figure = ObjectID(), beside = ObjectID(), own = ClipID(), url = URL(fileURLWithPath: "/Hero.macpoly"), empty = DocumentSnapshot.makeEmpty()
+        func rig(_ scene: DocumentSnapshot, _ id: ObjectID) throws -> SkeletonID { try XCTUnwrap(scene.objects[id]?.kind.meshData?.skinBinding?.skeletonID) }
+        func dressed(_ scene: DocumentSnapshot, _ boot: Garment.BootShape, _ id: ObjectID? = nil) throws -> DocumentSnapshot {
+            try run(scene.dressCommand([Garment(.shirt), Garment(.trousers), Garment(.boots, boot: boot)], on: id ?? figure).command, scene)
+        }
+        func piece(_ kind: Garment.Kind, _ scene: DocumentSnapshot) throws -> ObjectID { try XCTUnwrap(scene.garments(on: figure).first { scene.objects[$0]?.garment?.kind == kind }) }
+        func mesh(_ id: ObjectID, _ scene: DocumentSnapshot) throws -> MeshHandle { try XCTUnwrap(scene.objects[id]?.kind.meshData.flatMap { scene.meshes[$0.meshID] }) }
+        /// Meters between the points of two shapes.
+        func drift(_ a: MeshHandle, _ b: MeshHandle) -> Double { a.vertexCount == b.vertexCount ? zip(a.vertices, b.vertices).map { simd_distance(SIMD3<Double>(pgVec3d: $0.position), SIMD3<Double>(pgVec3d: $1.position)) }.max() ?? 0 : .infinity }
+        /// Meters between the joints of two figures over a whole clip, as they stand in the world.
+        func far(_ a: DocumentSnapshot, _ b: DocumentSnapshot, _ clip: ClipID, _ id: ObjectID) throws -> Double {
+            let a = try SkeletonMotion(XCTUnwrap(a.clips[clip]), of: rig(a, id), in: a, loops: false).poses, b = try SkeletonMotion(XCTUnwrap(b.clips[clip]), of: rig(b, id), in: b, loops: false).poses
+            XCTAssertEqual(a.count, b.count)
+            return zip(a, b).flatMap { a, b in zip(a.places, b.places).map { simd_distance($0, $1) } }.max() ?? .infinity
+        }
+        func replaced(_ scene: DocumentSnapshot, by file: DocumentSnapshot) throws -> ImportReplacement { try XCTUnwrap(scene.replacingImport(with: file, edited: .replace)) }
+        for (name, isOther) in [("there", false), ("back", true)] {
+            let bare = try walker(beside, in: walker(figure, isLarge: isOther, isTurned: isOther, in: empty).rememberingImport(of: url), name: "Beside"), file = try walker(ObjectID(), isLarge: !isOther, isTurned: !isOther, in: empty).rememberingImport(of: url)
+            /// A move that was made here, on heels or not. Afterwards somebody puts one foot further in it.
+            func start(_ boot: Garment.BootShape) throws -> DocumentSnapshot {
+                var scene = try dressed(dressed(bare, boot), .heeled, beside)
+                let walk = try XCTUnwrap(scene.clips.values.first { $0.name.hasPrefix("Hero") }), goal = try XCTUnwrap(scene.skeletons[rig(scene, figure)]?.ikConstraints.first { $0.endEffectorJointID == (try? HumanBones(scene.skeletons[rig(scene, figure)]!))?.left.foot }?.targetObjectID)
+                var mine = AnimationClip(id: own, name: "Own", fps: walk.fps, startFrame: walk.startFrame, endFrame: walk.endFrame, terminalKeyFrame: walk.terminalKeyFrame, tracks: walk.tracks)
+                mine.setBlockHeels(walk.blockHeels ?? [])
+                let t = try XCTUnwrap(mine.tracks.firstIndex { $0.target == .objectTranslation(goal) })
+                for k in 4...7 { if case .vec3(let place) = mine.tracks[t].keyframes[k].value { mine.tracks[t].keyframes[k].value = .vec3(place + [0.02, 0.01, 0]) } }
+                scene.clips[own] = mine
+                return scene
+            }
+            let on = try start(.heeled), flat = try start(.soft), other = try XCTUnwrap(on.clips.values.first { $0.name.hasPrefix("Beside") }).id
+            let result = try replaced(on, by: file), next = result.snapshot, plain = try replaced(flat, by: file).snapshot, fresh = try dressed(plain, .heeled)
+            XCTAssertEqual(result.figures.first { $0.id == figure }?.refitted.count, 3, name)
+            XCTAssertGreaterThan(try next.heelHeight(of: figure).height, 0.02, name)
+            XCTAssertEqual(try next.heelHeight(of: figure).height, try fresh.heelHeight(of: figure).height, accuracy: 1e-6, name)
+            for (place, scene) in [("memory", next), ("disk", try reopened(next))] {
+                XCTAssertLessThan(try far(scene, fresh, own, figure), 1e-5, "\(name), \(place), on heels")
+                let off = try dressed(scene, .soft)
+                XCTAssertLessThan(try far(off, plain, own, figure), 1e-5, "\(name), \(place), boots off")
+                XCTAssertEqual(try off.heelHeight(of: figure).height, 0, name)
+                for clip in off.clips.values { XCTAssertFalse(try clip.blockHeels?.contains { $0.rig == (try rig(off, figure)) } ?? false, "\(name), \(clip.name)") }
+                for (a, b) in [(scene, fresh), (off, plain)] {
+                    XCTAssertLessThan(try drift(mesh(figure, a), mesh(figure, b)), 1e-6, name)
+                    for kind in [Garment.Kind.shirt, .trousers, .boots] { XCTAssertLessThan(try drift(mesh(piece(kind, a), a), mesh(piece(kind, b), b)), 1e-6, "\(name), \(place), \(kind)") }
+                }
+                // The figure beside it stays on its own heels.
+                let theirs = try rig(on, beside)
+                for scene in [scene, off] {
+                    XCTAssertEqual(scene.skeletons[theirs], on.skeletons[theirs], name)
+                    XCTAssertEqual(scene.clips[other], on.clips[other], name)
+                    for id in [beside] + on.garments(on: beside) { XCTAssertEqual(scene.objects[id], on.objects[id], name); XCTAssertEqual(try mesh(id, scene).importHash, try mesh(id, on).importHash, name) }
+                }
+            }
+            let history = TransactionHistory(initialSnapshot: on)
+            XCTAssertTrue(try history.commit(command: result.command()).isCommitted, name)
+            XCTAssertEqual(history.currentSnapshot.clips, next.clips, name)
+            _ = try history.undo().get()
+            XCTAssertEqual(history.currentSnapshot.clips, on.clips, name)
+            XCTAssertEqual(history.currentSnapshot.skeletons, on.skeletons, name)
+            XCTAssertEqual(history.currentSnapshot.objects, on.objects, name)
+            XCTAssertEqual(history.currentSnapshot.meshes.mapValues(\.importHash), on.meshes.mapValues(\.importHash), name)
+        }
+
+        // The body of the file is as large as ever, only the axes of its feet are others. So nothing worn may change its shape, whether settings, a hand or somebody else made it.
+        let file = try walker(ObjectID(), isTurned: true, in: empty).rememberingImport(of: url)
+        var body = try walker(figure, in: empty).rememberingImport(of: url)
+        body = try dressed(body, .heeled)
+        // Boots that somebody widened, and cloth on the same bones that no setting knows.
+        let boots = try piece(.boots, body), shirt = try piece(.shirt, body), cloth = ObjectID(), wide = try mesh(boots, body)
+        body = try run(.replaceMesh(meshID: wide.meshID, newMesh: XCTUnwrap(wide.bent(to: wide.vertices.map { SIMD3<Double>(pgVec3d: $0.position) * SIMD3(1.04, 1, 1) })), label: "Widen"), body)
+        var strange = try XCTUnwrap(body.objects[shirt])
+        let copy = try mesh(shirt, body).clone(withNewID: MeshID())
+        guard case .mesh(var data) = strange.kind else { return XCTFail("The shirt is no mesh.") }
+        data.meshID = copy.meshID
+        strange = SceneObject(id: cloth, name: "Cloth from elsewhere", collectionID: strange.collectionID, parentID: strange.parentID, transform: strange.transform, kind: .mesh(data))
+        body = try run(.addObject(object: strange, mesh: copy, meshName: "Cloth"), body)
+        let before = Dictionary(uniqueKeysWithValues: try body.objectOrder.filter { body.objects[$0]?.kind.meshData != nil }.map { ($0, try mesh($0, body).importHash) })
+        // A height that somebody chose after the boots went on stays, too.
+        for height in [nil, 0.045] {
+            let scene = try height.map { try run(body.heelHeightCommand($0, on: figure), body) } ?? body, result = try replaced(scene, by: file), next = result.snapshot, name = "\(height ?? 0)"
+            XCTAssertTrue(result.figures.first?.movedAlong.contains("Cloth from elsewhere") == true, name)
+            XCTAssertEqual(try next.heelHeight(of: figure).height, try scene.heelHeight(of: figure).height, accuracy: 1e-4, name)
+            for id in scene.objectOrder where id != figure && scene.objects[id]?.kind.meshData != nil {
+                XCTAssertLessThan(try drift(mesh(id, next), mesh(id, scene)), 1e-4, "\(name), \(scene.objects[id]!.name)")
+                XCTAssertEqual(next.objects[id]?.garment, scene.objects[id]?.garment, name)
+                XCTAssertEqual(next.objects[id]?.kind.meshData?.skinBinding, scene.objects[id]?.kind.meshData?.skinBinding, name)
+            }
+            XCTAssertEqual(try reopened(next).clips, next.clips, name)
+        }
+        for (id, hash) in before { XCTAssertEqual(try mesh(id, body).importHash, hash, "The scene before is not touched.") }
+    }
+
+    /// Two figures of one file share a clip here. Each gets its own heels back, and a clip that moves neither stays as it is. A locked goal stops it all with a reason.
+    func testTwoFiguresWithFlatFeetStandOnTheirHeels() throws {
+        let ids = [ObjectID(), ObjectID()], both = ClipID(), url = URL(fileURLWithPath: "/Two.macpoly"), prop = ObjectID()
+        func two(_ ids: [ObjectID], isLarge: Bool) throws -> DocumentSnapshot { try walker(ids[1], isLarge: !isLarge, isTurned: isLarge, in: walker(ids[0], isLarge: isLarge, isTurned: isLarge, in: .makeEmpty(), name: "One"), name: "Two").rememberingImport(of: url) }
+        var bare = try two(ids, isLarge: false)
+        let file = try two([ObjectID(), ObjectID()], isLarge: true), rigs = try ids.map { try XCTUnwrap(bare.objects[$0]?.kind.meshData?.skinBinding?.skeletonID) }
+        let home = try XCTUnwrap(bare.objects[ids[0]]).collectionID
+        bare = try run(.addObject(object: SceneObject(id: prop, name: "Lamp", collectionID: home, kind: .empty)), bare)
+        let sway = AnimationClip(name: "Sway", fps: 30, startFrame: 0, endFrame: 30, tracks: [AnimationTrack(target: .objectTranslation(prop), keyframes: [Keyframe(tick: 0, value: .vec3([1, 2, 3])), Keyframe(tick: TimeClock.frameToTicks(frame: 30, fps: 30), value: .vec3([2, 2, 3]))])])
+        bare = try run(.createClip(clip: sway), bare)
+        /// `boots` says what each figure wears.
+        func start(_ boots: [Garment.BootShape]) throws -> DocumentSnapshot {
+            var scene = try wearing(boots[1], rigs[1], wearing(boots[0], rigs[0], bare))
+            let walks = try rigs.map { rig in try XCTUnwrap(scene.clips.values.first { $0.tracks.contains { $0.target.objectID.rawValue == rig.rawValue } }) }
+            var clip = AnimationClip(id: both, name: "Together", fps: walks[0].fps, startFrame: 0, endFrame: walks.map(\.endFrame).max()!, tracks: walks.flatMap(\.tracks))
+            clip.setBlockHeels(walks.flatMap { $0.blockHeels ?? [] })
+            scene.clips[both] = clip
+            return scene
+        }
+        func replaced(_ scene: DocumentSnapshot) throws -> ImportReplacement { try XCTUnwrap(scene.replacingImport(with: file, edited: .replace)) }
+        let flat = try start([.soft, .soft]), plain = try replaced(flat).snapshot
+        for boots in [[.heeled, .heeled], [.heeled, .soft], [.soft, .heeled]] as [[Garment.BootShape]] {
+            let name = "\(boots)", on = try start(boots), result = try replaced(on), next = result.snapshot
+            XCTAssertEqual(result.figures.filter(\.hasNewBody).count, 2, name)
+            XCTAssertEqual(next.clips[sway.id], sway, name)
+            var off = try reopened(next)
+            for (i, boot) in boots.enumerated() {
+                let height = try next.heelHeight(of: ids[i]).height
+                if boot == .heeled { XCTAssertGreaterThan(height, 0.02, name) } else { XCTAssertEqual(height, 0, name) }
+                XCTAssertEqual(next.clips[both]?.blockHeels?.filter { $0.rig == rigs[i] }.count ?? 0, boot == .heeled ? 2 : 0, name)
+                off = try wearing(.soft, rigs[i], off)
+            }
+            XCTAssertNil(off.clips[both]?.blockHeels, name)
+            XCTAssertEqual(off.clips[sway.id], sway, name)
+            for rig in rigs { try expectSameKeys(keys(both, rig, off), keys(both, rig, plain), name) }
+        }
+
+        // Nothing is half done when a goal cannot move.
+        let on = try start([.heeled, .soft]), goal = try XCTUnwrap(on.clips[both]?.blockHeels?.first { $0.rig == rigs[0] }).goal
+        let locked = try run(.setLocked(objectIDs: [goal], locked: true), on), title = try XCTUnwrap(on.objects[goal]).name
+        XCTAssertThrowsError(try locked.replacingImport(with: file, edited: .replace)) { XCTAssertTrue("\($0)".contains(title) && "\($0)".contains("locked"), "\($0)") }
+        XCTAssertEqual(try replaced(run(.setLocked(objectIDs: [goal], locked: false), locked)).snapshot.clips[both]?.blockHeels?.count, 2)
+        // A figure in flat boots does not care about that lock.
+        XCTAssertNoThrow(try replaced(run(.setLocked(objectIDs: [goal], locked: true), flat)))
+
+        // Boots that somebody widened come along to a larger body, and those with heels end as near the floor as flat ones do.
+        func lowest(_ scene: DocumentSnapshot) throws -> Double {
+            let boots = try XCTUnwrap(scene.garments(on: ids[0]).first), shape = try XCTUnwrap(scene.objects[boots]?.kind.meshData.flatMap { scene.meshes[$0.meshID] })
+            let wide = try run(.replaceMesh(meshID: shape.meshID, newMesh: XCTUnwrap(shape.bent(to: shape.vertices.map { SIMD3<Double>(pgVec3d: $0.position) * SIMD3(1.04, 1, 1) })), label: "Widen"), scene), result = try replaced(wide), next = result.snapshot
+            XCTAssertEqual(result.figures.first { $0.id == ids[0] }?.movedAlong, [try XCTUnwrap(scene.objects[boots]).name])
+            XCTAssertEqual(next.objects[boots]?.garment, wide.objects[boots]?.garment)
+            let mesh = try XCTUnwrap(next.objects[boots]?.kind.meshData.flatMap { next.meshes[$0.meshID] }), world = next.worldMatrix(objectID: boots)
+            return try XCTUnwrap(mesh.vertices.map { world.transformPoint(SIMD3(pgVec3d: $0.position)).y }.min())
+        }
+        XCTAssertEqual(try lowest(on), try lowest(flat), accuracy: 1e-4)
+    }
+
     /// One figure taken out of a clip that moves two brings only its own heels, also before it is saved.
     func testATakenFigureBringsOnlyItsOwnHeels() throws {
         let pair = try Pair(), clip = pair.clip, one = try wearing(.heeled, pair.rigs[0], pair.bare), both = try wearing(.heeled, pair.rigs[1], one)
