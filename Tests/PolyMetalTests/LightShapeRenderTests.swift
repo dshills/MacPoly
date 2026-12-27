@@ -181,6 +181,26 @@ final class LightShapeRenderTests: XCTestCase {
         }
     }
 
+    func testShiftedBallMissStopsAtProjectedSample() throws {
+        let light = EvaluatedLight(objectID: ObjectID(), name: "Ball", kind: .point, worldPosition: [0, 0, 1],
+                                   cameraRelativePosition: [0, 0, 1], worldDirection: [0, 0, -1], linearColor: .one,
+                                   intensity: 40, range: nil, innerCosine: 1, outerCosine: 0, castsShadows: true,
+                                   viewportVisible: true, renderVisible: true, shaping: .init(sourceRadius: 0.02))
+        let sample = try XCTUnwrap(LampSample(light, at: .zero, draw: [0.9999, 0], calibrated: true,
+                                              shape: .init(size: 0.02)))
+        // A 50 µm normal offset moves this grazing ray clear of the sphere.
+        let origin = SIMD3<Float>(0.00003, 0, 0.00004)
+        let center = SIMD3<Float>(light.worldPosition)
+        let ray = sample.direction
+        XCTAssertLessThan(simd_length(simd_cross(center, ray)), 0.02)
+        XCTAssertGreaterThan(simd_length(simd_cross(center - origin, ray)), 0.02)
+        let endpoint = ray * sample.distance
+        let projected = simd_dot(endpoint - origin, ray) / simd_length_squared(ray)
+        let reach = sample.shadowDistance(light, at: .zero, from: origin)
+        XCTAssertEqual(reach, projected, accuracy: 2e-7)
+        XCTAssertLessThan(reach, sample.distance)
+    }
+
     func testShiftedBallShadowOnCPU() throws { try checkShiftedBallShadow(onChip: false) }
     func testShiftedBallShadowOnMetal() throws { try checkShiftedBallShadow(onChip: true) }
 

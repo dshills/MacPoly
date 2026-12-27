@@ -261,6 +261,32 @@ struct LampSample {
         }
         (direction, distance, flux) = (dir, r, power)
     }
+
+    /// A surface ray starts off the receiver. Intersect that parallel ray with the ball
+    /// without changing the sampled direction, flux or distance used at the receiver.
+    func shadowDistance(_ light: EvaluatedLight, at p: SIMD3<Float>, from origin: SIMD3<Float>) -> Float {
+        switch light.kind {
+        case .area, .directional: return distance
+        case .point, .spot: break
+        }
+        let radius = Float(light.shaping.sourceRadius)
+        guard radius > 0 else { return distance }
+        let center = RGB(light.worldPosition)
+        guard simd_distance(center, p) > radius else { return distance }
+
+        // Widen before subtraction. Even a tiny error in the perpendicular distance
+        // can move a grazing intersection past a blocker.
+        let delta = SIMD3<Double>(center) - SIMD3<Double>(origin)
+        let ray = SIMD3<Double>(direction), a = simd_length_squared(ray)
+        let t = simd_dot(delta, ray) / a
+        let h2 = Double(radius) * Double(radius) - simd_length_squared(delta - ray * t)
+        if h2 < 0 {
+            // On a miss, stop by closest approach and never extend the sampled segment.
+            let advance = simd_dot(SIMD3<Double>(origin) - SIMD3<Double>(p), ray) / a
+            return Float(max(0, min(t, Double(distance) - max(0, advance))))
+        }
+        return Float(max(0, t - sqrt(h2 / a)))
+    }
 }
 
 private struct Surface: Sendable {
@@ -887,14 +913,17 @@ private struct CPUIntegrator: Sendable {
                 guard let l = lamp(light,at:p,rng:&rng) else { continue }
                 let nl = simd_dot(n,l.direction)
                 guard nl > 0, simd_dot(ng,l.direction) > 0 else { continue }
-                if light.castsShadows, firstSurface(origin: p+ng*epsilon, direction: l.direction, near: epsilon,
-                                                   far: l.distance - epsilon) != nil {
-                    if bounce == 0 { result.shadow = 1 }
-                    continue
-                }
                 var flux = l.flux
-                if let volumes, light.castsShadows {
-                    flux *= volumes.through(origin: p+ng*epsilon, direction: l.direction, limit: l.distance, random: &smokeRandom)
+                if light.castsShadows {
+                    let origin = p + ng * epsilon
+                    let reach = l.shadowDistance(light, at: p, from: origin)
+                    if firstSurface(origin: origin, direction: l.direction, near: epsilon, far: reach - epsilon) != nil {
+                        if bounce == 0 { result.shadow = 1 }
+                        continue
+                    }
+                    if let volumes {
+                        flux *= volumes.through(origin: origin, direction: l.direction, limit: reach, random: &smokeRandom)
+                    }
                 }
                 let h = simd_normalize(l.direction-d)
                 let nh = max(0,simd_dot(n,h)), vh = max(0,simd_dot(-d,h))
