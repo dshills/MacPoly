@@ -12152,6 +12152,40 @@ func (t Tools) SceneBlenderParityReport() (*ToolReply, error) {
 	return t.scene.Tool("scene_blender_parity_report", nil)
 }
 
+// CharacterStudioBakeControls is one part of CharacterStudioBakeControls.
+type CharacterStudioBakeControls struct {
+	// Damping ratio, 0.1 to 3.
+	Damping *float64 `json:"damping,omitempty"`
+	// Frequency in Hz, 0.5 to 16.
+	Frequency *float64 `json:"frequency,omitempty"`
+	// Response to gravity, 0 to 2.
+	GravityResponse *float64 `json:"gravityResponse,omitempty"`
+	// Response to movement, 0 to 2.
+	Inertia *float64 `json:"inertia,omitempty"`
+	// Support, 0 to 1.
+	Support *float64 `json:"support,omitempty"`
+	// Rotation limit in degrees, 0 to 60.
+	TiltDegrees *float64 `json:"tiltDegrees,omitempty"`
+	// Maximum XYZ excursions in meters, each 0 to 0.5.
+	Travel *Vector `json:"travel,omitempty"`
+}
+
+// CharacterStudioBakeTool holds the settings of Tools.CharacterStudioBake.
+type CharacterStudioBakeTool struct {
+	// Source clip name or UUID. The original stays unchanged.
+	Clip     string                      `json:"clip"`
+	Controls CharacterStudioBakeControls `json:"controls"`
+	// Free leaf joint name or UUID.
+	Joint string `json:"joint"`
+	// Armature name or UUID.
+	Skeleton string `json:"skeleton"`
+}
+
+// CharacterStudioBake: Bake one free dynamic bone into a separate take on the script's copy. Supply partial controls or {} for existing settings or defaults.
+func (t Tools) CharacterStudioBake(settings CharacterStudioBakeTool) (*ToolReply, error) {
+	return t.scene.Tool("character_studio_bake", settings)
+}
+
 // CharacterStudioAddTool holds the settings of Tools.CharacterStudioAdd.
 type CharacterStudioAddTool struct {
 	// Complete editable draft returned by character_studio_recipe or character_studio_open.

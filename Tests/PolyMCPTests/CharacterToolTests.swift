@@ -768,3 +768,173 @@ extension CharacterToolTests {
         XCTAssertEqual(png, Data(base64Encoded: data))
     }
 }
+
+extension CharacterToolTests {
+    func testStudioDynamicsOptInRelinkClearAndRoundTrip() async throws {
+        let preset = try await studio("recipe", ["preset": .string("Theo")])
+        let original = try XCTUnwrap(preset["recipe"])
+        XCTAssertEqual(original["version"]?.intValue, 1)
+        let patch: JSONValue = .object([
+            "shape": .object(["projection": .double(0.4), "spacing": .double(-0.24)]),
+            "left": .object(["frequency": .double(3.25), "support": .double(0.1)]),
+            "right": .object(["damping": .double(0.95)]), "garmentSupport": .double(0.47),
+            "armContact": .bool(false)
+        ])
+        let args = ["recipe": original, "changes": JSONValue.object(["breastDynamics": patch])]
+        let edited = try await studio("recipe", args)
+        let recipe = try XCTUnwrap(edited["recipe"])
+        let dynamics = try XCTUnwrap(recipe["breastDynamics"])
+        XCTAssertEqual(recipe["version"]?.intValue, 2)
+        XCTAssertEqual(dynamics["right"]?["frequency"]?.doubleValue, 3.25)
+        XCTAssertEqual(dynamics["right"]?["damping"]?.doubleValue, 0.95)
+        XCTAssertEqual(dynamics["left"]?["damping"]?.doubleValue, DynamicBone().damping)
+        XCTAssertEqual(dynamics["armContact"]?.boolValue, false)
+
+        let script = MCPScriptTools(folder: nil, isConfined: true)
+        let settings = try script.prepare("character_studio_recipe", settings: JSONEncoder().encode(args))
+        let copy = try script.run("character_studio_recipe", settings: settings.settings, scene: .makeEmpty(), selection: .init(), cancelled: { false })
+        XCTAssertEqual(try JSONDecoder().decode(JSONValue.self, from: copy.reply)["result"], edited)
+        XCTAssertFalse(copy.changed)
+        let path = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mpcharacter")
+        defer { try? FileManager.default.removeItem(at: path) }
+        try await studio("save", ["recipe": recipe, "outputPath": .string(path.path)])
+        let opened = try await studio("open", ["inputPath": .string(path.path)])
+        XCTAssertEqual(opened["recipe"], recipe)
+        let native = try StudioCharacter(.theo).applyingBreastDynamicsPatch(JSONEncoder().encode(patch))
+        XCTAssertEqual(try Data(contentsOf: path), try native.encoded())
+
+        let changed = try await studio("recipe", ["recipe": recipe, "changes": .object([
+            "breastDynamics": .object(["right": .null, "enabled": .bool(false), "left": .object(["support": .double(0.3)])])
+        ])])
+        let relinked = try XCTUnwrap(changed["recipe"])
+        XCTAssertEqual(relinked["version"]?.intValue, 2)
+        XCTAssertNil(relinked["breastDynamics"]?["right"])
+        XCTAssertEqual(relinked["breastDynamics"]?["enabled"]?.boolValue, false)
+        XCTAssertEqual(relinked["breastDynamics"]?["left"]?["frequency"]?.doubleValue, 3.25)
+        XCTAssertEqual(relinked["breastDynamics"]?["left"]?["support"]?.doubleValue, 0.3)
+        let cleared = try await studio("recipe", ["recipe": relinked, "changes": .object(["breastDynamics": .null])])
+        XCTAssertEqual(cleared["recipe"], original)
+
+        let bad: [JSONValue] = [
+            .bool(true), .object(["enable": .bool(true)]), .object(["garmentSupport": .double(1.01)]),
+            .object(["left": .null]), .object(["right": .object(["tilt": .int(5)])]),
+            .object(["shape": .object(["spacing": .double(-1.2)])]), .object(["shape": .object(["depth": .int(1)])]),
+            .object(["left": .object(["travel": .array([.int(0), .int(0), .int(1)])])])
+        ]
+        for patch in bad {
+            try await studio("recipe", ["recipe": recipe, "changes": .object(["breastDynamics": patch])], fails: true)
+        }
+        var mismatch = try XCTUnwrap(recipe.objectValue)
+        mismatch["version"] = .int(1)
+        try await studio("recipe", ["recipe": .object(mismatch)], fails: true)
+        let history = await host.readHistorySummary()
+        XCTAssertFalse(history.canUndo)
+    }
+
+    func testStudioBakeReviewScriptAndHandAuthoredProtection() async throws {
+        var source = DocumentSnapshot.makeEmpty()
+        let rig = SkeletonResource.makeTwoBoneRig(upperLength: 0.1, lowerLength: 0.08)
+        let root = rig.joints[0], tip = rig.joints[2]
+        source.skeletons[rig.id] = rig
+        let keys = [Keyframe(tick: 0, value: .vec3(.zero), interpolation: .linear),
+                    Keyframe(tick: TimeClock.secondsToTicks(0.5), value: .vec3([0.15,0,0]), interpolation: .linear)]
+        let clip = AnimationClip(name: "Move", fps: 24, endFrame: 24, tracks: [
+            AnimationTrack(target: .jointTranslation(rig.id, root.id), keyframes: keys)])
+        source.clips[clip.id] = clip
+        try await host.replaceDocument(snapshot: source, selection: .init(), fileURL: nil)
+        let args: [String: JSONValue] = [
+            "skeleton": .string(rig.id.uuidString), "joint": .string(tip.id.uuidString), "clip": .string(clip.name),
+            "controls": .object(["frequency": .double(4.25), "tiltDegrees": .double(5.5)])
+        ]
+        XCTAssertTrue(MCPToolGuide.onlyLooks("character_studio_review_bake"))
+        try await studio("bake", args, fails: true)
+        for extra: [String: JSONValue] in [
+            ["controls": .object(["travel": .array([.int(0), .int(1)])])],
+            ["controls": .object(["damping": .int(0)])], ["controls": .object(["gravity": .double(1)])],
+            ["controls": .object(["support": .null])], ["joint": .string(root.name)], ["clip": .string("missing")]
+        ] { try await studio("review_bake", args.merging(extra) { $1 }, fails: true) }
+        let review = try await studio("review_bake", args)
+        XCTAssertEqual(review["before"]?["clipID"]?.stringValue, clip.id.uuidString)
+        XCTAssertEqual(review["after"]?["controls"]?["frequency"]?.doubleValue, 4.25)
+        let token = try XCTUnwrap(review["checkpoint"])
+        try await studio("apply", ["checkpoint": token, "accept": .bool(false)], fails: true)
+        let before = await host.readSnapshot()
+        XCTAssertEqual(before.semanticHash(), source.semanticHash())
+        let accept = ["checkpoint": token, "accept": JSONValue.bool(true)]
+        try await studio("apply", accept)
+        try await studio("apply", accept, fails: true)
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after.clips[clip.id], clip)
+        let take = try XCTUnwrap(after.renderSettings.activeClipID)
+        XCTAssertEqual(review["after"]?["clipID"]?.stringValue, take.uuidString)
+        XCTAssertEqual(after.clips[take]?.tracks.count, clip.tracks.count + 2)
+        var native = DynamicBone()
+        native.frequency = 4.25
+        native.tiltDegrees = 5.5
+        let solve = try DynamicMotion(scene: source, rigID: rig.id, clipID: clip.id, controls: [.init(tip.id, settings: native)])
+        let script = MCPScriptTools(folder: nil, isConfined: true)
+        let payload = try JSONEncoder().encode(args)
+        XCTAssertThrowsError(try script.prepare("character_studio_review_bake", settings: payload))
+        let settings = try script.prepare("character_studio_bake", settings: payload)
+        let copy = try script.run("character_studio_bake", settings: settings.settings, scene: source, selection: .init(), cancelled: { false })
+        XCTAssertTrue(copy.changed)
+        for scene in [after, copy.scene] {
+            let id = try XCTUnwrap(scene.renderSettings.activeClipID)
+            XCTAssertEqual(scene.clips[clip.id], clip)
+            XCTAssertEqual(scene.skeletons[rig.id]?.bodyDynamics?.first?.settings, native)
+            for frame in 0...24 {
+                let tick = clip.tick(atFrame: frame)
+                let pose = AnimationEvaluator.evaluate(snapshot: scene, clipID: id, tick: tick)
+                let actual = try XCTUnwrap(pose.jointTranslations[tip.id])
+                let expected = try XCTUnwrap(solve.transforms(at: tick)[tip.id])
+                XCTAssertLessThan(simd_distance(actual, expected.translation), 1e-7)
+            }
+        }
+        _ = try await host.undo()
+        let undone = await host.readSnapshot()
+        XCTAssertEqual(undone.semanticHash(), source.semanticHash())
+
+        var locked = source
+        locked.skeletons[rig.id]?.rigAuthoring = RigAuthoring(lockedJoints: [tip.id])
+        try await host.replaceDocument(snapshot: locked, selection: .init(), fileURL: nil)
+        try await studio("review_bake", args, fails: true)
+        var hand = after
+        let index = try XCTUnwrap(hand.clips[take]?.tracks.firstIndex { $0.target == .jointTranslation(rig.id, tip.id) })
+        hand.clips[take]?.tracks[index].keyframes[3].value = .vec3([0.01,0,0])
+        try await host.replaceDocument(snapshot: hand, selection: .init(), fileURL: nil)
+        try await studio("review_bake", args.merging(["clip": .string(take.uuidString)]) { $1 }, fails: true)
+    }
+}
+
+extension CharacterToolTests {
+    func testStudioDynamicsInspectionAndBoundRigLock() async throws {
+        let edited = try await studio("recipe", ["preset": .string("Theo"), "changes": .object([
+            "name": .string("Vale"), "motion": .string("wave"), "wearsHair": .bool(false),
+            "breastDynamics": .object(["armContact": .bool(false), "shape": .object(["projection": .double(0.32)])])
+        ])])
+        let add = try await studio("review_add", ["recipe": try XCTUnwrap(edited["recipe"])])
+        try await studio("apply", ["checkpoint": try XCTUnwrap(add["checkpoint"]), "accept": .bool(true)])
+        let current = await host.readSnapshot()
+        let inspect = try await studio("inspect", ["character": .string("Vale")])
+        let rig = try XCTUnwrap(current.skeletons.values.first)
+        XCTAssertEqual(inspect["bones"]?.intValue, rig.joints.count)
+        XCTAssertEqual(inspect["bodyDynamics"]?.arrayValue?.count, 2)
+        XCTAssertEqual(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(rig.bodyDynamics)), inspect["bodyDynamics"])
+        let clip = try XCTUnwrap(current.clips.values.first { $0.name.hasSuffix("Wave") })
+        let args: [String: JSONValue] = [
+            "skeleton": .string(rig.name), "joint": .string("Breast.L"), "clip": .string(clip.id.uuidString),
+            "controls": .object(["support": .double(0.76)])
+        ]
+        let review = try await studio("review_bake", args)
+        XCTAssertEqual(review["characterID"], add["characterID"])
+        XCTAssertEqual(review["after"]?["controls"]?["support"]?.doubleValue, 0.76)
+        XCTAssertEqual(review["after"]?["controls"]?["travel"], review["before"]?["controls"]?["travel"])
+        var locked = current
+        locked.collections[current.rootCollectionID]?.locked = true
+        try await host.replaceDocument(snapshot: locked, selection: .init(), fileURL: nil)
+        try await studio("review_bake", args, fails: true)
+        try await studio("apply", ["checkpoint": try XCTUnwrap(review["checkpoint"]), "accept": .bool(true)], fails: true)
+        let history = await host.readHistorySummary()
+        XCTAssertFalse(history.canUndo)
+    }
+}

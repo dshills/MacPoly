@@ -61,6 +61,39 @@ print(shot["dimensions"], shot["lastFrame"])
 png = shot.pictures[0].data
 ```
 
+## Body dynamics and versioned recipes
+
+A draft starts at version 1. To opt in, send an object under `changes.breastDynamics`. An empty object takes Studio’s defaults. The native editor moves the draft to version 2. For example, a fitted shirt can add support during a wave.
+
+```json
+{"tool":"character_studio_recipe","settings":{"preset":"Theo","changes":{"name":"Vale","motion":"wave","customization":{"outerwear":"shirt"},"breastDynamics":{"shape":{"projection":0.32},"garmentSupport":0.4,"armContact":true,"left":{"frequency":3.25,"damping":0.8}}}}}
+```
+
+Pass the returned `recipe` with the next edit. Each side solves independently. When `right` is absent, its settings follow `left`. Send `{"breastDynamics":{"right":{"support":0.7}}}` in `changes` to override only that side. Set `right` to null to relink. Set `enabled` to false to retain the shape without driven joints. Set `breastDynamics` to null to remove the setup and return to version 1. A changed setup clears saved garment fits. Review the fit again.
+
+| Control | Accepted values |
+| --- | --- |
+| `shape.projection`, `garmentSupport`, `left.support`, `right.support` | 0 to 1 |
+| `shape.spacing`, `shape.placement`, `shape.fullness` | −1 to 1 |
+| `enabled`, `armContact` | Boolean |
+| `frequency`, `damping` | 0.5 to 16 Hz and 0.1 to 3 respectively |
+| `inertia`, `gravityResponse` | 0 to 2 |
+| `travel`, `tiltDegrees` | Three XYZ distances of 0 to 0.5 metres, and 0 to 60 degrees respectively |
+
+The bone settings from `frequency` through `tiltDegrees`, plus `support`, belong under `left` or `right`. Inspect an inserted character’s `bodyDynamics` to see the actual rig controls. Fitting may limit travel and increase support.
+
+### Bake one dynamic bone
+
+Use an armature, a free unconnected leaf joint and a clip. Names or UUIDs work. For the example above, use the skeleton name returned by `character_studio_inspect`. Its left helper is `Breast.L`. The tool also accepts a generic armature without a Studio figure. Give a partial `controls` object or `{}` to keep existing settings or use defaults.
+
+```json
+{"tool":"character_studio_review_bake","settings":{"skeleton":"Armature","joint":"Tip","clip":"Move","controls":{"frequency":4.25,"tiltDegrees":5.5}}}
+```
+
+Review the source and new take, control changes and any `copyNote` with the person. After approval, use `character_studio_apply` with the single-use checkpoint and `accept` set to true. Baking makes a new active take, records controls on the rig and preserves the original clip. Locked objects or joints, incompatible scales, hand-authored keys and edited response keys can block the bake. Revert the operation with one undo.
+
+Scripts use `scene.tools.character_studio_bake(skeleton="Armature", joint="Tip", clip="Move", controls={"frequency":4.25})` on their private scene copy. The script has no access to live checkpoints.
+
 ## Review a rigged GLB
 
 Like Studio’s **Export GLB**, `character_studio_export` builds the character, reimports the GLB and checks the rig, skin weights, morphs, animation and materials. Choose a complete `recipe` or an inserted `character` by name or ID. The latter exports the character with its bound parts and associated clips. Unrelated objects stay out.

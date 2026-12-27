@@ -881,6 +881,8 @@ public:
     mp_tool_reply geonodes_add_v95_preset(mp_tool_geonodes_add_v95_preset_settings settings) const { auto reply = mp_tool_geonodes_add_v95_preset(raw, settings); check(raw); return reply; }
     /// List MacPoly capability counts for modifiers, sculpt brushes, constraints, geometry/shader/compositor nodes, AOVs, shaders, HDRI domes, and MCP tool count.
     mp_tool_reply scene_blender_parity_report() const { auto reply = mp_tool_scene_blender_parity_report(raw); check(raw); return reply; }
+    /// Bake one free dynamic bone into a separate take on the script's copy. Supply partial controls or {} for existing settings or defaults.
+    mp_tool_reply character_studio_bake(mp_tool_character_studio_bake_settings settings) const { auto reply = mp_tool_character_studio_bake(raw, settings); check(raw); return reply; }
     /// Insert an editable Studio figure on the script's copy of the scene.
     mp_tool_reply character_studio_add(mp_tool_character_studio_add_settings settings) const { auto reply = mp_tool_character_studio_add(raw, settings); check(raw); return reply; }
     /// Change a scene character's height, face or morphs on the script's copy. Returns before and after measurements.

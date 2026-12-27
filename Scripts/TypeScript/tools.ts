@@ -8584,6 +8584,16 @@ export interface GeonodesAddV95PresetTool {
   readonly preset: "helixSpline" | "spikedTorus" | "grassyGrid";
 }
 
+export interface CharacterStudioBakeTool {
+  /** Source clip name or UUID. The original stays unchanged. */
+  readonly clip: string;
+  readonly controls: { readonly damping?: number; readonly frequency?: number; readonly gravityResponse?: number; readonly inertia?: number; readonly support?: number; readonly tiltDegrees?: number; readonly travel?: Vector; };
+  /** Free leaf joint name or UUID. */
+  readonly joint: string;
+  /** Armature name or UUID. */
+  readonly skeleton: string;
+}
+
 export interface CharacterStudioAddTool {
   /** Complete editable draft returned by character_studio_recipe or character_studio_open. */
   readonly recipe: Json;
@@ -10761,6 +10771,11 @@ export class Tools {
   /** List MacPoly capability counts for modifiers, sculpt brushes, constraints, geometry/shader/compositor nodes, AOVs, shaders, HDRI domes, and MCP tool count. */
   sceneBlenderParityReport(): Promise<ToolReply> {
     return this.session.tool("scene_blender_parity_report");
+  }
+
+  /** Bake one free dynamic bone into a separate take on the script's copy. Supply partial controls or {} for existing settings or defaults. */
+  characterStudioBake(settings: CharacterStudioBakeTool): Promise<ToolReply> {
+    return this.session.tool("character_studio_bake", settings);
   }
 
   /** Insert an editable Studio figure on the script's copy of the scene. */

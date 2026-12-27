@@ -5638,7 +5638,132 @@
       "settings" : {
         "properties" : {
           "changes" : {
+            "additionalProperties" : true,
             "description" : "Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field.",
+            "properties" : {
+              "breastDynamics" : {
+                "description" : "Opt in to a version 2 recipe with an object, or clear with null for version 1.",
+                "properties" : {
+                  "armContact" : {
+                    "description" : "Use the arms as colliders.",
+                    "type" : "boolean"
+                  },
+                  "enabled" : {
+                    "description" : "Animate the response.",
+                    "type" : "boolean"
+                  },
+                  "garmentSupport" : {
+                    "description" : "Support from clothing, 0 to 1.",
+                    "type" : "number"
+                  },
+                  "left" : {
+                    "properties" : {
+                      "damping" : {
+                        "description" : "Damping ratio, 0.1 to 3.",
+                        "type" : "number"
+                      },
+                      "frequency" : {
+                        "description" : "Frequency in Hz, 0.5 to 16.",
+                        "type" : "number"
+                      },
+                      "gravityResponse" : {
+                        "description" : "Response to gravity, 0 to 2.",
+                        "type" : "number"
+                      },
+                      "inertia" : {
+                        "description" : "Response to movement, 0 to 2.",
+                        "type" : "number"
+                      },
+                      "support" : {
+                        "description" : "Support, 0 to 1.",
+                        "type" : "number"
+                      },
+                      "tiltDegrees" : {
+                        "description" : "Rotation limit in degrees, 0 to 60.",
+                        "type" : "number"
+                      },
+                      "travel" : {
+                        "description" : "Maximum XYZ excursions in meters, each 0 to 0.5.",
+                        "items" : {
+                          "type" : "number"
+                        },
+                        "maxItems" : 3,
+                        "minItems" : 3,
+                        "type" : "array"
+                      }
+                    },
+                    "type" : "object"
+                  },
+                  "right" : {
+                    "description" : "Override settings on the right. Null links the two sides.",
+                    "properties" : {
+                      "damping" : {
+                        "description" : "Damping ratio, 0.1 to 3.",
+                        "type" : "number"
+                      },
+                      "frequency" : {
+                        "description" : "Frequency in Hz, 0.5 to 16.",
+                        "type" : "number"
+                      },
+                      "gravityResponse" : {
+                        "description" : "Response to gravity, 0 to 2.",
+                        "type" : "number"
+                      },
+                      "inertia" : {
+                        "description" : "Response to movement, 0 to 2.",
+                        "type" : "number"
+                      },
+                      "support" : {
+                        "description" : "Support, 0 to 1.",
+                        "type" : "number"
+                      },
+                      "tiltDegrees" : {
+                        "description" : "Rotation limit in degrees, 0 to 60.",
+                        "type" : "number"
+                      },
+                      "travel" : {
+                        "description" : "Maximum XYZ excursions in meters, each 0 to 0.5.",
+                        "items" : {
+                          "type" : "number"
+                        },
+                        "maxItems" : 3,
+                        "minItems" : 3,
+                        "type" : "array"
+                      }
+                    },
+                    "type" : [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "shape" : {
+                    "properties" : {
+                      "fullness" : {
+                        "description" : "Fullness, -1 to 1.",
+                        "type" : "number"
+                      },
+                      "placement" : {
+                        "description" : "Vertical position, -1 to 1.",
+                        "type" : "number"
+                      },
+                      "projection" : {
+                        "description" : "Projection, 0 to 1.",
+                        "type" : "number"
+                      },
+                      "spacing" : {
+                        "description" : "Spacing, -1 to 1.",
+                        "type" : "number"
+                      }
+                    },
+                    "type" : "object"
+                  }
+                },
+                "type" : [
+                  "object",
+                  "null"
+                ]
+              }
+            },
             "type" : "object"
           },
           "preset" : {
@@ -28173,6 +28298,72 @@
         "type" : "object"
       },
       "summary" : "List MacPoly capability counts for modifiers, sculpt brushes, constraints, geometry/shader/compositor nodes, AOVs, shaders, HDRI domes, and MCP tool count."
+    },
+    {
+      "changes" : true,
+      "name" : "character_studio_bake",
+      "settings" : {
+        "properties" : {
+          "clip" : {
+            "description" : "Source clip name or UUID. The original stays unchanged.",
+            "type" : "string"
+          },
+          "controls" : {
+            "properties" : {
+              "damping" : {
+                "description" : "Damping ratio, 0.1 to 3.",
+                "type" : "number"
+              },
+              "frequency" : {
+                "description" : "Frequency in Hz, 0.5 to 16.",
+                "type" : "number"
+              },
+              "gravityResponse" : {
+                "description" : "Response to gravity, 0 to 2.",
+                "type" : "number"
+              },
+              "inertia" : {
+                "description" : "Response to movement, 0 to 2.",
+                "type" : "number"
+              },
+              "support" : {
+                "description" : "Support, 0 to 1.",
+                "type" : "number"
+              },
+              "tiltDegrees" : {
+                "description" : "Rotation limit in degrees, 0 to 60.",
+                "type" : "number"
+              },
+              "travel" : {
+                "description" : "Maximum XYZ excursions in meters, each 0 to 0.5.",
+                "items" : {
+                  "type" : "number"
+                },
+                "maxItems" : 3,
+                "minItems" : 3,
+                "type" : "array"
+              }
+            },
+            "type" : "object"
+          },
+          "joint" : {
+            "description" : "Free leaf joint name or UUID.",
+            "type" : "string"
+          },
+          "skeleton" : {
+            "description" : "Armature name or UUID.",
+            "type" : "string"
+          }
+        },
+        "required" : [
+          "skeleton",
+          "joint",
+          "clip",
+          "controls"
+        ],
+        "type" : "object"
+      },
+      "summary" : "Bake one free dynamic bone into a separate take on the script's copy. Supply partial controls or {} for existing settings or defaults."
     },
     {
       "changes" : true,

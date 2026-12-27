@@ -418,3 +418,31 @@ extension ScriptToolsTests {
         XCTAssertEqual(history.committedSnapshot.semanticHash(), start.semanticHash())
     }
 }
+
+extension ScriptToolsTests {
+    func testStudioBakeCommitsWithItsScriptAndUndoesOnce() throws {
+        var start = DocumentSnapshot.makeEmpty()
+        let rig = SkeletonResource.makeTwoBoneRig(upperLength: 0.12, lowerLength: 0.1)
+        start.skeletons[rig.id] = rig
+        let clip = AnimationClip(name: "Take", fps: 30, endFrame: 15)
+        start.clips[clip.id] = clip
+        let args = #"{"skeleton":"\#(rig.id.uuidString)","clip":"Take","joint":"\#(rig.joints[2].id.uuidString)","controls":{"damping":0.53}}"#
+        var session = try session(start, permissions: #"["tools.run"]"#)
+        XCTAssertEqual(try refusal(&session, "character_studio_review_bake", args).code, "unknown_command")
+        let reply = try tool(&session, "character_studio_bake", args)
+        let result = try XCTUnwrap(reply["result"] as? [String: Any])
+        XCTAssertNil(result["checkpoint"])
+        let after = try XCTUnwrap(result["after"] as? [String: Any])
+        _ = try send(&session, "session.finish", "{}")
+        let history = TransactionHistory(initialSnapshot: start)
+        let outcome = try XCTUnwrap(session.outcome())
+        guard case .committed? = outcome.apply(to: history) else { return XCTFail("The bake was not applied.") }
+        XCTAssertEqual(history.undoCount, 1)
+        let scene = history.committedSnapshot
+        XCTAssertEqual(scene.clips.count, 2)
+        XCTAssertEqual(scene.renderSettings.activeClipID?.uuidString, after["clipID"] as? String)
+        XCTAssertEqual(scene.skeletons[rig.id]?.bodyDynamics?.first?.settings.damping, 0.53)
+        guard case .success = history.undo() else { return XCTFail("Undo") }
+        XCTAssertEqual(history.committedSnapshot.semanticHash(), start.semanticHash())
+    }
+}

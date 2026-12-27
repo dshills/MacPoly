@@ -114,7 +114,7 @@ with macpoly.script("Light the room", needs=["tools.run"]) as scene:
 - When a tool reads or writes a file, MacPoly asks for its folder first. A short path starts in the script's own folder.
 - Tools and commands mix freely, and the whole script is still one undo step. Undo does not bring back files that a tool replaced.
 - Tools that open, save or step through projects are left out.
-- [Character Studio](CHARACTER_STUDIO_MCP.md) can create, edit, open and save recipes. Use `character_studio_add` and `character_studio_edit` for changes on the script’s scene copy.
+- [Character Studio](CHARACTER_STUDIO_MCP.md) can create, edit, open and save recipes. Use `character_studio_add`, `character_studio_edit` and `character_studio_bake` for changes on the script’s scene copy.
 
 | Language | How to reach the tools |
 | --- | --- |

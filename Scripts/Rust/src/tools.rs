@@ -14773,6 +14773,26 @@ impl Fields for GeonodesAddV95PresetTool<'_> {
     }
 }
 
+/// The settings of `Tools::character_studio_bake`.
+#[derive(Clone, Copy)]
+pub struct CharacterStudioBakeTool<'a> {
+    /// Source clip name or UUID. The original stays unchanged.
+    pub clip: &'a str,
+    pub controls: &'a Json,
+    /// Free leaf joint name or UUID.
+    pub joint: &'a str,
+    /// Armature name or UUID.
+    pub skeleton: &'a str,
+}
+impl Fields for CharacterStudioBakeTool<'_> {
+    fn write(&self, out: &mut Writer) {
+        out.field("clip", &self.clip);
+        out.field("controls", &self.controls);
+        out.field("joint", &self.joint);
+        out.field("skeleton", &self.skeleton);
+    }
+}
+
 /// The settings of `Tools::character_studio_add`.
 #[derive(Clone, Copy)]
 pub struct CharacterStudioAddTool<'a> {
@@ -16962,6 +16982,11 @@ impl Tools<'_> {
     /// List MacPoly capability counts for modifiers, sculpt brushes, constraints, geometry/shader/compositor nodes, AOVs, shaders, HDRI domes, and MCP tool count.
     pub fn scene_blender_parity_report(&self) -> Result<ToolReply> {
         self.0.tool("scene_blender_parity_report", &NoFields)
+    }
+
+    /// Bake one free dynamic bone into a separate take on the script's copy. Supply partial controls or {} for existing settings or defaults.
+    pub fn character_studio_bake(&self, settings: CharacterStudioBakeTool) -> Result<ToolReply> {
+        self.0.tool("character_studio_bake", &settings)
     }
 
     /// Insert an editable Studio figure on the script's copy of the scene.

@@ -791,7 +791,9 @@ class Kind:
         self.item = Kind(schema["items"]) if "items" in schema else None
         low, high = schema.get("minItems"), schema.get("maxItems")
         self.size = low if low == high else None
-        self.fields = settings_of(schema)
+        # An open native recipe may document a subset of its keys. Preserve
+        # the map in typed clients so other recipe sections remain editable.
+        self.fields = [] if schema.get("additionalProperties") is True else settings_of(schema)
 
 
 def settings_of(schema):

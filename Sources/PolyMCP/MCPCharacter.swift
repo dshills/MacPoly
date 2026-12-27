@@ -387,8 +387,54 @@ extension MCPToolRegistry {
         "translation": MCPSchemaBuilder.vec3("Floor position in meters. Omit to find open floor space.")
     ], required: ["recipe"])
 
-    // Only the private script host dispatches these. Neither action is an MCP entry point.
+
+    private static let boneParameters: [String: JSONValue] = [
+        "frequency": MCPSchemaBuilder.number("Frequency in Hz, 0.5 to 16."),
+        "damping": MCPSchemaBuilder.number("Damping ratio, 0.1 to 3."),
+        "inertia": MCPSchemaBuilder.number("Response to movement, 0 to 2."),
+        "gravityResponse": MCPSchemaBuilder.number("Response to gravity, 0 to 2."),
+        "travel": MCPSchemaBuilder.vec3("Maximum XYZ excursions in meters, each 0 to 0.5."),
+        "support": MCPSchemaBuilder.number("Support, 0 to 1."),
+        "tiltDegrees": MCPSchemaBuilder.number("Rotation limit in degrees, 0 to 60.")
+    ]
+
+    private static let draftChanges: JSONValue = {
+        typealias S = MCPSchemaBuilder
+        let nullable: JSONValue = .array([.string("object"), .string("null")])
+        let shape = S.object(properties: [
+            "projection": S.number("Projection, 0 to 1."), "spacing": S.number("Spacing, -1 to 1."),
+            "placement": S.number("Vertical position, -1 to 1."), "fullness": S.number("Fullness, -1 to 1.")
+        ])
+        let settings: [String: JSONValue] = [
+            "enabled": S.boolean("Animate the response."), "shape": shape,
+            "armContact": S.boolean("Use the arms as colliders."),
+            "garmentSupport": S.number("Support from clothing, 0 to 1."),
+            "left": S.object(properties: boneParameters),
+            "right": .object(["type": nullable, "properties": .object(boneParameters),
+                              "description": .string("Override settings on the right. Null links the two sides.")])
+        ]
+        return .object([
+            "type": .string("object"),
+            "additionalProperties": .bool(true),
+            "description": .string("Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field."),
+            "properties": .object(["breastDynamics": .object([
+                "type": nullable, "properties": .object(settings),
+                "description": .string("Opt in to a version 2 recipe with an object, or clear with null for version 1.")
+            ])])
+        ])
+    }()
+
+    private static let bakeFields = MCPSchemaBuilder.object(properties: [
+        "skeleton": MCPSchemaBuilder.string("Armature name or UUID."),
+        "joint": MCPSchemaBuilder.string("Free leaf joint name or UUID."),
+        "clip": MCPSchemaBuilder.string("Source clip name or UUID. The original stays unchanged."),
+        "controls": MCPSchemaBuilder.object(properties: boneParameters)
+    ], required: ["skeleton", "joint", "clip", "controls"])
+
+    // Only the private script host dispatches these actions.
     static let studioCopySchemas = [
+        MCPToolSchema(name: "character_studio_bake",
+                      description: "Bake one free dynamic bone into a separate take on the script's copy. Supply partial controls or {} for existing settings or defaults.", inputSchema: bakeFields),
         MCPToolSchema(name: "character_studio_add",
                       description: "Insert an editable Studio figure on the script's copy of the scene.", inputSchema: studioAddFields),
         MCPToolSchema(name: "character_studio_edit",
@@ -407,7 +453,7 @@ extension MCPToolRegistry {
                 inputSchema: S.object(properties: [
                     "preset": S.string("Starting design.", enumValues: StudioCharacter.Preset.allCases.map(\.rawValue)),
                     "recipe": studioRecipeField,
-                    "changes": .object(["type": .string("object"), "description": .string("Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field.")])
+                    "changes": draftChanges
                 ])),
             MCPToolSchema(name: "character_studio_open",
                 description: "Read and validate a .mpcharacter recipe. The current scene and Studio window are unchanged.",
@@ -415,6 +461,9 @@ extension MCPToolRegistry {
             MCPToolSchema(name: "character_studio_save",
                 description: "Save a validated Studio recipe to a new .mpcharacter file. Existing files are preserved.",
                 inputSchema: S.object(properties: ["recipe": studioRecipeField, "outputPath": S.string("New .mpcharacter file.")], required: ["recipe", "outputPath"])),
+            MCPToolSchema(name: "character_studio_review_bake",
+                description: "Review a separate take of body dynamics for one free leaf joint. Supply partial controls or {} for existing settings or defaults. Show the new take and rig settings before calling character_studio_apply.",
+                inputSchema: bakeFields),
             MCPToolSchema(name: "character_studio_preview",
                 description: "Measure a draft and preview its standing pose or exact motion frame. Returns a square PNG and numeric controls without changing the scene.",
                 inputSchema: S.object(properties: [
@@ -461,8 +510,9 @@ extension MCPToolRegistry {
         let checkpoint = UUID().uuidString
         let mark: SceneMark
         let hash: String
-        let character: ObjectID
+        let character: ObjectID?
         let command: DocumentCommand
+        var lockChecks: [ObjectID] = []
     }
 
     /// A native body carries its armature, including when the face has no saved FigureShape.
@@ -567,6 +617,7 @@ extension MCPToolRegistry {
             result["readOnly"] = .bool(scene.isReadOnly)
             result["state"] = try state(in: scene)
             result["bones"] = .int(Int64(rig.joints.count))
+            result["bodyDynamics"] = try MCPToolRegistry.studioJSON(rig.bodyDynamics ?? [])
             result["clips"] = .array(MotionCheck.clips(of: rig, in: scene).map { clip in
                 .object(["name": .string(clip.name), "clipID": .string(clip.id.uuidString),
                          "firstFrame": .int(Int64(clip.startFrame)), "lastFrame": .int(Int64(clip.endFrame))])
@@ -599,6 +650,8 @@ extension MCPToolRegistry {
             switch tool {
             case "character_studio_recipe", "character_studio_open", "character_studio_save":
                 return try await StudioWork.run { try studioDraft(tool, args) }
+            case "character_studio_review_bake":
+                return try await publishReview(StudioWork.run { try prepareBake(args, in: scene) })
             case "character_studio_preview":
                 return try await StudioWork.run { try studioPreview(args) }
             case "character_studio_export":
@@ -719,6 +772,53 @@ extension MCPToolRegistry {
         ])
     }
 
+
+    /// A generic rig can have no carrier. Locks apply to every mesh deformed
+    /// by this skeleton, including clothes that share the character's rig.
+    private func prepareBake(_ args: [String: JSONValue], in scene: DocumentSnapshot) throws -> Proposal {
+        guard !scene.isReadOnly else { throw PolyCoreError.readOnlyDocument }
+        let rig = try resolveSkeleton(requireString("skeleton", in: args), in: scene)
+        let joint = try resolveJoint(requireString("joint", in: args), in: rig)
+        let clipName = try requireString("clip", in: args)
+        guard !clipName.isEmpty else { throw Self.refused("Choose a source clip by name or UUID.") }
+        let clip = try resolveClip(clipName, in: scene)
+        guard let changes = args["controls"]?.objectValue else {
+            throw Self.refused("Supply controls, or {} to use existing settings or native defaults.")
+        }
+        let carrier = rig.carrier?.objectID
+        let bound = scene.objectOrder.filter { id in
+            id == carrier || scene.objects[id]?.kind.meshData?.skinBinding?.skeletonID == rig.id
+        }
+        for id in bound where scene.effectiveLocked(objectID: id) { throw PolyCoreError.objectLocked(id) }
+
+        let saved = rig.bodyDynamics?.first { $0.joint == joint.id }
+        let previous = try Self.studioJSON(saved?.settings ?? DynamicBone())
+        guard changes.allSatisfy({ previous[$0.key] != nil && !$0.value.isNull }) else {
+            throw Self.refused("Use the listed dynamic bone settings. Omit a value to keep it.")
+        }
+        let merged = try Self.patched(previous, with: changes)
+        let settings = try JSONDecoder().decode(DynamicBone.self, from: JSONEncoder().encode(merged))
+        guard settings.valid, try Self.studioJSON(settings) == merged else {
+            throw Self.refused("Check the ranges of the dynamic bone settings.")
+        }
+        let command = try DynamicMotion.bakeCommand(in: scene, rigID: rig.id, clipID: clip.id, joint: joint.id, settings: settings)
+        let after = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
+        guard let id = after.renderSettings.activeClipID, scene.clips[id] == nil, let take = after.clips[id],
+              after.clips[clip.id] == clip else { throw Self.refused("Could not verify a separate baked take.") }
+        let review = StudioReview(mark: SceneMark(scene), hash: scene.semanticHash(), character: carrier,
+                                  command: command, lockChecks: bound)
+        return Proposal(review: review, details: [
+            "skeletonID": .string(rig.id.uuidString), "skeleton": .string(rig.name),
+            "copyNote": scene.editableCopyNote(of: clip.id).map { .string($0) } ?? .null,
+            "jointID": .string(joint.id.uuidString), "joint": .string(joint.name),
+            "before": .object(["clipID": .string(clip.id.uuidString), "clip": .string(clip.name),
+                               "controls": saved == nil ? .null : previous]),
+            "after": .object(["clipID": .string(id.uuidString), "clip": .string(take.name),
+                              "controls": try Self.studioJSON(settings),
+                              "firstFrame": .int(Int64(take.startFrame)), "lastFrame": .int(Int64(take.endFrame))])
+        ])
+    }
+
     private func publishReview(_ proposal: Proposal) throws -> MCPToolCallResult {
         try Task.checkCancellation()
         let review = proposal.review
@@ -726,7 +826,7 @@ extension MCPToolRegistry {
         var fields = proposal.details
         fields["applied"] = .bool(false)
         fields["checkpoint"] = .string(review.checkpoint)
-        fields["characterID"] = .string(review.character.uuidString)
+        fields["characterID"] = review.character.map { .string($0.uuidString) } ?? .null
         fields["documentID"] = .string(review.mark.project.uuidString)
         fields["revision"] = .int(Int64(clamping: review.mark.revision))
         fields["semanticHash"] = .string(review.hash)
@@ -743,7 +843,9 @@ extension MCPToolRegistry {
             if let problem = Self.mistyped(.object(args), schema, "arguments") { throw Self.refused(problem) }
             let scene = await host.readSnapshot()
             let proposal: Proposal
-            if name == "character_studio_add" {
+            if name == "character_studio_bake" {
+                proposal = try await StudioWork.run { try prepareBake(args, in: scene) }
+            } else if name == "character_studio_add" {
                 proposal = try await StudioWork.run { try prepareAddition(args, in: scene) }
             } else {
                 let figure = try studioFigure(requireString("character", in: args), in: scene)
@@ -753,7 +855,7 @@ extension MCPToolRegistry {
             let command = proposal.review.command
             _ = try await applyRigging(command, from: scene, label: command.undoLabel)
             var fields = proposal.details
-            fields["characterID"] = .string(proposal.review.character.uuidString)
+            fields["characterID"] = proposal.review.character.map { .string($0.uuidString) } ?? .null
             return .json(.object(fields))
         } catch let error as MCPToolError {
             return .error(code: error.code, message: error.message)
@@ -775,14 +877,16 @@ extension MCPToolRegistry {
             throw MCPToolError(code: "REVIEW_REQUIRED", message: "No matching pending checkpoint. Review the edit again on this connection.")
         }
         guard !scene.isReadOnly else { throw PolyCoreError.readOnlyDocument }
-        guard !scene.effectiveLocked(objectID: review.character) else { throw PolyCoreError.objectLocked(review.character) }
+        for id in review.lockChecks + [review.character].compactMap({ $0 }) where scene.effectiveLocked(objectID: id) {
+            throw PolyCoreError.objectLocked(id)
+        }
         guard SceneMark(scene) == review.mark, scene.semanticHash() == review.hash else {
             throw MCPToolError(code: "DOCUMENT_CHANGED", message: "The project changed after review. Inspect and review again. Nothing was applied.")
         }
         try Task.checkCancellation()
         let done = try await applyRigging(review.command, from: scene, label: review.command.undoLabel)
         return .json(.object([
-            "applied": .bool(true), "characterID": .string(review.character.uuidString),
+            "applied": .bool(true), "characterID": review.character.map { .string($0.uuidString) } ?? .null,
             "documentID": .string(done.documentID.uuidString), "revision": .int(Int64(clamping: done.revision)),
             "semanticHash": .string(done.semanticHash()), "previousHash": .string(review.hash),
             "undoLabel": .string(review.command.undoLabel),
@@ -854,6 +958,23 @@ extension MCPToolRegistry {
 
     private static func editing(_ draft: StudioCharacter, changes: [String: JSONValue]) throws -> StudioCharacter {
         guard changes["version"] == nil else { throw refused("Studio chooses the document version.") }
+        var changes = changes
+        var draft = draft
+        if let patch = changes.removeValue(forKey: "breastDynamics") {
+            do {
+                draft = try draft.applyingBreastDynamicsPatch(JSONEncoder().encode(patch))
+            } catch let error as DecodingError {
+                let path: [any CodingKey]
+                switch error {
+                case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
+                    path = context.codingPath
+                case .keyNotFound(let key, let context): path = context.codingPath + [key]
+                @unknown default: path = []
+                }
+                let field = (["breastDynamics"] + path.map(\.stringValue)).joined(separator: ".")
+                throw refused("Check the type and size of \(field).")
+            }
+        }
         // Optional sections are omitted from an untouched native recipe. Start
         // from Studio's own defaults when editing one of them for the first time.
         var fields = try recipeJSON(draft).objectValue ?? [:]

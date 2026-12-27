@@ -6256,6 +6256,15 @@ class Tools:
         """
         return self._run('scene_blender_parity_report', {})
 
+    def character_studio_bake(self, *, clip: str, controls: Mapping[str, Any], joint: str, skeleton: str) -> Any:
+        """Bake one free dynamic bone into a separate take on the script's copy. Supply partial controls or {} for existing settings or defaults.
+
+        clip: Source clip name or UUID. The original stays unchanged.
+        joint: Free leaf joint name or UUID.
+        skeleton: Armature name or UUID.
+        """
+        return self._run('character_studio_bake', {"clip": clip, "controls": controls, "joint": joint, "skeleton": skeleton})
+
     def character_studio_add(self, *, recipe: Mapping[str, Any], translation: Vector | None = None) -> Any:
         """Insert an editable Studio figure on the script's copy of the scene.
 

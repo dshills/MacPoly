@@ -10764,6 +10764,22 @@ static inline mp_tool_reply mp_tool_scene_blender_parity_report(mp_scene *scene)
 }
 
 typedef struct {
+    const char *clip; /* Required. Source clip name or UUID. The original stays unchanged. */
+    const char *controls; /* Required. JSON. */
+    const char *joint; /* Required. Free leaf joint name or UUID. */
+    const char *skeleton; /* Required. Armature name or UUID. */
+} mp_tool_character_studio_bake_settings;
+/* Bake one free dynamic bone into a separate take on the script's copy. Supply partial controls or {} for existing settings or defaults. */
+static inline mp_tool_reply mp_tool_character_studio_bake(mp_scene *scene, mp_tool_character_studio_bake_settings settings) {
+    mp_writer w = mp_begin(scene);
+    mp_set_text(&w, "clip", settings.clip);
+    mp_set_json(&w, "controls", settings.controls);
+    mp_set_text(&w, "joint", settings.joint);
+    mp_set_text(&w, "skeleton", settings.skeleton);
+    return mp_tool(scene, "character_studio_bake", mp_end(&w));
+}
+
+typedef struct {
     const char *recipe; /* Required. JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
     mp_vector translation; /* Floor position in meters. Omit to find open floor space. */
 } mp_tool_character_studio_add_settings;
