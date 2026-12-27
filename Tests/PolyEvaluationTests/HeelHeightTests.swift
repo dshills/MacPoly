@@ -1030,6 +1030,23 @@ final class HeelHeightTests: XCTestCase {
         for scene in [next, try reopened(next)] { try expectSameKeys(keys(clip, rig, wearing(.soft, rig, scene)), wanted, "replaced") }
     }
 
+    /// One figure taken out of a clip that moves two brings only its own heels, also before it is saved.
+    func testATakenFigureBringsOnlyItsOwnHeels() throws {
+        let pair = try Pair(), clip = pair.clip, one = try wearing(.heeled, pair.rigs[0], pair.bare), both = try wearing(.heeled, pair.rigs[1], one)
+        for (i, id) in pair.ids.enumerated() {
+            let taken = try AssetExtract(.object(id), from: both).snapshot
+            try expectOwnKeys(clip, [pair.rigs[i]], taken, "\(i)")
+            XCTAssertEqual(try reopened(taken).clips, taken.clips)
+            try expectSameKeys(keys(clip, pair.rigs[i], wearing(.soft, pair.rigs[i], taken)), keys(clip, pair.rigs[i], AssetExtract(.object(id), from: pair.bare).snapshot), "\(i)")
+        }
+        // What the other one wears changes nothing about it.
+        XCTAssertEqual(try AssetExtract(.object(pair.ids[0]), from: both).snapshot.clips, try AssetExtract(.object(pair.ids[0]), from: one).snapshot.clips)
+        XCTAssertNil(try AssetExtract(.object(pair.ids[1]), from: one).snapshot.clips[clip]?.blockHeels)
+        let empty = DocumentSnapshot.makeEmpty(), linked = try run(LibraryService.prepare(.link, source: AssetExtract(.object(pair.ids[0]), from: both).snapshot, path: "Figure.macpoly", destination: empty, resolutions: [:]).command(), empty)
+        XCTAssertEqual(Set(linked.clips.values.flatMap { $0.blockHeels ?? [] }.map(\.rig)), Set(linked.skeletons.keys))
+        XCTAssertEqual(both.clips[clip]?.blockHeels?.count, 4)
+    }
+
     /// Feet that cannot bend are not raised, and nothing about their walk changes.
     func testFeetWithoutToesKeepTheirWalk() throws {
         let id = ObjectID(), empty = DocumentSnapshot.makeEmpty()
