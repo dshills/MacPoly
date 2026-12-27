@@ -208,6 +208,95 @@ final class ExchangeProfileTests: XCTestCase {
         }
     }
 
+    func testOBJSectionCollisionsOnSingleAndPairedReexport() throws {
+        let folder = try sandbox(), source = folder.appendingPathComponent("Input.obj")
+        let a = "Caf\u{E9}", b = "Cafe\u{301}"
+        let library = folder.appendingPathComponent("Colors.mtl")
+        try Data("newmtl \(a)\nKd 1 0 0\nnewmtl \(b)\nKd 0 0 1\n".utf8).write(to: library)
+        for (first, second, rename) in [(a, b, false), ("A B", "A_B", false), ("East", "West", true)] {
+            let label = rename ? "Box#1 and Box#2" : "\(first) and \(second)"
+            let contents = """
+            mtllib Colors.mtl
+            v 0 0 0
+            v 1 0 0
+            v 0 1 0
+            v 10 0 0
+            v 11 0 0
+            v 10 1 0
+            o \(first)
+            usemtl \(a)
+            f 1 2 3
+            g \(second)
+            usemtl \(b)
+            f 4 5 6
+            """
+            try Data(contents.utf8).write(to: source)
+            var scene = try SceneImportSettings().read(source, folder: folder).snapshot
+            XCTAssertEqual(scene.objects.count, 2)
+            if rename {
+                for (index, id) in scene.objectOrder.enumerated() {
+                    let command = DocumentCommand.renameObject(objectID: id, newName: "Box#\(index + 1)")
+                    scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
+                }
+            }
+            let plain = try OBJExchange.exportOBJ(snapshot: scene, options: .init(approvedLosses: approved))
+            let single = try OBJExchange.importOBJ(data: plain.data).snapshot
+            XCTAssertEqual(single.objects.count, 2, label)
+            let target = folder.appendingPathComponent(UUID().uuidString + ".obj")
+            _ = try OBJExchange.exportWithMaterials(snapshot: scene, to: target, options: .init(approvedLosses: approved))
+            let pair = try OBJMaterials.read(from: target, authorizedRoot: folder).snapshot
+            XCTAssertEqual(pair.objects.count, 2, label)
+            for output in [single, pair] {
+                XCTAssertEqual(output.meshes.count, 2, label)
+                XCTAssertTrue(output.meshes.values.allSatisfy { $0.vertexCount == 3 && $0.faceCount == 1 }, label)
+            }
+            XCTAssertEqual(pair.materials.count, 2, label)
+            for object in pair.objects.values {
+                let data = try XCTUnwrap(object.kind.meshData)
+                let mesh = try XCTUnwrap(pair.meshes[data.meshID])
+                for face in mesh.faces {
+                    let corner = mesh.corners[Int(face.cornerStart)]
+                    let x = try XCTUnwrap(mesh.findVertex(id: corner.vertexID)).position.x
+                    let id = try XCTUnwrap(data.materialSlots[Int(face.materialSlot)])
+                    let expected: SIMD4<Double> = x < 10 ? [1, 0, 0, 1] : [0, 0, 1, 1]
+                    XCTAssertEqual(pair.materials[id]?.baseColorFactor, expected, label)
+                }
+            }
+        }
+    }
+
+    func testOBJGroupNamesReserveLiteralSuffixesAndEscapeControlsInEitherOrder() throws {
+        let names = ["A B", "A_B", "A_B.001", "A_B.002", "A B", "A#B", "A\tB", "A\nB", "A\rB",
+                     "A\0B", "A\u{1F}B", "A\u{7F}B", "A\u{85}B", "A\u{2028}B", "A\u{2029}B", "Plain", "Red Coat"]
+        let parts = names.indices.map { "o Part\($0)\nf 1 2 3" }.joined(separator: "\n")
+        let bytes = Data(("v 0 0 0\nv 1 0 0\nv 0 1 0\n" + parts).utf8)
+        let original = try OBJExchange.importOBJ(data: bytes).snapshot
+        for order in [names, Array(names.reversed())] {
+            var scene = original
+            for (id, name) in zip(scene.objectOrder, order) { scene.objects[id]?.name = name }
+            let options = OBJExportOptions(approvedLosses: approved)
+            let output = try OBJExchange.exportOBJ(snapshot: scene, options: options).data
+            XCTAssertEqual(try OBJExchange.exportOBJ(snapshot: scene, options: options).data, output)
+            let groups = String(decoding: output, as: UTF8.self).split(separator: "\n")
+                .filter { $0.hasPrefix("g ") }.map { String($0.dropFirst(2)) }
+            var suffix = 3
+            let expected = order.map { name -> String in
+                switch name {
+                case "A_B", "A_B.001", "A_B.002", "Plain": return name
+                case "Red Coat": return "Red_Coat"
+                default:
+                    defer { suffix += 1 }
+                    return String(format: "A_B.%03d", suffix)
+                }
+            }
+            XCTAssertEqual(groups, expected)
+            XCTAssertEqual(scene.objectOrder.compactMap { scene.objects[$0]?.name }, order)
+            let reloaded = try OBJExchange.importOBJ(data: output).snapshot
+            XCTAssertEqual(reloaded.meshes.count, names.count)
+            XCTAssertTrue(reloaded.meshes.values.allSatisfy { $0.vertexCount == 3 && $0.faceCount == 1 })
+        }
+    }
+
     func testSidecarsAndAtomicCommit() throws {
         let folder = try sandbox()
         let scene = DocumentSnapshot.makeDefault()

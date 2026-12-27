@@ -910,7 +910,10 @@ public enum OBJExchange {
         output.line("# Exported by MacPoly PolyExchange \(PolyExchangeModule.version)")
         output.line("# Units: \(profile.sourceUnit.rawValue), Up-Axis: +\(profile.upAxis.rawValue.uppercased())")
 
-        var nameAllocator = UniqueNameAllocator()
+        var groupNames = OBJGroupNames()
+        for id in plan.exportedMeshIDs {
+            if let instance = instancesByID[id] { groupNames.reserve(instance.name) }
+        }
         if let library { output.line("mtllib " + library) }
         // Lines of each kind so far. OBJ counts them from 1, each kind for itself.
         var pointCount = 0, uvCount = 0, normalCount = 0
@@ -921,8 +924,7 @@ public enum OBJExchange {
             let indices = dm.indices
             guard !vertices.isEmpty && indices.count >= 3 else { return }
 
-            let sanitizedName = sanitizeOBJGroupName(nameAllocator.allocate(name, fallback: "Mesh"))
-            output.line("g \(sanitizedName)")
+            output.line("g " + groupNames.allocate(name))
 
             let upper3 = worldMatrix.upperLeft3x3
             let det = simd_determinant(upper3)
@@ -1195,12 +1197,42 @@ public enum OBJExchange {
         return result
     }
 
-    private static func sanitizeOBJGroupName(_ name: String) -> String {
-        let cleaned = name.replacingOccurrences(of: " ", with: "_")
-            .replacingOccurrences(of: "\t", with: "_")
-            .replacingOccurrences(of: "\n", with: "_")
-            .replacingOccurrences(of: "\r", with: "_")
-        return cleaned.isEmpty ? "Mesh" : cleaned
+    /// A repeated group token joins faces on import. Allocate in the spelling
+    /// that the reader sees, leaving literal names (including .001) available.
+    private struct OBJGroupNames {
+        private var preferred = [String: String]()
+        private var used = Set<String>()
+        private var nextSuffix = [String: Int]()
+
+        private func token(_ name: String) -> String {
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            var result = ""
+            for scalar in trimmed.unicodeScalars {
+                let reserved = scalar == "#" || scalar == " " || scalar.properties.generalCategory == .control
+                    || CharacterSet.newlines.contains(scalar)
+                result.unicodeScalars.append(reserved ? "_" : scalar)
+            }
+            return result.isEmpty ? "Mesh" : result
+        }
+
+        mutating func reserve(_ name: String) {
+            let base = token(name)
+            if preferred[base] == nil || name == base { preferred[base] = name }
+        }
+
+        mutating func allocate(_ name: String) -> String {
+            let base = token(name)
+            if (preferred[base] == nil || preferred[base] == name), used.insert(base).inserted { return base }
+            var suffix = nextSuffix[base] ?? 1
+            while true {
+                let candidate = base + String(format: ".%03d", suffix)
+                suffix += 1
+                if preferred[candidate] == nil, used.insert(candidate).inserted {
+                    nextSuffix[base] = suffix
+                    return candidate
+                }
+            }
+        }
     }
 
     /// Write numeric fields directly to the UTF-8 buffer. Keeping every line

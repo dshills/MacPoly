@@ -41,7 +41,7 @@ export MACPOLY_ISOLATED_DEFAULTS=1 MACPOLY_SIMULATE_NO_METAL=1
     @Box var draft: TrackingProject
     @Box var job: Task<Void,Never>? = nil
     @Box var request = UUID()
-    @Box var pendingSolve: MotionInput? = nil
+    @Box var pendingMotion: MotionInput? = nil
     @Box var solution: MotionResult? = nil
     @Box var reviewed = false
     @Box var status = ""
@@ -50,7 +50,11 @@ export MACPOLY_ISOLATED_DEFAULTS=1 MACPOLY_SIMULATE_NO_METAL=1
     @Box var frame = 0
     @Box var preview: Data? = nil
     @Box var output: LinearFilm? = nil
-    var first = 0, last = 1, radius = 5, search = 8
+    @Box var selected: UUID? = nil
+    @Box var first = 0
+    @Box var last = 1
+    var radius = 5, search = 8
+    let markerDrag: UUID? = nil
     let editingMask = false, motionMode = MotionMode.unsurveyed
     func dismiss() {}
     init(_ project: TrackingProject) {
@@ -62,13 +66,12 @@ SWIFT
     awk '
         /^struct TrackingWorkspaceView:/,/^}/ {
             if (/^    private (func|var) /)
-                emit = $3 ~ /^(perform|setPlate|track|currentGeneration|trackingChanged|commitTracking|motionInput|solve|apply)[(<:]/
+                emit = $3 ~ /^(cancel|perform|setPlate|track|currentGeneration|trackingChanged|commitTracking|motionInput|motionInputChanged|currentSolution|canApply|inspectMarker|solve|apply)[(<:]/
             if (emit) print
         }
     ' "$view"
     cat <<'SWIFT'
-    static func main() async throws {
-        var failures = [String]()
+    private static func shot(frames: ClosedRange<Int>) throws -> TrackingProject {
         let rate = try RationalRate(24)
         let lens = TrackingCamera(width:1280,height:720,focal:960)
         var project = TrackingProject(camera:lens,rate:rate)
@@ -76,17 +79,130 @@ SWIFT
             let depth = 3.5 + Double((i*i+7*i+13)%23)*0.27
             let point = SIMD3((Double(i%8)-3.5)*0.09*depth,(Double(i/8)-2.5)*0.08*depth,-depth)
             var marker = TrackingMarker(name:"T\(i)")
-            for frame in 0...1 {
-                let pose = Transform(translation:[0.75*Double(frame),0,0])
+            for frame in frames {
+                let t = Double(frame-frames.lowerBound)/Double(frames.count-1)
+                let pose = Transform(translation:[0.75*t,0,0])
                 let p = try lens.project(point,pose:pose)
                 marker.put(.init(frame:frame,pixel:[p.x,p.y]))
             }
             project.markers.append(marker)
         }
+        return project
+    }
+
+    private static func reviewMarkers(at url: URL) async throws {
+        var project = try shot(frames:11...22)
+        func writePlate(_ gray: Float) throws {
+            let pixels = Array(repeating:SIMD4<Float>(gray,gray,gray,1),count:1280*720)
+            try CompositeIO.png(SequenceMedia.film(width:1280,height:720,pixels:pixels)).write(to:url)
+        }
+        try writePlate(0.25)
+        let original = try Data(contentsOf:url)
+        let plate = try await TrackedPlate.load(url:url,frame:11,rate:project.rate)
+        project.sourceDigest = plate.digest
+        project.sourceName = url.lastPathComponent
+        project.markers[0].samples[11].pixel += [-31,44] // excluded endpoint
+        project.markers[1].samples[5].pixel += [23,-16]  // isolated rejection
+        project.markers[2].enabled = false
+        project.markers[3].samples[0].confidence = 0
+        project.markers[11].samples[0].pixel.x += 24.6  // plausible depth, poor interior support
+        project.markers[40].heldOut = true
+        project.markers[40].samples[1].confidence = 0
+        project.markers[40].samples.remove(at:2)
+        project.markers[40].put(.init(frame:9,pixel:[10,10]))
+        project.markers[41].heldOut = true
+        project.markers[41].samples.removeSubrange(1...10)
+        for i in [0,1,40] { project.markers[i].name = "Même nom" }
+        let ids = project.markers.map(\.id)
+        project.markers.reverse()
+        let expected = try TrackingSolver.solveUnsurveyed(project,frames:11...22)
+        let test = Probe(project), history = test.editor.history
+        let token = history.request
+        test.first = 11
+        test.last = 22
+        test.solve()
+        await test.job?.value
+        guard let solved = test.solution, let review = solved.review else { fatalError(test.status) }
+        let rows = Dictionary(uniqueKeysWithValues:review.markers.map { ($0.id,$0) })
+        precondition(rows[ids[0]]?.role == .skipped && rows[ids[0]]?.focus == 22)
+        precondition(rows[ids[1]]?.role == .fitted && rows[ids[1]]?.rejected == [16])
+        precondition(rows[ids[2]] == nil && rows[ids[3]]?.focus == 12 && rows[ids[4]] == nil)
+        precondition(rows[ids[11]]?.role == .fitted && rows[ids[11]]?.focus == 11)
+        precondition(rows[ids[40]]?.role == .heldOut && rows[ids[40]]?.focus == 14)
+        precondition(rows[ids[41]]?.frames == [11,22] && rows[ids[41]]?.rejected == [])
+        precondition(review.markers.flatMap(\.rejected).count == expected.rejectedSamples)
+        precondition(solved.poses == expected.poses && !test.canApply(to:test.motionInput))
+
+        // Reject stale popover actions, unobserved frames and disabled markers.
+        test.inspectMarker(ids[0],at:22,reviewID:UUID())
+        for frame in [9,12,13] { test.inspectMarker(ids[40],at:frame,reviewID:review.id) }
+        test.inspectMarker(ids[2],at:11,reviewID:review.id)
+        precondition(test.selected == nil && test.frame == 0)
+        test.inspectMarker(ids[0],at:22,reviewID:review.id)
+        precondition(test.selected == ids[0] && test.frame == 22 && test.plate == nil)
+        test.setPlate(plate)
+        test.mode = .rectified
+        test.inspectMarker(ids[1],at:16,reviewID:review.id)
+        await test.job?.value
+        precondition(test.selected == ids[1] && test.frame == 16 && test.plate?.frame == 16, test.status)
+        precondition(test.mode == .original && test.plate?.url == url && test.preview == test.plate?.preview)
+        test.apply()
+        precondition(!test.reviewed && history.undoCount == 0)
+        test.reviewed = true
+        test.inspectMarker(ids[40],at:14,reviewID:review.id)
+        await test.job?.value
+        precondition(test.selected == ids[40] && test.plate?.frame == 14 && test.canApply(to:test.motionInput))
+        precondition(test.draft == project && test.solution?.poses == expected.poses && test.solution?.review?.id == review.id)
+        precondition(history.accepts(token) && history.committedSnapshot.tracking == project && history.undoCount == 0)
+
+        test.inspectMarker(ids[1],at:16,reviewID:review.id)
+        let cancelled = test.job
+        test.cancel()
+        await cancelled?.value
+        precondition(test.selected == ids[40] && test.plate?.frame == 14 && test.reviewed)
+        try writePlate(0.75) // same URL and dimensions, different bytes
+        test.inspectMarker(ids[1],at:16,reviewID:review.id)
+        await test.job?.value
+        precondition(test.status.contains("source changed") && test.selected == ids[40] && test.plate?.frame == 14)
+        try original.write(to:url)
+        test.inspectMarker(ids[1],at:16,reviewID:review.id)
+        test.draft.camera.focal += 1 // before the main actor can publish or run onChange
+        await test.job?.value
+        precondition(test.selected == ids[40] && test.frame == 14 && test.plate?.frame == 14)
+        precondition(test.currentSolution(for:test.motionInput) == nil && !test.canApply(to:test.motionInput))
+        test.motionInputChanged(from:solved.input,to:test.motionInput)
+        precondition(test.solution == nil && !test.reviewed && test.draft.camera.focal == project.camera.focal+1)
+        test.inspectMarker(ids[0],at:22,reviewID:review.id)
+        precondition(test.job == nil && test.selected == ids[40] && history.accepts(token))
+
+        // A restored draft can produce the same poses, but an action from the
+        // previous popover must not navigate the replacement solve.
+        test.draft = project
+        test.solve()
+        await test.job?.value
+        guard let replacement = test.solution, let current = replacement.review else { fatalError(test.status) }
+        test.inspectMarker(ids[1],at:16,reviewID:review.id)
+        precondition(current.id != review.id && test.job == nil && !test.reviewed)
+        test.reviewed = true
+        test.inspectMarker(ids[1],at:16,reviewID:current.id)
+        let pending = test.job
+        history.markSaved(revision:history.currentSnapshot.revision,newGeneration:1)
+        test.motionInputChanged(from:replacement.input,to:test.motionInput)
+        await pending?.value
+        precondition(pending != nil && test.job == nil && test.pendingMotion == nil)
+        precondition(test.solution == nil && !test.reviewed && !test.canApply(to:test.motionInput))
+        precondition(test.selected == ids[40] && test.plate?.frame == 14 && history.undoCount == 0)
+    }
+
+    static func main() async throws {
+        var failures = [String]()
+        let project = try shot(frames:0...1)
+        let rate = project.rate
         let camera = Probe(project), history = camera.editor.history
         camera.solve()
         await camera.job?.value
         precondition(camera.solution != nil, camera.status)
+        precondition(camera.solution?.review?.markers.isEmpty == true)
         camera.reviewed = true
         history.markSaved(revision:history.currentSnapshot.revision,newGeneration:1)
         precondition(camera.editor.snapshot.generation == 0 && history.currentSnapshot.generation == 1)
@@ -120,6 +236,8 @@ SWIFT
         precondition(other.accepts(token) && other.committedSnapshot.tracking == nil, "Overwrote newer tracks")
 
         let url = URL(fileURLWithPath:CommandLine.arguments[1])
+        try await reviewMarkers(at:url.deletingLastPathComponent().appendingPathComponent("review.png"))
+        print("PASS marker review, source and frame navigation, consent, cancellation and stale review")
         let pixels: [SIMD4<Float>] = (0..<(80*60)).map { i in
             let v = Float((i*97 + (i*i)%139)%241)/241
             return SIMD4(v,v,v,1)

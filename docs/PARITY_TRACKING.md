@@ -27,7 +27,20 @@ Use a short shot of a static scene with a known, fixed lens. The camera must cha
 3. Press **Solve Motion**. The first frame uses the draft’s initial pose. Choose **Use Scene Camera** before solving to start at the scene camera instead. The distance from the first camera position to the last is **one arbitrary scene unit**. The shot alone cannot establish physical scale. Estimated points help fit the camera and stay out of the saved survey.
 4. Review the fit below the plate. Endpoint agreement and median parallax describe how well the two end views constrain depth. Check the minimum number of inliers across frames and the highest frame RMS in pixels. Skipped tracks could not supply a usable 3D point. Rejected samples fell outside the three-pixel pose threshold on reconstructed tracks.
 5. The **Held-out check** uses each validation track’s two endpoints to place its point, then scores only interior samples. The median and p95 are pixel errors. A high p95 is a reason to check for drifting markers or an inaccurate lens. An unscored track lacks usable endpoint geometry or an interior measurement. **No score** means there is no independent error measurement. With only two frames there is no interior frame to check.
-6. If the result looks sound, check the box accepting the fit and scale, then choose **Apply Motion**. A failed or stopped solve leaves no partial motion to apply. For insufficient parallax, choose endpoints farther apart in space. For a weak frame, repair the missing or drifting samples there. The workspace never switches solve modes automatically.
+6. Choose **Review Markers** to check individual observations. Select a row, then choose **Show frame** for the suggested observation or **All samples** for another observed frame. The list number is the marker’s position in the draft. Markers with identical names remain separate. **Done** closes the list without navigating.
+7. If the result looks sound, check the box accepting the fit and scale, then choose **Apply Motion**. A failed or stopped solve leaves no partial motion to apply. For insufficient parallax, choose endpoints farther apart in space. For a weak frame, repair the missing or drifting samples there. The workspace never switches solve modes automatically.
+
+### Inspect a marker
+
+- **Used in fit** shows reconstructed markers with samples more than three pixels from the returned projection or an endpoint warning. The list normally opens the largest miss. A suggested endpoint takes priority because an incorrect endpoint can still fit the reconstructed point. **All samples** marks the frames over three pixels.
+- **Skipped** means the marker supplied no reconstructed point. A missing endpoint alone does not establish a tracking error.
+- **Held out** lists validation observations separately, starting with the first available interior sample. Missing endpoints or a lack of interior samples prevent scoring. Even a complete track can have weak endpoint geometry. The held-out scores above the list are aggregate measurements and cannot identify an individual marker.
+
+A suggested endpoint needs at least six interior observations, a majority agreeing with the interior estimate and only one endpoint outside three pixels. The estimate uses the solved camera path, which the marker itself may have influenced. Check both ends when they disagree. If support or parallax is weak, inspect the observations before deciding what to change.
+
+Navigation selects the marker and shows the original **Plate** at its zero-based frame. Only positive-confidence observations within the solved range are available. If the plate is offline, inspect the sample coordinates under **Markers**, then choose **Reconnect…**. A connected jump verifies the file and dimensions before changing the displayed image. **Stop** cancels the load.
+
+Inspection leaves the tracks, camera motion and acceptance checkbox unchanged. It never disables a marker or reruns the solve. Correcting a sample or changing the solve inputs clears the review and acceptance. Solve again to see updated results.
 
 ## Compositing and drawing
 
@@ -53,6 +66,8 @@ xcrun swiftc -O -module-cache-path .build/parity/swift-cache -target arm64-apple
 ```
 
 The probe independently projects 20 landmarks through a moving camera, synthesizes 240 varying-exposure plates and withholds four landmarks. It checks all 960 held-out projections against the analytic plate coordinates. One fitting marker disappears for four frames. The check requires its rejection and recovery, median error at most 0.5 px and 95th-percentile error at most 1.5 px. The synthetic plate tests numerical correctness under controlled motion. It does not establish reliability on arbitrary footage. Run TrackingSolverTests, TrackingFilmTests and TrackingStorageTests for scene evaluation, degenerate surveys, occlusion, mask animation, lens resampling, storage and undo.
+
+For a headless workspace check, run `Scripts/Parity/tracking_workspace_tests.sh "$products"` against matching Debug products. It extracts the workspace handlers and uses synthetic observations and disposable PNGs. It checks marker and frame selection, changed media, cancellation, stale inputs, explicit acceptance and document history. Verify keyboard navigation, VoiceOver and layout in the app separately.
 
 ## Check for motion without a survey
 

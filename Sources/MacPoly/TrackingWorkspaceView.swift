@@ -72,6 +72,103 @@ private enum MotionMode: String, CaseIterable, Sendable {
     case mesh = "Active Mesh"
 }
 
+/// A navigation index for one solve. Keep only observed frame numbers and
+/// display evidence, never a second editable copy of the markers or 3D fit.
+private struct MarkerReview: Identifiable, Sendable {
+    enum Role: Int, Sendable {
+        case fitted, skipped, heldOut
+
+        var title: String {
+            switch self {
+            case .fitted: "Used in fit"
+            case .skipped: "Skipped"
+            case .heldOut: "Held out"
+            }
+        }
+    }
+
+    let id: UUID
+    let name: String
+    let role: Role
+    let detail: String
+    let frames: [Int]
+    let rejected: [Int]
+    let focus: Int
+
+    static func rows(_ project: TrackingProject, solution: UnsurveyedTrackingSolution,
+                     range: ClosedRange<Int>) throws -> [Self] {
+        let audit = try TrackingSolver.unsurveyedTrackDiagnostics(project,solution:solution,frames:range)
+        let byID = Dictionary(uniqueKeysWithValues:audit.map { ($0.markerID,$0) })
+        var rows = [Self]()
+        for (index,marker) in project.markers.enumerated() where marker.enabled {
+            try Task.checkCancellation()
+            let samples = marker.samples.filter { range.contains($0.frame) && $0.confidence > 0 }
+            guard let first = samples.first else { continue }
+            let endpoints = first.frame == range.lowerBound && samples.last?.frame == range.upperBound
+            var focus = first.frame, rejected = [Int]()
+            var detail: String
+            let role: Role
+            if marker.heldOut {
+                // Pose errors have no marker IDs. Only link actual observations,
+                // including those of tracks that may not have received a score.
+                role = .heldOut
+                let interior = samples.first { $0.frame > range.lowerBound && $0.frame < range.upperBound }
+                focus = interior?.frame ?? first.frame
+                detail = !endpoints ? "Unscored · missing endpoint" :
+                    (interior == nil ? "Unscored · no interior sample" : "Validation only · no individual score")
+            } else if let point = solution.points[marker.id] {
+                role = .fitted
+                // A single rejected sample can occur even on a well-supported
+                // track, which the endpoint audit intentionally leaves out.
+                var peak = 3.0, unavailable = 0
+                for sample in samples {
+                    let pose = solution.poses[sample.frame-range.lowerBound].transform
+                    guard let p = try? project.camera.project(point,pose:pose) else {
+                        if unavailable == 0 && rejected.isEmpty { focus = sample.frame }
+                        unavailable += 1
+                        continue
+                    }
+                    let error = simd_distance(SIMD2(p.x,p.y),sample.pixel)
+                    if error > 3 { rejected.append(sample.frame) }
+                    if error > peak { peak = error; focus = sample.frame }
+                }
+                guard !rejected.isEmpty || unavailable > 0 || byID[marker.id] != nil else { continue }
+                detail = "\(rejected.count) of \(samples.count) samples over 3 px"
+                if !rejected.isEmpty { detail += String(format:" · peak %.1f px",peak) }
+                if unavailable > 0 { detail += " · \(unavailable) projections unavailable" }
+            } else {
+                role = .skipped
+                detail = endpoints ? "No reconstructed point" : "Missing endpoint"
+            }
+            if let diagnostic = byID[marker.id] {
+                if let count = diagnostic.interiorInliers {
+                    detail += " · \(count)/\(diagnostic.interiorSampleCount) interior inliers"
+                }
+                switch diagnostic.assessment {
+                case .suspectEndpoint(let frame):
+                    focus = frame
+                    detail += "\nCheck endpoint \(frame)"
+                    if let ends = diagnostic.endpointResidualsPixels {
+                        let error = frame == range.lowerBound ? ends.x : ends.y
+                        detail += String(format:" · %.1f px from interior prediction",error)
+                    }
+                case .bothEndpointsDisagree:
+                    focus = range.lowerBound
+                    detail += "\nBoth endpoints disagree. Check both."
+                case .endpointsAgree: detail += "\nEndpoints agree. Check the interior samples."
+                case .insufficientInterior: detail += "\nToo few interior samples to judge endpoints."
+                case .weakGeometry: detail += "\nWeak geometry. Endpoint uncertain."
+                case .noConsensus: detail += "\nInterior samples disagree. Endpoint uncertain."
+                }
+            }
+            rows.append(Self(id:marker.id,name:"\(index+1) · \(marker.name)",role:role,detail:detail,
+                             frames:samples.map(\.frame),rejected:rejected,focus:focus))
+        }
+        try Task.checkCancellation()
+        return rows.sorted { $0.role.rawValue < $1.role.rawValue }
+    }
+}
+
 /// The history token also changes when undo restores the same revision.
 /// Keep the exact authored inputs with the result until review and Apply.
 private struct MotionInput: Equatable, Sendable {
@@ -94,7 +191,8 @@ private struct MotionInput: Equatable, Sendable {
         switch mode {
         case .unsurveyed:
             let result = try TrackingSolver.solveUnsurveyed(project,frames:range)
-            return MotionResult(input:self,poses:result.poses,reconstruction:result)
+            let markers = try MarkerReview.rows(project,solution:result,range:range)
+            return MotionResult(input:self,poses:result.poses,reconstruction:result,markers:markers)
         case .mesh, .surveyed:
             if mode == .mesh && (target == nil || objectInitial == nil) {
                 throw TrackingError("Select a top-level mesh for the object solve.")
@@ -111,12 +209,15 @@ private struct MotionResult: Sendable {
     let summary: String
 
     struct Review: Sendable {
+        let id = UUID()
+        let markers: [MarkerReview]
         let fit: String
         let validation: String
     }
     let review: Review?
 
-    init(input: MotionInput, poses: [TrackingPose], reconstruction: UnsurveyedTrackingSolution? = nil) {
+    init(input: MotionInput, poses: [TrackingPose], reconstruction: UnsurveyedTrackingSolution? = nil,
+         markers: [MarkerReview] = []) {
         self.input = input
         self.poses = poses
         let peak = poses.map(\.rmsPixels).max() ?? 0
@@ -144,7 +245,7 @@ private struct MotionResult: Sendable {
             if result.unscoredHeldOutTracks > 0 {
                 validation += "\nUnscored held-out tracks · \(result.unscoredHeldOutTracks)"
             }
-            review = Review(fit:support.joined(separator:"\n"),validation:validation)
+            review = Review(markers:markers,fit:support.joined(separator:"\n"),validation:validation)
             summary = "Review the camera fit and scale before applying motion."
         } else {
             review = nil
@@ -190,7 +291,7 @@ struct TrackingWorkspaceView: View {
     @State private var job: Task<Void,Never>?
     @State private var request = UUID()
     @State private var motionMode: MotionMode = .surveyed
-    @State private var pendingSolve: MotionInput?
+    @State private var pendingMotion: MotionInput?
     @State private var solution: MotionResult?
     @State private var reviewed = false
     @State private var drawing: TrackingOverlay?
@@ -271,18 +372,7 @@ struct TrackingWorkspaceView: View {
         }
         .controlSize(.small)
         .frame(minWidth:900,idealWidth:1120,minHeight:610,idealHeight:730)
-        .onChange(of:input) { previous, current in
-            if previous?.project != current?.project && mode != .original { mode = .original }
-            if let pendingSolve, pendingSolve != current {
-                cancel()
-                status = "The solve inputs changed. Solve again before applying."
-            }
-            if let solution, solution.input != current {
-                self.solution = nil
-                reviewed = false
-                if status == solution.summary { status = "The solve inputs changed. Solve again before applying." }
-            }
-        }
+        .onChange(of:input) { previous, current in motionInputChanged(from:previous,to:current) }
         .onChange(of:mode) { _,_ in refresh() }
         .onDisappear { cancel() }
         .sheet(item: $pixelEntry, onDismiss: { pixelButton = true }) { entry in
@@ -505,13 +595,12 @@ struct TrackingWorkspaceView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     Text("\(marker.samples.count) samples")
-                    if let frame = plate?.frame {
-                        if let sample = marker.sample(at: frame) {
-                            Text("Frame \(frame) · X \(sample.pixel.x) · Y \(sample.pixel.y) · confidence \(sample.confidence)")
-                                .monospacedDigit().textSelection(.enabled)
-                        } else {
-                            Text("No sample at frame \(frame)")
-                        }
+                    let sampleFrame = plate?.frame ?? frame
+                    if let sample = marker.sample(at:sampleFrame) {
+                        Text("Frame \(sampleFrame) · X \(sample.pixel.x) · Y \(sample.pixel.y) · confidence \(sample.confidence)")
+                            .monospacedDigit().textSelection(.enabled)
+                    } else {
+                        Text("No sample at frame \(sampleFrame)")
                     }
                     if let position = Binding($draft.markers[i].position) {
                         Text(motionMode == .mesh ? "Local position (m)" : "World position (m)")
@@ -667,7 +756,7 @@ struct TrackingWorkspaceView: View {
         request = UUID()
         job?.cancel()
         job = nil
-        pendingSolve = nil
+        pendingMotion = nil
         status = "Stopped. The draft is unchanged."
     }
 
@@ -680,7 +769,7 @@ struct TrackingWorkspaceView: View {
             defer {
                 if request == token {
                     job = nil
-                    pendingSolve = nil
+                    pendingMotion = nil
                 }
             }
             do {
@@ -856,6 +945,19 @@ struct TrackingWorkspaceView: View {
                            target:mesh?.id,objectInitial:mesh?.transform)
     }
 
+    private func motionInputChanged(from previous: MotionInput?, to current: MotionInput?) {
+        if previous?.project != current?.project && mode != .original { mode = .original }
+        if let pendingMotion, pendingMotion != current {
+            cancel()
+            status = "The solve inputs changed. Solve again before applying."
+        }
+        if let solution, solution.input != current {
+            self.solution = nil
+            reviewed = false
+            if status == solution.summary { status = "The solve inputs changed. Solve again before applying." }
+        }
+    }
+
     private func currentSolution(for input: MotionInput?) -> MotionResult? {
         guard let solution, solution.input == input, !editor.hasActivePreview else { return nil }
         return solution
@@ -865,6 +967,44 @@ struct TrackingWorkspaceView: View {
         guard let input else { return false }
         return job == nil && !editingMask && !editor.hasActivePreview &&
             solution?.canApply(to:input,reviewed:reviewed) == true
+    }
+
+    private func inspectMarker(_ id: UUID, at index: Int, reviewID: UUID) {
+        guard job == nil, !editingMask, markerDrag == nil, let input = motionInput,
+              let review = currentSolution(for:input)?.review, review.id == reviewID,
+              let row = review.markers.first(where:{ $0.id == id }), row.frames.contains(index) else { return }
+        guard let plate else {
+            selected = id
+            frame = index
+            mode = .original
+            status = "\(row.name) · frame \(index). Reconnect the original plate to see the image."
+            return
+        }
+        let url = plate.url, project = input.project
+        guard !project.sourceDigest.isEmpty, plate.digest == project.sourceDigest else {
+            status = "Reconnect the original plate before inspecting a marker."
+            return
+        }
+        pendingMotion = input
+        status = "Checking the plate for frame \(index)…"
+        // Recheck the file at this URL. Publish the image, frame and UUID together
+        // only while the originating review and media connection are still live.
+        perform({ try await TrackedPlate.load(url:url,frame:index,rate:project.rate) }) { loaded in
+            guard currentSolution(for:motionInput)?.review?.id == reviewID,
+                  !editingMask, markerDrag == nil, self.plate?.url == url,
+                  self.plate?.digest == project.sourceDigest else {
+                status = "The review changed. Check the current solve before inspecting a marker."
+                return
+            }
+            guard loaded.digest == project.sourceDigest, loaded.image.width == project.camera.width,
+                  loaded.image.height == project.camera.height else {
+                status = "The source changed. Reconnect the original plate."
+                return
+            }
+            setPlate(loaded)
+            selected = id
+            status = "\(row.name) · frame \(index)"
+        }
     }
 
     private func motionReview(_ details: MotionResult.Review) -> some View {
@@ -884,10 +1024,16 @@ struct TrackingWorkspaceView: View {
             .monospacedDigit()
             .textSelection(.enabled)
             .fixedSize(horizontal:false,vertical:true)
-            Toggle("I reviewed the fit and accept one arbitrary scene unit between the first and last camera positions.",
-                   isOn:$reviewed)
-                .disabled(job != nil || editingMask)
-                .accessibilityIdentifier("macpoly.tracking.review")
+            HStack(spacing:12) {
+                MarkerReviewButton(markers:details.markers) { id, index in
+                    inspectMarker(id,at:index,reviewID:details.id)
+                }
+                .id(details.id)
+                Toggle("I reviewed the fit and accept one arbitrary scene unit between the first and last camera positions.",
+                       isOn:$reviewed)
+                    .accessibilityIdentifier("macpoly.tracking.review")
+            }
+            .disabled(job != nil || editingMask)
         }
         .frame(maxWidth:.infinity,alignment:.leading)
         .padding(12)
@@ -900,7 +1046,7 @@ struct TrackingWorkspaceView: View {
         }
         solution = nil
         reviewed = false
-        pendingSolve = input
+        pendingMotion = input
         status = "Solving motion…"
         perform({ try input.solve() }) { result in
             guard input == motionInput, !editor.hasActivePreview else {
@@ -971,6 +1117,67 @@ struct TrackingWorkspaceView: View {
         panel.nameFieldStringValue = "\(mode.rawValue)-\(plate?.frame ?? frame).exr"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         perform({ try CompositeIO.write(output,to:url) }) { _ in status = "Saved \(url.lastPathComponent)" }
+    }
+}
+
+/// Selecting a row only changes which frame actions are available.
+private struct MarkerReviewButton: View {
+    let markers: [MarkerReview]
+    let inspect: (UUID,Int) -> Void
+    @State private var showing = false
+    @State private var selection: UUID?
+
+    var body: some View {
+        Button("Review Markers (\(markers.count))…") { showing = true }
+            .disabled(markers.isEmpty)
+            .accessibilityIdentifier("macpoly.tracking.reviewMarkers")
+            .help("Inspect rejected samples, skipped tracks and held-out observations.")
+            .popover(isPresented:$showing) {
+                VStack(alignment:.leading,spacing:8) {
+                    Text("Review markers").font(.headline)
+                    Text("Endpoint suggestions use the fitted cameras. Check the plate before correcting a sample.")
+                        .fixedSize(horizontal:false,vertical:true)
+                    List(markers,selection:$selection) { marker in
+                        VStack(alignment:.leading,spacing:3) {
+                            HStack {
+                                Text(marker.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                                Spacer()
+                                Text(marker.role.title)
+                            }
+                            Text(marker.detail).font(.callout).fixedSize(horizontal:false,vertical:true)
+                        }
+                        .padding(.vertical,3)
+                        .accessibilityElement(children:.combine)
+                    }
+                    .accessibilityLabel("Markers to inspect")
+                    .onAppear { if selection == nil { selection = markers.first?.id } }
+                    HStack {
+                        Button("Done") { showing = false }.keyboardShortcut(.cancelAction)
+                        Spacer()
+                        if let marker = markers.first(where:{ $0.id == selection }) {
+                            Menu("All samples") {
+                                ForEach(marker.frames,id:\.self) { index in
+                                    let label = marker.rejected.contains(index) ? " · over 3 px" : ""
+                                    Button("Frame \(index)\(label)") { show(marker,at:index) }
+                                }
+                            }
+                            .fixedSize()
+                            .accessibilityLabel("All observed frames for \(marker.name)")
+                            Button("Show frame \(marker.focus)") { show(marker,at:marker.focus) }
+                                .keyboardShortcut(.defaultAction)
+                                .accessibilityLabel("Show \(marker.name) at frame \(marker.focus)")
+                                .accessibilityIdentifier("macpoly.tracking.showMarker")
+                        }
+                    }
+                }
+                .padding(12)
+                .frame(width:420,height:330)
+            }
+    }
+
+    private func show(_ marker: MarkerReview, at frame: Int) {
+        showing = false
+        inspect(marker.id,frame)
     }
 }
 
