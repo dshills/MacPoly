@@ -489,12 +489,56 @@ extension StudioCharacter {
     /// Vertex-to-surface samples in millimeters. Only the principal fabric
     /// counts towards the fit target. Trim can intentionally turn inward.
     public struct Clearance: Sendable, Equatable {
+        /// Approximate garment regions by the dominant skin joint. The
+        /// contact itself is measured on the posed cloth, in scene meters.
+        public enum Region: String, CaseIterable, Sendable {
+            case left = "Left sleeve", right = "Right sleeve", torso = "Torso", hem = "Hip / hem"
+        }
+
+        public struct Contact: Equatable, Sendable {
+            public let frame: Int
+            public let point: SIMD3<Double>
+            public let gap: Double
+        }
+
+        public func lowest(_ region: Region, trim: Bool) -> Contact? {
+            timeline.compactMap { (trim ? $0.trim : $0.fabric)[region] }.min { $0.gap < $1.gap }
+        }
+
         public struct Frame: Equatable, Sendable {
             public let number, inside, tight, trimInside: Int
             public let minimum, trimMinimum: Double
-            public let usedForFit: Bool
+            public fileprivate(set) var usedForFit: Bool
+            public let fabric, trim: [Region: Contact]
         }
         public fileprivate(set) var timeline = [Frame]()
+        public fileprivate(set) var bind, standing: Frame?
+
+        // Only mark the additional peak frames after the original sweep.
+        // Intervening counts must exclude every pose used by the solver.
+        fileprivate mutating func includePeaks(_ peaks: Set<Int>) {
+            for i in timeline.indices where !timeline[i].usedForFit && peaks.contains(timeline[i].number) {
+                timeline[i].usedForFit = true
+                betweenFrames -= 1
+                betweenInside -= timeline[i].inside
+                betweenTrimInside -= timeline[i].trimInside
+            }
+        }
+
+        fileprivate func accepts(_ old: Self) -> Bool {
+            func protected(_ a: Frame?, _ b: Frame?) -> Bool {
+                guard let a, let b else { return a == nil && b == nil }
+                return b.inside <= a.inside && b.trimInside <= a.trimInside
+                    && b.minimum + 0.01 >= min(0, a.minimum) && b.trimMinimum + 0.01 >= min(0, a.trimMinimum)
+            }
+            return samples == old.samples && trimSamples == old.trimSamples
+                && improves(old) && betweenInside <= old.betweenInside
+                && trimMinimum + 0.01 >= old.trimMinimum && betweenTrimInside <= old.betweenTrimInside
+                && protected(old.bind, bind) && protected(old.standing, standing)
+                && zip(old.timeline, timeline).allSatisfy { a, b in
+                    (a.inside > 0 || b.inside == 0) && (a.trimInside > 0 || b.trimInside == 0)
+                }
+        }
         public let ease: Double
         public fileprivate(set) var frames = 0, samples = 0, inside = 0, tight = 0
         public fileprivate(set) var trimSamples = 0, trimInside = 0
@@ -602,6 +646,7 @@ extension StudioCharacter {
         public let fit: MotionFit?
         public let moved: Int
         public let largestMM, averageMM: Double
+        public fileprivate(set) var sourceFit: MotionFit? = nil
     }
 
     /// A different cut or set of body measurements requires a new set
@@ -699,6 +744,107 @@ extension StudioCharacter {
             for (id, factor) in trimScale {
                 if let i = indices[id] { moves[i] *= factor }
             }
+            project(&moves)
+            return packed(moves, limitMM: limitMM)
+        }
+
+        // Posed samples have different local derivatives at the shoulder,
+        // elbow and cuff. Evaluate trial moves against each posed surface.
+        struct Contact {
+            let surface: MeshSurfaceIndex
+            var origin: SIMD3<Double>
+            let jacobian: simd_double3x3
+            let fabric: Bool
+            var pose = false
+            var savedMM = 0.0
+        }
+
+        func refined(_ samples: [[Contact]], initial: [SIMD3<Double>], limitMM: Double) throws -> MotionFit {
+            let cap = limitMM / 1000
+            var moves = initial
+            let active = samples.indices.filter { i in
+                guard !fixed.contains(i) else { return false }
+                return samples[i].contains { s in
+                    let point = s.origin + s.jacobian * initial[i]
+                    guard let hit = s.surface.nearest(to: point) else { return false }
+                    return simd_dot(point - hit.point, hit.normal) < 0 || hit.distance < 0.0075
+                }
+            }
+            // Pattern search in bind space. Score in mm, balancing the peak,
+            // repeated contacts and drift from the saved cut. Reproject edges
+            // at each step and quantize only the final absolute displacement.
+            let axes: [SIMD3<Double>] = [[1,0,0],[0,1,0],[0,0,1]]
+            for step in [0.006, 0.004, 0.002, 0.001, 0.0005] {
+                for _ in 0..<3 {
+                    try Task.checkCancellation()
+                    for i in active {
+                        func penalty(_ move: SIMD3<Double>) -> Double {
+                            var sum = 0.0, peak = 0.0
+                            for sample in samples[i] {
+                                let p = sample.origin + sample.jacobian * move
+                                guard let hit = sample.surface.nearest(to: p) else { return .infinity }
+                                var gap = (simd_dot(p - hit.point, hit.normal) < 0 ? -1.0 : 1.0) * hit.distance * 1000
+                                // At a crease a different nearest triangle can reverse the sign.
+                                // Do not reward a crossing that the actual displacement cannot reach.
+                                if sample.savedMM < 0 && gap > 0 {
+                                    let reach = simd_length(sample.jacobian * (move - initial[i])) * 1000
+                                    if reach + 0.1 < gap - sample.savedMM { gap = -gap }
+                                }
+                                let depth = max(0, (sample.fabric ? 7.5 : 2.0) - gap)
+                                peak = max(peak, depth)
+                                sum += depth * depth + (gap < 0.3 ? 90 : 0)
+                                if gap < 5.15 && sample.fabric { sum += 28 }
+                                if sample.pose { sum += depth * depth * 1.5 + (gap < 0.3 ? 150 : 0) }
+                            }
+                            let drift = simd_distance_squared(initial[i], move) * 1e6
+                            return sum / Double(samples[i].count) + 0.35 * peak * peak + 0.035 * drift
+                        }
+                        let center = moves[i]
+                        var best = penalty(center)
+                        for axis in axes {
+                            for delta in [-step, step] {
+                                var trial = center + axis * delta
+                                trial *= min(1, cap / max(1e-8, simd_length(trial)))
+                                let cost = penalty(trial)
+                                if cost < best {
+                                    best = cost
+                                    moves[i] = trial
+                                }
+                            }
+                        }
+                    }
+                    let last = moves
+                    for i in moves.indices where !fixed.contains(i) && !neighbors[i].isEmpty {
+                        let mean = neighbors[i].reduce(SIMD3<Double>.zero) { $0 + last[$1] } / Double(neighbors[i].count)
+                        let mix = 0.08
+                        moves[i] += mix * (mean - last[i])
+                    }
+                    project(&moves)
+                }
+            }
+            // If a cuff crosses the wrist or a standing contact worsens, pin
+            // that point to the saved cut during subsequent seam projections.
+            var locked = Set<Int>()
+            for _ in 0..<4 {
+                for i in moves.indices where !locked.contains(i) {
+                    for s in samples[i] where s.pose || !s.fabric {
+                        let p = s.origin + s.jacobian * moves[i]
+                        guard let hit = s.surface.nearest(to: p) else { continue }
+                        let gap = (simd_dot(p - hit.point, hit.normal) < 0 ? -1000.0 : 1000.0) * hit.distance
+                        if gap < min(-0.01, s.savedMM) {
+                            moves[i] = initial[i]
+                            locked.insert(i)
+                            break
+                        }
+                    }
+                }
+                project(&moves, locked: locked)
+            }
+            return packed(moves, limitMM: limitMM)
+        }
+
+        private func project(_ moves: inout [SIMD3<Double>], locked: Set<Int> = []) {
+            let fixed = self.fixed.union(locked)
             for _ in 0..<32 {
                 var changed = false
                 for i in moves.indices {
@@ -714,9 +860,18 @@ extension StudioCharacter {
                 }
                 if !changed { break }
             }
+        }
+
+        private func packed(_ moves: [SIMD3<Double>], limitMM: Double) -> MotionFit {
             var words = [Int16]()
             for v in moves {
-                for x in [v.x, v.y, v.z] { words.append(Int16(x * 100_000).littleEndian) }
+                for x in [v.x, v.y, v.z] {
+                    // A pinned hundredth of a millimeter may round-trip a
+                    // few ulps below its integer. Preserve that exact word.
+                    let scaled = x * 100_000
+                    let integer = abs(scaled - scaled.rounded()) < 1e-8 ? scaled.rounded() : scaled
+                    words.append(Int16(integer).littleEndian)
+                }
             }
             return MotionFit(surface: MotionFit.stamp(mesh), offsets: words.withUnsafeBytes { Data($0) }, limitMM: limitMM)
         }
@@ -756,9 +911,9 @@ extension StudioCharacter {
                                 averageMM: lengths.reduce(0, +) / Double(shell.fabric.count + shell.trim.count))
         }
         var trimGaps = [Int: [UInt64: Double]]()
-        _ = try base.scan(made, allFrames: false, collect: true, contacts: &contacts) { frame, id, gap in
+        _ = try base.scan(made, allFrames: false, collect: true, contacts: &contacts, trimSample: { frame, id, gap in
             trimGaps[frame, default: [:]][id] = gap
-        }
+        })
         let first = shell.fit(contacts, limitMM: limitMM)
         var candidate = base
         candidate.motionFit = first
@@ -775,10 +930,10 @@ extension StudioCharacter {
         // pose, use at most 65% of its previous gap, then constrain seams
         // again. The intervening clip frames remain independent checks.
         var scale = [UInt64: Double]()
-        _ = try candidate.scan(candidate.make(), allFrames: false, collect: false, contacts: &contacts) { frame, id, gap in
+        _ = try candidate.scan(candidate.make(), allFrames: false, collect: false, contacts: &contacts, trimSample: { frame, id, gap in
             guard gap < -0.01, let old = trimGaps[frame]?[id], old >= -0.01 else { return }
             scale[id] = min(scale[id] ?? 1, 0.65 * max(0, old) / (old - gap))
-        }
+        })
         if !scale.isEmpty {
             fit = shell.fit(contacts, limitMM: limitMM, trimScale: scale)
             candidate.motionFit = fit
@@ -786,15 +941,57 @@ extension StudioCharacter {
         let before = try base.scan(made, allFrames: true, collect: false, contacts: &contacts)
         let after = try candidate.measureFit(allFrames: true)
         let lengths = try fit.moves(for: shell.mesh).map { simd_length($0) * 1000 }
-        let approved = after.samples == before.samples && after.trimSamples == before.trimSamples
-            && after.improves(before) && after.betweenInside <= before.betweenInside
-            && after.trimMinimum + 0.01 >= before.trimMinimum && after.betweenTrimInside <= before.betweenTrimInside
-            && zip(before.timeline, after.timeline).allSatisfy { old, new in
-                (old.inside > 0 || new.inside == 0) && (old.trimInside > 0 || new.trimInside == 0)
-            }
-        return MotionReview(before: before, after: after, fit: approved ? fit : nil,
+        return MotionReview(before: before, after: after, fit: after.accepts(before) ? fit : nil,
                             moved: lengths.filter { $0 > 0 }.count, largestMM: lengths.max() ?? 0,
                             averageMM: lengths.reduce(0, +) / Double(shell.fabric.count + shell.trim.count))
+    }
+
+    /// Replace the saved offsets in a single transaction. Train on the
+    /// standard samples plus the saved garment's deepest fabric and trim
+    /// frames. Compare both meshes on the same full clip and control poses.
+    public func refineMotion() throws -> MotionReview {
+        guard let old = motionFit else { throw PolyCoreError.invalidOperation("Apply a motion fit before refining it.") }
+        var base = self
+        base.motionFit = nil
+        let made = try base.make(), (_, _, shell) = try base.outerShell(made.scene, made.bodyID)
+        let initial = try old.moves(for: shell.mesh)
+        var unused = [UInt64: SIMD3<Double>]()
+        var before = try base.scan(made, allFrames: true, collect: false, contacts: &unused, applying: old)
+        var peaks: Set<Int> = [before.worstFrame]
+        if before.trimSamples > 0, let trim = before.timeline.min(by: { $0.trimMinimum < $1.trimMinimum }) {
+            peaks.insert(trim.number)
+        }
+        before.includePeaks(peaks)
+        let fit = try base.refinement(made, shell: shell, old: old, initial: initial, limit: old.limitMM, peaks: peaks)
+        let after = try base.scan(made, allFrames: true, collect: false, contacts: &unused, applying: fit, extra: peaks)
+        let lengths = try fit.moves(for: shell.mesh).map { simd_length($0) * 1000 }
+        return MotionReview(before: before, after: after, fit: after.accepts(before) ? fit : nil,
+                            moved: lengths.filter { $0 > 0 }.count, largestMM: lengths.max() ?? 0,
+                            averageMM: lengths.reduce(0, +) / Double(shell.fabric.count + shell.trim.count), sourceFit: old)
+    }
+
+    private func refinement(_ made: Result, shell: Shell, old: MotionFit, initial: [SIMD3<Double>], limit: Double,
+                            peaks: Set<Int>) throws -> MotionFit {
+        var samples = Array(repeating: [Shell.Contact](), count: shell.positions.count)
+        var unused = [UInt64: SIMD3<Double>]()
+        _ = try scan(made, allFrames: false, collect: false, contacts: &unused, applying: old, extra: peaks, training: { i, sample in
+            var entry = sample
+            entry.origin -= sample.jacobian * initial[i]
+            samples[i].append(entry)
+        })
+        guard let id = made.scene.objects[made.bodyID]?.kind.meshData?.meshID,
+              let body = made.scene.meshes[id] else { throw PolyCoreError.invalidOperation("Missing rest body.") }
+        let bind = try body.makeSurfaceIndex().get()
+        for id in shell.fabric.union(shell.trim) {
+            guard let i = shell.indices[id], let hit = bind.nearest(to: shell.positions[i]) else { continue }
+            let gap = (simd_dot(shell.positions[i] - hit.point, hit.normal) < 0 ? -1000.0 : 1000.0) * hit.distance
+            // The bind mesh may have a deliberately narrow cut near the hem.
+            if gap < 16 + Clearance.target {
+                samples[i].append(.init(surface: bind, origin: shell.positions[i], jacobian: matrix_identity_double3x3,
+                                        fabric: shell.fabric.contains(id) && gap >= Clearance.target))
+            }
+        }
+        return try shell.refined(samples, initial: initial, limitMM: limit)
     }
 
     public func measureFit(allFrames: Bool = false) throws -> Clearance {
@@ -804,16 +1001,45 @@ extension StudioCharacter {
     }
 
     private func scan(_ made: Result, allFrames: Bool, collect: Bool, contacts: inout [UInt64: SIMD3<Double>],
+                      applying: MotionFit? = nil, extra: Set<Int> = [],
+                      training: ((Int, Shell.Contact) -> Void)? = nil,
                       trimSample: ((Int, UInt64, Double) -> Void)? = nil) throws -> Clearance {
-        let scene = made.scene
+        var scene = made.scene
+        if let applying {
+            let command = try fitAdjustment(applying, scene: scene, body: made.bodyID)
+            scene = try DocumentReducer.apply(command: command, to: scene, selection: .init(),
+                                              nextRevision: scene.revision).get().snapshot
+        }
         guard let rig = scene.skeletons[made.skeletonID], let clip = made.clipID.flatMap({ scene.clips[$0] }) else {
             throw PolyCoreError.invalidOperation("Missing garment motion.")
         }
         let (clothID, binding, shell) = try outerShell(scene, made.bodyID)
         let fabric = shell.fabric, trim = shell.trim
+        var regions = [UInt64: Clearance.Region]()
+        if allFrames {
+            let bones = try HumanBones(rig)
+            let parents = Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0.parentJointID) })
+            func region(_ joint: JointID) -> Clearance.Region {
+                var id: JointID? = joint
+                while let current = id {
+                    if current == bones.left.upperArm || current == bones.left.shoulder { return .left }
+                    if current == bones.right.upperArm || current == bones.right.shoulder { return .right }
+                    if current == bones.chest || current == bones.spine { return .torso }
+                    if current == bones.hips { return .hem }
+                    id = parents[current] ?? nil
+                }
+                return .torso
+            }
+            let labels = rig.joints.map { region($0.id) }
+            for (id, influence) in binding.vertexWeights {
+                if let slot = influence.slots.max(by: { influence.share($0) < influence.share($1) }) {
+                    regions[id] = labels[Int(influence.joint(slot))]
+                }
+            }
+        }
         var depths = [UInt64: Double]()
         var result = Clearance(ease: fittings.ease)
-        func sample(_ action: AnimationClip, frame: Int, step: Int?, standing: Bool) throws {
+        func sample(_ action: AnimationClip, frame: Int, step: Int?, standing: Bool, bind: Bool = false) throws {
             try Task.checkCancellation()
             let between = step == nil
             if between { result.betweenFrames += 1 }
@@ -823,7 +1049,8 @@ extension StudioCharacter {
             let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)
             let solved = try SkinningEvaluator.checkedSkeleton(rig, pose: pose, objectWorldMatrices: worlds, curves: scene.rigCurves)
             func bent(_ id: ObjectID) -> MeshHandle? {
-                SceneEvaluator.posedMesh(id, snapshot: scene, pose: pose, quality: .full, matrices: worlds, skeletons: [rig.id: solved])
+                if bind, let data = scene.objects[id]?.kind.meshData { return scene.meshes[data.meshID] }
+                return SceneEvaluator.posedMesh(id, snapshot: scene, pose: pose, quality: .full, matrices: worlds, skeletons: [rig.id: solved])
             }
             guard let body = bent(made.bodyID), let cloth = bent(clothID),
                   let bodyWorld = worlds[made.bodyID], let clothWorld = worlds[clothID] else {
@@ -831,9 +1058,10 @@ extension StudioCharacter {
             }
             let surface = try body.makeSurfaceIndex(targetToSource: bodyWorld, documentID: scene.documentID).get()
             let previousInside = result.inside, previousTrim = result.trimInside, previousTight = result.tight
+            var panelHits = [Clearance.Region: Clearance.Contact](), trimHits = panelHits
             var lowest = Double.infinity, trimLowest = Double.infinity
             let motion: SkinningEvaluator.BoneMotion?
-            if collect && !between {
+            if (collect || training != nil) && !between {
                 let back = clothWorld.inverse
                 let matrices = rig.joints.map { bone -> simd_double4x4 in
                     let bind = solved.place == nil ? bone.inverseBindMatrix : solved.jointInverseBindMatrices[bone.id] ?? bone.inverseBindMatrix
@@ -850,12 +1078,29 @@ extension StudioCharacter {
                 let point = clothWorld.transformPoint(SIMD3(pgVec3d: vertex.position))
                 guard let hit = surface.nearest(to: point) else { throw PolyCoreError.invalidOperation("No skin surface at frame \(frame).") }
                 let gap = hit.distance * (simd_dot(point - hit.point, hit.normal) < 0 ? -1000 : 1000)
+                if let training, let motion, gap < 36, let weights = binding.vertexWeights[vertex.id],
+                   let i = shell.indices[vertex.id] {
+                    let origin = motion.move(.zero, weights)
+                    func column(_ axis: SIMD3<Double>) -> SIMD3<Double> {
+                        clothWorld.transformDirection(motion.move(axis, weights) - origin)
+                    }
+                    let j = simd_double3x3(columns: (column([1,0,0]), column([0,1,0]), column([0,0,1])))
+                    training(i, .init(surface: surface, origin: point, jacobian: j, fabric: panel,
+                                      pose: standing, savedMM: gap))
+                }
+                if let region = regions[vertex.id] {
+                    if panel && gap < (panelHits[region]?.gap ?? .infinity) {
+                        panelHits[region] = .init(frame: frame, point: point, gap: gap)
+                    } else if !panel && gap < (trimHits[region]?.gap ?? .infinity) {
+                        trimHits[region] = .init(frame: frame, point: point, gap: gap)
+                    }
+                }
                 // g is the derivative of the signed gap with respect to
                 // local position. This works for either native skinning mode.
                 // Leave room for the smoothing step, which shares the
                 // correction with neighboring points. Trim wraps inward.
                 let target = panel ? Clearance.target * 1.5 : 2
-                if let motion, gap < target, gap < depths[vertex.id, default: .infinity],
+                if collect, let motion, gap < target, gap < depths[vertex.id, default: .infinity],
                    let weights = binding.vertexWeights[vertex.id] {
                     let origin = motion.move(.zero, weights)
                     func slope(_ axis: SIMD3<Double>) -> Double {
@@ -898,7 +1143,8 @@ extension StudioCharacter {
             if allFrames {
                 result.timeline.append(.init(number: frame, inside: result.inside - previousInside,
                                              tight: result.tight - previousTight, trimInside: result.trimInside - previousTrim,
-                                             minimum: lowest, trimMinimum: trimLowest, usedForFit: !between))
+                                             minimum: lowest, trimMinimum: trimLowest, usedForFit: !between,
+                                             fabric: panelHits, trim: trimHits))
             }
             result.frames += 1
         }
@@ -907,8 +1153,26 @@ extension StudioCharacter {
             let frame = clip.startFrame + (clip.endFrame - clip.startFrame) * step / 24
             if steps[frame] == nil { steps[frame] = step }
         }
+        for frame in extra where steps[frame] == nil { steps[frame] = 0 }
         for frame in clip.startFrame...clip.endFrame where allFrames || steps[frame] != nil {
             try sample(clip, frame: frame, step: steps[frame], standing: false)
+        }
+        if applying != nil && allFrames {
+            // Keep the bind mesh and the saved pose out of clip totals.
+            let clipResult = result
+            try sample(clip, frame: clip.startFrame, step: 0, standing: false, bind: true)
+            let rest = result.timeline.last
+            var picture: Clearance.Frame?
+            if posture != nil {
+                guard let pose = scene.clips.values.first(where: { $0.name.hasSuffix(" Picture Pose") }) else {
+                    throw PolyCoreError.invalidOperation("Missing standing pose.")
+                }
+                try sample(pose, frame: pose.startFrame, step: 0, standing: true)
+                picture = result.timeline.last
+            }
+            result = clipResult
+            result.bind = rest
+            result.standing = picture
         }
         if !allFrames, posture != nil {
             guard let pose = scene.clips.values.first(where: { $0.name.hasSuffix(" Picture Pose") }) else {

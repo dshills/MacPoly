@@ -292,6 +292,96 @@ final class StudioPerformanceTests: XCTestCase {
     }
 }
 
+final class StudioMotionRefinementTests: XCTestCase {
+    func testRefinementRequiresAnExistingFit() {
+        XCTAssertThrowsError(try StudioCharacter().refineMotion())
+    }
+
+    func testShirtRefinement() throws { try check(.mira) }
+    func testJacketRefinement() throws { try check(.theo) }
+
+    private func check(_ preset: StudioCharacter.Preset) throws {
+        let mira = preset == .mira
+        var prior = StudioCharacter(preset)
+        if let folder = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_REFINE_INPUT"] {
+            let url = URL(fileURLWithPath: folder).appendingPathComponent(preset.rawValue + "-refit.mpcharacter")
+            prior = try StudioCharacter.read(Data(contentsOf: url))
+        } else {
+            // Reproduce the two cuts from the direct body shaping check.
+            prior.motion = .wave
+            prior.speed = 1.1
+            prior.fittings.outerwear = mira ? .shirt : .jacket
+            prior.fittings.ease = mira ? 0.23 : 0.36
+            prior.fittings.sleeves = 0.8
+            prior.fittings.shoulders = 0.7093333333333334
+            prior.fittings.chest = mira ? 0.7991666666666667 : 0.4791666666666667
+            prior.fittings.waist = mira ? -0.55 : -0.75
+            prior.fittings.hips = 0.5833333333333334
+            prior.controls.forearm = mira ? 0.9089655172413794 : 0.8689655172413794
+            prior.controls.knee = mira ? 0.5573793103448276 : 0.5413793103448276
+            prior.controls.upperArm = mira ? 1.143448275862069 : 1.103448275862069
+            prior.stance.leftArm = 20
+            prior.stance.rightArm = 20
+            prior.stance.leftForearm = 17
+            prior.stance.rightForearm = 17
+            prior.fittings.leftHand = .point
+            prior.fittings.rightHand = .fist
+            prior.controls.left[.index, axis: 0] = 24
+            prior.controls.right[.thumb, axis: 0] = 40
+            prior.motionFit = try XCTUnwrap(prior.reviewMotion(limitMM: 14).fit)
+        }
+        let encoded = try prior.encoded()
+        let review = try prior.refineMotion()
+        XCTAssertEqual(try prior.encoded(), encoded)
+        XCTAssertEqual(review.sourceFit, prior.motionFit)
+        let a = review.before, b = review.after
+        XCTAssertEqual(a.inside, mira ? 2219 : 1843)
+        XCTAssertEqual(a.minimum, mira ? -21.125617 : -21.492024, accuracy: 0.001)
+        let zone: StudioCharacter.Clearance.Region = mira ? .left : .right
+        let hit = try XCTUnwrap(a.lowest(zone, trim: false))
+        XCTAssertEqual(hit.frame, mira ? 25 : 50)
+        XCTAssertEqual(hit.gap, a.minimum)
+        XCTAssertEqual(a.frames, mira ? 73 : 74)
+        XCTAssertEqual(a.betweenFrames, a.frames - 15)
+        XCTAssertEqual(a.timeline.map(\.usedForFit), b.timeline.map(\.usedForFit))
+        for scan in [a, b] {
+            let other = scan.timeline.filter { !$0.usedForFit }
+            XCTAssertEqual(other.count, scan.betweenFrames)
+            XCTAssertEqual(other.reduce(0) { $0 + $1.inside }, scan.betweenInside)
+            XCTAssertEqual(other.reduce(0) { $0 + $1.trimInside }, scan.betweenTrimInside)
+            for frame in scan.timeline {
+                XCTAssertEqual(frame.fabric.values.map(\.gap).min(), frame.minimum)
+                XCTAssertEqual(frame.trim.values.map(\.gap).min(), frame.trimMinimum)
+            }
+            XCTAssertEqual(scan.bind?.inside, 0)
+            XCTAssertEqual(scan.bind?.trimInside, 0)
+        }
+        let pose = try XCTUnwrap(b.standing)
+        XCTAssertLessThanOrEqual(pose.inside, try XCTUnwrap(a.standing).inside)
+        XCTAssertEqual(pose.trimInside, 0)
+        XCTAssertGreaterThan(pose.minimum, try XCTUnwrap(a.standing).minimum)
+        XCTAssertLessThan(b.inside, a.inside * 82 / 100)
+        XCTAssertLessThan(b.betweenInside, a.betweenInside)
+        XCTAssertGreaterThan(b.minimum, a.minimum)
+        XCTAssertLessThan(b.trimInside, a.trimInside)
+        XCTAssertGreaterThanOrEqual(b.trimMinimum + 0.01, a.trimMinimum)
+        XCTAssertEqual(b.samples, a.samples)
+        XCTAssertEqual(b.trimSamples, a.trimSamples)
+        XCTAssertLessThan(review.averageMM, 2)
+        XCTAssertLessThanOrEqual(review.largestMM, 14)
+        var next = prior
+        next.motionFit = try XCTUnwrap(review.fit)
+        XCTAssertEqual(next.motionFit?.limitMM, prior.motionFit?.limitMM)
+        let read = try StudioCharacter.read(next.encoded())
+        XCTAssertEqual(read, next)
+        let actual = try read.measureFit(allFrames: true)
+        XCTAssertEqual(actual.inside, b.inside)
+        XCTAssertEqual(actual.trimInside, b.trimInside)
+        XCTAssertEqual(actual.minimum, b.minimum, accuracy: 0.00001)
+        XCTAssertEqual(actual.trimMinimum, b.trimMinimum, accuracy: 0.00001)
+    }
+}
+
 final class StudioCharacterTests: XCTestCase {
     func testLocalMotionFitRechecksAllWaveFramesWithoutHidingGeometry() throws {
         var draft = StudioCharacter()

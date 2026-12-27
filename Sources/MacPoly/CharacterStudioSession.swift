@@ -218,6 +218,123 @@ extension MacPolyDocumentController {
             }
             throw PolyCoreError.invalidOperation("No visible inspector in \(name).")
         }
+        if let input = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_REFINE_INPUT"] {
+            let root = URL(fileURLWithPath: input)
+            let started = ContinuousClock.now
+            func trial() async throws -> StudioCharacter.MotionReview {
+                let then = ContinuousClock.now
+                try await act("refineFit")
+                let deadline = then + .seconds(180)
+                while session.checkingFit && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(100)) }
+                guard let review = session.motionReview, review.sourceFit == session.recipe.motionFit, review.fit != nil else {
+                    throw PolyCoreError.invalidOperation("No replacement approved. \(session.error)")
+                }
+                print("STUDIO REFINE solved \(ContinuousClock.now - then)")
+                return review
+            }
+            for tag in ["Mira", "Theo"] {
+                let mira = tag == "Mira"
+                let source = root.appendingPathComponent(tag + "-refit.mpcharacter")
+                let original = try Data(contentsOf: source)
+                try session.open(from: source)
+                let prior = session.recipe
+                try expect(prior.motionFit?.limitMM == 14 && prior.motion == .wave && prior.posture != nil, "saved Wave input")
+                session.testURL = folder.appendingPathComponent(tag + ".mpcharacter")
+                try await act("Wardrobe")
+                try await picture(tag + "-wardrobe")
+                if mira {
+                    let discarded = try await trial()
+                    try await act("review.After")
+                    try await settle()
+                    try await act("leaveMotionFit")
+                    try expect(session.motionReview == nil && session.recipe == prior && !session.canUndo && !session.isEdited,
+                               "cancel leaves history and saved fit untouched")
+                    try await settle()
+                    print("STUDIO REFINE cancelled \(discarded.after.inside)")
+                }
+                let review = try await trial()
+                let a = review.before, b = review.after
+                try expect(a.inside == (mira ? 2219 : 1843) && abs(a.minimum - (mira ? -21.125617 : -21.492024)) < 0.001,
+                           "saved contact baseline")
+                try expect(b.inside < a.inside && b.minimum > a.minimum && b.trimInside <= a.trimInside
+                           && b.betweenInside < a.betweenInside && b.betweenFrames >= 58
+                           && b.bind?.inside == 0 && b.bind?.trimInside == 0, "clip, intervening frames and rest")
+                var rows = ["frame,training,fabric_before,fabric_after,gap_before_mm,gap_after_mm,trim_before,trim_after,trim_gap_before_mm,trim_gap_after_mm"]
+                func record(_ label: String, _ old: StudioCharacter.Clearance.Frame, _ new: StudioCharacter.Clearance.Frame) {
+                    rows.append("\(label),\(old.usedForFit),\(old.inside),\(new.inside),\(old.minimum),\(new.minimum),\(old.trimInside),\(new.trimInside),\(old.trimMinimum),\(new.trimMinimum)")
+                }
+                for (old, new) in zip(a.timeline, b.timeline) { record(String(old.number), old, new) }
+                if let x = a.bind, let y = b.bind { record("bind", x, y) }
+                if let x = a.standing, let y = b.standing { record("pose", x, y) }
+                try rows.joined(separator: "\n").write(to: folder.appendingPathComponent(tag + "-fit.csv"), atomically: true, encoding: .utf8)
+                print("STUDIO REFINE \(tag) \(a.inside) → \(b.inside), trim \(a.trimInside) → \(b.trimInside), mean \(review.averageMM), max \(review.largestMM)")
+                let region: StudioCharacter.Clearance.Region = mira ? .left : .right
+                try await act("fitRegion." + region.rawValue)
+                try await picture(tag + "-before")
+                let anchor = session.focusPoint
+                let first = session.image?.dataProvider?.data
+                try expect(anchor != nil && session.fitRegion == region && session.inspectionFrame == a.worstFrame, "jump to sleeve")
+                try await act("review.After")
+                try await picture(tag + "-after")
+                guard let first, let last = session.image?.dataProvider?.data, !CFEqual(first, last) else {
+                    throw PolyCoreError.invalidOperation("The actual garment preview did not change.")
+                }
+                try expect(session.showingFit && session.focusPoint == anchor && session.inspectionFrame == a.worstFrame
+                           && session.recipe == prior && !session.isEdited && !session.save(asCopy: true), "fixed camera, draft unchanged")
+                try await act("fitOverview")
+                try await act("fitWorst")
+                try expect(session.inspectionFrame == b.worstFrame, "new full clip peak")
+                try await picture(tag + "-peak")
+                try await act("fitSurface.Trim")
+                try await act("fitWorst")
+                try expect(b.timeline[session.inspectionFrame ?? 0].trimMinimum == b.trimMinimum, "independent trim peak")
+                try await picture(tag + "-trim")
+                for trim in [false, true] {
+                    let worse = zip(a.timeline, b.timeline).filter { trim ? $0.trimInside < $1.trimInside : $0.inside < $1.inside }
+                    if !worse.isEmpty {
+                        try await act(trim ? "trimIncrease" : "fabricIncrease")
+                        try expect(worse.contains { $0.0.number == session.inspectionFrame }, "jump to a local regression")
+                    }
+                }
+                try await act("acceptMotionFit")
+                var revised = prior
+                revised.motionFit = review.fit
+                try expect(session.recipe == revised && session.motionReview == nil && session.isEdited, "replace only offsets")
+                try await act("undo")
+                try expect(session.recipe == prior && !session.canUndo && !session.isEdited, "undo to saved correction")
+                try await act("redo")
+                try expect(session.recipe == revised, "redo correction")
+                try await act("save")
+                try await act("resetMotionFit")
+                try expect(session.recipe.motionFit == nil, "reset")
+                try await act("open")
+                try await settle()
+                let originalNow = try Data(contentsOf: source)
+                try expect(originalNow == original && session.recipe == revised && !session.canUndo && !session.isEdited,
+                           "reopen saved fit, untouched source, hands and face keys")
+                let before = editor.committedSnapshot
+                let adding = ContinuousClock.now
+                try await act("insert")
+                try await settle()
+                let inserted = editor.committedSnapshot
+                guard let id = editor.selection.activeObjectID, before.objects[id] == nil, !inserted.garments(on: id).isEmpty,
+                      inserted.clips.count == before.clips.count + 3 else {
+                    throw PolyCoreError.invalidOperation("Missing garment, Wave, Idle or standing pose.")
+                }
+                let removed = try editor.performUndoThrowing().snapshot
+                try expect(removed.semanticHash() == before.semanticHash(), "undo fitted insertion")
+                let restored = try editor.performRedoThrowing().snapshot
+                try expect(restored.semanticHash() == inserted.semanticHash(), "redo fitted insertion")
+                let exporting = ContinuousClock.now
+                let output = try await Task.detached { try StudioDelivery.export(restored, bodyID: id) }.value
+                try output.data.write(to: folder.appendingPathComponent(tag + ".glb"), options: .atomic)
+                try output.report.write(to: folder.appendingPathComponent(tag + "-audit.txt"), atomically: true, encoding: .utf8)
+                print("STUDIO REFINE \(tag) insertion and history \(exporting - adding), GLB round trip \(ContinuousClock.now - exporting)")
+                if mira { _ = try editor.performUndoThrowing() }
+            }
+            print("STUDIO PASS contact regions, actual fit preview, cancel, replace, history, reopen, insertion and GLB \(ContinuousClock.now - started)")
+            return
+        }
         if ProcessInfo.processInfo.environment["MACPOLY_STUDIO_BODY"] == "1" {
             typealias Part = StudioCharacter.BodyFeature
             let started = ContinuousClock.now
@@ -936,6 +1053,7 @@ private actor CharacterStudioPreview {
         var animated: Bool
         var zoom: Double
         var fitting: Bool
+        var focus: SIMD3<Double>?
     }
     struct Frame: Sendable {
         let image: CGImage
@@ -977,7 +1095,10 @@ private actor CharacterStudioPreview {
             let h = recipe.height, u = recipe.head * h
             var middle = SIMD3<Double>(0, h * 0.51, 0)
             var radius = SIMD3(0.36, 0.51, 0.18) * h
-            if view.fitting && !view.portrait {
+            if let focus = view.focus, view.fitting && !view.portrait {
+                middle = focus
+                radius = SIMD3(repeating: h * 0.106)
+            } else if view.fitting && !view.portrait {
                 middle.y = h * (recipe.legs + (1 - recipe.head - recipe.legs) * 0.48)
                 radius = SIMD3(0.29, 0.265, 0.12) * h
             } else if let left = view.leftHand {
@@ -1190,6 +1311,8 @@ private actor CharacterStudioPreview {
     private(set) var motionReview: StudioCharacter.MotionReview?
     private(set) var showingFit = false
     private(set) var inspectionFrame: Int?
+    private(set) var fitRegion: StudioCharacter.Clearance.Region?
+    private(set) var focusPoint: SIMD3<Double>?
     var maxShift = 14.0
     private(set) var checkingFit = false
     private var saved = StudioCharacter()
@@ -1357,7 +1480,8 @@ private actor CharacterStudioPreview {
         drawing?.cancel()
         let view = CharacterStudioPreview.Viewpoint(azimuth: angle, portrait: portrait,
                                                     leftHand: section == .hands && portrait ? leftHand : nil,
-                                                    animated: animated, zoom: zoom, fitting: inspectionFrame != nil)
+                                                    animated: animated, zoom: zoom, fitting: inspectionFrame != nil,
+                                                    focus: focusPoint)
         updating = true
         error = ""
         drawing = Task { [weak self, preview] in
@@ -1372,7 +1496,7 @@ private actor CharacterStudioPreview {
                     let index = self?.step ?? 0
                     var previewValue = value
                     if let review = self?.motionReview {
-                        previewValue.motionFit = self?.showingFit == true ? review.fit : nil
+                        previewValue.motionFit = self?.showingFit == true ? review.fit : review.sourceFit
                     }
                     let exact: Int?
                     if self?.performing == true {
@@ -1429,12 +1553,14 @@ private actor CharacterStudioPreview {
         fitting = nil
         fitReview = nil
         motionReview = nil
+        fitRegion = nil
+        focusPoint = nil
         showingFit = false
         inspectionFrame = nil
         checkingFit = false
     }
 
-    func fitThroughMotion() {
+    func fitThroughMotion(refine: Bool = false) {
         guard !busy, !checkingFit, recipe.fittings.outerwear != .none else { return }
         editing(false)
         clearFit()
@@ -1442,9 +1568,12 @@ private actor CharacterStudioPreview {
         checkingFit = true
         playing = false
         error = ""
-        notice = value.motionFit == nil ? "Fitting local contact areas and checking every frame…" : "Checking fit at this strength…"
+        notice = refine ? "Refining the saved fit and checking every frame…"
+            : (value.motionFit == nil ? "Fitting local contact areas and checking every frame…" : "Checking fit at this strength…")
         fitting = Task { [weak self] in
-            let task = Task.detached(priority: .utility) { try value.reviewMotion(limitMM: limit) }
+            let task = Task.detached(priority: .utility) {
+                try refine ? value.refineMotion() : value.reviewMotion(limitMM: limit)
+            }
             defer {
                 if !Task.isCancelled { self?.checkingFit = false; self?.notice = "" }
             }
@@ -1454,7 +1583,7 @@ private actor CharacterStudioPreview {
                 motionReview = check
                 portrait = false
                 zoom = 1
-                let applied = value.motionFit != nil
+                let applied = value.motionFit != nil && !refine
                 compareFit(applied, frame: applied ? check.after.worstFrame : check.before.worstFrame)
             } catch {
                 if !Task.isCancelled { self?.error = error.localizedDescription }
@@ -1462,8 +1591,29 @@ private actor CharacterStudioPreview {
         }
     }
 
-    func compareFit(_ after: Bool, frame: Int? = nil) {
+    func focusFit(_ region: StudioCharacter.Clearance.Region?, trim: Bool) {
         guard let review = motionReview else { return }
+        let result = showingFit ? review.after : review.before
+        guard let region, let hit = result.lowest(region, trim: trim) else {
+            focusPoint = nil
+            fitRegion = nil
+            refresh()
+            return
+        }
+        portrait = false
+        zoom = 1
+        angle = hit.point.z < 0 ? 180 : 0
+        compareFit(showingFit, frame: hit.frame, region: region, point: hit.point)
+    }
+
+    func compareFit(_ after: Bool, frame: Int? = nil, region: StudioCharacter.Clearance.Region? = nil,
+                    point: SIMD3<Double>? = nil) {
+        guard let review = motionReview else { return }
+        // A/B must use exactly the same camera even if the peak moved.
+        if frame != nil {
+            fitRegion = region
+            focusPoint = point
+        }
         showingFit = after && review.fit != nil
         animated = true
         playing = false
@@ -1481,7 +1631,7 @@ private actor CharacterStudioPreview {
     }
 
     func acceptMotionFit() {
-        guard recipe.motionFit == nil, let fit = motionReview?.fit else { return }
+        guard let review = motionReview, recipe.motionFit == review.sourceFit, let fit = review.fit else { return }
         var next = recipe
         next.motionFit = fit
         edit(next)
@@ -1607,7 +1757,7 @@ private actor CharacterStudioPreview {
     }
 
     func exportGLB() {
-        guard !busy else { return }
+        guard !busy, motionReview == nil else { return }
         let value = recipe
         busy = true
         playing = false
@@ -1641,6 +1791,7 @@ private actor CharacterStudioPreview {
     }
 
     func insert() {
+        guard motionReview == nil else { return }
         guard !busy, let editor = owner?.state, editor.personMayEdit(), !editor.hasActivePreview else {
             error = "Finish the current scene edit before adding a character."
             return

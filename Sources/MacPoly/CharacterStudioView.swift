@@ -150,6 +150,10 @@ struct CharacterStudioView: View {
                 } else if session.error.isEmpty {
                     ProgressView("Building \(draft.name)…")
                 }
+                if session.fitRegion != nil && !session.portrait && !session.updating {
+                    Circle().stroke(.black.opacity(0.55), lineWidth: 3).frame(width: 44, height: 44)
+                        .overlay(Circle().stroke(accent, lineWidth: 1.5)).offset(y: 8).allowsHitTesting(false)
+                }
                 VStack {
                     HStack {
                         Picker("Framing", selection: $session.portrait) {
@@ -163,6 +167,15 @@ struct CharacterStudioView: View {
                                 Button("\(value)°") { session.angle = value; session.refresh() }
                             }
                         }.fixedSize()
+                    }
+                    if let region = session.fitRegion, !session.portrait,
+                       let review = session.motionReview, let frame = session.inspectionFrame {
+                        let row = (session.showingFit ? review.after : review.before).timeline[frame]
+                        let hit = (fitSurface == "Trim" ? row.trim : row.fabric)[region]
+                        let gap = hit.map { String(format: "  ·  %.2f mm", $0.gap) } ?? ""
+                        Text(region.rawValue + "  ·  " + fitSurface.lowercased() + " gap this frame" + gap)
+                            .foregroundStyle(accent).padding(.horizontal, 12).padding(.vertical, 6)
+                            .background(.black.opacity(0.6), in: Capsule())
                     }
                     if let frame = session.inspectionFrame {
                         Text("\(draft.motion.title) · Frame \(frame) · \(session.showingFit ? "After" : "Before")")
@@ -240,7 +253,8 @@ struct CharacterStudioView: View {
             }.padding(17)
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: session.section == .hands || session.section == .body ? 12 : 15) {
+                VStack(alignment: .leading, spacing: session.motionReview != nil ? 9 :
+                        (session.section == .hands || session.section == .body ? 12 : 15)) {
                     switch session.section {
                     case .body: proportions
                     case .hands: hands
@@ -254,7 +268,7 @@ struct CharacterStudioView: View {
                         if session.animated { motion } else { posture }
                     }
                 }.padding(17)
-            }.id(session.section)
+            }.id(session.section.rawValue + (session.motionReview == nil ? "" : ".review"))
         }
     }
 
@@ -960,6 +974,7 @@ struct CharacterStudioView: View {
         let peak = Double(max(1, a.max() ?? 0, b.max() ?? 0))
         let span = Double(max(1, before.count - 1))
         let increases = before.indices.filter { after[$0].trimInside > before[$0].trimInside }
+        let fabricIncreases = before.indices.filter { after[$0].inside > before[$0].inside }
         return VStack(spacing: 5) {
             HStack {
                 tabs(["Fabric", "Trim"], $fitSurface, "fitSurface").frame(width: 118)
@@ -993,25 +1008,72 @@ struct CharacterStudioView: View {
                 })
                 .help("Drag to inspect any frame. Orange is before fitting and green is after.")
             }.frame(height: 46)
-            if let first = increases.first {
-                Button {
-                    fitSurface = "Trim"
-                    session.compareFit(session.showingFit, frame: increases.first { $0 > frame } ?? first)
-                } label: {
-                    Label("More trim inside on \(increases.count) of \(before.count) frames", systemImage: "arrow.right.circle")
-                }.buttonStyle(.plain).font(.callout).foregroundStyle(.orange)
-                    .accessibilityIdentifier("studio.trimIncrease")
+            if !fabricIncreases.isEmpty || !increases.isEmpty {
+                HStack(spacing: 8) {
+                    Text("More inside").foregroundStyle(.secondary)
+                    ForEach(["Fabric", "Trim"], id: \.self) { surface in
+                        let frames = surface == "Fabric" ? fabricIncreases : increases
+                        if let first = frames.first {
+                            Button {
+                                fitSurface = surface
+                                session.compareFit(session.showingFit, frame: frames.first { $0 > frame } ?? first)
+                            } label: {
+                                Label("\(surface) \(frames.count)f", systemImage: "arrow.right.circle")
+                            }.buttonStyle(.plain).foregroundStyle(.orange)
+                                .help("Jump to the next frame with more \(surface.lowercased()) intersections.")
+                                .accessibilityIdentifier(surface == "Fabric" ? "studio.fabricIncrease" : "studio.trimIncrease")
+                        }
+                    }
+                }.font(.callout)
             }
         }
+    }
+
+    private func fitRegions(_ check: StudioCharacter.MotionReview) -> some View {
+        let trim = fitSurface == "Trim"
+        let result = session.showingFit ? check.after : check.before
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Worst \(fitSurface.lowercased()) gap across clip").fontWeight(.medium)
+                Spacer()
+                if session.fitRegion != nil {
+                    Button("Show all") { session.focusFit(nil, trim: trim) }
+                        .buttonStyle(.plain).foregroundStyle(accent).accessibilityIdentifier("studio.fitOverview")
+                }
+            }.font(.callout)
+            LazyVGrid(columns: [.init(.flexible()), .init(.flexible())], spacing: 6) {
+                ForEach(StudioCharacter.Clearance.Region.allCases, id: \.self) { region in
+                    let peak = result.lowest(region, trim: trim)
+                    let selected = session.fitRegion == region
+                    Button { session.focusFit(region, trim: trim) } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(region.rawValue).fontWeight(.medium)
+                            if let peak {
+                                Text(String(format: "%.1f mm  ·  F%d", peak.gap, peak.frame))
+                                    .foregroundStyle(peak.gap < -0.01 ? Color.orange : accent).monospacedDigit()
+                            } else { Text("No samples").foregroundStyle(.secondary) }
+                        }
+                        .font(.callout).padding(.horizontal, 10).padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(selected ? accent.opacity(0.14) : .white.opacity(0.06), in: RoundedRectangle(cornerRadius: 7))
+                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(selected ? accent : .clear))
+                    }.buttonStyle(.plain).disabled(peak == nil)
+                        .accessibilityIdentifier("studio.fitRegion." + region.rawValue)
+                        .help("Jump to the lowest gap and zoom in. Regions follow the strongest skin joint.")
+                }
+            }
+        }
+        .onChange(of: fitSurface) { if session.fitRegion != nil { session.focusFit(nil, trim: trim) } }
     }
 
     @ViewBuilder private func fitComparison(_ check: StudioCharacter.MotionReview) -> some View {
         let before = check.before, after = check.after
         let frame = session.inspectionFrame ?? 0
         let proposed = check.fit != nil
-        let applied = draft.motionFit != nil
+        let refining = check.sourceFit != nil
+        let applied = draft.motionFit != nil && !refining
         HStack {
-            heading(applied ? "Current fit" : "Fit through motion")
+            heading(refining ? "Refine saved fit" : (applied ? "Current fit" : "Fit through motion"))
             Spacer()
             Text(draft.motion.title).foregroundStyle(accent)
         }
@@ -1019,9 +1081,12 @@ struct CharacterStudioView: View {
         if proposed {
             tabs(["Before", "After"], Binding(get: { session.showingFit ? "After" : "Before" },
                                              set: { session.compareFit($0 == "After") }), "review")
+        }
+        Group {
             if before.timeline.indices.contains(frame) && after.timeline.indices.contains(frame) {
                 contactPlot(check, frame: frame)
             }
+            fitRegions(check)
             HStack {
                 Button { session.compareFit(session.showingFit, frame: frame - 1) } label: { Image(systemName: "chevron.left") }
                     .disabled(frame == 0).accessibilityLabel("Previous frame")
@@ -1036,7 +1101,7 @@ struct CharacterStudioView: View {
                 }.accessibilityIdentifier("studio.fitWorst")
             }
         }
-        Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 8) {
+        Grid(alignment: .trailing, horizontalSpacing: 12, verticalSpacing: 5) {
             GridRow {
                 Text("All frames").gridColumnAlignment(.leading)
                 Text("Before")
@@ -1044,28 +1109,34 @@ struct CharacterStudioView: View {
             }.fontWeight(.semibold)
             difference("Fabric inside", before.inside, after.inside)
             difference("Under 5 mm", before.tight, after.tight)
-            difference("Min. gap", before.minimum, after.minimum)
+            difference("Fabric gap", before.minimum, after.minimum)
             difference("Trim inside", before.trimInside, after.trimInside)
             if before.trimSamples > 0 { difference("Trim gap", before.trimMinimum, after.trimMinimum) }
         }.monospacedDigit()
-        if let fit = draft.motionFit {
-            Text("Comparing the original cut with \(fit.amount, format: .percent.precision(.fractionLength(0))) of your saved adjustment.")
+        if let fit = draft.motionFit, !refining {
+            Text("Original cut vs. \(fit.amount, format: .percent.precision(.fractionLength(0))) of the saved fit.")
                 .font(.callout).foregroundStyle(.secondary)
         } else {
-            Text("Across \(before.betweenFrames) frames excluded from fitting, inside fabric samples changed from \(before.betweenInside) to \(after.betweenInside).")
+            Text("\(before.betweenFrames) held out · Inside \(before.betweenInside) → \(after.betweenInside)")
                 .font(.callout).foregroundStyle(.secondary)
         }
-        stat("Average shift", String(format: "%.2f mm", check.averageMM))
-        stat("Largest shift", String(format: "%.2f mm", check.largestMM))
-        Text(proposed ? "Negative gaps can still clip. The fit changes the local cloth shape. Ease stays the same."
-             : "This trial failed a clearance check. Try a different limit or adjust the sleeves.")
+        if let bind = after.bind {
+            let pose = after.standing.map { "  ·  Standing pose \($0.inside + $0.trimInside)" } ?? ""
+            Text("Rest \(bind.inside + bind.trimInside) inside" + pose)
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        Text(String(format: "Shift from cut   %.2f mm mean  ·  %.2f max", check.averageMM, check.largestMM))
+            .font(.callout).monospacedDigit()
+        Text(proposed ? "Negative gaps can still clip. Check other motions separately."
+             : "Trial rejected. Check trim, the standing pose or the cut.")
             .font(.callout).foregroundStyle(.secondary)
         HStack {
             if proposed && !applied {
-                Button("Apply fit") { session.acceptMotionFit() }
+                Button(refining ? "Replace fit" : "Apply fit") { session.acceptMotionFit() }
                     .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.acceptMotionFit")
             }
-            Button("Back") { session.cancelFit() }.accessibilityIdentifier("studio.leaveMotionFit")
+            Button(applied ? "Back" : "Cancel") { session.cancelFit() }
+                .keyboardShortcut(.cancelAction).accessibilityIdentifier("studio.leaveMotionFit")
         }
     }
 
@@ -1102,8 +1173,14 @@ struct CharacterStudioView: View {
                     session.edit(copy)
                 }), 0...1)
                 Text(String(format: "Local correction · %.1f mm limit", fit.limitMM)).font(.callout)
-                Button("Check current fit") { session.fitThroughMotion() }
-                    .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.checkCurrentFit")
+                Text("Preview a replacement within the same limit. Your saved fit stays in place until you accept.")
+                    .font(.callout).foregroundStyle(.secondary)
+                HStack {
+                    Button("Refine fit") { fitSurface = "Fabric"; session.fitThroughMotion(refine: true) }
+                        .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.refineFit")
+                    Button("Check current fit") { fitSurface = "Fabric"; session.fitThroughMotion() }
+                        .accessibilityIdentifier("studio.checkCurrentFit")
+                }
                 Button("Reset motion fit") { session.field(\.motionFit).wrappedValue = nil }
                     .accessibilityIdentifier("studio.resetMotionFit")
                 Text("Changing the body, face shape or garment cut resets the fit.").font(.callout).foregroundStyle(.secondary)

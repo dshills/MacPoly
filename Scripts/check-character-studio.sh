@@ -40,13 +40,15 @@ xcrun swiftc -swift-version 6 -enable-upcoming-feature ExistentialAny -target ar
     Tests/PolyMCPTests/CharacterToolTests.swift Tests/PolyMCPTests/ScriptToolsTests.swift \
     -o "$bundle/Contents/MacOS/StudioChecks"
 
-suites=(StudioBodyShapingTests StudioPerformanceTests StudioCharacterTests StudioDeliveryTests StudioDentitionTests StudioGarmentTests ScriptToolsTests/testTheGuideCountsTheTools)
+suites=(StudioBodyShapingTests StudioPerformanceTests StudioMotionRefinementTests StudioCharacterTests StudioDeliveryTests StudioDentitionTests StudioGarmentTests ScriptToolsTests/testTheGuideCountsTheTools)
 suites+=(GLBCharacterTests/testTheRateComesFromTheFile GLBCharacterTests/testRunsComeBackOnTheirOwnFrames)
 suites+=(RiggingSkinningTests/testLBSAndDualQuaternionSkinningAndShapeKeys RiggingSkinningTests/testDenseSkinningCacheValidatesOrderedVertexIDs)
 while read -r method; do
     suites+=("CharacterToolTests/$method")
 done < <(awk '/func testStudio/ { sub(/\(.*/,"",$2); print $2 }' Tests/PolyMCPTests/CharacterToolTests.swift)
-if [[ "${MACPOLY_STUDIO_BODY:-0}" == 1 ]]; then
+if [[ "${MACPOLY_STUDIO_REFINE:-0}" == 1 || -n "${MACPOLY_STUDIO_REFINE_INPUT:-}" ]]; then
+    suites=(StudioMotionRefinementTests StudioCharacterTests/testLocalMotionFitRechecksAllWaveFramesWithoutHidingGeometry)
+elif [[ "${MACPOLY_STUDIO_BODY:-0}" == 1 ]]; then
     suites=(StudioBodyShapingTests StudioPerformanceTests)
 elif [[ "${MACPOLY_STUDIO_PERFORMANCE:-0}" == 1 ]]; then
     suites=(StudioPerformanceTests)
@@ -70,13 +72,20 @@ if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
     unset MACPOLY_MCP_SOCKET MACPOLY_CHECK_DIR
     mkdir -p "$MACPOLY_SNAPSHOT_DIR" "$MACPOLY_RECOVERY_DIR"
     log="$run/controls.log"
+    output=Controls
+    if [[ -n "${MACPOLY_STUDIO_REFINE_INPUT:-}" ]]; then output=Mira; fi
     if "$products/MacPoly.app/Contents/MacOS/MacPoly" --isolated-defaults --empty > "$log" 2>&1 &&
         grep -q '^STUDIO PASS ' "$log" && grep -q '^READY character-studio true' "$log" &&
-        [[ -s "$MACPOLY_SNAPSHOT_DIR/Controls.glb" && -s "$MACPOLY_SNAPSHOT_DIR/Controls.mpcharacter" ]]; then
+        [[ -s "$MACPOLY_SNAPSHOT_DIR/$output.glb" && -s "$MACPOLY_SNAPSHOT_DIR/$output.mpcharacter" ]]; then
         grep -E '^STUDIO PASS |^READY |^SNAPSHOT ' "$log"
         views=(body left digits right thumb face expression hair wardrobe standing spine legs wave fit
                clearance-before clearance-after strength profile-before profile-after locks-before locks-after)
-        if [[ "${MACPOLY_STUDIO_BODY:-0}" == 1 ]]; then
+        if [[ -n "${MACPOLY_STUDIO_REFINE_INPUT:-}" ]]; then
+            views=(Mira-wardrobe Mira-before Mira-after Mira-peak Mira-trim Theo-wardrobe Theo-before Theo-after Theo-peak Theo-trim)
+            for file in Theo.mpcharacter Theo.glb Mira-audit.txt Theo-audit.txt Mira-fit.csv Theo-fit.csv; do
+                test -s "$MACPOLY_SNAPSHOT_DIR/$file"
+            done
+        elif [[ "${MACPOLY_STUDIO_BODY:-0}" == 1 ]]; then
             views=(shape-before shape-drag shape-after shape-wave natural-before natural-after natural-wave)
             for file in Natural.mpcharacter Natural.glb shape-audit.txt natural-audit.txt shape-dimensions.csv natural-dimensions.csv; do
                 test -s "$MACPOLY_SNAPSHOT_DIR/$file"
