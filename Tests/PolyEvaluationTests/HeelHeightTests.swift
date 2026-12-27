@@ -1663,6 +1663,62 @@ final class HeelHeightTests: XCTestCase {
         XCTAssertEqual(try lowest(on), try lowest(flat), accuracy: 1e-4)
     }
 
+    func testBootChangesKeepAHandShapedShirtUntilAnExplicitRefit() throws {
+        let id = ObjectID(), bare = try walker(id, in: .makeEmpty())
+        let flat = [Garment(.shirt), Garment(.boots)], high = [Garment(.shirt), Garment(.boots, boot: .heeled)]
+        let dressed = try run(bare.dressCommand(flat, on: id).command, bare)
+        let shirt = try XCTUnwrap(dressed.garments(on: id).first { dressed.objects[$0]?.garment?.kind == .shirt })
+        func mesh(_ scene: DocumentSnapshot) throws -> MeshHandle {
+            try XCTUnwrap(scene.objects[shirt]?.kind.meshData.flatMap { scene.meshes[$0.meshID] })
+        }
+        let original = try mesh(dressed)
+        let shaped = try XCTUnwrap(original.bent(to: original.vertices.map { SIMD3<Double>(pgVec3d: $0.position) * SIMD3(1.03, 1, 1.03) }))
+        let edited = try run(.replaceMesh(meshID: original.meshID, newMesh: shaped, label: "Shape Shirt"), dressed)
+        func check(_ scene: DocumentSnapshot, against expected: MeshHandle) throws {
+            let actual = try mesh(scene)
+            XCTAssertEqual(actual.meshID, original.meshID)
+            XCTAssertEqual(actual.vertices.map(\.id), expected.vertices.map(\.id))
+            let error = zip(actual.vertices, expected.vertices).map { simd_distance(SIMD3<Double>(pgVec3d: $0.position), SIMD3<Double>(pgVec3d: $1.position)) }.max()
+            XCTAssertLessThan(try XCTUnwrap(error), 1e-8)
+            XCTAssertEqual(scene.objects[shirt]?.kind.meshData?.skinBinding, edited.objects[shirt]?.kind.meshData?.skinBinding)
+        }
+        let same = try run(edited.dressCommand(edited.wardrobe(on: id), on: id).command, edited)
+        try check(same, against: shaped)
+        let without = try run(edited.dressCommand([Garment(.shirt)], on: id).command, edited)
+        try check(without, against: shaped)
+        try check(run(without.dressCommand(flat, on: id).command, without), against: shaped)
+        let history = TransactionHistory(initialSnapshot: edited)
+        XCTAssertTrue(try history.commit(command: edited.dressCommand(high, on: id).command).isCommitted)
+        let raised = try reopened(history.currentSnapshot)
+        let height = try raised.heelHeight(of: id).height
+        XCTAssertGreaterThan(height, 0.02)
+        try check(raised, against: mesh(run(edited.heelHeightCommand(height, on: id), edited)))
+        _ = try history.undo().get()
+        try check(history.currentSnapshot, against: shaped)
+        let lowered = try run(raised.dressCommand(flat, on: id).command, raised)
+        try check(lowered, against: shaped)
+
+        let locked = try run(.setLocked(objectIDs: [shirt], locked: true), edited)
+        XCTAssertThrowsError(try run(locked.dressCommand(high, on: id).command, locked)) { error in
+            guard case PolyCoreError.objectLocked(shirt) = error else { return XCTFail("Unexpected error \(error)") }
+        }
+        let refitted = try run(edited.dressCommand(flat, on: id, refit: true).command, edited)
+        try check(refitted, against: original)
+        let short = [Garment(.shirt, sleeves: 0.3), Garment(.boots)]
+        let recut = try run(edited.dressCommand(short, on: id).command, edited)
+        XCTAssertLessThan(try mesh(recut).vertexCount, original.vertexCount)
+        let layered = try run(edited.dressCommand(flat + [Garment(.jacket)], on: id).command, edited)
+        XCTAssertLessThan(try mesh(layered).triangleCount, original.triangleCount)
+        let total = try edited.garments(on: id).reduce(0) { count, piece in
+            count + (try XCTUnwrap(edited.objects[piece]?.kind.meshData.flatMap { edited.meshes[$0.meshID] })).triangleCount
+        }
+        let limited = try edited.dressCommand(flat, on: id, triangles: total / 2)
+        let reduced = try run(limited.command, edited)
+        XCTAssertLessThanOrEqual(limited.pieces.reduce(0) { $0 + $1.triangles }, total / 2)
+        XCTAssertEqual(try mesh(reduced).triangleCount, limited.pieces.first { $0.id == shirt }?.triangles)
+        XCTAssertLessThan(try mesh(reduced).triangleCount, original.triangleCount)
+    }
+
     func testGeneratedHairRefitsAfterHeelChangesAndReopen() throws {
         let figure = ObjectID(), url = URL(fileURLWithPath: "/Hero.macpoly")
         let source = try walker(figure, in: .makeEmpty()).rememberingImport(of: url)

@@ -66,7 +66,7 @@ extension DocumentSnapshot {
             // generated straps directly and use the same protection for edited ones.
             let fitting: DocumentCommand?
             if !same.isEmpty {
-                fitting = try? dressCommand(wardrobe(on: wearer), on: wearer).command
+                fitting = try? dressCommand(wardrobe(on: wearer), on: wearer, refit: true).command
             } else if pieces.isEmpty, !laid.isEmpty, let commands = try? layingStraps(on: wearer, after: []), !commands.isEmpty {
                 fitting = .batch(commands: commands, label: "Fit Straps")
             } else {
@@ -106,9 +106,9 @@ extension DocumentSnapshot {
     private func head(of wearer: ObjectID, _ isDressed: Bool) throws -> HairHead { isDressed ? try dressedHead(of: wearer) : try hairHead(of: wearer) }
 
     /// The clothes that still are what their settings make.
-    private func garmentsAsMade(on wearer: ObjectID) -> Set<ObjectID> {
+    func garmentsAsMade(on wearer: ObjectID) -> Set<ObjectID> {
         let pieces = garments(on: wearer)
-        guard !pieces.isEmpty, let again = try? fitted(dressCommand(wardrobe(on: wearer), on: wearer).command) else { return [] }
+        guard !pieces.isEmpty, let again = try? fitted(dressCommand(wardrobe(on: wearer), on: wearer, refit: true).command) else { return [] }
         return Set(pieces.filter { id in
             guard let mesh = objects[id]?.kind.meshData.flatMap({ meshes[$0.meshID] }), let made = again.objects[id]?.kind.meshData.flatMap({ again.meshes[$0.meshID] }) else { return false }
             return mesh.importHash == made.importHash

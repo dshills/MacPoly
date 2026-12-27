@@ -32,16 +32,31 @@ public extension DocumentSnapshot {
 
     /// Dresses a figure in exactly these pieces, in one undo step. A piece of a kind that it wears already takes the place of the old one,
     /// everything else comes off. `triangles` is a limit for all pieces together. The body under the clothes is left out, and comes back when they do.
-    func dressCommand(_ pieces: [Garment], on wearer: ObjectID, triangles: Int? = nil, label: String? = nil) throws -> (command: DocumentCommand, pieces: [(kind: Garment.Kind, id: ObjectID, triangles: Int)]) {
+    /// A footwear change or reapplication keeps a shaped shirt. Use refit to cut it again from the body.
+    func dressCommand(_ pieces: [Garment], on wearer: ObjectID, triangles: Int? = nil, label: String? = nil, refit: Bool = false) throws -> (command: DocumentCommand, pieces: [(kind: Garment.Kind, id: ObjectID, triangles: Int)]) {
         // A figure stands on its block heels, and back on the floor without them. The clothes are cut to fit the feet as they stand then.
-        if let heels = heelsCommand(for: pieces, on: wearer) {
-            let raised = try DocumentReducer.apply(command: heels, to: self, selection: .init()).get().snapshot, made = try raised.dressing(pieces, on: wearer, triangles: triangles, label: label)
+        let heels = heelsCommand(for: pieces, on: wearer)
+        var keep: ObjectID?
+        if !refit, triangles == nil, pieces.contains(where: { $0.kind == .shirt }) {
+            // Trousers can be cropped by boots. A shirt does not depend on footwear,
+            // but a jacket, gloves or another cut can change the cloth and hidden skin.
+            let worn = wardrobe(on: wearer).filter { $0.kind != .boots }
+            if worn == pieces.filter({ $0.kind != .boots }).sorted(by: { $0.kind.layer < $1.kind.layer }),
+               let shirt = garments(on: wearer).first(where: { objects[$0]?.garment?.kind == .shirt }),
+               // Compare before moving the feet. A generated shirt must still be cut
+               // for the new stance so it remains recognizable on a later reimport.
+               heels == nil || !garmentsAsMade(on: wearer).contains(shirt) {
+                keep = shirt
+            }
+        }
+        if let heels {
+            let raised = try DocumentReducer.apply(command: heels, to: self, selection: .init()).get().snapshot, made = try raised.dressing(pieces, on: wearer, triangles: triangles, label: label, keeping: keep)
             return (.batch(commands: [heels, made.command], label: made.command.undoLabel), made.pieces)
         }
-        return try dressing(pieces, on: wearer, triangles: triangles, label: label)
+        return try dressing(pieces, on: wearer, triangles: triangles, label: label, keeping: keep)
     }
 
-    private func dressing(_ pieces: [Garment], on wearer: ObjectID, triangles: Int?, label: String?) throws -> (command: DocumentCommand, pieces: [(kind: Garment.Kind, id: ObjectID, triangles: Int)]) {
+    private func dressing(_ pieces: [Garment], on wearer: ObjectID, triangles: Int?, label: String?, keeping: ObjectID?) throws -> (command: DocumentCommand, pieces: [(kind: Garment.Kind, id: ObjectID, triangles: Int)]) {
         guard let figure = objects[wearer], let data = figure.kind.meshData, let body = meshes[data.meshID] else { throw PolyCoreError.invalidOperation("Choose a character to dress.") }
         guard let binding = data.skinBinding, let rig = skeletons[binding.skeletonID] else {
             throw PolyCoreError.invalidOperation("“\(figure.name)” follows no armature. Clothes need a character with bones.")
@@ -95,10 +110,18 @@ public extension DocumentSnapshot {
         }
         // Clothes on a drawn figure are drawn as well.
         let isDrawn = AnimeFigure.isDrawn(figure, in: self)
+        var keptShirt: MeshHandle?
         let limits = try Self.limit(&fits, to: triangles, pieces: pieces, rig: rig, world: world, title: figure.name)
         for (order, var piece) in pieces.enumerated() {
             piece.triangles = limits[order]
             let before = old[piece.kind].flatMap { objects[$0] }, id = before?.id ?? ObjectID(), title = "\(figure.name) \(piece.kind.title)"
+            // The heel command has already carried this mesh and its weights into place.
+            if id == keeping, let mesh = before?.kind.meshData.flatMap({ meshes[$0.meshID] }),
+               piece.triangles.map({ mesh.triangleCount <= $0 }) ?? true {
+                keptShirt = mesh
+                result.append((piece.kind, id, mesh.triangleCount))
+                continue
+            }
             let fit = fits[order], colors = colorSlots[order]
             let mesh = try fit.mesh(id: before?.kind.meshData?.meshID ?? MeshID(), smooth: body.faceCount > 4000)
             // Behind its own colors come those of the skin that is left, which are never changed here.
@@ -143,7 +166,13 @@ public extension DocumentSnapshot {
         if locks.contains(where: { !drawn.contains($0) && objects[$0]?.hair?.reachesShoulders == true }) {
             let before = try dressedHead(of: wearer)
             var after = before
-            after.clothes = try zip(pieces, fits).filter { $0.0.kind != .hat }.map { try $0.1.mesh(id: MeshID(), smooth: false).closedForHair(at: after.place.transformPoint(.zero)).makeSurfaceIndex().get() }
+            after.clothes = try zip(pieces, fits).filter { $0.0.kind != .hat }.map { piece, fit in
+                if piece.kind == .shirt, let keptShirt, let keeping {
+                    let place = world.inverse * matrix(of: keeping, asSeenBy: rig)
+                    return try keptShirt.closedForHair(at: place.inverse.transformPoint(after.place.transformPoint(.zero))).makeSurfaceIndex(targetToSource: place).get()
+                }
+                return try fit.mesh(id: MeshID(), smooth: false).closedForHair(at: after.place.transformPoint(.zero)).makeSurfaceIndex().get()
+            }
             heads = (before, after)
         }
         for (i, id) in locks.enumerated() {
