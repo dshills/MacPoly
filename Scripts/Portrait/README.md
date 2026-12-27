@@ -230,3 +230,100 @@ PRODUCTS="$PWD/.build/DerivedData/Build/Products/Debug" bash Scripts/Portrait/st
 Mira.macpoly opens with the original blue-green eyes. The separate
 Scripted.macpoly shows the amber side glance. Keep CREDIT.md and the
 license with the study.
+
+## Groom study
+
+Use the two static Milestone 3 packages at their original scale and pose.
+Keep the license and credit alongside any copy. These scripts use the existing
+groom model and MacPoly libraries. They do not add a Studio rig or a file format.
+
+```sh
+export PRODUCTS="$PWD/.build/DerivedData/Build/Products/Debug"
+Scripts/Portrait/grooms.sh build .build/Eyes/Optical.macpoly .build/Mira/Mira.macpoly .build/Hair
+Scripts/Portrait/grooms.sh check .build/Hair
+Scripts/Portrait/grooms.sh measure .build/Hair/Lee.macpoly .build/Hair/Mira.macpoly 64000 500000
+```
+
+Use matching Apple silicon products with testing enabled for the MCP check.
+Use a fresh destination and run check once per output. The optional stress
+sizes exercise a separate default cube. The larger one builds three million
+strand triangles in memory. No ray tracing commands are submitted by measure.
+
+### Editing
+
+Open Lee.macpoly or Mira.macpoly, select Scalp and use the existing
+[groom brushes](../../docs/HAIR.md). The generator binds peach fuzz to the
+evaluated head and other guides to separate fitted meshes under the head.
+The wet margins and gaze pivots follow rigid turns. The lash strips follow
+the study's fixed lid rings. An animated Studio lid needs its own deformation
+binding. The scan has a few folded seam faces. The generator omits these
+only in a temporary surface index. Some projection-based brushes may
+therefore fail on the original skin. Use the fitted scalp for the comb test.
+
+An optional final JSON argument to build controls new layers. For example,
+this reduces the number of crown guides, changes their angle by five degrees
+and paints a soft exclusion at the crown.
+
+```json
+{"layers":{"Scalp":{"density":0.8,"length":0.94,"radius":0.92,"tone":1.08,"tilt":5,"paint":[{"center":[0,116,-71],"radius":24,"opacity":0}]}}}
+```
+
+Layer keys are `Scalp`, `Part`, `Hairline`, `Temples` (Lee only), `Brow guides`,
+`Upper lashes`, `Lower lashes` and `Fuzz`. Length, radius, density and tone
+multiply the defaults. Tone scales linear color per layer. Tilt rotates around
+the local surface normal. Dabs use head-local millimetres and opacity from
+zero to one. They redistribute the requested count within anatomical masks.
+Each layer has a separate repeatable stream derived from the optional
+top-level integer `seed`. Existing bound guides take priority on regeneration.
+To restyle from scratch start with the optical packages. Use `{"fiber":true}`
+to enable the experimental Hair response on newly generated strand materials.
+
+[comb.py](comb.py) calls `scene.tools.mesh_groom` to set one child per guide
+and 0.44 clumping, then combs the crown. [CheckGrooms.swift](CheckGrooms.swift)
+compares a native transaction, the MCP `mesh_groom` tool and the script output.
+It exercises invalid input, undo, redo, reload, regeneration, head rotation
+and root positions on the evaluated hosts. It uses the built CLI scripting
+interface and an in-memory MCP host. It does not exercise GUI pointer input.
+
+### Lighting and costs
+
+The default scene uses ordinary materials so existing installations can reopen
+and render the same portraits. Hair is opt-in through the existing closure or
+positive hair roughness. The Metal path tracer derives the longitudinal axis
+from increasing UV V. Under direct lights it blends a bounded directional
+highlight and pigment response with ordinary shading. The shadow ray is shared
+with the surface. There is no separate emissive stripe. This is a direct light
+approximation. It does not implement internal scattering paths, an environment
+hair lobe or a matching CPU or raster shader. Preflight retains
+`MATERIAL_APPROXIMATION`. Metal tile keys add `-fiber-v1` for Hair, including
+shutter samples. Settings-only sequence and source EXR revisions advance to
+`va` and `da` for all path-traced jobs.
+
+One M4 Pro run, Debug libraries at the 7371e2eee base with the Hair patch.
+Times cover SceneEvaluator only. Sizes sum the device's uncompacted per-mesh
+bottom-level acceleration structure requirements. They exclude scratch,
+top-level structures and texture or vertex memory. Sampling in the viewport
+can change the totals slightly. Each portrait uses multiple grooms.
+
+| Input | Strand triangles | Unique triangles | BLAS bytes | Evaluation seconds |
+| --- | ---: | ---: | ---: | ---: |
+| Lee viewport | 947,160 | 1,058,048 | 100,602,624 | 6.78 |
+| Lee full | 947,160 | 1,058,048 | 100,602,624 | 6.23 |
+| Mira viewport | 716,934 | 823,502 | 78,275,520 | 7.76 |
+| Mira full | 1,044,300 | 1,150,868 | 109,453,248 | 15.02 |
+| 64,000 segments, viewport | 384,000 | 384,012 | 36,573,568 | 4.54 |
+| 500,000 segments, full | 3,000,000 | 3,000,012 | 285,716,480 | 23.75 |
+
+Matched comparisons used signed MacPoly 49fbf0b83, frame 1, six bounces,
+no shutter, depth of field or glow. Front and ThreeQuarter were 384 × 480
+at 48 spp, Profile 320 × 400 at 40 spp, Eyes 560 × 224 at 64 spp with
+denoising both on and off. The raster comparison used four samples.
+All regular shots finished without warnings. The rear hair reaches the
+profile framing edge. The hairline and nape still have some abrupt edges.
+Subpixel strands sparkle in raster and denoising softens fine hairs.
+
+A separate earlier groom compared the installed Hair accent with the private
+Metal change at 192 × 240 and 24 spp. Both CLIs reported the original
+Hair approximation notice. The updated wording was tested separately.
+Both optical controls at 160 × 200 and 16 spp remained byte-identical.
+No graphics reset was reported in these runs.
