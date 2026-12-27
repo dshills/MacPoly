@@ -108,7 +108,57 @@ void PGMeshOpaque::rebuildReplicatedTopology(const PGMeshOpaque& src, uint32_t c
     setBounds(box);
 }
 
+// Resolve every directed perimeter edge against the stored loop. A shared
+// edge alone is never evidence that two faces came from the same quad.
+bool PGMeshOpaque::splitBoundary(const PGQuadSplit& q, std::array<uint32_t, 4>& boundary) const {
+    const auto edge = edgeIndex.find(q.diagonal);
+    if (edge == edgeIndex.end() || edgeCorners[edge->second].size() != 2 || q.first == q.second) return false;
+    unsigned mask = 0;
+    for (auto id : {q.first, q.second}) {
+        const auto it = faceIndex.find(id);
+        if (it == faceIndex.end()) return false;
+        const auto& f = faces[it->second];
+        if (f.cornerCount != 3) return false;
+        unsigned diagonals = 0;
+        for (uint32_t ci = f.cornerStart; ci < f.cornerStart + 3; ++ci) {
+            const auto& c = corners[ci];
+            if (c.edgeID == q.diagonal) {
+                if (cornerTwin[ci] == pg::kInvalidIdx) return false;
+                ++diagonals;
+                continue;
+            }
+            unsigned k = 0;
+            while (k < 4 && q.vertices[k] != c.vertexID) ++k;
+            if (k == 4 || (mask & (1u << k)) || corners[cornerNext[ci]].vertexID != q.vertices[(k + 1) % 4])
+                return false;
+            mask |= 1u << k;
+            boundary[k] = ci;
+        }
+        if (diagonals != 1) return false;
+    }
+    return mask == 15;
+}
+
+bool PGMeshOpaque::validSplitHistory(const PGQuadSplits& splits) const {
+    if (splits.empty() || splits.size() > faces.size() / 2) return false;
+    std::vector<uint64_t> ids;
+    ids.reserve(splits.size() * 8);
+    for (const auto& q : splits) {
+        std::array<uint32_t, 4> boundary;
+        if (!splitBoundary(q, boundary)) return false;
+        for (auto id : {q.parent, q.corners[0], q.corners[1], q.corners[2], q.corners[3]}) {
+            if (!id || id >= nextID || vertIndex.find(id) != vertIndex.end() || edgeIndex.find(id) != edgeIndex.end() ||
+                faceIndex.find(id) != faceIndex.end() || cornerIndex.find(id) != cornerIndex.end()) return false;
+            ids.push_back(id);
+        }
+        ids.insert(ids.end(), {q.first, q.second, q.diagonal});
+    }
+    std::sort(ids.begin(), ids.end());
+    return std::adjacent_find(ids.begin(), ids.end()) == ids.end();
+}
+
 void PGMeshOpaque::rebuildTopology() {
+    quadSplits.reset();
     PGTraceSpan trace("Mesh.indices");
     validated = false;
     replicaPlan.reset();
@@ -1313,6 +1363,7 @@ void pg_mesh_release(PGMeshRef mesh) {
 void PGMeshOpaque::copyVertexStateTo(PGMeshOpaque& out, std::vector<PGVertexRecord> points) const {
     std::memcpy(out.uuid, uuid, sizeof(uuid));
     out.nextID = nextID;
+    out.quadSplits = quadSplits;
     out.readOnlyPreview = readOnlyPreview;
     out.vertices = std::move(points);
     out.faces = faces;
@@ -1446,6 +1497,7 @@ size_t pg_mesh_corner_count(PGMeshRef mesh) { return mesh ? mesh->corners.size()
 size_t pg_mesh_estimated_memory_bytes(PGMeshRef mesh) {
     if (!mesh) return 0;
     size_t bytes = sizeof(PGMeshOpaque);
+    if (mesh->quadSplits) bytes += sizeof(PGQuadSplits) + mesh->quadSplits->capacity() * sizeof(PGQuadSplit);
     if (auto plan = std::atomic_load(&mesh->replicaPlan)) bytes += plan->retainedBytes;
     bytes += mesh->vertices.size() * sizeof(PGVertexRecord);
     bytes += mesh->edges.size() * sizeof(PGEdgeRecord);
@@ -1962,6 +2014,12 @@ PGVec3d pg_mesh_face_center(PGMeshRef mesh, uint64_t faceID) {
 }
 
 static void feedLayerNames(SHA256& sha, const PGMeshOpaque& mesh) {
+    if (mesh.quadSplits) {
+        sha.update("quad-splits", 11);
+        sha.updateU64(mesh.quadSplits->size());
+        for (const auto& split : *mesh.quadSplits)
+            for (auto word : std::bit_cast<PGQuadSplit::Words>(split)) sha.updateU64(word);
+    }
     if (mesh.layers) {
         for (const auto* list : {&mesh.layers->uv, &mesh.layers->color}) {
             sha.updateU32(list->next); sha.updateU32(list->active); sha.updateU32(list->render);
