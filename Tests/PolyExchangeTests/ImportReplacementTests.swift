@@ -673,6 +673,175 @@ final class ImportReplacementTests: XCTestCase {
         XCTAssertNil(try read(cart()).replacement(in: .makeEmpty(name: "Other")))
     }
 
+    func testPairedOBJLongMaterialIdentityAtSourceNoteBoundary() throws {
+        let file = folder.appendingPathComponent("Pair.obj"), mtl = folder.appendingPathComponent("Pair.mtl")
+        let red = SIMD4<Double>(1, 0, 0, 1), blue = SIMD4<Double>(0, 0, 1, 1)
+        func readPair(_ a: String, _ b: String, reversed: Bool, changed: Bool, duplicate: Bool = false) throws -> ExchangeImportResult {
+            let left = "usemtl \(a)\nf 1 2 3", right = "usemtl \(b)\nf 4 5 6"
+            let text = """
+            mtllib Pair.mtl
+            o Body
+            v 0 0 0
+            v 1 0 0
+            v 0 1 0
+            v 10 0 0
+            v \(changed ? 12 : 11) 0 0
+            v 10 1 0
+            v 20 0 0
+            v 21 0 0
+            v 20 1 0
+            \(reversed ? right : left)
+            \(reversed ? left : right)
+            usemtl \(a)
+            f 7 8 9
+            """
+            let first = "newmtl \(a)\nKd 1 0 0\n", second = "newmtl \(b)\nKd 0 0 1\n"
+            try Data(text.utf8).write(to: file)
+            try Data(((reversed ? first + second : second + first) + (duplicate ? first : "")).utf8).write(to: mtl)
+            return try SceneImportSettings().read(file, folder: folder)
+        }
+        func check(_ scene: DocumentSnapshot, _ id: ObjectID, _ ids: [MaterialID], _ label: String) throws {
+            let data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+            let mesh = try XCTUnwrap(scene.meshes[data.meshID])
+            XCTAssertEqual(mesh.faceCount, 3, label)
+            XCTAssertEqual(data.materialSlots.count, 2, label)
+            XCTAssertEqual(Set(data.materialSlots.compactMap { $0 }), Set(ids), label)
+            var seen = Set<Int>()
+            for face in mesh.faces {
+                let corner = mesh.corners[Int(face.cornerStart)]
+                let x = try XCTUnwrap(mesh.findVertex(id: corner.vertexID)).position.x
+                let index = Int(x / 10)
+                seen.insert(index)
+                let material = try XCTUnwrap(data.materialSlots[Int(face.materialSlot)])
+                XCTAssertEqual(material, ids[index == 1 ? 1 : 0], label)
+                XCTAssertEqual(scene.materials[material]?.baseColorFactor, index == 1 ? blue : red, label)
+            }
+            XCTAssertEqual(seen, [0, 1, 2], label)
+        }
+        for length in [1023, 1024, 1025] {
+            let prefix = String(repeating: "Q", count: length - 1)
+            for (left, right) in [("A", "B"), ("\u{E9}", "e\u{301}")] {
+                let a = prefix + left, b = prefix + right
+                for reverse in [false, true] {
+                    let label = "\(length) chars, \(b.utf8.count) bytes, reversed \(reverse)"
+                    let original = try readPair(a, b, reversed: reverse, changed: false).snapshot
+                    let body = try object("Body", original)
+                    let slots = try XCTUnwrap(body.kind.meshData).materialSlots
+                    let ids = [try XCTUnwrap(slots[reverse ? 1 : 0]), try XCTUnwrap(slots[reverse ? 0 : 1])]
+                    XCTAssertNotEqual(ids[0], ids[1], label)
+                    try check(original, body.id, ids, label)
+                    // A current material name is editable. It cannot prove the original slot identity.
+                    let edited = try run(.renameMaterial(materialID: ids[0], newName: "My paint"), original)
+                    let scene = try reopen(edited)
+                    try check(scene, body.id, ids, label)
+                    let incoming = try readPair(a, b, reversed: !reverse, changed: true)
+                    let before = scene.semanticHash(), input = incoming.snapshot.semanticHash()
+                    if length > 1024 && !reverse {
+                        // Recreate the legacy note without any future long-name metadata.
+                        var legacy = try run(.renameMaterial(materialID: ids[1], newName: "Other paint"), scene)
+                        let note = try XCTUnwrap(legacy.objects[body.id]?.importSource)
+                        let legacyKeys = ["file", "place", "part", "mesh", "transform"]
+                        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(note)) as? [String: Any])
+                        var raw = json.filter { legacyKeys.contains($0.key) }
+                        raw["materials"] = [prefix, prefix]
+                        legacy.objects[body.id]?.importSource = try JSONDecoder().decode(
+                            ImportSource.self, from: JSONSerialization.data(withJSONObject: raw))
+                        let old = try reopen(legacy), hash = old.semanticHash()
+                        XCTAssertThrowsError(try incoming.replacement(in: old)) {
+                            XCTAssertTrue($0.localizedDescription.localizedCaseInsensitiveContains("material"), "\($0)")
+                        }
+                        XCTAssertThrowsError(try SceneImportPlan.add([incoming], to: old, replacing: [.init()]))
+                        XCTAssertEqual(old.semanticHash(), hash)
+                        XCTAssertEqual(incoming.snapshot.semanticHash(), input)
+                        try check(old, body.id, ids, label + " legacy")
+                    }
+                    let plan: ImportReplacement
+                    do {
+                        plan = try XCTUnwrap(incoming.replacement(in: scene))
+                    } catch {
+                        guard length > 1024 else { throw error }
+                        XCTAssertTrue(error.localizedDescription.localizedCaseInsensitiveContains("material"), "\(error)")
+                        XCTAssertThrowsError(try SceneImportPlan.add([incoming], to: scene, replacing: [.init()]))
+                        XCTAssertEqual(scene.semanticHash(), before)
+                        XCTAssertEqual(incoming.snapshot.semanticHash(), input)
+                        continue
+                    }
+                    XCTAssertEqual(plan.replaced, [body.id], label)
+                    try check(plan.snapshot, body.id, ids, label + " preview")
+                    let history = TransactionHistory(initialSnapshot: scene)
+                    let command = try plan.command()
+                    XCTAssertTrue(history.commit(command: command).isCommitted, label)
+                    try check(history.currentSnapshot, body.id, ids, label + " commit")
+                    let saved = try reopen(history.currentSnapshot)
+                    try check(saved, body.id, ids, label + " reopened")
+                    XCTAssertEqual(saved.materials[ids[0]]?.name, "My paint")
+                    XCTAssertEqual(saved.semanticHash(), plan.snapshot.semanticHash())
+                    _ = try history.undo().get()
+                    XCTAssertEqual(history.currentSnapshot.semanticHash(), before)
+                    XCTAssertEqual(incoming.snapshot.semanticHash(), input)
+                }
+                XCTAssertThrowsError(try readPair(a, b, reversed: false, changed: false, duplicate: true)) {
+                    XCTAssertTrue($0.localizedDescription.contains("repeated MTL material name"))
+                }
+            }
+        }
+    }
+
+    func testOBJSectionTailMarkersAtSourceNoteBoundary() throws {
+        let url = folder.appendingPathComponent("Names.obj")
+        for length in [1023, 1024, 1025] {
+            let tail = String(repeating: "X", count: length - 1)
+            let names = ["A" + tail, "B" + tail]
+            func readSections(_ reversed: Bool) throws -> ExchangeImportResult {
+                let first = "o \(names[0])\nf 1 2 3", second = "g \(names[1])\nf 4 5 6"
+                let text = """
+                v 0 0 0
+                v \(reversed ? 3 : 1) 0 0
+                v 0 1 0
+                v 10 0 0
+                v \(reversed ? 14 : 12) 0 0
+                v 10 1 0
+                \(reversed ? second : first)
+                \(reversed ? first : second)
+                """
+                try Data(text.utf8).write(to: url)
+                return try SceneImportSettings().read(url)
+            }
+            let saved = try reopen(readSections(false).snapshot)
+            let incoming = try readSections(true)
+            let plan = try XCTUnwrap(incoming.replacement(in: saved))
+            let applied = try run(plan.command(), saved)
+            if length >= 1024 {
+                // A legacy tail without its full component cannot prove source identity.
+                var legacy = saved
+                let id = try XCTUnwrap(saved.objectOrder.first)
+                let note = try XCTUnwrap(saved.objects[id]?.importSource)
+                var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(note)) as? [String: Any])
+                json.removeValue(forKey: "components")
+                legacy.objects[id]?.importSource = try JSONDecoder().decode(
+                    ImportSource.self, from: JSONSerialization.data(withJSONObject: json))
+                XCTAssertThrowsError(try incoming.replacement(in: legacy))
+            }
+            XCTAssertTrue(plan.added.isEmpty && plan.missing.isEmpty)
+            for (i, name) in names.enumerated() {
+                let item = try object(name, saved)
+                let note = try XCTUnwrap(item.importSource)
+                XCTAssertEqual(note.part, String(name.suffix(1024)))
+                let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(note)) as? [String: Any])
+                let components = json["components"] as? [[String: Any]]
+                if length < 1024 { XCTAssertNil(components) }
+                else {
+                    XCTAssertEqual(components?.first?["name"] as? String, Data(name.utf8).base64EncodedString())
+                    XCTAssertEqual(components?.first?["occurrence"] as? Int, 1)
+                }
+                for result in [plan.snapshot, applied] {
+                    let data = try XCTUnwrap(result.objects[item.id]?.kind.meshData)
+                    XCTAssertEqual(result.meshes[data.meshID]?.bounds.extents.x, Double(i + 3))
+                }
+            }
+        }
+    }
+
     func testPairedOBJReordersExactMaterialSpellingsAfterReopen() throws {
         let file = folder.appendingPathComponent("Pair.obj"), library = folder.appendingPathComponent("Pair.mtl")
         let a = "Caf\u{E9}", b = "Cafe\u{301}"
