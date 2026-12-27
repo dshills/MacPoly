@@ -68,9 +68,16 @@ if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
         [[ -s "$MACPOLY_SNAPSHOT_DIR/Controls.glb" && -s "$MACPOLY_SNAPSHOT_DIR/Controls.mpcharacter" ]]; then
         grep -E '^STUDIO PASS |^READY |^SNAPSHOT ' "$log"
         for view in body left digits right thumb face expression hair wardrobe standing spine legs wave fit; do
+            if ! grep -q "^STUDIO PANEL $view visible " "$log"; then
+                echo "Missing visibility check for $view. Rebuild the Debug app and rerun the Studio check." >&2
+                failed=1
+            fi
             test -s "$MACPOLY_SNAPSHOT_DIR/controls-$view.png"
             test -s "$MACPOLY_SNAPSHOT_DIR/controls-$view-panel.png"
         done
+        if [[ "$failed" == 0 ]]; then
+            echo "Verified finger panel at $MACPOLY_SNAPSHOT_DIR/controls-digits-panel.png"
+        fi
     else
         tail -50 "$log"
         failed=1

@@ -360,13 +360,17 @@ enum InterfaceSnapshots {
     }
 
     /// Saves one window as it looks now, for a check that runs in a window of its own.
-    static func save(_ window: NSWindow, as name: String, inspectorWidth: CGFloat? = nil) throws {
-        guard let folder else { return }
-        guard let image = capture(near: window, alone: true),
-              let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
-        try data.write(to: folder.appendingPathComponent(name + ".png"))
-        print("SNAPSHOT \(name) \(image.width)x\(image.height)")
-        if let inspectorWidth, let content = window.contentView {
+    @discardableResult
+    static func save(_ window: NSWindow, as name: String, inspectorWidth: CGFloat? = nil,
+                     acceptPanel: (Data) -> Bool = { _ in true }) throws -> Bool {
+        guard let folder else { return false }
+        guard let image = capture(near: window, alone: true) else {
+            if inspectorWidth != nil { return false }
+            throw CocoaError(.fileWriteUnknown)
+        }
+        var panelData: Data?
+        if let inspectorWidth {
+            guard let content = window.contentView else { return false }
             let scale = CGFloat(image.width) / window.frame.width
             let top = window.frame.height - content.bounds.height + 59
             let rect = CGRect(x: (window.frame.width - inspectorWidth) * scale, y: top * scale,
@@ -375,8 +379,17 @@ enum InterfaceSnapshots {
                   let png = NSBitmapImageRep(cgImage: panel).representation(using: .png, properties: [:]) else {
                 throw CocoaError(.fileWriteUnknown)
             }
-            try png.write(to: folder.appendingPathComponent(name + "-panel.png"))
+            // A rejected frame must leave neither half of the pair on disk.
+            guard acceptPanel(png) else { return false }
+            panelData = png
         }
+        guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try data.write(to: folder.appendingPathComponent(name + ".png"), options: .atomic)
+        try panelData?.write(to: folder.appendingPathComponent(name + "-panel.png"), options: .atomic)
+        print("SNAPSHOT \(name) \(image.width)x\(image.height)")
+        return true
     }
 
     private static func capture(near window: NSWindow, alone: Bool = false) -> CGImage? {

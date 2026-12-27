@@ -177,28 +177,39 @@ extension MacPolyDocumentController {
             try await Task.sleep(for: .milliseconds(100))
             print("STUDIO ACTION \(id)")
         }
+        var lastPanel: Data?
         func picture(_ label: String) async throws {
             try await settle()
             let name = "controls-" + label
-            let panel = folder.appendingPathComponent(name + "-panel.png")
             for attempt in 1...6 {
                 window.contentView?.needsDisplay = true
                 window.display()
                 try await Task.sleep(for: .milliseconds(150 * attempt))
-                try InterfaceSnapshots.save(window, as: name, inspectorWidth: 326)
-                // Offscreen windows can briefly lose their backing. Never
-                // accept a transparent or solid-black inspector as evidence.
-                guard let bitmap = NSBitmapImageRep(data: try Data(contentsOf: panel)) else { continue }
-                var ink = 0
-                for y in stride(from: 0, to: bitmap.pixelsHigh, by: 4) {
-                    for x in stride(from: 0, to: bitmap.pixelsWide, by: 4) {
-                        if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
-                           color.alphaComponent > 0.8, color.greenComponent > 0.6 {
-                            ink += 1
-                            if ink >= 35 { return }
+                var light = 0, dark = 0, bands = Set<Int>()
+                let accepted = try InterfaceSnapshots.save(window, as: name, inspectorWidth: 326) { png in
+                    // Consecutive steps show different controls. Reject stale
+                    // frames, solid fills and a title above an empty inspector.
+                    guard png != lastPanel, let bitmap = NSBitmapImageRep(data: png) else { return false }
+                    for y in stride(from: 0, to: bitmap.pixelsHigh, by: 4) {
+                        for x in stride(from: 0, to: bitmap.pixelsWide, by: 4) {
+                            guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                                  color.alphaComponent > 0.8 else { continue }
+                            if color.greenComponent > 0.6 {
+                                light += 1
+                                bands.insert(10 * y / bitmap.pixelsHigh)
+                            }
+                            if color.greenComponent < 0.3 { dark += 1 }
                         }
                     }
+                    guard light >= 35, dark >= 35, bands.count >= 3 else { return false }
+                    lastPanel = png
+                    return true
                 }
+                if accepted {
+                    print("STUDIO PANEL \(label) visible attempt \(attempt) light \(light) dark \(dark) bands \(bands.count)")
+                    return
+                }
+                print("STUDIO PANEL \(label) rejected attempt \(attempt)")
             }
             throw PolyCoreError.invalidOperation("No visible inspector in \(name).")
         }

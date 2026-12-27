@@ -42,6 +42,8 @@ Build the tracked `MacPoly` scheme in Debug. Set `MACPOLY_DERIVED_DATA` to its D
 
 Set `MACPOLY_STUDIO_CONTROLS=1` when running the focused script to also check the native workspace. The Debug app uses the software renderer, a private defaults and recovery directory, an offscreen window and in-process accessibility actions. It exercises individual fingers, both wrists, torso and foot controls, clearance review and application, paused and cancelled drags, recipe undo and redo, save, reopening over a changed draft, insertion, scene undo and redo, and GLB export with reimport. The input and output file URLs replace the file panels in this check. It writes full-window and inspector-only PNGs, a recipe, a GLB and a reimport report under `controls` in the run directory.
 
+Use the run directory printed by the successful check. The native runner inspects the encoded panel before writing either PNG. It rejects consecutive identical panels and requires light controls across at least three horizontal bands on a dark background. It redraws and waits between attempts, failing after six. The run's `controls.log` records a `STUDIO PANEL` visibility result for every view. A failed run can have incomplete evidence.
+
 For a coordinated offscreen Metal check, use the Debug app executable with isolated defaults, private temporary and recovery directories, no MCP socket, `MACPOLY_SNAPSHOT_ONLY=character-studio` and a private `MACPOLY_SNAPSHOT_DIR`. Check for `READY character-studio true`, the full-body, face and wave PNGs, and successful process exit.
 
 ## Provenance
