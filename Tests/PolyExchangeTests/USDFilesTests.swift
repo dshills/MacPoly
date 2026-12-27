@@ -1229,7 +1229,12 @@ final class USDFilesTests: XCTestCase {
         let changed = try readAssembly(url, x: 12, parts: top + badgeGroup(6, size: 8, knob: true))
         let badge = try XCTUnwrap(start.snapshot.objects.values.first { $0.name == "Fixtures" })
         let id = try XCTUnwrap(badge.kind.meshData?.meshID)
-        let edit = DocumentCommand.replaceMesh(meshID: id, newMesh: .cube(id: id, size: [17, 17, 17]), label: "Wide badge")
+        let original = try XCTUnwrap(start.snapshot.meshes[id])
+        let scale = Transform(scale: SIMD3(repeating: 17.0 / 7.0))
+        let wider = try original.applyTransform(scale.matrix).get().mesh
+        XCTAssertEqual(wider.uvLayers, original.uvLayers)
+        XCTAssertEqual(wider.uvCoordinates(), original.uvCoordinates())
+        let edit = DocumentCommand.replaceMesh(meshID: id, newMesh: wider, label: "Wide badge")
         let saved = try DocumentReducer.apply(command: edit, to: start.snapshot, selection: .init()).get().snapshot
         let kept = try SceneImportPlan.add([changed], to: saved, replacing: [.init(edited: .keep)])
         XCTAssertEqual(kept.replacements.first?.edited, [badge.id])
