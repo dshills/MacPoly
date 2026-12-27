@@ -50,6 +50,102 @@ final class BakedLightExchangeTests: XCTestCase {
         XCTAssertTrue(values.allSatisfy { abs($0.y - 0.25) < 1e-6 })
     }
 
+    func testGLBReportsTheUVSetPerLightmapAcrossReorderedExports() throws {
+        let east = try scene()
+        var doc = east.doc
+        doc.objects[east.object]?.name = "East"
+        let wall = try XCTUnwrap(doc.materials.keys.first)
+        doc.materials[wall]?.bakedLight?.strength = 0.625
+
+        // West uses the layer number of East's extra map. Both numbers now count as light maps.
+        let cube = try MeshHandle.cube().uvSmartUnwrap().get().mesh
+        let uv = (0..<cube.cornerCount).map { SIMD2<Float>(0.75, Float($0) / Float(cube.cornerCount)) }
+        let west = try cube.addingUVLayer(name: "Light", coordinates: uv)
+        let layer = try XCTUnwrap(west.uvLayers.first { $0.name == "Light" }).id
+        let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data([0, 128, 255, 255]), width: 1, height: 1, isSRGB: true, preserveAlpha: false).get()
+        let image = PolyCore.ImageResource(name: "Light.png", format: .png, width: 1, height: 1, encodedBytes: png)
+        var paint = MaterialResource(name: "Paint")
+        paint.bakedLight = BakedLight(texture: TextureBinding(imageID: image.id, uvLayerID: layer), strength: 3.75)
+        let object = SceneObject(name: "West", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: west.meshID, materialSlots: [paint.id])))
+        doc.images[image.id] = image
+        doc.materials[paint.id] = paint
+        doc.meshes[west.meshID] = west
+        let bare = SceneObject(name: "Bare", collectionID: doc.rootCollectionID, kind: .mesh(.init(meshID: west.meshID)))
+        for item in [object, bare] {
+            doc.objects[item.id] = item
+            doc.objectOrder.append(item.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(item.id)
+        }
+
+        func corners(_ mesh: MeshHandle, _ values: [SIMD2<Float>]) -> [SIMD2<Float>: SIMD3<Double>] {
+            // Each original corner has a unique UV. Triangulation can repeat it at the same point.
+            defer { withExtendedLifetime(mesh) {} }
+            let points = Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, SIMD3<Double>(pgVec3d: $0.position)) })
+            var result = [SIMD2<Float>: SIMD3<Double>]()
+            XCTAssertEqual(values.count, mesh.cornerCount)
+            for (corner, uv) in zip(mesh.corners, values) {
+                let point = points[corner.vertexID]
+                if let previous = result[uv] { XCTAssertEqual(previous, point) }
+                result[uv] = point
+            }
+            return result
+        }
+
+        let original = doc
+        for _ in 0..<2 {
+            let (data, report) = try GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: all))
+            let note = try XCTUnwrap(report.informationalNotes.first { $0.contains("MOZ_lightmap") })
+            XCTAssertFalse(note.contains("second UV map"), note)
+            XCTAssertTrue(note.contains("texCoord"), note)
+            let chunks = try GLBImporter.parseGLBContainer(data: data)
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: chunks.json) as? [String: Any])
+            let materials = try XCTUnwrap(json["materials"] as? [[String: Any]])
+            let imported = try GLBImporter.importGLB(data: data)
+            XCTAssertFalse(imported.report.warnings.contains {
+                $0.code == "GLB_UNSUPPORTED_EXTENSION_USED" && $0.message.contains("MOZ_lightmap")
+            }, "\(imported.report.warnings)")
+            let back = imported.snapshot
+            let plain = try XCTUnwrap(back.objects.values.first { $0.name == "Bare" }?.kind.meshData)
+            XCTAssertTrue(plain.materialSlots.compactMap { $0 }.allSatisfy { back.materials[$0]?.bakedLight == nil })
+            for (name, material, set, strength, bytes) in [("East", "Wall", 2, 0.625, east.image.encodedBytes), ("West", "Paint", 1, 3.75, png)] {
+                let raw = try XCTUnwrap(materials.first { $0["name"] as? String == material })
+                let light = try XCTUnwrap((raw["extensions"] as? [String: Any])?["MOZ_lightmap"] as? [String: Any])
+                XCTAssertEqual(light["texCoord"] as? Int, set)
+                XCTAssertEqual(light["intensity"] as? Double, strength)
+                let source = try XCTUnwrap(original.objects.values.first { $0.name == name }?.kind.meshData)
+                let mesh = try XCTUnwrap(back.objects.values.first { $0.name == name }?.kind.meshData)
+                let slot = try XCTUnwrap(mesh.materialSlots.first ?? nil)
+                let binding = try XCTUnwrap(back.materials[slot]?.bakedLight)
+                XCTAssertEqual(binding.strength, strength)
+                XCTAssertEqual(back.images[binding.texture.imageID]?.encodedBytes, bytes)
+                let surface = try XCTUnwrap(back.meshes[mesh.meshID])
+                let values = try XCTUnwrap(surface.uvCoordinates(layerID: try XCTUnwrap(binding.texture.uvLayerID)))
+                XCTAssertEqual(corners(surface, values), corners(try XCTUnwrap(original.meshes[source.meshID]), name == "East" ? east.light : uv))
+            }
+            doc = back
+            doc.objectOrder.reverse()
+        }
+    }
+
+    func testGLBLightmapSupportIsOptionalOnly() throws {
+        let data = try GLBExporter.exportGLB(snapshot: scene().doc, options: .init(approvedLosses: all)).data
+        let chunks = try GLBImporter.parseGLBContainer(data: data)
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: chunks.json) as? [String: Any])
+        root["extensionsUsed"] = ["MOZ_lightmap", "ACME_unknown"]
+        let bin = try XCTUnwrap(chunks.bin)
+        let result = try GLBImporter.importGLB(data: GLTFExchange.pack(root: root, bytes: bin))
+        let unsupported = result.report.warnings.filter { $0.code == "GLB_UNSUPPORTED_EXTENSION_USED" }
+        XCTAssertEqual(unsupported.map(\.targetEntity), ["ACME_unknown"])
+        for name in ["MOZ_lightmap", "ACME_unknown"] {
+            root["extensionsRequired"] = [name]
+            let required = try GLTFExchange.pack(root: root, bytes: bin)
+            XCTAssertThrowsError(try GLBImporter.importGLB(data: required)) { error in
+                guard case ExchangeError.unsupportedFeature(let message) = error else { return XCTFail("\(error)") }
+                XCTAssertTrue(message.contains(name))
+            }
+        }
+    }
+
     func testFBXWritesTheSecondMapAndPutsTheImageBesideTheFile() throws {
         let made = try scene(), export = FBXExporter(made.doc, options: .init())
         XCTAssertFalse(export.report.isBlocked, "\(export.report.errors)")

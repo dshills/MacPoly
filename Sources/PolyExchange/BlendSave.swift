@@ -80,6 +80,27 @@ public enum BlendSave {
 extension BlendLimits {
     static let evaluatedCorners = 16_000_000
 
+    /// Match the first whole subdivision in ModifierStackEvaluator. Only disjoint
+    /// copies carry the split records to it. Check both levels written to Blender,
+    /// then the MacPoly stacks where a preceding weld may be hidden. Full-quality
+    /// canvas previews use the final level even with a reduced viewport level.
+    fileprivate static func splitSubdivision(_ stack: [ModifierSpec]) -> ModifierSpec? {
+        func first(in place: ModifierPlaces?) -> ModifierSpec? {
+            for modifier in stack where modifier.enabled {
+                if let place, modifier.hiddenIn?.contains(place) == true { continue }
+                guard modifier.reach == nil else { return nil }
+                switch modifier.kind {
+                case .array, .mirror(_,false,_,false): continue
+                case .subdivide(let levels,let viewport,true,_):
+                    if levels > 0 || (place == nil && (viewport ?? levels) > 0) { return modifier }
+                default: return nil
+                }
+            }
+            return nil
+        }
+        return first(in:nil) ?? first(in:.canvas) ?? first(in:.finalRender)
+    }
+
     /// Bound each multiplication before it happens, including on imported stacks.
     static func projectedCorners(_ corners: Int, modifiers: [ModifierSpec]) -> Int? {
         var result = corners
@@ -212,6 +233,7 @@ struct BlendSavePlan {
             errors.insert("Choose render dimensions from 4 to 65,536 pixels.")
         }
         var used = Set<String>(), meshNames = Set<String>()
+        var restoresQuads = [MeshID:Bool]()
         var slotsByMesh = [MeshID:[MaterialID?]](), corners = 0, instances = 0
         let stationary = original.clips.isEmpty && original.propertyAnimation == nil && motion == nil &&
             projection?.stack == nil && original.meshCaches.isEmpty && original.skeletons.isEmpty &&
@@ -342,6 +364,25 @@ struct BlendSavePlan {
                     continue
                 }
                 instances += projected
+                // Check every user before deduplicating mesh blocks. One subdivision
+                // face per input corner is the unmerged result. A smaller count
+                // means the kernel would restore quads that Blender cannot see.
+                if mesh.hasQuadSplits, let sub = BlendLimits.splitSubdivision(data.modifiers) {
+                    // A pose can make a concave pair usable between keys. With no
+                    // attribute-only query, conservatively include all moving cages.
+                    let moves = data.skinBinding?.vertexWeights.isEmpty == false ||
+                        data.shapeKeys.contains { !$0.vertexDeltas.isEmpty } ||
+                        source.meshCaches[id]?.isPlaying == true || source.meshMotions[id] != nil
+                    if !moves && restoresQuads[data.meshID] == nil {
+                        let level = mesh.preflightSubdivide(levels:1, maxTriangles:.max)
+                        restoresQuads[data.meshID] = !level.isAcceptable || level.estimatedFaces < UInt64(mesh.cornerCount)
+                    }
+                    if moves || restoresQuads[data.meshID] == true {
+                        errors.insert("Live subdivision on “\(object.name)” can restore edited quads in MacPoly. "
+                            + "Blender would subdivide the triangles. Apply “\(sub.name)” before saving, "
+                            + "or explicitly triangulate the mesh to keep the triangles.")
+                    }
+                }
                 if let existing = slotsByMesh[data.meshID] {
                     if existing.count != data.materialSlots.count ||
                        !data.materialSlots.compactMap({ $0 }).allSatisfy({ doc.materials[$0] != nil }) {

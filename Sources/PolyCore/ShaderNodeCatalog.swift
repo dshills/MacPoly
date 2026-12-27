@@ -444,6 +444,12 @@ public extension ShaderNodeKind {
 // MARK: - Reading and changing one node
 
 public extension ShaderNode {
+    /// Reserved for the isolated CPU evaluator. There is no live setting or
+    /// reader feature for this mode yet. Unknown modes must also fail closed.
+    var hasNonNativeNoiseSampling: Bool {
+        kind == .noiseTexture && parameters["sampling"] != nil && parameters["sampling"] != .string("native")
+    }
+
     /// The stored value, an older name of it, or the standard one.
     func setting(_ key: String) -> NodeValue {
         guard let setting = kind.settings.first(where: { $0.key == key }) else { return parameters[key] ?? .float(0) }
@@ -641,7 +647,7 @@ public struct ShaderNodeMaps: Sendable, Hashable, Codable {
 public extension ShaderNodeGraph {
     /// Needs a version of MacPoly that knows live material nodes.
     var needsMaterialNodes: Bool {
-        maps != nil || colorGroup != nil || nodes.contains { $0.kind.isRecent || $0.texture != nil }
+        maps != nil || colorGroup != nil || nodes.contains { $0.kind.isRecent || $0.texture != nil || $0.hasNonNativeNoiseSampling }
     }
 
     /// Checks everything a file or another program could get wrong.
@@ -660,6 +666,9 @@ public extension ShaderNodeGraph {
             }
         }
         for node in nodes {
+            guard !node.hasNonNativeNoiseSampling else {
+                throw fail("Non-native Noise sampling cannot be saved or applied to a live material yet.")
+            }
             guard node.parameters.count <= 96 else { throw fail("‘\(node.name)’ has too many settings.") }
             guard node.texture == nil || node.kind == .imageTexture else { throw fail("Only an Image node can hold an image.") }
             guard node.texture?.udimTiles?.isEmpty != false, node.texture?.uvLayerID == nil else {
