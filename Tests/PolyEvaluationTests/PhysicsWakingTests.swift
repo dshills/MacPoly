@@ -930,6 +930,131 @@ final class PhysicsWakingTests: XCTestCase {
         }
     }
 
+    func testMovingOrReleasingAPlateBehindAFixedRampDoesNotStartTheBall() throws {
+        let slope = simd_quatd(angle: 5 * .pi / 180, axis: [0, 0, 1])
+        func atHeight(_ h: Double) -> PhysicsBodyState {
+            let p = slope.act([0, h, 0])
+            return .at(p.x, 2 + p.y, p.z, turn: slope)
+        }
+        // Along the ramp normal the ball touches at 0, the ramp ends at -1 mm and the plate starts at -1.5 mm.
+        let ball: Thing = (PhysicsConvexCollider.sphere(radius: 0.5), atHeight(0.5))
+        let ramp: Thing = (PhysicsConvexCollider.box(half: [1, 0.0005, 1]), atHeight(-0.0005))
+        let plate: Thing = (PhysicsConvexCollider.box(half: [1, 0.005, 1]), atHeight(-0.0065))
+        for reversed in [false, true] {
+            // Only the first held body moves. With the ramp removed, the same gap must wake the ball.
+            let still = try left([ball], by: [plate, ramp], reversed: reversed) { _ in Self.shift(.zero) }
+            XCTAssertNil(still.woke, "\(reversed)")
+            let bare = try left([ball], by: [plate], reversed: reversed, sinks)
+            XCTAssertEqual(bare.woke, 1, "\(reversed)")
+            XCTAssertLessThan(bare.way.y, -1, "\(reversed)")
+            let keyed = try left([ball], by: [plate, ramp], reversed: reversed, sinks)
+            XCTAssertNil(keyed.woke, "keyed, \(reversed)")
+            XCTAssertEqual(keyed.way, .zero, "keyed, \(reversed)")
+            let awake = try left([ball], by: [plate, ramp], reversed: reversed, asleep: false, sinks)
+            XCTAssertLessThan(awake.way.x, -0.05, "awake on the ramp, \(reversed)")
+
+            let free = try letGo(ball, [plate], reversed: reversed)
+            XCTAssertEqual(free.woke, 0, "\(reversed)")
+            XCTAssertLessThan(try XCTUnwrap(free.path.last).y, -0.5, "\(reversed)")
+            let shielded = try letGo(ball, [plate], also: [ramp], reversed: reversed)
+            XCTAssertNil(shielded.woke, "released, \(reversed)")
+            XCTAssertTrue(shielded.path.allSatisfy { $0 == .zero }, "released, \(reversed)")
+            let byHand = try letGo(ball, [plate], also: [ramp], reversed: reversed, byHand: 1)
+            XCTAssertLessThan(try XCTUnwrap(byHand.path.last).x, -0.02, "woken on the ramp, \(reversed)")
+        }
+    }
+
+    func testLettingGoWakesTheWholeJointIslandInTheSameStep() throws {
+        // Only the first cube lies over the plate. The second is tied to it and the third is independent.
+        var rider = PhysicsBody.test(.floor, asleep: true), plate = PhysicsBody.test(.floor, mass: 0)
+        rider.collider = cube
+        plate.collider = PhysicsConvexCollider.box(half: [0.25, 0.005, 0.25])
+        for reversed in [false, true] {
+            func place(_ i: Int) -> Int { reversed ? 3 - i : i }
+            let joint = RigidJoint(settings: PhysicsJoint(name: "Tie", kind: .fixed, first: ObjectID()), first: place(0), second: place(1),
+                                   frameA: .init(position: [1, 0, 0]), frameB: .init(position: [-1, 0, 0]))
+            // A 1 mm gap is outside the plate's 0.2 mm contact band but inside the 2 mm standing gap.
+            for (gap, release, wakes) in [(0.0, true, true), (0.001, false, true), (0.001, true, true), (0.0025, true, false)] {
+                let y = 2 - 0.005 - gap, label = "\(gap), release \(release), reversed \(reversed)"
+                let parts: [(PhysicsBody, PhysicsBodyState)] = [
+                    (rider, .at(0, 2.5)), (rider, .at(2, 2.5)), (rider, .at(-2, 2.5)), (plate, .at(0, y))]
+                var world = try RigidWorld.test(reversed ? parts.reversed() : parts, joints: [joint])
+                func awake() -> [Bool] { (0..<3).map { !world.states[place($0)].isAsleep } }
+                try world.step(step)
+                XCTAssertEqual(awake(), [false, false, false], "held, \(label)")
+                if release { world.release(place(3), inverseMass: 1) }
+                else { world.move(place(3), to: Self.shift([0, y - 0.01, 0])) }
+                try world.step(step)
+                XCTAssertLessThan(world.states[place(3)].pose.position.y, y - 1e-4, "plate left, \(label)")
+                XCTAssertEqual(awake(), [wakes, wakes, false], "first step, \(label)")
+                try world.step(step)
+                XCTAssertEqual(awake(), [wakes, wakes, false], "next step, \(label)")
+            }
+        }
+    }
+
+    func testOnlyASupportThatMatteredWakesWhatStandsOnOthersToo() throws {
+        typealias Part = (shape: any PhysicsCollider, at: SIMD3<Double>, mass: Double)
+        func box(_ x: Double, _ y: Double, _ z: Double, _ center: SIMD3<Double> = .zero) -> PhysicsConvexCollider { .box(half: [x, y, z], center: center) }
+        func mesh(_ filled: Bool) throws -> any PhysicsCollider {
+            let corners: [SIMD3<Double>] = [[-0.5, 0, -0.5], [-0.5, 0, 0.5], [0.5, 0, -0.5], [0.5, 0, 0.5]]
+            return try PhysicsColliders.make(.automatic, isObstacle: true, points: filled ? corners : Array(corners.prefix(3)), triangles: filled ? [[0, 1, 2], [2, 1, 3]] : [[0, 1, 2]], gameAsset: [], scale: [1, 1, 1])
+        }
+        let small = box(0.2, 0.2, 0.2), rider: Part = (small, [0, 3.2, 0], 1), split = [box(0.1, 0.005, 0.3, [-0.2, 0, 0]), box(0.1, 0.005, 0.3, [0.6, 0, 0])]
+        // The first shelf touches and carries the middle. The other one, and the plate, are a millimetre lower.
+        let carrier: Part = (box(0.15, 0.005, 0.3), [-0.1, 2.995, 0], 0), edge: Part = (box(0.05, 0.005, 0.3), [0.15, 2.994, 0], 0), plate: Part = (box(0.5, 0.005, 0.5), [0, 2.994, 0], 0)
+        func over(_ x: Double) -> Part { (small, [x, 3.2, x], 1) }
+        func joined(_ parts: [PhysicsConvexCollider]) -> Part { let shape = PhysicsJoinedCollider(parts); return (shape, [0, 2.995, 0] + shape.center, 0) }
+        // What waits, whether the second is joined to the first, what stays, what leaves, and whether that lets them fall.
+        let cases: [(name: String, loose: [Part], tie: PhysicsJoint.Kind?, stays: Part, goes: Part, falls: Bool)] = try [
+            ("edge goes", [rider], nil, carrier, edge, false),
+            ("carrier goes", [rider], nil, edge, (carrier.shape, [-0.1, 2.994, 0], 0), true),
+            ("joined to what waits in the air", [rider, (small, [-0.6, 3.2, 0], 1)], .ball, carrier, edge, false),
+            ("joined to what leans over it", [rider, (small, [0.42, 3.2, 0], 0.5)], .fixed, carrier, edge, true),
+            ("under what leans over it", [rider, (small, [0.15, 3.6, 0], 10)], nil, carrier, edge, true),
+            ("under what leans away", [rider, (small, [-0.1, 3.6, 0], 10)], nil, carrier, edge, false),
+            ("square", [over(0.05)], nil, (mesh(true), [0, 3, 0], 0), plate, false),
+            ("triangle", [over(0.05)], nil, (mesh(false), [0, 3, 0], 0), plate, true),
+            ("triangle, its own side", [over(-0.05)], nil, (mesh(false), [0, 3, 0], 0), plate, false),
+            ("split, one part far away", [rider], nil, joined(split), plate, true),
+            ("split, parts reversed", [rider], nil, joined(split.reversed()), plate, true)]
+        for (name, loose, tie, stays, goes, falls) in cases {
+            for reversed in [false, true] {
+                let parts = loose + [stays, goes], last = parts.count - 1
+                func place(_ i: Int) -> Int { reversed ? last - i : i }
+                func run(release: Bool, asleep: Bool, leaves: Bool = true) throws -> (woke: Bool, drop: Double) {
+                    let list = parts.map { part -> (PhysicsBody, PhysicsBodyState) in
+                        var body = PhysicsBody.test(.floor, mass: part.mass, friction: 0.75, asleep: asleep && part.mass > 0)
+                        body.collider = part.shape
+                        return (body, .at(part.at.x, part.at.y, part.at.z))
+                    }
+                    let joints = tie.map { kind -> [RigidJoint] in
+                        let way = (loose[1].at - loose[0].at) / 2
+                        return [RigidJoint(settings: PhysicsJoint(name: "Tie", kind: kind, first: ObjectID()), first: place(0), second: place(1), frameA: .init(position: way), frameB: .init(position: -way))]
+                    } ?? []
+                    var world = try RigidWorld.test(reversed ? list.reversed() : list, joints: joints), woke = false
+                    if release, leaves { world.release(place(last), inverseMass: 1) }
+                    for n in 1...192 {
+                        if !release, leaves { world.move(place(last), to: Self.shift(goes.at - [0, 4 * Double(n) / 192, 0])) }
+                        try world.step(step)
+                        woke = woke || loose.indices.contains { !world.states[place($0)].isAsleep }
+                    }
+                    return (woke, loose[0].at.y - world.states[place(0)].pose.position.y)
+                }
+                for release in [false, true] {
+                    let label = "\(name), release \(release), reversed \(reversed)", waited = try run(release: release, asleep: true)
+                    XCTAssertEqual(waited.woke, falls, label)
+                    if falls { XCTAssertGreaterThan(waited.drop, 0.1, label) } else { XCTAssertEqual(waited.drop, 0, label) }
+                    // What waits in the air falls anyway once it is awake.
+                    if name != "joined to what waits in the air" {
+                        let awake = try run(release: release, asleep: false).drop
+                        if falls { XCTAssertGreaterThan(awake, 0.1, "\(label), awake") } else { XCTAssertLessThan(abs(awake), 0.002, "\(label), awake") }
+                    }
+                }
+            }
+        }
+    }
+
     func testABakeDropsWhatAPlateHeldUntilItsRelease() throws {
         /// Where a box is in every frame. It waits, or it is held itself until the plate is released.
         func fall(_ size: Double, _ degrees: Double, waits: Bool, boxFirst: Bool) throws -> [SIMD3<Double>] {
@@ -1048,6 +1173,36 @@ final class PhysicsWakingTests: XCTestCase {
         let part = cos(70 * Double.pi / 180)
         try checkShelf("askew", (cube, .at(0, 1.5)), on: [ledge], along: turn(-70).act([1, 0, 0]), least: limit / part, margin: RigidWorld.leastPull / part)
         try checkShelf("pedestal", (cube, .at(0, 1.5)), on: [(PhysicsConvexCollider.box(half: [0.2, 0.5, 0.2]), .at(0, 0.5))], least: 0.2 * 9.81 / 0.5)
+    }
+
+    /// Check the wake decision before solving, then compare the same scene starting awake.
+    private func checkEdgeMotion(_ name: String, _ thing: Thing, on supports: [Thing], push: SIMD3<Double>, tips: Bool,
+                                 file: StaticString = #filePath, line: UInt = #line) throws {
+        let start = try standing([thing], on: supports)
+        XCTAssertEqual(wakes(start, push), tips, name, file: file, line: line)
+        let awake = try pushed(standing([thing], on: supports, asleep: false), push)
+        let waited = try pushed(start, push)
+        if tips {
+            XCTAssertLessThan(awake.state.pose.position.y, thing.state.pose.position.y - 0.05, "\(name), awake", file: file, line: line)
+            XCTAssertEqual(waited.woke, 1, name, file: file, line: line)
+            XCTAssertLessThan(simd_distance(waited.state.pose.position, awake.state.pose.position), 1e-8, name, file: file, line: line)
+        } else {
+            XCTAssertLessThan(simd_distance(awake.state.pose.position, thing.state.pose.position), 0.05, "\(name), awake", file: file, line: line)
+            XCTAssertNil(waited.woke, name, file: file, line: line)
+        }
+    }
+
+    func testAWallThatIsNotPushedStillStopsATipTowardsIt() throws {
+        // Gravity tips right despite the small leftward push.
+        let thing: Thing = (cube, .at(0.05, 1.5)), push = SIMD3<Double>(-0.08, 0, 0)
+        let shelf: Thing = (PhysicsConvexCollider.box(half: [2, 0.5, 2]), .at(-2, 0.5))
+        let wall = PhysicsConvexCollider.box(half: [0.1, 0.125, 0.3])
+        let ahead: Thing = (wall, .at(0.65, 1.175))
+        try checkEdgeMotion("no wall", thing, on: [shelf], push: push, tips: true)
+        try checkEdgeMotion("back from edge", thing, on: [shelf], push: [-1.1, 0, 0], tips: false)
+        for first in [false, true] {
+            try checkEdgeMotion("braced, \(first)", thing, on: first ? [ahead, shelf] : [shelf, ahead], push: push, tips: false)
+        }
     }
 
     func testSeveralSupportsCarryTogether() throws {

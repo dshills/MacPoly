@@ -80,7 +80,8 @@ extension RigidWorld {
         /// Whether they fall in any direction, if they can turn about nothing that is further out than `edge` tells.
         /// Their middle is above any outline of their own, so that they fall about where the push goes. On what really carries them,
         /// such as a slope or an edge, their weight may win against the push, so that they fall any way.
-        func falls(anyWay: Bool = false, over edge: (SIMD3<Double>) -> Double) -> Bool {
+        /// They never fall against `walls`, which tell the ways that lead away from something beside them.
+        func falls(anyWay: Bool = false, walls: [SIMD3<Double>] = [], over edge: (SIMD3<Double>) -> Double) -> Bool {
             /// Above zero if they fall that way. It grows with the length of `way`, which makes it concave between any two directions.
             func excess(_ way: SIMD3<Double>) -> Double {
                 let length = simd_length(way), out = edge(way / length)
@@ -89,10 +90,17 @@ extension RigidWorld {
             let ahead = turning / most, left = simd_cross(up, ahead)
             for ahead in anyWay ? [ahead, -ahead] : [ahead] {
                 let straight = excess(ahead)
-                if straight > 0 { return true }
+                if straight > 0, walls.allSatisfy({ simd_dot($0, ahead) >= -1e-3 }) { return true }
                 for side in [left, -left] {
                     func probe(_ t: Double) -> (t: Double, value: Double) { (t, excess(ahead + (side - ahead) * t)) }
-                    var low = (t: 0.0, value: straight), high = probe(1), middle = probe(0.5)
+                    var from = 0.0, to = 1.0
+                    for wall in walls {
+                        let a = simd_dot(wall, ahead) + 1e-3, b = simd_dot(wall, side) + 1e-3
+                        if a < 0, b < 0 { to = -1 } else if a < 0 { from = max(from, a / (a - b)) } else if b < 0 { to = min(to, a / (a - b)) }
+                    }
+                    guard to - from > 1e-9 else { continue }
+                    var low = from > 0 ? probe(from) : (t: 0.0, value: straight), high = probe(to), middle = probe((from + to) / 2)
+                    if from > 0 && low.value > 0 || to < 1 && high.value > 0 { return true }
                     for _ in 0..<48 {
                         if middle.value > 0 { return true }
                         // A concave line stays below the straight one through two of its points, before and behind them.
@@ -122,13 +130,18 @@ extension RigidWorld {
             // What stands well goes on waiting in the air.
             guard isNarrow || ground.isTouching else { return false }
             let feet = ground.touches.map { Foot(members: [$0.member], normal: $0.normal, depth: reach([$0.member], -$0.normal)) }
-            let points = ground.points.map { $0 - center }
+            let points = ground.points.map { $0 - center }, levels = points.map { simd_dot($0, up) }, lowest = levels.min() ?? 0, highest = levels.max() ?? 0
+            // Whatever is above the edge they turn about goes the way they fall, and whatever is below it goes back.
+            let walls = ground.walls.flatMap { wall in
+                (wall.points.contains { simd_dot($0 - center, up) > highest + hair } ? [wall.normal] : [])
+                    + (wall.points.contains { simd_dot($0 - center, up) < lowest - hair } ? [-wall.normal] : [])
+            }
             /// How far the face of what is below reaches. All of it that is higher than where they touch counts as endless.
             func shelf(_ touch: Ground.Touch, _ way: SIMD3<Double>) -> Double {
                 (reach([touch.below], touch.normal + way * hair) - touch.level + simd_dot(center, touch.normal)) / hair
             }
             func fallsOff(_ carried: (Int, SIMD3<Double>) -> Double) -> Bool {
-                falls(anyWay: true, over: { (way: SIMD3<Double>) -> Double in
+                falls(anyWay: true, walls: walls, over: { (way: SIMD3<Double>) -> Double in
                     // An edge that lies higher gives the push less of a lever.
                     let lever = simd_dot(pull, way) / pressed, along = way + up * lever
                     var out = -Double.infinity
@@ -207,6 +220,8 @@ extension RigidWorld {
         var isTouching: Bool
         var touches = [Touch]()
         var points = [SIMD3<Double>]()
+        /// What touches them from the side.
+        var walls = [(normal: SIMD3<Double>, points: [SIMD3<Double>])]()
 
         mutating func add(_ member: Int, _ below: Int, _ normal: SIMD3<Double>, _ manifold: PhysicsManifold) {
             let level = manifold.points.reduce(Double.infinity) { min($0, simd_dot($1.position, normal) + $1.depth / 2) }
@@ -223,7 +238,7 @@ extension RigidWorld {
     /// What carries the pieces: all that touches them together. If nothing does, they hover, and each body close below them
     /// counts alone, so that one ahead cannot hold them in place of the floor. None if the fields press them against something.
     private func grounds(under members: [Int], up: SIMD3<Double>, pull: SIMD3<Double>, beside: Neighbours) -> [Ground] {
-        var touching = Ground(isTouching: true), near = [Int: Ground]()
+        var touching = Ground(isTouching: true), near = [Int: Ground](), walls = [(normal: SIMD3<Double>, points: [SIMD3<Double>])]()
         let across = pull - up * simd_dot(pull, up)
         for i in members {
             for j in beside[i] where mayCollide(i, j) {
@@ -240,14 +255,17 @@ extension RigidWorld {
                         } else if touching.touches.isEmpty {
                             near[j, default: Ground(isTouching: false)].add(i, j, normal, manifold)
                         }
-                    } else if isTouching, rise > -0.2, simd_dot(normal, across) < -1e-3 * simd_length(across) {
+                    } else if isTouching, rise > -0.2 {
                         // What lies right beside their way never holds them.
-                        return []
+                        if simd_dot(normal, across) < -1e-3 * simd_length(across) { return [] }
+                        walls.append((normal, manifold.points.map(\.position)))
                     }
                 }
             }
         }
-        return touching.touches.isEmpty ? Array(near.values) : [touching]
+        var found = touching.touches.isEmpty ? Array(near.values) : [touching]
+        for i in found.indices { found[i].walls = walls }
+        return found
     }
 
     /// Whether the fields pull so unevenly that a bond gives way, although the whole stays where it is.

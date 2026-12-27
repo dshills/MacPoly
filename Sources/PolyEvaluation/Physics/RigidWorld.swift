@@ -285,7 +285,8 @@ struct RigidWorld: Sendable {
         }
         breakJoints(dt)
         sleep(dt, island: island)
-        for index in leftStanding(on: released(since: before)) {
+        let left = Set(leftStanding(on: released(since: before), island: island).map { island[$0] })
+        for index in current.indices where !left.isEmpty && current[index].isAsleep && left.contains(island[index]) {
             current[index].isAsleep = false
             stillTime[index] = 0
         }
@@ -346,9 +347,9 @@ struct RigidWorld: Sendable {
             }
         }
         for pair in pairs where pair.isTouching { connect(Int(pair.a), Int(pair.b)) }
-        for index in leftStanding(on: pulledAway(), except: isRoused) { isRoused[index] = true }
         for joint in joints { if let second = joint.second { connect(joint.first, second) } }
         for index in parent.indices { parent[index] = Int32(root(index)) }
+        for index in leftStanding(on: pulledAway(), island: parent, except: isRoused) { isRoused[index] = true }
         for index in parent.indices where isRoused[index] { isRoused[Int(parent[index])] = true }
         for index in current.indices where current[index].isAsleep && isRoused[Int(parent[index])] {
             current[index].isAsleep = false
@@ -382,8 +383,9 @@ struct RigidWorld: Sendable {
     }
 
     /// Bodies that have waited since the start closely above one that is leaving. Contacts of thin or small shapes count
-    /// as touching only when they are much closer, and would leave them in the air.
-    private func leftStanding(on isLeaving: [Bool], except isRoused: [Bool]? = nil) -> [Int] {
+    /// as touching only when they are much closer, and would leave them in the air. What stands as well without it is left out,
+    /// and of each island only one is given.
+    private func leftStanding(on isLeaving: [Bool], island: [Int32], except isRoused: [Bool]? = nil) -> [Int] {
         guard isLeaving.contains(true), simd_length(gravity) > 0 else { return [] }
         let isWaiting = current.indices.map { properties[$0].inverseMass > 0 && current[$0].isAsleep && isRoused?[$0] != true && current[$0].pose == layout[$0] }
         guard isWaiting.contains(true) else { return [] }
@@ -405,31 +407,111 @@ struct RigidWorld: Sendable {
                 let (body, support) = isWaiting[sorted[i].index] ? (sorted[i], sorted[j]) : (sorted[j], sorted[i])
                 j += 1
                 guard isWaiting[body.index], isLeaving[support.index], !isLeft[body.index], body.bounds.overlaps(support.bounds) else { continue }
-                isLeft[body.index] = mayCollide(body.index, support.index) && stood(body.index, on: support.index)
+                isLeft[body.index] = mayCollide(body.index, support.index) && landing(of: body.index, on: support.index) != nil
             }
         }
-        return isLeft.indices.filter { isLeft[$0] }
+        let left = isLeft.indices.filter { isLeft[$0] }
+        guard !left.isEmpty else { return [] }
+
+        func placed(_ list: [Int]) -> [(index: Int, bounds: PhysicsBounds)] {
+            list.map { ($0, bodies[$0].collider.bounds(layout[$0]).expanded(by: Self.standingGap)) }
+        }
+        let leaving = placed(current.indices.filter { isLeaving[$0] })
+        let staying = placed(current.indices.filter { properties[$0].inverseMass == 0 && !isLeaving[$0] && isAtStart($0, current[$0].pose, within: 1e-6) })
+        func landings(_ body: Int, _ supports: [(index: Int, bounds: PhysicsBounds)]) -> [Landing] {
+            let bounds = bodies[body].collider.bounds(layout[body])
+            return supports.compactMap { $0.index != body && bounds.overlaps($0.bounds) && mayCollide(body, $0.index) ? landing(of: body, on: $0.index) : nil }
+        }
+        let members = Dictionary(grouping: current.indices.filter { isWaiting[$0] }, by: { island[$0] })
+        // One of a group is enough to wake all of it.
+        return Dictionary(grouping: left, by: { island[$0] }).sorted { $0.key < $1.key }.compactMap { root, left in
+            let group = members[root] ?? left, others = group.count > 1 ? placed(group) : []
+            let fallen = left.first { body in
+                let lost = landings(body, leaving), way = lost.map(\.way).min() ?? 0
+                // What it touches of its own group wakes it when that goes.
+                let kept = (landings(body, staying) + landings(body, others)).filter { $0.way <= way + 1e-4 }
+                return !isSteady(layout[body].position, on: kept, without: lost)
+            }
+            if let fallen { return fallen }
+            guard group.count > 1 else { return nil }
+            // They may also hold up what they carry or are joined to.
+            var mass = 0.0, center = SIMD3<Double>.zero
+            for i in group {
+                mass += 1 / properties[i].inverseMass
+                center += layout[i].position / properties[i].inverseMass
+            }
+            return isSteady(center / mass, on: group.flatMap { landings($0, staying) }, without: group.flatMap { landings($0, leaving) }) ? nil : left[0]
+        }
     }
 
-    /// Whether a body started closer than `standingGap` to one below it, and would land on it if it fell straight down.
+    /// Where a body comes down on another, after falling `way`.
+    private struct Landing {
+        var way: Double
+        var points = [SIMD3<Double>]()
+        var normals = [SIMD3<Double>]()
+    }
+
+    /// Whether something with this middle stands as it did on what stays, although it loses the rest: if what stays carries
+    /// its middle, covers all that goes, or if not even both together carried it. If in doubt, it does not.
+    private func isSteady(_ center: SIMD3<Double>, on kept: [Landing], without lost: [Landing]) -> Bool {
+        guard !kept.isEmpty else { return false }
+        // Something steeper may be what keeps it from sliding.
+        let normals = kept.flatMap(\.normals)
+        guard lost.allSatisfy({ $0.normals.allSatisfy { n in normals.contains { simd_dot($0, n) > 0.999 } } }) else { return false }
+        let up = -simd_normalize(gravity), x = simd_normalize(simd_cross(up, abs(up.x) < 0.5 ? [1, 0, 0] : [0, 0, 1])), y = simd_cross(up, x)
+        func flat(_ landings: [Landing]) -> [SIMD2<Double>] { landings.flatMap(\.points).map { SIMD2(simd_dot($0 - center, x), simd_dot($0 - center, y)) } }
+        let near = 1e-4, inner = flat(kept), outer = flat(lost), outline = Self.outline(inner)
+        if Self.distance(.zero, outline) < -near || outer.allSatisfy({ Self.distance($0, outline) <= near }) { return true }
+        return Self.distance(.zero, Self.outline(inner + outer)) > near
+    }
+
+    /// The corners around points, in order.
+    private static func outline(_ points: [SIMD2<Double>]) -> [SIMD2<Double>] {
+        let sorted = points.sorted { ($0.x, $0.y) < ($1.x, $1.y) }
+        func half(_ points: [SIMD2<Double>]) -> [SIMD2<Double>] {
+            var line = [SIMD2<Double>]()
+            for p in points {
+                while line.count > 1, simd_cross(line[line.count - 1] - line[line.count - 2], p - line[line.count - 2]).z <= 0 { line.removeLast() }
+                if line.last != p { line.append(p) }
+            }
+            return line
+        }
+        let lower = half(sorted), upper = half(sorted.reversed())
+        return lower.count < 2 ? lower : lower.dropLast() + upper.dropLast()
+    }
+
+    /// From a point to an outline, below zero inside.
+    private static func distance(_ point: SIMD2<Double>, _ outline: [SIMD2<Double>]) -> Double {
+        var nearest = Double.infinity, isInside = outline.count > 2
+        for (i, a) in outline.enumerated() {
+            let b = outline[(i + 1) % outline.count], edge = b - a, way = point - a, length = simd_length_squared(edge)
+            nearest = min(nearest, simd_length(way - edge * (length > 0 ? simd_clamp(simd_dot(way, edge) / length, 0, 1) : 0)))
+            if simd_cross(edge, way).z <= 0 { isInside = false }
+        }
+        return isInside ? -nearest : nearest
+    }
+
+    /// Where a body lands on one below it if it falls straight down from where it started, closer than `standingGap`.
     /// What is only beside it, or beside and lower, never carried it.
-    private func stood(_ body: Int, on support: Int) -> Bool {
+    private func landing(of body: Int, on support: Int) -> Landing? {
         let up = -simd_normalize(gravity)
         var pose = layout[body]
         for round in 0..<32 {
-            var way = Double.infinity
+            var way = Double.infinity, found = Landing(way: simd_distance(pose.position, layout[body].position))
             for manifold in bodies[body].collider.contacts(pose, with: bodies[support].collider, layout[support], margin: Self.standingGap) {
                 let rise = -simd_dot(manifold.normal, up), gap = -(manifold.points.map(\.depth).max() ?? -.infinity)
                 // The limit itself is too far, however it is rounded.
                 guard rise > 0.2, round > 0 || gap < Self.standingGap - 1e-7 else { continue }
                 way = min(way, max(gap, 0) / rise)
+                found.points += manifold.points.map(\.position)
+                found.normals.append(manifold.normal)
             }
-            guard way.isFinite else { return false }
-            if way < 1e-6 { return true }
+            guard way.isFinite else { return nil }
+            if way < 1e-6 { return found }
             // It cannot reach the surface sooner than this.
             pose.position -= up * way
         }
-        return false
+        return nil
     }
 
     private mutating func sleep(_ dt: Double, island: [Int32]) {
