@@ -6644,6 +6644,14 @@ kernel void post_bloom_composite_kernel(
     hdrOut.write(float4(color, base.a), gid);
 }
 
+// Resolve writes straight sRGB. FXAA keeps the center coverage, so a
+// neighbor with less coverage supplies color only for the shared fraction.
+// Invisible texels have no say in edge detection or the final blend.
+static inline float3 fxaaNeighbor(float4 center, float4 tap) {
+    if (tap.a >= center.a) return tap.rgb;
+    return mix(center.rgb, tap.rgb, tap.a / center.a);
+}
+
 kernel void post_fxaa_kernel(
     uint2 gid [[thread_position_in_grid]],
     constant PostProcessUniforms& pp [[buffer(0)]],
@@ -6655,19 +6663,19 @@ kernel void post_fxaa_kernel(
     }
 
     float4 center = srgbIn.read(gid);
-    if ((pp.flags & kPostFlagFXAA) == 0u || gid.x == 0u || gid.y == 0u || gid.x + 1u >= pp.width || gid.y + 1u >= pp.height) {
+    if (center.a == 0.0f || (pp.flags & kPostFlagFXAA) == 0u || gid.x == 0u || gid.y == 0u || gid.x + 1u >= pp.width || gid.y + 1u >= pp.height) {
         srgbOut.write(center, gid);
         return;
     }
 
-    float3 rgbNW = srgbIn.read(uint2(gid.x - 1u, gid.y - 1u)).rgb;
-    float3 rgbNE = srgbIn.read(uint2(gid.x + 1u, gid.y - 1u)).rgb;
-    float3 rgbSW = srgbIn.read(uint2(gid.x - 1u, gid.y + 1u)).rgb;
-    float3 rgbSE = srgbIn.read(uint2(gid.x + 1u, gid.y + 1u)).rgb;
-    float3 rgbN  = srgbIn.read(uint2(gid.x, gid.y - 1u)).rgb;
-    float3 rgbS  = srgbIn.read(uint2(gid.x, gid.y + 1u)).rgb;
-    float3 rgbW  = srgbIn.read(uint2(gid.x - 1u, gid.y)).rgb;
-    float3 rgbE  = srgbIn.read(uint2(gid.x + 1u, gid.y)).rgb;
+    float3 rgbNW = fxaaNeighbor(center, srgbIn.read(uint2(gid.x - 1u, gid.y - 1u)));
+    float3 rgbNE = fxaaNeighbor(center, srgbIn.read(uint2(gid.x + 1u, gid.y - 1u)));
+    float3 rgbSW = fxaaNeighbor(center, srgbIn.read(uint2(gid.x - 1u, gid.y + 1u)));
+    float3 rgbSE = fxaaNeighbor(center, srgbIn.read(uint2(gid.x + 1u, gid.y + 1u)));
+    float3 rgbN  = fxaaNeighbor(center, srgbIn.read(uint2(gid.x, gid.y - 1u)));
+    float3 rgbS  = fxaaNeighbor(center, srgbIn.read(uint2(gid.x, gid.y + 1u)));
+    float3 rgbW  = fxaaNeighbor(center, srgbIn.read(uint2(gid.x - 1u, gid.y)));
+    float3 rgbE  = fxaaNeighbor(center, srgbIn.read(uint2(gid.x + 1u, gid.y)));
 
     const float3 lumaW = float3(0.299f, 0.587f, 0.114f);
     float lumaM  = dot(center.rgb, lumaW);

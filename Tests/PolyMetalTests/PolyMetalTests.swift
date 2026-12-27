@@ -2803,6 +2803,63 @@ extension PolyMetalTests {
         }
     }
 
+    func testFXAAPreservesStraightColorAcrossTransparentSilhouettes() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
+        let renderer = try OffscreenRenderer(device: device)
+        let evaluator = SceneEvaluator()
+        var scene = DocumentSnapshot.makeEmpty()
+        scene.environment.backgroundColor = .zero
+        scene.environment.ambientIntensity = 0
+        let mesh = MeshHandle.cube(size: [2.4, 0.8, 0.01])
+        let ink = MaterialResource(name: "Gold", baseColorFactor: [0,0,0,1], emissiveFactor: [3,1,0.4])
+        let plate = SceneObject(name: "Sign", collectionID: scene.rootCollectionID,
+            transform: Transform(rotation: Quatd(axis: [0,0,1], angleRadians: 0.55)),
+            kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [ink.id])))
+        scene.meshes[mesh.meshID] = mesh
+        scene.materials[ink.id] = ink
+        scene.objects[plate.id] = plate
+        scene.objectOrder.append(plate.id)
+        scene.collections[scene.rootCollectionID]?.objectIDs.append(plate.id)
+        let aspect = 97.0 / 63
+        let camera = CameraOverride.lookAt(eye: [0,0,5], target: .zero, aspectRatio: aspect)
+        func render(_ transparent: Bool, _ fxaa: Bool) throws -> [UInt8] {
+            scene.environment.postProcess = PostProcessSettings(fxaaEnabled: fxaa)
+            let packet = evaluator.evaluate(snapshot: scene, frame: 0, quality: .full, cameraOverride: camera, aspectRatio: aspect)
+            let frame = try renderer.renderFrame(packet: packet, settings: .init(width: 97, height: 63,
+                samplesPerPixel: 4, transparentBackground: transparent), rejectBlockingErrors: true)
+            if let path = ProcessInfo.processInfo.environment["MACPOLY_FXAA_IMAGES"] {
+                try frame.pngData.write(to: URL(fileURLWithPath: path).appending(path: "clear-\(transparent)-fxaa-\(fxaa).png"))
+            }
+            return frame.rgba8SRGBBytes
+        }
+        let source = try render(true, false), filtered = try render(true, true)
+        var partial = 0, hidden = 0, altered = 0
+        var worst = [0, 0]
+        for i in stride(from: 0, to: source.count, by: 4) {
+            let alpha = Float(source[i+3]) / 255
+            if source[i+3] != filtered[i+3] { altered += 1 }
+            if alpha == 0 && source[i...i+2] != filtered[i...i+2] { hidden += 1 }
+            guard alpha > 0, alpha < 1 else { continue }
+            partial += 1
+            for c in 0..<3 {
+                for background in 0...1 {
+                    func over(_ color: UInt8) -> Int {
+                        let rgb = ColorService.sRGBToLinear(Float(color) / 255)
+                        return Int(ColorService.linearToSRGB8(rgb * alpha + Float(background) * (1 - alpha)))
+                    }
+                    worst[background] = max(worst[background], abs(over(source[i+c]) - over(filtered[i+c])))
+                }
+            }
+        }
+        print("FXAA partial=\(partial) hidden=\(hidden) alteredAlpha=\(altered) compositeDelta=\(worst)")
+        XCTAssertGreaterThan(partial, 30)
+        XCTAssertEqual(altered, 0)
+        XCTAssertEqual(hidden, 0)
+        XCTAssertLessThanOrEqual(worst.max()!, 1)
+        let opaque = try render(false, false), smoothed = try render(false, true)
+        XCTAssertTrue(opaque != smoothed)
+    }
+
     @MainActor
     func testFXAAPreservesAlignedHairlinesAndStillSmoothsDiagonals() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("No Metal device") }
@@ -2816,8 +2873,7 @@ extension PolyMetalTests {
         desc.storageMode = .shared
         let src = try XCTUnwrap(device.makeTexture(descriptor: desc))
         let dst = try XCTUnwrap(device.makeTexture(descriptor: desc))
-        func filter(_ white: (Int, Int) -> Bool) throws -> Bool {
-            let input: [UInt32] = (0..<(size * size)).map { white($0 % size, $0 / size) ? 0xffffffff : 0xff000000 }
+        func filtered(_ input: [UInt32]) throws -> [UInt32] {
             input.withUnsafeBytes { src.replace(region: region, mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: size * 4) }
             let command = try XCTUnwrap(queue.makeCommandBuffer())
             encoder.encodeFXAAPass(commandBuffer: command, srgbIn: src, srgbOut: dst)
@@ -2826,8 +2882,19 @@ extension PolyMetalTests {
             XCTAssertEqual(command.status, .completed)
             var output = [UInt32](repeating: 0, count: input.count)
             output.withUnsafeMutableBytes { dst.getBytes($0.baseAddress!, bytesPerRow: size * 4, from: region, mipmapLevel: 0) }
-            return input == output
+            return output
         }
+        func filter(_ white: (Int, Int) -> Bool) throws -> Bool {
+            let input: [UInt32] = (0..<(size * size)).map { white($0 % size, $0 / size) ? 0xffffffff : 0xff000000 }
+            return try filtered(input) == input
+        }
+        // A saturated color hidden behind zero alpha must never bleed through.
+        let edge: [UInt32] = (0..<(size * size)).map { $0 % size >= $0 / size ? 0x80ffffff : 0x00ff0000 }
+        XCTAssertEqual(try filtered(edge), edge)
+        let translucent = edge.map { $0 | 0x80000000 }
+        let result = try filtered(translucent)
+        XCTAssertTrue(result != translucent)
+        XCTAssertTrue(result.allSatisfy { $0 >> 24 == 128 })
         XCTAssertTrue(try filter { x, _ in x == 8 })
         XCTAssertTrue(try filter { _, y in y == 8 })
         XCTAssertFalse(try filter { x, y in x >= y })
