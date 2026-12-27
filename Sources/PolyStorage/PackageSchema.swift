@@ -1152,6 +1152,11 @@ public enum PackageCodec {
 
     // MARK: - Animation Clip Codec (`clips/<uuid>.json`)
 
+    private static let channelKnownKeys: Set<String> = [
+        "id", "targetObjectID", "targetJointID", "targetShapeKeyID", "property", "keys", "extrapolation"
+    ]
+    private static let keyframeKnownKeys: Set<String> = ["id", "tick", "interpolation", "value", "inTangent", "outTangent"]
+
     private static let clipKnownKeys: Set<String> = [
         "id", "name", "ticksPerSecond", "fps", "startFrame",
         "endFrame", "terminalFrame", "loop", "channels", "action"
@@ -1322,12 +1327,15 @@ public enum PackageCodec {
 
         var tracks: [AnimationTrack] = []
         tracks.reserveCapacity(channelsArr.count)
+        // Only the clip itself can carry unknown fields through a save.
+        var channelsLossless = true
         var seenTrackIDs = Set<TrackID>()
 
         for (cIdx, cVal) in channelsArr.enumerated() {
             guard let cObj = cVal.objectValue else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Channel \(cIdx) must be an object.")
             }
+            channelsLossless = channelsLossless && cObj.keys.allSatisfy(channelKnownKeys.contains)
             guard let trackIDStr = cObj["id"]?.stringValue, let trackID = TrackID(uuidString: trackIDStr) else {
                 throw StorageError.schemaValidationFailed(member: member, detail: "Channel \(cIdx) missing valid UUID 'id'.")
             }
@@ -1387,6 +1395,7 @@ public enum PackageCodec {
                 guard let kObj = kVal.objectValue else {
                     throw StorageError.schemaValidationFailed(member: member, detail: "Key \(kIdx) in channel \(trackID.uuidString) must be an object.")
                 }
+                channelsLossless = channelsLossless && kObj.keys.allSatisfy(keyframeKnownKeys.contains)
                 guard let tickStr = kObj["tick"]?.stringValue,
                       let tick = CanonicalJSONValue.parseInt64DecimalString(tickStr) else {
                     throw StorageError.schemaValidationFailed(
@@ -1489,7 +1498,7 @@ public enum PackageCodec {
             prefix: "clip:\(id.uuidString):",
             into: &unknownOptionalJSON,
             limits: limits
-        )
+        ) && channelsLossless
 
         var clip = AnimationClip(
             id: id,
