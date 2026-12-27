@@ -20,6 +20,7 @@ final class ObjectReferenceCoverageTests: XCTestCase {
             "ModifierKind.boolean", "ShrinkwrapSettings.target", "AttributeTransferSettings.target", "CurveDeformSettings.target", "CurveArraySettings.target",
             "SpanSettings.from", "SpanSettings.to", "FollowSettings.target", "PictureProjectionSettings.source", "NearArea.object"],
         "the bone goal goes, or becomes a fixed point on a carried armature (removeLinks, releaseRigs)": ["IKConstraint.targetObjectID", "IKConstraint.poleObjectID"],
+        "stays as the original goal for surviving foot keys or rebound keys (storedBlockHeels, HeelHeight)": ["BlockHeel.goal"],
         "only the link goes (removeLinks and DocumentReducer)": [
             "WaveSettings.center", "SceneObject.parentID", "CameraFocus.objectID", "RenderSettings.activeCameraID", "ActionMarker.camera",
             "CollisionGeometry.convexHull", "CollisionGeometry.mesh", "DetailLevel.Source.authored", "PhysicsFabric.pinTarget", "PhysicsJoint.first",
@@ -47,6 +48,65 @@ final class ObjectReferenceCoverageTests: XCTestCase {
         let known = Set(rules.values.joined())
         XCTAssertEqual(found.subtracting(known).sorted(), [], "These can hold an object. Decide what deleting it does, in DocumentSnapshot.removeLinks or beside it, and list them here.")
         XCTAssertEqual(known.subtracting(found).sorted(), [], "These are gone or have another name.")
+    }
+
+    func testDeletingAHeelGoalKeepsTheFootCorrectionAndUndoRestoresItsKeys() throws {
+        for sameUUID in [false, true] {
+            var scene = DocumentSnapshot.makeEmpty()
+            let goal = SceneObject(name: "Goal", collectionID: scene.rootCollectionID, kind: .empty)
+            scene.objects[goal.id] = goal
+            scene.objectOrder.append(goal.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(goal.id)
+            // The two kinds have separate IDs even if their UUIDs agree.
+            let rig = sameUUID ? SkeletonID(rawValue: goal.id.rawValue) : SkeletonID()
+            let foot = JointNode(name: "Foot")
+            scene.skeletons[rig] = SkeletonResource(id: rig, name: "Rig", joints: [foot])
+            let way = Keyframe(tick: 0, value: .vec3([0, 0.04, 0]))
+            let turn = Keyframe(tick: 0, value: .quat(.identity))
+            let lift = AnimationTrack(target: .objectTranslation(goal.id), keyframes: [way])
+            let roll = AnimationTrack(target: .jointRotation(rig, foot.id), keyframes: [turn])
+            let note = BlockHeel(rig: rig, foot: foot.id, goal: goal.id,
+                                 ways: [.init(key: way.id, tick: 0, change: [0, 0.04, 0])],
+                                 turns: [.init(key: turn.id, tick: 0, change: [0, 0, 0, 1])])
+            var clip = AnimationClip(name: "Walk", tracks: [lift, roll])
+            clip.setBlockHeels([note])
+            scene.clips[clip.id] = clip
+            try scene.validateLibraryClosure()
+
+            let remove = DocumentCommand.deleteObjects(objectIDs: [goal.id], keepChildren: false)
+            let history = TransactionHistory(initialSnapshot: scene)
+            XCTAssertTrue(history.commit(command: remove).isCommitted)
+            let after = history.currentSnapshot
+            try after.validateLibraryClosure()
+            XCTAssertNil(after.objects[goal.id])
+            var walk = try XCTUnwrap(after.clips[clip.id])
+            XCTAssertEqual(walk.tracks, [roll])
+            XCTAssertEqual(walk.storedBlockHeels, [note])
+            // Without either track only the original key can carry the lift to another goal.
+            let other = ObjectID()
+            walk.tracks = [AnimationTrack(target: .objectTranslation(other), keyframes: [.init(tick: 0, value: way.value)])]
+            XCTAssertTrue(walk.storedBlockHeels.isEmpty)
+            walk.tracks = [AnimationTrack(target: .objectTranslation(other), keyframes: [way])]
+            XCTAssertEqual(walk.storedBlockHeels, [note])
+
+            _ = try history.undo().get()
+            XCTAssertEqual(history.currentSnapshot.objects[goal.id], goal)
+            XCTAssertEqual(history.currentSnapshot.clips[clip.id], clip)
+            XCTAssertTrue(history.commit(command: .deleteSkeleton(skeletonID: rig)).isCommitted)
+            let withoutRig = try XCTUnwrap(history.currentSnapshot.clips[clip.id])
+            XCTAssertEqual(withoutRig.tracks, [lift])
+            XCTAssertNil(withoutRig.blockHeels)
+
+            scene.objects[goal.id]?.locked = true
+            let locked = TransactionHistory(initialSnapshot: scene)
+            guard case .failed(.invalidOperation(let message)) = locked.commit(command: remove) else {
+                return XCTFail("Deleting a locked goal must fail")
+            }
+            XCTAssertTrue(message.contains("locked"))
+            XCTAssertFalse(locked.canUndo)
+            XCTAssertEqual(locked.currentSnapshot.objects[goal.id], scene.objects[goal.id])
+            XCTAssertEqual(locked.currentSnapshot.clips[clip.id], clip)
+        }
     }
 
     func testTheScanSeesNewPlaces() throws {
