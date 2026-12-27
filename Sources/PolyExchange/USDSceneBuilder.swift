@@ -347,8 +347,12 @@ struct USDSceneBuilder {
             guard let property = node.property(key), let n = samples.numbers(property, at: time, turns: key.hasPrefix("xformOp:orient")) else { continue }
             if samples.varies(property) { result.moves = true }
             guard n.count <= 16, n.allSatisfy(\.isFinite), !n.isEmpty else { continue }
-            let step = plain.firstIndex(of: key) ?? -1
-            isPlain = isPlain && !inverted && step > previous
+            // Decomposing a rotated column can round its length below the legal
+            // minimum. Adjacent orient and rotateXYZ ops still form one TRS rotation.
+            let xyz = key == "xformOp:rotateXYZ" && n.count == 3
+            let step = xyz ? 1 : (plain.firstIndex(of: key) ?? -1)
+            let combined = step == 1 && previous == 1
+            isPlain = isPlain && !inverted && (step > previous || combined)
             previous = step
             var m = matrix_identity_double4x4
             switch key.split(separator: ":").dropFirst().first.map(String.init) ?? "" {
@@ -356,7 +360,12 @@ struct USDSceneBuilder {
                 parts.translation = SIMD3(n[0], n[1], n[2]) * unit
                 m = Transform(translation: parts.translation).matrix
             case "scale" where n.count == 3:
-                parts.scale = FBXImporter.usable([n[0], n[1], n[2]])
+                // Preserve every legal USD component, including mixed-validity tuples.
+                // Keep the existing fallback only for genuinely invalid magnitudes.
+                let raw = SIMD3(n[0], n[1], n[2])
+                let repaired = FBXImporter.usable(raw)
+                parts.scale = raw
+                for i in 0..<3 where abs(raw[i]) < Transform.minScaleMagnitude { parts.scale[i] = repaired[i] }
                 m = Transform(scale: parts.scale).matrix
             case "orient" where n.count == 4:
                 // Written with the real part first.
@@ -377,6 +386,9 @@ struct USDSceneBuilder {
             default: continue
             }
             result.matrix = result.matrix * (inverted ? m.inverse : m)
+            if isPlain && (xyz || combined) {
+                parts.rotation = Quatd.fromRotationMatrix(result.matrix.upperLeft3x3)
+            }
         }
         if !result.matrix.isFinite { result.matrix = matrix_identity_double4x4; isPlain = false }
         if isPlain, !result.resets { result.exact = parts }
