@@ -46,7 +46,9 @@ suites+=(RiggingSkinningTests/testLBSAndDualQuaternionSkinningAndShapeKeys Riggi
 while read -r method; do
     suites+=("CharacterToolTests/$method")
 done < <(awk '/func testStudio/ { sub(/\(.*/,"",$2); print $2 }' Tests/PolyMCPTests/CharacterToolTests.swift)
-if [[ "${MACPOLY_STUDIO_CLOTH:-0}" == 1 || -n "${MACPOLY_STUDIO_CLOTH_INPUT:-}" ]]; then
+if [[ -n "${MACPOLY_STUDIO_EYES_INPUT:-}" ]]; then
+    suites=(StudioPerformanceTests StudioCharacterTests/testExpressionSidesDriveSeparateMorphsAndSurviveReopen)
+elif [[ "${MACPOLY_STUDIO_CLOTH:-0}" == 1 || -n "${MACPOLY_STUDIO_CLOTH_INPUT:-}" ]]; then
     suites=(StudioPoseClothingTests StudioLowerBodyTests StudioUpperBodyTests/testOnlyWristAndHeadChainChangeAcrossWave
             StudioCharacterTests/testFittedClothesAndPosedGlovesSurviveDelivery)
 elif [[ "${MACPOLY_STUDIO_LEGS:-0}" == 1 || -n "${MACPOLY_STUDIO_LEG_INPUT:-}" ]]; then
@@ -85,14 +87,19 @@ if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
     mkdir -p "$MACPOLY_SNAPSHOT_DIR" "$MACPOLY_RECOVERY_DIR"
     log="$run/controls.log"
     output=Controls
-    if [[ -n "${MACPOLY_STUDIO_CLOTH_INPUT:-}${MACPOLY_STUDIO_LEG_INPUT:-}${MACPOLY_STUDIO_POSE_INPUT:-}${MACPOLY_STUDIO_REFINE_INPUT:-}${MACPOLY_STUDIO_HAND_INPUT:-}" ]]; then output=Mira; fi
+    if [[ -n "${MACPOLY_STUDIO_EYES_INPUT:-}${MACPOLY_STUDIO_CLOTH_INPUT:-}${MACPOLY_STUDIO_LEG_INPUT:-}${MACPOLY_STUDIO_POSE_INPUT:-}${MACPOLY_STUDIO_REFINE_INPUT:-}${MACPOLY_STUDIO_HAND_INPUT:-}" ]]; then output=Mira; fi
     if "$products/MacPoly.app/Contents/MacOS/MacPoly" --isolated-defaults --empty > "$log" 2>&1 &&
         grep -q '^STUDIO PASS ' "$log" && grep -q '^READY character-studio true' "$log" &&
         [[ -s "$MACPOLY_SNAPSHOT_DIR/$output.glb" && -s "$MACPOLY_SNAPSHOT_DIR/$output.mpcharacter" ]]; then
         grep -E '^STUDIO PASS |^READY |^SNAPSHOT ' "$log"
         views=(body left digits right thumb face expression hair wardrobe standing spine legs wave fit
                clearance-before clearance-after strength profile-before profile-after locks-before locks-after)
-        if [[ -n "${MACPOLY_STUDIO_CLOTH_INPUT:-}" ]]; then
+        if [[ -n "${MACPOLY_STUDIO_EYES_INPUT:-}" ]]; then
+            views=({Mira,Theo}-{front,linked,squint,split,wave-9,wave-12,wave-15,wave-21,reopened})
+            for file in Theo.mpcharacter Theo.glb Mira-audit.txt Theo-audit.txt; do
+                test -s "$MACPOLY_SNAPSHOT_DIR/$file"
+            done
+        elif [[ -n "${MACPOLY_STUDIO_CLOTH_INPUT:-}" ]]; then
             views=({Mira,Theo}-{keyed,source,adjusted,reopened})
             for file in Theo.mpcharacter Theo.glb Mira-audit.txt Theo-audit.txt; do
                 test -s "$MACPOLY_SNAPSHOT_DIR/$file"

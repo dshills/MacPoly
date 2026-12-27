@@ -483,7 +483,87 @@ extension MacPolyDocumentController {
         print("STUDIO LEG \(tag) Wave 0...\(last), \(leg) and \(foot) F12/36/48")
     }
 
+    private func checkEyes(_ tag: String, prior: StudioCharacter,
+                           press: @MainActor (String, Bool, Bool) async throws -> Void,
+                           picture: @MainActor (String) async throws -> Void,
+                           settle: @MainActor () async throws -> Void) async throws {
+        func expect(_ ok: Bool, _ label: String) throws {
+            if !ok { throw PolyCoreError.invalidOperation("Eye review failed at \(label).") }
+        }
+        func act(_ id: String) async throws { try await press(id, false, false) }
+        let start = ContinuousClock.now
+        try await act("Expression")
+        session.angle = 0
+        session.zoom = 1.43
+        try await act("faceMode.Eyes")
+        try await act("eyeSide.Linked")
+        try await picture(tag + "-front")
+        let base = session.image?.dataProvider?.data
+        try await act("eyeGlanceR")
+        try await picture(tag + "-linked")
+        let both = session.recipe
+        try expect(both.look(left: false) == [0.70,0.42] && both.look(left: true) == both.look(left: false), "linked gaze")
+        guard let base, let turned = session.image?.dataProvider?.data, !CFEqual(base, turned) else {
+            throw PolyCoreError.invalidOperation("No gaze change in the software preview.")
+        }
+        try await act("undo")
+        try await settle()
+        guard let original = session.image?.dataProvider?.data, CFEqual(base, original), session.recipe == prior else {
+            throw PolyCoreError.invalidOperation("Undo failed to restore the original eyes.")
+        }
+        try await act("redo")
+        try expect(both == session.recipe, "redo")
+        try await act("eyeSide.Left")
+        for _ in 0..<6 { try await press("eyeSlider2", true, false) }
+        try await act("eyePlus2")
+        let tight = session.recipe
+        try expect(tight[.squint, left: true] > 0.5 && tight[.squint, left: false] == 0, "left squint")
+        try await picture(tag + "-squint")
+        try await act("eyeSide.Right")
+        for _ in 0..<2 { try await press("eyeSlider2", true, false) }
+        try await act("eyeMinus0")
+        try await act("eyeMinus1")
+        for _ in 0..<3 { try await press("eyeSlider1", false, true) }
+        let split = session.recipe
+        try expect(split.look(left: true) == both.look(left: true) &&
+                   abs(split.look(left: false).x - 0.69) < 1e-8 && split.look(left: false).y < 0.41 &&
+                   split[.squint, left: true] == tight[.squint, left: true] && split[.squint, left: false] > 0, "fine edit")
+        try await picture(tag + "-split")
+        try await act("eyeReset")
+        var expected = split
+        expected.resetEyes(left: false)
+        try expect(session.recipe == expected, "reset one")
+        try await act("undo")
+        try await act("eyeSide.Linked")
+        try expect(session.recipe.look(left: true) == split.look(left: false) &&
+                   session.recipe[.squint, left: true] == split[.squint, left: false], "copy right")
+        try await act("eyeReset")
+        try expect(session.recipe == prior, "reset both")
+        try await act("undo")
+        try await act("undo")
+        try expect(session.recipe == split && split.baseFacePose == prior.baseFacePose, "restore independent settings")
+        try await act("save")
+        try await act("undo")
+        try await act("open")
+        try await settle()
+        try expect(session.recipe == split && !session.isEdited && !session.canUndo, "reopen")
+        try await act("faceMode.Performance")
+        try await settle()
+        try expect(session.performing && session.timelineReady, "performance")
+        for f in [9,12,15,21] {
+            session.seekTimeline(f)
+            try await picture(tag + "-wave-\(f)")
+            try expect(session.timelineFrame == f && session.faceSample == prior.facePose(frame: f, last: session.frameCount), "frame \(f)")
+        }
+        try await act("faceMode.Eyes")
+        try await act("eyeSide.Left")
+        try await picture(tag + "-reopened")
+        try expect(session.recipe == split, "preview did not edit")
+        print("STUDIO EYES \(tag) left \(split.look(left: true)) right \(split.look(left: false)) squint \(split[.squint, left: true]) / \(split[.squint, left: false]) controls \(ContinuousClock.now - start)")
+    }
+
     private func checkTimedPoses(_ input: String, folder: URL, editor: DocumentEditorState, lower: Bool, clothing: Bool,
+                                 eyes: Bool,
                                  press: @MainActor (String, Bool, Bool) async throws -> Void,
                                  picture: @MainActor (String) async throws -> Void,
                                  settle: @MainActor () async throws -> Void) async throws {
@@ -512,10 +592,16 @@ extension MacPolyDocumentController {
             let prior = session.recipe
             try expect(prior.motion == .wave && prior.motionFit != nil && prior.posture != nil
                        && prior.keyedMotions.contains(.wave) && prior.keyedHands(left: false).contains(.wave), "Wave input")
-            session.angle = -24
-            try await act("Motion")
-            try await act("poseKeys")
-            if clothing {
+            if !eyes {
+                session.angle = -24
+                try await act("Motion")
+                try await act("poseKeys")
+            }
+            if eyes {
+                try await checkEyes(tag, prior: prior, press: press, picture: picture, settle: settle)
+                let unchanged = try Data(contentsOf: url) == original
+                try expect(unchanged, "preserve Wave input")
+            } else if clothing {
                 try await checkGarmentPose(tag, prior: prior, folder: folder, press: press, picture: picture, settle: settle)
                 let unchanged = try Data(contentsOf: url) == original
                 try expect(unchanged, "unchanged keyed recipe")
@@ -670,6 +756,10 @@ extension MacPolyDocumentController {
             print("STUDIO POSE \(tag) insertion and history \(exporting - adding), GLB round trip \(ContinuousClock.now - exporting)")
             if mira { _ = try editor.performUndoThrowing() }
         }
+        if eyes {
+            print("STUDIO PASS eyes, undo, reset, link, reopen, Wave, scene, GLB \(ContinuousClock.now - started)")
+            return
+        }
         if clothing {
             print("STUDIO PASS clothing source, adjustment, cancel, undo/redo, reopen, scene and GLB \(ContinuousClock.now - started)")
             return
@@ -753,8 +843,9 @@ extension MacPolyDocumentController {
         }
         let legs = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_LEG_INPUT"]
         let cloth = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_CLOTH_INPUT"]
-        if let input = cloth ?? legs ?? ProcessInfo.processInfo.environment["MACPOLY_STUDIO_POSE_INPUT"] {
-            try await checkTimedPoses(input, folder: folder, editor: editor, lower: legs != nil, clothing: cloth != nil,
+        let eyes = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_EYES_INPUT"]
+        if let input = eyes ?? cloth ?? legs ?? ProcessInfo.processInfo.environment["MACPOLY_STUDIO_POSE_INPUT"] {
+            try await checkTimedPoses(input, folder: folder, editor: editor, lower: legs != nil, clothing: cloth != nil, eyes: eyes != nil,
                                       press: act, picture: picture, settle: settle)
             return
         }

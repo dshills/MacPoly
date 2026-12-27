@@ -8,6 +8,8 @@ struct CharacterStudioView: View {
     @State private var dragStart: Int?
     @State private var group = "Face"
     @State private var facePage = "Front"
+    @State private var eyesOpen = false
+    @State private var eyeSide = "Linked"
     @State private var layerName = "Fringe"
     @State private var hairPage = "Guides"
     @State private var lockSide = "Linked"
@@ -939,6 +941,7 @@ struct CharacterStudioView: View {
     }
 
     private var inspectorPage: String {
+        if session.section == .expression && eyesOpen && !session.performing { return "eyes" }
         if session.confirmingFit { return "confirmFit" }
         if session.activeRange != nil { return "motionRange" }
         return session.section.rawValue + (session.motionReview == nil && !session.checkingPoseClothing ? "" : ".review")
@@ -1480,11 +1483,169 @@ struct CharacterStudioView: View {
         }
     }
 
+    // Linking is explicit. Merely selecting an eye never changes the recipe.
+    private var editEye: Bool? {
+        if eyeSide == "Right" { return false }
+        if eyeSide == "Left" || draft.look(left: true) != draft.look(left: false)
+            || draft[.squint, left: true] != draft[.squint, left: false] { return true }
+        return nil
+    }
+
+    private var eyeSelection: Binding<String> {
+        Binding(get: { editEye.map { $0 ? "Left" : "Right" } ?? "Linked" }, set: { mode in
+            if mode == "Linked", let left = editEye {
+                var copy = draft
+                copy.look(copy.look(left: left))
+                copy[.squint, left: !left] = copy[.squint, left: left]
+                session.edit(copy)
+            }
+            eyeSide = mode
+        })
+    }
+
+    private func eyeValue(_ axis: Int) -> Binding<Double> {
+        let side = editEye, left = side ?? true
+        return Binding(get: {
+            axis == 2 ? draft[.squint, left: left] : draft.look(left: left)[axis]
+        }, set: { value in
+            var copy = draft
+            if axis == 2 {
+                if let side { copy[.squint, left: side] = value }
+                else { copy.fittings.squint = value; copy.controls.squintSide = 0 }
+            } else {
+                var point = copy.look(left: left)
+                point[axis] = value
+                copy.look(point, left: side)
+            }
+            session.edit(copy)
+        })
+    }
+
+    private func aim(_ point: SIMD2<Double>) {
+        var copy = draft
+        copy.look(point, left: editEye)
+        session.edit(copy)
+    }
+
+    private var gazePad: some View {
+        GeometryReader { box in
+            let mid = CGPoint(x: box.size.width / 2, y: box.size.height / 2)
+            let rx = mid.x - 14, ry = mid.y - 14
+            let active = editEye ?? true
+            ZStack {
+                RoundedRectangle(cornerRadius: 12).fill(.black.opacity(0.28))
+                Path { path in
+                    for scale in [-1.0, -0.5, 0, 0.5, 1] {
+                        let x = mid.x + scale * rx, y = mid.y + scale * ry
+                        path.move(to: .init(x: x, y: 14))
+                        path.addLine(to: .init(x: x, y: mid.y + ry))
+                        path.move(to: .init(x: 14, y: y))
+                        path.addLine(to: .init(x: mid.x + rx, y: y))
+                    }
+                }.stroke(.white.opacity(0.12), lineWidth: 1)
+                Circle().stroke(.white.opacity(0.55)).frame(width: 10, height: 10)
+                let gap = draft.look(left: true) - draft.look(left: false)
+                let close = abs(gap.x * rx) < 22 && abs(gap.y * ry) < 22
+                ForEach([!active, active], id: \.self) { left in
+                    let v = draft.look(left: left)
+                    let color = left ? accent : Color.orange
+                    let both = draft.look(left: true) == draft.look(left: false)
+                    if left == active || !both {
+                        let x = mid.x + rx * v.x, y = mid.y - ry * v.y
+                        Path { path in
+                            path.move(to: mid)
+                            path.addLine(to: CGPoint(x: x, y: y))
+                        }.stroke(color.opacity(0.65), lineWidth: 1.5)
+                        let offset = !both && close && left != active ? (x > mid.x ? -30.0 : 30.0) : 0.0
+                        if offset != 0 {
+                            Path { path in
+                                path.move(to: .init(x: x, y: y))
+                                path.addLine(to: .init(x: x + offset, y: y))
+                            }.stroke(color, lineWidth: 1)
+                            Circle().fill(color).frame(width: 4, height: 4).position(x: x, y: y)
+                        }
+                        Text(both ? "LR" : left ? "L" : "R").font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.black).frame(width: 21, height: 21).background(color, in: Circle())
+                            .overlay(Circle().stroke(.white, lineWidth: left == active ? 2 : 0))
+                            .position(x: x + offset, y: y)
+                    }
+                }
+            }.contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                    session.editing(true)
+                    let x = (drag.location.x - mid.x) / max(1, rx)
+                    let y = (mid.y - drag.location.y) / max(1, ry)
+                    aim([min(1, max(-1, x)), min(1, max(-1, y))])
+                }.onEnded { _ in session.editing(false) })
+                .onDisappear { session.editing(false) }
+        }.frame(height: 146)
+    }
+
+    private func fineEye(_ title: String, _ axis: Int) -> some View {
+        let value = eyeValue(axis), minimum = axis == 2 ? 0.0 : -1.0
+        return VStack(spacing: 2) {
+            HStack(spacing: 7) {
+                Text(title)
+                Spacer()
+                Button { value.wrappedValue = max(minimum, value.wrappedValue - 0.01) } label: { Image(systemName: "minus") }
+                    .accessibilityIdentifier("studio.eyeMinus\(axis)").accessibilityLabel("Decrease " + title)
+                Text(String(format: "%.2f", value.wrappedValue)).foregroundStyle(accent)
+                    .monospacedDigit().frame(width: 41)
+                Button { value.wrappedValue = min(1, value.wrappedValue + 0.01) } label: { Image(systemName: "plus") }
+                    .accessibilityIdentifier("studio.eyePlus\(axis)").accessibilityLabel("Increase " + title)
+            }
+            Slider(value: value, in: minimum...1, onEditingChanged: session.editing)
+                .controlSize(.small).accessibilityLabel(title).accessibilityIdentifier("studio.eyeSlider\(axis)")
+        }
+    }
+
+    private var eyePanel: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack {
+                Label("Gaze & squint", systemImage: "eye").font(.title3.bold())
+                Spacer()
+                Text(draft.face.style == .natural ? "Natural" : "Illustrated").foregroundStyle(accent)
+            }
+            tabs(["Linked", "Left", "Right"], eyeSelection, "eyeSide")
+            Text(editEye == nil ? "Both eyes move together." : "Linked copies the selected eye to both sides.")
+                .font(.callout).foregroundStyle(.secondary)
+            gazePad
+            HStack {
+                Button("↖  Glance") { aim([-0.70, 0.42]) }.accessibilityIdentifier("studio.eyeGlanceL")
+                Spacer()
+                Button("Center") { aim(.zero) }.accessibilityIdentifier("studio.eyeCenter")
+                Spacer()
+                Button("Glance  ↗") { aim([0.70, 0.42]) }.accessibilityIdentifier("studio.eyeGlanceR")
+            }
+            fineEye("Left / right", 0)
+            fineEye("Down / up", 1)
+            fineEye("Squint", 2)
+            Divider()
+            HStack {
+                Button(editEye.map { $0 ? "Reset left" : "Reset right" } ?? "Reset both") {
+                    var copy = draft
+                    copy.resetEyes(left: editEye)
+                    session.edit(copy)
+                }.accessibilityIdentifier("studio.eyeReset")
+                Spacer()
+                Text("± 0.01").monospacedDigit().foregroundStyle(.secondary)
+            }
+            Text("Drag in front view. L and R are the character’s sides. Gaze and squint stay fixed during motion. Blink keys still close the lids.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     @ViewBuilder private var expression: some View {
-        tabs(["Base", "Performance"], Binding(get: { session.performing ? "Performance" : "Base" },
-                                             set: { session.faceMode($0 == "Performance") }), "faceMode")
+        tabs(["Base", "Eyes", "Performance"], Binding(get: {
+            session.performing ? "Performance" : eyesOpen ? "Eyes" : "Base"
+        }, set: { page in
+            eyesOpen = page == "Eyes"
+            session.faceMode(page == "Performance")
+        }), "faceMode")
         if session.performing {
             faceTimeline
+        } else if eyesOpen {
+            eyePanel
         } else {
             baseExpression
             Text("Base values apply to the standing pose and unkeyed motions. Add timed changes in Performance.")
@@ -1658,16 +1819,19 @@ struct CharacterStudioView: View {
         slider("Brows", \.brows, -1...1)
         if draft.face.style == .anime {
             pair("Squint", .squint)
-            slider("Gaze left / right", \.gaze, -1...1)
-            slider("Gaze down / up", \.fittings.lookUp, -1...1)
+            if draft.look(left: true) == draft.look(left: false) {
+                slider("Gaze left / right", \.gaze, -1...1)
+                slider("Gaze down / up", \.fittings.lookUp, -1...1)
+            } else {
+                Button("Edit separate gaze") { eyesOpen = true }
+            }
         }
         Toggle("Fitted teeth", isOn: session.field(\.teeth))
         Toggle("Blink during motion", isOn: session.field(\.autoBlink))
         Button("Neutral expression") {
             var copy = draft
-            copy.smile = 0; copy.brows = 0; copy.blink = 0; copy.jaw = 0; copy.gaze = 0
-            copy.fittings.asymmetricSmile = 0; copy.fittings.wink = 0; copy.fittings.lookUp = 0
-            copy.fittings.squint = 0; copy.controls.squintSide = 0
+            copy.smile = 0; copy.brows = 0; copy.blink = 0; copy.jaw = 0; copy.resetEyes()
+            copy.fittings.asymmetricSmile = 0; copy.fittings.wink = 0
             session.edit(copy)
         }
     }

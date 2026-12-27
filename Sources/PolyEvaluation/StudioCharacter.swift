@@ -37,6 +37,29 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var smile = 0.18, brows = 0.0, blink = 0.0, jaw = 0.0, gaze = 0.0
     public var teeth = false
 
+    /// Older recipes use one Look pad. Its X increases towards screen right
+    /// in front view (the figure's left). Store a second pad only when split.
+    private var rightLook: SIMD2<Double>?
+
+    public func look(left: Bool) -> SIMD2<Double> {
+        if !left, let rightLook { return rightLook }
+        return [gaze, fittings.lookUp]
+    }
+
+    public mutating func look(_ value: SIMD2<Double>, left: Bool? = nil) {
+        let l = left == false ? look(left: true) : value
+        let r = left == true ? look(left: false) : value
+        gaze = l.x
+        fittings.lookUp = l.y
+        rightLook = l == r ? nil : r
+    }
+
+    public mutating func resetEyes(left: Bool? = nil) {
+        look(.zero, left: left)
+        if left != false { self[.squint, left: true] = 0 }
+        if left != true { self[.squint, left: false] = 0 }
+    }
+
     /// Absolute slider values in the character's own left/right space.
     /// Interpolate these first. A native smile pad stores a difference and
     /// a common value, which cannot be interpolated through a side swap.
@@ -710,7 +733,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
               gloveFit?.valid != false, gloveFit == nil || fittings.gloves,
               controls.valid, fittings.valid, Self.heights.contains(height), Self.widths.contains(width), headRange.contains(head), legRange.contains(legs),
               FaceShape.Setting.allCases.allSatisfy({ face[$0] == 0 || face.supportedSettings.contains($0) }),
-              unit.allSatisfy({ (0...1).contains($0) }), [part, brows, gaze].allSatisfy({ (-1...1).contains($0) }),
+              unit.allSatisfy({ (0...1).contains($0) }), [part, brows, gaze, rightLook?.x ?? 0, rightLook?.y ?? 0].allSatisfy({ (-1...1).contains($0) }),
               (0.3...3).contains(length), (0.3...2.5).contains(volume), (0.5...1.5).contains(speed),
               [.medium, .high].contains(detail), Self.motions.contains(motion) else {
             throw PolyCoreError.invalidOperation("The Studio document has unsupported settings.")
@@ -1152,6 +1175,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             try apply(scene.studioGarmentCommand(for: id, length: hem, flare: flare, drape: drape, color: bottom))
         }
         if teeth { try apply(scene.studioDentitionCommand(for: id)) }
+        if face.style == .natural { try apply(naturalEyes(in: scene, on: id)) }
         if wearsHair {
             try Task.checkCancellation()
             var style: HairStyle
@@ -1210,6 +1234,94 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         return Result(scene: scene, bodyID: id, skeletonID: rig.id, clipID: clipID, command: command)
     }
 
+    /// Natural irises, pupils and whites share vertices on a closed ball.
+    /// Rotate every ring about the fitted eye, never translate a painted cap.
+    /// Derive the lids from the shaped blink of this particular face.
+    private func naturalEyes(in scene: DocumentSnapshot, on id: ObjectID) throws -> DocumentCommand {
+        guard let object = scene.objects[id], let data = object.kind.meshData,
+              let mesh = scene.meshes[data.meshID] else { throw PolyCoreError.objectNotFound(id) }
+        let names = Set([CharacterBody.Part.eyes, .pupils, .eyeWhites].map { object.name + " " + $0.title })
+        let slots = Set(data.materialSlots.enumerated().compactMap { index, material -> UInt32? in
+            guard let material, let name = scene.materials[material]?.name, names.contains(name) else { return nil }
+            return UInt32(index)
+        })
+        guard slots.count == 3 else { throw PolyCoreError.invalidOperation("Missing natural eye surfaces.") }
+        let corners = mesh.corners
+        var ids = Set<UInt64>()
+        for face in mesh.faces where slots.contains(face.materialSlot) {
+            let start = Int(face.cornerStart)
+            for i in start..<(start + Int(face.cornerCount)) { ids.insert(corners[i].vertexID) }
+        }
+        let eyes = Dictionary(uniqueKeysWithValues: mesh.vertices.filter { ids.contains($0.id) }.map {
+            ($0.id, SIMD3<Double>(pgVec3d: $0.position))
+        })
+        var keys = data.shapeKeys, pads = data.faceControls
+        var look = [FaceControl.Link](), squint = [FaceControl.Link]()
+        for left in [true, false] {
+            let side = left ? "Left" : "Right"
+            let points = eyes.filter { ($0.value.x > 0) == left }
+            guard let front = points.values.max(by: { $0.z < $1.z }),
+                  let back = points.values.min(by: { $0.z < $1.z }), front.z > back.z,
+                  let blink = keys.first(where: { $0.name == "eyeBlink" + side }), !blink.vertexDeltas.isEmpty else {
+                throw PolyCoreError.invalidOperation("Missing \(side.lowercased()) eye or eyelid.")
+            }
+            let center = (front + back) * 0.5
+            func turn(_ name: String, _ direction: FaceControl.Direction, _ radians: Double, _ axis: SIMD3<Double>) {
+                let rotation = simd_quatd(angle: radians, axis: axis)
+                let deltas = points.mapValues { rotation.act($0 - center) - ($0 - center) }
+                let key = ShapeKey(name: "eyeLook" + name + side, vertexDeltas: deltas)
+                keys.append(key)
+                look.append(.init(key.id, direction))
+            }
+            turn(left ? "Out" : "In", .right, 0.34, [0,1,0])
+            turn(left ? "In" : "Out", .left, -0.34, [0,1,0])
+            turn("Up", .up, -0.19, [1,0,0])
+            turn("Down", .down, 0.22, [1,0,0])
+
+            // A squint raises the lower lid more than a partial blink.
+            let tight = blink.vertexDeltas.mapValues { delta in
+                delta * (delta.y > 0 ? 0.68 : 0.32)
+            }
+            let key = ShapeKey(name: "eyeSquint" + side, vertexDeltas: tight)
+            keys.append(key)
+            squint += [.init(key.id, .up), .init(key.id, left ? .right : .left)]
+        }
+        let u = height * head
+        pads.append(.init(name: "Look", position: [1.17*u, height - 0.12*u, 0.2*u], links: look))
+        pads.append(.init(name: "Squint", position: [1.17*u, height - 0.40*u, 0.2*u], links: squint))
+        return .batch(commands: [.setShapeKeys(objectID: id, keys: keys, label: "Natural eye shapes"),
+                                 .setFaceControls(objectID: id, controls: pads, label: "Eye controls")], label: "Fit eyes")
+    }
+
+    /// A linear fraction of a turn cuts through the ball. At half gaze that
+    /// chord can bury the illustrated iris under the white. For a rotation of
+    /// angle a, the chord to t*a equals the original chord turned by (t-1)*a/2
+    /// and scaled by sin(t*a/2)/sin(a/2). Factor out t, which the face control
+    /// supplies. Turn the vertical displacement by the yaw for a composed
+    /// rotation. Both layers get the same transform, even on diagonal looks.
+    private func fitGaze(_ keys: inout [ShapeKey], left: Bool) {
+        let gaze = look(left: left)
+        guard gaze != .zero else { return }
+        let side = left ? "Left" : "Right"
+        let drawn = face.style == .anime
+        // Match the existing illustrated eyeLook targets and the natural
+        // targets above. Positive X goes out on the left, in on the right.
+        let h = (drawn ? 0.26 : 0.34) * (gaze.x > 0 ? 1.0 : -1.0)
+        let v = gaze.y > 0 ? (drawn ? -0.10 : -0.19) : (drawn ? 0.13 : 0.22)
+        let yaw = simd_quatd(angle: h * abs(gaze.x), axis: [0,1,0])
+        func arc(_ name: String, _ fraction: Double, angle: Double, axis: SIMD3<Double>, vertical: Bool) {
+            let t = abs(fraction)
+            guard t > 1e-12, let i = keys.firstIndex(where: { $0.name == "eyeLook" + name + side }) else { return }
+            let half = angle * 0.5
+            let scale = sin(t * half) / (t * sin(half))
+            let turn = simd_quatd(angle: (t - 1) * half, axis: axis)
+            let rotation = vertical ? yaw * turn : turn
+            keys[i].vertexDeltas = keys[i].vertexDeltas.mapValues { rotation.act($0) * scale }
+        }
+        arc((gaze.x > 0) == left ? "Out" : "In", gaze.x, angle: h, axis: [0,1,0], vertical: false)
+        arc(gaze.y > 0 ? "Up" : "Down", gaze.y, angle: v, axis: [1,0,0], vertical: true)
+    }
+
     private func expression(on id: ObjectID, data: MeshObjectData) -> DocumentCommand {
         var controls = data.faceControls
         let values = ["Smile": SIMD2(fittings.asymmetricSmile, smile), "Open Mouth": [0, -jaw], "Blink": [fittings.wink, blink],
@@ -1217,7 +1329,32 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         for i in controls.indices {
             if let value = values[controls[i].name] { controls[i].value = value }
         }
-        return .setFaceControls(objectID: id, controls: controls, label: "Expression")
+        if let rightLook, let i = controls.firstIndex(where: { $0.name == "Look" }) {
+            let right = Set(data.shapeKeys.filter { $0.name.hasPrefix("eyeLook") && $0.name.hasSuffix("Right") }.map(\.id))
+            let links = controls[i].links.filter { right.contains($0.shapeKeyID) }
+            controls[i].links.removeAll { right.contains($0.shapeKeyID) }
+            controls[i].name = "Look L"
+            let point = controls[i].position + SIMD3<Double>(0.32 * height * head, 0, 0)
+            controls.append(FaceControl(name: "Look R", position: point, links: links, value: rightLook))
+        }
+
+        // A blink closes the remaining aperture. At full closure its endpoint
+        // is exactly the original blink, including for keyed and automatic lids.
+        // Start from the neutral cached shapes on every edit.
+        var commands = [DocumentCommand]()
+        var keys = data.shapeKeys
+        for left in [true, false] {
+            fitGaze(&keys, left: left)
+            let strength = self[.squint, left: left], side = left ? "Left" : "Right"
+            guard strength > 0, let blink = keys.firstIndex(where: { $0.name == "eyeBlink" + side }),
+                  let squint = keys.first(where: { $0.name == "eyeSquint" + side }) else { continue }
+            for (vertex, delta) in squint.vertexDeltas {
+                keys[blink].vertexDeltas[vertex, default: .zero] -= delta * strength
+            }
+        }
+        if keys != data.shapeKeys { commands.append(.setShapeKeys(objectID: id, keys: keys, label: "Fit gaze and lids")) }
+        commands.append(.setFaceControls(objectID: id, controls: controls, label: "Expression"))
+        return .batch(commands: commands, label: "Expression")
     }
 
     /// A preview owns at most one standing character and one performance. Both
@@ -1245,12 +1382,11 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             key.motion = .idle; key.speed = 1
             key.posture = nil
             key.faceTracks = nil; key.handTracks = nil; key.poseTracks = nil
-            key.smile = 0; key.brows = 0; key.blink = 0; key.jaw = 0; key.gaze = 0
-            key.fittings.asymmetricSmile = 0; key.fittings.wink = 0; key.fittings.lookUp = 0
-            key.fittings.squint = 0
+            key.smile = 0; key.brows = 0; key.blink = 0; key.jaw = 0; key.resetEyes()
+            key.fittings.asymmetricSmile = 0; key.fittings.wink = 0
             key.fittings.leftHand = nil; key.fittings.rightHand = nil
             key.controls.left = .init(); key.controls.right = .init()
-            key.controls.squintSide = 0; key.controls.style = .natural
+            key.controls.style = .natural
             key.skin = .zero; key.eyes = .zero; key.roughness = 0; key.scatter = 0
             if recipe.fittings.outerwear == .none { key.top = .zero }
             if !recipe.fittings.gloves && !recipe.fittings.boots { key.shoes = .zero }
@@ -1258,6 +1394,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             if geometry != key || standing == nil {
                 var original = recipe
                 original.name = key.name
+                original.resetEyes()
                 original.clearGarmentFits()
                 original.posture = nil
                 original.fittings.leftHand = nil

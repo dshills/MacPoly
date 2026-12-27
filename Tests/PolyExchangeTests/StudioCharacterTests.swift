@@ -281,6 +281,221 @@ final class StudioPerformanceTests: XCTestCase {
         XCTAssertEqual(draft.baseFacePose, base)
     }
 
+    func testEyePadsPreserveLegacyRecipesAndFacialPerformance() throws {
+        for preset: StudioCharacter.Preset in [.theo, .mira] {
+            var draft = StudioCharacter(preset)
+            draft.gaze = -0.43
+            draft.fittings.lookUp = 0.51
+            draft.jaw = 0.3
+            draft.brows = -0.7
+            draft[.smile, left: false] = 0.58
+            draft[.eyelid, left: true] = 0.26
+            draft[.squint, left: false] = 0.29
+            try draft.editFace(.add(draft.baseFacePose), frame: 17, last: 71)
+            let legacy = try draft.encoded()
+            XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("rightLook"))
+            var saved = try StudioCharacter.read(legacy)
+            XCTAssertEqual(saved.look(left: false), [-0.43, 0.51])
+            saved.look([0.37,-0.21], left: true)
+            XCTAssertEqual(saved.look(left: false), [-0.43, 0.51])
+            XCTAssertEqual(saved.look(left: true), [0.37,-0.21])
+            saved[.squint, left: true] = 1
+            XCTAssertEqual(try StudioCharacter.read(saved.encoded()), saved)
+            XCTAssertEqual(saved.baseFacePose, draft.baseFacePose)
+            saved.resetEyes(left: true)
+            XCTAssertEqual(saved[.squint, left: false], 0.29, accuracy: 1e-12)
+            XCTAssertEqual(saved.look(left: false), [-0.43, 0.51])
+            saved.resetEyes()
+            draft.resetEyes()
+            XCTAssertEqual(saved, draft)
+            saved.look([1.01, 0], left: false)
+            XCTAssertThrowsError(try saved.encoded())
+        }
+    }
+
+    func testGazeAndSquintMoveRealVerticesAndRespectClosedLids() throws {
+        for preset: StudioCharacter.Preset in [.theo, .mira] {
+            var draft = StudioCharacter(preset)
+            draft.autoBlink = false
+            if preset == .theo {
+                draft.face[.eyeWidth] = 0.8
+                draft.face[.eyeHeight] = -0.55
+                draft.face[.eyeTilt] = 0.5
+                draft.face[.eyeSpacing] = -0.6
+            }
+            var preview = StudioCharacter.Preview()
+            let plain = try preview.prepare(draft, animated: false)
+            let data = try XCTUnwrap(plain.scene.objects[plain.bodyID]?.kind.meshData)
+            let mesh = try XCTUnwrap(plain.scene.meshes[data.meshID])
+            let corners = mesh.corners
+            func vertices(_ part: CharacterBody.Part) throws -> Set<UInt64> {
+                let slot = try XCTUnwrap(data.materialSlots.firstIndex { id in
+                    id.flatMap { plain.scene.materials[$0] }?.name.hasSuffix(" " + part.title) == true
+                })
+                var ids = Set<UInt64>()
+                for face in mesh.faces where Int(face.materialSlot) == slot {
+                    for i in 0..<Int(face.cornerCount) { ids.insert(corners[Int(face.cornerStart) + i].vertexID) }
+                }
+                XCTAssertFalse(ids.isEmpty)
+                return ids
+            }
+            let pupil = try vertices(.pupils), iris = try vertices(.eyes), white = try vertices(.eyeWhites)
+            let points = Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, SIMD3<Double>(pgVec3d: $0.position)) })
+            func shaped(_ recipe: StudioCharacter) throws -> [UInt64: SIMD3<Double>] {
+                let figure = try preview.prepare(recipe, animated: false)
+                XCTAssertEqual(figure.bodyID, plain.bodyID)
+                let current = try XCTUnwrap(figure.scene.objects[figure.bodyID]?.kind.meshData)
+                let pose = AnimationEvaluator.evaluate(snapshot: figure.scene, clipID: nil, frame: 0)
+                let bent = SkinningEvaluator.deformMesh(baseMesh: mesh, meshWorldMatrix: matrix_identity_double4x4,
+                    shapeKeys: current.shapeKeys, skinBinding: nil, evaluatedSkeleton: nil, pose: pose)
+                return Dictionary(uniqueKeysWithValues: bent.vertices.map { ($0.id, SIMD3<Double>(pgVec3d: $0.position)) })
+            }
+            let base = try shaped(draft)
+            for left in [true, false] {
+                let side = left ? "Left" : "Right"
+                let blink = try XCTUnwrap(data.shapeKeys.first { $0.name == "eyeBlink" + side })
+                let squint = try XCTUnwrap(data.shapeKeys.first { $0.name == "eyeSquint" + side })
+                var closed = draft
+                closed[.eyelid, left: left] = 1
+                let limit = try shaped(closed)
+                closed[.squint, left: left] = 1
+                let both = try shaped(closed)
+                closed[.eyelid, left: left] = 0
+                let narrowed = try shaped(closed)
+                let affected = Set(blink.vertexDeltas.keys).union(squint.vertexDeltas.keys)
+                XCTAssertGreaterThan(affected.count, 10)
+                let error = affected.map { simd_distance(both[$0]!, limit[$0]!) }.max()!
+                XCTAssertLessThan(error, 1e-7, "A squint must not push the blink beyond closure.")
+                let tighten = affected.map { simd_distance(narrowed[$0]!, base[$0]!) }.max()!
+                XCTAssertGreaterThan(tighten, 0.001)
+                closed[.eyelid, left: left] = 0.5
+                let halfway = try shaped(closed)
+                XCTAssertLessThan(affected.map { simd_distance(halfway[$0]!, (narrowed[$0]! + limit[$0]!) * 0.5) }.max()!, 1e-7)
+                let own: (UInt64) -> Bool = { (points[$0]!.x > 0) == left }
+                let cap = pupil.filter(own)
+                let disc = iris.filter(own)
+                for direction: SIMD2<Double> in [[1,1], [-1,-1], [0.42,-0.61], [0.7,0.42], [-0.5,0], [0,0.5]] {
+                    var turn = draft
+                    turn.look(direction, left: left)
+                    let moved = try shaped(turn)
+                    func center(_ ids: Set<UInt64>, _ values: [UInt64: SIMD3<Double>]) -> SIMD3<Double> {
+                        ids.reduce(SIMD3<Double>.zero) { $0 + values[$1]! } / Double(ids.count)
+                    }
+                    let delta = center(cap, moved) - center(cap, base)
+                    if direction.x != 0 { XCTAssertGreaterThan(delta.x * direction.x, 0.0003) }
+                    if direction.y != 0 { XCTAssertGreaterThan(delta.y * direction.y, 0.0003) }
+                    let opposite = pupil.union(iris).union(white).filter { !own($0) }
+                    XCTAssertTrue(opposite.allSatisfy { moved[$0] == base[$0] })
+                    let irisShift = center(disc, moved) - center(disc, base)
+                    XCTAssertGreaterThan(simd_dot(delta, irisShift), 0)
+                    if draft.face.style == .natural {
+                        // The two seams are shared rings. Neither may tear,
+                        // stretch excessively or turn over during diagonal gaze.
+                        XCTAssertFalse(cap.isDisjoint(with: disc))
+                        XCTAssertFalse(disc.isDisjoint(with: white))
+                        let shell = cap.union(disc).union(white.filter(own))
+                        var stretch = 0.0, worstTurn = 1.0
+                        for face in mesh.faces {
+                            let start = Int(face.cornerStart)
+                            let a = corners[start].vertexID
+                            if !shell.contains(a) { continue }
+                            let b = corners[start + 1].vertexID, c = corners[start + 2].vertexID
+                            func normal(_ vertices: [UInt64: SIMD3<Double>]) -> SIMD3<Double> {
+                                simd_normalize(simd_cross(vertices[b]! - vertices[a]!, vertices[c]! - vertices[a]!))
+                            }
+                            worstTurn = min(worstTurn, simd_dot(normal(base), normal(moved)))
+                            let ratio = simd_distance(moved[a]!, moved[b]!) / simd_distance(base[a]!, base[b]!)
+                            stretch = max(stretch, abs(ratio - 1))
+                        }
+                        XCTAssertLessThan(stretch, 1e-6)
+                        XCTAssertGreaterThan(worstTurn, 0.88)
+                    } else {
+                        // Reconstruct each drawn layer's neutral radius from
+                        // opposing yaw endpoints and the up endpoint. A linear
+                        // half turn shrinks it enough to bury the coloured iris.
+                        func target(_ name: String) throws -> [UInt64: SIMD3<Double>] {
+                            try XCTUnwrap(data.shapeKeys.first { $0.name == "eyeLook" + name + side }).vertexDeltas
+                        }
+                        let right = try target(left ? "Out" : "In"), reverse = try target(left ? "In" : "Out")
+                        let up = try target("Up")
+                        var depthError = 0.0
+                        for id in cap.union(disc) {
+                            let difference = try XCTUnwrap(right[id]) - XCTUnwrap(reverse[id])
+                            let x = -difference.z / (2 * sin(0.26)), z = difference.x / (2 * sin(0.26))
+                            let y = try ((cos(0.10) - 1) * z - XCTUnwrap(up[id]).z) / sin(0.10)
+                            let neutral = SIMD3<Double>(x, y, z)
+                            let aimed = neutral + (moved[id]! - base[id]!)
+                            depthError = max(depthError, abs(simd_length(neutral) - simd_length(aimed)))
+                        }
+                        XCTAssertLessThan(depthError, 1e-7)
+                        print("EYES drawn \(side) maximum radius error mm \(depthError * 1000)")
+                        // The illustrated pupil is a second disc on the iris.
+                        let gap = simd_distance(center(cap, base), center(disc, base))
+                        XCTAssertEqual(simd_distance(center(cap, moved), center(disc, moved)), gap, accuracy: 0.00008)
+                        XCTAssertTrue(white.allSatisfy { moved[$0] == base[$0] })
+                    }
+                    print("EYES \(preset) \(side) gaze \(direction) pupil mm \(delta * 1000) squint mm \(tighten * 1000) closed error mm \(error * 1000)")
+                }
+            }
+            let reset = try shaped(draft)
+            XCTAssertEqual(reset, base)
+        }
+    }
+
+    func testIndependentEyesSurviveWaveInsertionAndGLB() throws {
+        for preset: StudioCharacter.Preset in [.theo, .mira] {
+            var draft = StudioCharacter(preset)
+            draft.motion = .wave
+            draft.speed = 1.1
+            draft.teeth = true
+            draft.autoBlink = true
+            draft.look([0.68,0.37], left: true)
+            draft.look([-0.52,-0.27], left: false)
+            draft[.squint, left: true] = 0.86
+            draft[.squint, left: false] = 0.21
+            var pose = draft.baseFacePose
+            try draft.editFace(.add(pose), frame: 7, last: 72)
+            pose.lidL = 1; pose.lidR = 0.75; pose.jaw = 0.68
+            pose.smileL = 0.75; pose.smileR = 0.3; pose.browL = -0.5; pose.browR = 0.4
+            try draft.editFace(.add(pose), frame: 19, last: 72)
+            try draft.editFace(.add(draft.baseFacePose), frame: 31, last: 72)
+            let value = try StudioCharacter.read(draft.encoded())
+            let scene = DocumentSnapshot.makeEmpty()
+            let made = try value.make(in: scene)
+            let inserted = try DocumentReducer.apply(command: made.command, to: scene, selection: .init()).get().snapshot
+            let output = try StudioDelivery.export(inserted, bodyID: made.bodyID)
+            let reopened = try GLBImporter.importGLB(data: output.data).snapshot
+            var preview = StudioCharacter.Preview()
+            let animated = try preview.prepare(value, animated: true)
+            for snapshot in [animated.scene, inserted, reopened] {
+                let mesh = try XCTUnwrap(snapshot.objects.values.compactMap { $0.kind.meshData }.first {
+                    $0.shapeKeys.contains { $0.name == "eyeLookUpLeft" }
+                })
+                XCTAssertNotNil(mesh.skinBinding)
+                let wave = try XCTUnwrap(snapshot.clips.values.first { $0.name.hasSuffix(" Wave") })
+                let keys = Dictionary(uniqueKeysWithValues: mesh.shapeKeys.map { ($0.name, $0) })
+                for frame in 0...wave.endFrame {
+                    let live = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: wave.id, frame: frame)
+                    let expression = value.facePose(frame: frame, last: wave.endFrame)
+                    let expected = ["eyeLookOutLeft": 0.68, "eyeLookOutRight": 0.52,
+                                    "eyeLookInLeft": 0, "eyeLookInRight": 0,
+                                    "eyeLookUpLeft": 0.37, "eyeLookDownRight": 0.27,
+                                    "eyeLookDownLeft": 0, "eyeLookUpRight": 0,
+                                    "eyeSquintLeft": 0.86, "eyeSquintRight": 0.21,
+                                    "eyeBlinkLeft": expression.lidL, "eyeBlinkRight": expression.lidR,
+                                    "mouthSmileLeft": expression.smileL, "mouthSmileRight": expression.smileR,
+                                    "browDownLeft": -expression.browL, "browOuterUpRight": expression.browR,
+                                    "jawOpen": expression.jaw]
+                    for (name, amount) in expected {
+                        let key = try XCTUnwrap(keys[name])
+                        XCTAssertFalse(key.vertexDeltas.isEmpty)
+                        XCTAssertEqual(live.shapeKeyWeights[key.id] ?? key.weight, amount, accuracy: 1e-5, "\(preset) \(name) F\(frame)")
+                    }
+                }
+            }
+        }
+    }
+
     func testNaturalFacePreviewUpdatesOnSameMeshAndLoopsToFirstPose() throws {
         var draft = StudioCharacter(.theo)
         draft.teeth = true
