@@ -138,6 +138,51 @@ final class GeometryGraphMCPTests: XCTestCase {
         XCTAssertNil(after.objects.values.first { $0.name == "Rock" }?.kind.meshData?.geometryGraph)
     }
 
+    func testSpreadsheetUsesActiveGraphInputsWithoutEditingTheDocument() async throws {
+        let active = AnimationClip(name: "Grow", fps: 30, endFrame: 18)
+        let (host, tools, name) = try setUp([.createClip(clip: active), .createClip(clip: AnimationClip(name: "Other"))])
+        func call(_ tool: String, _ args: [String: JSONValue]) async throws -> JSONValue {
+            var args = args
+            if args["object"] == nil { args["object"] = .string(name) }
+            let result = await tools.callTool(name: tool, arguments: args)
+            XCTAssertFalse(result.isError, "\(result)")
+            let text = try XCTUnwrap(result.content.first?.jsonValue["text"]?.stringValue)
+            return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+        }
+        _ = try await call("geo_nodes_create_forest", ["count": .int(6), "coverage": .double(1), "density": .double(0.5)])
+        _ = try await call("geo_nodes_edit_graph", ["steps": .array([
+            step(["do": "showOnObject", "node": "Scatter", "fieldSocket": "density", "name": "Density"]),
+            step(["do": "showOnObject", "node": "Scatter", "setting": "count", "name": "Count"])
+        ])])
+        _ = try await call("geo_nodes_share", ["targets": .array(["Rock"])])
+        for (frame, value) in [(3, 0.375), (8, 1.125), (15, 0.625)] {
+            _ = try await call("geo_nodes_key_input", ["input": "Density", "clip": "Grow", "frame": .int(Int64(frame)), "value": .double(value)])
+        }
+        _ = try await call("geo_nodes_key_input", ["input": "Density", "clip": "Other", "frame": .int(8), "value": .double(2)])
+        _ = try await call("geo_nodes_key_input", ["input": "Count", "clip": "Grow", "frame": .int(8), "value": .int(8)])
+        let before = await host.readSnapshot()
+        XCTAssertEqual(before.renderSettings.activeClipID, active.id)
+        for (object, frame, expected) in [(name, 8, 1.125), (name, 3, 0.375), (name, 5, 0.675), (name, 15, 0.625), ("Rock", 8, 0.5)] {
+            let page = try await call("geo_nodes_spreadsheet", [
+                "object": .string(object), "frame": .int(Int64(frame)), "offset": .int(1), "limit": .int(2)
+            ])
+            let rows = try XCTUnwrap(page["rows"]?.arrayValue)
+            XCTAssertEqual(rows.count, 2)
+            for row in rows {
+                XCTAssertEqual(try XCTUnwrap(row["values"]?["density"]?.doubleValue), expected, accuracy: 1e-10)
+            }
+            let json = try XCTUnwrap(page["programJSON"]?.stringValue)
+            let program = try JSONDecoder().decode(GeometryFieldProgram.self, from: Data(json.utf8))
+            let density = try XCTUnwrap(program.sockets.first { $0.id == "density" }?.value.floatValue)
+            XCTAssertEqual(density, expected, accuracy: 1e-10)
+        }
+        // The upstream distribution uses both keyed values, 8 points at density 1.125.
+        let instances = try await call("geo_nodes_spreadsheet", ["node": "Forest", "domain": "instance", "frame": .int(8)])
+        XCTAssertEqual(instances["total"]?.intValue, 9)
+        let after = await host.readSnapshot()
+        XCTAssertEqual(after, before)
+    }
+
     func testInputsAreKeyedRenamedAndTakenAway() async throws {
         let (host, tools, name) = try setUp([.createClip(clip: AnimationClip(name: "Turn", endFrame: 20))])
         try await tube(tools, name)
