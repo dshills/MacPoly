@@ -3,6 +3,7 @@ import PolyCore
 import PolyEvaluation
 import simd
 import Darwin
+import ImageIO
 
 // Run each side in its own process so peak resident memory has a fresh baseline.
 let on = CommandLine.arguments.contains("--on")
@@ -20,6 +21,77 @@ func footprint() -> Int {
     }
     precondition(result == KERN_SUCCESS)
     return Int(info.resident_size)
+}
+// Additional M12 coverage. Keep the original two-helper timing fixture below
+// separate from the full-preset, layered single- and two-character samples.
+if let flag = CommandLine.arguments.firstIndex(of: "--natural") {
+    let dir = URL(fileURLWithPath: CommandLine.arguments[flag+1], isDirectory: true)
+    let side = on ? "on" : "off"
+    func actor(_ first: Bool) throws -> StudioCharacter {
+        var draft = first ? StudioCharacter(.theo) : StudioCharacter(.kai)
+        draft.motion = .jump
+        draft.fittings.outerwear = first ? .shirt : .jacket
+        draft.fittings.gloves = true
+        draft.fittings.boots = true
+        draft.layers = .layered
+        return try on ? draft.applyingDynamicsPreset(.naturalV1) : draft
+    }
+    for count in 1...2 {
+        let a = try actor(true)
+        let b = try actor(false)
+        let start = stamp()
+        let first = try a.make(at: [count == 1 ? 0 : -0.58, 0, 0])
+        var snapshot = first.scene
+        let id = first.clipID!
+        var last = snapshot.clips[id]!.endFrame
+        if count == 2 {
+            let second = try b.make(in: snapshot, at: [0.58, 0, 0])
+            snapshot = second.scene
+            // Studio makes independent actions. Play both on one timebase
+            // for this measurement without changing either saved recipe.
+            let other = snapshot.clips[second.clipID!]!
+            var clip = snapshot.clips[id]!
+            // Different leg lengths produce different flight times.
+            // Keep each take intact and sample only their shared duration.
+            precondition(clip.fps == other.fps)
+            print("Jump end frames", clip.endFrame, other.endFrame)
+            last = min(last, other.endFrame)
+            clip.tracks.append(contentsOf: other.tracks)
+            snapshot.clips[id] = clip
+        }
+        let helpers = snapshot.skeletons.values.reduce(0) { $0 + ($1.bodyDynamics?.count ?? 0) }
+        precondition(helpers == (on ? 12 * count : 0))
+        print(side, count, "helpers", helpers, "make ms", ms(start))
+        let evaluator = SceneEvaluator()
+        for pass in 0...1 {
+            var wall = [Double]()
+            for i in 0...last {
+                let t = stamp()
+                _ = evaluator.evaluate(snapshot: snapshot, clipID: id, frame: (i * 17) % (last + 1), quality: .full)
+                wall.append(ms(t))
+            }
+            print(side, count, "pass", pass, "scene seek p95 ms", p95(wall), "cache bytes",
+                  evaluator.cacheSummary().estimatedCacheBytes, "rss", footprint())
+        }
+        if count == 1 { try a.encoded().write(to: dir.appendingPathComponent(side + ".mpcharacter")) }
+        let region = BoundingBox3d(min: [-1.3, -0.1, -0.6], max: [1.3, 2.5, 0.6])
+        var draws = [Double]()
+        for frame in [0, 7, 8, 9, 15, 21, 28, 34, 38, last] {
+            let t = stamp()
+            let image = try StudioSoftwarePreview.draw(snapshot, frame: frame, azimuth: 20,
+                                                       region: region, width: 720, height: 720)
+            draws.append(ms(t))
+            if count == 2 {
+                let name = dir.appendingPathComponent("\(side)-\(frame).png")
+                let dest = CGImageDestinationCreateWithURL(name as CFURL, "public.png" as CFString, 1, nil)!
+                CGImageDestinationAddImage(dest, image, nil)
+                precondition(CGImageDestinationFinalize(dest))
+            }
+        }
+        print(side, count, "software 720 square 10 draws fps", 10000 / draws.reduce(0,+))
+        fflush(nil)
+    }
+    exit(0)
 }
 var draft = StudioCharacter(.kai)
 draft.name = "Morgan"
@@ -43,6 +115,11 @@ let rig = scene.skeletons[made.skeletonID]!
 let human = try HumanBones(rig)
 let clip = scene.clips[id]!
 let region = BoundingBox3d(min: [-0.6,0.58,-0.48], max: [0.6,2.08,0.48])
+if !live {
+    let evaluator = SceneEvaluator()
+    for frame in 0..<42 { _ = evaluator.evaluate(snapshot: scene, clipID: id, frame: frame, quality: .full) }
+    print("full scene cache bytes", evaluator.cacheSummary().estimatedCacheBytes)
+}
 print("enabled",on,"cold solve & keys ms",elapsed,"retained RSS delta bytes",resident-prior)
 // The paired pass alternates draw order at each frame. Compare process
 // CPU time separately from elapsed latency, which includes scheduling.
