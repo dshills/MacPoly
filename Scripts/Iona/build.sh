@@ -15,6 +15,9 @@ elif [[ "${1:-}" == mouth ]]; then
 elif [[ "${1:-}" == chin ]]; then
     sources=(Scripts/Iona/{Pearl,Waves,Chin}.swift)
     tool=chinpass
+elif [[ "${1:-}" == silk ]]; then
+    sources=(Scripts/Iona/{Pearl,Waves,Silk,Nose,Flax}.swift)
+    tool=silkpass
 elif [[ "${1:-}" == review ]]; then
     sources=(-parse-as-library Scripts/Iona/Review.swift)
     tool=review

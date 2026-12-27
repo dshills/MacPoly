@@ -9,6 +9,7 @@ This is a local character and lighting fixture. Start from the v7 Headland draft
 * Open `Pearl/Iona.macpoly` for the blonde styling. It has an additional pass on the same facial cage, a revised blink falloff, complexion, lashes, optical catchlight maps, dark shirt and skinned, tapered hair ribbons. The highlights on the eye maps move with the eyes. They are not reflections calculated from the light positions. Hair follows the skull without a wind solver. The styled scene contains its own geometry, rig, keyframes, textures and framing. These scene edits are not stored in the base draft. Save a copy before regenerating a fitted character.
 * Open `Lips/Iona.macpoly` for the second pass on the blonde portrait. It narrows the mouth, lowers the corners and sculpts a small opening at rest. The skin and lip UVs around the mouth carry the new complexion through the existing performance. The underlying Studio draft is unchanged.
 * Open `Chin/Iona.macpoly` for the jaw study. It brings the chin forward under the revised mouth, shortens its lower edge and blends the light into the neck. The sculpt and complexion maps are editable in the scene. The previous lip shape, binding and expression keys stay intact.
+* Open `Silk/Iona.macpoly` for the hair and nose study. Select **01   Centre part • Flax** to edit the skinned mesh. Its 3,780 tapered ribbons curve down past the shoulders. The nose is part of the original figure mesh. Its complexion and roughness maps define the finish around the tip and nostril rims. The lip and chin sculpts stay intact. Only the saved scene contains these changes.
 * The hair-free three-view comparison uses identical cameras, samples and lights before and after the study. The styled scene changes these settings and is an art-direction reference only. The skin pigment step uses a local frontal portrait. Only the resulting texture travels with the styled scene. The input photo is separate and is not tracked.
 
 ## Rebuild locally
@@ -20,6 +21,7 @@ bash Scripts/Iona/build.sh
 bash Scripts/Iona/build.sh pearl
 bash Scripts/Iona/build.sh mouth
 bash Scripts/Iona/build.sh chin
+bash Scripts/Iona/build.sh silk
 bash Scripts/Iona/build.sh review
 out="$PWD/.build/portrait-render"
 draft="Scripts/Iona/Original.mpcharacter"
@@ -30,11 +32,14 @@ SAVE=1 WIDTH=1024 SAMPLES=112 .build/pearl "$out" "$out/Pearl" "$PORTRAIT"
 SAVE=1 WIDTH=1024 SAMPLES=112 .build/mouth "$out" "$out/Lips" "$PORTRAIT"
 SAVE=1 WIDTH=1024 SAMPLES=112 .build/chinpass "$out" "$out/Chin"
 BASE=1 WIDTH=1024 SAMPLES=112 .build/chinpass "$out" "$out/Chin/Previous"
+SAVE=1 WIDTH=1024 SAMPLES=112 .build/silkpass "$out" "$out/Silk"
+BASE=1 WIDTH=1024 SAMPLES=112 .build/silkpass "$out" "$out/Silk/Previous"
 MOVIE=1 WIDTH=576 SAMPLES=24 .build/iona "$out" "$out/frames"
 MOVIE=1 WIDTH=640 SAMPLES=28 .build/iona "$out/Pearl" "$out/Pearl/frames"
 MOVIE=1 WIDTH=640 SAMPLES=28 .build/iona "$out/Lips" "$out/Lips/frames"
 MOVIE=1 WIDTH=640 SAMPLES=28 .build/iona "$out/Chin" "$out/Chin/frames"
-for folder in "$out" "$out/Pearl" "$out/Lips" "$out/Chin"; do
+MOVIE=1 WIDTH=640 SAMPLES=28 .build/iona "$out/Silk" "$out/Silk/frames"
+for folder in "$out" "$out/Pearl" "$out/Lips" "$out/Chin" "$out/Silk"; do
   ffmpeg -framerate 30 -i "$folder/frames/%03d.png" \
     -vf 'scale=out_color_matrix=bt709,format=yuv420p' -colorspace bt709 \
     -color_primaries bt709 -color_trc bt709 -c:v libx264 -crf 15 \
@@ -45,8 +50,10 @@ cp Scripts/Iona/Review.html "$out/"
 
 The optional `pearl` pass expects `PORTRAIT` to point to the specific 1024 × 1280 local blonde reference. Its hand-placed landmarks and fixed material order are specific to this fixture. It is not a general photo importer. Run without that pass for the unstyled study. Project files are written and reopened before rendering. Rendering uses the path tracer's independent sample budget. The project keeps the supported four-sample viewport setting.
 
-The `mouth` pass needs the saved Pearl scene, its base draft and the same private reference. It checks vertex IDs and corner bindings before writing. It compares the reopened scene hash and verifies that the object records, rigs and animation match Pearl. The stills use cameras 01, 02, 04 and 06 at frame 0 and 05 at frame 78. When working without the reference, skip the three styled passes and their movie commands.
+The `mouth` pass needs the saved Pearl scene, its base draft and the same private reference. It checks vertex IDs and corner bindings before writing. It compares the reopened scene hash and verifies that the object records, rigs and animation match Pearl. The stills use cameras 01, 02, 04 and 06 at frame 0 and 05 at frame 78. When working without the reference, skip the four styled passes and their movie commands.
 
 The `chin` build produces `.build/chinpass`. It uses the base draft for scale and the saved lip study for all inputs to the sculpt. The centerline vertex IDs and surrounding loops belong to this specific portrait. The script protects the lip vertices and checks the reopened rig, objects and clip. Only the diagnostic `Profile.png` uses a tighter side camera and hides the hair in a temporary copy. Set `BASE=1` alone to render that view before the sculpt. The saved project keeps the original cameras and hair visibility.
+
+The `silk` build produces `.build/silkpass`. It reads the chin study and uses the same draft for scale. It shapes the bridge, tip and wings on the existing topology. Shading gives the impression of openings at the nostrils. The hair uses the existing seven Flax material slots. The upper strands follow the skull and the lengths gradually blend into chest motion. The animation uses the existing rig without a dynamics solver. As with the chin pass, `BASE=1` renders the earlier profile with the hair hidden.
 
 The review checks source and package rest vertices by stable ID and compares evaluated meshes at 0, 36, 37, 78 and 119. Set `CHECK_ONLY=1` for the comparison without additional renders. For the native replay and MCP/script coverage see [Character Studio parity](../../docs/CHARACTER_STUDIO_PARITY.md).
