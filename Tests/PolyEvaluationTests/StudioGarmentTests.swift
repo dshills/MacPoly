@@ -51,8 +51,16 @@ final class StudioGarmentTests: XCTestCase {
         draft.fittings.leftHand = .fist
         var preview = StudioCharacter.Preview()
         let source = try preview.clothingSource(draft)
-        let body = try XCTUnwrap(source.scene.objects[source.bodyID]?.kind.meshData)
-        XCTAssertNil(body.blinking)
+        func peakBlink(_ graph: StudioCharacter.Preview.FrameSource) throws -> Double {
+            let body = try XCTUnwrap(graph.scene.objects[graph.bodyID]?.kind.meshData)
+            let lid = try XCTUnwrap(body.shapeKeys.first { $0.name == "eyeBlinkLeft" })
+            let clip = try XCTUnwrap(graph.clipID.flatMap { graph.scene.clips[$0] })
+            return try XCTUnwrap((clip.startFrame...clip.endFrame).map { frame in
+                let pose = AnimationEvaluator.evaluate(snapshot: graph.scene, clipID: clip.id, frame: frame)
+                return pose.shapeKeyWeights[lid.id] ?? lid.weight
+            }.max())
+        }
+        XCTAssertEqual(try peakBlink(source), 0)
 
         let first = try preview.clothing(draft, frame: 36, adjusting: .jacket, region: .left)
         let fit = try XCTUnwrap(first.replacement)
@@ -75,7 +83,7 @@ final class StudioGarmentTests: XCTestCase {
         XCTAssertEqual(replay.adjusted?.trim, trial.trim)
 
         let playing = try preview.prepare(draft, animated: true)
-        XCTAssertNotNil(playing.scene.objects[playing.bodyID]?.kind.meshData?.blinking)
+        XCTAssertEqual(try peakBlink(playing), 1)
     }
 
     func testFitAcrossBuildsAndStyles() throws {
