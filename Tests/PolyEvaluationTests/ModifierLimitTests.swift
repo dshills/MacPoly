@@ -1,4 +1,5 @@
 import PolyCore
+import PolyGeometry
 @testable import PolyEvaluation
 import simd
 import XCTest
@@ -416,14 +417,23 @@ extension ModifierLimitTests {
     }
 
     func testSelectedPointBevelBudgetsCuboidPatches() throws {
+        try checkCuboidPatches(.smooth, [(1, 4), (2, 12), (3, 36), (4, 48), (5, 90)])
+    }
+
+    func testSelectedFlatPointBevelBudgetsOnePolygonPerCorner() throws {
+        try checkCuboidPatches(.flat, [(1, 4), (2, 10), (3, 16), (4, 22), (5, 28), (8, 46), (32, 190)])
+    }
+
+    private func checkCuboidPatches(_ corner: MeshBevelCorner, _ counts: [(Int, Int)]) throws {
         let mesh = MeshHandle.cube(size: [1.37, 0.89, 2.04])
         let weights: [Float] = [0.875, 0.75, 0.25, 0.625, 0.125, 0.5, 0, 0.375]
-        let shape = BevelShape(points: true)
+        let original = mesh.contentHashHex
+        let shape = BevelShape(points: true, corner: corner)
         // Half weight is active in either direction, giving four points or five.
         for inverted in [false, true] {
             let selected = inverted ? 5 : 4
             let effective = inverted ? weights.map { 1 - $0 } : weights
-            for (segments, perPoint) in [(1, 4), (2, 12), (3, 36), (4, 48), (5, 90)] {
+            for (segments, perPoint) in counts {
                 let cap = 12 + selected * perPoint
                 let bevel = ModifierKind.bevel(width: 0.075, segments: segments, filter: .all, angleDegrees: 30, shape: shape)
                 let native = try mesh.applyBevel(width: 0.075, segments: UInt32(segments), filter: .all,
@@ -433,6 +443,14 @@ extension ModifierLimitTests {
                                                within: effective, maxTriangles: UInt64(cap))
                 XCTAssertEqual(plan.estimatedTriangles, UInt64(cap), "segments=\(segments), inverted=\(inverted)")
                 XCTAssertTrue(plan.isAcceptable)
+                let legacy = pg_modifier_preflight_bevel_within(mesh.rawRef, PG_DOMAIN_VERTEX, UInt32(segments),
+                    PG_BEVEL_FILTER_ALL, .pi / 6, effective, effective.count, UInt64(cap))
+                XCTAssertEqual(legacy.estimatedBytes, plan.estimatedBytes)
+                if corner == .flat && segments > 1 {
+                    XCTAssertEqual(legacy.status, PG_ERR_LIMIT_EXCEEDED)
+                } else {
+                    XCTAssertEqual(legacy.estimatedTriangles, plan.estimatedTriangles)
+                }
                 // Preserve the previous capacity for two triangular grids per incident face.
                 let growth = UInt64(selected * 6 * segments * segments)
                 XCTAssertEqual(plan.estimatedVertices, 8 + growth)
@@ -452,6 +470,7 @@ extension ModifierLimitTests {
                 let refused = limited(mesh, bevel, weights, cap: cap, broker: short, inverted: inverted)
                 XCTAssertEqual(refused.allDiagnostics.first?.code, "MODIFIER_RESOURCE_LIMIT")
                 XCTAssertEqual(short.snapshot.highWater.cpuScratchBytes, mesh.estimatedMemoryBytes)
+                XCTAssertEqual(mesh.contentHashHex, original)
             }
         }
     }
@@ -475,8 +494,28 @@ extension ModifierLimitTests {
         }
     }
 
+    func testSelectedFlatPointBevelChecksTheActualFallbackPatch() throws {
+        // The four arcs would close with a single octagon, but it folds on this uneven fan.
+        let mesh = try MeshHandle.buildFromRaw(positions: [.zero, [1,-1,3], [-1,-1,3], [-2,3,-2], [1,-3,-3]],
+            faceCornerCounts: [3,3,3,3], faceVertexIndices: [0,1,2, 0,2,3, 0,3,4, 0,4,1]).get().mesh
+        let weights: [Float] = [0.5, 0, 0, 0, 0]
+        let shape = BevelShape(points: true, corner: .flat)
+        let kind = ModifierKind.bevel(width: 0.075, segments: 2, filter: .all, angleDegrees: 30, shape: shape)
+        let plan = mesh.preflightBevel(segments: 2, filter: .all, angleDegrees: 30, shape: shape, within: weights, maxTriangles: 18)
+        XCTAssertEqual(plan.estimatedTriangles, 18)
+        XCTAssertTrue(plan.isAcceptable)
+        let broker = ResourceBroker()
+        let denied = limited(mesh, kind, weights, cap: 19, broker: broker)
+        XCTAssertEqual(denied.allDiagnostics.first?.code, "MOD_PREFLIGHT_6")
+        XCTAssertEqual(denied.allDiagnostics.first?.rawDetails, "triangles=20, limit=19")
+        XCTAssertEqual(broker.snapshot.highWater.cpuScratchBytes, mesh.estimatedMemoryBytes + Int(plan.estimatedBytes))
+        let exact = limited(mesh, kind, weights, cap: 20, broker: broker)
+        XCTAssertTrue(exact.isValid, "\(exact.allDiagnostics)")
+        XCTAssertEqual(exact.triangleCount, 20)
+    }
+
     func testSelectedPointBevelStillRejectsALargerAlternatePatch() throws {
-        // The preflight has no profile parameter. A hollow profile can build
+        // The estimate assumes the default round patch. A hollow profile can build
         // triangular grids instead of rings, so publication must check the result.
         let mesh = MeshHandle.cube(size: [1.37, 0.89, 2.04])
         let weights: [Float] = [0.875, 0.75, 0.25, 0.625, 0.125, 0.5, 0, 0.375]
