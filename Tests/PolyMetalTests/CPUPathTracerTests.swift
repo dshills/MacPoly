@@ -7,6 +7,94 @@ import PolyEvaluation
 @testable import PolyMetal
 
 final class CPUPathTracerTests: XCTestCase {
+    func testCutoutsKeepCoincidentOpaqueHits() throws {
+        var scene = DocumentSnapshot.makeEmpty()
+        scene.environment.ambientIntensity = 0
+        scene.realisticSurfaces = false
+        let mesh = try MeshHandle.buildFromRaw(
+            positions: [[-2,-2,0], [2,-2,0], [2,2,0], [-2,2,0]], faceCornerCounts: [3,3],
+            faceVertexIndices: [0,1,2,0,2,3], cornerUVs: [[0,0], [1,0], [1,1], [0,0], [1,1], [0,1]]).get().mesh
+        scene.meshes[mesh.meshID] = mesh
+        func sheet(_ material: MaterialResource, z: Double = 1) -> SceneObject {
+            scene.materials[material.id] = material
+            return SceneObject(name: material.name, collectionID: scene.rootCollectionID,
+                transform: Transform(translation: [0,0,z]), kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [material.id])))
+        }
+        let amber = sheet(MaterialResource(name: "Backdrop", baseColorFactor: [0,0,0,1], emissiveFactor: [0.62,0.19,0.05]), z: 0)
+        let blue = sheet(MaterialResource(name: "Opaque", baseColorFactor: [0,0,0,1], emissiveFactor: [0.04,0.23,0.9]))
+        let hole = MaterialResource(name: "Cutout", baseColorFactor: [0,0,0,0.25], emissiveFactor: [0,1,0], alphaMode: .mask(cutoff: 0.5))
+        let mask = sheet(hole), second = sheet(hole)
+        let plan = PathTraceTilePlan(width: 16, height: 12, transparentBackground: true)
+        let settings = PathTracerSettings(samplesPerPixel: 8, maxBounces: 2, enableDenoiser: false, enableAOVExport: true)
+        func render(_ sheets: [SceneObject]) throws -> (ids: [ObjectID?], beauty: [SIMD4<Float>]) {
+            var doc = scene
+            doc.objects = Dictionary(uniqueKeysWithValues: sheets.map { ($0.id, $0) })
+            doc.objectOrder = sheets.map(\.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+            let packet = SceneEvaluator().evaluate(snapshot: doc, quality: .full, cameraOverride:
+                .lookAt(eye: [0,0,4], target: .zero, projection: .perspective(focalLengthMM: 49), aspectRatio: 4.0/3))
+            var tile: PathTraceTile?
+            try CPUPathTracer().renderTiles(packet: packet, settings: settings, plan: plan) { tile = $0 }
+            let image = try XCTUnwrap(tile)
+            let ids = try XCTUnwrap(image.passes["ObjectID"])
+            XCTAssertEqual(ids.count, plan.width * plan.height)
+            XCTAssertEqual(image.beauty.count, ids.count)
+            // Reordering the sheets also renumbers their pick IDs.
+            let objects = try ids.map { pixel -> ObjectID? in
+                let pick = pixel.x.bitPattern
+                return pick == 0 ? nil : try XCTUnwrap(packet.pickIDToObjectID[pick])
+            }
+            return (objects, image.beauty)
+        }
+
+        let reference = try render([amber, blue])
+        XCTAssertTrue(reference.ids.allSatisfy { $0 == blue.id })
+        XCTAssertTrue(reference.beauty.allSatisfy { $0.z > 0.8 && $0.w == 1 })
+        let blend = sheet(MaterialResource(name: "Clear blend", baseColorFactor: .zero, alphaMode: .blend), z: 1.5)
+        for sheets in [[mask, blue], [blue, mask], [mask, blue, second], [sheet(hole, z: 1.25), blue],
+                       [sheet(hole, z: 1.00001), blue], [blend, mask, blue]] {
+            let actual = try render([amber] + sheets)
+            let order = sheets.map(\.name)
+            XCTAssertTrue(actual.ids == reference.ids, "First hits for \(order)")
+            XCTAssertTrue(actual.beauty == reference.beauty, "Beauty for \(order)")
+        }
+
+        let clear = try render([mask, second])
+        XCTAssertTrue(clear.ids.allSatisfy { $0 == nil })
+        XCTAssertTrue(clear.beauty.allSatisfy { $0 == .zero })
+        var hidden = blue
+        hidden.renderVisible = false
+        let through = try render([amber, mask, hidden, second])
+        XCTAssertTrue(through.ids.allSatisfy { $0 == amber.id })
+        XCTAssertTrue(through.beauty == (try render([amber])).beauty)
+
+        // A hole on the left and a texel exactly at the cutoff on the right.
+        let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data([0,0,0,0, 0,0,0,255]), width: 2, height: 1).get()
+        let image = PolyCore.ImageResource(name: "Half", format: .png, width: 2, height: 1, encodedBytes: png)
+        scene.images[image.id] = image
+        let painted = MaterialResource(name: "Painted", baseColorFactor: [0,0,0,0.5], emissiveFactor: [0,1,0],
+                                       alphaMode: .mask(cutoff: 0.5), baseColorTexture: TextureBinding(imageID: image.id))
+        let decal = sheet(painted)
+        for sheets in [[decal, blue], [blue, decal]] {
+            let tied = try render([amber] + sheets)
+            for i in tied.ids.indices where i % plan.width < plan.width / 2 {
+                XCTAssertEqual(tied.ids[i], blue.id)
+                XCTAssertEqual(tied.beauty[i], reference.beauty[i])
+            }
+        }
+        let front = sheet(painted, z: 1.25)
+        let split = try render([amber, front, blue])
+        for i in split.ids.indices {
+            if i % plan.width < plan.width / 2 {
+                XCTAssertEqual(split.ids[i], blue.id)
+                XCTAssertEqual(split.beauty[i], reference.beauty[i])
+            } else {
+                XCTAssertEqual(split.ids[i], front.id)
+                XCTAssertEqual(split.beauty[i], [0,1,0,1])
+            }
+        }
+    }
+
     func testEmbeddedPanoramaIsUsedForCameraRays() throws {
         var scene = DocumentSnapshot.makeDefault()
         for id in scene.objectOrder where scene.objects[id]?.kind.cameraData == nil { scene.objects[id]?.renderVisible = false }
