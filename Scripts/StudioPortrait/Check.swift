@@ -34,6 +34,7 @@ for half in [0, 15, 16, 17, 18, 42, 74, 2 * clip.endFrame] {
     let tick = clip.tick(atFrame: frame) + (half % 2 == 0 ? 0 : (clip.tick(atFrame: frame + 1) - clip.tick(atFrame: frame)) / 2)
     let a = SceneEvaluator().evaluate(snapshot: original, clipID: clip.id, tick: tick, quality: .full)
     let b = SceneEvaluator().evaluate(snapshot: portrait, clipID: clip.id, tick: tick, quality: .full)
+    precondition(!b.hasBlockingErrors && !b.diagnostics.contains { $0.code == "GROOM_EVALUATION_FAILED" })
     var count = 0
     for id in pair {
         func mesh(_ p: RenderPacket) -> MeshHandle {

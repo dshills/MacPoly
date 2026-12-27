@@ -46,6 +46,7 @@ public extension StudioCharacter.Preview.FrameSource {
             throw PolyCoreError.invalidOperation("Incomplete eye surfaces.")
         }
         var uv = mesh.corners.map { SIMD2<Float>($0.uv.x, $0.uv.y) }
+        var tintUV = [SIMD2<Float>](repeating: .zero, count: mesh.corners.count)
         for left in [true, false] {
             func side(_ ids: Set<UInt64>) -> [SIMD3<Double>] {
                 ids.sorted().compactMap { points[$0] }.filter { ($0.x > 0) == left }
@@ -63,11 +64,16 @@ public extension StudioCharacter.Preview.FrameSource {
             guard radius > 0, right.isFinite, up.isFinite else {
                 throw PolyCoreError.invalidOperation("Degenerate eye frame.")
             }
-            for face in mesh.faces where face.materialSlot == eye {
+            for face in mesh.faces where face.materialSlot == eye || face.materialSlot == white {
                 for i in face.cornerStart..<(face.cornerStart + face.cornerCount) {
                     guard let p = points[mesh.corners[Int(i)].vertexID], (p.x > 0) == left else { continue }
                     let q = (p - center) / (2.02 * radius)
-                    uv[Int(i)] = SIMD2<Float>(Float(0.5 + simd_dot(q, right)), Float(0.5 - simd_dot(q, up)))
+                    let planar = SIMD2<Float>(Float(simd_dot(q, right)), Float(-simd_dot(q, up)))
+                    if face.materialSlot == eye {
+                        uv[Int(i)] = 0.5 + planar
+                    } else {
+                        tintUV[Int(i)] = 0.5 + planar * 0.52
+                    }
                 }
             }
         }
@@ -83,8 +89,13 @@ public extension StudioCharacter.Preview.FrameSource {
             result.materials[item.id] = surface
         }
         try face.setSkin(radiusMM: SkinProfile.standard.radiusMM, mask: false, detail: 1)
-        result.meshes[data.meshID] = try StudioComplexion.apply(figure, mesh: mapped, points: points,
+        let host = try StudioComplexion.apply(figure, mesh: mapped, points: points, coordinates: tintUV,
             slot: skinSlot, skin: &face, scene: &result)
+        result.meshes[data.meshID] = host
+        let tint = try StudioSclera.sclera.get()
+        result.images[tint.id] = tint
+        result.materials[sclera.id]?.baseColorTexture = TextureBinding(imageID: tint.id,
+            wrapS: .clampToEdge, wrapT: .clampToEdge, uvLayerID: face.baseColorTexture?.uvLayerID)
         result.materials[face.id] = face
         return result
     }
@@ -123,11 +134,14 @@ private enum StudioComplexion {
     static let maps = Result { try makeMaps() }
 
     static func apply(_ figure: FigureShape, mesh: MeshHandle, points: [UInt64: V],
-                      slot: UInt32, skin: inout MaterialResource, scene: inout DocumentSnapshot) throws -> MeshHandle {
+                      coordinates: [UV], slot: UInt32, skin: inout MaterialResource, scene: inout DocumentSnapshot) throws -> MeshHandle {
         let unit = figure.height * figure.head
         let chin = V(0, figure.height - unit, 0)
         let marks = FaceLandmarks.project(figure.face, height: 1)
         let eye = marks.rightEye - [0.642, 0.5]
+        let width = ((marks.outerEye?.x ?? 0.6965) - (marks.innerEye?.x ?? 0.5875)) / 0.109
+        let opening = ((marks.lowerLid?.y ?? 0.5235) - (marks.upperLid?.y ?? 0.4725)) / 0.051
+        let tilt = ((marks.outerEye?.y ?? 0.5) - (marks.innerEye?.y ?? 0.5)) / 0.109
         let mouth = marks.mouthRight - [0.586, 0.7785]
         // Warp a shared atlas to the actual face rather than rebaking for every slider edit.
         func coordinate(_ p: V) -> UV {
@@ -137,11 +151,15 @@ private enum StudioComplexion {
             let lip = near((x - 0.04) / 0.118, (y - 0.7785) / 0.091)
             let nose = near(x / 0.08, (y - 0.625) / 0.09)
             let s = min(1, x / 0.086)
-            let u = x - s * (eye.x * socket + mouth.x * lip)
-            let v = y - eye.y * socket - mouth.y * lip - (marks.nose.y - 0.625) * nose
+            let localX = x - 0.142 - eye.x
+            let localY = y - 0.5 - eye.y
+            let du = eye.x + localX * (1 - 1 / max(0.5, width))
+            let dv = eye.y + localY * (1 - 1 / max(0.5, opening)) + localX * tilt
+            let u = x - s * (du * socket + mouth.x * lip)
+            let v = y - dv * socket - mouth.y * lip - (marks.nose.y - 0.625) * nose
             return UV(Float(0.5 + (p.x < 0 ? -u : u) / 0.8), Float((v - 0.2) / 0.8))
         }
-        var coords = [UV](repeating: .zero, count: mesh.corners.count)
+        var coords = coordinates
         for f in mesh.faces where f.materialSlot == slot {
             let range = Int(f.cornerStart)..<Int(f.cornerStart + f.cornerCount)
             guard let first = points[mesh.corners[range.lowerBound].vertexID],
@@ -154,19 +172,21 @@ private enum StudioComplexion {
         guard let layer = mapped.uvLayers.first(where: { $0.name == "Portrait skin" }) else {
             throw PolyCoreError.invalidOperation("Missing portrait skin coordinates.")
         }
-        let (pigment, relief) = try maps.get()
+        let (pigment, relief, moisture) = try maps.get()
         scene.images[pigment.id] = pigment
         scene.images[relief.id] = relief
         skin.baseColorTexture = TextureBinding(imageID: pigment.id, wrapS: .clampToEdge, wrapT: .clampToEdge, uvLayerID: layer.id)
         skin.normalTexture = TextureBinding(imageID: relief.id, wrapS: .clampToEdge, wrapT: .clampToEdge, uvLayerID: layer.id)
+        scene.images[moisture.id] = moisture
+        skin.metallicRoughnessTexture = TextureBinding(imageID: moisture.id, wrapS: .clampToEdge, wrapT: .clampToEdge, uvLayerID: layer.id)
         skin.normalScale = 0.42
         return try mapped.activatingUVLayer(mesh.activeUVLayerID).settingRenderUVLayer(mesh.renderUVLayerID)
     }
 
-    private static func makeMaps() throws -> (ImageResource, ImageResource) {
+    private static func makeMaps() throws -> (ImageResource, ImageResource, ImageResource) {
         let side = 512
         var pigment = [UInt8](repeating: 255, count: side * side * 4)
-        var normal = pigment
+        var normal = pigment, moisture = pigment
         var state: UInt64 = 1928
         func grain() -> Double {
             state = state &* 6364136223846793005 &+ 1442695040888963407
@@ -199,6 +219,17 @@ private enum StudioComplexion {
                 let pore = grain()
                 var tone = 0.94 + 0.084 * pore - 0.27 * socket - 0.18 * fold - 0.08 * lower
                 tone -= 0.80 * nostril + 0.30 * ala + 0.13 * bridge + 0.24 * lip
+                // A narrow pigmented lash edge and a moist, smoother lower margin.
+                // Both ride the existing lid corners as the blink morph closes.
+                let along = (x - 0.142) / 0.054
+                let arch = sqrt(max(0, 1 - along * along))
+                let envelope = min(1, max(0, (1 - abs(along)) * 6))
+                let upper = y - 0.5 - 0.024 * arch
+                let wet = bell((y - 0.5 + 0.020 * arch) / 0.005) * envelope
+                let fine = pow(max(0, cos(172 * along - upper * 930)), 4)
+                let lashes = (0.83 * bell(upper / 0.004) + 0.43 * fine * bell((upper - 0.006) / 0.006)) * envelope
+                tone *= max(0.08, 1 - lashes - 0.24 * wet)
+                moisture[index + 1] = UInt8(255 - 180 * wet)
                 let tint = V(1, 1 - warmth, 1 - 0.82 * warmth) * max(0.035, tone)
                 for k in 0..<3 {
                     pigment[index + k] = ColorService.linearToSRGB8(Float(1 + (tint[k] - 1) * fade), shift: 0)
@@ -211,6 +242,29 @@ private enum StudioComplexion {
             let bytes = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: side, height: side, isSRGB: sRGB).get()
             return ImageResource(name: name, format: .png, width: side, height: side, encodedBytes: bytes)
         }
-        return try (resource(pigment, "Studio complexion", true), resource(normal, "Studio pores", false))
+        return try (resource(pigment, "Studio complexion", true), resource(normal, "Studio pores", false),
+                    resource(moisture, "Studio lid moisture", false))
+    }
+}
+
+private enum StudioSclera {
+    // Adapt the portrait study to each iris' moving tangent frame.
+    static let sclera = Result {
+        let n = 192
+        var rgba = [UInt8]()
+        rgba.reserveCapacity(n * n * 4)
+        for y in 0..<n {
+            for x in 0..<n {
+                let u = (Double(x) + 0.5) * 2 / Double(n) - 1
+                let v = (Double(y) + 0.5) * 2 / Double(n) - 1
+                let r = hypot(u, v), a = atan2(v, u)
+                let flush = max(0, min(1, (r - 0.53) * 2.5))
+                let vein = sin(15 * a + 0.65 * sin(38 * r + 5 * a) + 0.3 * cos(70 * r - 7 * a))
+                let tint = flush * (0.47 + 0.18 * pow(max(0, vein), 16))
+                rgba += [UInt8(255 - 36 * tint), UInt8(255 - 149 * tint), UInt8(255 - 139 * tint), 255]
+            }
+        }
+        let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(rgba), width: n, height: n, isSRGB: true).get()
+        return ImageResource(name: "Studio scleral tint", format: .png, width: n, height: n, encodedBytes: png)
     }
 }
