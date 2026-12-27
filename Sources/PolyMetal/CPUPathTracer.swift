@@ -467,6 +467,13 @@ private struct CPUIntegrator: Sendable {
         return alpha >= Float(cutoff)
     }
 
+    // Camera, bounce and shadow rays see the same cutout coverage. Only path
+    // shading handles blending, portals and transmission after a hit.
+    private func firstSurface(origin: RGB, direction: RGB, near: Float, far: Float) -> CPURayHit? {
+        scene.intersect(origin: origin, direction: direction, near: near, far: far,
+                        accepting: { acceptsSurface($0) })
+    }
+
     func ray(_ x: Int, _ y: Int, _ sample: Int, _ rng: inout RaySampler) -> (RGB,RGB) {
         let u = rng.unit(), v = rng.unit()
         var jitter = SIMD2(Double(u),Double(v))
@@ -538,8 +545,8 @@ private struct CPUIntegrator: Sendable {
             if light.castsShadows {
                 if let distance {
                     if t >= distance { continue }
-                } else if scene.intersect(origin: origin, direction: d, near: 0.00005,
-                                          far: t - 0.00005) != nil { continue }
+                } else if firstSurface(origin: origin, direction: d, near: 0.00005,
+                                       far: t - 0.00005) != nil { continue }
             }
             var le = units ? Float(light.intensity) / (.pi * width * height * share) : Float(light.intensity)
             if let limit = light.range, limit > 0 {
@@ -647,7 +654,7 @@ private struct CPUIntegrator: Sendable {
                 guard let l = lamp(light, at: event.place, rng: &rng) else { continue }
                 var shade: Float = 1
                 if light.castsShadows {
-                    if scene.intersect(origin: event.place, direction: l.direction, near: epsilon, far: l.distance - epsilon) != nil { continue }
+                    if firstSurface(origin: event.place, direction: l.direction, near: epsilon, far: l.distance - epsilon) != nil { continue }
                     shade = volumes.through(origin: event.place, direction: l.direction, limit: l.distance, random: &smokeRandom)
                 }
                 let value = throughput * l.flux * (shade * volumes.phase(event.hit.index, along: simd_dot(event.way, l.direction)))
@@ -678,8 +685,7 @@ private struct CPUIntegrator: Sendable {
         while bounce < settings.maxBounces || transmitted != nil || clearStep {
             let start = bounce == 0 && crossings == 0 && skipped == 0 && packet.activeCamera.orthoWidth == nil
                 ? Float(packet.activeCamera.near) : epsilon
-            guard let hit = scene.intersect(origin:o,direction:d,near:start,far:Float(packet.activeCamera.far),
-                                            accepting: { acceptsSurface($0) }) else {
+            guard let hit = firstSurface(origin: o, direction: d, near: start, far: Float(packet.activeCamera.far)) else {
                 travel(until: 1e6)
                 scoreTransmitted(until: waiting?.place)
                 guard bounce < settings.maxBounces || clearStep else { break }
@@ -866,8 +872,8 @@ private struct CPUIntegrator: Sendable {
                 guard let l = lamp(light,at:p,rng:&rng) else { continue }
                 let nl = simd_dot(n,l.direction)
                 guard nl > 0, simd_dot(ng,l.direction) > 0 else { continue }
-                if light.castsShadows, scene.intersect(origin:p+ng*epsilon,direction:l.direction,near:epsilon,
-                                                         far:l.distance - epsilon) != nil {
+                if light.castsShadows, firstSurface(origin: p+ng*epsilon, direction: l.direction, near: epsilon,
+                                                   far: l.distance - epsilon) != nil {
                     if bounce == 0 { result.shadow = 1 }
                     continue
                 }
@@ -1147,6 +1153,7 @@ public struct CPUPathTracer: Sendable {
         var metrics = PathTraceTileMetrics()
         metrics.preparationMilliseconds = (ProcessInfo.processInfo.systemUptime-start)*1000
         var engine = integrator.calibrated ? (integrator.units ? "cpu-v8" : "cpu-v8-surfaces") : "cpu-v4"
+        if integrator.hasMasks { engine += "-cutout-shadows-v1" }
         if integrator.volumes != nil { engine += "-volumes-v1" }
         if !integrator.finishes.isEmpty { engine += "-finish-v1" }
         if integrator.surfaces.values.contains(where: { $0.shade != nil }) { engine += "-shade-v1" }
