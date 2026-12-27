@@ -384,9 +384,8 @@ private struct CPUIntegrator: Sendable {
             return false
         }
         inverse = simd_inverse(packet.activeCamera.viewProjMatrix)
-        let layers = packet.materials.values.flatMap { [$0.baseColorTexture?.uvLayerID, $0.metallicRoughnessTexture?.uvLayerID, $0.occlusionTexture?.uvLayerID].compactMap { $0 } }
-        scene = try CPURayScene(packet:packet,layers:Set(layers),isCancelled:isCancelled)
         var table = [MaterialID:Surface](), images = [ImageID:TexturePaintCanvas](), finishes = [ImageID:SurfaceDataMap]()
+        var masks = Set<MaterialID>()
         var transient: [ImageID: ImageResource] = [:]
         for (index,id) in packet.materials.keys.sorted().enumerated() {
             guard var material = packet.materials[id] else { continue }
@@ -398,14 +397,17 @@ private struct CPUIntegrator: Sendable {
                         transient: &transient) { _ in }
                 }
             }
-            table[id] = Surface(material,UInt32(index+1))
+            // Use the same alpha mode as acceptsSurface, after live graph projection.
+            let surface = Surface(material,UInt32(index+1))
+            table[id] = surface
+            if case .mask = surface.alpha { masks.insert(id) }
             if let texture = material.baseColorTexture {
                 for key in [texture.imageID] + (texture.udimTiles?.values.map { $0 } ?? []) where images[key] == nil {
                     if isCancelled() { throw CancellationError() }
                     if let image = transient[key] ?? packet.images[key] { images[key] = try .init(decoding:image) }
                 }
             }
-            for texture in [material.metallicRoughnessTexture, table[id]?.shade].compactMap({ $0 }) {
+            for texture in [material.metallicRoughnessTexture, surface.shade].compactMap({ $0 }) {
                 for key in [texture.imageID] + (texture.udimTiles?.values.map { $0 } ?? []) where finishes[key] == nil {
                     if isCancelled() { throw CancellationError() }
                     // Color works without a lost image, and so do these.
@@ -414,10 +416,9 @@ private struct CPUIntegrator: Sendable {
             }
         }
         surfaces = table
-        hasMasks = table.values.contains {
-            if case .mask = $0.alpha { return true }
-            return false
-        }
+        hasMasks = !masks.isEmpty
+        let layers = packet.materials.values.flatMap { [$0.baseColorTexture?.uvLayerID, $0.metallicRoughnessTexture?.uvLayerID, $0.occlusionTexture?.uvLayerID].compactMap { $0 } }
+        scene = try CPURayScene(packet: packet, layers: Set(layers), filteredMaterials: masks, isCancelled: isCancelled)
         maps = images
         self.finishes = finishes
     }

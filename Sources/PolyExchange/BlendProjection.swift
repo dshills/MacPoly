@@ -161,6 +161,7 @@ struct BlendProjection {
         let composition = clips.first.flatMap { editableMotion && $0.action?.layers.isEmpty == false ? $0 : nil }
         if composition != nil { clips[0].action = nil }
         let lookup = Dictionary(uniqueKeysWithValues:armatures.map { ($0.skeleton.id,$0) })
+        var origins = [BlendMotionOwner:String]()
         // Sampling one owner never changes another, so this settles in a few
         // rounds. Each round only adds owners.
         while true {
@@ -178,12 +179,14 @@ struct BlendProjection {
             for (clip,sample) in zip(clips,samples) {
                 let motion = try BlendMotion(doc,clip:clip,armatures:lookup,samples:sample)
                 missing.merge(motion.needs) { a,_ in a }
+                for owner in motion.needs.keys where origins[owner] == nil { origins[owner] = clip.name }
                 motions.append(motion)
             }
             missing = missing.filter { forced[$0.key] == nil }
             if missing.isEmpty { break }
             forced.merge(missing) { a,_ in a }
         }
+        try checkLiveIK(source,forced,origins)
         if let composition {
             try BlendLimits.check(forced.isEmpty, "Bake drivers and constrained motion before saving editable strips.")
             stack = try BlendActionStack(composition, motions:motions)
@@ -198,6 +201,7 @@ struct BlendProjection {
 
     private mutating func projectRigs(_ source: DocumentSnapshot, _ forced: inout [BlendMotionOwner:String]) throws {
         var names = Set(source.objects.values.map(\.name)), data = Set<String>()
+        var refusals = [String]()
         for id in source.skeletons.keys.sorted() {
             guard let skeleton = source.skeletons[id] else { continue }
             let title = BlendAxes.unique(skeleton.name,&data,limit:255)
@@ -206,16 +210,8 @@ struct BlendProjection {
             losses.formUnion(rig.losses)
             armatures.append(rig)
             if editableMotion && skeleton.ikConstraints.contains(where: { $0.weight > 0 }) {
-                try BlendLimits.check(skeleton.carrier == nil && rig.exact,
-                    "Use a world-space armature without rest corrections for editable IK.")
-                for goal in skeleton.ikConstraints where goal.weight > 0 {
-                    guard let tip = rig.index(goal.endEffectorJointID), let parent = rig.bones[tip].parent,
-                          goal.chainLength == 2, rig.reachesJoint(tip), rig.reachesJoint(parent),
-                          goal.flatTurn == nil, goal.weight == 1,
-                          goal.objectIDs.allSatisfy({ source.objects[$0] != nil }) else {
-                        throw ExchangeError.unsupportedFeature("Use an aligned two-bone chain with full influence and no foot tilt for editable IK, or keep solved poses.")
-                    }
-                }
+                let causes = Self.liveIKBlockers(rig,source)
+                if !causes.isEmpty { refusals.append(Self.liveIKRefusal(skeleton,source,causes)) }
             } else if skeleton.ikConstraints.contains(where: { $0.weight > 0 }) { forced[.rig(id)] = "inverse kinematics" }
             else if skeleton.carrier != nil { forced[.rig(id)] = "the object that carries it" }
             let relations = skeleton.relations
@@ -228,6 +224,77 @@ struct BlendProjection {
                     + (item.isActive ? " Its result is part of the sampled motion." : ""))
             }
         }
+        if !refusals.isEmpty { throw LiveIKError(refusals:refusals) }
+    }
+
+    // MARK: - Live IK
+
+    /// Sampled export keeps the finished pose without changes to the rig, so
+    /// nobody is asked to take constraints off a character.
+    private struct LiveIKError: LocalizedError {
+        let refusals: [String]
+        var errorDescription: String? {
+            refusals.joined(separator:" ")+" Choose Keep Poses to save the finished motion instead. The rig in MacPoly stays as it is."
+        }
+    }
+
+    private static func liveIKRefusal(_ skeleton: SkeletonResource, _ source: DocumentSnapshot, _ causes: [String]) -> String {
+        // Several meshes can share a rig. Then only the armature names them all.
+        let skinned = source.objects.values.filter { $0.kind.meshData?.skinBinding?.skeletonID == skeleton.id }
+        let name = skeleton.carrier.flatMap { source.objects[$0.objectID]?.name } ?? (skinned.count == 1 ? skinned[0].name : skeleton.name)
+        return "\(name) cannot be saved with live IK: \(causes.joined(separator:"; "))."
+    }
+
+    /// "A, B, C and 2 more", without repeats.
+    private static func list(_ names: [String]) -> String {
+        var seen = Set<String>()
+        let all = names.filter { seen.insert($0).inserted }
+        if all.count > 3 { return all.prefix(3).joined(separator:", ")+" and \(all.count-3) more" }
+        return all.count < 2 ? all.joined() : all.dropLast().joined(separator:", ")+" and "+all[all.count-1]
+    }
+
+    /// What the rig itself has that live IK cannot carry over.
+    private static func liveIKBlockers(_ rig: BlendArmature, _ source: DocumentSnapshot) -> [String] {
+        let skeleton = rig.skeleton
+        var causes = [String]()
+        if let carrier = skeleton.carrier {
+            causes.append("its bones are attached to "+(source.objects[carrier.objectID].map { "the object \($0.name)" } ?? "an object"))
+        }
+        if !rig.exact { causes.append("the rest pose of some bones has no exact match in Blender") }
+        for goal in skeleton.ikConstraints where goal.weight > 0 {
+            if !goal.objectIDs.allSatisfy({ source.objects[$0] != nil }) { causes.append("\(goal.name) refers to a missing goal or pole object") }
+            if goal.weight != 1 { causes.append("\(goal.name) does not have full influence") }
+            if goal.flatTurn != nil { causes.append("\(goal.name) also controls the foot tilt") }
+            if goal.chainLength != 2 { causes.append("\(goal.name) does not use a two-bone chain") }
+            else if let tip = rig.index(goal.endEffectorJointID), let parent = rig.bones[tip].parent,
+                    rig.reachesJoint(tip), rig.reachesJoint(parent) {}
+            else { causes.append("the bones of \(goal.name) do not line up end to end") }
+        }
+        let active = skeleton.relations.filter(\.isActive), bones = Set(active.map(\.jointID))
+        if !active.isEmpty {
+            let names = skeleton.joints.filter { bones.contains($0.id) }.map(\.name)
+            causes.append("active bone constraints on \(list(names)) (\(list(active.map(\.name))))")
+        }
+        return causes
+    }
+
+    /// Motion that has to be sampled would already contain the solved pose.
+    private func checkLiveIK(_ source: DocumentSnapshot, _ forced: [BlendMotionOwner:String], _ clips: [BlendMotionOwner:String]) throws {
+        guard editableMotion else { return }
+        let refusals: [String] = armatures.compactMap { rig in
+            let skeleton = rig.skeleton, owner = BlendMotionOwner.rig(skeleton.id)
+            guard let reason = forced[owner], skeleton.ikConstraints.contains(where: { $0.weight > 0 }) else { return nil }
+            let driven = Set((source.propertyAnimation?.drivers ?? []).filter { BlendMotionOwner($0.target) == owner }.compactMap(\.target.element))
+            let names = skeleton.joints.filter { driven.contains($0.id.rawValue) }.map(\.name)
+            var causes = names.isEmpty ? [] : ["drivers on \(Self.list(names))"]
+            if reason != "drivers" || names.isEmpty {
+                var detail = reason.hasSuffix(".") ? String(reason.dropLast()) : reason
+                for kind in ["Unsupported feature: ","Invalid input: "] where detail.hasPrefix(kind) { detail.removeFirst(kind.count) }
+                causes.append("its motion"+(clips[owner].map { " in the clip \($0)" } ?? "")+" has to be sampled (\(detail))")
+            }
+            return Self.liveIKRefusal(skeleton,source,causes)
+        }
+        if !refusals.isEmpty { throw LiveIKError(refusals:refusals) }
     }
 
     // MARK: - Meshes
@@ -380,7 +447,6 @@ struct BlendProjection {
                     target = try empty(item.name+" goal",spot(item.targetWorldPosition))
                 }
                 let live = editableMotion && item.weight > 0
-                try BlendLimits.check(!live || !baked,"Remove other bone constraints and drivers before saving editable IK.")
                 let pole: ObjectID?
                 if live, let linked = item.poleObjectID { pole = linked }
                 else { pole = try item.polePosition(objects: worlds).map { try empty(item.name+" pole",spot($0)) } }
