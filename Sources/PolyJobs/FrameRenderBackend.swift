@@ -167,9 +167,15 @@ public final class PathTracedFrameRenderBackend: FrameRenderBackend {
         encoder.outputFormatting = [.sortedKeys]
         let bytes = try encoder.encode(settings)
         let digest = SHA256.hash(data: bytes).hexText
-        // Frames cleaned by the older filter must not end up in one film with new ones.
-        // Frames with a shutter from before moving objects were blurred do not continue.
-        return "\(base)-metal-visibility-\(settings.enableDenoiser ? "v4" : "v3")-\(digest)" + (settings.motionBlurShutter > 0 ? "-shutter-v2" : "")
+        // Retire both raw and denoised frames from before the lighting and enamel corrections.
+        let revision = settings.enableDenoiser ? "v6" : "v5"
+        let shutter = settings.motionBlurShutter > 0 ? "-shutter-v2" : ""
+        let build = "\(base)-metal-visibility-\(revision)-\(digest)\(shutter)"
+        // Match the manifest reader. Truncating a custom identity could mix different renders.
+        guard build.count <= 128 else {
+            throw PolyCoreError.invalidOperation("The sequence renderer identifier exceeds 128 characters. Use a shorter renderer build name.")
+        }
+        return build
     }
 
     public let rendererBuild: String
