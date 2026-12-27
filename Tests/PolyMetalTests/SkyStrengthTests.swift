@@ -180,6 +180,7 @@ final class SkyStrengthTests: XCTestCase {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else { throw XCTSkip("No ray tracing") }
         let packet = ground(.sunset, strength: 0.27, realistic: true, metallic: 1, roughness: 0.71) { $0.environment.hdriVisibleInBackground = false }
         let tracer = try MetalPathTracer(device: device), settings = PathTracerSettings(samplesPerPixel: 256, enableDenoiser: false)
+        let cleaning = PathTracerSettings(samplesPerPixel: 256, enableDenoiser: true)
         func tile() throws -> Data {
             var bytes = Data()
             _ = try tracer.renderTiles(packet: packet, settings: settings, plan: PathTraceTilePlan(width: 48, height: 48)) { tile in
@@ -191,7 +192,11 @@ final class SkyStrengthTests: XCTestCase {
         func frame() throws -> Data {
             Data(try tracer.renderFrame(packet: packet, width: 48, height: 48, settings: settings).rgba8SRGBBytes)
         }
-        for (name, count, picture) in [("tile", 300, tile), ("whole picture", 150, frame)] {
+        // The filter compares two halves of the samples, which are traced in a loop of their own.
+        func cleaned() throws -> Data {
+            Data(try tracer.renderFrame(packet: packet, width: 48, height: 48, settings: cleaning).rgba8SRGBBytes)
+        }
+        for (name, count, picture) in [("tile", 300, tile), ("whole picture", 150, frame), ("cleaned picture", 400, cleaned)] {
             var kinds: [Data: Int] = [:]
             for _ in 0..<count { try autoreleasepool { kinds[try picture(), default: 0] += 1 } }
             XCTAssertEqual(kinds.count, 1, "\(name): \(count - (kinds.values.max() ?? 0)) of \(count) pictures differ")

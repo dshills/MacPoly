@@ -500,7 +500,8 @@ private struct HalfTracer {
         let rows = width * height <= budget ? height : max(1, budget / width)
         let work = TraceWork(start: base)
         var amounts: [ObjectIdentifier: Int] = [:]
-        var flight = TraceFlight<any MTLCommandBuffer>(serial: dense, commit: { $0.commit() }) { [tracer] buffer in
+        // With two commands in flight, one now and then finds no surface and still reports success. See `traceRegion`.
+        var flight = TraceFlight<any MTLCommandBuffer>(serial: prepared.hasGeometry || dense, commit: { $0.commit() }) { [tracer] buffer in
             try tracer.finish(buffer) { "Part of a \(film.x)×\(film.y) picture: \($0)" }
             if let amount = amounts.removeValue(forKey: ObjectIdentifier(buffer)) {
                 work.measured(seconds: buffer.gpuEndTime - buffer.gpuStartTime, amount: amount)
