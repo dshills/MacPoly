@@ -1136,6 +1136,62 @@ extension CharacterToolTests {
         ] { try await studio("shape", args.merging(bad) { $1 }, fails: true) }
     }
 
+    func testStudioFacePresetsReplaceOnlyShapeBeforeOverridesAcrossHosts() async throws {
+        var draft = StudioCharacter(.mira)
+        draft[contour: true].jaw = 0.2
+        draft.faceDepth.nose = -0.1
+        draft.fittings.outerwear = .jacket
+        draft.fittings.gloves = true
+        draft.fittings.boots = true
+        draft.motion = .wave
+        draft.look([0.4, -0.2], left: false)
+        try draft.editFace(.add(draft.baseFacePose), frame: 9, last: 79)
+        try draft.editHand(.add(.init(.point)), left: true, frame: 9, last: 79)
+        XCTAssertNotEqual(draft.face[.definition], 0)
+        XCTAssertNotEqual(draft.face[.lowerLashes], 0)
+        let recipe = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+        let script = MCPScriptTools(folder: nil, isConfined: true)
+        let name = "character_studio_recipe"
+        func run(_ fields: [String: JSONValue], expected: StudioCharacter, line: UInt = #line) async throws {
+            let args = fields.merging(["recipe": recipe]) { $1 }
+            let live = try await studio("recipe", args)
+            let input = try script.prepare(name, settings: JSONEncoder().encode(args))
+            let result = try script.run(name, settings: input.settings, scene: .makeEmpty(), selection: .init(), cancelled: { false })
+            XCTAssertFalse(result.changed, line: line)
+            let copy = try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: result.reply)["result"])
+            XCTAssertEqual(live, copy, line: line)
+            let reopened = try StudioCharacter.read(JSONEncoder().encode(XCTUnwrap(live["recipe"])))
+            XCTAssertEqual(reopened, expected, line: line)
+            if fields["facePreset"] == .string("classic") {
+                XCTAssertEqual(reopened.face[.definition], 0, line: line)
+                XCTAssertEqual(reopened.face[.lowerLashes], 0, line: line)
+            }
+        }
+        let sliders: JSONValue = .object(["face": .object(["settings": .object(["eyeTilt": .double(0.2)])])])
+        for preset in FaceShape.Preset.allCases {
+            var expected = draft
+            expected.face = preset.face
+            try await run(["facePreset": .string(preset.rawValue)], expected: expected)
+            expected.face[.eyeTilt] = 0.2
+            try await run(["facePreset": .string(preset.rawValue), "changes": sliders], expected: expected)
+        }
+        var natural = draft
+        natural.face = FaceShape()
+        try await run(["facePreset": .string("natural")], expected: natural)
+        var sparse = draft
+        sparse.face[.eyeTilt] = 0.2
+        try await run(["changes": sliders], expected: sparse)
+        for bad: [String: JSONValue] in [
+            ["facePreset": .string("unknown")],
+            ["facePreset": .string("natural"), "changes": .object(["face": .object(["style": .string("anime")])])],
+            ["facePreset": .string("natural"), "changes": .object(["face": .object(["settings": .object(["definition": .double(0.3)])])])]
+        ] {
+            try await studio("recipe", bad.merging(["recipe": recipe]) { $1 }, fails: true)
+        }
+        let history = await host.readHistorySummary()
+        XCTAssertFalse(history.canUndo)
+    }
+
     func testStudioDiscoversSupportedSlidersAndIndependentStandingEyes() async throws {
         for preset in [StudioCharacter.Preset.theo, .mira] {
             let native = StudioCharacter(preset)

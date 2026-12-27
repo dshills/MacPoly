@@ -61,6 +61,13 @@ shaped = studio.character_studio_shape(
 
 ## Face and gaze
 
+Use `facePreset` for the **Face → Face preset** menu. Choose `natural`, `classic`, `fighter`, `gentle`, `resolute`, `defiant` or `atelier`. The preset replaces the face style and all sliders first. Then `changes.face.settings` applies individual overrides. Omit `facePreset` for a sparse edit of the existing face. Contours, profile offsets, keys and wardrobe selections stay in place. As in Studio, changing the cut can invalidate saved garment corrections.
+
+```python
+classic = studio.character_studio_recipe(
+    recipe=draft["recipe"], face_preset="classic", changes={"face":{"settings":{"eyeTilt":0.2}}})
+```
+
 Recipe and open results include `faceSettings` with every supported slider for the current face style, including neutral values. Edit the corresponding `face.settings` from −1 to 1. Read `face`, `leftEye` and `rightEye` for the unkeyed expression. Preview returns the same fields for the requested pose or animation frame.
 
 In front view, positive horizontal gaze looks toward screen right. Use `gaze` and `customization.lookUp` for the shared direction, each from −1 to 1. To aim just the left eye, also set `rightLook` to the right eye's current gaze. Clear a stored `rightLook` with null to link both again. For independent smiles use the smaller value for `smile` and left minus right for `customization.asymmetricSmile`. The same rule applies to `blink` and `customization.wink`.
