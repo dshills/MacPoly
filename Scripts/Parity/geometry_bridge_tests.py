@@ -134,6 +134,17 @@ def check(root):
     with bridge.macpoly(cli) as call:
         fixture(call, old)
         original, before = snapshot(call, old)
+        # Both retain their starter interfaces. A grouped attribute would
+        # disappear when the bridge stages just the original radial shape.
+        call("geo_nodes_edit_graph", object="Spiral", steps=[
+            {"do": "add", "kind": "storeValue", "name": "Stamp",
+             "settings": {"name": "heat", "on": "face", "value": .375}},
+            {"do": "connect", "from": "Shape", "to": "Stamp"},
+            {"do": "connect", "from": "Stamp", "to": "Face Outward", "toSocket": "Instance"}])
+        call("geo_group_create", object="Spiral", nodes=["Stamp"], name="Fired")
+        call("geo_group_create", object="Tower", nodes=["Window for Every Cell"], name="Nested Window")
+        grouped = root / "Grouped.macpoly"
+        call("scene_save", path=str(grouped))
     def fingerprint():
         return {f: hashlib.sha256(f.read_bytes()).digest() for f in old.rglob("*") if f.is_file()}
     prior = fingerprint()
@@ -142,6 +153,13 @@ def check(root):
     subprocess.run([blender, "--background", "--factory-startup", "--disable-autoexec",
                     "--python-exit-code", "1", "--python", script, "--", root], check=True)
     edited = ["--edited", root / "Edited.blend"]
+    for name in ("Spiral", "Tower"):
+        for suffix, args in [(".blend", []), (".macpoly", edited)]:
+            dest = root / (name + suffix)
+            run = subprocess.run(command + [grouped, dest, "--object", name] + args, capture_output=True, text=True)
+            assert run.returncode and not dest.exists(), dest
+            assert f"geometry_bridge.py: error: Unsupported Geometry Nodes groups on {name}" in run.stderr, run.stderr
+    print("PASS grouped radial and nested building refused both ways")
     subprocess.run(command + [old, new] + edited, check=True)
     with bridge.macpoly(cli) as call:
         returned, after = snapshot(call, new)

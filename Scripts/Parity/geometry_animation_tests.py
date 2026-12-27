@@ -1,4 +1,4 @@
-"""Return animated Geometry Nodes controls from Blender: refuse them by name, keep everything else.
+"""Refuse animated Geometry Nodes controls in either direction and preserve unrelated animation.
 
 Usage: MACPOLY_CLI=… python3 geometry_animation_tests.py NEW_FOLDER
 """
@@ -215,6 +215,10 @@ def make_cases(root):
             assert spiral.keyframe_delete(path("Spiral", "count"), frame=frame)
         put("Spiral", "count", 24)
 
+    bpy.ops.wm.open_mainfile(filepath=str(root / "Native.blend"), load_ui=False, use_scripts=False)
+    put("Constant", "count", 8)
+    bpy.ops.wm.save_as_mainfile(filepath=str(root / "Native-edited.blend"))
+
     recipes = locals()
     for name in [*REFUSED, *ACCEPTED]:
         load()
@@ -222,6 +226,77 @@ def make_cases(root):
         recipes[name]()
         bpy.ops.wm.save_as_mainfile(filepath=str(root / f"{name}.blend"))
         print("Prepared", name)
+
+
+def native_fixture(call, source):
+    """Three users of one graph. The constant slider is also read by another object's driver."""
+    call("scene_new", template="empty")
+    for name in ("Constant", "Keyed", "Driven"):
+        call("object_add_primitive", kind="cube", name=name)
+    call("geo_nodes_apply_starter", object="Constant", starter="radial")
+    call("geo_nodes_share", object="Constant", targets=["Keyed", "Driven"])
+    call("clip_create", name="Still", fps=24, startFrame=1, endFrame=11)
+    call("clip_create", name="Grow", startFrame=1, endFrame=11)
+    for frame, value in ((1, 4), (11, 10)):
+        call("geo_nodes_key_input", object="Keyed", input="count", clip="Grow", frame=frame, value=value)
+    call("scene_save", path=str(source))
+
+    # MCP can key an input but has no driver authoring tool. Add a driver to
+    # this disposable fixture and let MacPoly validate the package on open.
+    scene_path = source / "scene.json"
+    scene = json.loads(scene_path.read_bytes())
+    objects = {o["name"]: o for o in scene["objects"]}
+    assert len({o["geometryGraph"]["id"] for o in objects.values()}) == 1
+    animation = scene["propertyAnimation"]
+    curve, = animation["curves"]
+    assert curve["clipID"] != scene["activeClipID"]
+    read = dict(curve["target"], owner=objects["Constant"]["id"].upper())
+    target = dict(read, owner=objects["Driven"]["id"].upper(), key="radius")
+    animation["drivers"].append(dict(target=target, variables={"copies": read}, expression="copies / 4 + time"))
+    # Same owner and key as the Radius slider, but a different destination.
+    axis = next(n for n in objects["Constant"]["geometryGraph"]["nodes"] if n["name"] == "Axis")
+    unrelated = dict(read, element=axis["id"].upper(), key="radius")
+    animation["drivers"].append(dict(target=unrelated, variables={}, expression="0.05 + time"))
+    data = json.dumps(scene, separators=(",", ":")).encode()
+    scene_path.write_bytes(data)
+    manifest = source / "manifest.json"
+    info = json.loads(manifest.read_bytes())
+    entry, = [e for e in info["inventory"] if e["path"] == "scene.json"]
+    entry.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+    manifest.write_text(json.dumps(info))
+    call("scene_open", path=str(source))
+    return animation
+
+
+def check_native(root, command, cli, bridge, animation):
+    source = root / "Native.macpoly"
+    edited = ["--edited", root / "Native-edited.blend"]
+    reasons = {"Keyed": "Keyed Copies [count] (keyframes)", "Driven": "Driven Radius [radius] (driver)"}
+    for name in ("Keyed", "Driven", "Both"):
+        selection = [] if name == "Both" else ["--object", name]
+        expected = sorted(reasons.values()) if name == "Both" else [reasons[name]]
+        for suffix, args in [(".blend", []), (".macpoly", edited)]:
+            dest = root / (name + suffix)
+            run = subprocess.run(command + [source, dest] + selection + args, capture_output=True, text=True)
+            assert run.returncode and not dest.exists(), dest
+            message = run.stderr.partition("geometry_bridge.py: error: Animated MacPoly controls: ")[2]
+            assert sorted(message.split(". Only constant", 1)[0].split(" • ")) == expected, run.stderr
+    new = root / "Native-returned.macpoly"
+    subprocess.run(command + [source, new, "--object", "Constant"] + edited, check=True)
+    assert json.loads((new / "scene.json").read_bytes())["propertyAnimation"] == animation
+    with bridge.macpoly(cli) as call:
+        call("scene_open", path=str(new))
+        inputs = call("geo_nodes_get", object="Constant")["inputs"]
+        assert next(i["value"] for i in inputs if i["id"] == "count") == 8
+        # Confirm the edit reached the evaluated geometry and the driver
+        # reading it still produces the expected first cube center.
+        call("geo_nodes_realize", object="Constant")
+        assert call("mesh_points", object="Constant", frame=1, limit=1)["vertexCount"] == 8 * 8
+        call("geo_nodes_realize", object="Driven")
+        points = call("mesh_points", object="Driven", frame=1, limit=8)["points"]
+        assert math.isclose(sum(p["position"][0] for p in points) / 8, 8 / 4 + 1 / 24, abs_tol=1e-5)
+        call("geo_nodes_key_input", object="Keyed", input="count", clip="Grow", frame=11, value=12)
+    print("PASS native keys and driver refused both ways • shared graph constant returned • animation editable")
 
 
 def check(root):
@@ -239,17 +314,22 @@ def check(root):
         return {name: {i["id"]: i["value"] for i in call("geo_nodes_get", object=name)["inputs"]}
                 for name in NODES}
 
+    native = root / "Native.macpoly"
+
     def fingerprint():
-        return {f: hashlib.sha256(f.read_bytes()).digest() for f in old.rglob("*") if f.is_file()}
+        return {f: hashlib.sha256(f.read_bytes()).digest() for p in (old, native) for f in p.rglob("*") if f.is_file()}
 
     with bridge.macpoly(cli) as call:
         fixture(call, old)
         original = values(call, old)
+        animation = native_fixture(call, native)
     prior = fingerprint()
     command = [sys.executable, bridge.__file__, "--cli", cli, "--blender", blender]
+    subprocess.run(command + [native, root / "Native.blend", "--object", "Constant"], check=True)
     subprocess.run(command + [old, root / "Original.blend"], check=True)
     subprocess.run([blender, "--background", "--factory-startup", "--disable-autoexec",
                     "--python-exit-code", "1", "--python", script, "--", root], check=True)
+    check_native(root, command, cli, bridge, animation)
 
     def attempt(name):
         """Return one edited file through the real bridge, into its own package."""
