@@ -24,6 +24,32 @@ struct BlendSamples {
         return start...stop
     }
 
+    /// Equal endpoints can hide pulses and constant offsets. Check against
+    /// the value the file will use without a curve at every whole frame.
+    static func firstUnrepresentedFrame(_ clip: AnimationClip, paths: Set<AnimatedPath>,
+                                        in source: DocumentSnapshot) throws -> Int? {
+        guard !paths.isEmpty else { return nil }
+        var defaults = [AnimatedPath:Double]()
+        for path in paths {
+            let value = try path.defaultValue(in:source,custom:source.propertyAnimation?.custom ?? [])
+            // The compact camera record uses a standard sensor and has no
+            // shift or depth-of-field fields. A source default alone is unsafe.
+            if path.channel.isCameraLens, CameraOptics.standard.value(of:path.channel) != value {
+                return clip.startFrame
+            }
+            defaults[path] = value
+        }
+        for frame in try frameRange(clip) {
+            try Task.checkCancellation()
+            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:source,clipID:clip.id,frame:frame)
+            guard !result.hasErrors else {
+                throw ExchangeError.unsupportedFeature(result.diagnostics.map(\.message).joined(separator:" "))
+            }
+            for (path,value) in defaults where (result.pose.propertyValues[path] ?? value) != value { return frame }
+        }
+        return nil
+    }
+
     init(_ doc: DocumentSnapshot, clip: AnimationClip?, owners forced: Set<BlendMotionOwner>,
          stripOwners: Set<BlendMotionOwner> = []) throws {
         settledOwners = forced.subtracting(stripOwners)
@@ -187,7 +213,10 @@ struct BlendProjection {
         if composition != nil { clips[0].action = nil }
         // Strip-only motion belongs to the composition. Forcing these owners
         // globally would also replace the original keys of the source actions.
-        let stripOwners = try clips.map { try editableMotion ? [] : BlendMotion.stripOwners($0,in:source) }
+        let stripOwners = try clips.map { clip -> Set<BlendMotionOwner> in
+            guard !editableMotion, let first = clips.first else { return [] }
+            return try BlendMotion.stripOwners(clip,in:source,active:first,losses:&losses)
+        }
         let lookup = Dictionary(uniqueKeysWithValues:armatures.map { ($0.skeleton.id,$0) })
         var origins = [BlendMotionOwner:String]()
         // Sampling one owner never changes another, so this settles in a few

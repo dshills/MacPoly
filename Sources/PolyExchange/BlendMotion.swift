@@ -154,7 +154,8 @@ struct BlendMotion {
 
     /// Tracks in referenced actions can move owners with no channels on the
     /// composition itself. Resolve slots before deciding which owners to sample.
-    static func stripOwners(_ clip: AnimationClip, in doc: DocumentSnapshot) throws -> Set<BlendMotionOwner> {
+    static func stripOwners(_ clip: AnimationClip, in doc: DocumentSnapshot, active: AnimationClip,
+                            losses: inout Set<String>) throws -> Set<BlendMotionOwner> {
         guard let layers = clip.action?.layers, !layers.isEmpty else { return [] }
         // actionTargets includes muted controls and omits scalar curves.
         // Visit each source and slot once, when it actually contributes.
@@ -208,18 +209,35 @@ struct BlendMotion {
                 }
             }
         }
+        // Drivers are shared by all actions. Even a spare strip can feed a
+        // driver whose output differs from the stored value in the active clip.
+        let shared = unsupported
         var owners = Set(tracks.map(BlendMotionOwner.init))
         for path in properties {
             if let owner = stripOwner(path) {
                 owners.insert(owner)
-            } else if path.channel != .custom || !bakedInputs.contains(path) {
+            } else if path.channel == .custom {
+                let detail = bakedInputs.contains(path) ? " Its supported driver results are sampled." : ""
+                losses.insert("Clip \(clip.name): custom control \(doc.curveName(.property(path))) stays in MacPoly.\(detail)")
+            } else {
                 unsupported.insert(path)
             }
         }
         if !unsupported.isEmpty {
-            let channels = unsupported.map { "\(doc.curveName(.property($0))) (\($0.channel.rawValue))" }.sorted()
-            throw ExchangeError.unsupportedFeature(
-                "Keep Poses cannot save \(channels.joined(separator:", ")) in layered clip \(clip.name).")
+            func label(_ path: AnimatedPath) -> String {
+                "\(doc.curveName(.property(path))) (\(path.channel.rawValue))"
+            }
+            let check = active.id == clip.id ? unsupported : shared
+            if let frame = try BlendSamples.firstUnrepresentedFrame(active,paths:check,in:doc) {
+                let channels = check.map(label).sorted().joined(separator:", ")
+                throw ExchangeError.unsupportedFeature(
+                    "Keep Poses cannot save \(channels) from layered clip \(clip.name). " +
+                    "Active clip \(active.name) differs from the stored values at frame \(frame).")
+            }
+            for path in unsupported {
+                let detail = active.id == clip.id ? " The stored value matches every whole frame." : ""
+                losses.insert("Clip \(clip.name): Keep Poses omits the animation of \(label(path)).\(detail)")
+            }
         }
         // Direct tracks, properties and drivers use the ordinary projection
         // rules, including baking animated constraint influences.
