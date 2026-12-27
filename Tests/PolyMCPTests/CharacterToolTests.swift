@@ -2186,3 +2186,199 @@ extension CharacterToolTests {
         XCTAssertEqual(undone.semanticHash(), start.semanticHash())
     }
 }
+
+extension CharacterToolTests {
+    private func upperRecipe(_ recipe: JSONValue, _ patch: JSONValue) async throws -> JSONValue {
+        let args = ["recipe": recipe, "changes": JSONValue.object(["upperBodyDynamics": patch])]
+        let mcp = try await studio("recipe", args)
+        XCTAssertEqual(mcp, try maskScript("recipe", args))
+        return try XCTUnwrap(mcp["recipe"])
+    }
+
+    func testStudioUpperProfilesPreserveEveryPriorRecipeAndReopen() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let fields: JSONValue = .object([
+            "enabled": .bool(true), "armContact": .bool(false), "breathing": .string("followPose"),
+            "breathAmount": .double(0.375), "garmentSupport": .double(0.25),
+            "abdomen": .object(["left": .object(["frequency": .double(3.5)]), "right": .object(["damping": .double(0.72)])]),
+            "waist": .object(["mask": .array([stamp("both")])]),
+            "upperArms": .object(["enabled": .bool(false)])
+        ])
+        let chest: JSONValue = .object(["mask": .array([stamp("left")])])
+        let lower: JSONValue = .object(["seatHeight": .double(0.41), "thighs": .object(["mask": .array([stamp("right")])])])
+        let previous: [[String: JSONValue]] = [[:], ["breastDynamics": .object([:])], ["breastDynamics": chest],
+                                               ["breastDynamics": chest, "lowerBodyDynamics": lower]]
+        for (index, changes) in previous.enumerated() {
+            let base = try await studio("recipe", ["preset": .string("Theo"), "changes": .object(changes)])
+            let original = try XCTUnwrap(base["recipe"])
+            XCTAssertEqual(original["version"]?.intValue, index + 1)
+            let draft = try await upperRecipe(original, fields)
+            XCTAssertEqual(draft["version"]?.intValue, 5)
+            XCTAssertEqual(draft["breastDynamics"], original["breastDynamics"])
+            XCTAssertEqual(draft["lowerBodyDynamics"], original["lowerBodyDynamics"])
+            let settings = try XCTUnwrap(draft["upperBodyDynamics"])
+            XCTAssertEqual(settings["abdomen"]?["right"]?["frequency"]?.doubleValue, 3.5)
+            XCTAssertEqual(settings["abdomen"]?["right"]?["damping"]?.doubleValue, 0.72)
+            XCTAssertEqual(settings["breathAmount"]?.doubleValue, 0.375)
+            XCTAssertEqual(settings["upperArms"]?["enabled"], .bool(false))
+            let path = folder.appending(path: "upper\(index).mpcharacter")
+            try await studio("save", ["recipe": draft, "outputPath": .string(path.path)])
+            let read = try maskScript("open", ["inputPath": .string(path.lastPathComponent)], folder: folder)
+            XCTAssertEqual(read["recipe"], draft)
+            let native = try StudioCharacter.read(JSONEncoder().encode(original)).applyingUpperBodyDynamicsPatch(JSONEncoder().encode(fields))
+            XCTAssertEqual(try Data(contentsOf: path), try native.encoded())
+            let held = try await upperRecipe(draft, .object([
+                "enabled": .bool(false), "breathing": .string("hold"), "abdomen": .object(["right": .null])
+            ]))
+            XCTAssertEqual(held["version"]?.intValue, 5)
+            XCTAssertNil(held["upperBodyDynamics"]?["abdomen"]?["right"])
+            XCTAssertEqual(held["upperBodyDynamics"]?["breathing"], .string("hold"))
+            XCTAssertEqual(held["upperBodyDynamics"]?["waist"], settings["waist"])
+            let off = try await upperRecipe(held, .object(["breathing": .string("off")]))
+            XCTAssertEqual(off["upperBodyDynamics"]?["breathAmount"], settings["breathAmount"])
+            let cleared = try await upperRecipe(off, .null)
+            XCTAssertEqual(cleared, original)
+            var wrong = try XCTUnwrap(draft.objectValue)
+            wrong["version"] = .int(Int64(index + 1))
+            try await studio("recipe", ["recipe": .object(wrong)], fails: true)
+            XCTAssertThrowsError(try maskScript("recipe", ["recipe": .object(wrong)]))
+        }
+    }
+
+    func testStudioUpperMasksSampleAndClearIndependently() async throws {
+        var samples = [JSONValue]()
+        for region in [nil, "chest", "glutes", "thighs", "abdomen", "waist", "upperArms"] {
+            for side in ["left", "right"] {
+                var point: [String: JSONValue] = ["side": .string(side), "x": .int(0), "y": .int(0)]
+                if let region { point["region"] = .string(region) }
+                samples.append(.object(point))
+            }
+        }
+        let changes: JSONValue = .object([
+            "breastDynamics": .object(["mask": .array([stamp("right")])]),
+            "lowerBodyDynamics": .object(["glutes": .object(["mask": .array([stamp("both")])])]),
+            "upperBodyDynamics": .object([
+                "abdomen": .object(["mask": .array([stamp("left")])]),
+                "waist": .object(["mask": .array([stamp("right")])]),
+                "upperArms": .object(["mask": .array([stamp("both")])])
+            ])
+        ])
+        let args: [String: JSONValue] = ["changes": changes, "maskSamples": .array(samples)]
+        let result = try await studio("recipe", args)
+        XCTAssertEqual(result, try maskScript("recipe", args))
+        let observed = try XCTUnwrap(result["maskSamples"]?.arrayValue)
+        XCTAssertEqual(observed.compactMap { $0["influence"]?.intValue }, [1,0, 1,0, 0,0, 1,1, 0,1, 1,0, 0,0])
+        XCTAssertNil(observed.first?["region"])
+        let draft = try XCTUnwrap(result["recipe"])
+        let edited = try await upperRecipe(draft, .object([
+            "abdomen": .object(["mask": .null]),
+            "upperArms": .object(["mask": .array([stamp("both"), stamp("right", value: 1)])])
+        ]))
+        let updated = ["recipe": edited, "maskSamples": JSONValue.array(samples)]
+        let after = try await studio("recipe", updated)
+        XCTAssertEqual(after, try maskScript("recipe", updated))
+        XCTAssertEqual(after["maskSamples"]?.arrayValue?.compactMap { $0["influence"]?.intValue }, [1,0, 1,0, 0,0, 1,1, 1,1, 1,0, 0,1])
+        let upperOnly = try await studio("recipe", ["recipe": edited, "changes": .object(["breastDynamics": .null, "lowerBodyDynamics": .null])])
+        XCTAssertEqual(upperOnly["recipe"]?["version"]?.intValue, 5)
+        XCTAssertEqual(upperOnly["recipe"]?["upperBodyDynamics"], edited["upperBodyDynamics"])
+        let reset = ["recipe": edited, "changes": JSONValue.object(["breastDynamics": .null, "lowerBodyDynamics": .null, "upperBodyDynamics": .null])]
+        let plain = try await studio("recipe", reset)
+        XCTAssertEqual(plain, try maskScript("recipe", reset))
+        XCTAssertEqual(plain["recipe"]?["version"]?.intValue, 1)
+    }
+
+    func testStudioUpperProfilesRejectInvalidPatchesAcrossHosts() async throws {
+        func reject(_ args: [String: JSONValue]) async throws {
+            try await studio("recipe", args, fails: true)
+            XCTAssertThrowsError(try maskScript("recipe", args))
+        }
+        let invalid: [JSONValue] = [
+            .bool(true), .object(["armContact": .int(1)]), .object(["garmentSupport": .double(1.01)]),
+            .object(["breathAmount": .double(-0.01)]), .object(["breathAmount": .double(1.01)]),
+            .object(["breathing": .string("auto")]), .object(["breath": .null]),
+            .object(["abdomen": .object(["left": .null])]),
+            .object(["waist": .object(["left": .object(["frequency": .int(17)])])]),
+            .object(["upperArms": .object(["right": .object(["gravity": .int(0)])])]),
+            .object(["waist": .object(["mask": .array([])])]),
+            .object(["upperArms": .object(["mask": .array([stamp("center")])])])
+        ]
+        for patch in invalid { try await reject(["changes": .object(["upperBodyDynamics": patch])]) }
+        try await reject(["changes": .object(["upperBodyDynamics": .object([:]), "detail": .string("lowPoly")])])
+        for region in ["abdomen", "waist", "upperArms", "upperArm"] {
+            let point: JSONValue = .object(["region": .string(region), "side": .string("left"), "x": .int(0), "y": .int(0)])
+            let key = region == "upperArm" ? "upperBodyDynamics" : "lowerBodyDynamics"
+            try await reject(["changes": .object([key: .object([:])]), "maskSamples": .array([point])])
+        }
+        let history = await host.readHistorySummary()
+        XCTAssertFalse(history.canUndo)
+    }
+
+    func testStudioUpperProfilesPreviewInsertAndDeliverWithEarlierHelpers() async throws {
+        let start = await host.readSnapshot()
+        let upper: JSONValue = .object([
+            "enabled": .bool(true), "armContact": .bool(true), "breathing": .string("followPose"),
+            "breathAmount": .double(0.75), "garmentSupport": .double(0.5),
+            "abdomen": .object(["enabled": .bool(true)]), "waist": .object(["enabled": .bool(true)]),
+            "upperArms": .object(["enabled": .bool(true), "left": .object(["frequency": .int(5)]),
+                                   "right": .object(["frequency": .int(6)])])
+        ])
+        let args: [String: JSONValue] = ["preset": .string("Kai"), "changes": .object([
+            "wearsHair": .bool(false), "motion": .string("jump"), "customization": .object(["outerwear": .string("shirt")]),
+            "breastDynamics": .object([:]), "lowerBodyDynamics": .object([:]), "upperBodyDynamics": upper
+        ])]
+        let result = try await studio("recipe", args)
+        XCTAssertEqual(result, try maskScript("recipe", args))
+        let recipe = try XCTUnwrap(result["recipe"])
+        let preview: [String: JSONValue] = ["recipe": recipe, "frame": .int(10), "size": .int(96)]
+        let (info, image) = try await portraitCapture(preview)
+        let scripted = try portraitScript(preview)
+        XCTAssertEqual(info["frame"]?.intValue, 10)
+        XCTAssertEqual(scripted["result"], info)
+        XCTAssertEqual(scripted["pictures"]?.arrayValue?.first?["data"]?.stringValue, image.base64EncodedString())
+        let review = try await studio("review_add", ["recipe": recipe])
+        let checkpoint = try XCTUnwrap(review["checkpoint"])
+        try await studio("apply", ["checkpoint": checkpoint, "accept": .bool(false)], fails: true)
+        let pending = await host.readSnapshot()
+        XCTAssertEqual(pending.semanticHash(), start.semanticHash())
+        try await studio("apply", ["checkpoint": checkpoint, "accept": .bool(true)])
+        let scene = await host.readSnapshot()
+        let actor = try XCTUnwrap(review["characterID"])
+        let rig = try XCTUnwrap(scene.skeletons.values.first)
+        let controls = try XCTUnwrap(rig.bodyDynamics)
+        let inspection = try await studio("inspect", ["character": actor])
+        XCTAssertEqual(inspection["bodyDynamics"], try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(controls)))
+        let names = ["Breast", "Glute", "UpperThigh", "Abdomen", "Waist", "UpperArmSoft"].flatMap { [$0 + ".L", $0 + ".R"] }
+        XCTAssertEqual(controls.compactMap { control in rig.joints.first { $0.id == control.joint }?.name }, names)
+        XCTAssertEqual(controls.suffix(2).map { $0.settings.frequency }, [5, 6])
+        let object = try XCTUnwrap(scene.objects.values.first { $0.id.uuidString == actor.stringValue })
+        let weights = try XCTUnwrap(object.kind.meshData?.skinBinding?.vertexWeights)
+        for name in names.suffix(6) {
+            let joint = try XCTUnwrap(rig.joints.firstIndex { $0.name == name })
+            let expected = weights.values.filter { $0.total(of: UInt16(joint)) > 0 }.count
+            XCTAssertGreaterThan(expected, 0, name)
+            let reply = await tools.serve("rig_get_weights", ["object": actor, "bone": .string(name), "limit": .int(1)])
+            guard case .text(let text)? = reply.content.first else { return XCTFail("Missing weights for \(name)") }
+            let payload = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+            XCTAssertEqual(payload["matching"]?.intValue, expected)
+        }
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".glb")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let report = try await studio("export", ["character": actor])
+        try await studio("export", ["character": actor, "outputPath": .string(file.path),
+                                    "acceptReview": try XCTUnwrap(report["reviewID"])])
+        let glb = try GLBImporter.importGLB(data: Data(contentsOf: file)).snapshot
+        let restored = try XCTUnwrap(glb.skeletons.values.first)
+        XCTAssertEqual(restored.joints.map(\.name), rig.joints.map(\.name))
+        let jump = try XCTUnwrap(glb.clips.values.first { $0.name.hasSuffix("Jump") })
+        for name in names.suffix(6) {
+            let joint = try XCTUnwrap(restored.joints.first { $0.name == name })
+            let track = try XCTUnwrap(jump.tracks.first { $0.target == .jointTranslation(restored.id, joint.id) })
+            XCTAssertGreaterThanOrEqual(track.keyframes.count, 2 * (jump.endFrame - jump.startFrame) + 1)
+        }
+        _ = try await host.undo()
+        let undone = await host.readSnapshot()
+        XCTAssertEqual(undone.semanticHash(), start.semanticHash())
+    }
+}
