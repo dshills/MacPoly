@@ -575,7 +575,7 @@ public enum PackageCodec {
         "alphaMode", "alphaCutoff", "textures",
         "clearcoatFactor", "clearcoatRoughness", "sheenColor", "sheenRoughness",
         "transmissionFactor", "ior", "tintDepth", "softEdges", "dispersion", "iridescenceFactor", "iridescenceThicknessNM",
-        "surfacePattern", "patternScale", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize", "anime", "copyVariety", "colorLink", "bakedLightStrength", "bakedLightRecord", "detailBake"
+        "surfacePattern", "patternScale", "skinProfile", "subsurfaceFactor", "subsurfaceColor", "shaderGraph", "anisotropy", "volumeDensity", "hairRoughness", "realSize", "anime", "copyVariety", "colorLink", "bakedLightStrength", "bakedLightRecord", "detailBake"
     ]
 
     public static func encodeMaterial(
@@ -679,7 +679,11 @@ public enum PackageCodec {
             obj["surfacePattern"] = .string(material.surfacePattern.rawValue)
             obj["patternScale"] = .double(material.patternScale)
         }
-        if abs(material.subsurfaceFactor - 0.0) > 1e-12 {
+        if let skin = material.skinProfile {
+            try skin.validate()
+            obj["skinProfile"] = .object(["radiusMM": .vec3(skin.radiusMM), "mask": .bool(skin.mask), "detail": .double(skin.detail)])
+        }
+        if material.skinProfile != nil || abs(material.subsurfaceFactor - 0.0) > 1e-12 {
             obj["subsurfaceFactor"] = .double(material.subsurfaceFactor)
             obj["subsurfaceColor"] = .vec3(material.subsurfaceColor)
         }
@@ -1068,6 +1072,14 @@ public enum PackageCodec {
             anisotropy: try factor("anisotropy"), volumeDensity: try factor("volumeDensity"),
             hairRoughness: try factor("hairRoughness"), shaderGraph: shaderGraph
         )
+        if let raw = dict["skinProfile"] {
+            guard let profile = raw.objectValue, profile.count == 3, let radius = profile["radiusMM"],
+                  let mask = profile["mask"]?.boolValue, let detail = profile["detail"]?.doubleValue,
+                  let mm = try? radius.asVec3(member: member, path: "$.skinProfile.radiusMM"),
+                  (try? material.setSkin(radiusMM: mm, mask: mask, detail: detail)) != nil else {
+                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid skin profile.")
+            }
+        }
         material.tintDepth = try factor("tintDepth")
         guard material.tintDepth >= 0 else { throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'tintDepth'.") }
         material.softEdges = try factor("softEdges")

@@ -489,6 +489,7 @@ public enum LibraryService {
         .init("iridescenceThicknessNM",\.material.iridescenceThicknessNM),
         .init("surfacePattern",\.material.surfacePattern),
         .init("patternScale",\.material.patternScale),
+        .init(optional:"skinProfile",\.material.skinProfile),
         .init("subsurfaceFactor",\.material.subsurfaceFactor),
         .init("subsurfaceColor",\.material.subsurfaceColor),
         .init("anisotropy",\.material.anisotropy),

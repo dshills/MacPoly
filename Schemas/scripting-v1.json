@@ -11615,6 +11615,21 @@
       "type" : "vector3"
     },
     {
+      "name" : "skinRadiusMM",
+      "required" : false,
+      "type" : "vector3"
+    },
+    {
+      "name" : "skinMask",
+      "required" : false,
+      "type" : "flag"
+    },
+    {
+      "name" : "skinDetail",
+      "required" : false,
+      "type" : "number"
+    },
+    {
       "name" : "alphaMode",
       "required" : false,
       "type" : "choice",

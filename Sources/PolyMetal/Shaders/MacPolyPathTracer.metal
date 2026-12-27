@@ -86,6 +86,7 @@ inline float4 ptInstanceColor(device const PTInstanceMeta& inst, uint settings) 
 struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion, light;
     float4 closure;
+    float4 skin; // xyz diffusion lengths (m), abs(w)-1 normal detail. Negative w enables the packed red mask.
     uint4 pointColor; // x = offset of the corner colors, two entries each
     uint4 drawn;      // x = one more than the index of an anime record, or 0; y = offset of the painted line weights; z = how copies differ, or 0; w = free
 };
@@ -1277,6 +1278,102 @@ inline float ptDistributionCharlie(float NdotH, float roughness) {
     float cos2h = NdotH * NdotH;
     float sin2h = max(1.0f - cos2h, 0.0078125f);
     return (2.0f + invR) * pow(sin2h, invR * 0.5f) / (2.0f * kPTPi);
+}
+
+// Direct skin diffusion at the first visible surface. Both tracing kernels use
+// the same samples. Indirect bounces remain local, including wf_shade.
+// Radius is exponentially distributed along a uniformly chosen azimuth.
+// Inverse CDF sampling gives each channel a normalized radial distribution
+// without a PDF singularity at the center. Invalid probes keep local diffuse.
+struct SkinLight { float3 incident; float3 replace; };
+
+inline SkinLight ptSkinLight(instance_acceleration_structure scene,
+    device const PTVertex* vertices, device const uint* indices,
+    device const PTInstanceMeta& inst, PTSubmeshMeta sm, uint instanceID, uint part,
+    float3 P, float3 Ng, float3 L, float farLight, float3 radius, float3 blood,
+    float amount, bool shadows, uint seed) {
+    SkinLight result = { float3(0), float3(0) };
+    intersector<triangle_data, instancing> probe;
+    probe.assume_geometry_type(geometry_type::triangle);
+    probe.force_opacity(forced_opacity::opaque);
+    probe.accept_any_intersection(false);
+    const float eps = 0.00001f;
+    float angle = 2.0f * kPTPi * rngNextFloat(seed);
+    float reach = -log(max(1.0f - rngNextFloat(seed), 1e-6f));
+    float3 T, B;
+    ptMakeOrthoBasis(Ng, T, B);
+    float3 tangent = T * cos(angle) + B * sin(angle);
+    float nl = dot(Ng, L);
+    // First exit in the direction of a backlight. A neck opening, another
+    // object or a second surface beyond the allowed thickness cannot glow.
+    float3 transmitted = float3(0);
+    if (nl < -0.01f) {
+        ray through;
+        through.origin = P;
+        through.direction = L;
+        through.min_distance = eps;
+        through.max_distance = min(farLight, 6.0f * max(radius.x, max(radius.y, radius.z)));
+        auto h = probe.intersect(through, scene, 0xffu);
+        if (h.type == intersection_type::triangle && h.instance_id == instanceID &&
+            inst.submeshBaseIndex + h.geometry_id == part) {
+            uint j = sm.indexOffset + 3u * h.primitive_id;
+            float3 a = vertices[sm.vertexOffset + indices[j]].positionAndU.xyz;
+            float3 b = vertices[sm.vertexOffset + indices[j+1]].positionAndU.xyz;
+            float3 c = vertices[sm.vertexOffset + indices[j+2]].positionAndU.xyz;
+            float3 outward = float3x3(inst.normalMatrixCol0.xyz, inst.normalMatrixCol1.xyz,
+                                       inst.normalMatrixCol2.xyz) * cross(b-a, c-a);
+            through.min_distance = h.distance + 2.0f * eps;
+            through.max_distance = farLight;
+            if (dot(outward, L) > 0.0f && through.min_distance < farLight &&
+                (!shadows || probe.intersect(through, scene, 0xffu).type == intersection_type::none)) {
+                transmitted = saturate(blood) * (-nl) * exp(-h.distance / radius);
+            }
+        }
+    }
+    // Launch toward the tangent disk from just inside. Check the inward
+    // segment too, so the probe cannot start inside a disconnected shell.
+    if (nl > -0.65f) {
+        float depth = max(4.0f * eps, min(0.00075f, 0.25f * reach * max(radius.x, max(radius.y, radius.z))));
+        ray inward;
+        inward.origin = P;
+        inward.direction = -Ng;
+        inward.min_distance = eps;
+        inward.max_distance = depth;
+        if (probe.intersect(inward, scene, 0xffu).type == intersection_type::none) {
+            for (uint ch = 0; ch < 3; ++ch) {
+                float distance = radius[ch] * reach;
+                if (distance > 0.025f) continue;
+                float3 step = Ng * depth + tangent * distance;
+                ray r;
+                r.origin = P - Ng * depth;
+                r.direction = normalize(step);
+                r.min_distance = eps;
+                r.max_distance = 1.6f * length(step);
+                auto h = probe.intersect(r, scene, 0xffu);
+                if (h.type != intersection_type::triangle || h.instance_id != instanceID ||
+                    inst.submeshBaseIndex + h.geometry_id != part) continue;
+                uint j = sm.indexOffset + 3u * h.primitive_id;
+                float2 uv = h.triangle_barycentric_coord;
+                float3 n = vertices[sm.vertexOffset + indices[j]].normalAndV.xyz * (1.0f-uv.x-uv.y)
+                         + vertices[sm.vertexOffset + indices[j+1]].normalAndV.xyz * uv.x
+                         + vertices[sm.vertexOffset + indices[j+2]].normalAndV.xyz * uv.y;
+                n = ptSafeNormalize(float3x3(inst.normalMatrixCol0.xyz, inst.normalMatrixCol1.xyz,
+                                             inst.normalMatrixCol2.xyz) * n, Ng);
+                if (dot(n, Ng) < 0.5f) continue;
+                result.replace[ch] = amount;
+                float cosine = saturate(dot(n, L));
+                if (cosine <= 0.0f) continue;
+                float3 site = r.origin + h.distance * r.direction;
+                r.origin = site + n * (3.0f * eps);
+                r.direction = L;
+                r.max_distance = max(2.0f * eps, farLight - dot(site - P, L));
+                if (!shadows || probe.intersect(r, scene, 0xffu).type == intersection_type::none)
+                    result.incident[ch] = cosine;
+            }
+        }
+    }
+    result.incident = amount * saturate(result.incident + transmitted);
+    return result;
 }
 
 // Light that skin and wax pass on to the side away from a lamp. `nl` is at most 0 there.
@@ -5079,6 +5176,7 @@ kernel void pathtrace_rows_kernel(
             float3 nSample = sampleSurfaceMap(normalArray, texSampler,
                 slide + ptInterpolateHitUV(mat.maps.normal, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.normal, tiles).xyz;
             float nScale = max(mat.pbrParams.w, 0.0f);
+            if (kHasExtendedBSDF && mat.maps.skin.x > 0.0f) nScale *= abs(mat.maps.skin.w) - 1.0f;
             float3 nTS = float3((nSample.xy * 2.0f - 1.0f) * nScale, nSample.z * 2.0f - 1.0f);
             nTS = ptSafeNormalize(nTS, float3(0.0f, 0.0f, 1.0f));
             float3 mappedN = ptSafeNormalize(triT * nTS.x + triB * nTS.y + N * nTS.z, N);
@@ -5110,11 +5208,13 @@ kernel void pathtrace_rows_kernel(
                 slide + ptInterpolateHitUV(mat.maps.emission, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.emission, tiles).rgb
             : float3(1.0f);
         float3 emissive = max(mat.emissiveAndCutoff.rgb * emissiveTex, float3(0.0f));
+        float skinMask = 1.0f;
         float metallic = saturate(mat.pbrParams.x);
         float roughness = clamp(mat.pbrParams.y, 0.02f, 1.0f);
         if (sized) {
             roughness = clamp(realRoughness(real, roughness * real.packed.g, max(mat.pbrParams.w, 0.0f)), 0.02f, 1.0f);
             metallic = saturate(metallic * real.packed.b);
+            skinMask = real.packed.r;
             realCoverLook(cover, baseColor, roughness, metallic);
             baseColor = saturate(baseColor);
             roughness = max(roughness, 0.02f);
@@ -5123,6 +5223,7 @@ kernel void pathtrace_rows_kernel(
                 slide + ptInterpolateHitUV(mat.maps.combined, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.combined, tiles);
             roughness = clamp(roughness * mrSample.g, 0.02f, 1.0f);
             metallic = saturate(metallic * mrSample.b);
+            skinMask = mrSample.r;
         }
         roughness = clamp(roughness * own.roughness, 0.02f, 1.0f);
         float clearcoat = kHasExtendedBSDF ? saturate(mat.coatTransParams.x) : 0.0f;
@@ -5134,6 +5235,11 @@ kernel void pathtrace_rows_kernel(
         float iridFactor = kHasExtendedBSDF ? saturate(mat.iridescenceFactor) : 0.0f;
         float iridThicknessNM = kHasExtendedBSDF ? clamp(mat.iridescenceThicknessNM, 100.0f, 1200.0f) : 420.0f;
         float sssFactor = kHasExtendedBSDF ? (saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmission)) : 0.0f;
+        float skinAmount = 0.0f;
+        if (kHasExtendedBSDF && mat.maps.skin.x > 0.0f) {
+            if (bounce == 0u && frontFace) skinAmount = sssFactor * (mat.maps.skin.w < 0.0f ? skinMask : 1.0f);
+            sssFactor = 0.0f;
+        }
         float3 sssColor = kHasExtendedBSDF ? max(mat.subsurfaceColorAndFactor.rgb, float3(0.02f)) : float3(0.02f);
 
         if (kHasPatterns) {
@@ -5574,6 +5680,23 @@ kernel void pathtrace_rows_kernel(
                 }
 
                 float NdotL = dot(N, L);
+                float3 skinReplace = float3(0);
+                if (kHasExtendedBSDF && skinAmount > 0.0f && attenuation > 1e-6f) {
+                    SkinLight skin = ptSkinLight(tlas, vertices, indices, inst, sm, hitInstIdx, hitSubmeshIdx,
+                        worldP, Ng, L, shadowMaxDist, mat.maps.skin.xyz, mat.subsurfaceColorAndFactor.rgb,
+                        skinAmount, light.spotParams.z > 0.5f, pcgHash(rng ^ (li * 0xb5297a4du)));
+                    skinReplace = skin.replace;
+                    float diffuseShare = calibrated ? 1.0f - energy.w : 0.96f;
+                    float3 scatter = throughput * baseColor * skin.incident * (kPTInvPi * diffuseShare)
+                                   * lightColor * (intensity * attenuation);
+#if MACPOLY_VOLUMES
+                    if (light.spotParams.z > 0.5f)
+                        scatter *= smokeThrough(smokes, smokeDensities, shadowOrigin, L, shadowMaxDist, smokeState);
+#endif
+                    radiance += scatter;
+                    if (kLightGroups) ptAddToGroup(parts, lightExtra, li, scatter);
+                    if (kHasPasses) { layers.direct += scatter; layers.diffuse += scatter; }
+                }
                 if (attenuation <= 1e-6f || (NdotL <= 1e-4f && sssFactor <= 1e-3f)) {
                     continue;
                 }
@@ -5730,6 +5853,10 @@ kernel void pathtrace_rows_kernel(
                         iridFactor, iridThicknessNM, T, mat.maps.closure.x, calibrated, energy, diffuseBRDF
                     );
                     // The glow just past the edge of the light fades in before the edge, or a dark line stays between them.
+                    if (kHasExtendedBSDF && skinAmount > 0.0f) {
+                        brdfNdotL -= skinReplace * diffuseBRDF;
+                        diffuseBRDF *= 1.0f - skinReplace;
+                    }
                     if (calibrated && sssFactor > 1e-3f) {
                         float edge = 1.0f - saturate(NdotL);
                         float3 glow = ptSkinGlow(N, V, L, 0.0f, sssFactor, sssColor, baseColor) * (edge * edge);
@@ -6933,6 +7060,7 @@ kernel void wf_bounce0(
             float3 nSample = sampleSurfaceMap(normalArray, texSampler,
                 slide + ptInterpolateHitUV(mat.maps.normal, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.normal, tiles).xyz;
             float nScale = max(mat.pbrParams.w, 0.0f);
+            if (kHasExtendedBSDF && mat.maps.skin.x > 0.0f) nScale *= abs(mat.maps.skin.w) - 1.0f;
             float3 nTS = ptSafeNormalize(float3((nSample.xy * 2.0f - 1.0f) * nScale, nSample.z * 2.0f - 1.0f), float3(0.0f, 0.0f, 1.0f));
             float3 mappedN = ptSafeNormalize(triT * nTS.x + triB * nTS.y + N * nTS.z, N);
             if (dot(mappedN, Ng) > 0.0f && dot(mappedN, V) > 1e-4f) N = mappedN;
@@ -6957,6 +7085,7 @@ kernel void wf_bounce0(
                 slide + ptInterpolateHitUV(mat.maps.emission, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.emission, tiles).rgb
             : float3(1.0f);
         float3 emissive = max(mat.emissiveAndCutoff.rgb * emissiveTex, float3(0.0f));
+        float skinMask = 1.0f;
         float metallic = saturate(mat.pbrParams.x);
         float roughness = clamp(mat.pbrParams.y, 0.02f, 1.0f);
         if (mat.metallicRoughnessTexIndex >= 0) {
@@ -6964,6 +7093,7 @@ kernel void wf_bounce0(
                 slide + ptInterpolateHitUV(mat.maps.combined, coordinates, sm, hit.primitive_id, bary, vertices, indices), mat.maps.combined, tiles);
             roughness = clamp(roughness * mrSample.g, 0.02f, 1.0f);
             metallic = saturate(metallic * mrSample.b);
+            skinMask = mrSample.r;
         }
         roughness = clamp(roughness * own.roughness, 0.02f, 1.0f);
         float clearcoat = kHasExtendedBSDF ? saturate(mat.coatTransParams.x) : 0.0f;
@@ -6975,6 +7105,11 @@ kernel void wf_bounce0(
         float iridFactor = kHasExtendedBSDF ? saturate(mat.iridescenceFactor) : 0.0f;
         float iridThicknessNM = kHasExtendedBSDF ? clamp(mat.iridescenceThicknessNM, 100.0f, 1200.0f) : 420.0f;
         float sssFactor = kHasExtendedBSDF ? (saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmission)) : 0.0f;
+        float skinAmount = 0.0f;
+        if (kHasExtendedBSDF && mat.maps.skin.x > 0.0f) {
+            if (frontFace) skinAmount = sssFactor * (mat.maps.skin.w < 0.0f ? skinMask : 1.0f);
+            sssFactor = 0.0f;
+        }
         float3 sssColor = kHasExtendedBSDF ? max(mat.subsurfaceColorAndFactor.rgb, float3(0.02f)) : float3(0.02f);
 
         if (kHasPatterns) {
@@ -7165,6 +7300,17 @@ kernel void wf_bounce0(
                 }
 
                 float NdotL = dot(N, L);
+                float3 skinReplace = float3(0);
+                if (kHasExtendedBSDF && skinAmount > 0.0f && attenuation > 1e-6f) {
+                    SkinLight skin = ptSkinLight(tlas, vertices, indices, inst, sm, hitInstIdx, hitSubmeshIdx,
+                        worldP, Ng, L, shadowMaxDist, mat.maps.skin.xyz, mat.subsurfaceColorAndFactor.rgb,
+                        skinAmount, light.spotParams.z > 0.5f, pcgHash(rng ^ (li * 0xb5297a4du)));
+                    skinReplace = skin.replace;
+                    float diffuseShare = calibrated ? 1.0f - energy.w : 0.96f;
+                    float3 scatter = throughput * baseColor * skin.incident * (kPTInvPi * diffuseShare)
+                                   * lightColor * (intensity * attenuation);
+                    radiance += scatter;
+                }
                 if (attenuation <= 1e-6f || (NdotL <= 1e-4f && sssFactor <= 1e-3f)) continue;
                 if (NdotL <= 1e-4f && sssFactor > 1e-3f) {
                     radiance += throughput * ptSkinGlow(N, V, L, NdotL, sssFactor, sssColor, baseColor) * lightColor * (intensity * attenuation);
@@ -7277,6 +7423,10 @@ kernel void wf_bounce0(
                         N, V, L, baseColor, metallic, roughness, clearcoat, clearcoatRoughness,
                         transmission, ior, sheenColor, sheenRoughness, iridFactor, iridThicknessNM, T, mat.maps.closure.x, calibrated, energy, diffuseBRDF
                     );
+                    if (kHasExtendedBSDF && skinAmount > 0.0f) {
+                        brdfNdotL -= skinReplace * diffuseBRDF;
+                        diffuseBRDF *= 1.0f - skinReplace;
+                    }
                     if (calibrated && sssFactor > 1e-3f) {
                         float edge = 1.0f - saturate(NdotL);
                         float3 glow = ptSkinGlow(N, V, L, 0.0f, sssFactor, sssColor, baseColor) * (edge * edge);
@@ -8052,6 +8202,7 @@ kernel void wf_shade(
             float3 nSample = sampleSurfaceMap(normalArray, texSampler,
                 slide + ptInterpolateHitUV(mat.maps.normal, coordinates, sm, hit.primId, bary, vertices, indices), mat.maps.normal, tiles).xyz;
             float nScale = max(mat.pbrParams.w, 0.0f);
+            if (kHasExtendedBSDF && mat.maps.skin.x > 0.0f) nScale *= abs(mat.maps.skin.w) - 1.0f;
             float3 nTS = ptSafeNormalize(float3((nSample.xy * 2.0f - 1.0f) * nScale, nSample.z * 2.0f - 1.0f), float3(0.0f, 0.0f, 1.0f));
             float3 mappedN = ptSafeNormalize(triT * nTS.x + triB * nTS.y + N * nTS.z, N);
             if (dot(mappedN, Ng) > 0.0f && dot(mappedN, V) > 1e-4f) N = mappedN;
@@ -8097,6 +8248,8 @@ kernel void wf_shade(
         iridFactor = kHasExtendedBSDF ? saturate(mat.iridescenceFactor) : 0.0f;
         iridThicknessNM = kHasExtendedBSDF ? clamp(mat.iridescenceThicknessNM, 100.0f, 1200.0f) : 420.0f;
         sssFactor = kHasExtendedBSDF ? (saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmission)) : 0.0f;
+        // As in the row kernel, secondary skin hits use local diffuse without legacy glow.
+        if (kHasExtendedBSDF && mat.maps.skin.x > 0.0f) sssFactor = 0.0f;
         sssColor = kHasExtendedBSDF ? max(mat.subsurfaceColorAndFactor.rgb, float3(0.02f)) : float3(0.02f);
         aniso = kHasExtendedBSDF ? mat.maps.closure.x : 0.0f;
 

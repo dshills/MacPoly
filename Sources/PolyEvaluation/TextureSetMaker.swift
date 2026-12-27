@@ -303,6 +303,7 @@ public enum TextureSetMaker {
             material.iridescenceThicknessNM = model.iridescenceThicknessNM
             material.subsurfaceFactor = model.subsurfaceFactor
             material.subsurfaceColor = model.subsurfaceColor
+            material.skinProfile = model.skinProfile
             material.anisotropy = model.anisotropy
             material.volumeDensity = model.volumeDensity
             material.hairRoughness = model.hairRoughness

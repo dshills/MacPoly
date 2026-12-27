@@ -101,6 +101,7 @@ struct InstanceUniforms {
 struct SurfaceMapUniforms {
     uint4 base, normal, combined, emission, occlusion, light;
     float4 closure;
+    float4 skin; // xyz diffusion lengths (m), abs(w)-1 normal detail. Negative w enables the packed red mask.
     uint4 pointColor; // x = offset of the corner colors, two entries each; z = one more than that of baked light, or 0; w = offset of the roundness of flat facets
     uint4 drawn;      // x = one more than the index of an anime record, or 0; y = offset of the painted line weights; z = copy variation; w = one-based soft edge header
 };
@@ -4777,6 +4778,7 @@ fragment float4 pbr_fragment_instanced(
     } else if ((mat.flags & kMatFlagNormalTex) != 0u && (mat.flags & kMatFlagMissingTexture) == 0u) {
         float3 nTS = sampleSurfaceMap(normalTex, normalSampler, in.normalUV, maps.normal, tiles).xyz * 2.0f - 1.0f;
         nTS.xy *= mat.pbrParams.z;
+        if (!kPlainSurface && maps.skin.x > 0.0f) nTS.xy *= abs(maps.skin.w) - 1.0f;
         N = safeNormalize(T * nTS.x + B * nTS.y + geomN * nTS.z, geomN);
     }
     // Lacquer lies over the relief of the material and rounds the edges with it.
@@ -4887,6 +4889,8 @@ fragment float4 pbr_fragment_instanced(
     const float3 fibers = sheenMax > 1e-5f ? sheenBalance(NdotV, sheenRoughness, sheenMax) : float3(1.0f, 1.0f, 0.0f);
     float sssFactor = kPlainSurface ? 0.0f : saturate(mat.subsurfaceColorAndFactor.w) * (1.0f - metallic) * (1.0f - transmissionFactor);
     float3 sssColor = max(mat.subsurfaceColorAndFactor.rgb, float3(0.02f));
+    bool skin = !kPlainSurface && maps.skin.x > 0.0f;
+    if (skin && maps.skin.w < 0.0f) sssFactor *= mrSample.r;
 
     float f0Dielectric = (ior - 1.0f) / (ior + 1.0f);
     f0Dielectric = f0Dielectric * f0Dielectric;
@@ -5115,7 +5119,13 @@ fragment float4 pbr_fragment_instanced(
             }
 
             // V4.1 Physically-Based Subsurface Scattering (wrap diffuse terminator + view-dependent backlit translucency)
-            if (sssFactor > 1e-4f) {
+            if (skin && sssFactor > 1e-4f) {
+                // A shadowed diffuse wrap while editing. Thickness needs traced geometry.
+                float3 width = min(maps.skin.xyz * 100.0f, float3(0.65f));
+                float3 wrap = saturate((rawNdotL + width) / (1.0f + width));
+                float3 fill = max(wrap - NdotL, float3(0.0f));
+                directContrib += baseColor.rgb * sssColor * fill * (sssFactor / kPI);
+            } else if (sssFactor > 1e-4f) {
                 float wrap = sssFactor * 0.65f;
                 float wrapDiff = saturate((rawNdotL + wrap) / (1.0f + wrap));
                 float terminator = pow(saturate(1.0f - abs(rawNdotL)), 2.0f) * wrapDiff;
@@ -5169,7 +5179,7 @@ fragment float4 pbr_fragment_instanced(
         const float matteSky = ambientIntensity * night;
         const float specSky = mix(glossSky, matteSky, smoothstep(0.3f, 0.7f, clampedRoughness));
         float3 iblBase = (soft * envDiff * matteSky + envSpec * share.rgb * specSky) * ao;
-        if (sssFactor > 1e-4f && ambientIntensity > 0.0f) {
+        if (!skin && sssFactor > 1e-4f && ambientIntensity > 0.0f) {
             float3 envBack = skyDiffuse(hdriTex, skyLightTex, hdriSampler, -N, rotRad);
             iblBase += sssColor * envBack * (sssFactor * 0.24f * ambientIntensity * night);
         }

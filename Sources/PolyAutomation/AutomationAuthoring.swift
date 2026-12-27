@@ -727,6 +727,11 @@ extension AutomationAuthoring {
         m.patternScale = try s.number("patternScale", m.patternScale, in: 0.05...100)
         m.subsurfaceFactor = try s.number("subsurface", m.subsurfaceFactor, in: unit)
         m.subsurfaceColor = try s.vector3("subsurfaceColor", m.subsurfaceColor, in: unit)
+        if let settings, settings["skinRadiusMM"] != nil || settings["skinMask"] != nil || settings["skinDetail"] != nil {
+            let radius = settings["skinRadiusMM"] == nil ? nil : try s.vector3("skinRadiusMM", in: 0...10)
+            let mask = settings["skinMask"] == nil ? nil : try s.flag("skinMask", false)
+            try m.setSkin(radiusMM: radius, mask: mask, detail: s.optionalNumber("skinDetail", in: 0...2))
+        }
         let cutoff = try s.optionalNumber("alphaCutoff", in: unit)
         let mode = try s.optionalText("alphaMode")
         switch mode ?? alphaName(m.alphaMode) {
@@ -766,6 +771,11 @@ extension AutomationAuthoring {
             "patternScale": .number(m.patternScale), "subsurface": .number(m.subsurfaceFactor), "subsurfaceColor": .vector(m.subsurfaceColor),
             "alphaMode": .text(alphaName(m.alphaMode))
         ]
+        if let p = m.skinProfile {
+            settings["skinRadiusMM"] = .vector(p.radiusMM)
+            settings["skinDetail"] = .number(p.detail)
+            settings["skinMask"] = .flag(p.mask)
+        }
         if case .mask(let cutoff) = m.alphaMode { settings["alphaCutoff"] = .number(cutoff) }
         let maps: [(TextureMapSlot, TextureBinding?)] = [(.baseColor, m.baseColorTexture), (.normal, m.normalTexture),
             (.occlusion, m.occlusionTexture), (.metallicRoughness, m.metallicRoughnessTexture), (.emissive, m.emissiveTexture)]

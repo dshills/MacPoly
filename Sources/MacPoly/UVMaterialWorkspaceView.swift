@@ -175,6 +175,7 @@ public enum StudioMaterialPreset: String, CaseIterable, Identifiable, Sendable {
 
     public func apply(to material: MaterialResource) -> MaterialResource {
         var copy = material
+        copy.skinProfile = nil
         switch self {
         case .brushedAluminum:
             copy.baseColorFactor = SIMD4<Double>(0.84, 0.86, 0.89, 1.0)
@@ -1477,12 +1478,13 @@ public struct AdvancedPBRMaterialSectionView: View {
 
                 Divider().padding(.vertical, 1)
 
-                pbrSlider("Skin glow", value: material.subsurfaceFactor, range: 0.0...1.0, id: "subsurface", path: "subsurfaceFactor") { v in
+                skinControls
+                pbrSlider(material.skinProfile == nil ? "Skin glow" : "Scattering", value: material.subsurfaceFactor, range: 0.0...1.0, id: "subsurface", path: "subsurfaceFactor") { v in
                     var copy = material; copy.subsurfaceFactor = v; onUpdate(copy)
                 }
                 if material.subsurfaceFactor > 1e-3 {
                     HStack {
-                        Text("Glow color")
+                        Text(material.skinProfile == nil ? "Glow color" : "Skin tint")
                             .font(.system(size: 12))
                             .frame(width: 84, alignment: .leading)
                         ColorPicker(
@@ -1583,6 +1585,42 @@ public struct AdvancedPBRMaterialSectionView: View {
                 }
             }
         .accessibilityIdentifier("macpoly.material.advancedPBR")
+    }
+
+    @ViewBuilder private var skinControls: some View {
+        Toggle("Skin profile", isOn: Binding(get: { material.skinProfile != nil }, set: { enabled in
+            var copy = material
+            copy.skinProfile = enabled ? .standard : nil
+            onUpdate(copy)
+        }))
+        .accessibilityIdentifier("macpoly.material.advanced.skin")
+        if let profile = material.skinProfile {
+            if material.subsurfaceFactor == 0 {
+                StudioHint("Raise Scattering to see the profile. Turning the profile off restores the original glow.")
+            }
+            StudioHint("Scattering distance in millimeters. Use an opaque surface at real scale. Preview approximates the Metal render.")
+            ForEach(0..<3, id: \.self) { i in
+                pbrSlider(["Red mm", "Green mm", "Blue mm"][i], value: profile.radiusMM[i],
+                          range: 0.05...10, id: "skinRadiusMM.\\(i)", path: "skinProfile.radiusMM.\\(i)") { v in
+                    var radius = profile.radiusMM
+                    radius[i] = v
+                    updateSkin(radius: radius)
+                }
+            }
+            pbrSlider("Normal detail", value: profile.detail, range: 0...2,
+                      id: "skinDetail", path: "skinProfile.detail") { updateSkin(detail: $0) }
+            Toggle("Mask with packed red", isOn: Binding(get: { profile.mask }, set: { updateSkin(mask: $0) }))
+                .accessibilityIdentifier("macpoly.material.advanced.skinMask")
+            if profile.mask {
+                StudioHint("Red in the metal and roughness map sets scattering strength. White gives full strength. Black turns scattering off.")
+            }
+        }
+    }
+
+    func updateSkin(radius: SIMD3<Double>? = nil, mask: Bool? = nil, detail: Double? = nil) {
+        var copy = material
+        guard (try? copy.setSkin(radiusMM: radius, mask: mask, detail: detail)) != nil else { return }
+        onUpdate(copy)
     }
 
     private func pbrSlider(

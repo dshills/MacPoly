@@ -479,7 +479,7 @@ public enum ScriptingAPI {
         baseColor:color metallic:number roughness:number normalScale:number occlusionStrength:number emissive:vector3 doubleSided:flag \
         clearcoat:number clearcoatRoughness:number sheenColor:vector3 sheenRoughness:number transmission:number ior:number tintDepth:number softEdges:number dispersion:number \
         iridescence:number iridescenceThicknessNM:number surfacePattern:\(choice(ProceduralSurfacePattern.self)) patternScale:number \
-        subsurface:number subsurfaceColor:vector3 alphaMode:opaque|mask|blend alphaCutoff:number
+        subsurface:number subsurfaceColor:vector3 skinRadiusMM:vector3 skinMask:flag skinDetail:number alphaMode:opaque|mask|blend alphaCutoff:number
         """)
     static let textureSettings = Field.list("wrap:\(choice(SamplerWrap.self)) filter:\(choice(SamplerFilter.self))")
 

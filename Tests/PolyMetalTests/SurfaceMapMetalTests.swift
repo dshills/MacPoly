@@ -348,8 +348,8 @@ final class SurfaceMapMetalTests: XCTestCase {
     }
 
     func testSurfaceCoverageAndColorService() throws {
-        XCTAssertEqual(MemoryLayout<SurfaceMapUniforms>.stride, 144)
-        XCTAssertEqual(MemoryLayout<PTMaterial>.stride, 288)
+        XCTAssertEqual(MemoryLayout<SurfaceMapUniforms>.stride, 160)
+        XCTAssertEqual(MemoryLayout<PTMaterial>.stride, 304)
         for byte in 0...255 {
             XCTAssertEqual(ColorService.linearToSRGB8(ColorService.sRGBToLinear(Float(byte) / 255)), UInt8(byte))
         }
