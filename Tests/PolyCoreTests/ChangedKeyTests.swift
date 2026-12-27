@@ -1,5 +1,6 @@
 import XCTest
 @testable import PolyCore
+import PolyAutomation
 
 final class ChangedKeyTests: XCTestCase {
     func testAChangedKeyRunsItsCommandAndFreesTheOldOne() throws {

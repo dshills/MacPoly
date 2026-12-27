@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import PolyCore
+import PolyAutomation
 
 struct PythonConsolePane: View {
     struct Session {

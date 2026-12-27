@@ -1,4 +1,4 @@
-@testable import PolyCore
+@_spi(Automation) @testable import PolyCore
 @testable import PolyEvaluation
 import PolyGeometry
 import simd

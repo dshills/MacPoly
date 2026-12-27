@@ -305,7 +305,7 @@ pub struct GeoNodesSpreadsheetTool<'a> {
     pub checkpoint_json: Option<&'a str>,
     /// Domain, default face. One of: vertex, edge, face, corner, point, instance.
     pub domain: Option<&'a str>,
-    /// Simulation frame starting at zero.
+    /// Nonnegative frame for active clip inputs and simulation, default zero.
     pub frame: Option<i64>,
     /// Include a resumable checkpoint for the field domain.
     pub include_checkpoint: Option<bool>,

@@ -3,6 +3,7 @@ import Metal
 import MetalKit
 import simd
 import PolyCore
+import PolyAutomation
 import PolyEvaluation
 import PolyMetal
 

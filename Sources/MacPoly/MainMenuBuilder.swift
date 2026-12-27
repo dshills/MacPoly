@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import PolyCore
+import PolyAutomation
 
 // MARK: - Native macOS Menu Bar Builder (UI-02 / PLAT-02)
 

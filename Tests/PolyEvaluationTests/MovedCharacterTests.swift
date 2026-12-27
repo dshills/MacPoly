@@ -1,6 +1,7 @@
 import XCTest
 import simd
 @testable import PolyCore
+import PolyAutomation
 @testable import PolyEvaluation
 
 /// A figure keeps its shape and its moves wherever it is moved, turned or resized after it was made.

@@ -1,4 +1,5 @@
 import PolyCore
+import PolyAutomation
 @testable import PolyStorage
 import XCTest
 

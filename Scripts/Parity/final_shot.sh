@@ -9,7 +9,7 @@ mkdir -p "$(dirname "$target")"
 work=$(mktemp -d "$(dirname "$target")/.shot.XXXXXX")
 xcrun swiftc -parse-as-library -swift-version 6 -target arm64-apple-macos15.0 -O \
   -module-cache-path "$work/modules" -I "$products" -L "$products" -I "$root/Sources/PolyGeometry/include" \
-  -lPolyJobs -lPolyMetal -lz -lPolyExchange -lPolyStorage -lPolyEvaluation -lPolyCore -lPolyGeometry -lc++ \
+  -lPolyJobs -lPolyMetal -lz -lPolyExchange -lPolyStorage -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ \
   -framework ModelIO -framework SceneKit -framework ImageIO -framework CoreGraphics \
   "$here/final_shot.swift" -o "$work/shot"
 "$work/shot" "$root/docs/milestones/P13-Signal" "$@"

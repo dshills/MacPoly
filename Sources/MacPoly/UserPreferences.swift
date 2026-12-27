@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Observation
 import PolyCore
+import PolyAutomation
 
 // MARK: - Persisted Editor Camera Snapshot (UI-01: separate from authored cameras)
 

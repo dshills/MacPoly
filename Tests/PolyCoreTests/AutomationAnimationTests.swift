@@ -1,5 +1,6 @@
 import XCTest
 @testable import PolyCore
+@testable import PolyAutomation
 
 /// The script commands for keys, curves, markers and clips.
 final class AutomationAnimationTests: XCTestCase {

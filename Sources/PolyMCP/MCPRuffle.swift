@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyAutomation
 import PolyEvaluation
 
 extension MCPToolRegistry {

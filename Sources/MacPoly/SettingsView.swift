@@ -2,6 +2,7 @@ import AppKit
 import Observation
 import SwiftUI
 import PolyCore
+import PolyAutomation
 import PolyMCP
 
 // MARK: - Settings Tab Selection

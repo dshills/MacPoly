@@ -192,7 +192,7 @@ The interim budgets are proposed debugging milestones on the audit Mac. Beating 
 
 ### P15 · Extensions and migration
 
-1. Implement command schema generation from [the registry](../Sources/PolyCore/CommandRegistry.swift). Publish typed handles, scoped transactions, bulk buffers, cancellation and event subscriptions. Create a Python client and adapters for documented Blender API workflows. Version breaking changes with migration examples.
+1. Implement command schema generation from [the registry](../Sources/PolyAutomation/CommandRegistry.swift). Publish typed handles, scoped transactions, bulk buffers, cancellation and event subscriptions. Create a Python client and adapters for documented Blender API workflows. Version breaking changes with migration examples.
 2. Add isolated extension workers, manifests, grants, installation review, disable/revoke controls, safe mode and log redaction. Test a panel, a batch operator and an importer. Kill the worker during an edit and verify transaction rollback and bounded restart.
 3. Use the P00 project-format investigation to implement read-only inventory first, then editable objects and resources, followed by linked blocks, stacks, actions, graphs and safe writes. Compare independent object graphs and downstream edits. Preserve opaque data only with evidence. Track bundled interface coverage and incompatible third-party calls explicitly.
 

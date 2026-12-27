@@ -1,6 +1,7 @@
 import XCTest
 import simd
-@testable import PolyCore
+@_spi(Automation) @testable import PolyCore
+import PolyAutomation
 
 /// Hair and the palette of a project: every finish changes along with the look, until somebody chooses another color.
 final class HairPaletteTests: XCTestCase {

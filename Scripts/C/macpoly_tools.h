@@ -240,7 +240,7 @@ typedef struct {
     const char *object; /* Required. Host mesh object name or UUID. */
     const char *checkpoint_json; /* Earlier compatible field checkpoint. */
     const char *domain; /* Domain, default face. One of: vertex, edge, face, corner, point, instance. */
-    mp_integer frame; /* Simulation frame starting at zero. */
+    mp_integer frame; /* Nonnegative frame for active clip inputs and simulation, default zero. */
     mp_flag include_checkpoint; /* Include a resumable checkpoint for the field domain. */
     mp_integer limit; /* Page size, 1 through 256. */
     const char *node; /* Geometry node name or UUID. Defaults to the first distribution node. */

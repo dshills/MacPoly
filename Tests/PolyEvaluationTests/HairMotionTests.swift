@@ -1,6 +1,7 @@
 import XCTest
 import simd
 import PolyCore
+import PolyAutomation
 @testable import PolyEvaluation
 
 final class HairMotionTests: XCTestCase {

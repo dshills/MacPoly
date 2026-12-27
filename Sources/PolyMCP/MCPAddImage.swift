@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyAutomation
 
 /// Brings a small picture into the project, from a file or from a list of colors.
 extension MCPToolRegistry {

@@ -1,5 +1,6 @@
 import XCTest
 import PolyCore
+import PolyAutomation
 @testable import PolyMCP
 
 final class AutomationMCPTests: XCTestCase {

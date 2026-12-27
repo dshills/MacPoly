@@ -5,6 +5,7 @@ import Observation
 import UniformTypeIdentifiers
 import simd
 import PolyCore
+import PolyAutomation
 import PolyEvaluation
 import PolyMetal
 import PolyStorage
