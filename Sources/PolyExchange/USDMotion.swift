@@ -196,7 +196,8 @@ extension USDSceneBuilder {
         var animation: Node?
         /// Place in the animation of each joint.
         var channels = [Int?]()
-        var moves = false
+        var motionProperties = [USDPrim.Property]()
+        var moves: Bool { !motionProperties.isEmpty }
         /// Programs without rigs write a skeleton of one still joint just to carry shape keys.
         var isStandIn = false
         /// The world matrix of the skeleton when it stands still.
@@ -282,6 +283,43 @@ extension USDSceneBuilder {
         }
     }
 
+    /// Only joints in this skeleton can activate a sampled array. A constant sample
+    /// can replace an explicit default even when there is just one time code.
+    private func jointMotion(_ motion: Node, count: Int, mapped: [Int]) -> [USDPrim.Property] {
+        guard !mapped.isEmpty else { return [] }
+        let inputs = [("translations", 3), ("rotations", 4), ("scales", 3)]
+        // Leave incomplete joint data on the existing varying-samples path.
+        let complete = inputs.allSatisfy { key, width in
+            guard let property = motion.property(key) else { return false }
+            return samples.numbers(property, at: nil)?.count == count * width
+        }
+        return inputs.compactMap { key, width in
+            guard let property = motion.property(key), property.samples != nil else { return nil }
+            guard complete, let rest = samples.numbers(property, at: nil) else {
+                return samples.varies(property) ? property : nil
+            }
+            guard let reference = current(property) else { return nil }
+            for sample in samples.list(property) where !layer.same(sample.value, reference) {
+                let values = layer.numbers(sample.value, limit: rest.count + 1)
+                guard values.count == rest.count else { return samples.varies(property) ? property : nil }
+                for index in mapped {
+                    let i = index * width
+                    if width == 4 {
+                        // As in jointWorlds, normalize rotations. Both signs describe the same turn.
+                        func turn(_ a: [Double]) -> SIMD4<Double> {
+                            (Quatd(x: a[i + 1], y: a[i + 2], z: a[i + 3], w: a[i]).normalized() ?? .identity).xyzw
+                        }
+                        let a = turn(rest), b = turn(values)
+                        if a != b && a != -b { return property }
+                    } else if values[i] != rest[i] || values[i + 1] != rest[i + 1] || values[i + 2] != rest[i + 2] {
+                        return property
+                    }
+                }
+            }
+            return nil
+        }
+    }
+
     mutating func addRigs() throws {
         var names = UniqueNameAllocator(), kept = [Rig]()
         for var rig in rigs {
@@ -314,8 +352,9 @@ extension USDSceneBuilder {
             rig.channels = rest.map { _ in nil }
             if let motion = rig.source.animation.flatMap(locate), motion.type == "SkelAnimation" {
                 rig.animation = motion
-                for (channel, path) in words(motion, "joints").enumerated() { if let joint = slots[path] { rig.channels[joint] = channel } }
-                rig.moves = ["translations", "rotations", "scales"].contains { motion.property($0).map(samples.varies) ?? false } && rig.channels.contains { $0 != nil }
+                let paths = words(motion, "joints")
+                for (channel, path) in paths.enumerated() { if let joint = slots[path] { rig.channels[joint] = channel } }
+                rig.motionProperties = jointMotion(motion, count: paths.count, mapped: rig.channels.compactMap { $0 })
             }
             rig.space = world(rig.place, at: nil, worlds: &restWorlds)
             rig.restJoints = jointWorlds(rig, at: nil, space: rig.space)
@@ -549,7 +588,9 @@ extension USDSceneBuilder {
                 keys.formUnion(samples.list(op.property).lazy.map(\.time))
             }
         }
-        for rig in moving { rig.animation.map { collect($0) { ["translations", "rotations", "scales"].contains($0) } } }
+        for rig in moving {
+            for property in rig.motionProperties { keys.formUnion(samples.list(property).lazy.map(\.time)) }
+        }
         for item in movers { collect(item.content) { $0 == "points" } }
         guard let first = keys.min(), let last = keys.max() else { return }
 
