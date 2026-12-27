@@ -219,15 +219,17 @@ struct USDSceneBuilder {
         var rest = kids, contentBinding = binding
         if content == nil {
             let inside = kids.filter { Self.isContent($0.type) && $0.isDrawn && !isInactive($0) }
-            // A light beside other things does not give the whole group its name.
-            let isAlone = kids.allSatisfy { $0.prim === inside.first?.prim || Self.resources.contains($0.type) }
-            if inside.count == 1, isAlone || Self.isSurface(inside[0].type), !isHidden(inside[0]) || hidden, case let own = placement(inside[0]), !own.resets, !own.moves, own.matrix == matrix_identity_double4x4 {
+            // A folded path can identify a leaf. Folding a branch would
+            // give siblings of the mesh and its children the same parent.
+            if inside.count == 1,
+               kids.allSatisfy({ $0.prim === inside[0].prim || Self.resources.contains($0.type) }),
+               children(inside[0]).allSatisfy({ Self.resources.contains($0.type) }),
+               !isHidden(inside[0]) || hidden, case let own = placement(inside[0]),
+               !own.resets, !own.moves, own.matrix == matrix_identity_double4x4 {
                 content = inside[0]
                 contentBinding = self.binding(inside[0]) ?? binding
                 skin = skin.below(inside[0], layer)
                 rest = kids.filter { $0.prim !== inside[0].prim }
-                let nested = children(inside[0]).filter { !Self.resources.contains($0.type) }
-                rest += nested
             }
         }
 
