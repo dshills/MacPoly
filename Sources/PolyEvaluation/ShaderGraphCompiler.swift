@@ -37,6 +37,9 @@ public enum ShaderGraphCompiler {
             return .failure(.invalidOperation("Typed materials use the validated closure interpreter. Use a material bake for exchange."))
         }
         if let node = graph.nodes.first(where: { !$0.hasMetalSource }) {
+            if graph.nodes.contains(where: \.hasNonNativeNoiseSampling) {
+                return .failure(.invalidOperation("Non-native Noise is CPU-only and has no standalone Metal source."))
+            }
             return .failure(.invalidOperation("‘\(node.name)’ works through images and has no Metal source."))
         }
         let order: [NodeID]
@@ -352,6 +355,9 @@ public enum ShaderGraphCompiler {
             return .failure(.invalidOperation("Procedural shader bake dimensions must be in 1...4096 (got \(width)x\(height))."))
         }
 
+        if graph.nodes.contains(where: \.hasNonNativeNoiseSampling) {
+            return .failure(.invalidOperation("Non-native Noise cannot be exported as procedural maps yet."))
+        }
         if graph.program != nil {
             do {
                 return .success(try bakeMaterial(MaterialResource(shaderGraph: graph), images: [:], width: width, height: height))
@@ -507,7 +513,7 @@ public enum ShaderGraphCompiler {
 private extension ShaderNode {
     /// The readable Metal source covers the first ten nodes with their original settings.
     var hasMetalSource: Bool {
-        guard !kind.isRecent, texture == nil, parameters["stopCount"] == nil else { return false }
+        guard !hasNonNativeNoiseSampling, !kind.isRecent, texture == nil, parameters["stopCount"] == nil else { return false }
         let added: Set<String> = switch kind {
         case .noiseTexture: ["type", "roughness", "lacunarity", "distortion"]
         case .voronoiTexture: ["sampling", "feature", "metric", "randomness", "smoothness"]

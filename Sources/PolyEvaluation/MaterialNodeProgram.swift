@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyGeometry
 import simd
 
 /// Values of a run of points, one row of memory for each register.
@@ -57,6 +58,9 @@ struct MaterialNodeProgram: Sendable {
     fileprivate(set) var usesMap = false
 
     init(_ graph: ShaderNodeGraph, roots: [Root], images: [ImageID: ImageResource] = [:], space: NodeSpace = .flat) throws {
+        guard !graph.nodes.contains(where: \.hasNonNativeNoiseSampling) else {
+            throw PolyCoreError.invalidOperation("Non-native Noise requires the isolated CPU evaluator.")
+        }
         let order: [NodeID]
         switch graph.topologicalOrder() {
         case .success(let sorted): order = sorted
@@ -89,6 +93,238 @@ struct MaterialNodeProgram: Sendable {
     }
 
     @inline(__always) func run(_ frame: NodeFrame) { for kernel in kernels { kernel(frame) } }
+}
+
+/// An internal, flat-UV evaluation of one measured Blender 5.3 material.
+/// Keep both stages private so every run evaluates the checked Noise input
+/// before the ordinary nonthrowing ramp and Mix kernels read it.
+struct BlenderNoiseProgram: Sendable {
+    struct Sample: Equatable, Sendable {
+        let roughness: Float
+        let palette, baseColor: SIMD4<Float>
+    }
+
+    private let program: MaterialNodeProgram
+    private let sampleNoise: @Sendable (NodeFrame) throws -> Void
+    private let roughness, palette, color: Int
+
+    init(_ graph: ShaderNodeGraph) throws {
+        func fail(_ message: String) -> PolyCoreError { .invalidOperation("Blender Noise Fac. \(message)") }
+        guard graph.program == nil, graph.maps == nil, graph.colorGroup == nil,
+              graph.nodes.count == 5, graph.links.count == 5, graph.nodes.allSatisfy({ $0.texture == nil }),
+              Set(graph.links.map(\.id)).count == 5,
+              let uv = graph.nodes.first(where: { $0.kind == .texCoord }),
+              let grain = graph.nodes.first(where: { $0.kind == .noiseTexture }),
+              let ramp = graph.nodes.first(where: { $0.kind == .colorRamp }),
+              let mix = graph.nodes.first(where: { $0.kind == .mixColor }),
+              let surface = graph.nodes.first(where: { $0.kind == .principledOutput }) else {
+            throw fail("Expected one UV, Noise, Color Ramp, Mix and Surface without images or groups.")
+        }
+        let order = try graph.topologicalOrder().mapError { fail($0.message) }.get()
+        // Check raw socket names before the legacy builder can resolve aliases
+        // or substitute the first output for an unknown socket.
+        func wired(_ from: ShaderNode, _ output: String, _ to: ShaderNode, _ input: String) -> Bool {
+            graph.links.contains { $0.fromNodeID == from.id && $0.fromSocket == output && $0.toNodeID == to.id && $0.toSocket == input }
+        }
+        guard wired(uv, "UV", grain, "Vector"), wired(grain, "Fac", ramp, "Fac"),
+              wired(grain, "Fac", surface, "Roughness"), wired(ramp, "Color", mix, "ColorA"),
+              wired(mix, "Color", surface, "BaseColor") else {
+            throw fail("Expected UV into Noise, Fac into both Roughness and the ramp, then Mix into Base Color.")
+        }
+
+        // Read raw settings. Catalog fallback, rounding Detail or sorting stops
+        // could otherwise turn a different graph into the supported profile.
+        func number(_ node: ShaderNode, _ key: String, maximum: Double = 1) throws -> Float {
+            guard case .float(let x) = node.parameters[key], (0...maximum).contains(x) else {
+                throw fail("Expected \(key) in 0...\(maximum) on \(node.name).")
+            }
+            return Float(x)
+        }
+        func opaque(_ node: ShaderNode, _ key: String) -> Bool {
+            guard case .color(let c) = node.parameters[key] else { return false }
+            return c.w == 1 && (0...1).contains(c.x) && (0...1).contains(c.y) && (0...1).contains(c.z)
+        }
+        let noise = grain.parameters
+        guard uv.parameters.isEmpty, noise.count == 7, noise["sampling"] == .string("blender"),
+              noise["type"] == .string("fbm"), noise["detail"] == .int(2),
+              noise["lacunarity"] == .float(2), noise["distortion"] == .float(0) else {
+            throw fail("Use normalized 3D fBM Fac, Detail 2, Lacunarity 2 and Distortion 0 with direct UVs.")
+        }
+        let field = try NodePattern.BlenderNoiseFac(scale: number(grain, "scale", maximum: 1000),
+                                                    roughness: number(grain, "roughness"))
+        let low = try number(ramp, "at0"), high = try number(ramp, "at1")
+        guard ramp.parameters.keys.allSatisfy(["interpolation", "fac", "stopCount", "at0", "at1", "stop0", "stop1"].contains),
+              ramp.parameters["stopCount"] == .int(2), ramp.parameters["interpolation"] == .string("linear"),
+              high - low >= 1e-9, opaque(ramp, "stop0"), opaque(ramp, "stop1") else {
+            throw fail("Use two ordered, opaque, linear RGB stops.")
+        }
+        guard mix.parameters.keys.allSatisfy(["mode", "fac", "colorA", "colorB", "clamp"].contains),
+              mix.parameters["mode"] == .string("mix"), mix.parameters["clamp"] == .bool(false), opaque(mix, "colorB") else {
+            throw fail("Use plain Mix with opaque B and result clamping off.")
+        }
+        _ = try number(mix, "fac")
+        guard surface.parameters.keys.allSatisfy(["baseColor", "metallic", "roughness", "alpha", "emission", "emissionStrength"].contains),
+              surface.parameters["alpha"] == .float(1), surface.parameters["emissionStrength"] == .float(0) else {
+            throw fail("Use an opaque Surface without emission.")
+        }
+        _ = try number(surface, "metallic")
+        // Don't let invalid dormant socket values survive under a link.
+        if ramp.parameters["fac"] != nil { _ = try number(ramp, "fac") }
+        if surface.parameters["roughness"] != nil { _ = try number(surface, "roughness") }
+        for (node, key) in [(mix, "colorA"), (surface, "baseColor"), (surface, "emission")] where node.parameters[key] != nil {
+            guard opaque(node, key) else { throw fail("Expected opaque linear colors on Mix and Surface.") }
+        }
+
+        let roots: [MaterialNodeProgram.Root] = [.input(surface.id, "Roughness"), .output(ramp.id), .input(surface.id, "BaseColor")]
+        let builder = try NodeProgramBuilder(graph, order: order, images: [:], space: .flat)
+        defer { builder.free() }
+        try builder.build(roots, blenderNoise: field)
+        guard let kernel = builder.sampleNoise else { throw fail("Missing Noise input.") }
+        sampleNoise = kernel
+        program = try builder.finished(roots)
+        guard let f = program.roots[.input(surface.id, "Roughness")], let r = program.roots[.output(ramp.id)],
+              let c = program.roots[.input(surface.id, "BaseColor")] else { throw fail("Missing surface inputs.") }
+        roughness = f.register
+        palette = r.register
+        color = c.register
+    }
+
+    /// Source UVs are required to detect information loss in the native V conversion.
+    func samples(at sourceUVs: [SIMD2<Float>]) throws -> [Sample] {
+        var result = [Sample]()
+        result.reserveCapacity(sourceUVs.count)
+        try program.withFrame { frame in
+            for start in stride(from: 0, to: sourceUVs.count, by: NodeFrame.width) {
+                frame.count = min(NodeFrame.width, sourceUVs.count - start)
+                for i in 0..<frame.count {
+                    let uv = sourceUVs[start + i]
+                    guard (0...1).contains(uv.x), (0...1).contains(uv.y) else {
+                        throw PolyCoreError.invalidOperation("Blender Noise Fac requires finite UVs in a single unit tile.")
+                    }
+                    let nativeV = 1 - uv.y
+                    guard 1 - nativeV == uv.y else {
+                        throw PolyCoreError.invalidOperation("Blender Noise Fac would lose precision converting V to Float32.")
+                    }
+                    frame[NodeInput.uv][i] = SIMD4(uv.x, nativeV, 0, 1)
+                }
+                try sampleNoise(frame)
+                program.run(frame)
+                for i in 0..<frame.count {
+                    result.append(Sample(roughness: frame[roughness][i].x, palette: frame[palette][i], baseColor: frame[color][i]))
+                }
+            }
+        }
+        return result
+    }
+}
+
+/// A CPU-only plan for one shared material on its authored meshes. The candidate
+/// stays separate from the document. Recheck the inputs after asynchronous work.
+struct BlenderNoisePreflight: Sendable {
+    let program: BlenderNoiseProgram
+    /// An explicit layer is stable across changes of render map. Nil is safe only
+    /// when the named layer is the render map on every mesh.
+    let uvLayerID: UInt32?
+    let layers: [MeshID: UInt32]
+
+    private let graph: ShaderNodeGraph
+    private let uvMap: String
+    private let document: DocumentID
+    private let material: MaterialResource
+    private let users: [ObjectID: MeshObjectData]
+    private let meshes: [MeshID: MeshHandle]
+    private let images: [ImageID: ImageResource]
+
+    private static func users(of id: MaterialID, in scene: DocumentSnapshot) throws -> [ObjectID: MeshObjectData] {
+        var users = [ObjectID: MeshObjectData]()
+        for (key, object) in scene.objects where object.referencedMaterialIDs.contains(id) {
+            guard key == object.id, let data = object.kind.meshData, data.materialSlots.contains(id) else {
+                throw PolyCoreError.invalidOperation("Blender Noise requires direct mesh material slots.")
+            }
+            users[key] = data
+        }
+        return users
+    }
+
+    init(_ graph: ShaderNodeGraph, uvMap: String, for id: MaterialID, in scene: DocumentSnapshot) throws {
+        func fail(_ message: String) -> PolyCoreError { .invalidOperation("Blender Noise UV. \(message)") }
+        program = try BlenderNoiseProgram(graph)
+        guard !uvMap.isEmpty else { throw fail("Choose a named UV map.") }
+        guard let material = scene.materials[id], material.id == id else { throw fail("Missing material.") }
+        let users = try Self.users(of: id, in: scene)
+        guard !users.isEmpty else { throw fail("The material has no mesh users.") }
+        let bindings = [material.baseColorTexture, material.metallicRoughnessTexture].compactMap { $0 }
+        guard bindings.allSatisfy({ $0.udimTiles == nil }) else { throw fail("UDIM bindings are unsupported.") }
+        var images = [ImageID: ImageResource]()
+        for key in material.referencedImageIDs.sorted() {
+            guard let image = scene.images[key], image.id == key, !image.isMissingOrCorrupt,
+                  image.width > 0, image.height > 0, !image.encodedBytes.isEmpty else {
+                throw fail("Missing or damaged material image \(key).")
+            }
+            images[key] = image
+        }
+
+        var meshes = [MeshID: MeshHandle](), layers = [MeshID: UInt32]()
+        var allRender = true
+        for key in Set(users.values.map(\.meshID)).sorted() {
+            try Task.checkCancellation()
+            guard let mesh = scene.meshes[key], mesh.meshID == key else { throw fail("Missing mesh \(key).") }
+            let named = mesh.uvLayers.filter { $0.name == uvMap }
+            guard named.count == 1, let layer = named.first else {
+                throw fail("Missing or ambiguous map ‘\(uvMap)’ on mesh \(key).")
+            }
+            for binding in bindings {
+                let matches = binding.uvLayerID.map { $0 == layer.id } ?? layer.render
+                guard matches else { throw fail("Color or finish uses a different UV map on mesh \(key).") }
+            }
+            // An absent UV can have finite (0, 0) coordinates. Only the active
+            // layer exposes corner flags, so inspect an immutable copy if needed.
+            let selected = try mesh.activatingUVLayer(layer.id)
+            try withExtendedLifetime(selected) {
+                let corners = selected.corners
+                guard !corners.isEmpty, corners.count == mesh.cornerCount else {
+                    throw fail("Incomplete corner data for ‘\(uvMap)’ on mesh \(key).")
+                }
+                for i in corners.indices {
+                    if i.isMultiple(of: 4096) { try Task.checkCancellation() }
+                    let corner = corners[i]
+                    guard corner.flags & PG_CORNER_UNMAPPED_UV.rawValue == 0 else {
+                        throw fail("Unmapped corner in ‘\(uvMap)’ on mesh \(key).")
+                    }
+                    guard (0...1).contains(corner.uv.x), (0...1).contains(corner.uv.y) else {
+                        throw fail("‘\(uvMap)’ needs finite coordinates in one unit tile on mesh \(key).")
+                    }
+                }
+            }
+            allRender = allRender && layer.render
+            layers[key] = layer.id
+            meshes[key] = mesh
+        }
+        let channels = Set(layers.values)
+        guard channels.count == 1 || allRender else {
+            throw fail("‘\(uvMap)’ has different layer numbers and is not every mesh’s render map.")
+        }
+        uvLayerID = channels.count == 1 ? channels.first : nil
+        self.layers = layers
+        self.graph = graph
+        self.uvMap = uvMap
+        document = scene.documentID
+        self.material = material
+        self.users = users
+        self.meshes = meshes
+        self.images = images
+    }
+
+    /// Compare actual dependencies, including same-ID mesh edits and image relinks.
+    /// Unrelated edits can advance the revision without changing the result.
+    func validate(_ graph: ShaderNodeGraph, uvMap: String, for id: MaterialID, in scene: DocumentSnapshot) throws {
+        guard document == scene.documentID, self.graph == graph, self.uvMap == uvMap,
+              material.id == id, scene.materials[id] == material, try Self.users(of: id, in: scene) == users,
+              meshes.allSatisfy({ scene.meshes[$0.key] == $0.value }),
+              images.allSatisfy({ scene.images[$0.key] == $0.value }) else {
+            throw PolyCoreError.invalidOperation("Blender Noise inputs changed. Check the material and its UV maps again.")
+        }
+    }
 }
 
 // MARK: - Building
@@ -184,7 +420,9 @@ private final class NodeProgramBuilder {
 
     // MARK: Order
 
-    func build(_ roots: [MaterialNodeProgram.Root]) throws {
+    private(set) var sampleNoise: (@Sendable (NodeFrame) throws -> Void)?
+
+    func build(_ roots: [MaterialNodeProgram.Root], blenderNoise: NodePattern.BlenderNoiseFac? = nil) throws {
         var waiting = [Spot]()
         func need(_ source: Source, _ across: Int, _ down: Int) {
             used[source.node, default: []].insert(source.output)
@@ -211,7 +449,24 @@ private final class NodeProgramBuilder {
         let rank = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
         for spot in wanted.sorted(by: { (rank[$0.node] ?? 0, $0.across, $0.down) < (rank[$1.node] ?? 0, $1.across, $1.down) }) {
             guard let node = nodes[spot.node], !node.kind.outputs.isEmpty else { continue }
-            values[spot] = emit(node, spot)
+            if let field = blenderNoise, node.kind == .noiseTexture {
+                // With only a direct UV input, this is the first (and only throwing)
+                // kernel. Share its one dynamic register between both Fac links.
+                guard let source = linked(node, spot, "Vector"), source.register == NodeInput.uv, used[node.id] == [0] else {
+                    throw PolyCoreError.invalidOperation("Blender Noise Fac requires direct UVs and only the Fac output.")
+                }
+                let input = source.register, output = register()
+                sampleNoise = { frame in
+                    for i in 0..<frame.count {
+                        let uv = frame[input][i]
+                        let f = try field.sample(at: [uv.x, 1 - uv.y, 0])
+                        frame[output][i] = Lane(f, f, f, 1)
+                    }
+                }
+                values[spot] = [output]
+            } else {
+                values[spot] = emit(node, spot)
+            }
             guard registers < Self.limit else { throw PolyCoreError.invalidOperation("These nodes are too complex. Use fewer of them.") }
         }
     }
