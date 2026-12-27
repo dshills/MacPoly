@@ -128,6 +128,68 @@ final class PathTraceTileTests: XCTestCase {
         }
     }
 
+    func testHairDirectionAndLightResponse() throws {
+        guard let device = MTLCreateSystemDefaultDevice(), device.supportsRaytracing else {
+            throw XCTSkip("Requires hardware Metal ray tracing.")
+        }
+        let source = PathTracerShaderSources.pathTracerMSL
+        XCTAssertEqual(source.components(separatedBy: "brdfNdotL = ptFiberDirect(").count - 1, 3)
+        XCTAssertEqual(source.components(separatedBy: "fiberAxis = ptFiberAxis(").count - 1, 3)
+        let probe = """
+
+        kernel void checkHair(device float4* samples [[buffer(0)]], uint i [[thread_position_in_grid]]) {
+            float3 N = float3(0,0,1), V = N, X = float3(1,0,0), Y = float3(0,1,0);
+            PTVertex a = {}, b = {}, c = {};
+            b.positionAndU.w = 1;
+            c.positionAndU.w = 1;
+            c.normalAndV.w = 1;
+            float3 axis = ptFiberAxis(a,b,c,X,X+Y,N,X);
+            if (i == 0) { samples[i] = float4(axis,0); return; }
+            // The second segment bends toward +X. Use the other half
+            // of its quad with U mirrored and V still increasing.
+            if (i == 1) {
+                b.positionAndU.w = -1;
+                b.normalAndV.w = 1;
+                c.positionAndU.w = 0;
+                samples[i] = float4(ptFiberAxis(a,b,c,Y+X,X,N,Y),0);
+                return;
+            }
+            float3 light = i == 2 ? float3(0.8f,0,0.6f) : float3(0,0.8f,0.6f);
+            if (i == 5) light = -N;
+            float3 diffuse = 0.0f;
+            float3 lit = ptFiberDirect(float3(1),N,V,light,axis,i == 4 ? 0.85f : 0.14f,
+                                      float3(0),diffuse);
+            samples[i] = float4(lit,diffuse.x);
+        }
+        """
+        let options = MTLCompileOptions()
+        options.languageVersion = .version3_1
+        let library = try device.makeLibrary(source: source + probe, options: options)
+        let pipeline = try device.makeComputePipelineState(function: XCTUnwrap(library.makeFunction(name: "checkHair")))
+        let output = try XCTUnwrap(device.makeBuffer(length: 6 * 16, options: .storageModeShared))
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let command = try XCTUnwrap(queue.makeCommandBuffer())
+        let encoder = try XCTUnwrap(command.makeComputeCommandEncoder())
+        encoder.setComputePipelineState(pipeline)
+        encoder.setBuffer(output, offset: 0, index: 0)
+        encoder.dispatchThreads(.init(width: 6, height: 1, depth: 1), threadsPerThreadgroup: .init(width: 1, height: 1, depth: 1))
+        encoder.endEncoding()
+        command.commit()
+        command.waitUntilCompleted()
+        XCTAssertEqual(command.status, .completed)
+        let samples = output.contents().bindMemory(to: SIMD4<Float>.self, capacity: 6)
+        XCTAssertEqual(samples[0], [0,1,0,0])
+        XCTAssertEqual(samples[1], [1,0,0,0])
+        XCTAssertGreaterThan(samples[2].x, samples[3].x)
+        XCTAssertGreaterThan(samples[4].x, samples[3].x)
+        XCTAssertEqual(samples[5], .zero)
+        for i in 2...4 {
+            XCTAssertGreaterThan(samples[i].w, 0)
+            XCTAssertLessThanOrEqual(samples[i].w, samples[i].x)
+            XCTAssertLessThanOrEqual(samples[i].x, 0.68 * 0.6 / Float.pi)
+        }
+    }
+
     func testCPULightingCheckpointRevisions() throws {
         let cpu = CPUPathTracer()
         try checkLightingCheckpoints(backend: "cpu", temporal: false) { _, packet, settings, plan, folder, consume in
@@ -187,6 +249,7 @@ final class PathTraceTileTests: XCTestCase {
         if cpu && !temporal {
             cases.append((false, false, false, "v6-hdri-v1", "v6-hdri-v2"))
         }
+        if !cpu { cases.append((false, false, false, new, new + "-fiber-v1")) }
         for (surfaces, sceneUnits, planUnits, previous, current) in cases {
             var scene = DocumentSnapshot.makeDefault()
             if current.hasSuffix("-hdri-v2") {
@@ -194,6 +257,10 @@ final class PathTraceTileTests: XCTestCase {
                 let sky = PolyCore.ImageResource(name: "sky.hdr", format: .hdr, width: 16, height: 8, encodedBytes: bytes)
                 scene.images[sky.id] = sky
                 scene.environment.hdriImageID = sky.id
+            }
+            if current.hasSuffix("-fiber-v1") {
+                let id = try XCTUnwrap(scene.materials.keys.first)
+                scene.materials[id]?.hairRoughness = 0.33
             }
             scene.realisticSurfaces = surfaces
             scene.calibratedLighting = sceneUnits
@@ -207,7 +274,8 @@ final class PathTraceTileTests: XCTestCase {
                 if temporal { return "temporal-camera-v1-\(camera)-\(revision)-\(backend)-2-\(sceneUnits)" }
                 if cpu { return "cpu-\(revision)" }
                 let registryID = backend.dropFirst("metal-".count)
-                return "metal-visibility-\(revision)-\(registryID)-\(sceneUnits)-stationary"
+                let fiber = revision.hasSuffix("-fiber-v1") ? "-fiber-v1" : ""
+                return "metal-visibility-\(revision.dropLast(fiber.count))-\(registryID)-\(sceneUnits)-stationary\(fiber)"
             }
 
             // Seed a valid but unmistakably stale tile, then verify the exact replacement key independently.

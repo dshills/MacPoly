@@ -47,6 +47,7 @@ public struct MaterialIR: Sendable {
     public let rayPortal: RayPortal?
     public let instructions: [MaterialProgram.Instruction]
     public let output: Int
+    static let hairLimit = "The Metal path tracer lights hair along the strands under direct lights. Other renderers may show a plain surface. Light scattering inside a strand is approximated."
     public let approximations: [String]
     public let baked: Bool
     /// Only dependencies of the actual surface count. Disconnected nodes
@@ -78,7 +79,7 @@ public struct MaterialIR: Sendable {
         }
         if ops.contains(.layer) { notes.append("Layers are mixed into one surface before the light is added.") }
         if ops.contains(.volume) { notes.append("Fog in this material is equally thick everywhere.") }
-        if ops.contains(.hair) { notes.append("Hair is shaded like a rough surface.") }
+        if ops.contains(.hair) { notes.append(Self.hairLimit) }
         if ops.contains(.displacement) { notes.append("Displacement does not move the surface yet.") }
         if ops.contains(.surfaceNormal) { notes.append("Bumps from this graph show only in the sample picture.") }
         if ops.contains(.world) { notes.append("A world output shows as a glowing surface.") }
