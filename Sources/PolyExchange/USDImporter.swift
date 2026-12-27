@@ -137,6 +137,14 @@ public enum USDImporter {
             let folded = foldedLeaf(source.part)
             let light = isArea(item)
             if let old {
+                // A moving camera can stop folding into its group. Core
+                // sees different paths and would keep the old camera plus
+                // an unanimated copy, or keep only the stale one.
+                if item.kind.cameraData != nil, ids.contains(where: { id in
+                    guard let copy = scene.objects[id], copy.kind.cameraData != nil,
+                          let path = copy.importSource?.part else { return false }
+                    return !source.part.utf8.elementsEqual(path.utf8)
+                }) { throw unsafe(item) }
                 guard item.kind.meshData != nil || light else {
                     if !source.part.utf8.elementsEqual(old.part.utf8),
                        ids.contains(where: { scene.objects[$0].map(isArea) == true }) { throw unsafe(item) }
@@ -273,7 +281,7 @@ public enum USDImporter {
         // copies really match, which edits stay and which parents actually move.
         guard let plan = try scene.replacingImport(with: result, edited: choice.edited, addsNew: choice.addsNew,
                                                    requiresUniquePaths: true) else { return nil }
-        let verified = try checkLightMotion(in: result, against: scene, previous: previous, plan: plan) {
+        let verified = try checkMotion(in: result, against: scene, previous: previous, plan: plan) {
             saved[key($0)] ?? []
         }
         guard !plan.moved.isEmpty else { return plan }
@@ -312,13 +320,25 @@ public enum USDImporter {
     /// Replacement retains scene clips and appends new objects without their
     /// clips. A static parent can move safely only if the saved child tracks
     /// still describe the incoming motion in that space.
-    private static func checkLightMotion(in file: DocumentSnapshot, against scene: DocumentSnapshot,
-                                         previous: [ObjectID], plan: ImportReplacement,
-                                         copies: (String) -> [ObjectID]) throws -> Set<TrackTarget> {
+    private static func checkMotion(in file: DocumentSnapshot, against scene: DocumentSnapshot,
+                                    previous: [ObjectID], plan: ImportReplacement,
+                                    copies: (String) -> [ObjectID]) throws -> Set<TrackTarget> {
+        // Core retains camera settings, even on a file with no clips. A
+        // change of the untimed lens would otherwise report no change at all.
+        let matched = Set(plan.matched)
+        for item in file.objects.values {
+            guard let camera = item.kind.cameraData, let source = item.importSource else { continue }
+            for old in copies(source.part) where matched.contains(old) {
+                guard let prior = scene.objects[old]?.kind.cameraData else { continue }
+                guard prior.projection == camera.projection, prior.optics == camera.optics else {
+                    throw PolyCoreError.invalidOperation("Cannot replace “\(item.name)” safely. Replacement keeps the scene’s camera settings, which differ from the file’s optics. Import the file as a new copy instead.")
+                }
+            }
+        }
         guard !file.clips.isEmpty || !scene.clips.isEmpty else { return [] }
         func owners(in snapshot: DocumentSnapshot, among ids: [ObjectID]) -> Set<ObjectID> {
             var result = Set<ObjectID>()
-            for id in ids where snapshot.objects[id]?.kind.lightData != nil {
+            for id in ids {
                 var next: ObjectID? = id
                 while let owner = next, result.insert(owner).inserted {
                     next = snapshot.objects[owner]?.parentID
@@ -327,7 +347,11 @@ public enum USDImporter {
             return result
         }
         func unsafe(_ object: SceneObject) -> PolyCoreError {
-            .invalidOperation("Cannot replace “\(object.name)” safely. Replacement keeps the scene’s animation, which would change the light’s motion or intensity from the file. Import the file as a new copy instead.")
+            let change: String
+            if object.kind.cameraData != nil { change = "the camera’s motion or optics" }
+            else if object.kind.lightData != nil { change = "the light’s motion or intensity" }
+            else { change = "the motion of a camera or light under this group" }
+            return .invalidOperation("Cannot replace “\(object.name)” safely. Replacement keeps the scene’s animation, which would change \(change) from the file. Import the file as a new copy instead.")
         }
         func channel(_ target: TrackTarget, on id: ObjectID) -> TrackTarget? {
             switch target {
@@ -335,54 +359,69 @@ public enum USDImporter {
             case .objectRotation: .objectRotation(id)
             case .objectScale: .objectScale(id)
             case .lightIntensity: .lightIntensity(id)
+            case .cameraFocalLength: .cameraFocalLength(id)
             default: nil
             }
         }
 
-        // An omitted new light cannot inherit motion. Start the incoming
-        // ancestor walk only at lights that Core will match or add.
-        var lightPaths = Set<Data>()
+        // Skipped additions cannot inherit motion. Start only at cameras
+        // and lights Core will actually match or append.
+        func relevant(_ object: SceneObject) -> Bool {
+            object.kind.lightData != nil || object.kind.cameraData != nil
+        }
+        var paths = Set<Data>()
         for id in plan.matched + plan.added {
-            guard let object = plan.snapshot.objects[id], object.kind.lightData != nil,
-                  let note = object.importSource else { continue }
-            lightPaths.insert(Data(note.part.utf8))
+            guard let object = plan.snapshot.objects[id], relevant(object), let note = object.importSource else { continue }
+            paths.insert(Data(note.part.utf8))
         }
-        let lights = file.objectOrder.filter {
-            guard let object = file.objects[$0], object.kind.lightData != nil, let note = object.importSource else { return false }
-            return lightPaths.contains(Data(note.part.utf8))
-        }
-        let incoming = owners(in: file, among: lights)
-        var saved = owners(in: scene, among: previous).intersection(previous)
+        let incoming = owners(in: file, among: file.objectOrder.filter {
+            guard let object = file.objects[$0], relevant(object), let note = object.importSource else { return false }
+            return paths.contains(Data(note.part.utf8))
+        })
+        var saved = owners(in: scene, among: previous.filter { scene.objects[$0]?.kind.lightData != nil }).intersection(previous)
         guard !incoming.isEmpty || !saved.isEmpty else { return [] }
-        // A different object kind can occupy the same USD path. Only Core's
-        // matched copies supply tracks for the incoming owner.
-        let matched = Set(plan.matched)
         // USD imports one timeline. Compare ticks, including keys between
         // frames, so changes of time-code units alone are harmless.
         let timeline = file.clips.values.first
         let tracks = Dictionary(grouping: timeline?.tracks ?? []) { $0.target.objectID }
-        var expected = [TrackTarget: AnimationTrack]()
-        var required = Set<TrackTarget>()
+        let lenses = Dictionary(grouping: file.propertyAnimation?.curves ?? []) { ObjectID(rawValue: $0.target.owner) }
+        var expected = [TrackTarget: AnimationTrack](), optics = [AnimatedPath: PropertyCurve]()
+        var required = Set<TrackID>()
         for id in file.objectOrder where incoming.contains(id) {
             guard let item = file.objects[id], let source = item.importSource else { continue }
             let matches = copies(source.part).filter(matched.contains)
-            // A saved group can still have keys after its last light was
-            // deleted. New lights would inherit them even in a static file.
+            // New children would also inherit any keys left on a saved
+            // group after its last child was deleted.
             saved.formUnion(matches)
             for track in tracks[id] ?? [] where channel(track.target, on: id) != nil {
                 guard !matches.isEmpty, source.part.count < ImportSource.maximumText else { throw unsafe(item) }
-                required.insert(track.target)
+                required.insert(track.id)
                 for old in matches {
-                    // Even an intensity track holds its owner's entire placement.
+                    // Even a focal length or intensity track holds the entire placement.
                     guard let object = scene.objects[old], let note = object.importSource,
                           note.part.utf8.elementsEqual(source.part.utf8), note.transform == source.transform,
                           let target = channel(track.target, on: old) else { throw unsafe(item) }
                     expected[target] = track
                 }
             }
+            // Lens shift and depth of field are property curves. Unlike a
+            // track they do not prevent Core from moving the camera itself.
+            for curve in lenses[id] ?? [] where curve.target.channel.isCameraLens {
+                guard !matches.isEmpty, source.part.count < ImportSource.maximumText else { throw unsafe(item) }
+                required.insert(curve.id)
+                for old in matches {
+                    guard scene.objects[old]?.importSource?.part.utf8.elementsEqual(source.part.utf8) == true else { throw unsafe(item) }
+                    optics[AnimatedPath(old.rawValue, curve.target.channel)] = curve
+                }
+            }
         }
-        // A modifier on a different object in this take does not alter
-        // the light. Layers still affect playback of the entire action.
+        func sameKeys(_ a: [Keyframe], _ b: [Keyframe]) -> Bool {
+            a.elementsEqual(b) { a, b in
+                a.tick == b.tick && a.value == b.value && a.interpolation == b.interpolation
+                    && a.inTangent == b.inTangent && a.outTangent == b.outTangent
+            }
+        }
+        // Ignore unrelated modifiers. Layers affect the entire action.
         func needsBake(_ clip: AnimationClip) -> Bool {
             guard clip.requiresActionBake else { return false }
             var motion = clip
@@ -391,30 +430,41 @@ public enum USDImporter {
             motion.action?.channels.removeAll { !ids.contains($0.trackID) }
             return motion.requiresActionBake
         }
-        var found = Set<TrackTarget>()
+        let curves = Dictionary(grouping: scene.propertyAnimation?.curves ?? [], by: \.clipID)
+        var found = Set<TrackTarget>(), foundOptics = Set<AnimatedPath>()
         for clip in scene.clips.values {
-            var covered = Set<TrackTarget>()
+            var covered = Set<TrackID>()
+            var owner: ObjectID?
             for track in clip.tracks {
                 let id = track.target.objectID
                 guard saved.contains(id), channel(track.target, on: id) != nil else { continue }
-                guard let other = expected[track.target], let timeline,
-                      clip.startTick == timeline.startTick, clip.endTick == timeline.endTick,
-                      clip.terminalKeyTick == timeline.terminalKeyTick,
-                      track.extrapolation == other.extrapolation,
-                      track.keyframes.elementsEqual(other.keyframes, by: { a, b in
-                          a.tick == b.tick && a.value == b.value && a.interpolation == b.interpolation
-                              && a.inTangent == b.inTangent && a.outTangent == b.outTangent
-                      }) else { throw unsafe(scene.objects[id]!) }
-                covered.insert(other.target)
+                guard let other = expected[track.target], track.extrapolation == other.extrapolation,
+                      sameKeys(track.keyframes, other.keyframes) else { throw unsafe(scene.objects[id]!) }
+                owner = id
+                covered.insert(other.id)
                 found.insert(track.target)
             }
-            // Separate actions cannot supply different pieces of one take.
-            if let target = covered.first, covered != required || needsBake(clip) {
-                throw unsafe(file.objects[target.objectID]!)
+            for curve in curves[clip.id] ?? [] where curve.target.channel.isCameraLens {
+                let id = ObjectID(rawValue: curve.target.owner)
+                guard saved.contains(id) else { continue }
+                guard let other = optics[curve.target], curve.extrapolation == other.extrapolation,
+                      curve.channel?.handles.isEmpty != false, curve.channel?.modifiers.isEmpty != false,
+                      curve.channel?.eases == nil, sameKeys(curve.keys, other.keys) else { throw unsafe(scene.objects[id]!) }
+                owner = id
+                covered.insert(other.id)
+                foundOptics.insert(curve.target)
             }
+            // Separate actions cannot supply different pieces of one take.
+            guard let owner else { continue }
+            guard let timeline, clip.startTick == timeline.startTick, clip.endTick == timeline.endTick,
+                  clip.terminalKeyTick == timeline.terminalKeyTick, covered == required,
+                  !needsBake(clip) else { throw unsafe(scene.objects[owner]!) }
         }
         if let missing = expected.keys.first(where: { !found.contains($0) }) {
             throw unsafe(scene.objects[missing.objectID]!)
+        }
+        if let missing = optics.keys.first(where: { !foundOptics.contains($0) }) {
+            throw unsafe(scene.objects[ObjectID(rawValue: missing.owner)]!)
         }
         return found
     }
