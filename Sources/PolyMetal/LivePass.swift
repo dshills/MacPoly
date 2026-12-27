@@ -91,6 +91,100 @@ final class LivePass: Sendable {
     }
 }
 
+/// Commits the live view's command buffers in the order they were sent, and a band of a traced picture only while nothing else sent here
+/// runs. Buffers without tracing may still overlap each other. Sending never waits for the graphics chip.
+///
+/// It is a precaution: finished pictures lost surfaces when two traced command buffers were in flight. See `traceRegion`.
+final class LiveTraceOrder<Buffer>: @unchecked Sendable {
+    private struct State {
+        var waiting: [(buffer: Buffer, alone: Bool)] = []
+        var running = 0
+        /// The one that runs is a band.
+        var runsAlone = false
+        /// Only one thread commits at a time, or two buffers could change places.
+        var isCommitting = false
+    }
+
+    private let state = OSAllocatedUnfairLock(uncheckedState: State())
+    private let reserve: @Sendable (Buffer) -> Void
+    private let commit: @Sendable (Buffer, @escaping @Sendable () -> Void) -> Void
+
+    /// - Parameters:
+    ///   - reserve: Keeps the buffer's place among all work of its queue. Called under a lock, so it must not send anything.
+    ///   - commit: Starts the buffer and calls back once when it has ended, well or not, from any thread.
+    init(reserve: @escaping @Sendable (Buffer) -> Void, commit: @escaping @Sendable (Buffer, @escaping @Sendable () -> Void) -> Void) {
+        self.reserve = reserve
+        self.commit = commit
+    }
+
+    /// Whatever was sent is committed sooner or later, also when the view is gone: the buffer that runs keeps this object.
+    func send(bands: [Buffer], frame: Buffer) {
+        state.withLockUnchecked { state in
+            for band in bands {
+                reserve(band)
+                state.waiting.append((band, true))
+            }
+            reserve(frame)
+            state.waiting.append((frame, false))
+        }
+        commitNext()
+    }
+
+    private func commitNext() {
+        let mayCommit = state.withLockUnchecked { state in
+            guard !state.isCommitting else { return false }
+            state.isCommitting = true
+            return true
+        }
+        guard mayCommit else { return }
+        // A loop, because a buffer may end before its `commit` returns.
+        while let next = takeNext() {
+            commit(next) { [self] in
+                state.withLockUnchecked { $0.running -= 1 }
+                commitNext()
+            }
+        }
+    }
+
+    private func takeNext() -> Buffer? {
+        state.withLockUnchecked { state in
+            guard let next = state.waiting.first, state.running == 0 || !next.alone && !state.runsAlone else {
+                state.isCommitting = false
+                return nil
+            }
+            state.waiting.removeFirst()
+            state.running += 1
+            state.runsAlone = next.alone
+            return next.buffer
+        }
+    }
+}
+
+extension LiveTraceOrder where Buffer == any MTLCommandBuffer {
+    /// For the buffers of one queue. Other work on it, such as a click, still comes after everything that was sent before.
+    convenience init() {
+        self.init(reserve: { $0.enqueue() }, commit: { buffer, ended in
+            buffer.addCompletedHandler { _ in ended() }
+            buffer.commit()
+        })
+    }
+}
+
+/// The bands of one traced frame. They wait here until the frame is ready, so a frame that is given up leaves no work behind that still
+/// uses its memory.
+final class LiveTraceFrame<Buffer> {
+    private var bands: [Buffer] = []
+
+    func hold(_ band: Buffer) { bands.append(band) }
+
+    func drop() { bands = [] }
+
+    func send(_ frame: Buffer, to order: LiveTraceOrder<Buffer>) {
+        order.send(bands: bands, frame: frame)
+        bands = []
+    }
+}
+
 extension MetalPathTracer.ProgressiveViewportState {
     /// The sizes of a band. With smoke the upper limit keeps the first band after a move into thick smoke from getting very long.
     /// Without smoke a fast scene may go in one piece.
