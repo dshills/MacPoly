@@ -1599,17 +1599,19 @@ export interface CharacterStudioFitTool {
 export interface CharacterStudioPreviewTool {
   /** Complete editable draft returned by character_studio_recipe or character_studio_open. */
   readonly recipe: Json;
-  /** Degrees around the wearer. Default 0, facing the camera. */
+  /** Degrees around the wearer. Default 0. Locked to -90 for editProfile and 0 for other editor views. */
   readonly azimuth?: number;
   /** Include the inline PNG. False reports only measurements and timing. */
   readonly capture?: boolean;
   /** Playable frame starting at zero. Omit for the standing pose. */
   readonly frame?: number;
+  /** In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged. */
+  readonly hideHair?: boolean;
   /** Square image side from 64 to 1024 pixels. Default 384. */
   readonly size?: number;
-  /** Camera crop. Default body. */
-  readonly view?: "body" | "portrait" | "leftHand" | "rightHand";
-  /** Crop magnification from 0.5 to 3. Default 1. Hands use fixed magnification. */
+  /** Camera crop. Default body. Editor views ignore standing posture and lock the camera. Omit frame for those views. */
+  readonly view?: "body" | "portrait" | "leftHand" | "rightHand" | "editFigure" | "editPortrait" | "editProfile";
+  /** Crop magnification from 0.5 to 3. Default 1.45 for editPortrait and editProfile, otherwise 1. Hands use fixed magnification. */
   readonly zoom?: number;
 }
 

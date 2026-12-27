@@ -2045,12 +2045,13 @@ static inline mp_tool_reply mp_tool_character_studio_fit(mp_scene *scene, mp_too
 
 typedef struct {
     const char *recipe; /* Required. JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
-    mp_number azimuth; /* Degrees around the wearer. Default 0, facing the camera. */
+    mp_number azimuth; /* Degrees around the wearer. Default 0. Locked to -90 for editProfile and 0 for other editor views. */
     mp_flag capture; /* Include the inline PNG. False reports only measurements and timing. */
     mp_integer frame; /* Playable frame starting at zero. Omit for the standing pose. */
+    mp_flag hide_hair; /* In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged. */
     mp_integer size; /* Square image side from 64 to 1024 pixels. Default 384. */
-    const char *view; /* Camera crop. Default body. One of: body, portrait, leftHand, rightHand. */
-    mp_number zoom; /* Crop magnification from 0.5 to 3. Default 1. Hands use fixed magnification. */
+    const char *view; /* Camera crop. Default body. Editor views ignore standing posture and lock the camera. Omit frame for those views. One of: body, portrait, leftHand, rightHand, editFigure, editPortrait, editProfile. */
+    mp_number zoom; /* Crop magnification from 0.5 to 3. Default 1.45 for editPortrait and editProfile, otherwise 1. Hands use fixed magnification. */
 } mp_tool_character_studio_preview_settings;
 /* Measure a draft and preview its standing pose or exact motion frame. Returns a square PNG and numeric controls without changing the scene. */
 static inline mp_tool_reply mp_tool_character_studio_preview(mp_scene *scene, mp_tool_character_studio_preview_settings settings) {
@@ -2059,6 +2060,7 @@ static inline mp_tool_reply mp_tool_character_studio_preview(mp_scene *scene, mp
     mp_set_number(&w, "azimuth", settings.azimuth);
     mp_set_flag(&w, "capture", settings.capture);
     mp_set_integer(&w, "frame", settings.frame);
+    mp_set_flag(&w, "hideHair", settings.hide_hair);
     mp_set_integer(&w, "size", settings.size);
     mp_set_text(&w, "view", settings.view);
     mp_set_number(&w, "zoom", settings.zoom);
