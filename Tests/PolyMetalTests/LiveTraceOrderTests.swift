@@ -1,10 +1,46 @@
 import Foundation
+import Metal
 import os
 import XCTest
 @testable import PolyMetal
 
-/// The order in which the live view commits its command buffers, with stand-ins for them. Nothing here uses the graphics chip.
+/// Checks live submissions with a real queue and with controlled completion timing.
 final class LiveTraceOrderTests: XCTestCase {
+    func testMetalReadbackFollowsAllReservedBandsAndFrames() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw XCTSkip("Metal is unavailable.") }
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        let pixels = try XCTUnwrap(device.makeBuffer(length: 48, options: .storageModeShared))
+        let result = try XCTUnwrap(device.makeBuffer(length: 48, options: .storageModeShared))
+        let order = LiveTraceOrder<any MTLCommandBuffer>()
+
+        func fill(_ start: Int, _ value: UInt8) throws -> any MTLCommandBuffer {
+            let buffer = try XCTUnwrap(queue.makeCommandBuffer())
+            let encoder = try XCTUnwrap(buffer.makeBlitCommandEncoder())
+            encoder.fill(buffer: pixels, range: start..<48, value: value)
+            encoder.endEncoding()
+            return buffer
+        }
+
+        // Overlapping writes expose an out-of-order commit. Each band and frame leaves eight bytes behind.
+        for start in [0, 24] {
+            let frame = LiveTraceFrame<any MTLCommandBuffer>()
+            frame.hold(try fill(start, UInt8(start + 1)))
+            frame.hold(try fill(start + 8, UInt8(start + 9)))
+            frame.send(try fill(start + 16, UInt8(start + 17)), to: order)
+        }
+        // An independent readback, like picking in the viewport, bypasses the frame scheduler.
+        let read = try XCTUnwrap(queue.makeCommandBuffer())
+        let encoder = try XCTUnwrap(read.makeBlitCommandEncoder())
+        encoder.copy(from: pixels, sourceOffset: 0, to: result, destinationOffset: 0, size: 48)
+        encoder.endEncoding()
+        let finished = expectation(description: "readback")
+        read.addCompletedHandler { _ in finished.fulfill() }
+        read.commit()
+        wait(for: [finished], timeout: 10)
+        guard read.status == .completed else { return XCTFail("Metal readback did not complete.") }
+        XCTAssertEqual(Data(bytes: result.contents(), count: 48), Data((0..<48).map { UInt8(($0 / 8) * 8 + 1) }))
+    }
+
     /// Memory that a command buffer keeps until it has ended or is let go.
     private final class Scratch: Sendable {}
 
