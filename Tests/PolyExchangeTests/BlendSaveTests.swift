@@ -471,3 +471,145 @@ extension BlendSaveTests {
         }
     }
 }
+
+extension BlendSaveTests {
+    private func sheet(rim: Bool = true, enabled: Bool = true, segments: UInt32 = 1) -> DocumentSnapshot {
+        var doc = DocumentSnapshot.makeEmpty(name:"Sheet")
+        let mesh = MeshHandle.plane(segX:segments)
+        let shell = ModifierSpec(name:"Shell",enabled:enabled,kind:.solidify(thickness:0.01,offset:-1,createRim:rim))
+        let object = SceneObject(name:"Panel",collectionID:doc.rootCollectionID,
+                                 kind:.mesh(.init(meshID:mesh.meshID,materialSlots:[],modifiers:[shell])))
+        doc.objects[object.id] = object
+        doc.objectOrder = [object.id]
+        doc.collections[doc.rootCollectionID]?.objectIDs = [object.id]
+        doc.meshes[mesh.meshID] = mesh
+        return doc
+    }
+
+    func testSolidifyLiveSaveAndExclusiveThicknessEdit() throws {
+        XCTAssertEqual(BlendLimits.hash(BlendSchema.current.data),"0e5ad644c61b784c68b9a4aff0bbad943ea21d5c054fea401c55da71dbec4b9f")
+        let path = "OBPanel/modifier/Shell/thickness"
+        for (rim,enabled,segments) in [(true,true,1),(false,true,1),(true,false,1),(true,true,2)] {
+            let doc = sheet(rim:rim,enabled:enabled,segments:UInt32(segments))
+            let dir = try scratch(), source = dir.appendingPathComponent("source.blend")
+            let target = dir.appendingPathComponent("edited.blend")
+            XCTAssertThrowsError(try BlendSave.write(snapshot:doc,to:source))
+            _ = try BlendSave.write(snapshot:doc,to:source,acceptLosses:true)
+            let bytes = try Data(contentsOf:source), project = try BlendProject(from:source)
+            XCTAssertEqual(project.inventory.schemaSHA256,BlendLimits.hash(BlendSchema.solidify.data))
+            XCTAssertEqual(project.inventory.controls.first { $0.path == path }?.value,Double(Float(0.01)))
+            let digest = project.inventory.sourceSHA256
+            for bad in [-1,0,1e-8,0.101,Double.greatestFiniteMagnitude,.nan,.infinity] {
+                XCTAssertThrowsError(try project.writeCopy(.init(sourceSHA256:digest,values:[path:bad]),to:target))
+            }
+            XCTAssertThrowsError(try project.writeCopy(.init(sourceSHA256:"stale",values:[path:0.025]),to:target))
+            XCTAssertThrowsError(try project.writeCopy(.init(sourceSHA256:digest,values:[path:0.025,"OBPanel/location.Y":1e6]),to:target))
+            XCTAssertFalse(FileManager.default.fileExists(atPath:target.path))
+            let edits = BlendChanges(sourceSHA256:digest,values:[path:0.025])
+            try project.writeCopy(edits,to:target)
+            let block = try XCTUnwrap(project.archive.blocks.first { project.archive.layouts[$0.schema].name == "SolidifyModifierData" })
+            let offset = try project.archive.record(block).field("offset",size:4)
+            var expected = bytes
+            withUnsafeBytes(of:Float(0.025).bitPattern.littleEndian) { expected.replaceSubrange(offset..<offset+4,with:$0) }
+            XCTAssertEqual(try Data(contentsOf:target),expected)
+            XCTAssertThrowsError(try project.writeCopy(edits,to:target))
+            let copy = try BlendProject(from:target).convert(acceptLosses:true)
+            let data = try XCTUnwrap(copy.objects.values.first?.kind.meshData)
+            XCTAssertEqual(data.modifiers.count,1)
+            XCTAssertEqual(data.modifiers[0].name,"Shell")
+            XCTAssertEqual(data.modifiers[0].enabled,enabled)
+            XCTAssertEqual(data.modifiers[0].kind,.solidify(thickness:Double(Float(0.025)),offset:-1,createRim:rim))
+            XCTAssertEqual(copy.meshes[data.meshID]?.faceCount,segments)
+            XCTAssertEqual(try Data(contentsOf:source),bytes)
+            XCTAssertEqual(doc.objects.values.first?.kind.meshData?.modifiers.first?.kind,
+                           .solidify(thickness:0.01,offset:-1,createRim:rim))
+        }
+    }
+
+    func testSolidifyRefusesUnsupportedAuthoringEvenWithLosses() throws {
+        let url = try scratch().appendingPathComponent("rejected.blend")
+        func denied(_ edit:(inout DocumentSnapshot,inout MeshObjectData)->Void) throws {
+            var doc = sheet()
+            let id = try XCTUnwrap(doc.objectOrder.first)
+            var data = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+            edit(&doc,&data)
+            doc.objects[id]?.kind = .mesh(data)
+            XCTAssertTrue(BlendSave.preflight(snapshot:doc).isBlocked)
+            XCTAssertThrowsError(try BlendSave.write(snapshot:doc,to:url,acceptLosses:true))
+            XCTAssertFalse(FileManager.default.fileExists(atPath:url.path))
+        }
+        for value in [0,-1,1e-8,1,.nan,.infinity] {
+            try denied { _,data in data.modifiers[0].kind = .solidify(thickness:value,offset:-1,createRim:true) }
+        }
+        try denied { _,data in data.modifiers[0].kind = .solidify(thickness:0.01,offset:0,createRim:true) }
+        try denied { _,data in data.modifiers[0].hiddenIn = .canvas }
+        try denied { _,data in data.modifiers[0].reach = .init(.mask) }
+        try denied { _,data in data.vertexGroups = [.init(name:"Weights")] }
+        try denied { _,data in data.modifiers.append(.init(name:"Second",kind:data.modifiers[0].kind)) }
+        try denied { doc,_ in
+            let clip = AnimationClip(name:"Animated",endFrame:10)
+            doc.clips[clip.id] = clip
+        }
+        try denied { doc,_ in doc.objects[doc.objectOrder[0]]?.transform.translation.y = 1e6 }
+        try denied { doc,data in
+            let twin = SceneObject(name:"Twin",collectionID:doc.rootCollectionID,kind:.mesh(.init(meshID:data.meshID,materialSlots:[])))
+            doc.objects[twin.id] = twin
+            doc.objectOrder.append(twin.id)
+            doc.collections[doc.rootCollectionID]?.objectIDs.append(twin.id)
+        }
+        for p: SIMD3<Double> in [[2,1,1],[1.5,0,1],[2,0,1]] {
+            let height = p == [2,0,1] ? 1e6 : 0.0
+            let mesh = try MeshHandle.buildFromRaw(positions:[[-1,height,1],[1,height,1],[1,height,-1],[-1,height,-1],
+                                                          p+[0,height,0],[2,height,-1]],
+                faceCornerCounts:[4,4],faceVertexIndices:[0,1,2,3,1,4,5,2],
+                cornerUVs:Array(repeating:.zero,count:8)).get().mesh
+            try denied { doc,data in doc.meshes = [mesh.meshID:mesh]; data.meshID = mesh.meshID }
+        }
+    }
+
+    func testSolidifyUnqualifiedRecordsStayInArchive() throws {
+        let url = try scratch().appendingPathComponent("input.blend")
+        let bytes = try BlendWriter(plan:.init(sheet())).encode()
+        let a = try BlendArchive(bytes)
+        let block = try XCTUnwrap(a.blocks.first { a.layouts[$0.schema].name == "SolidifyModifierData" })
+        let record = try a.record(block), base = try record.nested("modifier")
+        for (item,field,byte) in [(record,"mode",UInt8(1)),(record,"flag",3),(record,"defgrp_name",65),
+                                  (record,"nonmanifold_boundary_mode",1),(record,"mat_ofs_rim",1),
+                                  (record,"crease_outer",1),(record,"offset_clamp",1),(record,"bevel_convex",1),
+                                  (base,"mode",3),(base,"mode",5),(base,"mode",6),(base,"mode",15)] {
+            var bad = bytes
+            bad[try item.field(field)] = byte
+            let project = try BlendProject(source:url,data:bad)
+            XCTAssertTrue(project.inventory.conversionLosses.contains { $0.contains("SolidifyModifierData") })
+            XCTAssertFalse(project.inventory.controls.contains { $0.path.hasSuffix("/thickness") })
+            XCTAssertThrowsError(try project.convert())
+            let cage = try project.convert(acceptLosses:true)
+            XCTAssertEqual(cage.objects.values.first?.kind.meshData?.modifiers,[])
+        }
+        for field in ["type","next","prev"] {
+            var bad = bytes
+            bad[try base.field(field)] = 1
+            XCTAssertThrowsError(try BlendProject(source:url,data:bad))
+        }
+        let mesh = try a.record(XCTUnwrap(a.blocks.first { $0.code == "ME" }))
+        let attrs = try mesh.nested("attribute_storage").target("dna_attributes")
+        for i in 0..<attrs.count {
+            let item = try a.record(attrs,i), name = try item.target("name")
+            let label = try a.string(name.start,name.length)
+            if label == ".edge_verts" || label == ".corner_edge" {
+                var bad = bytes
+                let array = try a.record(item.target("data"))
+                bad[try array.target("data").start] = 255
+                XCTAssertThrowsError(try BlendProject(source:url,data:bad))
+            }
+        }
+        var bad = bytes
+        let offset = try record.field("offset",size:4)
+        bad.replaceSubrange(offset..<offset+4,with:[0,0,128,127])
+        XCTAssertThrowsError(try BlendProject(source:url,data:bad))
+        bad = bytes
+        let dna = try XCTUnwrap(bad.range(of:BlendSchema.solidify.data))
+        bad[dna.upperBound-1] ^= 1
+        XCTAssertThrowsError(try BlendArchive(bad))
+    }
+}

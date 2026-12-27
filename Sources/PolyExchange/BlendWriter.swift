@@ -13,7 +13,8 @@ final class BlendWriter {
     init(plan: BlendSavePlan) {
         self.plan = plan
         let owners = plan.motion?.channels.keys
-        if plan.projection?.stack != nil { schema = .editableMotion }
+        if plan.hasSolidify { schema = .solidify }
+        else if plan.projection?.stack != nil { schema = .editableMotion }
         else if owners?.contains(where: { $0.isLamp }) == true { schema = .lightKeys }
         else { schema = owners?.contains(where: { $0.isLens }) == true ? .zoom : .current }
     }
@@ -225,12 +226,16 @@ final class BlendWriter {
                 "name":.str(BlendAxes.unique("Armature",&used))])),"deformflag":.i(dual ? 5 : 1),"object":.i(rig.object)])
         }
         for (i,modifier) in modifiers.enumerated() {
-            func base(_ type:Int) throws -> Value {
+            func base(_ type:Int, editMode:Bool = false) throws -> Value {
                 try .raw(schema.record("ModifierData",[
                     "next":.i(linkAt(i+1)), "prev":.i(linkAt(i-1)), "type":.i(type),
-                    "mode":.i(modifier.enabled ? 3 : 0), "persistent_uid":.i(i+1), "name":.str(modifier.name)]))
+                    "mode":.i((modifier.enabled ? 3 : 0) | (editMode ? 4 : 0)), "persistent_uid":.i(i+1), "name":.str(modifier.name)]))
             }
             switch modifier.kind {
+            case .solidify(let thickness,let offset,let rim):
+                try block("DATA","SolidifyModifierData",linkAt(i),[
+                    "modifier":try base(33,editMode:true),"offset":.f(thickness),"offset_fac":.f(offset),
+                    "flag":.i(rim ? 1 : 0),"nonmanifold_offset_mode":.i(2),"merge_tolerance":.f(0.0001)])
             case .subdivide(let levels,let viewport,_,let pin):
                 try block("DATA","SubsurfModifierData",linkAt(i),["modifier":try base(1),"levels":.i(viewport ?? levels),
                     "renderLevels":.i(levels),"boundary_smooth":.i(pin ? 1 : 0),"quality":.i(3),

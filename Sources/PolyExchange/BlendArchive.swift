@@ -213,7 +213,8 @@ struct BlendArchive {
               schema == BlendSchema.firstProfile.data || schema == BlendSchema.animated.data ||
               schema == BlendSchema.stack.data || schema == BlendSchema.animatedStack.data ||
               schema == BlendSchema.textured.data || schema == BlendSchema.current.data || schema == BlendSchema.zoom.data ||
-              schema == BlendSchema.lightKeys.data || schema == BlendSchema.editableMotion.data else {
+              schema == BlendSchema.lightKeys.data || schema == BlendSchema.editableMotion.data ||
+              schema == BlendSchema.solidify.data else {
             throw ExchangeError.unsupportedFeature("Unqualified Blender 5.3 SDNA layout \(layoutDigest).")
         }
         self.layouts = try BlendLayout.read(schema)
