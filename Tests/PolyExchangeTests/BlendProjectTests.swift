@@ -102,7 +102,7 @@ extension BlendProjectTests {
 
 extension BlendProjectTests {
     func testSharedRampPositionsAreValidatedAsOneEdit() throws {
-        let stops = BlendRampPositions(low:("low",0.125),high:("high",0.75))
+        let stops = BlendRampPositions(stops:[("low",0.125),("high",0.75)])
         for edits: [String:Double] in [[:], ["other":42], ["low":0], ["high":1],
                                        ["low":0.8,"high":0.9], ["high":0.1,"low":0.05]] {
             try stops.validate(edits)
@@ -114,12 +114,77 @@ extension BlendProjectTests {
     }
 
     func testSharedRampPreservesStopIdentityAtBlenderPrecision() throws {
-        let stops = BlendRampPositions(low:("low",0.5),high:("high",0.75))
+        let stops = BlendRampPositions(stops:[("low",0.5),("high",0.75)])
         let next = Double(Float(0.5).nextUp)
         try stops.validate(["high":next])
         XCTAssertThrowsError(try stops.validate(["high":Double(0.5).nextUp])) { error in
             XCTAssertTrue(error.localizedDescription.contains("strictly ordered"))
         }
         XCTAssertThrowsError(try stops.validate(["low":0.25,"high":0.250000001]))
+    }
+
+    func testSharedRampMidpointChecksBothNeighborsAfterTheWholeEdit() throws {
+        let stops = BlendRampPositions(stops:[("low",0.125),("middle",0.4375),("high",0.75)])
+        try stops.validate([:])
+        try stops.validate(["middle":0.5])
+        try stops.validate(["low":0.5625,"middle":0.625,"high":0.875])
+        try stops.validate(["low":0,"middle":0.0625,"high":0.25])
+        try stops.validate(["low":Double(Float(0.4375).nextDown),"high":Double(Float(0.4375).nextUp)])
+        for edits: [String:Double] in [
+            ["middle":0.125], ["middle":0.75], ["middle":0.1], ["middle":0.8],
+            ["low":0.5], ["high":0.375], ["middle":.nan], ["middle":.infinity],
+            ["low":Double(0.4375).nextDown], ["high":Double(0.4375).nextUp],
+            ["low":0.5,"middle":0.500000001], ["middle":0.625,"high":0.625000001]
+        ] {
+            XCTAssertThrowsError(try stops.validate(edits))
+        }
+    }
+
+    // Settings and linear colors from blend_shared_materials.py. Source-copy
+    // validation has already checked the topology, ranges and raw Float order.
+    private func sharedGrain(detail: Double = 2, lacunarity: Double = 2, distortion: Double = 0,
+                             positions: [Double] = [0.125,0.4375,0.75]) -> BlendSharedNoiseGraph {
+        var colors: [SIMD4<Double>] = [[0.03125,0.125,0.25,1],[0.875,0.5,0.125,1]]
+        if positions.count == 3 { colors.insert([0.25,0.75,0.5,1],at:1) }
+        let stops = zip(positions,colors).map { BlendSharedNoiseGraph.Stop(position:$0,color:$1) }
+        return .init(owner:"MAShared Grain",address:42,uvMap:"UVMap",
+            coordinates:.init(id:1,name:"Coordinates"),grain:.init(id:2,name:"Renamed Noise"),
+            palette:.init(id:3,name:"Palette"),mix:.init(id:4,name:"Color Mix"),
+            principled:.init(id:5,name:"Surface"),output:.init(id:6,name:"Output"),
+            noise:.init(scale:3.25,roughness:0.375,detail:detail,lacunarity:lacunarity,distortion:distortion),
+            stops:stops,factor:0.25,colorB:[0.75,0.5,0.25,1])
+    }
+
+    func testSharedNoiseDistinguishesFixedInputsWithoutRounding() throws {
+        try sharedGrain(positions:[0.125,0.75]).validateMeasuredInputs()
+        try sharedGrain().validateMeasuredInputs()
+        let adjacent = Double(Float(2).nextUp)
+        let small = Double(Float(1e-8))
+        let changes: [(BlendSharedNoiseGraph,BlendSharedNoiseGraph.Unsupported)] = [
+            (sharedGrain(detail:2.125),.detail(2.125)),
+            (sharedGrain(detail:adjacent),.detail(adjacent)),
+            (sharedGrain(lacunarity:1.5),.lacunarity(1.5)),
+            (sharedGrain(lacunarity:adjacent),.lacunarity(adjacent)),
+            (sharedGrain(distortion:0.25),.distortion(0.25)),
+            (sharedGrain(distortion:small),.distortion(small))
+        ]
+        for (source,issue) in changes {
+            XCTAssertThrowsError(try source.validateMeasuredInputs()) {
+                XCTAssertEqual($0 as? BlendSharedNoiseGraph.Unsupported,issue)
+            }
+        }
+    }
+
+    func testSharedNoiseSamplingBoundsDoNotNarrowArchiveEdits() throws {
+        try sharedGrain(positions:[0,1e-9,2e-9]).validateMeasuredInputs()
+        for (positions,index) in [([0,5e-10],1),([0,5e-10,0.75],1),([0,1e-9,1.5e-9],2)] {
+            let source = sharedGrain(positions:positions)
+            let archive = BlendRampPositions(stops:source.stops.enumerated().map { ("stop/\($0.offset)",$0.element.position) })
+            try archive.validate([:])
+            try archive.validate(["stop/0":1e-10])
+            XCTAssertThrowsError(try source.validateMeasuredInputs()) {
+                XCTAssertEqual($0 as? BlendSharedNoiseGraph.Unsupported,.stopSpacing(upperIndex:index))
+            }
+        }
     }
 }

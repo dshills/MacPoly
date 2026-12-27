@@ -273,6 +273,109 @@ final class MaterialNodeBakeTests: XCTestCase {
         try check([0.431713581, 0.43566829], [0.125, 0.25, 0.375, 1], [0.125, 0.3125, 0.625, 1])
     }
 
+    private func grainGraphWithMidpoint() -> ShaderNodeGraph {
+        var graph = grainGraph()
+        var stops = graph.nodes[2].ramp.stops
+        stops.insert(.init(0.4375, [0.25, 0.75, 0.5, 1]), at: 1)
+        graph.nodes[2].ramp = ShaderColorRamp(stops: stops)
+        return graph
+    }
+
+    func testBlenderNoiseGraphMatchesThreeStopBlenderReadings() throws {
+        // Blender 5.3.0 (02f0899d78e3), blend_shared_materials.py midpoint readings.
+        // Both meshes share three corners. Corner 2 is above the moved stop on Left and below it on Right.
+        let corners: [(uv: SIMD2<Float>, fac: Float)] = [
+            ([0, 0], 0.5), ([1, 0], 0.464408815), ([0.125, 0.25], 0.541768074),
+            ([0, 1], 0.482916236), ([0.125, 0.75], 0.437167674)
+        ]
+        typealias Colors = (ramp: SIMD4<Float>, mix: SIMD4<Float>)
+        var graph = grainGraphWithMidpoint()
+        func check(_ colors: [Colors], line: UInt = #line) throws {
+            let program = try BlenderNoiseProgram(graph)
+            for indices in [[0, 1, 2, 3], [0, 1, 4, 3]] {
+                let samples = try program.samples(at: indices.map { corners[$0].uv })
+                XCTAssertEqual(samples.count, indices.count, line: line)
+                for (sample, i) in zip(samples, indices) {
+                    XCTAssertEqual(sample.roughness, corners[i].fac, accuracy: 1e-6, line: line)
+                    for k in 0..<4 {
+                        XCTAssertEqual(sample.palette[k], colors[i].ramp[k], accuracy: 1e-6, line: line)
+                        XCTAssertEqual(sample.baseColor[k], colors[i].mix[k], accuracy: 1e-6, line: line)
+                    }
+                }
+            }
+        }
+
+        try check([
+            ([0.375, 0.700000048, 0.425000012, 1], [0.46875, 0.650000036, 0.381250024, 1]),
+            ([0.303817630, 0.728472948, 0.467709422, 1], [0.415363222, 0.671354711, 0.413282067, 1]),
+            ([0.458536178, 0.666585565, 0.374878287, 1], [0.531402111, 0.624939203, 0.343658715, 1]),
+            ([0.340832472, 0.713666975, 0.445500493, 1], [0.443124354, 0.660250247, 0.396625370, 1]),
+            ([0.249767363, 0.749335289, 0.499734133, 1], [0.374825537, 0.687001467, 0.437300593, 1])
+        ])
+        // Moving the midpoint puts (0, 0) on the knot and switches segments at (1, 0).
+        graph.nodes[2].parameters["at1"] = .float(0.5)
+        graph.nodes[2].parameters["stop1"] = .color([0.125, 0.875, 0.625, 1])
+        var moved: [Colors] = [
+            ([0.125, 0.875, 0.625, 1], [0.28125, 0.78125, 0.53125, 1]),
+            ([0.116102204, 0.803817570, 0.589408815, 1], [0.274576664, 0.727863193, 0.504556596, 1]),
+            ([0.250304222, 0.812347889, 0.541463852, 1], [0.375228167, 0.734260917, 0.468597889, 1]),
+            ([0.120729059, 0.840832412, 0.607916236, 1], [0.278046787, 0.755624294, 0.518437147, 1]),
+            ([0.109291919, 0.749335349, 0.562167704, 1], [0.269468933, 0.687001526, 0.484125793, 1])
+        ]
+        try check(moved)
+
+        // Only the blue channel at Left corner 2 changed on either subsequent reopen.
+        graph.nodes[1].name = "Renamed Noise"
+        graph.nodes[2].parameters["stop2"] = .color([0.875, 0.5, 0.5, 1])
+        moved[2].ramp.z = 0.604115963
+        moved[2].mix.z = 0.515586972
+        try check(moved)
+        graph.nodes[2].parameters["stop2"] = .color([0.875, 0.5, 0.375, 1])
+        moved[2].ramp.z = 0.583231926
+        moved[2].mix.z = 0.499923944
+        try check(moved)
+    }
+
+    func testBlenderNoiseGraphChecksRawStopsBeforeSorting() throws {
+        let graph = grainGraphWithMidpoint()
+        func reject(_ key: String, _ value: NodeValue?, line: UInt = #line) {
+            var bad = graph
+            bad.nodes[2].parameters[key] = value
+            XCTAssertThrowsError(try BlenderNoiseProgram(bad), line: line)
+        }
+        reject("stopCount", .int(2))
+        reject("stopCount", .float(3))
+        reject("interpolation", .string("constant"))
+        reject("at2", nil)
+        reject("stop1", nil)
+        reject("at2", .int(1))
+        reject("at2", .float(.nan))
+        reject("at2", .float(Double(1).nextUp))
+        reject("stop1", .color([0, 0, 0, 0.5]))
+        reject("stop2", .color([0, .infinity, 0, 1]))
+        reject("stop2", .vec3([0, 0, 0]))
+        reject("at3", .float(1))
+        reject("at1", .float(0.0625))
+        reject("at1", .float(0.875))
+        reject("at1", .float(Double(0.125).nextUp))
+        reject("at1", .float(Double(0.75).nextDown))
+
+        var four = graph
+        four.nodes[2].ramp = ShaderColorRamp(stops: graph.nodes[2].ramp.stops + [.init(1, [1, 1, 1, 1])])
+        XCTAssertThrowsError(try BlenderNoiseProgram(four))
+
+        // Distinct Float positions can still be closer than the ramp kernel's minimum span.
+        var narrow = graph
+        narrow.nodes[2].parameters["at0"] = .float(0)
+        narrow.nodes[2].parameters["at1"] = .float(1e-9)
+        narrow.nodes[2].parameters["at2"] = .float(2e-9)
+        XCTAssertNoThrow(try BlenderNoiseProgram(narrow))
+        narrow.nodes[2].parameters["at1"] = .float(0.5e-9)
+        XCTAssertThrowsError(try BlenderNoiseProgram(narrow))
+        narrow.nodes[2].parameters["at1"] = .float(1.5e-9)
+        XCTAssertThrowsError(try BlenderNoiseProgram(narrow))
+    }
+
     func testBlenderNoiseGraphNarrowRampOnTwoMeshes() throws {
         // Blender 5.3 CPU corner readings on two different UV maps. Across this 1/256
         // interval, the red slope of 216 makes even one ULP of Fac rounding significant.
@@ -354,11 +457,13 @@ final class MaterialNodeBakeTests: XCTestCase {
     }
 
     func testBlenderNoiseGraphCannotLeakIntoLegacyPaths() throws {
-        let graph = grainGraph()
-        XCTAssertTrue(graph.needsMaterialNodes)
-        XCTAssertThrowsError(try graph.validateNodes())
-        XCTAssertThrowsError(try MaterialNodeProgram(graph, roots: [.output(graph.nodes[1].id)]))
-        XCTAssertThrowsError(try ShaderGraphCompiler.bakeProceduralMaps(graph: graph, width: 8, height: 8).get())
+        for graph in [grainGraph(), grainGraphWithMidpoint()] {
+            XCTAssertTrue(graph.needsMaterialNodes)
+            XCTAssertThrowsError(try graph.validateNodes())
+            XCTAssertThrowsError(try MaterialNodeProgram(graph, roots: [.output(graph.nodes[1].id)]))
+            XCTAssertThrowsError(try ShaderGraphCompiler.compileToMSL(graph: graph).get())
+            XCTAssertThrowsError(try ShaderGraphCompiler.bakeProceduralMaps(graph: graph, width: 8, height: 8).get())
+        }
         // Check compilation with no ramp or nonstandard numeric settings to block it incidentally.
         let noise = node(.noiseTexture)
         XCTAssertNil(noise.parameters["sampling"])
@@ -524,16 +629,17 @@ final class MaterialNodeBakeTests: XCTestCase {
     }
 
     func testBlenderNoiseGraphCannotBecomeLiveBeforeStorageSupport() throws {
-        let graph = grainGraph()
         let (doc, id, _) = try scene(ShaderNodeGraph())
-        var material = try XCTUnwrap(doc.materials[id])
-        material.shaderGraph = graph
-        XCTAssertThrowsError(try apply(.setShaderGraph(materialID: id, graph: graph), doc))
-        XCTAssertThrowsError(try apply(.createMaterial(material: MaterialResource(shaderGraph: graph)), doc))
-        XCTAssertThrowsError(try apply(.updateMaterial(material: material), doc))
-        XCTAssertThrowsError(try apply(.setMaterialNodes(material: material, images: []), doc))
-        XCTAssertThrowsError(try MaterialNodeBaker.bake(graph, for: id, in: doc, resolution: 8))
-        XCTAssertTrue(MaterialNodeBaker.pictures(of: graph, images: [:]).isEmpty)
+        for graph in [grainGraph(), grainGraphWithMidpoint()] {
+            var material = try XCTUnwrap(doc.materials[id])
+            material.shaderGraph = graph
+            XCTAssertThrowsError(try apply(.setShaderGraph(materialID: id, graph: graph), doc))
+            XCTAssertThrowsError(try apply(.createMaterial(material: MaterialResource(shaderGraph: graph)), doc))
+            XCTAssertThrowsError(try apply(.updateMaterial(material: material), doc))
+            XCTAssertThrowsError(try apply(.setMaterialNodes(material: material, images: []), doc))
+            XCTAssertThrowsError(try MaterialNodeBaker.bake(graph, for: id, in: doc, resolution: 8))
+            XCTAssertTrue(MaterialNodeBaker.pictures(of: graph, images: [:]).isEmpty)
+        }
     }
 
     func testBlenderVoronoiMatchesCycles() throws {
