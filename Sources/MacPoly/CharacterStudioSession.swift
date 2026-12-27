@@ -72,7 +72,10 @@ extension MacPolyDocumentController {
         return true
     }
 
-    func windowDidResignKey(_ notification: Notification) { session.finishBody(cancel: true) }
+    func windowDidResignKey(_ notification: Notification) {
+        session.finishBody(cancel: true)
+        session.finishComb(cancel: true)
+    }
 
     func windowWillClose(_ notification: Notification) {
         session.stop()
@@ -483,6 +486,153 @@ extension MacPolyDocumentController {
         print("STUDIO LEG \(tag) Wave 0...\(last), \(leg) and \(foot) F12/36/48")
     }
 
+    private func checkComb(_ tag: String, prior: StudioCharacter, folder: URL,
+                           press: @MainActor (String, Bool, Bool) async throws -> Void,
+                           picture: @MainActor (String) async throws -> Void,
+                           settle: @MainActor () async throws -> Void) async throws {
+        func act(_ id: String) async throws { try await press(id, false, false) }
+        func expect(_ ok: Bool, _ label: String) throws {
+            if !ok { throw PolyCoreError.invalidOperation("Comb check failed at \(label).") }
+        }
+        func find(_ v: NSView) -> StudioCombCanvas? {
+            if let map = v as? StudioCombCanvas { return map }
+            for item in v.subviews { if let found = find(item) { return found } }
+            return nil
+        }
+        func drag(_ dx: CGFloat, _ dy: CGFloat, tip: Int? = nil, cancel: Bool = false,
+                  pause: Bool = false, back: Bool = false) async throws {
+            guard let window, let content = window.contentView, let canvas = find(content),
+                  canvas.lines.count == 3 else { throw PolyCoreError.invalidOperation("Missing fitted hair map.") }
+            let start = tip.map { canvas.tip($0) } ?? NSPoint(x: 35, y: 105)
+            let p = canvas.convert(start, to: nil)
+            func event(_ type: NSEvent.EventType, _ t: CGFloat) throws -> NSEvent {
+                guard let e = NSEvent.mouseEvent(with: type, location: .init(x: p.x + t*dx, y: p.y + t*dy),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else {
+                    throw PolyCoreError.invalidOperation("Missing comb input.")
+                }
+                return e
+            }
+            canvas.mouseDown(with: try event(.leftMouseDown, 0))
+            canvas.mouseDragged(with: try event(.leftMouseDragged, 0.4))
+            if pause { try await Task.sleep(for: .milliseconds(550)) }
+            canvas.mouseDragged(with: try event(.leftMouseDragged, 1))
+            if cancel {
+                guard let escape = NSEvent.keyEvent(with: .keyDown, location: p, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)
+                else { throw PolyCoreError.invalidOperation("Missing comb cancel event.") }
+                canvas.keyDown(with: escape)
+            }
+            canvas.mouseUp(with: try event(.leftMouseUp, back ? 0 : 1))
+            try expect(!session.combing, "finished gesture")
+            try await Task.sleep(for: .milliseconds(180))
+        }
+
+        try await act("Hair")
+        try await settle()
+        if prior.layers == nil {
+            try await act("combLayered")
+            try await settle()
+            try await act("undo")
+            try expect(session.recipe == prior, "return to sculpted hair")
+            try await settle()
+            try await act("redo")
+        } else { try await act("hairPage.Comb") }
+        let name = "Side Locks"
+        var base = prior
+        base.layers = .layered
+        try expect(session.recipe == base, "selecting comb does not edit")
+        // Start with intentionally different, existing handle edits.
+        base[groom: name][guide: 0, side: .right, bend: false] = [-0.055,-0.04,0.025]
+        base[groom: name][guide: 1, side: .left, bend: true] = [0.04,0.01,0.02]
+        try base.encoded().write(to: folder.appendingPathComponent(tag + "-base.mpcharacter"))
+        session.angle = 0
+        session.zoom = 1.12
+        session.edit(base)
+        try await settle()
+        try await act("combView.Front")
+        try await act("combTool.Sweep")
+        try await act("combNone")
+        try await drag(0, 0, tip: 0)
+        try await act("combGuide.1")
+        try expect(session.combSelection == [0,1] && !session.combMirror && !session.combRight, "map tip and second guide")
+        try await picture(tag + "-base")
+        let pixels = session.image?.dataProvider?.data
+        try await drag(43, -8, tip: 0, pause: true)
+        let swept = session.recipe
+        var expected = base
+        expected[groom: name] = swept[groom: name]
+        try expect(expected == swept && base != swept, "only hair edited")
+        guard let layer = session.combTarget else { throw PolyCoreError.invalidOperation("Missing side locks.") }
+        let a = base[groom: name], b = swept[groom: name]
+        let before = a.lines(in: layer, side: .left), after = b.lines(in: layer, side: .left)
+        try expect(before[0] != after[0] && before[1] != after[1] && before[2] == after[2] &&
+                   a.lines(in: layer, side: .right) == b.lines(in: layer, side: .right), "protected guides")
+        try await picture(tag + "-sweep")
+        guard let pixels, let moved = session.image?.dataProvider?.data, !CFEqual(pixels, moved) else {
+            throw PolyCoreError.invalidOperation("No visible comb result.")
+        }
+        try await act("undo")
+        try expect(session.recipe == base, "one undo after pause")
+        try await drag(-35, 6, cancel: true)
+        try expect(session.recipe == base && session.canRedo, "escape")
+        try await drag(26, 2, back: true)
+        try expect(session.recipe == base && session.canRedo, "return to origin")
+        try await act("redo")
+        try expect(session.recipe == swept, "redo")
+        try await act("combTool.Length")
+        try await drag(0, 32)
+        let grown = session.recipe
+        try expect(grown[groom: name].lengthScale(0, side: .left) == 1.2 &&
+                   grown[groom: name].lengthScale(1, side: .left) == 1.2, "grow selected")
+        try await picture(tag + "-length")
+        try await act("combReset")
+        try expect(session.recipe == base, "reset preserves old handles")
+        try await act("undo")
+        try await act("combSide.Right")
+        try await act("combAll")
+        try await act("combTool.Sweep")
+        try await act("combView.Profile")
+        try await drag(17, -4)
+        let right = session.recipe
+        try expect(right[groom: name].lines(in: layer, side: .left) == grown[groom: name].lines(in: layer, side: .left)
+                   && right != grown, "right profile")
+        try await picture(tag + "-profile")
+        try await act("combMirror")
+        try expect(session.combMirror && session.recipe == right, "mirror opt in")
+        try await act("combShorter")
+        let both = session.recipe[groom: name]
+        try expect(abs(both.lengthScale(0, side: .left) - 1.15) < 1e-8 && both.lengthScale(0, side: .right) == 0.95,
+                   "mirror preserves independent lengths")
+        try await act("combView.Front")
+        try await drag(-12, -3)
+        let saved = session.recipe
+        try expect(saved[groom: name].lines(in: layer, side: .left) != both.lines(in: layer, side: .left)
+                   && saved[groom: name].lines(in: layer, side: .right) != both.lines(in: layer, side: .right), "mirror drag")
+        try await picture(tag + "-mirror")
+        // These three tips nearly coincide in front projection. Check that
+        // each visible label has its own target and is selection-only.
+        for i in 0...2 {
+            try await drag(0, 0, tip: i)
+            try expect(session.combSelection == Set(0...2).subtracting([i]), "distinct tip \(i)")
+            try await drag(0, 0, tip: i)
+        }
+        try expect(session.combSelection == [0,1,2] && session.recipe == saved, "selection only")
+        try await act("save")
+        try await act("combReset")
+        try expect(session.recipe == base, "both sides reset")
+        try await act("open")
+        try await settle()
+        try expect(session.recipe == saved && !session.combMirror && !session.canUndo && !session.isEdited, "reopen")
+        try await act("combAll")
+        try await picture(tag + "-reopened")
+        var clear = saved
+        clear[groom: name].comb([0,1,2], side: .left, mirror: true, reset: true)
+        try expect(clear == base, "all non-comb settings")
+        print("STUDIO COMB \(tag) native multi-selection, sweep, Esc, undo/redo, length, profile, mirror, reset and reopen passed")
+    }
+
     private func checkEyeKeys(_ tag: String, prior: StudioCharacter,
                               press: @MainActor (String, Bool, Bool) async throws -> Void,
                               picture: @MainActor (String) async throws -> Void,
@@ -682,7 +832,7 @@ extension MacPolyDocumentController {
     }
 
     private func checkTimedPoses(_ input: String, folder: URL, editor: DocumentEditorState, lower: Bool, clothing: Bool,
-                                 eyes: Bool, eyeKeys: Bool,
+                                 eyes: Bool, eyeKeys: Bool, comb: Bool,
                                  press: @MainActor (String, Bool, Bool) async throws -> Void,
                                  picture: @MainActor (String) async throws -> Void,
                                  settle: @MainActor () async throws -> Void) async throws {
@@ -711,12 +861,16 @@ extension MacPolyDocumentController {
             let prior = session.recipe
             try expect(prior.motion == .wave && prior.motionFit != nil && prior.posture != nil
                        && prior.keyedMotions.contains(.wave) && prior.keyedHands(left: false).contains(.wave), "Wave input")
-            if !eyes && !eyeKeys {
+            if !eyes && !eyeKeys && !comb {
                 session.angle = -24
                 try await act("Motion")
                 try await act("poseKeys")
             }
-            if eyeKeys {
+            if comb {
+                try await checkComb(tag, prior: prior, folder: folder, press: press, picture: picture, settle: settle)
+                let unchanged = try Data(contentsOf: url) == original
+                try expect(unchanged, "unchanged input")
+            } else if eyeKeys {
                 try await checkEyeKeys(tag, prior: prior, press: press, picture: picture, settle: settle)
                 let unchanged = try Data(contentsOf: url) == original
                 try expect(unchanged, "preserve saved eyes")
@@ -879,6 +1033,10 @@ extension MacPolyDocumentController {
             print("STUDIO POSE \(tag) insertion and history \(exporting - adding), GLB round trip \(ContinuousClock.now - exporting)")
             if mira { _ = try editor.performUndoThrowing() }
         }
+        if comb {
+            print("STUDIO PASS multi-guide hair, native map events, reopen, insertion and GLB \(ContinuousClock.now - started)")
+            return
+        }
         if eyeKeys {
             print("STUDIO PASS timed eyes, pad coordinates, editing, playback, reopen, insertion and GLB \(ContinuousClock.now - started)")
             return
@@ -972,8 +1130,10 @@ extension MacPolyDocumentController {
         let cloth = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_CLOTH_INPUT"]
         let eyes = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_EYES_INPUT"]
         let eyeKeys = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_EYE_KEYS_INPUT"]
-        if let input = eyeKeys ?? eyes ?? cloth ?? legs ?? ProcessInfo.processInfo.environment["MACPOLY_STUDIO_POSE_INPUT"] {
-            try await checkTimedPoses(input, folder: folder, editor: editor, lower: legs != nil, clothing: cloth != nil, eyes: eyes != nil, eyeKeys: eyeKeys != nil,
+        let comb = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_COMB_INPUT"]
+        let poseInput = cloth ?? legs ?? ProcessInfo.processInfo.environment["MACPOLY_STUDIO_POSE_INPUT"]
+        if let input = comb ?? eyeKeys ?? eyes ?? poseInput {
+            try await checkTimedPoses(input, folder: folder, editor: editor, lower: legs != nil, clothing: cloth != nil, eyes: eyes != nil, eyeKeys: eyeKeys != nil, comb: comb != nil,
                                       press: act, picture: picture, settle: settle)
             return
         }
@@ -2188,9 +2348,7 @@ private actor CharacterStudioPreview {
                 images[sample] = image
             }
         }
-        let layers = (scene.objects.values.lazy.compactMap { $0.hair?.layers }.first ?? [])
-            .filter { !$0.name.hasSuffix(" · R") }
-        return Frame(image: image, layers: layers, joints: rig.joints.count, vertices: scene.meshes.values.reduce(0) { $0 + $1.vertexCount },
+        return Frame(image: image, layers: result.fittedLayers, joints: rig.joints.count, vertices: scene.meshes.values.reduce(0) { $0 + $1.vertexCount },
                      keys: scene.objects[result.bodyID]?.kind.meshData?.shapeKeys.count ?? 0, last: end,
                      arm: measure?.arm ?? 0, leg: measure?.leg ?? 0, steps: result.steps, dimensions: dimensions)
     }
@@ -2235,6 +2393,59 @@ private actor CharacterStudioPreview {
     var notice = ""
     var image: CGImage?
     var hairLayers = [HairLayer]()
+    var combLayer = "Side Locks"
+    var combSelection: Set<Int> = [0]
+    var combRight = false
+    var combMirror = false
+    var combTool = "Sweep"
+    var combView = "Front"
+    private(set) var combing = false
+    private var combNotice = ""
+
+    var combLayers: [HairLayer] { hairLayers.filter { $0.kind == .locks } }
+    var combTarget: HairLayer? { combLayers.first { $0.name == combLayer } ?? combLayers.first }
+    func combSide(_ layer: HairLayer) -> StudioCharacter.Groom.Side {
+        layer.isMirrored ? (combRight ? .right : .left) : .linked
+    }
+
+    func chooseCombLayer(_ name: String = "Side Locks") {
+        combLayer = name
+        combSelection = [0]
+        combRight = false
+        combMirror = false
+    }
+
+    func toggleGuide(_ index: Int) {
+        if !combSelection.insert(index).inserted { combSelection.remove(index) }
+    }
+
+    func beginComb() {
+        guard !busy, section == .hair, !combSelection.isEmpty, combTarget != nil else { return }
+        editing(false)
+        combNotice = notice
+        editing(true)
+        combing = true
+    }
+
+    func changeComb(sweep: SIMD3<Double> = .zero, length: Double = 0, reset: Bool = false) {
+        guard section == .hair, let layer = combTarget, !combSelection.isEmpty else { return }
+        var copy = (combing ? dragOrigin : nil) ?? recipe
+        copy[groom: layer.name].comb(combSelection.intersection(layer.guides.indices), side: combSide(layer),
+                                     mirror: layer.isMirrored && combMirror, sweep: sweep, length: length, reset: reset)
+        edit(copy)
+    }
+
+    func finishComb(cancel: Bool = false) {
+        guard combing else { return }
+        if cancel, let start = dragOrigin {
+            dragOrigin = nil
+            if recipe != start { restore(start) }
+            notice = combNotice
+        }
+        editing(false)
+    }
+
+
     var joints = 0
     var vertices = 0
     var keys = 0
@@ -2782,7 +2993,7 @@ private actor CharacterStudioPreview {
     // A gesture can pause or return to its origin. Commit it to history only
     // once, and preserve Redo if the user never made a net change.
     func editing(_ active: Bool) {
-        if !active { draggingBody = nil; startAmount = nil }
+        if !active { draggingBody = nil; startAmount = nil; combing = false }
         if active {
             if dragOrigin == nil { dragOrigin = recipe }
         } else if let start = dragOrigin {
@@ -2911,11 +3122,11 @@ private actor CharacterStudioPreview {
                     try Task.checkCancellation()
                     guard let self else { return }
                     image = frame.image
-                    if hairLayers != frame.layers { hairLayers = frame.layers }
                     joints = frame.joints; vertices = frame.vertices; keys = frame.keys; frameCount = frame.last
                     arm = frame.arm; leg = frame.leg
                     if footFrames != frame.steps { footFrames = frame.steps }
                     if recipe != value { continue }
+                    if hairLayers != frame.layers { hairLayers = frame.layers }
                     if bodyDimensions != frame.dimensions { bodyDimensions = frame.dimensions }
                     if usingTimeline {
                         timelineReady = frame.last > 0
@@ -3348,6 +3559,7 @@ private actor CharacterStudioPreview {
         exactBodyFrame = nil
         copiedFace = nil
         copiedEye = nil
+        chooseCombLayer()
         timelineReady = false
         if handTimeline || poseTimeline { animated = true }
         if section == .expression { animated = value.keyedMotions.contains(value.motion) || value.keyedEyes.contains(value.motion) }

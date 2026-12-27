@@ -229,6 +229,135 @@ final class StudioBodyShapingTests: XCTestCase {
     }
 }
 
+final class StudioCombTests: XCTestCase {
+    typealias Point = SIMD3<Double>
+    let lockLayer = "Side Locks"
+
+    private func length(_ line: [Point]) -> Double {
+        zip(line, line.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) }
+    }
+
+    func testGroupSweepPreservesLengthsAndOldAsymmetryAcrossCuts() throws {
+        var recipe = StudioCharacter()
+        recipe[groom: lockLayer][tip: 2] = [0.02,0.03,0.02]
+        recipe[groom: lockLayer][guide: 0, side: .left, bend: true] = [0.06,0.04,0]
+        recipe[groom: lockLayer][guide: 1, side: .right, bend: false] = [-0.04,0.05,0.02]
+        let original = try recipe.encoded()
+        XCTAssertFalse(String(decoding: original, as: UTF8.self).contains("strokes"))
+        let layer = try XCTUnwrap(recipe.layers?.validationLayers.first { $0.name == lockLayer })
+        let old = recipe[groom: lockLayer]
+        let left = old.lines(in: layer, side: .left), right = old.lines(in: layer, side: .right)
+        recipe[groom: lockLayer].comb([0,1], side: .left, sweep: [0.23,-0.1,0.18])
+        let swept = recipe[groom: lockLayer].lines(in: layer, side: .left)
+        XCTAssertEqual(recipe[groom: lockLayer].lines(in: layer, side: .right), right)
+        XCTAssertEqual(left[2], swept[2])
+        for i in 0...1 {
+            XCTAssertEqual(left[i][0], swept[i][0])
+            XCTAssertNotEqual(left[i].last, swept[i].last)
+            for k in left[i].indices.dropFirst() {
+                let a = simd_distance(left[i][k], left[i][k-1])
+                let b = simd_distance(swept[i][k], swept[i][k-1])
+                XCTAssertEqual(a, b, accuracy: 1e-12)
+            }
+        }
+        recipe[groom: lockLayer].comb([0,1], side: .left, length: 0.2)
+        recipe[groom: lockLayer].comb([0,1], side: .right, mirror: true, sweep: [-0.18,0.05,0.1], length: -0.05)
+        let read = try StudioCharacter.read(recipe.encoded())
+        XCTAssertEqual(read, recipe)
+        let both = read[groom: lockLayer]
+        for i in 0...1 {
+            XCTAssertEqual(length(both.lines(in: layer, side: .left)[i]), length(left[i]) * 1.15, accuracy: 1e-12)
+            XCTAssertEqual(length(both.lines(in: layer, side: .right)[i]), length(right[i]) * 0.95, accuracy: 1e-12)
+        }
+        var mirrored = StudioCharacter.Groom()
+        mirrored.comb([0,1], side: .right, mirror: true, sweep: [-0.4,0.14,-0.15], length: 0.19)
+        let reflect = mirrored.lines(in: layer, side: .left).map { $0.map { Point(-$0.x, $0.y, $0.z) } }
+        XCTAssertEqual(mirrored.lines(in: layer, side: .right), reflect)
+        recipe.layers = .flowing
+        XCTAssertEqual(recipe[groom: lockLayer], .init())
+        recipe.layers = .layered
+        XCTAssertEqual(recipe[groom: lockLayer], both)
+        recipe[groom: lockLayer].comb([0,1], side: .right, mirror: true, reset: true)
+        XCTAssertEqual(try recipe.encoded(), original)
+    }
+
+    func testFringeLimitsAndInvalidSelections() throws {
+        let fringe = "Fringe"
+        var draft = StudioCharacter()
+        let layer = try XCTUnwrap(draft.layers?.validationLayers.first { $0.name == fringe })
+        let original = try draft.encoded()
+        draft[groom: fringe].comb([0,3], side: .linked, length: 2)
+        draft[groom: fringe].comb([1], side: .linked, length: -2)
+        let first = draft[groom: fringe]
+        XCTAssertEqual(first.lengthScale(0, side: .linked), 1.45)
+        XCTAssertEqual(first.lengthScale(1, side: .linked), 0.65)
+        let lines = first.lines(in: layer, side: .linked)
+        XCTAssertEqual(lines[2], layer.guides[2])
+        XCTAssertEqual(length(lines[3]), 1.45 * length(layer.guides[3]), accuracy: 1e-12)
+        draft[groom: fringe].comb([0], side: .linked, sweep: [.nan,0,0])
+        XCTAssertEqual(first, draft[groom: fringe])
+        let saved = try draft.encoded()
+        var json = try XCTUnwrap(String(data: saved, encoding: .utf8))
+        XCTAssertTrue(json.contains("1.45"))
+        json = json.replacingOccurrences(of: "1.45", with: "4.00")
+        XCTAssertThrowsError(try StudioCharacter.read(Data(json.utf8)))
+        for (target, side, index): (String, StudioCharacter.Groom.Side, Int) in
+            [(fringe, .right, 0), (fringe, .linked, 10), (lockLayer, .linked, 0), (lockLayer, .left, -1)] {
+            var copy = draft
+            copy[groom: target].comb([index], side: side, sweep: [0.5,0,0])
+            XCTAssertThrowsError(try copy.encoded())
+        }
+        draft[groom: fringe].comb([0,1,3], side: .linked, reset: true)
+        XCTAssertEqual(try draft.encoded(), original)
+    }
+
+    func testGeneratedLocksMatchDiagramAndPreserveOppositeMesh() throws {
+        for preset: StudioCharacter.Preset in [.mira, .theo] {
+            var recipe = StudioCharacter(preset)
+            recipe.layers = .layered
+            recipe.motion = .wave
+            recipe[groom: lockLayer][guide: 0, side: .right, bend: false] = [-0.08,-0.02,0.01]
+            var cache = StudioCharacter.Preview()
+            let initial = try cache.prepare(recipe, animated: false)
+            let old = try XCTUnwrap(initial.fittedLayers.first { $0.name == lockLayer })
+            func vertices(_ frame: StudioCharacter.Preview.FrameSource) throws -> [Point] {
+                let data = try XCTUnwrap(frame.scene.objects.values.first { $0.hair != nil }?.kind.meshData)
+                let mesh = try XCTUnwrap(frame.scene.meshes[data.meshID])
+                return mesh.vertices.map { Point(pgVec3d: $0.position) }
+            }
+            let a = try vertices(initial)
+            recipe[groom: lockLayer].comb([0,1], side: .left, sweep: [0.28,-0.05,0.14], length: 0.2)
+            let read = try StudioCharacter.read(recipe.encoded())
+            let preview = try cache.prepare(read, animated: true)
+            let b = try vertices(preview)
+            let diff = Set(a).symmetricDifference(Set(b))
+            XCTAssertGreaterThan(diff.count, 10)
+            XCTAssertTrue(diff.allSatisfy { $0.x > 0 })
+            XCTAssertGreaterThan(a.filter { $0.x < 0 }.count, 100)
+            print("COMB \(preset) changed unique positions \(diff.count), unchanged opposite points \(a.filter { $0.x < 0 }.count)")
+            let empty = DocumentSnapshot.makeEmpty()
+            let built = try read.make(in: empty)
+            let inserted = try DocumentReducer.apply(command: built.command, to: empty, selection: .init()).get().snapshot
+            let hair = try XCTUnwrap(inserted.objects.values.first { $0.hair != nil })
+            let layers = try XCTUnwrap(hair.hair?.layers)
+            let left = try XCTUnwrap(layers.first { $0.name == lockLayer })
+            let right = try XCTUnwrap(layers.first { $0.name == lockLayer + " · R" })
+            XCTAssertEqual(left.guides, read[groom: lockLayer].lines(in: old, side: .left))
+            XCTAssertEqual(right.guides, read[groom: lockLayer].lines(in: old, side: .right))
+            XCTAssertEqual(hair.kind.meshData?.skinBinding?.skeletonID, built.skeletonID)
+            let file = try StudioDelivery.export(inserted, bodyID: built.bodyID)
+            let imported = try GLBImporter.importGLB(data: file.data).snapshot
+            let result = try XCTUnwrap(imported.objects.values.first { $0.name == hair.name }?.kind.meshData)
+            XCTAssertNotNil(result.skinBinding)
+            let mesh = try XCTUnwrap(imported.meshes[result.meshID])
+            let delivery = Set(mesh.vertices.map { SIMD3<Float>(Point(pgVec3d: $0.position)) })
+            let source = try XCTUnwrap(inserted.meshes[try XCTUnwrap(hair.kind.meshData?.meshID)])
+            let reference = Set(source.vertices.map { SIMD3<Float>(Point(pgVec3d: $0.position)) })
+            XCTAssertEqual(delivery.symmetricDifference(reference).count, 0)
+        }
+    }
+}
+
 final class StudioEyeAnimationTests: XCTestCase {
     func testIndependentKeysUseBaseAndProjectOntoEachMotion() throws {
         var d = StudioCharacter(.theo)

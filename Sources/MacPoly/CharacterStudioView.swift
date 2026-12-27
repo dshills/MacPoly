@@ -47,6 +47,10 @@ struct CharacterStudioView: View {
         .disabled(session.busy)
         .onAppear { if session.image == nil { session.refresh() } }
         .onChange(of: draft.face.style) { group = "Face" }
+        .onChange(of: draft.layers) { session.chooseCombLayer() }
+        .onChange(of: draft.wearsHair) { session.combMirror = false }
+        .onChange(of: hairPage) { session.combMirror = false }
+        .onChange(of: session.section) { session.combMirror = false }
     }
 
     private var header: some View {
@@ -943,6 +947,7 @@ struct CharacterStudioView: View {
 
     private var inspectorPage: String {
         if session.section == .expression && eyesOpen { return eyeTiming ? "eyeKeys" : "eyes" }
+        if session.section == .hair { return "hair" + hairPage }
         if session.confirmingFit { return "confirmFit" }
         if session.activeRange != nil { return "motionRange" }
         return session.section.rawValue + (session.motionReview == nil && !session.checkingPoseClothing ? "" : ".review")
@@ -1968,16 +1973,22 @@ struct CharacterStudioView: View {
 
     @ViewBuilder private var grooming: some View {
         Toggle("Fitted hair", isOn: session.field(\.wearsHair))
-        tint("Hair color", \.hair)
+        if hairPage != "Comb" || draft.layers == nil { tint("Hair color", \.hair) }
         if draft.wearsHair {
             Picker("Style", selection: session.field(\.layers)) {
                 Text("Sculpted").tag(LayeredCut?.none)
                 ForEach(LayeredCut.allCases) { cut in Text(cut.title).tag(Optional(cut)) }
             }
             if draft.layers != nil {
-                slider("Fringe over eyes", \.fringe)
-                tabs(["Guides", "Finish"], $hairPage, "hairPage")
-                if hairPage == "Finish" {
+                if hairPage != "Comb" { slider("Fringe over eyes", \.fringe) }
+                tabs(["Guides", "Comb", "Finish"], $hairPage, "hairPage")
+                if hairPage == "Comb" {
+                    if let layer = session.combTarget {
+                        combPanel(layer)
+                    } else {
+                        Text("Fitting guides…").foregroundStyle(.secondary)
+                    }
+                } else if hairPage == "Finish" {
                     slider("Highlight position", \.fittings.tones.shineHeight)
                     slider("Shine", \.fittings.tones.shineStrength)
                     slider("Root shade", \.fittings.tones.darkness)
@@ -1987,6 +1998,10 @@ struct CharacterStudioView: View {
                     groom(layer)
                 }
             } else {
+                Button("Use Layered cut for combing") {
+                    session.field(\.layers).wrappedValue = .layered
+                    hairPage = "Comb"
+                }.accessibilityIdentifier("studio.combLayered")
                 Picker("Cut", selection: session.field(\.cut)) {
                     ForEach(HairStyle.Cut.allCases) { cut in Text(cut.title).tag(cut) }
                 }
@@ -1994,6 +2009,72 @@ struct CharacterStudioView: View {
                 slider("Volume", \.volume, 0.3...2.5)
                 slider("Part", \.part, -1...1)
                 slider("Curl", \.curl)
+            }
+        }
+    }
+
+    private func combPanel(_ layer: HairLayer) -> some View {
+        let indices = Set(layer.guides.indices)
+        let chosen = session.combSelection.intersection(indices)
+        let side = session.combSide(layer)
+        let groom = draft[groom: layer.name]
+        let both = layer.isMirrored && session.combMirror
+        let lengths = chosen.map { Int((100 * groom.lengthScale($0, side: side)).rounded()) }
+        let low = lengths.min() ?? 0, high = lengths.max() ?? 0
+        let changed = chosen.contains { i in
+            groom.combed(i, side: side) || (both && groom.combed(i, side: side == .left ? .right : .left))
+        }
+        return VStack(alignment: .leading, spacing: 9) {
+            HStack {
+                Picker("Layer", selection: Binding(get: { layer.name }, set: { session.chooseCombLayer($0) })) {
+                    ForEach(session.combLayers, id: \.name) { item in Text(item.name).tag(item.name) }
+                }.labelsHidden()
+                tabs(["Front", "Profile"], $session.combView, "combView").frame(width: 124)
+            }
+            if layer.isMirrored {
+                HStack {
+                    tabs(["Left", "Right"], Binding(get: { session.combRight ? "Right" : "Left" },
+                        set: { session.combRight = $0 == "Right" }), "combSide").frame(width: 152)
+                    Spacer()
+                    Toggle("Mirror edits", isOn: $session.combMirror)
+                        .accessibilityIdentifier("studio.combMirror")
+                }
+            }
+            HStack(spacing: 6) {
+                Text("\(chosen.count) of \(indices.count) selected").foregroundStyle(accent).fontWeight(.semibold)
+                Spacer()
+                Button("All") { session.combSelection = indices }.accessibilityIdentifier("studio.combAll")
+                Button("None") { session.combSelection = [] }.accessibilityIdentifier("studio.combNone")
+            }.controlSize(.small)
+            ForEach(Array(stride(from: 0, to: indices.count, by: 9)), id: \.self) { start in
+                HStack(spacing: 4) {
+                    ForEach(start..<min(start + 9, indices.count), id: \.self) { i in
+                        Button { session.toggleGuide(i) } label: {
+                            Text("\(i + 1)").fontWeight(.semibold).frame(maxWidth: 44).frame(height: 24)
+                                .foregroundStyle(chosen.contains(i) ? Color.black : Color.white)
+                                .background(chosen.contains(i) ? accent : .white.opacity(0.10), in: RoundedRectangle(cornerRadius: 5))
+                        }.buttonStyle(.plain).accessibilityIdentifier("studio.combGuide.\(i)")
+                    }
+                }
+            }
+            StudioCombMap(session: session, layer: layer, grooming: groom, side: side, selection: chosen,
+                          profile: session.combView == "Profile")
+                .frame(height: 202).accessibilityLabel("Fitted lock guides")
+            tabs(["Sweep", "Length"], $session.combTool, "combTool")
+            HStack(spacing: 6) {
+                Text(chosen.isEmpty ? "Select tips" : low == high ? "Length \(low)%" : "\(low)–\(high)%")
+                    .monospacedDigit()
+                Spacer()
+                Button("−5%") { session.changeComb(length: -0.05) }.accessibilityIdentifier("studio.combShorter")
+                Button("+5%") { session.changeComb(length: 0.05) }.accessibilityIdentifier("studio.combLonger")
+                Button(both ? "Reset both" : "Reset") { session.changeComb(reset: true) }
+                    .disabled(!changed).accessibilityIdentifier("studio.combReset")
+            }.controlSize(.small).disabled(chosen.isEmpty)
+            Text(session.combTool == "Length" ? "Drag up to grow or down to trim. Guide length 65–145%. Esc cancels." :
+                "Click tips to select. Drag on the map to comb. Dashed lines show the original. Esc cancels.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if both {
+                Text("Edits affect both sides. Existing differences stay.").font(.callout).foregroundStyle(.orange)
             }
         }
     }
@@ -2668,6 +2749,219 @@ final class StudioBodyCanvas: NSView {
                 } else { dot(p,2,ink) }
             }
         }
+    }
+}
+
+/// A fitted diagram, independent of the portrait camera. Its input lives in
+/// window space, so a moving endpoint never becomes the next drag origin.
+private struct StudioCombMap: NSViewRepresentable {
+    let session: CharacterStudioSession
+    let layer: HairLayer
+    let grooming: StudioCharacter.Groom
+    let side: StudioCharacter.Groom.Side
+    let selection: Set<Int>
+    let profile: Bool
+
+    func makeNSView(context: Context) -> StudioCombCanvas { StudioCombCanvas() }
+    func updateNSView(_ view: StudioCombCanvas, context: Context) {
+        view.session = session
+        view.selection = selection
+        view.profile = profile
+        view.lines = grooming.lines(in: layer, side: side)
+        var base = grooming
+        base.comb(Set(layer.guides.indices), side: side, reset: true)
+        view.reference = base.lines(in: layer, side: side)
+        view.needsDisplay = true
+    }
+}
+
+final class StudioCombCanvas: NSView {
+    weak var session: CharacterStudioSession?
+    var lines = [[SIMD3<Double>]](), reference = [[SIMD3<Double>]]()
+    var selection = Set<Int>()
+    var profile = false
+    private var origin: NSPoint?
+    private var hit: Int?
+    private var started = false
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    private let mint = NSColor(srgbRed: 0.37, green: 0.91, blue: 0.79, alpha: 1)
+    private let gold = NSColor(srgbRed: 1, green: 0.72, blue: 0.33, alpha: 1)
+    private let ink = NSColor(srgbRed: 0.055, green: 0.072, blue: 0.102, alpha: 1)
+
+    private struct Map {
+        let center: CGPoint
+        let scale: CGFloat
+    }
+    private var frozen: Map?
+    private var map: Map {
+        if let frozen { return frozen }
+        var area = CGRect.null
+        for line in reference + lines {
+            for p in line {
+                area = area.union(CGRect(x: profile ? p.z : p.x, y: p.y, width: 0.001, height: 0.001))
+            }
+        }
+        guard !area.isNull else { return Map(center: .zero, scale: 1) }
+        let scale = max(1, min((bounds.width - 60) / max(0.6, area.width),
+                               (bounds.height - 40) / max(0.65, area.height)))
+        return Map(center: CGPoint(x: bounds.midX - area.midX * scale, y: bounds.midY + area.midY * scale), scale: scale)
+    }
+
+    private func point(_ p: SIMD3<Double>, _ map: Map) -> CGPoint {
+        CGPoint(x: map.center.x + (profile ? p.z : p.x) * map.scale, y: map.center.y - p.y * map.scale)
+    }
+
+    // A front projection can put several different locks on the same
+    // pixel. Keep the fitted ends fixed and move only their labels.
+    private var labels: [CGPoint] {
+        let t = map, box = bounds.insetBy(dx: 11, dy: 11)
+        let ends = lines.map { point($0.last ?? .zero, t) }
+        var placed = [CGPoint]()
+        for p in ends {
+            var best = p, cost = CGFloat.infinity
+            for ring in 0...6 {
+                let r = CGFloat(ring * 11)
+                for k in 0..<(ring == 0 ? 1 : 16) {
+                    let angle = CGFloat(k) * .pi / 8
+                    let q = CGPoint(x: p.x + r * cos(angle), y: p.y + r * sin(angle))
+                    guard box.contains(q), placed.allSatisfy({ hypot($0.x - q.x, $0.y - q.y) >= 22 }) else { continue }
+                    let covered = ends.filter { hypot($0.x - q.x, $0.y - q.y) < 12 && $0 != p }.count
+                    let score = r + CGFloat(covered * 30) + abs(p.y - q.y) * 0.25
+                    if score < cost { best = q; cost = score }
+                }
+                if cost <= r + 11 { break }
+            }
+            placed.append(best)
+        }
+        return placed
+    }
+
+    func tip(_ i: Int) -> CGPoint { labels[i] }
+
+    override func draw(_ dirtyRect: NSRect) {
+        ink.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10).fill()
+        let transform = map
+        NSColor.white.withAlphaComponent(0.055).setFill()
+        for x in stride(from: 12, to: Int(bounds.width), by: 16) {
+            for y in stride(from: 12, to: Int(bounds.height), by: 16) {
+                NSRect(x: x, y: y, width: 2, height: 2).fill()
+            }
+        }
+        func line(_ data: [SIMD3<Double>], _ color: NSColor, _ width: CGFloat, dotted: Bool = false) {
+            guard let first = data.first else { return }
+            let path = NSBezierPath()
+            path.move(to: point(first, transform))
+            for p in data.dropFirst() { path.line(to: point(p, transform)) }
+            if dotted { path.setLineDash([3, 4], count: 2, phase: 0) }
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            path.lineWidth = width
+            color.setStroke()
+            path.stroke()
+        }
+        let order = lines.indices.sorted { !selection.contains($0) && selection.contains($1) }
+        for i in order {
+            if selection.contains(i), reference.indices.contains(i), lines[i] != reference[i] {
+                line(reference[i], gold.withAlphaComponent(0.85), 1.6, dotted: true)
+            }
+            let active = selection.contains(i)
+            let color = active ? mint : NSColor.lightGray
+            let p = point(lines[i][0], transform)
+            line(lines[i], color.withAlphaComponent(active ? 1 : 0.6), active ? 2.7 : 1.4)
+            color.setFill()
+            NSBezierPath(ovalIn: NSRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)).fill()
+        }
+        let centers = labels
+        for i in order {
+            let end = point(lines[i].last!, transform)
+            guard centers[i] != end else { continue }
+            let color = selection.contains(i) ? mint : NSColor.lightGray
+            color.setFill()
+            NSBezierPath(ovalIn: NSRect(x: end.x - 2, y: end.y - 2, width: 4, height: 4)).fill()
+            let leader = NSBezierPath()
+            leader.move(to: end)
+            leader.line(to: centers[i])
+            color.withAlphaComponent(0.75).setStroke()
+            leader.stroke()
+        }
+        for i in order {
+            let p = centers[i]
+            let active = selection.contains(i)
+            let circle = NSBezierPath(ovalIn: NSRect(x: p.x - 9, y: p.y - 9, width: 18, height: 18))
+            (active ? mint : NSColor.darkGray).setFill()
+            circle.fill()
+            (active ? NSColor.white : NSColor.gray).setStroke()
+            circle.stroke()
+            let label = "\(i + 1)" as NSString
+            let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11, weight: .bold),
+                                                        .foregroundColor: active ? ink : NSColor.white]
+            let size = label.size(withAttributes: attrs)
+            label.draw(at: CGPoint(x: p.x - size.width / 2, y: p.y - size.height / 2), withAttributes: attrs)
+        }
+    }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .crosshair) }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let session, !session.busy else { return }
+        window?.makeFirstResponder(self)
+        frozen = map
+        origin = event.locationInWindow
+        let p = convert(event.locationInWindow, from: nil)
+        var nearest: CGFloat = 14
+        hit = nil
+        for (i, q) in labels.enumerated() {
+            let d = hypot(q.x - p.x, q.y - p.y)
+            if d < nearest { hit = i; nearest = d }
+        }
+        if nearest > 10 {
+            for i in lines.indices {
+                let q = point(lines[i].last!, map), d = hypot(q.x - p.x, q.y - p.y)
+                if d < nearest { hit = i; nearest = d }
+            }
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let origin, let session, let frozen else { return }
+        let dx = event.locationInWindow.x - origin.x, dy = event.locationInWindow.y - origin.y
+        if !started {
+            guard hypot(dx, dy) >= 2 else { return }
+            started = true
+            if let hit, !selection.contains(hit) { session.combSelection = [hit] }
+            session.beginComb()
+        }
+        guard session.combing else { return }
+        if session.combTool == "Length" {
+            session.changeComb(length: dy / 160)
+        } else {
+            let delta = profile ? SIMD3<Double>(0, dy, dx) : SIMD3<Double>(dx, dy, 0)
+            session.changeComb(sweep: delta / frozen.scale)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard origin != nil else { return }
+        mouseDragged(with: event)
+        if !started, let hit { session?.toggleGuide(hit) }
+        end(cancel: false)
+    }
+
+    private func end(cancel: Bool) {
+        origin = nil; frozen = nil; started = false; hit = nil
+        session?.finishComb(cancel: cancel)
+        needsDisplay = true
+    }
+
+    override func cancelOperation(_ sender: Any?) { end(cancel: true) }
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { cancelOperation(nil) } else { super.keyDown(with: event) }
+    }
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil, origin != nil { end(cancel: true) }
+        super.viewWillMove(toWindow: newWindow)
     }
 }
 

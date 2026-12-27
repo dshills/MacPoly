@@ -236,6 +236,81 @@ extension StudioCharacter {
     public struct Groom: Sendable, Codable, Equatable {
         public var numbers = [String: Double]()
         public var tips = [Int: SIMD3<Double>]()
+        /// Separate from the single-handle edits. Each change follows the
+        /// current fitted curve, including its shared and asymmetric offsets.
+        private struct Stroke: Sendable, Codable, Equatable {
+            var sweep = SIMD3<Double>.zero
+            var length = 1.0
+            var valid: Bool {
+                sweep.isFinite && simd_abs(sweep).max() <= 1 && (0.65...1.45).contains(length)
+            }
+
+            func apply(_ line: [SIMD3<Double>]) -> [SIMD3<Double>] {
+                let total = zip(line, line.dropFirst()).reduce(0.0) { $0 + simd_distance($1.0, $1.1) }
+                guard total > 1e-9 else { return line }
+                var result = line, walked = 0.0
+                for i in line.indices.dropFirst() {
+                    let segment = line[i] - line[i - 1], d = simd_length(segment)
+                    let from = walked / total
+                    walked += d
+                    let to = walked / total
+                    // Anchor the crown. Distribute the entire change in arc
+                    // length over just the free 60%, including partial spans.
+                    guard to > 0.4, d > 1e-12 else {
+                        result[i] = from > 0.4 ? result[i - 1] + segment : line[i]
+                        continue
+                    }
+                    let fraction = (to - max(0.4, from)) / 0.6
+                    let weight = (to - 0.4) / 0.6
+                    let tangent = segment / d
+                    let across = sweep - tangent * simd_dot(sweep, tangent)
+                    let direction = simd_normalize(tangent + across * (weight * 1.8))
+                    result[i] = result[i - 1] + direction * (d + (length - 1) * fraction * total)
+                }
+                return result
+            }
+        }
+        private var strokes: [String: [Int: Stroke]]?
+
+        public func lengthScale(_ index: Int, side: Side) -> Double {
+            strokes?[side.rawValue]?[index]?.length ?? 1
+        }
+
+        public func combed(_ index: Int, side: Side) -> Bool {
+            strokes?[side.rawValue]?[index] != nil
+        }
+
+        /// Mirror only the user's change. Never replace the other side's
+        /// existing sweep, length, tip or bend with this side's values.
+        public mutating func comb(_ indices: Set<Int>, side: Side, mirror: Bool = false,
+                                  sweep: SIMD3<Double> = .zero, length: Double = 0, reset: Bool = false) {
+            guard sweep.isFinite, length.isFinite else { return }
+            var all = strokes ?? [:]
+            let targets: [Side] = mirror && side != .linked ? [.left, .right] : [side]
+            for target in targets {
+                var values = all[target.rawValue] ?? [:]
+                var delta = sweep
+                if target != side { delta.x = -delta.x }
+                for index in indices {
+                    var value = values[index] ?? Stroke()
+                    value.sweep = simd_clamp(value.sweep + delta, SIMD3(repeating: -1), SIMD3(repeating: 1))
+                    value.length = min(1.45, max(0.65, value.length + length))
+                    if abs(value.length - 1) < 1e-12 { value.length = 1 }
+                    values[index] = reset || value == Stroke() ? nil : value
+                }
+                all[target.rawValue] = values.isEmpty ? nil : values
+            }
+            strokes = all.isEmpty ? nil : all
+        }
+
+        /// The inspector and generation use exactly the same fitted guides.
+        public func lines(in layer: HairLayer, side: Side) -> [[SIMD3<Double>]] {
+            let linked = adjusted(layer.guides, side: .linked)
+            if side == .linked { return linked }
+            let base = side == .right ? linked.map { $0.map { SIMD3(-$0.x, $0.y, $0.z) } } : linked
+            return adjusted(base, side: side)
+        }
+
         private var handles: [String: [Int: SIMD3<Double>]]?
         public enum Side: String, CaseIterable, Sendable { case linked = "Linked", left = "Left", right = "Right" }
         private static func key(_ side: Side, _ bend: Bool) -> String {
@@ -266,6 +341,10 @@ extension StudioCharacter {
                 return setting.range.contains(value) && (!setting.isWhole || value.rounded() == value)
             } && tips.allSatisfy { index, value in
                 (0..<HairLayer.mostGuides).contains(index) && value.isFinite && simd_abs(value).max() <= 0.5
+            } && (strokes ?? [:]).allSatisfy { name, edits in
+                Side(rawValue: name) != nil && !edits.isEmpty && edits.allSatisfy {
+                    (0..<HairLayer.mostGuides).contains($0.key) && $0.value.valid
+                }
             } && (handles ?? [:]).allSatisfy { name, points in
                 Side.allCases.contains { name == Self.key($0, true) || ($0 != .linked && name == Self.key($0, false)) }
                     && points.allSatisfy { (0..<HairLayer.mostGuides).contains($0.key) && $0.value.isFinite && simd_abs($0.value).max() <= 0.5 }
@@ -273,7 +352,7 @@ extension StudioCharacter {
         }
 
         var splitSides: Bool {
-            (handles ?? [:]).contains { key, points in
+            strokes?[Side.left.rawValue] != nil || strokes?[Side.right.rawValue] != nil || (handles ?? [:]).contains { key, points in
                 key != Self.key(.linked, true) && points.values.contains { $0 != .zero }
             }
         }
@@ -293,12 +372,19 @@ extension StudioCharacter {
                     adjusted[i][point] += bend * bendWeight
                 }
             }
+            for (index, stroke) in strokes?[side.rawValue] ?? [:] where adjusted.indices.contains(index) {
+                adjusted[index] = stroke.apply(adjusted[index])
+            }
             return adjusted
         }
 
         func edit(_ name: String, in style: HairStyle) throws -> HairLayerEdit {
             guard let layer = style.layers?.first(where: { $0.name == name }),
                   !splitSides || (layer.isMirrored && layer.kind == .locks),
+                  (strokes ?? [:]).allSatisfy({ key, values in
+                      layer.kind == .locks && (key == Side.linked.rawValue) != layer.isMirrored
+                          && values.keys.allSatisfy(layer.guides.indices.contains)
+                  }),
                   (handles ?? [:]).allSatisfy({ key, values in
                       values.keys.allSatisfy { layer.guides.indices.contains($0) && (!key.hasSuffix("Bend") || layer.guides[$0].count > 2) }
                   }),
@@ -307,7 +393,7 @@ extension StudioCharacter {
             }
             var edit = HairLayerEdit(name)
             edit.numbers = numbers
-            if !tips.isEmpty || handles != nil { edit.guides = adjusted(layer.guides, side: .linked) }
+            if !tips.isEmpty || handles != nil || strokes != nil { edit.guides = lines(in: layer, side: .linked) }
             return edit
         }
     }

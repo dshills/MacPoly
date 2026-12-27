@@ -968,6 +968,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         public let skeletonID: SkeletonID
         public let clipID: ClipID?
         public let command: DocumentCommand
+        fileprivate let fittedLayers: [HairLayer]
     }
 
     /// Work on the generated action before secondary hair motion. Preserve
@@ -1379,11 +1380,13 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         }
         if teeth { try apply(scene.studioDentitionCommand(for: id)) }
         if face.style == .natural { try apply(naturalEyes(in: scene, on: id)) }
+        var fittedLayers = [HairLayer]()
         if wearsHair {
             try Task.checkCancellation()
             var style: HairStyle
             if let layers {
                 style = try scene.drawnStyle(layers, on: id)
+                fittedLayers = style.layers ?? []
                 if let edits = grooming?[layers.rawValue] {
                     style = try grooming(style, edits: edits)
                 }
@@ -1435,7 +1438,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             .requireRevision(documentID: base.documentID, revision: base.revision),
             base.change(to: scene, label: "Add \(label)"), .selectObjects(ids: [id])
         ], label: "Add \(label)")
-        return Result(scene: scene, bodyID: id, skeletonID: rig.id, clipID: clipID, command: command)
+        return Result(scene: scene, bodyID: id, skeletonID: rig.id, clipID: clipID, command: command, fittedLayers: fittedLayers)
     }
 
     /// Natural irises, pupils and whites share vertices on a closed ball.
@@ -1568,6 +1571,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             public let bodyID: ObjectID
             public let skeletonID: SkeletonID
             public var clipID: ClipID? { scene.renderSettings.activeClipID }
+            public let fittedLayers: [HairLayer]
             public fileprivate(set) var steps: [Bool: [FootFrame]] = [:]
         }
         private var geometry: StudioCharacter?
@@ -1604,7 +1608,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 original.fittings.rightHand = nil
                 let made = try original.make(animated: false)
                 try Task.checkCancellation()
-                standing = FrameSource(scene: made.scene, bodyID: made.bodyID, skeletonID: made.skeletonID)
+                standing = FrameSource(scene: made.scene, bodyID: made.bodyID, skeletonID: made.skeletonID, fittedLayers: made.fittedLayers)
                 performance = nil
                 posed = nil
                 geometry = key
@@ -1666,7 +1670,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             }
             let clips = animated ? scene.renderSettings.activeClipID.map { [(recipe.motion, $0)] } ?? [] : []
             scene = try recipe.withHandKeys(scene, rig: standing.skeletonID, clips: clips)
-            return FrameSource(scene: scene, bodyID: standing.bodyID, skeletonID: standing.skeletonID, steps: steps)
+            return FrameSource(scene: scene, bodyID: standing.bodyID, skeletonID: standing.skeletonID, fittedLayers: standing.fittedLayers, steps: steps)
         }
     }
 }
