@@ -15,15 +15,21 @@ final class AnimationCurveEvaluationTests: XCTestCase {
         var clip: AnimationClip
         let box: ObjectID
         func pose(_ seconds: Double) throws -> EvaluatedPose {
+            try pose(atTick: TimeClock.secondsToTicks(seconds))
+        }
+        func pose(atTick tick: Int64) throws -> EvaluatedPose {
             var doc = doc
             doc.clips[clip.id] = clip
-            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: doc, clipID: clip.id, tick: TimeClock.secondsToTicks(seconds))
+            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot: doc, clipID: clip.id, tick: tick)
             XCTAssertEqual(result.diagnostics.map(\.message), [])
             return result.pose
         }
         func position(_ seconds: Double) throws -> SIMD3<Double> { try XCTUnwrap(pose(seconds).objectTransforms[box]).translation }
         func turn(_ seconds: Double) throws -> Double {
-            let q = try XCTUnwrap(pose(seconds).objectTransforms[box]).rotation
+            try turn(atTick: TimeClock.secondsToTicks(seconds))
+        }
+        func turn(atTick tick: Int64) throws -> Double {
+            let q = try XCTUnwrap(pose(atTick: tick).objectTransforms[box]).rotation
             return (2 * atan2(q.z, q.w) * 180 / .pi).remainder(dividingBy: 360)
         }
     }
@@ -72,6 +78,60 @@ final class AnimationCurveEvaluationTests: XCTestCase {
             XCTAssertGreaterThan(share, 1)
             XCTAssertEqual(try s.turn(0.7), 90 * share, accuracy: 1e-5)
             XCTAssertEqual(try s.turn(1), 90, accuracy: 1e-9)
+        }
+    }
+
+    func testRotationAcrossFullTickRange() throws {
+        let end = Quatd(axis: [0, 0, 1], angleDegrees: 90)
+        var s = try scene({ .objectRotation($0) }, [
+            Keyframe(tick: .min, value: .quat(.identity)),
+            Keyframe(tick: .max, value: .quat(end.negated))
+        ])
+        let samples: [(Int64, Double)] = [
+            (.min, 0), (.min + 1, 0), (.min / 2, 22.5), (-1, 45), (0, 45), (1, 45),
+            (.max / 2, 67.5), (.max - 1, 90), (.max, 90)
+        ]
+        for (tick, degrees) in samples {
+            XCTAssertEqual(try s.turn(atTick: tick), degrees, accuracy: 1e-9, "tick \(tick)")
+        }
+
+        s.clip.tracks[0].keyframes[0].interpolation = .step
+        XCTAssertEqual(try s.turn(atTick: .max - 1), 0)
+        XCTAssertEqual(try s.turn(atTick: .max), 90, accuracy: 1e-9)
+
+        s.clip.tracks[0].keyframes[0].interpolation = .linear
+        let track = s.clip.tracks[0]
+        s.clip.action = ActionSettings(channels: [
+            .init(trackID: track.id, eases: [.init(keyID: track.keyframes[0].id, curve: .init(.cubic, .easeIn))])
+        ])
+        XCTAssertEqual(try s.turn(atTick: 0), 11.25, accuracy: 1e-9)
+    }
+
+    func testRotationOnEitherSideOfAMiddleKey() throws {
+        // Moving the middle key by one tick puts the 2^63-tick span on the other side.
+        for middle: Int64 in [-1, 0] {
+            let s = try scene({ .objectRotation($0) }, [
+                Keyframe(tick: .min, value: .quat(.identity)),
+                Keyframe(tick: middle, value: .quat(Quatd(axis: [0, 0, 1], angleDegrees: 90))),
+                Keyframe(tick: .max, value: .quat(.identity))
+            ])
+            XCTAssertEqual(try s.turn(atTick: .min / 2), 45, accuracy: 1e-9)
+            for tick in (middle - 1)...(middle + 1) {
+                XCTAssertEqual(try s.turn(atTick: tick), 90, accuracy: 1e-9)
+            }
+            XCTAssertEqual(try s.turn(atTick: .max / 2), 45, accuracy: 1e-9)
+        }
+    }
+
+    func testRotationRetainsAdjacentTicksNearBothLimits() throws {
+        for start: Int64 in [.min, -2, .max - 4] {
+            let s = try scene({ .objectRotation($0) }, [
+                Keyframe(tick: start, value: .quat(.identity)),
+                Keyframe(tick: start + 4, value: .quat(Quatd(axis: [0, 0, 1], angleDegrees: 90)))
+            ])
+            for offset: Int64 in 0...4 {
+                XCTAssertEqual(try s.turn(atTick: start + offset), 22.5 * Double(offset), accuracy: 1e-9)
+            }
         }
     }
 

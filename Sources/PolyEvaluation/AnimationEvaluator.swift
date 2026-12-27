@@ -1028,7 +1028,8 @@ public struct AnimationEvaluator: Sendable {
             return q1
         }
 
-        let u = Double(tick - k0.tick) / Double(k1.tick - k0.tick)
+        let spanTicks = Int128(k1.tick) - Int128(k0.tick)
+        let u = Double(Int128(tick) - Int128(k0.tick)) / Double(spanTicks)
 
         switch k0.interpolation {
         case .step:
