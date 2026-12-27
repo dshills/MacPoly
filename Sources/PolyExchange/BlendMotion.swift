@@ -130,8 +130,23 @@ struct BlendMotion {
     /// Tracks in referenced actions can move owners with no channels on the
     /// composition itself. Resolve slots before deciding which owners to sample.
     static func stripOwners(_ clip: AnimationClip, in doc: DocumentSnapshot) throws -> Set<BlendMotionOwner> {
-        guard clip.action?.layers.isEmpty == false else { return [] }
+        guard let layers = clip.action?.layers, !layers.isEmpty else { return [] }
         var owners = Set(clip.actionTargets(in:doc).map(BlendMotionOwner.init))
+        // Scalar curves are stored outside the clip. Apply the same slot
+        // filtering as PropertyDriverEvaluator when a strip rebinds an object.
+        if let curves = doc.propertyAnimation?.curves, !curves.isEmpty {
+            let byClip = Dictionary(grouping:curves,by:\.clipID)
+            for strip in layers.lazy.flatMap(\.strips) {
+                for curve in byClip[strip.clipID] ?? [] {
+                    var path = curve.target
+                    if let slot = strip.slot {
+                        guard path.channel.isObjectProperty, path.owner == slot.source.rawValue else { continue }
+                        path = AnimatedPath(slot.target.rawValue,path.channel,element:path.element,key:path.key)
+                    }
+                    if let owner = BlendMotionOwner(path) { owners.insert(owner) }
+                }
+            }
+        }
         // Direct tracks, properties and drivers use the ordinary projection
         // rules, including baking animated constraint influences.
         owners.subtract(try BlendMotion(doc,clip:clip).needs.keys)

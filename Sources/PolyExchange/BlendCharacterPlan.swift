@@ -26,12 +26,23 @@ extension BlendSavePlan {
         for rig in check.skeletons.values { rigs[rig.name] = rig }
         guard check.skeletons.count == armatures.count else { throw fail("The armature count") }
         try verifyStructure(objectsByName,rigs,check)
-        let frames = clip.map { [$0.startFrame,($0.startFrame+$0.endFrame)/2,$0.endFrame] } ?? [0]
-        for frame in Set(frames) {
+        // A sampled strip can leave and return to rest between every pair
+        // of spot checks. Verify its full range even if projection lost all keys.
+        let sampledStrips = clip?.action?.layers.contains { !$0.strips.isEmpty } == true
+        let frames: AnySequence<Int>
+        if let clip, sampledStrips {
+            frames = AnySequence(clip.startFrame...clip.endFrame)
+        } else {
+            frames = AnySequence(Set(clip.map { [$0.startFrame,($0.startFrame+$0.endFrame)/2,$0.endFrame] } ?? [0]))
+        }
+        for frame in frames {
+            try Task.checkCancellation()
             let before = AnimationEvaluator.evaluateWithDiagnostics(snapshot:source,clipID:clip?.id,frame:frame)
             let after = AnimationEvaluator.evaluateWithDiagnostics(snapshot:check,clipID:copy?.id,frame:frame)
-            // A frame that MacPoly cannot evaluate has nothing to compare.
-            guard !before.hasErrors, let worlds = try? AnimationEvaluator.evaluatedWorldMatrices(snapshot:source,pose:before.pose) else { continue }
+            guard !before.hasErrors, let worlds = try? AnimationEvaluator.evaluatedWorldMatrices(snapshot:source,pose:before.pose) else {
+                if sampledStrips { throw fail("Source evaluation at frame \(frame)") }
+                continue
+            }
             guard !after.hasErrors else { throw fail("Evaluation at frame \(frame)") }
             let copies = try AnimationEvaluator.evaluatedWorldMatrices(snapshot:check,pose:after.pose)
             func close(_ a: simd_double4x4, _ b: simd_double4x4) -> Bool {

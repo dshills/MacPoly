@@ -366,6 +366,90 @@ extension BlendCharacterTests {
         return doc
     }
 
+    private enum PulseAction { case direct, strip, scalar, reboundScalar }
+
+    private func pulse(_ action: PulseAction, offset: Double = 0) -> DocumentSnapshot {
+        var doc = empty()
+        let goal = add(&doc,"Goal",Transform(translation:[-offset,0,0]))
+        if offset != 0 {
+            let parent = add(&doc,"Parent",Transform(translation:[offset,0,0]))
+            doc.objects[goal]?.parentID = parent
+        }
+        let scalar = action == .scalar || action == .reboundScalar
+        let slot = action == .reboundScalar ? ActionSlot(source:add(&doc,"Original"),target:goal) : nil
+        var pulse = AnimationClip(name:"Pulse",fps:24,startFrame:0,endFrame:48)
+        let keys: [Keyframe] = [0,12,24,36,48].map { frame in
+            let x: Double = (frame.isMultiple(of:24) ? 0 : 3) - offset
+            return .init(tick:pulse.tick(atFrame:frame),value:scalar ? .scalar(x) : .vec3([x,0,0]),interpolation:.linear)
+        }
+        if scalar {
+            doc.propertyAnimation = .init(curves:[.init(clipID:pulse.id,target:.init((slot?.source ?? goal).rawValue,.locationX),keys:keys)])
+        } else {
+            pulse.tracks = [.init(target:.objectTranslation(goal),keyframes:keys)]
+        }
+        doc.clips[pulse.id] = pulse
+        doc.renderSettings.activeClipID = pulse.id
+        if action != .direct {
+            var clip = AnimationClip(name:"Layered",fps:24,startFrame:0,endFrame:48)
+            clip.action = .init(layers:[.init(name:"Layer",strips:[.init(clip:pulse,slot:slot)])])
+            doc.clips[clip.id] = clip
+            doc.renderSettings.activeClipID = clip.id
+        }
+        return doc
+    }
+
+    func testKeepPosesPreservesPulseBetweenRestFrames() throws {
+        for action in [PulseAction.direct,.strip,.scalar,.reboundScalar] {
+            let source = pulse(action)
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+            defer { try? FileManager.default.removeItem(at:url) }
+            XCTAssertFalse(BlendSave.preflight(snapshot:source,editableMotion:false).isBlocked)
+            try BlendSave.write(snapshot:source,to:url,acceptLosses:true,editableMotion:false)
+            let project = try BlendProject(from:url)
+            let copy = try project.convert(acceptLosses:true)
+            for doc in [source,copy] {
+                let goal = try XCTUnwrap(doc.objects.values.first { $0.name == "Goal" })
+                let clip = try XCTUnwrap(doc.clips[try XCTUnwrap(doc.renderSettings.activeClipID)])
+                XCTAssertEqual([clip.startFrame,clip.endFrame,clip.fps],[0,48,24])
+                for frame in 0...48 {
+                    let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:doc,clipID:clip.id,frame:frame)
+                    XCTAssertFalse(result.hasErrors)
+                    let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot:doc,pose:result.pose)
+                    let expected = Double(12 - abs(12 - frame % 24)) / 4
+                    XCTAssertEqual(try XCTUnwrap(worlds[goal.id])[3].x,expected,accuracy:1e-6,"\(action) at frame \(frame)")
+                }
+            }
+            let layered = action != .direct
+            let count = layered ? 49 : 5
+            XCTAssertEqual(copy.propertyAnimation?.curves.map(\.keys.count),[count,count,count])
+            if layered {
+                // The original action and its five keys per channel stay on disk.
+                let sourceKeys = action == .strip ? 15 : 5
+                XCTAssertEqual(project.inventory.structures["bAction"],2)
+                XCTAssertEqual(project.inventory.structures["BezTriple"],3 * count + sourceKeys)
+                // Timing and the three rest frames still match if all motion disappears.
+                var frozen = copy
+                frozen.propertyAnimation = nil
+                XCTAssertThrowsError(try BlendSavePlan(source).verifyCharacters(source:source,reopened:frozen)) {
+                    XCTAssertTrue($0.localizedDescription.contains("Placement of Goal at frame 1"))
+                }
+            }
+        }
+    }
+
+    func testKeepPosesRejectsInaccuratePulseBeforePublishing() throws {
+        // A 0.25 m step is lost at this local float precision even though the
+        // parent cancels the offset and the world position stays near zero.
+        let doc = pulse(.strip,offset:8_388_608)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+        defer { try? FileManager.default.removeItem(at:url) }
+        XCTAssertFalse(BlendSave.preflight(snapshot:doc,editableMotion:false).isBlocked)
+        XCTAssertThrowsError(try BlendSave.write(snapshot:doc,to:url,acceptLosses:true,editableMotion:false)) {
+            XCTAssertTrue($0.localizedDescription.contains("Placement of Goal at frame 1"))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath:url.path))
+    }
+
     private enum GoalAction { case layered, locomotion, forward, direct, walk }
 
     func testKeepPosesFollowsStripOnlyGoalWithAndWithoutIK() throws {
