@@ -61,8 +61,8 @@ public final class StudioWindowController: NSWindowController, NSWindowDelegate,
         scriptWindow = nil
         cadLinkWindow?.close()
         cadLinkWindow = nil
-        characterStudio?.close()
-        characterStudio = nil
+        // The independent recipe survives a revert. Insert resolves the current
+        // editor through its owner and rejects a command made for the old one.
         // Panels act on the document they were opened for, so a reverted document gets a fresh set.
         chrome = StudioChrome(editor: macPolyDocument.editorState)
         hostingController.rootView = StudioRootView(editorState: macPolyDocument.editorState, chrome: chrome)

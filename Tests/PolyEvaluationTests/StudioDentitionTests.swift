@@ -4,6 +4,29 @@ import XCTest
 import simd
 
 final class StudioDentitionTests: XCTestCase {
+    func testChangingMouthRefitsExistingTeethWithoutReplacingTheRig() throws {
+        var draft = StudioCharacter(.theo)
+        draft.teeth = true
+        draft.wearsHair = false
+        let graph = try draft.make(animated: false)
+        let old = graph.scene
+        let body = try XCTUnwrap(old.objects[graph.bodyID]?.kind.meshData)
+        let mesh = try XCTUnwrap(old.meshes[body.meshID])
+        var face = draft.face
+        face[.mouthWidth] = 0.8
+        face[.mouthLevel] = -0.7
+        let next = try applying(old.faceCommand(face, on: graph.bodyID), to: old)
+        let changed = try XCTUnwrap(next.meshes[body.meshID])
+        let last = try XCTUnwrap(mesh.vertices.last)
+        let after = try XCTUnwrap(changed.vertices.last)
+        XCTAssertEqual(after.id, last.id)
+        XCTAssertGreaterThan(simd_distance(SIMD3<Double>(pgVec3d: last.position), SIMD3<Double>(pgVec3d: after.position)), 0.001)
+        XCTAssertEqual(next.objects[graph.bodyID]?.kind.meshData?.skinBinding, body.skinBinding)
+        let restored = try applying(next.faceCommand(draft.face, on: graph.bodyID), to: next)
+        let back = try XCTUnwrap(restored.meshes[body.meshID]?.vertices.last)
+        XCTAssertLessThan(simd_distance(SIMD3<Double>(pgVec3d: last.position), SIMD3<Double>(pgVec3d: back.position)), 1e-8)
+    }
+
     private func applying(_ command: DocumentCommand, to scene: DocumentSnapshot) throws -> DocumentSnapshot {
         try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
     }

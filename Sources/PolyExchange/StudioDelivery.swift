@@ -31,6 +31,13 @@ public enum StudioDelivery {
         }
         let summary = try audit(scene, ids: ids, rigID: id, reimported: imported.snapshot)
         var lines = [summary], seen = Set<String>()
+        if ids.contains(where: { id in
+            snapshot.objects[id]?.kind.meshData?.materialSlots.contains { slot in
+                slot.flatMap { snapshot.materials[$0]?.subsurfaceFactor } ?? 0 > 0
+            } == true
+        }) {
+            lines.append("Skin subsurface scattering stays in MacPoly. GLB carries base color and roughness.")
+        }
         for report in [result.report, imported.report] {
             for loss in report.losses where seen.insert(loss.message).inserted {
                 lines.append(loss.isSampledMotion ? "Motion is sampled at the clip rate. Editable rig controls stay in MacPoly." : loss.message)

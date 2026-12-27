@@ -22,21 +22,8 @@ public extension DocumentSnapshot {
 
         // Natural figures with default settings have no saved FigureShape.
         // Both detailed styles use the same lip and mouth slots.
-        let parts = CharacterBody.Part.natural
-        var lips = Set<UInt64>(), mouth = Set<UInt64>()
-        let corners = mesh.corners
-        for face in mesh.faces {
-            let slot = Int(face.materialSlot)
-            guard parts.indices.contains(slot), parts[slot] == .lips || parts[slot] == .mouth else { continue }
-            let ids = corners[Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)].map(\.vertexID)
-            if parts[slot] == .lips { lips.formUnion(ids) } else { mouth.formUnion(ids) }
-        }
-        var points = [UInt64: SIMD3<Double>]()
-        for vertex in mesh.vertices where mouth.contains(vertex.id) || lips.contains(vertex.id) {
-            points[vertex.id] = SIMD3(pgVec3d: vertex.position)
-        }
         var keys = data.shapeKeys
-        let teeth = try StudioDentition(points, lips: lips, mouth: mouth, jaw: &keys[jaw].vertexDeltas)
+        let teeth = try StudioDentition(mesh, jaw: &keys[jaw].vertexDeltas)
         let faces = CharacterBody.facingOut(teeth.faces, teeth.points)
         let crowns = try MeshHandle.buildFromRaw(positions: teeth.points, faceCornerCounts: faces.map { UInt32($0.count) },
                                                   faceVertexIndices: faces.flatMap { $0.map(UInt32.init) }).get().mesh.smoothlyShaded()
@@ -60,10 +47,50 @@ public extension DocumentSnapshot {
     }
 }
 
-private struct StudioDentition {
+struct StudioDentition {
     typealias V = SIMD3<Double>
     var points = [V](), faces = [[Int]]()
     var lower = [Int: V]()
+
+    init(_ mesh: MeshHandle, jaw: inout [UInt64: V]) throws {
+        let parts = CharacterBody.Part.natural
+        var lips = Set<UInt64>(), mouth = Set<UInt64>()
+        let corners = mesh.corners
+        for face in mesh.faces {
+            let slot = Int(face.materialSlot)
+            guard parts.indices.contains(slot), parts[slot] == .lips || parts[slot] == .mouth else { continue }
+            let ids = corners[Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount)].map(\.vertexID)
+            if parts[slot] == .lips { lips.formUnion(ids) } else { mouth.formUnion(ids) }
+        }
+        var points = [UInt64: SIMD3<Double>]()
+        for vertex in mesh.vertices where mouth.contains(vertex.id) || lips.contains(vertex.id) {
+            points[vertex.id] = SIMD3(pgVec3d: vertex.position)
+        }
+        try self.init(points, lips: lips, mouth: mouth, jaw: &jaw)
+    }
+
+    /// Match the order of mesh.join and apply only the change in generated fit.
+    /// The existing skin, manual offsets, key identities and painted enamel stay intact.
+    static func refit(_ mesh: MeshHandle, slot: UInt32, before: MeshHandle, after: MeshHandle,
+                      oldJaw: inout [UInt64: V], newJaw: inout [UInt64: V], moves: inout [UInt64: V]) throws {
+        let old = try Self(before, jaw: &oldJaw), new = try Self(after, jaw: &newJaw)
+        var ids = Set<UInt64>()
+        let corners = mesh.corners
+        for face in mesh.faces where face.materialSlot == slot {
+            for index in Int(face.cornerStart)..<Int(face.cornerStart + face.cornerCount) {
+                ids.insert(corners[index].vertexID)
+            }
+        }
+        let ordered = mesh.vertices.lazy.map(\.id).filter(ids.contains)
+        guard ids.count == old.points.count, old.points.count == new.points.count else {
+            throw PolyCoreError.invalidOperation("The teeth have been remodeled. Refit them in Character Studio before reshaping the face.")
+        }
+        for (index, id) in ordered.enumerated() {
+            moves[id] = new.points[index] - old.points[index]
+            oldJaw[id] = old.lower[index]
+            newJaw[id] = new.lower[index]
+        }
+    }
 
     init(_ face: [UInt64: V], lips: Set<UInt64>, mouth: Set<UInt64>, jaw: inout [UInt64: V]) throws {
         // The ring common to lips and mouth bounds the pocket, excluding the

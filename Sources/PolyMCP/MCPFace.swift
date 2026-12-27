@@ -51,6 +51,8 @@ extension MCPToolRegistry {
         let match = FaceShape.Preset.allCases.first { $0.face == face }
         let expression = scene.faceExpression(of: id)
         return [
+            "style": face.map { .string($0.style.rawValue) } ?? .null,
+            "supportedSettings": .array((face?.supportedSettings ?? []).map { .string($0.rawValue) }),
             "preset": match.map { .string($0.rawValue) } ?? .null,
             "look": expression.map { .string($0.look.rawValue) } ?? .null,
             "amount": expression.map { .double($0.amount) } ?? .null,
@@ -74,6 +76,9 @@ extension MCPToolRegistry {
             guard let figure = scene.objects[id]?.figure else { throw refused("‘\(scene.objects[id]?.name ?? id.uuidString)’ has no face that can be shaped. Add a character with character_add and faceStyle anime.") }
             var face = preset?.face ?? (resets ? FaceShape(figure.face.style) : figure.face)
             for (setting, value) in settings {
+                guard figure.face.supportedSettings.contains(setting) else {
+                    throw refused("\(setting.rawValue) is unavailable for a \(figure.face.style.rawValue) face.")
+                }
                 guard (-1...1).contains(value) else { throw refused("\(setting.rawValue) goes from -1 to 1.") }
                 face[setting] = value
             }

@@ -6,6 +6,29 @@ import PolyStorage
 import XCTest
 
 final class StudioCharacterTests: XCTestCase {
+    func testPreviewReusesOnlyCompatibleGeometry() throws {
+        var draft = StudioCharacter()
+        var cache = StudioCharacter.Preview()
+        let start = try cache.prepare(draft, animated: false)
+        draft.smile = 0.78
+        draft.skin = [0.35, 0.2, 0.11]
+        draft.roughness = 0.42
+        draft.motion = .wave
+        let clip = try cache.prepare(draft, animated: true)
+        XCTAssertEqual(clip.bodyID, start.bodyID)
+        XCTAssertEqual(clip.scene.clips.count, 1)
+        XCTAssertNotNil(clip.clipID)
+        XCTAssertTrue(clip.scene.materials.values.contains { $0.baseColorFactor == SIMD4(draft.skin, 1) && $0.roughnessFactor == 0.42 })
+        let still = try cache.prepare(draft, animated: false)
+        XCTAssertEqual(still.bodyID, start.bodyID)
+        XCTAssertTrue(still.scene.clips.isEmpty)
+        XCTAssertEqual(still.scene.objects[still.bodyID]?.kind.meshData?.faceControls.first { $0.name == "Smile" }?.value.y, 0.78)
+        draft.face[.noseSize] = -0.8
+        let changed = try cache.prepare(draft, animated: false)
+        XCTAssertNotEqual(changed.bodyID, still.bodyID)
+        XCTAssertEqual(changed.scene.objects[changed.bodyID]?.figure?.face, draft.face)
+    }
+
     func testRecipeIsStableAndRejectsUnsupportedInput() throws {
         for preset in StudioCharacter.Preset.allCases {
             let draft = StudioCharacter(preset)

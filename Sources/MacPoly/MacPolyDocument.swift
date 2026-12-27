@@ -133,6 +133,11 @@ public final class MacPolyDocument: NSDocument {
     public override var isDocumentEdited: Bool {
         // Counts edits that are still being worked out, so that quitting waits for them as well.
         hasUnsavedChanges || editorState.materialNodes.hasUnfinished || editorState.volumes.loss(in: editorState.committedSnapshot) != nil
+            || characterDrafts.contains { $0.busy || $0.isEdited }
+    }
+
+    private var characterDrafts: [CharacterStudioSession] {
+        windowControllers.compactMap { ($0 as? StudioWindowController)?.characterStudio?.session }
     }
 
     /// Changes that a save would write.
@@ -437,6 +442,15 @@ public final class MacPolyDocument: NSDocument {
         shouldClose shouldCloseSelector: Selector?,
         contextInfo: UnsafeMutableRawPointer?
     ) {
+        for draft in characterDrafts {
+            guard !draft.busy, draft.mayDiscard() else {
+                return refuseToClose(delegate, shouldCloseSelector, contextInfo)
+            }
+        }
+        if !hasUnsavedChanges, !editorState.hasActivePreview, !editorState.materialNodes.hasUnfinished,
+           editorState.volumes.loss(in: editorState.committedSnapshot) == nil, !characterDrafts.isEmpty {
+            return answerClose(true, delegate, shouldCloseSelector, contextInfo)
+        }
         // Resolve any pending live preview BEFORE the dirty-document prompt (UI-01)!
         if editorState.hasActivePreview {
             let alert = NSAlert()

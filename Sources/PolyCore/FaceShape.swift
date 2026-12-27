@@ -147,6 +147,15 @@ public struct FaceShape: Sendable, Hashable, Codable {
     }
 
     public var style: Style
+    /// Natural faces use the landmark deformation. The remaining controls
+    /// are implemented by the illustrated eye, brow and shading geometry.
+    public var supportedSettings: [Setting] {
+        switch style {
+        case .anime: Setting.allCases
+        case .natural: [.faceLength, .faceWidth, .jaw, .chin, .cheeks, .eyeWidth, .eyeHeight, .eyeTilt,
+                        .eyeSpacing, .eyeLevel, .noseSize, .noseLevel, .mouthWidth, .mouthLevel, .lips]
+        }
+    }
     private var values: [Setting: Double]
 
     public init(_ style: Style = .natural, _ values: [Setting: Double] = [:]) {

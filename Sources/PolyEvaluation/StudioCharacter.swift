@@ -15,6 +15,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     }
 
     public static let motions: [HumanMove] = [.idle, .wave, .walk, .nod, .cheer, .dance]
+    public static let heights = 1.3...2.25, widths = 0.62...1.5
+    public var headRange: ClosedRange<Double> { 0.10...max(0.10, min(0.25, 0.78 - legs)) }
+    public var legRange: ClosedRange<Double> { 0.36...max(0.36, min(0.59, 0.78 - head)) }
     public private(set) var version = 1
     public var name = "Mira"
     public var height = 1.72, head = 0.148, legs = 0.523, width = 0.82
@@ -84,7 +87,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         }
         if let problem = body.problem { throw PolyCoreError.invalidOperation(problem) }
         let unit = [roughness, scatter, curl, fringe, swing, stiffness, smile, blink, jaw, hem, flare, drape]
-        guard unit.allSatisfy({ (0...1).contains($0) }), [part, brows, gaze].allSatisfy({ (-1...1).contains($0) }),
+        guard Self.heights.contains(height), Self.widths.contains(width), headRange.contains(head), legRange.contains(legs),
+              FaceShape.Setting.allCases.allSatisfy({ face[$0] == 0 || face.supportedSettings.contains($0) }),
+              unit.allSatisfy({ (0...1).contains($0) }), [part, brows, gaze].allSatisfy({ (-1...1).contains($0) }),
               (0.3...3).contains(length), (0.3...2.5).contains(volume), (0.5...1.5).contains(speed),
               [.medium, .high].contains(detail), Self.motions.contains(motion) else {
             throw PolyCoreError.invalidOperation("The Studio document has unsupported settings.")
@@ -124,9 +129,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                                      moves: .init(moves: []), hair: nil,
                                      skirt: outfit == .layered ? .layeredSkirt : nil, to: base)
         var scene = base
-        func apply(_ command: DocumentCommand) throws {
+        func apply(_ command: @autoclosure () throws -> DocumentCommand) throws {
             try Task.checkCancellation()
-            scene = try DocumentReducer.apply(command: command, to: scene, selection: .init(),
+            scene = try DocumentReducer.apply(command: command(), to: scene, selection: .init(),
                                                nextRevision: base.revision).get().snapshot
         }
         try apply(made.command)
@@ -136,6 +141,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         }
         if teeth { try apply(scene.studioDentitionCommand(for: id)) }
         if wearsHair {
+            try Task.checkCancellation()
             var style: HairStyle
             if let layers {
                 style = try scene.drawnStyle(layers, on: id)
@@ -151,13 +157,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         }
         let bones = try HumanBones(rig)
         scene.skeletons[rig.id] = rig.applying(try bones.stance(size: BodyMeasure(bones, in: scene)))
-        var controls = data.faceControls
-        let values = ["Smile": SIMD2(0.0, smile), "Open Mouth": [0, -jaw], "Blink": [0, blink],
-                      "Brows": [0, brows], "Look": [gaze, 0]]
-        for i in controls.indices {
-            if let value = values[controls[i].name] { controls[i].value = value }
-        }
-        try apply(.setFaceControls(objectID: id, controls: controls, label: "Expression"))
+        try apply(expression(on: id, data: data))
         for case let slot? in data.materialSlots {
             guard var material = scene.materials[slot], material.name == "\(label) \(CharacterBody.Part.skin.title)" else { continue }
             material.roughnessFactor = roughness
@@ -179,5 +179,85 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             base.change(to: scene, label: "Add \(label)"), .selectObjects(ids: [id])
         ], label: "Add \(label)")
         return Result(scene: scene, bodyID: id, skeletonID: rig.id, clipID: clipID, command: command)
+    }
+
+    private func expression(on id: ObjectID, data: MeshObjectData) -> DocumentCommand {
+        var controls = data.faceControls
+        let values = ["Smile": SIMD2(0.0, smile), "Open Mouth": [0, -jaw], "Blink": [0, blink],
+                      "Brows": [0, brows], "Look": [gaze, 0]]
+        for i in controls.indices {
+            if let value = values[controls[i].name] { controls[i].value = value }
+        }
+        return .setFaceControls(objectID: id, controls: controls, label: "Expression")
+    }
+
+    /// A preview owns at most one standing character and one performance. Both
+    /// are immutable bases, so changing a slider cannot accumulate deformation.
+    public struct Preview: Sendable {
+        public struct FrameSource: Sendable {
+            public let scene: DocumentSnapshot
+            public let bodyID: ObjectID
+            public let skeletonID: SkeletonID
+            public var clipID: ClipID? { scene.renderSettings.activeClipID }
+        }
+        private var geometry: StudioCharacter?
+        private var standing: FrameSource?
+        private var performance: (HumanMove, Double, DocumentSnapshot)?
+        public init() {}
+
+        public mutating func prepare(_ recipe: StudioCharacter, animated: Bool) throws -> FrameSource {
+            try recipe.validate()
+            try Task.checkCancellation()
+            var key = recipe
+            key.name = "Studio"
+            key.motion = .idle; key.speed = 1
+            key.smile = 0; key.brows = 0; key.blink = 0; key.jaw = 0; key.gaze = 0
+            key.skin = .zero; key.eyes = .zero; key.roughness = 0; key.scatter = 0
+            key.top = .zero; key.shoes = .zero
+            if recipe.outfit == .fitted || recipe.outfit == .shorts { key.bottom = .zero }
+            if geometry != key || standing == nil {
+                var original = recipe
+                original.name = key.name
+                let made = try original.make(animated: false)
+                try Task.checkCancellation()
+                standing = FrameSource(scene: made.scene, bodyID: made.bodyID, skeletonID: made.skeletonID)
+                performance = nil
+                geometry = key
+            }
+            guard let standing, let object = standing.scene.objects[standing.bodyID], let data = object.kind.meshData else {
+                throw PolyCoreError.invalidOperation("Missing preview body.")
+            }
+            var scene = standing.scene
+            if animated {
+                if let (move, speed, cached) = performance, move == recipe.motion, speed == recipe.speed {
+                    scene = cached
+                } else {
+                    let clips = try scene.humanMovesCommand(.init(moves: [recipe.motion], speed: recipe.speed),
+                                                            skeletonID: standing.skeletonID, name: object.name)
+                    scene = try DocumentReducer.apply(command: clips.command, to: scene, selection: .init()).get().snapshot
+                    scene = try HairMotion.onNewFigure(standing.skeletonID, in: scene)
+                    scene.renderSettings.activeClipID = clips.moves.first?.clipID
+                    performance = (recipe.motion, recipe.speed, scene)
+                }
+            }
+            let colors = recipe.body.colors
+            var commands = [recipe.expression(on: standing.bodyID, data: data)]
+            for case let id? in data.materialSlots {
+                guard var material = scene.materials[id], material.colorLink == nil,
+                      let part = CharacterBody.Part.allCases.first(where: { material.name == "\(object.name) \($0.title)" }),
+                      let tint = colors[part] else { continue }
+                material.baseColorFactor = SIMD4(tint, 1)
+                if part == .skin {
+                    material.roughnessFactor = recipe.roughness
+                    material.subsurfaceFactor = recipe.scatter
+                    material.subsurfaceColor = recipe.skin
+                }
+                if material != scene.materials[id] { commands.append(.updateMaterial(material: material)) }
+            }
+            try Task.checkCancellation()
+            let change = DocumentCommand.batch(commands: commands, label: "Preview Studio appearance")
+            scene = try DocumentReducer.apply(command: change, to: scene, selection: .init()).get().snapshot
+            return FrameSource(scene: scene, bodyID: standing.bodyID, skeletonID: standing.skeletonID)
+        }
     }
 }

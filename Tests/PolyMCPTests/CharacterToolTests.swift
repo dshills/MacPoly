@@ -380,6 +380,22 @@ final class CharacterToolTests: XCTestCase {
 
 // The Studio panel creates NewFigure directly. Exercise that path and MCP's normal tools_run dispatcher.
 extension CharacterToolTests {
+    func testStudioReportsAndEnforcesNaturalSettings() async throws {
+        let scene = await host.readSnapshot()
+        var recipe = StudioCharacter(.theo)
+        recipe.wearsHair = false
+        let graph = try recipe.make(in: scene, animated: false)
+        _ = try await host.applyCommand(graph.command)
+        let info = try await studio("inspect", ["character": .string("Theo")])
+        let face = try XCTUnwrap(info["state"]?["face"])
+        XCTAssertEqual(face["style"], .string("natural"))
+        XCTAssertEqual(face["supportedSettings"]?.arrayValue?.count, 15)
+        let before = await host.readSnapshot()
+        try await studio("review", ["character": .string("Theo"), "face": .object(["lashes": .double(0.5)])], fails: true)
+        let after = await host.readSnapshot()
+        XCTAssertEqual(before.semanticHash(), after.semanticHash())
+    }
+
     @discardableResult
     private func studio(_ action: String, _ settings: [String: JSONValue] = [:], fails: Bool = false, line: UInt = #line) async throws -> JSONValue {
         let result = await tools.serve("tools_run", ["tool": .string("character_studio_" + action), "settings": .object(settings)])

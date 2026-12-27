@@ -1,0 +1,53 @@
+#!/bin/bash
+# Exercise only Studio tests against an already-built, testable Debug app.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${MACPOLY_DERIVED_DATA:?Set MACPOLY_DERIVED_DATA to the DerivedData directory for the Debug app}"
+products="$MACPOLY_DERIVED_DATA/Build/Products/Debug"
+if [[ ! -f "$products/libPolyMCP.a" ]]; then
+    echo "Build the MacPoly scheme in Debug before running this check." >&2
+    exit 1
+fi
+root="${MACPOLY_REPORTS_DIR:-$MACPOLY_DERIVED_DATA/StudioChecks}"
+mkdir -p "$root"
+run="$(mktemp -d "$root/character-studio.XXXXXX")"
+echo "Reports and disposable evidence in $run"
+export TMPDIR="$run/tmp/" TEMP="$run/tmp" TMP="$run/tmp" HOME="$run/home" CFFIXED_USER_HOME="$run/home"
+export XDG_CACHE_HOME="$run/cache" MACPOLY_STUDIO_EVIDENCE="$run/fixture"
+mkdir -p "$TMPDIR" "$HOME" "$XDG_CACHE_HOME" "$MACPOLY_STUDIO_EVIDENCE"
+dev="$(xcode-select -p)/Platforms/MacOSX.platform/Developer"
+bundle="$run/StudioChecks.xctest"
+mkdir -p "$bundle/Contents/MacOS"
+cat > "$bundle/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>StudioChecks</string>
+<key>CFBundleIdentifier</key><string>com.macpoly.StudioChecks</string>
+<key>CFBundlePackageType</key><string>BNDL</string>
+</dict></plist>
+PLIST
+xcrun swiftc -swift-version 6 -enable-upcoming-feature ExistentialAny -target arm64-apple-macos15.0 \
+    -module-name StudioChecks -emit-library -Xlinker -bundle -Xlinker -no_warn_duplicate_libraries \
+    -module-cache-path "$XDG_CACHE_HOME/Swift" -I "$products" -I Sources/PolyGeometry/include \
+    -F "$dev/Library/Frameworks" -I "$dev/usr/lib" -L "$dev/usr/lib" -L "$products" \
+    -lPolyMCP -lPolyJobs -lPolyMetal -lPolyExchange -lPolyEvaluation -lPolyStorage -lPolyCore -lPolyGeometry -lc++ \
+    -framework XCTest -Xlinker -rpath -Xlinker "$dev/Library/Frameworks" -Xlinker -rpath -Xlinker "$dev/usr/lib" \
+    Tests/PolyEvaluationTests/Studio*Tests.swift Tests/PolyExchangeTests/Studio*Tests.swift \
+    Tests/PolyMCPTests/CharacterToolTests.swift Tests/PolyMCPTests/ScriptToolsTests.swift \
+    -o "$bundle/Contents/MacOS/StudioChecks"
+
+suites=(StudioCharacterTests StudioDeliveryTests StudioDentitionTests StudioGarmentTests ScriptToolsTests/testTheGuideCountsTheTools)
+while read -r method; do
+    suites+=("CharacterToolTests/$method")
+done < <(awk '/func testStudio/ { sub(/\(.*/,"",$2); print $2 }' Tests/PolyMCPTests/CharacterToolTests.swift)
+failed=0
+for suite in "${suites[@]}"; do
+    log="$run/${suite//\//-}.log"
+    if xcrun xctest -XCTest "StudioChecks.$suite" "$bundle" > "$log" 2>&1 && grep -Eq 'Executed [1-9]' "$log"; then
+        grep -E 'passed \(' "$log"
+    else
+        cat "$log"
+        failed=1
+    fi
+done
+exit "$failed"

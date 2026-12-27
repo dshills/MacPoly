@@ -4,6 +4,7 @@ import PolyCore
 import PolyEvaluation
 import PolyExchange
 import PolyMetal
+import Metal
 import SwiftUI
 import simd
 import UniformTypeIdentifiers
@@ -124,7 +125,9 @@ extension MacPolyDocumentController {
 /// affecting their appearance. No generated mesh is shared with a live document.
 private actor CharacterStudioPreview {
     private let artist = PictureArtist()
-    private var cached: StudioCharacter.Result?
+    private var model = StudioCharacter.Preview()
+    private var cached: StudioCharacter.Preview.FrameSource?
+    private let useSoftware = MTLCreateSystemDefaultDevice() == nil
     private var previous: StudioCharacter?
     private var images: [Int: CGImage] = [:]
     private var lastView: Viewpoint?
@@ -144,7 +147,7 @@ private actor CharacterStudioPreview {
     func draw(_ recipe: StudioCharacter, view: Viewpoint, step: Int) async throws -> Frame {
         try Task.checkCancellation()
         if previous != recipe || lastView?.animated != view.animated || cached == nil {
-            let result = try recipe.make(animated: view.animated)
+            let result = try model.prepare(recipe, animated: view.animated)
             try Task.checkCancellation()
             cached = result
             previous = recipe
@@ -183,13 +186,15 @@ private actor CharacterStudioPreview {
             radius /= view.zoom
             let region = BoundingBox3d(min: middle - radius, max: middle + radius)
             let side = view.animated ? 656 : 1024
-            guard let rendered = try await artist.draw(.filling({ scene }, aspect: 1, frame: sample,
-                                                                 azimuth: Double(view.azimuth), region: region), side: side) else {
-                throw PolyCoreError.invalidOperation("No image was returned by the preview renderer.")
-            }
+            if useSoftware {
+                image = try StudioSoftwarePreview.draw(scene, frame: sample, azimuth: Double(view.azimuth),
+                                                       region: region, width: side, height: side)
+            } else if let rendered = try await artist.draw(.filling({ scene }, aspect: 1, frame: sample,
+                                                                     azimuth: Double(view.azimuth), region: region), side: side) {
+                image = rendered
+            } else { throw PolyCoreError.invalidOperation("No image was returned by the preview renderer.") }
             try Task.checkCancellation()
-            image = rendered
-            images[sample] = rendered
+            if lastView == view, previous == recipe { images[sample] = image }
         }
         return Frame(image: image, joints: rig.joints.count, vertices: scene.meshes.values.reduce(0) { $0 + $1.vertexCount },
                      keys: scene.objects[result.bodyID]?.kind.meshData?.shapeKeys.count ?? 0, last: end,
@@ -237,6 +242,7 @@ private actor CharacterStudioPreview {
     var arm = 0.0
     var leg = 0.0
     private var saved = StudioCharacter()
+    var isEdited: Bool { recipe != saved }
     private var previous = [StudioCharacter]()
     private var next = [StudioCharacter]()
     private var lastChange = Date.distantPast
@@ -342,7 +348,7 @@ private actor CharacterStudioPreview {
     }
 
     func mayDiscard() -> Bool {
-        guard recipe != saved else { return true }
+        guard isEdited else { return true }
         let alert = NSAlert()
         alert.messageText = "Save changes to \(recipe.name)?"
         alert.informativeText = "A Studio file keeps all editable settings. Characters already added to scenes are separate."
@@ -370,10 +376,9 @@ private actor CharacterStudioPreview {
     func open() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "mpcharacter") ?? .json, .json]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.url, mayDiscard() else { return }
         do {
             let value = try StudioCharacter.read(Data(contentsOf: url, options: .mappedIfSafe))
-            guard mayDiscard() else { return }
             previous.removeAll(); next.removeAll()
             restore(value)
             saved = value

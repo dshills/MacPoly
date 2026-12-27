@@ -32,6 +32,7 @@ struct CharacterStudioView: View {
         .tint(accent)
         .disabled(session.busy)
         .onAppear { if session.image == nil { session.refresh() } }
+        .onChange(of: draft.face.style) { group = "Face" }
     }
 
     private var header: some View {
@@ -251,10 +252,10 @@ struct CharacterStudioView: View {
             Text("High").tag(CharacterBody.Detail.high)
         }.pickerStyle(.segmented)
         heading("Proportions")
-        slider("Height (m)", \.height, 1.3...2.25)
-        slider("Head share", \.head, 0.10...min(0.25, 0.78 - draft.legs))
-        slider("Leg share", \.legs, 0.36...min(0.59, 0.78 - draft.head))
-        slider("Build", \.width, 0.62...1.5)
+        slider("Height (m)", \.height, StudioCharacter.heights)
+        slider("Head share", \.head, draft.headRange)
+        slider("Leg share", \.legs, draft.legRange)
+        slider("Build", \.width, StudioCharacter.widths)
         slider("Muscle definition", \.tone)
         heading("Hands")
         slider("Hand size", \.hand.size, 0.6...1.6)
@@ -262,11 +263,6 @@ struct CharacterStudioView: View {
         slider("Finger width", \.hand.fingerThickness, 0.7...1.4)
         slider("Knuckles", \.hand.knuckles, 0...2)
         slider("Nail length", \.hand.nails, 0...3)
-    }
-
-    private var natural: Set<FaceShape.Setting> {
-        [.faceLength, .faceWidth, .jaw, .chin, .cheeks, .eyeWidth, .eyeHeight, .eyeTilt, .eyeSpacing,
-         .eyeLevel, .noseSize, .noseLevel, .mouthWidth, .mouthLevel, .lips]
     }
 
     private func setting(_ key: FaceShape.Setting) -> Binding<Double> {
@@ -284,7 +280,7 @@ struct CharacterStudioView: View {
             ForEach(groups, id: \.title) { item in Text(item.title).tag(item.title) }
         }.pickerStyle(.segmented).labelsHidden().controlSize(.small)
         let settings = groups.first(where: { $0.title == group })?.settings ?? groups[0].settings
-        ForEach(settings.filter { draft.face.style == .anime || natural.contains($0) }) { key in
+        ForEach(settings.filter { draft.face.supportedSettings.contains($0) }) { key in
             row(key.title, setting(key), -1...1).help(key.help)
         }
     }
