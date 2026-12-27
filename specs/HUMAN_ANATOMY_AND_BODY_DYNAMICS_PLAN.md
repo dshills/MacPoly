@@ -287,6 +287,12 @@ Measured on `e52c20c33` with private Debug libraries, an optimized CPU driver an
 - The GLB lid crease and sleeve shading warrant visual review. Nineteen vertices on combined Theo and Robin need eight-weight support. This review covers generated eye surfaces and the skinned haircut. It cannot demonstrate studio lighting, groom fibers in GLB, general cloth clearance or physical UI behavior.
 - M9 and M10 remain excluded from these graphs. This milestone exercises existing product paths without introducing any new product control.
 
+#### M11 editable portrait recheck · 27 December 2026
+
+On combined `f78172192` (Sources tree `051a7f860`), repeat the [shared portrait check](../docs/BODY_DYNAMICS.md#shared-editable-portrait-check) with Theo-styled-v7 (`e98010798f`) and Robin-styled-v7 (`08420f7a88`) using the read-only native products from `0d2690f66`. These are the Combined and Reach recipes with only version and portrait materials changed.
+
+Both had identical motion CSVs to the baseline. The styled and original preview agreed for body, socket, lids, pose, helpers, fitted shirt and skinned haircut at 83 Jump and 143 Reach times. Checked 1,627,200 guide roots across styled preview and native reopen, maximum error below 10⁻¹⁵ m. Retained the iris color and normal maps through delivery. Native fibers become the moving skinned haircut in GLB. The crease on the closed lid still shades differently on reimport. The replay rejects a retimed substitute for the matched portrait and the previous Studio reader refuses v7 before writing a result. No physical UI, GPU or external-host checks in this sweep.
+
 ### M12 · Production readiness
 
 Freeze stable presets and migration fixtures. Profile single and multiple figures with layered clothing on supported hardware. Review UI keyboard access, automation permissions, client discovery, undo, cancellation, recovery, export and fallback. Schedule integrated checks and record exact versions with the coordinator.

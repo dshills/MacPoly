@@ -193,7 +193,7 @@ func render(_ player: Playback, _ recipe: StudioCharacter, _ frame: Int, _ url: 
     }
 }
 
-func produce(_ name: String, _ recipe: StudioCharacter, _ root: URL, _ movie: Bool) throws {
+func produce(_ name: String, _ recipe: StudioCharacter, _ root: URL, _ movie: Bool, control: StudioCharacter? = nil) throws {
     let out = root.appending(path: name)
     try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
     let file = out.appending(path: name + ".mpcharacter")
@@ -230,6 +230,9 @@ func produce(_ name: String, _ recipe: StudioCharacter, _ root: URL, _ movie: Bo
         let folder = out.appending(path: "reimport")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for frame in a.clip.startFrame...a.clip.endFrame { try render(b, recipe, frame, folder) }
+    }
+    if let control {
+        try verifyPortrait(recipe, control, a, inserted, saved, b, out: out)
     }
     var fresh = StudioCharacter.Preview()
     let reread = try fresh.prepare(read, animated: true)
@@ -366,16 +369,42 @@ func audit(_ name: String, _ recipe: StudioCharacter, _ preview: inout StudioCha
 }
 
 @main struct Performance {
-    static func main() throws {
+    static func main() {
+        do { try run() }
+        catch {
+            FileHandle.standardError.write(Data("Performance review failed · \(error)\n".utf8))
+            exit(1)
+        }
+    }
+
+    static func run() throws {
         let arguments = CommandLine.arguments
         let root = URL(fileURLWithPath: arguments[1], isDirectory: true)
         let recipes = try performanceRecipes()
         let movie = arguments.contains("--movie")
         let requested = arguments.dropFirst(2).filter { $0 != "--movie" }
-        let names = requested.isEmpty ? ["Jump","Idle","Walk","Reach","Combined","Breathing","Retimed"] : requested
-        for name in names {
-            guard let recipe = recipes[name] else { throw PolyCoreError.invalidOperation("Unknown fixture \(name)") }
-            try produce(name,recipe,root,movie)
+        if requested.first == "--styled" {
+            guard requested.count == 2 else { throw PolyCoreError.invalidOperation("Supply the shared styled Theo or Robin recipe.") }
+            let data = try Data(contentsOf: URL(fileURLWithPath: requested[1]))
+            let recipe = try StudioCharacter.read(data)
+            let canonical = try recipe.encoded()
+            try require(data == canonical && recipe.version == 7, "Expected the canonical shared v7 portrait")
+            let name = recipe.name == "Theo" ? "Styled" : "RobinStyled"
+            let raw = recipes[name == "Styled" ? "Combined" : "Reach"]!
+            guard var fields = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                throw PolyCoreError.invalidOperation("Expected a portrait recipe")
+            }
+            try require(fields.removeValue(forKey: "portraitMaterials") as? Bool == true, "Missing portrait setting")
+            fields["version"] = raw.version
+            let original = try StudioCharacter.read(JSONSerialization.data(withJSONObject: fields))
+            try require(original == raw, "Choose the original combined Theo or Robin Reach with portrait enabled")
+            try produce(name, recipe, root, movie, control: raw)
+        } else {
+            let names = requested.isEmpty ? ["Jump","Idle","Walk","Reach","Combined","Breathing","Retimed"] : requested
+            for name in names {
+                guard let recipe = recipes[name] else { throw PolyCoreError.invalidOperation("Unknown fixture \(name)") }
+                try produce(name,recipe,root,movie)
+            }
         }
     }
 }
