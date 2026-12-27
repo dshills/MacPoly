@@ -800,7 +800,7 @@ extension StudioCharacter {
                 && offsets.count <= 180_000 && (2...16).contains(limitMM) && (0...1).contains(amount)
         }
 
-        fileprivate static func stamp(_ mesh: MeshHandle) -> Data {
+        static func stamp(_ mesh: MeshHandle) -> Data {
             // Scene placement may change the final floating-point bits.
             // Check topology plus rest positions rounded to 0.01 mm.
             var hash = SHA256()
