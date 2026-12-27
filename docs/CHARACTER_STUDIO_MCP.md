@@ -162,7 +162,7 @@ if check["proposal"]:
 
 Use `character_studio_preview` with a complete `recipe`. It uses the software renderer from the Studio window and returns the picture inline. The default view shows the standing figure. Set `view` to `portrait`, `leftHand` or `rightHand` for a closer look. Set `azimuth` in degrees and `size` in pixels from 64 to 1024. Body and portrait accept `zoom` from 0.5 to 3.
 
-To inspect the eyes on a natural face at medium or high detail, set `portraitMaterials` to true. This choice is independent of the camera crop. It applies iris fibers, eye coatings and a skin profile to the preview copy. The software renderer samples the iris texture. Use the [native portrait study](../Scripts/StudioPortrait/README.md) to compare path-traced skin and highlights.
+To inspect the eyes on a natural face at medium or high detail, set `portraitMaterials` to true. This choice is independent of the camera crop. It applies iris fibers, eyelid shading, eye coatings and skin detail to the preview copy. Short, swept and curly single-material locks also get 1,200 preview fibers. Existing grooms and layered hair stay intact. The extra fibers stay in the native preview. Use the [native portrait study](../Scripts/StudioPortrait/README.md) to compare path-traced skin and highlights.
 
 ```python
 kai = studio.character_studio_recipe(preset="Kai")
