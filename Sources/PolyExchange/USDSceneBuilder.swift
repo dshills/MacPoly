@@ -57,7 +57,8 @@ struct USDSceneBuilder {
     }
     private var maps = [MaterialID: TextureMap]()
     private var shapes = [String: Shape?]()
-    private var authoredNames = [ObjectID: String]()
+    var authoredNames = [ObjectID: String]()
+    var authoredParents = [ObjectID: ObjectID]()
     private var drawnMeshes = 0, visits = 0
     private var missing = Set<String>()
 
@@ -163,20 +164,13 @@ struct USDSceneBuilder {
             omit("Compound rigid bodies keep only their geometry", places[index].node.prim.name)
         }
         try addRigs()
-        for item in skinned {
-            let count = snapshot.objectOrder.count
-            try finish(item)
-            // Skinning can split the mesh off its transform into a separate object.
-            if snapshot.objectOrder.count > count {
-                authoredNames[snapshot.objectOrder[count]] = item.content.importName + ".mesh"
-            }
-        }
+        for item in skinned { try finish(item) }
         try addMotion()
         applyRigidParentScales()
         report()
         return USDImportResult(snapshot: snapshot, importedObjectCount: snapshot.objects.count, importedMeshCount: drawnMeshes,
                                importedMaterialCount: snapshot.materials.count, importedImageCount: snapshot.images.count, warnings: warnings,
-                               authoredNames: authoredNames)
+                               authoredNames: authoredNames, authoredParents: authoredParents)
     }
 
     private func isHidden(_ node: Node) -> Bool {

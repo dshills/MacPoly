@@ -266,6 +266,7 @@ public enum ExchangeRegistry {
                 report: .init(informationalNotes: profile(format, direction: .read).notes,
                               warnings: value.warnings.map { .init(code:"exchange.usd.import", severity: .warning, message: $0) }), variants: value.variants)
             result.authoredNames = value.authoredNames
+            result.authoredParents = value.authoredParents
             return result
         default: return try AdditionalExchange.read(format, from: url, authorizedRoot: authorizedRoot, options: options)
         }

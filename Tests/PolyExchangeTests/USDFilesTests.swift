@@ -802,6 +802,75 @@ final class USDFilesTests: XCTestCase {
         XCTAssertThrowsError(try SceneImportPlan.add([duplicate], to: initial.snapshot, replacing: [.init()]))
     }
 
+    func testUSDReplacementKeepsTheAuthoredSkinParentAndRefusesSpaceChanges() throws {
+        let url = try sandbox().appendingPathComponent("Body.usda")
+        func read(moving: Bool, child: Bool, still: Bool) throws -> ExchangeImportResult {
+            let placement = moving ? "double3 xformOp:translate.timeSamples = {0: (10,0,0), 24: (12,0,0)}" : "double3 xformOp:translate = (10,0,0)"
+            let unit = "((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))"
+            let text = """
+            #usda 1.0
+            (
+                metersPerUnit = 1
+                upAxis = "Y"
+            )
+            def SkelRoot "Rig" {
+                \(placement)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+                def Skeleton "Bones" {
+                    uniform token[] joints = ["root", "root/tip"]
+                    uniform matrix4d[] restTransforms = [\(unit), \(unit)]
+                }
+                def Mesh "Body" (prepend apiSchemas = ["SkelBindingAPI"]) {
+                    point3f[] points = [(0,0,0), (1,0,0), (0,1,0)]
+                    int[] faceVertexCounts = [3]
+                    int[] faceVertexIndices = [0,1,2]
+                    int[] primvars:skel:jointIndices = [0,0,1]
+                    float[] primvars:skel:jointWeights = [1,1,1]
+                    rel skel:skeleton = </Rig/Bones>
+                    \(child ? "def Xform \"Tag\" {}" : "")
+                }
+                def Cube "Other" {}
+            }
+            """
+            try Data(text.utf8).write(to: url)
+            var settings = SceneImportSettings()
+            settings.staticOnly = still
+            return try settings.read(url)
+        }
+
+        for still in [false, true] {
+            for child in [false, true] {
+                for moving in [false, true] {
+                    let first = try read(moving: moving, child: child, still: still)
+                    let scene = try reopen(first.snapshot)
+                    let rig = try XCTUnwrap(scene.objects.values.first { $0.name == "Rig" })
+                    let body = try XCTUnwrap(scene.objects.values.first { $0.name.hasPrefix("Body") && $0.kind.meshData != nil })
+                    XCTAssertEqual(body.kind.meshData?.skinBinding == nil, still)
+                    XCTAssertEqual(body.parentID, moving ? nil : rig.id)
+                    XCTAssertEqual(first.authoredParents[body.id] ?? body.parentID, rig.id)
+                    XCTAssertEqual(scene.worldMatrix(objectID: body.id).columns.3.x, 10, accuracy: 1e-6)
+                    if moving && child {
+                        let holder = try XCTUnwrap(scene.objects.values.first { $0.name == "Body" })
+                        XCTAssertEqual(holder.parentID, rig.id)
+                        XCTAssertNotEqual(holder.importSource?.part, body.importSource?.part)
+                        XCTAssertEqual(scene.objects.values.first { $0.name == "Tag" }?.parentID, holder.id)
+                    }
+                    let same = try read(moving: moving, child: child, still: still)
+                    let after = try SceneImportPlan.add([same], to: scene, replacing: [.init()])
+                    XCTAssertTrue(try XCTUnwrap(after.replacements.first).matched.contains(body.id))
+                    XCTAssertEqual(after.snapshot.worldMatrix(objectID: body.id), scene.worldMatrix(objectID: body.id))
+
+                    let other = try read(moving: !moving, child: child, still: still)
+                    let incoming = try XCTUnwrap(other.snapshot.objects.values.first { $0.name.hasPrefix("Body") && $0.kind.meshData != nil })
+                    XCTAssertEqual(incoming.importSource?.part, body.importSource?.part)
+                    XCTAssertThrowsError(try SceneImportPlan.add([other], to: scene, replacing: [.init()])) { error in
+                        XCTAssertTrue(error.localizedDescription.contains("world space"), "\(error)")
+                    }
+                }
+            }
+        }
+    }
+
     func testUSDReplacementDeclinesNameAndMaterialMatchWithoutSourceNotes() throws {
         let url = try sandbox().appendingPathComponent("Wheel.usda")
         func write(_ prim: String, size: Int) throws {

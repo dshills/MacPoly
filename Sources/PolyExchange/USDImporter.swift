@@ -12,6 +12,8 @@ public struct USDImportResult: Sendable {
     public let warnings: [String]
     /// Composed USD prim paths used for replacement, independent of displayName.
     var authoredNames: [ObjectID: String] = [:]
+    /// A moving parent can place the mesh through its skeleton alone.
+    var authoredParents: [ObjectID: ObjectID] = [:]
     /// Parts of the file that come in several versions.
     public var variants: [SceneVariant] = []
 }
