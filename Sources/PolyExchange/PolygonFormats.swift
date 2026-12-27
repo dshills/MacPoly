@@ -144,6 +144,9 @@ extension ProfileMesh {
     }
 
     func ply() -> Data {
+        // The header declares one count type for every face. Bytes suit nearly all
+        // meshes and every reader. A single larger face moves the whole file to uint.
+        let wide = counts.contains { $0 > UInt32(UInt8.max) }
         var bytes = Data("""
         ply
         format binary_little_endian 1.0
@@ -153,18 +156,18 @@ extension ProfileMesh {
         property float y
         property float z
         element face \(counts.count)
-        property list uchar int vertex_indices
+        property list \(wide ? "uint" : "uchar") int vertex_indices
         end_header
 
         """.utf8)
-        bytes.reserveCapacity(bytes.count + points.count * 12 + counts.count + indices.count * 4)
+        bytes.reserveCapacity(bytes.count + points.count * 12 + counts.count * (wide ? 4 : 1) + indices.count * 4)
         for point in points {
             for j in 0..<3 { bytes.appendLE(Float(point[j]).bitPattern) }
         }
         var cursor = 0
         for count in counts {
             let n = Int(count)
-            bytes.append(UInt8(truncatingIfNeeded: n))
+            if wide { bytes.appendLE(count) } else { bytes.append(UInt8(count)) }
             for j in 0..<n { bytes.appendLE(indices[cursor + j]) }
             cursor += n
         }
