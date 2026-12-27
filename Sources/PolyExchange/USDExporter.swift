@@ -469,6 +469,16 @@ public enum USDExporter {
         let restPacket = plan.packet
         let includedObjectIDs = plan.includedIDs
 
+        // A small local turn anywhere on the path to a lamp can be magnified by
+        // a nonuniform ancestor. Include transform-only parents of selected lights.
+        var areaTransforms = Set<ObjectID>()
+        for light in plan.areaScales.keys {
+            var next: ObjectID? = light
+            while let id = next, areaTransforms.insert(id).inserted {
+                next = snapshot.objects[id]?.parentID
+            }
+        }
+
         // Collect unique textures & assign USD material names
         var textures: [String: Data] = [:]
         var materialPrimNames: [MaterialID: String] = [:]
@@ -661,6 +671,7 @@ public enum USDExporter {
                 pose: plan.pose,
                 clip: plan.clip,
                 samples: plan.motion[oid] ?? [],
+                affectsAreaLight: areaTransforms.contains(oid),
                 areaScale: plan.areaScales[oid],
                 shape: plan.shapes[oid],
                 emitChildren: { childIndent, childOut in
@@ -943,6 +954,7 @@ public enum USDExporter {
         pose: EvaluatedPose,
         clip: AnimationClip?,
         samples: [MotionSample],
+        affectsAreaLight: Bool,
         areaScale: SIMD3<Double>?,
         shape: MeshMotionExport.Samples?,
         emitChildren: (String, inout [String]) -> Void,
@@ -956,7 +968,20 @@ public enum USDExporter {
         let tr = samples.first?.transform ?? obj.transform
         let q = tr.rotation.normalized() ?? .identity
         lines.append("\(childIndent)double3 xformOp:translate = (\(fmt(tr.translation.x)), \(fmt(tr.translation.y)), \(fmt(tr.translation.z)))")
-        lines.append("\(childIndent)quatd xformOp:orient = (\(fmt(q.w)), \(fmt(q.x)), \(fmt(q.y)), \(fmt(q.z)))")
+        // OpenUSD uses acos(w). Near ±1, computing 1 - |w| loses at least half
+        // the significant bits and may yield zero even for a nonzero turn.
+        // XYZ is well conditioned here. Bypass fmt's zero cutoff for tiny angles
+        // and keep time-sampled rotations as quaternions for interpolation.
+        let rotationOp: String
+        if affectsAreaLight, clip == nil || samples.isEmpty,
+           1 - abs(q.w) < Double.ulpOfOne.squareRoot(), q.x != 0 || q.y != 0 || q.z != 0 {
+            let degrees = q.toEulerXYZDegrees()
+            rotationOp = "xformOp:rotateXYZ"
+            lines.append("\(childIndent)double3 \(rotationOp) = (\(degrees.x), \(degrees.y), \(degrees.z))")
+        } else {
+            rotationOp = "xformOp:orient"
+            lines.append("\(childIndent)quatd \(rotationOp) = (\(fmt(q.w)), \(fmt(q.x)), \(fmt(q.y)), \(fmt(q.z)))")
+        }
         lines.append("\(childIndent)double3 xformOp:scale = (\(fmt(tr.scale.x)), \(fmt(tr.scale.y)), \(fmt(tr.scale.z)))")
         if let clip, !samples.isEmpty {
             var tSamples: [String] = []
@@ -981,7 +1006,7 @@ public enum USDExporter {
             lines.append("\(childIndent)quatd xformOp:orient.timeSamples = { \(rSamples.joined(separator: ", ")) }")
             lines.append("\(childIndent)double3 xformOp:scale.timeSamples = { \(sSamples.joined(separator: ", ")) }")
         }
-        lines.append("\(childIndent)uniform token[] xformOpOrder = [\"xformOp:translate\", \"xformOp:orient\", \"xformOp:scale\"]")
+        lines.append("\(childIndent)uniform token[] xformOpOrder = [\"xformOp:translate\", \"\(rotationOp)\", \"xformOp:scale\"]")
 
         switch obj.kind {
         case .mesh:
