@@ -1,6 +1,6 @@
 import Foundation
 import PolyCore
-import PolyExchange
+@testable import PolyExchange
 import XCTest
 
 final class AdditionalExchangeTests: XCTestCase {
@@ -145,6 +145,158 @@ extension AdditionalExchangeTests {
             damaged.replaceSubrange(96..<100,with:[0,0,128,127])
             try damaged.write(to:destination)
             XCTAssertThrowsError(try STLExchange.importSTL(from:destination))
+        }
+    }
+}
+
+extension AdditionalExchangeTests {
+    /// Separate, convex, counterclockwise polygons, one for each count.
+    private func polygons(_ counts: [Int]) -> ProfileMesh {
+        var mesh = ProfileMesh()
+        for (face, count) in counts.enumerated() {
+            for corner in 0..<count {
+                let angle = 2 * Double.pi * Double(corner) / Double(count)
+                mesh.indices.append(UInt32(mesh.points.count))
+                // Floats, so a trip through the file is exact.
+                mesh.points.append(SIMD3<Double>(SIMD3<Float>(Float(cos(angle)) + Float(face * 3), Float(sin(angle)), 0.125)))
+            }
+            mesh.counts.append(UInt32(count))
+        }
+        return mesh
+    }
+
+    /// Written here without the exporter, so it cannot hide a mistake in it.
+    private func plySource(_ mesh: ProfileMesh, ascii: Bool, countType: String = "ushort") -> Data {
+        var data = Data("""
+        ply
+        format \(ascii ? "ascii" : "binary_little_endian") 1.0
+        element vertex \(mesh.points.count)
+        property float x
+        property float y
+        property float z
+        element face \(mesh.counts.count)
+        property list \(countType) int vertex_indices
+        end_header
+
+        """.utf8)
+        var next = 0
+        if ascii {
+            var lines = mesh.points.map { "\(Float($0.x)) \(Float($0.y)) \(Float($0.z))" }
+            for count in mesh.counts {
+                lines.append(([count] + mesh.indices[next..<(next + Int(count))]).map(String.init).joined(separator: " "))
+                next += Int(count)
+            }
+            data.append(contentsOf: (lines.joined(separator: "\n") + "\n").utf8)
+            return data
+        }
+        for point in mesh.points { for axis in 0..<3 { data.appendLE(Float(point[axis]).bitPattern) } }
+        for count in mesh.counts {
+            switch countType {
+            case "uchar": data.append(UInt8(count))
+            case "ushort": data.appendLE(UInt16(count))
+            default: data.appendLE(count)
+            }
+            for index in mesh.indices[next..<(next + Int(count))] { data.appendLE(index) }
+            next += Int(count)
+        }
+        return data
+    }
+
+    func testPLYPolygonRoundTripsKeepEveryCorner() throws {
+        let cases: [(counts: [Int], type: String)] = [
+            ([3, 4, 5], "uchar"), ([255], "uchar"), ([3, 255, 4], "uchar"),
+            ([256], "uint"), ([257], "uint"), ([512], "uint"), ([4096], "uint"),
+            ([3, 255, 256, 4, 4096, 5], "uint"), ([256, 3], "uint"), ([3, 256], "uint")]
+        for (counts, type) in cases {
+            let mesh = polygons(counts)
+            for ascii in [true, false] {
+                let label = "\(counts) \(ascii ? "ASCII" : "binary")"
+                let first = try ProfileMesh.readPLY(plySource(mesh, ascii: ascii))
+                XCTAssertEqual(first.counts, mesh.counts, label)
+                XCTAssertEqual(first.indices, mesh.indices, label)
+                // ASCII decimals are read as doubles, so compare what the file states: floats.
+                XCTAssertTrue(first.points.map { SIMD3<Float>($0) } == mesh.points.map { SIMD3<Float>($0) }, label)
+
+                let written = first.ply()
+                let header = """
+                ply
+                format binary_little_endian 1.0
+                comment MacPoly metres Y-up
+                element vertex \(mesh.points.count)
+                property float x
+                property float y
+                property float z
+                element face \(counts.count)
+                property list \(type) int vertex_indices
+                end_header
+
+                """
+                // Every byte: one count type for all faces, little endian, nothing left over.
+                let source = plySource(mesh, ascii: false, countType: type)
+                let body = source.suffix(from: try XCTUnwrap(source.range(of: Data("end_header\n".utf8))).upperBound)
+                XCTAssertTrue(written == Data(header.utf8) + body, label)
+
+                let second = try ProfileMesh.readPLY(written)
+                try second.validate()
+                XCTAssertEqual(second.counts, mesh.counts, label)
+                XCTAssertEqual(second.indices, mesh.indices, label)
+                XCTAssertTrue(second.points == mesh.points, label)
+            }
+        }
+    }
+
+    func testPLYRejectsFacesOverTheLimitAndDamagedCounts() throws {
+        for ascii in [true, false] {
+            XCTAssertThrowsError(try ProfileMesh.readPLY(plySource(polygons([4097]), ascii: ascii)))
+            XCTAssertThrowsError(try ProfileMesh.readPLY(plySource(polygons([3, 4097, 4]), ascii: ascii)))
+            XCTAssertThrowsError(try ProfileMesh.readPLY(plySource(polygons([2]), ascii: ascii)))
+        }
+        // The writer still states an oversized count truthfully, so reading it back fails cleanly.
+        for count in [4097, 65536, 65539] {
+            let written = polygons([count]).ply()
+            XCTAssertTrue(written.suffix(4 * count + 4).starts(with: withUnsafeBytes(of: UInt32(count).littleEndian) { Data($0) }))
+            XCTAssertThrowsError(try ProfileMesh.readPLY(written))
+        }
+
+        let mesh = polygons([3, 256])
+        let written = mesh.ply()
+        XCTAssertNoThrow(try ProfileMesh.readPLY(written))
+        for cut in [1, 4, 256 * 4, 256 * 4 + 1, 256 * 4 + 4] {
+            XCTAssertThrowsError(try ProfileMesh.readPLY(written.dropLast(cut)), "\(cut) bytes missing")
+        }
+        XCTAssertThrowsError(try ProfileMesh.readPLY(written + Data([0])))
+        let countOffset = written.count - 256 * 4 - 4
+        for count: UInt32 in [0, 2, 255, 257, 4097, .max] {
+            var damaged = written
+            damaged.replaceSubrange(countOffset..<(countOffset + 4), with: withUnsafeBytes(of: count.littleEndian) { Data($0) })
+            XCTAssertThrowsError(try ProfileMesh.readPLY(damaged), "count \(count)")
+        }
+        var badIndex = written
+        badIndex.replaceSubrange((written.count - 4)..<written.count,
+                                 with: withUnsafeBytes(of: UInt32(mesh.points.count).littleEndian) { Data($0) })
+        XCTAssertThrowsError(try ProfileMesh.readPLY(badIndex))
+        for count in ["-3", "3.5", "nan", "4097", "x"] {
+            let text = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n" +
+                "element face 1\nproperty list int int vertex_indices\nend_header\n0 0 0\n1 0 0\n0 1 0\n\(count) 0 1 2\n"
+            XCTAssertThrowsError(try ProfileMesh.readPLY(Data(text.utf8)), count)
+        }
+    }
+
+    func testPublicPLYExportOfLargePolygonsStaysTriangulated() throws {
+        try withFolder { root in
+            for count in [255, 256, 512] {
+                let input = root.appendingPathComponent("\(count).ply"), output = root.appendingPathComponent("\(count)-out.ply")
+                try plySource(polygons([count]), ascii: false).write(to: input)
+                let snapshot = try AdditionalExchange.read(.ply, from: input, authorizedRoot: nil).snapshot
+                XCTAssertEqual(try XCTUnwrap(snapshot.meshes.values.first).faceCount, 1)
+                _ = try AdditionalExchange.write(.ply, snapshot: snapshot, to: output, selection: nil, frame: nil,
+                                                 approved: Set(ExchangeLossCode.allCases))
+                let bytes = try Data(contentsOf: output)
+                XCTAssertNotNil(bytes.range(of: Data("property list uchar int vertex_indices\n".utf8)))
+                let result = try ProfileMesh.readPLY(bytes)
+                XCTAssertEqual(result.counts, Array(repeating: 3, count: count - 2))
+                XCTAssertEqual(result.points.count, count)
+            }
         }
     }
 }
