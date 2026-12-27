@@ -341,6 +341,12 @@ struct BlendMotion {
             if active.t { try add(owner,.init(target:.objectTranslation(id),keyframes:keys(values.map { .vec3($0.translation) }))) }
             if active.r { try add(owner,.init(target:.objectRotation(id),keyframes:keys(values.map { .quat($0.rotation) })),split:false) }
             if active.s { try add(owner,.init(target:.objectScale(id),keyframes:keys(values.map { .vec3($0.scale) }))) }
+            for item in object.constraints {
+                let path = AnimatedPath(id.rawValue,.constraintInfluence,element:item.id)
+                guard let weights = samples.influences[path] else { continue }
+                try scalar(keys(weights.map { .scalar($0) }),owner:owner,
+                           path:"constraints[\(BlendAxes.quoted(item.name))].influence",axis:0)
+            }
         case .rig(let id):
             guard let rig = armatures[id], let skeleton = doc.skeletons[id], let poses = samples.rigs[id] else { return }
             for i in rig.bones.indices {

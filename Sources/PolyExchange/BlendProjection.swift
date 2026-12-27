@@ -6,10 +6,11 @@ import simd
 /// Evaluated motion of selected owners at every frame of a clip, or the single
 /// current pose when there is no clip.
 struct BlendSamples {
-    private let forced: Set<BlendMotionOwner>
+    private let settledOwners: Set<BlendMotionOwner>
     var owners: Set<BlendMotionOwner>
     var frames = [Int]()
     var objects = [ObjectID:[Transform]]()
+    var influences = [AnimatedPath:[Double]]()
     /// Local joint transforms in skeleton order, after constraints and IK.
     var rigs = [SkeletonID:[[Transform]]]()
     /// Weights in shape key order, after pose correctives.
@@ -19,7 +20,7 @@ struct BlendSamples {
 
     init(_ doc: DocumentSnapshot, clip: AnimationClip?, owners forced: Set<BlendMotionOwner>,
          stripOwners: Set<BlendMotionOwner> = []) throws {
-        self.forced = forced
+        settledOwners = forced.subtracting(stripOwners)
         owners = forced.union(stripOwners)
         let start = clip?.startFrame ?? 0, stop = clip.map { $0.terminalKeyFrame ?? $0.endFrame } ?? 0
         try BlendLimits.check(start <= stop && stop-start < 100_000,"Shorten sampled clips to at most 100,000 frames.")
@@ -43,6 +44,17 @@ struct BlendSamples {
                     let local = bake ? try Transform.reparent(worldMatrix:world,newParentWorld:parent)
                                      : result.pose.objectTransforms[id] ?? object.transform
                     objects[id,default:[]].append(local)
+                    // A strip can key Child Of without moving the local transform.
+                    // Keep the constraint and fill gaps with its authored influence.
+                    if !bake {
+                        for item in object.constraints where item.kind.influenceTakesKeys {
+                            let path = AnimatedPath(id.rawValue,.constraintInfluence,element:item.id)
+                            let value = result.pose.propertyValues[path] ?? item.influence
+                            if value != item.influence || influences[path] != nil {
+                                influences[path,default:Array(repeating:item.influence,count:frames.count-1)].append(value)
+                            }
+                        }
+                    }
                 case .rig(let id):
                     guard let rig = doc.skeletons[id] else { continue }
                     let solved = SkinningEvaluator.evaluateSkeleton(rig,pose:result.pose,objectWorldMatrices:worlds,curves:curves)
@@ -76,28 +88,27 @@ struct BlendSamples {
         }
     }
 
-    /// Set the first pose for baked motion. Strip-only controls share their
-    /// authored rest transform with other actions, so even a constant offset
-    /// must be keyed relative to that transform.
+    /// Set the first pose for baked motion. Strip owners share their authored
+    /// defaults with other actions, so key even a constant offset from rest.
     func settle(_ doc: inout DocumentSnapshot) {
-        for (id,values) in objects where forced.contains(.object(id)) {
+        for (id,values) in objects where settledOwners.contains(.object(id)) {
             if let first = values.first { doc.objects[id]?.transform = first }
         }
-        for (id,poses) in rigs {
+        for (id,poses) in rigs where settledOwners.contains(.rig(id)) {
             guard let first = poses.first, let joints = doc.skeletons[id]?.joints else { continue }
             for (joint,local) in zip(joints,first) { doc.skeletons[id]?.poseOverrides[joint.id] = local }
         }
-        for (id,values) in powers {
+        for (id,values) in powers where settledOwners.contains(.lamp(id)) {
             guard let first = values.first, var light = doc.objects[id]?.kind.lightData else { continue }
             light.intensity = first
             doc.objects[id]?.kind = .light(light)
         }
-        for (id,values) in lenses {
+        for (id,values) in lenses where settledOwners.contains(.lens(id)) {
             guard let first = values.first, var camera = doc.objects[id]?.kind.cameraData else { continue }
             camera.projection = .perspective(focalLengthMM:first)
             doc.objects[id]?.kind = .camera(camera)
         }
-        for (id,values) in shapes {
+        for (id,values) in shapes where settledOwners.contains(.shapes(id)) {
             guard let first = values.first, var object = doc.objects[id], var mesh = object.kind.meshData else { continue }
             for i in mesh.shapeKeys.indices { mesh.shapeKeys[i].weight = first[i] }
             object.kind = .mesh(mesh)
