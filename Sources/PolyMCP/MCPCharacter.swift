@@ -555,6 +555,7 @@ extension MCPToolRegistry {
                     "frame": S.integer("Playable frame starting at zero. Omit for the standing pose."),
                     "view": S.string("Camera crop. Default body. Editor views ignore standing posture and lock the camera. Omit frame for those views.",
                                      enumValues: ["body", "portrait", "leftHand", "rightHand", "editFigure", "editPortrait", "editProfile"]),
+                    "portraitMaterials": S.boolean("Use display-only iris and skin materials on a natural medium or high detail face. Default false. Leaves the recipe and scene unchanged."),
                     "hideHair": S.boolean("In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged."),
                     "azimuth": S.number("Degrees around the wearer. Default 0. Locked to -90 for editProfile and 0 for other editor views."),
                     "zoom": S.number("Crop magnification from 0.5 to 3. Default 1.45 for editPortrait and editProfile, otherwise 1. Hands use fixed magnification."),
@@ -726,7 +727,7 @@ extension MCPToolRegistry {
 
 extension MCPToolRegistry {
     func handleStudio(_ tool: String, _ args: [String: JSONValue]) async throws -> MCPToolCallResult {
-        let args = args.filter { !$0.value.isNull }
+        let args = args.filter { !$0.value.isNull || (tool == "character_studio_preview" && $0.key == "portraitMaterials") }
         if let schema = Self.studioSchemas.first(where: { $0.name == tool })?.inputSchema,
            let problem = Self.mistyped(.object(args), schema, "arguments") {
             throw MCPToolError(code: "INVALID_TYPE", message: problem + " Nothing was changed.")
@@ -1237,7 +1238,9 @@ extension MCPToolRegistry {
             draft.posture = nil
         }
         var model = StudioCharacter.Preview()
-        let source = try model.prepare(draft, animated: frame != nil)
+        let portraitMaterials = args["portraitMaterials"]?.boolValue == true
+        var source = try model.prepare(draft, animated: frame != nil)
+        if portraitMaterials { source = try source.withPortraitMaterials() }
         let scene = source.scene, sample = frame ?? 0
         guard let body = scene.objects[source.bodyID], let figure = StudioFigure(body, in: scene) else {
             throw Self.refused("This recipe has no measurable Studio body.")
@@ -1267,6 +1270,7 @@ extension MCPToolRegistry {
             reply["rightEye"] = try Self.studioJSON(draft.baseEye(left: false))
         }
         if faceEditor { reply["hideHair"] = .bool(hideHair) }
+        if portraitMaterials { reply["portraitMaterials"] = .bool(true) }
         guard capture else { return .json(.object(reply)) }
         let image: CGImage
         if view.hasSuffix("Hand") {

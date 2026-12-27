@@ -732,6 +732,125 @@ extension CharacterToolTests {
         XCTAssertFalse(history.canUndo)
     }
 
+    private func portraitCapture(_ args: [String: JSONValue]) async throws -> (JSONValue, Data) {
+        let response = await tools.serve("tools_run", ["tool": .string("character_studio_preview"), "settings": .object(args)])
+        guard !response.isError, case .text(let text)? = response.content.first,
+              case .image(let data, "image/png")? = response.content.last else {
+            throw PolyCoreError.invalidOperation("No portrait image: \(response.content.first.debugDescription)")
+        }
+        return (try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)), try XCTUnwrap(Data(base64Encoded: data)))
+    }
+
+    private func portraitScript(_ args: [String: JSONValue]) throws -> JSONValue {
+        let name = "character_studio_preview", script = MCPScriptTools(folder: nil, isConfined: true)
+        let settings = try script.prepare(name, settings: JSONEncoder().encode(args))
+        let before = DocumentSnapshot.makeEmpty()
+        let result = try script.run(name, settings: settings.settings, scene: before, selection: .init(), cancelled: { false })
+        XCTAssertFalse(result.changed)
+        XCTAssertEqual(result.scene.semanticHash(), before.semanticHash())
+        return try JSONDecoder().decode(JSONValue.self, from: result.reply)
+    }
+
+    func testStudioPortraitMaterialsMatchNativeAndPreserveInsertion() async throws {
+        var draft = StudioCharacter(.kai)
+        draft.wearsHair = false
+        draft.look([0.22, -0.11], left: false)
+        let recipe = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+        let start = await host.readSnapshot()
+        let review = try await studio("review_add", ["recipe": recipe])
+        let args: [String: JSONValue] = ["recipe": recipe, "view": .string("portrait"), "size": .int(256)]
+        let (original, beforePNG) = try await portraitCapture(args)
+        let enabled = args.merging(["portraitMaterials": .bool(true)]) { $1 }
+        let (enhanced, afterPNG) = try await portraitCapture(enabled)
+        let (disabled, restoredPNG) = try await portraitCapture(args.merging(["portraitMaterials": .bool(false)]) { $1 })
+        XCTAssertEqual(disabled, original)
+        XCTAssertEqual(restoredPNG, beforePNG)
+        XCTAssertNotEqual(afterPNG, beforePNG)
+        XCTAssertEqual(enhanced["portraitMaterials"], .bool(true))
+        XCTAssertEqual(enhanced["facePins"]?.objectValue?.count, 4)
+        for key in ["facePins", "dimensions", "measurements", "leftEye", "rightEye"] {
+            XCTAssertEqual(enhanced[key], original[key], key)
+        }
+        let script = try portraitScript(enabled)
+        XCTAssertEqual(script["result"], enhanced)
+        XCTAssertEqual(script["pictures"]?.arrayValue?.first?["data"]?.stringValue, afterPNG.base64EncodedString())
+        let expected = try await nativePortrait(draft, frame: nil)
+        XCTAssertEqual(beforePNG, expected.0)
+        XCTAssertEqual(afterPNG, expected.1)
+        let unchanged = await host.readSnapshot()
+        XCTAssertEqual(unchanged.semanticHash(), start.semanticHash())
+        let readback = try await studio("recipe", ["recipe": recipe])
+        XCTAssertEqual(readback["recipe"], recipe)
+        try await studio("apply", ["checkpoint": try XCTUnwrap(review["checkpoint"]), "accept": .bool(true)])
+        let inserted = await host.readSnapshot()
+        XCTAssertFalse(inserted.images.values.contains { $0.name == "Studio iris fibers" })
+        XCTAssertFalse(inserted.materials.values.contains { $0.skinProfile != nil })
+        XCTAssertEqual(inserted.skeletons.count, 1)
+        _ = try await host.undo()
+        let restored = await host.readSnapshot()
+        XCTAssertEqual(restored.semanticHash(), start.semanticHash())
+    }
+
+    func testStudioPortraitMaterialsFollowHighDetailMotion() async throws {
+        var draft = StudioCharacter(.theo)
+        draft.detail = .high
+        draft.wearsHair = false
+        draft.motion = .wave
+        draft.autoBlink = false
+        let recipe = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+        let args: [String: JSONValue] = ["recipe": recipe, "view": .string("portrait"), "size": .int(256),
+                                        "frame": .int(11), "portraitMaterials": .bool(true)]
+        let (info, png) = try await portraitCapture(args)
+        let expected = try await nativePortrait(draft, frame: 11)
+        XCTAssertEqual(png, expected.1)
+        XCTAssertNotEqual(png, expected.0)
+        XCTAssertEqual(info["frame"]?.intValue, 11)
+        XCTAssertNil(info["facePins"])
+        let script = try portraitScript(args)
+        XCTAssertEqual(script["result"], info)
+        XCTAssertEqual(script["pictures"]?.arrayValue?.first?["data"]?.stringValue, png.base64EncodedString())
+    }
+
+    // Render both snapshots directly with the camera following the animated head.
+    private func nativePortrait(_ draft: StudioCharacter, frame: Int?) async throws -> (Data, Data) {
+        try await StudioWork.run {
+            var model = StudioCharacter.Preview()
+            let source = try model.prepare(draft, animated: frame != nil)
+            let before = source.scene.semanticHash()
+            let scene = try source.portraitScene()
+            XCTAssertEqual(source.scene.semanticHash(), before)
+            let rig = try XCTUnwrap(scene.skeletons[source.skeletonID])
+            let head = try HumanBones(rig).head
+            let pose = AnimationEvaluator.evaluate(snapshot: scene, clipID: source.clipID, frame: frame ?? 0)
+            let solved = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, inOwnSpace: true)
+            let shift = try XCTUnwrap(solved.jointWorldMatrices[head]) * XCTUnwrap(rig.restWorldMatrices()[head]).inverse
+            let unit = draft.head * draft.height
+            let center = shift.transformPoint(SIMD3(0, draft.height - 0.67 * unit, 0))
+            let radius = SIMD3(0.68, 0.81, 0.4) * unit
+            func capture(_ scene: DocumentSnapshot) throws -> Data {
+                let image = try StudioSoftwarePreview.draw(scene, frame: frame ?? 0, azimuth: 0,
+                    region: .init(min: center - radius, max: center + radius), width: 256, height: 256)
+                return try MCPRenderEngine.encodePNG(cgImage: image)
+            }
+            return try (capture(source.scene), capture(scene))
+        }
+    }
+
+    func testStudioPortraitMaterialsRejectInvalidSettingsAndDrawnFaces() async throws {
+        let draft = try await studio("recipe", ["preset": .string("Mira")])
+        let args: [String: JSONValue] = ["recipe": try XCTUnwrap(draft["recipe"]), "capture": .bool(false)]
+        for value: JSONValue in [.string("true"), .int(1), .null, .bool(true)] {
+            let invalid = args.merging(["portraitMaterials": value]) { $1 }
+            let error = try await studio("preview", invalid, fails: true)
+            XCTAssertTrue(error["message"]?.stringValue?.contains(value == .bool(true) ? "natural" : "portraitMaterials") == true)
+            XCTAssertThrowsError(try portraitScript(invalid))
+        }
+        let control = try await studio("preview", args.merging(["portraitMaterials": .bool(false)]) { $1 })
+        XCTAssertNil(control["portraitMaterials"])
+        let history = await host.readHistorySummary()
+        XCTAssertFalse(history.canUndo)
+    }
+
     func testStudioExportRequiresReviewedSourceAndReopensOnlyThatCharacter() async throws {
         var draft = StudioCharacter(.theo)
         draft.name = "Sol"; draft.motion = .wave; draft.wearsHair = false
