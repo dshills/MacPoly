@@ -264,8 +264,11 @@ public extension DocumentSnapshot {
             for (object, key) in old {
                 if let part = byPart[key], fits(object, part) { result.pairs[object.id] = part.id; continue }
                 let name = key.last!.name
+                // Deletions can leave a single leaf on each side from different
+                // numbered siblings. Only an exact path can match a later occurrence.
                 if let leaf = byLeaf[name], leaf.count == 1, rivals[name]?.count == 1,
-                   let incoming = leaf[0].importSource?.matchingPath, !present.contains(incoming), fits(object, leaf[0]) {
+                   let incoming = leaf[0].importSource?.matchingPath, !present.contains(incoming),
+                   key.allSatisfy({ $0.occurrence == 1 }), incoming.allSatisfy({ $0.occurrence == 1 }), fits(object, leaf[0]) {
                     result.pairs[object.id] = leaf[0].id
                 } else { result.missing.append(object.id) }
             }

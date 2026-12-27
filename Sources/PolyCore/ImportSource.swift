@@ -52,6 +52,27 @@ public struct ImportSource: Codable, Hashable, Sendable {
         String(ImageResource.computeSHA256Hex(Data(url.standardizedFileURL.resolvingSymlinksInPath().path.utf8)).prefix(32))
     }
 
+    // The plain label can be the entire stored path. Match its exact UTF-8,
+    // even when Swift considers two different spellings canonically equal.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.file == rhs.file && lhs.place == rhs.place && lhs.part.utf8.elementsEqual(rhs.part.utf8)
+            && lhs.components == rhs.components && lhs.mesh == rhs.mesh && lhs.materials == rhs.materials
+            && lhs.transform == rhs.transform && lhs.shapes == rhs.shapes && lhs.figure == rhs.figure && lhs.credit == rhs.credit
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(file)
+        hasher.combine(place)
+        hasher.combine(Data(part.utf8))
+        hasher.combine(components)
+        hasher.combine(mesh)
+        hasher.combine(materials)
+        hasher.combine(transform)
+        hasher.combine(shapes)
+        hasher.combine(figure)
+        hasher.combine(credit)
+    }
+
     /// Exact UTF-8 and the position among equally named siblings. Unlike a display
     /// label, neither a literal slash nor a number in the name has special meaning.
     struct Component: Codable, Hashable, Sendable {

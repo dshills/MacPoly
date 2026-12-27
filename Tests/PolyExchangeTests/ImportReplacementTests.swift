@@ -159,6 +159,79 @@ final class ImportReplacementTests: XCTestCase {
         }
     }
 
+    func testDeletingOppositeBoltSiblingsCannotRetargetTheSurvivor() throws {
+        let file = folder.appendingPathComponent("Pieces.glb")
+        let names = ["Bolt", "Bolt", "C"]
+        let original = parts(names, order: [0, 1, 2]).rememberingImport(of: file)
+        let first = original.objectOrder[0], second = original.objectOrder[1], stable = original.objectOrder[2]
+        let scene = try reopen(run(.deleteObjects(objectIDs: [first], keepChildren: false), original))
+        let changed = parts(names, order: [0, 2], change: 0.5).rememberingImport(of: file)
+        let preview = try XCTUnwrap(scene.replacingImport(with: changed))
+        XCTAssertEqual(preview.matched, [stable])
+        XCTAssertEqual(preview.missing, [second])
+        XCTAssertEqual(preview.added.count, 1)
+        let committed = try run(preview.command(), scene)
+        func span(_ id: ObjectID) throws -> Double {
+            let mesh = try XCTUnwrap(committed.objects[id]?.kind.meshData.flatMap { committed.meshes[$0.meshID] })
+            let x = mesh.vertices.map { Double($0.position.x) }
+            return try XCTUnwrap(x.max()) - XCTUnwrap(x.min())
+        }
+        XCTAssertEqual(try span(second), 2)
+        XCTAssertEqual(try span(XCTUnwrap(preview.added.first)), 1.5)
+        XCTAssertEqual(try span(stable), 3.5)
+        XCTAssertEqual(committed.objects[second]?.importSource, scene.objects[second]?.importSource)
+
+        // A deletion on only one side still allows every remaining exact match.
+        let fewer = try XCTUnwrap(original.replacingImport(with: changed))
+        XCTAssertEqual(fewer.replaced, [first, stable])
+        XCTAssertEqual(fewer.missing, [second])
+        XCTAssertTrue(fewer.added.isEmpty)
+        let both = parts(names, order: [0, 1, 2], change: 0.5).rememberingImport(of: file)
+        let more = try XCTUnwrap(scene.replacingImport(with: both))
+        XCTAssertEqual(more.replaced, [second, stable])
+        XCTAssertTrue(more.missing.isEmpty)
+        XCTAssertEqual(more.added.count, 1)
+    }
+
+    func testLeafFallbackRejectsNumberedParentsOnEitherSide() throws {
+        let file = folder.appendingPathComponent("Pieces.glb")
+        let names = ["Set", "Set", "Bolt", "Bolt", "C"], parents = [2: 0, 3: 1]
+        let original = parts(names, order: [0, 1, 2, 3, 4], parents: parents).rememberingImport(of: file)
+        let ids = original.objectOrder
+        let scene = try reopen(run(.deleteObjects(objectIDs: [ids[0]], keepChildren: false), original))
+        let changed = parts(names, order: [0, 2, 4], change: 0.5, parents: parents).rememberingImport(of: file)
+        let preview = try XCTUnwrap(scene.replacingImport(with: changed))
+        XCTAssertEqual(preview.matched, [ids[4]])
+        XCTAssertEqual(preview.missing, [ids[1], ids[3]])
+        XCTAssertEqual(preview.added.count, 2)
+        let fewer = try XCTUnwrap(original.replacingImport(with: changed))
+        XCTAssertEqual(fewer.replaced, [ids[0], ids[2], ids[4]])
+        XCTAssertEqual(fewer.missing, [ids[1], ids[3]])
+        XCTAssertTrue(fewer.added.isEmpty)
+
+        // Keep both parents, with a single Bolt under a different Set in the file.
+        for (old, new) in [(2, 3), (3, 2)] {
+            let mine = parts(names, order: [0, 1, old, 4], parents: parents).rememberingImport(of: file)
+            let theirs = parts(names, order: [0, 1, new, 4], change: 0.5, parents: parents).rememberingImport(of: file)
+            let plan = try XCTUnwrap(mine.replacingImport(with: theirs, addsNew: false))
+            XCTAssertEqual(plan.missing, [mine.objectOrder[2]])
+            XCTAssertEqual(plan.replaced, [mine.objectOrder[0], mine.objectOrder[1], mine.objectOrder[3]])
+        }
+    }
+
+    func testCanonicallyEquivalentPartNamesKeepDistinctIdentity() throws {
+        let names = ["\u{e9}", "e\u{301}"], file = folder.appendingPathComponent("Pieces.glb")
+        let composed = ImportSource(file: file.lastPathComponent, place: "here", part: names[0])
+        let decomposed = ImportSource(file: file.lastPathComponent, place: "here", part: names[1])
+        XCTAssertEqual(composed.part, decomposed.part)
+        XCTAssertNotEqual(composed, decomposed)
+        XCTAssertEqual(Set([composed, decomposed]).count, 2)
+        let scene = try reopen(parts(names, order: [0, 1]).rememberingImport(of: file))
+        let changed = parts(names, order: [1, 0], change: 0.5).rememberingImport(of: file)
+        let preview = try XCTUnwrap(scene.replacingImport(with: changed))
+        try checkReplacement(preview, command: preview.command(), in: scene)
+    }
+
     func testRenamedCopiesShareOnePartAfterReopening() throws {
         let file = folder.appendingPathComponent("Pieces.glb")
         let names = ["A/B", "A∕B", "C"]
