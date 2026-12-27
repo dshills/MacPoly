@@ -2214,17 +2214,17 @@ type CharacterStudioRecipeMaskSamples struct {
 	X float64 `json:"x"`
 	// Vertical position from the region center. Positive moves up.
 	Y float64 `json:"y"`
-	// Region to inspect. Defaults to chest. One of: chest, glutes, thighs.
+	// Region to inspect. Defaults to chest. One of: chest, glutes, thighs, abdomen, waist, upperArms.
 	Region *string `json:"region,omitempty"`
 }
 
 // CharacterStudioRecipeTool holds the settings of Tools.CharacterStudioRecipe.
 type CharacterStudioRecipeTool struct {
-	// Native recipe settings. Objects merge, arrays replace, null clears optional fields. Configure breastDynamics and lowerBodyDynamics separately.
+	// Native recipe settings. Objects merge, arrays replace, null clears optional fields. Configure breastDynamics, lowerBodyDynamics and upperBodyDynamics separately.
 	Changes map[string]any `json:"changes,omitempty"`
 	// Replace the face style and sliders before merging changes.face.settings. Omit to keep the current face. One of: natural, classic, fighter, gentle, resolute, defiant, atelier.
 	FacePreset *string `json:"facePreset,omitempty"`
-	// Read the retained motion fraction on chest (default), glutes or thighs after edits. Use rig_get_weights for actual skin weights.
+	// Read the retained motion fraction on chest (default), glutes, thighs, abdomen, waist or upperArms after edits. Use rig_get_weights for actual skin weights.
 	MaskSamples []CharacterStudioRecipeMaskSamples `json:"maskSamples,omitempty"`
 	// Starting design. One of: Mira, Theo, Aya, Kai.
 	Preset *string `json:"preset,omitempty"`

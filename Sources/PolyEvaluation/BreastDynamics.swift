@@ -152,18 +152,22 @@ public struct BreastDynamics: Hashable, Codable, Sendable {
         public let protected: [ObjectID: Int]
         fileprivate var seatPlanes: [JointID: Double] = [:]
 
+        fileprivate var drive: DynamicMotion.StudioDrive?
+
         /// Only for newly generated Studio clips. Existing user clips use DynamicMotion.baked.
-        public func animated(_ clips: [ClipID]) throws -> DocumentSnapshot {
+        public func animated(_ clips: [ClipID], idle: Set<ClipID> = []) throws -> DocumentSnapshot {
             guard !controls.isEmpty else { return scene }
             var result = scene
             if clips.isEmpty {
-                let still = try DynamicMotion(scene: scene, rigID: rigID, clipID: nil, controls: controls, seatPlanes: seatPlanes)
+                let still = try DynamicMotion(scene: scene, rigID: rigID, clipID: nil, controls: controls, seatPlanes: seatPlanes,
+                                              drive: drive, followsIdle: false)
                 for (joint, transform) in still.transforms(at: 0) {
                     result.skeletons[rigID]?.poseOverrides[joint] = transform
                 }
             }
             for id in clips {
-                let motion = try DynamicMotion(scene: scene, rigID: rigID, clipID: id, controls: controls, seatPlanes: seatPlanes)
+                let motion = try DynamicMotion(scene: scene, rigID: rigID, clipID: id, controls: controls, seatPlanes: seatPlanes,
+                                               drive: drive, followsIdle: idle.contains(id))
                 result.clips[id]?.tracks += motion.tracks()
             }
             return result
@@ -453,39 +457,50 @@ extension StudioCharacter {
     /// Merge just the lowerBodyDynamics member. Whole arrays replace, null
     /// removes optional values, and the updated left seeds a new right.
     public func applyingLowerBodyDynamicsPatch(_ data: Data) throws -> StudioCharacter {
-        typealias Object = [String: Any]
-        guard data.count <= 256 * 1024 else { throw PolyCoreError.invalidOperation("Lower body patch exceeds 256 KB.") }
-        let patch = try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
         var result = self
-        if patch is NSNull {
-            result.lowerBodyDynamics = nil
-        } else {
-            guard let changes = patch as? Object else {
-                throw PolyCoreError.invalidOperation("Supply an object or null for Lower Body Dynamics.")
-            }
-            func merge(_ changes: Object, into base: Object) -> Object {
-                var next = base
-                // Right is intentionally last. No other key depends on edit order.
-                for key in changes.keys.sorted() {
-                    if let edit = changes[key] as? Object,
-                       let old = (next[key] ?? (key == "right" ? next["left"] : nil)) as? Object {
-                        next[key] = merge(edit, into: old)
-                    } else {
-                        next[key] = changes[key]
-                    }
-                }
-                return next
-            }
-            let initial = try JSONEncoder().encode(lowerBodyDynamics ?? .init())
-            guard let base = try JSONSerialization.jsonObject(with: initial) as? Object else {
-                throw PolyCoreError.invalidOperation("Cannot read lower body settings.")
-            }
-            let merged = try JSONSerialization.data(withJSONObject: merge(changes, into: base))
-            result.lowerBodyDynamics = try JSONDecoder().decode(LowerBodyDynamics.self, from: merged)
-        }
+        result.lowerBodyDynamics = try Self.mergingDynamics(data, with: lowerBodyDynamics ?? .init())
         if motionFit?.clip != nil, !result.sameFitMotion(as: self) { result.motionFit = nil }
         _ = try result.encoded()
         return result
+    }
+
+    public func applyingUpperBodyDynamicsPatch(_ data: Data) throws -> StudioCharacter {
+        var result = self
+        result.upperBodyDynamics = try Self.mergingDynamics(data, with: upperBodyDynamics ?? .init())
+        if motionFit?.clip != nil, !result.sameFitMotion(as: self) { result.motionFit = nil }
+        _ = try result.encoded()
+        return result
+    }
+
+    private static func mergingDynamics<T: Codable>(_ data: Data, with initialValue: T) throws -> T? {
+        typealias Object = [String: Any]
+        guard data.count <= 256 * 1024 else { throw PolyCoreError.invalidOperation("Body dynamics patch exceeds 256 KB.") }
+        let patch = try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
+        if patch is NSNull {
+            return nil
+        }
+        guard let changes = patch as? Object else {
+            throw PolyCoreError.invalidOperation("Supply an object or null for Body Dynamics.")
+        }
+        func merge(_ changes: Object, into base: Object) -> Object {
+            var next = base
+            // Right is intentionally last. No other key depends on edit order.
+            for key in changes.keys.sorted() {
+                if let edit = changes[key] as? Object,
+                   let old = (next[key] ?? (key == "right" ? next["left"] : nil)) as? Object {
+                    next[key] = merge(edit, into: old)
+                } else {
+                    next[key] = changes[key]
+                }
+            }
+            return next
+        }
+        let initial = try JSONEncoder().encode(initialValue)
+        guard let base = try JSONSerialization.jsonObject(with: initial) as? Object else {
+            throw PolyCoreError.invalidOperation("Cannot read body dynamics settings.")
+        }
+        let merged = try JSONSerialization.data(withJSONObject: merge(changes, into: base))
+        return try JSONDecoder().decode(T.self, from: merged)
     }
 }
 
@@ -493,10 +508,15 @@ extension StudioCharacter {
     /// Build all regions before evaluating any clip. Both preview and insertion
     /// use the same bind order and one completed IK pose per solver sample.
     func dynamicsSetup(in source: DocumentSnapshot, body: ObjectID) throws -> BreastDynamics.Setup? {
-        let upper = try breastDynamics?.prepare(self, in: source, body: body)
-        guard let lower = lowerBodyDynamics, lower.enabled,
-              lower.glutes.enabled || lower.thighs.enabled else { return upper }
-        return try lower.bind(self, in: upper?.scene ?? source, body: body, upper: upper)
+        var setup = try breastDynamics?.prepare(self, in: source, body: body)
+        if let lower = lowerBodyDynamics, lower.enabled, lower.glutes.enabled || lower.thighs.enabled {
+            setup = try lower.bind(self, in: setup?.scene ?? source, body: body, upper: setup)
+        }
+        if let upper = upperBodyDynamics, upper.enabled,
+           upper.abdomen.enabled || upper.waist.enabled || upper.upperArms.enabled {
+            setup = try upper.bind(self, in: setup?.scene ?? source, body: body, prior: setup)
+        }
+        return setup
     }
 }
 
@@ -644,5 +664,221 @@ extension LowerBodyDynamics {
         }
         return .init(scene: scene, controls: controls, rigID: rigID, influenced: influenced,
                      protected: protected, seatPlanes: planes)
+    }
+}
+
+/// Artist controls for the torso and upper arms. Breath is an input to the
+/// attachment pose, independently adjustable from the spring response.
+public struct UpperBodyDynamics: Hashable, Codable, Sendable {
+    public typealias Profile = LowerBodyDynamics.Profile
+    public enum Breathing: String, Codable, Sendable { case followPose, hold, off }
+    public var enabled = true
+    public var abdomen = Profile(frequency: 4.8, travel: [0.007, 0.009, 0.010])
+    public var waist = Profile(frequency: 5.2, travel: [0.008, 0.007, 0.006])
+    public var upperArms = Profile(frequency: 5.8, travel: [0.005, 0.008, 0.007])
+    public var garmentSupport = 0.0
+    public var armContact = true
+    public var breathing = Breathing.followPose
+    public var breathAmount = 0.55
+
+    public init() {}
+
+    public func validate() throws {
+        try abdomen.validate()
+        try waist.validate()
+        try upperArms.validate()
+        guard (0...1).contains(garmentSupport), (0...1).contains(breathAmount) else {
+            throw PolyCoreError.invalidOperation("Use upper body support and breath amount from 0 to 1.")
+        }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        try checkDynamicsKeys(decoder, ["enabled", "abdomen", "waist", "upperArms", "garmentSupport",
+                                        "armContact", "breathing", "breathAmount"])
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decode(Bool.self, forKey: .enabled)
+        abdomen = try c.decode(Profile.self, forKey: .abdomen)
+        waist = try c.decode(Profile.self, forKey: .waist)
+        upperArms = try c.decode(Profile.self, forKey: .upperArms)
+        garmentSupport = try c.decode(Double.self, forKey: .garmentSupport)
+        armContact = try c.decode(Bool.self, forKey: .armContact)
+        breathing = try c.decode(Breathing.self, forKey: .breathing)
+        breathAmount = try c.decode(Double.self, forKey: .breathAmount)
+        try validate()
+    }
+}
+
+extension UpperBodyDynamics {
+    private typealias V = SIMD3<Double>
+    private enum Region: String { case abdomen = "Abdomen", waist = "Waist", arm = "UpperArmSoft" }
+
+    private struct Patch {
+        let region: Region
+        let left: Bool
+        let donor, helper: UInt16
+        let center: V
+        let radius, extent, partition: Double
+        let field: AnatomyMask.Field
+
+        func fraction(_ p: V) -> (base: Double, masked: Double) {
+            func smooth(_ value: Double) -> Double {
+                let t = min(1, max(0, value))
+                return t*t*(3 - 2*t)
+            }
+            let sign = left ? 1.0 : -1.0
+            let x = (p.x - center.x) * sign / radius, y = (p.y - center.y) / extent
+            let d = x*x + y*y
+            guard d < 1 else { return (0,0) }
+            let surface: Double
+            if region == .arm {
+                // X runs down the outstretched arm. Leave both joints fixed.
+                surface = 1
+            } else {
+                // Partition the spine share before masking. Blending the
+                // centerline avoids a stationary seam during inhalation.
+                let side = smooth(0.5 + sign * p.x / (partition * 0.55))
+                let flank = smooth(0.5 + (abs(p.x) - max(0, p.z)) / partition)
+                if region == .abdomen {
+                    surface = side * (1 - flank) * smooth(p.z / (radius * 0.48))
+                } else {
+                    surface = side * flank * smooth(abs(p.x) / radius)
+                }
+            }
+            let base = 0.72 * surface * smooth(1 - d)
+            return (base, base * field.influence(left: left, x: x, y: y))
+        }
+    }
+
+    fileprivate func bind(_ recipe: StudioCharacter, in source: DocumentSnapshot, body: ObjectID,
+                          prior: BreastDynamics.Setup?) throws -> BreastDynamics.Setup {
+        try validate()
+        guard recipe.detail != .lowPoly, let rigID = source.objects[body]?.kind.meshData?.skinBinding?.skeletonID,
+              var rig = source.skeletons[rigID], rig.joints.count <= 65530 else {
+            throw PolyCoreError.invalidOperation("Choose a detailed Studio body with an editable skeleton.")
+        }
+        let human = try HumanBones(rig)
+        let rest = rig.restWorldMatrices()
+        guard let spine = human.spine, let hips = rest[human.hips], let chest = rest[human.chest] else {
+            throw PolyCoreError.invalidOperation("The upper body needs a pelvis, spine and chest.")
+        }
+        let frame = source.matrix(of: body, asSeenBy: rig)
+        let local = frame.inverse
+        let h = recipe.height, w = recipe.width, hip = h * recipe.legs
+        let trunk = h * (1 - recipe.head - recipe.legs - 0.022)
+        let armRadius = h * (recipe.body.face.style == .anime ? 0.0245 : 0.030) * w.squareRoot()
+        let tops = source.objectOrder.filter { id in
+            guard let obj = source.objects[id], obj.parentID == body, let kind = obj.garment?.kind else { return false }
+            return kind == .shirt || kind == .jacket
+        }
+        var drive = DynamicMotion.StudioDrive(hips: human.hips, chest: human.chest,
+            chestUp: simd_normalize(chest.inverse.transformDirection(frame.transformDirection([0,1,0]))),
+            hipsForward: simd_normalize(hips.inverse.transformDirection(frame.transformDirection([0,0,1]))),
+            mode: breathing)
+        var scene = source, patches = [Patch]()
+        var controls = prior?.controls ?? []
+        let regions: [(Region, Profile)] = [(.abdomen, abdomen), (.waist, waist), (.arm, upperArms)]
+        for (region, profile) in regions where profile.enabled {
+            let field = try AnatomyMask.Field(profile.mask)
+            for left in [true, false] {
+                let sign = left ? 1.0 : -1.0
+                let arm = left ? human.left : human.right
+                let parent = region == .arm ? arm.upperArm : spine
+                let name = region.rawValue + (left ? ".L" : ".R")
+                guard let world = rest[parent], let elbow = rest[arm.forearm],
+                      let index = rig.joints.firstIndex(where: { $0.id == parent }),
+                      !rig.joints.contains(where: { $0.name == name }) else {
+                    throw PolyCoreError.invalidOperation("Choose the original Studio cut before binding \(name).")
+                }
+                let center: V, radius: Double, extent: Double, expansion: V
+                switch region {
+                case .abdomen:
+                    center = [sign * h * 0.022 * w, hip + trunk * 0.36, h * 0.052 * w.squareRoot()]
+                    radius = h * 0.060 * w
+                    extent = trunk * 0.154
+                    expansion = [0, 0, 0.008]
+                case .waist:
+                    center = [sign * h * 0.071 * w, hip + trunk * 0.34, 0]
+                    radius = h * 0.050 * w
+                    extent = trunk * 0.134
+                    expansion = [sign * 0.005, 0, 0]
+                case .arm:
+                    let a = local.transformPoint(world.transformPoint(.zero))
+                    let b = local.transformPoint(elbow.transformPoint(.zero))
+                    center = a + (b-a) * 0.51
+                    radius = simd_distance(a,b) * 0.32
+                    extent = armRadius * recipe.controls.upperArm * 1.65
+                    expansion = .zero
+                }
+                let t = Transform(translation: world.inverse.transformPoint(frame.transformPoint(center)))
+                let helper = JointNode(name: name, parentJointID: parent, restLocalTransform: t,
+                                       inverseBindMatrix: (world * t.matrix).inverse, boneLength: h * 0.016)
+                patches.append(Patch(region: region, left: left, donor: UInt16(index), helper: UInt16(rig.joints.count),
+                                     center: center, radius: radius, extent: extent, partition: h * 0.055 * w, field: field))
+                rig.joints.append(helper)
+                var response = left ? profile.left : profile.right ?? profile.left
+                if !tops.isEmpty { response.support = max(response.support, garmentSupport) }
+                let limit = min(radius, extent) * 0.15
+                response.travel = simd_min(response.travel, V(repeating: limit))
+                controls.append(.init(helper.id, settings: response))
+                var nearby = [DynamicMotion.Control.Collider]()
+                if armContact {
+                    if region == .arm {
+                        nearby.append(.init(human.hips, human.chest, radius: h * 0.079 * w + armRadius * recipe.controls.upperArm))
+                    } else {
+                        for limb in [human.left, human.right] {
+                            nearby.append(.init(limb.upperArm, limb.forearm, radius: armRadius * 1.20 * recipe.controls.upperArm))
+                            nearby.append(.init(limb.forearm, limb.hand, radius: armRadius * recipe.controls.forearm))
+                        }
+                    }
+                }
+                let direction = world.inverse.transformDirection(frame.transformDirection(expansion))
+                let bent = simd_clamp(direction * breathAmount, -response.travel, response.travel)
+                drive.attachments[helper.id] = .init(expansion: bent * (1 - response.support),
+                                                     nearby: nearby, fade: h * 0.028)
+            }
+        }
+        rig.bodyDynamics = controls
+        scene.skeletons[rigID] = rig
+        var influenced = prior?.influenced ?? [:], protected = prior?.protected ?? [:]
+        var eligible = Set<UInt16>()
+        for id in [body] + tops {
+            guard var data = scene.objects[id]?.kind.meshData, var skin = data.skinBinding,
+                  skin.skeletonID == rigID, let mesh = scene.meshes[data.meshID] else {
+                throw PolyCoreError.invalidOperation("Refit the top before enabling upper body dynamics.")
+            }
+            let into = local * source.matrix(of: id, asSeenBy: rig)
+            defer { withExtendedLifetime(mesh) {} }
+            for (i,v) in mesh.vertices.enumerated() {
+                if i.isMultiple(of: 512) { try Task.checkCancellation() }
+                let p = into.transformPoint(V(pgVec3d: v.position))
+                guard p.y > hip + trunk * 0.20, let old = skin.vertexWeights[v.id] else { continue }
+                var pairs = old.shares
+                let count = pairs.count
+                for patch in patches {
+                    let amount = patch.fraction(p)
+                    guard amount.base > 1e-6, let slot = pairs.firstIndex(where: { $0.bone == patch.donor }) else { continue }
+                    if id == body { eligible.insert(patch.helper) }
+                    let share = old.total(of: patch.donor) * Float(amount.masked)
+                    guard share > 1e-6 else { continue }
+                    pairs[slot].share -= share
+                    pairs.append((patch.helper, share))
+                }
+                guard pairs.count > count else { continue }
+                guard pairs.count <= VertexSkinInfluence.most, pairs.allSatisfy({ $0.share >= 0 }),
+                      let next = VertexSkinInfluence(shares: pairs, limit: VertexSkinInfluence.most) else {
+                    protected[id, default: 0] += 1
+                    continue
+                }
+                skin.vertexWeights[v.id] = next
+                influenced[id, default: 0] += 1
+            }
+            data.skinBinding = skin
+            scene.objects[id]?.kind = .mesh(data)
+        }
+        guard eligible.count == patches.count else {
+            throw PolyCoreError.invalidOperation("An upper body control has no eligible points. Check the original Studio cut.")
+        }
+        return .init(scene: scene, controls: controls, rigID: rigID, influenced: influenced,
+                     protected: protected, seatPlanes: prior?.seatPlanes ?? [:], drive: drive)
     }
 }

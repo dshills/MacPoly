@@ -5651,10 +5651,10 @@
         "properties" : {
           "changes" : {
             "additionalProperties" : true,
-            "description" : "Native recipe settings. Objects merge, arrays replace, null clears optional fields. Configure breastDynamics and lowerBodyDynamics separately.",
+            "description" : "Native recipe settings. Objects merge, arrays replace, null clears optional fields. Configure breastDynamics, lowerBodyDynamics and upperBodyDynamics separately.",
             "properties" : {
               "breastDynamics" : {
-                "description" : "Chest settings, version 2 or 3 with paint unless lower profiles are present. Null clears the chest setup.",
+                "description" : "Chest settings alone use version 2 unpainted or 3 painted. Null clears the chest setup.",
                 "properties" : {
                   "armContact" : {
                     "description" : "Use the arms as colliders.",
@@ -5832,7 +5832,7 @@
               },
               "lowerBodyDynamics" : {
                 "additionalProperties" : false,
-                "description" : "Configure glutes and thighs in a version 4 recipe. Null clears lower profiles and preserves chest settings.",
+                "description" : "Configure glutes and thighs in version 4 or later. Null clears only lower profiles.",
                 "properties" : {
                   "enabled" : {
                     "description" : "Animate enabled lower profiles.",
@@ -6144,6 +6144,475 @@
                   "object",
                   "null"
                 ]
+              },
+              "upperBodyDynamics" : {
+                "additionalProperties" : false,
+                "description" : "Configure abdomen, waist, upper arms and breathing in version 5. Null clears only upper profiles.",
+                "properties" : {
+                  "abdomen" : {
+                    "properties" : {
+                      "enabled" : {
+                        "description" : "Animate the response.",
+                        "type" : "boolean"
+                      },
+                      "left" : {
+                        "properties" : {
+                          "damping" : {
+                            "description" : "Damping ratio, 0.1 to 3.",
+                            "type" : "number"
+                          },
+                          "frequency" : {
+                            "description" : "Frequency in Hz, 0.5 to 16.",
+                            "type" : "number"
+                          },
+                          "gravityResponse" : {
+                            "description" : "Response to gravity, 0 to 2.",
+                            "type" : "number"
+                          },
+                          "inertia" : {
+                            "description" : "Response to movement, 0 to 2.",
+                            "type" : "number"
+                          },
+                          "support" : {
+                            "description" : "Support, 0 to 1.",
+                            "type" : "number"
+                          },
+                          "tiltDegrees" : {
+                            "description" : "Rotation limit in degrees, 0 to 60.",
+                            "type" : "number"
+                          },
+                          "travel" : {
+                            "description" : "Maximum XYZ excursions in meters, each 0 to 0.5.",
+                            "items" : {
+                              "type" : "number"
+                            },
+                            "maxItems" : 3,
+                            "minItems" : 3,
+                            "type" : "array"
+                          }
+                        },
+                        "type" : "object"
+                      },
+                      "mask" : {
+                        "description" : "Replace this region's ordered brush stamps. Null clears the mask.",
+                        "items" : {
+                          "additionalProperties" : false,
+                          "properties" : {
+                            "radius" : {
+                              "description" : "Brush radius in normalized region units.",
+                              "maximum" : 2,
+                              "minimum" : 0.08,
+                              "type" : "number"
+                            },
+                            "side" : {
+                              "description" : "Character side. Choose both to mirror.",
+                              "enum" : [
+                                "left",
+                                "right",
+                                "both"
+                              ],
+                              "type" : "string"
+                            },
+                            "value" : {
+                              "description" : "Zero pins and one restores the unpainted response.",
+                              "maximum" : 1,
+                              "minimum" : 0,
+                              "type" : "number"
+                            },
+                            "x" : {
+                              "description" : "Horizontal position from the region center. Positive moves outward.",
+                              "maximum" : 1,
+                              "minimum" : -1,
+                              "type" : "number"
+                            },
+                            "y" : {
+                              "description" : "Vertical position from the region center. Positive moves up.",
+                              "maximum" : 1,
+                              "minimum" : -1,
+                              "type" : "number"
+                            }
+                          },
+                          "required" : [
+                            "radius",
+                            "side",
+                            "value",
+                            "x",
+                            "y"
+                          ],
+                          "type" : "object"
+                        },
+                        "maxItems" : 256,
+                        "minItems" : 1,
+                        "type" : [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "right" : {
+                        "description" : "Override settings on the right. Null links the two sides.",
+                        "properties" : {
+                          "damping" : {
+                            "description" : "Damping ratio, 0.1 to 3.",
+                            "type" : "number"
+                          },
+                          "frequency" : {
+                            "description" : "Frequency in Hz, 0.5 to 16.",
+                            "type" : "number"
+                          },
+                          "gravityResponse" : {
+                            "description" : "Response to gravity, 0 to 2.",
+                            "type" : "number"
+                          },
+                          "inertia" : {
+                            "description" : "Response to movement, 0 to 2.",
+                            "type" : "number"
+                          },
+                          "support" : {
+                            "description" : "Support, 0 to 1.",
+                            "type" : "number"
+                          },
+                          "tiltDegrees" : {
+                            "description" : "Rotation limit in degrees, 0 to 60.",
+                            "type" : "number"
+                          },
+                          "travel" : {
+                            "description" : "Maximum XYZ excursions in meters, each 0 to 0.5.",
+                            "items" : {
+                              "type" : "number"
+                            },
+                            "maxItems" : 3,
+                            "minItems" : 3,
+                            "type" : "array"
+                          }
+                        },
+                        "type" : [
+                          "object",
+                          "null"
+                        ]
+                      }
+                    },
+                    "type" : "object"
+                  },
+                  "armContact" : {
+                    "description" : "Use arm contact for upper-body motion.",
+                    "type" : "boolean"
+                  },
+                  "breathAmount" : {
+                    "description" : "Breathing strength from 0 to 1.",
+                    "maximum" : 1,
+                    "minimum" : 0,
+                    "type" : "number"
+                  },
+                  "breathing" : {
+                    "description" : "Breathing mode.",
+                    "enum" : [
+                      "followPose",
+                      "hold",
+                      "off"
+                    ],
+                    "type" : "string"
+                  },
+                  "enabled" : {
+                    "description" : "Animate enabled upper profiles.",
+                    "type" : "boolean"
+                  },
+                  "garmentSupport" : {
+                    "description" : "Support from clothing, 0 to 1.",
+                    "type" : "number"
+                  },
+                  "upperArms" : {
+                    "properties" : {
+                      "enabled" : {
+                        "description" : "Animate the response.",
+                        "type" : "boolean"
+                      },
+                      "left" : {
+                        "properties" : {
+                          "damping" : {
+                            "description" : "Damping ratio, 0.1 to 3.",
+                            "type" : "number"
+                          },
+                          "frequency" : {
+                            "description" : "Frequency in Hz, 0.5 to 16.",
+                            "type" : "number"
+                          },
+                          "gravityResponse" : {
+                            "description" : "Response to gravity, 0 to 2.",
+                            "type" : "number"
+                          },
+                          "inertia" : {
+                            "description" : "Response to movement, 0 to 2.",
+                            "type" : "number"
+                          },
+                          "support" : {
+                            "description" : "Support, 0 to 1.",
+                            "type" : "number"
+                          },
+                          "tiltDegrees" : {
+                            "description" : "Rotation limit in degrees, 0 to 60.",
+                            "type" : "number"
+                          },
+                          "travel" : {
+                            "description" : "Maximum XYZ excursions in meters, each 0 to 0.5.",
+                            "items" : {
+                              "type" : "number"
+                            },
+                            "maxItems" : 3,
+                            "minItems" : 3,
+                            "type" : "array"
+                          }
+                        },
+                        "type" : "object"
+                      },
+                      "mask" : {
+                        "description" : "Replace this region's ordered brush stamps. Null clears the mask.",
+                        "items" : {
+                          "additionalProperties" : false,
+                          "properties" : {
+                            "radius" : {
+                              "description" : "Brush radius in normalized region units.",
+                              "maximum" : 2,
+                              "minimum" : 0.08,
+                              "type" : "number"
+                            },
+                            "side" : {
+                              "description" : "Character side. Choose both to mirror.",
+                              "enum" : [
+                                "left",
+                                "right",
+                                "both"
+                              ],
+                              "type" : "string"
+                            },
+                            "value" : {
+                              "description" : "Zero pins and one restores the unpainted response.",
+                              "maximum" : 1,
+                              "minimum" : 0,
+                              "type" : "number"
+                            },
+                            "x" : {
+                              "description" : "Horizontal position from the region center. Positive moves outward.",
+                              "maximum" : 1,
+                              "minimum" : -1,
+                              "type" : "number"
+                            },
+                            "y" : {
+                              "description" : "Vertical position from the region center. Positive moves up.",
+                              "maximum" : 1,
+                              "minimum" : -1,
+                              "type" : "number"
+                            }
+                          },
+                          "required" : [
+                            "radius",
+                            "side",
+                            "value",
+                            "x",
+                            "y"
+                          ],
+                          "type" : "object"
+                        },
+                        "maxItems" : 256,
+                        "minItems" : 1,
+                        "type" : [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "right" : {
+                        "description" : "Override settings on the right. Null links the two sides.",
+                        "properties" : {
+                          "damping" : {
+                            "description" : "Damping ratio, 0.1 to 3.",
+                            "type" : "number"
+                          },
+                          "frequency" : {
+                            "description" : "Frequency in Hz, 0.5 to 16.",
+                            "type" : "number"
+                          },
+                          "gravityResponse" : {
+                            "description" : "Response to gravity, 0 to 2.",
+                            "type" : "number"
+                          },
+                          "inertia" : {
+                            "description" : "Response to movement, 0 to 2.",
+                            "type" : "number"
+                          },
+                          "support" : {
+                            "description" : "Support, 0 to 1.",
+                            "type" : "number"
+                          },
+                          "tiltDegrees" : {
+                            "description" : "Rotation limit in degrees, 0 to 60.",
+                            "type" : "number"
+                          },
+                          "travel" : {
+                            "description" : "Maximum XYZ excursions in meters, each 0 to 0.5.",
+                            "items" : {
+                              "type" : "number"
+                            },
+                            "maxItems" : 3,
+                            "minItems" : 3,
+                            "type" : "array"
+                          }
+                        },
+                        "type" : [
+                          "object",
+                          "null"
+                        ]
+                      }
+                    },
+                    "type" : "object"
+                  },
+                  "waist" : {
+                    "properties" : {
+                      "enabled" : {
+                        "description" : "Animate the response.",
+                        "type" : "boolean"
+                      },
+                      "left" : {
+                        "properties" : {
+                          "damping" : {
+                            "description" : "Damping ratio, 0.1 to 3.",
+                            "type" : "number"
+                          },
+                          "frequency" : {
+                            "description" : "Frequency in Hz, 0.5 to 16.",
+                            "type" : "number"
+                          },
+                          "gravityResponse" : {
+                            "description" : "Response to gravity, 0 to 2.",
+                            "type" : "number"
+                          },
+                          "inertia" : {
+                            "description" : "Response to movement, 0 to 2.",
+                            "type" : "number"
+                          },
+                          "support" : {
+                            "description" : "Support, 0 to 1.",
+                            "type" : "number"
+                          },
+                          "tiltDegrees" : {
+                            "description" : "Rotation limit in degrees, 0 to 60.",
+                            "type" : "number"
+                          },
+                          "travel" : {
+                            "description" : "Maximum XYZ excursions in meters, each 0 to 0.5.",
+                            "items" : {
+                              "type" : "number"
+                            },
+                            "maxItems" : 3,
+                            "minItems" : 3,
+                            "type" : "array"
+                          }
+                        },
+                        "type" : "object"
+                      },
+                      "mask" : {
+                        "description" : "Replace this region's ordered brush stamps. Null clears the mask.",
+                        "items" : {
+                          "additionalProperties" : false,
+                          "properties" : {
+                            "radius" : {
+                              "description" : "Brush radius in normalized region units.",
+                              "maximum" : 2,
+                              "minimum" : 0.08,
+                              "type" : "number"
+                            },
+                            "side" : {
+                              "description" : "Character side. Choose both to mirror.",
+                              "enum" : [
+                                "left",
+                                "right",
+                                "both"
+                              ],
+                              "type" : "string"
+                            },
+                            "value" : {
+                              "description" : "Zero pins and one restores the unpainted response.",
+                              "maximum" : 1,
+                              "minimum" : 0,
+                              "type" : "number"
+                            },
+                            "x" : {
+                              "description" : "Horizontal position from the region center. Positive moves outward.",
+                              "maximum" : 1,
+                              "minimum" : -1,
+                              "type" : "number"
+                            },
+                            "y" : {
+                              "description" : "Vertical position from the region center. Positive moves up.",
+                              "maximum" : 1,
+                              "minimum" : -1,
+                              "type" : "number"
+                            }
+                          },
+                          "required" : [
+                            "radius",
+                            "side",
+                            "value",
+                            "x",
+                            "y"
+                          ],
+                          "type" : "object"
+                        },
+                        "maxItems" : 256,
+                        "minItems" : 1,
+                        "type" : [
+                          "array",
+                          "null"
+                        ]
+                      },
+                      "right" : {
+                        "description" : "Override settings on the right. Null links the two sides.",
+                        "properties" : {
+                          "damping" : {
+                            "description" : "Damping ratio, 0.1 to 3.",
+                            "type" : "number"
+                          },
+                          "frequency" : {
+                            "description" : "Frequency in Hz, 0.5 to 16.",
+                            "type" : "number"
+                          },
+                          "gravityResponse" : {
+                            "description" : "Response to gravity, 0 to 2.",
+                            "type" : "number"
+                          },
+                          "inertia" : {
+                            "description" : "Response to movement, 0 to 2.",
+                            "type" : "number"
+                          },
+                          "support" : {
+                            "description" : "Support, 0 to 1.",
+                            "type" : "number"
+                          },
+                          "tiltDegrees" : {
+                            "description" : "Rotation limit in degrees, 0 to 60.",
+                            "type" : "number"
+                          },
+                          "travel" : {
+                            "description" : "Maximum XYZ excursions in meters, each 0 to 0.5.",
+                            "items" : {
+                              "type" : "number"
+                            },
+                            "maxItems" : 3,
+                            "minItems" : 3,
+                            "type" : "array"
+                          }
+                        },
+                        "type" : [
+                          "object",
+                          "null"
+                        ]
+                      }
+                    },
+                    "type" : "object"
+                  }
+                },
+                "type" : [
+                  "object",
+                  "null"
+                ]
               }
             },
             "type" : "object"
@@ -6162,7 +6631,7 @@
             "type" : "string"
           },
           "maskSamples" : {
-            "description" : "Read the retained motion fraction on chest (default), glutes or thighs after edits. Use rig_get_weights for actual skin weights.",
+            "description" : "Read the retained motion fraction on chest (default), glutes, thighs, abdomen, waist or upperArms after edits. Use rig_get_weights for actual skin weights.",
             "items" : {
               "additionalProperties" : false,
               "properties" : {
@@ -6171,7 +6640,10 @@
                   "enum" : [
                     "chest",
                     "glutes",
-                    "thighs"
+                    "thighs",
+                    "abdomen",
+                    "waist",
+                    "upperArms"
                   ],
                   "type" : "string"
                 },

@@ -211,7 +211,7 @@ A draft starts at version 1. To opt in, send an object under `changes.breastDyna
 {"tool":"character_studio_recipe","settings":{"preset":"Theo","changes":{"name":"Vale","motion":"wave","customization":{"outerwear":"shirt"},"breastDynamics":{"shape":{"projection":0.32},"garmentSupport":0.4,"armContact":true,"left":{"frequency":3.25,"damping":0.8}}}}}
 ```
 
-Pass the returned `recipe` with the next edit. Each side solves independently. When `right` is absent, its settings follow `left`. Send `{"breastDynamics":{"right":{"support":0.7}}}` in `changes` to override only that side. Set `right` to null to relink. Set `enabled` to false to retain the shape without driven joints. Set `breastDynamics` to null to remove the chest setup. If no lower profiles remain, this returns to version 1.
+Pass the returned `recipe` with the next edit. Each side solves independently. When `right` is absent, its settings follow `left`. Send `{"breastDynamics":{"right":{"support":0.7}}}` in `changes` to override only that side. Set `right` to null to relink. Set `enabled` to false to retain the shape without driven joints. Set `breastDynamics` to null to remove the chest setup. If no other dynamics remain, this returns to version 1.
 
 A toggle or response adjustment keeps the static outerwear, boots and gloves if the cut is unchanged. Changing the response clears a clip-specific outerwear correction so it can be checked again. Reapplying identical settings preserves that correction. Changing the body shape clears all garment corrections.
 
@@ -228,7 +228,7 @@ The bone settings from `frequency` through `tiltDegrees`, plus `support`, belong
 
 ### Paint and sample motion influence
 
-Use `changes.breastDynamics.mask` to protect points on the body and fitted top from motion. Send the complete list of 1 to 256 brush stamps in painting order. With chest settings alone, a painted draft uses recipe version 3. Send `{"breastDynamics":{"mask":null}}` in `changes` to clear only the chest paint. This returns to version 2 unless lower profiles are present. To remove chest dynamics as well, send `{"breastDynamics":null}`.
+Use `changes.breastDynamics.mask` to protect points on the body and fitted top from motion. Send the complete list of 1 to 256 brush stamps in painting order. With chest settings alone, a painted draft uses recipe version 3. Send `{"breastDynamics":{"mask":null}}` in `changes` to clear only the chest paint. This returns to version 2 unless lower or upper profiles are present. To remove chest dynamics as well, send `{"breastDynamics":null}`.
 
 Each stamp needs all five fields.
 
@@ -245,7 +245,7 @@ The brush applies the full value through half its radius, then fades smoothly to
 {"tool":"character_studio_recipe","settings":{"preset":"Kai","changes":{"customization":{"outerwear":"shirt"},"breastDynamics":{"mask":[{"side":"both","x":0,"y":0,"radius":0.9,"value":0},{"side":"left","x":0,"y":0,"radius":0.9,"value":1}]}},"maskSamples":[{"side":"left","x":0,"y":0},{"side":"right","x":0,"y":0}]}}
 ```
 
-Use `maskSamples` to query 1 to 256 locations on a draft with dynamics. Use optional `region` to select `chest` (default), `glutes` or `thighs`. Each location needs a single side (`left` or `right`) and `x` and `y` in the same range. The reply preserves their order and adds `influence` after the edits. The two centers above return 1 and 0. Unpainted points inside the circle return 1. Points on or outside the circle return 0.
+Use `maskSamples` to query 1 to 256 locations on a draft with dynamics. Use optional `region` to select `chest` (default), `glutes`, `thighs`, `abdomen`, `waist` or `upperArms`. Each location needs a single side (`left` or `right`) and `x` and `y` in the same range. The reply preserves their order and adds `influence` after the edits. The two centers above return 1 and 0. Unpainted points inside the circle return 1. Points on or outside the circle return 0.
 
 ```python
 pin = {"side": "both", "x": 0, "y": 0, "radius": 0.9, "value": 0}
@@ -262,14 +262,15 @@ A sample measures the fraction retained by the mask alone. Shape, shoulder prote
 
 ### Lower-body profiles
 
-Use `changes.lowerBodyDynamics` to configure glutes and upper thighs independently. A lower-body setup selects version 4 even if disabled. Removing that setup with `{"lowerBodyDynamics":null}` restores the version selected by the remaining chest settings. It leaves the chest mask intact.
+Use `changes.lowerBodyDynamics` to configure glutes and upper thighs independently. A lower-body setup selects version 4 even if disabled, unless upper profiles are present. Removing that setup with `{"lowerBodyDynamics":null}` leaves other regions and their masks intact.
 
 | Draft contents | Recipe version |
 | --- | --- |
 | No dynamics | 1 |
 | Chest only, unpainted | 2 |
 | Chest only, painted | 3 |
-| Lower-body settings, with or without chest settings | 4 |
+| Lower-body settings, with or without chest settings, no upper profiles | 4 |
+| Upper-body settings, alone or with any other regions | 5 |
 
 Set `enabled` for the whole lower body or for either profile. Each profile (`glutes`, `thighs`) takes `left`, optional `right` and optional `mask`. Use the same bone ranges and brush fields as for the chest. An initial right override starts from the updated left settings. Set `right` to null to relink a profile, or `mask` to null to remove only its paint. Set `garmentSupport` from 0 to 1 and an optional `seatHeight` from 0.1 to 1.5 metres above the figure’s floor. Set `seatHeight` to null to remove the seat. This horizontal support approximation is baked into Studio motion. Keep the recipe to change the seat and regenerate motion.
 
@@ -292,6 +293,34 @@ assert [p["influence"] for p in reply["maskSamples"]] == [1, 0]
 ```
 
 Inspect the inserted rig for `Glute.L`, `Glute.R`, `UpperThigh.L` and `UpperThigh.R`. Read shares with `rig_get_weights` on the body and each separate skirt. Studio’s fitted trousers and shorts use the body mesh. On these outfits, `garmentSupport` sets a minimum support for each enabled lower helper. Pleated and layered skirts keep their existing cloth rigs, including their waistbands, and add no fitted support. Keep the recipe for editable profiles and stamps. GLB carries baked motion and weights on the exported surfaces. A layered skirt can hide all glute-weighted points under its bloomers. The GLB can then have glute tracks without any visible vertices following those joints.
+
+### Upper-body profiles and breathing
+
+Set `changes.upperBodyDynamics` to an object to edit the abdomen, waist and upper arms. These profiles select version 5, including when disabled. Use `enabled: false` to keep the settings without driving the helpers. Send `{"upperBodyDynamics":null}` to remove this setup and return to the version required by the other regions.
+
+Each profile (`abdomen`, `waist`, `upperArms`) has its own `enabled`, `left`, optional `right` and optional `mask`. Use the same bone ranges and brush stamps as for the other regions. Set `right` to null to follow the left settings again. Set `mask` to null to clear only that profile’s paint. The shared controls are `armContact`, `garmentSupport` from 0 to 1, `breathing` (`followPose`, `hold` or `off`) and `breathAmount` from 0 to 1.
+
+- `followPose` uses chest pitch relative to the hips in the generated Idle clip. It adds no breathing cycle to a Run or Jump.
+- `hold` maintains expansion, including on other moves. `off` removes the breathing input while leaving inertia and gravity active.
+- Breathing expands the abdomen forward and the waist outward. `armContact` reduces motion near the torso or arms without moving a keyed limb. It cannot guarantee clearance for every pose.
+- On a fitted shirt or jacket, `garmentSupport` sets a minimum support for each enabled upper helper. Support reduces expansion, and the generated rig limits travel to fit the region. Read the effective values with `character_studio_inspect`.
+
+Use `maskSamples` to read the painting alone. On an outstretched upper arm, positive X runs from the shoulder toward the elbow.
+
+```json
+{"tool":"character_studio_recipe","settings":{"preset":"Kai","changes":{"motion":"jump","customization":{"outerwear":"shirt"},"upperBodyDynamics":{"armContact":true,"garmentSupport":0.5,"breathing":"followPose","breathAmount":0.75,"upperArms":{"left":{"frequency":5},"right":{"frequency":6}}}}}}
+```
+
+```python
+pin = {"side": "both", "x": 0, "y": 0, "radius": 0.8, "value": 0}
+sample = {"region": "waist", "side": "left", "x": 0.5, "y": 0}
+result = studio.character_studio_recipe(
+    preset="Kai", changes={"upperBodyDynamics": {"waist": {"mask": [pin]}}},
+    mask_samples=[sample])
+print(result["recipe"]["version"], result["maskSamples"][0]["influence"])
+```
+
+The example returns version 5 and a retained mask fraction of 0.15625. For actual vertex weights after insertion, use `rig_get_weights` on each mesh. The helper pairs are `Abdomen.L` and `Abdomen.R`, `Waist.L` and `Waist.R`, and `UpperArmSoft.L` and `UpperArmSoft.R`. Keep the recipe to edit the profiles after exporting baked motion.
 
 ### Bake one dynamic bone
 

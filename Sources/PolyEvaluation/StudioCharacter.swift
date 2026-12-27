@@ -22,9 +22,16 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var legRange: ClosedRange<Double> { 0.36...max(0.36, min(0.59, 0.78 - head)) }
     public private(set) var version = 1
     private var requiredRecipeVersion: Int {
+        if upperBodyDynamics != nil { return 5 }
         if lowerBodyDynamics != nil { return 4 }
         guard let dynamics = breastDynamics else { return 1 }
         return dynamics.mask == nil ? 2 : 3
+    }
+    public var upperBodyDynamics: UpperBodyDynamics? {
+        didSet { version = requiredRecipeVersion }
+    }
+    var hasBodyDynamics: Bool {
+        breastDynamics != nil || lowerBodyDynamics != nil || upperBodyDynamics != nil
     }
     public var lowerBodyDynamics: LowerBodyDynamics? {
         didSet { version = requiredRecipeVersion }
@@ -904,6 +911,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
 
     public func sameFitMotion(as old: Self) -> Bool {
         breastDynamics == old.breastDynamics && lowerBodyDynamics == old.lowerBodyDynamics
+            && upperBodyDynamics == old.upperBodyDynamics
             && motion == old.motion && speed == old.speed && controls.style == old.controls.style
             && poseTracks == old.poseTracks && handTracks == old.handTracks
             && controls.left == old.controls.left && controls.right == old.controls.right
@@ -1038,7 +1046,8 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public func validate() throws {
         try breastDynamics?.validate()
         try lowerBodyDynamics?.validate()
-        if (breastDynamics != nil || lowerBodyDynamics != nil) && detail == .lowPoly {
+        try upperBodyDynamics?.validate()
+        if hasBodyDynamics && detail == .lowPoly {
             throw PolyCoreError.invalidOperation("Choose medium or higher detail for Body Dynamics.")
         }
         guard version == requiredRecipeVersion else { throw PolyCoreError.invalidOperation("Unsupported Studio document version \(version).") }
@@ -1617,7 +1626,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         scene = try withHandKeys(scene, rig: rig.id, clips: madeClips)
         if let setup = try dynamicsSetup(in: scene, body: id) {
             let created = scene.clips.keys.filter { base.clips[$0] == nil }.sorted()
-            scene = try setup.animated(created)
+            scene = try setup.animated(created, idle: Set(madeClips.filter { $0.0 == .idle }.map { $0.1 }))
         }
         scene.renderSettings.activeClipID = base.clips.isEmpty ? clipID : base.renderSettings.activeClipID
         let command = DocumentCommand.batch(commands: [
@@ -1914,6 +1923,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             key.name = "Studio"
             key.breastDynamics = nil
             key.lowerBodyDynamics = nil
+            key.upperBodyDynamics = nil
             key.clearGarmentFits()
             key.contours = nil
             key.profileSculpt = nil
@@ -1936,6 +1946,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 original.name = key.name
                 original.breastDynamics = nil
                 original.lowerBodyDynamics = nil
+                original.upperBodyDynamics = nil
                 original.resetEyes()
                 original.clearGarmentFits()
                 original.contours = nil
@@ -2035,12 +2046,12 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             let clips = animated ? scene.renderSettings.activeClipID.map { [(recipe.motion, $0)] } ?? [] : []
             scene = try recipe.withHandKeys(scene, rig: standing.skeletonID, clips: clips)
             if let setup = try recipe.dynamicsSetup(in: scene, body: standing.bodyID) {
-                scene = try setup.animated(clips.map { $0.1 })
+                scene = try setup.animated(clips.map { $0.1 }, idle: Set(clips.filter { $0.0 == .idle }.map { $0.1 }))
             }
             let output = FrameSource(scene: scene, bodyID: standing.bodyID, skeletonID: standing.skeletonID,
                                      fittedLayers: standing.fittedLayers, steps: steps)
             try Task.checkCancellation()
-            if recipe.breastDynamics != nil || recipe.lowerBodyDynamics != nil { response = (motionKey, animated, inspectLegs, output) }
+            if recipe.hasBodyDynamics { response = (motionKey, animated, inspectLegs, output) }
             return output
         }
     }

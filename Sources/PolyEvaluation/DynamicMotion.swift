@@ -8,15 +8,51 @@ import simd
 public struct DynamicMotion: Sendable {
     public typealias Control = DynamicBone.Control
 
+    /// Transient Studio inputs. Read the evaluated chest relative to the
+    /// pelvis once per tick. Never synthesize an independent breathing clock.
+    struct StudioDrive: Sendable {
+        struct Attachment: Sendable {
+            var expansion: SIMD3<Double>
+            var nearby: [Control.Collider]
+            var fade: Double
+        }
+        let hips, chest: JointID
+        let chestUp, hipsForward: SIMD3<Double>
+        let mode: UpperBodyDynamics.Breathing
+        var attachments = [JointID: Attachment]()
+
+        func breath(followsIdle: Bool, matrix: (JointID) throws -> simd_double4x4) throws -> Double {
+            switch mode {
+            case .off: return 0
+            case .hold: return 1
+            case .followPose:
+                guard followsIdle else { return 0 }
+                let direction = try matrix(hips).inverse.transformDirection(matrix(chest).transformDirection(chestUp))
+                let pitch = simd_dot(simd_normalize(direction), hipsForward)
+                // Studio's neutral Idle has about 2.2 degrees of pitch excursion.
+                return min(1, max(0, 0.5 - pitch / 0.045))
+            }
+        }
+    }
+
     private struct Channel: Sendable {
         let joint: JointNode
         let settings: DynamicBone
         let result: DynamicBone.Response
         let scale: Double
+        // XYZ is the local breath offset, W the fraction free of contact.
+        let drive: [SIMD4<Double>]
 
         func local(_ seconds: Double) -> Transform {
             var t = joint.restLocalTransform
-            let delta = result.offset(at: seconds) / scale
+            var delta = result.offset(at: seconds) / scale
+            if !drive.isEmpty {
+                let time = max(0, min(seconds / result.interval, Double(drive.count - 1)))
+                let i = Int(time)
+                let sample = drive[i] + (drive[min(i+1, drive.count-1)] - drive[i]) * (time - Double(i))
+                let limit = settings.travel * (1 - settings.support) / scale
+                delta = simd_clamp(delta + SIMD3(sample.x, sample.y, sample.z), -limit, limit) * sample.w
+            }
             t.translation += delta
             let lever = t.translation - delta
             let axis = simd_cross(lever, delta)
@@ -38,6 +74,14 @@ public struct DynamicMotion: Sendable {
     public init(scene: DocumentSnapshot, rigID: SkeletonID, clipID: ClipID?, controls: [Control],
                 cuts: Set<Int64> = [], loops: Bool? = nil, seatPlanes: [JointID: Double] = [:],
                 cancelled: () -> Bool = { Task.isCancelled }) throws {
+        try self.init(scene: scene, rigID: rigID, clipID: clipID, controls: controls,
+                      cuts: cuts, loops: loops, seatPlanes: seatPlanes, drive: nil,
+                      followsIdle: false, cancelled: cancelled)
+    }
+
+    init(scene: DocumentSnapshot, rigID: SkeletonID, clipID: ClipID?, controls: [Control],
+         cuts: Set<Int64> = [], loops: Bool? = nil, seatPlanes: [JointID: Double],
+         drive: StudioDrive?, followsIdle: Bool, cancelled: () -> Bool = { Task.isCancelled }) throws {
         func fail(_ s: String) -> PolyCoreError { .invalidOperation(s) }
         guard let rig = scene.skeletons[rigID] else { throw fail("Choose an armature for body dynamics.") }
         _ = try rig.jointOrder()
@@ -80,10 +124,11 @@ public struct DynamicMotion: Sendable {
         guard duration >= 0, duration <= 300 else { throw fail("Select a clip of at most five minutes.") }
         let steps = Int(ceil(duration * Double(DynamicBone.rate)))
         let interval = steps == 0 ? 1.0 / 240 : duration / Double(steps)
-        let size = controls.reduce(0) { $0 + 128 + $1.colliders.count * 80 }
+        let size = controls.reduce((drive?.attachments.count ?? 0) * 32) { $0 + 128 + $1.colliders.count * 80 }
         guard (steps + 1) * size <= 96 * 1024 * 1024 else { throw fail("Shorten this dynamics solve or reduce its colliders.") }
         var anchors = Array(repeating: [DynamicBone.Anchor](), count: driven.count)
         var scales = Array(repeating: 1.0, count: driven.count)
+        var inputs = Array(repeating: [SIMD4<Double>](), count: driven.count)
         let curves = scene.rigCurves
         var prior = first
         for k in 0...steps {
@@ -97,6 +142,7 @@ public struct DynamicMotion: Sendable {
                 guard let m = solved.jointWorldMatrices[id] else { throw fail("The dynamic attachment is missing from the pose.") }
                 return m
             }
+            let breath = try drive?.breath(followsIdle: followsIdle, matrix: matrix) ?? 0
             for i in driven.indices {
                 let j = driven[i], m = try matrix(j.parentJointID!)
                 let x = m.transformDirection([1,0,0]), y = m.transformDirection([0,1,0]), z = m.transformDirection([0,0,1])
@@ -108,7 +154,23 @@ public struct DynamicMotion: Sendable {
                     throw fail("Apply mirrored, varying or nonuniform scale on ‘\(j.name)’ before solving.")
                 }
                 let axes = simd_quatd(simd_double3x3(columns: (x / scale, y / scale, z / scale))).normalized
-                let p = m.transformPoint(j.restLocalTransform.translation)
+                var p = m.transformPoint(j.restLocalTransform.translation)
+                if let attachment = drive?.attachments[j.id] {
+                    // A nearby arm can restrain a patch, but it must never
+                    // push a keyed limb or force an infeasible hard contact.
+                    var room = 1.0
+                    for c in attachment.nearby {
+                        let a = try matrix(c.start).transformPoint(.zero)
+                        let ab = try matrix(c.end).transformPoint(.zero) - a
+                        let t = min(1, max(0, simd_dot(p-a, ab) / max(1e-16, simd_length_squared(ab))))
+                        let gap = simd_distance(p, a + ab*t) / scale - c.radius
+                        room = min(room, max(0, gap / attachment.fade))
+                    }
+                    room = room*room*(3 - 2*room)
+                    let shift = attachment.expansion * breath
+                    p += m.transformDirection(shift * room)
+                    inputs[i].append(SIMD4(shift, room))
+                }
                 var proxies = try controls[i].colliders.map { c in
                     try DynamicBone.Capsule(matrix(c.start).transformPoint(.zero), matrix(c.end).transformPoint(.zero),
                                             radius: c.radius * scale)
@@ -140,7 +202,7 @@ public struct DynamicMotion: Sendable {
                 let frame = String(format: "%.3f", clip?.frame(atTick: tick) ?? 0)
                 throw fail("‘\(joint.name)’ cannot clear collider \(collider + 1) at frame \(frame). Check travel and radius.")
             }
-            solved.append(Channel(joint: joint, settings: controls[i].settings, result: result, scale: scales[i]))
+            solved.append(Channel(joint: joint, settings: controls[i].settings, result: result, scale: scales[i], drive: inputs[i]))
         }
         origin = scene.documentID
         revision = scene.revision
