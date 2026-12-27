@@ -36,6 +36,217 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var fringe = 0.18, swing = 0.0, stiffness = 0.35
     public var smile = 0.18, brows = 0.0, blink = 0.0, jaw = 0.0, gaze = 0.0
     public var teeth = false
+
+    /// Absolute slider values in the character's own left/right space.
+    /// Interpolate these first. A native smile pad stores a difference and
+    /// a common value, which cannot be interpolated through a side swap.
+    public struct FacePose: Equatable, Codable, Sendable {
+        public var smileL = 0.0, smileR = 0.0
+        public var lidL = 0.0, lidR = 0.0
+        public var browL = 0.0, browR = 0.0
+        public var jaw = 0.0
+
+        fileprivate var valid: Bool {
+            [smileL, smileR, lidL, lidR, jaw].allSatisfy { (0...1).contains($0) }
+                && (-1...1).contains(browL) && (-1...1).contains(browR)
+        }
+
+        fileprivate func blended(to end: Self, at t: Double) -> Self {
+            func mix(_ a: Double, _ b: Double) -> Double { a + (b - a) * t }
+            return Self(smileL: mix(smileL, end.smileL), smileR: mix(smileR, end.smileR),
+                        lidL: mix(lidL, end.lidL), lidR: mix(lidR, end.lidR),
+                        browL: mix(browL, end.browL), browR: mix(browR, end.browR), jaw: mix(jaw, end.jaw))
+        }
+    }
+
+    public struct FaceKey: Equatable, Codable, Sendable {
+        public let frame: Int
+        public var pose: FacePose
+    }
+
+    private struct FaceTrack: Equatable, Codable, Sendable {
+        let last: Int
+        var keys: [FaceKey]
+
+        var valid: Bool {
+            (1...10_000).contains(last) && (1...StudioCharacter.maxFaceKeys).contains(keys.count)
+                && keys.allSatisfy { (0...last).contains($0.frame) && $0.pose.valid }
+                && zip(keys, keys.dropFirst()).allSatisfy { $0.frame < $1.frame }
+        }
+
+        /// Preserve relative timing on a speed change. Reserve one distinct
+        /// frame per pose even if several keys round to the same frame.
+        func projected(_ end: Int) -> [FaceKey] {
+            guard valid else { return [] }
+            guard last != end else { return keys }
+            guard end >= keys.count - 1 else { return [] }
+            var next = 0
+            return keys.enumerated().map { i, key in
+                let ideal = Int((Double(key.frame) / Double(last) * Double(end)).rounded())
+                let frame = min(end - keys.count + 1 + i, max(next, ideal))
+                next = frame + 1
+                return FaceKey(frame: frame, pose: key.pose)
+            }
+        }
+    }
+
+    public static let maxFaceKeys = 8
+    private var faceTracks: [String: FaceTrack]?
+    public var keyedMotions: [HumanMove] { Self.motions.filter { faceTracks?[$0.rawValue] != nil } }
+    public var baseFacePose: FacePose {
+        FacePose(smileL: self[.smile, left: true], smileR: self[.smile, left: false],
+                 lidL: self[.eyelid, left: true], lidR: self[.eyelid, left: false],
+                 browL: brows, browR: brows, jaw: jaw)
+    }
+
+    public func faceKeys(last: Int) -> [FaceKey] {
+        guard (1...10_000).contains(last) else { return [] }
+        return faceTracks?[motion.rawValue]?.projected(last) ?? []
+    }
+
+    private func anchors(_ keys: [FaceKey], last: Int, loops: Bool) -> [FaceKey] {
+        var points = keys
+        if points.first?.frame != 0 { points.insert(.init(frame: 0, pose: baseFacePose), at: 0) }
+        if loops {
+            points.append(.init(frame: last + 1, pose: points[0].pose))
+        } else if points.last?.frame != last {
+            points.append(.init(frame: last, pose: baseFacePose))
+        }
+        return points
+    }
+
+    public func facePose(frame: Int, last: Int) -> FacePose {
+        let keys = faceKeys(last: last)
+        guard !keys.isEmpty else { return baseFacePose }
+        let points = anchors(keys, last: last, loops: motion.loops)
+        return Self.sample(points, min(last, max(0, frame)))
+    }
+
+    private static func sample(_ points: [FaceKey], _ frame: Int) -> FacePose {
+        var left = points[0]
+        for right in points.dropFirst() {
+            if right.frame == frame { return right.pose }
+            if right.frame > frame {
+                return left.pose.blended(to: right.pose, at: Double(frame - left.frame) / Double(right.frame - left.frame))
+            }
+            left = right
+        }
+        return left.pose
+    }
+
+    public enum FaceEdit: Sendable { case add(FacePose), replace(FacePose), delete }
+
+    public mutating func editFace(_ edit: FaceEdit, frame: Int, last: Int) throws {
+        guard (1...10_000).contains(last), (0...last).contains(frame) else {
+            throw PolyCoreError.invalidOperation("Choose a playable frame.")
+        }
+        var keys = faceKeys(last: last)
+        guard keys.count == (faceTracks?[motion.rawValue]?.keys.count ?? 0) else {
+            throw PolyCoreError.invalidOperation("This motion is too short for the saved face poses.")
+        }
+        let existing = keys.firstIndex { $0.frame == frame }
+        switch edit {
+        case .add(let pose):
+            guard existing == nil else { throw PolyCoreError.invalidOperation("A pose is already here. Use Replace.") }
+            guard keys.count < Self.maxFaceKeys else { throw PolyCoreError.invalidOperation("Remove a pose before adding another.") }
+            keys.append(.init(frame: frame, pose: pose))
+            keys.sort { $0.frame < $1.frame }
+        case .replace(let pose):
+            guard let existing else { throw PolyCoreError.invalidOperation("There is no pose here to replace.") }
+            if keys[existing].pose == pose { return }
+            keys[existing].pose = pose
+        case .delete:
+            guard let existing else { throw PolyCoreError.invalidOperation("There is no pose here to delete.") }
+            keys.remove(at: existing)
+        }
+        guard keys.allSatisfy({ $0.pose.valid }) else { throw PolyCoreError.invalidOperation("A face value is outside its range.") }
+        var tracks = faceTracks ?? [:]
+        // Replacing a pose at a different speed must not round the timing
+        // of its neighbors. Only adding a new time needs a fresh grid.
+        if let existing, var track = tracks[motion.rawValue] {
+            if keys.count == track.keys.count { track.keys[existing].pose = keys[existing].pose }
+            else { track.keys.remove(at: existing) }
+            tracks[motion.rawValue] = track.keys.isEmpty ? nil : track
+        } else {
+            tracks[motion.rawValue] = FaceTrack(last: last, keys: keys)
+        }
+        faceTracks = tracks.isEmpty ? nil : tracks
+    }
+
+    /// Apply only to this figure's newly created clips. Rebuild native
+    /// property curves from the recipe, never from the previous preview.
+    private func animateFace(_ scene: inout DocumentSnapshot, on body: ObjectID,
+                             clips: [(HumanMove, ClipID)]) throws {
+        guard let faceTracks, clips.contains(where: { faceTracks[$0.0.rawValue] != nil }) else { return }
+        guard let data = scene.objects[body]?.kind.meshData else { throw PolyCoreError.invalidOperation("The face mesh is missing.") }
+        var animation = scene.propertyAnimation ?? .init()
+        // Automatic blinks are additive and object-wide. Give authored lids
+        // exclusive control, preserving ordinary blinks on the other motion.
+        if data.blinking != nil {
+            scene = try DocumentReducer.apply(command: .setBlinking(objectID: body, blinking: nil), to: scene,
+                                              selection: .init(), nextRevision: scene.revision).get().snapshot
+        }
+        for (move, clipID) in clips {
+            guard let clip = scene.clips[clipID], clip.startFrame == 0, (1...10_000).contains(clip.endFrame) else {
+                throw PolyCoreError.invalidOperation("This clip has no supported facial timeline.")
+            }
+            func curve(_ channel: AnimatedChannel, _ element: UUID, _ keys: [Keyframe]) {
+                let path = AnimatedPath(body.rawValue, channel, element: element)
+                animation.curves.append(.init(clipID: clipID, target: path, keys: keys))
+            }
+            let end = clip.endFrame, final = clip.terminalKeyFrame ?? end
+            guard let track = faceTracks[move.rawValue] else {
+                if let blink = data.blinking {
+                    let keys = (0...final).map { frame in
+                        let closed = Blinking.amount(at: Double(frame) / clip.preciseFPS, length: clip.blinkLength,
+                                                     fps: clip.preciseFPS, owner: body.rawValue)
+                        return Keyframe(tick: clip.tick(atFrame: frame), value: .scalar(closed))
+                    }
+                    for id in blink.keys { curve(.shapeWeight, id.rawValue, keys) }
+                }
+                continue
+            }
+            let keys = track.projected(end)
+            guard !keys.isEmpty else { throw PolyCoreError.invalidOperation("The clip is too short for the saved face poses.") }
+            let points = anchors(keys, last: end, loops: clip.terminalKeyFrame != nil)
+            // Keep straight segments sparse. Pad axes and brow channels have
+            // corners at side crossovers and zero. Keep both adjacent whole
+            // frames there so scrubbing and the GLB bake agree on every frame.
+            let poses = (0...final).map { Self.sample(points, $0) }
+            func samples(_ read: (FacePose) -> Double) -> [Keyframe] {
+                let values = poses.map(read)
+                return values.indices.compactMap { i in
+                    if i > 0, i < final, abs(values[i+1] - 2 * values[i] + values[i-1]) < 1e-10 { return nil }
+                    return Keyframe(tick: clip.tick(atFrame: i), value: .scalar(values[i]))
+                }
+            }
+            func pad(_ name: String, x: ((FacePose) -> Double)? = nil, y: (FacePose) -> Double) throws {
+                guard let control = data.faceControls.first(where: { $0.name == name }) else {
+                    throw PolyCoreError.invalidOperation("This rig lacks the \(name) control.")
+                }
+                if let x { curve(.faceControlX, control.id, samples(x)) }
+                curve(.faceControlY, control.id, samples(y))
+            }
+            try pad("Smile", x: { $0.smileL - $0.smileR }, y: { min($0.smileL, $0.smileR) })
+            try pad("Blink", x: { $0.lidL - $0.lidR }, y: { min($0.lidL, $0.lidR) })
+            try pad("Open Mouth", y: { -$0.jaw })
+            try pad("Brows", y: { _ in 0 })
+            func brow(_ expression: FaceExpression, _ value: (FacePose) -> Double) throws {
+                guard let key = data.shapeKeys.first(where: { $0.name == expression.rawValue }) else {
+                    throw PolyCoreError.invalidOperation("This rig lacks the \(expression.rawValue) morph.")
+                }
+                curve(.shapeWeight, key.id.rawValue, samples(value))
+            }
+            try brow(.browInnerUp) { max(0, min($0.browL, $0.browR)) }
+            try brow(.browOuterUpLeft) { max(0, $0.browL) }
+            try brow(.browOuterUpRight) { max(0, $0.browR) }
+            try brow(.browDownLeft) { max(0, -$0.browL) }
+            try brow(.browDownRight) { max(0, -$0.browR) }
+        }
+        scene = try DocumentReducer.apply(command: .setPropertyAnimation(animation), to: scene,
+                                          selection: .init(), nextRevision: scene.revision).get().snapshot
+    }
+
     public var outfit = Outfit.fitted
     public var hem = 0.52, flare = 0.48, drape = 0.64
     public var motion = HumanMove.idle
@@ -157,6 +368,11 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             template.drawn = style
             template.layers = style.validationLayers
             _ = try grooming(template, edits: edits)
+        }
+        if let tracks = faceTracks {
+            guard !tracks.isEmpty, tracks.count <= Self.motions.count, tracks.allSatisfy({ name, track in
+                Self.motions.contains { $0.rawValue == name } && track.valid
+            }) else { throw PolyCoreError.invalidOperation("Invalid expression timing, motion or values.") }
         }
         let unit = [roughness, scatter, curl, fringe, swing, stiffness, smile, blink, jaw, hem, flare, drape]
         guard motionFit?.valid != false, motionFit == nil || fittings.outerwear != .none,
@@ -289,6 +505,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             let clips = try scene.humanMovesCommand(.init(moves: moves, style: controls.style, speed: speed), skeletonID: rig.id, name: label)
             try apply(clips.command)
             clipID = clips.moves.first?.clipID
+            try animateFace(&scene, on: id, clips: zip(moves, clips.moves).map { ($0, $1.clipID) })
             if let posture {
                 let pose = try scene.picturePoseCommand(posture.pose(), skeletonID: rig.id, height: height, name: label)
                 try apply(pose.command)
@@ -335,6 +552,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             key.name = "Studio"
             key.motion = .idle; key.speed = 1
             key.posture = nil
+            key.faceTracks = nil
             key.smile = 0; key.brows = 0; key.blink = 0; key.jaw = 0; key.gaze = 0
             key.fittings.asymmetricSmile = 0; key.fittings.wink = 0; key.fittings.lookUp = 0
             key.fittings.squint = 0
@@ -394,6 +612,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             try Task.checkCancellation()
             let change = DocumentCommand.batch(commands: commands, label: "Preview Studio appearance")
             scene = try DocumentReducer.apply(command: change, to: scene, selection: .init()).get().snapshot
+            if animated, let clip = scene.renderSettings.activeClipID {
+                try recipe.animateFace(&scene, on: standing.bodyID, clips: [(recipe.motion, clip)])
+            }
             scene = try recipe.posingHands(scene, rig: standing.skeletonID)
             return FrameSource(scene: scene, bodyID: standing.bodyID, skeletonID: standing.skeletonID)
         }

@@ -57,6 +57,10 @@ struct CharacterStudioView: View {
                 .disabled(session.motionReview != nil)
                 .accessibilityIdentifier("studio.save")
             Spacer()
+            if let omitted = session.omittedPerformances {
+                Text(omitted).font(.callout).lineLimit(1).foregroundStyle(.orange)
+                    .help(omitted + ". Select that motion to include its poses in the scene or GLB.")
+            }
             Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
                 .disabled(!session.canUndo).labelStyle(.iconOnly).help("Undo Studio edit")
                 .accessibilityIdentifier("studio.undo")
@@ -544,6 +548,187 @@ struct CharacterStudioView: View {
     }
 
     @ViewBuilder private var expression: some View {
+        tabs(["Base", "Performance"], Binding(get: { session.performing ? "Performance" : "Base" },
+                                             set: { session.faceMode($0 == "Performance") }), "faceMode")
+        if session.performing {
+            faceTimeline
+        } else {
+            baseExpression
+            Text("Base values apply to the standing pose and unkeyed motions. Add timed changes in Performance.")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
+    private var faceTimeline: some View {
+        let keys = session.faceKeys
+        let frame = session.faceReady ? session.faceFrame : 0
+        let selected = session.faceKey != nil
+        let last = max(1, session.frameCount)
+        let editable = selected && !session.playing
+        return VStack(alignment: .leading, spacing: 11) {
+            HStack {
+                Picker("Motion", selection: session.field(\.motion)) {
+                    ForEach(StudioCharacter.motions) { move in
+                        Text(move.title + (draft.keyedMotions.contains(move) ? " ◆" : "")).tag(move)
+                    }
+                }.labelsHidden().fixedSize()
+                Spacer()
+                if session.faceReady {
+                    Text("Frame \(frame) / \(last)").fontWeight(.medium).monospacedDigit()
+                } else {
+                    Text("Preparing…").foregroundStyle(.secondary)
+                }
+                Button { session.playing.toggle(); session.refresh() } label: {
+                    Image(systemName: session.playing ? "pause.fill" : "play.fill").frame(width: 15)
+                }.disabled(!session.faceReady).accessibilityLabel(session.playing ? "Pause" : "Play")
+                    .accessibilityIdentifier("studio.facePlay")
+            }
+            faceGraph(keys, frame: frame, last: last)
+            HStack(spacing: 6) {
+                Button { session.seekFace(0) } label: { Image(systemName: "backward.end.fill") }
+                    .accessibilityLabel("First frame").accessibilityIdentifier("studio.faceStart")
+                Button { session.seekFace(session.faceFrame - 1) } label: { Image(systemName: "chevron.left") }
+                    .disabled(frame == 0).accessibilityLabel("Previous frame").accessibilityIdentifier("studio.facePrev")
+                Slider(value: Binding(get: { Double(session.faceReady ? session.faceFrame : 0) }, set: { session.seekFace(Int($0.rounded())) }),
+                       in: 0...Double(last), step: 1)
+                    .accessibilityLabel("Expression frame").accessibilityIdentifier("studio.faceScrub")
+                Button { session.seekFace(session.faceFrame + 1) } label: { Image(systemName: "chevron.right") }
+                    .disabled(frame >= last).accessibilityLabel("Next frame").accessibilityIdentifier("studio.faceNext")
+                Button { session.seekFace(last) } label: { Image(systemName: "forward.end.fill") }
+                    .accessibilityLabel("Last frame").accessibilityIdentifier("studio.faceEnd")
+            }.controlSize(.small).disabled(!session.faceReady)
+            HStack(spacing: 5) {
+                if keys.isEmpty {
+                    Text("No poses yet · \(StudioCharacter.maxFaceKeys) available").font(.callout).foregroundStyle(.secondary)
+                }
+                ForEach(keys, id: \.frame) { point in
+                    Button { session.seekFace(point.frame) } label: {
+                        Text("\(point.frame)").monospacedDigit().frame(minWidth: 22).padding(4)
+                            .background(point.frame == frame ? accent : .white.opacity(0.09), in: RoundedRectangle(cornerRadius: 5))
+                            .foregroundStyle(point.frame == frame ? .black : .white)
+                    }.buttonStyle(.plain).font(.callout).accessibilityLabel("Pose at frame \(point.frame)")
+                        .accessibilityIdentifier("studio.faceKey.\(point.frame)")
+                }
+            }.frame(height: 23)
+            HStack(spacing: 7) {
+                Button("Add pose") { session.changeFace(.add(session.faceSample)) }
+                    .buttonStyle(.borderedProminent).disabled(selected || keys.count >= StudioCharacter.maxFaceKeys)
+                    .accessibilityIdentifier("studio.faceAdd")
+                Button("Copy") { session.copyFace() }.accessibilityIdentifier("studio.faceCopy")
+                Button(selected ? "Replace" : "Paste") {
+                    if let source = session.copiedFace {
+                        session.changeFace(selected ? .replace(source.pose) : .add(source.pose))
+                    }
+                }.disabled(session.copiedFace == nil || (!selected && keys.count >= StudioCharacter.maxFaceKeys))
+                    .accessibilityIdentifier(selected ? "studio.faceReplace" : "studio.facePaste")
+                Button("Delete") { session.changeFace(.delete) }.disabled(!selected)
+                    .accessibilityIdentifier("studio.faceDelete")
+            }.controlSize(.small).disabled(!session.faceReady || session.playing)
+            if let source = session.copiedFace {
+                Text("\(selected ? "Replace with" : "Paste from") \(source.motion.title) frame \(source.frame)")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Divider()
+            HStack {
+                Text(session.playing ? "Playing" : selected ? "Edit pose · \(frame)" : "Between poses")
+                    .fontWeight(.semibold).foregroundStyle(selected ? accent : .white)
+                Spacer()
+                Text("\(keys.count) / \(StudioCharacter.maxFaceKeys)").foregroundStyle(.secondary).monospacedDigit()
+            }
+            if !selected && !session.playing {
+                Text(keys.count >= StudioCharacter.maxFaceKeys ? "Delete a pose to free a slot." : "Add a pose here to edit these values.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Group {
+                facePair("Smile", \.smileL, \.smileR)
+                facePair("Eyelid", \.lidL, \.lidR)
+                facePair("Brow", \.browL, \.browR, -1...1)
+                row("Jaw", session.faceField(\.jaw), 0...1)
+                HStack {
+                    Button("Blink") {
+                        var pose = session.faceSample
+                        pose.lidL = 1; pose.lidR = 1
+                        session.changeFace(.replace(pose))
+                    }.accessibilityIdentifier("studio.faceBlink")
+                    Button("Grin") {
+                        var pose = session.faceSample
+                        pose.smileL = 1; pose.smileR = 0.7; pose.jaw = 0.55
+                        session.changeFace(.replace(pose))
+                    }.accessibilityIdentifier("studio.faceGrin")
+                    Button("Use base") { session.changeFace(.replace(draft.baseFacePose)) }
+                        .accessibilityIdentifier("studio.faceBase")
+                }.controlSize(.small)
+            }.disabled(!editable)
+            Toggle("Fitted teeth", isOn: session.field(\.teeth)).accessibilityIdentifier("studio.faceTeeth")
+            Text("Poses override automatic blinks on this clip. Inner brow lift and jaw opening are shared. Teeth move with the jaw.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text("Speed changes retime poses. Only \(draft.motion == .idle ? "Idle" : draft.motion.title + " and Idle") deliver facial animation. GLB bakes the morphs.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func facePair(_ title: String, _ left: WritableKeyPath<StudioCharacter.FacePose, Double>,
+                          _ right: WritableKeyPath<StudioCharacter.FacePose, Double>,
+                          _ range: ClosedRange<Double> = 0...1) -> some View {
+        HStack(spacing: 14) {
+            row("\(title) L", session.faceField(left), range)
+            row("\(title) R", session.faceField(right), range)
+        }
+    }
+
+    private func faceGraph(_ keys: [StudioCharacter.FaceKey], frame: Int, last: Int) -> some View {
+        let poses = (0...last).map { draft.facePose(frame: $0, last: last) }
+        let warm = Color(red: 1, green: 0.74, blue: 0.38)
+        return VStack(spacing: 5) {
+            HStack(spacing: 10) {
+                Label("Smile", systemImage: "minus").foregroundStyle(accent)
+                Label("Eyelid", systemImage: "minus").foregroundStyle(warm)
+                Spacer()
+                Text("L solid · R dashed").foregroundStyle(.secondary)
+            }.font(.caption)
+            GeometryReader { bounds in
+                Canvas { context, size in
+                    let width = max(1, size.width - 16)
+                    func x(_ i: Int) -> CGFloat { 8 + width * CGFloat(i) / CGFloat(last) }
+                    for i in 0...8 {
+                        var line = Path()
+                        let u = 8 + width * CGFloat(i) / 8
+                        line.move(to: CGPoint(x: u, y: 6))
+                        line.addLine(to: CGPoint(x: u, y: size.height - 5))
+                        context.stroke(line, with: .color(.white.opacity(0.08)))
+                    }
+                    func curve(_ key: KeyPath<StudioCharacter.FacePose, Double>, _ color: Color, _ dashed: Bool) {
+                        var path = Path()
+                        for (i, point) in poses.enumerated() {
+                            let y = 8 + (size.height - 24) * (1 - point[keyPath: key])
+                            let p = CGPoint(x: x(i), y: y)
+                            if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+                        }
+                        context.stroke(path, with: .color(color.opacity(dashed ? 0.78 : 1)),
+                                       style: StrokeStyle(lineWidth: 1.6, dash: dashed ? [4, 3] : []))
+                    }
+                    curve(\.smileL, accent, false)
+                    curve(\.smileR, accent, true)
+                    curve(\.lidL, warm, false)
+                    curve(\.lidR, warm, true)
+                    context.fill(Path(CGRect(x: x(frame) - 1, y: 2, width: 2, height: size.height - 4)), with: .color(.white))
+                    for point in keys {
+                        let a = x(point.frame), b = size.height - 7
+                        var diamond = Path()
+                        diamond.addLines([CGPoint(x: a-4, y: b), CGPoint(x: a, y: b-4), CGPoint(x: a+4, y: b), CGPoint(x: a, y: b+4)])
+                        diamond.closeSubpath()
+                        context.fill(diamond, with: .color(point.frame == frame ? .white : accent))
+                    }
+                }.background(.black.opacity(0.32), in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { event in
+                        let index = Int(((event.location.x - 8) / max(1, bounds.size.width - 16) * Double(last)).rounded())
+                        if index != session.faceFrame { session.seekFace(index) }
+                    })
+            }.frame(height: 62)
+        }
+    }
+
+    @ViewBuilder private var baseExpression: some View {
         heading("Mouth")
         pair("Smile", .smile)
         slider("Open jaw", \.jaw)
@@ -991,7 +1176,7 @@ struct CharacterStudioView: View {
                 session.playing = false; session.step = Int($0); session.refresh()
             }), in: 0...24, step: 1).accessibilityLabel("Sample pose").accessibilityIdentifier("studio.scrub")
         }
-        stat("Frame", "\(session.step * session.frameCount / 24) / \(session.frameCount)")
+        stat("Frame", "\(session.bodySample) / \(session.frameCount)")
         Divider()
         heading("Hand poses")
         handPose("Left", \.fittings.leftHand)

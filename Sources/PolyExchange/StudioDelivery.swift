@@ -31,6 +31,11 @@ public enum StudioDelivery {
         }
         let summary = try audit(scene, ids: ids, rigID: id, reimported: imported.snapshot, surfaces: result.surfaces)
         var lines = [summary], seen = Set<String>()
+        if scene.propertyAnimation?.curves.contains(where: {
+            $0.target.owner == bodyID.rawValue && ($0.target.channel == .faceControlX || $0.target.channel == .faceControlY)
+        }) == true {
+            lines.append("Facial animation is baked as morph weights at the clip frame rate. Keep the Studio recipe to edit the poses.")
+        }
         if ids.contains(where: { id in
             snapshot.objects[id]?.kind.meshData?.materialSlots.contains { slot in
                 slot.flatMap { snapshot.materials[$0]?.subsurfaceFactor } ?? 0 > 0

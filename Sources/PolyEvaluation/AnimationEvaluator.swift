@@ -1752,7 +1752,7 @@ struct Companion {
         switch path.channel {
         case .constraintInfluence: path.element.map(holds.contains) == true
         case .jointX, .jointY, .jointZ: path.owner == rig.rawValue
-        case .shapeWeight: path.owner == figure?.rawValue
+        case .shapeWeight, .faceControlX, .faceControlY: path.owner == figure?.rawValue
         case .locationX, .locationY, .locationZ, .scaleX, .scaleY, .scaleZ: things.contains(ObjectID(rawValue: path.owner))
         default: false
         }

@@ -216,6 +216,149 @@ extension MacPolyDocumentController {
             }
             throw PolyCoreError.invalidOperation("No visible inspector in \(name).")
         }
+        if ProcessInfo.processInfo.environment["MACPOLY_STUDIO_PERFORMANCE"] == "1" {
+            let started = ContinuousClock.now
+            // Start from a real legacy recipe. It has no face timeline.
+            var legacy = StudioCharacter()
+            legacy.motion = .wave
+            legacy.speed = 1.1
+            legacy.fittings.leftHand = .point
+            legacy.fittings.rightHand = .fist
+            legacy.controls.left[.index, axis: 0] = 24
+            legacy.stance.joints.headTurn = -8
+            legacy.stance.joints.left.wristRoll = 15
+            let old = folder.appendingPathComponent("Before.mpcharacter")
+            try legacy.encoded().write(to: old, options: .atomic)
+            try session.open(from: old)
+            session.angle = 0
+            try await act("Expression")
+            try await act("faceMode.Performance")
+            try await act("faceTeeth")
+            try await settle()
+            try expect(session.faceReady && session.frameCount == 72, "exact Wave range")
+            try expect(session.recipe.teeth, "live fitted teeth")
+            try await act("faceEnd")
+            try expect(session.faceFrame == 72, "playable endpoint")
+            try await act("faceStart")
+            try await act("faceScrub", increment: true)
+            try expect(session.faceFrame > 0, "scrub forward")
+            session.seekFace(14)
+            try await act("faceNext")
+            try expect(session.faceFrame == 15, "exact face step, got \(session.faceFrame)")
+            try await picture("performance-before")
+            let baseImage = session.image?.dataProvider?.data
+            try await act("faceAdd")
+            try await act("faceGrin")
+            try await act("faceBlink")
+            try await act("control.Eyelid R", decrement: true)
+            try await act("control.Brow L", increment: true)
+            try await act("control.Brow R", decrement: true)
+            try await act("control.Jaw", increment: true)
+            let first = session.recipe
+            session.editing(true)
+            session.faceField(\.smileR).wrappedValue = 0.62
+            try await Task.sleep(for: .milliseconds(550))
+            session.faceField(\.smileR).wrappedValue = 0.45
+            session.editing(false)
+            let peak = session.recipe
+            try await act("undo")
+            try expect(session.recipe == first, "one undo for paused facial gesture")
+            try await act("redo")
+            let pose = session.faceSample
+            try expect(session.recipe == peak && pose.lidL == 1 && pose.lidR < 1 && pose.browL > 0 && pose.browR < 0
+                       && pose.jaw > 0.55 && pose.smileR == 0.45, "independent keyed features")
+            session.seekFace(17)
+            try await act("Motion")
+            try await settle()
+            try expect(session.bodySample == 17 && (0...24).contains(session.step), "off-grid motion handoff")
+            try await act("Hands")
+            try await act("Expression")
+            try await settle()
+            try expect(session.faceFrame == 17 && session.performing, "exact cursor through hands")
+            try await act("faceKey.15")
+            try await act("facePrev")
+            print("STUDIO PERFORMANCE stepped to frame \(session.faceFrame)")
+            try expect(session.faceFrame == 14 && session.faceKey == nil, "previous exact frame")
+            session.seekFace(9)
+            try await act("faceAdd")
+            try await act("faceBase")
+            try await act("faceCopy")
+            session.seekFace(21)
+            try await act("facePaste")
+            let three = session.recipe
+            try expect(session.faceSample == legacy.baseFacePose && session.faceKeys.map(\.frame) == [9, 15, 21], "add and paste")
+            try await act("faceKey.15")
+            try await act("faceCopy")
+            try await act("faceKey.21")
+            try await act("faceReplace")
+            try expect(session.faceSample == pose && session.faceKeys.count == 3, "replace only the selected pose")
+            try await act("undo")
+            try expect(session.recipe == three, "undo replace")
+            try await act("faceDelete")
+            try expect(session.faceKey == nil && session.faceKeys.count == 2, "delete one pose")
+            try await act("undo")
+            try expect(session.recipe == three, "undo delete")
+            try await act("faceKey.15")
+            try await picture("performance-peak")
+            guard let baseImage, let changed = session.image?.dataProvider?.data, !CFEqual(baseImage, changed) else {
+                throw PolyCoreError.invalidOperation("The authored face did not change on frame 15.")
+            }
+            session.seekFace(12)
+            try await picture("performance-between")
+            try expect(session.faceSample.lidL == 0.5 && session.faceKey == nil, "intermediate blink")
+            try await act("facePlay")
+            let deadline = ContinuousClock.now + .seconds(60)
+            while session.faceFrame == 12 && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(60))
+            }
+            try await act("facePlay")
+            try expect(!session.playing && session.faceFrame != 12 && session.recipe == three, "play, pause without edits")
+            try await act("faceMode.Base")
+            try await settle()
+            try expect(!session.animated && session.recipe.baseFacePose == legacy.baseFacePose, "standing base unchanged")
+            try await act("faceMode.Performance")
+            try await settle()
+            try await act("faceKey.15")
+            try await act("save")
+            try await act("faceDelete")
+            try expect(session.isEdited, "dirty after deleting saved key")
+            try await act("open")
+            try await settle()
+            try expect(session.recipe == three && !session.canUndo && !session.isEdited && session.copiedFace == nil,
+                       "performance survives reopen with fresh history")
+            try await act("faceKey.15")
+            try await picture("performance-reopened")
+            try expect(session.faceSample == pose && session.recipe.posture == legacy.posture
+                       && session.recipe.controls.left == legacy.controls.left
+                       && session.recipe.fittings == legacy.fittings, "pose and hand edits survived")
+            print("STUDIO PERFORMANCE controls \(ContinuousClock.now - started)")
+            let before = editor.committedSnapshot
+            let adding = ContinuousClock.now
+            try await act("insert")
+            try await settle()
+            let inserted = editor.committedSnapshot
+            guard let id = editor.selection.activeObjectID, before.objects[id] == nil,
+                  let data = inserted.objects[id]?.kind.meshData,
+                  let clip = inserted.clips.values.first(where: { $0.name.hasSuffix(" Wave") }),
+                  let lid = data.shapeKeys.first(where: { $0.name == "eyeBlinkLeft" }) else {
+                throw PolyCoreError.invalidOperation("Missing keyed figure.")
+            }
+            let half = AnimationEvaluator.evaluate(snapshot: inserted, clipID: clip.id, frame: 12)
+            try expect(abs((half.shapeKeyWeights[lid.id] ?? -1) - 0.5) < 1e-6 && inserted.clips.count == before.clips.count + 3,
+                       "inserted blink and pose")
+            let removed = try editor.performUndoThrowing().snapshot
+            try expect(removed.semanticHash() == before.semanticHash(), "undo facial performance insertion")
+            let restored = try editor.performRedoThrowing().snapshot
+            try expect(restored.semanticHash() == inserted.semanticHash(), "redo facial performance insertion")
+            let exporting = ContinuousClock.now
+            print("STUDIO PERFORMANCE insertion with undo/redo \(exporting - adding)")
+            let output = try await Task.detached { try StudioDelivery.export(restored, bodyID: id) }.value
+            try output.data.write(to: folder.appendingPathComponent("Controls.glb"), options: .atomic)
+            try output.report.write(to: folder.appendingPathComponent("Reimport.txt"), atomically: true, encoding: .utf8)
+            print("STUDIO PERFORMANCE export and reimport \(ContinuousClock.now - exporting)")
+            print("STUDIO PASS face poses 9, 15, 21, exact scrub, manual blink, grin, jaw, brows, teeth, gesture history, reopen and insertion")
+            return
+        }
         try await settle()
         let first = session.recipe
         try await act("Body")
@@ -658,7 +801,10 @@ private actor CharacterStudioPreview {
                 image = rendered
             } else { throw PolyCoreError.invalidOperation("No image was returned by the preview renderer.") }
             try Task.checkCancellation()
-            if !view.fitting, lastView == view, previous == recipe { images[sample] = image }
+            if !view.fitting, lastView == view, previous == recipe {
+                if images.count >= 25, let old = images.keys.first { images.removeValue(forKey: old) }
+                images[sample] = image
+            }
         }
         let layers = (scene.objects.values.lazy.compactMap { $0.hair?.layers }.first ?? [])
             .filter { !$0.name.hasSuffix(" · R") }
@@ -696,7 +842,10 @@ private actor CharacterStudioPreview {
     var playing = false
     var animated = false
     var angle = 12
-    var step = 0
+    var step = 0 { didSet { exactBodyFrame = nil } }
+    private var exactBodyFrame: Int?
+    private var enterFromBody = false
+    var bodySample: Int { exactBodyFrame ?? step * frameCount / 24 }
     var zoom = 1.0
     var busy = false
     var updating = false
@@ -708,6 +857,69 @@ private actor CharacterStudioPreview {
     var vertices = 0
     var keys = 0
     var frameCount = 0
+    // A performance uses a real clip frame. The 24-stop body preview and
+    // the separate garment comparison keep their own cursors.
+    private(set) var faceFrame = 0
+    private(set) var faceReady = false
+    private(set) var copiedFace: (motion: HumanMove, frame: Int, pose: StudioCharacter.FacePose)?
+    var performing: Bool { section == .expression && animated }
+    var omittedPerformances: String? {
+        let names = recipe.keyedMotions.filter { $0 != recipe.motion && $0 != .idle }.map(\.title)
+        return names.isEmpty ? nil : "Recipe only · " + names.joined(separator: ", ")
+    }
+    var faceKeys: [StudioCharacter.FaceKey] { faceReady ? recipe.faceKeys(last: frameCount) : [] }
+    var faceKey: StudioCharacter.FaceKey? { faceKeys.first { $0.frame == faceFrame } }
+    var faceSample: StudioCharacter.FacePose { recipe.facePose(frame: faceFrame, last: frameCount) }
+
+    func faceMode(_ active: Bool) {
+        editing(false)
+        playing = false
+        guard performing != active else { refresh(); return }
+        animated = active
+        enterFromBody = false
+        faceReady = false
+        refresh()
+    }
+
+    func seekFace(_ frame: Int) {
+        guard performing, faceReady else { return }
+        editing(false)
+        playing = false
+        faceFrame = min(frameCount, max(0, frame))
+        refresh()
+    }
+
+    func copyFace() {
+        guard performing, faceReady, !playing else { return }
+        copiedFace = (recipe.motion, faceFrame, faceSample)
+    }
+
+    func changeFace(_ change: StudioCharacter.FaceEdit) {
+        guard performing, faceReady, !playing else { return }
+        do {
+            var copy = recipe
+            try copy.editFace(change, frame: faceFrame, last: frameCount)
+            edit(copy)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func faceField(_ path: WritableKeyPath<StudioCharacter.FacePose, Double>) -> Binding<Double> {
+        Binding(get: { self.faceSample[keyPath: path] }, set: { amount in
+            guard var pose = self.faceKey?.pose else { return }
+            pose[keyPath: path] = amount
+            self.changeFace(.replace(pose))
+        })
+    }
+
+    private func checkTiming(_ next: StudioCharacter) {
+        if next.motion != recipe.motion || next.speed != recipe.speed || next.controls.style != recipe.controls.style {
+            faceReady = false
+            exactBodyFrame = nil
+            enterFromBody = false
+            faceFrame = 0
+        }
+    }
+
     var arm = 0.0
     var leg = 0.0
     private(set) var fitReview: StudioCharacter.FitReview?
@@ -738,7 +950,23 @@ private actor CharacterStudioPreview {
         editing(false)
         if section == .outfit && target == .outfit && motionReview != nil { return }
         if section == .outfit && target != .outfit { clearFit() }
-        let keepSample = (target == .hands && section == .pose) || (target == .pose && section == .hands && animated)
+        if target == .expression && performing { return }
+        let enterTimeline = target == .expression && animated && (section == .pose || section == .hands)
+        let leaveTimeline = performing && (target == .pose || target == .hands)
+        // Preserve off-grid frames such as 17/72 through Hands and Motion.
+        // A body preview still loading may not know the new clip's length.
+        let pendingHandoff = enterFromBody
+        enterFromBody = enterTimeline && exactBodyFrame == nil
+        if enterTimeline, let exactBodyFrame { faceFrame = exactBodyFrame }
+        if leaveTimeline && !pendingHandoff {
+            if faceReady, frameCount > 0 {
+                step = min(24, max(0, Int((Double(faceFrame * 24) / Double(frameCount)).rounded())))
+            }
+            exactBodyFrame = faceFrame
+        }
+        faceReady = false
+        let keepSample = enterTimeline || leaveTimeline || (target == .hands && section == .pose)
+            || (target == .pose && section == .hands && animated)
         section = target
         portrait = target.closeUp
         zoom = 1
@@ -752,6 +980,7 @@ private actor CharacterStudioPreview {
 
     func showClip(_ useClip: Bool) {
         playing = false
+        if !useClip { exactBodyFrame = nil }
         animated = useClip
         refresh()
     }
@@ -807,6 +1036,7 @@ private actor CharacterStudioPreview {
         }
         continuousField = continuous ? key : nil
         lastChange = now
+        checkTiming(value)
         if recipe.layers != value.layers { hairLayers.removeAll() }
         if animated && recipe.motion != value.motion { step = value.motion == .idle ? 0 : 10 }
         recipe = value
@@ -838,6 +1068,7 @@ private actor CharacterStudioPreview {
         clearFit()
         dragOrigin = nil
         lastChange = .distantPast
+        checkTiming(value)
         if recipe.layers != value.layers { hairLayers.removeAll() }
         if animated && recipe.motion != value.motion { step = value.motion == .idle ? 0 : 10 }
         recipe = value
@@ -855,6 +1086,7 @@ private actor CharacterStudioPreview {
         error = ""
         drawing = Task { [weak self, preview] in
             var attempted: StudioCharacter?
+            var nextFrame: Int?
             do {
                 if debounce { try await Task.sleep(for: .milliseconds(140)) }
                 repeat {
@@ -866,7 +1098,13 @@ private actor CharacterStudioPreview {
                     if let review = self?.motionReview {
                         previewValue.motionFit = self?.showingFit == true ? review.fit : nil
                     }
-                    let frame = try await preview.draw(previewValue, view: view, step: index, exactFrame: self?.inspectionFrame)
+                    let exact: Int?
+                    if self?.performing == true {
+                        exact = self?.enterFromBody == true ? nil : (nextFrame ?? self?.faceFrame)
+                    } else {
+                        exact = self?.inspectionFrame ?? (view.animated ? self?.exactBodyFrame : nil)
+                    }
+                    let frame = try await preview.draw(previewValue, view: view, step: index, exactFrame: exact)
                     try Task.checkCancellation()
                     guard let self else { return }
                     image = frame.image
@@ -874,10 +1112,20 @@ private actor CharacterStudioPreview {
                     joints = frame.joints; vertices = frame.vertices; keys = frame.keys; frameCount = frame.last
                     arm = frame.arm; leg = frame.leg
                     if recipe != value { continue }
+                    if performing {
+                        faceReady = frame.last > 0
+                        faceFrame = min(exact ?? (index * frame.last / 24), frame.last)
+                        enterFromBody = false
+                    }
                     updating = false
                     guard playing else { return }
-                    try await Task.sleep(until: start + .milliseconds(max(42, frame.last * 1000 / (30 * 24))), clock: .continuous)
-                    step = (index + 1) % 24
+                    if performing {
+                        try await Task.sleep(until: start + .milliseconds(33), clock: .continuous)
+                        nextFrame = (faceFrame + 1) % (frame.last + 1)
+                    } else {
+                        try await Task.sleep(until: start + .milliseconds(max(42, frame.last * 1000 / (30 * 24))), clock: .continuous)
+                        step = (index + 1) % 24
+                    }
                 } while !Task.isCancelled
             } catch is CancellationError {
             } catch {
@@ -1068,6 +1316,12 @@ private actor CharacterStudioPreview {
     func open(from url: URL) throws {
         let value = try StudioCharacter.read(Data(contentsOf: url, options: .mappedIfSafe))
         previous.removeAll(); next.removeAll()
+        faceFrame = 0
+        enterFromBody = false
+        exactBodyFrame = nil
+        copiedFace = nil
+        faceReady = false
+        if section == .expression { animated = value.keyedMotions.contains(value.motion) }
         restore(value)
         recipeURL = url.pathExtension.lowercased() == "mpcharacter" ? url : nil
         saved = value
@@ -1094,7 +1348,7 @@ private actor CharacterStudioPreview {
                 notice = ""
                 let alert = NSAlert()
                 alert.messageText = "Review GLB delivery"
-                alert.informativeText = output.report
+                alert.informativeText = [output.report, omittedPerformances].compactMap { $0 }.joined(separator: "\n")
                 alert.addButton(withTitle: "Save GLB…")
                 alert.addButton(withTitle: "Cancel")
                 guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -1133,7 +1387,7 @@ private actor CharacterStudioPreview {
                 editor.references.deselect()
                 if editor.shadingMode == .solid { editor.shadingMode = .materialPreview; editor.reevaluateScene() }
                 editor.frameSelection()
-                notice = "Added \(value.name) to the scene"
+                notice = "Added \(value.name) to the scene" + (omittedPerformances.map { ". \($0)" } ?? "")
                 #if DEBUG
                 if InterfaceSnapshots.isRunning { return }
                 #endif

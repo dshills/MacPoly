@@ -12,7 +12,9 @@ root="${MACPOLY_REPORTS_DIR:-$MACPOLY_DERIVED_DATA/StudioChecks}"
 mkdir -p "$root"
 run="$(mktemp -d "$root/character-studio.XXXXXX")"
 echo "Reports and disposable evidence in $run"
-export TMPDIR="$run/tmp/" TEMP="$run/tmp" TMP="$run/tmp" HOME="$run/home" CFFIXED_USER_HOME="$run/home"
+scratch="$run/tmp/"
+if [[ "${TMPDIR:-}" == "$PWD/.build/tmp/" ]]; then scratch="$TMPDIR"; fi
+export TMPDIR="$scratch" TEMP="$scratch" TMP="$scratch" HOME="$run/home" CFFIXED_USER_HOME="$run/home"
 export XDG_CACHE_HOME="$run/cache" MACPOLY_STUDIO_EVIDENCE="$run/fixture"
 mkdir -p "$TMPDIR" "$HOME" "$XDG_CACHE_HOME" "$MACPOLY_STUDIO_EVIDENCE"
 dev="$(xcode-select -p)/Platforms/MacOSX.platform/Developer"
@@ -38,12 +40,15 @@ xcrun swiftc -swift-version 6 -enable-upcoming-feature ExistentialAny -target ar
     Tests/PolyMCPTests/CharacterToolTests.swift Tests/PolyMCPTests/ScriptToolsTests.swift \
     -o "$bundle/Contents/MacOS/StudioChecks"
 
-suites=(StudioCharacterTests StudioDeliveryTests StudioDentitionTests StudioGarmentTests ScriptToolsTests/testTheGuideCountsTheTools)
+suites=(StudioPerformanceTests StudioCharacterTests StudioDeliveryTests StudioDentitionTests StudioGarmentTests ScriptToolsTests/testTheGuideCountsTheTools)
 suites+=(GLBCharacterTests/testTheRateComesFromTheFile GLBCharacterTests/testRunsComeBackOnTheirOwnFrames)
 suites+=(RiggingSkinningTests/testLBSAndDualQuaternionSkinningAndShapeKeys RiggingSkinningTests/testDenseSkinningCacheValidatesOrderedVertexIDs)
 while read -r method; do
     suites+=("CharacterToolTests/$method")
 done < <(awk '/func testStudio/ { sub(/\(.*/,"",$2); print $2 }' Tests/PolyMCPTests/CharacterToolTests.swift)
+if [[ "${MACPOLY_STUDIO_PERFORMANCE:-0}" == 1 ]]; then
+    suites=(StudioPerformanceTests)
+fi
 failed=0
 for suite in "${suites[@]}"; do
     log="$run/${suite//\//-}.log"
@@ -67,8 +72,12 @@ if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
         grep -q '^STUDIO PASS ' "$log" && grep -q '^READY character-studio true' "$log" &&
         [[ -s "$MACPOLY_SNAPSHOT_DIR/Controls.glb" && -s "$MACPOLY_SNAPSHOT_DIR/Controls.mpcharacter" ]]; then
         grep -E '^STUDIO PASS |^READY |^SNAPSHOT ' "$log"
-        for view in body left digits right thumb face expression hair wardrobe standing spine legs wave fit \
-                    clearance-before clearance-after strength profile-before profile-after locks-before locks-after; do
+        views=(body left digits right thumb face expression hair wardrobe standing spine legs wave fit
+               clearance-before clearance-after strength profile-before profile-after locks-before locks-after)
+        if [[ "${MACPOLY_STUDIO_PERFORMANCE:-0}" == 1 ]]; then
+            views=(performance-before performance-peak performance-between performance-reopened)
+        fi
+        for view in "${views[@]}"; do
             if ! grep -q "^STUDIO PANEL $view visible " "$log"; then
                 echo "Missing visibility check for $view. Rebuild the Debug app and rerun the Studio check." >&2
                 failed=1
@@ -77,7 +86,7 @@ if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
             test -s "$MACPOLY_SNAPSHOT_DIR/controls-$view-panel.png"
         done
         if [[ "$failed" == 0 ]]; then
-            echo "Verified finger panel at $MACPOLY_SNAPSHOT_DIR/controls-digits-panel.png"
+            echo "Verified ${#views[@]} Studio panels in $MACPOLY_SNAPSHOT_DIR"
         fi
     else
         tail -50 "$log"

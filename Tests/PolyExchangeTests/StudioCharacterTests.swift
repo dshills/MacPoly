@@ -6,6 +6,212 @@ import PolyStorage
 import simd
 import XCTest
 
+final class StudioPerformanceTests: XCTestCase {
+    func testEditsRetimeWithoutCollisionsAndLegacyEncodingRoundTrips() throws {
+        var draft = StudioCharacter()
+        let original = try draft.encoded()
+        XCTAssertFalse(String(decoding: original, as: UTF8.self).contains("faceTracks"))
+        draft = try StudioCharacter.read(original)
+        let base = draft.baseFacePose
+        var pose = base
+        pose.lidL = 1
+        try draft.editFace(.add(pose), frame: 11, last: 71)
+        let one = try draft.encoded()
+        XCTAssertThrowsError(try draft.editFace(.add(base), frame: 11, last: 71))
+        XCTAssertThrowsError(try draft.editFace(.replace(base), frame: 10, last: 71))
+        XCTAssertThrowsError(try draft.editFace(.delete, frame: 72, last: 71))
+        pose.jaw = 1.1
+        XCTAssertThrowsError(try draft.editFace(.replace(pose), frame: 11, last: 71))
+        XCTAssertEqual(try draft.encoded(), one)
+        let duplicate = String(decoding: one, as: UTF8.self).replacingOccurrences(of: "\"frame\" : 11", with: "\"frame\" : 110")
+        XCTAssertThrowsError(try StudioCharacter.read(Data(duplicate.utf8)))
+        try draft.editFace(.delete, frame: 11, last: 71)
+        XCTAssertEqual(try draft.encoded(), original)
+        for frame in [5, 42] { try draft.editFace(.add(base), frame: frame, last: 71) }
+        let beforeRetime = try draft.encoded()
+        var revised = base
+        revised.lidR = 1
+        try draft.editFace(.replace(revised), frame: 21, last: 35)
+        draft = try StudioCharacter.read(draft.encoded())
+        XCTAssertEqual(draft.faceKeys(last: 71).map(\.frame), [5, 42])
+        try draft.editFace(.replace(base), frame: 21, last: 35)
+        XCTAssertEqual(try draft.encoded(), beforeRetime)
+        draft = try StudioCharacter.read(original)
+        for frame in 61...68 {
+            var face = base
+            face.smileL = Double(frame - 60) / 10
+            try draft.editFace(.add(face), frame: frame, last: 71)
+        }
+        XCTAssertThrowsError(try draft.editFace(.add(base), frame: 4, last: 71))
+        let short = draft.faceKeys(last: 11)
+        XCTAssertEqual(short.count, 8)
+        XCTAssertEqual(Set(short.map(\.frame)).count, 8)
+        XCTAssertEqual(short.map(\.pose), draft.faceKeys(last: 71).map(\.pose))
+        let faceKeys = draft.faceKeys(last: 71)
+        draft.motion = .wave
+        XCTAssertTrue(draft.faceKeys(last: 71).isEmpty)
+        try draft.editFace(.add(base), frame: 20, last: 72)
+        draft = try StudioCharacter.read(draft.encoded())
+        XCTAssertEqual(draft.keyedMotions, [.idle, .wave])
+        draft.motion = .idle
+        XCTAssertEqual(draft.faceKeys(last: 71), faceKeys)
+        XCTAssertEqual(draft.baseFacePose, base)
+    }
+
+    func testNaturalFacePreviewUpdatesOnSameMeshAndLoopsToFirstPose() throws {
+        var draft = StudioCharacter(.theo)
+        draft.teeth = true
+        draft[.smile, left: true] = 0.3
+        draft.brows = 0.4
+        draft.jaw = 0.1
+        var preview = StudioCharacter.Preview()
+        let rest = try preview.prepare(draft, animated: false)
+        var start = draft.baseFacePose
+        start.smileL = 0.69
+        start.lidL = 0.85
+        try draft.editFace(.add(start), frame: 0, last: 71)
+        try draft.editFace(.add(draft.baseFacePose), frame: 36, last: 71)
+        let result = try preview.prepare(draft, animated: true)
+        XCTAssertEqual(result.bodyID, rest.bodyID)
+        let clip = try XCTUnwrap(result.clipID.flatMap { result.scene.clips[$0] })
+        let end = try XCTUnwrap(clip.terminalKeyFrame)
+        let data = try XCTUnwrap(result.scene.objects[result.bodyID]?.kind.meshData)
+        let blink = try XCTUnwrap(data.shapeKeys.first { $0.name == "eyeBlinkLeft" })
+        func amount(_ f: StudioCharacter.Preview.FrameSource, _ sample: Int) -> Double {
+            let pose = AnimationEvaluator.evaluate(snapshot: f.scene, clipID: f.clipID, frame: sample)
+            return pose.shapeKeyWeights[blink.id] ?? 0
+        }
+        XCTAssertEqual(amount(result, 0), 0.85, accuracy: 1e-6)
+        XCTAssertEqual(amount(result, end), 0.85, accuracy: 1e-6)
+        XCTAssertEqual(amount(result, 18), 0.425, accuracy: 1e-6)
+        start.lidL = 0.5
+        try draft.editFace(.replace(start), frame: 0, last: 71)
+        let replaced = try preview.prepare(draft, animated: true)
+        XCTAssertEqual(replaced.bodyID, rest.bodyID)
+        XCTAssertEqual(amount(replaced, 18), 0.25, accuracy: 1e-6)
+        XCTAssertEqual(amount(result, 18), 0.425, accuracy: 1e-6)
+        XCTAssertEqual(amount(try preview.prepare(draft, animated: false), 0), 0)
+        try draft.editFace(.delete, frame: 0, last: 71)
+        try draft.editFace(.delete, frame: 36, last: 71)
+        let cleared = try preview.prepare(draft, animated: true)
+        XCTAssertNotNil(cleared.scene.objects[cleared.bodyID]?.kind.meshData?.blinking)
+        XCTAssertEqual(amount(cleared, 0), 0)
+    }
+
+    func testFacialPerformanceAndEnamelThroughNativeAndReimportedWave() throws {
+        var draft = StudioCharacter()
+        draft.teeth = true
+        draft.speed = 1.1
+        draft.motion = .wave
+        draft.fittings.leftHand = .point
+        draft.fittings.rightHand = .fist
+        draft.controls.left[.index, axis: 0] = 24
+        draft.stance.joints.headTurn = -8
+        var a = draft.baseFacePose, b = a
+        a.smileL = 1; a.smileR = 0; a.browL = -0.4; a.browR = 0.3
+        b.smileL = 0; b.smileR = 1; b.browL = 0.8; b.browR = -0.5
+        b.lidL = 1; b.lidR = 0.8; b.jaw = 1
+        try draft.editFace(.add(a), frame: 7, last: 72)
+        try draft.editFace(.add(b), frame: 19, last: 72)
+        try draft.editFace(.add(draft.baseFacePose), frame: 31, last: 72)
+        let reopened = try StudioCharacter.read(draft.encoded())
+        XCTAssertEqual(reopened, draft)
+        var scene = DocumentSnapshot.makeEmpty()
+        let prior = ClipID()
+        scene.clips[prior] = AnimationClip(id: prior, name: "Existing", fps: 30, startFrame: 0, endFrame: 72)
+        scene.renderSettings.activeClipID = prior
+        let built = try reopened.make(in: scene)
+        let native = try DocumentReducer.apply(command: built.command, to: scene, selection: .init()).get().snapshot
+        XCTAssertEqual(native.renderSettings.activeClipID, prior)
+        let companion = AnimationEvaluator.evaluate(snapshot: native, clipID: prior, frame: 13)
+        let own = AnimationEvaluator.evaluate(snapshot: native, clipID: built.clipID, frame: 13)
+        let originalKeys = try XCTUnwrap(native.objects[built.bodyID]?.kind.meshData?.shapeKeys)
+        for key in originalKeys {
+            XCTAssertEqual(companion.shapeKeyWeights[key.id] ?? key.weight, own.shapeKeyWeights[key.id] ?? key.weight,
+                           accuracy: 1e-6, key.name)
+        }
+        let output = try StudioDelivery.export(native, bodyID: built.bodyID)
+        XCTAssertTrue(output.report.contains("Facial animation is baked"))
+        let copy = try GLBImporter.importGLB(data: output.data).snapshot
+        for snapshot in [native, copy] {
+            let data = try XCTUnwrap(snapshot.objects.values.compactMap { $0.kind.meshData }.first { !$0.shapeKeys.isEmpty })
+            let mesh = try XCTUnwrap(snapshot.meshes[data.meshID])
+            let binding = try XCTUnwrap(data.skinBinding)
+            let rig = try XCTUnwrap(snapshot.skeletons[binding.skeletonID])
+            let head = try XCTUnwrap(rig.joints.firstIndex { $0.name == "Head" })
+            let jaw = try XCTUnwrap(data.shapeKeys.first { $0.name == "jawOpen" })
+            let slot = try XCTUnwrap(data.materialSlots.firstIndex { slot in
+                slot.flatMap { snapshot.materials[$0] }?.name.hasSuffix(" Teeth Enamel") == true
+            })
+            let corners = mesh.corners
+            var enamel = Set<UInt64>()
+            for face in mesh.faces where Int(face.materialSlot) == slot {
+                for i in 0..<Int(face.cornerCount) { enamel.insert(corners[Int(face.cornerStart) + i].vertexID) }
+            }
+            let points = Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, SIMD3<Double>(pgVec3d: $0.position)) })
+            let lower = enamel.filter { (jaw.vertexDeltas[$0]?.y ?? 0) < -1e-8 }
+            let upper = enamel.subtracting(lower)
+            XCTAssertEqual(Set(lower.compactMap { points[$0] }).count, 1022)
+            XCTAssertEqual(Set(upper.compactMap { points[$0] }).count, 1022)
+            XCTAssertTrue(enamel.allSatisfy { abs((binding.vertexWeights[$0]?.total(of: UInt16(head)) ?? 0) - 1) < 1e-5 })
+            let wave = try XCTUnwrap(snapshot.clips.values.first { $0.name.hasSuffix(" Wave") })
+            XCTAssertEqual(wave.endFrame, 72)
+            XCTAssertEqual(snapshot.clips.count, snapshot.clips[prior] == nil ? 3 : 4)
+            // Suppressing the procedural blink for Wave must not freeze
+            // Idle or leak any authored jaw or smile into Picture Pose.
+            let lid = try XCTUnwrap(data.shapeKeys.first { $0.name == "eyeBlinkLeft" })
+            let smile = try XCTUnwrap(data.shapeKeys.first { $0.name == "mouthSmileLeft" })
+            for suffix in [" Idle", " Picture Pose"] {
+                let clip = try XCTUnwrap(snapshot.clips.values.first { $0.name.hasSuffix(suffix) })
+                var peak = 0.0
+                for frame in clip.startFrame...clip.endFrame {
+                    let pose = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: clip.id, frame: frame)
+                    let closed = suffix == " Idle" ? pose.blinkAmount(of: built.bodyID, in: snapshot) : 0
+                    XCTAssertEqual(pose.shapeKeyWeights[lid.id] ?? lid.weight, closed, accuracy: 1e-4)
+                    XCTAssertEqual(pose.shapeKeyWeights[smile.id] ?? smile.weight, draft.baseFacePose.smileL, accuracy: 1e-4)
+                    XCTAssertEqual(pose.shapeKeyWeights[jaw.id] ?? jaw.weight, draft.baseFacePose.jaw, accuracy: 1e-4)
+                    peak = max(peak, closed)
+                }
+                if suffix == " Idle" { XCTAssertEqual(peak, 1, accuracy: 1e-4) }
+            }
+            for frame in wave.startFrame...wave.endFrame {
+                let sample = AnimationEvaluator.evaluateWithDiagnostics(snapshot: snapshot, clipID: wave.id, frame: frame)
+                XCTAssertFalse(sample.hasErrors)
+                let pose = sample.pose
+                let f = draft.facePose(frame: frame, last: wave.endFrame)
+                let values: [(String, Double)] = [
+                    ("mouthSmileLeft", f.smileL), ("mouthSmileRight", f.smileR),
+                    ("eyeBlinkLeft", f.lidL), ("eyeBlinkRight", f.lidR), ("jawOpen", f.jaw),
+                    ("browOuterUpLeft", max(0, f.browL)), ("browOuterUpRight", max(0, f.browR)),
+                    ("browDownLeft", max(0, -f.browL)), ("browDownRight", max(0, -f.browR)),
+                    ("browInnerUp", max(0, min(f.browL, f.browR)))
+                ]
+                for (name, expected) in values {
+                    let key = try XCTUnwrap(data.shapeKeys.first { $0.name == name })
+                    XCTAssertEqual(pose.shapeKeyWeights[key.id] ?? key.weight, expected, accuracy: 1e-4, "\(name) at \(frame)")
+                }
+                if frame == 13 {
+                    XCTAssertEqual(f.smileL, 0.5); XCTAssertEqual(f.smileR, 0.5)
+                    XCTAssertEqual(f.lidL, 0.5); XCTAssertEqual(f.lidR, 0.4)
+                    XCTAssertEqual(f.jaw, 0.5)
+                }
+                if [7, 13, 19, 25, 31].contains(frame) {
+                    // Isolate jaw deformation from the animated head transform.
+                    let bent = SkinningEvaluator.deformMesh(baseMesh: mesh, meshWorldMatrix: matrix_identity_double4x4,
+                        shapeKeys: data.shapeKeys, skinBinding: nil, evaluatedSkeleton: nil, pose: pose)
+                    var worst = 0.0
+                    for v in bent.vertices where enamel.contains(v.id) {
+                        let delta = lower.contains(v.id) ? jaw.vertexDeltas[v.id] ?? .zero : .zero
+                        let expected = try XCTUnwrap(points[v.id]) + delta * f.jaw
+                        worst = max(worst, simd_distance(expected, SIMD3(pgVec3d: v.position)))
+                    }
+                    XCTAssertLessThan(worst, 1e-5, "Tooth movement at \(frame)")
+                }
+            }
+        }
+    }
+}
+
 final class StudioCharacterTests: XCTestCase {
     func testLocalMotionFitRechecksAllWaveFramesWithoutHidingGeometry() throws {
         var draft = StudioCharacter()
