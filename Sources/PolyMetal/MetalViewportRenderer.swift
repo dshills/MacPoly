@@ -107,7 +107,9 @@ struct SubmittedFrame: Sendable {
 @MainActor
 public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private static let signposter = OSSignposter(subsystem: "com.macpoly.PolyMetal", category: "Viewport")
-    private static let maxInFlightFrames = 3
+    static let maxInFlightFrames = 3
+    /// Three frames in flight, each with up to 48 bands. With the usual limit of 64 the main thread would wait for a new one.
+    static let maxCommandBuffers = 256
 
     // MARK: - Device & Pipeline State
 
@@ -251,6 +253,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
     private let resourceBroker: ResourceBroker
     private weak var attachedView: MTKView?
     private let inFlightSemaphore = DispatchSemaphore(value: maxInFlightFrames)
+    /// Belongs to `commandQueue`. An earlier one goes on until its frames are done.
+    private var frameOrder = LiveTraceOrder<any MTLCommandBuffer>()
     private var deferredDraw = false
     private(set) var renderGeneration: UInt64 = 0
     private var displayNumber: NSNumber?
@@ -524,8 +528,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
 
         do {
-            // Three frames in flight, each with up to 48 bands. With the usual limit of 64 the main thread would wait here.
-            guard let queue = dev.makeCommandQueue(maxCommandBufferCount: 256) else {
+            guard let queue = dev.makeCommandQueue(maxCommandBufferCount: Self.maxCommandBuffers) else {
                 throw PolyMetalError.commandQueueCreationFailed
             }
             let catalog = try SharedShaders.raster(device: dev, bundle: bundle)
@@ -540,6 +543,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
             self.device = dev
             self.commandQueue = queue
+            self.frameOrder = LiveTraceOrder()
             self.pipelines = catalog
             self.resourceCache = cache
             self.sceneEncoder = encoder
@@ -937,6 +941,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
         }
         var traced: (linearTexture: any MTLTexture, sampleCount: Int)?
         var pass: LivePass?
+        let bands = LiveTraceFrame<any MTLCommandBuffer>()
         // The tracer starts afresh for another scene or size, so ask for the accumulation only when there is work.
         func currentPass() -> LivePass {
             let current = pass ?? LivePass(accumulation: pathTraceViewportState.accumulation, bandPixels: pathTraceViewportState.bandPixels,
@@ -956,12 +961,13 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
                     forRender: isShotPreview,
                     submitBand: { band in
                         currentPass().track(band: band)
-                        band.commit()
+                        bands.hold(band)
                     }
                 )
                 _ = currentPass()
             } catch {
                 pass = nil
+                bands.drop()
                 pathTraceViewportState.resetAccumulation()
                 traceLater(after: error)
             }
@@ -1130,6 +1136,8 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
 
         if let small {
             guard small.enlarge(resolvedLinearSource, commandBuffer: cmdBuf, color: hdrTex, depth: depthTex) else {
+                // Its bands are never committed, but the pass was counted.
+                if traced != nil { pathTraceViewportState.resetAccumulation() }
                 Self.signposter.endInterval("ViewportFrame", state)
                 return
             }
@@ -1283,7 +1291,7 @@ public final class MetalViewportRenderer: NSObject, MTKViewDelegate {
             shownTrace = nil
             cmdBuf.present(drawable)
         }
-        cmdBuf.commit()
+        bands.send(cmdBuf, to: frameOrder)
 
         let frameMs = (CFAbsoluteTimeGetCurrent() - frameStart) * 1000.0
         lastFrameDurationMs = frameMs
