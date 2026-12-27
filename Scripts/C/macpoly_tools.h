@@ -2053,6 +2053,7 @@ typedef struct {
     mp_flag capture; /* Include the inline PNG. False reports only measurements and timing. */
     mp_integer frame; /* Playable frame starting at zero. Omit for the standing pose. */
     mp_flag hide_hair; /* In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged. */
+    mp_flag portrait_materials; /* Use display-only iris and skin materials on a natural medium or high detail face. Default false. Leaves the recipe and scene unchanged. */
     mp_integer size; /* Square image side from 64 to 1024 pixels. Default 384. */
     const char *view; /* Camera crop. Default body. Editor views ignore standing posture and lock the camera. Omit frame for those views. One of: body, portrait, leftHand, rightHand, editFigure, editPortrait, editProfile. */
     mp_number zoom; /* Crop magnification from 0.5 to 3. Default 1.45 for editPortrait and editProfile, otherwise 1. Hands use fixed magnification. */
@@ -2065,6 +2066,7 @@ static inline mp_tool_reply mp_tool_character_studio_preview(mp_scene *scene, mp
     mp_set_flag(&w, "capture", settings.capture);
     mp_set_integer(&w, "frame", settings.frame);
     mp_set_flag(&w, "hideHair", settings.hide_hair);
+    mp_set_flag(&w, "portraitMaterials", settings.portrait_materials);
     mp_set_integer(&w, "size", settings.size);
     mp_set_text(&w, "view", settings.view);
     mp_set_number(&w, "zoom", settings.zoom);

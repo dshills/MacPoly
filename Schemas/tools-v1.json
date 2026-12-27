@@ -6321,6 +6321,10 @@
             "description" : "In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged.",
             "type" : "boolean"
           },
+          "portraitMaterials" : {
+            "description" : "Use display-only iris and skin materials on a natural medium or high detail face. Default false. Leaves the recipe and scene unchanged.",
+            "type" : "boolean"
+          },
           "recipe" : {
             "description" : "Complete editable draft returned by character_studio_recipe or character_studio_open.",
             "type" : "object"

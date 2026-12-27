@@ -2799,6 +2799,8 @@ pub struct CharacterStudioPreviewTool<'a> {
     pub frame: Option<i64>,
     /// In editPortrait or editProfile, omit hair from the image and depth test. The recipe is unchanged.
     pub hide_hair: Option<bool>,
+    /// Use display-only iris and skin materials on a natural medium or high detail face. Default false. Leaves the recipe and scene unchanged.
+    pub portrait_materials: Option<bool>,
     /// Square image side from 64 to 1024 pixels. Default 384.
     pub size: Option<i64>,
     /// Camera crop. Default body. Editor views ignore standing posture and lock the camera. Omit frame for those views. One of: body, portrait, leftHand, rightHand, editFigure, editPortrait, editProfile.
@@ -2813,6 +2815,7 @@ impl Fields for CharacterStudioPreviewTool<'_> {
         out.optional("capture", &self.capture);
         out.optional("frame", &self.frame);
         out.optional("hideHair", &self.hide_hair);
+        out.optional("portraitMaterials", &self.portrait_materials);
         out.optional("size", &self.size);
         out.optional("view", &self.view);
         out.optional("zoom", &self.zoom);
