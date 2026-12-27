@@ -239,6 +239,80 @@ final class LightShapeRenderTests: XCTestCase {
         XCTAssertLessThan(few.mean, chip.mean * 0.5)
     }
 
+    /// A point lamp with no rotation measures from -Y, around +X towards -Z.
+    /// Use exact directions here because camera jitter would usually miss the poles.
+    private func checkProfilePoles(_ sample: (LightShapes, [SIMD3<Float>], SIMD3<Float>) throws -> [SIMD3<Float>]) throws {
+        let wash = try XCTUnwrap(LightProfile.builtIn.first { $0.name == "Wall Washer" })
+        let radial = try XCTUnwrap(LightProfile.builtIn.first { $0.name == "Up and Down" })
+        let constant = try LightProfile(name: "Constant", columns: LightProfile.fullColumns,
+                                        levels: Array(repeating: 32768, count: LightProfile.rows * LightProfile.fullColumns))
+        let prior = SIMD3<Float>(0.125, 0.25, 0.375)
+        let tiny: Float = 1e-12
+        let sides: [(x: Float, z: Float, degrees: Double)] = [
+            (0, 0, 0), (-0.0, 0, 0), (0, -0.0, 0), (-0.0, -0.0, 0),
+            (tiny, 0, 0), (-tiny, 0, 180), (0, -tiny, 90), (0, tiny, 270), (tiny, -tiny, 45)
+        ]
+        let rays = [-1, 1].flatMap { y in sides.map { (SIMD3($0.x, Float(y), $0.z), $0.degrees) } }
+        for profile in [wash, constant, radial] {
+            let data = LightData(kind: .point, intensity: 1, shaping: LightShaping(pattern: .profile(profile)))
+            let scene = try packet([Lamp(data: data, place: [0, 3, 0], turn: Quatd(axis: [1, 0, 0], angleRadians: 0))])
+            let shapes = LightShapes(LightShapes.used(in: scene, forRender: true), images: scene.images)
+            XCTAssertEqual(shapes.shapes.count, 1)
+            let values = try sample(shapes, rays.map { $0.0 }, prior)
+            XCTAssertEqual(values.count, rays.count)
+            for ((ray, degrees), value) in zip(rays, values) {
+                let level = profile.strength(ahead: ray.y < 0 ? 0 : 180, around: degrees)
+                let expected = prior + SIMD3<Float>(repeating: Float(level / 9))
+                XCTAssertLessThan(simd_distance(value, expected), 2e-6, "\(profile.name), \(ray)")
+            }
+        }
+    }
+
+    func testProfilePolesOnCPU() throws {
+        try checkProfilePoles { shapes, rays, prior in
+            let shape = try XCTUnwrap(shapes.shapes.first)
+            return rays.map { prior + shape.color(away: $0) / 9 }
+        }
+    }
+
+    func testProfilePolesOnMetal() throws {
+        let device = try chip(), options = MTLCompileOptions()
+        options.languageVersion = .version3_1
+        options.mathMode = .safe
+        let library = try device.makeLibrary(source: PathTracerShaderSources.pathTracerMSL + """
+
+        kernel void profilePoles(uint i [[thread_position_in_grid]], device const uint* extra [[buffer(0)]],
+                                 constant float3* rays [[buffer(1)]], constant float3& prior [[buffer(2)]],
+                                 device float3* result [[buffer(3)]]) {
+            float3 pattern = ptLightPattern(extra, ptLightShape(extra, 0u), 1u, rays[i], float2(0.0f));
+            float3 radiance = prior + pattern / 9.0f;
+            result[i] = all(isfinite(radiance)) ? radiance : float3(0.0f);
+        }
+        """, options: options)
+        let pipeline = try device.makeComputePipelineState(function: XCTUnwrap(library.makeFunction(name: "profilePoles")))
+        let queue = try XCTUnwrap(device.makeCommandQueue())
+        try checkProfilePoles { shapes, rays, prior in
+            let words = try XCTUnwrap(shapes.packed(for: [], transport: TransportOptions()).words)
+            let extra = try XCTUnwrap(device.makeBuffer(bytes: words, length: words.count * MemoryLayout<UInt32>.stride))
+            let bytes = rays.count * MemoryLayout<SIMD3<Float>>.stride
+            let result = try XCTUnwrap(device.makeBuffer(length: bytes, options: .storageModeShared))
+            let command = try XCTUnwrap(queue.makeCommandBuffer()), encoder = try XCTUnwrap(command.makeComputeCommandEncoder())
+            encoder.setComputePipelineState(pipeline)
+            encoder.setBuffer(extra, offset: 0, index: 0)
+            encoder.setBytes(rays, length: bytes, index: 1)
+            var prior = prior
+            encoder.setBytes(&prior, length: MemoryLayout<SIMD3<Float>>.stride, index: 2)
+            encoder.setBuffer(result, offset: 0, index: 3)
+            encoder.dispatchThreads(MTLSize(width: rays.count, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: 1, height: 1, depth: 1))
+            encoder.endEncoding()
+            command.commit()
+            command.waitUntilCompleted()
+            XCTAssertEqual(command.status, .completed)
+            let values = result.contents().bindMemory(to: SIMD3<Float>.self, capacity: rays.count)
+            return Array(UnsafeBufferPointer(start: values, count: rays.count))
+        }
+    }
+
     /// Profiles and pictures look the same from both renderers.
     func testPatternsMatchOnBothRenderers() throws {
         let wash = try XCTUnwrap(LightProfile.builtIn.last), spot = LightProfile.builtIn[2]

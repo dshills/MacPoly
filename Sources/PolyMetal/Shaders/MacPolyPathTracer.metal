@@ -3662,7 +3662,9 @@ inline float3 ptLightPattern(device const uint* extra, device const PTLightShape
     int columns = int(shape.columns), rows = int(shape.rows);
     if (shape.pattern == 1u) {
         float down = acos(clamp(along, -1.0f, 1.0f)) * (float(rows - 1) / M_PI_F);
-        float turn = fract(atan2(side.y, side.x) / (2.0f * M_PI_F) + 1.0f) * float(columns);
+        // Use the first column at either pole. A NaN from atan2(0, 0) would discard prior radiance.
+        float azimuth = columns == 1 || all(side == float2(0.0f)) ? 0.0f : atan2(side.y, side.x);
+        float turn = fract(azimuth / (2.0f * M_PI_F) + 1.0f) * float(columns);
         int row = min(int(down), rows - 2), column = int(turn) % columns, next = (column + 1) % columns;
         float a = down - float(row), b = columns == 1 ? 0.0f : fract(turn);
         float top = mix(as_type<float>(cells[row * columns + column]), as_type<float>(cells[row * columns + next]), b);
