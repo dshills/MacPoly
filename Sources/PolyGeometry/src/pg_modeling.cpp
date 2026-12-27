@@ -8,6 +8,10 @@
 
 using namespace pg;
 
+namespace pg {
+std::shared_ptr<const PGQuadSplits> splitsForPose(const PGMeshOpaque& rest);
+}
+
 namespace {
 
 std::unordered_map<EdgeKey, std::pair<uint64_t, uint32_t>, EdgeKeyHash>
@@ -294,6 +298,214 @@ bool orderBoundaryLoop(
     return true;
 }
 
+// A custom normal is a direction in a fan of incident faces. Its polar
+// reference is the mean angle to the fan's edges. Its azimuth spans the
+// two boundary rays (a full turn around an interior vertex).
+struct FanFrame {
+    PGVec3d normal{}, x{}, y{};
+    double polar{}, span{};
+
+    double azimuth(PGVec3d v) const {
+        const double a = std::atan2(dot(v, y), dot(v, x));
+        return a < 0 ? a + kTwoPi : a;
+    }
+
+    static double angle(PGVec3d a, PGVec3d b) {
+        return std::atan2(length(cross(a, b)), dot(a, b));
+    }
+
+    // Preserve the fraction of the reference arc, or of its complement.
+    static double mapAngle(double a, double from, double to) {
+        return a <= from ? a / from * to : kTwoPi - (kTwoPi - a) / (kTwoPi - from) * (kTwoPi - to);
+    }
+
+    PGVec3f transport(PGVec3f authored, const FanFrame& after) const {
+        const auto v = toVec3d(authored);
+        const double tilt = angle(normal, v);
+        if (tilt < 1e-6) return toVec3f(after.normal);
+        const double a = mapAngle(tilt, polar, after.polar);
+        const double b = mapAngle(azimuth(v), span, after.span);
+        const auto tangent = add(mul(after.x, std::cos(b)), mul(after.y, std::sin(b)));
+        return toVec3f(add(mul(after.normal, std::cos(a)), mul(tangent, std::sin(a))));
+    }
+};
+
+using NormalEdits = std::unordered_map<uint32_t, PGVec3f>;
+
+// Without a resolved plane, only exclude translations. Once the control
+// face is known, in-plane motion on a planar face also leaves normals alone.
+bool relativeMotion(const PGMeshOpaque& m, const std::vector<PGVertexRecord>& moved,
+                    std::span<const uint32_t> vertices, double lenTol, std::optional<PGVec3d> normal = {}) {
+    auto delta = [&](uint32_t i) { return sub(moved[i].position, m.vertices[i].position); };
+    const auto first = delta(vertices.front());
+    for (auto i : vertices.subspan(1)) {
+        const auto d = sub(delta(i), first);
+        if (normal ? std::abs(dot(*normal, d)) > lenTol : lengthSq(d) > lenTol * lenTol) return true;
+    }
+    return false;
+}
+
+// Work in the control surface before cutting any warped faces. Include
+// stationary neighbors: their smooth fans also contain the turned faces.
+NormalEdits transportCageNormals(const PGMeshOpaque& m, const std::vector<PGVertexRecord>& moved,
+                                 const std::vector<uint32_t>& candidates, double lenTol, double planarityTol) {
+    NormalEdits edits;
+    if (candidates.empty()) return edits;
+
+    // On later edits only join triangles that subdivision itself would
+    // restore. A true authored triangle or a broken split stays independent.
+    struct Links { uint32_t prev, next; };
+    std::unordered_map<uint32_t, Links> perimeter;
+    if (m.quadSplits) {
+        // Only cache links in the edited neighborhood. An edited triangle
+        // may also bring in the fourth vertex across its former diagonal.
+        std::unordered_set<uint64_t> nearby;
+        bool touchesTriangles = false;
+        auto include = [&](uint32_t ci) {
+            if (!nearby.insert(m.corners[ci].vertexID).second || touchesTriangles) return;
+            for (auto i : m.vertexCorners[m.cornerVert[ci]]) {
+                if (m.faces[m.cornerFace[i]].cornerCount == 3) { touchesTriangles = true; break; }
+            }
+        };
+        for (auto fi : candidates) {
+            const auto& f = m.faces[fi];
+            for (uint32_t i = f.cornerStart; i < f.cornerStart + f.cornerCount; ++i) {
+                include(i);
+                if (f.cornerCount == 3 && m.cornerTwin[i] != kInvalidIdx)
+                    include(m.cornerPrev[m.cornerTwin[i]]);
+            }
+        }
+        const auto parents = touchesTriangles ? splitsForPose(m) : nullptr;
+        if (parents) {
+            std::array<uint32_t, 4> loop;
+            for (const auto& q : *parents) {
+                if (std::none_of(q.vertices.begin(), q.vertices.end(), [&](auto v) { return nearby.count(v); })) continue;
+                if (!m.splitBoundary(q, loop)) continue;
+                for (unsigned i = 0; i < 4; ++i)
+                    perimeter.emplace(loop[i], Links{loop[(i + 3) % 4], loop[(i + 1) % 4]});
+            }
+        }
+    }
+    auto links = [&](uint32_t c) {
+        auto it = perimeter.find(c);
+        return it == perimeter.end() ? Links{m.cornerPrev[c], m.cornerNext[c]} : it->second;
+    };
+    auto sameNormal = [&](uint32_t i, uint32_t j) {
+        const auto& a = m.corners[i];
+        const auto& b = m.corners[j];
+        return (a.flags & b.flags & PG_CORNER_HAS_SPLIT_NORMAL) &&
+               a.splitNormal.x == b.splitNormal.x && a.splitNormal.y == b.splitNormal.y &&
+               a.splitNormal.z == b.splitNormal.z;
+    };
+    // A UV seam alone doesn't split a normal fan. A sharp edge or a
+    // discontinuity in the authored directions at either end does.
+    auto across = [&](uint32_t c) {
+        const auto t = m.cornerTwin[c];
+        if (t == kInvalidIdx || (m.edges[m.edgeIndex.at(m.corners[c].edgeID)].flags & PG_EDGE_SHARP) ||
+            !sameNormal(c, links(t).next) || !sameNormal(links(c).next, t)) return kInvalidIdx;
+        return t;
+    };
+
+    std::unordered_map<uint32_t, std::array<PGVec3d, 2>> normals;
+    std::vector<PGVec3d> points;
+    std::vector<uint32_t> fan;
+    auto frame = [&](const std::vector<PGVertexRecord>& vertices, unsigned side, bool closed, FanFrame& f) {
+        auto pos = [&](uint32_t c) { return vertices[m.cornerVert[c]].position; };
+        const auto origin = pos(fan.front());
+        auto ray = [&](uint32_t c) { return sub(pos(c), origin); };
+        for (auto c : fan) {
+            auto& normal = normals[m.cornerFace[c]][side];
+            if (lengthSq(normal) == 0) {
+                points.clear();
+                auto i = c;
+                do {
+                    points.push_back(pos(i));
+                    i = links(i).next;
+                } while (i != c);
+                normal = computeNewellNormal(points);
+                if (lengthSq(normal) < 0.5) return false;
+            }
+            const auto l = links(c);
+            const double angle = FanFrame::angle(ray(l.next), ray(l.prev));
+            f.normal = add(f.normal, mul(normal, angle));
+        }
+        f.normal = normalize(f.normal);
+        const auto first = ray(links(fan.front()).next);
+        f.y = normalize(cross(f.normal, normalize(first)));
+        if (lengthSq(f.y) < 0.5) return false;
+        f.x = cross(f.y, f.normal);
+        for (auto c : fan) f.polar += FanFrame::angle(f.normal, ray(links(c).next));
+        f.span = kTwoPi;
+        if (!closed) {
+            const auto last = ray(links(fan.back()).prev);
+            f.polar += FanFrame::angle(f.normal, last);
+            f.span = f.azimuth(last);
+        }
+        f.polar /= (closed ? fan.size() : fan.size() + 1);
+        return f.span > 0 && f.polar > 0;
+    };
+
+    std::unordered_set<uint32_t> visited;
+    auto visit = [&](uint32_t seed) {
+        if (!(m.corners[seed].flags & PG_CORNER_HAS_SPLIT_NORMAL) || visited.count(seed)) return;
+        // Start at the outgoing boundary, or the earliest face in a ring.
+        uint32_t first = seed, c = seed;
+        bool closed = false;
+        while (true) {
+            const auto t = across(c);
+            if (t == kInvalidIdx) { first = c; break; }
+            c = links(t).next;
+            if (c == seed) { closed = true; break; }
+            first = std::min(first, c);
+        }
+        fan.clear();
+        c = first;
+        do {
+            visited.insert(c);
+            fan.push_back(c);
+            c = across(links(c).prev);
+        } while (c != kInvalidIdx && c != first);
+        FanFrame before, after;
+        if (!frame(m.vertices, 0, closed, before) || !frame(moved, 1, closed, after)) return;
+        const auto old = m.corners[first].splitNormal;
+        const auto value = before.transport(old, after);
+        if (!isFinite(value) || (old.x == value.x && old.y == value.y && old.z == value.z)) return;
+        for (auto i : fan) {
+            edits[i] = value;
+            // The second copy at a restored diagonal must agree bit for bit.
+            if (links(i).prev != m.cornerPrev[i]) edits[m.cornerTwin[m.cornerPrev[i]]] = value;
+        }
+    };
+    for (auto fi : candidates) {
+        const auto& f = m.faces[fi];
+        auto start = f.cornerStart;
+        // A stored triangle may start on the internal diagonal.
+        if (!perimeter.count(start) && perimeter.count(m.cornerNext[start])) start = m.cornerNext[start];
+        if (m.quadSplits && f.cornerCount == 3) {
+            // A slide in one triangle's plane can still turn the original
+            // quad. Use the same perimeter here as in the normal frames.
+            points.clear();
+            std::array<uint32_t, 4> vertices;
+            auto i = start;
+            const size_t count = perimeter.count(start) ? 4 : 3;
+            for (size_t k = 0; k < count; ++k) {
+                vertices[k] = m.cornerVert[i];
+                points.push_back(moved[vertices[k]].position);
+                i = links(i).next;
+            }
+            const auto normal = computeNewellNormal(points);
+            if (isFacePlanar(points, normal, planarityTol) &&
+                !relativeMotion(m, moved, {vertices.data(), count}, lenTol, normal)) continue;
+        }
+        auto c = start;
+        do {
+            visit(c);
+            c = links(c).next;
+        } while (c != start);
+    }
+    return edits;
+}
+
 } // namespace
 
 // ============================================================================
@@ -451,6 +663,7 @@ PGStatus pg_mesh_transform_vertices(
         }
 
         std::unordered_set<uint32_t> warpedFaces;
+        std::vector<uint32_t> normalCandidates;
         std::vector<PGVec3d> fPts;
         fPts.reserve(8);
         for (uint32_t fi : affectedFaces) {
@@ -461,7 +674,24 @@ PGStatus pg_mesh_transform_vertices(
                 fPts[k] = newVerts[vi].position;
             }
             PGVec3d fn = computeNewellNormal(fPts);
-            if (f.cornerCount > 3 && (lengthSq(fn) < 0.5 || !isFacePlanar(fPts, fn, planarityTol))) {
+            const bool warped = f.cornerCount > 3 && (lengthSq(fn) < 0.5 || !isFacePlanar(fPts, fn, planarityTol));
+            const std::span<const uint32_t> vertices(mesh->cornerVert.data() + f.cornerStart, f.cornerCount);
+            // A child triangle can slide within its own plane, yet change
+            // the parent. Its fourth corner may hold the only normal.
+            const bool deferPlane = mesh->quadSplits && f.cornerCount == 3;
+            if (warped || relativeMotion(*mesh, newVerts, vertices, lenTol, deferPlane ? std::nullopt : std::optional{fn})) {
+                for (uint32_t k = 0; k < f.cornerCount; ++k) {
+                    const auto ci = f.cornerStart + k;
+                    const auto twin = mesh->cornerTwin[ci];
+                    if ((mesh->corners[ci].flags & PG_CORNER_HAS_SPLIT_NORMAL) ||
+                        (deferPlane && twin != kInvalidIdx &&
+                         (mesh->corners[mesh->cornerPrev[twin]].flags & PG_CORNER_HAS_SPLIT_NORMAL))) {
+                        normalCandidates.push_back(fi);
+                        break;
+                    }
+                }
+            }
+            if (warped) {
                 warpedFaces.insert(fi);
                 continue;
             }
@@ -477,12 +707,22 @@ PGStatus pg_mesh_transform_vertices(
                 return PG_ERR_DEGENERATE_GEOMETRY;
             }
         }
-        bool anyWarped = !warpedFaces.empty();
+        const auto edits = transportCageNormals(*mesh, newVerts, normalCandidates, lenTol, planarityTol);
+        auto normalAt = [&](uint32_t ci) {
+            const auto it = edits.find(ci);
+            return it == edits.end() ? mesh->corners[ci].splitNormal : it->second;
+        };
 
         // Both builders emit the actual descendants together per parent.
         // Keep previous splits across subsequent drags, never across a
         // general topology rebuild or a user triangulation.
         auto rememberSplits = [&](PGMeshOpaque& result, const RemapBuilder& remap) {
+            // Split children received their source value at emission. The
+            // other incident faces kept their corner IDs across the rebuild.
+            for (const auto& [ci, normal] : edits) {
+                const auto it = result.cornerIndex.find(mesh->corners[ci].id);
+                if (it != result.cornerIndex.end()) result.corners[it->second].splitNormal = normal;
+            }
             auto splits = std::make_shared<PGQuadSplits>();
             if (mesh->quadSplits) *splits = *mesh->quadSplits;
             const auto& entries = remap.faceRemaps;
@@ -508,9 +748,17 @@ PGStatus pg_mesh_transform_vertices(
             if (result.validSplitHistory(*splits)) result.quadSplits = std::move(splits);
         };
 
-        // Fast topology-preserving path when no polygon warped (zero-rebuild shared topology clone!)
-        if (!anyWarped) {
-            auto candidate = mesh->copyForVertexEdit(std::move(newVerts));
+        if (warpedFaces.empty()) {
+            std::unique_ptr<PGMeshOpaque> candidate;
+            if (edits.empty()) {
+                candidate = mesh->copyForVertexEdit(std::move(newVerts));
+            } else {
+                candidate = std::make_unique<PGMeshOpaque>(mesh->sharedTopo);
+                mesh->copyVertexStateTo(*candidate, std::move(newVerts));
+                candidate->edges = mesh->edges;
+                candidate->corners = mesh->corners;
+                for (const auto& [ci, normal] : edits) candidate->corners[ci].splitNormal = normal;
+            }
             candidate->cachedBounds.min = box.min;
             candidate->cachedBounds.max = box.max;
             candidate->cachedBounds.valid = box.valid();
@@ -629,6 +877,7 @@ PGStatus pg_mesh_transform_vertices(
                         }
 
                         PGCornerRecord nc = srcC;
+                        nc.splitNormal = normalAt(f.cornerStart + lt[j]);
                         nc.id = nextID++;
                         nc.edgeID = eid;
                         outCorners.push_back(nc);
@@ -695,7 +944,7 @@ PGStatus pg_mesh_transform_vertices(
                         if (mesh->layers) source.push_back(f.cornerStart + lt[j]);
                         fs.vertexIDs.push_back(c.vertexID);
                         fs.uvs.push_back(c.uv);
-                        fs.splitNormals.push_back(c.splitNormal);
+                        fs.splitNormals.push_back(normalAt(f.cornerStart + lt[j]));
                         fs.cornerFlags.push_back(c.flags);
                         fs.cornerIDs.push_back(nextID++);
                     }
@@ -2235,10 +2484,6 @@ bool validDeformation(PGMeshOpaque& mesh, const uint32_t* moved, size_t movedCou
 }
 
 } // namespace
-
-namespace pg {
-std::shared_ptr<const PGQuadSplits> splitsForPose(const PGMeshOpaque& rest);
-}
 
 static PGStatus deformPositions(PGMeshRef mesh, const PGVec3d* positions, size_t count, bool keepFolds, PGMeshRef* outMesh) {
     if (outMesh) *outMesh = nullptr;

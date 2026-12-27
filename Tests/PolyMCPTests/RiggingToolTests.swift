@@ -1,13 +1,14 @@
 import XCTest
 import PolyCore
 import PolyEvaluation
+import PolyStorage
 import simd
 @testable import PolyMCP
 
 final class RiggingToolTests: XCTestCase {
-    private func setup() throws -> (MCPToolRegistry, InMemoryMCPDocumentHost, SkeletonResource) {
+    private func setup(rig: SkeletonResource = .makeTwoBoneRig()) throws -> (MCPToolRegistry, InMemoryMCPDocumentHost, SkeletonResource) {
         var doc = DocumentSnapshot.makeEmpty()
-        let rig = SkeletonResource.makeTwoBoneRig(), mesh = MeshHandle.cube(size: [0.4, 2, 0.4])
+        let mesh = MeshHandle.cube(size: [0.4, 2, 0.4])
         doc.skeletons[rig.id] = rig
         doc.meshes[mesh.meshID] = mesh
         let object = SceneObject(name: "Arm", collectionID: doc.rootCollectionID, transform: Transform(translation: [0, 1, 0]), kind: .mesh(.init(meshID: mesh.meshID, materialSlots: [nil])))
@@ -106,6 +107,86 @@ final class RiggingToolTests: XCTestCase {
         await refused(registry, "rig_get_weights", ["object": .string("Arm"), "limit": .int(0)])
         let after = await host.readSnapshot().revision
         XCTAssertEqual(after, revision)
+    }
+
+    func testExactWeightKeysRoundTripAfterPackageReopen() async throws {
+        let root = try XCTUnwrap(JointID(uuidString: "aaaaaaaa-0000-4000-8000-000000000001"))
+        let mid = try XCTUnwrap(JointID(uuidString: "aaaaaaaa-0000-4000-8000-000000000002"))
+        let tip = try XCTUnwrap(JointID(uuidString: "aaaaaaaa-0000-4000-8000-000000000003"))
+        let unused = "BBBBBBBB-0000-4000-8000-000000000004"
+        let cases = [
+            (["Root", "Mid", root.uuidString], ["Root", "Mid", tip.uuidString]),
+            (["Twin", "Twin", root.uuidString], [root.uuidString, mid.uuidString, tip.uuidString]),
+            (["Root", "Mid", "AaAaAaAa-0000-4000-8000-000000000001"], ["Root", "Mid", tip.uuidString]),
+            (["Root", "Mid", tip.uuidString.uppercased()], ["Root", "Mid", tip.uuidString]),
+            (["Root", "Mid", unused], ["Root", "Mid", unused]),
+            (["Root", "Mid", "Tip"], ["Root", "Mid", "Tip"])
+        ]
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        for (index, (names, keys)) in cases.enumerated() {
+            var rig = SkeletonResource(joints: [
+                JointNode(id: root, name: names[0]),
+                JointNode(id: mid, name: names[1], parentJointID: root, restLocalTransform: Transform(translation: [0, 0.5, 0])),
+                JointNode(id: tip, name: names[2], parentJointID: mid, restLocalTransform: Transform(translation: [0, 0.5, 0]))
+            ])
+            rig.recomputeInverseBindMatrices()
+            let (tools, original, _) = try setup(rig: rig)
+            let groups: [JSONValue] = [
+                .object(["bones": .object([root.uuidString: .int(1)])]),
+                .object(["vertexIDs": .array([.int(3)]), "bones": .object([tip.uuidString: .int(1)])]),
+                .object(["vertexIDs": .array([.int(1)]), "bones": .object([
+                    root.uuidString: .double(0.125), mid.uuidString: .double(0.25), tip.uuidString: .double(0.625)
+                ])])
+            ]
+            _ = try await call(tools, "rig_set_weights", ["object": .string("Arm"), "skeleton": .string(rig.name), "weights": .array(groups)])
+            let file = folder.appendingPathComponent("Rig-\(index).macpoly")
+            let saved = await original.readSnapshot()
+            _ = try PackageWriter().write(snapshot: saved, to: file)
+            let opened = try PackageReader().read(at: file).snapshot
+            let id = try XCTUnwrap(opened.objectOrder.first)
+            let before = try XCTUnwrap(opened.objects[id]?.kind.meshData?.skinBinding)
+            let host = InMemoryMCPDocumentHost(initialSnapshot: opened)
+            let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+            let read = try await call(registry, "rig_get_weights", ["object": .string("Arm"), "vertexIDs": .array([.int(1)])])
+            let bones = try XCTUnwrap(read["points"]?.arrayValue?.first?["bones"])
+            XCTAssertEqual(bones, .object([keys[0]: .double(0.125), keys[1]: .double(0.25), keys[2]: .double(0.625)]), "\(names)")
+
+            // The same key must work on a page where the joint owning the conflicting ID has no share.
+            let page = try await call(registry, "rig_get_weights", ["object": .string("Arm"), "after": .int(2), "limit": .int(1)])
+            XCTAssertEqual(page["points"]?.arrayValue?.first?["vertexID"]?.intValue, 3)
+            XCTAssertEqual(page["points"]?.arrayValue?.first?["bones"], .object([keys[2]: .int(1)]), "\(names)")
+
+            // Send the decoded reply unchanged. A second name-based read could hide a misdirected share.
+            let group: JSONValue = .object(["vertexIDs": .array([.int(2)]), "bones": bones])
+            let write = try await call(registry, "rig_set_weights", ["object": .string("Arm"), "weights": .array([group])])
+            XCTAssertEqual(write["changedVertexCount"]?.intValue, 1)
+            let updated = await host.readSnapshot()
+            let after = try XCTUnwrap(updated.objects[id]?.kind.meshData?.skinBinding)
+            for vertex: UInt64 in [1, 2] {
+                let weights = rig.joints.indices.map { after.weight(forVertexID: vertex, jointIndex: $0) }
+                XCTAssertEqual(weights, [0.125, 0.25, 0.625], "\(names), vertex \(vertex)")
+            }
+            let undone = try await host.undo().snapshot
+            XCTAssertEqual(undone.objects[id]?.kind.meshData?.skinBinding, before)
+        }
+    }
+
+    func testExactWeightWriteCombinesNameAndIDForSameJoint() async throws {
+        let (registry, host, rig) = try setup()
+        let aliases: JSONValue = .object(["Upper": .double(0.125), rig.joints[0].id.uuidString: .double(0.625), "Lower": .double(0.25)])
+        _ = try await call(registry, "rig_set_weights", [
+            "object": .string("Arm"), "skeleton": .string(rig.name), "weights": .array([.object(["bones": aliases])])
+        ])
+        let scene = await host.readSnapshot()
+        let id = try XCTUnwrap(scene.objectOrder.first)
+        let stored = try XCTUnwrap(scene.objects[id]?.kind.meshData?.skinBinding)
+        XCTAssertEqual(stored.weight(forVertexID: 1, jointIndex: 0), 0.75)
+        XCTAssertEqual(stored.weight(forVertexID: 1, jointIndex: 1), 0.25)
+        let read = try await call(registry, "rig_get_weights", ["object": .string("Arm"), "vertexIDs": .array([.int(1)])])
+        XCTAssertEqual(read["points"]?.arrayValue?.first?["bones"], .object(["Upper": .double(0.75), "Lower": .double(0.25)]))
     }
 
     func testExactWeightReadPreservesTinyPositiveShare() async throws {
