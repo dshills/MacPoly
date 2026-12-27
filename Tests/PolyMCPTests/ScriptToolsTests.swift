@@ -27,6 +27,14 @@ final class ScriptToolsTests: XCTestCase {
         return try XCTUnwrap(JSONSerialization.jsonObject(with: reply) as? [String: Any])
     }
 
+    func testScriptTextWithMissingOutlineLeavesNoPartialObject() throws {
+        var session = try session(.makeEmpty())
+        let failure = try refusal(&session, "object_add_3d_text", #"{"text":"HI\n😀\nTX","fontName":"HelveticaNeue-Bold"}"#)
+        XCTAssertTrue(failure.message.contains("😀") && failure.message.contains("line 2"), failure.message)
+        _ = try send(&session, "session.finish", "{}")
+        XCTAssertEqual(session.outcome()?.changesProject, false)
+    }
+
     /// After a change, write the new text with `macpoly script describe --tools`, then run Scripts/scripting/generate.py.
     func testCheckedInToolListIsCurrent() throws {
         let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

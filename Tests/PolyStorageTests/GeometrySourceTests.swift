@@ -5,6 +5,45 @@ import PolyCore
 @testable import PolyStorage
 
 final class GeometrySourceTests: XCTestCase {
+    func testMissingVisibleOutlineRefusesCreationAndEditWithoutLosingSavedGeometry() throws {
+        let scene = DocumentSnapshot.makeEmpty(), id = MeshID()
+        let obj = SceneObject(name: "Label", collectionID: scene.rootCollectionID, kind: .mesh(.init(meshID: id)))
+        var label = TextSource(text: "HI\n\nTX", fontName: "HelveticaNeue-Bold", bevelSize: 0)
+        let history = TransactionHistory(initialSnapshot: scene)
+        XCTAssertTrue(history.commit(command: .addGeometry(object: obj, source: .text(label))).isCommitted)
+        let before = history.committedSnapshot.semanticHash()
+        label.text = "HI\n😀\nTX"
+        XCTAssertThrowsError(try label.generateMesh()) { error in
+            XCTAssertTrue(error.localizedDescription.contains("😀"), error.localizedDescription)
+            XCTAssertTrue(error.localizedDescription.contains("line 2"), error.localizedDescription)
+        }
+        XCTAssertFalse(history.commit(command: .reviseGeometry(objectID: obj.id, source: .text(label))).isCommitted)
+        XCTAssertEqual(history.committedSnapshot.semanticHash(), before)
+        XCTAssertEqual(history.undoCount, 1)
+        // Older projects may contain a partial mesh alongside the unabridged source.
+        var legacy = history.committedSnapshot
+        legacy.geometrySources[id] = .text(label)
+        let url = try package()
+        _ = try PackageWriter().write(snapshot: legacy, to: url)
+        let read = try PackageReader().read(at: url)
+        XCTAssertEqual(read.snapshot.geometrySources[id], .text(label))
+        XCTAssertEqual(read.snapshot.meshes[id]?.contentHashHex, legacy.meshes[id]?.contentHashHex)
+    }
+
+    func testShapedTextAllowsSpacingMarksAndOutlinedFallbacks() throws {
+        func contours(_ text: String) throws -> [[SIMD2<Float>]] {
+            try Text3DGenerator.extractPolygons(text: text, fontName: "HelveticaNeue-Bold").get()
+        }
+        XCTAssertEqual(try contours("Café"), try contours("Cafe\u{301}"))
+        XCTAssertGreaterThan(try contours("a\u{323}\u{303}").count, try contours("a").count)
+        XCTAssertGreaterThan(try contours("A中B").count, try contours("AB").count)
+        XCTAssertEqual(try contours("A \t\u{a0}B\n\nC\u{200D}D").count, try contours("ABCD").count)
+        XCTAssertThrowsError(try contours("😀"))
+        XCTAssertThrowsError(try contours("A👩‍💻B")) { error in
+            XCTAssertTrue(error.localizedDescription.contains("👩‍💻"), error.localizedDescription)
+        }
+    }
+
     func testQ12ClampedRationalArcAndCyclicBezierFrames() throws {
         let quarter = CurveSource(points: [
             CurvePoint(SIMD3(1, 0, 0)), CurvePoint(SIMD3(1, 1, 0), weight: sqrt(0.5)),

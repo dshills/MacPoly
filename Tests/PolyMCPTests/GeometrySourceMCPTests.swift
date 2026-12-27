@@ -3,6 +3,22 @@ import PolyCore
 @testable import PolyMCP
 
 final class GeometrySourceMCPTests: XCTestCase {
+    func testTextToolRejectsMissingOutlinesBeforeAddingEitherMeshKind() async throws {
+        let start = DocumentSnapshot.makeEmpty()
+        let host = InMemoryMCPDocumentHost(initialSnapshot: start)
+        let tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        for editable in [true, false] {
+            let result = await tools.callTool(name: "object_add_3d_text", arguments: [
+                "text": .string("HI\n😀\nTX"), "fontName": .string("HelveticaNeue-Bold"), "editable": .bool(editable)
+            ])
+            XCTAssertTrue(result.isError)
+            guard case .text(let message)? = result.content.first else { return XCTFail("Expected a diagnostic") }
+            XCTAssertTrue(message.contains("😀") && message.contains("line 2"), message)
+            let after = await host.readSnapshot()
+            XCTAssertEqual(after.semanticHash(), start.semanticHash())
+        }
+    }
+
     func testQ12EditableSweepAndCurvedTextAreUndoable() async throws {
         let host = InMemoryMCPDocumentHost(initialSnapshot: .makeEmpty())
         let tools = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())

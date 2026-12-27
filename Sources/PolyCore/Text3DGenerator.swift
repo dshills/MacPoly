@@ -110,11 +110,31 @@ public enum Text3DGenerator {
                 CTRunGetPositions(run, range, &positions)
 
                 for gIdx in 0..<glyphCount {
-                    guard let glyphPath = CTFontCreatePathForGlyph(runFont, glyphs[gIdx], nil) else {
-                        continue
-                    }
                     let offset = SIMD2<Double>(Double(positions[gIdx].x), Double(positions[gIdx].y) + yOffset)
-                    let glyphContours = flattenCGPath(glyphPath, offset: offset, flatness: Double(safeFlatness))
+                    let glyphContours = CTFontCreatePathForGlyph(runFont, glyphs[gIdx], nil).map {
+                        flattenCGPath($0, offset: offset, flatness: Double(safeFlatness))
+                    } ?? []
+                    if glyphContours.isEmpty {
+                        // CoreText indexes the original line in UTF-16. A fallback run
+                        // can contain a visible bitmap glyph even among outlined text.
+                        var index = kCFNotFound
+                        CTRunGetStringIndices(run, CFRange(location: gIdx, length: 1), &index)
+                        guard index >= 0, index < lineText.utf16.count,
+                              let start = String.Index(utf16Offset: index, in: lineText).samePosition(in: lineText.unicodeScalars) else {
+                            return .failure(.invalidOperation("3D text has a glyph without an outline on line \(lineIndex + 1)."))
+                        }
+                        let properties = lineText.unicodeScalars[start].properties
+                        if properties.isWhitespace || properties.isDefaultIgnorableCodePoint ||
+                            properties.generalCategory == .control || properties.generalCategory == .format {
+                            continue
+                        }
+                        let line = lineText as NSString
+                        let symbol = line.substring(with: line.rangeOfComposedCharacterSequence(at: index))
+                        let font = CTFontCopyPostScriptName(runFont) as String
+                        return .failure(.invalidOperation(
+                            "“\(font)” has no outline for “\(symbol)” on line \(lineIndex + 1). Choose another font or replace this character."
+                        ))
+                    }
                     rawContours.append(contentsOf: glyphContours)
                 }
             }
