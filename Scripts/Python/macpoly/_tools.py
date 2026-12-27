@@ -1114,15 +1114,16 @@ class Tools:
         """
         return self._run('motion_check', {"clips": clips, "skeleton": skeleton, "speed": speed})
 
-    def character_studio_recipe(self, *, changes: Mapping[str, Any] | None = None, face_preset: Literal["natural", "classic", "fighter", "gentle", "resolute", "defiant", "atelier"] | None = None, preset: Literal["Mira", "Theo", "Aya", "Kai"] | None = None, recipe: Mapping[str, Any] | None = None) -> Any:
+    def character_studio_recipe(self, *, changes: Mapping[str, Any] | None = None, face_preset: Literal["natural", "classic", "fighter", "gentle", "resolute", "defiant", "atelier"] | None = None, mask_samples: Sequence[Mapping[str, Any]] | None = None, preset: Literal["Mira", "Theo", "Aya", "Kai"] | None = None, recipe: Mapping[str, Any] | None = None) -> Any:
         """Create or inspect a Studio draft. Start with a preset (default Mira) or complete recipe. Merge native fields, for example {"height":1.8,"motion":"wave"}. Returns the full validated recipe without changing the scene.
 
-        changes: Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field.
+        changes: Native recipe settings. Objects merge, arrays replace, null clears optional fields. Use breastDynamics.mask to paint motion influence.
         face_preset: Replace the face style and sliders before merging changes.face.settings. Omit to keep the current face.
+        mask_samples: Read the retained motion fraction after edits. Requires body dynamics. Use rig_get_weights for actual skin weights.
         preset: Starting design.
         recipe: Complete editable draft returned by character_studio_recipe or character_studio_open.
         """
-        return self._run('character_studio_recipe', {"changes": changes, "facePreset": face_preset, "preset": preset, "recipe": recipe})
+        return self._run('character_studio_recipe', {"changes": changes, "facePreset": face_preset, "maskSamples": mask_samples, "preset": preset, "recipe": recipe})
 
     def character_studio_open(self, *, input_path: str) -> Any:
         """Read and validate a .mpcharacter recipe. The current scene and Studio window are unchanged.

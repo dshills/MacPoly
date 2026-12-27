@@ -2206,12 +2206,24 @@ func (t Tools) MotionCheck(settings MotionCheckTool) (*ToolReply, error) {
 	return t.scene.Tool("motion_check", settings)
 }
 
+// CharacterStudioRecipeMaskSamples is one part of CharacterStudioRecipeMaskSamples.
+type CharacterStudioRecipeMaskSamples struct {
+	// Character side. One of: left, right.
+	Side string `json:"side"`
+	// Horizontal position from the region center. Positive moves outward.
+	X float64 `json:"x"`
+	// Vertical position from the region center. Positive moves up.
+	Y float64 `json:"y"`
+}
+
 // CharacterStudioRecipeTool holds the settings of Tools.CharacterStudioRecipe.
 type CharacterStudioRecipeTool struct {
-	// Nested native recipe settings. Objects merge, arrays replace, null clears a stored optional field.
+	// Native recipe settings. Objects merge, arrays replace, null clears optional fields. Use breastDynamics.mask to paint motion influence.
 	Changes map[string]any `json:"changes,omitempty"`
 	// Replace the face style and sliders before merging changes.face.settings. Omit to keep the current face. One of: natural, classic, fighter, gentle, resolute, defiant, atelier.
 	FacePreset *string `json:"facePreset,omitempty"`
+	// Read the retained motion fraction after edits. Requires body dynamics. Use rig_get_weights for actual skin weights.
+	MaskSamples []CharacterStudioRecipeMaskSamples `json:"maskSamples,omitempty"`
 	// Starting design. One of: Mira, Theo, Aya, Kai.
 	Preset *string `json:"preset,omitempty"`
 	// Complete editable draft returned by character_studio_recipe or character_studio_open.
