@@ -31,7 +31,7 @@ extension MCPToolRegistry {
                 inputSchema: S.object(properties: [
                     "object": object, "node": node,
                     "domain": S.string("Domain, default face.", enumValues: GeometryFieldDomain.allCases.map(\.rawValue)),
-                    "frame": S.integer("Simulation frame starting at zero."),
+                    "frame": S.integer("Nonnegative frame for active clip inputs and simulation, default zero."),
                     "offset": S.integer("Nonnegative row offset."),
                     "limit": S.integer("Page size, 1 through 256."),
                     "stableID": S.string("Optional decimal UInt64 to inspect a single element."),
@@ -107,6 +107,14 @@ extension MCPToolRegistry {
                                         count: args["count"] == nil ? nil : integer("count", 0),
                                         depth: args["depth"] == nil ? nil : integer("depth", 0))
         case "geo_nodes_edit_fields", "geo_nodes_spreadsheet":
+            let frame = name == "geo_nodes_spreadsheet" ? try integer("frame", 0) : 0
+            guard frame >= 0 else { throw invalid("Enter a nonnegative frame.") }
+            if name == "geo_nodes_spreadsheet", snapshot.propertyAnimation != nil {
+                // Playback projects keys and drivers onto the host before resolving its graph inputs.
+                // Keep the authored snapshot for scene lookups, which evaluate their own pose.
+                let pose = AnimationEvaluator.evaluate(snapshot: snapshot, clipID: snapshot.renderSettings.activeClipID, frame: frame)
+                graph = pose.projectedSnapshot(from: snapshot).objects[object.id]?.kind.meshData?.geometryGraph ?? graph
+            }
             let key = args["node"]?.stringValue
             let matches = graph.nodes.filter { n in
                 guard let key else { return n.kind == .distributePointsOnFaces }
@@ -123,9 +131,9 @@ extension MCPToolRegistry {
                 }
                 let id = args["stableID"]?.stringValue.flatMap(UInt64.init)
                 guard args["stableID"] == nil || id != nil else { throw invalid("Supply a decimal UInt64 as a string.") }
-                let scene = try renderEngine.evaluator.geometryScene(for: object.id, graph: graph, snapshot: snapshot, frame: integer("frame", 0))
+                let scene = try renderEngine.evaluator.geometryScene(for: object.id, graph: graph, snapshot: snapshot, frame: frame)
                 let page = try GeometrySpreadsheet.inspect(graph: graph, input: input, nodeID: node.id, domain: domain,
-                    frame: integer("frame", 0), resume: decode(GeometryFieldCheckpoint.self, "checkpointJSON"),
+                    frame: frame, resume: decode(GeometryFieldCheckpoint.self, "checkpointJSON"),
                     offset: integer("offset", 0), limit: integer("limit", 64), stableID: id, scene: scene)
                 var response: [String: JSONValue] = [
                     "domain": .string(domain.rawValue), "total": .int(Int64(page.total)), "offset": .int(Int64(page.offset)),
