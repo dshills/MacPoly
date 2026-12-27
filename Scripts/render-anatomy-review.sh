@@ -38,13 +38,13 @@ case "$mode" in
         for side in off on; do "$run/time" "--$side" | tee "$run/$side.log"; done
         "$run/time" --on --paired | tee "$run/paired.log"
         exit 0 ;;
-    --lower)
+    --lower|--upper)
         shift
-        cp Scripts/Parity/body-dynamics-lower.swift "$run/main.swift"
+        cp "Scripts/Parity/body-dynamics-${mode#--}.swift" "$run/main.swift"
         compile Sources/PolyMetal/StudioSoftwarePreview.swift "$run/main.swift" -o "$run/render"
         "$run/render" "$run/frames" "$@" | tee "$run/controls.log"
         if [[ "$*" != *--measure-only* ]]; then
-            python3 Scripts/Parity/body_dynamics_lower.py "$run/frames" "$run/replay.html" "$@"
+            python3 Scripts/Parity/body_dynamics_regions.py "$run/frames" "$run/replay.html" "$@"
         fi
         if [[ "$*" == *--export* ]]; then
             compile Scripts/Parity/body-dynamics-delivery.swift -o "$run/verify"
