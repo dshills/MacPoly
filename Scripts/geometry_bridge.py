@@ -155,7 +155,7 @@ def ring_structure(package, host, cube_size=None):
     graph = host["geometryGraph"]
     groups = graph.get("groups", [])
     if len(groups) != 2:
-        raise ValueError("--nested-ring needs exactly the Ring and Marked Ring groups.")
+        raise ValueError("A nested ring needs exactly the Ring and Marked Ring groups.")
     group_ids = {g["id"]: i for i, g in enumerate(groups)}
 
     def tree(t):
@@ -191,40 +191,120 @@ def ring_structure(package, host, cube_size=None):
     return shape, fixed, mesh[:8] + bytes(16) + mesh[24:]
 
 
-def ring_profile(call, source, name, reference):
+def scale_profile(call, source, scene, host, control):
+    """The only supported animation is one scalar curve on this ring's root input."""
+    clips = call("animation_clip")["clips"]
+    if len(clips) != 1 or not clips[0]["active"] or clips[0]["readOnly"]:
+        raise ValueError("Animated Copy Scale needs one active, editable clip.")
+    clip = json.loads((source / "clips" / (clips[0]["clip"] + ".json")).read_bytes())
+    start, end = clip["startFrame"], clip["endFrame"]
+    if (clip["fps"] != 24 or clip.get("action") is not None or clip.get("terminalFrame") is not None
+            or clip["channels"] or not 0 <= start < end <= 1048574 or end - start + 1 > 100_000):
+        raise ValueError("Use one plain 24 fps clip of at most 100,000 frames in 0–1,048,574. "
+                         "Remove action settings, transform channels and terminal keys.")
+    animation = scene.get("propertyAnimation", {})
+    if animation.get("drivers"):
+        raise ValueError("Animated Copy Scale cannot transfer drivers, including drivers reading the scale.")
+    curves = animation.get("curves", [])
+    target = (host["id"].lower(), host["geometryGraph"]["id"].lower(), "size")
+    if (len(curves) != 1 or curves[0]["clipID"] != clip["id"] or geometry_target(curves[0]["target"]) != target):
+        raise ValueError("Keep exactly one curve on the selected nested ring's Copy Scale.")
+    curve, = curves
+    if curve.get("channel") is not None or curve["extrapolation"] != "constant":
+        raise ValueError("Copy Scale requires constant extrapolation without modifiers, handles or easing.")
+    ids = [k["id"] for k in curve["keys"]]
+    if len(ids) != 3 or len(set(ids)) != 3:
+        raise ValueError("Copy Scale needs exactly three existing keys with distinct IDs.")
+    keys = []
+    for k in curve["keys"]:
+        frame, remainder = divmod(k["tick"] * clip["fps"], clip["ticksPerSecond"])
+        if remainder or not start <= frame <= end or (keys and frame <= keys[-1][0]):
+            raise ValueError("Keep Copy Scale keys at three increasing whole frames inside the clip.")
+        if k["interpolation"] != "linear" or k.get("inTangent") is not None or k.get("outTangent") is not None:
+            raise ValueError("Copy Scale keys must be linear without tangents.")
+        value = k["value"]["scalar"]["_0"]
+        if not control["minimum"] <= value <= control["maximum"]:
+            raise ValueError(f"Copy Scale at frame {frame} is outside the starter range.")
+        if struct.unpack("f", struct.pack("f", value))[0] != value:
+            raise ValueError(f"Blender cannot store Copy Scale {value} at frame {frame} exactly as Float32.")
+        keys.append([frame, value])
+    return dict(clip=clip["id"], curve=curve["id"], ids=ids, start=start, end=end, keys=keys)
+
+
+def edit_scale(call, source, row, reply):
+    spec = row["scale"]
+    keys = reply.get("keys", [])
+    if (reply.get("curve") != spec["curve"] or reply.get("graph") != row["graph"] or len(keys) != 3
+            or keys[0] != spec["keys"][0] or keys[2] != spec["keys"][2] or keys[1][0] != spec["keys"][1][0]):
+        raise ValueError("Keep the original Copy Scale target, endpoints and key times.")
+    value = keys[1][1]
+    control = row["controls"]["size"]
+    if (type(value) is not float or not control["minimum"] <= value <= control["maximum"]
+            or struct.unpack("f", struct.pack("f", value))[0] != value):
+        raise ValueError("The middle Copy Scale key needs an in-range Float32 value.")
+    # Never import an evaluated slider as a base override. Select the original
+    # middle key by UUID and move it by value only, preserving its identity.
+    expected = json.loads((source / "scene.json").read_bytes())
+    curve, = expected["propertyAnimation"]["curves"]
+    if value != spec["keys"][1][1]:
+        curve["keys"][1]["value"]["scalar"]["_0"] = value
+        call("animation_edit", operation="move", clip=spec["clip"], curves=[spec["curve"]],
+             keys=[spec["ids"][1]], frames=0, value=value - spec["keys"][1][1])
+    return expected
+
+
+def verify_scale(call, spec, keys):
+    report = call("animation_curves", clip=spec["clip"])
+    curves = report["curves"]
+    if (report["clip"] != spec["clip"] or report["fps"] != 24 or len(curves) != 1
+            or curves[0]["curve"] != spec["curve"] or [k["key"] for k in curves[0]["keys"]] != spec["ids"]
+            or [[k["frame"], k["value"]] for k in curves[0]["keys"]] != keys):
+        raise ValueError("Reopened Copy Scale key identities, times or values changed.")
+
+
+def ring_profile(call, source, name, reference, animated=False):
+    flag = "--animated-scale" if animated else "--nested-ring"
     scene = json.loads((source / "scene.json").read_bytes())
     hosts = [o for o in scene["objects"] if o["name"] == name]
     if len(hosts) != 1 or len(name.encode()) > 63 or not hosts[0].get("geometryGraph"):
-        raise ValueError("--nested-ring needs one uniquely named mesh with Geometry Nodes (up to 63 UTF-8 bytes).")
+        raise ValueError(f"{flag} needs one uniquely named mesh with Geometry Nodes (up to 63 UTF-8 bytes).")
     host, = hosts
     key, graph = host["id"], host["geometryGraph"]
     if host["kind"] != "mesh" or graph["name"] != "Radial Array":
-        raise ValueError("--nested-ring needs a Radial Array on a plain cube.")
+        raise ValueError(f"{flag} needs a Radial Array on a plain cube.")
     shape, fixed, mesh = ring_structure(source, host, len(reference[2]))
     if (fixed, mesh) != reference[1:]:
-        raise ValueError("Keep the original plain cube, identity transform and unmodified mesh for --nested-ring.")
+        raise ValueError(f"Keep the original plain cube, identity transform and unmodified mesh for {flag}.")
     if shape != reference[0]:
         raise ValueError("Unsupported nested ring. Keep the Ring and Marked Ring wiring, inputs and "
                          "height_m face field (Position Y) intact.")
-    animation = scene.get("propertyAnimation", {})
-    for track in animation.get("curves", []) + animation.get("drivers", []):
-        paths = [track["target"], *track.get("variables", {}).values()]
-        if any(p["owner"].lower() == key.lower() for p in paths):
-            raise ValueError(f"{name} must be static. Remove keyframes and drivers affecting or reading this object.")
-    for clip in (source / "clips").glob("*.json"):
-        data = json.loads(clip.read_bytes())
-        if data.get("action") or any(c["targetObjectID"].lower() == key.lower() for c in data["channels"]):
-            raise ValueError("--nested-ring cannot transfer actions or animated host transforms.")
     controls = {i["id"]: i for i in call("geo_nodes_get", object=key)["inputs"]}
     if set(graph.get("inputValues", {})) - set(controls):
         raise ValueError("Unknown nested ring input override.")
     groups = {g["name"]: g["id"] for g in graph["groups"]}
-    return {key: dict(name=name, graph=graph["id"], kind="nested-ring", groups=groups, controls=controls)}
+    row = dict(name=name, graph=graph["id"], kind="nested-ring", groups=groups, controls=controls)
+    if animated:
+        row["scale"] = scale_profile(call, source, scene, host, controls["size"])
+    else:
+        animation = scene.get("propertyAnimation", {})
+        for track in animation.get("curves", []) + animation.get("drivers", []):
+            paths = [track["target"], *track.get("variables", {}).values()]
+            if any(p["owner"].lower() == key.lower() for p in paths):
+                raise ValueError(f"{name} must be static. Remove keyframes and drivers affecting or reading this object.")
+        for clip in (source / "clips").glob("*.json"):
+            data = json.loads(clip.read_bytes())
+            if data.get("action") or any(c["targetObjectID"].lower() == key.lower() for c in data["channels"]):
+                raise ValueError("--nested-ring cannot transfer actions or animated host transforms.")
+    return {key: row}
 
 
 def edit_ring(call, source, records, replies):
     key, = records
     row = records[key]
+    if "scale" in row:
+        if set(replies) != {key}:
+            raise ValueError("Return only the selected animated nested ring.")
+        return edit_scale(call, source, row, replies[key]), {}
     if set(replies) != {key} or replies[key]["graph"] != row["graph"] or set(replies[key]["values"]) != {"size"}:
         raise ValueError("Return just the original nested ring Copy Scale.")
     value = replies[key]["values"]["size"]
@@ -513,18 +593,21 @@ def exchange(args):
         raise ValueError("Keep the destination outside the source package")
     if args.animated_copies and len(args.object) != 1:
         raise ValueError("--animated-copies requires exactly one --object.")
-    if args.nested_ring and len(args.object) != 1:
-        raise ValueError("--nested-ring requires exactly one --object.")
-    original = ring_files(source) if args.nested_ring else None
+    ring = args.nested_ring or args.animated_scale
+    if ring and len(args.object) != 1:
+        flag = "--animated-scale" if args.animated_scale else "--nested-ring"
+        raise ValueError(f"{flag} requires exactly one --object.")
+    original = ring_files(source) if ring else None
     digest = identity(source)
     with tempfile.TemporaryDirectory(prefix=".mp-geometry-", dir=dest.parent) as tmp, macpoly(args.cli) as call:
         folder = Path(tmp)
         stock = stock_radial(call, folder) if args.animated_copies else None
-        reference = reference_ring(call, folder) if args.nested_ring else None
+        reference = reference_ring(call, folder) if ring else None
         call("scene_open", path=str(source))
-        if args.nested_ring:
-            records = ring_profile(call, source, args.object[0], reference)
-            print("Nested ring: only the selected object is previewed. Only Copy Scale returns. "
+        if ring:
+            records = ring_profile(call, source, args.object[0], reference, args.animated_scale)
+            editable = "the middle Copy Scale key value" if args.animated_scale else "Copy Scale"
+            print(f"Nested ring: only the selected object is previewed. Only {editable} returns. "
                   "Blender presentation edits stay in Blender.")
         else:
             records = profiles(call, source, args.object, stock)
@@ -551,7 +634,7 @@ def exchange(args):
         result = folder / ("result" + suffix)
         if returning:
             replies = json.loads((folder / "changes.json").read_text())
-            if args.nested_ring:
+            if ring:
                 expected, changes = edit_ring(call, source, records, replies)
             else:
                 changes = apply(call, records, replies)
@@ -560,8 +643,12 @@ def exchange(args):
                 expected = edit_copies(call, source, records[host], replies[host])
             call("scene_save", path=str(result))
             call("scene_open", path=str(result))
-            if args.nested_ring:
+            if ring:
                 check_ring_package(source, original, result, expected)
+                if args.animated_scale:
+                    host, = records
+                    verify_scale(call, records[host]["scale"], replies[host]["keys"])
+                    print(records[host]["name"], "Copy Scale keys", replies[host]["keys"])
             if args.animated_copies:
                 if (json.loads((result / "scene.json").read_bytes()) != expected
                         or other_members(result) != other_members(source)):
@@ -574,7 +661,7 @@ def exchange(args):
                 if any(actual[k] != v for k, v in values.items()):
                     raise ValueError("Reopened controls differ for " + records[key]["name"])
                 print(records[key]["name"], values)
-        if args.nested_ring and ring_files(source) != original:
+        if ring and ring_files(source) != original:
             raise ValueError("Source package changed during nested ring exchange.")
         if digest != identity(source) or dest.exists() or dest.is_symlink():
             raise ValueError("Source or destination changed during exchange")
@@ -590,6 +677,8 @@ def main():
     profile = parser.add_mutually_exclusive_group()
     profile.add_argument("--nested-ring", action="store_true",
                          help="Edit only Copy Scale on one static Ring inside Marked Ring with face height_m.")
+    profile.add_argument("--animated-scale", action="store_true",
+                         help="Edit the middle value of three linear Copy Scale keys on one nested ring.")
     profile.add_argument("--animated-copies", action="store_true",
                          help="Edit only existing linear Copies keys on one --object with a stock Radial Array.")
     parser.add_argument("--object", action="append", default=[], help="Limit to named starters. Repeat on return.")
