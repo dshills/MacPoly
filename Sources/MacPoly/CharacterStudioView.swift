@@ -2535,6 +2535,7 @@ struct CharacterStudioView: View {
         let side = session.combSide(layer)
         let groom = draft[groom: layer.name]
         let both = layer.isMirrored && session.combMirror
+        let protected = chosen.contains(where: groom.isLocked)
         let lengths = chosen.map { Int((100 * groom.lengthScale($0, side: side)).rounded()) }
         let low = lengths.min() ?? 0, high = lengths.max() ?? 0
         let changed = chosen.contains { i in
@@ -2557,7 +2558,11 @@ struct CharacterStudioView: View {
                 }
             }
             HStack(spacing: 6) {
-                Text("\(chosen.count) of \(indices.count) selected").foregroundStyle(accent).fontWeight(.semibold)
+                Text("\(chosen.count)/\(indices.count) selected").foregroundStyle(accent).fontWeight(.semibold)
+                Button(protected ? "Unlock" : "Lock") {
+                    session.setGuideLock(!protected, layer: layer, indices: chosen)
+                }.disabled(chosen.isEmpty).accessibilityIdentifier("studio.combLock")
+                    .help("Protect the selected guide numbers on both sides. The roots still follow the head.")
                 Spacer()
                 Button("All") { session.combSelection = indices }.accessibilityIdentifier("studio.combAll")
                 Button("None") { session.combSelection = [] }.accessibilityIdentifier("studio.combNone")
@@ -2566,7 +2571,10 @@ struct CharacterStudioView: View {
                 HStack(spacing: 4) {
                     ForEach(start..<min(start + 9, indices.count), id: \.self) { i in
                         Button { session.toggleGuide(i) } label: {
-                            Text("\(i + 1)").fontWeight(.semibold).frame(maxWidth: 44).frame(height: 24)
+                            HStack(spacing: 1) {
+                                Text("\(i + 1)")
+                                if groom.isLocked(i) { Image(systemName: "lock.fill").font(.caption2) }
+                            }.fontWeight(.semibold).frame(maxWidth: 44).frame(height: 24)
                                 .foregroundStyle(chosen.contains(i) ? Color.black : Color.white)
                                 .background(chosen.contains(i) ? accent : .white.opacity(0.10), in: RoundedRectangle(cornerRadius: 5))
                         }.buttonStyle(.plain).accessibilityIdentifier("studio.combGuide.\(i)")
@@ -2585,7 +2593,10 @@ struct CharacterStudioView: View {
                 Button("+5%") { session.changeComb(length: 0.05) }.accessibilityIdentifier("studio.combLonger")
                 Button(both ? "Reset both" : "Reset") { session.changeComb(reset: true) }
                     .disabled(!changed).accessibilityIdentifier("studio.combReset")
-            }.controlSize(.small).disabled(chosen.isEmpty)
+            }.controlSize(.small).disabled(chosen.isEmpty || protected)
+            if protected {
+                Text("Unlock or deselect protected guides to edit this selection.").font(.callout).foregroundStyle(.orange)
+            }
             Text(session.combTool == "Length" ? "Drag up to grow or down to trim. Guide length 65–145%. Esc cancels." :
                 "Click tips to select. Drag on the map to comb. Dashed lines show the original. Esc cancels.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -2599,6 +2610,7 @@ struct CharacterStudioView: View {
         let index = max(0, min(guide, layer.guides.count - 1))
         let original = draft.layers?.validationLayers.first { $0.name == layer.name } ?? layer
         let adjustment = session.field(\.[groom: layer.name])
+        let locked = adjustment.wrappedValue.isLocked(index)
         let split = original.isMirrored && original.kind == .locks
         let side = split ? StudioCharacter.Groom.Side(rawValue: lockSide) ?? .linked : .linked
         let canBend = original.guides.indices.contains(index) && original.guides[index].count > 2
@@ -2618,6 +2630,13 @@ struct CharacterStudioView: View {
             }
             Spacer()
             if !layer.guides.isEmpty {
+                Button {
+                    session.setGuideLock(!locked, layer: layer, indices: [index])
+                } label: {
+                    Image(systemName: locked ? "lock.fill" : "lock.open")
+                }.accessibilityIdentifier("studio.guideLock")
+                    .accessibilityLabel(locked ? "Unlock guide" : "Lock guide")
+                    .help("Lock the tip, bend and comb on both sides. Head fitting and layer settings stay live.")
                 Stepper("Guide \(index + 1)/\(layer.guides.count)",
                         value: Binding(get: { index }, set: { guide = $0 }), in: 0...(layer.guides.count - 1))
                     .disabled(layer.guides.count == 1)
@@ -2627,12 +2646,17 @@ struct CharacterStudioView: View {
             if split { tabs(["Linked", "Left", "Right"], $lockSide, "lockSide") }
             if canBend { tabs(["Tip", "Bend"], $handle, "lockHandle") }
             StudioTipPad(tip: offset, bend: isBend, editing: session.editing)
+                .disabled(locked)
                 .id("\(layer.name)-\(index)-\(side.rawValue)-\(isBend)")
-            row(isBend ? "Bend depth" : "Tip depth", offset.z, -0.5...0.5)
+            row(isBend ? "Bend depth" : "Tip depth", offset.z, -0.5...0.5).disabled(locked)
             HStack {
-                Button("Reset handle") { offset.wrappedValue = .zero }.disabled(offset.wrappedValue == .zero)
+                Button("Reset handle") { offset.wrappedValue = .zero }.disabled(locked || offset.wrappedValue == .zero)
                     .accessibilityIdentifier("studio.resetHandle")
-                Button("Reset layer") { adjustment.wrappedValue = .init() }.disabled(adjustment.wrappedValue == .init())
+                Button("Reset layer") { adjustment.wrappedValue = .init() }
+                    .disabled(adjustment.wrappedValue == .init() || adjustment.wrappedValue.lockedGuides != nil)
+            }
+            if adjustment.wrappedValue.lockedGuides != nil {
+                Text("Unlock all guides before resetting the layer.").font(.callout).foregroundStyle(.secondary)
             }
             if split {
                 Text("Linked moves the pair. Left and Right add offsets on the character’s own side.")
@@ -3691,9 +3715,7 @@ private struct StudioCombMap: NSViewRepresentable {
         view.selection = selection
         view.profile = profile
         view.lines = grooming.lines(in: layer, side: side)
-        var base = grooming
-        base.comb(Set(layer.guides.indices), side: side, reset: true)
-        view.reference = base.lines(in: layer, side: side)
+        view.reference = grooming.uncombedLines(in: layer, side: side)
         view.needsDisplay = true
     }
 }

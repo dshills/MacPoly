@@ -6147,7 +6147,7 @@
               },
               "upperBodyDynamics" : {
                 "additionalProperties" : false,
-                "description" : "Configure abdomen, waist, upper arms and breathing in version 5. Null clears only upper profiles.",
+                "description" : "Configure abdomen, waist, upper arms and breathing in version 5 or later. Null clears only upper profiles.",
                 "properties" : {
                   "abdomen" : {
                     "properties" : {
@@ -6927,7 +6927,7 @@
             "type" : "boolean"
           },
           "guides" : {
-            "description" : "One or more distinct guide indices for handle or comb edits.",
+            "description" : "One or more distinct guide indices for handle, comb or lock edits.",
             "items" : {
               "description" : "Zero-based index.",
               "type" : "integer"
@@ -6941,6 +6941,10 @@
           "lengthDelta" : {
             "description" : "Add to the current comb length. Native length is limited to 0.65 through 1.45.",
             "type" : "number"
+          },
+          "locked" : {
+            "description" : "Set protection for these guides on both sides in a separate call. Unlock before editing or resetting. Locks require recipe version 6.",
+            "type" : "boolean"
           },
           "mirror" : {
             "description" : "Reflect the new comb stroke or reset on the opposite side.",

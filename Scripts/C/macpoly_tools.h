@@ -1983,9 +1983,10 @@ typedef struct {
     const char *recipe; /* Required. JSON. Complete editable draft returned by character_studio_recipe or character_studio_open. */
     mp_vector bend; /* Set bend offset on guides having at least three points, each component -0.5 to 0.5. */
     mp_flag clear_comb; /* Remove selected strokes without moving handles. */
-    mp_integers guides; /* One or more distinct guide indices for handle or comb edits. */
+    mp_integers guides; /* One or more distinct guide indices for handle, comb or lock edits. */
     const char *layer; /* Omit for the layer list. Use an exact layer name to inspect or edit. */
     mp_number length_delta; /* Add to the current comb length. Native length is limited to 0.65 through 1.45. */
+    mp_flag locked; /* Set protection for these guides on both sides in a separate call. Unlock before editing or resetting. Locks require recipe version 6. */
     mp_flag mirror; /* Reflect the new comb stroke or reset on the opposite side. */
     const char *numbers; /* JSON. Layer control names to numbers. Null restores one control. */
     mp_flag reset; /* Restore all settings and handles of this layer. */
@@ -2002,6 +2003,7 @@ static inline mp_tool_reply mp_tool_character_studio_groom(mp_scene *scene, mp_t
     mp_set_integers(&w, "guides", settings.guides);
     mp_set_text(&w, "layer", settings.layer);
     mp_set_number(&w, "lengthDelta", settings.length_delta);
+    mp_set_flag(&w, "locked", settings.locked);
     mp_set_flag(&w, "mirror", settings.mirror);
     mp_set_json(&w, "numbers", settings.numbers);
     mp_set_flag(&w, "reset", settings.reset);

@@ -54,6 +54,10 @@ Choose **Hair → Comb** on a guided cut. **Use Layered cut for combing** switch
 3. Choose **Length**. Drag up to grow or down to trim. The ±5% buttons change length by five percentage points. The readout is the selected side’s range of guide lengths relative to those guides before combing, from 65% to 145%. A sweep preserves guide segment lengths. Length edits distribute the change over the outer 60% of each guide. Roots stay fixed. The layer Length control, smoothing, eye clearance and individual lock variation also affect the rendered strands.
 4. **Mirror edits** adds each new movement to the other side with the sideways direction reflected. It leaves earlier asymmetry in place. Each side stops at its own limits. **Reset** removes the selected comb and length changes, keeping the earlier tip, bend and layer settings. **Reset both** clears the selected indices on both sides. Escape during a drag cancels that stroke. Each completed drag is one undo step.
 
+5. Use the padlock in **Comb** or **Guides** to protect a guide’s tip, bend, sweep and length on both sides. A selection that includes a locked guide cannot be edited as a group. Select an unlocked neighbor to keep working. Unlock every guide in a layer before resetting it. Head fitting and layer controls still affect the result. Locking and unlocking support undo and redo.
+
+Guide locks are saved with the draft, including on inactive cuts. They require recipe version 6. Removing the last lock restores the version required by the other settings. [MCP and scripting](CHARACTER_STUDIO_MCP.md) use `character_studio_groom` with `guides` and `locked`.
+
 Comb edits belong to the cut, layer, guide number and side in the Studio recipe. Reopening starts with mirroring off. A native insertion retains the resulting guides. GLB contains the resulting skinned mesh and baked motion. Keep the recipe for the separate comb changes. Guide editing does not guarantee strand or body clearance.
 
 ## Shape a figure

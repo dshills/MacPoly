@@ -1624,6 +1624,76 @@ extension CharacterToolTests {
 }
 
 extension CharacterToolTests {
+    func testStudioGuideLockThroughRefitReopenAndScript() async throws {
+        let name = "Side Locks"
+        let script = MCPScriptTools(folder: nil, isConfined: true)
+        func scripted(_ args: [String: JSONValue]) throws -> JSONValue {
+            let tool = "character_studio_groom"
+            let input = try script.prepare(tool, settings: JSONEncoder().encode(args))
+            let copy = try script.run(tool, settings: input.settings, scene: .makeEmpty(), selection: .init(), cancelled: { false })
+            XCTAssertFalse(copy.changed)
+            return try XCTUnwrap(JSONDecoder().decode(JSONValue.self, from: copy.reply)["result"])
+        }
+        var draft = StudioCharacter(.mira)
+        let recipe = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+        let stroke: [String: JSONValue] = ["recipe": recipe, "layer": .string(name), "guides": .array([.int(0)]),
+            "side": .string("left"), "mirror": .bool(true), "sweep": .from(SIMD3<Double>(0.25, 0, 0.1))]
+        let styled = try await studio("groom", stroke)
+        XCTAssertEqual(try scripted(stroke), styled)
+        let lock: [String: JSONValue] = ["recipe": try XCTUnwrap(styled["recipe"]), "layer": .string(name),
+            "guides": .array([.int(0)]), "locked": .bool(true)]
+        let locked = try await studio("groom", lock)
+        XCTAssertEqual(try scripted(lock), locked)
+        let held = try XCTUnwrap(locked["recipe"])
+        XCTAssertEqual(held["version"]?.intValue, 6)
+        let base: [String: JSONValue] = ["recipe": held, "layer": .string(name)]
+        let both: JSONValue = .array([.int(1), .int(0)])
+        let blocked: [[String: JSONValue]] = [
+            ["guides": both, "tip": .from(SIMD3<Double>.zero)],
+            ["guides": both, "side": .string("right"), "bend": .from(SIMD3<Double>.zero)],
+            ["guides": both, "side": .string("right"), "mirror": .bool(true), "lengthDelta": .double(0.1)],
+            ["guides": both, "side": .string("left"), "clearComb": .bool(true)],
+            ["reset": .bool(true)], ["locked": .bool(false)], ["guides": both, "locked": .bool(false), "tip": .from(SIMD3<Double>.zero)]
+        ]
+        for change in blocked {
+            let args = base.merging(change) { $1 }
+            try await studio("groom", args, fails: true)
+            XCTAssertThrowsError(try scripted(args))
+        }
+        let next = base.merging(["guides": .array([.int(1)]), "tip": .from(SIMD3<Double>(0.03, 0, 0))]) { $1 }
+        let neighbor = try await studio("groom", next)
+        XCTAssertEqual(try scripted(next), neighbor)
+        let update = try await studio("recipe", ["recipe": try XCTUnwrap(neighbor["recipe"]), "changes": .object(["head": .double(0.185)])])
+        let path = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mpcharacter")
+        defer { try? FileManager.default.removeItem(at: path) }
+        try await studio("save", ["recipe": try XCTUnwrap(update["recipe"]), "outputPath": .string(path.path)])
+        let opened = try await studio("open", ["inputPath": .string(path.path)])
+        let restored = try XCTUnwrap(opened["recipe"])
+        draft[groom: name].comb([0], side: .left, mirror: true, sweep: [0.25, 0, 0.1])
+        draft[groom: name].setLocked(true, guides: [0])
+        draft[groom: name][tip: 1] = [0.03, 0, 0]
+        draft.head = 0.185
+        XCTAssertEqual(restored, try JSONDecoder().decode(JSONValue.self, from: draft.encoded()))
+        let layer = try await StudioWork.run { [draft] in
+            var model = StudioCharacter.Preview()
+            return try XCTUnwrap(model.prepare(draft, animated: false).fittedLayers.first { $0.name == name })
+        }
+        for side in [StudioCharacter.Groom.Side.left, .right] {
+            let args: [String: JSONValue] = ["recipe": restored, "layer": .string(name), "side": .string(side.rawValue.lowercased())]
+            let result = try await studio("groom", args)
+            XCTAssertEqual(try scripted(args), result)
+            let lines = try XCTUnwrap(result["guides"]?.arrayValue)
+            XCTAssertEqual(lines.compactMap { $0["locked"]?.boolValue }, [true, false, false])
+            XCTAssertEqual(lines.map { $0["points"]?.arrayValue?.compactMap(\.vec3Value) ?? [] }, draft[groom: name].lines(in: layer, side: side))
+        }
+        var unlock = lock
+        unlock["recipe"] = held
+        unlock["locked"] = .bool(false)
+        let released = try await studio("groom", unlock)
+        XCTAssertEqual(try scripted(unlock), released)
+        XCTAssertEqual(released["recipe"], styled["recipe"])
+    }
+
     func testStudioMirroredGroomEditsKeepRootsAndNativeOffsets() async throws {
         var draft = StudioCharacter(.mira)
         let recipe = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())

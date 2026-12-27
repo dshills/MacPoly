@@ -1306,6 +1306,46 @@ extension MacPolyDocumentController {
         try await act("combTool.Sweep")
         try await act("combNone")
         try await drag(0, 0, tip: 0)
+        if ProcessInfo.processInfo.environment["MACPOLY_STUDIO_GUIDE_LOCK"] == "1" {
+            try await picture(tag + "-before")
+            try await act("combMirror")
+            try await drag(50, -18, tip: 0)
+            let styled = session.recipe
+            guard let layer = session.combTarget else { throw PolyCoreError.invalidOperation("Missing side locks.") }
+            for side in [StudioCharacter.Groom.Side.left, .right] {
+                try expect(styled[groom: name].lines(in: layer, side: side)[0] != base[groom: name].lines(in: layer, side: side)[0],
+                           "mirrored stroke on \(side)")
+            }
+            try await act("combLock")
+            let locked = session.recipe
+            try expect(locked.version == 6 && locked[groom: name].lockedGuides == [0], "single guide lock")
+            try await picture(tag + "-locked")
+            try await act("undo")
+            try expect(session.recipe == styled, "undo lock")
+            try await act("redo")
+            try await act("combAll")
+            try await drag(24, -8)
+            try expect(session.recipe == locked, "mixed selection refused")
+            try await act("combNone")
+            try await act("combGuide.1")
+            try await act("combLonger")
+            try expect(session.recipe[groom: name].lengthScale(1, side: .left) > 1, "unlocked neighbor")
+            try await act("undo")
+            try expect(session.recipe == locked, "protected stroke created no undo step")
+            session.field(\.head).wrappedValue = 0.185
+            let fitted = session.recipe
+            try expect(fitted.head == 0.185 && fitted[groom: name] == locked[groom: name], "head refit")
+            try await act("save")
+            try await act("combNone")
+            try await act("combGuide.0")
+            try await act("combLock")
+            try expect(session.recipe.version == base.version, "last unlock")
+            try await act("open")
+            try await settle()
+            try expect(session.recipe == fitted && !session.canUndo && !session.isEdited, "reopened protected guide")
+            try await picture(tag + "-refitted")
+            return
+        }
         try await act("combGuide.1")
         try expect(session.combSelection == [0,1] && !session.combMirror && !session.combRight, "map tip and second guide")
         try await picture(tag + "-base")
@@ -2124,6 +2164,11 @@ extension MacPolyDocumentController {
                 print("STUDIO PANEL \(label) rejected attempt \(attempt)")
             }
             throw PolyCoreError.invalidOperation("No visible inspector in \(name).")
+        }
+        if ProcessInfo.processInfo.environment["MACPOLY_STUDIO_GUIDE_LOCK"] == "1" {
+            try await checkComb("Mira", prior: session.recipe, folder: folder, press: act, picture: picture, settle: settle)
+            print("STUDIO PASS locked guide, mirrored drag, undo/redo, protected selection, head refit and reopen")
+            return
         }
         if ProcessInfo.processInfo.environment["MACPOLY_STUDIO_FINGER_DRAG"] == "1" {
             try await checkFingerDrags(in: window, editor: editor, folder: folder, press: act, picture: picture, settle: settle)
@@ -3587,8 +3632,24 @@ private actor CharacterStudioPreview {
         if !combSelection.insert(index).inserted { combSelection.remove(index) }
     }
 
+    func setGuideLock(_ locked: Bool, layer: HairLayer, indices: Set<Int>) {
+        guard !busy, !combing, section == .hair, !indices.isEmpty, indices.allSatisfy(layer.guides.indices.contains) else { return }
+        editing(false)
+        var copy = recipe
+        copy[groom: layer.name].setLocked(locked, guides: indices)
+        edit(copy)
+    }
+
+    private func canComb(_ layer: HairLayer) -> Bool {
+        guard !combSelection.contains(where: recipe[groom: layer.name].isLocked) else {
+            notice = "Unlock or deselect protected guides before combing."
+            return false
+        }
+        return true
+    }
+
     func beginComb() {
-        guard !busy, section == .hair, !combSelection.isEmpty, combTarget != nil else { return }
+        guard !busy, section == .hair, !combSelection.isEmpty, let layer = combTarget, canComb(layer) else { return }
         editing(false)
         combNotice = notice
         editing(true)
@@ -3596,7 +3657,7 @@ private actor CharacterStudioPreview {
     }
 
     func changeComb(sweep: SIMD3<Double> = .zero, length: Double = 0, reset: Bool = false) {
-        guard section == .hair, let layer = combTarget, !combSelection.isEmpty else { return }
+        guard section == .hair, let layer = combTarget, !combSelection.isEmpty, canComb(layer) else { return }
         var copy = (combing ? dragOrigin : nil) ?? recipe
         copy[groom: layer.name].comb(combSelection.intersection(layer.guides.indices), side: combSide(layer),
                                      mirror: layer.isMirrored && combMirror, sweep: sweep, length: length, reset: reset)
