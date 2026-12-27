@@ -301,16 +301,62 @@ extension TrackingSolverTests {
         }
     }
 
+    func testUnsurveyedDominantPlaneInLargerMarkerSets() throws {
+        // A shallow band of landmarks with depth variation and subpixel
+        // noise, plus a few clearly off-plane points. The original sampler
+        // missed the plane in the saved order but found it in reverse.
+        // Seed 17 needs a refit from 13 to 15 inliers. The 65-marker
+        // case also checks indices beyond a 64-bit mask.
+        let lens = TrackingCamera(width:1280,height:720,focal:970,principal:[641,353])
+        for (count,seed,spread) in [(20,17,0.34),(20,34,0.34),(24,50,0.34),(65,6,0.28)] {
+            var state = UInt64(seed)
+            func signed() -> Double {
+                state = state &* 6364136223846793005 &+ 1442695040888963407
+                return Double(state >> 11) / 4_503_599_627_370_496 - 1
+            }
+            var project = try TrackingProject(camera:lens,rate:RationalRate(24))
+            for i in 0..<count {
+                let x = signed()*0.39, y = signed()*0.26
+                var depth = 6.2 + signed()*spread
+                if i < count/4-1 { depth = i.isMultiple(of:2) ? 4.1 : 8.6 }
+                let point = SIMD3(x*depth,y*depth,-depth)
+                var marker = TrackingMarker(name:"P\(i)")
+                for frame in 0...2 {
+                    let pose = Transform(translation:[0.125*Double(frame),0,0])
+                    let p = try lens.project(point,pose:pose)
+                    marker.put(.init(frame:frame,pixel:[p.x+signed()*0.14,p.y+signed()*0.14]))
+                }
+                project.markers.append(marker)
+            }
+            let saved = project.markers
+            for order in [saved,Array(saved.reversed()),saved.sorted { $0.samples[0].pixel.x < $1.samples[0].pixel.x }] {
+                project.markers = order
+                XCTAssertThrowsError(try TrackingSolver.solveUnsurveyed(project,frames:0...2),"\(count) markers") { error in
+                    XCTAssertTrue(error is TrackingError && error.localizedDescription.contains("plane"),"\(error)")
+                }
+            }
+        }
+    }
+
     func testUnsurveyedPlaneSupportBoundary() throws {
         let lens = TrackingCamera(width:1280,height:720,focal:960)
-        // Include the first size above the bounded quartet search.
-        for count in 16...20 {
+        // Include the first sampled size and the active limit, where
+        // one below the cutoff means 65 off-plane landmarks.
+        for count in [16,17,18,19,20,256] {
             let threshold = (3*count + 3)/4
             for onPlane in [threshold,threshold-1] {
                 var project = try TrackingProject(camera:lens,rate:RationalRate(24))
                 for i in 0..<count {
-                    let depth = i < onPlane ? 6.0 : [3.5,9.0,4.5,8.0,3.0,10.0][i-onPlane]
-                    let x = Double(i*7%23-11)*0.036, y = Double((i*i*5+3*i)%23-11)*0.023
+                    let depth: Double, x: Double, y: Double
+                    if count == 256 {
+                        depth = i < onPlane ? 6.0 : (i.isMultiple(of:2) ? 4.0 : 9.0)
+                        x = Double(i*71%257-128)*0.003
+                        y = Double((i*i*17+13*i)%263-131)*0.002
+                    } else {
+                        depth = i < onPlane ? 6.0 : [3.5,9.0,4.5,8.0,3.0,10.0][i-onPlane]
+                        x = Double(i*7%23-11)*0.036
+                        y = Double((i*i*5+3*i)%23-11)*0.023
+                    }
                     let point = SIMD3(x*depth,y*depth,-depth)
                     var marker = TrackingMarker(name:"P\(i)")
                     for frame in 0...2 {

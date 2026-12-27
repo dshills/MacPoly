@@ -389,13 +389,29 @@ private enum TrackingSeed {
         }
     }
 
-    /// Bounded RANSAC. The seed and tie-breaking are fixed and sampling is
-    /// without replacement. Neither Dictionary order nor held-out IDs enter it.
+    /// A fixed sequence of partial shuffles. Each draw selects distinct
+    /// pairs, and the next draw continues with the same pool.
+    private struct Sampler {
+        private var state: UInt64 = 0xa3e4_3f17_7a6c_82b9
+        private var pool: [Pair]
+
+        init(_ pairs: [Pair]) { pool = pairs }
+
+        mutating func draw(_ size: Int) -> ArraySlice<Pair> {
+            for i in 0..<size {
+                state = state &* 6364136223846793005 &+ 1442695040888963407
+                let j = i + Int((state >> 32) % UInt64(pool.count-i))
+                pool.swapAt(i,j)
+            }
+            return pool.prefix(size)
+        }
+    }
+
+    /// Bounded RANSAC. Neither Dictionary order nor held-out IDs enter it.
     private static func consensus(_ model: Model, _ pairs: [Pair], focal: Double,
                                   size: Int, trials: Int) throws -> (matrix: Matrix, support: [Pair])? {
         let limit = model.limit(focal:focal)
-        var state: UInt64 = 0xa3e4_3f17_7a6c_82b9
-        var pool = pairs
+        var sampler = Sampler(pairs)
         var best = [Pair](), bestCost = Double.infinity
         func score(_ m: Matrix) -> (support: [Pair], cost: Double) {
             var support = [Pair](), cost = 0.0
@@ -408,12 +424,7 @@ private enum TrackingSeed {
         }
         for trial in 0..<trials {
             if trial.isMultiple(of:16) { try Task.checkCancellation() }
-            for i in 0..<size {
-                state = state &* 6364136223846793005 &+ 1442695040888963407
-                let j = i + Int((state >> 32) % UInt64(pool.count-i))
-                pool.swapAt(i,j)
-            }
-            guard let m = model.fit(Array(pool.prefix(size))) else { continue }
+            guard let m = model.fit(Array(sampler.draw(size))) else { continue }
             let result = score(m)
             if result.support.count > best.count || (result.support.count == best.count && result.cost < bestCost) {
                 best = result.support
@@ -439,60 +450,74 @@ private enum TrackingSeed {
         return nil
     }
 
-    /// At 16…19 pairs the plane test allows just four outliers. A random
-    /// sample can miss the few seeds whose refit reaches three quarters.
-    /// Keep the sampled veto, then screen every small-set quartet (at
-    /// most 3,876) in a fixed geometric order, independent of marker IDs.
+    /// Keep the original sampled refusal. When that misses, screen more
+    /// than the winning hypothesis in a fixed geometric order. At 16…19
+    /// pairs check every quartet (at most 3,876), otherwise draw just 160.
     private static func hasDominantPlane(_ input: [Pair], focal: Double) throws -> Bool {
-        let n = input.count, required = (3*n+3)/4
-        if let plane = try consensus(.homography,input,focal:focal,size:4,trials:160),
+        let n = input.count, required = (3*n+3)/4, trials = 160
+        if let plane = try consensus(.homography,input,focal:focal,size:4,trials:trials),
            plane.support.count >= required { return true }
-        guard n <= 19 else { return false }
 
         let pairs = input.sorted { ($0.a.x,$0.a.y,$0.b.x,$0.b.y) < ($1.a.x,$1.a.y,$1.b.x,$1.b.y) }
         let limit = Model.homography.limit(focal:focal)
-        // A refit can bring a borderline observation back in. Discard a
-        // seed as soon as it cannot get within one match of the cutoff.
-        let maxMisses = n - required + 1
-        func screen(_ h: Matrix) -> Int? {
-            var mask = 0, misses = 0
+        // A sampled seed can gain two matches on refit (e.g. 13 to 15).
+        // Keep the exhaustive search's original one-match margin. Only
+        // a refitted plane with the full required support can veto a solve.
+        let exhaustive = n <= 19
+        let maxMisses = n - required + (exhaustive ? 1 : 2)
+        var candidates = Set<[Int]>()
+        var misses = [Int]()
+        func screen(_ h: Matrix) {
+            misses.removeAll(keepingCapacity:true)
             for i in pairs.indices {
-                if Model.homography.residual(h,pairs[i]) <= limit {
-                    mask |= 1 << i
-                } else {
-                    misses += 1
-                    if misses > maxMisses { return nil }
-                }
+                if Model.homography.residual(h,pairs[i]) <= limit { continue }
+                guard misses.count < maxMisses else { return }
+                misses.append(i)
             }
-            return mask
+            candidates.insert(misses)
         }
 
-        var masks = Set<Int>()
-        for i in 0..<(n-3) {
-            for j in (i+1)..<(n-2) {
-                for k in (j+1)..<(n-1) {
-                    try Task.checkCancellation()
-                    // The first three rays form a projective basis in each
-                    // view. The fourth fixes the relative column scales.
-                    let a = Matrix(columns:(pairs[i].a,pairs[j].a,pairs[k].a))
-                    let b = Matrix(columns:(pairs[i].b,pairs[j].b,pairs[k].b))
-                    guard abs(simd_determinant(a)) > 1e-12, abs(simd_determinant(b)) > 1e-12 else { continue }
-                    let left = a.inverse, right = b.inverse
-                    for l in (k+1)..<n {
-                        let u = left*pairs[l].a, v = right*pairs[l].b
-                        guard simd_reduce_min(simd_abs(u)) > 1e-12, simd_reduce_min(simd_abs(v)) > 1e-12 else { continue }
-                        let h = b * Matrix(diagonal:v/u) * left
-                        if let mask = screen(h) { masks.insert(mask) }
+        func check(_ first: Pair, _ second: Pair, _ third: Pair, fourths: ArraySlice<Pair>) {
+            // The first three rays form a projective basis in each
+            // view. The fourth fixes the relative column scales.
+            let a = Matrix(columns:(first.a,second.a,third.a))
+            let b = Matrix(columns:(first.b,second.b,third.b))
+            guard abs(simd_determinant(a)) > 1e-12, abs(simd_determinant(b)) > 1e-12 else { return }
+            let left = a.inverse, right = b.inverse
+            for fourth in fourths {
+                let u = left*fourth.a, v = right*fourth.b
+                guard simd_reduce_min(simd_abs(u)) > 1e-12, simd_reduce_min(simd_abs(v)) > 1e-12 else { continue }
+                screen(b * Matrix(diagonal:v/u) * left)
+            }
+        }
+
+        if exhaustive {
+            for i in 0..<(n-3) {
+                for j in (i+1)..<(n-2) {
+                    for k in (j+1)..<(n-1) {
+                        try Task.checkCancellation()
+                        check(pairs[i],pairs[j],pairs[k],fourths:pairs[(k+1)...])
                     }
                 }
             }
+        } else {
+            var sampler = Sampler(pairs)
+            for trial in 0..<trials {
+                if trial.isMultiple(of:16) { try Task.checkCancellation() }
+                let sample = sampler.draw(4)
+                check(sample[0],sample[1],sample[2],fourths:sample[3...])
+            }
         }
-        // Only the usual SVD refit can veto a solve. Bound it even when
-        // noisy seeds produce many different near-threshold support sets.
+        // Fewest misses first. At equal counts prefer the set containing
+        // the highest differing inlier, as in the original support mask.
         try Task.checkCancellation()
-        let ranked = masks.sorted { ($0.nonzeroBitCount,$0) > ($1.nonzeroBitCount,$1) }
-        for mask in ranked.prefix(16) {
-            let support = pairs.indices.compactMap { mask & (1 << $0) != 0 ? pairs[$0] : nil }
+        let ranked = candidates.sorted {
+            if $0.count != $1.count { return $0.count < $1.count }
+            return $0.reversed().lexicographicallyPrecedes($1.reversed())
+        }
+        for excluded in ranked.prefix(16) {
+            let outliers = Set(excluded)
+            let support = pairs.indices.compactMap { outliers.contains($0) ? nil : pairs[$0] }
             if let plane = try refine(.homography,pairs,support:support,size:4,limit:limit),
                plane.support.count >= required { return true }
         }
