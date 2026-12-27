@@ -448,10 +448,15 @@ extension StudioCharacter {
     public enum BodyFeature: String, Sendable, CaseIterable, Identifiable {
         case shoulders = "Shoulders", chest = "Chest", waist = "Waist", hips = "Hips"
         case upperArm = "Upper arm", forearm = "Forearm", knee = "Knee"
+        case chestDepth = "Chest depth", waistDepth = "Waist depth", hipDepth = "Hip depth"
+        public var isDepth: Bool { self == .chestDepth || self == .waistDepth || self == .hipDepth }
+        public var horizontal: Bool { isWidth || isDepth }
+        public static let front = allCases.filter { !$0.isDepth }
+        public static let profile: [Self] = [.chestDepth, .waistDepth, .hipDepth]
         public var id: Self { self }
         public var isWidth: Bool {
             switch self {
-            case .upperArm, .forearm, .knee: false
+            case .upperArm, .forearm, .knee, .chestDepth, .waistDepth, .hipDepth: false
             default: true
             }
         }
@@ -472,6 +477,9 @@ extension StudioCharacter {
             case .upperArm: \.controls.upperArm
             case .forearm: \.controls.forearm
             case .knee: \.controls.knee
+            case .chestDepth: \.bodyProfile.x
+            case .waistDepth: \.bodyProfile.y
+            case .hipDepth: \.bodyProfile.z
             }
         }
     }
@@ -524,11 +532,69 @@ extension StudioCharacter {
                   pulls.slots.contains(where: { pulls.share($0) >= 0.10 && indices.contains(pulls.joint($0)) }) else { continue }
             lo[band] = min(lo[band] ?? p.x, p.x)
             hi[band] = max(hi[band] ?? p.x, p.x)
+            if band != .shoulders {
+                let depth: BodyFeature = band == .chest ? .chestDepth : band == .waist ? .waistDepth : .hipDepth
+                lo[depth] = min(lo[depth] ?? p.z, p.z)
+                hi[depth] = max(hi[depth] ?? p.z, p.z)
+            }
         }
         for (band, left) in lo {
             if let right = hi[band], left < 0, right > 0 { result[band] = right - left }
         }
         return result
+    }
+
+    /// The native cut, trim and any sewn-in body strips share the wearer's
+    /// local bind coordinates. Apply one continuous Z field to all of them.
+    /// This keeps the original topology and coverage and avoids a new garment
+    /// solve on every drag. Stored motion corrections belong to the new surface.
+    func shapingProfile(_ scene: DocumentSnapshot, on bodyID: ObjectID) throws -> DocumentSnapshot {
+        guard hasBodyProfile else { return scene }
+        guard let skin = scene.objects[bodyID]?.kind.meshData?.skinBinding else {
+            throw PolyCoreError.objectNotFound(bodyID)
+        }
+        let pelvis = height * legs, span = height * (1 - head - 0.022) - pelvis
+        let half = min(height * 0.112 * width, span * 0.62)
+        let depths = bodyProfile
+        func smooth(_ t: Double) -> Double {
+            let v = min(1, max(0, t))
+            return v * v * (3 - 2 * v)
+        }
+        // Flat across each measured band. The transitions have zero slope
+        // at both ends, so editing one span leaves the other two unchanged.
+        func amount(_ t: Double) -> Double {
+            let hips = smooth((t + 0.29) / 0.25)
+            let waist = smooth((t - 0.06) / 0.20)
+            let chest = smooth((t - 0.36) / 0.22)
+            let neck = smooth((t - 0.68) / 0.25)
+            return (hips - waist) * depths.z + (waist - chest) * depths.y + (chest - neck) * depths.x
+        }
+        var edits = [DocumentCommand]()
+        for id in scene.objectOrder {
+            guard let object = scene.objects[id], let data = object.kind.meshData,
+                  id == bodyID || (object.parentID == bodyID && object.hair == nil
+                        && data.skinBinding?.skeletonID == skin.skeletonID),
+                  let mesh = scene.meshes[data.meshID] else { continue }
+            try Task.checkCancellation()
+            var changed = false
+            let points = mesh.vertices.map { v -> SIMD3<Double> in
+                var p = SIMD3<Double>(pgVec3d: v.position)
+                let t = (p.y - pelvis) / span
+                guard t > -0.29, t < 0.93 else { return p }
+                let side = smooth((1.65 - abs(p.x) / half) / 0.75)
+                let delta = 0.18 * amount(t) * side
+                guard delta != 0 else { return p }
+                p.z *= 1 + delta
+                changed = true
+                return p
+            }
+            if changed {
+                edits.append(.replaceMesh(meshID: data.meshID, newMesh: try mesh.rebuildingWithPositions(points).get(),
+                                          label: "Shape torso depth"))
+            }
+        }
+        return try DocumentReducer.apply(command: .batch(commands: edits, label: "Shape body and clothing"),
+                                         to: scene, selection: .init(), nextRevision: scene.revision).get().snapshot
     }
 
     /// Shape only the trunk of the neutral mesh. Compact, smooth falloffs leave
@@ -746,7 +812,7 @@ extension StudioCharacter {
             && head == old.head && legs == old.legs && detail == old.detail && hand == old.hand
             // The cut can meet a glove cuff and uses the lower face to
             // place the collar. Do not reuse offsets after a recut.
-            && f.gloves == g.gloves && f.boots == g.boots && face == old.face
+            && f.gloves == g.gloves && f.boots == g.boots && face == old.face && bodyProfile == old.bodyProfile
             && outfit == old.outfit && tone == old.tone
     }
 

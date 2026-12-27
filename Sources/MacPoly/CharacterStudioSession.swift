@@ -3,6 +3,9 @@ import Observation
 import PolyCore
 import PolyEvaluation
 import PolyExchange
+#if DEBUG
+import PolyStorage
+#endif
 import PolyMetal
 import Metal
 import SwiftUI
@@ -486,6 +489,138 @@ extension MacPolyDocumentController {
         print("STUDIO LEG \(tag) Wave 0...\(last), \(leg) and \(foot) F12/36/48")
     }
 
+    private func replayShapeDrag(_ part: StudioCharacter.BodyFeature, _ points: CGFloat, side: CGFloat = 1,
+                                 cancel: Bool = false, pause: Bool = false, returnToStart: Bool = false,
+                                 pictureName: String? = nil,
+                                 picture: @MainActor (String) async throws -> Void) async throws {
+        func findCanvas(_ view: NSView) -> StudioBodyCanvas? {
+            if let pad = view as? StudioBodyCanvas { return pad }
+            for child in view.subviews {
+                if let pad = findCanvas(child) { return pad }
+            }
+            return nil
+        }
+        // Send events to the actual AppKit receiver. No system input or
+        // window activation. A cancelled mouse-up must be harmless.
+        guard let window, let content = window.contentView, let canvas = findCanvas(content) else {
+            throw PolyCoreError.invalidOperation("Missing native shape map.")
+        }
+        let p = canvas.convert(canvas.marker(part, side: side), to: nil)
+        func event(_ type: NSEvent.EventType, _ travel: CGFloat) throws -> NSEvent {
+            let x = p.x + (part.horizontal ? travel * side : 0)
+            let y = p.y + (part.horizontal ? 0 : (part == .knee ? travel : -travel))
+            guard let e = NSEvent.mouseEvent(with: type, location: .init(x: x, y: y), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else {
+                throw PolyCoreError.invalidOperation("Missing mouse event.")
+            }
+            return e
+        }
+        canvas.mouseDown(with: try event(.leftMouseDown, 0))
+        guard session.bodyPart == part else {
+            throw PolyCoreError.invalidOperation("Shape handle missed " + part.rawValue)
+        }
+        canvas.mouseDragged(with: try event(.leftMouseDragged, points * 0.4))
+        if pause { try await Task.sleep(for: .milliseconds(560)) }
+        canvas.mouseDragged(with: try event(.leftMouseDragged, points))
+        if let pictureName { try await picture(pictureName) }
+        if cancel {
+            guard let escape = NSEvent.keyEvent(with: .keyDown, location: p, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) else {
+                throw PolyCoreError.invalidOperation("Missing Escape event.")
+            }
+            canvas.keyDown(with: escape)
+        }
+        canvas.mouseUp(with: try event(.leftMouseUp, returnToStart ? 0 : points))
+        guard session.draggingBody == nil else {
+            throw PolyCoreError.invalidOperation("Shape gesture did not finish.")
+        }
+        // End the event turn before dispatching another action.
+        // SwiftUI publishes the new Undo/Redo button states after mouse-up.
+        try await Task.sleep(for: .milliseconds(140))
+        print("STUDIO BODY drag \(part.rawValue) side \(side) points \(points) cancel \(cancel) value \(session.recipe[shape: part])")
+    }
+
+    private func checkBodyProfile(_ tag: String, prior: StudioCharacter, folder: URL,
+                                  press: @MainActor (String, Bool, Bool) async throws -> Void,
+                                  picture: @MainActor (String) async throws -> Void,
+                                  settle: @MainActor () async throws -> Void) async throws {
+        typealias Part = StudioCharacter.BodyFeature
+        func act(_ name: String) async throws { try await press(name, false, false) }
+        func expect(_ ok: Bool, _ label: String) throws {
+            if !ok { throw PolyCoreError.invalidOperation("Body profile failed at \(label).") }
+        }
+        try await act("Body")
+        try await act("shapeView.Profile")
+        try await picture(tag + "-before")
+        try expect(prior.hasContours && !prior.hasBodyProfile && session.recipe == prior, "source")
+        let before = session.bodyDimensions
+        try await replayShapeDrag(.chestDepth, 32, cancel: true, picture: picture)
+        try expect(session.recipe == prior && !session.canUndo, "cancel restores motion fit")
+        try await replayShapeDrag(.chestDepth, 36, side: -1, pause: true, picture: picture)
+        let chest = session.recipe
+        try expect(!chest.hasGarmentFit && chest[shape: .chestDepth] == 0.75, "back handle")
+        try await picture(tag + "-chest")
+        for part in [Part.waistDepth, .hipDepth] {
+            try expect(before[part] == session.bodyDimensions[part], "isolated chest edit")
+        }
+        try await act("undo")
+        try expect(session.recipe == prior && !session.canUndo, "one undo restores fit")
+        try await replayShapeDrag(.waistDepth, -21, returnToStart: true, picture: picture)
+        try expect(session.recipe == prior && session.canRedo, "no motion keeps redo")
+        try await act("redo")
+        try expect(session.recipe == chest, "redo")
+        try await act("bodyLock")
+        try await replayShapeDrag(.waistDepth, 22, picture: picture)
+        try expect(session.recipe == chest && session.bodyLocks.contains(.waistDepth), "lock")
+        try await act("bodyLock")
+        try await replayShapeDrag(.waistDepth, -27, picture: picture)
+        try await act("resetPart")
+        try expect(session.recipe == chest, "reset one band")
+        try await act("undo")
+        try await replayShapeDrag(.hipDepth, 30, picture: picture)
+        let edited = session.recipe
+        try expect(edited[shape: .hipDepth] == 0.625 && edited[shape: .waistDepth] == -0.5625, "front handles")
+        try await picture(tag + "-profile")
+        var report = ["feature,prior_cm,edited_cm,setting"]
+        for part in Part.allCases {
+            guard let a = before[part], let b = session.bodyDimensions[part] else {
+                throw PolyCoreError.invalidOperation("No measured \(part.rawValue).")
+            }
+            report.append("\(part.rawValue),\(a*100),\(b*100),\(edited[shape: part])")
+            if part.isDepth { try expect((b-a) * edited[shape: part] > 0, "direction") }
+            else { try expect(abs(a-b) < 1e-9, "preserve " + part.rawValue) }
+        }
+        try report.joined(separator: "\n").write(to: folder.appendingPathComponent(tag + "-profile.csv"),
+                                                 atomically: true, encoding: .utf8)
+        var clean = prior
+        clean.clearGarmentFits()
+        var cleared = edited
+        for part in Part.profile { cleared[shape: part] = 0 }
+        try expect(cleared == clean, "pose, expression, contours and hands")
+        try await act("save")
+        try await act("resetPart")
+        try await act("shapeView.Front")
+        try await act("open")
+        try await settle()
+        try expect(session.recipe == edited && !session.isEdited && !session.canUndo, "reopen")
+        try await picture(tag + "-front")
+        try await act("shapeView.Profile")
+        try await picture(tag + "-reopened")
+        try await act("profilePreview." + edited.motion.title)
+        try await settle()
+        for frame in [15, 36] {
+            session.scrubProfile(frame)
+            try await picture(tag + "-wave" + String(frame))
+            try expect(session.animated && session.bodySample == frame && session.recipe == edited, "scrub frame")
+        }
+        try await act("profilePreview.Neutral")
+        try await settle()
+        try expect(!session.animated && session.recipe == edited && !session.isEdited, "neutral leaves pose intact")
+        print("STUDIO PROFILE \(tag) native profile handles, measurements, lock, reset, history, reopen, neutral and motion passed")
+    }
+
     private func checkContour(_ tag: String, prior: StudioCharacter,
                            press: @MainActor (String, Bool, Bool) async throws -> Void,
                            picture: @MainActor (String) async throws -> Void,
@@ -934,7 +1069,7 @@ extension MacPolyDocumentController {
     }
 
     private func checkTimedPoses(_ input: String, folder: URL, editor: DocumentEditorState, lower: Bool, clothing: Bool,
-                                 eyes: Bool, eyeKeys: Bool, comb: Bool, contour: Bool,
+                                 eyes: Bool, eyeKeys: Bool, comb: Bool, contour: Bool, profile: Bool,
                                  press: @MainActor (String, Bool, Bool) async throws -> Void,
                                  picture: @MainActor (String) async throws -> Void,
                                  settle: @MainActor () async throws -> Void) async throws {
@@ -963,12 +1098,16 @@ extension MacPolyDocumentController {
             let prior = session.recipe
             try expect(prior.motion == .wave && prior.motionFit != nil && prior.posture != nil
                        && prior.keyedMotions.contains(.wave) && prior.keyedHands(left: false).contains(.wave), "Wave input")
-            if !eyes && !eyeKeys && !comb && !contour {
+            if !eyes && !eyeKeys && !comb && !contour && !profile {
                 session.angle = -24
                 try await act("Motion")
                 try await act("poseKeys")
             }
-            if contour {
+            if profile {
+                try await checkBodyProfile(tag, prior: prior, folder: folder, press: press, picture: picture, settle: settle)
+                let unchanged = try Data(contentsOf: url) == original
+                try expect(unchanged, "unchanged profile input")
+            } else if contour {
                 try await checkContour(tag, prior: prior, press: press, picture: picture, settle: settle)
                 let unchanged = try Data(contentsOf: url) == original
                 try expect(unchanged, "unchanged contour input")
@@ -1132,12 +1271,26 @@ extension MacPolyDocumentController {
             try expect(removed.semanticHash() == before.semanticHash(), "undo pose insertion")
             let restored = try editor.performRedoThrowing().snapshot
             try expect(restored.semanticHash() == inserted.semanticHash(), "redo pose insertion")
+            if profile {
+                let package = folder.appendingPathComponent(tag + ".macpoly")
+                try await Task.detached {
+                    _ = try PackageWriter().write(snapshot: restored, to: package)
+                    let check = try PackageReader().read(at: package).snapshot
+                    guard check.semanticHash() == restored.semanticHash() else {
+                        throw PolyCoreError.invalidOperation("Profile scene changed on disk.")
+                    }
+                }.value
+            }
             let exporting = ContinuousClock.now
             let output = try await Task.detached { try StudioDelivery.export(restored, bodyID: id) }.value
             try output.data.write(to: folder.appendingPathComponent(tag + ".glb"), options: .atomic)
             try output.report.write(to: folder.appendingPathComponent(tag + "-audit.txt"), atomically: true, encoding: .utf8)
             print("STUDIO POSE \(tag) insertion and history \(exporting - adding), GLB round trip \(ContinuousClock.now - exporting)")
             if mira { _ = try editor.performUndoThrowing() }
+        }
+        if profile {
+            print("STUDIO PASS body depth, native controls, package, insertion and GLB \(ContinuousClock.now - started)")
+            return
         }
         if contour {
             print("STUDIO PASS rest contours, native landmarks, reopen, insertion and GLB \(ContinuousClock.now - started)")
@@ -1240,11 +1393,12 @@ extension MacPolyDocumentController {
         let cloth = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_CLOTH_INPUT"]
         let eyes = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_EYES_INPUT"]
         let eyeKeys = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_EYE_KEYS_INPUT"]
+        let profileInput = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_PROFILE_INPUT"]
         let contour = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_CONTOUR_INPUT"]
         let comb = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_COMB_INPUT"]
         let poseInput = cloth ?? legs ?? ProcessInfo.processInfo.environment["MACPOLY_STUDIO_POSE_INPUT"]
-        if let input = contour ?? comb ?? eyeKeys ?? eyes ?? poseInput {
-            try await checkTimedPoses(input, folder: folder, editor: editor, lower: legs != nil, clothing: cloth != nil, eyes: eyes != nil, eyeKeys: eyeKeys != nil, comb: comb != nil, contour: contour != nil,
+        if let input = profileInput ?? contour ?? comb ?? eyeKeys ?? eyes ?? poseInput {
+            try await checkTimedPoses(input, folder: folder, editor: editor, lower: legs != nil, clothing: cloth != nil, eyes: eyes != nil, eyeKeys: eyeKeys != nil, comb: comb != nil, contour: contour != nil, profile: profileInput != nil,
                                       press: act, picture: picture, settle: settle)
             return
         }
@@ -1534,51 +1688,10 @@ extension MacPolyDocumentController {
         if ProcessInfo.processInfo.environment["MACPOLY_STUDIO_BODY"] == "1" {
             typealias Part = StudioCharacter.BodyFeature
             let started = ContinuousClock.now
-            func findCanvas(_ view: NSView) -> StudioBodyCanvas? {
-                if let pad = view as? StudioBodyCanvas { return pad }
-                for child in view.subviews {
-                    if let pad = findCanvas(child) { return pad }
-                }
-                return nil
-            }
-            // Send events to the actual AppKit receiver. No system input or
-            // window activation. A cancelled mouse-up must be harmless.
             func drag(_ part: Part, _ points: CGFloat, side: CGFloat = 1, cancel: Bool = false,
                       pause: Bool = false, returnToStart: Bool = false, pictureName: String? = nil) async throws {
-                guard let content = window.contentView, let canvas = findCanvas(content) else {
-                    throw PolyCoreError.invalidOperation("Missing native shape map.")
-                }
-                let p = canvas.convert(canvas.marker(part, side: side), to: nil)
-                func event(_ type: NSEvent.EventType, _ travel: CGFloat) throws -> NSEvent {
-                    let x = p.x + (part.isWidth ? travel * side : 0)
-                    let y = p.y + (part.isWidth ? 0 : (part == .knee ? travel : -travel))
-                    guard let e = NSEvent.mouseEvent(with: type, location: .init(x: x, y: y), modifierFlags: [],
-                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                        context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else {
-                        throw PolyCoreError.invalidOperation("Missing mouse event.")
-                    }
-                    return e
-                }
-                canvas.mouseDown(with: try event(.leftMouseDown, 0))
-                try expect(session.bodyPart == part, "hit testing " + part.rawValue)
-                canvas.mouseDragged(with: try event(.leftMouseDragged, points * 0.4))
-                if pause { try await Task.sleep(for: .milliseconds(560)) }
-                canvas.mouseDragged(with: try event(.leftMouseDragged, points))
-                if let pictureName { try await picture(pictureName) }
-                if cancel {
-                    guard let escape = NSEvent.keyEvent(with: .keyDown, location: p, modifierFlags: [],
-                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                        context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) else {
-                        throw PolyCoreError.invalidOperation("Missing Escape event.")
-                    }
-                    canvas.keyDown(with: escape)
-                }
-                canvas.mouseUp(with: try event(.leftMouseUp, returnToStart ? 0 : points))
-                try expect(session.draggingBody == nil, "ended shape gesture")
-                // End the event turn before dispatching another action.
-                // SwiftUI publishes the new Undo/Redo button states after mouse-up.
-                try await Task.sleep(for: .milliseconds(140))
-                print("STUDIO BODY drag \(part.rawValue) side \(side) points \(points) cancel \(cancel) value \(session.recipe[shape: part])")
+                try await replayShapeDrag(part, points, side: side, cancel: cancel, pause: pause,
+                                          returnToStart: returnToStart, pictureName: pictureName, picture: picture)
             }
             for preset in [StudioCharacter.Preset.mira, .theo] {
                 let illustrated = preset == .mira
@@ -1658,7 +1771,7 @@ extension MacPolyDocumentController {
                     && revised.posture == source.posture && revised.faceKeys(last: 72) == source.faceKeys(last: 72)
                     && revised.fittings.outerwear == source.fittings.outerwear, "preserve fingers, face poses and garment")
                 var table = ["feature,before_cm,after_cm,before_setting,after_setting"]
-                for part in Part.allCases {
+                for part in Part.front {
                     guard let a = prior[part], let b = session.bodyDimensions[part] else {
                         throw PolyCoreError.invalidOperation("Missing dimension " + part.rawValue)
                     }
@@ -2369,6 +2482,7 @@ private actor CharacterStudioPreview {
         var animated: Bool
         var zoom: Double
         var fitting: Bool
+        var torso: Bool
         var focus: SIMD3<Double>?
     }
     struct Frame: Sendable {
@@ -2413,7 +2527,10 @@ private actor CharacterStudioPreview {
             let h = recipe.height, u = recipe.head * h
             var middle = SIMD3<Double>(0, h * 0.51, 0)
             var radius = SIMD3(0.36, 0.51, 0.18) * h
-            if let focus = view.focus, view.fitting && !view.portrait {
+            if view.torso && view.portrait {
+                middle.y = h * (recipe.legs + 0.29 * (1 - recipe.head - recipe.legs))
+                radius = SIMD3(0.29, 0.29, 0.19) * h
+            } else if let focus = view.focus, view.fitting && !view.portrait {
                 middle = focus
                 radius = SIMD3(repeating: h * 0.106)
             } else if view.fitting && !view.portrait {
@@ -2821,6 +2938,7 @@ private actor CharacterStudioPreview {
 
     private func previewRecipe() throws -> StudioCharacter {
         var copy = recipe
+        if showingDepth && !animated { copy.posture = nil }
         if checkingPoseClothing, showingFit, attemptedFit, let selectedPiece, let fit = clothing?.replacement {
             copy[fit: selectedPiece] = fit
         } else if showingPoseSource {
@@ -2996,6 +3114,41 @@ private actor CharacterStudioPreview {
     typealias BodyFeature = StudioCharacter.BodyFeature
     var bodyPage = "Shape"
     var bodyPart = BodyFeature.waist
+    var showingDepth: Bool { section == .body && bodyPage == "Shape" && bodyPart.isDepth }
+
+    func showBodyMap(profile: Bool) {
+        finishBody(cancel: true)
+        playing = false
+        animated = false
+        step = 0
+        if profile != bodyPart.isDepth {
+            switch bodyPart {
+            case .chest: bodyPart = .chestDepth
+            case .hips: bodyPart = .hipDepth
+            case .chestDepth: bodyPart = .chest
+            case .hipDepth: bodyPart = .hips
+            default: bodyPart = profile ? .waistDepth : .waist
+            }
+        }
+        angle = profile ? -90 : 0
+        portrait = profile
+        zoom = 1
+        refresh()
+    }
+
+    func showProfileMotion(_ enabled: Bool) {
+        guard showingDepth else { return }
+        step = enabled ? 12 : 0
+        showClip(enabled)
+    }
+
+    func scrubProfile(_ frame: Int) {
+        guard showingDepth, animated, frameCount > 0 else { return }
+        playing = false
+        exactBodyFrame = max(0, min(frameCount, frame))
+        refresh()
+    }
+
     private(set) var bodyLocks = Set<BodyFeature>()
     private(set) var bodyDimensions = [BodyFeature: Double]()
     private(set) var draggingBody: BodyFeature?
@@ -3033,7 +3186,7 @@ private actor CharacterStudioPreview {
     func dragBody(by points: Double) {
         guard let part = draggingBody, let start = dragOrigin, points.isFinite else { return }
         var copy = start
-        let travel = part.isWidth ? 48.0 : 58.0
+        let travel = part.horizontal ? 48.0 : 58.0
         copy[shape: part] = start[shape: part] + points / travel * (part.range.upperBound - part.neutral)
         edit(copy)
         if copy == start { notice = bodyNotice }
@@ -3087,6 +3240,7 @@ private actor CharacterStudioPreview {
         guard !editingKey, !checkingPoseClothing else { return }
         editing(false)
         if section == target && (usingTimeline || motionReview != nil) { return }
+        if showingDepth && target != .body { angle = 0 }
         if section == .outfit && target != .outfit { clearFit() }
         showingHandSource = false
         showingPoseSource = false
@@ -3106,7 +3260,8 @@ private actor CharacterStudioPreview {
         let keepSample = intoTimeline || leaveTimeline || (target == .hands && section == .pose)
             || (target == .pose && section == .hands && animated)
         section = target
-        portrait = target.closeUp || intoPose
+        portrait = target.closeUp || intoPose || showingDepth
+        if showingDepth { angle = -90 }
         zoom = 1
         playing = false
         if intoTimeline { animated = true }
@@ -3244,7 +3399,7 @@ private actor CharacterStudioPreview {
                                                     leftHand: section == .hands && portrait ? leftHand : nil,
                                                     upperBody: poseTimeline, lowerBody: poseTimeline && poseRegion.lowerBody,
                                                     animated: animated, zoom: zoom, fitting: inspectionFrame != nil || focus != nil,
-                                                    focus: focus)
+                                                    torso: showingDepth, focus: focus)
         updating = true
         error = ""
         drawing = Task { [weak self, preview] in

@@ -22,6 +22,15 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var name = "Mira"
     public var height = 1.72, head = 0.148, legs = 0.523, width = 0.82
     public var tone = 0.0
+
+    // An absent profile preserves the original version-one shape and encoding.
+    private var profileDepths: SIMD3<Double>?
+    var bodyProfile: SIMD3<Double> {
+        get { profileDepths ?? .zero }
+        set { profileDepths = newValue == .zero ? nil : newValue }
+    }
+    public var hasBodyProfile: Bool { profileDepths != nil }
+
     public var detail = CharacterBody.Detail.medium
     public var hand = HandModel.Look.ordinary
     public var face = FaceShape.Preset.atelier.face
@@ -660,7 +669,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             func curve(_ channel: AnimatedChannel, _ id: UUID, _ values: [Double]) {
                 let path = AnimatedPath(body.rawValue, channel, element: id)
                 let points = values.enumerated().map { i, value in
-                    Keyframe(tick: clip.tick(atFrame: i), value: .scalar(value), interpolation: .linear)
+                    Keyframe(tick: clip.tick(atFrame: i), value: .scalar(value == 0 ? 0 : value), interpolation: .linear)
                 }
                 animation.curves.append(.init(clipID: clipID, target: path, keys: points))
             }
@@ -748,7 +757,10 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 let values = poses.map(read)
                 return values.indices.compactMap { i in
                     if i > 0, i < final, abs(values[i+1] - 2 * values[i] + values[i-1]) < 1e-10 { return nil }
-                    return Keyframe(tick: clip.tick(atFrame: i), value: .scalar(values[i]))
+                    // Jaw and brow drivers can produce -0. Package JSON reads it
+                    // back as +0, but the scene digest includes the encoded keys.
+                    let value = values[i]
+                    return Keyframe(tick: clip.tick(atFrame: i), value: .scalar(value == 0 ? 0 : value))
                 }
             }
             func pad(_ name: String, x: ((FacePose) -> Double)? = nil, y: (FacePose) -> Double) throws {
@@ -918,6 +930,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             throw PolyCoreError.invalidOperation("Give the character a name of 1 to 80 characters.")
         }
         if let problem = body.problem { throw PolyCoreError.invalidOperation(problem) }
+        if let depth = profileDepths, ![depth.x, depth.y, depth.z].allSatisfy({ (-1...1).contains($0) }) {
+            throw PolyCoreError.invalidOperation("Chest, waist and hip depths must be between −1 and 1.")
+        }
         if let contours {
             for side in [contours.left, contours.right] {
                 guard (-1...1).contains(side.cheek), (-1...1).contains(side.jaw) else {
@@ -1405,7 +1420,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         }
         let layersToFit = garments
         if !layersToFit.isEmpty { try apply(scene.dressCommand(layersToFit, on: id).command) }
-        for command in try fitCommands(in: scene, on: id) { try apply(command) }
+        if !hasBodyProfile {
+            for command in try fitCommands(in: scene, on: id) { try apply(command) }
+        }
         if outfit == .layered {
             try apply(scene.ruffleCommand(skirt.fitted(to: body), on: id).command)
         }
@@ -1431,6 +1448,10 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 style = HairStyle(cut, length: length, volume: volume, part: part, curl: curl, color: hair)
             }
             try apply(scene.hairCommand(style, on: id).command)
+        }
+        if hasBodyProfile {
+            scene = try shapingProfile(scene, on: id)
+            for command in try fitCommands(in: scene, on: id) { try apply(command) }
         }
         if let command = try sculpt(in: scene, on: id) { try apply(command) }
         guard let data = scene.objects[id]?.kind.meshData, let rig = scene.skeletons[made.skeletonID] else {
@@ -1657,6 +1678,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             key.name = "Studio"
             key.clearGarmentFits()
             key.contours = nil
+            key.profileDepths = nil
             key.motion = .idle; key.speed = 1
             key.posture = nil
             key.faceTracks = nil; key.eyeTracks = nil; key.handTracks = nil; key.poseTracks = nil
@@ -1675,6 +1697,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 original.resetEyes()
                 original.clearGarmentFits()
                 original.contours = nil
+                original.profileDepths = nil
                 original.posture = nil
                 original.fittings.leftHand = nil
                 original.fittings.rightHand = nil
@@ -1718,6 +1741,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             if !animated, recipe.posture != nil, let rig = scene.skeletons[standing.skeletonID] {
                 scene.skeletons[rig.id] = try recipe.posedRig(rig, in: scene)
             }
+            scene = try recipe.shapingProfile(scene, on: standing.bodyID)
             let colors = recipe.body.colors
             var commands = [DocumentCommand]()
             if let sculpt = try recipe.sculpt(in: scene, on: standing.bodyID) { commands.append(sculpt) }

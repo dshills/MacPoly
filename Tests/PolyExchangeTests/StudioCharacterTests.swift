@@ -149,6 +149,179 @@ final class StudioPoseClothingTests: XCTestCase {
     }
 }
 
+final class StudioBodyProfileTests: XCTestCase {
+    typealias V = SIMD3<Double>
+    typealias Part = StudioCharacter.BodyFeature
+    typealias Source = StudioCharacter.Preview.FrameSource
+
+    func testOldRecipeResetAndBounds() throws {
+        for preset in StudioCharacter.Preset.allCases {
+            var d = StudioCharacter(preset)
+            d[contour: false].jaw = -0.4
+            d[contour: true].cheek = 0.8
+            let bytes = try d.encoded()
+            XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains("profileDepths"))
+            let legacy = try StudioCharacter.read(bytes)
+            d[shape: .hipDepth] = 0.5
+            d[shape: .chestDepth] = -0.75
+            d[shape: .waistDepth] = 0.125
+            XCTAssertFalse(d.sameCut(as: legacy))
+            XCTAssertEqual(try StudioCharacter.read(d.encoded()), d)
+            d[shape: .hipDepth] = 0
+            XCTAssertEqual(d[shape: .waistDepth], 0.125)
+            XCTAssertEqual(d[shape: .chestDepth], -0.75)
+            for part in Part.profile { d[shape: part] = 0 }
+            XCTAssertEqual(try d.encoded(), bytes)
+            XCTAssertTrue(d.sameCut(as: legacy))
+            d.bodyProfile = [1.1, 0, 0]
+            XCTAssertThrowsError(try StudioCharacter.read(JSONEncoder().encode(d)))
+        }
+    }
+
+    private func mesh(_ source: Source, _ id: ObjectID) throws -> MeshHandle {
+        let data = try XCTUnwrap(source.scene.objects[id]?.kind.meshData)
+        return try XCTUnwrap(source.scene.meshes[data.meshID])
+    }
+
+    private func points(_ m: MeshHandle) -> [V] {
+        defer { withExtendedLifetime(m) {} }
+        return m.vertices.map { V(pgVec3d: $0.position) }
+    }
+
+    func testIsolatedRestDepthAndFittedSurfacesOnBothStyles() throws {
+        for preset: StudioCharacter.Preset in [.mira, .theo] {
+            var d = StudioCharacter(preset)
+            d.wearsHair = false
+            d.fittings.outerwear = preset == .mira ? .shirt : .jacket
+            d[shape: .chest] = 0.4
+            d[shape: .waist] = -0.3
+            d[shape: .hips] = 0.2
+            d[contour: true].jaw = 0.7
+            d[contour: false].cheek = -0.6
+            d.motion = .wave
+            var cache = StudioCharacter.Preview()
+            let source = try cache.prepare(d, animated: false)
+            let original = d.bodyDimensions(in: source.scene, bodyID: source.bodyID)
+            let cloth = try XCTUnwrap(source.scene.garments(on: source.bodyID).first)
+            let skin = try mesh(source, source.bodyID)
+            let body = points(skin), fabric = try points(mesh(source, cloth))
+            let span = d.height * (1 - d.head - d.legs - 0.022)
+            let bands: [Part: ClosedRange<Double>] = [.chestDepth: 0.58...0.68, .waistDepth: 0.26...0.36, .hipDepth: -0.04...0.06]
+            for part in Part.profile {
+                for amount in [-1.0, 1.0] {
+                    var edited = d
+                    edited[shape: part] = amount
+                    let result = try cache.prepare(edited, animated: false)
+                    XCTAssertEqual(result.bodyID, source.bodyID)
+                    let dimensions = edited.bodyDimensions(in: result.scene, bodyID: result.bodyID)
+                    for other in Part.allCases where other != part {
+                        XCTAssertEqual(try XCTUnwrap(dimensions[other]), try XCTUnwrap(original[other]), accuracy: 1e-9)
+                    }
+                    let before = try XCTUnwrap(original[part]), after = try XCTUnwrap(dimensions[part])
+                    XCTAssertGreaterThan((after - before) * amount, 0.008)
+                    let bodyNow = try points(mesh(result, result.bodyID))
+                    let clothNow = try points(mesh(result, cloth))
+                    var moved = [Int]()
+                    for (first, last) in [(body, bodyNow), (fabric, clothNow)] {
+                        XCTAssertEqual(first.count, last.count)
+                        var offAxis = 0, samples = 0, worst = 0.0, outside = 0
+                        for (a,b) in zip(first, last) {
+                            if a.x != b.x || a.y != b.y { offAxis += 1 }
+                            let y = (a.y - d.height * d.legs) / span
+                            if (y > 0.93 || y < -0.29) && a != b { outside += 1 }
+                            if bands[part]!.contains(y), abs(a.x) < d.height * 0.052, abs(a.z) > 0.025 {
+                                worst = max(worst, abs(b.z - a.z * (1 + 0.18 * amount)))
+                                samples += 1
+                            }
+                        }
+                        XCTAssertEqual(offAxis, 0)
+                        XCTAssertEqual(outside, 0)
+                        XCTAssertLessThan(worst, 1e-10)
+                        moved.append(zip(first, last).filter { $0.0 != $0.1 }.count)
+                        if samples == 0 && part != .hipDepth { XCTFail("Missing central \(part) samples") }
+                    }
+                    print("DEPTH \(preset) \(part) \(amount) \(before*100) → \(after*100) cm moved skin/cloth \(moved)")
+                    XCTAssertTrue(moved.allSatisfy { $0 > 0 })
+                    XCTAssertEqual(result.scene.objects[source.bodyID]?.kind.meshData?.modifiers,
+                                   source.scene.objects[source.bodyID]?.kind.meshData?.modifiers)
+                }
+            }
+            let reset = try cache.prepare(d, animated: false)
+            XCTAssertTrue(try points(mesh(reset, reset.bodyID)) == body)
+            XCTAssertTrue(try points(mesh(reset, cloth)) == fabric)
+        }
+    }
+
+    func testProfileWithZeroJawAndBrowKeysKeepsPackageDigest() throws {
+        var recipe = StudioCharacter(.mira)
+        recipe.wearsHair = false
+        recipe.motion = .wave
+        recipe[shape: .chestDepth] = 0.75
+        recipe[contour: false].jaw = -0.3
+        var pose = recipe.baseFacePose
+        pose.jaw = 0
+        pose.browL = 0
+        pose.browR = 0
+        try recipe.editFace(.add(pose), frame: 9, last: 72)
+        pose.jaw = 0.65
+        pose.lidL = 1
+        pose.browL = 0.2
+        pose.browR = -0.2
+        try recipe.editFace(.add(pose), frame: 15, last: 72)
+        try recipe.editFace(.add(recipe.baseFacePose), frame: 21, last: 72)
+        try recipe.editEye(.add(.init(gaze: [0,-0.2], squint: 0.4)), left: false, frame: 15, last: 72)
+        let scene = try recipe.make().scene
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        _ = try PackageWriter().write(snapshot: scene, to: url)
+        let restored = try PackageReader().read(at: url).snapshot
+        let animation = try XCTUnwrap(scene.propertyAnimation)
+        XCTAssertEqual(try animation.encoded(), try XCTUnwrap(restored.propertyAnimation).encoded())
+        XCTAssertEqual(scene.semanticHash(), restored.semanticHash())
+    }
+
+    func testProfileSurvivesPlacementAndAnimatedClothingInspection() throws {
+        for preset: StudioCharacter.Preset in [.mira, .theo] {
+            var d = StudioCharacter(preset)
+            d.wearsHair = false
+            d.motion = .wave
+            d.fittings.outerwear = preset == .mira ? .shirt : .jacket
+            d.outfit = preset == .mira ? .pleated : .layered
+            d[shape: .chestDepth] = 0.75
+            d[shape: .waistDepth] = -0.5625
+            d[shape: .hipDepth] = 0.625
+            let saved = try d.encoded()
+            var cache = StudioCharacter.Preview()
+            let first = try cache.prepare(d, animated: true)
+            let placed = try StudioCharacter.read(saved).make(at: [1.3,0.2,-2])
+            let expected = d.bodyDimensions(in: first.scene, bodyID: first.bodyID)
+            let actual = d.bodyDimensions(in: placed.scene, bodyID: placed.bodyID)
+            for part in Part.profile {
+                XCTAssertEqual(try XCTUnwrap(expected[part]), try XCTUnwrap(actual[part]), accuracy: 1e-8)
+            }
+            var neutral = d
+            for part in Part.profile { neutral[shape: part] = 0 }
+            let base = try cache.prepare(neutral, animated: true)
+            let ids = base.scene.objectOrder.filter { id in
+                guard let obj = base.scene.objects[id] else { return false }
+                return obj.parentID == base.bodyID && obj.kind.meshData?.skinBinding != nil
+            }
+            let moved = try ids.filter { id in
+                try points(mesh(base, id)) != points(mesh(first, id))
+            }
+            XCTAssertGreaterThanOrEqual(moved.count, 2, "Both outerwear and skirt follow the torso")
+            for frame in [0, 15, 36] {
+                let review = try cache.clothing(d, frame: frame)
+                let item = try XCTUnwrap(review.pieces.first)
+                XCTAssertTrue(item.fabric.minimumMM.isFinite)
+                XCTAssertEqual(item.crossed, item.regions.values.reduce(0) { $0 + $1.count })
+                print("PROFILE \(preset) Wave \(frame) \(item.name) fabric \(item.fabric.crossed) trim \(item.trim.crossed)")
+            }
+            XCTAssertEqual(try d.encoded(), saved)
+        }
+    }
+}
+
 final class StudioBodyShapingTests: XCTestCase {
     func testShapeSharesLegacyFieldsAndClampsWithoutPersistingEditorState() throws {
         var draft = StudioCharacter()
