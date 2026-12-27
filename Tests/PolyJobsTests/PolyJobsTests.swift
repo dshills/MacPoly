@@ -2024,3 +2024,120 @@ extension PolyJobsTests {
         XCTAssertEqual(evaluator.resourceBroker.snapshot.highWater.backgroundJobs, 2)
     }
 }
+
+extension PolyJobsTests {
+    private enum ReservationCase: Equatable {
+        case unblock, cancelBatch, retarget, wideFrame(ClosedRange<Int>), manifest
+    }
+
+    private func checkQueueReservation(_ scenario: ReservationCase) async throws {
+        let root = try makeTempDirectory(), scene = sequenceSources().a
+        let fm = FileManager.default
+        let home = root.appendingPathComponent("A/out", isDirectory: true)
+        let other = root.appendingPathComponent("B/out", isDirectory: true)
+        for dir in [home, other] { try fm.createDirectory(at: dir, withIntermediateDirectories: true) }
+        let alias = root.appendingPathComponent("alias")
+        try fm.createSymbolicLink(at: alias, withDestinationURL: home.deletingLastPathComponent())
+        let dir = alias.appendingPathComponent("out", isDirectory: true)
+        let entered = expectation(description: "writer started"), release = DispatchSemaphore(value: 0)
+        let gate = MockFrameRenderBackend(config: .init(customFault: { _, _, _ in
+            entered.fulfill()
+            return release.wait(timeout: .now() + 30) == .success ? nil : "Gate timed out"
+        }))
+        let follower = MockFrameRenderBackend()
+        var limits = ResourceRequest.systemLimits
+        limits.backgroundJobs = 2
+        let evaluator = SceneEvaluator(resourceBroker: ResourceBroker(limits: limits), priority: .background)
+        let queue = RenderJobQueue(backend: follower, evaluator: evaluator, maxConcurrentJobs: 2)
+        let stream = queue.progressStream()
+        func still(_ name: String) -> RenderJobRequest {
+            RenderJobRequest(snapshot: scene, target: .singleFrame(frame: 0, outputURL: home.appendingPathComponent(name)),
+                             collisionPolicy: .overwrite)
+        }
+        let request: RenderJobRequest
+        let heldName: String
+        if case .wideFrame(let frames) = scenario {
+            request = RenderJobRequest(snapshot: scene,
+                target: .sequence(startFrame: frames.lowerBound, endFrame: frames.upperBound,
+                                  outputDirectory: dir, filenamePrefix: "Turn"), collisionPolicy: .overwrite)
+            heldName = request.target.frameFilename(for: frames.upperBound)
+        } else {
+            request = twoFrames(scene, in: dir, .overwrite)
+            heldName = scenario == .manifest ? "MANIFEST.RENDER.JSON" : "Turn-0000.png"
+        }
+        let first = try await queue.submit(still(heldName), backend: gate)
+        let middle: RenderJobID
+        do {
+            defer { release.signal() }
+            await fulfillment(of: [entered], timeout: 10)
+            middle = try await queue.submit(request)
+            let waiting = await queue.progress(for: middle)
+            XCTAssertEqual(waiting?.state, .queued)
+            switch scenario {
+            case .unblock, .cancelBatch:
+                let last = try await queue.submit(still("Turn-0001.png"))
+                let state = await queue.progress(for: last)
+                XCTAssertEqual(state?.state, .queued)
+                if scenario == .cancelBatch {
+                    await queue.cancelAll()
+                    let done = await queue.waitForJob(last)
+                    XCTAssertEqual(done.state, .cancelled)
+                    for await event in stream where event.id == last {
+                        XCTAssertNotEqual(event.state, .running)
+                        if event.state.isTerminal { break }
+                    }
+                } else {
+                    await queue.cancel(jobID: middle)
+                    let done = await queue.waitForJob(last)
+                    XCTAssertEqual(done.state, .completed)
+                    let held = await queue.progress(for: first)
+                    XCTAssertEqual(held?.state, .running)
+                }
+            case .retarget:
+                try fm.removeItem(at: alias)
+                try fm.createSymbolicLink(at: alias, withDestinationURL: other.deletingLastPathComponent())
+            case .wideFrame, .manifest:
+                await queue.cancel(jobID: middle)
+            }
+        }
+        _ = await queue.waitForJob(first)
+        let result = await queue.waitForJob(middle)
+        if scenario == .retarget {
+            guard case .failed = result.state else { return XCTFail("Unexpected state: \(result.state)") }
+            XCTAssertTrue(try fm.contentsOfDirectory(atPath: other.path).isEmpty)
+        } else {
+            XCTAssertEqual(result.state, .cancelled)
+        }
+        XCTAssertEqual(follower.renderedCallCount, scenario == .unblock ? 1 : 0)
+    }
+
+    func testCancellingOneWaiterDispatchesIndependentStill() async throws { try await checkQueueReservation(.unblock) }
+    func testCancelAllNeverStartsAnotherWaiter() async throws { try await checkQueueReservation(.cancelBatch) }
+    func testQueuedParentSymlinkRetargetRefusesBeforeRendering() async throws { try await checkQueueReservation(.retarget) }
+    func testQueueReservesActualWideFrameFilename() async throws {
+        let last = Int(Int64.max / TimeClock.ticksPerSecond)
+        try await checkQueueReservation(.wideFrame(4_294_967_295...4_294_967_295))
+        try await checkQueueReservation(.wideFrame(4_294_967_295...4_294_967_296))
+        try await checkQueueReservation(.wideFrame((last - 1)...last))
+    }
+
+    func testQueueRejectsFramesBeyondTickLimit() async throws {
+        let folder = try makeTempDirectory(), scene = sequenceSources().a
+        let backend = MockFrameRenderBackend()
+        let queue = RenderJobQueue(backend: backend)
+        let last = Int(Int64.max / TimeClock.ticksPerSecond)
+        for frame in [-1, last + 1, Int.max - 1, Int.max] {
+            let request = RenderJobRequest(snapshot: scene, target: .sequence(startFrame: frame, endFrame: frame,
+                outputDirectory: folder, filenamePrefix: "Turn"))
+            do {
+                _ = try await queue.submit(request)
+                XCTFail("Accepted frame \(frame)")
+            } catch RenderJobError.invalidFrameRange { }
+        }
+        let jobs = await queue.allJobs()
+        XCTAssertTrue(jobs.isEmpty)
+        XCTAssertEqual(backend.renderedCallCount, 0)
+    }
+
+    func testQueueReservesManifestAgainstCaseVariantStill() async throws { try await checkQueueReservation(.manifest) }
+}
