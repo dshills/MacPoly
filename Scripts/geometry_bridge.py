@@ -127,6 +127,153 @@ def stock_radial(call, folder):
     return radial_structure(json.loads((package / "scene.json").read_bytes())["objects"][0]["geometryGraph"])
 
 
+def reference_ring(call, folder):
+    """Build the supported graph with this CLI, before opening the user's document."""
+    call("scene_new", template="empty")
+    call("object_add_primitive", kind="cube", name="Reference")
+    call("geo_nodes_apply_starter", object="Reference", starter="radial")
+    call("geo_nodes_realize", object="Reference")
+    call("geo_nodes_edit_graph", object="Reference", steps=[
+        {"do": "add", "kind": "storeValue", "name": "Stamp", "settings": {"name": "height_m", "on": "face"}},
+        {"do": "connect", "from": "Realize Instances", "to": "Stamp"},
+        {"do": "connect", "from": "Stamp", "to": "Group Output"}])
+    field = dict(version=1, sockets=[], groups=[], nodes=[
+        dict(id="p", op="position", inputs={}, muted=False),
+        dict(id="y", op="y", inputs={"vector": "p"}, muted=False)], outputs={"value": "y"})
+    call("geo_nodes_edit_fields", object="Reference", node="Stamp", programJSON=json.dumps(field))
+    call("geo_group_create", object="Reference", name="Ring",
+         nodes=["Axis", "Copies", "Face Outward", "Spiral", "Realize Instances"])
+    call("geo_group_create", object="Reference", name="Marked Ring", nodes=["Ring", "Stamp"])
+    package = folder / "Reference.macpoly"
+    call("scene_save", path=str(package))
+    return ring_structure(package, json.loads((package / "scene.json").read_bytes())["objects"][0])
+
+
+def ring_structure(package, host, cube_size=None):
+    # Compare the entire template, including field programs, group calls, socket
+    # endpoints and input targets. Only project-specific IDs and layout vary.
+    graph = host["geometryGraph"]
+    groups = graph.get("groups", [])
+    if len(groups) != 2:
+        raise ValueError("--nested-ring needs exactly the Ring and Marked Ring groups.")
+    group_ids = {g["id"]: i for i, g in enumerate(groups)}
+
+    def tree(t):
+        ids = {n["id"]: i for i, n in enumerate(t["nodes"])}
+        if len(ids) != len(t["nodes"]):
+            raise ValueError("Duplicate native node in " + t["name"])
+        nodes = []
+        for node in t["nodes"]:
+            item = dict(node, id=ids[node["id"]], canvasPosition=None)
+            if "group" in node:
+                item["group"] = group_ids.get(node["group"], -1)
+            if node["kind"] == "storeValue":
+                # The checked field supplies Value, so its unused fallback is immaterial.
+                item["parameters"] = dict(node["parameters"], value=None)
+            nodes.append(item)
+        inputs = [dict(i, targets=[dict(target, nodeID=ids[target["nodeID"]]) for target in i["targets"]])
+                  for i in t["inputs"]]
+        links = [dict(link, id=None, fromNodeID=ids[link["fromNodeID"]], toNodeID=ids[link["toNodeID"]])
+                 for link in t["links"]]
+        return dict(t, id=None, nodes=nodes, links=links, inputs=inputs)
+
+    shape = tree(graph)
+    shape["groups"] = [tree(g) for g in groups]
+    shape.pop("inputValues", None)
+    # pg_mpmesh.cpp stores a 16-byte per-mesh UUID after magic + version.
+    # Comparing everything else catches changes to topology, UVs and vertex data.
+    path = package / "meshes" / (host["meshID"] + ".mpmesh")
+    if cube_size is not None and path.stat().st_size != cube_size:
+        raise ValueError("The nested ring base must be the original plain cube.")
+    mesh = path.read_bytes()
+    fixed = {k: v for k, v in host.items() if k not in
+             ("id", "meshID", "name", "childOrder", "collectionID", "geometryGraph")}
+    return shape, fixed, mesh[:8] + bytes(16) + mesh[24:]
+
+
+def ring_profile(call, source, name, reference):
+    scene = json.loads((source / "scene.json").read_bytes())
+    hosts = [o for o in scene["objects"] if o["name"] == name]
+    if len(hosts) != 1 or len(name.encode()) > 63 or not hosts[0].get("geometryGraph"):
+        raise ValueError("--nested-ring needs one uniquely named mesh with Geometry Nodes (up to 63 UTF-8 bytes).")
+    host, = hosts
+    key, graph = host["id"], host["geometryGraph"]
+    if host["kind"] != "mesh" or graph["name"] != "Radial Array":
+        raise ValueError("--nested-ring needs a Radial Array on a plain cube.")
+    shape, fixed, mesh = ring_structure(source, host, len(reference[2]))
+    if (fixed, mesh) != reference[1:]:
+        raise ValueError("Keep the original plain cube, identity transform and unmodified mesh for --nested-ring.")
+    if shape != reference[0]:
+        raise ValueError("Unsupported nested ring. Keep the Ring and Marked Ring wiring, inputs and "
+                         "height_m face field (Position Y) intact.")
+    animation = scene.get("propertyAnimation", {})
+    for track in animation.get("curves", []) + animation.get("drivers", []):
+        paths = [track["target"], *track.get("variables", {}).values()]
+        if any(p["owner"].lower() == key.lower() for p in paths):
+            raise ValueError(f"{name} must be static. Remove keyframes and drivers affecting or reading this object.")
+    for clip in (source / "clips").glob("*.json"):
+        data = json.loads(clip.read_bytes())
+        if data.get("action") or any(c["targetObjectID"].lower() == key.lower() for c in data["channels"]):
+            raise ValueError("--nested-ring cannot transfer actions or animated host transforms.")
+    controls = {i["id"]: i for i in call("geo_nodes_get", object=key)["inputs"]}
+    if set(graph.get("inputValues", {})) - set(controls):
+        raise ValueError("Unknown nested ring input override.")
+    groups = {g["name"]: g["id"] for g in graph["groups"]}
+    return {key: dict(name=name, graph=graph["id"], kind="nested-ring", groups=groups, controls=controls)}
+
+
+def edit_ring(call, source, records, replies):
+    key, = records
+    row = records[key]
+    if set(replies) != {key} or replies[key]["graph"] != row["graph"] or set(replies[key]["values"]) != {"size"}:
+        raise ValueError("Return just the original nested ring Copy Scale.")
+    value = replies[key]["values"]["size"]
+    control = row["controls"]["size"]
+    if type(value) is not float or not math.isfinite(value) or not control["minimum"] <= value <= control["maximum"]:
+        raise ValueError("Copy Scale must be a finite float inside the original range.")
+    expected = json.loads((source / "scene.json").read_bytes())
+    # A no-op must preserve the native Double (and an absent override).
+    original, = struct.unpack("f", struct.pack("f", control["value"]))
+    if value != original:
+        host = next(o for o in expected["objects"] if o["id"] == key)
+        host["geometryGraph"].setdefault("inputValues", {})["size"] = {"type": "float", "value": value}
+        call("geo_nodes_set_inputs", object=key, values={"size": value})
+    return expected, {key: {"size": control["value"] if value == original else value}}
+
+
+def ring_files(package):
+    # Include unlisted sidecars. Refuse a lossy save instead of silently dropping one.
+    files = {}
+    for path in package.rglob("*"):
+        if path.is_symlink():
+            raise ValueError("Nested ring packages cannot contain symbolic links.")
+        if path.is_file():
+            digest = hashlib.sha256()
+            with path.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            files[str(path.relative_to(package))] = digest.digest()
+    return files
+
+
+def check_ring_package(source, original, result, expected):
+    def metadata(package):
+        manifest = json.loads((package / "manifest.json").read_bytes())
+        # A normal save advances the generation, timestamp and scene inventory.
+        for field in ("generation", "savedAt"):
+            manifest.pop(field, None)
+        manifest["inventory"] = [m for m in manifest["inventory"] if m["path"] != "scene.json"]
+        return manifest
+
+    actual = ring_files(result)
+    allowed = {"scene.json", "manifest.json"}
+    changed = sorted(k for k in (original.keys() | actual.keys()) - allowed if original.get(k) != actual.get(k))
+    if changed:
+        raise ValueError("Reopened package differs outside the ring edit: " + ", ".join(changed[:3]))
+    if metadata(source) != metadata(result) or json.loads((result / "scene.json").read_bytes()) != expected:
+        raise ValueError("Reopened package differs outside the requested Copy Scale edit.")
+
+
 def copies_profile(call, source, scene, host, row, motion):
     label = host["name"] + " Copies"
     target = (host["id"].lower(), row["graph"].lower(), "count")
@@ -366,14 +513,23 @@ def exchange(args):
         raise ValueError("Keep the destination outside the source package")
     if args.animated_copies and len(args.object) != 1:
         raise ValueError("--animated-copies requires exactly one --object.")
+    if args.nested_ring and len(args.object) != 1:
+        raise ValueError("--nested-ring requires exactly one --object.")
+    original = ring_files(source) if args.nested_ring else None
     digest = identity(source)
     with tempfile.TemporaryDirectory(prefix=".mp-geometry-", dir=dest.parent) as tmp, macpoly(args.cli) as call:
         folder = Path(tmp)
         stock = stock_radial(call, folder) if args.animated_copies else None
+        reference = reference_ring(call, folder) if args.nested_ring else None
         call("scene_open", path=str(source))
-        records = profiles(call, source, args.object, stock)
-        if not returning:
-            prepare(call, records, folder)
+        if args.nested_ring:
+            records = ring_profile(call, source, args.object[0], reference)
+            print("Nested ring: only the selected object is previewed. Only Copy Scale returns. "
+                  "Blender presentation edits stay in Blender.")
+        else:
+            records = profiles(call, source, args.object, stock)
+            if not returning:
+                prepare(call, records, folder)
         (folder / "inputs.json").write_text(json.dumps({"source": digest, "objects": records}))
         command = [args.blender, "--background", "--factory-startup", "--disable-autoexec",
                    "--python-exit-code", "1", "--python", BLENDER_SCRIPT, "--", folder]
@@ -395,12 +551,17 @@ def exchange(args):
         result = folder / ("result" + suffix)
         if returning:
             replies = json.loads((folder / "changes.json").read_text())
-            changes = apply(call, records, replies)
+            if args.nested_ring:
+                expected, changes = edit_ring(call, source, records, replies)
+            else:
+                changes = apply(call, records, replies)
             if args.animated_copies:
                 host, = records
                 expected = edit_copies(call, source, records[host], replies[host])
             call("scene_save", path=str(result))
             call("scene_open", path=str(result))
+            if args.nested_ring:
+                check_ring_package(source, original, result, expected)
             if args.animated_copies:
                 if (json.loads((result / "scene.json").read_bytes()) != expected
                         or other_members(result) != other_members(source)):
@@ -413,6 +574,8 @@ def exchange(args):
                 if any(actual[k] != v for k, v in values.items()):
                     raise ValueError("Reopened controls differ for " + records[key]["name"])
                 print(records[key]["name"], values)
+        if args.nested_ring and ring_files(source) != original:
+            raise ValueError("Source package changed during nested ring exchange.")
         if digest != identity(source) or dest.exists() or dest.is_symlink():
             raise ValueError("Source or destination changed during exchange")
         result.rename(dest)
@@ -424,8 +587,11 @@ def main():
     parser.add_argument("source", type=Path, help="Original .macpoly package, unchanged in both directions")
     parser.add_argument("output", type=Path, help="New .blend file, or new .macpoly package with --edited")
     parser.add_argument("--edited", type=Path, help="Return modifier values from this edited .blend")
-    parser.add_argument("--animated-copies", action="store_true",
-                        help="Edit only existing linear Copies keys on one --object with a stock Radial Array.")
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--nested-ring", action="store_true",
+                         help="Edit only Copy Scale on one static Ring inside Marked Ring with face height_m.")
+    profile.add_argument("--animated-copies", action="store_true",
+                         help="Edit only existing linear Copies keys on one --object with a stock Radial Array.")
     parser.add_argument("--object", action="append", default=[], help="Limit to named starters. Repeat on return.")
     parser.add_argument("--cli", default=os.getenv("MACPOLY_CLI") or shutil.which("macpoly")
                         or "/Applications/MacPoly.app/Contents/Helpers/macpoly")
