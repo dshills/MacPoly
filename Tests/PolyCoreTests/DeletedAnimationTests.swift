@@ -188,6 +188,83 @@ final class DeletedAnimationTests: XCTestCase {
         XCTAssertEqual(history.committedSnapshot.semanticHash(), before.semanticHash())
     }
 
+    /// Objects, skeletons and materials can use the same UUID. The property channel identifies its owner.
+    private func sharedOwners() throws -> (rig: SkeletonID, bone: AnimatedPath, paint: AnimatedPath) {
+        let rig = SkeletonID(rawValue: other.rawValue), joint = JointNode(name: "Root")
+        scene.skeletons[rig] = SkeletonResource(id: rig, name: "Arm", joints: [joint])
+        let material = MaterialResource(id: MaterialID(rawValue: other.rawValue), name: "Paint")
+        scene.materials[material.id] = material
+        let bone = AnimatedPath(other.rawValue, .jointX, element: joint.id.rawValue)
+        let paint = AnimatedPath(other.rawValue, .roughness)
+        scene.propertyAnimation?.curves += [curve(bone), curve(paint)]
+        scene.propertyAnimation?.drivers += [
+            .init(target: .init(other.rawValue, .jointY, element: joint.id.rawValue), expression: "r", variables: ["r": paint]),
+            .init(target: .init(other.rawValue, .metallic), expression: "r", variables: ["r": paint])]
+        try scene.validateLibraryClosure()
+        try scene.propertyAnimation?.validate(in: scene)
+        return (rig, bone, paint)
+    }
+
+    func testDeletingOneOwnerPreservesTheOthersWithTheSameUUID() throws {
+        let (rig, bone, paint) = try sharedOwners()
+        let original = try XCTUnwrap(scene.propertyAnimation)
+        for deleteObject in [true, false] {
+            let history = TransactionHistory(initialSnapshot: scene)
+            let command: DocumentCommand = deleteObject ? .deleteObjects(objectIDs: [other], keepChildren: false) : .deleteSkeleton(skeletonID: rig)
+            let result = history.commit(command: command)
+            XCTAssertTrue(result.isCommitted, "\(result)")
+            let after = history.currentSnapshot
+            try after.propertyAnimation?.validate(in: after)
+            var expected = original
+            if deleteObject {
+                expected.custom.removeAll { $0.path.owner == other.rawValue }
+                expected.curves.removeAll { $0.target.owner == other.rawValue && $0.target.channel.isObjectProperty }
+                expected.drivers.removeAll { $0.target.owner == other.rawValue && $0.target.channel.isObjectProperty }
+            } else {
+                expected.curves.removeAll { $0.target == bone }
+                expected.drivers.removeAll { $0.target.channel == .jointY }
+            }
+            XCTAssertEqual(after.propertyAnimation, expected)
+            XCTAssertTrue(after.propertyAnimation?.curves.contains { $0.target == paint } == true)
+            _ = try history.undo().get()
+            XCTAssertEqual(history.currentSnapshot.propertyAnimation, original)
+        }
+    }
+
+    func testDriverDeletionUsesTheKindsOfBothOwners() throws {
+        let (rig, bone, paint) = try sharedOwners()
+        let object = AnimatedPath(other.rawValue, .locationX)
+        let delete = DocumentCommand.deleteObjects(objectIDs: [other], keepChildren: false)
+        let removeRig = DocumentCommand.deleteSkeleton(skeletonID: rig)
+        for (reader, input, command, allowed) in [
+            (AnimatedPath(camera.rawValue, .locationY), bone, delete, true),
+            (AnimatedPath(camera.rawValue, .locationY), paint, delete, true),
+            (paint, object, delete, false), (bone, object, delete, false),
+            (paint, bone, removeRig, false), (object, bone, removeRig, false)
+        ] {
+            var start = scene
+            let driver = PropertyDriver(target: reader, expression: "input", variables: ["input": input])
+            start.propertyAnimation?.drivers.append(driver)
+            try start.propertyAnimation?.validate(in: start)
+            let history = TransactionHistory(initialSnapshot: start)
+            let result = history.commit(command: command)
+            let label = "\(reader.channel) reads \(input.channel)"
+            if allowed {
+                XCTAssertTrue(result.isCommitted, label)
+                XCTAssertTrue(history.currentSnapshot.propertyAnimation?.drivers.contains(driver) == true, label)
+                try history.currentSnapshot.propertyAnimation?.validate(in: history.currentSnapshot)
+            } else {
+                guard case .failed(let error) = result else { XCTFail(label); continue }
+                let who = reader == paint ? "Paint" : (reader == bone ? "Arm" : "Other")
+                let source = input == bone ? "Arm" : "Other"
+                XCTAssertTrue(error.localizedDescription.hasPrefix("‘\(who)’ reads"), label)
+                XCTAssertTrue(error.localizedDescription.contains("of ‘\(source)’ in a driver"), label)
+                XCTAssertFalse(history.canUndo)
+                XCTAssertEqual(history.currentSnapshot.semanticHash(), start.semanticHash(), label)
+            }
+        }
+    }
+
     /// The refusal for a scene with these drivers more: who reads what. The project stays as it was.
     private func refusal(_ readers: [(AnimatedPath, [String: AnimatedPath])], deleting ids: [ObjectID], line: UInt = #line) throws -> String {
         var read = scene
