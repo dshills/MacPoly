@@ -65,7 +65,7 @@ final class CPUPathTracerTests: XCTestCase {
         XCTAssertTrue(reference.beauty.allSatisfy { $0.z > 0.8 && $0.w == 1 })
         let blend = sheet(MaterialResource(name: "Clear blend", baseColorFactor: .zero, alphaMode: .blend), z: 1.5)
         for sheets in [[mask, blue], [blue, mask], [mask, blue, second], [sheet(hole, z: 1.25), blue],
-                       [sheet(hole, z: 1.00001), blue], [blend, mask, blue]] {
+                       [sheet(hole, z: 1.00001), blue], [blue, sheet(hole, z: 1.00001)], [blend, mask, blue]] {
             let actual = try render([amber] + sheets)
             let order = sheets.map(\.name)
             XCTAssertTrue(actual.ids == reference.ids, "First hits for \(order)")
