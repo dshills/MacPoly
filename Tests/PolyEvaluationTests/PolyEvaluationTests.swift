@@ -1577,6 +1577,65 @@ final class MeshPreviewResidencyTests: XCTestCase {
         }
     }
 
+    @MainActor private func overlap(_ snapshots: [DocumentSnapshot], selection: SelectionState,
+                                    evaluator: SceneEvaluator) async -> [(Int, RenderPacket)] {
+        await withTaskGroup(of: (Int, RenderPacket).self) { group in
+            for (index, snapshot) in snapshots.enumerated() {
+                group.addTask { (index, evaluator.evaluate(snapshot: snapshot, selection: selection, meshPreview: true)) }
+            }
+            var packets = [(Int, RenderPacket)]()
+            for await packet in group { packets.append(packet) }
+            return packets
+        }
+    }
+
+    @MainActor func testOverlappingShapePreviewsShareEachDeformation() async throws {
+        let history = try fixture(shape: true), broker = ResourceBroker()
+        let evaluator = SceneEvaluator(maxConcurrentBranches: 2, resourceBroker: broker)
+        let original = solve(history, evaluator)
+        try history.beginPreview(label: "Drag").get()
+        for step in 1...2 {
+            try move(history, step: step)
+            let snapshot = history.effectiveSnapshot, selection = history.effectiveSelection
+            let reference = solve(history, SceneEvaluator(mode: .reference))
+            let packets = await overlap(Array(repeating: snapshot, count: 24), selection: selection, evaluator: evaluator).map(\.1)
+            XCTAssertEqual(packets.reduce(0) { $0 + $1.stats.deformationEvaluations }, 1, "Step \(step)")
+            XCTAssertEqual(packets.reduce(0) { $0 + $1.stats.deformationCacheHits }, 23, "Step \(step)")
+            XCTAssertTrue(packets.allSatisfy { $0.differences(from: reference).isEmpty })
+            XCTAssertEqual(solve(history, evaluator).stats.deformationCacheHits, 1)
+        }
+        history.cancelPreview()
+        let restored = solve(history, evaluator)
+        XCTAssertTrue(restored.differences(from: original).isEmpty)
+        XCTAssertEqual(restored.stats.deformationCacheHits, 1)
+        XCTAssertEqual(broker.snapshot.usage.cacheBytes, original.stats.estimatedCacheBytes)
+        evaluator.clearCaches()
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
+    }
+
+    @MainActor func testOverlappingShapePreviewsKeepTheNewestInput() async throws {
+        let history = try fixture(shape: true), broker = ResourceBroker()
+        let evaluator = SceneEvaluator(maxConcurrentBranches: 2, resourceBroker: broker)
+        _ = solve(history, evaluator)
+        try history.beginPreview(label: "Drag").get()
+        try move(history, step: 1)
+        let first = history.effectiveSnapshot
+        try move(history, step: 2)
+        let second = history.effectiveSnapshot, selection = history.effectiveSelection
+        let snapshots = (0..<24).map { $0.isMultiple(of: 2) ? first : second }
+        let packets = await overlap(snapshots, selection: selection, evaluator: evaluator)
+        // Admission order can differ from both task creation and completion order.
+        let (index, newest) = try XCTUnwrap(packets.max { $0.1.packetSerial < $1.1.packetSerial })
+        let reference = SceneEvaluator(mode: .reference).evaluate(snapshot: snapshots[index], selection: selection)
+        XCTAssertTrue(newest.differences(from: reference).isEmpty)
+        let repeatPacket = evaluator.evaluate(snapshot: snapshots[index], selection: selection, meshPreview: true)
+        XCTAssertEqual(repeatPacket.stats.deformationCacheHits, 1)
+        XCTAssertTrue(repeatPacket.differences(from: reference).isEmpty)
+        broker.setPressure(.critical)
+        XCTAssertTrue(solve(history, evaluator).differences(from: solve(history, SceneEvaluator(mode: .reference))).isEmpty)
+        XCTAssertEqual(broker.snapshot.activeLeases, 0)
+    }
+
     @MainActor func testShapeKeyReplacementFitsExactlyOnePreview() throws {
         let history = try fixture(shape: true)
         let probe = SceneEvaluator()

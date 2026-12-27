@@ -269,6 +269,8 @@ public final class SceneEvaluator: Sendable {
         let estimatedBytes: Int
         let residency: ResourceLease
         var lastAccess: UInt64
+        // Highest preview serial that produced or reused this exact input.
+        var lastPreviewUse: UInt64
     }
 
     private struct CacheState: Sendable {
@@ -319,7 +321,11 @@ public final class SceneEvaluator: Sendable {
             }
             if continuing {
                 previews[documentID]?.first = serial &+ 1
-                let unused = previews[documentID]?.deformations.keys.filter { !deformed.contains($0) } ?? []
+                // An older worker may have filled an empty slot after the newest
+                // solve used the committed mesh or failed to obtain a lease.
+                let unused = previews[documentID]?.deformations.compactMap { id, entry in
+                    deformed.contains(id) && entry.lastPreviewUse == serial ? nil : id
+                } ?? []
                 for id in unused {
                     previews[documentID]?.deformations[id] = nil
                     retired = true
@@ -1407,12 +1413,14 @@ public final class SceneEvaluator: Sendable {
             guard s.accepts(epoch, documentID: doc) else { return }
             s.accessClock &+= 1
             if useBase { s.deformations[id]?.lastAccess = s.accessClock }
-            if usePreview {
+            if usePreview, let preview {
                 s.previews[doc]?.deformations[id]?.lastAccess = s.accessClock
-                if epoch.previewSerial == nil, let entry = s.previews[doc]?.deformations.removeValue(forKey: id) {
+                if let serial = epoch.previewSerial {
+                    s.previews[doc]?.deformations[id]?.lastPreviewUse = max(serial, preview.lastPreviewUse)
+                } else if let entry = s.previews[doc]?.deformations.removeValue(forKey: id) {
                     s.deformations[id] = entry
                 }
-            } else if let serial = epoch.previewSerial, s.previews[doc]?.newest == serial {
+            } else if let serial = epoch.previewSerial, let preview, serial > preview.lastPreviewUse {
                 s.previews[doc]?.deformations[id] = nil
             }
         }
@@ -1578,15 +1586,17 @@ public final class SceneEvaluator: Sendable {
                     let bytes = effectiveBaseMesh.estimatedMemoryBytes + 96 * (deltas + (input.binding?.vertexWeights.count ?? 0))
                         + 768 * (input.joints?.count ?? 0)
                     state.withLock { [positionKey] state in
-                        guard state.accepts(epoch, documentID: snapshot.documentID), bytes <= state.maxCacheBytes,
-                              let reservation = retainCache(bytes: bytes, documentID: snapshot.documentID) else { return }
+                        guard state.accepts(epoch, documentID: input.documentID), bytes <= state.maxCacheBytes else { return }
+                        // The per-object lease spans lookup through insertion. Any
+                        // eligible producer can fill a vacancy for its waiters.
+                        if epoch.previewSerial != nil, state.previews[input.documentID]?.deformations[oid] != nil { return }
+                        guard let reservation = retainCache(bytes: bytes, documentID: input.documentID) else { return }
                         state.accessClock &+= 1
                         let entry = DeformationEntry(input: input, positionKey: positionKey, mesh: effectiveBaseMesh,
-                            estimatedBytes: bytes, residency: reservation, lastAccess: state.accessClock)
-                        if let serial = epoch.previewSerial {
-                            if state.previews[input.documentID]?.newest == serial {
-                                state.previews[input.documentID]?.deformations[oid] = entry
-                            }
+                            estimatedBytes: bytes, residency: reservation, lastAccess: state.accessClock,
+                            lastPreviewUse: epoch.previewSerial ?? 0)
+                        if epoch.previewSerial != nil {
+                            state.previews[input.documentID]?.deformations[oid] = entry
                         } else { state.deformations[oid] = entry }
                     }
                 }
