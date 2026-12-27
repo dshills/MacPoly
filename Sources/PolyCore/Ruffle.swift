@@ -582,7 +582,10 @@ extension Ruffle {
                     let (p, angle, down) = spot(k, row.t, lift: row.lift, more: row.more)
                     // Measure down the cloth before it flies up. A lifted hem can reach waist height.
                     if place == .waist, layer == 0, down < band {
-                        waistband.append((made.points.count, ease(down / band)))
+                        // A deep fold can pull even the middle of the band above the seam.
+                        // Delay its pull until lower down, still easing smoothly at both ends.
+                        let depth = down / band
+                        waistband.append((made.points.count, ease(depth * depth * depth)))
                     }
                     made.points.append(p)
                     made.pulls.append(pull(p, angle, down))
