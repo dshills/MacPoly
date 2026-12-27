@@ -46,6 +46,51 @@ final class CPURaySceneTests: XCTestCase {
         }
     }
 
+    func testFilteringRespectsSlotOverridesAndFallsBackBeyondBitSet() throws {
+        let solid = MaterialResource(name: "Solid")
+        let hole = MaterialResource(name: "Hole", baseColorFactor: .zero, alphaMode: .mask(cutoff: 0.5))
+        for slot in [1, 63, 64] {
+            let mesh = try MeshHandle.buildFromRaw(positions: [[-1,-1,0], [1,-1,0], [1,1,0], [-1,1,0]],
+                faceCornerCounts: [3,3], faceVertexIndices: [0,1,2,0,2,3], faceMaterialSlots: [0,UInt32(slot)]).get().mesh
+            var doc = DocumentSnapshot.makeEmpty()
+            doc.meshes[mesh.meshID] = mesh
+            doc.materials = [solid.id: solid, hole.id: hole]
+            for z in [0, 1] {
+                var slots = [MaterialID?](repeating: nil, count: slot + 1)
+                slots[0] = z == 1 ? solid.id : hole.id
+                slots[slot] = z == 1 ? hole.id : solid.id
+                let sheet = SceneObject(name: "Sheet", collectionID: doc.rootCollectionID,
+                    transform: Transform(translation: [0,0,Double(z)]),
+                    kind: .mesh(.init(meshID: mesh.meshID, materialSlots: slots)))
+                doc.objects[sheet.id] = sheet
+                doc.objectOrder.append(sheet.id)
+            }
+            doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+            let packet = SceneEvaluator().evaluate(snapshot: doc, quality: .full)
+            let full = try CPURayScene(packet: packet)
+            let fast = try CPURayScene(packet: packet, filteredMaterials: [hole.id])
+            XCTAssertEqual(fast.prototypeCount, 1)
+            for x: Float in [-0.5, 0.5] {
+                let eye = SIMD3<Float>(x, 0, 3), direction = SIMD3<Float>(0, 0, -1)
+                let expected = try XCTUnwrap(full.intersect(origin: eye, direction: direction, near: 0, far: 3) {
+                    $0.materialID != hole.id
+                })
+                var checked = [MaterialID?]()
+                let hit = try XCTUnwrap(fast.intersect(origin: eye, direction: direction, near: 0, far: 3) {
+                    checked.append($0.materialID)
+                    return $0.materialID != hole.id
+                })
+                XCTAssertEqual(hit.distance, x < 0 ? 3 : 2)
+                XCTAssertEqual(hit.materialID, solid.id)
+                XCTAssertEqual(hit.pickID, expected.pickID)
+                XCTAssertEqual(hit.corners, expected.corners)
+                if x < 0 { XCTAssertTrue(checked.contains(hole.id)) }
+                if slot < 64 { XCTAssertFalse(checked.contains(solid.id)) }
+                XCTAssertNil(full.intersect(origin: eye, direction: direction, near: 0, far: 3) { _ in false })
+            }
+        }
+    }
+
     func testSharedPrototypeManyPlacementsClosestTintAndStablePick() throws {
         let (base, material) = try scene()
         var placements: [RenderPlacement] = []

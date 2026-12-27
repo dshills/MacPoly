@@ -168,6 +168,27 @@ final class CPUPathTracerTests: XCTestCase {
         }
     }
 
+    func testLiveGraphCutoutCastsTheSameShadowAsAnImageMask() throws {
+        let program = MaterialProgram(nodes: [
+            .init("uv", .uv),
+            .init("u", .x, inputs: ["vector": "uv"]),
+            .init("white", .constant, value: .color(.one)),
+            .init("zero", .constant, value: .float(0)),
+            .init("out", .principled, inputs: ["color": "white", "metallic": "zero", "roughness": "zero", "opacity": "u"])
+        ], output: "out")
+        let graph = MaterialResource(name: "Ramp", alphaMode: .mask(cutoff: 0.5), shaderGraph: ShaderNodeGraph(program: program))
+        let png = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data([0,0,0,0, 0,0,0,255]), width: 2, height: 1).get()
+        let image = PolyCore.ImageResource(name: "Split", format: .png, width: 2, height: 1, encodedBytes: png)
+        let split = MaterialResource(name: "Split", alphaMode: .mask(cutoff: 0.5), baseColorTexture: TextureBinding(imageID: image.id))
+        let reference = try shadowTile([split], image: image)
+        let projected = try shadowTile([graph])
+        let shadow = try XCTUnwrap(projected.passes["Shadow"])
+        XCTAssertTrue(shadow.contains { $0.x == 0 })
+        XCTAssertTrue(shadow.contains { $0.x == 1 })
+        XCTAssertEqual(shadow, reference.passes["Shadow"])
+        XCTAssertEqual(projected.beauty, reference.beauty)
+    }
+
     func testCutoutsPassGlossyAreaLightAndVolumeLighting() throws {
         let hole = MaterialResource(name: "Hole", baseColorFactor: .zero, alphaMode: .mask(cutoff: 0.5))
         let opaque = MaterialResource(name: "Opaque")

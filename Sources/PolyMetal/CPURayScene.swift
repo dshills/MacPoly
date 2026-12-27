@@ -207,6 +207,7 @@ private struct RayInstance: Sendable {
     let translation: Point
     let mesh: Int
     let slots: [MaterialID?]
+    let filteredSlots: UInt64
     let pickID: UInt32
     let tint: SIMD4<Float>
     let copy: UInt32
@@ -223,8 +224,13 @@ struct CPURayScene: Sendable {
     var prototypeCount: Int { prototypes.count }
     var instanceCount: Int { instances.count }
 
-    /// - Parameter layers: UV maps to keep for `uv(of:layer:)`.
-    init(packet: RenderPacket, layers: Set<UInt32> = [], isCancelled: @Sendable () -> Bool = { false }) throws {
+    /// - Parameters:
+    ///   - layers: UV maps to keep for `uv(of:layer:)`.
+    ///   - filteredMaterials: If supplied, `accepting` must accept all other materials
+    ///     and unbound slots. Traversal can skip those calls.
+    ///     Leave nil for an unrestricted predicate, including hits without a material.
+    init(packet: RenderPacket, layers: Set<UInt32> = [], filteredMaterials: Set<MaterialID>? = nil,
+         isCancelled: @Sendable () -> Bool = { false }) throws {
         guard !isCancelled() else { throw CancellationError() }
         repeating = packet.materials.compactMapValues { material in
             guard let size = material.realSize, size.spread == .repeat, material.alphaMode == .opaque,
@@ -258,6 +264,14 @@ struct CPURayScene: Sendable {
                 lookup[key] = meshIndex
             }
             guard let bounds = meshes[meshIndex].hierarchy.bounds else { continue }
+            // Hosts of the same mesh can bind different materials. All placements
+            // of this host share the bindings, but still have their own tint.
+            var filteredSlots: UInt64 = filteredMaterials == nil ? .max : 0
+            if let filteredMaterials, !filteredMaterials.isEmpty {
+                for (slot, id) in host.materialSlots.prefix(UInt64.bitWidth).enumerated() {
+                    if let id, filteredMaterials.contains(id) { filteredSlots |= 1 << slot }
+                }
+            }
             let transform = simd_float4x4(SIMD4<Float>(host.worldMatrix.columns.0), SIMD4<Float>(host.worldMatrix.columns.1),
                                          SIMD4<Float>(host.worldMatrix.columns.2), SIMD4<Float>(host.worldMatrix.columns.3))
             func append(_ placement: RenderPlacement?) throws {
@@ -270,7 +284,8 @@ struct CPURayScene: Sendable {
                 }
                 let scale = Point(simd_length(basis.columns.0), simd_length(basis.columns.1), simd_length(basis.columns.2))
                 instances.append(RayInstance(inverse: basis.inverse, scale: scale, translation: translation, mesh: meshIndex,
-                    slots: host.materialSlots, pickID: placement?.pickID ?? host.pickID, tint: placement?.color ?? .one,
+                    slots: host.materialSlots, filteredSlots: filteredSlots,
+                    pickID: placement?.pickID ?? host.pickID, tint: placement?.color ?? .one,
                     copy: CopyLooks.number(host.objectID, piece: placement?.stableID)))
                 boxes.append(bounds.transformed(basis, translation))
             }
@@ -365,8 +380,11 @@ struct CPURayScene: Sendable {
                     materialID: material,
                     pickID: instance.pickID, tint: tint, mesh: instance.mesh,
                     corners: SIMD3(indices[offset], indices[offset + 1], indices[offset + 2]), weights: Point(w, u, v), copy: instance.copy)
-                // A rejected triangle must leave both the previous hit and the search interval intact.
-                guard accepting(candidate) else { return }
+                // Fall back to the predicate for slots beyond the bit set. A rejection
+                // must leave both the previous hit and the search interval intact.
+                if slot >= UInt64.bitWidth || instance.filteredSlots & (1 << slot) != 0 {
+                    guard accepting(candidate) else { return }
+                }
                 best = d
                 result = candidate
             }
