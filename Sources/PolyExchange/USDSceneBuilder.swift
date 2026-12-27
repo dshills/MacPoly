@@ -62,7 +62,7 @@ struct USDSceneBuilder {
     private var said: Set<String>
     private var omitted = [String: [String]]()
     private var relief = ReliefTurner()
-    private var materials = [String: MaterialID](), textures = [TextureKey: ImageID?](), tints = [SIMD4<Double>: MaterialID]()
+    private var materials = [Data: MaterialID](), textures = [TextureKey: ImageID?](), tints = [SIMD4<Double>: MaterialID]()
     private struct TextureMap: Equatable {
         var name: String?
         var matrix = matrix_identity_float3x3
@@ -73,7 +73,7 @@ struct USDSceneBuilder {
     var authoredParents = [ObjectID: ObjectID]()
     var splitMeshes = [ObjectID: ObjectID]()
     private var drawnMeshes = 0, visits = 0
-    private var missing = Set<String>()
+    private var missing = Set<Data>()
 
     init(layer: USDReader, images: [String: USDImage], usesCopies: Bool, name: String, warnings: [String]) {
         self.layer = layer
@@ -93,38 +93,12 @@ struct USDSceneBuilder {
 
     // MARK: - Lookup
 
-    // The reader indexes paths as Strings. Only build a secondary index if
-    // a reference actually hits a different spelling. Keep just the prims
-    // hidden by that collision, using the reader's definition precedence.
-    private final class AlternatePaths {
-        var prims: [Data: USDPrim]?
-    }
-    private let alternates = AlternatePaths()
-
-    private func referencedPrim(_ path: String) -> USDPrim? {
-        guard let indexed = layer.prims[path] else { return nil }
-        if indexed.path.utf8.elementsEqual(path.utf8) { return indexed }
-        if alternates.prims == nil {
-            var other = [Data: USDPrim]()
-            func visit(_ prim: USDPrim) {
-                if let known = layer.prims[prim.path], !known.path.utf8.elementsEqual(prim.path.utf8) {
-                    let key = Data(prim.path.utf8)
-                    if other[key] == nil || prim.specifier == .define { other[key] = prim }
-                }
-                for child in prim.children { visit(child) }
-            }
-            visit(layer.root)
-            alternates.prims = other
-        }
-        return alternates.prims?[Data(path.utf8)]
-    }
-
     private func node(_ prims: [USDPrim]) -> Node {
         var all = [USDPrim](), seen = Set<ObjectIdentifier>(), pending = Array(prims.reversed())
         while let prim = pending.popLast(), all.count < 64 {
             guard seen.insert(ObjectIdentifier(prim)).inserted else { continue }
             all.append(prim)
-            if let range = prim.metadata["references"] { pending += layer.all(range, "<", ">", limit: 64).compactMap(referencedPrim).reversed() }
+            if let range = prim.metadata["references"] { pending += layer.all(range, "<", ">", limit: 64).compactMap { layer.prims[$0] }.reversed() }
         }
         return Node(prims: all)
     }
@@ -142,10 +116,12 @@ struct USDSceneBuilder {
 
     /// The prim at a path, which may lead through a reference.
     func locate(_ path: String) -> Node? {
-        if let prim = referencedPrim(path) { return node([prim]) }
+        if let prim = layer.prims[path], prim.path.utf8.elementsEqual(path.utf8) { return node([prim]) }
         var current = Node(prims: [layer.root])
-        for name in path.split(separator: "/").prefix(ExchangeLimits.maxHierarchyDepth) {
-            guard let next = children(current).first(where: { $0.prim.name.utf8.elementsEqual(name.utf8) }) else { return nil }
+        let names = path.utf8.split(separator: UInt8(ascii: "/"), maxSplits: ExchangeLimits.maxHierarchyDepth)
+        guard names.count <= ExchangeLimits.maxHierarchyDepth else { return nil }
+        for name in names {
+            guard let next = children(current).first(where: { $0.prim.name.utf8.elementsEqual(name) }) else { return nil }
             current = next
         }
         return current
@@ -866,12 +842,16 @@ struct USDSceneBuilder {
     }
 
     private mutating func material(_ path: String) -> MaterialID? {
-        if let known = materials[path] { return known }
-        guard !missing.contains(path) else { return nil }
-        guard let node = locate(path), node.type == "Material" else { missing.insert(path); return nil }
-        let id = materials[node.prim.path] ?? make(node)
-        materials[path] = id
-        materials[node.prim.path] = id
+        // A binding through a reference can have a different path from
+        // its source. Index both spellings exactly, including failed lookups.
+        let binding = Data(path.utf8)
+        if let known = materials[binding] { return known }
+        guard !missing.contains(binding) else { return nil }
+        guard let node = locate(path), node.type == "Material" else { missing.insert(binding); return nil }
+        let source = Data(node.prim.path.utf8)
+        let id = materials[source] ?? make(node)
+        materials[binding] = id
+        materials[source] = id
         return id
     }
 
