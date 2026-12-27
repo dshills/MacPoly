@@ -28,8 +28,14 @@ private products directory. Pass a second argument to the command above.
   from the original recipe and separately checks a copy with the portrait
   materials. The latter omits the preview fibers because GLB cannot transfer
   skinned groom instances. Studio insert, save and export still use the recipe.
-* `--metal` renders the original and portrait versions of frames 8 and 21
-  under matched lights with Metal ray tracing. Run serially on a free GPU.
+* `--metal` renders a front view and a three-quarter view with the shared
+  portrait stage. The two views use frames 8 and 21 for Jump, or 16 and 38
+  for the upper-body Contact fixture. Each original and portrait pair uses
+  the same lights, posed head framing and 85 mm lens at f/5.6 focused on
+  the closer iris. Run serially on a free GPU.
+* `--stage-check` verifies these camera and focus settings on the CPU
+  without rendering images. The head crop and iris targets are temporary.
+  Neither command changes the saved character.
 
 Use Morgan.mpcharacter to exercise the asymmetric support mask on Jump.
 Its 40 frames have no keyed wink. Theo.mpcharacter has 42 frames. Both
