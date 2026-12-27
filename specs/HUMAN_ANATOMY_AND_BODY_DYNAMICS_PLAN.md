@@ -1,17 +1,21 @@
 # Human Anatomy & Body Dynamics implementation plan
 
-[Feature specification](HUMAN_ANATOMY_AND_BODY_DYNAMICS_SPEC.md) · **Planning only**
+[Feature specification](HUMAN_ANATOMY_AND_BODY_DYNAMICS_SPEC.md) · **Implementation authorized**
 
 ## Schedule agreed with MacPoly Coordinator
 
-| When | Work | Who clears the next step |
-| --- | --- | --- |
-| During Character Studio verification | Two specification files on local branch `docs/anatomy-plan` from published `884299e4b9d817c3620216f79324e3ab7db15bd3`. No application changes. | Coordinator reviews the local documentation commit |
-| Earliest implementation window | After Character Studio checks on all three Macs, verified merge, local Applications update and Davin's authorization to implement | Coordinator confirms all four conditions, names the integrated base SHA and agrees shared files with Primary |
-| First implementation slot | Dynamic bones, followed immediately by the paired breast prototype on a dressed adult character | Coordinator reviews the prototype and reserves integration and performance runs |
-| First release | Studio, clothing, saving, bake, export and regression evidence on the combined revision | Coordinator reviews integration evidence and any remaining limitations |
+The coordinator cleared implementation on 27 December 2026 from published
+`d53d9de72246cae5717f232048834c4d1b097985`, which includes Character Studio
+`3c2105b8a`. The anatomy worktree owns the solver, rig interfaces, evaluation,
+Studio, project membership and their tests. Primary works separately on PolyJobs.
+Use private T9 build directories, focused local tests and separate local commits.
+The external Macs cover distinct cases. Duplicated three-Mac testing, installation
+and the broad test suite are no longer prerequisites for starting. Coordinate
+exclusive UI or GPU runs and leave integration and publication to the coordinator.
 
-This schedule is milestone-based. No calendar date, machine slot or implementation assignment is reserved. Candidate `3c2105b8ab6c61a1bf4bdcb825aecc2ae238a5af` was inspected read-only. Recheck its actual merged interfaces before starting. Keep the planning worktree separate from development. The coordinator owns integration and publication.
+Show working examples as milestones land. Use the actual sampled response on a
+simple rig first, then compare dressed adult characters at identical camera and
+source time. Label any measurement overlay or slowed playback explicitly.
 
 ## First review target
 
@@ -41,6 +45,24 @@ Keep source changes local until handoff. The solver and test fixture design can 
 3. Agree on a versioned rig-owned setup, mesh-specific masks, clip-specific bake provenance and a recipe representation without scene-local IDs. Select one fixture per case below. Pin all measurements to the same camera, rig, scale, clip and time.
 
 **Exit** — Review the baseline, ownership and test fixture manifest. A disabled solve must later reproduce it.
+
+#### M0 evidence · 27 December 2026
+
+Run `bash Scripts/check-anatomy-baseline.sh` after building the focused exchange
+test scheme for testing in Debug. On `39be2dec1` (source unchanged from
+`d53d9de72`) all six checks passed. The disposable package round trip retained
+the scene hash. GLB reimport reported 57 joints, 3 skinned meshes, 96,788
+vertices with normalized weights, 22 morphs, 2 clips and 24 materials.
+That check took 12.033 seconds with peak process RSS 373,522,432 bytes.
+The separate shirt review recorded 784 inside samples out of 27,118 across
+14 sampled frames before refitting. This is existing contact, not a clean
+every-frame reference. Compare matched trials with the same geometry.
+
+Studio insertion fits the cut before the profile and final adjustments.
+Preview caches a base cut and reapplies profile and fit. Both finish with hand
+keys after pose tracks. Attach to the final pose on both paths. Use a transient
+immutable table of local responses per solve for seeking and bake ordinary
+keys into a separate action. Keep the original binding and action until apply.
 
 ### M1 · Reusable dynamic bones
 
