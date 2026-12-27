@@ -20,6 +20,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var headRange: ClosedRange<Double> { 0.10...max(0.10, min(0.25, 0.78 - legs)) }
     public var legRange: ClosedRange<Double> { 0.36...max(0.36, min(0.59, 0.78 - head)) }
     public private(set) var version = 1
+    public var breastDynamics: BreastDynamics? {
+        didSet { version = breastDynamics == nil ? 1 : 2 }
+    }
     public var name = "Mira"
     public var height = 1.72, head = 0.148, legs = 0.523, width = 0.82
     public var tone = 0.0
@@ -877,7 +880,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var motionFit: MotionFit?
 
     public func sameFitMotion(as old: Self) -> Bool {
-        motion == old.motion && speed == old.speed && controls.style == old.controls.style
+        breastDynamics == old.breastDynamics && motion == old.motion && speed == old.speed && controls.style == old.controls.style
             && poseTracks == old.poseTracks && handTracks == old.handTracks
             && controls.left == old.controls.left && controls.right == old.controls.right
             && fittings.leftHand == old.fittings.leftHand && fittings.rightHand == old.fittings.rightHand
@@ -1009,7 +1012,11 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     }
 
     public func validate() throws {
-        guard version == 1 else { throw PolyCoreError.invalidOperation("Unsupported Studio document version \(version).") }
+        try breastDynamics?.validate()
+        if breastDynamics != nil && detail == .lowPoly {
+            throw PolyCoreError.invalidOperation("Choose medium or higher detail for Body Dynamics.")
+        }
+        guard version == (breastDynamics == nil ? 1 : 2) else { throw PolyCoreError.invalidOperation("Unsupported Studio document version \(version).") }
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name.count <= 80,
               name.rangeOfCharacter(from: .controlCharacters) == nil else {
             throw PolyCoreError.invalidOperation("Give the character a name of 1 to 80 characters.")
@@ -1583,6 +1590,11 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             scene = try HairMotion.onNewFigure(rig.id, in: scene)
         }
         scene = try withHandKeys(scene, rig: rig.id, clips: madeClips)
+        if let breastDynamics {
+            let setup = try breastDynamics.prepare(self, in: scene, body: id)
+            let created = scene.clips.keys.filter { base.clips[$0] == nil }.sorted()
+            scene = try setup.animated(created)
+        }
         scene.renderSettings.activeClipID = base.clips.isEmpty ? clipID : base.renderSettings.activeClipID
         let command = DocumentCommand.batch(commands: [
             .requireRevision(documentID: base.documentID, revision: base.revision),
@@ -1873,6 +1885,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             try Task.checkCancellation()
             var key = recipe
             key.name = "Studio"
+            key.breastDynamics = nil
             key.clearGarmentFits()
             key.contours = nil
             key.profileSculpt = nil
@@ -1893,6 +1906,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             if geometry != key || standing == nil {
                 var original = recipe
                 original.name = key.name
+                original.breastDynamics = nil
                 original.resetEyes()
                 original.clearGarmentFits()
                 original.contours = nil
@@ -1971,6 +1985,10 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             }
             let clips = animated ? scene.renderSettings.activeClipID.map { [(recipe.motion, $0)] } ?? [] : []
             scene = try recipe.withHandKeys(scene, rig: standing.skeletonID, clips: clips)
+            if let settings = recipe.breastDynamics {
+                let setup = try settings.prepare(recipe, in: scene, body: standing.bodyID)
+                scene = try setup.animated(clips.map { $0.1 })
+            }
             return FrameSource(scene: scene, bodyID: standing.bodyID, skeletonID: standing.skeletonID, fittedLayers: standing.fittedLayers, steps: steps)
         }
     }
