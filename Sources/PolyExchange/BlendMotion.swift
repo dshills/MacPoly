@@ -241,7 +241,17 @@ struct BlendMotion {
                 "Active clip \(active.name) differs from the stored values at frame \(frame).")
         }
         for path in unsupported {
-            let detail = active.id == clip.id ? " The stored value matches every whole frame." : ""
+            let detail = switch (active.id == clip.id,path.channel) {
+            case (false,_): ""
+            case (true,.cameraSensorWidth), (true,.cameraSensorHeight):
+                " Blender adjusts the focal length for a 36 mm wide sensor. The original sensor dimensions stay in MacPoly."
+            case (true,.cameraShiftX), (true,.cameraShiftY):
+                " The file uses zero shift for every action."
+            case (true,.roughness):
+                " Every whole frame matches the stored 32-bit value."
+            default:
+                " The stored value matches every whole frame."
+            }
             losses.insert("Clip \(clip.name): Keep Poses omits the animation of \(label(path)).\(detail)")
         }
         // Direct tracks, properties and drivers use the ordinary projection

@@ -855,6 +855,96 @@ extension BlendCharacterTests {
         }
     }
 
+    func testKeepPosesComparesRoughnessAtFilePrecision() throws {
+        let (source,subject,roughness,pulse,stack) = paintStrip()
+        let x = AnimatedPath(subject.rawValue,.locationX)
+        for driven in [false,true] {
+            var doc = source
+            var animation = PropertyAnimation(curves:[.init(clipID:pulse.id,target:x,keys:[
+                .init(tick:0,value:.scalar(0),interpolation:.linear),.init(tick:pulse.endTick,value:.scalar(2))])])
+            if driven {
+                animation.drivers.append(.init(target:roughness,expression:"0.9 + x * 0.1 - x * 0.1",variables:["x":x]))
+            } else {
+                animation.curves.append(.init(clipID:pulse.id,target:roughness,keys:[0,7,24].map {
+                    .init(tick:pulse.tick(atFrame:$0),value:.scalar(0.9),interpolation:.cubicHermite)
+                }))
+            }
+            doc.propertyAnimation = animation
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+            defer { try? FileManager.default.removeItem(at:url) }
+            XCTAssertThrowsError(try BlendSave.write(snapshot:doc,to:url,acceptLosses:false,editableMotion:false))
+            XCTAssertFalse(FileManager.default.fileExists(atPath:url.path))
+            let report = try BlendSave.write(snapshot:doc,to:url,acceptLosses:true,editableMotion:false)
+            XCTAssertTrue(report.losses.contains { $0.contains("Stack") && $0.contains("Paint") && $0.contains("roughness") })
+            let copy = try BlendProject(from:url).convert(acceptLosses:true)
+            let saved = try XCTUnwrap(copy.objects.values.first { $0.name == "Subject" })
+            let material = try XCTUnwrap(copy.materials.values.first { $0.name == "Paint" })
+            let active = try XCTUnwrap(copy.renderSettings.activeClipID)
+            for frame in 0...24 {
+                let original = AnimationEvaluator.evaluate(snapshot:doc,clipID:stack.id,frame:frame)
+                let value = try XCTUnwrap(original.propertyValues[roughness])
+                let pose = AnimationEvaluator.evaluate(snapshot:copy,clipID:active,frame:frame)
+                XCTAssertEqual(material.roughnessFactor,Double(Float(value)))
+                XCTAssertEqual(try XCTUnwrap(pose.objectTransforms[saved.id]).translation.x,Double(frame)/12,accuracy:1e-6)
+            }
+        }
+    }
+
+    func testKeepPosesChecksEquivalentLensAndZeroShiftAcrossStripGaps() throws {
+        for channel in [AnimatedChannel.cameraSensorWidth,.cameraShiftX,.cameraShiftY] {
+            var doc = empty()
+            let sensor = channel == .cameraSensorWidth
+            var camera = CameraData(projection:.perspective(focalLengthMM:36))
+            camera.optics.set(sensor ? 18 : 0.2,for:channel)
+            let shot = add(&doc,"Shot",kind:.camera(camera))
+            doc.renderSettings.activeCameraID = shot
+            let pulse = AnimationClip(name:"Pulse",endFrame:24)
+            let stack = AnimationClip(name:"Stack",endFrame:24,action:.init(layers:[
+                .init(name:"Layer",strips:[.init(clip:pulse)])]))
+            doc.clips = [pulse.id:pulse,stack.id:stack]
+            doc.renderSettings.activeClipID = stack.id
+            let path = AnimatedPath(shot.rawValue,channel)
+            doc.propertyAnimation = .init(curves:[
+                .init(clipID:pulse.id,target:path,keys:[0,24].map {
+                    .init(tick:pulse.tick(atFrame:$0),value:.scalar(sensor ? 18 : 0),interpolation:.step)
+                }),
+                .init(clipID:pulse.id,target:.init(shot.rawValue,.cameraFocalLength),keys:[
+                    .init(tick:0,value:.scalar(36),interpolation:.linear),.init(tick:pulse.endTick,value:.scalar(48))])])
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".blend")
+            defer { try? FileManager.default.removeItem(at:url) }
+            XCTAssertThrowsError(try BlendSave.write(snapshot:doc,to:url,acceptLosses:false,editableMotion:false))
+            XCTAssertFalse(FileManager.default.fileExists(atPath:url.path))
+            let report = try BlendSave.write(snapshot:doc,to:url,acceptLosses:true,editableMotion:false)
+            XCTAssertTrue(report.losses.contains { $0.contains("Stack") && $0.contains(channel.rawValue)
+                && $0.contains(sensor ? "36 mm" : "zero shift") })
+            let copy = try BlendProject(from:url).convert(acceptLosses:true)
+            let saved = try XCTUnwrap(copy.objects.values.first { $0.name == "Shot" })
+            let optics = try XCTUnwrap(saved.kind.cameraData?.optics)
+            XCTAssertEqual(optics.sensorWidthMM,36)
+            XCTAssertEqual(optics.shiftX,0)
+            XCTAssertEqual(optics.shiftY,0)
+            let active = try XCTUnwrap(copy.renderSettings.activeClipID)
+            for frame in 0...24 {
+                let pose = AnimationEvaluator.evaluate(snapshot:copy,clipID:active,frame:frame)
+                let expected = (36 + Double(frame)/2) * (sensor ? 2 : 1)
+                XCTAssertEqual(try XCTUnwrap(pose.cameraFocalLengths[saved.id]),expected,accuracy:1e-6)
+            }
+            let published = try Data(contentsOf:url)
+            XCTAssertThrowsError(try BlendSave.write(snapshot:doc,to:url,acceptLosses:true,editableMotion:false))
+            XCTAssertEqual(try Data(contentsOf:url),published)
+            if sensor {
+                doc.propertyAnimation?.curves[0].keys[1].value = .scalar(36)
+            } else {
+                // The last frame falls back to the authored nonzero shift.
+                doc.clips[stack.id]?.action?.layers[0].strips[0].end = pulse.tick(atFrame:23)
+            }
+            let blocked = BlendSave.preflight(snapshot:doc,editableMotion:false)
+            XCTAssertTrue(blocked.errors.contains { $0.contains(channel.rawValue) && $0.contains("frame 24") })
+            XCTAssertThrowsError(try BlendSave.write(snapshot:doc,to:url,acceptLosses:true,editableMotion:false))
+            XCTAssertEqual(try Data(contentsOf:url),published)
+        }
+    }
+
     func testKeepPosesReportsUnusedDialAndUnchangedRoughnessButRefusesActiveChanges() throws {
         let (source,subject,roughness,pulse,stack) = paintStrip()
         var doc = source
@@ -884,6 +974,7 @@ extension BlendCharacterTests {
         let shot = add(&doc,"Shot",kind:.camera(camera))
         for (path,keys,first) in [(roughness,[key(0,0.2),key(24,0.2)],0),
                                   (roughness,[key(0,0.9),key(23,0.1),key(24,0.9)],23),
+                                  (roughness,[key(0,0.9),key(23,Double(Float(0.9).nextUp)),key(24,0.9)],23),
                                   (AnimatedPath(shot.rawValue,.cameraShiftX),[key(0,0.2),key(24,0.2)],0)] {
             doc.propertyAnimation?.curves[1] = .init(clipID:pulse.id,target:path,keys:keys)
             let blocked = BlendSave.preflight(snapshot:doc,editableMotion:false)

@@ -31,13 +31,11 @@ struct BlendSamples {
         guard !paths.isEmpty else { return nil }
         var defaults = [AnimatedPath:Double]()
         for path in paths {
-            let value = try path.defaultValue(in:source,custom:source.propertyAnimation?.custom ?? [])
-            // The compact camera record uses a standard sensor and has no
-            // shift or depth-of-field fields. A source default alone is unsafe.
-            if path.channel.isCameraLens, CameraOptics.standard.value(of:path.channel) != value {
-                return clip.startFrame
-            }
-            defaults[path] = value
+            // The compact camera has no depth-of-field fields. Lens conversion
+            // already accounts for the authored sensor size, so the sensor
+            // channels only need to match that size throughout the clip.
+            if path.channel == .cameraFocusDistance || path.channel == .cameraFStop { return clip.startFrame }
+            defaults[path] = try path.defaultValue(in:source,custom:source.propertyAnimation?.custom ?? [])
         }
         for frame in try frameRange(clip) {
             try Task.checkCancellation()
@@ -45,7 +43,21 @@ struct BlendSamples {
             guard !result.hasErrors else {
                 throw ExchangeError.unsupportedFeature(result.diagnostics.map(\.message).joined(separator:" "))
             }
-            for (path,value) in defaults where (result.pose.propertyValues[path] ?? value) != value { return frame }
+            for (path,authored) in defaults {
+                let value = result.pose.propertyValues[path] ?? authored
+                switch path.channel {
+                case .cameraShiftX, .cameraShiftY:
+                    // Blender reads zero shift. In strip gaps the source falls
+                    // back to the authored shift, which can be nonzero.
+                    if value != 0 { return frame }
+                case .roughness:
+                    // The surface stores a float. Reject even an adjacent float,
+                    // while allowing roundoff within the same stored value.
+                    if Float(value) != Float(authored) { return frame }
+                default:
+                    if value != authored { return frame }
+                }
+            }
         }
         return nil
     }
