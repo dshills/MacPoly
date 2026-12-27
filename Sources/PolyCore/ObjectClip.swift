@@ -160,6 +160,11 @@ public extension DocumentSnapshot {
             action.layers.removeAll { $0.strips.isEmpty }
             guard clip.clips[id] != nil || !action.layers.isEmpty else { continue }
             if let strip = action.tweakStripID, !action.layers.contains(where: { $0.strips.contains { $0.id == strip } }) { action.tweakStripID = nil }
+            // Only a real camera can be left behind. Refuse a broken source binding
+            // before the clipboard can make it look like a valid, omitted camera.
+            if action.markers.contains(where: { $0.camera.map { objects[$0]?.kind.cameraData == nil } == true }) {
+                try validateMarkerCameras()
+            }
             var kept = clip.clips[id] ?? value
             if clip.clips[id] == nil { kept.tracks = [] }
             kept.action = action
@@ -352,7 +357,7 @@ public extension DocumentSnapshot {
             default: addedObjects.contains(target.objectID) && !(target.isTransformChannel && ways.contains(target.objectID))
             }
         }
-        var newClips: [ClipID] = []
+        var newClips: [ClipID] = [], unboundMarkers = 0
         for (id, value) in source.clips {
             var value = value
             value.tracks.removeAll { track in
@@ -360,6 +365,17 @@ public extension DocumentSnapshot {
             }
             if second.clips[id] != nil, next.clips[id] == nil, cued[id] == nil { continue }
             value.setBlockHeels((value.blockHeels ?? []).filter { newRigs.contains($0.rig) && twins[$0.rig] == nil })
+            // Existing clips keep their own shot choices. A new clip takes its markers,
+            // but a marker alone never imports a camera from another project.
+            if next.clips[ns.map(id)] == nil, var action = value.action {
+                for i in action.markers.indices {
+                    guard let camera = action.markers[i].camera, source.objects[camera] == nil else { continue }
+                    if home, objects[camera]?.kind.cameraData != nil { continue }
+                    action.markers[i].camera = nil
+                    unboundMarkers += 1
+                }
+                value.action = action
+            }
             var moved = try ns.remap(value)
             moved.setBlockHeels(moved.blockHeels ?? [])
             // What steps aside takes its keys along.
@@ -452,6 +468,11 @@ public extension DocumentSnapshot {
         if !finds, !clip.lost.isEmpty {
             let names = clip.objects.filter { clip.lost[$0] != nil }.compactMap { source.objects[$0]?.name }
             notes.append("\(names.quotedList) came without the character that held \(names.count == 1 ? "it, so it stands" : "them, so they stand") free.")
+        }
+        if unboundMarkers > 0 {
+            notes.append(unboundMarkers == 1
+                ? "1 marker kept its timing without a camera. Include the camera when copying to keep the shot."
+                : "\(unboundMarkers) markers kept their timing without cameras. Include the cameras when copying to keep the shots.")
         }
         if !home, clip.contents.looseDrivers > 0 {
             notes.append("\(clip.contents.looseDrivers) driver\(clip.contents.looseDrivers == 1 ? "" : "s") stayed behind, because what they read is not part of the copy.")
