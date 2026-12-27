@@ -16,6 +16,59 @@ public enum StudioSoftwarePreview {
                    body: nil, candidates: [:]).image
     }
 
+    /// Frame the palm, not the moving fingertips. The camera follows the evaluated
+    /// wrist through a motion but stays fixed as a joint bends.
+    public static func hand(_ source: StudioCharacter.Preview.FrameSource, frame: Int, left: Bool,
+                            angle: Double, side: Int) throws -> (image: CGImage, pins: [[SIMD2<Double>]]) {
+        let scene = source.scene
+        guard side > 0, side <= sampleLimit / side, angle.isFinite,
+              let rig = scene.skeletons[source.skeletonID],
+              let hand = try HumanBones(rig).side(isLeft: left).fullHand,
+              hand.digits.count == 5, hand.digits.allSatisfy({ $0.count == 3 }) else {
+            throw PolyCoreError.invalidOperation("The hand needs three joints on each digit.")
+        }
+        let pose = AnimationEvaluator.evaluate(snapshot: scene, clipID: source.clipID, frame: frame)
+        let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)
+        let solved = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, objectWorldMatrices: worlds, curves: scene.rigCurves)
+        func point(_ id: JointID) throws -> SIMD3<Double> {
+            guard let matrix = solved.jointWorldMatrices[id] else { throw PolyCoreError.invalidOperation("Missing hand joint.") }
+            return matrix.transformPoint(.zero)
+        }
+        let wrist = try point(hand.hand)
+        let roots = try hand.digits.dropFirst().map { try point($0[0]) }
+        let center = roots.reduce(.zero, +) / 4
+        let up = simd_normalize(center - wrist)
+        let across = roots[0] - roots[3]
+        let thumb = simd_normalize(across - up * simd_dot(across, up))
+        let back = simd_cross(thumb, up) * (left ? 1.0 : -1.0)
+        let direction = back * cos(angle) + thumb * sin(angle)
+        let length = hand.model.chains.map { ($0.length(0) + $0.length(1) + $0.length(2)) * hand.unit }.max() ?? 0
+        let radius = max(simd_distance(wrist, center), length, simd_length(across))
+        let reach = radius * 1.18 / tan(CameraMath.verticalFOVRadians(focalLengthMM: 60, aspectRatio: 1) / 2)
+        let eye = center + direction * reach
+        guard eye.isFinite, reach > 0 else { throw PolyCoreError.invalidOperation("Cannot frame the hand.") }
+        let camera = CameraOverride.lookAt(eye: eye, target: center, up: up, projection: .perspective(focalLengthMM: 60),
+                                           near: 0.005, far: reach + 100, aspectRatio: 1)
+        try Task.checkCancellation()
+        let packet = SceneEvaluator().evaluate(snapshot: scene, frame: frame, quality: .full,
+                                               cameraOverride: camera, aspectRatio: 1)
+        var film = Film(camera: packet.activeCamera, width: side, height: side)
+        try film.render(packet, omitting: [])
+        let matrices = packet.skeletons.first { $0.id == rig.id }?.jointWorldMatrices
+        let pins = try hand.digits.map { chain in
+            try chain.map { id -> SIMD2<Double> in
+                guard let p = matrices?[id]?.transformPoint(.zero) else {
+                    throw PolyCoreError.invalidOperation("Could not project a finger joint.")
+                }
+                let local = SIMD3<Float>(p - packet.cameraPositionWorld)
+                let v = packet.activeCamera.cameraRelativeViewMatrix * SIMD4(local, 1)
+                let xy = film.center + film.focal * XY(v.x, v.y) * (-1 / v.z)
+                return SIMD2<Double>(xy / (2 * film.center))
+            }
+        }
+        return (try film.image(), pins)
+    }
+
     public struct FaceMark: Sendable, Equatable {
         public let vertexID: UInt64
         /// Unit image coordinates. Origin is the top left, before AppKit layout.

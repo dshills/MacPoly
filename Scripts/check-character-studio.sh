@@ -46,7 +46,11 @@ suites+=(RiggingSkinningTests/testLBSAndDualQuaternionSkinningAndShapeKeys Riggi
 while read -r method; do
     suites+=("CharacterToolTests/$method")
 done < <(awk '/func testStudio/ { sub(/\(.*/,"",$2); print $2 }' Tests/PolyMCPTests/CharacterToolTests.swift)
-if [[ "${MACPOLY_STUDIO_FIGURE:-0}" == 1 ]]; then
+if [[ "${MACPOLY_STUDIO_FINGER_DRAG:-0}" == 1 ]]; then
+    suites=(StudioHandAnimationTests StudioCharacterTests/testSingleFingerKeepsOtherDigitsAndKeysEveryClip
+            StudioCharacterTests/testHandPoseCanBeClearedWithoutChangingTheCachedRig
+            StudioUpperBodyTests/testKeyedWristHeadAndFingerInInsertedAndReopenedGLB)
+elif [[ "${MACPOLY_STUDIO_FIGURE:-0}" == 1 ]]; then
     suites=(StudioBodyShapingTests StudioBodyProfileTests/testIsolatedRestDepthAndFittedSurfacesOnBothStyles
             StudioBodyProfileTests/testFigureEndpointsAndDressedDraftAreIndependentOfPreviousDragSamples
             StudioBodyProfileTests/testInnerHemDoesNotChangeCoverageOrOuterRows
@@ -116,7 +120,7 @@ if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
     mkdir -p "$MACPOLY_SNAPSHOT_DIR" "$MACPOLY_RECOVERY_DIR"
     log="$run/controls.log"
     output=Controls
-    if [[ "${MACPOLY_STUDIO_PORTRAIT:-0}" == 1 ]]; then output=Mira; fi
+    if [[ "${MACPOLY_STUDIO_PORTRAIT:-0}" == 1 || "${MACPOLY_STUDIO_FINGER_DRAG:-0}" == 1 ]]; then output=Mira; fi
     if [[ -n "${MACPOLY_STUDIO_ARM_INPUT:-}${MACPOLY_STUDIO_WEAR_INPUT:-}${MACPOLY_STUDIO_PROFILE_INPUT:-}${MACPOLY_STUDIO_CONTOUR_INPUT:-}${MACPOLY_STUDIO_COMB_INPUT:-}${MACPOLY_STUDIO_EYE_KEYS_INPUT:-}${MACPOLY_STUDIO_EYES_INPUT:-}${MACPOLY_STUDIO_CLOTH_INPUT:-}${MACPOLY_STUDIO_LEG_INPUT:-}${MACPOLY_STUDIO_POSE_INPUT:-}${MACPOLY_STUDIO_REFINE_INPUT:-}${MACPOLY_STUDIO_HAND_INPUT:-}" ]]; then output=Mira; fi
     if "$products/MacPoly.app/Contents/MacOS/MacPoly" --isolated-defaults --empty > "$log" 2>&1 &&
         grep -q '^STUDIO PASS ' "$log" && grep -q '^READY character-studio true' "$log" &&
@@ -124,7 +128,12 @@ if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
         grep -E '^STUDIO PASS |^READY |^SNAPSHOT ' "$log"
         views=(body left digits right thumb face expression hair wardrobe standing spine legs wave fit
                clearance-before clearance-after strength profile-before profile-after locks-before locks-after)
-        if [[ "${MACPOLY_STUDIO_PORTRAIT:-0}" == 1 ]]; then
+        if [[ "${MACPOLY_STUDIO_FINGER_DRAG:-0}" == 1 ]]; then
+            views=({Mira,Theo}-{before,after,overlap,key-before,key-after})
+            for file in {Mira,Theo}.{glb,mpcharacter} {Mira,Theo}-{source,static}.mpcharacter {Mira,Theo}-audit.txt; do
+                test -s "$MACPOLY_SNAPSHOT_DIR/$file"
+            done
+        elif [[ "${MACPOLY_STUDIO_PORTRAIT:-0}" == 1 ]]; then
             views=({Mira,Theo}-{clean-before,before,after,clean-after,reopened})
             if [[ "${MACPOLY_STUDIO_SIDE:-0}" == 1 ]]; then views+=({Mira,Theo}-exposed); fi
             for file in {Mira,Theo}.{glb,mpcharacter} {Mira,Theo}-audit.txt Presets/{Mira,Theo}.mpcharacter; do

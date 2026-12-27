@@ -2269,6 +2269,53 @@ final class StudioUpperBodyTests: XCTestCase {
 }
 
 final class StudioHandAnimationTests: XCTestCase {
+    func testStandingKnuckleThenScopedMiddleBendOnEitherSideOfWave() throws {
+        for left in [true, false] {
+            var d = StudioCharacter(left ? .mira : .theo)
+            d.motion = .wave
+            d.fittings.leftHand = left ? .fist : .point
+            d.fittings.rightHand = left ? .point : .fist
+            d.controls.left[.ring, axis: 2] = 42
+            d.controls.right[.little, axis: 1] = 63
+            try d.editHand(.add(.init(.open, only: .thumb)), left: !left, frame: 24, last: 72)
+            var preview = StudioCharacter.Preview()
+            let original = try preview.prepare(d, animated: false)
+            let rig = try XCTUnwrap(original.scene.skeletons[original.skeletonID])
+            let body = try HumanBones(rig)
+            let hand = try XCTUnwrap(body.side(isLeft: left).fullHand)
+            let index = hand.digits[HandModel.Finger.index.rawValue]
+            if left { d.controls.left[.index, axis: 0] = 8 }
+            else { d.controls.right[.index, axis: 0] = 8 }
+            let standing = try preview.prepare(try StudioCharacter.read(d.encoded()), animated: false)
+            let bent = try XCTUnwrap(standing.scene.skeletons[rig.id])
+            XCTAssertEqual(rig.joints.filter { rig.poseOverrides[$0.id] != bent.poseOverrides[$0.id] }.map(\.id), [index[0]])
+
+            let base = try preview.prepare(d, animated: true)
+            let last = try XCTUnwrap(base.scene.clips[try XCTUnwrap(base.clipID)]?.endFrame)
+            XCTAssertGreaterThan(last, 36)
+            var fingers = left ? d.controls.left : d.controls.right
+            fingers[.index, axis: 1] = 12
+            try d.editHand(.add(.init(.fist, fingers: fingers, only: .index)), left: left, frame: 36, last: last)
+            let keyed = try preview.prepare(try StudioCharacter.read(d.encoded()), animated: true)
+            let other = try XCTUnwrap(body.side(isLeft: !left).fullHand)
+            let joints = (hand.digits + other.digits).flatMap { $0 }
+            XCTAssertEqual(joints.count, 30)
+            XCTAssertEqual(keyed.scene.clips[try XCTUnwrap(keyed.clipID)]?.endFrame, last)
+            for frame in 0...last {
+                let a = AnimationEvaluator.evaluate(snapshot: base.scene, clipID: base.clipID, frame: frame)
+                let b = AnimationEvaluator.evaluate(snapshot: keyed.scene, clipID: keyed.clipID, frame: frame)
+                for joint in joints {
+                    let before = try XCTUnwrap(a.jointRotations[joint] ?? bent.poseOverrides[joint]?.rotation)
+                    let after = try XCTUnwrap(b.jointRotations[joint] ?? bent.poseOverrides[joint]?.rotation)
+                    let mix = frame <= 36 ? Double(frame) / 36 : Double(last - frame) / Double(last - 36)
+                    let expected = joint == index[1] ? 96 * mix : 0
+                    XCTAssertEqual(after.angularDistanceRadians(to: before) * 180 / .pi, expected, accuracy: 0.00001,
+                                   "\(left ? "L" : "R") F\(frame) \(joint)")
+                }
+            }
+        }
+    }
+
     func testSparseHandRecipesRetimingLimitsAndClipIsolation() throws {
         var d = StudioCharacter(.mira)
         d.motion = .wave

@@ -68,7 +68,7 @@ extension MacPolyDocumentController {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         guard !session.busy else { return false }
         if item.action == #selector(saveDocument(_:)) || item.action == #selector(saveDocumentAs(_:)) {
-            return !session.reviewingFit && !session.previewingKey
+            return !session.reviewingFit && !session.previewingKey && !session.draggingMarker
         }
         if item.action == #selector(performStudioUndo(_:)) { item.title = "Undo Studio Edit"; return session.canUndo }
         if item.action == #selector(performStudioRedo(_:)) { item.title = "Redo Studio Edit"; return session.canRedo }
@@ -76,6 +76,7 @@ extension MacPolyDocumentController {
     }
 
     func windowDidResignKey(_ notification: Notification) {
+        session.endBend(cancel: true)
         session.finishBody(cancel: true)
         session.finishComb(cancel: true)
     }
@@ -1866,6 +1867,192 @@ extension MacPolyDocumentController {
 
     /// Dispatch to this process's native controls, with no system clicks or
     /// file panels. The receiving document is the snapshot runner's scratch scene.
+    private func checkFingerDrags(in window: NSWindow, editor: DocumentEditorState, folder: URL,
+                                  press: @MainActor (String, Bool, Bool) async throws -> Void,
+                                  picture: @MainActor (String) async throws -> Void,
+                                  settle: @MainActor () async throws -> Void) async throws {
+        func act(_ id: String) async throws { try await press(id, false, false) }
+        func expect(_ ok: Bool, _ why: String) throws {
+            if !ok { throw PolyCoreError.invalidOperation("Finger check failed at \(why). " + session.error) }
+        }
+        func find(_ v: NSView) -> StudioFingerCanvas? {
+            if let c = v as? StudioFingerCanvas { return c }
+            for sub in v.subviews { if let c = find(sub) { return c } }
+            return nil
+        }
+        func drag(_ finger: HandModel.Finger, _ segment: Int, _ dx: CGFloat,
+                  cancel: Bool = false, fine: Bool = false, expected: Double? = nil) async throws {
+            try await settle()
+            guard let content = window.contentView, let canvas = find(content),
+                  let hit = canvas.handles.first(where: { $0.digit == finger && $0.segment == segment }) else {
+                throw PolyCoreError.invalidOperation("Missing \(finger) handle \(segment).")
+            }
+            let p = canvas.convert(hit.center, to: nil)
+            try expect(content.hitTest(content.convert(p, from: nil)) === canvas, "handle hit test \(p)")
+            func event(_ type: NSEvent.EventType, _ t: CGFloat) throws -> NSEvent {
+                guard let e = NSEvent.mouseEvent(with: type, location: .init(x: p.x + t*dx, y: p.y),
+                    modifierFlags: fine ? [.shift] : [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)
+                else { throw PolyCoreError.invalidOperation("Missing finger input.") }
+                return e
+            }
+            canvas.mouseDown(with: try event(.leftMouseDown, 0))
+            try expect(session.draggingMarker && session.digit == finger && session.segment == segment, "selection")
+            canvas.mouseDragged(with: try event(.leftMouseDragged, 0.4))
+            try await Task.sleep(for: .milliseconds(160))
+            canvas.mouseDragged(with: try event(.leftMouseDragged, 1))
+            if let expected {
+                let actual = session.fingerSettings.wrappedValue[finger, axis: session.bendAxis] ?? -999
+                try expect(abs(actual - expected) < 0.001, "\(finger) \(segment) expected \(expected) got \(actual)")
+            }
+            if cancel {
+                guard let escape = NSEvent.keyEvent(with: .keyDown, location: p, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)
+                else { throw PolyCoreError.invalidOperation("Missing Escape.") }
+                canvas.keyDown(with: escape)
+            }
+            canvas.mouseUp(with: try event(.leftMouseUp, 1))
+            try expect(!session.draggingMarker, "released")
+        }
+        for preset: StudioCharacter.Preset in [.mira, .theo] {
+            let tag = preset.rawValue, left = preset == .mira
+            var initial = StudioCharacter(preset)
+            initial.motion = .wave
+            initial.fittings.leftHand = left ? .fist : .point
+            initial.fittings.rightHand = left ? .point : .fist
+            initial.controls.left[.ring, axis: 2] = 42
+            initial.controls.right[.little, axis: 1] = 63
+            try initial.editHand(.add(.init(.open, only: .thumb)), left: !left, frame: 24, last: 72)
+            let url = folder.appendingPathComponent(tag + "-source.mpcharacter")
+            try initial.encoded().write(to: url, options: .atomic)
+            try session.open(from: url)
+            session.testURL = folder.appendingPathComponent(tag + "-static.mpcharacter")
+            try await act("Hands")
+            try await act(left ? "left" : "right")
+            try await act("handPage.Fingers")
+            try await settle()
+            try await act("standing")
+            try await act("editFingers")
+            try await act("fingerView.Oblique")
+            try await act("digit.Index")
+            try await act("segment.0")
+            try await picture(tag + "-before")
+            try await drag(.index, 0, -80, expected: 8)
+            var bent = initial
+            if left { bent.controls.left[.index, axis: 0] = 8 }
+            else { bent.controls.right[.index, axis: 0] = 8 }
+            try expect(session.recipe == bent, "single static joint")
+            try await picture(tag + "-after")
+            print("STUDIO FINGER \(tag) static index 88 → 8 degrees. Other digits and opposite hand unchanged.")
+            try await act("focusDigit")
+            try await settle()
+            try expect(window.contentView.flatMap(find)?.handles.count == 3 && session.recipe == bent, "focus only changes overlay")
+            try await act("focusDigit")
+            try await act("undo")
+            try expect(session.recipe == initial && !session.canUndo, "one undo")
+            try await act("fingerView.Side")
+            try await picture(tag + "-overlap")
+            guard let content = window.contentView, let canvas = find(content) else { throw CocoaError(.fileReadUnknown) }
+            let handles = canvas.handles
+            func gap(_ key: KeyPath<StudioFingerCanvas.Handle, NSPoint>) -> CGFloat {
+                var separation = CGFloat.infinity
+                for i in handles.indices {
+                    for other in handles.prefix(i) {
+                        let a = handles[i][keyPath: key], b = other[keyPath: key]
+                        separation = min(separation, hypot(a.x - b.x, a.y - b.y))
+                    }
+                }
+                return separation
+            }
+            let displaced = handles.filter { $0.joint != $0.center }
+            print("STUDIO FINGER \(tag) side view closest \(gap(\.joint)) pt, targets \(gap(\.center)) pt, \(displaced.count) displaced")
+            try expect(handles.count == 15 && !displaced.isEmpty && gap(\.center) >= 32, "crowded handles")
+            for dot in handles {
+                try await drag(dot.digit, dot.segment, -8, cancel: true)
+                try expect(session.recipe == initial && session.canRedo, "cancel \(dot.digit) \(dot.segment)")
+            }
+            try await drag(.index, 0, 150, cancel: true, expected: 95)
+            try await drag(.index, 0, -160, cancel: true, expected: -10)
+            try await drag(.thumb, 2, -12, cancel: true, fine: true, expected: 49)
+            try await settle() // Allow SwiftUI to re-enable the toolbar after Escape.
+            try expect(session.recipe == initial && session.canRedo, "redo available after Escape")
+            try await act("redo")
+            try expect(session.recipe == bent, "redo after cancellation")
+            try await act("segment.0")
+            try await act("digit.Index")
+            try await settle()
+            try await act("resetJoint")
+            try expect(session.recipe == initial, "reset selected joint")
+            try await act("undo")
+            try await act("doneFingers")
+            try await act("save")
+            try await act("undo")
+            try await act("open")
+            try expect(session.recipe == bent && !session.isEdited, "static reopen")
+            session.testURL = folder.appendingPathComponent(tag + ".mpcharacter")
+            try await act("handPage.Keys")
+            try await settle()
+            session.seekTimeline(36)
+            try await act("editKey")
+            try await act("oneFinger")
+            try await settle()
+            try await act("editFingers")
+            try await act("fingerView.Oblique")
+            try await act("segment.1")
+            try await picture(tag + "-key-before")
+            try expect(find(content)?.handles.count == 3 && !session.beginBend(.ring, segment: 1), "scope lock")
+            try await drag(.index, 1, -96, cancel: true, expected: 12)
+            try expect(session.handTrial?.cue.fingers[.index, axis: 1] == nil, "cancel key drag")
+            try await drag(.index, 1, -96, expected: 12)
+            try await picture(tag + "-key-after")
+            try expect(session.recipe == bent && session.handTrial?.cue.only == .index, "draft isolation")
+            try await act("doneFingers")
+            try await settle()
+            try await act("applyKey")
+            var keyed = bent
+            var fingers = left ? bent.controls.left : bent.controls.right
+            fingers[.index, axis: 1] = 12
+            try keyed.editHand(.add(.init(.fist, fingers: fingers, only: .index)), left: left, frame: 36, last: session.frameCount)
+            try expect(session.recipe == keyed, "index scoped key")
+            try await act("undo")
+            try expect(session.recipe == bent && !session.canUndo, "undo scoped edit")
+            try await act("redo")
+            try expect(session.recipe == keyed, "redo scoped edit")
+            try await settle()
+            try await act("editKey")
+            try await act("editFingers")
+            try await drag(.index, 1, 48, expected: 60)
+            try await settle()
+            try await act("doneFingers")
+            try await act("cancelKey")
+            try expect(session.recipe == keyed && session.handTrial == nil, "discard scoped replacement")
+            try await act("save")
+            try await act("clearKeys")
+            try await act("open")
+            try await settle()
+            try expect(session.recipe == keyed && !session.isEdited, "key reopen")
+            print("STUDIO FINGER \(tag) Wave 0...\(session.frameCount) scoped index at \(session.handKeys.map(\.frame))")
+            let before = editor.committedSnapshot
+            try await act("insert")
+            try await settle()
+            let inserted = editor.committedSnapshot
+            guard let id = editor.selection.activeObjectID, before.objects[id] == nil else {
+                throw PolyCoreError.invalidOperation("Missing inserted \(tag).")
+            }
+            let removed = try editor.performUndoThrowing().snapshot
+            try expect(removed.semanticHash() == before.semanticHash(), "undo insertion")
+            let restored = try editor.performRedoThrowing().snapshot
+            try expect(restored.semanticHash() == inserted.semanticHash(), "redo insertion")
+            let output = try await Task.detached { try StudioDelivery.export(restored, bodyID: id) }.value
+            try output.data.write(to: folder.appendingPathComponent(tag + ".glb"), options: .atomic)
+            try output.report.write(to: folder.appendingPathComponent(tag + "-audit.txt"), atomically: true, encoding: .utf8)
+            print("STUDIO FINGER \(tag) 15 targets, limits, fine, cancel, reset, static and scoped history, Wave F36 108 → 12, reopened, inserted, GLB")
+            if left { _ = try editor.performUndoThrowing() }
+        }
+        print("STUDIO PASS direct finger joints")
+    }
+
     private func checkControls(in window: NSWindow, editor: DocumentEditorState, folder: URL,
                                settle: @MainActor () async throws -> Void) async throws {
         let listening = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
@@ -1937,6 +2124,10 @@ extension MacPolyDocumentController {
                 print("STUDIO PANEL \(label) rejected attempt \(attempt)")
             }
             throw PolyCoreError.invalidOperation("No visible inspector in \(name).")
+        }
+        if ProcessInfo.processInfo.environment["MACPOLY_STUDIO_FINGER_DRAG"] == "1" {
+            try await checkFingerDrags(in: window, editor: editor, folder: folder, press: act, picture: picture, settle: settle)
+            return
         }
         let legs = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_LEG_INPUT"]
         let cloth = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_CLOTH_INPUT"]
@@ -3046,6 +3237,7 @@ private actor CharacterStudioPreview {
         var azimuth: Int
         var portrait: Bool
         var leftHand: Bool?
+        var fingerAngle: Double?
         var upperBody: Bool
         var lowerBody: Bool
         var animated: Bool
@@ -3063,6 +3255,7 @@ private actor CharacterStudioPreview {
     struct Frame: Sendable {
         let image: CGImage
         let wrist: SIMD3<Double>?
+        let fingerPins: [[SIMD2<Double>]]
         let portraitMarks: [StudioCharacter.FacePin: StudioSoftwarePreview.FaceMark]
         let widths: [StudioCharacter.BodyFeature: StudioSoftwarePreview.WidthMarkers]
         let hem: StudioCharacter.WearReview.Frame?
@@ -3109,7 +3302,10 @@ private actor CharacterStudioPreview {
         var marks = [StudioCharacter.FacePin: StudioSoftwarePreview.FaceMark]()
         var widths = [StudioCharacter.BodyFeature: StudioSoftwarePreview.WidthMarkers]()
         let image: CGImage
-        if let existing = images[sample] {
+        var pins = [[SIMD2<Double>]]()
+        if let left = view.leftHand, let angle = view.fingerAngle {
+            (image, pins) = try StudioSoftwarePreview.hand(result, frame: sample, left: left, angle: angle, side: 768)
+        } else if let existing = images[sample] {
             image = existing
         } else {
             let h = recipe.height, u = recipe.head * h
@@ -3195,7 +3391,7 @@ private actor CharacterStudioPreview {
                 images[sample] = image
             }
         }
-        return Frame(image: image, wrist: wrist, portraitMarks: marks, widths: widths, hem: hem, layers: result.fittedLayers, joints: rig.joints.count, vertices: scene.meshes.values.reduce(0) { $0 + $1.vertexCount },
+        return Frame(image: image, wrist: wrist, fingerPins: pins, portraitMarks: marks, widths: widths, hem: hem, layers: result.fittedLayers, joints: rig.joints.count, vertices: scene.meshes.values.reduce(0) { $0 + $1.vertexCount },
                      keys: scene.objects[result.bodyID]?.kind.meshData?.shapeKeys.count ?? 0, last: end,
                      arm: measure?.arm ?? 0, leg: measure?.leg ?? 0, steps: result.steps, dimensions: dimensions)
     }
@@ -3417,6 +3613,93 @@ private actor CharacterStudioPreview {
         let replacing: Bool
         var cue: Cue
     }
+    var digit = HandModel.Finger.index
+    var segment = 1
+    private(set) var editingFingers = false
+    private(set) var fingerPins = [[SIMD2<Double>]]()
+    var fingerView = "Oblique" { didSet { if editingFingers { refresh() } } }
+    private var fingerAngle: Double { fingerView == "Back" ? 0 : (fingerView == "Side" ? 90 : 48) * .pi / 180 }
+    private struct Bend {
+        var recipe: StudioCharacter
+        var cue: StudioCharacter.HandCue?
+        var digit: HandModel.Finger
+        var axis: Int
+        var base: Double
+        var start: Double
+        var oldNotice: String
+    }
+    private var bending: Bend?
+    var fingerPose: HandPose.Ready? {
+        if let trial = handTrial { return trial.cue.gesture }
+        return leftHand ? recipe.fittings.leftHand : recipe.fittings.rightHand
+    }
+    var fingerSettings: Binding<StudioCharacter.Fingers> {
+        if handTrial != nil { return trialField(\.fingers, fallback: .init()) }
+        return field(leftHand ? \.controls.left : \.controls.right)
+    }
+    var bendAxis: Int { digit == .thumb && segment > 0 ? segment + 1 : segment }
+
+    func editFingers(_ active: Bool) {
+        guard active != editingFingers else { return }
+        if active {
+            guard section == .hands, fingerPose != nil, !destinationTaken,
+                  (!animated && handPage == "Fingers") || handTrial != nil else { return }
+            playing = false
+            digit = handTrial?.cue.only ?? digit
+        } else { endBend(cancel: true) }
+        editing(false)
+        editingFingers = active
+        fingerPins = []
+        refresh()
+    }
+
+    func beginBend(_ finger: HandModel.Finger, segment index: Int) -> Bool {
+        guard editingFingers, !busy, !updating, error.isEmpty, bending == nil,
+              fingerPins.indices.contains(finger.rawValue), fingerPins[finger.rawValue].indices.contains(index),
+              handTrial?.cue.only == nil || handTrial?.cue.only == finger, let pose = fingerPose else { return false }
+        digit = finger
+        segment = index
+        let value = fingerSettings.wrappedValue
+        let base = value.defaults(finger, pose: pose)[bendAxis]
+        bending = Bend(recipe: recipe, cue: handTrial?.cue, digit: finger, axis: bendAxis,
+                       base: base, start: value[finger, axis: bendAxis] ?? base, oldNotice: notice)
+        if handTrial == nil { editing(true) }
+        return true
+    }
+
+    func bend(by delta: Double) {
+        guard let b = bending, delta.isFinite else { return }
+        let range = StudioCharacter.Fingers.limits(b.digit, axis: b.axis)
+        let angle = min(range.upperBound, max(range.lowerBound, b.start + delta))
+        var value = b.cue?.fingers ?? (leftHand ? b.recipe.controls.left : b.recipe.controls.right)
+        if abs(angle - b.start) > 0.00001 {
+            value[b.digit, axis: b.axis] = abs(angle - b.base) < 0.00001 ? nil : angle
+        }
+        if var trial = handTrial {
+            guard trial.cue.fingers != value else { return }
+            trial.cue.fingers = value
+            handTrial = trial
+            refresh(debounce: true)
+        } else {
+            var copy = b.recipe
+            if leftHand { copy.controls.left = value } else { copy.controls.right = value }
+            edit(copy)
+        }
+    }
+
+    func endBend(cancel: Bool) {
+        guard let b = bending else { return }
+        bending = nil
+        if let cue = b.cue {
+            if cancel { handTrial?.cue = cue }
+            refresh()
+        } else {
+            if cancel { recipe = b.recipe; refresh() }
+            if recipe == b.recipe { notice = b.oldNotice }
+            editing(false)
+        }
+    }
+
     private(set) var handPage = "Gesture"
     private(set) var handTrial: KeyTrial<StudioCharacter.HandCue>?
     private(set) var showingHandSource = false
@@ -3624,7 +3907,7 @@ private actor CharacterStudioPreview {
 
     private func previewRecipe() throws -> StudioCharacter {
         var copy = recipe
-        if (showingDepth || cameraLocked) && !animated { copy.posture = nil }
+        if (showingDepth || editingPortrait || editingFigure) && !animated { copy.posture = nil }
         if let trial = hemTrial, trial.after { copy.hemRoomMM = trial.amount }
         if checkingPoseClothing, showingFit, attemptedFit, let selectedPiece, let fit = clothing?.replacement {
             copy[fit: selectedPiece] = fit
@@ -3807,8 +4090,8 @@ private actor CharacterStudioPreview {
     private(set) var widthMarkers = [BodyFeature: StudioSoftwarePreview.WidthMarkers]()
     var hideWidthMarkers = false
     private var priorFigure: (angle: Int, zoom: Double, portrait: Bool)?
-    var cameraLocked: Bool { editingPortrait || editingFigure }
-    var draggingMarker: Bool { sculpting || draggingBody != nil && editingFigure }
+    var cameraLocked: Bool { editingPortrait || editingFigure || editingFingers }
+    var draggingMarker: Bool { bending != nil || sculpting || draggingBody != nil && editingFigure }
 
     private(set) var hemTrial: StudioHemTrial?
     private(set) var hemSample: StudioCharacter.WearReview.Frame?
@@ -4156,6 +4439,7 @@ private actor CharacterStudioPreview {
     var canRedo: Bool { armTrial == nil && !previewingKey && !next.isEmpty }
 
     func choosePreset(_ preset: StudioCharacter.Preset) {
+        if editingFingers { editFingers(false) }
         if editingFigure { editFigure(false) }
         if editingPortrait { editPortrait(false) }
         editing(false)
@@ -4166,6 +4450,7 @@ private actor CharacterStudioPreview {
     func select(_ target: Section) {
         guard !editingKey, !checkingPoseClothing else { return }
         if editingPortrait && section != target { editPortrait(false) }
+        if editingFingers && section != target { editFingers(false) }
         if editingFigure && section != target { editFigure(false) }
         editing(false)
         if section == target && (usingTimeline || reviewingFit || cameraLocked) { return }
@@ -4301,6 +4586,7 @@ private actor CharacterStudioPreview {
     }
 
     func undo() {
+        if bending != nil { endBend(cancel: true); return }
         if sculpting { finishContour(cancel: true); return }
         if draggingBody != nil { finishBody(cancel: true); return }
         guard armTrial == nil, !previewingKey, !busy else { return }
@@ -4311,6 +4597,7 @@ private actor CharacterStudioPreview {
     }
 
     func redo() {
+        if bending != nil { endBend(cancel: true); return }
         if draggingBody != nil { finishBody(cancel: true); return }
         if sculpting { finishContour(cancel: true); return }
         guard armTrial == nil, !previewingKey, !busy else { return }
@@ -4332,6 +4619,7 @@ private actor CharacterStudioPreview {
         if recipe.layers != value.layers { hairLayers.removeAll() }
         if animated && recipe.motion != value.motion { step = value.motion == .idle ? 0 : 10 }
         recipe = value
+        if editingFingers && fingerPose == nil { editFingers(false) }
         playing = false
         notice = ""
         refresh()
@@ -4342,7 +4630,8 @@ private actor CharacterStudioPreview {
         let focus = activeRange == nil ? focusPoint : activeRange?.point
         let reviewingArm = armTrial != nil
         let view = CharacterStudioPreview.Viewpoint(azimuth: hemTrial?.angle ?? angle, portrait: portrait && !reviewingArm,
-                                                    leftHand: section == .hands && portrait ? leftHand : nil,
+                                                    leftHand: section == .hands && (portrait || editingFingers) ? leftHand : nil,
+                                                    fingerAngle: editingFingers ? fingerAngle : nil,
                                                     upperBody: poseTimeline, lowerBody: poseTimeline && poseRegion.lowerBody,
                                                     animated: animated, zoom: zoom,
                                                     fitting: reviewingArm ? !portrait : inspectionFrame != nil || focus != nil,
@@ -4383,6 +4672,7 @@ private actor CharacterStudioPreview {
                     try Task.checkCancellation()
                     guard let self else { return }
                     image = frame.image
+                    fingerPins = frame.fingerPins
                     portraitMarks = frame.portraitMarks
                     widthMarkers = frame.widths
                     hemSample = frame.hem
@@ -4771,7 +5061,7 @@ private actor CharacterStudioPreview {
     }
 
     @discardableResult func save(asCopy: Bool = false) -> Bool {
-        guard !previewingKey else { return false }
+        guard !previewingKey, bending == nil else { return false }
         guard !reviewingFit else {
             notice = "Close the fit comparison before saving."
             return false
@@ -4822,6 +5112,7 @@ private actor CharacterStudioPreview {
 
     func open(from url: URL) throws {
         let value = try StudioCharacter.read(Data(contentsOf: url, options: .mappedIfSafe))
+        if editingFingers { editFingers(false) }
         if editingFigure { editFigure(false) }
         if editingPortrait { editPortrait(false) }
         previous.removeAll(); next.removeAll()

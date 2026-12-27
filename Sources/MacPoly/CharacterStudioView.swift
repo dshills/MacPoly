@@ -4,6 +4,137 @@ import PolyCore
 import PolyEvaluation
 import PolyMetal
 
+private struct StudioFingerHandles: NSViewRepresentable {
+    let session: CharacterStudioSession
+    let focus: Bool
+    func makeNSView(context: Context) -> StudioFingerCanvas { StudioFingerCanvas() }
+    func updateNSView(_ view: StudioFingerCanvas, context: Context) {
+        view.session = session
+        view.pins = session.fingerPins
+        view.selected = session.digit
+        view.segment = session.segment
+        view.only = session.handTrial?.cue.only ?? (focus ? session.digit : nil)
+        view.needsDisplay = true
+        view.window?.invalidateCursorRects(for: view)
+    }
+}
+
+final class StudioFingerCanvas: NSView {
+    struct Handle {
+        let digit: HandModel.Finger
+        let segment: Int
+        let joint, center: NSPoint
+    }
+    weak var session: CharacterStudioSession?
+    var pins = [[SIMD2<Double>]]()
+    var selected = HandModel.Finger.index
+    var only: HandModel.Finger?
+    var segment = 1
+    private var drag: (x: CGFloat, scale: CGFloat)?
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+
+    // Stable digit order, independent of selection. A click never moves its
+    // own target. Fan crowded joints out on successively larger rings.
+    var handles: [Handle] {
+        var result = [Handle]()
+        for digit in HandModel.Finger.allCases where only == nil || only == digit {
+            guard pins.indices.contains(digit.rawValue) else { continue }
+            for (i, uv) in pins[digit.rawValue].enumerated() {
+                let joint = NSPoint(x: uv.x * bounds.width, y: uv.y * bounds.height)
+                let origin = NSPoint(x: max(18, min(bounds.width - 18, joint.x)),
+                                     y: max(48, min(bounds.height - 72, joint.y)))
+                var center = origin
+                for step in 0...192 {
+                    let radius = step == 0 ? 0 : 16 + 9 * ((step - 1) / 12)
+                    let angle = CGFloat(step) * .pi / 6
+                    center = NSPoint(x: origin.x + cos(angle) * CGFloat(radius), y: origin.y + sin(angle) * CGFloat(radius))
+                    guard center.y >= 48, center.y <= bounds.height - 72, center.x >= 18, center.x <= bounds.width - 18 else { continue }
+                    if result.allSatisfy({ hypot($0.center.x - center.x, $0.center.y - center.y) >= 32 }) { break }
+                }
+                result.append(Handle(digit: digit, segment: i, joint: joint, center: center))
+            }
+        }
+        return result
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let accent = NSColor(srgbRed: 0.37, green: 0.91, blue: 0.79, alpha: 1)
+        let ink = NSColor(srgbRed: 0.06, green: 0.1, blue: 0.14, alpha: 1)
+        let dots = handles
+        func disk(_ p: NSPoint, _ r: CGFloat) -> NSBezierPath {
+            NSBezierPath(ovalIn: NSRect(x: p.x - r, y: p.y - r, width: 2*r, height: 2*r))
+        }
+        let path = NSBezierPath()
+        for (i, dot) in dots.filter({ $0.digit == selected }).enumerated() {
+            if i == 0 { path.move(to: dot.joint) } else { path.line(to: dot.joint) }
+        }
+        ink.setStroke(); path.lineWidth = 4; path.stroke()
+        accent.setStroke(); path.lineWidth = 2; path.stroke()
+        for dot in dots where dot.joint != dot.center {
+            let leader = NSBezierPath()
+            leader.move(to: dot.joint)
+            leader.line(to: dot.center)
+            ink.setStroke(); leader.lineWidth = 3; leader.stroke()
+            (dot.digit == selected ? accent : NSColor.white).setStroke()
+            leader.lineWidth = 1; leader.stroke()
+            ink.setFill(); disk(dot.joint, 3).fill()
+        }
+        for dot in dots {
+            let active = dot.digit == selected
+            let hot = active && dot.segment == segment
+            let circle = disk(dot.center, active ? 11 : 7)
+            (hot ? accent : ink).setFill()
+            circle.fill()
+            (hot ? ink : active ? accent : NSColor.white).setStroke()
+            circle.lineWidth = 1.8; circle.stroke()
+            if hot { accent.setStroke(); disk(dot.center, 14).stroke() }
+            if active {
+                let label = String(dot.segment + 1) as NSString
+                let style: [NSAttributedString.Key: Any] = [.font: NSFont.boldSystemFont(ofSize: 12),
+                                                              .foregroundColor: hot ? ink : accent]
+                let size = label.size(withAttributes: style)
+                label.draw(at: NSPoint(x: dot.center.x - size.width/2, y: dot.center.y - size.height/2), withAttributes: style)
+            }
+        }
+    }
+
+    override func resetCursorRects() {
+        for dot in handles {
+            addCursorRect(NSRect(x: dot.center.x - 14, y: dot.center.y - 14, width: 28, height: 28), cursor: .resizeLeftRight)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        guard let hit = handles.first(where: { hypot(p.x - $0.center.x, p.y - $0.center.y) <= 15 }),
+              session?.beginBend(hit.digit, segment: hit.segment) == true else { return }
+        window?.makeFirstResponder(self)
+        drag = (event.locationInWindow.x, event.modifierFlags.contains(.shift) ? 0.25 : 1)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let drag else { return }
+        session?.bend(by: (event.locationInWindow.x - drag.x) * drag.scale)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        mouseDragged(with: event)
+        finish(false)
+    }
+
+    private func finish(_ cancel: Bool) {
+        guard drag != nil else { return }
+        drag = nil
+        session?.endBend(cancel: cancel)
+    }
+    override func cancelOperation(_ sender: Any?) { finish(true) }
+    override func resignFirstResponder() -> Bool { finish(true); return super.resignFirstResponder() }
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { finish(true) } else { super.keyDown(with: event) }
+    }
+}
+
 struct CharacterStudioView: View {
     @Bindable var session: CharacterStudioSession
     @State private var dragStart: Int?
@@ -20,7 +151,8 @@ struct CharacterStudioView: View {
     private var handPage: String { session.handPage }
     @State private var keyPage = "Gesture"
     @State private var jointPage = "Arms"
-    @State private var digit = HandModel.Finger.index
+    private var digit: HandModel.Finger { session.digit }
+    @State private var focusDigit = false
     private var left: Bool { session.leftHand }
     private let accent = Color(red: 0.37, green: 0.91, blue: 0.79)
     private let panel = Color(red: 0.098, green: 0.116, blue: 0.148)
@@ -146,7 +278,8 @@ struct CharacterStudioView: View {
 
     private var stage: some View {
         GeometryReader { g in
-            let size = session.portrait ? min(g.size.width * 1.36, g.size.height + 16) : min(g.size.width * 1.22, g.size.height - 38)
+            let size = session.editingFingers ? min(g.size.width, g.size.height)
+                : session.portrait ? min(g.size.width * 1.36, g.size.height + 16) : min(g.size.width * 1.22, g.size.height - 38)
             ZStack {
                 RadialGradient(colors: [Color(red: 0.32, green: 0.40, blue: 0.47), Color(red: 0.115, green: 0.146, blue: 0.19)],
                                center: .init(x: 0.46, y: 0.35), startRadius: 10, endRadius: g.size.height * 0.83)
@@ -164,6 +297,10 @@ struct CharacterStudioView: View {
                                   dragging: session.draggingBody != nil, projected: session.widthMarkers)
                         .frame(width: size, height: size).offset(y: 8)
                 }
+                if session.editingFingers {
+                    StudioFingerHandles(session: session, focus: focusDigit)
+                        .frame(width: size, height: size).offset(y: 8)
+                }
                 if session.portraitLocked {
                     StudioPortraitHandles(session: session)
                         .frame(width: size, height: size).offset(y: 8)
@@ -179,7 +316,7 @@ struct CharacterStudioView: View {
                                 .monospacedDigit().padding(.horizontal, 13).padding(.vertical, 7)
                                 .background(.black.opacity(0.55), in: Capsule())
                         } else if session.cameraLocked {
-                            Label(session.editingFigure ? "Front · Body shape" : session.editingProfile ? "Profile sculpt" : "Front sculpt", systemImage: "lock.fill")
+                            Label(session.editingFingers ? (left ? "Left hand" : "Right hand") + " · " + session.fingerView : session.editingFigure ? "Front · Body shape" : session.editingProfile ? "Profile sculpt" : "Front sculpt", systemImage: "lock.fill")
                                 .padding(.horizontal, 13).padding(.vertical, 7)
                                 .background(.black.opacity(0.5), in: Capsule())
                         } else {
@@ -228,7 +365,7 @@ struct CharacterStudioView: View {
                     if session.hemTrial != nil {
                         EmptyView()
                     } else if session.cameraLocked {
-                        Label("Drag sideways   ·   ⇧ Fine   ·   Esc Cancel", systemImage: "arrow.left.and.right")
+                        Label(session.editingFingers ? "← Open   ·   Bend →   ·   ⇧ Fine   ·   Esc Cancel" : "Drag sideways   ·   ⇧ Fine   ·   Esc Cancel", systemImage: "arrow.left.and.right")
                             .padding(.horizontal, 16).padding(.vertical, 9)
                             .background(.black.opacity(0.58), in: Capsule())
                     } else {
@@ -279,6 +416,7 @@ struct CharacterStudioView: View {
             else if session.hemTrial != nil { Text("Hem preview · Apply or cancel before saving") }
             else if !session.notice.isEmpty { Text(session.notice) }
             else if session.updating { Text("Updating preview…") }
+            else if session.editingFingers { Text("Select a joint and drag sideways") }
             else if session.cameraLocked { Text("Camera locked · Drag a landmark") }
             else { Text("Drag to orbit") }
             Spacer()
@@ -314,7 +452,9 @@ struct CharacterStudioView: View {
                     case .body:
                         if let trial = session.hemTrial { hemReview(trial) }
                         else { proportions }
-                    case .hands: hands
+                    case .hands:
+                        if session.editingFingers, let gesture = session.fingerPose { bendPanel(gesture) }
+                        else { hands }
                     case .face: facial
                     case .expression: expression
                     case .surface: surfaces
@@ -863,7 +1003,7 @@ struct CharacterStudioView: View {
                 }
                 HStack {
                     Button(selected ? "Edit key" : "Add key") {
-                        digit = session.handKey?.cue.only ?? .index
+                        session.digit = session.handKey?.cue.only ?? .index
                         keyPage = session.handKey?.cue.only == nil ? "Gesture" : "Fingers"
                         session.beginHandKey()
                     }.buttonStyle(.borderedProminent)
@@ -934,8 +1074,8 @@ struct CharacterStudioView: View {
         return HStack(spacing: 2) {
             ForEach(HandModel.Finger.allCases, id: \.self) { finger in
                 Button {
-                    digit = finger
-                    if session.handTrial?.cue.only != nil {
+                    session.digit = finger
+                    if !session.editingFingers && session.handTrial?.cue.only != nil {
                         session.trialField(\.only, fallback: HandModel.Finger?.none).wrappedValue = finger
                     }
                 } label: {
@@ -945,14 +1085,24 @@ struct CharacterStudioView: View {
                     }.frame(maxWidth: .infinity).padding(.top, 7)
                         .background(selected == finger ? accent.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 5))
                         .foregroundStyle(selected == finger ? accent : .white)
-                }.buttonStyle(.plain).accessibilityIdentifier("studio.digit.\(finger.bone)")
+                }.buttonStyle(.plain)
+                    .disabled(session.editingFingers && session.handTrial?.cue.only != nil && session.handTrial?.cue.only != finger)
+                    .accessibilityIdentifier("studio.digit.\(finger.bone)")
             }
         }
     }
 
     @ViewBuilder private func fingerControls(_ settings: Binding<StudioCharacter.Fingers>, _ choice: HandPose.Ready) -> some View {
+        if !session.editingFingers {
+            Button("Edit joints on hand", systemImage: "hand.point.up.left") { focusDigit = false; session.editFingers(true) }
+                .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.editFingers")
+                .disabled((session.animated && session.handTrial == nil) || session.destinationTaken)
+            if session.animated && session.handTrial == nil {
+                Text("Choose Standing pose to edit the static hand, or edit a motion key.").foregroundStyle(.secondary)
+            }
+        }
         let selected = digit
-        fingerSelector(settings)
+        if !session.editingFingers { fingerSelector(settings) }
         HStack {
             heading((left ? "Left " : "Right ") + selected.bone)
             Spacer()
@@ -967,7 +1117,58 @@ struct CharacterStudioView: View {
                 settings.wrappedValue[selected, axis: i] = abs(angle - base) < 0.00001 ? nil : angle
             })
             row(labels[i], binding, StudioCharacter.Fingers.limits(selected, axis: i), degrees: true)
+                .foregroundStyle(session.editingFingers && session.bendAxis == i ? accent : Color.primary)
         }
+    }
+
+    @ViewBuilder private func bendPanel(_ pose: HandPose.Ready) -> some View {
+        let settings = session.fingerSettings
+        let axis = session.bendAxis
+        let angle = settings.wrappedValue[digit, axis: axis] ?? settings.wrappedValue.defaults(digit, pose: pose)[axis]
+        let limits = StudioCharacter.Fingers.limits(digit, axis: axis)
+        let names = [digit == .thumb ? "Oppose" : "Knuckle", "Middle", "Tip"]
+        HStack {
+            Label(left ? "Left hand" : "Right hand", systemImage: "hand.raised").font(.headline)
+            Spacer()
+            Button(session.handTrial == nil ? "Done" : "Back to key") { session.editFingers(false) }
+                .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.doneFingers")
+        }
+        if let trial = session.handTrial {
+            Text("\(draft.motion.title) · F\(session.timelineFrame) · \(trial.cue.only.map { $0.bone + " only" } ?? "Whole hand")")
+                .font(.headline).foregroundStyle(accent)
+            Text("Preview draft. Return to the key to apply or cancel.").foregroundStyle(.secondary)
+        } else {
+            Text("Standing pose · \(pose.title)").foregroundStyle(.secondary)
+        }
+        tabs(["Back", "Oblique", "Side"], $session.fingerView, "fingerView")
+        if session.handTrial?.cue.only == nil {
+            Button(focusDigit ? "Show all dots" : "Show just \(digit.bone) dots",
+                   systemImage: focusDigit ? "eye" : "scope") { focusDigit.toggle() }
+                .accessibilityIdentifier("studio.focusDigit")
+        }
+        Divider()
+        fingerSelector(settings)
+        HStack(spacing: 4) {
+            ForEach(0..<3, id: \.self) { i in
+                Button { session.segment = i } label: {
+                    Text("\(i + 1)  \(names[i])").font(.callout.weight(.medium))
+                        .frame(maxWidth: .infinity).padding(.vertical, 7)
+                        .background(session.segment == i ? accent : .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
+                        .foregroundStyle(session.segment == i ? Color.black : Color.white)
+                }.buttonStyle(.plain).accessibilityIdentifier("studio.segment.\(i)")
+            }
+        }
+        HStack(alignment: .firstTextBaseline) {
+            Text(String(format: "%.1f°", angle)).font(.title.bold().monospacedDigit()).foregroundStyle(accent)
+            Spacer()
+            Text("\(Int(limits.lowerBound))° to \(Int(limits.upperBound))°").foregroundStyle(.secondary)
+            Button("Reset joint") { settings.wrappedValue[digit, axis: axis] = nil }
+                .disabled(settings.wrappedValue[digit, axis: axis] == nil).accessibilityIdentifier("studio.resetJoint")
+        }
+        Text("Drag a dot sideways to bend. Lines point to overlapping joints. Start with Shift for fine control.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Divider()
+        fingerControls(settings, pose)
     }
 
     @ViewBuilder private var handShape: some View {
