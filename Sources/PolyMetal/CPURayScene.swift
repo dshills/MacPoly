@@ -315,7 +315,8 @@ struct CPURayScene: Sendable {
         return rotated / SIMD2(Float(size.meters), Float(size.meters * (size.heightToWidth ?? 1)))
     }
 
-    func intersect(origin: SIMD3<Float>, direction: SIMD3<Float>, near: Float, far: Float) -> CPURayHit? {
+    func intersect(origin: SIMD3<Float>, direction: SIMD3<Float>, near: Float, far: Float,
+                   accepting: (CPURayHit) -> Bool = { _ in true }) -> CPURayHit? {
         guard near.isFinite, near <= far, finitePoint(origin), finitePoint(direction),
               simd_length_squared(direction) > 0 else { return nil }
         var distance = far
@@ -355,16 +356,19 @@ struct CPURayScene: Sendable {
                 if !repeating.isEmpty, let material, let size = repeating[material] {
                     uv = repeatUV(size, uv: uv, position: p + ab * u + ac * v, normal: face, instance: instance)
                 }
-                best = d
                 var tint = instance.tint
                 if let colors = mesh.colors {
                     tint *= w * colors[Int(indices[offset])] + u * colors[Int(indices[offset + 1])] + v * colors[Int(indices[offset + 2])]
                 }
                 let geometric = simd_normalize(instance.inverse.transpose * simd_cross(ab, ac))
-                result = CPURayHit(distance: d, normal: normal, geometric: geometric, uv: uv,
+                let candidate = CPURayHit(distance: d, normal: normal, geometric: geometric, uv: uv,
                     materialID: material,
                     pickID: instance.pickID, tint: tint, mesh: instance.mesh,
                     corners: SIMD3(indices[offset], indices[offset + 1], indices[offset + 2]), weights: Point(w, u, v), copy: instance.copy)
+                // A rejected triangle must leave both the previous hit and the search interval intact.
+                guard accepting(candidate) else { return }
+                best = d
+                result = candidate
             }
         }
         return result

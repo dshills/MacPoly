@@ -341,6 +341,7 @@ private struct CPUIntegrator: Sendable {
     let scene: CPURayScene
     let inverse: simd_double4x4
     let surfaces: [MaterialID:Surface]
+    let hasMasks: Bool
     let panorama: CPUSky?
     let maps: [ImageID:TexturePaintCanvas]
     let finishes: [ImageID:SurfaceDataMap]
@@ -413,6 +414,10 @@ private struct CPUIntegrator: Sendable {
             }
         }
         surfaces = table
+        hasMasks = table.values.contains {
+            if case .mask = $0.alpha { return true }
+            return false
+        }
         maps = images
         self.finishes = finishes
     }
@@ -440,11 +445,26 @@ private struct CPUIntegrator: Sendable {
         }
     }
 
-    private func texel(_ binding: TextureBinding, _ hit: CPURayHit, _ slide: SIMD2<Float>) -> Pixel {
+    private func textureSample(_ binding: TextureBinding, _ hit: CPURayHit, _ slide: SIMD2<Float>) -> Pixel {
         guard let (key,uv) = place(binding,hit,slide), let image = maps[key] else { return .one }
-        let p = Pixel(image.pixel(atUV:uv))/255
+        return Pixel(image.pixel(atUV:uv))/255
+    }
+
+    private func texel(_ binding: TextureBinding, _ hit: CPURayHit, _ slide: SIMD2<Float>) -> Pixel {
+        let p = textureSample(binding,hit,slide)
         func linear(_ n: Float) -> Float { n <= 0.04045 ? n/12.92 : pow((n+0.055)/1.055,2.4) }
         return Pixel(linear(p.x),linear(p.y),linear(p.z),p.w)
+    }
+
+    // Reject holes during traversal. Advancing the ray past a hole would also
+    // skip any opaque triangle at the same depth. Portals precede surface shading.
+    private func acceptsSurface(_ hit: CPURayHit) -> Bool {
+        guard hasMasks, let id = hit.materialID, let m = surfaces[id],
+              case .mask(let cutoff) = m.alpha, portals[id] == nil else { return true }
+        var alpha = m.tint.w * hit.tint.w
+        // Only opaque materials can shift texture coordinates between copies.
+        if let binding = m.texture { alpha *= textureSample(binding,hit,.zero).w }
+        return alpha >= Float(cutoff)
     }
 
     func ray(_ x: Int, _ y: Int, _ sample: Int, _ rng: inout RaySampler) -> (RGB,RGB) {
@@ -658,7 +678,8 @@ private struct CPUIntegrator: Sendable {
         while bounce < settings.maxBounces || transmitted != nil || clearStep {
             let start = bounce == 0 && crossings == 0 && skipped == 0 && packet.activeCamera.orthoWidth == nil
                 ? Float(packet.activeCamera.near) : epsilon
-            guard let hit = scene.intersect(origin:o,direction:d,near:start,far:Float(packet.activeCamera.far)) else {
+            guard let hit = scene.intersect(origin:o,direction:d,near:start,far:Float(packet.activeCamera.far),
+                                            accepting: { acceptsSurface($0) }) else {
                 travel(until: 1e6)
                 scoreTransmitted(until: waiting?.place)
                 guard bounce < settings.maxBounces || clearStep else { break }
@@ -713,13 +734,7 @@ private struct CPUIntegrator: Sendable {
             }
             if let binding = m.texture { base *= texel(binding,hit,m.slide) }
             let p = o + d*hit.distance
-            let skip: Bool
-            switch m.alpha {
-            case .opaque: skip = false
-            case .mask(let cutoff): skip = base.w < Float(cutoff)
-            case .blend: skip = rng.unit() >= base.w
-            }
-            if skip && skipped < 32 {
+            if case .blend = m.alpha, rng.unit() >= base.w, skipped < 32 {
                 skipped += 1
                 o = p + d*epsilon
                 continue

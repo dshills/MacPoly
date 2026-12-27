@@ -1,4 +1,4 @@
-"""Exercise a live hand control and two layers of editable animation in Blender."""
+"""Exercise layered animation and a branching rig with live IK in Blender."""
 import argparse
 import json
 from math import dist
@@ -41,6 +41,44 @@ def animate(root):
     bpy.ops.wm.save_as_mainfile(filepath=str(root / "Edited.blend"), compress=False)
 
 
+def check_walk(root):
+    import bpy
+
+    bpy.ops.wm.open_mainfile(filepath=str(root / "Walk.blend"), load_ui=False, use_scripts=False)
+    scene = bpy.context.scene
+    hero = scene.objects["Hero"]
+    rig = hero.find_armature()
+    assert rig.pose.bones.keys() == rig.data.bones.keys()
+    assert set(hero.vertex_groups.keys()) == set(rig.data.bones.keys())
+    goals = {b.name: c.target for b in rig.pose.bones for c in b.constraints
+             if c.type == "IK" and c.is_valid and not c.mute and c.influence == 1}
+    assert set(goals) == {"Hand.L", "Hand.R", "Foot.L", "Foot.R"}
+    for owner in [rig, *goals.values()]:
+        curves = owner.animation_data.action.layers[0].strips[0].channelbags[0].fcurves
+        assert curves and all(c.is_valid and not c.mute and not c.lock and c.keyframe_points and not c.sampled_points
+                              for c in curves), owner.name
+        assert not any("Thigh." in c.data_path or "Shin." in c.data_path for c in curves)
+
+    # Check evaluated matrices as well as heads. With the wrong channel order
+    # the right tips had static matrices and zero heads despite moving goals.
+    errors = dict.fromkeys(goals, 0.0)
+    positions = {name: set() for name in goals}
+    for frame in range(scene.frame_start, scene.frame_end + 2):  # Include the closing key.
+        scene.frame_set(frame)
+        graph = bpy.context.evaluated_depsgraph_get()
+        live = rig.evaluated_get(graph)
+        for name, goal in goals.items():
+            tip = live.pose.bones[name]
+            assert (tip.head - tip.matrix.translation).length < 1e-6, (frame, name)
+            target = goal.evaluated_get(graph).matrix_world.translation
+            positions[name].add(tuple(target))
+            error = (live.matrix_world @ tip.head - target).length
+            assert error < 0.0001, (frame, name, error)
+            errors[name] = max(errors[name], error)
+    assert all(len(points) > 2 for points in positions.values())
+    (root / "walk-errors.json").write_text(json.dumps(errors))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--products", required=True, type=Path)
@@ -50,12 +88,15 @@ def main():
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
     env = dict(os.environ, MACPOLY_EDITABLE_MOTION=str(root), TMPDIR=str(root), HOME=str(root))
-    probe = ["xcrun", "xctest", "-XCTest", "PolyExchangeTests.BlendCharacterTests/testLiveIKWithEditableLayeredAction",
-             args.products.resolve() / "PolyExchangeTests.xctest"]
-    subprocess.run(probe, env=env, check=True, timeout=120)
-    subprocess.run([args.blender, "--background", "--factory-startup", "--disable-autoexec", "--python-exit-code", "1",
+    def probe(test):
+        subprocess.run(["xcrun", "xctest", "-XCTest", f"PolyExchangeTests.BlendCharacterTests/{test}",
+                        args.products.resolve() / "PolyExchangeTests.xctest"], env=env, check=True, timeout=120)
+
+    probe("testLiveIKWithEditableLayeredAction")
+    probe("testLiveIKChannelsFollowBranchingArmature")
+    subprocess.run([args.blender, "--background", "--factory-startup", "--disable-autoexec", "--threads", "1", "--python-exit-code", "1",
                     "--python", Path(__file__).resolve(), "--", root], env=env, check=True, timeout=120)
-    subprocess.run(probe, env=env, check=True, timeout=120)
+    probe("testLiveIKWithEditableLayeredAction")
 
     def rows(name):
         result = json.loads((root / name).read_text())
@@ -66,6 +107,7 @@ def main():
         return max(dist(x[offset:offset+3], y[offset:offset+3]) for x, y in zip(rows(a), rows(b)))
 
     summary = {"frames": 49, "max_hand_edit_m": error("before.json", "after.json", 3)}
+    summary["walk_max_goal_error_m"] = json.loads((root / "walk-errors.json").read_text())
     assert summary["max_hand_edit_m"] > 0.1
     for a, b in (("before.json", "native-in-blender.json"), ("after.json", "edited-in-blender.json")):
         target, hand = error(a, b, 0), error(a, b, 3)
@@ -78,5 +120,6 @@ def main():
 if __name__ == "__main__":
     if "--" in sys.argv:
         animate(Path(sys.argv[-1]))
+        check_walk(Path(sys.argv[-1]))
     else:
         main()

@@ -51,31 +51,37 @@ final class SkyAim: @unchecked Sendable {
     init?(_ texture: any MTLTexture, device: any MTLDevice) {
         guard texture.pixelFormat == .rgba16Float, texture.storageMode == .shared, texture.width > 1, texture.height > 1 else { return nil }
         let step = max(1, (texture.width + Self.mostColumns - 1) / Self.mostColumns)
-        let w = texture.width / step, h = max(1, texture.height / step)
+        // Rounded up, so that no cell is wider than a step. The shader takes all cells to be equally wide, so where a side is no
+        // multiple of the step, the cells end inside points of the picture. Those points count for both cells by the part in each.
+        let w = (texture.width + step - 1) / step, h = (texture.height + step - 1) / step
+        let columns = Self.places(of: texture.width, in: w), lines = Self.places(of: texture.height, in: h)
         var light = [Float](repeating: 0, count: w * h)
         var rows = [Float16](repeating: 0, count: texture.width * 4 * step)
-        for y in 0..<h {
-            let actualRows = min(step, texture.height - y * step)
-            guard actualRows > 0 else { continue }
+        for first in stride(from: 0, to: texture.height, by: step) {
+            let count = min(step, texture.height - first)
             rows.withUnsafeMutableBytes { raw in
                 texture.getBytes(raw.baseAddress!, bytesPerRow: texture.width * 8,
-                                 from: MTLRegionMake2D(0, y * step, texture.width, actualRows), mipmapLevel: 0)
+                                 from: MTLRegionMake2D(0, first, texture.width, count), mipmapLevel: 0)
             }
-            let invArea = 1.0 / Float(actualRows * step)
             rows.withUnsafeBufferPointer { cells in
-                for x in 0..<w {
-                    var sum: Float = 0
-                    for row in 0..<actualRows {
-                        for column in 0..<step {
-                            let i = (row * texture.width + x * step + column) * 4
-                            let value = 0.2126 * Float(cells[i]) + 0.7152 * Float(cells[i + 1]) + 0.0722 * Float(cells[i + 2])
-                            if value.isFinite { sum += max(0, value) }
-                        }
+                for row in 0..<count {
+                    let line = lines[first + row]
+                    for (x, column) in columns.enumerated() {
+                        let i = (row * texture.width + x) * 4
+                        let value = 0.2126 * Float(cells[i]) + 0.7152 * Float(cells[i + 1]) + 0.0722 * Float(cells[i + 2])
+                        guard value.isFinite, value > 0 else { continue }
+                        let at = line.cell * w + column.cell
+                        light[at] += value * line.part * column.part
+                        if column.part < 1 { light[at + 1] += value * line.part * (1 - column.part) }
+                        guard line.part < 1 else { continue }
+                        light[at + w] += value * (1 - line.part) * column.part
+                        if column.part < 1 { light[at + w + 1] += value * (1 - line.part) * (1 - column.part) }
                     }
-                    light[y * w + x] = sum * invArea
                 }
             }
         }
+        let part = Float(Double(w * h) / Double(texture.width * texture.height))
+        for i in light.indices { light[i] *= part }
         // The sky is read smoothly between its points, so light reaches a little into the neighbors.
         light = Self.spread(light, w, h)
 
@@ -115,6 +121,15 @@ final class SkyAim: @unchecked Sendable {
         guard let made = device.makeBuffer(bytes: words, length: words.count * 4, options: .storageModeShared) else { return nil }
         made.label = "Bright parts of the sky"
         (buffer, width, height) = (made, w, h)
+    }
+
+    /// The cell in which each point along one side begins, and the part of the point that lies in it. The rest lies in the next cell.
+    /// There are at least as many points as cells, so none reaches further. The last one ends with the last cell.
+    private static func places(of points: Int, in cells: Int) -> [(cell: Int, part: Float)] {
+        (0..<points).map { i in
+            let cell = i * cells / points
+            return (cell, min(1, Float((cell + 1) * points - i * cells) / Float(cells)))
+        }
     }
 
     /// Weights 1, 6, 1 in both directions: the average of a straight blend between points. Rows end, columns go around.

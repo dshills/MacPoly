@@ -366,6 +366,64 @@ extension BlendCharacterTests {
         return doc
     }
 
+    /// The hands' children follow both legs in the native skin palette. Blender's
+    /// IK solver expects each hand's subtree immediately after the hand instead.
+    func testLiveIKChannelsFollowBranchingArmature() throws {
+        var doc = empty()
+        let id = ObjectID()
+        let hero = try doc.characterCommand(.init(.hero),name:"Hero",objectID:id,moves:.init(moves:[.walk]))
+        doc = try DocumentReducer.apply(command:hero.command,to:doc,selection:.init()).get().snapshot
+        let rig = try XCTUnwrap(doc.skeletons[hero.skeletonID])
+        let body = try HumanBones(rig)
+        var walk = try XCTUnwrap(doc.clips[hero.moves[0].clipID])
+        // Let keyed goals alone drive the legs. Editable IK needs a world-space
+        // rig, and the automatic blink would require sampling.
+        for side in [body.left,body.right] {
+            for joint in [side.thigh,side.shin] {
+                walk.tracks.removeAll { $0.target == .jointRotation(rig.id,joint) }
+            }
+        }
+        doc.clips[walk.id] = walk
+        doc.renderSettings.activeClipID = walk.id
+        doc.skeletons[rig.id]?.carrier = nil
+        var mesh = try XCTUnwrap(doc.objects[id]?.kind.meshData)
+        mesh.shapeKeys = []
+        mesh.faceControls = []
+        mesh.blinking = nil
+        doc.objects[id]?.kind = .mesh(mesh)
+
+        let plan = BlendSavePlan(doc,editableMotion:true)
+        XCTAssertFalse(plan.report.isBlocked,plan.report.errors.description)
+        let bytes = try BlendWriter(plan:plan).encode()
+        let copy = try read(bytes)
+        try plan.verifyCharacters(source:doc,reopened:copy)
+        let other = try XCTUnwrap(copy.skeletons.values.first)
+        XCTAssertEqual(other.ikConstraints.filter { $0.weight == 1 }.count,4)
+        let traversal = other.joints.map(\.name)
+        XCTAssertNotEqual(traversal,rig.joints.map(\.name))
+
+        // Inspect the file itself. The importer resolves channels by name and
+        // Blender can repair links on load, hiding a broken channel list.
+        let archive = try BlendArchive(bytes)
+        let block = try XCTUnwrap(archive.blocks.first { archive.layouts[$0.schema].name == "bPose" })
+        let pose = try archive.record(block)
+        let channels = try pose.list("chanbase",expected:"bPoseChannel")
+        XCTAssertEqual(try channels.map { try $0.1.string("name") },traversal)
+        XCTAssertEqual(try pose.nested("chanbase").pointer("last"),channels.last?.0)
+        let byName = Dictionary(uniqueKeysWithValues:rig.joints.map { ($0.name,$0) })
+        var addresses = [JointID:UInt64]()
+        for (i,entry) in channels.enumerated() {
+            let bone = try XCTUnwrap(byName[entry.1.string("name")])
+            XCTAssertEqual(try entry.1.pointer("prev"),i == 0 ? 0 : channels[i-1].0)
+            let parent = try bone.parentJointID.map { try XCTUnwrap(addresses[$0]) } ?? 0
+            XCTAssertEqual(try entry.1.pointer("parent"),parent)
+            addresses[bone.id] = entry.0
+        }
+        if let path = ProcessInfo.processInfo.environment["MACPOLY_EDITABLE_MOTION"] {
+            try bytes.write(to:URL(fileURLWithPath:path).appendingPathComponent("Walk.blend"),options:.withoutOverwriting)
+        }
+    }
+
     /// The optional Blender check uses the very same scene as the native test.
     func testLiveIKWithEditableLayeredAction() throws {
         let source = try editableRig()
