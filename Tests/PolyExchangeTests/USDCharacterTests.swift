@@ -332,17 +332,20 @@ final class USDCharacterTests: XCTestCase {
             ])]
             return clip
         }
-        let reach = action("Reach", 7, 15, 54), retract = action("Retract", 31, 43, -78)
-        doc.clips = [reach.id: reach, retract.id: retract]
-        try withFile("usda") { url in
+        func check(_ url: URL, _ reach: AnimationClip, _ retract: AnimationClip) throws {
+            doc.clips = [reach.id: reach, retract.id: retract]
             var files = [ExchangeImportResult]()
             for clip in [reach, retract] {
                 doc.renderSettings.activeClipID = clip.id == reach.id ? retract.id : reach.id
-                let text = try USDExporter.exportUSDA(snapshot: doc, options: .init(clipID: clip.id)).usdaString
+                let file = url.deletingLastPathComponent().appendingPathComponent("\(files.count).usda")
+                let options = USDExportOptions(clipID: clip.id)
+                let report = USDExporter.preflightUSDExport(snapshot: doc, options: options)
+                XCTAssertFalse(report.isBlocked, "\(report.errors)")
+                let written = try USDLayerExchange.write(doc, to: file, options: options)
+                XCTAssertEqual(written.requiredLossCodes, report.requiredLossCodes)
+                let text = try String(contentsOf: file, encoding: .utf8)
                 XCTAssertTrue(text.contains("def SkelAnimation \"Animation\""))
                 XCTAssertTrue(text.contains("displayName = \"\(clip.name)\""))
-                let file = url.deletingLastPathComponent().appendingPathComponent("\(files.count).usda")
-                try Data(text.utf8).write(to: file)
                 files.append(try SceneImportSettings().read(file))
             }
             for order in [files, Array(files.reversed())] {
@@ -367,6 +370,11 @@ final class USDCharacterTests: XCTestCase {
                 XCTAssertEqual(again.objectOrder, scene.objectOrder)
             }
         }
+        var reach = action("Reach", 7, 15, 54), retract = action("Retract", 31, 43, -78)
+        try withFile("usda") { try check($0, reach, retract) }
+        // Labels follow the selected clip ID, independently of its range, motion and active sibling.
+        swap(&reach.name, &retract.name)
+        try withFile("usda") { try check($0, reach, retract) }
     }
 
     func testUSDActionDisplayNameEscapingAndFallback() throws {
