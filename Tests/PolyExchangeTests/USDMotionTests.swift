@@ -57,6 +57,60 @@ final class USDMotionTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(pose.lightIntensities[lamp.id]), 20, accuracy: 1e-4)
     }
 
+    func testReferencedSkeletonAnimationsKeepDistinctUTF8Paths() throws {
+        func animation(_ name: String, x: Int) -> String {
+            """
+            def SkelAnimation "\(name)" {
+                uniform token[] joints = ["Root"]
+                float3[] translations.timeSamples = { 0: [(0, 0, 0)], 24: [(\(x), 0, 0)] }
+                quatf[] rotations = [(1, 0, 0, 0)]
+                half3[] scales = [(1, 1, 1)]
+            }
+            """
+        }
+        func actor(_ suffix: String, source: String) -> String {
+            let identity = "((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1))"
+            return """
+            def SkelRoot "Actor\(suffix)" {
+                def Skeleton "Rig\(suffix)" (prepend apiSchemas = ["SkelBindingAPI"]) {
+                    uniform token[] joints = ["Root"]
+                    uniform matrix4d[] bindTransforms = [\(identity)]
+                    uniform matrix4d[] restTransforms = [\(identity)]
+                    rel skel:animationSource = </Scene/Clips/\(source)>
+                }
+            }
+            """
+        }
+
+        for (a, b) in [("CafeA", "CafeB"), ("caf\u{E9}", "cafe\u{301}")] {
+            let left = animation(a, x: 2), right = animation(b, x: -2)
+            for reversed in [false, true] {
+                let text = """
+                #usda 1.0
+                ( metersPerUnit = 1 upAxis = "Y" framesPerSecond = 24 timeCodesPerSecond = 24 )
+                class Scope "AnimLib" {
+                    \(reversed ? right : left)
+                    \(reversed ? left : right)
+                }
+                def Xform "Scene" {
+                    def Scope "Clips" (prepend references = </AnimLib>) {}
+                    \(actor("A", source: a))
+                    \(actor("B", source: b))
+                }
+                """
+                let doc = try USDImporter.importUSD(data: Data(text.utf8)).snapshot
+                let clipID = try XCTUnwrap(doc.renderSettings.activeClipID)
+                let pose = AnimationEvaluator.evaluate(snapshot: doc, clipID: clipID, frame: 24)
+                for (name, expected) in [("RigA", 2.0), ("RigB", -2.0)] {
+                    let rig = try XCTUnwrap(doc.skeletons.values.first { $0.name == name })
+                    let root = try XCTUnwrap(rig.joints.first { $0.name == "Root" })
+                    let translation = try XCTUnwrap(pose.jointTranslations[root.id])
+                    XCTAssertEqual(translation.x, expected, accuracy: 1e-6, "\(name), \(a), reversed: \(reversed)")
+                }
+            }
+        }
+    }
+
     func testGapsAndDamageAreReported() throws {
         let text = """
         #usda 1.0
