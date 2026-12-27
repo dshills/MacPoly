@@ -943,7 +943,7 @@ public enum GLBExporter {
         }
         informationalNotes += source.visualNodeNotes(checkedMaterialIDs)
         if checkedMaterialIDs.contains(where: { source.materials[$0]?.bakedLight != nil }) {
-            informationalNotes.append("Baked light is the second UV map, and its image is in \(bakedLightExtension). Engines without that extension need the image set by hand.")
+            informationalNotes.append("For baked light, each material’s \(bakedLightExtension) extension references the image and selects its UV set with texCoord (default 0). In engines without this extension, assign the image and UV set manually.")
         }
         if let note = snapshot.pointLightNote(scopeIDs, unlit: options.unlit) { informationalNotes.append(note) }
         let softened = checkedMaterialIDs.filter { (source.materials[$0]?.softEdges ?? 0) > 0 }
@@ -3177,7 +3177,7 @@ public enum GLBExporter {
 
     static let bakedLightExtension = "MOZ_lightmap"
 
-    /// The render map comes first and baked light second, because that is where engines look for them.
+    /// Put the render map first, followed by all UV sets used for baked light.
     private static func mapOrder(_ mesh: MeshHandle, lights: Set<UInt32>) -> [UInt32] {
         let first = mesh.renderUVLayerID, others = mesh.uvLayers.map(\.id).filter { $0 != first }.sorted()
         return [first] + others.filter(lights.contains) + others.filter { !lights.contains($0) }
