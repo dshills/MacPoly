@@ -39,7 +39,11 @@ extension Ruffle {
             guard mine.count >= 4 else { continue }
             let part = max(2, mine.count / 12)
             func mean(_ list: ArraySlice<Int>) -> SIMD3<Double> { list.reduce(.zero) { $0 + points[$1] } / Double(list.count) }
-            let top = world.transformPoint(mean(mine.prefix(part))), end = world.transformPoint(mean(mine.suffix(part)))
+            // Measure the waistband by height. On densely gathered skirts a fixed share of
+            // vertices reaches into the flared tiers, lowering the pivot and separating them in a bend.
+            let high = heights[mine[0]], band = (high - heights[mine[mine.count - 1]]) / 12
+            let seam = mine.prefix { heights[$0] >= high - band }
+            let top = world.transformPoint(mean(seam)), end = world.transformPoint(mean(mine.suffix(part)))
             guard simd_distance(top, end) > body.height * 0.03 else { continue }
             let isLong = simd_distance(top, end) > body.height * 0.2, long = simd_distance(top, end)
             // A skirt that reaches past the knee bends there, so that it lies on the lap and falls over the knee. A shorter one bends in the middle and drapes over the thigh.
