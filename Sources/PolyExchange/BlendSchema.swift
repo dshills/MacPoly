@@ -28,6 +28,8 @@ struct BlendSchema: Sendable {
     /// weights, shape keys and constraints. The profiles above stay readable.
     static let current = BlendSchema(optics: true, animated: true, stack: true, textured: true, complete: true)
 
+    // Separate profile keeps all prior approved DNA byte streams unchanged.
+    static let solidify = BlendSchema(optics:true, animated:true, stack:true, textured:true, complete:true, solidify:true)
     static let editableMotion = BlendSchema(optics:true, animated:true, stack:true, textured:true, complete:true, lens:true, power:true, nla:true)
     static let lightKeys = BlendSchema(optics:true, animated:true, stack:true, textured:true, complete:true, lens:true, power:true)
     static let zoom = BlendSchema(optics:true, animated:true, stack:true, textured:true, complete:true, lens:true)
@@ -48,7 +50,7 @@ struct BlendSchema: Sendable {
         return result
     }
 
-    private init(optics: Bool, animated: Bool = false, stack: Bool = false, textured: Bool = false, complete: Bool = false, lens: Bool = false, power: Bool = false, nla: Bool = false) {
+    private init(optics: Bool, animated: Bool = false, stack: Bool = false, textured: Bool = false, complete: Bool = false, lens: Bool = false, power: Bool = false, nla: Bool = false, solidify: Bool = false) {
         var definitions = [
             ("raw_data",""),
             ("ListBase","void:*first void:*last"),
@@ -83,6 +85,9 @@ struct BlendSchema: Sendable {
                 ("MirrorModifierData","ModifierData:modifier short:flag float:tolerance float:bisect_threshold uchar:use_correct_order_on_merge float:uv_offset[2] float:uv_offset_copy[2] Object:*mirror_ob"),
                 ("ArrayModifierData","ModifierData:modifier Object:*start_cap Object:*end_cap Object:*curve_ob Object:*offset_ob float:offset[3] float:scale[3] float:merge_dist int:fit_type int:offset_type int:flags int:count float:uv_offset[2]")
             ]
+        }
+        if solidify {
+            definitions.append(("SolidifyModifierData","ModifierData:modifier char:defgrp_name[64] char:shell_defgrp_name[64] char:rim_defgrp_name[64] float:offset float:offset_fac float:offset_fac_vg float:offset_clamp char:mode char:nonmanifold_offset_mode char:nonmanifold_boundary_mode float:crease_inner float:crease_outer float:crease_rim int:flag short:mat_ofs short:mat_ofs_rim float:merge_tolerance float:bevel_convex"))
         }
         if nla {
             definitions += [

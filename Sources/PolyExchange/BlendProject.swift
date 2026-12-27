@@ -1,4 +1,5 @@
 import Foundation
+import PolyCore
 
 public struct BlendInventory: Codable, Sendable {
     public struct Resource: Codable, Sendable {
@@ -45,6 +46,8 @@ public struct BlendProject {
     public let inventory: BlendInventory
     let archive: BlendArchive
     let source: URL
+    // DATA addresses repeat across Blender objects. File offsets do not.
+    let solidify: [Int:ModifierKind]
     private let bindings: [String:Binding]
 
     public init(from url: URL) throws {
@@ -74,6 +77,13 @@ public struct BlendProject {
             try BlendLimits.check(paths[unique] == nil)
             let control = BlendInventory.Control(path:unique,value:value,minimum:min,maximum:max)
             paths[unique] = Binding(kind:kind,offset:offset,control:control)
+        }
+        var solidify = [Int:ModifierKind](), users = [UInt64:Int]()
+        if let index = a.typeIndex["SolidifyModifierData"], a.blocks.contains(where:{ $0.schema == index }) {
+            for object in a.blocks where object.code == "OB" && a.layouts[object.schema].name == "Object" {
+                let r = try a.record(object)
+                if try r.short("type") == 1 { users[try r.pointer("data"),default:0] += 1 }
+            }
         }
         for block in a.blocks where block.schema > 0 && block.count > 0 {
             let record = try a.record(block), type = record.layout.name
@@ -138,6 +148,15 @@ public struct BlendProject {
                 if let loss = try BlendInventoryLosses.shapeKey(record) { losses.insert(loss) }
             case "Key":
                 if try record.byte("type") != 1 { losses.insert("Absolute shape keys stay in the Blender copy.") }
+            case "SolidifyModifierData":
+                if let kind = try record.solidify(block,users:users) {
+                    solidify[record.offset] = kind
+                    let name = try record.nested("modifier").string("name")
+                    try add(owner+"/modifier/"+name+"/thickness",record.field("offset",size:4),
+                            min:BlendSolidify.thickness.lowerBound,max:BlendSolidify.thickness.upperBound)
+                } else {
+                    losses.insert("SolidifyModifierData on \(owner.dropFirst(2)) stays in the Blender copy. Only a simple stationary rectangular sheet with default offset is editable.")
+                }
             case "MirrorModifierData", "ArrayModifierData":
                 if try record.editableModifiers().isEmpty {
                     losses.insert("\(type) with unsupported settings stays in the Blender copy.")
@@ -190,6 +209,7 @@ public struct BlendProject {
         losses.formUnion(try a.uvMapLosses(surfaces))
         losses.formUnion(try a.boneLosses())
         if tables["Scene",default:0] > 1 { losses.insert("Scenes share native collections. Scene-specific frame ranges and view layer restrictions stay in the Blender copy.") }
+        self.solidify = solidify
         self.bindings = paths
         inventory = .init(format:"Blender 5.3 64-bit LE 01",compression:a.compression,sourceSHA256:a.digest,
                           schemaSHA256:a.layoutDigest,resources:resources,structures:tables,
