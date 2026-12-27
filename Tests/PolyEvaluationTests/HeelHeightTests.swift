@@ -1002,6 +1002,34 @@ final class HeelHeightTests: XCTestCase {
         XCTAssertEqual(made.blockHeels?.count, 2)
     }
 
+    /// A move of a file whose keys were moved or taken out in it: each new key owns what the file says about the key it was.
+    func testReplacedKeysOwnWhatTheirHeelsAdded() throws {
+        let walk = try Walk(), clip = walk.clip, rig = walk.rig.id, url = URL(fileURLWithPath: "/Hero.macpoly")
+        func edited(_ scene: DocumentSnapshot) -> DocumentSnapshot {
+            var scene = scene
+            for t in scene.clips[clip]!.tracks.indices where walk.sides.contains(where: { scene.clips[clip]!.tracks[t].target == .jointRotation(rig, $0.foot) }) {
+                scene.clips[clip]!.tracks[t].keyframes.removeSubrange(5...6)
+                scene.clips[clip]!.tracks[t].keyframes[4].tick += TimeClock.ticksPerSecond / 15
+            }
+            return scene
+        }
+        func replaced(_ scene: DocumentSnapshot) throws -> DocumentSnapshot {
+            let result = try XCTUnwrap(scene.rememberingImport(of: url).replacingImport(with: edited(scene).rememberingImport(of: url)))
+            XCTAssertEqual(result.figures.first?.updatedMoves.count, 1)
+            return result.snapshot
+        }
+        let high = try wearing(.heeled, rig, walk.bare), next = try replaced(high), file = try XCTUnwrap(edited(high).clips[clip]), made = try XCTUnwrap(next.clips[clip])
+        for heel in try XCTUnwrap(made.blockHeels) {
+            let target = TrackTarget.jointRotation(rig, heel.foot), were = try XCTUnwrap(file.tracks.first { $0.target == target }).keyframes, are = try XCTUnwrap(made.tracks.first { $0.target == target }).keyframes
+            let said = Dictionary(uniqueKeysWithValues: try XCTUnwrap(file.blockHeels?.first { $0.foot == heel.foot }).turns.map { ($0.key, $0) }), says = Dictionary(uniqueKeysWithValues: heel.turns.map { ($0.key, $0) })
+            XCTAssertTrue(Set(were.map(\.id)).isDisjoint(with: are.map(\.id)))
+            for (old, new) in zip(were, are) { XCTAssertEqual(says[new.id]?.change, try XCTUnwrap(said[old.id]).change) }
+            XCTAssertEqual(heel.turns.count, said.count)
+        }
+        let wanted = try keys(clip, rig, replaced(walk.bare))
+        for scene in [next, try reopened(next)] { try expectSameKeys(keys(clip, rig, wearing(.soft, rig, scene)), wanted, "replaced") }
+    }
+
     /// Feet that cannot bend are not raised, and nothing about their walk changes.
     func testFeetWithoutToesKeepTheirWalk() throws {
         let id = ObjectID(), empty = DocumentSnapshot.makeEmpty()

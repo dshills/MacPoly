@@ -319,9 +319,9 @@ struct ImportedRig {
     }
 
     /// The tracks that a clip of the file has for this skeleton, with their settings. Bones the scene does not have are left out.
-    func tracks(of clip: AnimationClip, carry: RestCarry, isAdded: Bool, hasNewBones: Bool, shapes: [TrackTarget: TrackTarget], reusing old: AnimationClip? = nil) -> (tracks: [AnimationTrack], channels: [ActionChannel]) {
+    func tracks(of clip: AnimationClip, carry: RestCarry, isAdded: Bool, hasNewBones: Bool, shapes: [TrackTarget: TrackTarget], reusing old: AnimationClip? = nil) -> (tracks: [AnimationTrack], channels: [ActionChannel], keys: [TrackTarget: [KeyID: KeyID]]) {
         let known = Dictionary((old?.tracks ?? []).map { ($0.target, $0.id) }) { a, _ in a }
-        var tracks = [AnimationTrack](), channels = [ActionChannel]()
+        var tracks = [AnimationTrack](), channels = [ActionChannel](), all = [TrackTarget: [KeyID: KeyID]]()
         for track in clip.tracks {
             let target: TrackTarget
             if let part = track.target.joint {
@@ -334,6 +334,7 @@ struct ImportedRig {
                 ids[key.id] = id
                 return Keyframe(id: id, tick: key.tick, value: key.value, interpolation: key.interpolation, inTangent: key.inTangent, outTangent: key.outTangent)
             }
+            all[target] = ids
             let made = AnimationTrack(id: known[target] ?? TrackID(), target: target, keyframes: keys, extrapolation: track.extrapolation)
             tracks.append(carry.track(made, isAdded: isAdded))
             if var channel = clip.action?.channels.first(where: { $0.trackID == track.id }) {
@@ -343,7 +344,7 @@ struct ImportedRig {
                 channels.append(channel)
             }
         }
-        return (tracks, channels)
+        return (tracks, channels, all)
     }
 }
 
@@ -529,7 +530,12 @@ extension DocumentSnapshot {
             let turned = Set(next.tracks.filter { gone.contains($0.id) }.map(\.target))
             next.setBlockHeels((next.blockHeels ?? []).map { heel in
                 var heel = heel
-                if turned.contains(.jointRotation(heel.rig, heel.foot)) { heel.turns = clip.blockHeels?.first { $0.rig == rig.theirs.id && rig.joints[$0.foot] == heel.foot }?.turns ?? [] }
+                let foot = TrackTarget.jointRotation(heel.rig, heel.foot)
+                if turned.contains(foot) {
+                    // Each new key owns what the file says about the key that it was. Of a key that the file took out, the time is left.
+                    let turns = clip.blockHeels?.first { $0.rig == rig.theirs.id && rig.joints[$0.foot] == heel.foot }?.turns ?? []
+                    heel.turns = turns.map { .init(key: made.keys[foot]?[$0.key] ?? $0.key, tick: $0.tick, change: $0.change, slope: $0.slope) }
+                }
                 return heel
             })
             next.tracks = next.tracks.filter { !gone.contains($0.id) } + made.tracks
