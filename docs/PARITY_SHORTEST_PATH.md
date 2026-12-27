@@ -11,7 +11,17 @@ Several visible, unlocked meshes can participate. Select two endpoints per parti
 
 ## Comparison
 
-The [Blender probe](../Scripts/Parity/mesh_paths.py) creates a 5 × 4 sheet with one raised vertex and two endpoints for each call. Blender 5.3.0 and 5.3.1 produced the same [72 reference selections](../Fixtures/Parity/shortest-path.json). MacPoly selected the same elements in 60 cases. Twelve differed in equal-cost routes and their checker subsets. MacPoly resolves equal costs by stable mesh ID. The [tests](../Tests/PolyCoreTests/MeshShortestPathTests.swift) check the tied costs, checker intervals and deterministic replay. These measurements cover the fixture. Other topologies, especially irregular edge-ring paths and non-manifold regions, may differ. The edge-ring metric uses edge midpoints.
+The [Blender probe](../Scripts/Parity/mesh_paths.py) creates a 5 × 4 sheet with one raised vertex and two endpoints for each call. Blender 5.3.0 and 5.3.1 produced the same [72 reference selections](../Fixtures/Parity/shortest-path.json). MacPoly selects the same elements in all 72, equal-cost routes and checker subsets included. The [tests](../Tests/PolyCoreTests/MeshShortestPathTests.swift) require every one, and also check checker patterns against the full route, identical routes on a rebuilt mesh, and minimal edge step counts.
+
+Several routes often share the lowest cost. The search settles them the same way every time:
+
+- The waiting list is a binary heap in which an entry never moves past an equal cost.
+- Edges around a vertex are visited in the order the polygon list first uses them, starting each polygon with its closing side. Loose edges come last.
+- Fewest Steps keeps one state per edge. Local Distance keeps one per edge end, because the cost of a turn depends on the side it leaves by.
+
+Ties therefore depend on the start element and on the stored order of elements. Swapping the endpoints or reordering polygons can choose another route of equal cost.
+
+These rules were also compared once with Blender 5.3.0 on seven other small meshes: flat, wide and uneven sheets, triangles, a tube, a sheet with holes and one with shuffled elements. Of 1,512 selections, 1,227 matched, up from 1,008 with ties resolved by stable ID. That comparison is not part of the fixture. The largest remaining differences are edge regions from Fill (16 of 84 matched) and edge rings with Face stepping (44 of 84). Fill has no tie to resolve, so its rule for edges differs. Ties between lengths that are not exact in binary can also differ, because MacPoly adds in double precision. The edge-ring metric uses edge midpoints.
 
 With `blender` pointing to a Blender executable, regenerate the oracle in a temporary file and compare it without changing the fixture.
 
