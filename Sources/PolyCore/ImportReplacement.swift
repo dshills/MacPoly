@@ -289,7 +289,7 @@ public extension DocumentSnapshot {
             if !result.pairs.isEmpty {
                 // An old scene without notes has no parent identity. Allocated
                 // names can look unique even when the authored names were not.
-                if origin.isGLTF {
+                if origin.usesAllocatedNames {
                     let candidates = Set(result.pairs.keys.compactMap { objects[$0]?.name })
                     let ambiguous = old.keys.contains { name in
                         guard let base = ImportSource.Component.allocatedBase(name) else { return false }
@@ -299,7 +299,7 @@ public extension DocumentSnapshot {
                         guard let leaf = part.importSource?.matchingPath?.last else { return true }
                         return leaf.name != Data(part.name.utf8)
                     }) {
-                        throw PolyCoreError.invalidOperation("The original glTF part names are ambiguous. Import the file as a new copy instead.")
+                        throw PolyCoreError.invalidOperation("The original part names in “\(origin.file)” are ambiguous. Import the file as a new copy instead.")
                     }
                 }
                 // Cameras, lights and groups of the same name belong to them.
