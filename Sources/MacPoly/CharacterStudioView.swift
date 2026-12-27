@@ -32,7 +32,7 @@ struct CharacterStudioView: View {
             header.disabled(session.previewingKey || session.draggingMarker)
             Divider()
             HStack(spacing: 0) {
-                rail.frame(width: 172).disabled(session.editingKey || session.checkingPoseClothing || session.draggingMarker)
+                rail.frame(width: 172).disabled(session.hemTrial != nil || session.editingKey || session.checkingPoseClothing || session.draggingMarker)
                 Divider()
                 stage
                 Divider()
@@ -158,7 +158,7 @@ struct CharacterStudioView: View {
                 } else if session.error.isEmpty {
                     ProgressView("Building \(draft.name)…")
                 }
-                if session.editingFigure && !session.hideWidthMarkers {
+                if session.editingFigure && session.hemTrial == nil && !session.hideWidthMarkers {
                     StudioBodyMap(session: session, draft: draft, part: session.bodyPart, locks: session.bodyLocks,
                                   readings: session.updating ? [:] : session.bodyDimensions,
                                   dragging: session.draggingBody != nil, projected: session.widthMarkers)
@@ -174,7 +174,11 @@ struct CharacterStudioView: View {
                 }
                 VStack {
                     HStack {
-                        if session.cameraLocked {
+                        if let trial = session.hemTrial {
+                            Text("\(draft.motion.title) · F\(session.bodySample) · \(trial.after ? "Adjusted" : "Current")")
+                                .monospacedDigit().padding(.horizontal, 13).padding(.vertical, 7)
+                                .background(.black.opacity(0.55), in: Capsule())
+                        } else if session.cameraLocked {
                             Label(session.editingFigure ? "Front · Body shape" : session.editingProfile ? "Profile sculpt" : "Front sculpt", systemImage: "lock.fill")
                                 .padding(.horizontal, 13).padding(.vertical, 7)
                                 .background(.black.opacity(0.5), in: Capsule())
@@ -221,7 +225,9 @@ struct CharacterStudioView: View {
                             .background(.black.opacity(0.55), in: Capsule())
                     }
                     Spacer()
-                    if session.cameraLocked {
+                    if session.hemTrial != nil {
+                        EmptyView()
+                    } else if session.cameraLocked {
                         Label("Drag sideways   ·   ⇧ Fine   ·   Esc Cancel", systemImage: "arrow.left.and.right")
                             .padding(.horizontal, 16).padding(.vertical, 9)
                             .background(.black.opacity(0.58), in: Capsule())
@@ -240,7 +246,7 @@ struct CharacterStudioView: View {
                         .buttonStyle(.plain).padding(.vertical, 10).padding(.horizontal, 17)
                         .background(.black.opacity(0.46), in: Capsule())
                     }
-                }.padding(18).opacity(session.editingFigure && session.hideWidthMarkers ? 0 : 1)
+                }.padding(18).opacity(session.editingFigure && session.hemTrial == nil && session.hideWidthMarkers ? 0 : 1)
             }
             .frame(width: g.size.width, height: g.size.height).clipped()
             .contentShape(Rectangle())
@@ -270,6 +276,7 @@ struct CharacterStudioView: View {
             if !session.error.isEmpty { Text(session.error).foregroundStyle(.orange).textSelection(.enabled) }
             else if session.editingFigure && session.draggingBody != nil { Text("Preview · Release to refit clothes") }
             else if session.editingFigure && session.updating { Text("Updating dressed figure…") }
+            else if session.hemTrial != nil { Text("Hem preview · Apply or cancel before saving") }
             else if !session.notice.isEmpty { Text(session.notice) }
             else if session.updating { Text("Updating preview…") }
             else if session.cameraLocked { Text("Camera locked · Drag a landmark") }
@@ -304,7 +311,9 @@ struct CharacterStudioView: View {
                 VStack(alignment: .leading, spacing: session.reviewingFit ? 9 :
                         (session.section == .hands || session.section == .body ? 12 : 15)) {
                     switch session.section {
-                    case .body: proportions
+                    case .body:
+                        if let trial = session.hemTrial { hemReview(trial) }
+                        else { proportions }
                     case .hands: hands
                     case .face: facial
                     case .expression: expression
@@ -380,6 +389,77 @@ struct CharacterStudioView: View {
             .disabled(locked).overlay(alignment: .topTrailing) {
                 if locked { Image(systemName: "lock.fill").font(.caption).padding(.trailing, 36) }
             }
+    }
+
+    private func hemReview(_ trial: StudioHemTrial) -> some View {
+        VStack(alignment: .leading, spacing: 13) {
+            Label("Inner hem", systemImage: "scissors").font(.title3.bold())
+            Text("Give the thighs room by pulling the inner fold toward the rim. The outer edge and hem height stay fixed.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text("Move up to").fontWeight(.medium)
+                Spacer()
+                Button { session.updateHem(amount: trial.amount - 1) } label: { Image(systemName: "minus") }
+                    .disabled(trial.amount == 0).accessibilityLabel("Reduce hem room").accessibilityIdentifier("studio.hemLess")
+                Text("\(trial.amount) mm").monospacedDigit().foregroundStyle(accent).frame(minWidth: 44)
+                Button { session.updateHem(amount: trial.amount + 1) } label: { Image(systemName: "plus") }
+                    .disabled(trial.amount == StudioCharacter.hemRange.upperBound).accessibilityLabel("Increase hem room")
+                    .accessibilityIdentifier("studio.hemMore")
+                Button("Reset") { session.updateHem(amount: 0) }.accessibilityIdentifier("studio.hemReset")
+            }.controlSize(.small)
+            tabs(["Current", "Adjusted"], Binding(get: { trial.after ? "Adjusted" : "Current" },
+                set: { session.updateHem(after: $0 == "Adjusted") }), "hemView")
+            tabs(["Right", "Front", "Left"], Binding(get: { trial.angle < 0 ? "Right" : trial.angle > 0 ? "Left" : "Front" },
+                set: { session.updateHem(angle: $0 == "Right" ? -45 : $0 == "Left" ? 45 : 0) }), "hemAngle")
+            HStack {
+                Text(draft.motion.title).fontWeight(.medium)
+                Spacer()
+                Text("Frame \(session.bodySample) / \(session.frameCount)").monospacedDigit()
+            }
+            Slider(value: Binding(get: { Double(session.bodySample) },
+                                  set: { session.updateHem(frame: Int($0.rounded())) }),
+                   in: 0...Double(max(1, session.frameCount)), step: 1)
+                .disabled(session.frameCount == 0).accessibilityLabel("Hem preview frame")
+            Divider()
+            Text("Whole top · this frame only").fontWeight(.semibold)
+            if let row = session.hemSample, !session.updating, session.error.isEmpty {
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 8) {
+                    GridRow {
+                        Text("Triangles")
+                        Text("Current")
+                        Text("Adjusted")
+                    }.foregroundStyle(.secondary)
+                    hemCounts("Trim", row.before.trim, row.after.trim)
+                    hemCounts("Fabric", row.before.fabric, row.after.fabric)
+                    hemCounts("Exposed ≈", row.before.exposed, row.after.exposed)
+                }.monospacedDigit()
+                Text(row.worse ? "Some counts increased. Check the other angles." :
+                     "Crossings can be hidden. Exposure checks eight angles. Review other frames before applying.")
+                    .font(.callout).foregroundStyle(row.worse ? Color.orange : .secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text(session.updating ? "Checking this frame…" : session.error).font(.callout).foregroundStyle(.secondary)
+            }
+            HStack {
+                Button("Cancel") { session.finishHem(apply: false) }.keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("studio.hemCancel")
+                Spacer()
+                Button("Apply hem") { session.finishHem(apply: true) }.buttonStyle(.borderedProminent)
+                    .disabled(!trial.after || trial.amount == trial.original || session.updating ||
+                              session.hemSample == nil || !session.error.isEmpty)
+                    .accessibilityIdentifier("studio.hemApply")
+            }
+            Text("Applies to the rest cut and all motions. Undo restores the previous fold.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func hemCounts(_ name: String, _ before: Int, _ after: Int) -> some View {
+        GridRow {
+            Text(name)
+            Text("\(before)")
+            Text("\(after)").foregroundStyle(after > before ? Color.orange : after < before ? accent : .primary)
+        }
     }
 
     private var figurePanel: some View {
@@ -504,6 +584,17 @@ struct CharacterStudioView: View {
             } else if !session.editingFigure {
                 Text("Diagram only. Widths ≈ sampled body spans. Arms use joint lengths. Knees are measured from the sole.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if session.editingFigure && draft.fittings.outerwear != .none {
+                Button { session.reviewHem() } label: {
+                    Label("Review hem in motion", systemImage: "scissors")
+                    Spacer()
+                    Text("\(draft.hemRoomMM) mm").monospacedDigit()
+                }.disabled(draft.motionFit != nil || session.updating).accessibilityIdentifier("studio.hemReview")
+                if draft.motionFit != nil {
+                    Text("Reset the outerwear fit in Wardrobe to edit the fold on this cut.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
             }
             if draft.hasGarmentFit {
                 Text("Reshaping clears the motion fit. Undo restores it.").font(.callout).foregroundStyle(.orange)

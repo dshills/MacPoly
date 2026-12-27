@@ -853,7 +853,18 @@ extension StudioCharacter {
             // The cut can meet a glove cuff and uses the lower face to
             // place the collar. Do not reuse offsets after a recut.
             && f.gloves == g.gloves && f.boots == g.boots && face == old.face && bodyProfile == old.bodyProfile
-            && outfit == old.outfit && tone == old.tone
+            && outfit == old.outfit && tone == old.tone && hemRoomMM == old.hemRoomMM
+    }
+
+    /// Move only the two inside rows of the turned lower edge. Keep the
+    /// outside rim, fabric, binding, attached skin and coverage unchanged.
+    func shapingHem(_ scene: DocumentSnapshot, on body: ObjectID) throws -> DocumentSnapshot {
+        guard hemRoomMM > 0, fittings.outerwear != .none else { return scene }
+        let (_, _, shell) = try outerShell(scene, body)
+        let result = try shell.openingHem(limit: Double(hemRoomMM) / 1000, height: height)
+        let command = DocumentCommand.replaceMesh(meshID: shell.mesh.meshID, newMesh: result, label: "Open inner hem")
+        return try DocumentReducer.apply(command: command, to: scene, selection: .init(),
+                                         nextRevision: scene.revision).get().snapshot
     }
 
     /// Correspondence between native garment materials and vertex indices.
@@ -892,6 +903,48 @@ extension StudioCharacter {
             self.trim = trim.subtracting(fabric)
             self.fixed = fixed
             neighbors = links.map { $0.sorted() }
+        }
+
+        func openingHem(limit: Double, height: Double) throws -> MeshHandle {
+            let unavailable = PolyCoreError.invalidOperation("Cannot isolate this lower fold. Keep the original hem.")
+            // GarmentFit.finish constructs four connected strips. The open
+            // inner edge has two neighbors along its loop and one across it.
+            // Walk the lowest such loop without following jacket piping.
+            let free = Set(trim.compactMap { indices[$0] }.filter { neighbors[$0].count == 3 })
+            guard let low = free.min(by: { positions[$0].y < positions[$1].y }) else { throw unavailable }
+            var ring: Set<Int> = [low], pending = [low]
+            while let i = pending.popLast() {
+                for j in neighbors[i] where free.contains(j) && ring.insert(j).inserted { pending.append(j) }
+            }
+            guard ring.count >= 6 else { throw unavailable }
+            var moves = Array(repeating: SIMD3<Double>.zero, count: positions.count)
+            var inner = Set<Int>()
+            for i in ring {
+                let inside = neighbors[i].filter { !ring.contains($0) }
+                guard inside.count == 1, let turn = inside.first, inner.insert(turn).inserted,
+                      !fixed.contains(i), !fixed.contains(turn),
+                      positions[i].y - positions[low].y < height * 0.065,
+                      neighbors[turn].count == 4 else { throw unavailable }
+                let outside = neighbors[turn].filter { j in
+                    j != i && !neighbors[j].contains(where: ring.contains)
+                }
+                guard outside.count == 1, let rim = outside.first,
+                      trim.contains(mesh.vertices[turn].id), trim.contains(mesh.vertices[rim].id) else { throw unavailable }
+                // Keep the roll's height and thickness. Never consume more
+                // than a quarter of the local return, even on a narrow hem.
+                var direction = positions[rim] - positions[turn]
+                direction.y = 0
+                let shift = direction * min(0.25, limit / max(1e-9, simd_length(direction)))
+                moves[i] = shift
+                moves[turn] = shift
+            }
+            for i in ring.union(inner) {
+                for j in neighbors[i] where simd_distance(moves[i], moves[j]) >
+                    0.36 * simd_distance(positions[i], positions[j]) + 0.00004 {
+                    throw unavailable
+                }
+            }
+            return try mesh.moving(to: zip(positions, moves).map(+)).get()
         }
 
         func adjusted(_ fit: MotionFit) throws -> MeshHandle {
@@ -1303,7 +1356,31 @@ extension StudioCharacter {
         return WearReview(rows: rows, last: last, fit: nil, moved: 0, maximumMM: 0, trimMM: 0, training: [])
     }
 
+    /// Compare actual fitted surfaces at one scrubbed frame. No training or
+    /// full clip scan. The other preview reuses the unadjusted standing cut.
+    public func compareHem(in source: Preview.FrameSource, model: Preview, frame: Int,
+                           original: Int, adjusted: Int) throws -> WearReview.Frame {
+        guard let clip = source.clipID.flatMap({ source.scene.clips[$0] }),
+              (0...clip.endFrame).contains(frame), motionFit == nil,
+              hemRoomMM == original || hemRoomMM == adjusted else {
+            throw PolyCoreError.invalidOperation("Select a frame on the unfitted outerwear.")
+        }
+        var cache = model
+        func sample(_ amount: Int) throws -> WearReview.Sample {
+            var other = self
+            other.hemRoomMM = amount
+            let value = amount == hemRoomMM ? source : try cache.prepare(other, animated: true)
+            let result = try other.scanWear(value, limitMM: nil, allFrames: false, only: frame) { _,_ in }
+            guard let item = result.rows.first else { throw PolyCoreError.invalidOperation("No hem sample.") }
+            return item.before
+        }
+        let before = try sample(original)
+        let after = original == adjusted ? before : try sample(adjusted)
+        return .init(number: frame, before: before, after: after)
+    }
+
     private func scanWear(_ source: Preview.FrameSource, limitMM: Double?, allFrames: Bool, left: Bool? = nil,
+                          only: Int? = nil,
                           progress: @Sendable (Int, Int) -> Void) throws -> WearReview {
         let scene = source.scene, body = source.bodyID
         guard let rig = scene.skeletons[source.skeletonID], let clip = source.clipID.flatMap({ scene.clips[$0] }),
@@ -1353,7 +1430,7 @@ extension StudioCharacter {
         let last = clip.endFrame
         let sample = StudioClothingRange.Coverage.sampled.frames(in: self, anchor: last / 2, last: last)
         let training = limitMM == nil ? [] : (sample.count <= 13 ? sample : (0...12).map { last * $0 / 12 })
-        let checks = allFrames ? Array(0...last) : training
+        let checks = only.map { [$0] } ?? (allFrames ? Array(0...last) : training)
         let total = training.count + checks.count
         var touched = Set<UInt64>(), poses = [Shell.WearPose]()
         var candidate: MotionFit?

@@ -31,6 +31,15 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     }
     public var hasBodyProfile: Bool { profileDepths != nil }
 
+    // Offset budget for the inside of the lower fold. An absent value
+    // preserves existing recipes, geometry and fit signatures exactly.
+    private var hemAllowance: Int?
+    public static let hemRange = 0...6
+    public var hemRoomMM: Int {
+        get { hemAllowance ?? 0 }
+        set { hemAllowance = newValue == 0 ? nil : newValue }
+    }
+
     public var detail = CharacterBody.Detail.medium
     public var hand = HandModel.Look.ordinary
     public var face = FaceShape.Preset.atelier.face
@@ -1005,6 +1014,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             throw PolyCoreError.invalidOperation("Give the character a name of 1 to 80 characters.")
         }
         if let problem = body.problem { throw PolyCoreError.invalidOperation(problem) }
+        guard Self.hemRange.contains(hemRoomMM) else {
+            throw PolyCoreError.invalidOperation("Hem room must be between 0 and 6 mm.")
+        }
         if let depth = profileDepths, ![depth.x, depth.y, depth.z].allSatisfy({ (-1...1).contains($0) }) {
             throw PolyCoreError.invalidOperation("Chest, waist and hip depths must be between −1 and 1.")
         }
@@ -1499,7 +1511,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         }
         let layersToFit = garments
         if !layersToFit.isEmpty { try apply(scene.dressCommand(layersToFit, on: id).command) }
-        if !hasBodyProfile {
+        if !hasBodyProfile && hemRoomMM == 0 {
             for command in try fitCommands(in: scene, on: id) { try apply(command) }
         }
         if outfit == .layered {
@@ -1528,8 +1540,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             }
             try apply(scene.hairCommand(style, on: id).command)
         }
-        if hasBodyProfile {
+        if hasBodyProfile || hemRoomMM != 0 {
             scene = try shapingProfile(scene, on: id)
+            scene = try shapingHem(scene, on: id)
             for command in try fitCommands(in: scene, on: id) { try apply(command) }
         }
         if let command = try sculpt(in: scene, on: id) { try apply(command) }
@@ -1863,6 +1876,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             key.contours = nil
             key.profileSculpt = nil
             key.profileDepths = nil
+            key.hemRoomMM = 0
             key.motion = .idle; key.speed = 1
             key.posture = nil
             key.faceTracks = nil; key.eyeTracks = nil; key.handTracks = nil; key.poseTracks = nil
@@ -1883,6 +1897,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 original.contours = nil
                 original.profileSculpt = nil
                 original.profileDepths = nil
+                original.hemRoomMM = 0
                 original.posture = nil
                 original.fittings.leftHand = nil
                 original.fittings.rightHand = nil
@@ -1927,6 +1942,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 scene.skeletons[rig.id] = try recipe.posedRig(rig, in: scene)
             }
             scene = try recipe.shapingProfile(scene, on: standing.bodyID)
+            scene = try recipe.shapingHem(scene, on: standing.bodyID)
             let colors = recipe.body.colors
             var commands = [DocumentCommand]()
             if let sculpt = try recipe.sculpt(in: scene, on: standing.bodyID) { commands.append(sculpt) }

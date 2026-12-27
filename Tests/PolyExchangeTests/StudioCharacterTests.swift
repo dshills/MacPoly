@@ -411,6 +411,75 @@ final class StudioBodyProfileTests: XCTestCase {
         return m.vertices.map { V(pgVec3d: $0.position) }
     }
 
+    func testInnerHemDoesNotChangeCoverageOrOuterRows() throws {
+        for preset in [StudioCharacter.Preset.theo, .mira] {
+            var original = StudioCharacter(preset)
+            original.wearsHair = false
+            original.motion = .wave
+            original.fittings.outerwear = preset == .mira ? .shirt : .jacket
+            original[shape: .hips] = preset == .mira ? -0.66 : -0.75
+            original[shape: .waist] = 0.5
+            original[shape: .hipDepth] = 0.625
+            original[contour: true].cheek = 0.35
+            original.controls.left[.ring, axis: 0] = 20
+            original.controls.right[.thumb, axis: 0] = 42
+            let legacy = try original.encoded()
+            XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("hemAllowance"))
+            var recipe = try StudioCharacter.read(legacy)
+            var model = StudioCharacter.Preview()
+            let base = try model.prepare(original, animated: true)
+            let id = try XCTUnwrap(base.scene.garments(on: base.bodyID).first)
+            let rest = try mesh(base, id)
+            defer { withExtendedLifetime(rest) {} }
+            let p = points(rest), body = try points(mesh(base, base.bodyID))
+            // The garment generator emits four quads per edge around each
+            // rolled opening. Only the inner two rows may be touched.
+            var outer = Set<UInt64>(), trim = Set<UInt64>()
+            let corners = rest.corners
+            for face in rest.faces {
+                for corner in 0..<Int(face.cornerCount) {
+                    let vertex = corners[Int(face.cornerStart) + corner].vertexID
+                    if face.materialSlot == 1 { trim.insert(vertex) } else { outer.insert(vertex) }
+                }
+            }
+            recipe.hemRoomMM = preset == .mira ? 2 : 6
+            XCTAssertFalse(recipe.sameCut(as: original))
+            let edited = try StudioCharacter.read(recipe.encoded())
+            XCTAssertEqual(edited, recipe)
+            let changed = try model.prepare(edited, animated: true)
+            XCTAssertEqual(base.bodyID, changed.bodyID)
+            XCTAssertTrue(try points(mesh(changed, changed.bodyID)) == body)
+            XCTAssertEqual(changed.scene.objects[base.bodyID]?.kind.meshData?.modifiers,
+                           base.scene.objects[base.bodyID]?.kind.meshData?.modifiers)
+            XCTAssertEqual(changed.scene.objects[id]?.kind.meshData?.skinBinding,
+                           base.scene.objects[id]?.kind.meshData?.skinBinding)
+            let q = try points(mesh(changed, id))
+            let minimum = try XCTUnwrap(p.map(\.y).min())
+            var count = 0
+            for (i, v) in rest.vertices.enumerated() where p[i] != q[i] {
+                XCTAssertTrue(trim.contains(v.id) && !outer.contains(v.id))
+                XCTAssertLessThan(p[i].y - minimum, original.height * 0.09)
+                XCTAssertEqual(p[i].y, q[i].y)
+                XCTAssertLessThanOrEqual(simd_distance(p[i],q[i]) * 1000, Double(recipe.hemRoomMM) + 1e-7)
+                count += 1
+            }
+            XCTAssertGreaterThan(count, 0)
+            XCTAssertLessThan(count, trim.count / 2)
+            let row = try edited.compareHem(in: changed, model: model, frame: 36, original: 0, adjusted: recipe.hemRoomMM)
+            XCTAssertEqual(row.number, 36)
+            let fromBase = try original.compareHem(in: base, model: model, frame: 36, original: 0, adjusted: recipe.hemRoomMM)
+            XCTAssertEqual(fromBase.before.trim, row.before.trim)
+            XCTAssertEqual(fromBase.after.trim, row.after.trim)
+            XCTAssertThrowsError(try original.compareHem(in: base, model: model, frame: -1, original: 0, adjusted: 2))
+            recipe.hemRoomMM = 0
+            XCTAssertEqual(try recipe.encoded(), legacy)
+            let reset = try model.prepare(recipe, animated: true)
+            XCTAssertTrue(try points(mesh(reset, id)) == p)
+            recipe.hemRoomMM = StudioCharacter.hemRange.upperBound + 1
+            XCTAssertThrowsError(try StudioCharacter.read(JSONEncoder().encode(recipe)))
+        }
+    }
+
     func testFigureEndpointsAndDressedDraftAreIndependentOfPreviousDragSamples() throws {
         for preset in [StudioCharacter.Preset.mira, .theo] {
             var d = StudioCharacter(preset)

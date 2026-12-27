@@ -785,7 +785,7 @@ extension MacPolyDocumentController {
         try await act("undo")
         try await drag(.waist, 60, side: -1)
         try await drag(.hips, -60, side: -1)
-        let edited = session.recipe
+        var edited = session.recipe
         var expected = prior
         expected.clearGarmentFits()
         var rows = ["feature,prior_cm,edited_cm,setting"]
@@ -808,6 +808,47 @@ extension MacPolyDocumentController {
         try expect(session.recipe == edited, "undo reset")
         try await act("figureMarkers")
         try await picture(tag + "-clean-after")
+        if ProcessInfo.processInfo.environment["MACPOLY_STUDIO_HEM"] == "1" {
+            try await act("hemReview")
+            try await settle()
+            try expect(session.hemTrial != nil && !session.save() && session.recipe == edited, "preview isolation")
+            try await act("hemLess")
+            try await act("hemCancel")
+            try await settle()
+            try expect(session.hemTrial == nil && session.recipe == edited && !session.animated, "cancel hem")
+            try await act("hemReview")
+            try await settle()
+            if tag == "Mira" {
+                try await act("hemReset")
+                try await act("hemMore")
+                try await act("hemMore")
+                try await act("hemAngle.Left")
+            }
+            try await act("hemView.Current")
+            try await picture(tag + "-hem-before")
+            try expect(session.recipe == edited && session.hemSample?.number == 36, "current hem frame")
+            try await act("hemView.Adjusted")
+            try await picture(tag + "-hem-after")
+            for frame in [35, 37, 36] {
+                session.updateHem(frame: frame)
+                try await settle()
+                guard let row = session.hemSample, row.number == frame, row.after.fabric == 0,
+                      row.after.trim < row.before.trim, !row.worse else {
+                    throw PolyCoreError.invalidOperation("Unexpected hem counts at frame \(frame)")
+                }
+                print("STUDIO HEM \(tag) F\(frame) trim \(row.before.trim) → \(row.after.trim), exposure \(row.before.exposed) → \(row.after.exposed)")
+            }
+            let original = edited
+            edited.hemRoomMM = tag == "Mira" ? 2 : 6
+            try await act("hemApply")
+            try await settle()
+            try expect(session.recipe == edited && session.hemTrial == nil, "only hem changed")
+            try await act("undo")
+            try expect(session.recipe == original, "undo hem")
+            try await act("redo")
+            try await settle()
+            try expect(session.recipe == edited, "redo hem")
+        }
         try await act("figureDone")
         try expect(!session.editingFigure && session.angle == 45 && session.widthMarkers.isEmpty, "restore orbit")
         try await act("save")
@@ -2978,6 +3019,13 @@ extension MacPolyDocumentController {
 
 /// A renderer belongs to one draft. Frames are bounded and keyed by all settings
 /// affecting their appearance. No generated mesh is shared with a live document.
+struct StudioHemTrial: Equatable, Sendable {
+    let original: Int
+    var amount: Int
+    var angle = -45
+    var after = true
+}
+
 private actor CharacterStudioPreview {
     private lazy var artist = PictureArtist()
     private var model = StudioCharacter.Preview()
@@ -3010,12 +3058,14 @@ private actor CharacterStudioPreview {
         var hidePortraitHair: Bool
         var editFigure: Bool
         var draftWidth: Bool
+        var hem: StudioHemTrial?
     }
     struct Frame: Sendable {
         let image: CGImage
         let wrist: SIMD3<Double>?
         let portraitMarks: [StudioCharacter.FacePin: StudioSoftwarePreview.FaceMark]
         let widths: [StudioCharacter.BodyFeature: StudioSoftwarePreview.WidthMarkers]
+        let hem: StudioCharacter.WearReview.Frame?
         let layers: [HairLayer]
         let joints: Int, vertices: Int, keys: Int, last: Int
         let arm: Double, leg: Double
@@ -3053,6 +3103,9 @@ private actor CharacterStudioPreview {
         let end = result.clipID.flatMap { scene.clips[$0]?.endFrame } ?? 0
         let sample = min(end, exactFrame ?? step * end / 24)
         var wrist: SIMD3<Double>?
+        let hem = try view.hem.map {
+            try recipe.compareHem(in: result, model: model, frame: sample, original: $0.original, adjusted: $0.amount)
+        }
         var marks = [StudioCharacter.FacePin: StudioSoftwarePreview.FaceMark]()
         var widths = [StudioCharacter.BodyFeature: StudioSoftwarePreview.WidthMarkers]()
         let image: CGImage
@@ -3062,7 +3115,11 @@ private actor CharacterStudioPreview {
             let h = recipe.height, u = recipe.head * h
             var middle = SIMD3<Double>(0, h * 0.51, 0)
             var radius = SIMD3(0.36, 0.51, 0.18) * h
-            if view.editFigure {
+            if let hem = view.hem {
+                let side = Double(hem.angle) / 45
+                middle = SIMD3(side * 0.066, recipe.legs - 0.016, 0.03) * h
+                radius = SIMD3(repeating: h * (hem.angle == 0 ? 0.147 : 0.104))
+            } else if view.editFigure {
                 middle.y = h * (recipe.legs + 0.42 * (1 - recipe.head - 0.022 - recipe.legs))
                 radius = SIMD3(0.285, 0.285, 0.17) * h
             } else if view.torso && view.portrait {
@@ -3138,7 +3195,7 @@ private actor CharacterStudioPreview {
                 images[sample] = image
             }
         }
-        return Frame(image: image, wrist: wrist, portraitMarks: marks, widths: widths, layers: result.fittedLayers, joints: rig.joints.count, vertices: scene.meshes.values.reduce(0) { $0 + $1.vertexCount },
+        return Frame(image: image, wrist: wrist, portraitMarks: marks, widths: widths, hem: hem, layers: result.fittedLayers, joints: rig.joints.count, vertices: scene.meshes.values.reduce(0) { $0 + $1.vertexCount },
                      keys: scene.objects[result.bodyID]?.kind.meshData?.shapeKeys.count ?? 0, last: end,
                      arm: measure?.arm ?? 0, leg: measure?.leg ?? 0, steps: result.steps, dimensions: dimensions)
     }
@@ -3366,7 +3423,7 @@ private actor CharacterStudioPreview {
     var handTimeline: Bool { section == .hands && handPage == "Keys" }
     var usingTimeline: Bool { performing || handTimeline || poseTimeline }
     var editingKey: Bool { handTrial != nil || poseTrial != nil }
-    var previewingKey: Bool { editingKey || showingHandSource || showingPoseSource || checkingPoseClothing }
+    var previewingKey: Bool { hemTrial != nil || editingKey || showingHandSource || showingPoseSource || checkingPoseClothing }
     var handKeys: [StudioCharacter.HandKey] { timelineReady ? recipe.handKeys(left: leftHand, last: frameCount) : [] }
     var handKey: StudioCharacter.HandKey? { handKeys.first { $0.frame == timelineFrame } }
     var destinationTaken: Bool {
@@ -3568,6 +3625,7 @@ private actor CharacterStudioPreview {
     private func previewRecipe() throws -> StudioCharacter {
         var copy = recipe
         if (showingDepth || cameraLocked) && !animated { copy.posture = nil }
+        if let trial = hemTrial, trial.after { copy.hemRoomMM = trial.amount }
         if checkingPoseClothing, showingFit, attemptedFit, let selectedPiece, let fit = clothing?.replacement {
             copy[fit: selectedPiece] = fit
         } else if showingPoseSource {
@@ -3752,8 +3810,55 @@ private actor CharacterStudioPreview {
     var cameraLocked: Bool { editingPortrait || editingFigure }
     var draggingMarker: Bool { sculpting || draggingBody != nil && editingFigure }
 
+    private(set) var hemTrial: StudioHemTrial?
+    private(set) var hemSample: StudioCharacter.WearReview.Frame?
+
+    func reviewHem() {
+        guard editingFigure, !busy, draggingBody == nil, hemTrial == nil, recipe.motionFit == nil,
+              recipe.fittings.outerwear != .none else { return }
+        editing(false)
+        playing = false
+        let current = recipe.hemRoomMM
+        hemTrial = StudioHemTrial(original: current, amount: current == 0 ? 6 : current)
+        animated = true
+        step = 12
+        refresh()
+    }
+
+    func updateHem(amount: Int? = nil, frame: Int? = nil, after: Bool? = nil, angle: Int? = nil) {
+        guard var trial = hemTrial else { return }
+        if let amount, StudioCharacter.hemRange.contains(amount) {
+            trial.amount = amount
+            trial.after = true
+        }
+        if let frame { exactBodyFrame = min(frameCount, max(0, frame)) }
+        if let after { trial.after = after }
+        if let angle { trial.angle = angle }
+        hemTrial = trial
+        refresh(debounce: frame != nil)
+    }
+
+    func finishHem(apply: Bool) {
+        guard let trial = hemTrial else { return }
+        if apply {
+            guard trial.after, trial.amount != trial.original, !updating, error.isEmpty,
+                  hemSample?.number == bodySample else { return }
+        }
+        hemTrial = nil
+        hemSample = nil
+        animated = false
+        step = 0
+        if apply {
+            var value = recipe
+            value.hemRoomMM = trial.amount
+            edit(value)
+            notice = "Inner hem changed. Check other frames in Wardrobe."
+        } else { refresh() }
+    }
+
     func editFigure(_ enable: Bool) {
         guard enable != editingFigure, section == .body else { return }
+        if hemTrial != nil { finishHem(apply: false) }
         finishBody(cancel: true)
         editing(false)
         editingFigure = enable
@@ -4156,7 +4261,13 @@ private actor CharacterStudioPreview {
         let cut = dragOrigin ?? recipe
         let changedCut = cut.hasGarmentFit && !value.sameCut(as: cut)
         let changedMotion = cut.motionFit?.clip != nil && !value.sameFitMotion(as: cut)
-        if changedCut { value.clearGarmentFits() }
+        if value.fittings.outerwear != cut.fittings.outerwear { value.hemRoomMM = 0 }
+        if changedCut {
+            var sameBase = cut
+            sameBase.hemRoomMM = value.hemRoomMM
+            if sameBase.sameCut(as: value) { value.motionFit = nil }
+            else { value.clearGarmentFits() }
+        }
         else if changedMotion { value.motionFit = nil }
         else if let origin = dragOrigin {
             for kind in [Garment.Kind.shirt, .boots, .gloves] where value[fit: kind] == nil {
@@ -4230,15 +4341,15 @@ private actor CharacterStudioPreview {
         drawing?.cancel()
         let focus = activeRange == nil ? focusPoint : activeRange?.point
         let reviewingArm = armTrial != nil
-        let view = CharacterStudioPreview.Viewpoint(azimuth: angle, portrait: portrait && !reviewingArm,
+        let view = CharacterStudioPreview.Viewpoint(azimuth: hemTrial?.angle ?? angle, portrait: portrait && !reviewingArm,
                                                     leftHand: section == .hands && portrait ? leftHand : nil,
                                                     upperBody: poseTimeline, lowerBody: poseTimeline && poseRegion.lowerBody,
                                                     animated: animated, zoom: zoom,
                                                     fitting: reviewingArm ? !portrait : inspectionFrame != nil || focus != nil,
                                                     torso: showingDepth, focus: focus,
                                                     reviewLeftArm: portrait ? nil : armTrial?.left, editFace: portraitLocked,
-                                                    hidePortraitHair: hidePortraitHair, editFigure: editingFigure,
-                                                    draftWidth: editingFigure && dragOrigin != nil)
+                                                    hidePortraitHair: hidePortraitHair, editFigure: editingFigure && hemTrial == nil,
+                                                    draftWidth: editingFigure && dragOrigin != nil, hem: hemTrial)
         updating = true
         error = ""
         drawing = Task { [weak self, preview] in
@@ -4274,6 +4385,7 @@ private actor CharacterStudioPreview {
                     image = frame.image
                     portraitMarks = frame.portraitMarks
                     widthMarkers = frame.widths
+                    hemSample = frame.hem
                     joints = frame.joints; vertices = frame.vertices; keys = frame.keys; frameCount = frame.last
                     arm = frame.arm; leg = frame.leg
                     if armTrial != nil && inspectionFrame == nil { inspectionFrame = frame.last / 2 }

@@ -49,6 +49,7 @@ done < <(awk '/func testStudio/ { sub(/\(.*/,"",$2); print $2 }' Tests/PolyMCPTe
 if [[ "${MACPOLY_STUDIO_FIGURE:-0}" == 1 ]]; then
     suites=(StudioBodyShapingTests StudioBodyProfileTests/testIsolatedRestDepthAndFittedSurfacesOnBothStyles
             StudioBodyProfileTests/testFigureEndpointsAndDressedDraftAreIndependentOfPreviousDragSamples
+            StudioBodyProfileTests/testInnerHemDoesNotChangeCoverageOrOuterRows
             StudioWearTests/testCoverageAndMotionInvalidation StudioContourTests/testDefaultEncodingResetAndInvalidOffsets)
 elif [[ "${MACPOLY_STUDIO_PORTRAIT:-0}" == 1 ]]; then
     suites=(StudioContourTests StudioPerformanceTests/testNaturalFacePreviewUpdatesOnSameMeshAndLoopsToFirstPose
@@ -148,6 +149,9 @@ if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
             if [[ "${MACPOLY_STUDIO_FIGURE:-0}" == 1 ]]; then
                 measurements=widths
                 views=({Mira,Theo}-{before,clean-before,draft,after,clean-after,reopened,profile,wave36,map})
+                if [[ "${MACPOLY_STUDIO_HEM:-0}" == 1 ]]; then
+                    views+=({Mira,Theo}-hem-{before,after})
+                fi
             fi
             for file in {Mira,Theo}.{glb,mpcharacter} {Mira,Theo}-"$measurements".csv {Mira,Theo}-audit.txt; do
                 test -s "$MACPOLY_SNAPSHOT_DIR/$file"

@@ -72,6 +72,15 @@ The slider and the minus and plus buttons use the original recipe values. Each b
 - Arm readings are joint-center distances from shoulder to elbow and elbow to wrist. Knee height is measured from the base mesh sole to the knee joint. Posing and separate footwear do not change those readings.
 - A new cut clears saved motion-fit offsets. Undo or cancel restores them. Run **Wardrobe → Fit through motion** again after reshaping. Existing expression poses keep their relative timing as a move changes duration with the figure’s leg length.
 
+## Give a fitted hem room
+
+After changing widths, choose **Body → Shape → Front → Edit on figure → Review hem in motion**. A shirt, blouse or jacket must be fitted. If the cut already has an outerwear fit, Studio asks you to reset that fit in Wardrobe first. Width edits already clear offsets for the old cut.
+
+1. Switch between **Current** and **Adjusted** at the same frame. **Right** and **Left** show the wearer’s sides. Drag the frame slider to inspect the thigh lift and the neighboring frames.
+2. Use **−** and **+** to change the maximum horizontal movement in millimeters. Studio pulls the inside of the turned hem toward its outer rim by up to 6 mm, limited to a quarter of each local return. The hem height, outer edge, fabric, coverage and skin weights stay fixed. **Reset** previews the original fold.
+3. The counts cover the entire top at the selected frame, including the collar. Each crossed fabric or trim triangle counts once. **Exposed ≈** estimates how many crossed triangles could be seen from eight directions. The counts can include an inner edge meeting trousers. They do not measure penetration depth or the number of visible holes.
+4. **Cancel** drops the trial without editing the recipe. **Apply hem** commits just the inner fold, separately from the body edit. Undo restores the previous fold. The cut applies to the standing figure and all clips. Check other motions in Wardrobe. Changing the outerwear type resets the adjustment.
+
 ## Shape a side profile
 
 1. In **Body → Shape**, choose **Profile**. Studio turns to the side and frames the torso. The diagram faces right. Drag either end of the chest, waist or hip line away from the middle for more depth, or inward for less. Both ends adjust one front-to-back span. Click its label to select it without dragging.
@@ -259,6 +268,8 @@ Both checks cover the fitted upper garment against the body. A reduction in tota
 Build the tracked `MacPoly` scheme in Debug. Set `MACPOLY_DERIVED_DATA` to its DerivedData directory, optionally set `MACPOLY_REPORTS_DIR`, and run `Scripts/check-character-studio.sh`. This compiles a small XCTest bundle against the built modules and runs the Studio checks, two GLB timing checks, two skinning checks and the MCP inventory assertion. Each run writes a fresh disposable fixture with the recipe, scene package and exported GLB under the report directory. Scene resource IDs are fresh on each run. Tests compare settings, geometry and relationships instead of requiring byte-identical exported scenes.
 
 Set `MACPOLY_STUDIO_CONTROLS=1` when running the focused script to also check the native workspace. The Debug app uses the software renderer, a private defaults and recovery directory, an offscreen window and in-process accessibility actions. It exercises individual fingers, both wrists, torso and foot controls, ease and local motion fitting, frame scrubbing, profile edits, independent guide handles, paused and cancelled drags, recipe undo and redo, save, reopening over a changed draft, insertion, scene undo and redo, and GLB export with reimport. The input and output file URLs replace the file panels in this check. It writes full-window and inspector-only PNGs, before and after Wave recipes, per-frame fabric and trim measurements in `Motion-clearance.csv`, the final recipe, a GLB and a reimport report under `controls` in the run directory.
+
+Add `MACPOLY_STUDIO_HEM=1` to the figure replay to inspect the folded edge after width edits. It compares the same camera at Wave 36, samples frames 35–37, checks preview isolation, cancellation, apply and history, then reopens and exports the corrected cut.
 
 Set `MACPOLY_STUDIO_FIGURE=1` for focused width, endpoint, dressed draft, depth, fit invalidation and contour checks. For an offscreen software replay also set `MACPOLY_STUDIO_CONTROLS=1` and point `MACPOLY_STUDIO_PROFILE_INPUT` at fitted Mira and Theo Wave recipes with the saved motion correction from arm review. The replay checks both sides, projected hit targets, cancel, return to origin, undo/redo, lock, fine drag, reset, camera restoration, reopening, scrubbing, insertion and GLB. It records the measured starting and edited spans in each character’s widths CSV.
 
