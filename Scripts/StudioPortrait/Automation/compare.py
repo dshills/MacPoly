@@ -7,6 +7,8 @@ Run from the repository root with an already-built CLI:
 Use --actor Theo, Robin or Guides for one case. --combined-theo replaces the
 Theo input with a local Jump recipe carrying all three body profiles. The
 printed temporary directory holds editable derivatives, not the originals.
+Use --styled-dir with the saved v7 Theo and Robin inputs to check persistent
+materials, lock/version transitions, appearance on reopen and GLB fallback.
 All acceptances refer to fresh, disposable test documents and exports only.
 """
 import argparse
@@ -69,8 +71,8 @@ def server(cli, folder, project=None):
 
 def python_client(scene):
     from macpoly.script import ScriptError
-    names = {"inputPath": "input_path", "outputPath": "output_path", "acceptReview": "accept_review",
-             "portraitMaterials": "portrait_materials"}
+    names = {"facePreset": "face_preset", "inputPath": "input_path", "outputPath": "output_path",
+             "acceptReview": "accept_review", "portraitMaterials": "portrait_materials"}
 
     def call(name, **args):
         options = {names.get(k, k): v for k, v in args.items()}
@@ -94,7 +96,78 @@ def summary(info):
                 height=round(measured["height"], 7), vertices=measured["vertices"])
 
 
-def guides(studio, reopen, draft):
+def refusal(operation, reason):
+    try:
+        operation()
+    except Refusal as error:
+        assert reason.lower() in str(error).lower(), error
+    else:
+        raise AssertionError("Expected refusal: " + reason)
+
+
+def portrait_options(studio, draft):
+    """Reject unsupported combinations before writing. Both ways of clearing restore v5."""
+    refusal(lambda: studio("recipe", preset="Theo", changes={"detail": "lowPoly", "portraitMaterials": True}),
+            "natural face")
+    refusal(lambda: studio("recipe", recipe=draft, facePreset="classic"), "natural face")
+    refusal(lambda: studio("recipe", recipe=draft, changes={"portraitMaterials": "yes"}), "true, false or null")
+    for clear in (False, None):
+        ordinary = studio("recipe", recipe=draft, changes={"portraitMaterials": clear})["recipe"]
+        assert ordinary["version"] == 5 and "portraitMaterials" not in ordinary
+        assert studio("recipe", recipe=ordinary, changes={"portraitMaterials": True})["recipe"] == draft
+
+
+def appearance(call, actor):
+    hair = actor + " Hair"
+    groom, _ = call("mesh_groom", object=hair, action="inspect")
+    assert groom["count"] > 0 and groom["children"] == 1 and groom["segments"] > groom["count"]
+    usage, _ = call("scene_inspect_material_usage", object=hair)
+    assert {m["name"] for m in usage["materials"]} == {"Studio fibers", "Studio strand emitter"}
+    return groom
+
+
+PORTRAIT_MAPS = {
+    " Skin": {"baseColor": "Studio complexion", "normal": "Studio pores",
+              "metallicRoughness": "Studio lid moisture"},
+    " Eyes": {"baseColor": "Optical iris", "normal": "Corneal slope"},
+    " Eye Whites": {"baseColor": "Studio scleral tint"},
+}
+
+
+def native_maps(package, actor):
+    files = (package / "materials").glob("*.json")
+    materials = {m["name"]: m for m in (json.loads(f.read_bytes()) for f in files)}
+    assert materials["Studio fibers"]["hairRoughness"] > 0
+    assert materials["Studio strand emitter"]["alphaMode"] == "mask"
+    assert materials[actor + " Skin"]["skinProfile"]["detail"] > 0
+    for suffix, channels in PORTRAIT_MAPS.items():
+        maps = materials[actor + suffix]["textures"]
+        for channel in channels:
+            binding = maps[channel]
+            digest = binding["imageSHA256"]
+            image = package / "images" / (digest + "." + binding["imageExtension"])
+            assert binding["imageID"] and hashlib.sha256(image.read_bytes()).hexdigest() == digest
+
+
+def check_fallback(gltf, hair, draft):
+    # Only the weighted cut travels, never the invisible emitter or its guide paths.
+    materials = gltf["materials"]
+    for suffix, channels in PORTRAIT_MAPS.items():
+        m = next(m for m in materials if m["name"] == draft["name"] + suffix)
+        for channel, name in channels.items():
+            owner = m if channel == "normal" else m["pbrMetallicRoughness"]
+            index = owner[channel + "Texture"]["index"]
+            image = gltf["images"][gltf["textures"][index]["source"]]
+            assert image["name"] == name and gltf["bufferViews"][image["bufferView"]]["byteLength"] > 0
+    assert all(m.get("name") != "Studio strand emitter" for m in materials)
+    for part in gltf["meshes"][hair["mesh"]]["primitives"]:
+        m = materials[part["material"]]
+        color = m["pbrMetallicRoughness"]["baseColorFactor"]
+        assert m.get("alphaMode", "OPAQUE") == "OPAQUE" and color[3] == 1
+        assert all(abs(a - b) < 1e-6 for a, b in zip(color[:3], draft["hair"]))
+
+
+def guides(studio, reopen, draft, styled):
     """Exercise a layered derivative. Natural short locks are not editable guide layers."""
     draft = studio("recipe", recipe=draft, changes={"layers": "layered"})["recipe"]
     options = dict(layer="Side Locks", side="left")
@@ -102,7 +175,10 @@ def guides(studio, reopen, draft):
     first = studio("groom", recipe=draft, **options, guides=[0], tip=offset, sweep=[0.09, 0.02, 0.01])
     assert first["guides"][0]["tip"] == offset and first["guides"][0]["combed"]
     edited = first["recipe"]
-    assert edited["version"] == 5
+    assert edited["version"] == (7 if styled else 5)
+    if styled:
+        edited = studio("recipe", recipe=edited, changes={"portraitMaterials": None})["recipe"]
+        assert edited["version"] == 5
     # Out-of-order protection, an idempotent relock, then release only one.
     # Keep a single asymmetric stroke and deliberately switch to another cut.
     layer = options["layer"]
@@ -118,6 +194,9 @@ def guides(studio, reopen, draft):
     other = studio("recipe", recipe=edited, changes={"layers": None})["recipe"]
     assert "layers" not in other and other["version"] == 6 and other["grooming"] == edited["grooming"]
     assert studio("recipe", recipe=other, changes={"layers": "layered"})["recipe"] == edited
+    if styled:
+        edited = studio("recipe", recipe=edited, changes={"portraitMaterials": True})["recipe"]
+        assert edited["version"] == 7
     refit = studio("recipe", recipe=edited, changes={"head": 0.146, "posture": {"tilt": 4}})["recipe"]
     restored = reopen(refit, "guides")
     assert restored["head"] == 0.146 and restored["posture"]["tilt"] == 4
@@ -134,12 +213,11 @@ def guides(studio, reopen, draft):
         (lambda: studio("groom", recipe=restored, layer=layer, guides=[2, 0], side="right",
                         sweep=[0.01, 0.03, 0], mirror=True), "protected"),
     ]:
-        try:
-            operation()
-        except Refusal as error:
-            assert reason in str(error).lower(), error
-        else:
-            raise AssertionError("Protected guide changed")
+        refusal(operation, reason)
+    if styled:
+        assert restored["portraitMaterials"] and restored["version"] == 7
+        restored = studio("recipe", recipe=restored, changes={"portraitMaterials": False})["recipe"]
+        assert restored["version"] == 6 and "portraitMaterials" not in restored
     unlocked = studio("groom", recipe=restored, layer=layer, guides=[0], locked=False)
     assert not any(row["locked"] for row in unlocked["guides"])
     assert unlocked["recipe"]["version"] == 5
@@ -163,6 +241,8 @@ def audit_glb(path, draft, frame, fps, report):
     assert sorted(a["name"] for a in gltf["animations"]) == sorted(name for name, _ in report["clips"])
     hair = next(n for n in gltf["nodes"] if n.get("name") == draft["name"] + " Hair")
     assert "skin" in hair
+    if draft.get("portraitMaterials"):
+        check_fallback(gltf, hair, draft)
     channel = next(c for c in animation["channels"] if c["target"]["path"] == "weights")
     node = gltf["nodes"][channel["target"]["node"]]
     names = gltf["meshes"][node["mesh"]]["extras"]["targetNames"]
@@ -205,12 +285,16 @@ def exercise(call, folder, actor, sdk=False):
     source = studio("open", inputPath="source.mpcharacter")["recipe"]
     assert source == json.loads((folder / "source.mpcharacter").read_bytes())
     if actor == "Guides":
-        return guides(studio, reopen, source)
+        return guides(studio, reopen, source, source["version"] == 7)
     assert source["name"] == actor and source["face"]["style"] == "natural"
     draft = studio("recipe", recipe=source, changes={"wearsHair": True, "part": 0.24})["recipe"]
     assert draft["wearsHair"] and draft["cut"] == "short" and draft["part"] == 0.24
     version = source["version"]
-    assert version in ((2, 5) if actor == "Theo" else (5,))
+    assert version in ((2, 5, 7) if actor == "Theo" else (5, 7))
+    styled = version == 7
+    if styled:
+        assert source["portraitMaterials"] is True
+        portrait_options(studio, draft)
     assert draft["version"] == version
     frame = 8 if actor == "Theo" else 16
     for track, cue in [("head", {"degrees": {"turn": -12}}),
@@ -232,12 +316,20 @@ def exercise(call, folder, actor, sdk=False):
     assert draft["version"] == version
 
     args = dict(recipe=draft, view="portrait", size=256, frame=frame)
-    enhanced, image = studio("preview", **args, portraitMaterials=True)
+    # Omitting the override follows the saved version 7 preference.
+    override = {} if styled else {"portraitMaterials": True}
+    enhanced, image = studio("preview", **args, **override)
     assert enhanced["portraitMaterials"] is True
     assert enhanced["face"]["lidL"] == 0.91 and enhanced["face"]["lidR"] == 0, enhanced["face"]
     assert enhanced["rightEye"]["gaze"] == [0.31, -0.14]
     assert enhanced["leftEye"]["gaze"] != enhanced["rightEye"]["gaze"]
     (folder / "portrait.png").write_bytes(image)
+    if styled:
+        off, plain = studio("preview", **args, portraitMaterials=False)
+        assert plain != image and "portraitMaterials" not in off
+        assert off["face"] == enhanced["face"] and off["rightEye"] == enhanced["rightEye"]
+        (folder / "plain.png").write_bytes(plain)
+        assert studio("open", inputPath="edited.mpcharacter")["recipe"] == draft
 
     assert not studio("inspect")["characters"]
     if sdk:
@@ -249,30 +341,47 @@ def exercise(call, folder, actor, sdk=False):
         assert added["applied"] and added["characterID"] == review["characterID"]
     info = studio("inspect", character=added["characterID"])
     report = summary(info)
-    helpers = 10 if actor == "Robin" else (12 if version == 5 else 2)
+    helpers = 10 if actor == "Robin" else (12 if version >= 5 else 2)
     assert report["helpers"] == helpers and report["bones"] == 57 + helpers, report
     assert ["hair", actor + " Hair"] in report["parts"]
     assert ["garment", actor + " Shirt"] in report["parts"]
     assert report["name"] == actor and len(report["shapes"]) > 10
     assert [actor + " " + draft["motion"].title(), enhanced["lastFrame"]] in report["clips"]
+    if styled:
+        groom = appearance(call, actor)
+        (folder / "groom.json").write_text(json.dumps(groom))
     check = studio("export", character=actor)
     assert not check["written"]
+    if styled:
+        assert "Attached strands stay in MacPoly" in check["report"]
+        assert "Portrait textures travel" in check["report"] and "renderer" in check["report"]
+        (folder / "report.txt").write_text(check["report"])
+        refusal(lambda: studio("export", character=actor, outputPath="rejected.glb", acceptReview="bad"), "review")
+        assert not (folder / "rejected.glb").exists()
     delivery = studio("export", character=actor, acceptReview=check["reviewID"], outputPath="actor.glb")
-    assert delivery["written"]
+    assert delivery["written"] and delivery["report"] == check["report"]
     print(delivery["report"].splitlines()[:3], flush=True)
     if not sdk:
         undone, _ = call("scene_undo")
         assert undone["semanticHash"] == review["semanticHash"] and not studio("inspect")["characters"]
+        if styled:
+            assert call("scene_redo")[0]["semanticHash"] == added["semanticHash"]
+            assert appearance(call, actor) == groom
+            call("scene_save", path=str(folder / "inserted.macpoly"))
     audit_glb(folder / "actor.glb", draft, frame, enhanced["fps"], report)
     report["portrait"] = hashlib.sha256(image).hexdigest()
     (folder / "results.json").write_text(json.dumps(report, indent=2))
 
 
-def run(cli, folder, actor, sdk, combined):
+def run(cli, folder, actor, sdk, combined, styled_dir):
     folder.mkdir()
     source = HERE.parent / ("Theo.mpcharacter" if actor == "Theo" else "Contact.mpcharacter")
     if actor == "Theo" and combined:
         source = combined
+    styled = bool(styled_dir)
+    if styled:
+        source = styled_dir / (("Robin" if actor == "Guides" else actor) + "-styled-v7.mpcharacter")
+        assert json.loads(source.read_bytes())["version"] == 7
     shutil.copyfile(source, folder / "source.mpcharacter")
     package = folder / "inserted.macpoly"
     if sdk:
@@ -281,20 +390,22 @@ def run(cli, folder, actor, sdk, combined):
         mode = ["--preview"] if actor == "Guides" else ["--output", package]
         subprocess.run([cli, "script", "run", script, *mode, "--libraries", HERE.parent.parent,
                         "--allow", "tools.run", "--files", folder, "--json", "--", "--sdk", actor], check=True)
-        if actor == "Guides":
-            return
-        with server(cli, folder, package) as call:
-            info, _ = call(TOOLS + "inspect", character=actor)
-            result = json.loads((folder / "results.json").read_bytes())
-            result.pop("portrait")
-            result.pop("morphsAtKey")
-            assert summary(info) == result
     else:
         with server(cli, folder) as call:
             call("scene_new", template="empty")
             exercise(call, folder, actor)
     if actor == "Guides":
         return
+    if sdk or styled:
+        with server(cli, folder, package) as call:
+            info, _ = call(TOOLS + "inspect", character=actor)
+            result = json.loads((folder / "results.json").read_bytes())
+            result.pop("portrait")
+            result.pop("morphsAtKey")
+            assert summary(info) == result
+            if styled:
+                assert appearance(call, actor) == json.loads((folder / "groom.json").read_bytes())
+                native_maps(package, actor)
     with server(cli, folder) as call:
         call("scene_new", template="empty")
         imported, _ = call("import_scene", paths=[str(folder / "actor.glb")])
@@ -315,7 +426,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
     parser.add_argument("--actor", choices=["Theo", "Robin", "Guides"])
-    parser.add_argument("--combined-theo", type=Path)
+    fixtures = parser.add_mutually_exclusive_group()
+    fixtures.add_argument("--combined-theo", type=Path)
+    fixtures.add_argument("--styled-dir", type=Path, help="Folder with Theo-styled-v7.mpcharacter and Robin-styled-v7.mpcharacter")
     parser.add_argument("--via", choices=["mcp", "python"])
     args = parser.parse_args()
     if args.combined_theo and args.actor not in (None, "Theo"):
@@ -325,9 +438,11 @@ def main():
     print(root, flush=True)
     for actor in [args.actor] if args.actor else ["Theo", "Robin", "Guides"]:
         for via in [args.via] if args.via else ["mcp", "python"]:
-            run(args.cli.resolve(), root / (actor + "-" + via), actor, via == "python", args.combined_theo)
+            run(args.cli.resolve(), root / (actor + "-" + via), actor, via == "python", args.combined_theo, args.styled_dir)
         if not args.via:
             files = ["guides.mpcharacter"] if actor == "Guides" else ["results.json", "edited.mpcharacter", "portrait.png"]
+            if args.styled_dir and actor != "Guides":
+                files.append("plain.png")
             for file in files:
                 left, right = (root / (actor + "-" + name) / file for name in ("mcp", "python"))
                 assert left.read_bytes() == right.read_bytes(), (actor, file)
