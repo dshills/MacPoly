@@ -1030,6 +1030,134 @@ final class HeelHeightTests: XCTestCase {
         for scene in [next, try reopened(next)] { try expectSameKeys(keys(clip, rig, wearing(.soft, rig, scene)), wanted, "replaced") }
     }
 
+    /// A file whose bones use other axes changes how the shin sees its foot. What heels turned the foot back by goes along, whichever side keeps its body.
+    func testReplacedAxesKeepWhatHeelsTurned() throws {
+        let pair = try Pair(), clip = pair.clip, rig = pair.rigs[0], other = pair.rigs[1], figure = pair.ids[0], url = URL(fileURLWithPath: "/Hero.macpoly"), human = try HumanBones(XCTUnwrap(pair.bare.skeletons[rig]))
+        let feet = [human.left, human.right], own = ClipID(), over = ClipID()
+        /// The same figure and the same motion with some bones on other axes.
+        func reaxed(_ scene: DocumentSnapshot, _ axes: [JointID: Quatd]) throws -> DocumentSnapshot {
+            var scene = scene, bones = try XCTUnwrap(scene.skeletons[rig])
+            let above = Dictionary(uniqueKeysWithValues: bones.joints.map { ($0.id, $0.parentJointID.flatMap { axes[$0] } ?? .identity) })
+            for i in bones.joints.indices {
+                let id = bones.joints[i].id, rest = bones.joints[i].restLocalTransform
+                bones.joints[i].restLocalTransform = Transform(translation: above[id]!.inverse.rotate(rest.translation), rotation: above[id]!.inverse * rest.rotation * (axes[id] ?? .identity), scale: rest.scale)
+            }
+            bones.recomputeInverseBindMatrices()
+            // A bone whose tail points elsewhere now is not connected to the next one any more.
+            bones.rigAuthoring?.connectedJoints?.removeAll { id in bones.joints.first { $0.id == id }?.parentJointID.flatMap { axes[$0] }.map { simd_distance($0.rotate([0, 1, 0]), [0, 1, 0]) > 1e-9 } ?? false }
+            scene.skeletons[rig] = bones
+            for (id, var clip) in scene.clips {
+                for t in clip.tracks.indices {
+                    for k in clip.tracks[t].keyframes.indices {
+                        switch (clip.tracks[t].target, clip.tracks[t].keyframes[k].value) {
+                        case (.jointTranslation(rig, let bone), .vec3(let v)): clip.tracks[t].keyframes[k].value = .vec3(above[bone]!.inverse.rotate(v))
+                        case (.jointRotation(rig, let bone), .quat(let q)): clip.tracks[t].keyframes[k].value = .quat(above[bone]!.inverse * q * (axes[bone] ?? .identity))
+                        default: break
+                        }
+                    }
+                }
+                clip.setBlockHeels((clip.blockHeels ?? []).map { heel in
+                    guard heel.rig == rig, let shin = above[heel.foot] else { return heel }
+                    var heel = heel
+                    for i in heel.turns.indices {
+                        let was = heel.turns[i].change, q = shin.inverse * Quatd(x: was[0], y: was[1], z: was[2], w: was[3]) * shin
+                        heel.turns[i].change = [q.x, q.y, q.z, q.w]
+                    }
+                    return heel
+                })
+                scene.clips[id] = clip
+            }
+            return scene
+        }
+        /// A thigh that swings further makes the walk of the file a new one.
+        func swung(_ scene: DocumentSnapshot, _ clip: ClipID, by degrees: Double) throws -> DocumentSnapshot {
+            var scene = scene
+            let t = try XCTUnwrap(scene.clips[clip]?.tracks.firstIndex { $0.target == .jointRotation(rig, feet[0].thigh) })
+            for k in scene.clips[clip]!.tracks[t].keyframes.indices {
+                if case .quat(let q) = scene.clips[clip]!.tracks[t].keyframes[k].value { scene.clips[clip]!.tracks[t].keyframes[k].value = .quat(Quatd(axis: human.side, angleDegrees: degrees) * q) }
+            }
+            return scene
+        }
+        /// The scene has a move of its own beside that of the file, which `isLaid` also lays over another one.
+        func withOwn(_ scene: DocumentSnapshot, isLaid: Bool) throws -> DocumentSnapshot {
+            var scene = scene
+            let walk = try XCTUnwrap(scene.clips[clip])
+            var mine = AnimationClip(id: own, name: "Own", fps: walk.fps, startFrame: walk.startFrame, endFrame: walk.endFrame, terminalKeyFrame: walk.terminalKeyFrame, tracks: walk.tracks)
+            mine.setBlockHeels(walk.blockHeels ?? [])
+            scene.clips[own] = mine
+            scene = try swung(scene, own, by: 5)
+            guard isLaid else { return scene }
+            var strip = ActionStrip(clip: scene.clips[own]!)
+            strip.mix = .add
+            return try run(.createClip(clip: AnimationClip(id: over, name: "Over", fps: walk.fps, startFrame: walk.startFrame, endFrame: walk.endFrame, action: ActionSettings(layers: [ActionLayer(name: "Own", strips: [strip])]))), scene)
+        }
+        /// The top of the head was shaped here after the import.
+        func shaped(_ scene: DocumentSnapshot) throws -> DocumentSnapshot {
+            var scene = scene
+            let id = try XCTUnwrap(scene.objects[figure]?.kind.meshData?.meshID), mesh = try XCTUnwrap(scene.meshes[id])
+            var points = mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+            let top = try XCTUnwrap(points.indices.max { points[$0].y < points[$1].y })
+            points[top].y += 0.01
+            scene.meshes[id] = try XCTUnwrap(mesh.bent(to: points))
+            return scene
+        }
+        func feetKeys(_ id: ClipID, _ scene: DocumentSnapshot) throws -> [[Int64: Quatd]] {
+            try feet.map { side in Dictionary(uniqueKeysWithValues: try XCTUnwrap(scene.clips[id]?.tracks.first { $0.target == .jointRotation(rig, side.foot) }).keyframes.compactMap { key in if case .quat(let q) = key.value { (key.tick, q) } else { nil } }) }
+        }
+        func turns(_ id: ClipID, _ scene: DocumentSnapshot) throws -> [[Int64: Quatd]] {
+            try feet.map { side in Dictionary(uniqueKeysWithValues: try XCTUnwrap(scene.clips[id]?.blockHeels?.first { $0.rig == rig && $0.foot == side.foot }).turns.map { ($0.tick, Quatd(x: $0.change[0], y: $0.change[1], z: $0.change[2], w: $0.change[3])) }) }
+        }
+        func expectSame(_ a: [[Int64: Quatd]], _ b: [[Int64: Quatd]], _ name: String, line: UInt = #line) {
+            XCTAssertEqual(a.map { $0.keys.sorted() }, b.map { $0.keys.sorted() }, name, line: line)
+            XCTAssertFalse(a.contains(where: \.isEmpty), name, line: line)
+            XCTAssertLessThan(zip(a, b).flatMap { a, b in a.map { $1.angularDistanceRadians(to: b[$0] ?? .identity) } }.max() ?? .infinity, 1e-6, name, line: line)
+        }
+        let high = try wearing(.heeled, other, wearing(.heeled, rig, pair.bare)), y = Quatd(axis: [0, 1, 0], angleDegrees: 90), z = Quatd(axis: [0, 0, 1], angleDegrees: 90)
+        let shins = Dictionary(uniqueKeysWithValues: feet.map { ($0.shin, y) }), mixed = Dictionary(uniqueKeysWithValues: feet.flatMap { [($0.shin, y), ($0.foot, z)] })
+        for (axesName, axes) in [("same axes", [:]), ("shins", shins), ("shins and feet", mixed)] as [(String, [JointID: Quatd])] {
+            for (way, from, to) in [("there", [:], axes), ("back", axes, [:])] as [(String, [JointID: Quatd], [JointID: Quatd])] where way == "there" || !axes.isEmpty {
+                for (body, isKept, isLaid) in [("new body", false, false), ("own body", true, false), ("laid over", false, true)] where !isLaid || axes.count == mixed.count {
+                    let name = "\(axesName), \(way), \(body)"
+                    func scene(_ start: DocumentSnapshot) throws -> DocumentSnapshot { let made = try withOwn(reaxed(start, from), isLaid: isLaid).rememberingImport(of: url); return isKept ? try shaped(made) : made }
+                    func file(_ start: DocumentSnapshot) throws -> DocumentSnapshot { let made = try reaxed(swung(start, clip, by: 3), to); return (isKept || axes.isEmpty ? try shaped(shaped(made)) : made).rememberingImport(of: url) }
+                    func replaced(_ scene: DocumentSnapshot, by start: DocumentSnapshot) throws -> ImportReplacement { try XCTUnwrap(scene.replacingImport(with: file(start), edited: isKept ? .keep : .replace)) }
+                    let before = try scene(high), result = try replaced(before, by: high), flat = try replaced(scene(pair.bare), by: pair.bare).snapshot, report = try XCTUnwrap(result.figures.first { $0.id == figure })
+                    XCTAssertEqual(report.hasNewBody, !isKept, name)
+                    XCTAssertEqual(report.hasNewRest, !isKept && !axes.isEmpty, name)
+                    XCTAssertEqual(report.updatedMoves.count, 1, name)
+                    let next = result.snapshot, target = try withOwn(reaxed(high, isKept ? from : to), isLaid: false)
+                    if !isLaid {
+                        // The keys of the feet and their records stand on the same axes.
+                        for id in [clip, own] {
+                            expectSame(try feetKeys(id, next), try feetKeys(id, target), name)
+                            expectSame(try turns(id, next), try turns(id, target), name + ", record")
+                        }
+                    }
+                    if isKept || axes.isEmpty { XCTAssertEqual(next.clips[own], before.clips[own], name) }
+                    for scene in [next, try reopened(next)] {
+                        let off = try wearing(.soft, rig, scene)
+                        for id in [clip, own] {
+                            // Toes of a move that holds only differences do not come back from heels, whatever its axes.
+                            if isLaid { expectSame(try feetKeys(id, off), try feetKeys(id, flat), name) } else { try expectSameKeys(keys(id, rig, off), keys(id, rig, flat), name) }
+                            // The figure beside it keeps its bones, its keys and its records.
+                            XCTAssertEqual(try keys(id, other, off), try keys(id, other, before), name)
+                            XCTAssertEqual(off.clips[id]?.blockHeels, before.clips[id]?.blockHeels?.filter { $0.rig == other }, name)
+                        }
+                        XCTAssertEqual(off.skeletons[other], before.skeletons[other], name)
+                    }
+                    let history = TransactionHistory(initialSnapshot: before)
+                    XCTAssertTrue(try history.commit(command: result.command()).isCommitted, name)
+                    XCTAssertEqual(history.currentSnapshot.clips, next.clips, name)
+                    _ = try history.undo().get()
+                    XCTAssertEqual(history.currentSnapshot.clips, before.clips, name)
+                    XCTAssertEqual(history.currentSnapshot.skeletons, before.skeletons, name)
+                    _ = try history.redo().get()
+                    XCTAssertEqual(history.currentSnapshot.clips, next.clips, name)
+                }
+            }
+        }
+    }
+
     /// One figure taken out of a clip that moves two brings only its own heels, also before it is saved.
     func testATakenFigureBringsOnlyItsOwnHeels() throws {
         let pair = try Pair(), clip = pair.clip, one = try wearing(.heeled, pair.rigs[0], pair.bare), both = try wearing(.heeled, pair.rigs[1], one)
