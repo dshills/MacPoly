@@ -853,7 +853,7 @@ PGStatus pg_mesh_transform_vertices(
                     fPts[k] = newVerts[mesh->cornerVert[f.cornerStart + k]].position;
                 }
                 PGVec3d fn = computeNewellNormal(fPts);
-                triangulateFaceLocal(fPts, lengthSq(fn) > 0.5 ? fn : PGVec3d{0, 1, 0}, localTris);
+                triangulateWarpedFace(fPts, fn, *mesh, f.cornerStart, lenTol, localTris);
                 if (localTris.empty()) {
                     canUseFastLocalSplit = false;
                     break;
@@ -959,8 +959,11 @@ PGStatus pg_mesh_transform_vertices(
             }
             PGVec3d fn = computeNewellNormal(fPts);
             if (lengthSq(fn) < 0.5 || !isFacePlanar(fPts, fn, planarityTol)) {
-                // Deterministically split warped polygon into triangles, preserving UVs and recording remaps
-                triangulateFaceLocal(fPts, lengthSq(fn) > 0.5 ? fn : PGVec3d{0, 1, 0}, localTris);
+                // A full rebuild can also visit previously warped, untouched faces.
+                if (warpedFaces.count(fi))
+                    triangulateWarpedFace(fPts, fn, *mesh, f.cornerStart, lenTol, localTris);
+                else
+                    triangulateFaceLocal(fPts, lengthSq(fn) > 0.5 ? fn : PGVec3d{0, 1, 0}, localTris);
                 remap.deletedFaces.push_back(f.id);
                 for (const auto& lt : localTris) {
                     FaceSpec fs;

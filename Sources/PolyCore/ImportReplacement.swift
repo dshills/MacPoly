@@ -71,6 +71,10 @@ public extension DocumentSnapshot {
             guard let data = objects[id]?.kind.meshData, let next = known.pairs[id].flatMap({ file.objects[$0]?.kind.meshData }) else { continue }
             let old = objects[id]?.importSource?.materials ?? data.materialSlots.map { $0.flatMap { materials[$0]?.name } ?? "" }
             let new = next.materialSlots.map { $0.flatMap { file.materials[$0]?.name } ?? "" }
+            if Self.ambiguousMaterialPrefixes(old: old, new: new) {
+                let part = objects[id]?.name ?? "object"
+                throw PolyCoreError.invalidOperation("Cannot safely match the long material names on “\(part)” in “\(name)”. Keep the original object and its edits. Give the materials short, distinct names, save the file under a different filename and import it as a new copy.")
+            }
             let sources = Self.materialSlotSources(old: old, new: new)
             slots[id] = new.indices.map { i in
                 guard let from = sources[i], data.materialSlots.indices.contains(from) else { return next.materialSlots[i] }
@@ -194,6 +198,50 @@ public extension DocumentSnapshot {
         }
         result.snapshot = after
         return result
+    }
+
+    /// ImportSource keeps only the first maximumText Characters of a material name.
+    /// The saved label does not say whether it lost a suffix. A positional rename
+    /// cannot resolve competing prefixes, or a longer name moving between slots.
+    private static func ambiguousMaterialPrefixes(old: [String], new: [String]) -> Bool {
+        guard old.count > 1 || new.count > 1 else { return false }
+        let limit = ImportSource.maximumText
+        var saved = [Data: Int]()
+        for (slot, label) in old.enumerated() where label.utf8.count >= limit && label.count == limit {
+            if saved.updateValue(slot, forKey: Data(label.utf8)) != nil { return true }
+        }
+        var incoming = Set<Data>(), matchedLiteral = false
+        for (slot, name) in new.enumerated() where name.utf8.count >= limit {
+            guard let end = name.index(name.startIndex, offsetBy: limit, limitedBy: name.endIndex) else { continue }
+            let prefix = Data(name[..<end].utf8)
+            if !incoming.insert(prefix).inserted { return true }
+            if let previous = saved.removeValue(forKey: prefix) {
+                if end == name.endIndex { matchedLiteral = true }
+                else if previous != slot { return true }
+            }
+        }
+        guard matchedLiteral || !saved.isEmpty else { return false }
+
+        // A literal at the cap might be a new material taking a clipped name.
+        // Only a permutation of the saved labels can confirm the slot mapping.
+        if matchedLiteral && (old.count != new.count || !saved.isEmpty) { return true }
+
+        // Count each surviving label once. A deletion alone needs no positional
+        // guess. Allow one vanished prefix to become a new short name in place
+        // only when every other slot is accounted for.
+        var counts = [Data: Int]()
+        for label in old { counts[Data(label.utf8), default: 0] += 1 }
+        for (slot, name) in new.enumerated() {
+            let label = name.prefix(limit), key = Data(label.utf8)
+            if let count = counts[key] {
+                guard count > 0 else { return true }
+                counts[key] = count - 1
+            } else {
+                guard old.count == new.count, saved.count == 1, saved.values.first == slot,
+                      label.count < limit else { return true }
+            }
+        }
+        return false
     }
 
     /// Match source names by their authored bytes, independently of any material edits in the scene.

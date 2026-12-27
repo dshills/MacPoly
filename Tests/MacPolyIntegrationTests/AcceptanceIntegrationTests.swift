@@ -1095,11 +1095,16 @@ final class AcceptanceIntegrationTests: XCTestCase {
         XCTAssertEqual(noMetalInspect.exitCode, 0)
         _ = try parseCLIJSON(noMetalInspect.stdout)
 
-        // Exit 130: SIGINT sent to running full-HD sequence render cleans up .tmp. partial files
+        // Exit 130: SIGINT must leave unrelated files and other writers’ partials intact.
         if MTLCreateSystemDefaultDevice() != nil {
             let hdPkg = workDir.appendingPathComponent("WindmillHD.macpoly", isDirectory: true)
             _ = try PackageWriter(fileSystem: TestLocalFileSystem()).write(snapshot: built.snapshot, to: hdPkg)
             let sigintDir = workDir.appendingPathComponent("SigintFrames", isDirectory: true)
+            try FileManager.default.createDirectory(at: sigintDir, withIntermediateDirectories: true)
+            let siblings = [".notes.tmp.keep", ".Turn-0000.png.tmp.\(UUID().uuidString.lowercased())"]
+            for name in siblings {
+                try Data(name.utf8).write(to: sigintDir.appendingPathComponent(name), options: .withoutOverwriting)
+            }
 
             let proc = Process()
             proc.executableURL = cliURL
@@ -1116,15 +1121,11 @@ final class AcceptanceIntegrationTests: XCTestCase {
 
             try proc.run()
 
-            // Wait briefly for the render loop to start, then deliver SIGINT
+            // Wait for the job's own manifest, not the pre-existing siblings.
+            let manifest = sigintDir.appendingPathComponent(RenderSequenceManifest.defaultFilename)
             let deadline = Date().addingTimeInterval(3.0)
             while proc.isRunning && Date() < deadline {
-                if FileManager.default.fileExists(atPath: sigintDir.path) {
-                    let entries = (try? FileManager.default.contentsOfDirectory(atPath: sigintDir.path)) ?? []
-                    if !entries.isEmpty {
-                        break
-                    }
-                }
+                if FileManager.default.fileExists(atPath: manifest.path) { break }
                 Thread.sleep(forTimeInterval: 0.025)
             }
             if proc.isRunning {
@@ -1136,10 +1137,10 @@ final class AcceptanceIntegrationTests: XCTestCase {
             if proc.terminationStatus != 0 {
                 XCTAssertEqual(proc.terminationStatus, 130, "Interrupted CLI render must exit with code 130")
             }
-            if FileManager.default.fileExists(atPath: sigintDir.path) {
-                let tmps = try FileManager.default.contentsOfDirectory(at: sigintDir, includingPropertiesForKeys: nil)
-                    .filter { $0.lastPathComponent.contains(".tmp.") }
-                XCTAssertTrue(tmps.isEmpty, "SIGINT interruption must clean up all .tmp. partial files")
+            let entries = try FileManager.default.contentsOfDirectory(atPath: sigintDir.path)
+            XCTAssertEqual(Set(entries.filter { $0.contains(".tmp.") }), Set(siblings))
+            for name in siblings {
+                XCTAssertEqual(try Data(contentsOf: sigintDir.appendingPathComponent(name)), Data(name.utf8))
             }
         }
     }
