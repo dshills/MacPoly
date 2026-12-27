@@ -72,6 +72,8 @@ extension MacPolyDocumentController {
         return true
     }
 
+    func windowDidResignKey(_ notification: Notification) { session.finishBody(cancel: true) }
+
     func windowWillClose(_ notification: Notification) {
         session.stop()
         host?.characterStudio = nil
@@ -215,6 +217,208 @@ extension MacPolyDocumentController {
                 print("STUDIO PANEL \(label) rejected attempt \(attempt)")
             }
             throw PolyCoreError.invalidOperation("No visible inspector in \(name).")
+        }
+        if ProcessInfo.processInfo.environment["MACPOLY_STUDIO_BODY"] == "1" {
+            typealias Part = StudioCharacter.BodyFeature
+            let started = ContinuousClock.now
+            func findCanvas(_ view: NSView) -> StudioBodyCanvas? {
+                if let pad = view as? StudioBodyCanvas { return pad }
+                for child in view.subviews {
+                    if let pad = findCanvas(child) { return pad }
+                }
+                return nil
+            }
+            // Send events to the actual AppKit receiver. No system input or
+            // window activation. A cancelled mouse-up must be harmless.
+            func drag(_ part: Part, _ points: CGFloat, side: CGFloat = 1, cancel: Bool = false,
+                      pause: Bool = false, returnToStart: Bool = false, pictureName: String? = nil) async throws {
+                guard let content = window.contentView, let canvas = findCanvas(content) else {
+                    throw PolyCoreError.invalidOperation("Missing native shape map.")
+                }
+                let p = canvas.convert(canvas.marker(part, side: side), to: nil)
+                func event(_ type: NSEvent.EventType, _ travel: CGFloat) throws -> NSEvent {
+                    let x = p.x + (part.isWidth ? travel * side : 0)
+                    let y = p.y + (part.isWidth ? 0 : (part == .knee ? travel : -travel))
+                    guard let e = NSEvent.mouseEvent(with: type, location: .init(x: x, y: y), modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, eventNumber: 1, clickCount: 1, pressure: 1) else {
+                        throw PolyCoreError.invalidOperation("Missing mouse event.")
+                    }
+                    return e
+                }
+                canvas.mouseDown(with: try event(.leftMouseDown, 0))
+                try expect(session.bodyPart == part, "hit testing " + part.rawValue)
+                canvas.mouseDragged(with: try event(.leftMouseDragged, points * 0.4))
+                if pause { try await Task.sleep(for: .milliseconds(560)) }
+                canvas.mouseDragged(with: try event(.leftMouseDragged, points))
+                if let pictureName { try await picture(pictureName) }
+                if cancel {
+                    guard let escape = NSEvent.keyEvent(with: .keyDown, location: p, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53) else {
+                        throw PolyCoreError.invalidOperation("Missing Escape event.")
+                    }
+                    canvas.keyDown(with: escape)
+                }
+                canvas.mouseUp(with: try event(.leftMouseUp, returnToStart ? 0 : points))
+                try expect(session.draggingBody == nil, "ended shape gesture")
+                // End the event turn before dispatching another action.
+                // SwiftUI publishes the new Undo/Redo button states after mouse-up.
+                try await Task.sleep(for: .milliseconds(140))
+                print("STUDIO BODY drag \(part.rawValue) side \(side) points \(points) cancel \(cancel) value \(session.recipe[shape: part])")
+            }
+            for preset in [StudioCharacter.Preset.mira, .theo] {
+                let illustrated = preset == .mira
+                let tag = illustrated ? "shape" : "natural"
+                let prefix = illustrated ? "Controls" : "Natural"
+                var source = StudioCharacter(preset)
+                if illustrated, let file = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_BODY_FIT"] {
+                    source = try StudioCharacter.read(Data(contentsOf: URL(fileURLWithPath: file)))
+                    try expect(source.motionFit != nil, "existing fitted recipe")
+                } else {
+                    source.fittings.outerwear = illustrated ? .shirt : .jacket
+                }
+                source.posture = nil
+                source.stance.leftArm = 20
+                source.stance.rightArm = 20
+                source.stance.leftForearm = 17
+                source.stance.rightForearm = 17
+                source.motion = .wave
+                source.speed = 1.1
+                source.teeth = true
+                source.fittings.leftHand = .point
+                source.fittings.rightHand = .fist
+                source.controls.left[.index, axis: 0] = 24
+                source.controls.right[.thumb, axis: 0] = 40
+                var grin = source.baseFacePose
+                grin.smileL = 1; grin.smileR = 0.45; grin.lidL = 1; grin.lidR = 0.9
+                grin.jaw = 0.65; grin.browL = 0.2; grin.browR = -0.2
+                for f in [9, 15, 21] {
+                    try source.editFace(.add(f == 15 ? grin : source.baseFacePose), frame: f, last: 72)
+                }
+                let old = folder.appendingPathComponent(tag + "-before.mpcharacter")
+                try source.encoded().write(to: old, options: .atomic)
+                try session.open(from: old)
+                session.testURL = folder.appendingPathComponent(prefix + ".mpcharacter")
+                session.angle = 0
+                session.bodyPart = .waist
+                try await act("Body")
+                try await picture(tag + "-before")
+                let prior = session.bodyDimensions
+                try expect(prior.count == 7 && session.recipe == source, "measured starting figure")
+                try await drag(.waist, -36, side: -1, cancel: true)
+                try expect(session.recipe == source && !session.canUndo, "Escape restores fit and clean history")
+                try await drag(.waist, -36, side: -1, pause: true)
+                let narrow = session.recipe
+                try expect(narrow.motionFit == nil && narrow.fittings.waist < source.fittings.waist, "narrow waist and release motion fit")
+                if source.motionFit != nil {
+                    try expect(session.notice.contains("Cut changed"), "flag fit invalidation")
+                    print("STUDIO BODY real fitted offsets cleared, Escape and undo restore the original")
+                }
+                try expect(session.canUndo, "finished drag recorded in history")
+                try await act("undo")
+                try expect(session.recipe == source && !session.canUndo && session.canRedo, "one undo for a long drag")
+                try await drag(.hips, 26, returnToStart: true)
+                try expect(session.recipe == source && session.canRedo, "return to start keeps redo")
+                try await act("redo")
+                try expect(session.recipe == narrow, "redo waist")
+                try await act("bodyLock")
+                try await drag(.hips, 30)
+                try expect(session.bodyLocks.contains(.hips) && session.recipe == narrow, "locked handles")
+                try await act("bodyLock")
+                try await drag(.hips, 28)
+                try await drag(.chest, 23, side: -1)
+                try await drag(.upperArm, 30)
+                try await drag(.forearm, -38, side: -1)
+                try await drag(.knee, 30)
+                try await drag(.shoulders, 34, pictureName: illustrated ? "shape-drag" : nil)
+                try await act("shapePlus")
+                try await act("bodyMode.Sliders")
+                try await act("control.Shoulders", decrement: true)
+                try await act("undo")
+                try await act("bodyMode.Shape")
+                try await act("bodyLock")
+                try await drag(.waist, 0)
+                try await picture(tag + "-after")
+                let revised = session.recipe
+                try expect(revised.controls.left == source.controls.left && revised.controls.right == source.controls.right
+                    && revised.posture == source.posture && revised.faceKeys(last: 72) == source.faceKeys(last: 72)
+                    && revised.fittings.outerwear == source.fittings.outerwear, "preserve fingers, face poses and garment")
+                var table = ["feature,before_cm,after_cm,before_setting,after_setting"]
+                for part in Part.allCases {
+                    guard let a = prior[part], let b = session.bodyDimensions[part] else {
+                        throw PolyCoreError.invalidOperation("Missing dimension " + part.rawValue)
+                    }
+                    table.append("\(part.rawValue),\(a*100),\(b*100),\(source[shape: part]),\(revised[shape: part])")
+                    try expect((b - a) * (revised[shape: part] - source[shape: part]) > 0,
+                               "\(part.rawValue) moves in the drag direction, \(a) → \(b)")
+                }
+                try table.joined(separator: "\n").write(to: folder.appendingPathComponent(tag + "-dimensions.csv"),
+                                                        atomically: true, encoding: .utf8)
+                try await act("save")
+                try await drag(.waist, 18)
+                try expect(session.isEdited, "dirty after shape change")
+                try await act("open")
+                try await settle()
+                try expect(session.recipe == revised && !session.isEdited && !session.canUndo && session.bodyLocks.isEmpty,
+                           "reopened shape with fresh history and locks")
+                try await act("Motion")
+                try await settle()
+                let end = session.frameCount
+                let projection = revised.faceKeys(last: end)
+                try expect(end > 0 && projection.count == 3, "Wave and all three expression poses")
+                let peak = projection[1].frame
+                print("STUDIO BODY \(tag) Wave end \(end) blink peak \(peak)")
+                try await act("Expression")
+                try await settle()
+                try await act("faceKey.\(peak)")
+                try await settle()
+                try expect(session.faceSample == grin, "authored facial peak after shaping")
+                try await act("Motion")
+                try await picture(tag + "-wave")
+                let before = editor.committedSnapshot
+                let adding = ContinuousClock.now
+                try await act("insert")
+                try await settle()
+                let inserted = editor.committedSnapshot
+                guard let id = editor.selection.activeObjectID, before.objects[id] == nil,
+                      let data = inserted.objects[id]?.kind.meshData, let binding = data.skinBinding,
+                      let rig = inserted.skeletons[binding.skeletonID],
+                      let clip = inserted.clips.values.first(where: { $0.name.hasSuffix(" Wave") }),
+                      let lid = data.shapeKeys.first(where: { $0.name == "eyeBlinkLeft" }),
+                      let jaw = data.shapeKeys.first(where: { $0.name == "jawOpen" }) else {
+                    throw PolyCoreError.invalidOperation("Missing inserted body, rig or expressions.")
+                }
+                try expect(clip.endFrame == end, "inserted and preview durations match")
+                let mid = (projection[0].frame + peak) / 2
+                let expected = revised.facePose(frame: mid, last: end)
+                let half = AnimationEvaluator.evaluate(snapshot: inserted, clipID: clip.id, frame: mid)
+                try expect(expected.lidL > 0 && expected.lidL < 1 &&
+                    abs((half.shapeKeyWeights[lid.id] ?? -1) - expected.lidL) < 1e-6 &&
+                    abs((half.shapeKeyWeights[jaw.id] ?? -1) - expected.jaw) < 1e-6, "facial motion on inserted figure")
+                let bones = try HumanBones(rig)
+                guard let left = bones.left.fullHand, let right = bones.right.fullHand else {
+                    throw PolyCoreError.invalidOperation("Missing finger controls.")
+                }
+                for finger in [left.digits[1][0], right.digits[0][0]] {
+                    for motion in inserted.clips.values where motion.moves(rig.id, in: inserted) {
+                        try expect(motion.tracks.contains { $0.target == .jointRotation(rig.id, finger) }, "animated finger")
+                    }
+                }
+                try expect(inserted.clips.count == before.clips.count + 3, "Wave, Idle and Picture Pose")
+                let removed = try editor.performUndoThrowing().snapshot
+                try expect(removed.semanticHash() == before.semanticHash(), "undo insertion")
+                let restored = try editor.performRedoThrowing().snapshot
+                try expect(restored.semanticHash() == inserted.semanticHash(), "redo insertion")
+                let exporting = ContinuousClock.now
+                let output = try await Task.detached { try StudioDelivery.export(restored, bodyID: id) }.value
+                try output.data.write(to: folder.appendingPathComponent(prefix + ".glb"), options: .atomic)
+                try output.report.write(to: folder.appendingPathComponent(tag + "-audit.txt"), atomically: true, encoding: .utf8)
+                print("STUDIO BODY \(tag) insertion with undo/redo \(exporting - adding) export/reimport \(ContinuousClock.now - exporting)")
+                if illustrated { _ = try editor.performUndoThrowing() }
+            }
+            print("STUDIO PASS body shapes, cancel, locks, grouped history, fingers, facial keys, save/reopen, scene undo and GLB \(ContinuousClock.now - started)")
+            return
         }
         if ProcessInfo.processInfo.environment["MACPOLY_STUDIO_PERFORMANCE"] == "1" {
             let started = ContinuousClock.now
@@ -362,6 +566,7 @@ extension MacPolyDocumentController {
         try await settle()
         let first = session.recipe
         try await act("Body")
+        try await act("bodyMode.Sliders")
         try await act("control.Upper arm length", increment: true)
         let arm = session.recipe
         try expect(arm.controls.upperArm > 1, "upper arm")
@@ -737,8 +942,10 @@ private actor CharacterStudioPreview {
         let layers: [HairLayer]
         let joints: Int, vertices: Int, keys: Int, last: Int
         let arm: Double, leg: Double
+        let dimensions: [StudioCharacter.BodyFeature: Double]
     }
     private var measure: BodyMeasure?
+    private var dimensions = [StudioCharacter.BodyFeature: Double]()
 
     func draw(_ recipe: StudioCharacter, view: Viewpoint, step: Int, exactFrame: Int?) async throws -> Frame {
         try Task.checkCancellation()
@@ -750,6 +957,7 @@ private actor CharacterStudioPreview {
             images.removeAll()
             if let rig = result.scene.skeletons[result.skeletonID] {
                 measure = BodyMeasure(try HumanBones(rig))
+                dimensions = recipe.bodyDimensions(in: result.scene, bodyID: result.bodyID)
             }
         }
         if view != lastView {
@@ -810,7 +1018,7 @@ private actor CharacterStudioPreview {
             .filter { !$0.name.hasSuffix(" · R") }
         return Frame(image: image, layers: layers, joints: rig.joints.count, vertices: scene.meshes.values.reduce(0) { $0 + $1.vertexCount },
                      keys: scene.objects[result.bodyID]?.kind.meshData?.shapeKeys.count ?? 0, last: end,
-                     arm: measure?.arm ?? 0, leg: measure?.leg ?? 0)
+                     arm: measure?.arm ?? 0, leg: measure?.leg ?? 0, dimensions: dimensions)
     }
 }
 
@@ -920,6 +1128,62 @@ private actor CharacterStudioPreview {
         }
     }
 
+    typealias BodyFeature = StudioCharacter.BodyFeature
+    var bodyPage = "Shape"
+    var bodyPart = BodyFeature.waist
+    private(set) var bodyLocks = Set<BodyFeature>()
+    private(set) var bodyDimensions = [BodyFeature: Double]()
+    private(set) var draggingBody: BodyFeature?
+    private(set) var startAmount: Double?
+    @ObservationIgnored private var bodyNotice = ""
+
+    func toggleBodyLock() {
+        guard draggingBody == nil, !busy else { return }
+        if !bodyLocks.insert(bodyPart).inserted { bodyLocks.remove(bodyPart) }
+    }
+
+    func setBody(_ part: BodyFeature, _ value: Double) {
+        guard !busy, !bodyLocks.contains(part) else { return }
+        var copy = recipe
+        copy[shape: part] = value
+        edit(copy)
+    }
+
+    func bodyField(_ part: BodyFeature) -> Binding<Double> {
+        Binding(get: { self.recipe[shape: part] }, set: { self.setBody(part, $0) })
+    }
+
+    func beginBody(_ part: BodyFeature) {
+        guard section == .body, !busy else { return }
+        editing(false)
+        bodyPart = part
+        guard !bodyLocks.contains(part) else { return }
+        bodyNotice = notice
+        editing(true)
+        startAmount = recipe[shape: part]
+        draggingBody = part
+    }
+
+    /// Displacement is relative to mouse-down, not to the moving marker.
+    func dragBody(by points: Double) {
+        guard let part = draggingBody, let start = dragOrigin, points.isFinite else { return }
+        var copy = start
+        let travel = part.isWidth ? 48.0 : 58.0
+        copy[shape: part] = start[shape: part] + points / travel * (part.range.upperBound - part.neutral)
+        edit(copy)
+        if copy == start { notice = bodyNotice }
+    }
+
+    func finishBody(cancel: Bool = false) {
+        guard draggingBody != nil else { return }
+        if cancel, let start = dragOrigin {
+            dragOrigin = nil
+            if recipe != start { restore(start) }
+            notice = bodyNotice
+        }
+        editing(false)
+    }
+
     var arm = 0.0
     var leg = 0.0
     private(set) var fitReview: StudioCharacter.FitReview?
@@ -945,6 +1209,12 @@ private actor CharacterStudioPreview {
     @ObservationIgnored private var fitting: Task<Void, Never>?
     var canUndo: Bool { !previous.isEmpty }
     var canRedo: Bool { !next.isEmpty }
+
+    func choosePreset(_ preset: StudioCharacter.Preset) {
+        editing(false)
+        bodyLocks.removeAll()
+        edit(StudioCharacter(preset))
+    }
 
     func select(_ target: Section) {
         editing(false)
@@ -996,6 +1266,7 @@ private actor CharacterStudioPreview {
     // A gesture can pause or return to its origin. Commit it to history only
     // once, and preserve Redo if the user never made a net change.
     func editing(_ active: Bool) {
+        if !active { draggingBody = nil; startAmount = nil }
         if active {
             if dragOrigin == nil { dragOrigin = recipe }
         } else if let start = dragOrigin {
@@ -1019,11 +1290,14 @@ private actor CharacterStudioPreview {
     func edit(_ value: StudioCharacter, key: AnyKeyPath? = nil) {
         guard !busy, value != recipe else { return }
         var value = value
-        let changedCut = recipe.motionFit != nil && !value.sameCut(as: recipe)
+        // Diagram displacements are absolute from mouse-down. A later event
+        // can still carry the old offsets even after the first event cleared
+        // them. Compare every sample with the cut that owns those offsets.
+        let cut = dragOrigin ?? recipe
+        let changedCut = cut.motionFit != nil && !value.sameCut(as: cut)
         if changedCut { value.motionFit = nil }
-        if let origin = dragOrigin, origin.motionFit != nil, value.sameCut(as: origin), value.motionFit == nil {
-            value.motionFit = origin.motionFit
-        }
+        else if let origin = dragOrigin, value.motionFit == nil { value.motionFit = origin.motionFit }
+        guard value != recipe else { return }
         clearFit()
         let now = Date()
         // A shared color panel and the name editor stream values without
@@ -1067,6 +1341,8 @@ private actor CharacterStudioPreview {
     private func restore(_ value: StudioCharacter) {
         clearFit()
         dragOrigin = nil
+        draggingBody = nil
+        startAmount = nil
         lastChange = .distantPast
         checkTiming(value)
         if recipe.layers != value.layers { hairLayers.removeAll() }
@@ -1112,6 +1388,7 @@ private actor CharacterStudioPreview {
                     joints = frame.joints; vertices = frame.vertices; keys = frame.keys; frameCount = frame.last
                     arm = frame.arm; leg = frame.leg
                     if recipe != value { continue }
+                    if bodyDimensions != frame.dimensions { bodyDimensions = frame.dimensions }
                     if performing {
                         faceReady = frame.last > 0
                         faceFrame = min(exact ?? (index * frame.last / 24), frame.last)
@@ -1316,6 +1593,7 @@ private actor CharacterStudioPreview {
     func open(from url: URL) throws {
         let value = try StudioCharacter.read(Data(contentsOf: url, options: .mappedIfSafe))
         previous.removeAll(); next.removeAll()
+        bodyLocks.removeAll()
         faceFrame = 0
         enterFromBody = false
         exactBodyFrame = nil

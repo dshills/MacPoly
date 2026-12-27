@@ -40,13 +40,15 @@ xcrun swiftc -swift-version 6 -enable-upcoming-feature ExistentialAny -target ar
     Tests/PolyMCPTests/CharacterToolTests.swift Tests/PolyMCPTests/ScriptToolsTests.swift \
     -o "$bundle/Contents/MacOS/StudioChecks"
 
-suites=(StudioPerformanceTests StudioCharacterTests StudioDeliveryTests StudioDentitionTests StudioGarmentTests ScriptToolsTests/testTheGuideCountsTheTools)
+suites=(StudioBodyShapingTests StudioPerformanceTests StudioCharacterTests StudioDeliveryTests StudioDentitionTests StudioGarmentTests ScriptToolsTests/testTheGuideCountsTheTools)
 suites+=(GLBCharacterTests/testTheRateComesFromTheFile GLBCharacterTests/testRunsComeBackOnTheirOwnFrames)
 suites+=(RiggingSkinningTests/testLBSAndDualQuaternionSkinningAndShapeKeys RiggingSkinningTests/testDenseSkinningCacheValidatesOrderedVertexIDs)
 while read -r method; do
     suites+=("CharacterToolTests/$method")
 done < <(awk '/func testStudio/ { sub(/\(.*/,"",$2); print $2 }' Tests/PolyMCPTests/CharacterToolTests.swift)
-if [[ "${MACPOLY_STUDIO_PERFORMANCE:-0}" == 1 ]]; then
+if [[ "${MACPOLY_STUDIO_BODY:-0}" == 1 ]]; then
+    suites=(StudioBodyShapingTests StudioPerformanceTests)
+elif [[ "${MACPOLY_STUDIO_PERFORMANCE:-0}" == 1 ]]; then
     suites=(StudioPerformanceTests)
 fi
 failed=0
@@ -74,7 +76,12 @@ if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
         grep -E '^STUDIO PASS |^READY |^SNAPSHOT ' "$log"
         views=(body left digits right thumb face expression hair wardrobe standing spine legs wave fit
                clearance-before clearance-after strength profile-before profile-after locks-before locks-after)
-        if [[ "${MACPOLY_STUDIO_PERFORMANCE:-0}" == 1 ]]; then
+        if [[ "${MACPOLY_STUDIO_BODY:-0}" == 1 ]]; then
+            views=(shape-before shape-drag shape-after shape-wave natural-before natural-after natural-wave)
+            for file in Natural.mpcharacter Natural.glb shape-audit.txt natural-audit.txt shape-dimensions.csv natural-dimensions.csv; do
+                test -s "$MACPOLY_SNAPSHOT_DIR/$file"
+            done
+        elif [[ "${MACPOLY_STUDIO_PERFORMANCE:-0}" == 1 ]]; then
             views=(performance-before performance-peak performance-between performance-reopened)
         fi
         for view in "${views[@]}"; do

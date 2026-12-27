@@ -357,6 +357,94 @@ extension StudioCharacter {
         }
     }
 
+    /// The diagram and numeric controls edit the same version 1 properties.
+    /// Locking and selection are transient editor state.
+    public enum BodyFeature: String, Sendable, CaseIterable, Identifiable {
+        case shoulders = "Shoulders", chest = "Chest", waist = "Waist", hips = "Hips"
+        case upperArm = "Upper arm", forearm = "Forearm", knee = "Knee"
+        public var id: Self { self }
+        public var isWidth: Bool {
+            switch self {
+            case .upperArm, .forearm, .knee: false
+            default: true
+            }
+        }
+        public var range: ClosedRange<Double> {
+            switch self {
+            case .upperArm, .forearm: 0.8...1.2
+            case .knee: 0.42...0.58
+            default: -1...1
+            }
+        }
+        public var neutral: Double { (range.lowerBound + range.upperBound) / 2 }
+        var path: WritableKeyPath<StudioCharacter, Double> {
+            switch self {
+            case .shoulders: \.fittings.shoulders
+            case .chest: \.fittings.chest
+            case .waist: \.fittings.waist
+            case .hips: \.fittings.hips
+            case .upperArm: \.controls.upperArm
+            case .forearm: \.controls.forearm
+            case .knee: \.controls.knee
+            }
+        }
+    }
+
+    public subscript(shape part: BodyFeature) -> Double {
+        get { self[keyPath: part.path] }
+        set {
+            guard newValue.isFinite else { return }
+            self[keyPath: part.path] = min(part.range.upperBound, max(part.range.lowerBound, newValue))
+        }
+    }
+
+    /// Metres in the generated rest pose. Widths are sampled spans on
+    /// the base figure, not circumferences, clothing sizes or joint spans.
+    /// The four bands follow the centers of the torso shaping falloffs.
+    public func bodyDimensions(in scene: DocumentSnapshot, bodyID: ObjectID) -> [BodyFeature: Double] {
+        guard let data = scene.objects[bodyID]?.kind.meshData, let mesh = scene.meshes[data.meshID],
+              let skin = data.skinBinding, let rig = scene.skeletons[skin.skeletonID],
+              let bones = try? HumanBones(rig) else { return [:] }
+        let rest = rig.restWorldMatrices()
+        func point(_ id: JointID) -> SIMD3<Double>? { rest[id]?.transformPoint(.zero) }
+        var result = [BodyFeature: Double]()
+        if let shoulder = point(bones.left.upperArm), let elbow = point(bones.left.forearm),
+           let wrist = point(bones.left.hand) {
+            result[.upperArm] = simd_distance(shoulder, elbow)
+            result[.forearm] = simd_distance(elbow, wrist)
+        }
+        if let knee = point(bones.left.shin) {
+            let floor = mesh.bounds.transformed(by: scene.worldMatrix(objectID: bodyID)).min.y
+            result[.knee] = knee.y - floor
+        }
+        // In a T-pose the arm continues through the shoulder band.
+        // Include the blended shoulder seam, but not the free arm or hands.
+        let trunk = Set([bones.hips, bones.spine, bones.chest, bones.left.shoulder, bones.right.shoulder].compactMap { $0 })
+        let indices = Set(rig.joints.indices.filter { trunk.contains(rig.joints[$0].id) }.map { UInt16($0) })
+        let span = height * (1 - head - 0.022 - legs)
+        var lo = [BodyFeature: Double](), hi = lo
+        for vertex in mesh.vertices {
+            let p = SIMD3<Double>(pgVec3d: vertex.position)
+            let t = (p.y - height * legs) / span
+            let band: BodyFeature
+            switch t {
+            case 0.79...0.89: band = .shoulders
+            case 0.58...0.68: band = .chest
+            case 0.26...0.36: band = .waist
+            case -0.04...0.06: band = .hips
+            default: continue
+            }
+            guard let pulls = skin.vertexWeights[vertex.id],
+                  pulls.slots.contains(where: { pulls.share($0) >= 0.10 && indices.contains(pulls.joint($0)) }) else { continue }
+            lo[band] = min(lo[band] ?? p.x, p.x)
+            hi[band] = max(hi[band] ?? p.x, p.x)
+        }
+        for (band, left) in lo {
+            if let right = hi[band], left < 0, right > 0 { result[band] = right - left }
+        }
+        return result
+    }
+
     /// Shape only the trunk of the neutral mesh. Compact, smooth falloffs leave
     /// the neck, face, hands and lower legs unchanged. Joint centers stay fixed.
     func torso(_ mesh: MeshHandle) throws -> MeshHandle {

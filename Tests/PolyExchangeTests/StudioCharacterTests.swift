@@ -6,6 +6,86 @@ import PolyStorage
 import simd
 import XCTest
 
+final class StudioBodyShapingTests: XCTestCase {
+    func testShapeSharesLegacyFieldsAndClampsWithoutPersistingEditorState() throws {
+        var draft = StudioCharacter()
+        let before = try draft.encoded()
+        draft = try StudioCharacter.read(before)
+        for part in StudioCharacter.BodyFeature.allCases {
+            XCTAssertEqual(draft[shape: part], part.neutral)
+            draft[shape: part] = 40
+            XCTAssertEqual(draft[shape: part], part.range.upperBound)
+            draft[shape: part] = .nan
+            XCTAssertEqual(draft[shape: part], part.range.upperBound)
+            draft[shape: part] = -40
+            XCTAssertEqual(draft[shape: part], part.range.lowerBound)
+            XCTAssertEqual(try StudioCharacter.read(draft.encoded()), draft)
+            draft[shape: part] = part.neutral
+        }
+        XCTAssertEqual(try draft.encoded(), before)
+        draft[shape: .knee] = 0.513
+        draft[shape: .chest] = 0.525
+        XCTAssertEqual(draft.controls.knee, 0.513)
+        XCTAssertEqual(draft.fittings.chest, 0.525)
+        XCTAssertFalse(draft.sameCut(as: try StudioCharacter.read(before)))
+    }
+
+    func testMeasuredBodySpansAndBothLimbsOnDressedFigures() throws {
+        for preset in [StudioCharacter.Preset.mira, .theo] {
+            var d = StudioCharacter(preset)
+            d.wearsHair = false
+            d.fittings.outerwear = preset == .mira ? .shirt : .jacket
+            d.motion = .wave
+            d.fittings.leftHand = .point
+            d.fittings.rightHand = .fist
+            d.controls.left[.index, axis: 0] = 24
+            d.controls.right[.thumb, axis: 0] = 40
+            var expression = d.baseFacePose
+            expression.lidL = 1
+            try d.editFace(.add(expression), frame: 15, last: 72)
+            let base = try d.make(animated: false)
+            let prior = d.bodyDimensions(in: base.scene, bodyID: base.bodyID)
+            let initial = d
+            for part in StudioCharacter.BodyFeature.allCases {
+                d[shape: part] = part.neutral + 0.55 * (part.range.upperBound - part.neutral)
+            }
+            let copy = try StudioCharacter.read(d.encoded())
+            XCTAssertEqual(initial.faceKeys(last: 72), copy.faceKeys(last: 72))
+            XCTAssertEqual(initial.controls.left, copy.controls.left)
+            XCTAssertEqual(initial.controls.right, copy.controls.right)
+            let place = SIMD3<Double>(1.8, 0.37, -2.5)
+            let made = try copy.make(at: place)
+            let s = made.scene, rig = try XCTUnwrap(s.skeletons[made.skeletonID])
+            let after = copy.bodyDimensions(in: s, bodyID: made.bodyID)
+            XCTAssertTrue(s.objects.values.contains { $0.garment != nil })
+            let bones = try HumanBones(rig), rest = rig.restWorldMatrices()
+            func p(_ id: JointID) throws -> SIMD3<Double> { try XCTUnwrap(rest[id]).transformPoint(.zero) }
+            for side in [bones.left, bones.right] {
+                let shoulder = try p(side.upperArm), elbow = try p(side.forearm), wrist = try p(side.hand)
+                XCTAssertEqual(try XCTUnwrap(after[.upperArm]), simd_distance(shoulder, elbow), accuracy: 1e-7)
+                XCTAssertEqual(try XCTUnwrap(after[.forearm]), simd_distance(elbow, wrist), accuracy: 1e-7)
+                XCTAssertEqual(try XCTUnwrap(after[.knee]), try p(side.shin).y - place.y, accuracy: 0.0001)
+            }
+            for part in StudioCharacter.BodyFeature.allCases {
+                let start = try XCTUnwrap(prior[part]), end = try XCTUnwrap(after[part])
+                XCTAssertGreaterThan(end, start, "\(preset) \(part)")
+                XCTAssertLessThan(end, copy.height * 0.5, "\(part) included an arm or the wrong coordinate space")
+            }
+            let wave = try XCTUnwrap(made.clipID)
+            let data = try XCTUnwrap(s.objects[made.bodyID]?.kind.meshData)
+            let blink = try XCTUnwrap(data.shapeKeys.first { $0.name == "eyeBlinkLeft" })
+            // The key was saved at 15/72. This motion runs at normal speed.
+            let end = try XCTUnwrap(s.clips[wave]?.endFrame)
+            let peak = Int((15.0 * Double(end) / 72).rounded())
+            XCTAssertEqual(copy.faceKeys(last: end).first?.frame, peak)
+            XCTAssertEqual(AnimationEvaluator.evaluate(snapshot: s, clipID: wave, frame: peak).shapeKeyWeights[blink.id] ?? 0,
+                           1, accuracy: 0.0001)
+            XCTAssertEqual(AnimationEvaluator.evaluate(snapshot: s, clipID: wave, frame: peak - 1).shapeKeyWeights[blink.id] ?? 0,
+                           Double(peak - 1) / Double(peak), accuracy: 0.0001)
+        }
+    }
+}
+
 final class StudioPerformanceTests: XCTestCase {
     func testEditsRetimeWithoutCollisionsAndLegacyEncodingRoundTrips() throws {
         var draft = StudioCharacter()

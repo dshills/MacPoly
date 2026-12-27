@@ -94,7 +94,7 @@ struct CharacterStudioView: View {
             Menu {
                 ForEach(StudioCharacter.Preset.allCases) { preset in
                     Button("\(preset.rawValue) · \(StudioCharacter(preset).face.style == .natural ? "Natural" : "Stylized")") {
-                        session.edit(StudioCharacter(preset))
+                        session.choosePreset(preset)
                         group = "Face"
                     }
                 }
@@ -290,7 +290,82 @@ struct CharacterStudioView: View {
         }
     }
 
+    private typealias Part = StudioCharacter.BodyFeature
+
     @ViewBuilder private var proportions: some View {
+        tabs(["Shape", "Sliders"], $session.bodyPage, "bodyMode")
+        if session.bodyPage == "Shape" { shapePanel }
+        else { proportionSliders }
+    }
+
+    private func partSlider(_ part: Part, _ label: String) -> some View {
+        let locked = session.bodyLocks.contains(part)
+        return row(label, session.bodyField(part), part.range)
+            .disabled(locked).overlay(alignment: .topTrailing) {
+                if locked { Image(systemName: "lock.fill").font(.caption).padding(.trailing, 36) }
+            }
+    }
+
+    private var shapePanel: some View {
+        let part = session.bodyPart
+        let locked = session.bodyLocks.contains(part)
+        let value = draft[shape: part]
+        let width = part.isWidth
+        let busy = session.updating || !session.error.isEmpty
+        let action = width ? "Drag sideways to change width" : (part == .knee ? "Drag up or down to move both knees" : "Drag down to lengthen both arms")
+        let unit = width ? "Shape" : (part == .knee ? "Ankle to hip" : "Length")
+        let amount = width ? String(format: "%+.3f", value) : String(format: "%.1f%%", value * 100)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Mirrored", systemImage: "arrow.left.and.right").foregroundStyle(accent)
+                Spacer()
+                Text("Rest pose · cm").foregroundStyle(.secondary)
+            }.font(.callout)
+            StudioBodyMap(session: session, draft: draft, part: part, locks: session.bodyLocks,
+                          readings: busy ? [:] : session.bodyDimensions, dragging: session.draggingBody != nil)
+                .frame(height: 344).frame(maxWidth: .infinity)
+                .background(.black.opacity(0.23), in: RoundedRectangle(cornerRadius: 10))
+            HStack(spacing: 8) {
+                Picker("Feature", selection: $session.bodyPart) {
+                    ForEach(Part.allCases) { p in Text(p.rawValue).tag(p) }
+                }.labelsHidden().fixedSize().accessibilityIdentifier("studio.bodyFeature")
+                Spacer()
+                Button { session.toggleBodyLock() } label: {
+                    Label(locked ? "Locked" : "Lock", systemImage: locked ? "lock.fill" : "lock.open")
+                }.accessibilityIdentifier("studio.bodyLock")
+                Button("Reset") { session.setBody(part, part.neutral) }
+                    .disabled(locked || value == part.neutral).accessibilityIdentifier("studio.resetPart")
+            }.controlSize(.small)
+            HStack {
+                Text(unit)
+                Text(amount).fontWeight(.medium).foregroundStyle(accent)
+                Spacer()
+                if let start = session.startAmount {
+                    Text(String(format: "Δ %+.3f", value - start)).foregroundStyle(.orange)
+                } else if !busy, let length = session.bodyDimensions[part] {
+                    Text((width ? "≈ " : "") + String(format: "%.1f cm", length * 100)).fontWeight(.medium)
+                } else { Text(busy ? "Updating…" : "Unavailable").foregroundStyle(.secondary) }
+            }.monospacedDigit()
+            HStack(spacing: 9) {
+                Button { session.setBody(part, value - 0.001) } label: { Image(systemName: "minus") }
+                    .disabled(value <= part.range.lowerBound).accessibilityLabel("Decrease by 0.001")
+                Slider(value: session.bodyField(part), in: part.range, onEditingChanged: session.editing)
+                    .accessibilityLabel(part.rawValue).accessibilityIdentifier("studio.shapeAmount")
+                Button { session.setBody(part, value + 0.001) } label: { Image(systemName: "plus") }
+                    .disabled(value >= part.range.upperBound).accessibilityLabel("Increase by 0.001")
+                    .accessibilityIdentifier("studio.shapePlus")
+            }.controlSize(.small).disabled(locked)
+            Text(locked ? "Unlock to edit this setting." : (session.draggingBody == nil ? action : "Release to apply · Esc to cancel"))
+                .foregroundStyle(locked ? Color.orange : accent).font(.callout)
+            Text("Diagram only. Widths ≈ sampled body spans. Arms use joint lengths. Knees are measured from the sole.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if draft.motionFit != nil {
+                Text("Reshaping clears the motion fit. Undo restores it.").font(.callout).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    @ViewBuilder private var proportionSliders: some View {
         Picker("Detail", selection: session.field(\.detail)) {
             Text("Medium").tag(CharacterBody.Detail.medium)
             Text("High").tag(CharacterBody.Detail.high)
@@ -306,9 +381,9 @@ struct CharacterStudioView: View {
         }
         Divider()
         heading("Limb proportions")
-        slider("Upper arm length", \.controls.upperArm, 0.8...1.2)
-        slider("Forearm length", \.controls.forearm, 0.8...1.2)
-        slider("Knee height", \.controls.knee, 0.42...0.58)
+        partSlider(.upperArm, "Upper arm length")
+        partSlider(.forearm, "Forearm length")
+        partSlider(.knee, "Knee height")
             .help("Fraction of the distance from ankle to hip. The feet stay planted.")
         HStack {
             stat("Arm", String(format: "%.1f cm", session.arm * 100))
@@ -317,18 +392,20 @@ struct CharacterStudioView: View {
         }
         Button("Reset limbs") {
             var copy = draft
-            copy.controls.upperArm = 1; copy.controls.forearm = 1; copy.controls.knee = 0.5
+            for part in Part.allCases where !part.isWidth && !session.bodyLocks.contains(part) {
+                copy[shape: part] = part.neutral
+            }
             session.edit(copy)
         }.accessibilityIdentifier("studio.resetLimbs")
         Divider()
         heading("Torso")
         HStack(spacing: 16) {
-            slider("Shoulders", \.fittings.shoulders, -1...1)
-            slider("Chest", \.fittings.chest, -1...1)
+            partSlider(.shoulders, "Shoulders")
+            partSlider(.chest, "Chest")
         }
         HStack(spacing: 16) {
-            slider("Waist", \.fittings.waist, -1...1)
-            slider("Hips", \.fittings.hips, -1...1)
+            partSlider(.waist, "Waist")
+            partSlider(.hips, "Hips")
         }
         slider("Muscle definition", \.tone)
     }
@@ -1194,6 +1271,232 @@ struct CharacterStudioView: View {
             Text("From clip").tag(HandPose.Ready?.none)
             ForEach(HandPose.Ready.allCases.filter { $0 != .hip }, id: \.self) { pose in
                 Text(pose.title).tag(Optional(pose))
+            }
+        }
+    }
+}
+
+
+private struct StudioBodyMap: NSViewRepresentable {
+    typealias Part = StudioCharacter.BodyFeature
+    let session: CharacterStudioSession
+    let draft: StudioCharacter
+    let part: Part
+    let locks: Set<Part>
+    let readings: [Part: Double]
+    let dragging: Bool
+
+    func makeNSView(context: Context) -> StudioBodyCanvas { StudioBodyCanvas() }
+    func updateNSView(_ view: StudioBodyCanvas, context: Context) {
+        view.session = session
+        view.readings = readings
+        view.needsDisplay = true
+        view.window?.invalidateCursorRects(for: view)
+    }
+}
+
+/// A front diagram with wider hit targets than the drawn markers. Use
+/// window coordinates throughout a drag so the handle can move under it.
+final class StudioBodyCanvas: NSView {
+    typealias Part = StudioCharacter.BodyFeature
+    weak var session: CharacterStudioSession?
+    var readings = [Part: Double]()
+    private var origin: NSPoint?
+    private var sign: CGFloat = 1
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    private let mint = NSColor(srgbRed: 0.37, green: 0.91, blue: 0.79, alpha: 1)
+    private let gold = NSColor(srgbRed: 1, green: 0.74, blue: 0.36, alpha: 1)
+    private let ink = NSColor(srgbRed: 0.065, green: 0.08, blue: 0.115, alpha: 1)
+
+    func marker(_ part: Part, side: CGFloat) -> NSPoint {
+        guard let d = session?.recipe else { return .zero }
+        let build = min(1.14, max(0.89, d.width + 0.09))
+        let elbow = 72 + 53 * d.controls.upperArm
+        var dx: Double, y: Double
+        switch part {
+        case .shoulders: dx = (35 + 6 * d.fittings.shoulders) * build; y = 72
+        case .chest: dx = (29 + 5 * d.fittings.chest) * build; y = 103
+        case .waist: dx = (22 + 6 * d.fittings.waist) * build; y = 135
+        case .hips: dx = (31 + 6 * d.fittings.hips) * build; y = 168
+        case .upperArm: dx = 55; y = elbow
+        case .forearm: dx = 67; y = elbow + 49 * d.controls.forearm
+        case .knee: dx = 17; y = 319 - 146 * d.controls.knee
+        }
+        return NSPoint(x: bounds.midX + side * dx, y: y)
+    }
+
+    private func labelRect(_ part: Part) -> NSRect {
+        let top: CGFloat = switch part {
+        case .shoulders: 36
+        case .chest: 83
+        case .waist: 130
+        case .hips: 177
+        case .upperArm: 68
+        case .forearm: 210
+        case .knee: 269
+        }
+        return NSRect(x: part.isWidth ? 5 : bounds.width - 74, y: top, width: 69, height: 36)
+    }
+
+    private func target(_ p: NSPoint) -> (Part, CGFloat)? {
+        var best: (Part, CGFloat)?
+        var distance: CGFloat = 14
+        for part in Part.allCases {
+            for side: CGFloat in [-1, 1] {
+                let m = marker(part, side: side)
+                let d = hypot(m.x - p.x, m.y - p.y)
+                if d < distance { best = (part, side); distance = d }
+            }
+        }
+        return best
+    }
+
+    override func resetCursorRects() {
+        for part in Part.allCases {
+            let locked = session?.bodyLocks.contains(part) == true
+            addCursorRect(labelRect(part), cursor: .pointingHand)
+            for side: CGFloat in [-1, 1] {
+                let m = marker(part, side: side)
+                let rect = NSRect(x: m.x - 11, y: m.y - 11, width: 22, height: 22)
+                addCursorRect(rect, cursor: locked ? .operationNotAllowed : part.isWidth ? .resizeLeftRight : .resizeUpDown)
+            }
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let session, !session.busy else { return }
+        let p = convert(event.locationInWindow, from: nil)
+        origin = nil
+        if let (part, side) = target(p) {
+            window?.makeFirstResponder(self)
+            session.beginBody(part)
+            if session.draggingBody != nil { origin = event.locationInWindow; sign = side }
+        } else if let part = Part.allCases.first(where: { labelRect($0).contains(p) }) {
+            session.bodyPart = part
+        }
+        needsDisplay = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let origin, let part = session?.draggingBody else { return }
+        let p = event.locationInWindow
+        let d = part.isWidth ? sign * (p.x - origin.x) : (part == .knee ? p.y - origin.y : origin.y - p.y)
+        session?.dragBody(by: d)
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard origin != nil else { return }
+        mouseDragged(with: event)
+        origin = nil
+        session?.finishBody()
+        needsDisplay = true
+    }
+
+    override func cancelOperation(_ sender: Any?) {
+        origin = nil
+        session?.finishBody(cancel: true)
+        needsDisplay = true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { cancelOperation(nil) } else { super.keyDown(with: event) }
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil, origin != nil { cancelOperation(nil) }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let session else { return }
+        func offset(_ point: NSPoint, _ dx: CGFloat, _ dy: CGFloat) -> NSPoint {
+            NSPoint(x: point.x + dx, y: point.y + dy)
+        }
+        let mid = bounds.midX, selected = session.bodyPart
+        let active = session.draggingBody == nil ? mint : gold
+        let surface = NSColor(srgbRed: 0.29, green: 0.39, blue: 0.48, alpha: 1)
+        func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: mid + x, y: y) }
+        func line(_ points: [NSPoint], _ color: NSColor, _ thickness: CGFloat = 1) {
+            let path = NSBezierPath()
+            path.move(to: points[0])
+            for p in points.dropFirst() { path.line(to: p) }
+            path.lineWidth = thickness; path.lineCapStyle = .round; path.lineJoinStyle = .round
+            color.setStroke(); path.stroke()
+        }
+        func dot(_ p: NSPoint, _ r: CGFloat, _ color: NSColor) {
+            color.setFill()
+            NSBezierPath(ovalIn: .init(x: p.x-r, y: p.y-r, width: 2*r, height: 2*r)).fill()
+        }
+        for i in 1...10 {
+            let y = CGFloat(i) * 32
+            line([pt(-70,y), pt(70,y)], .white.withAlphaComponent(0.048))
+        }
+        line([pt(0,6), pt(0,333)], .white.withAlphaComponent(0.14))
+        line([pt(-40,329),pt(40,329)], .white.withAlphaComponent(0.28))
+        line([pt(0,46),pt(0,73)], surface, 18)
+        let head = NSBezierPath(ovalIn: .init(x: mid-17, y: 11, width: 34, height: 43))
+        surface.setFill(); head.fill()
+        for side: CGFloat in [-1,1] {
+            func p(_ dx: CGFloat, _ y: CGFloat) -> NSPoint { pt(side * dx,y) }
+            func m(_ part: Part) -> NSPoint { marker(part, side: side) }
+            let s = m(.shoulders), c = m(.chest), w = m(.waist), h = m(.hips)
+            let e = m(.upperArm), wrist = m(.forearm), k = m(.knee)
+            line([s,e], surface, 15)
+            line([e,wrist], surface, 11)
+            line([wrist,p(69,wrist.y+15)], surface, 9)
+            line([p(16,172),k], surface, 22)
+            line([k,p(20,262),p(21,318)], surface, 14)
+            line([p(21,315),p(21,324),p(30,324)], surface, 10)
+            let path = NSBezierPath()
+            path.move(to: p(-0.5,50))
+            path.curve(to: s, controlPoint1: p(9,63), controlPoint2: offset(s, -4*side, -12))
+            path.curve(to: c, controlPoint1: offset(s, 2*side, 9), controlPoint2: offset(c, 2*side, -8))
+            path.curve(to: w, controlPoint1: offset(c, 0, 12), controlPoint2: offset(w, 0, -12))
+            path.curve(to: h, controlPoint1: offset(w, 0, 12), controlPoint2: offset(h, 0, -13))
+            path.curve(to: p(-0.5,181), controlPoint1: offset(h, 0, 26), controlPoint2: p(9,185))
+            path.close()
+            surface.setFill(); path.fill()
+            line([s,e,wrist], .white.withAlphaComponent(0.17))
+            line([p(15,167),k,p(21,316)], .white.withAlphaComponent(0.17))
+        }
+        line([pt(0,55),pt(0,180)], .white.withAlphaComponent(0.15))
+        for part in Part.allCases {
+            let a = marker(part, side: -1), b = marker(part, side: 1)
+            let hot = selected == part, locked = session.bodyLocks.contains(part)
+            let tint = locked ? gold : hot ? active : NSColor.white
+            let label = labelRect(part)
+            let edge = NSPoint(x: part.isWidth ? label.maxX : label.minX, y: label.midY)
+            let pin = part.isWidth ? a : b
+            let corner = NSPoint(x: (pin.x + edge.x) / 2, y: pin.y)
+            line([pin,corner,edge], tint.withAlphaComponent(hot ? 0.96 : 0.37),hot ? 1.6 : 1)
+            if part.isWidth || part == .knee {
+                line([a,b],tint.withAlphaComponent(hot ? 0.9 : 0.23),hot ? 2 : 1)
+            }
+            if hot || locked {
+                tint.withAlphaComponent(hot ? 0.13 : 0.06).setFill()
+                NSBezierPath(roundedRect: label,xRadius: 6,yRadius: 6).fill()
+            }
+            let para = NSMutableParagraphStyle()
+            para.alignment = .center
+            func caption(_ str: String, _ dy: CGFloat, _ color: NSColor, _ font: NSFont) {
+                let r = NSRect(x: label.minX, y: label.minY + dy, width: label.width, height: 16)
+                (str as NSString).draw(in: r, withAttributes: [.font:font,.foregroundColor:color,.paragraphStyle:para])
+            }
+            caption(part.rawValue,3,tint,.systemFont(ofSize: 11, weight: hot ? .bold : .medium))
+            let measure = readings[part].map { (part.isWidth ? "≈" : "") + String(format: "%.1f", $0 * 100) } ?? "—"
+            caption(locked ? "Locked" : measure,18,hot || locked ? tint : .white.withAlphaComponent(0.73),
+                    .monospacedDigitSystemFont(ofSize: 12, weight: .medium))
+            for p in [a,b] {
+                if hot { dot(p,11,tint.withAlphaComponent(0.23)) }
+                dot(p,hot ? 7.5 : 5.5,ink)
+                dot(p,hot ? 6 : 4,locked ? gold : hot ? active : mint)
+                if locked { line([.init(x:p.x-2,y:p.y),.init(x:p.x+2,y:p.y)], ink, 2) }
+                else if hot {
+                    let dir = part.isWidth ? NSPoint(x:3,y:0) : NSPoint(x:0,y:3)
+                    line([NSPoint(x:p.x-dir.x,y:p.y-dir.y),NSPoint(x:p.x+dir.x,y:p.y+dir.y)],ink,1.5)
+                } else { dot(p,2,ink) }
             }
         }
     }
