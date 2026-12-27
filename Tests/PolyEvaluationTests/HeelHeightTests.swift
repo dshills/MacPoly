@@ -1041,6 +1041,203 @@ final class HeelHeightTests: XCTestCase {
         }
     }
 
+    /// A replacement IK goal owns the original key IDs before saving. Its old goal and
+    /// the foot's rotation channel can both be gone by the time the file is written.
+    func testReboundHeelGoalKeepsItsTwoTangentsAcrossSave() throws {
+        let pair = try Pair(), rig = pair.rigs[0], other = pair.rigs[1], clip = pair.clip
+        let bones = try XCTUnwrap(pair.bare.skeletons[rig]), foot = try HumanBones(bones).left.foot
+        let ik = try XCTUnwrap(bones.ikConstraints.first { $0.endEffectorJointID == foot })
+        let old = try XCTUnwrap(ik.targetObjectID), fresh = ObjectID()
+        func track(_ scene: DocumentSnapshot, _ target: TrackTarget) throws -> AnimationTrack {
+            try XCTUnwrap(scene.clips[clip]?.tracks.first { $0.target == target })
+        }
+        let source = try track(pair.bare, .objectTranslation(old))
+        let smooth = try run(.applyTrackEasing(clipID: clip, trackID: source.id, preset: .easeInOut), pair.bare)
+        let high = try wearing(.heeled, rig, wearing(.heeled, other, smooth))
+        let beside = try XCTUnwrap(high.clips[clip]?.blockHeels).filter { $0.rig == other }
+        let keys = try track(high, .objectTranslation(old)).keyframes
+        // Ease In-Out starts with zero slopes. Keep two different corrections so
+        // a single slope inferred from the new segment cannot undo both.
+        var a = try XCTUnwrap(keys.first)
+        let first = try XCTUnwrap(a.outTangent)
+        var b = try XCTUnwrap(keys.dropFirst().first { key in
+            zip(first, key.inTangent ?? []).contains { abs($0.0 - $0.1) > 1e-5 }
+        })
+        let wanted = [1.0, 2.0, 3.0]
+        a.outTangent = zip(first, wanted).map { $0.0 + $0.1 }
+        b.inTangent = zip(try XCTUnwrap(b.inTangent), wanted).map { $0.0 + $0.1 }
+        let goal = try XCTUnwrap(high.objects[old])
+        var scene = try run(.deleteObjects(objectIDs: [old], keepChildren: false), high)
+        let replacement = SceneObject(id: fresh, name: "New goal", collectionID: goal.collectionID,
+                                      parentID: goal.parentID, transform: goal.transform, kind: goal.kind)
+        scene = try run(.addObject(object: replacement), scene)
+        var changed = try XCTUnwrap(scene.skeletons[rig])
+        let index = try XCTUnwrap(changed.ikConstraints.firstIndex { $0.id == ik.id })
+        changed.ikConstraints[index].targetObjectID = fresh
+        scene = try run(.updateSkeleton(skeleton: changed), scene)
+        for key in [a, b] { scene = try run(.insertKeyframe(clipID: clip, target: .objectTranslation(fresh), keyframe: key), scene) }
+        let rotation = try track(scene, .jointRotation(rig, foot))
+        let trimmed = try run(.deleteKeyframes(clipID: clip, keyIDs: Set(rotation.keyframes.map(\.id))), scene)
+        for (label, input) in [("memory", trimmed), ("rotation retained", try reopened(scene)), ("reopened", try reopened(trimmed))] {
+            XCTAssertEqual(try track(input, .objectTranslation(fresh)).keyframes, [a, b], label)
+            let low = try wearing(.soft, rig, input)
+            let result = try track(low, .objectTranslation(fresh)).keyframes
+            XCTAssertEqual(result.map(\.id), [a.id, b.id], label)
+            for tangent in [result.first?.outTangent, result.last?.inTangent] {
+                let values = try XCTUnwrap(tangent, label)
+                XCTAssertEqual(values.count, 3, label)
+                for (x, y) in zip(values, wanted) { XCTAssertEqual(x, y, accuracy: 1e-8, label) }
+            }
+            XCTAssertEqual(low.clips[clip]?.blockHeels, beside, label)
+            XCTAssertEqual(try self.keys(clip, other, low), try self.keys(clip, other, high), label)
+        }
+    }
+
+    func testHeelClipProtectsUnknownChannelAndKeyFields() throws {
+        let goal = ObjectID(), key = Keyframe(tick: 120, value: .vec3([0, 1, 0]))
+        let track = AnimationTrack(target: .objectTranslation(goal), keyframes: [key])
+        let shift = BlockHeel.Shift(key: key.id, tick: key.tick, change: [0, 0.03125, 0])
+        var clip = AnimationClip(name: "Walk", tracks: [track])
+        clip.setBlockHeels([BlockHeel(rig: SkeletonID(), foot: JointID(), goal: goal, ways: [shift], turns: [])])
+        let plain = try CanonicalJSONParser.parseObject(data: PackageCodec.encodeClip(clip))
+        for location in ["clip", "channel", "key"] {
+            var fields = plain, unknown = [String: Data]()
+            var channel = try XCTUnwrap(fields["channels"]?.arrayValue?.first?.objectValue)
+            var item = try XCTUnwrap(channel["keys"]?.arrayValue?.first?.objectValue)
+            let marker = CanonicalJSONValue.string("keep-me")
+            if location == "clip" { fields["future"] = marker }
+            if location == "channel" { channel["future"] = marker }
+            if location == "key" { item["future"] = marker }
+            channel["keys"] = .array([.object(item)])
+            fields["channels"] = .array([.object(channel)])
+            let read = try PackageCodec.decodeClip(from: fields, expectedID: clip.id, unknownOptionalJSON: &unknown)
+            XCTAssertEqual(read.clip, clip)
+            if !read.losslessUnknowns {
+                XCTAssertNotEqual(location, "clip")
+                continue
+            }
+            let saved = try CanonicalJSONParser.parseObject(data: PackageCodec.encodeClip(read.clip, unknownOptionalJSON: unknown))
+            XCTAssertEqual(saved, fields, "Writable \(location) must retain its field")
+        }
+    }
+
+    func testKnownNullHeelSlopeIsNotAnUnknownField() throws {
+        let rig = SkeletonID(), foot = JointID(), key = Keyframe(tick: 0, value: .quat(.identity))
+        var clip = AnimationClip(name: "Turn", tracks: [AnimationTrack(target: .jointRotation(rig, foot), keyframes: [key])])
+        let turn = BlockHeel.Shift(key: key.id, tick: key.tick, change: [0, 0, 0, 1])
+        clip.setBlockHeels([BlockHeel(rig: rig, foot: foot, goal: ObjectID(), ways: [], turns: [turn])])
+        var fields = try CanonicalJSONParser.parseObject(data: PackageCodec.encodeClip(clip))
+        var heel = try XCTUnwrap(fields["blockHeels"]?.arrayValue?.first?.objectValue)
+        let shift = try XCTUnwrap(heel["turns"]?.arrayValue?.first?.objectValue)
+        for name in ["slope", "futureSlope"] {
+            var item = shift, unknown = [String: Data]()
+            item[name] = .null
+            heel["turns"] = .array([.object(item)])
+            fields["blockHeels"] = .array([.object(heel)])
+            let read = try PackageCodec.decodeClip(from: fields, expectedID: clip.id, unknownOptionalJSON: &unknown)
+            XCTAssertEqual(read.clip, clip)
+            XCTAssertEqual(read.losslessUnknowns, name == "slope", name)
+        }
+    }
+
+    func testHeelTickMatchesKeyTickAndReadsEarlierIntegers() throws {
+        let goal = ObjectID(), tick: Int64 = 9_007_199_254_740_993
+        let key = Keyframe(tick: tick, value: .vec3([0, 1, 0]))
+        var clip = AnimationClip(name: "Walk", tracks: [AnimationTrack(target: .objectTranslation(goal), keyframes: [key])])
+        let way = BlockHeel.Shift(key: key.id, tick: tick, change: [0, 0.03125, 0])
+        clip.setBlockHeels([BlockHeel(rig: SkeletonID(), foot: JointID(), goal: goal, ways: [way], turns: [])])
+        var fields = try CanonicalJSONParser.parseObject(data: PackageCodec.encodeClip(clip))
+        var heel = try XCTUnwrap(fields["blockHeels"]?.arrayValue?.first?.objectValue)
+        var item = try XCTUnwrap(heel["ways"]?.arrayValue?.first?.objectValue)
+        XCTAssertEqual(item["tick"], .string("9007199254740993"))
+        for value in [CanonicalJSONValue.int64(tick), .decimalString(tick)] {
+            var unknown = [String: Data]()
+            item["tick"] = value
+            heel["ways"] = .array([.object(item)])
+            fields["blockHeels"] = .array([.object(heel)])
+            let read = try PackageCodec.decodeClip(from: fields, expectedID: clip.id, unknownOptionalJSON: &unknown)
+            XCTAssertTrue(read.losslessUnknowns)
+            XCTAssertEqual(read.clip, clip)
+        }
+        for value in [CanonicalJSONValue.string("01"), .string("-0"), .string("9223372036854775808"), .double(1.5)] {
+            var unknown = [String: Data]()
+            item["tick"] = value
+            heel["ways"] = .array([.object(item)])
+            fields["blockHeels"] = .array([.object(heel)])
+            XCTAssertThrowsError(try PackageCodec.decodeClip(from: fields, expectedID: clip.id, unknownOptionalJSON: &unknown))
+        }
+    }
+
+    func testRecordedWalkDistinguishesEditorsThatCannotRemoveItsHeels() throws {
+        let walk = try Walk(), high = try wearing(.heeled, walk.rig.id, walk.bare)
+        var plain = high
+        plain.clips[walk.clip]!.setBlockHeels([])
+        func manifest(_ scene: DocumentSnapshot) throws -> PackageManifest {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).macpoly")
+            defer { try? FileManager.default.removeItem(at: url) }
+            return try PackageWriter().write(snapshot: scene, to: url).manifest
+        }
+        let old = try manifest(plain), new = try manifest(high)
+        XCTAssertEqual(old.minimumReaderVersion, "1.17.0")
+        XCTAssertEqual(new.minimumReaderVersion, old.minimumReaderVersion)
+        XCTAssertEqual(Set(new.requiredFeatures).subtracting(old.requiredFeatures), ["block-heels.v1"])
+    }
+
+    func testFootKeyEditsEitherFailImmediatelyOrRoundTrip() throws {
+        let walk = try Walk(), high = try wearing(.heeled, walk.rig.id, walk.bare)
+        let clip = try XCTUnwrap(high.clips[walk.clip])
+        let target = TrackTarget.jointRotation(walk.rig.id, walk.sides[0].foot)
+        let key = try XCTUnwrap(clip.tracks.first { $0.target == target }?.keyframes.first)
+        XCTAssertThrowsError(try run(.updateKeyframeTangents(clipID: clip.id, keyID: key.id, interpolation: .cubicHermite), high))
+        XCTAssertThrowsError(try run(.updateKeyframeTangents(clipID: clip.id, keyID: key.id, inTangent: .some([1, 2, 3])), high))
+        let edit = DocumentCommand.updateKeyframeTangents(clipID: clip.id, keyID: key.id,
+                                                          inTangent: .some([1, 2, 3, 4]), outTangent: .some([-1, 2, 0, 0]))
+        let edited = try run(edit, high), copy = try reopened(edited)
+        XCTAssertEqual(copy.clips[clip.id], edited.clips[clip.id])
+        XCTAssertEqual(copy.semanticHash(), edited.semanticHash())
+        let low = try wearing(.soft, walk.rig.id, copy)
+        XCTAssertEqual(try reopened(low).clips[clip.id], low.clips[clip.id])
+    }
+
+    /// The 0.9 clip migration only. A keyed walk needs neither invented lifts nor new key IDs on each open.
+    func testOldWalkWithoutHeelRecordsMigratesItsKeysOnce() throws {
+        let walk = try Walk(), clip = try XCTUnwrap(walk.bare.clips[walk.clip])
+        let path = "clips/\(clip.id.uuidString).json"
+        var old = try CanonicalJSONParser.parseObject(data: PackageCodec.encodeClip(clip))
+        let tracks = try XCTUnwrap(old.removeValue(forKey: "channels")?.arrayValue)
+        old["action"] = nil
+        old["ticksPerSecond"] = nil
+        old["tracks"] = .array(try tracks.map { channel in
+            var track = try XCTUnwrap(channel.objectValue)
+            let keys = try XCTUnwrap(track["keys"]?.arrayValue)
+            track["keys"] = .array(try keys.map { raw in
+                var key = try XCTUnwrap(raw.objectValue)
+                key["id"] = nil
+                let text = try XCTUnwrap(key["tick"]?.stringValue)
+                key["tick"] = .int64(try XCTUnwrap(Int64(text)))
+                return .object(key)
+            })
+            return .object(track)
+        })
+        let result = try PackageMigration.migrateToCurrent(manifestDict: [
+            "format": .string(PolyStorageModule.packageFormatTag), "major": .int64(0), "minor": .int64(9)
+        ], jsonMembers: [path: old])
+        XCTAssertTrue(result.wasMigrated)
+        var unknown = [String: Data]()
+        let read = try PackageCodec.decodeClip(from: XCTUnwrap(result.jsonMembers[path]), expectedID: clip.id, unknownOptionalJSON: &unknown)
+        XCTAssertTrue(read.losslessUnknowns)
+        XCTAssertNil(read.clip.blockHeels)
+        XCTAssertEqual(read.clip.tracks.count, clip.tracks.count)
+        for (a, b) in zip(read.clip.tracks, clip.tracks) {
+            XCTAssertEqual(a.keyframes.map(\.tick), b.keyframes.map(\.tick))
+            XCTAssertEqual(a.keyframes.map(\.value), b.keyframes.map(\.value))
+            XCTAssertEqual(a.keyframes.map(\.id), b.keyframes.map { PackageCodec.deterministicKeyID(trackID: b.id, tick: $0.tick) })
+        }
+        let saved = try CanonicalJSONParser.parseObject(data: PackageCodec.encodeClip(read.clip))
+        XCTAssertNil(saved["blockHeels"])
+        XCTAssertEqual(try PackageCodec.decodeClip(from: saved, expectedID: clip.id, unknownOptionalJSON: &unknown).clip, read.clip)
+    }
+
     /// A baked clip has a key on every frame. Each one knows what the heels added to it, whatever the layers made of the time.
     func testBakedKeysOwnWhatTheirHeelsAdded() throws {
         let pair = try Pair(), clip = pair.clip, rig = pair.rigs[0], other = pair.rigs[1]

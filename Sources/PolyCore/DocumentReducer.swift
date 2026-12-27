@@ -2059,9 +2059,6 @@ public enum DocumentReducer {
                             found = true
                             var k = clip.tracks[i].keyframes[kIdx]
                             if let interp = interpolation {
-                                if case .objectRotation = clip.tracks[i].target, interp == .cubicHermite {
-                                    throw PolyCoreError.invalidAnimationParameter("Quaternion rotation tracks support Step and Linear interpolation only.")
-                                }
                                 k.interpolation = interp
                             }
                             if let tIn = inTangent {
@@ -2076,6 +2073,7 @@ public enum DocumentReducer {
                                 }
                                 k.outTangent = tOut
                             }
+                            if case .quat = k.value { try validateRotationCurve(k) }
                             clip.tracks[i].keyframes[kIdx] = k
                             break
                         }
@@ -2940,6 +2938,17 @@ public enum DocumentReducer {
         }
     }
 
+    private static func validateRotationCurve(_ key: Keyframe) throws {
+        guard key.interpolation != .cubicHermite else {
+            throw PolyCoreError.invalidAnimationParameter("Quaternion rotation tracks support Step and Linear interpolation only.")
+        }
+        for tangent in [key.inTangent, key.outTangent].compactMap({ $0 }) {
+            guard tangent.count == 4, tangent.allSatisfy(\.isFinite) else {
+                throw PolyCoreError.invalidAnimationParameter("Rotation tangents need four finite components.")
+            }
+        }
+    }
+
     private static func validateAndNormalizeKeyframe(_ key: Keyframe, for target: TrackTarget) throws -> Keyframe {
         guard key.value.isFinite else {
             throw PolyCoreError.invalidAnimationParameter("Keyframe value contains non-finite numbers.")
@@ -2957,9 +2966,7 @@ public enum DocumentReducer {
             guard let norm = q.normalized() else {
                 throw PolyCoreError.invalidTransform(.invalidRotation)
             }
-            if key.interpolation == .cubicHermite {
-                throw PolyCoreError.invalidAnimationParameter("Quaternion rotation tracks support Step and Linear interpolation only.")
-            }
+            try validateRotationCurve(key)
             out.value = .quat(norm)
         case (.shapeKeyWeight, .scalar(let w)):
             guard w.isFinite && ShapeKey.limits.contains(w) else {

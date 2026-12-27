@@ -57,6 +57,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case paintLayers = "paint-layers.v1"
     case boneRelations = "bone-relations.v1"
     case movingPoles = "moving-poles.v1"
+    case blockHeels = "block-heels.v1"
     case tiltingFeet = "tilting-feet.v1"
     case largePictures = "large-pictures.v1"
     case riggedSculpts = "rigged-sculpts.v1"
@@ -136,7 +137,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
         case .animals, .largePictures, .eightWeights, .quadSplits, .gameSets, .rectangularTiles: return "1.17.0"
-        case .grading, .compositeFilter, .gaussianBlur, .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .sunShafts, .fullSkyLight, .weather, .viewLight, .bounceLimit, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .bootShapes, .shirtShapes, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .softEdges, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
+        case .grading, .compositeFilter, .gaussianBlur, .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .blockHeels, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .sunShafts, .fullSkyLight, .weather, .viewLight, .bounceLimit, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .bootShapes, .shirtShapes, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .softEdges, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
         case .vertexGroups, .shapedFog, .firelight: return "1.17.0"
@@ -227,6 +228,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .boneGroups: return "Keep the colors of bone groups, and which groups are hidden."
         case .quadSplits: return "Remember which triangles came from a four-sided face when its points moved."
         case .eightWeights: return "Let points of a mesh follow up to eight bones."
+        case .blockHeels: return "Keep the changes to a walk when its boots are raised or lowered."
         case .tiltingFeet: return "Tilt feet with the ground they stand on."
         case .carriedRigs: return "Take bones along when their figure is moved, turned or resized."
         case .ownClips: return "Keep every figure moving with its own clip."
@@ -470,6 +472,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
             features.append(.boneRelations)
         }
         if snapshot.skeletons.values.contains(where: { $0.ikConstraints.contains { $0.poleObjectID != nil } }) { features.append(.movingPoles) }
+        if snapshot.clips.values.contains(where: { !$0.storedBlockHeels.isEmpty }) { features.append(.blockHeels) }
         if snapshot.skeletons.values.contains(where: { $0.ikConstraints.contains { $0.flatTurn != nil } }) { features.append(.tiltingFeet) }
         if try snapshot.validateShapeKeyTools() { features.append(.shapeKeyTools) }
         if try snapshot.validateBlinking() { features.append(.blinking) }

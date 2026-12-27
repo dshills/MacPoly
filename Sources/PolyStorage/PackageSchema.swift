@@ -1162,6 +1162,55 @@ public enum PackageCodec {
         "endFrame", "terminalFrame", "loop", "channels", "action", "blockHeels"
     ]
 
+    private static func encodeHeel(_ heel: BlockHeel) -> CanonicalJSONValue {
+        func shift(_ value: BlockHeel.Shift) -> CanonicalJSONValue {
+            var fields: [String: CanonicalJSONValue] = [
+                "key": .string(value.key.uuidString), "tick": .decimalString(value.tick),
+                "change": .array(value.change.map(CanonicalJSONValue.double))
+            ]
+            if let slope = value.slope { fields["slope"] = .array(slope.map(CanonicalJSONValue.double)) }
+            return .object(fields)
+        }
+        return .object([
+            "rig": .string(heel.rig.uuidString), "foot": .string(heel.foot.uuidString), "goal": .string(heel.goal.uuidString),
+            "ways": .array(heel.ways.map(shift)), "turns": .array(heel.turns.map(shift))
+        ])
+    }
+
+    private static let heelKnownKeys: Set<String> = ["rig", "foot", "goal", "ways", "turns"]
+    private static let shiftKnownKeys: Set<String> = ["key", "tick", "change", "slope"]
+
+    private static func decodeHeels(_ raw: CanonicalJSONValue, member: String, lossless: inout Bool) throws -> [BlockHeel] {
+        let invalid = StorageError.schemaValidationFailed(member: member, detail: "Invalid 'blockHeels'.")
+        func numbers(_ raw: CanonicalJSONValue?) throws -> [Double] {
+            guard let values = raw?.arrayValue, values.count == 3 || values.count == 4 else { throw invalid }
+            return try values.map { guard let n = $0.doubleValue else { throw invalid }; return n }
+        }
+        func shift(_ raw: CanonicalJSONValue) throws -> BlockHeel.Shift {
+            // The first revision used integer ticks. Never convert through Double.
+            guard let fields = raw.objectValue,
+                  let key = fields["key"]?.stringValue.flatMap(KeyID.init(uuidString:)),
+                  let time = fields["tick"],
+                  let tick = time.int64Value ?? time.stringValue.flatMap(CanonicalJSONValue.parseInt64DecimalString) else { throw invalid }
+            if !fields.keys.allSatisfy(shiftKnownKeys.contains) { lossless = false }
+            let slope = fields["slope"]
+            return try BlockHeel.Shift(key: key, tick: tick, change: numbers(fields["change"]),
+                                       slope: slope?.isNull == false ? numbers(slope) : nil)
+        }
+        guard let records = raw.arrayValue else { throw invalid }
+        let heels = try records.map { record in
+            guard let fields = record.objectValue,
+                  let rig = fields["rig"]?.stringValue.flatMap(SkeletonID.init(uuidString:)),
+                  let foot = fields["foot"]?.stringValue.flatMap(JointID.init(uuidString:)),
+                  let goal = fields["goal"]?.stringValue.flatMap(ObjectID.init(uuidString:)),
+                  let ways = fields["ways"]?.arrayValue, let turns = fields["turns"]?.arrayValue else { throw invalid }
+            if !fields.keys.allSatisfy(heelKnownKeys.contains) { lossless = false }
+            return try BlockHeel(rig: rig, foot: foot, goal: goal, ways: ways.map(shift), turns: turns.map(shift))
+        }
+        guard BlockHeel.areValid(heels) else { throw invalid }
+        return heels
+    }
+
     public static func encodeClip(
         _ clip: AnimationClip,
         unknownOptionalJSON: [String: Data] = [:],
@@ -1242,6 +1291,14 @@ public enum PackageCodec {
                         )
                     }
                     kObj["value"] = .quat(q)
+                    // Tangents are metadata on step/linear keys. Their lengths are not unit rotations.
+                    for (field, tangent) in [("inTangent", key.inTangent), ("outTangent", key.outTangent)] {
+                        guard let tangent else { continue }
+                        guard tangent.count == 4, tangent.allSatisfy(\.isFinite) else {
+                            throw StorageError.schemaValidationFailed(member: member, detail: "Expected four finite components for \(field).")
+                        }
+                        kObj[field] = .array(tangent.map(CanonicalJSONValue.double))
+                    }
                 }
                 keyValues.append(.object(kObj))
             }
@@ -1277,7 +1334,7 @@ public enum PackageCodec {
         // A file that says something else could not be opened again.
         guard BlockHeel.areValid(heels) else { throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'blockHeels'.") }
         if !heels.isEmpty {
-            obj["blockHeels"] = .array(try heels.map { .object(try CanonicalJSONParser.parseObject(data: JSONEncoder().encode($0), memberName: member, limits: limits)) })
+            obj["blockHeels"] = .array(heels.map(encodeHeel))
         }
         if let settings = clip.action {
             try clip.validateAction()
@@ -1458,6 +1515,13 @@ public enum PackageCodec {
                         throw StorageError.schemaValidationFailed(member: member, detail: "Invalid quaternion keyframe in channel \(trackID.uuidString).")
                     }
                     value = .quat(q)
+                    func rotationTangent(_ field: String) throws -> [Double]? {
+                        guard let raw = kObj[field], !raw.isNull else { return nil }
+                        let v = try raw.asVec4(member: member, path: "$.channels[\(cIdx)].keys[\(kIdx)].\(field)")
+                        return [v.x, v.y, v.z, v.w]
+                    }
+                    inTangent = try rotationTangent("inTangent")
+                    outTangent = try rotationTangent("outTangent")
                 case .lightIntensity, .cameraFocalLength, .shapeKeyWeight:
                     guard let s = rawValue.doubleValue else {
                         throw StorageError.schemaValidationFailed(member: member, detail: "Expected finite scalar value at key \(kIdx).")
@@ -1516,13 +1580,7 @@ public enum PackageCodec {
             tracks: tracks
         )
         if let stored = dict["blockHeels"], !stored.isNull {
-            guard let heels = try? stored.arrayValue?.map({ try JSONDecoder().decode(BlockHeel.self, from: CanonicalJSONEncoder.encode($0, memberName: member, limits: limits)) }), BlockHeel.areValid(heels) else {
-                throw StorageError.schemaValidationFailed(member: member, detail: "Invalid 'blockHeels'.")
-            }
-            clip.setBlockHeels(heels)
-            // Decoding passes over fields that a later version may have added to a record.
-            let again = try heels.map { CanonicalJSONValue.object(try CanonicalJSONParser.parseObject(data: JSONEncoder().encode($0), memberName: member, limits: limits)) }
-            if hasUnknownFields(stored, comparedTo: .array(again)) { lossless = false }
+            clip.setBlockHeels(try decodeHeels(stored, member: member, lossless: &lossless))
         }
         if let raw = dict["action"] {
             let bytes = try CanonicalJSONEncoder.encode(raw, memberName: member, limits: limits)

@@ -420,6 +420,21 @@ public struct AnimationClip: Sendable, Hashable, Codable, Identifiable {
     public var storedBlockHeels: [BlockHeel] {
         guard let blockHeels else { return [] }
         let targets = Set(tracks.map(\.target))
-        return BlockHeel.ordered(blockHeels.filter { targets.contains(.objectTranslation($0.goal)) || targets.contains(.jointRotation($0.rig, $0.foot)) })
+        // Rebinding a foot can move its original keys to a new goal and remove both
+        // old tracks. Keep those corrections by key ID, never by a coincident tick.
+        let goals = Set(blockHeels.map(\.goal))
+        var rebound: Set<KeyID>?
+        return blockHeels.filter { heel in
+            if targets.contains(.objectTranslation(heel.goal)) || targets.contains(.jointRotation(heel.rig, heel.foot)) { return true }
+            if rebound == nil {
+                var keys = Set<KeyID>()
+                for track in tracks {
+                    guard case .objectTranslation(let id) = track.target, !goals.contains(id) else { continue }
+                    keys.formUnion(track.keyframes.map(\.id))
+                }
+                rebound = keys
+            }
+            return heel.ways.contains { rebound?.contains($0.key) == true }
+        }
     }
 }
