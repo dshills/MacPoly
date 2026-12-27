@@ -820,6 +820,195 @@ final class USDFilesTests: XCTestCase {
         }
     }
 
+    func testUSDReplacementKeepsByteDistinctCubeAndMeshGeometry() throws {
+        let url = try sandbox().appendingPathComponent("Car.usda")
+        // The first pair compares equal as Swift Strings. Index by source
+        // order and check the bytes of the stored paths after each reopen.
+        for names in [["Caf\u{e9}", "Cafe\u{301}"], ["Bolt", "bolt"], ["Left", "Right"]] {
+            let paths = names.map { Data("\"Car\"/\"\($0)\"".utf8) }
+            XCTAssertNotEqual(paths[0], paths[1])
+            for mesh in [false, true] {
+                var saved: DocumentSnapshot?
+                var ids = [ObjectID]()
+                for step in 1...3 {
+                    let sizes = [step, step + 8], order = step == 2 ? [1, 0] : [0, 1]
+                    let incoming: ExchangeImportResult
+                    if mesh {
+                        incoming = try readCar(url, order.map { (names[$0], "Wheel", sizes[$0]) })
+                    } else {
+                        let cubes = order.map { "def Cube \"\(names[$0])\" (displayName = \"Wheel\") { double size = \(sizes[$0]) }" }
+                        incoming = try readAssembly(url, x: 0, parts: cubes.joined(separator: "\n"))
+                    }
+                    let fresh = incoming.snapshot
+                    let parts = fresh.objectOrder.filter { fresh.objects[$0]?.kind.meshData != nil }
+                    XCTAssertEqual(try widths(parts, in: fresh), order.map { Double(sizes[$0]) })
+                    XCTAssertEqual(Set(parts.compactMap { fresh.objects[$0]?.kind.meshData?.meshID }).count, 2)
+
+                    let next: DocumentSnapshot
+                    if let saved {
+                        let plan = try SceneImportPlan.add([incoming], to: saved, replacing: [.init(edited: .replace)])
+                        let report = try XCTUnwrap(plan.replacements.first)
+                        XCTAssertEqual(Set(report.replaced), Set(ids))
+                        XCTAssertTrue(report.added.isEmpty && report.missing.isEmpty)
+                        next = plan.snapshot
+                    } else {
+                        ids = parts
+                        next = fresh
+                    }
+                    let scene = try reopen(next)
+                    XCTAssertEqual(scene.objectOrder.filter { scene.objects[$0]?.kind.meshData != nil }, ids)
+                    XCTAssertEqual(try widths(ids, in: scene), sizes.map(Double.init))
+                    XCTAssertEqual(Set(ids.compactMap { scene.objects[$0]?.kind.meshData?.meshID }).count, 2)
+                    XCTAssertEqual(ids.map { Data((scene.objects[$0]?.importSource?.part ?? "").utf8) }, paths)
+                    XCTAssertEqual(ids.compactMap { scene.objects[$0]?.name }, ["Wheel", "Wheel"])
+                    saved = scene
+                }
+            }
+        }
+    }
+
+    func testUSDReferencesShareOnlyTheSameSourcePrimBytes() throws {
+        let url = try sandbox().appendingPathComponent("Copies.usda")
+        let first = "Caf\u{e9}", second = "Cafe\u{301}"
+        func triangle(_ name: String, _ width: Int) -> String {
+            """
+            def Mesh "\(name)" {
+                point3f[] points = [(0,0,0), (\(width),0,0), (0,1,0)]
+                int[] faceVertexCounts = [3]
+                int[] faceVertexIndices = [0,1,2]
+            }
+            """
+        }
+        let text = """
+        #usda 1.0
+        (metersPerUnit = 1)
+        class Xform "Shelf" {
+            \(triangle(first, 1))
+            \(triangle(second, 9))
+        }
+        def Xform "A" (references = </Shelf>) {}
+        def Xform "B" (references = </Shelf>) {}
+        def Mesh "C" (references = </Shelf/\(first)>) {}
+        def Mesh "D" (references = </Shelf/\(second)>) {}
+        """
+        try Data(text.utf8).write(to: url)
+        let scene = try reopen(SceneImportSettings().read(url).snapshot)
+        let objects = scene.objectOrder.filter { scene.objects[$0]?.kind.meshData != nil }
+        XCTAssertEqual(try widths(objects, in: scene), [1, 9, 1, 9, 1, 9])
+        let meshes = objects.compactMap { scene.objects[$0]?.kind.meshData?.meshID }
+        guard meshes.count == 6 else { return XCTFail("Expected both children in each copy and two direct references.") }
+        XCTAssertNotEqual(meshes[0], meshes[1])
+        XCTAssertEqual(meshes, [meshes[0], meshes[1], meshes[0], meshes[1], meshes[0], meshes[1]])
+    }
+
+    private func previewMaterial(_ name: String, red: Bool, parent: String = "") -> String {
+        """
+        def Material "\(name)" {
+            token outputs:surface.connect = <\(parent)/\(name)/Paint.outputs:surface>
+            def Shader "Paint" {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = \(red ? "(1,0,0)" : "(0,0,1)")
+                float inputs:roughness = \(red ? "0.25" : "0.75")
+                token outputs:surface
+            }
+        }
+        """
+    }
+
+    private func paintedMesh(_ name: String, path: String, width: Int = 1) -> String {
+        """
+        def Mesh "\(name)" {
+            rel material:binding = <\(path)>
+            point3f[] points = [(0,0,0), (\(width),0,0), (0,1,0)]
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0,1,2]
+        }
+        """
+    }
+
+    func testUSDMaterialBytesSurviveReorderingReplacementAndReopen() throws {
+        let url = try sandbox().appendingPathComponent("Paint.usda")
+        for pair in [["Caf\u{e9}", "Cafe\u{301}"], ["Paint", "paint"], ["Left", "Right"]] {
+            let paints = [previewMaterial(pair[0], red: true), previewMaterial(pair[1], red: false)]
+            func check(_ scene: DocumentSnapshot) throws -> (objects: [ObjectID], materials: [MaterialID]) {
+                var objects = [ObjectID](), materials = [MaterialID]()
+                for (index, name) in ["East", "West"].enumerated() {
+                    let object = try XCTUnwrap(scene.objects.values.first { $0.name == name })
+                    let data = try XCTUnwrap(object.kind.meshData)
+                    let mesh = try XCTUnwrap(scene.meshes[data.meshID])
+                    XCTAssertEqual(mesh.faces.map(\.materialSlot), [0])
+                    let paint = try XCTUnwrap(data.materialSlots.first.flatMap { $0 }.flatMap { scene.materials[$0] })
+                    XCTAssertEqual(Data(paint.name.utf8), Data(pair[index].utf8))
+                    XCTAssertEqual(paint.baseColorFactor, index == 0 ? [1, 0, 0, 1] : [0, 0, 1, 1])
+                    XCTAssertEqual(paint.roughnessFactor, index == 0 ? 0.25 : 0.75)
+                    objects.append(object.id)
+                    materials.append(paint.id)
+                }
+                XCTAssertEqual(scene.materials.count, 2)
+                XCTAssertNotEqual(materials[0], materials[1])
+                return (objects, materials)
+            }
+            var prior: DocumentSnapshot?
+            for step in 0..<4 {
+                let parts = [paintedMesh("East", path: "/" + pair[0], width: 1 + step),
+                             paintedMesh("West", path: "/" + pair[1], width: 9 + step)]
+                let order = step.isMultiple(of: 2) ? paints : Array(paints.reversed())
+                let meshes = step < 2 ? parts : Array(parts.reversed())
+                let text = "#usda 1.0\n(metersPerUnit = 1)\n" + (order + meshes).joined(separator: "\n")
+                try Data(text.utf8).write(to: url)
+                let file = try SceneImportSettings().read(url)
+                let fresh = try check(file.snapshot)
+                let stored = try reopen(file.snapshot)
+                let reopened = try check(stored)
+                XCTAssertEqual(reopened.objects, fresh.objects)
+                XCTAssertEqual(reopened.materials, fresh.materials)
+                if let saved = prior {
+                    let before = try check(saved)
+                    let plan = try SceneImportPlan.add([file], to: saved, replacing: [.init(edited: .replace)])
+                    let report = try XCTUnwrap(plan.replacements.first)
+                    XCTAssertEqual(Set(report.replaced), Set(before.objects))
+                    XCTAssertTrue(report.missing.isEmpty && report.added.isEmpty)
+                    let scene = try reopen(plan.snapshot)
+                    let after = try check(scene)
+                    XCTAssertEqual(after.objects, before.objects)
+                    XCTAssertEqual(after.materials, before.materials)
+                    prior = scene
+                } else { prior = stored }
+            }
+        }
+    }
+
+    func testUSDMaterialAliasMissDoesNotHideOrBorrowAnotherSpelling() throws {
+        let url = try sandbox().appendingPathComponent("Aliases.usda")
+        let name = "Caf\u{e9}", absent = "Cafe\u{301}"
+        let valid = paintedMesh("Alias", path: "/Copy/" + name)
+        let missing = paintedMesh("Missing", path: "/Copy/" + absent)
+        for firstMiss in [false, true] {
+            let text = """
+            #usda 1.0
+            class Scope "Library" {
+                \(previewMaterial(name, red: true, parent: "/Library"))
+            }
+            def Scope "Copy" (references = </Library>) {}
+            \(firstMiss ? missing : valid)
+            \(firstMiss ? valid : missing)
+            \(paintedMesh("Source", path: "/Library/" + name))
+            \(paintedMesh("MissingSource", path: "/Library/" + absent))
+            """
+            try Data(text.utf8).write(to: url)
+            let scene = try reopen(SceneImportSettings().read(url).snapshot)
+            func slot(_ object: String) throws -> MaterialID? {
+                let part = try XCTUnwrap(scene.objects.values.first { $0.name == object })
+                return try XCTUnwrap(part.kind.meshData).materialSlots.first.flatMap { $0 }
+            }
+            let material = try XCTUnwrap(slot("Source"))
+            XCTAssertEqual(try slot("Alias"), material)
+            XCTAssertNil(try slot("Missing"))
+            XCTAssertNil(try slot("MissingSource"))
+            XCTAssertEqual(scene.materials.count, 1)
+        }
+    }
+
     func testUSDReplacementUsesPrimPathsThroughReorderAndDisplayNameChanges() throws {
         for ext in ["usda", "usdz"] {
             let url = try sandbox().appendingPathComponent("Car.\(ext)")

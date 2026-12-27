@@ -32,6 +32,21 @@ struct USDSceneBuilder {
         let tint: SIMD4<Double>?
     }
 
+    private struct FaceSet: Hashable {
+        let slot: UInt32
+        let faces: Range<Int>
+    }
+
+    // A Swift String key treats different UTF-8 spellings as equal. Keep the
+    // source prim's exact bytes and the inputs baked into its geometry separate.
+    private struct ShapeCacheKey: Hashable {
+        let source: Data
+        let parts: [FaceSet]
+        let map: Data?
+        let transformedSlots: [MaterialID?]
+        let matrix: [SIMD4<Double>]
+    }
+
     let layer: USDReader
     let samples: USDSamples
     /// Turns the file's up axis to Y.
@@ -47,18 +62,18 @@ struct USDSceneBuilder {
     private var said: Set<String>
     private var omitted = [String: [String]]()
     private var relief = ReliefTurner()
-    private var materials = [String: MaterialID](), textures = [TextureKey: ImageID?](), tints = [SIMD4<Double>: MaterialID]()
+    private var materials = [Data: MaterialID](), textures = [TextureKey: ImageID?](), tints = [SIMD4<Double>: MaterialID]()
     private struct TextureMap: Equatable {
         var name: String?
         var matrix = matrix_identity_float3x3
     }
     private var maps = [MaterialID: TextureMap]()
-    private var shapes = [String: Shape?]()
+    private var shapes = [ShapeCacheKey: Shape?]()
     var authoredNames = [ObjectID: String]()
     var authoredParents = [ObjectID: ObjectID]()
     var splitMeshes = [ObjectID: ObjectID]()
     private var drawnMeshes = 0, visits = 0
-    private var missing = Set<String>()
+    private var missing = Set<Data>()
 
     init(layer: USDReader, images: [String: USDImage], usesCopies: Bool, name: String, warnings: [String]) {
         self.layer = layer
@@ -90,20 +105,23 @@ struct USDSceneBuilder {
 
     func children(_ parent: Node) -> [Node] {
         if parent.prims.count == 1 { return parent.prim.children.map { node([$0]) } }
-        var order = [String](), named = [String: [USDPrim]]()
+        var order = [Data](), named = [Data: [USDPrim]]()
         for prim in parent.prims { for child in prim.children {
-            if named[child.name] == nil { order.append(child.name) }
-            named[child.name, default: []].append(child)
+            let name = Data(child.name.utf8)
+            if named[name] == nil { order.append(name) }
+            named[name, default: []].append(child)
         } }
         return order.map { node(named[$0]!) }
     }
 
     /// The prim at a path, which may lead through a reference.
     func locate(_ path: String) -> Node? {
-        if let prim = layer.prims[path] { return node([prim]) }
+        if let prim = layer.prims[path], prim.path.utf8.elementsEqual(path.utf8) { return node([prim]) }
         var current = Node(prims: [layer.root])
-        for name in path.split(separator: "/").prefix(ExchangeLimits.maxHierarchyDepth) {
-            guard let next = children(current).first(where: { $0.prim.name == name }) else { return nil }
+        let names = path.utf8.split(separator: UInt8(ascii: "/"), maxSplits: ExchangeLimits.maxHierarchyDepth)
+        guard names.count <= ExchangeLimits.maxHierarchyDepth else { return nil }
+        for name in names {
+            guard let next = children(current).first(where: { $0.prim.name.utf8.elementsEqual(name) }) else { return nil }
             current = next
         }
         return current
@@ -487,14 +505,14 @@ struct USDSceneBuilder {
     /// `matrix` moves every point first. `points` gets the point of the file behind each vertex.
     mutating func mesh(_ node: Node, title: String, binding: String?, matrix: simd_double4x4 = matrix_identity_double4x4, points: UnsafeMutablePointer<[Int]>? = nil) throws -> MeshObjectData? {
         // Materials on parts of the mesh win over one for all of it.
-        var slots = [MaterialID?](), parts = [(slot: UInt32, faces: Range<Int>)]()
+        var slots = [MaterialID?](), parts = [FaceSet]()
         if let binding, let material = material(binding) { slots = [material] }
         for part in children(node) where part.type == "GeomSubset" {
             guard let path = self.binding(part), let material = material(path), let faces = part.property("indices").flatMap(current) else { continue }
             if slots.isEmpty { slots = [] }
             let slot = slots.firstIndex(of: material) ?? slots.count
             if slot == slots.count { slots.append(material) }
-            parts.append((UInt32(slot), faces))
+            parts.append(FaceSet(slot: UInt32(slot), faces: faces))
         }
         let isShape = USDShapes.types.contains(node.type)
         guard let source = isShape ? node.prim : node.prims.first(where: { $0.properties["points"] != nil }) else {
@@ -505,9 +523,9 @@ struct USDSceneBuilder {
         let coordinates = slots.map { $0.flatMap { maps[$0] } ?? TextureMap() }
         let map = coordinates.compactMap(\.name).first
         let transformed = coordinates.contains { $0.matrix != matrix_identity_float3x3 }
-        let mappingKey = transformed ? slots.map { $0?.uuidString ?? "-" }.joined(separator: ",") : map ?? ""
-        let key = source.path + "|" + parts.map { "\($0.slot)@\($0.faces.lowerBound)" }.joined(separator: ",") + "|" + mappingKey
-            + (matrix == matrix_identity_double4x4 ? "" : "|\(matrix)")
+        let key = ShapeCacheKey(source: Data(source.path.utf8), parts: parts, map: map.map { Data($0.utf8) },
+                                transformedSlots: transformed ? slots : [],
+                                matrix: matrix == matrix_identity_double4x4 ? [] : [matrix[0], matrix[1], matrix[2], matrix[3]])
         let shape: Shape?
         if let known = shapes[key] { shape = known } else {
             shape = try isShape ? describe(node, title: title, slotCount: slots.count, matrix: matrix) : read(node, title: title, parts: parts, coordinates: coordinates, map: map, matrix: matrix)
@@ -581,7 +599,7 @@ struct USDSceneBuilder {
         if node.property("points").map(samples.varies) == true { for item in made { movers.append(Mover(object: item.object, mesh: item.mesh.meshID, content: node, points: nil, strand: item.strand)) } }
     }
 
-    private mutating func read(_ node: Node, title: String, parts: [(slot: UInt32, faces: Range<Int>)], coordinates: [TextureMap], map: String?, matrix: simd_double4x4) throws -> Shape? {
+    private mutating func read(_ node: Node, title: String, parts: [FaceSet], coordinates: [TextureMap], map: String?, matrix: simd_double4x4) throws -> Shape? {
         func range(_ key: String) -> Range<Int>? { node.property(key).flatMap(current) }
         guard let pointRange = range("points"), let countRange = range("faceVertexCounts"), let indexRange = range("faceVertexIndices") else {
             warn("‘\(title)’ has no faces. It came in empty.")
@@ -824,12 +842,16 @@ struct USDSceneBuilder {
     }
 
     private mutating func material(_ path: String) -> MaterialID? {
-        if let known = materials[path] { return known }
-        guard !missing.contains(path) else { return nil }
-        guard let node = locate(path), node.type == "Material" else { missing.insert(path); return nil }
-        let id = materials[node.prim.path] ?? make(node)
-        materials[path] = id
-        materials[node.prim.path] = id
+        // A binding through a reference can have a different path from
+        // its source. Index both spellings exactly, including failed lookups.
+        let binding = Data(path.utf8)
+        if let known = materials[binding] { return known }
+        guard !missing.contains(binding) else { return nil }
+        guard let node = locate(path), node.type == "Material" else { missing.insert(binding); return nil }
+        let source = Data(node.prim.path.utf8)
+        let id = materials[source] ?? make(node)
+        materials[binding] = id
+        materials[source] = id
         return id
     }
 
