@@ -1553,11 +1553,15 @@ public final class SceneEvaluator: Sendable {
         let effectiveBaseMesh: MeshHandle
         var deformation = Deformation.inactive
         var positionKey: String?
-        if hasActiveShapeKeys || hasActiveSkinning {
+        let canPose = hasActiveSkinning || !meshData.shapeKeys.isEmpty
+        let keepsFolds = canPose && meshData.geometryGraph == nil &&
+            ModifierStackEvaluator.keepsFoldsUntilSubdivision(meshData.modifiers, quality: quality)
+        let movingSplits = keepsFolds && baseMesh.hasQuadSplits
+        if hasActiveShapeKeys || hasActiveSkinning || movingSplits {
             let input = DeformationInput(
                 documentID: snapshot.documentID, meshHash: quality.key(of: baseMesh),
                 directDisplay: meshData.modifiers.isEmpty && meshData.geometryGraph == nil && snapshot.grooms[oid] == nil,
-                keepsFolds: meshData.geometryGraph == nil && ModifierStackEvaluator.keepsFoldsUntilSubdivision(meshData.modifiers, quality: quality),
+                keepsFolds: keepsFolds,
                 shapeKeys: meshData.shapeKeys, shapeAreas: meshData.shapeAreaDigests,
                 weights: weights,
                 binding: meshData.skinBinding, joints: sourceSkeleton?.joints, jointMatrices: evalSkeleton?.jointWorldMatrices, rigPlace: evalSkeleton?.place,
@@ -1577,7 +1581,14 @@ public final class SceneEvaluator: Sendable {
                     shapeKeys: sculpt?.carrying(shownKeys, cage: cage, onto: baseMesh) ?? shownKeys,
                     skinBinding: meshData.skinBinding.map { sculpt?.carrying($0, cage: cage, onto: baseMesh) ?? $0 }, evaluatedSkeleton: evalSkeleton, pose: pose,
                     skeleton: sourceSkeleton, keepsFolds: input.keepsFolds)
-                effectiveBaseMesh = deformed.mesh
+                if movingSplits, deformed.mesh === baseMesh {
+                    // At zero weights the skinning pass returns the original. Use the same
+                    // rest-selected split list here too, including for replica ID allocation.
+                    let rest = baseMesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) }
+                    effectiveBaseMesh = baseMesh.deformedKeepingFolds(to: rest) ?? baseMesh
+                } else {
+                    effectiveBaseMesh = deformed.mesh
+                }
                 if input.directDisplay, let source = deformed.source {
                     positionKey = Self.positionKey(source: source === baseMesh ? input.meshHash : quality.key(of: source), mesh: effectiveBaseMesh)
                 }
@@ -1607,7 +1618,10 @@ public final class SceneEvaluator: Sendable {
         }
 
         // 4a. Evaluate or retrieve procedural geometry graph + modifier stack from content-addressed cache
-        let baseMeshHash = positionKey ?? quality.key(of: effectiveBaseMesh)
+        // A static edit can have exactly the posed coordinates and split records,
+        // yet choose different parents. The pose policy must also scope prefixes.
+        let meshHash = positionKey ?? quality.key(of: effectiveBaseMesh)
+        let baseMeshHash = movingSplits ? "pose-splits:" + meshHash : meshHash
         let stackKeyBaseHash: String
         // Other objects come first. Their finished results are part of this
         // object's address, so any change to them is a different address.
@@ -1761,7 +1775,7 @@ public final class SceneEvaluator: Sendable {
                     quality: quality,
                     maxTriangles: maxTriangles,
                     sceneContext: modSceneCtx, resourceBroker: resourceBroker, priority: priority,
-                    documentID: snapshot.documentID, prefixes: prefixes
+                    documentID: snapshot.documentID, prefixes: prefixes, baseMeshHash: baseMeshHash
                 )
             }
             // The stack key already includes the complete immutable source,

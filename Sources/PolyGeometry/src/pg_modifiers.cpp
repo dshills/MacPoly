@@ -489,6 +489,7 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
             }
         }
         dst.quadSplits = std::move(splits);
+        dst.steadyCuts = src.steadyCuts;
     }
     if (folded) {
         // Do not mark a folded cage as an ordinary validated mesh. Recheck
@@ -1234,6 +1235,10 @@ bool usableQuad(const PGMeshOpaque& m, const PGQuadSplit& q, std::array<uint32_t
     for (auto ci : m.edgeCorners[edge])
         if (!continuousCorner(m, ci, m.cornerNext[m.cornerTwin[ci]])) return false;
 
+    // A moving cage already selected these parents at rest. Keep checking
+    // its live boundary and attributes above, even when another face folds.
+    if (m.steadyCuts) return true;
+
     // Require all turns to agree in the mean tangent plane. Concave,
     // collapsed and folded outlines keep their explicit triangulation.
     auto pos = [&](unsigned k) { return m.vertices[m.cornerVert[loop[k % 4]]].position; };
@@ -1308,7 +1313,7 @@ PGPreflightResult subdivisionBudget(PGMeshRef mesh, uint32_t levels, uint64_t ma
     }
 
     uint64_t cageBytes = 0;
-    if (useHistory && mesh->quadSplits && !mesh->folded) {
+    if (useHistory && mesh->quadSplits && (!mesh->folded || mesh->steadyCuts)) {
         std::array<uint32_t, 4> loop;
         for (const auto& q : *mesh->quadSplits) {
             if (!usableQuad(*mesh, q, loop)) continue;
@@ -1352,6 +1357,25 @@ PGPreflightResult subdivisionBudget(PGMeshRef mesh, uint32_t levels, uint64_t ma
 }
 
 } // namespace
+
+// Only the transient pose gets the eligible subset. Usually it can share the
+// entire immutable list. The editable mesh always retains its full history.
+namespace pg {
+std::shared_ptr<const PGQuadSplits> splitsForPose(const PGMeshOpaque& rest) {
+    const auto& splits = *rest.quadSplits;
+    std::shared_ptr<PGQuadSplits> kept;
+    std::array<uint32_t, 4> loop;
+    for (auto it = splits.begin(); it != splits.end(); ++it) {
+        if (!usableQuad(rest, *it, loop)) {
+            if (!kept) kept = std::make_shared<PGQuadSplits>(splits.begin(), it);
+        } else if (kept) {
+            kept->push_back(*it);
+        }
+    }
+    if (!kept) return rest.quadSplits;
+    return kept->empty() ? nullptr : kept;
+}
+} // namespace pg
 
 PGPreflightResult pg_modifier_preflight_subdivide(PGMeshRef mesh, uint32_t levels, uint64_t maxTriangles) {
     bool restore = false;
@@ -1741,7 +1765,9 @@ static PGStatus subdivideMesh(
         std::unique_ptr<PGMeshOpaque> current;
         if (restore) {
             current = subdivisionCage(*mesh);
-            const auto status = pg_mesh_validate(current.get(), outDiagnostics);
+            current->steadyCuts = mesh->steadyCuts;
+            const auto status = current->steadyCuts ? validateLevel(current.get(), outDiagnostics)
+                                                    : pg_mesh_validate(current.get(), outDiagnostics);
             if (status != PG_OK) return status;
         }
         for (uint32_t level = 0; level < levels; ++level) {
