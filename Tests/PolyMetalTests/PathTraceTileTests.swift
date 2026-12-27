@@ -253,6 +253,8 @@ final class PathTraceTileTests: XCTestCase {
             cases.append((false, false, false, new, new + "-fiber-v1"))
             cases.append((false, false, false, new, new + "-height-fog-v1"))
             let realistic = (temporal ? new : newLit) + "-surfaces"
+            cases.append((false, false, false, new, new + "-panel-v1"))
+            cases.append((true, false, false, realistic, realistic + "-panel-v1"))
             cases.append((true, false, false, realistic, realistic + "-sheen-v1"))
             cases.append((false, true, false, newLit, newLit + "-sheen-v1"))
             cases.append((false, false, true, newLit, newLit + "-sheen-v1"))
@@ -276,6 +278,12 @@ final class PathTraceTileTests: XCTestCase {
                 let id = try XCTUnwrap(scene.materials.keys.first)
                 scene.materials[id]?.sheenColor = [0.15, 0.5, 0.35]
             }
+            // Physical units and CPU tiles retain their keys even for a narrow panel.
+            if current.hasSuffix("-panel-v1") || cpu || sceneUnits || planUnits {
+                let size = LightKind.area(width: 0.0016, height: 0.0002)
+                let lamp = SceneObject(name: "Panel", collectionID: scene.rootCollectionID, kind: .light(.init(kind: size, intensity: 1)))
+                scene = try DocumentReducer.apply(command: .addObject(object: lamp), to: scene, selection: SelectionState()).get().snapshot
+            }
             scene.realisticSurfaces = surfaces
             scene.calibratedLighting = sceneUnits
             scene.environment.fullSkyLight = false
@@ -288,7 +296,7 @@ final class PathTraceTileTests: XCTestCase {
                 if temporal { return "temporal-camera-v1-\(camera)-\(revision)-\(backend)-2-\(sceneUnits)" }
                 if cpu { return "cpu-\(revision)" }
                 let registryID = backend.dropFirst("metal-".count)
-                let suffix = ["-fiber-v1", "-height-fog-v1", "-sheen-v1"].first { revision.hasSuffix($0) } ?? ""
+                let suffix = ["-fiber-v1", "-height-fog-v1", "-sheen-v1", "-panel-v1"].first { revision.hasSuffix($0) } ?? ""
                 return "metal-visibility-\(revision.dropLast(suffix.count))-\(registryID)-\(sceneUnits)-stationary\(suffix)"
             }
 

@@ -97,6 +97,55 @@ final class LightShapeRenderTests: XCTestCase {
         }
     }
 
+    func testSmallPanelShadowOnCPU() throws { try checkSmallPanelShadow(onChip: false) }
+    func testSmallPanelShadowOnMetal() throws { try checkSmallPanelShadow(onChip: true) }
+
+    /// At half distance the shadow transition spans the panel's projected width.
+    /// The legacy power floor must not widen the emitter, even after a quarter turn.
+    private func checkSmallPanelShadow(onChip: Bool) throws {
+        let side = 32, viewWidth = 0.00192
+        var scene = DocumentSnapshot.makeEmpty()
+        scene.environment.ambientIntensity = 0
+        scene.calibratedLighting = false
+        let view = CameraMath.cameraWorldTransform(eye: [0, 0.08, 0.06], target: .zero)
+        let camera = SceneObject(name: "Camera", collectionID: scene.rootCollectionID, transform: view,
+            kind: .camera(.init(projection: .orthographic(width: viewWidth), nearClip: 0.001, farClip: 1)))
+        let plane = MeshHandle.plane(width: 0.08, depth: 0.04)
+        func slab(_ name: String, _ place: SIMD3<Double>) -> SceneObject {
+            SceneObject(name: name, collectionID: scene.rootCollectionID, transform: Transform(translation: place),
+                        kind: .mesh(.init(meshID: plane.meshID, materialSlots: [chalk.id])))
+        }
+        let base: [DocumentCommand] = [.createMaterial(material: chalk), .addObject(object: slab("Floor", .zero), mesh: plane),
+            .addObject(object: slab("Screen", [-0.04, 0.05, 0])), .addObject(object: camera), .setActiveCamera(camera.id)]
+        func check(_ width: Double, rolled: Bool = false, surfaces: Bool = false, units: Bool = false) throws -> Double {
+            scene.realisticSurfaces = surfaces
+            let kind = LightKind.area(width: rolled ? 0.0016 : width, height: rolled ? width : 0.0016)
+            let turn = Quatd(axis: [0, 1, 0], angleRadians: rolled ? .pi / 2 : 0) * Quatd(axis: [1, 0, 0], angleRadians: -.pi / 2)
+            let lamp = SceneObject(name: "Panel", collectionID: scene.rootCollectionID,
+                transform: Transform(translation: [0, 0.1, 0], rotation: turn), kind: .light(.init(kind: kind, intensity: units ? 0.05 : 10_000)))
+            let doc = try DocumentReducer.apply(command: .batch(commands: base + [.addObject(object: lamp)], label: "Knife edge"),
+                                                to: scene, selection: SelectionState()).get().snapshot
+            let packet = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full, aspectRatio: 1)
+            let frame = try render(packet, onChip: onChip, calibrated: units, samples: 64, side: side)
+            var columns = [Double](repeating: 0, count: side)
+            for (i, pixel) in frame.beauty.enumerated() { columns[i % side] += Double(pixel.y) / Double(side) }
+            let open = columns[side - 1]
+            XCTAssertGreaterThan(open, 0.01)
+            for (i, value) in columns.enumerated() {
+                let x = ((Double(i) + 0.5) / Double(side) - 0.5) * viewWidth
+                let visible = min(1, max(0, 0.5 + x / width))
+                XCTAssertEqual(value / open, visible, accuracy: 0.07, "Column \(i), width \(width), roll \(rolled), surfaces \(surfaces), units \(units)")
+            }
+            return open
+        }
+        let small = try check(0.0002)
+        XCTAssertEqual(try check(0.0002, rolled: true), small, accuracy: small * 0.01)
+        XCTAssertEqual(try check(0.001), small, accuracy: small * 0.01)
+        XCTAssertEqual(try check(0.0016), small * 1.6, accuracy: small * 0.01)
+        _ = try check(0.0002, surfaces: true)
+        _ = try check(0.0002, units: true)
+    }
+
     func testBallDistanceThroughTheRim() {
         let middle = simd_normalize(SIMD3<Float>(1, 2, 3))
         // Include the capped cone just outside the surface and origins on and inside it.
