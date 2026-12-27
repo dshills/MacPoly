@@ -26,10 +26,10 @@ The first facial pose you add takes over from automatic blinking for this clip. 
 
 ## Check the rest of the shot
 
-- **Hair** — Turn the head in the preview. If a lock hides the eye, open **Hair → Guides**. Use the padlock to protect a guide you like, then move the tip of an unlocked neighbor. A group that includes a locked guide cannot move together.
+- **Hair** — Save the short cut first. Under **Hair**, choose **Use Layered cut for combing**. This replaces Theo’s sculpted cut. Switch to **Guides**, select a layer and lock one guide with the padlock. Move the tip of a neighboring guide away from the eye. Leave the locked guide out of the selection.
 - **Clothing** — Try a fitted shirt and watch the shoulder as the hand goes up. If the sleeve cuts through the arm with motion off, check the fit first.
 
-For a second take, save the draft and try **Body → Dynamics**. Choose [Add Upper Body Dynamics](../BODY_DYNAMICS.md#upper-body-motion) and **Follow Idle pose**. Watch the shirt rise with each breath during **Idle**. Try [lower body motion](../BODY_DYNAMICS.md#lower-body-motion) with **Run** and fitted trousers. Compare the same frame with motion on and off. Return to **Wave** for the wink.
+For a second take, choose **Body → Dynamics → Add Natural v1**. This [adds missing motion groups](../CHARACTER_STUDIO.md#check-movement-in-clothes) and keeps any groups you switched off. Try **Idle** with a fitted shirt, then **Run** with trousers. Compare the same frame with one group on and off. Return to **Wave** for the wink.
 
 ## Keep the version you need
 

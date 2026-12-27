@@ -248,7 +248,7 @@ Sculpting has stamps, face sets, automatic protection, mask outlines and trimmin
 
 ### Make a character in Character Studio
 
-Open **File → Character Studio…** from the scene that will receive the figure. Choose a preset, then try [a three-pose wink](studio/portrait.md). In **Hair → Guides**, lock a guide to hold its shape while you adjust a neighbor. Use **Body → Dynamics** to [check motion with a fitted outfit](BODY_DYNAMICS.md).
+Open **File → Character Studio…** from the scene that will receive the figure. Choose a preset, then try [a three-pose wink](studio/portrait.md). On a layered haircut, use **Hair → Guides** to lock a guide while you adjust a neighbor. Choose **Body → Dynamics → Add Natural v1** to [check movement in clothes](CHARACTER_STUDIO.md#check-movement-in-clothes).
 
 Press **Command-S** in Studio to keep an editable `.mpcharacter` draft. Choose **Add to Scene** and save the scene separately. Adding the draft again creates another figure. To remove the last insertion, undo in the scene window.
 

@@ -22,7 +22,13 @@ With the Studio window active, Command-O opens recipes and Command-S saves the c
 
 ## Check movement in clothes
 
-Save a draft before comparing motions. In **Body → Dynamics**, try [upper body motion](BODY_DYNAMICS.md#upper-body-motion) with a fitted shirt and **Idle**. Choose **Follow Idle pose** to see the waist move with the chest. Try [lower body motion](BODY_DYNAMICS.md#lower-body-motion) with **Run** and watch the trouser legs. Compare the same frame with the selected motion control off and on. [Paint a motion mask](BODY_DYNAMICS.md#painting-motion-masks) to change how much a region moves.
+Choose **Body → Dynamics → Add Natural v1** to set up chest, lower body and upper body motion in one step. The preset fills in missing groups. It keeps your painted masks, adjustments for each side and any groups you switched off. Once all three groups are present, the button is dimmed. Use the individual controls below it to change the result.
+
+1. Choose **Idle** and a fitted shirt. Under [upper body motion](BODY_DYNAMICS.md#upper-body-motion), choose **Follow Idle pose** to see the waist move with the chest.
+2. Try **Run** with fitted trousers. Pause as a foot lands and toggle [lower body motion](BODY_DYNAMICS.md#lower-body-motion). Check the trouser legs at that same frame.
+3. [Paint a motion mask](BODY_DYNAMICS.md#painting-motion-masks) to reduce movement in one area. Save the draft to keep the individual settings.
+
+For [MCP and scripts](CHARACTER_STUDIO_MCP.md#body-dynamics-and-versioned-recipes), pass `{"dynamicsPreset": "natural-v1"}` inside `changes` on `character_studio_recipe`. In Python, use `scene.tools.character_studio_recipe(preset="Theo", changes={"dynamicsPreset": "natural-v1"})`. To work on an existing character, supply its `recipe` in place of `preset`. Explicit group settings in the same call take priority. A group cleared with `null` stays absent for that call.
 
 ## Save a portrait appearance
 

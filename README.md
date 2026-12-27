@@ -159,7 +159,7 @@ Run `Scripts/focused_cpu.sh --list-bundles` for supported CPU bundles. The separ
 | **Model** | [Build a box in five minutes](docs/HELP.md#4-build-a-box-in-five-minutes) · [Edit a mesh](docs/MESH_EDITING.md) · [Modifiers](docs/MODIFIERS.md) · [Geometry nodes](docs/GEOMETRY_NODES.md) |
 | **Sculpt** | [Brushes and masks](docs/SCULPT_TOOLS.md) · [Retopology](docs/RETOPOLOGY.md) · [Shape keys](docs/SHAPE_KEYS.md) |
 | **Paint** | [Lay out UVs](docs/UV_EDITING.md) · [Paint on the model](docs/TEXTURE_PAINTING.md) · [Material nodes](docs/MATERIAL_NODES.md) · [Wear and dirt](docs/WEAR_AND_DIRT.md) |
-| **Characters** | [Make a portrait](docs/studio/portrait.md) · [Style hair](docs/HAIR.md) · [Body dynamics](docs/BODY_DYNAMICS.md) · [Export a rigged GLB](docs/studio/portrait.md#keep-the-version-you-need) |
+| **Characters** | [Make a portrait](docs/studio/portrait.md) · [Style hair](docs/HAIR.md) · [Try Natural v1](docs/CHARACTER_STUDIO.md#check-movement-in-clothes) · [Export a rigged GLB](docs/studio/portrait.md#keep-the-version-you-need) |
 | **Animate** | [Rig and pose](docs/CHARACTER_POSING.md) · [Motion from video](docs/MOVES_FROM_VIDEO.md) · [Edit keyframes](docs/ANIMATION_EDITING.md) · [Cloth](docs/CLOTH.md) · [Rigid bodies](docs/RIGID_BODIES.md) |
 | **Film** | [Frame a shot](docs/HELP.md#frame-a-shot-with-a-camera) · [Render a movie](docs/HELP.md#set-up-a-shot-and-render) · [Cut picture and sound](docs/PARITY_SEQUENCER.md) |
 | **Share** | [Asset library](docs/ASSET_LIBRARY.md) · [Export to another app](docs/HELP.md#export-to-another-app) · [Blender projects](docs/PARITY_BLEND.md) |
