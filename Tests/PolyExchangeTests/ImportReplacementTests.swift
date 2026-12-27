@@ -113,6 +113,99 @@ final class ImportReplacementTests: XCTestCase {
         XCTAssertEqual(history.currentSnapshot.semanticHash(), scene.semanticHash())
     }
 
+    // Pack authored node names directly. The exporter allocates unique names too.
+    private func boltGLB(_ roots: [Int], names: [String], change: Float = 0, deleting: Set<Int> = [], sameParent: Bool = false) throws -> Data {
+        var nodes = [[String: Any]](), meshes = [[String: Any]](), views = [[String: Any]](), accessors = [[String: Any]]()
+        var bytes = Data()
+        for i in names.indices { nodes.append(["name": ["A", "B", "C"][i]]) }
+        for i in names.indices where !deleting.contains(i) {
+            let width = Float(i + 1) + change
+            let parent = sameParent ? 0 : i
+            nodes[parent]["children"] = (nodes[parent]["children"] as? [Int] ?? []) + [nodes.count]
+            nodes.append(["name": names[i], "mesh": meshes.count])
+            meshes.append(["primitives": [["attributes": ["POSITION": accessors.count]]]])
+            accessors.append(["bufferView": views.count, "componentType": 5126, "count": 3, "type": "VEC3",
+                              "min": [0, 0, 0], "max": [width, 1, 0]])
+            views.append(["buffer": 0, "byteOffset": bytes.count, "byteLength": 36])
+            for value: Float in [0, 0, 0, width, 0, 0, 0, 1, 0] {
+                withUnsafeBytes(of: value.bitPattern.littleEndian) { bytes.append(contentsOf: $0) }
+            }
+        }
+        return try GLTFExchange.pack(root: [
+            "asset": ["version": "2.0"], "scene": 0, "scenes": [["nodes": roots]], "nodes": nodes,
+            "meshes": meshes, "accessors": accessors, "bufferViews": views, "buffers": [["byteLength": bytes.count]]
+        ], bytes: bytes)
+    }
+
+    func testGLBReplacementUsesAuthoredNamesAcrossParents() throws {
+        let file = folder.appendingPathComponent("Bolts.glb")
+        for names in [["Bolt", "Bolt"], ["Bolt", "Bolt", "Bolt.001"], ["\u{e9}", "e\u{301}"]] {
+            let order = Array(names.indices)
+            for roots in [order, Array(order.reversed())] {
+                try boltGLB(roots, names: names).write(to: file)
+                let initial = try read(file)
+                let scene = try reopen(SceneImportPlan.add([initial], to: .makeEmpty(name: "Stage")).snapshot)
+                let meshes = scene.objects.values.filter { $0.kind.meshData != nil }
+                XCTAssertEqual(Set(meshes.map(\.name)).count, names.count, "Display names stay unique.")
+                let reverse = Array(roots.reversed())
+                try boltGLB(reverse, names: names, change: 0.5).write(to: file)
+                let changed = try read(file)
+                let preview = try XCTUnwrap(changed.replacement(in: scene))
+                let plan = try SceneImportPlan.add([changed], to: scene, replacing: [.init()])
+                try checkReplacement(preview, command: plan.command, in: scene)
+
+                for deleted in [0, 1] {
+                    try boltGLB(reverse, names: names, change: 0.5, deleting: [deleted]).write(to: file)
+                    let fewer = try XCTUnwrap(read(file).replacement(in: scene))
+                    let parent = try object(["A", "B"][deleted], scene)
+                    let missing = try XCTUnwrap(meshes.first { $0.parentID == parent.id })
+                    XCTAssertEqual(fewer.missing, [missing.id])
+                    XCTAssertTrue(fewer.added.isEmpty)
+                    let committed = try run(fewer.command(), scene)
+                    for mesh in meshes {
+                        let original = try width(mesh.name, scene)
+                        XCTAssertEqual(try width(mesh.name, committed), original + (mesh.id == missing.id ? 0 : 0.5))
+                    }
+                }
+            }
+        }
+    }
+
+    func testGLBReparentWithOneAuthoredLeafStillMatches() throws {
+        let file = folder.appendingPathComponent("Bolts.glb")
+        let names = ["Bolt", "Bolt"]
+        try boltGLB([0, 1], names: names, deleting: [0]).write(to: file)
+        let scene = try reopen(read(file).snapshot)
+        let bolt = try object("Bolt", scene)
+        try boltGLB([1, 0], names: names, change: 0.5, deleting: [0], sameParent: true).write(to: file)
+        let preview = try XCTUnwrap(read(file).replacement(in: scene))
+        XCTAssertEqual(preview.replaced, [bolt.id])
+        XCTAssertTrue(preview.missing.isEmpty)
+        XCTAssertTrue(preview.added.isEmpty)
+        XCTAssertEqual(try width("Bolt", preview.snapshot), 2.5)
+    }
+
+    func testGLBRefusesOldDisplaySuffixAndIndistinguishableSiblings() throws {
+        let file = folder.appendingPathComponent("Bolts.glb")
+        let names = ["Bolt", "Bolt"]
+        let raw = try GLBImporter.importGLB(data: boltGLB([0, 1], names: names))
+        // Simulate a note from an earlier reader, which kept the allocated display names.
+        let legacy = try reopen(raw.snapshot.rememberingImport(of: file))
+        try boltGLB([1, 0], names: names, change: 0.5, deleting: [0]).write(to: file)
+        let incoming = try read(file)
+        XCTAssertThrowsError(try incoming.replacement(in: legacy)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("ambiguous"), "\(error)")
+        }
+        XCTAssertThrowsError(try SceneImportPlan.add([incoming], to: legacy, replacing: [.init(edited: .replace)]))
+
+        // Without distinct parents, occurrence order is the only difference.
+        try boltGLB([0, 1], names: names, sameParent: true).write(to: file)
+        let siblings = try read(file)
+        let old = try reopen(siblings.snapshot)
+        XCTAssertThrowsError(try siblings.replacement(in: old))
+        XCTAssertThrowsError(try incoming.replacement(in: old))
+    }
+
     func testReorderedSlashNamesThroughGLBAndPackage() throws {
         let file = folder.appendingPathComponent("Pieces.glb")
         func glb(_ order: [Int], _ change: Double) throws -> ExchangeImportResult {

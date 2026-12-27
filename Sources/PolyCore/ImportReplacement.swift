@@ -55,8 +55,9 @@ public struct ImportReplacement: Sendable {
 
 public extension DocumentSnapshot {
     /// Nil when nothing in the scene came from this file. `file` needs `rememberingImport(of:)` first.
-    func replacingImport(with file: DocumentSnapshot, edited choice: ImportReplacement.Edited = .ask, addsNew: Bool = true) throws -> ImportReplacement? {
-        let known = try importMatches(in: file)
+    func replacingImport(with file: DocumentSnapshot, edited choice: ImportReplacement.Edited = .ask,
+                         addsNew: Bool = true, requiresUniquePaths: Bool = false) throws -> ImportReplacement? {
+        let known = try importMatches(in: file, requiresUniquePaths: requiresUniquePaths)
         guard !known.pairs.isEmpty, let name = file.objects.values.lazy.compactMap(\.importSource?.file).first else { return nil }
         var result = ImportReplacement(snapshot: self, before: self, label: "Replace " + name)
         result.isSameFile = known.isSameFile
@@ -222,7 +223,7 @@ public extension DocumentSnapshot {
         var isSameFile = false
     }
 
-    private func importMatches(in file: DocumentSnapshot) throws -> ImportMatches {
+    private func importMatches(in file: DocumentSnapshot, requiresUniquePaths: Bool = false) throws -> ImportMatches {
         func fits(_ a: SceneObject, _ b: SceneObject) -> Bool {
             switch (a.kind, b.kind) {
             case (.mesh, .mesh), (.empty, .empty), (.camera, .camera), (.light, .light): true
@@ -241,6 +242,9 @@ public extension DocumentSnapshot {
             func path(_ source: ImportSource) throws -> Path {
                 guard let path = source.matchingPath, !path.isEmpty else {
                     throw PolyCoreError.invalidOperation("The saved part “\(source.part)” in “\(source.file)” is ambiguous. Import the file as a new copy instead.")
+                }
+                if requiresUniquePaths, path.contains(where: { $0.occurrence > 1 }) {
+                    throw PolyCoreError.invalidOperation("Several siblings in “\(source.file)” have the same name. Give them distinct names and import the file as a new copy.")
                 }
                 return path
             }
@@ -282,8 +286,23 @@ public extension DocumentSnapshot {
                 let materials = looks(self, a)
                 if materials.contains(where: { !$0.isEmpty }), materials == looks(file, b) { result.pairs[mine[0].id] = list[0].id }
             }
-            // Cameras, lights and groups of the same name belong to them.
             if !result.pairs.isEmpty {
+                // An old scene without notes has no parent identity. Allocated
+                // names can look unique even when the authored names were not.
+                if origin.isGLTF {
+                    let candidates = Set(result.pairs.keys.compactMap { objects[$0]?.name })
+                    let ambiguous = old.keys.contains { name in
+                        guard let base = ImportSource.Component.allocatedBase(name) else { return false }
+                        return candidates.contains(name) || candidates.contains(base)
+                    }
+                    if ambiguous || parts.contains(where: { part in
+                        guard let leaf = part.importSource?.matchingPath?.last else { return true }
+                        return leaf.name != Data(part.name.utf8)
+                    }) {
+                        throw PolyCoreError.invalidOperation("The original glTF part names are ambiguous. Import the file as a new copy instead.")
+                    }
+                }
+                // Cameras, lights and groups of the same name belong to them.
                 for (name, list) in new where list.count == 1 && list[0].kind.meshData == nil {
                     if let mine = old[name], mine.count == 1, fits(mine[0], list[0]) { result.pairs[mine[0].id] = list[0].id }
                 }
