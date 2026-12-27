@@ -284,6 +284,92 @@ public enum GLBExporter {
                               gameAssets: gameAssets, prepared: prepared, packet: packet)
     }
 
+    /// glTF adds targets to the exported rest surface. MacPoly applies them to
+    /// the cage first. For fixed topology, subdivision and disjoint copies are
+    /// affine in point positions, so F(cage + delta) - F(cage) gives one target
+    /// for every weight and for mixtures of independently animated keys.
+    private static func exportShapes(
+        _ data: MeshObjectData, cage: MeshHandle, rest: MeshHandle, object: SceneObject,
+        cache: MeshCache?, errors: inout [DiagnosticItem]
+    ) -> [ShapeKey] {
+        guard !data.shapeKeys.isEmpty else { return [] }
+        let stack = data.modifiers.filter { $0.enabled && $0.hiddenIn?.contains(.finalRender) != true }
+        let subdivides = stack.contains {
+            if case .subdivide(let levels, _, _, _) = $0.kind { return levels > 0 }
+            return false
+        }
+        // Validate against the authored domain before generating any new IDs.
+        let ids = Set((subdivides ? cage : rest).vertices.map(\.id))
+        var invalid = false
+        for shape in data.shapeKeys where !shape.vertexDeltas.allSatisfy({
+            ids.contains($0.key) && $0.value.isFinite && simd_reduce_max(simd_abs($0.value)) <= Double(Float.greatestFiniteMagnitude)
+        }) {
+            errors.append(.init(code: "GLB_INVALID_SHAPE", severity: .error,
+                                message: "Repair stale or invalid shape offsets in '\(shape.name)'.", targetEntity: object.id.uuidString))
+            invalid = true
+        }
+        guard subdivides, !invalid else { return data.shapeKeys }
+
+        func refuse(_ reason: String) -> [ShapeKey] {
+            errors.append(.init(code: "GLB_SUBDIVIDED_SHAPE", severity: .error,
+                                message: "Cannot keep editable shape keys on '\(object.name)'. \(reason)",
+                                targetEntity: object.id.uuidString,
+                                suggestedAction: "Disable the incompatible modifier or export Current Pose for a single frame."))
+            return []
+        }
+        // Playing cached points replace the cage and its keys before subdivision.
+        if let cache, cache.isPlaying, cache.motion.matches(cage) {
+            return refuse("Stop the motion cache to use the authored shape keys.")
+        }
+        guard data.skinBinding == nil, data.geometryGraph == nil else {
+            return refuse("Subdivision combined with skinning or geometry nodes requires a separate bake.")
+        }
+        for modifier in stack {
+            if modifier.reach == nil {
+                switch modifier.kind {
+                case .subdivide, .mirror(_, false, _, false): continue
+                // Relative spacing depends on which points define the bounds as keys mix.
+                case .array(let count, _, _, _, let relative) where count == 1 || relative == nil || relative == .zero: continue
+                default: break
+                }
+            }
+            return refuse("'\(modifier.name)' cannot be combined with subdivision for editable morphs.")
+        }
+
+        var keys = data.shapeKeys
+        for i in keys.indices where !keys[i].vertexDeltas.isEmpty {
+            guard let offsets = subdividedOffsets(keys[i], cage: cage, rest: rest, stack: stack) else {
+                return refuse("'\(keys[i].name)' could not be evaluated on the same faces and points as the rest mesh.")
+            }
+            keys[i].vertexDeltas = offsets
+        }
+        return keys
+    }
+
+    private static func subdividedOffsets(
+        _ shape: ShapeKey, cage: MeshHandle, rest: MeshHandle, stack: [ModifierSpec]
+    ) -> [UInt64: SIMD3<Double>]? {
+        defer { withExtendedLifetime((cage, rest)) {} }
+        let positions = cage.vertices.map { SIMD3<Double>(pgVec3d: $0.position) + (shape.vertexDeltas[$0.id] ?? .zero) }
+        guard let moved = cage.deformedKeepingFolds(to: positions) else { return nil }
+        let result = ModifierStackEvaluator.evaluate(baseMesh: moved, modifiers: stack, quality: .full)
+        let target = result.mesh
+        defer { withExtendedLifetime(target) {} }
+        guard result.isValid, target.vertexCount == rest.vertexCount,
+              target.faces.elementsEqual(rest.faces, by: {
+                  $0.id == $1.id && $0.cornerCount == $1.cornerCount && $0.materialSlot == $1.materialSlot
+              }),
+              target.corners.elementsEqual(rest.corners, by: { $0.vertexID == $1.vertexID }) else { return nil }
+        var offsets = [UInt64: SIMD3<Double>]()
+        for (p, q) in zip(rest.vertices, target.vertices) {
+            guard p.id == q.id else { return nil }
+            let delta = SIMD3<Double>(pgVec3d: q.position) - SIMD3<Double>(pgVec3d: p.position)
+            guard delta.isFinite, simd_reduce_max(simd_abs(delta)) <= Double(Float.greatestFiniteMagnitude) else { return nil }
+            if delta != .zero { offsets[p.id] = delta }
+        }
+        return offsets
+    }
+
     private static func plan(from scene: EvaluatedScene) -> ExportPlan {
         var lensCameras: [String] = []
         var informationalNotes: [String] = []
@@ -705,16 +791,8 @@ public enum GLBExporter {
                                 errors.append(DiagnosticItem(code: "GLB_MISSING_ARMATURE", severity: .error,
                                     message: "Missing or empty armature for '\(obj.name)'.", targetEntity: oid.uuidString))
                             }
-                            if !meshData.shapeKeys.isEmpty {
-                                let ids = Set(evalMesh.meshHandle.vertices.map(\.id))
-                                for shape in meshData.shapeKeys where !shape.vertexDeltas.allSatisfy({
-                                    ids.contains($0.key) && $0.value.isFinite && simd_reduce_max(simd_abs($0.value)) <= Double(Float.greatestFiniteMagnitude)
-                                }) {
-                                    errors.append(DiagnosticItem(code: "GLB_INVALID_SHAPE", severity: .error,
-                                        message: "Repair stale or invalid shape offsets in '\(shape.name)'.", targetEntity: oid.uuidString))
-                                }
-                                shapeKeys = meshData.shapeKeys
-                            }
+                            shapeKeys = exportShapes(meshData, cage: baseMesh, rest: evalMesh.meshHandle,
+                                                     object: obj, cache: snapshot.meshCaches[oid], errors: &errors)
                         }
                     } else {
                         warnings.append(DiagnosticItem(
@@ -865,7 +943,7 @@ public enum GLBExporter {
         }
         informationalNotes += source.visualNodeNotes(checkedMaterialIDs)
         if checkedMaterialIDs.contains(where: { source.materials[$0]?.bakedLight != nil }) {
-            informationalNotes.append("Baked light is the second UV map, and its image is in \(bakedLightExtension). Engines without that extension need the image set by hand.")
+            informationalNotes.append("For baked light, each material’s \(bakedLightExtension) extension references the image and selects its UV set with texCoord (default 0). In engines without this extension, assign the image and UV set manually.")
         }
         if let note = snapshot.pointLightNote(scopeIDs, unlit: options.unlit) { informationalNotes.append(note) }
         let softened = checkedMaterialIDs.filter { (source.materials[$0]?.softEdges ?? 0) > 0 }
@@ -3099,7 +3177,7 @@ public enum GLBExporter {
 
     static let bakedLightExtension = "MOZ_lightmap"
 
-    /// The render map comes first and baked light second, because that is where engines look for them.
+    /// Put the render map first, followed by all UV sets used for baked light.
     private static func mapOrder(_ mesh: MeshHandle, lights: Set<UInt32>) -> [UInt32] {
         let first = mesh.renderUVLayerID, others = mesh.uvLayers.map(\.id).filter { $0 != first }.sorted()
         return [first] + others.filter(lights.contains) + others.filter { !lights.contains($0) }
