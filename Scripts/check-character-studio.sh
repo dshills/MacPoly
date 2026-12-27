@@ -54,4 +54,26 @@ for suite in "${suites[@]}"; do
         failed=1
     fi
 done
+if [[ "$failed" == 0 && "${MACPOLY_STUDIO_CONTROLS:-0}" == 1 ]]; then
+    # This process dispatches only to its own offscreen window. Use the CPU
+    # renderer and a disposable NSDocument. Never open the installed app.
+    export MACPOLY_SNAPSHOT_DIR="$run/controls" MACPOLY_SNAPSHOT_ONLY=character-studio
+    export MACPOLY_OFFSCREEN=1 MACPOLY_ISOLATED_DEFAULTS=1 MACPOLY_SIMULATE_NO_METAL=1
+    export MACPOLY_RECOVERY_DIR="$run/recovery"
+    unset MACPOLY_MCP_SOCKET MACPOLY_CHECK_DIR
+    mkdir -p "$MACPOLY_SNAPSHOT_DIR" "$MACPOLY_RECOVERY_DIR"
+    log="$run/controls.log"
+    if "$products/MacPoly.app/Contents/MacOS/MacPoly" --isolated-defaults --empty > "$log" 2>&1 &&
+        grep -q '^STUDIO PASS ' "$log" && grep -q '^READY character-studio true' "$log" &&
+        [[ -s "$MACPOLY_SNAPSHOT_DIR/Controls.glb" && -s "$MACPOLY_SNAPSHOT_DIR/Controls.mpcharacter" ]]; then
+        grep -E '^STUDIO PASS |^READY |^SNAPSHOT ' "$log"
+        for view in body left right face expression hair wardrobe standing wave; do
+            test -s "$MACPOLY_SNAPSHOT_DIR/controls-$view.png"
+            test -s "$MACPOLY_SNAPSHOT_DIR/controls-$view-panel.png"
+        done
+    else
+        tail -50 "$log"
+        failed=1
+    fi
+fi
 exit "$failed"

@@ -416,7 +416,7 @@ public final class DocumentEditorState {
     let volumes = VolumeController()
     let motionCache = MotionCacheController()
     let materialNodes = MaterialNodeSession()
-    let compositing = CompositeSession()
+    let compositing = CompositeSession(usesMetal: ProcessInfo.processInfo.environment["MACPOLY_SIMULATE_NO_METAL"] != "1")
     /// The part of the picture that stills and the preview render, from 0 to 1 across and down. Nil renders all of it.
     var renderRegion: CGRect?
 

@@ -34,6 +34,7 @@ final class StudioThumbnails {
     ///
     /// Pictures in one `group` show the same thing at different times. Only the newest is drawn and kept.
     func request(_ key: String, group: String? = nil, _ subject: () -> Subject) {
+        guard ProcessInfo.processInfo.environment["MACPOLY_SIMULATE_NO_METAL"] != "1" else { return }
         guard requested.insert(key).inserted else { return }
         if let group {
             for old in waiting where old.group == group { requested.remove(old.key) }

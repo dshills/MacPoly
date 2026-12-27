@@ -102,8 +102,9 @@ enum InterfaceSnapshots {
         document.addWindowController(controller)
         guard let window = controller.window else { return }
         window.tabbingMode = .disallowed
-        window.setFrame(NSRect(origin: origin, size: picture.size), display: true)
-        window.makeKeyAndOrderFront(nil)
+        let studioOnly = picture.name == "character-studio" && ProcessInfo.processInfo.environment["MACPOLY_SIMULATE_NO_METAL"] == "1"
+        window.setFrame(NSRect(origin: origin, size: picture.size), display: !studioOnly)
+        if !studioOnly { window.makeKeyAndOrderFront(nil) }
         try await Task.sleep(for: .milliseconds(700))
         (cutout, subject, isReady, usesStandInScreen) = (nil, nil, nil, false)
         GraphicsResetNotice.staged = nil
@@ -117,7 +118,7 @@ enum InterfaceSnapshots {
             ((view as? ViewportMTKView).map { [$0] } ?? []) + view.subviews.flatMap(canvases)
         }
         // Off screen, the window server shows a canvas only after it has presented a few frames.
-        for _ in 0..<4 {
+        for _ in 0..<(studioOnly ? 0 : 4) {
             for canvas in window.contentView.map(canvases) ?? [] { canvas.renderer.requestRedraw() }
             try await Task.sleep(for: .milliseconds(150))
         }
@@ -359,12 +360,23 @@ enum InterfaceSnapshots {
     }
 
     /// Saves one window as it looks now, for a check that runs in a window of its own.
-    static func save(_ window: NSWindow, as name: String) throws {
+    static func save(_ window: NSWindow, as name: String, inspectorWidth: CGFloat? = nil) throws {
         guard let folder else { return }
         guard let image = capture(near: window, alone: true),
               let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
         try data.write(to: folder.appendingPathComponent(name + ".png"))
         print("SNAPSHOT \(name) \(image.width)x\(image.height)")
+        if let inspectorWidth, let content = window.contentView {
+            let scale = CGFloat(image.width) / window.frame.width
+            let top = window.frame.height - content.bounds.height + 59
+            let rect = CGRect(x: (window.frame.width - inspectorWidth) * scale, y: top * scale,
+                              width: inspectorWidth * scale, height: (content.bounds.height - 96) * scale)
+            guard let panel = image.cropping(to: rect.integral),
+                  let png = NSBitmapImageRep(cgImage: panel).representation(using: .png, properties: [:]) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try png.write(to: folder.appendingPathComponent(name + "-panel.png"))
+        }
     }
 
     private static func capture(near window: NSWindow, alone: Bool = false) -> CGImage? {

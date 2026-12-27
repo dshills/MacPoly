@@ -4,6 +4,7 @@ import SwiftUI
 /// A front view of the recipe. Paired points edit the same symmetric settings.
 struct StudioFaceMap: View {
     @Binding var face: FaceShape
+    let editing: (Bool) -> Void
     @Namespace private var space
     @GestureState private var origin: FaceShape?
     @State private var selected: Feature?
@@ -43,13 +44,6 @@ struct StudioFaceMap: View {
                     Text("Drag a point to shape the face")
                 }
                 Spacer(minLength: 0)
-                if let lastEdit, lastEdit.after == face, origin == nil {
-                    Button("Undo last adjustment", systemImage: "arrow.uturn.backward") {
-                        face = lastEdit.before
-                        self.lastEdit = nil
-                    }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Undo last face map adjustment")
-                }
             }
             .font(.system(size: 11.5)).lineLimit(1).minimumScaleFactor(0.9)
             .foregroundStyle(.white.opacity(0.82))
@@ -61,6 +55,7 @@ struct StudioFaceMap: View {
         .onChange(of: face) { _, next in
             if next != lastEdit?.after { lastEdit = nil }
         }
+        .onChange(of: origin) { if origin == nil { editing(false) } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("macpoly.studio.faceMap")
     }
@@ -82,10 +77,12 @@ struct StudioFaceMap: View {
                     if start == nil { start = face }
                 }
                 .onChanged { drag in
+                    editing(true)
                     adjust(feature, side: side, from: origin ?? face, by: drag.translation)
                 }
                 .onEnded { drag in
                     if let origin { adjust(feature, side: side, from: origin, by: drag.translation) }
+                    editing(false)
                 })
             .focusable()
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { key in
@@ -95,6 +92,12 @@ struct StudioFaceMap: View {
                 return .handled
             }
             .accessibilityLabel(feature.rawValue)
+            .accessibilityIdentifier("studio.landmark.\(feature.rawValue).\(side > 0 ? "L" : "R")")
+            .accessibilityAdjustableAction { direction in
+                let step = direction == .increment ? 2.0 : -2.0
+                let shift = feature == .chin ? CGSize(width: 0, height: step) : CGSize(width: step * side, height: 0)
+                adjust(feature, side: side, from: face, by: shift)
+            }
             .accessibilityHint(feature.hint)
             .help("\(feature.rawValue)  \(feature.hint)")
     }

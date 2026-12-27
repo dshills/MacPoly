@@ -9,6 +9,7 @@ struct CharacterStudioView: View {
     @State private var group = "Face"
     @State private var layerName = "Fringe"
     @State private var guide = 0
+    private var left: Bool { session.leftHand }
     private let accent = Color(red: 0.37, green: 0.91, blue: 0.79)
     private let panel = Color(red: 0.098, green: 0.116, blue: 0.148)
     private var draft: StudioCharacter { session.recipe }
@@ -43,12 +44,16 @@ struct CharacterStudioView: View {
             Text("Character Studio").font(.system(size: 16, weight: .semibold))
             Divider().frame(height: 22)
             Button("Open", systemImage: "folder") { session.open() }
+                .accessibilityIdentifier("studio.open")
             Button("Save", systemImage: "square.and.arrow.down") { session.save() }
+                .accessibilityIdentifier("studio.save")
             Spacer()
             Button("Undo", systemImage: "arrow.uturn.backward") { session.undo() }
                 .disabled(!session.canUndo).labelStyle(.iconOnly).help("Undo Studio edit")
+                .accessibilityIdentifier("studio.undo")
             Button("Redo", systemImage: "arrow.uturn.forward") { session.redo() }
                 .disabled(!session.canRedo).labelStyle(.iconOnly).help("Redo Studio edit")
+                .accessibilityIdentifier("studio.redo")
             Divider().frame(height: 22)
             Button("Export GLB…", systemImage: "shippingbox") { session.exportGLB() }
                 .accessibilityIdentifier("studio.export")
@@ -68,7 +73,7 @@ struct CharacterStudioView: View {
     }
 
     private var rail: some View {
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 5) {
             heading("Character").padding(.bottom, 4)
             TextField("Name", text: session.field(\.name))
                 .textFieldStyle(.plain).font(.title2.weight(.medium)).accessibilityLabel("Character name")
@@ -80,9 +85,9 @@ struct CharacterStudioView: View {
                     }
                 }
             } label: { Label("Presets", systemImage: "square.grid.2x2") }
-            .padding(.bottom, 15)
+            .padding(.bottom, 8)
             Divider()
-            heading("Edit").padding(.vertical, 9)
+            heading("Edit").padding(.vertical, 6)
             ForEach(Section.allCases) { item in
                 let chosen = item == session.section
                 Button {
@@ -95,7 +100,7 @@ struct CharacterStudioView: View {
                     }
                     .font(.system(size: 13, weight: chosen ? .semibold : .regular))
                     .foregroundStyle(chosen ? accent : .white.opacity(0.77))
-                    .padding(.horizontal, 9).frame(height: 34)
+                    .padding(.horizontal, 9).frame(height: 32)
                     .background(chosen ? accent.opacity(0.115) : .clear, in: RoundedRectangle(cornerRadius: 7))
                     .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityIdentifier("studio.\(item.rawValue)")
@@ -135,7 +140,7 @@ struct CharacterStudioView: View {
                     HStack {
                         Picker("Framing", selection: $session.portrait) {
                             Text("Full body").tag(false)
-                            Text("Portrait").tag(true)
+                            Text(session.section == .hands ? "Hand" : "Portrait").tag(true)
                         }.pickerStyle(.segmented).labelsHidden().frame(width: 158)
                             .onChange(of: session.portrait) { session.refresh() }
                         Spacer()
@@ -216,15 +221,18 @@ struct CharacterStudioView: View {
             }.padding(17)
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 15) {
+                VStack(alignment: .leading, spacing: session.section == .hands || session.section == .body ? 12 : 15) {
                     switch session.section {
                     case .body: proportions
+                    case .hands: hands
                     case .face: facial
                     case .expression: expression
                     case .surface: surfaces
                     case .hair: grooming
                     case .outfit: outfit
-                    case .pose: motion
+                    case .pose:
+                        poseMode
+                        if session.animated { motion } else { posture }
                     }
                 }.padding(17)
             }.id(session.section)
@@ -244,7 +252,8 @@ struct CharacterStudioView: View {
                 Text(binding.wrappedValue, format: .number.precision(.fractionLength(2)))
                     .monospacedDigit().foregroundStyle(accent)
             }
-            Slider(value: binding, in: range).controlSize(.small).accessibilityLabel(title)
+            Slider(value: binding, in: range, onEditingChanged: session.editing)
+                .controlSize(.small).accessibilityLabel(title).accessibilityIdentifier("studio.control.\(title)")
         }
     }
 
@@ -254,21 +263,140 @@ struct CharacterStudioView: View {
             Text("High").tag(CharacterBody.Detail.high)
         }.pickerStyle(.segmented)
         heading("Proportions")
-        slider("Height (m)", \.height, StudioCharacter.heights)
-        slider("Head share", \.head, draft.headRange)
-        slider("Leg share", \.legs, draft.legRange)
-        slider("Build", \.width, StudioCharacter.widths)
-        slider("Shoulder contour", \.fittings.shoulders, -1...1)
-        slider("Chest", \.fittings.chest, -1...1)
-        slider("Waist", \.fittings.waist, -1...1)
-        slider("Hips", \.fittings.hips, -1...1)
+        HStack(spacing: 16) {
+            slider("Height (m)", \.height, StudioCharacter.heights)
+            slider("Build", \.width, StudioCharacter.widths)
+        }
+        HStack(spacing: 16) {
+            slider("Head share", \.head, draft.headRange)
+            slider("Leg share", \.legs, draft.legRange)
+        }
+        Divider()
+        heading("Limb proportions")
+        slider("Upper arm length", \.controls.upperArm, 0.8...1.2)
+        slider("Forearm length", \.controls.forearm, 0.8...1.2)
+        slider("Knee height", \.controls.knee, 0.42...0.58)
+            .help("Fraction of the distance from ankle to hip. The feet stay planted.")
+        HStack {
+            stat("Arm", String(format: "%.1f cm", session.arm * 100))
+            Divider()
+            stat("Leg", String(format: "%.1f cm", session.leg * 100))
+        }
+        Button("Reset limbs") {
+            var copy = draft
+            copy.controls.upperArm = 1; copy.controls.forearm = 1; copy.controls.knee = 0.5
+            session.edit(copy)
+        }.accessibilityIdentifier("studio.resetLimbs")
+        Divider()
+        heading("Torso")
+        HStack(spacing: 16) {
+            slider("Shoulders", \.fittings.shoulders, -1...1)
+            slider("Chest", \.fittings.chest, -1...1)
+        }
+        HStack(spacing: 16) {
+            slider("Waist", \.fittings.waist, -1...1)
+            slider("Hips", \.fittings.hips, -1...1)
+        }
         slider("Muscle definition", \.tone)
-        heading("Hands")
+    }
+
+    @ViewBuilder private var hands: some View {
+        HStack {
+            ForEach([true, false], id: \.self) { side in
+                Button {
+                    session.leftHand = side
+                    session.refresh()
+                } label: {
+                    Text(side ? "Left hand" : "Right hand").frame(maxWidth: .infinity)
+                        .padding(.vertical, 7)
+                        .background(left == side ? accent.opacity(0.18) : .white.opacity(0.045), in: RoundedRectangle(cornerRadius: 7))
+                        .foregroundStyle(left == side ? accent : .white)
+                }.buttonStyle(.plain).accessibilityIdentifier(side ? "studio.left" : "studio.right")
+            }
+        }
+        let pose: WritableKeyPath<StudioCharacter, HandPose.Ready?> = left ? \.fittings.leftHand : \.fittings.rightHand
+        let fingers: WritableKeyPath<StudioCharacter, StudioCharacter.Fingers> = left ? \.controls.left : \.controls.right
+        poseMode
+        handPose("Gesture", pose)
+        HStack {
+            ForEach([HandPose.Ready.relaxed, .fist, .point], id: \.self) { choice in
+                Button(choice.title) { session.field(pose).wrappedValue = choice }
+                    .accessibilityIdentifier("studio.gesture.\(choice.rawValue)")
+            }
+        }
+        Group {
+            slider("Finger curl", fingers.appending(path: \.curl), -1...1)
+            slider("Spread", fingers.appending(path: \.spread), -1...1)
+            slider("Thumb", fingers.appending(path: \.thumb), -1...1)
+        }.disabled(draft[keyPath: pose] == nil)
+        HStack {
+            Button(left ? "Copy to right" : "Copy to left") {
+                var copy = draft
+                if left {
+                    copy.fittings.rightHand = copy.fittings.leftHand
+                    copy.controls.right = copy.controls.left
+                } else {
+                    copy.fittings.leftHand = copy.fittings.rightHand
+                    copy.controls.left = copy.controls.right
+                }
+                session.edit(copy)
+            }.disabled(draft[keyPath: pose] == nil)
+            Button("Reset hand") {
+                var copy = draft
+                copy[keyPath: pose] = nil
+                copy[keyPath: fingers] = .init()
+                session.edit(copy)
+            }.accessibilityIdentifier("studio.resetHand")
+        }
+        Text("Choose a gesture to adjust the fingers. From clip follows the motion on this side.")
+            .font(.callout).foregroundStyle(.secondary)
+        Divider()
+        heading("Shape · both hands")
         slider("Hand size", \.hand.size, 0.6...1.6)
         slider("Finger length", \.hand.fingerLength, 0.7...1.4)
         slider("Finger width", \.hand.fingerThickness, 0.7...1.4)
         slider("Knuckles", \.hand.knuckles, 0...2)
         slider("Nail length", \.hand.nails, 0...3)
+    }
+
+    private var poseMode: some View {
+        HStack(spacing: 5) {
+            ForEach([false, true], id: \.self) { playingClip in
+                Button {
+                    session.showClip(playingClip)
+                } label: {
+                    let selected = playingClip == session.animated
+                    Text(playingClip ? "Clip · \(draft.motion.title)" : "Standing pose")
+                        .frame(maxWidth: .infinity).padding(.vertical, 6)
+                        .background(selected ? accent.opacity(0.16) : .white.opacity(0.045), in: RoundedRectangle(cornerRadius: 7))
+                        .foregroundStyle(selected ? accent : .white)
+                }.buttonStyle(.plain).accessibilityIdentifier(playingClip ? "studio.clip" : "studio.standing")
+            }
+        }
+    }
+
+    @ViewBuilder private var posture: some View {
+        heading("Left arm")
+        slider("Left arm lift", \.stance.leftArm, 0...140)
+        slider("Left forearm angle", \.stance.leftForearm, -75...175)
+        heading("Right arm")
+        slider("Right arm lift", \.stance.rightArm, 0...140)
+        slider("Right forearm angle", \.stance.rightForearm, -75...175)
+        heading("Balance")
+        slider("Head tilt", \.stance.tilt, -18...18)
+        slider("Foot spacing", \.stance.stance, 0.10...0.36)
+        HStack {
+            Button("Mirror left arm") {
+                var copy = draft
+                copy.stance.rightArm = copy.stance.leftArm
+                copy.stance.rightForearm = copy.stance.leftForearm
+                session.edit(copy)
+            }
+            Button("Reset pose") { session.field(\.posture).wrappedValue = nil }
+                .disabled(draft.posture == nil).accessibilityIdentifier("studio.resetPose")
+        }
+        Text("Arm angles start at 0° pointing down. Foot spacing is a share of standing height. A custom pose adds a separate Picture Pose clip to the scene and GLB.")
+            .font(.callout).foregroundStyle(.secondary)
     }
 
     private func setting(_ key: FaceShape.Setting) -> Binding<Double> {
@@ -280,7 +408,7 @@ struct CharacterStudioView: View {
     }
 
     @ViewBuilder private var facial: some View {
-        StudioFaceMap(face: session.field(\.face))
+        StudioFaceMap(face: session.field(\.face), editing: session.editing)
         let groups = FaceShape.groups.filter { draft.face.style == .anime || $0.title != "Brows" }
         Picker("Features", selection: $group) {
             ForEach(groups, id: \.title) { item in Text(item.title).tag(item.title) }
@@ -292,15 +420,14 @@ struct CharacterStudioView: View {
     }
 
     @ViewBuilder private var expression: some View {
-        heading("Blend expressions")
-        slider("Smile", \.smile)
-        slider("Smile side", \.fittings.asymmetricSmile, -1...1)
-        slider("Brows", \.brows, -1...1)
-        slider("Blink", \.blink)
-        slider("Wink", \.fittings.wink, -1...1)
+        heading("Mouth")
+        pair("Smile", .smile)
         slider("Open jaw", \.jaw)
+        heading("Eyes")
+        pair("Blink", .eyelid)
+        slider("Brows", \.brows, -1...1)
         if draft.face.style == .anime {
-            slider("Squint", \.fittings.squint)
+            pair("Squint", .squint)
             slider("Gaze left / right", \.gaze, -1...1)
             slider("Gaze down / up", \.fittings.lookUp, -1...1)
         }
@@ -310,8 +437,15 @@ struct CharacterStudioView: View {
             var copy = draft
             copy.smile = 0; copy.brows = 0; copy.blink = 0; copy.jaw = 0; copy.gaze = 0
             copy.fittings.asymmetricSmile = 0; copy.fittings.wink = 0; copy.fittings.lookUp = 0
-            copy.fittings.squint = 0
+            copy.fittings.squint = 0; copy.controls.squintSide = 0
             session.edit(copy)
+        }
+    }
+
+    private func pair(_ title: String, _ pair: StudioCharacter.Pair) -> some View {
+        HStack(spacing: 13) {
+            slider("\(title) L", \.[pair, left: true])
+            slider("\(title) R", \.[pair, left: false])
         }
     }
 
@@ -372,6 +506,7 @@ struct CharacterStudioView: View {
 
     @ViewBuilder private func groom(_ layer: HairLayer) -> some View {
         let index = max(0, min(guide, layer.guides.count - 1))
+        let original = draft.layers?.validationLayers.first { $0.name == layer.name } ?? layer
         let adjustment = session.field(\.[groom: layer.name])
         let tip = session.field(\.[groom: layer.name][tip: index])
         Divider()
@@ -383,7 +518,7 @@ struct CharacterStudioView: View {
             Stepper("Guide \(index + 1) of \(layer.guides.count)",
                     value: Binding(get: { index }, set: { guide = $0 }), in: 0...(layer.guides.count - 1))
                 .disabled(layer.guides.count == 1)
-            StudioTipPad(tip: tip)
+            StudioTipPad(tip: tip, editing: session.editing)
                 .id("\(layer.name)-\(index)")
             row("Tip depth", tip.z, -0.5...0.5)
             HStack {
@@ -393,9 +528,15 @@ struct CharacterStudioView: View {
         }
         ForEach(HairLayerSetting.all.filter { $0.kinds.contains(layer.kind) }) { setting in
             let value = Binding<Double>(get: {
-                adjustment.wrappedValue.numbers[setting.key] ?? setting.get(layer)
+                adjustment.wrappedValue.numbers[setting.key] ?? setting.get(original)
             }, set: { newValue in
-                adjustment.wrappedValue.numbers[setting.key] = setting.isWhole ? newValue.rounded() : newValue
+                var copy = draft
+                let number = setting.isWhole ? newValue.rounded() : newValue
+                copy[groom: layer.name].numbers[setting.key] = number == setting.get(original) ? nil : number
+                do {
+                    try copy.validate()
+                    adjustment.wrappedValue = copy[groom: layer.name]
+                } catch { session.notice = error.localizedDescription }
             })
             row(setting.title, value, setting.range).help(setting.words)
         }
@@ -412,9 +553,16 @@ struct CharacterStudioView: View {
         tint("Footwear", \.shoes)
         Divider()
         heading("Fitted layers")
-        Picker("Outerwear", selection: session.field(\.fittings.outerwear)) {
+        HStack(spacing: 4) {
             ForEach(StudioCharacter.Fittings.Outerwear.allCases, id: \.self) { layer in
-                Text(layer.rawValue.capitalized).tag(layer)
+                Button {
+                    session.field(\.fittings.outerwear).wrappedValue = layer
+                } label: {
+                    Text(layer.rawValue.capitalized).frame(maxWidth: .infinity).padding(.vertical, 7)
+                        .background(draft.fittings.outerwear == layer ? accent.opacity(0.18) : .white.opacity(0.045),
+                                    in: RoundedRectangle(cornerRadius: 7))
+                        .foregroundStyle(draft.fittings.outerwear == layer ? accent : .white)
+                }.buttonStyle(.plain).accessibilityIdentifier("studio.outerwear.\(layer.rawValue)")
             }
         }
         if draft.fittings.outerwear != .none {
@@ -451,15 +599,24 @@ struct CharacterStudioView: View {
         Picker("Clip", selection: session.field(\.motion)) {
             ForEach(StudioCharacter.motions) { move in Text(move.title).tag(move) }
         }
+        HStack {
+            ForEach([HumanMove.idle, .wave, .point, .walk]) { move in
+                Button(move.title) { session.field(\.motion).wrappedValue = move }
+                    .accessibilityIdentifier("studio.motion.\(move.rawValue)")
+            }
+        }
+        Picker("Style", selection: session.field(\.controls.style)) {
+            ForEach(HumanMove.Style.allCases) { style in Text(style.title).tag(style) }
+        }.pickerStyle(.segmented)
         slider("Speed", \.speed, 0.5...1.5)
         HStack {
             Button(session.playing ? "Pause" : "Play", systemImage: session.playing ? "pause.fill" : "play.fill") {
                 session.playing.toggle()
                 session.refresh()
-            }
+            }.accessibilityIdentifier("studio.playback")
             Slider(value: Binding(get: { Double(session.step) }, set: {
                 session.playing = false; session.step = Int($0); session.refresh()
-            }), in: 0...24, step: 1).accessibilityLabel("Sample pose")
+            }), in: 0...24, step: 1).accessibilityLabel("Sample pose").accessibilityIdentifier("studio.scrub")
         }
         stat("Frame", "\(session.step * session.frameCount / 24) / \(session.frameCount)")
         Divider()
@@ -486,6 +643,8 @@ struct CharacterStudioView: View {
 
 private struct StudioTipPad: View {
     @Binding var tip: SIMD3<Double>
+    let editing: (Bool) -> Void
+    @GestureState private var dragging = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -505,12 +664,14 @@ private struct StudioTipPad: View {
                     Circle().fill(.tint).frame(width: 13, height: 13).position(x: x, y: y)
                 }
                 .contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                .gesture(DragGesture(minimumDistance: 0).updating($dragging) { _, active, _ in active = true }.onChanged { drag in
                     guard w > 18, h > 18 else { return }
+                    editing(true)
                     let dx = Double((drag.location.x - 9) / (w - 18)) - 0.5
                     let dy = 0.5 - Double((drag.location.y - 9) / (h - 18))
                     tip = [min(0.5, max(-0.5, dx)), min(0.5, max(-0.5, dy)), tip.z]
-                })
+                }.onEnded { _ in editing(false) })
+                .onChange(of: dragging) { if !dragging { editing(false) } }
             }.frame(height: 116)
             .accessibilityLabel("Guide tip offset")
             .accessibilityRepresentation {

@@ -92,6 +92,12 @@ extension MacPolyDocumentController {
             }
             try await Task.sleep(for: .milliseconds(400))
         }
+        if ProcessInfo.processInfo.environment["MACPOLY_STUDIO_CONTROLS"] == "1" {
+            try await studio.checkControls(in: window, editor: controller.state, folder: folder, settle: settle)
+            InterfaceSnapshots.subject = window
+            InterfaceSnapshots.isReady = { session.image != nil && !session.updating && session.error.isEmpty }
+            return
+        }
         session.select(.body)
         session.field(\.height).wrappedValue = 1.79
         try await settle()
@@ -132,22 +138,211 @@ extension MacPolyDocumentController {
         InterfaceSnapshots.subject = window
         InterfaceSnapshots.isReady = { session.image != nil && !session.updating && session.error.isEmpty }
     }
+
+    /// Dispatch to this process's native controls, with no system clicks or
+    /// file panels. The receiving document is the snapshot runner's scratch scene.
+    private func checkControls(in window: NSWindow, editor: DocumentEditorState, folder: URL,
+                               settle: @MainActor () async throws -> Void) async throws {
+        let listening = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        NSApp.accessibilitySetValue(true, forAttribute: listening)
+        defer { NSApp.accessibilitySetValue(false, forAttribute: listening) }
+        session.testURL = folder.appendingPathComponent("Controls.mpcharacter")
+        func expect(_ result: Bool, _ message: String) throws {
+            if !result { throw PolyCoreError.invalidOperation("Studio check failed at \(message)") }
+        }
+        func controls() -> [String: AnyObject] {
+            var result = [String: AnyObject](), seen = Set<ObjectIdentifier>()
+            var open: [AnyObject] = window.contentView.map { [$0] } ?? []
+            while let node = open.popLast() {
+                guard seen.insert(ObjectIdentifier(node)).inserted else { continue }
+                if let id = node.accessibilityIdentifier?(), id.hasPrefix("studio.") { result[id] = node }
+                open += (node.accessibilityChildren?() ?? []).map { $0 as AnyObject }
+                open += (node as? NSView)?.subviews ?? []
+            }
+            return result
+        }
+        func act(_ id: String, increment: Bool = false) async throws {
+            var element: AnyObject?
+            for _ in 0..<25 {
+                element = controls()["studio." + id]
+                if element != nil { break }
+                try await Task.sleep(for: .milliseconds(80))
+            }
+            guard let element else {
+                throw PolyCoreError.invalidOperation("Studio missing \(id). Found \(controls().keys.sorted())")
+            }
+            let done = increment ? element.accessibilityPerformIncrement?() : element.accessibilityPerformPress?()
+            try expect(done == true, id + " dispatch")
+            try await Task.sleep(for: .milliseconds(100))
+            print("STUDIO ACTION \(id)")
+        }
+        func picture(_ label: String) async throws {
+            try await settle()
+            try InterfaceSnapshots.save(window, as: "controls-" + label, inspectorWidth: 326)
+        }
+        try await settle()
+        let first = session.recipe
+        try await act("Body")
+        try await act("control.Upper arm length", increment: true)
+        let arm = session.recipe
+        try expect(arm.controls.upperArm > 1, "upper arm")
+        try await act("control.Forearm length", increment: true)
+        try await act("control.Knee height", increment: true)
+        let limbs = session.recipe
+        try expect(limbs.controls.knee > 0.5 && limbs.controls.forearm > 1, "limb lengths")
+        try await act("resetLimbs")
+        try expect(session.recipe == first, "reset limbs")
+        try await act("undo")
+        try expect(session.recipe == limbs, "undo reset")
+        try await act("redo")
+        try expect(session.recipe == first, "redo reset")
+        try await act("undo")
+        // Include a pause longer than the old time-based grouping window.
+        session.editing(true)
+        session.field(\.fittings.chest).wrappedValue = 0.16
+        try await Task.sleep(for: .milliseconds(530))
+        session.field(\.fittings.chest).wrappedValue = 0.32
+        session.editing(false)
+        try await act("undo")
+        try expect(session.recipe == limbs, "one undo per drag")
+        session.editing(true)
+        session.field(\.fittings.waist).wrappedValue = -0.2
+        session.field(\.fittings.waist).wrappedValue = limbs.fittings.waist
+        session.editing(false)
+        try expect(session.recipe == limbs && session.canRedo, "return-to-origin preserves redo")
+        try await act("redo")
+        try expect(session.recipe.fittings.chest == 0.32, "redo full drag")
+        try await act("control.Waist", increment: true)
+        try expect(session.recipe.fittings.waist > 0, "torso control")
+        try await picture("body")
+        try await act("Face")
+        try await settle()
+        let image = session.image?.dataProvider?.data
+        try await act("landmark.Jaw.L", increment: true)
+        let jaw = session.recipe.face
+        try await act("landmark.Eyes.L", increment: true)
+        try expect(jaw[.jaw] > first.face[.jaw] && session.recipe.face[.eyeSpacing] > jaw[.eyeSpacing], "landmarks")
+        try await act("undo")
+        try expect(session.recipe.face == jaw, "independent landmark undo")
+        try await act("redo")
+        try await picture("face")
+        guard let image, let changed = session.image?.dataProvider?.data, !CFEqual(image, changed) else {
+            throw PolyCoreError.invalidOperation("Landmarks failed to change the face preview.")
+        }
+        try await act("Expression")
+        try await act("control.Smile L", increment: true)
+        try await act("control.Blink R", increment: true)
+        try expect(session.recipe[.smile, left: true] > first.smile && session.recipe[.smile, left: false] == first.smile
+                   && session.recipe[.eyelid, left: false] > 0 && session.recipe[.eyelid, left: true] == 0, "expression sides")
+        try await picture("expression")
+        try await act("Hands")
+        try await act("gesture.fist")
+        try await act("control.Thumb", increment: true)
+        try await picture("left")
+        try await act("right")
+        try await act("gesture.point")
+        try await act("control.Spread", increment: true)
+        try expect(session.recipe.fittings.leftHand == .fist && session.recipe.fittings.rightHand == .point
+                   && session.recipe.controls.left.thumb > 0 && session.recipe.controls.right.spread > 0, "independent hands")
+        try await picture("right")
+        try await act("Hair")
+        try await act("control.Fringe over eyes", increment: true)
+        try await act("control.Tip depth", increment: true)
+        try expect(session.recipe.fringe > first.fringe && session.recipe[groom: "Fringe"][tip: 0].z > 0, "guide depth")
+        try await picture("hair")
+        try await act("Wardrobe")
+        try await act("outerwear.shirt")
+        try await act("control.Ease", increment: true)
+        try expect(session.recipe.fittings.outerwear == .shirt && session.recipe.fittings.ease > first.fittings.ease, "shirt fit")
+        try await picture("wardrobe")
+        try await act("Motion")
+        try await act("standing")
+        for _ in 0..<3 { try await act("control.Left arm lift", increment: true) }
+        for _ in 0..<5 { try await act("control.Left forearm angle", increment: true) }
+        try await act("control.Head tilt", increment: true)
+        try expect(session.recipe.stance.leftArm > 48 && session.recipe.stance.leftForearm > 100
+                   && session.recipe.stance.rightArm == 12 && session.recipe.stance.tilt > 0, "manual pose")
+        try await picture("standing")
+        try await act("clip")
+        try await act("motion.wave")
+        try await act("control.Speed", increment: true)
+        try await act("scrub", increment: true)
+        try await picture("wave")
+        try expect(session.recipe.motion == .wave && session.recipe.speed > 1 && session.step == 11 && session.frameCount > 0, "wave")
+        let sample = session.step
+        try await act("playback")
+        for _ in 0..<200 where session.step == sample && session.playing {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try expect(session.playing && session.step != sample, "sample advanced")
+        try await act("playback")
+        try await settle()
+        try expect(!session.playing, "pause")
+        let paused = session.step
+        try await act("Hands")
+        try await settle()
+        try expect(session.animated && paused == session.step, "hand preview keeps clip sample")
+        try await act("Motion")
+        let saved = session.recipe
+        try await act("save")
+        try expect(!session.isEdited, "save")
+        try await act("motion.walk")
+        try expect(session.isEdited, "unsaved change")
+        let replacement = session.recipe
+        let invalid = folder.appendingPathComponent("Invalid.mpcharacter")
+        try Data("{}".utf8).write(to: invalid, options: .atomic)
+        do {
+            try session.open(from: invalid)
+            throw PolyCoreError.invalidOperation("A malformed recipe replaced the draft.")
+        } catch is DecodingError {}
+        try expect(session.recipe == replacement && session.canUndo && session.isEdited, "failed reopen preserves edits")
+        try await act("open")
+        try await settle()
+        try expect(session.recipe == saved && !session.isEdited && !session.canUndo && !session.canRedo, "reopen and clear history")
+        let before = editor.committedSnapshot
+        try await act("insert")
+        try await settle()
+        let inserted = editor.committedSnapshot
+        guard let id = editor.selection.activeObjectID, before.objects[id] == nil, let figure = inserted.objects[id],
+              figure.figure?.face == saved.face, let rig = figure.kind.meshData?.skinBinding?.skeletonID,
+              let skeleton = inserted.skeletons[rig] else { throw PolyCoreError.invalidOperation("Missing newly selected rig.") }
+        try expect(inserted.clips.count == before.clips.count + 3 && inserted.garments(on: id).count == 1
+                   && inserted.objects.values.contains { $0.hair != nil && $0.kind.meshData?.skinBinding?.skeletonID == rig },
+                   "hair, garment and clips")
+        let bones = try HumanBones(skeleton)
+        for side in [bones.left, bones.right] {
+            try expect(side.fingers.contains { skeleton.poseOverrides[$0.0] != nil }, "finger pose")
+        }
+        let removed = try editor.performUndoThrowing().snapshot
+        try expect(removed.semanticHash() == before.semanticHash(), "single scene undo")
+        let restored = try editor.performRedoThrowing().snapshot
+        try expect(restored.semanticHash() == inserted.semanticHash(), "scene redo")
+        let output = try await Task.detached { try StudioDelivery.export(restored, bodyID: id) }.value
+        try output.data.write(to: folder.appendingPathComponent("Controls.glb"), options: .atomic)
+        try output.report.write(to: folder.appendingPathComponent("Reimport.txt"), atomically: true, encoding: .utf8)
+        print("STUDIO GLB \(output.report)")
+        print("STUDIO PASS draft undo/redo, file reopen, insertion and scene undo/redo. \(session.joints) joints, \(session.keys) morphs, \(session.vertices) vertices, wave end \(session.frameCount)")
+        try await act("Hands")
+        try await settle()
+    }
     #endif
 }
 
 /// A renderer belongs to one draft. Frames are bounded and keyed by all settings
 /// affecting their appearance. No generated mesh is shared with a live document.
 private actor CharacterStudioPreview {
-    private let artist = PictureArtist()
+    private lazy var artist = PictureArtist()
     private var model = StudioCharacter.Preview()
     private var cached: StudioCharacter.Preview.FrameSource?
-    private let useSoftware = MTLCreateSystemDefaultDevice() == nil
+    private let useSoftware = ProcessInfo.processInfo.environment["MACPOLY_SIMULATE_NO_METAL"] == "1"
+        || MTLCreateSystemDefaultDevice() == nil
     private var previous: StudioCharacter?
     private var images: [Int: CGImage] = [:]
     private var lastView: Viewpoint?
     struct Viewpoint: Equatable, Sendable {
         var azimuth: Int
         var portrait: Bool
+        var leftHand: Bool?
         var animated: Bool
         var zoom: Double
     }
@@ -188,7 +383,15 @@ private actor CharacterStudioPreview {
             let h = recipe.height, u = recipe.head * h
             var middle = SIMD3<Double>(0, h * 0.51, 0)
             var radius = SIMD3(0.36, 0.51, 0.18) * h
-            if view.portrait {
+            if let left = view.leftHand {
+                let arm = try HumanBones(rig).side(isLeft: left)
+                let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: result.clipID, frame: sample).pose
+                let joints = SkinningEvaluator.evaluateSkeleton(rig, pose: pose, inOwnSpace: true).jointWorldMatrices
+                let points = ([arm.hand] + arm.fingers.map(\.0)).compactMap { joints[$0]?.transformPoint(.zero) }
+                if !points.isEmpty { middle = points.reduce(.zero, +) / Double(points.count) }
+                let reach = points.map { simd_distance($0, middle) }.max() ?? 0
+                radius = SIMD3(repeating: max(reach * 1.45, h * 0.074 * recipe.hand.size))
+            } else if view.portrait {
                 middle.y = h - 0.67 * u
                 let head = try HumanBones(rig).head
                 let pose = AnimationEvaluator.evaluateWithDiagnostics(snapshot: scene, clipID: result.clipID, frame: sample).pose
@@ -220,12 +423,13 @@ private actor CharacterStudioPreview {
 
 @MainActor @Observable final class CharacterStudioSession {
     enum Section: String, CaseIterable, Identifiable {
-        case body = "Body", face = "Face", expression = "Expression", surface = "Surface"
+        case body = "Body", hands = "Hands", face = "Face", expression = "Expression", surface = "Surface"
         case hair = "Hair", outfit = "Wardrobe", pose = "Motion"
         var id: Self { self }
         var icon: String {
             switch self {
             case .body: "figure.stand"
+            case .hands: "hand.raised"
             case .face: "face.dashed"
             case .expression: "face.smiling"
             case .surface: "paintpalette"
@@ -234,13 +438,14 @@ private actor CharacterStudioPreview {
             case .pose: "figure.walk.motion"
             }
         }
-        var closeUp: Bool { [.face, .expression, .hair, .surface].contains(self) }
+        var closeUp: Bool { [.face, .expression, .hair, .surface, .hands].contains(self) }
     }
 
     weak var owner: StudioWindowController?
     var recipe = StudioCharacter()
     var section = Section.face
     var portrait = true
+    var leftHand = true
     var playing = false
     var animated = false
     var angle = 12
@@ -260,11 +465,15 @@ private actor CharacterStudioPreview {
     var leg = 0.0
     private var saved = StudioCharacter()
     private var recipeURL: URL?
+    #if DEBUG
+    var testURL: URL?
+    #endif
     var isEdited: Bool { recipe != saved }
     private var previous = [StudioCharacter]()
     private var next = [StudioCharacter]()
     private var lastChange = Date.distantPast
-    private var changeKey: AnyKeyPath?
+    @ObservationIgnored private var continuousField: AnyKeyPath?
+    @ObservationIgnored private var dragOrigin: StudioCharacter?
     private let preview = CharacterStudioPreview()
     @ObservationIgnored private var drawing: Task<Void, Never>?
     @ObservationIgnored private var delivery: Task<Void, Never>?
@@ -272,12 +481,22 @@ private actor CharacterStudioPreview {
     var canRedo: Bool { !next.isEmpty }
 
     func select(_ target: Section) {
+        editing(false)
+        let keepSample = (target == .hands && section == .pose) || (target == .pose && section == .hands && animated)
         section = target
         portrait = target.closeUp
         zoom = 1
         playing = false
-        animated = target == .pose
-        step = animated && recipe.motion != .idle ? 10 : 0
+        if !keepSample {
+            animated = target == .pose
+            step = animated && recipe.motion != .idle ? 10 : 0
+        }
+        refresh()
+    }
+
+    func showClip(_ useClip: Bool) {
+        playing = false
+        animated = useClip
         refresh()
     }
 
@@ -289,38 +508,70 @@ private actor CharacterStudioPreview {
         })
     }
 
+    // A gesture can pause or return to its origin. Commit it to history only
+    // once, and preserve Redo if the user never made a net change.
+    func editing(_ active: Bool) {
+        if active {
+            if dragOrigin == nil { dragOrigin = recipe }
+        } else if let start = dragOrigin {
+            dragOrigin = nil
+            if start != recipe { remember(start) }
+        }
+        lastChange = .distantPast
+        continuousField = nil
+    }
+
+    private func remember(_ start: StudioCharacter) {
+        previous.append(start)
+        if previous.count > 80 { previous.removeFirst() }
+        next.removeAll()
+    }
+
     func edit(_ value: StudioCharacter, key: AnyKeyPath? = nil) {
         guard !busy, value != recipe else { return }
         let now = Date()
-        if key == nil || key != changeKey || now.timeIntervalSince(lastChange) > 0.4 {
-            previous.append(recipe)
-            if previous.count > 80 { previous.removeFirst() }
+        // A shared color panel and the name editor stream values without
+        // Slider's editing callbacks. Never combine different fields.
+        let continuous = key == \StudioCharacter.name || key == \StudioCharacter.skin || key == \StudioCharacter.eyes
+            || key == \StudioCharacter.hair || key == \StudioCharacter.top || key == \StudioCharacter.bottom
+            || key == \StudioCharacter.shoes || key == \StudioCharacter.fittings.trim || key == \StudioCharacter.skirt.trim
+        if dragOrigin == nil && (!continuous || key != continuousField || now.timeIntervalSince(lastChange) > 0.5) {
+            remember(recipe)
         }
-        changeKey = key
+        continuousField = continuous ? key : nil
         lastChange = now
-        next.removeAll()
         if recipe.layers != value.layers { hairLayers.removeAll() }
+        if animated && recipe.motion != value.motion { step = value.motion == .idle ? 0 : 10 }
         recipe = value
         notice = ""
         playing = false
-        refresh(debounce: key != nil)
+        // While dragging, finish the in-flight image and then draw the
+        // newest setting. Cancelling on every event can starve the preview.
+        if dragOrigin != nil && updating { return }
+        refresh(debounce: dragOrigin == nil && continuous)
     }
 
     func undo() {
+        guard !busy else { return }
+        editing(false)
         guard let old = previous.popLast() else { return }
         next.append(recipe)
         restore(old)
     }
 
     func redo() {
+        guard !busy else { return }
+        editing(false)
         guard let new = next.popLast() else { return }
         previous.append(recipe)
         restore(new)
     }
 
     private func restore(_ value: StudioCharacter) {
-        changeKey = nil
+        dragOrigin = nil
+        lastChange = .distantPast
         if recipe.layers != value.layers { hairLayers.removeAll() }
+        if animated && recipe.motion != value.motion { step = value.motion == .idle ? 0 : 10 }
         recipe = value
         playing = false
         notice = ""
@@ -329,15 +580,19 @@ private actor CharacterStudioPreview {
 
     func refresh(debounce: Bool = false) {
         drawing?.cancel()
-        let view = CharacterStudioPreview.Viewpoint(azimuth: angle, portrait: portrait, animated: animated, zoom: zoom)
-        let value = recipe
+        let view = CharacterStudioPreview.Viewpoint(azimuth: angle, portrait: portrait,
+                                                    leftHand: section == .hands && portrait ? leftHand : nil,
+                                                    animated: animated, zoom: zoom)
         updating = true
         error = ""
         drawing = Task { [weak self, preview] in
+            var attempted: StudioCharacter?
             do {
                 if debounce { try await Task.sleep(for: .milliseconds(140)) }
                 repeat {
                     let start = ContinuousClock.now
+                    guard let value = self?.recipe else { return }
+                    attempted = value
                     let index = self?.step ?? 0
                     let frame = try await preview.draw(value, view: view, step: index)
                     try Task.checkCancellation()
@@ -346,6 +601,7 @@ private actor CharacterStudioPreview {
                     if hairLayers != frame.layers { hairLayers = frame.layers }
                     joints = frame.joints; vertices = frame.vertices; keys = frame.keys; frameCount = frame.last
                     arm = frame.arm; leg = frame.leg
+                    if recipe != value { continue }
                     updating = false
                     guard playing else { return }
                     try await Task.sleep(until: start + .milliseconds(max(42, frame.last * 1000 / (30 * 24))), clock: .continuous)
@@ -354,6 +610,7 @@ private actor CharacterStudioPreview {
             } catch is CancellationError {
             } catch {
                 guard !Task.isCancelled else { return }
+                if let self, recipe != attempted { refresh(); return }
                 self?.error = error.localizedDescription
                 self?.updating = false
                 self?.playing = false
@@ -382,6 +639,11 @@ private actor CharacterStudioPreview {
     }
 
     @discardableResult func save(asCopy: Bool = false) -> Bool {
+        #if DEBUG
+        if InterfaceSnapshots.isRunning, let testURL {
+            do { try save(to: testURL); return true } catch { self.error = error.localizedDescription; return false }
+        }
+        #endif
         let url: URL
         if !asCopy, let recipeURL, FileManager.default.fileExists(atPath: recipeURL.path) {
             url = recipeURL
@@ -393,27 +655,40 @@ private actor CharacterStudioPreview {
             url = destination
         }
         do {
-            try recipe.encoded().write(to: url, options: .atomic)
-            recipeURL = url
-            saved = recipe
-            changeKey = nil
-            notice = "Saved \(url.lastPathComponent)"
+            try save(to: url)
             return true
         } catch { self.error = error.localizedDescription; return false }
     }
 
+    func save(to url: URL) throws {
+        editing(false)
+        try recipe.encoded().write(to: url, options: .atomic)
+        recipeURL = url
+        saved = recipe
+        error = ""
+        notice = "Saved \(url.lastPathComponent)"
+    }
+
     func open() {
+        #if DEBUG
+        if InterfaceSnapshots.isRunning, let testURL {
+            do { try open(from: testURL) } catch { self.error = error.localizedDescription }
+            return
+        }
+        #endif
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "mpcharacter") ?? .json, .json]
         guard panel.runModal() == .OK, let url = panel.url, mayDiscard() else { return }
-        do {
-            let value = try StudioCharacter.read(Data(contentsOf: url, options: .mappedIfSafe))
-            previous.removeAll(); next.removeAll()
-            restore(value)
-            recipeURL = url.pathExtension.lowercased() == "mpcharacter" ? url : nil
-            saved = value
-            notice = "Opened \(url.lastPathComponent)"
-        } catch { self.error = error.localizedDescription }
+        do { try open(from: url) } catch { self.error = error.localizedDescription }
+    }
+
+    func open(from url: URL) throws {
+        let value = try StudioCharacter.read(Data(contentsOf: url, options: .mappedIfSafe))
+        previous.removeAll(); next.removeAll()
+        restore(value)
+        recipeURL = url.pathExtension.lowercased() == "mpcharacter" ? url : nil
+        saved = value
+        notice = "Opened \(url.lastPathComponent)"
     }
 
     func exportGLB() {
@@ -457,7 +732,7 @@ private actor CharacterStudioPreview {
         }
         var value = recipe
         let base = editor.committedSnapshot
-        value.name = NumberedName.counted(value.name, among: Set(base.objects.values.map(\.name)))
+        value.name = value.sceneName(in: base)
         let place = editor.freePlace(height: value.height)
         busy = true
         playing = false
@@ -476,6 +751,9 @@ private actor CharacterStudioPreview {
                 if editor.shadingMode == .solid { editor.shadingMode = .materialPreview; editor.reevaluateScene() }
                 editor.frameSelection()
                 notice = "Added \(value.name) to the scene"
+                #if DEBUG
+                if InterfaceSnapshots.isRunning { return }
+                #endif
                 owner?.window?.makeKeyAndOrderFront(nil)
             } catch { self?.notice = ""; self?.error = error.localizedDescription }
         }
