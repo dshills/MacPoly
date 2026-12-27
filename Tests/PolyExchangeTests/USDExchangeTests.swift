@@ -2,9 +2,63 @@ import XCTest
 import simd
 import PolyCore
 import PolyEvaluation
-import PolyExchange
+@testable import PolyExchange
 
 final class USDExchangeTests: XCTestCase {
+
+    func testPrimIndexPreservesDistinctPathsInEitherOrder() throws {
+        for (a, b) in [("Caf\u{E9}", "Cafe\u{301}"), ("East", "West"), ("Paint", "paint")] {
+            for (first, second) in [(a, b), (b, a)] {
+                let layer = try USDReader(Data("""
+                #usda 1.0
+                def Material "\(first)" { def Shader "Surface" {} }
+                def Material "\(second)" { def Shader "Surface" {} }
+                """.utf8))
+                XCTAssertEqual(layer.prims.count, 4)
+                XCTAssertEqual(layer.prims.values.count, 4)
+                for (child, name) in zip(layer.root.children, [first, second]) {
+                    let path = "/" + name
+                    let prim = try XCTUnwrap(layer.prims[path])
+                    XCTAssertTrue(prim === child)
+                    XCTAssertEqual(Array(prim.name.utf8), Array(name.utf8))
+                    let shader = try XCTUnwrap(layer.prims[path + "/Surface"])
+                    XCTAssertTrue(shader.parent === prim)
+                    XCTAssertEqual(Array(shader.path.utf8), Array((path + "/Surface").utf8))
+                }
+            }
+        }
+    }
+
+    func testPrimIndexDoesNotResolveAnAbsentSpelling() throws {
+        let a = "Caf\u{E9}", b = "Cafe\u{301}"
+        for (present, missing) in [(a, b), (b, a)] {
+            let layer = try USDReader(Data("""
+            #usda 1.0
+            def Material "\(present)" { def Shader "Surface" {} }
+            """.utf8))
+            XCTAssertEqual(layer.prims.count, 2)
+            XCTAssertNotNil(layer.prims["/" + present])
+            XCTAssertNil(layer.prims["/" + missing])
+            XCTAssertNil(layer.prims["/" + missing + "/Surface"])
+        }
+    }
+
+    func testPrimIndexKeepsLastExactDefinitionOrFirstOver() throws {
+        let layer = try USDReader(Data("""
+        #usda 1.0
+        over "Caf\u{E9}" {}
+        over "Cafe\u{301}" {}
+        def Xform "Caf\u{E9}" {}
+        def Scope "Caf\u{E9}" {}
+        over "Caf\u{E9}" {}
+        over "Cafe\u{301}" {}
+        """.utf8))
+        XCTAssertEqual(layer.prims.count, 2)
+        let defined = try XCTUnwrap(layer.prims["/Caf\u{E9}"])
+        XCTAssertEqual(defined.type, "Scope")
+        let over = try XCTUnwrap(layer.prims["/Cafe\u{301}"])
+        XCTAssertTrue(over === layer.root.children.dropFirst().first)
+    }
 
     func testUSDZArchive64ByteAlignmentAndAnimatedTexturedScene() throws {
         var snapshot = DocumentSnapshot.makeEmpty(name: "USDWindmill")
