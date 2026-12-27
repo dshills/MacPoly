@@ -254,4 +254,120 @@ final class GeometrySpreadsheetTests: XCTestCase {
         let sparse = try GeometryNodeEvaluator.evaluate(graph: half, inputMesh: terrain).get()
         XCTAssertEqual(sparse.instanceSets.reduce(0) { $0 + $1.placements.count }, 8)
     }
+
+    private func curveCopies(_ program: GeometryFieldProgram? = .growingAlongCurve()) -> GeometryNodeGraph {
+        GraphSketch(nodes: [
+            ("Line", .curveLine, [:], nil),
+            ("Points", .curveToPoints, ["mode": .string("count"), "count": .int(16)], nil),
+            ("Box", .primitiveCube, [:], nil), ("Copies", .instanceOnPoints, [:], program),
+            ("Out", .groupOutput, [:], nil)
+        ], links: ["Line.Curve > Points.Curve", "Points.Points > Copies.Points",
+                   "Box.Geometry > Copies.Instance", "Copies.Geometry > Out.Geometry"]).graph()
+    }
+
+    func testPointFieldsAtTheGrowthFrontDoNotRequireValidPlacements() throws {
+        let graph = curveCopies()
+        let copies = try XCTUnwrap(graph.nodes.first { $0.kind == .instanceOnPoints })
+        let points = try XCTUnwrap(graph.nodes.first { $0.kind == .curveToPoints })
+        let input = MeshHandle.cube(size: .one)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func page(_ frame: Int, resume: GeometryFieldCheckpoint? = nil, disk: Bool = false) throws -> GeometrySpreadsheet {
+            try .inspect(graph: graph, input: input, nodeID: copies.id, domain: .point, frame: frame, resume: resume,
+                         simulationCache: disk ? SimulationCache(directory: folder) : nil)
+        }
+        let prior = try XCTUnwrap(page(31).checkpoint)
+        let fresh = try page(32)
+        let raw = try GeometrySpreadsheet.inspect(graph: graph, input: input, nodeID: points.id, domain: .point, frame: 32)
+        XCTAssertEqual(fresh.total, 16)
+        XCTAssertEqual(fresh.rows.map(\.id), raw.rows.map(\.id))
+        let scales = fresh.rows.compactMap { $0.values["field.scale"]?.floatValue }
+        XCTAssertEqual(scales.count, 16)
+        XCTAssertTrue(scales.contains { $0 > 0 && $0 < 1e-8 })
+        for other in [try page(32, resume: prior), try page(32, disk: true), try page(32, disk: true)] {
+            XCTAssertEqual(other.rows, fresh.rows)
+            XCTAssertEqual(other.checkpoint, fresh.checkpoint)
+        }
+        XCTAssertThrowsError(try GeometrySpreadsheet.inspect(graph: graph, input: input, nodeID: copies.id, domain: .instance, frame: 32))
+    }
+
+    func testPointResumeSpendsOnlyTheRemainingSimulationSteps() throws {
+        let graph = curveCopies()
+        let copies = try XCTUnwrap(graph.nodes.first { $0.kind == .instanceOnPoints })
+        let input = MeshHandle.cube(size: .one)
+        func page(_ frame: Int, from checkpoint: GeometryFieldCheckpoint? = nil) throws -> GeometrySpreadsheet {
+            try .inspect(graph: graph, input: input, nodeID: copies.id, domain: .point, frame: frame, resume: checkpoint)
+        }
+        let first = try XCTUnwrap(page(2048).checkpoint)
+        let last = try XCTUnwrap(page(4096, from: first).checkpoint)
+        let next = try page(4097, from: last)
+        XCTAssertEqual(next.checkpoint?.frame, 4097)
+        XCTAssertEqual(next.checkpoint, try page(4097, from: first).checkpoint)
+        XCTAssertThrowsError(try page(4097)) { XCTAssertTrue($0.localizedDescription.contains("4096")) }
+        XCTAssertThrowsError(try page(4095, from: last))
+    }
+
+    func testPointInspectionSkipsDownstreamAndPrototypeButValidatesItsInput() throws {
+        var graph = curveCopies()
+        let input = MeshHandle.cube(size: .one)
+        let copies = try XCTUnwrap(graph.nodes.first { $0.kind == .instanceOnPoints })
+        let out = try XCTUnwrap(graph.nodes.first { $0.kind == .groupOutput })
+        func page(_ frame: Int, from checkpoint: GeometryFieldCheckpoint? = nil) throws -> GeometrySpreadsheet {
+            try .inspect(graph: graph, input: input, nodeID: copies.id, domain: .point, frame: frame, resume: checkpoint)
+        }
+        let prior = try XCTUnwrap(page(50).checkpoint)
+        let expected = try page(51)
+        // Subdivide can't edit the shared result. The points are still readable.
+        let bad = GeometryNode.fresh(.subdivide)
+        graph.nodes.append(bad)
+        graph.links.removeAll { $0.toNodeID == out.id }
+        graph.links.append(.init(fromNodeID: copies.id, fromSocket: "Geometry", toNodeID: bad.id, toSocket: "Geometry"))
+        graph.links.append(.init(fromNodeID: bad.id, fromSocket: "Geometry", toNodeID: out.id, toSocket: "Geometry"))
+        try graph.validateForEvaluation()
+        XCTAssertThrowsError(try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input, frame: 51).get())
+        XCTAssertEqual(try page(51, from: prior).rows, expected.rows)
+        graph.links.removeAll { $0.toSocket == "Instance" }
+        XCTAssertEqual(try page(51).rows, expected.rows)
+        let prototype = GeometryNode.fresh(.curveToMesh)
+        graph.nodes.append(prototype)
+        graph.links.append(.init(fromNodeID: prototype.id, fromSocket: "Geometry", toNodeID: copies.id, toSocket: "Instance"))
+        XCTAssertEqual(try page(51, from: prior).checkpoint, expected.checkpoint)
+        let points = try XCTUnwrap(graph.nodes.firstIndex { $0.kind == .curveToPoints })
+        graph.nodes[points].parameters["count"] = .int(15)
+        XCTAssertThrowsError(try page(51, from: prior)) { XCTAssertTrue($0.localizedDescription.contains("checkpoint does not match")) }
+        graph.links.removeAll { $0.toSocket == "Curve" }
+        XCTAssertThrowsError(try page(51)) { XCTAssertTrue($0.localizedDescription.contains("Connect a curve to “Points”")) }
+        graph.links.removeAll { $0.toSocket == "Points" }
+        XCTAssertThrowsError(try page(51)) { XCTAssertTrue($0.localizedDescription.contains("connected point")) }
+    }
+
+    func testPointPagePreservesStatelessCurveFieldsAndStableIDs() throws {
+        let field = GeometryFieldProgram(nodes: [.init("along", .curveParameter), .init("dir", .curveTangent)],
+                                         outputs: ["parameter": "along", "tangent": "dir"])
+        let graph = curveCopies(field)
+        let copies = try XCTUnwrap(graph.nodes.first { $0.kind == .instanceOnPoints })
+        let points = try XCTUnwrap(graph.nodes.first { $0.kind == .curveToPoints })
+        let input = MeshHandle.cube(size: .one)
+        let full = try GeometryNodeEvaluator.evaluate(graph: graph, inputMesh: input).get()
+        let page = try GeometrySpreadsheet.inspect(graph: graph, input: input, nodeID: copies.id, domain: .point)
+        let reference = full.distributedPoints.sorted { $0.stableID < $1.stableID }
+        XCTAssertEqual(page.rows.map(\.id), reference.map(\.stableID))
+        for (row, point) in zip(page.rows, reference) {
+            let curve = try XCTUnwrap(point.curve)
+            XCTAssertEqual(row.values["field.parameter"], .float(curve.parameter))
+            XCTAssertEqual(row.values["field.tangent"], .vec3(curve.tangent))
+        }
+        let id = try XCTUnwrap(page.rows.last?.id)
+        let one = try GeometrySpreadsheet.inspect(graph: graph, input: input, nodeID: copies.id, domain: .point, stableID: id)
+        XCTAssertEqual(one.rows, Array(page.rows.suffix(1)))
+        let plain = try graph.replacingFields(of: copies.id, with: nil)
+        let source = try GeometrySpreadsheet.inspect(graph: plain, input: input, nodeID: points.id, domain: .point)
+        let raw = try GeometrySpreadsheet.inspect(graph: plain, input: input, nodeID: copies.id, domain: .point)
+        XCTAssertEqual(raw.rows, source.rows)
+        XCTAssertNil(raw.checkpoint)
+        let checkpoint = try XCTUnwrap(page.checkpoint)
+        XCTAssertThrowsError(try GeometrySpreadsheet.inspect(graph: plain, input: input, nodeID: copies.id, domain: .point,
+                                                              resume: checkpoint)) { XCTAssertTrue($0.localizedDescription.contains("field domain")) }
+    }
 }
