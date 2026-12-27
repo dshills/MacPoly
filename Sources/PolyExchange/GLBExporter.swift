@@ -156,6 +156,7 @@ public enum GLBExporter {
     }
 
     private struct ExportPlan {
+        let preservePlayback: Bool
         let snapshot: DocumentSnapshot
         let options: GLBExportOptions
         let packet: RenderPacket
@@ -1393,6 +1394,7 @@ public enum GLBExporter {
         }
 
         return ExportPlan(
+            preservePlayback: preservePlayback,
             snapshot: prepared,
             options: options,
             packet: packet,
@@ -2771,7 +2773,7 @@ public enum GLBExporter {
                         maps: maps,
                         normalMaps: nodePlan.materialSlots.map { $0.flatMap { plan.snapshot.materials[$0]?.normalTexture?.uvLayerID } },
                         resolvedMaterials: resolvedSlotMaterials,
-                        skinBinding: nodePlan.skinBinding,
+                        skinBinding: nodePlan.skinBinding, shareSkinVertices: plan.preservePlayback,
                         jointCount: jointCount, eightBones: plan.options.eightBones,
                         shapeKeys: nodePlan.shapeKeys, quantizer: plan.quantizers[contentKey], lightScale: lightScale,
                         builder: &builder
@@ -3214,11 +3216,25 @@ public enum GLBExporter {
         return [first] + others.filter(lights.contains) + others.filter { !lights.contains($0) }
     }
 
+    // A display vertex is a face corner. Keeping each one as a separate skin
+    // point makes adjacent faces rotate identical normals independently when
+    // posed. Share only within a primitive and a single original vertex ID,
+    // which also identifies its position, joint weights and all morph deltas.
+    private struct SkinCorner: Hashable {
+        let vertexID: UInt64
+        let normal: SIMD3<Float>
+        let tangent: SIMD4<Float>
+        let uv: SIMD2<Float>
+        let extraUVs: [SIMD2<Float>]
+        let colors: [SIMD4<Float>]
+    }
+
     private static func buildPrimitives(
         mesh: MeshHandle, displayMesh: DisplayMeshHandle, maps: [UInt32],
         normalMaps: [UInt32?],
         resolvedMaterials: [Int?],
         skinBinding: MeshSkinBinding?,
+        shareSkinVertices: Bool = false,
         jointCount: Int,
         eightBones: Bool,
         shapeKeys: [ShapeKey],
@@ -3262,6 +3278,7 @@ public enum GLBExporter {
             // Compact vertices referenced by this primitive so every vertex is used and POSITION min/max is tight
             var remap: [UInt32: UInt32] = [:]
             remap.reserveCapacity(spec.count)
+            var shared: [SkinCorner: UInt32] = [:]
 
             var primPositions: [SIMD3<Float>] = []
             var primNormals: [SIMD3<Float>] = []
@@ -3307,6 +3324,17 @@ public enum GLBExporter {
                         v.uv.x.isFinite ? v.uv.x : 0,
                         v.uv.y.isFinite ? v.uv.y : 0
                     )
+                    if shareSkinVertices && emitSkin {
+                        let corner = SkinCorner(vertexID: v.vertexID, normal: norm, tangent: tan, uv: uv,
+                                                extraUVs: extraUVs.map { $0[Int(srcIdx)] },
+                                                colors: colors.map { $0[Int(srcIdx)] })
+                        if let existing = shared[corner] {
+                            remap[srcIdx] = existing
+                            primIndices.append(existing)
+                            continue
+                        }
+                        shared[corner] = UInt32(primPositions.count)
+                    }
                     dstIdx = UInt32(primPositions.count)
                     remap[srcIdx] = dstIdx
                     primPositions.append(pos)
