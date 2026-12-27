@@ -85,7 +85,7 @@ extension BlendProject {
                     throw ExchangeError.invalidInput("Missing mesh.")
                 }
                 let assigned = try r.materialSlots(defaults:slots,materials:materials)
-                let modifiers = try r.modifiers()
+                let modifiers = try r.modifiers(solidify:solidify)
                 guard let projected = BlendLimits.projectedCorners(mesh.cornerCount,modifiers:modifiers),
                       projected <= evaluatedLeft else {
                     throw ExchangeError.invalidInput("Reduce instancing or modifiers below 16 million evaluated corners.")
@@ -244,7 +244,7 @@ extension BlendRecord {
         return result
     }
 
-    func modifiers() throws -> [ModifierSpec] {
+    func modifiers(solidify: [Int:ModifierKind]) throws -> [ModifierSpec] {
         var next = try nested("modifiers").pointer("first"), seen = Set<UInt64>()
         var output = [ModifierSpec](), names = Set<String>()
         while next != 0 {
@@ -254,7 +254,9 @@ extension BlendRecord {
             let base = item.layout.name == "ModifierData" ? item : try item.nested("modifier")
             try BlendLimits.check(base.layout.name == "ModifierData")
             next = try base.pointer("next")
-            let parts = try item.editableModifiers()
+            let parts: [ModifierKind]
+            if let kind = solidify[item.offset] { parts = [kind] }
+            else { parts = try item.editableModifiers() }
             try BlendLimits.check(output.count + parts.count <= 256, "Reduce the expanded modifier stack to 256 entries.")
             for kind in parts {
                 var name = try base.string("name")
@@ -504,5 +506,102 @@ extension BlendRecord {
                 .settingRenderUVLayer(layerID("default_uv_map_attribute"))
         }
         return (mesh,assignments)
+    }
+}
+
+/// The two evaluators agree on one rectangle or two sharing a full edge.
+/// Restrict both the cage and the Float32 image of the displaced shell.
+enum BlendSolidify {
+    static let thickness = Double(Float(0.0001))...Double(Float(0.1))
+
+    static func accepts(_ mesh: MeshHandle, thickness value: Double) -> Bool {
+        defer { withExtendedLifetime(mesh) {} }
+        guard thickness.contains(value), (1...2).contains(mesh.faceCount),
+              mesh.vertexCount == 2 + 2*mesh.faceCount, mesh.edgeCount == 1 + 3*mesh.faceCount,
+              mesh.cornerCount == 4*mesh.faceCount, mesh.uvLayers.count == 1,
+              mesh.colorLayers.isEmpty, !mesh.hasFaceSets,
+              mesh.edges.allSatisfy({ $0.flags == 0 }),
+              mesh.faces.allSatisfy({ $0.cornerCount == 4 && $0.flags == 0 && $0.materialSlot == 0 }),
+              mesh.validate().isValid else { return false }
+        var points = [UInt64:SIMD3<Double>]()
+        for vertex in mesh.vertices {
+            let p = SIMD3(vertex.position.x,vertex.position.y,vertex.position.z)
+            guard vertex.mask == 0, abs(p).max() <= 8 else { return false }
+            points[vertex.id] = p
+        }
+        let normal = mesh.faceNormal(faceID:mesh.faces[0].id)
+        guard let axis = (0..<3).first(where:{ abs(normal[$0]) == 1 }),
+              let height = points.values.first?[axis], points.values.allSatisfy({ $0[axis] == height }) else { return false }
+        let back = Float(height) - Float(normal[axis])*Float(value)
+        guard back != Float(height), abs(Double(back) - (height - normal[axis]*value)) <= 1e-6 else { return false }
+        var coordinates = [UInt64:SIMD2<Float>]()
+        for face in mesh.faces {
+            guard mesh.faceNormal(faceID:face.id) == normal else { return false }
+            for i in 0..<4 {
+                let start = Int(face.cornerStart)
+                let corner = mesh.corners[start+i], next = mesh.corners[start+(i+1)%4]
+                guard let p = points[corner.vertexID], let q = points[next.vertexID] else { return false }
+                let delta = abs(p-q)
+                guard delta.max() >= 0.001, (0..<3).filter({ delta[$0] != 0 }).count == 1 else { return false }
+                let uv = SIMD2(corner.uv.x,corner.uv.y)
+                guard corner.flags == 0, (0...1).contains(uv.x), (0...1).contains(uv.y),
+                      coordinates[corner.vertexID] == nil || coordinates[corner.vertexID] == uv else { return false }
+                coordinates[corner.vertexID] = uv
+            }
+        }
+        return coordinates.count == mesh.vertexCount
+    }
+}
+
+extension BlendRecord {
+    /// Only a single, local, stationary mesh owner may expose this control.
+    /// In Blender DNA "offset" is thickness, "offset_fac" is the side.
+    func solidify(_ block: BlendBlock, users: [UInt64:Int]) throws -> ModifierKind? {
+        let a = archive, base = try nested("modifier")
+        try BlendLimits.check(block.code == "DATA" && block.address != 0 && block.count == 1 && base.int("type") == 33, "Malformed Solidify modifier.")
+        let thickness = try float("offset"), flag = try int("flag")
+        guard [4,7].contains(try base.int("mode")), !(try base.string("name")).isEmpty,
+              try byte("mode") == 0, try byte("nonmanifold_offset_mode") == 2,
+              try byte("nonmanifold_boundary_mode") == 0, flag == 0 || flag == 1,
+              try float("offset_fac") == -1, try float("merge_tolerance") == Double(Float(0.0001)),
+              try short("mat_ofs") == 0, try short("mat_ofs_rim") == 0,
+              try ["defgrp_name","shell_defgrp_name","rim_defgrp_name"].allSatisfy({ try string($0).isEmpty }),
+              try ["offset_fac_vg","offset_clamp","crease_inner","crease_outer","crease_rim","bevel_convex"]
+                .allSatisfy({ try float($0) == 0 }), BlendSolidify.thickness.contains(thickness) else { return nil }
+
+        let owner = try a.record(a.blocks[scope])
+        guard owner.layout.name == "Object", try owner.short("type") == 1,
+              try owner.nested("modifiers").pointer("first") == block.address,
+              try owner.nested("modifiers").pointer("last") == block.address else { return nil }
+        try BlendLimits.check(base.pointer("next") == 0 && base.pointer("prev") == 0, "Invalid Solidify links.")
+        let ref = try owner.pointer("data")
+        guard users[ref] == 1, try owner.pointer("parent") == 0, try owner.pointer("adt") == 0,
+              try owner.nested("constraints").pointer("first") == 0,
+              try abs(owner.vector("loc")).max() <= 8, try owner.vector("size") == SIMD3(repeating:1),
+              try owner.vector("dloc") == .zero, try owner.vector("dscale") == SIMD3(repeating:1) else { return nil }
+        let source = try a.record(a.target(ref,scope:-1))
+        guard source.layout.name == "Mesh", try source.nested("id").pointer("lib") == 0,
+              try source.nested("id").pointer("override_library") == 0, try source.pointer("key") == 0,
+              try source.nested("vertex_group_names").pointer("first") == 0,
+              try (0...1).contains(source.short("totcol")), try (1...2).contains(source.int("totpoly")),
+              try (4...6).contains(source.int("totvert")), try (4...7).contains(source.int("totedge")),
+              try source.int("totloop") == 4*source.int("totpoly") else { return nil }
+        if owner.layout.fields["rigidbody_object"] != nil, try owner.pointer("rigidbody_object") != 0 { return nil }
+        if source.layout.fields["adt"] != nil, try source.pointer("adt") != 0 { return nil }
+        let attributes = try source.nested("attribute_storage").target("dna_attributes")
+        guard attributes.count <= 16 else { return nil }
+        var maps = 0
+        for i in 0..<attributes.count {
+            let item = try a.record(attributes,i), name = try item.target("name")
+            let label = try a.string(name.start,name.length)
+            if try item.short("data_type") == 6 && item.byte("domain") == 3 { maps += 1 }
+            else if !["position",".edge_verts",".corner_vert",".corner_edge","sharp_face","material_index",
+                      ".select_vert",".select_edge",".select_poly"].contains(label) { return nil }
+        }
+        guard maps == 1 else { return nil }
+        var remaining = 8
+        let (mesh,_) = try source.mesh(materials:[:],cornersLeft:&remaining)
+        guard try mesh.edgeCount == source.int("totedge"), BlendSolidify.accepts(mesh,thickness:thickness) else { return nil }
+        return .solidify(thickness:thickness,offset:-1,createRim:flag == 1)
     }
 }

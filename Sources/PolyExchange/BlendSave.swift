@@ -82,6 +82,7 @@ extension BlendLimits {
             case .subdivide(let levels,let viewport,_,_):
                 guard (0...6).contains(levels), (0...6).contains(viewport ?? levels) else { return nil }
                 factor = 1 << (max(levels, viewport ?? levels)*2)
+            case .solidify(_,_,let rim): factor = rim ? 6 : 2 // two skins and at most one quad per corner
             case .mirror: factor = 2
             case .array(let count,_,_,_,_): factor = count
             default: continue

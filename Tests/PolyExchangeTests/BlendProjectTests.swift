@@ -1,5 +1,6 @@
 import Foundation
-import PolyExchange
+import PolyCore
+@testable import PolyExchange
 import XCTest
 
 final class BlendProjectTests: XCTestCase {
@@ -73,5 +74,28 @@ final class BlendProjectTests: XCTestCase {
         XCTAssertEqual(copy.values,edits.values)
         let invalid = BlendChanges(sourceSHA256:"pin",values:["SCStage/frameEnd":.infinity])
         XCTAssertThrowsError(try JSONEncoder().encode(invalid))
+    }
+}
+
+extension BlendProjectTests {
+    func testSolidifyCageAndCornerLimits() throws {
+        for segments: UInt32 in [1,2] {
+            let sheet = MeshHandle.plane(segX:segments)
+            for width in [0.0001, 0.01, 0.025, 0.1] {
+                XCTAssertTrue(BlendSolidify.accepts(sheet,thickness:width))
+            }
+            for width in [0, -0.01, 1e-8, 0.2, .infinity, .nan] {
+                XCTAssertFalse(BlendSolidify.accepts(sheet,thickness:width))
+            }
+            let smooth = try sheet.setFaceAttributes(faceIDs:[sheet.faces[0].id],smooth:true).get().mesh
+            XCTAssertFalse(BlendSolidify.accepts(smooth,thickness:0.01))
+        }
+        for rim in [true,false] {
+            let stack = [ModifierSpec(kind:.solidify(thickness:0.01,offset:-1,createRim:rim))]
+            let factor = rim ? 6 : 2, limit = BlendLimits.evaluatedCorners / factor
+            XCTAssertEqual(BlendLimits.projectedCorners(limit,modifiers:stack),limit*factor)
+            XCTAssertNil(BlendLimits.projectedCorners(limit+1,modifiers:stack))
+            XCTAssertNil(BlendLimits.projectedCorners(Int.max,modifiers:stack))
+        }
     }
 }
