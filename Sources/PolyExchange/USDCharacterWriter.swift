@@ -89,6 +89,7 @@ struct USDCharacters {
     private(set) var figures = [ObjectID: Figure]()
     private(set) var rigs = [SkeletonID: Rig]()
     private(set) var frames = [Int]()
+    private var clipName: String?
     private(set) var losses = [ExchangeLossItem]()
     private(set) var notes = [String]()
     private(set) var errors = [DiagnosticItem]()
@@ -147,6 +148,7 @@ struct USDCharacters {
         let live = clip.flatMap { scene.clips[$0.id] }
         frames = [0]
         if let live {
+            clipName = live.name
             let end = max(live.startFrame, live.endFrame, live.terminalKeyFrame ?? live.endFrame), (span, overflow) = end.subtractingReportingOverflow(live.startFrame)
             guard !overflow, span < Self.maximumFrames else { throw Self.tooLong }
             frames = Array(live.startFrame...end)
@@ -473,6 +475,23 @@ struct USDCharacters {
 
     private static func tokens(_ names: [String]) -> String { "[" + names.map { "\"\($0)\"" }.joined(separator: ", ") + "]" }
 
+    // A display name is a USDA string, not an identifier or part of a path.
+    private static func quotedName(_ name: String) -> String {
+        var result = "\""
+        for scalar in name.unicodeScalars {
+            switch scalar {
+            case "\"", "\\": result += "\\" + String(scalar)
+            case "\n": result += "\\n"
+            case "\r": result += "\\r"
+            case "\t": result += "\\t"
+            default:
+                if scalar.value < 32 || scalar.value == 127 { result += String(format: "\\x%02x", scalar.value) }
+                else { result.unicodeScalars.append(scalar) }
+            }
+        }
+        return result + "\""
+    }
+
     /// The skeleton and its motion.
     func write(_ id: SkeletonID, prim: String, path: String, indent: String, into lines: inout [String]) {
         guard let rig = rigs[id] else { return }
@@ -485,7 +504,14 @@ struct USDCharacters {
         lines.append("\(inner)uniform matrix4d[] bindTransforms = [\(rig.bind.map(Self.matrix).joined(separator: ", "))]")
         lines.append("\(inner)uniform matrix4d[] restTransforms = [\((rig.isStandIn ? rig.bind : rig.joints.map(\.restLocalTransform.matrix)).map(Self.matrix).joined(separator: ", "))]")
         lines.append("\(inner)rel skel:animationSource = <\(path)/Animation>")
-        lines.append("\(inner)def SkelAnimation \"Animation\"")
+        // The binding and prim path stay stable when the action is renamed.
+        if let clipName, !clipName.isEmpty {
+            lines.append("\(inner)def SkelAnimation \"Animation\" (")
+            lines.append("\(deep)displayName = \(Self.quotedName(clipName))")
+            lines.append("\(inner))")
+        } else {
+            lines.append("\(inner)def SkelAnimation \"Animation\"")
+        }
         lines.append("\(inner){")
         if !rig.isStandIn { writeMotion(of: rig, names: names, indent: deep, into: &lines) }
         let shapes = figures.values.filter { $0.rig == id }.flatMap(\.shapes).sorted { $0.token < $1.token }
