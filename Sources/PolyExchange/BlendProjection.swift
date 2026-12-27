@@ -18,14 +18,56 @@ struct BlendSamples {
     var powers = [ObjectID:[Double]]()
     var lenses = [ObjectID:[Double]]()
 
+    static func frameRange(_ clip: AnimationClip?) throws -> ClosedRange<Int> {
+        let start = clip?.startFrame ?? 0, stop = clip.map { $0.terminalKeyFrame ?? $0.endFrame } ?? 0
+        try BlendLimits.check(start <= stop && stop-start < 100_000,"Shorten sampled clips to at most 100,000 frames.")
+        return start...stop
+    }
+
+    /// Equal endpoints can hide pulses and constant offsets. Check against
+    /// the value the file will use without a curve at every whole frame.
+    static func firstUnrepresentedFrame(_ clip: AnimationClip, paths: Set<AnimatedPath>,
+                                        in source: DocumentSnapshot) throws -> Int? {
+        guard !paths.isEmpty else { return nil }
+        var defaults = [AnimatedPath:Double]()
+        for path in paths {
+            // The compact camera has no depth-of-field fields. Lens conversion
+            // already accounts for the authored sensor size, so the sensor
+            // channels only need to match that size throughout the clip.
+            if path.channel == .cameraFocusDistance || path.channel == .cameraFStop { return clip.startFrame }
+            defaults[path] = try path.defaultValue(in:source,custom:source.propertyAnimation?.custom ?? [])
+        }
+        for frame in try frameRange(clip) {
+            try Task.checkCancellation()
+            let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:source,clipID:clip.id,frame:frame)
+            guard !result.hasErrors else {
+                throw ExchangeError.unsupportedFeature(result.diagnostics.map(\.message).joined(separator:" "))
+            }
+            for (path,authored) in defaults {
+                let value = result.pose.propertyValues[path] ?? authored
+                switch path.channel {
+                case .cameraShiftX, .cameraShiftY:
+                    // Blender reads zero shift. In strip gaps the source falls
+                    // back to the authored shift, which can be nonzero.
+                    if value != 0 { return frame }
+                case .roughness:
+                    // The surface stores a float. Reject even an adjacent float,
+                    // while allowing roundoff within the same stored value.
+                    if Float(value) != Float(authored) { return frame }
+                default:
+                    if value != authored { return frame }
+                }
+            }
+        }
+        return nil
+    }
+
     init(_ doc: DocumentSnapshot, clip: AnimationClip?, owners forced: Set<BlendMotionOwner>,
          stripOwners: Set<BlendMotionOwner> = []) throws {
         settledOwners = forced.subtracting(stripOwners)
         owners = forced.union(stripOwners)
-        let start = clip?.startFrame ?? 0, stop = clip.map { $0.terminalKeyFrame ?? $0.endFrame } ?? 0
-        try BlendLimits.check(start <= stop && stop-start < 100_000,"Shorten sampled clips to at most 100,000 frames.")
         let curves = doc.rigCurves
-        for frame in start...stop {
+        for frame in try Self.frameRange(clip) {
             try Task.checkCancellation()
             let result = AnimationEvaluator.evaluateWithDiagnostics(snapshot:doc,clipID:clip?.id,frame:frame)
             guard !result.hasErrors else {
@@ -183,7 +225,10 @@ struct BlendProjection {
         if composition != nil { clips[0].action = nil }
         // Strip-only motion belongs to the composition. Forcing these owners
         // globally would also replace the original keys of the source actions.
-        let stripOwners = try clips.map { try editableMotion ? [] : BlendMotion.stripOwners($0,in:source) }
+        let stripOwners = try clips.map { clip -> Set<BlendMotionOwner> in
+            guard !editableMotion, let first = clips.first else { return [] }
+            return try BlendMotion.stripOwners(clip,in:source,active:first,losses:&losses)
+        }
         let lookup = Dictionary(uniqueKeysWithValues:armatures.map { ($0.skeleton.id,$0) })
         var origins = [BlendMotionOwner:String]()
         // Sampling one owner never changes another, so this settles in a few
@@ -548,6 +593,10 @@ struct BlendProjection {
             }
             if let action = clip.action {
                 losses.insert("Clip \(clip.name): \(action.holdsOnlyMarkers ? "markers" : "action layers and markers") stay in MacPoly.")
+                if !editableMotion && action.layers.contains(where: { !$0.strips.isEmpty }) {
+                    let empty = motion.isEmpty ? " No action is written for this clip." : ""
+                    losses.insert("Keep Poses samples \(clip.name) at whole frames. Motion between frames, including subframe keys, can be lost.\(empty)")
+                }
             }
             if !source.cameraCuts(clipID: clip.id).isEmpty {
                 losses.insert("Clip \(clip.name): camera changes at markers stay in MacPoly. Blender keeps one camera for the whole clip.")
@@ -555,7 +604,7 @@ struct BlendProjection {
         }
         if source.propertyAnimation?.custom.isEmpty == false { losses.insert("Custom animation properties stay in MacPoly.") }
         if let first = motions.first?.clip {
-            for motion in motions.dropFirst() where stack?.addresses[motion.clip.id] == nil {
+            for motion in motions.dropFirst() where !motion.isEmpty && stack?.addresses[motion.clip.id] == nil {
                 let rate = motion.clip.fps == first.fps ? "" : " It was authored at \(motion.clip.fps) fps, but the scene plays at \(first.fps) fps."
                 losses.insert("Clip \(motion.clip.name) is saved as separate unassigned actions. MacPoly reads only the active clip \(first.name) back.\(rate)")
             }
