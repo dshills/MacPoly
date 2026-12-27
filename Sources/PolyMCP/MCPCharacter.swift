@@ -468,6 +468,8 @@ extension MCPToolRegistry {
             "additionalProperties": .bool(true),
             "description": .string("Native recipe settings. Objects merge, arrays replace, null clears optional fields. Configure breastDynamics, lowerBodyDynamics and upperBodyDynamics separately."),
             "properties": .object([
+                "dynamicsPreset": S.string("Add missing motion groups without changing existing settings. Explicit patches and null clears take precedence.",
+                    enumValues: StudioCharacter.DynamicsPreset.allCases.map(\.rawValue)),
                 "portraitMaterials": .object([
                     "type": .array([.string("boolean"), .string("null")]),
                     "description": .string("Enable detailed skin, eyes and fitted fibers for a natural medium or high detail character. True saves version 7. False or null restores the underlying recipe.")
@@ -1122,6 +1124,7 @@ extension MCPToolRegistry {
             ("lowerBodyDynamics", { try $0.applyingLowerBodyDynamicsPatch($1) }),
             ("upperBodyDynamics", { try $0.applyingUpperBodyDynamicsPatch($1) })
         ]
+        let cleared = Set(StudioCharacter.DynamicsGroup.allCases.filter { changes[$0.rawValue]?.isNull == true })
         for clearing in [true, false] {
             for (key, apply) in sections where changes[key]?.isNull == clearing {
                 guard let patch = changes.removeValue(forKey: key) else { continue }
@@ -1131,6 +1134,14 @@ extension MCPToolRegistry {
                     throw invalidStudioField(error, prefix: [key])
                 }
             }
+        }
+        // Explicit sections outrank the preset, even if null or disabled.
+        // The native patcher above already expanded each partial object.
+        if let setting = changes.removeValue(forKey: "dynamicsPreset") {
+            guard let id = setting.stringValue, let preset = StudioCharacter.DynamicsPreset(rawValue: id) else {
+                throw refused("Use natural-v1 for dynamicsPreset.")
+            }
+            draft = try draft.applyingDynamicsPreset(preset, excluding: cleared)
         }
         // Optional sections are omitted from an untouched native recipe. Start
         // from Studio's own defaults when editing one of them for the first time.

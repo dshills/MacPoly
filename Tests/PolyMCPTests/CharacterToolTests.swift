@@ -1243,6 +1243,40 @@ extension CharacterToolTests {
         }
     }
 
+    func testStudioNaturalV1AcrossHosts() async throws {
+        let preset: JSONValue = .string("natural-v1")
+        let add: [String: JSONValue] = ["dynamicsPreset": preset]
+        func compare(_ args: [String: JSONValue]) async throws -> JSONValue {
+            let reply = try await studio("recipe", args)
+            XCTAssertEqual(try maskScript("recipe", args), reply)
+            return try XCTUnwrap(reply["recipe"])
+        }
+        let created = try await compare(["preset": .string("Theo"), "changes": .object(add)])
+        let native = try StudioCharacter(.theo).applyingDynamicsPreset(.naturalV1)
+        XCTAssertEqual(created, try JSONDecoder().decode(JSONValue.self, from: native.encoded()))
+        XCTAssertNil(created["dynamicsPreset"])
+        let changed = try await compare(["recipe": created, "changes": .object([
+            "dynamicsPreset": preset, "lowerBodyDynamics": .null,
+            "upperBodyDynamics": .object(["breathAmount": .int(0)]),
+            "breastDynamics": .object(["enabled": .bool(false), "right": .object(["inertia": .int(0)])])
+        ])])
+        XCTAssertNil(changed["lowerBodyDynamics"])
+        let filled = try await compare(["recipe": changed, "changes": .object(add)])
+        XCTAssertEqual(filled["lowerBodyDynamics"], created["lowerBodyDynamics"])
+        XCTAssertEqual(filled["breastDynamics"]?["enabled"], .bool(false))
+        XCTAssertEqual(filled["breastDynamics"]?["right"]?["inertia"]?.doubleValue, 0)
+        XCTAssertEqual(filled["upperBodyDynamics"]?["breathAmount"]?.doubleValue, 0)
+        let repeatEdit = try await compare(["recipe": filled, "changes": .object(add)])
+        XCTAssertEqual(repeatEdit, filled)
+        for bad in [JSONValue.string("natural-v2"), .bool(false), .null] {
+            let args: [String: JSONValue] = ["recipe": filled, "changes": .object(["dynamicsPreset": bad])]
+            try await studio("recipe", args, fails: true)
+            XCTAssertThrowsError(try maskScript("recipe", args))
+        }
+        let history = await host.readHistorySummary()
+        XCTAssertFalse(history.canUndo)
+    }
+
     func testStudioDynamicsOptInRelinkClearAndRoundTrip() async throws {
         let preset = try await studio("recipe", ["preset": .string("Theo")])
         let original = try XCTUnwrap(preset["recipe"])

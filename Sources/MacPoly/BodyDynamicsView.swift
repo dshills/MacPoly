@@ -132,6 +132,11 @@ enum DynamicsRegion: String {
 }
 
 extension CharacterStudioSession {
+    func addNaturalDynamics() throws {
+        guard !busy, !previewingKey, recipe.hasMissingDynamics else { return }
+        edit(try recipe.applyingDynamicsPreset(.naturalV1))
+    }
+
     /// The gesture stays local to the map until release. A single validated
     /// edit then owns the undo step, including any affected clip fit.
     func applyAnatomyMask(_ stamps: [AnatomyMask.Stamp]?, to origin: StudioCharacter,
@@ -538,6 +543,17 @@ struct StudioBodyDynamicsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Body Dynamics").font(.headline)
+            Button("Add Natural v1") {
+                do { try session.addNaturalDynamics() }
+                catch { session.error = error.localizedDescription }
+            }
+            .accessibilityIdentifier("studio.dynamics.naturalV1")
+            .accessibilityHint("Add missing chest, lower body and upper body motion. Keep existing settings.")
+            .disabled(!session.recipe.hasMissingDynamics || session.busy || session.previewingKey)
+            Text(session.recipe.hasMissingDynamics
+                 ? "Adds missing groups and keeps your existing settings, including groups switched off."
+                 : "All three groups are configured. Adjust movement below.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             UpperBodyEditor(session: session)
             Divider()
             LowerBodyEditor(session: session)

@@ -335,6 +335,37 @@ extension BreastDynamics {
 }
 
 extension StudioCharacter {
+    /// A factory for explicit settings. No preset identifier is required to
+    /// reload a saved character. The v1 defaults are locked by the migration tests.
+    public enum DynamicsPreset: String, CaseIterable, Sendable {
+        case naturalV1 = "natural-v1"
+    }
+
+    public enum DynamicsGroup: String, CaseIterable, Sendable {
+        case chest = "breastDynamics", lower = "lowerBodyDynamics", upper = "upperBodyDynamics"
+    }
+
+    public var hasMissingDynamics: Bool {
+        breastDynamics == nil || lowerBodyDynamics == nil || upperBodyDynamics == nil
+    }
+
+    /// Fill missing groups only. Explicitly disabled profiles, asymmetric
+    /// overrides, painted masks and zero support are all authored settings.
+    public func applyingDynamicsPreset(_ preset: DynamicsPreset, excluding skipped: Set<DynamicsGroup> = []) throws -> StudioCharacter {
+        var result = self
+        switch preset {
+        case .naturalV1:
+            if breastDynamics == nil, !skipped.contains(.chest) { result.breastDynamics = BreastDynamics() }
+            if lowerBodyDynamics == nil, !skipped.contains(.lower) { result.lowerBodyDynamics = LowerBodyDynamics() }
+            if upperBodyDynamics == nil, !skipped.contains(.upper) { result.upperBodyDynamics = UpperBodyDynamics() }
+        }
+        if motionFit?.clip != nil, !result.sameFitMotion(as: self) { result.motionFit = nil }
+        _ = try result.encoded()
+        return result
+    }
+}
+
+extension StudioCharacter {
     /// Accepts just the breastDynamics member. Null removes the setup. A null
     /// right side relinks to left, while an omitted side preserves its state.
     public func applyingBreastDynamicsPatch(_ data: Data) throws -> StudioCharacter {

@@ -12,6 +12,17 @@ import PolyEvaluation
         studio.recipe.fittings.outerwear = .jacket
         let binding = studio.field(\.breastDynamics)
         let legacy = studio.recipe
+        let natural = try legacy.applyingDynamicsPreset(.naturalV1)
+        try studio.addNaturalDynamics()
+        precondition(studio.recipe == natural)
+        try studio.addNaturalDynamics()
+        studio.undo()
+        precondition(studio.recipe == legacy)
+        studio.redo()
+        precondition(studio.recipe == natural)
+        studio.undo()
+        precondition(studio.recipe == legacy)
+        print("Passed Natural v1, repeat without duplicate undo, redo and restore.")
         binding.wrappedValue = BreastDynamics()
         let linked = studio.recipe
         var value = binding.wrappedValue!

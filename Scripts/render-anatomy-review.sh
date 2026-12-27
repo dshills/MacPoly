@@ -96,14 +96,15 @@ case "$mode" in
             python3 Scripts/Parity/body_dynamics_volume.py "$run/frames" "$run/replay.html" "$title"
         fi
         exit 0 ;;
-    --session)
-        bin="$(cd "$products/MacPoly.app/Contents/MacOS" && pwd)"
+    --session|--panel)
+        check="${mode#--}"
+        bin="${MACPOLY_DEBUG_BIN:-$products/MacPoly.app/Contents/MacOS}"
         xcrun swiftc -j 2 -parse-as-library -swift-version 6 -target "$(uname -m)-apple-macos15.0" \
             -module-cache-path "$run/cache" -I Sources/PolyGeometry/include -I "$products" -L "$products" \
             -Xlinker -rpath -Xlinker "$bin" "$bin/MacPoly.debug.dylib" \
-            Scripts/Parity/body-dynamics-session.swift -o "$run/session"
+            "Scripts/Parity/body-dynamics-$check.swift" -o "$run/$check"
         MACPOLY_ISOLATED_DEFAULTS=1 MACPOLY_RECOVERY_DIR="$run/Recovery" HOME="$run" \
-            CFFIXED_USER_HOME="$run" "$run/session" | tee "$run/session.log"
+            MACPOLY_OFFSCREEN=1 MACPOLY_SIMULATE_NO_METAL=1 CFFIXED_USER_HOME="$run" "$run/$check" "$run" | tee "$run/$check.log"
         exit 0 ;;
     --timing)
         cp Scripts/Parity/body-dynamics-timing.swift "$run/main.swift"

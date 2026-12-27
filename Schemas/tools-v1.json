@@ -5830,6 +5830,13 @@
                   "null"
                 ]
               },
+              "dynamicsPreset" : {
+                "description" : "Add missing motion groups without changing existing settings. Explicit patches and null clears take precedence.",
+                "enum" : [
+                  "natural-v1"
+                ],
+                "type" : "string"
+              },
               "lowerBodyDynamics" : {
                 "additionalProperties" : false,
                 "description" : "Configure glutes and thighs in version 4 or later. Null clears only lower profiles.",

@@ -5,6 +5,82 @@ import simd
 import XCTest
 
 final class BreastDynamicsTests: XCTestCase {
+    func testNaturalV1ResponseContract() throws {
+        let draft = try StudioCharacter(.theo).applyingDynamicsPreset(.naturalV1)
+        let chest = try XCTUnwrap(draft.breastDynamics)
+        let lower = try XCTUnwrap(draft.lowerBodyDynamics)
+        let upper = try XCTUnwrap(draft.upperBodyDynamics)
+        XCTAssertTrue(chest.enabled && lower.enabled && upper.enabled)
+        XCTAssertTrue(chest.armContact && upper.armContact)
+        XCTAssertEqual(chest.shape, .init())
+        XCTAssertNil(chest.mask)
+        XCTAssertNil(chest.right)
+        XCTAssertNil(lower.seatHeight)
+        XCTAssertEqual([chest.garmentSupport, lower.garmentSupport, upper.garmentSupport], [0,0,0])
+        XCTAssertEqual(upper.breathing, .followPose)
+        XCTAssertEqual(upper.breathAmount, 0.55)
+        let pairs = [lower.glutes, lower.thighs, upper.abdomen, upper.waist, upper.upperArms]
+        XCTAssertTrue(pairs.allSatisfy { $0.enabled && $0.right == nil && $0.mask == nil })
+        let bones = [chest.left] + pairs.map(\.left)
+        XCTAssertEqual(bones.map(\.frequency), [3,4.2,5,4.8,5.2,5.8])
+        XCTAssertEqual(bones.map(\.travel), [[0.018,0.028,0.014],[0.010,0.014,0.012],[0.008,0.010,0.009],
+                                            [0.007,0.009,0.010],[0.008,0.007,0.006],[0.005,0.008,0.007]])
+        for (i,bone) in bones.enumerated() {
+            XCTAssertEqual(bone.inertia, 0.7)
+            XCTAssertEqual(bone.support, 0)
+            XCTAssertEqual(bone.damping, i == 0 ? 0.7 : 0.82)
+            XCTAssertEqual(bone.gravityResponse, i == 0 ? 0.45 : 0.28)
+            XCTAssertEqual(bone.tiltDegrees, i == 0 ? 9 : 3)
+        }
+        let figure = try draft.make()
+        XCTAssertEqual(figure.scene.skeletons[figure.skeletonID]?.bodyDynamics?.count, 12)
+    }
+
+    func testNaturalV1PreservesVersionedInputsAndAuthoredOverrides() throws {
+        var source = StudioCharacter(.theo)
+        for version in 1...7 {
+            switch version {
+            case 2:
+                source.breastDynamics = .init()
+                source.breastDynamics?.enabled = false
+                source.breastDynamics?.shape.projection = 0.4
+                source.breastDynamics?.right = DynamicBone()
+                source.breastDynamics?.right?.inertia = 0
+            case 3: source.breastDynamics?.mask = [.init(side: .left, x: 0, y: 0, radius: 1, value: 0)]
+            case 4:
+                source.lowerBodyDynamics = .init()
+                source.lowerBodyDynamics?.thighs.enabled = false
+                source.lowerBodyDynamics?.seatHeight = 0.47
+            case 5:
+                source.upperBodyDynamics = .init()
+                source.upperBodyDynamics?.breathAmount = 0
+            case 6:
+                source.layers = .layered
+                source[groom: "Side Locks"].setLocked(true, guides: [0])
+            case 7: source.portraitMaterials = true
+            default: break
+            }
+            let original = try source.encoded()
+            XCTAssertEqual(source.version, version)
+            let before = try StudioCharacter.read(original)
+            let after = try before.applyingDynamicsPreset(.naturalV1)
+            XCTAssertEqual(after.version, max(5,version))
+            XCTAssertFalse(after.hasMissingDynamics)
+            let bytes = try after.encoded()
+            XCTAssertEqual(try StudioCharacter.read(bytes), after)
+            XCTAssertEqual(try after.applyingDynamicsPreset(.naturalV1).encoded(), bytes)
+            var restored = after
+            if before.breastDynamics == nil { restored.breastDynamics = nil }
+            if before.lowerBodyDynamics == nil { restored.lowerBodyDynamics = nil }
+            if before.upperBodyDynamics == nil { restored.upperBodyDynamics = nil }
+            XCTAssertEqual(try restored.encoded(), original)
+        }
+        var invalid = StudioCharacter(.kai)
+        invalid.detail = .lowPoly
+        XCTAssertThrowsError(try invalid.applyingDynamicsPreset(.naturalV1))
+        XCTAssertNil(invalid.breastDynamics)
+    }
+
     func testUpperRecipeHasStrictIndependentProfilesAndCanonicalClear() throws {
         let legacy = StudioCharacter(.kai)
         let chest = try legacy.applyingBreastDynamicsPatch(Data("{}".utf8))
@@ -488,6 +564,22 @@ final class BreastDynamicsTests: XCTestCase {
         draft[fit: .boots] = try fit(.boots, byte: 10)
         draft[fit: .gloves] = try fit(.gloves, byte: 20)
         draft[fit: .jacket] = try fit(.jacket, byte: 30)
+        var neutral = draft
+        neutral.breastDynamics = nil
+        let natural = try neutral.applyingDynamicsPreset(.naturalV1)
+        XCTAssertTrue(natural.sameCut(as: neutral))
+        let reread = try StudioCharacter.read(natural.encoded())
+        for kind in [Garment.Kind.jacket, .boots, .gloves] {
+            XCTAssertEqual(reread[fit: kind], neutral[fit: kind])
+        }
+        neutral.motionFit = try fit(.jacket, byte: 40, animated: true)
+        let updated = try neutral.applyingDynamicsPreset(.naturalV1)
+        XCTAssertNil(updated.motionFit)
+        XCTAssertEqual(updated[fit: .boots], neutral[fit: .boots])
+        XCTAssertEqual(updated[fit: .gloves], neutral[fit: .gloves])
+        var fitted = updated
+        fitted.motionFit = neutral.motionFit
+        XCTAssertEqual(try fitted.applyingDynamicsPreset(.naturalV1), fitted)
         let masked = try draft.applyingBreastDynamicsPatch(Data(#"{"mask":[{"side":"both","x":0,"y":0,"radius":0.8,"value":0}]}"#.utf8))
         for kind in [Garment.Kind.jacket, .boots, .gloves] {
             XCTAssertEqual(masked[fit: kind], draft[fit: kind])

@@ -34,6 +34,8 @@ xcrun swiftc -j 2 -swift-version 6 -enable-upcoming-feature ExistentialAny -targ
     -F "$dev/Library/Frameworks" -I "$dev/usr/lib" -L "$dev/usr/lib" -L "$products" \
     -lPolyMCP -lPolyJobs -lPolyMetal -lPolyExchange -lPolyAutomation -lPolyEvaluation -lPolyStorage -lPolyCore -lPolyGeometry -lc++ \
     -framework XCTest -Xlinker -rpath -Xlinker "$dev/Library/Frameworks" -Xlinker -rpath -Xlinker "$dev/usr/lib" \
+    Tests/PolyCoreTests/DynamicBoneTests.swift Tests/PolyEvaluationTests/DynamicMotionTests.swift \
+    Tests/PolyEvaluationTests/BreastDynamicsTests.swift Tests/PolyExchangeTests/BodyDynamicsDeliveryTests.swift \
     Tests/PolyEvaluationTests/Studio*Tests.swift Tests/PolyEvaluationTests/RiggingSkinningTests.swift \
     Tests/PolyExchangeTests/Studio*Tests.swift \
     Tests/PolyExchangeTests/GLBCharacterTests.swift Tests/PolyExchangeTests/FBXFixture.swift \
@@ -46,7 +48,12 @@ suites+=(RiggingSkinningTests/testLBSAndDualQuaternionSkinningAndShapeKeys Riggi
 while read -r method; do
     suites+=("CharacterToolTests/$method")
 done < <(awk '/func testStudio/ { sub(/\(.*/,"",$2); print $2 }' Tests/PolyMCPTests/CharacterToolTests.swift)
-if [[ "${MACPOLY_STUDIO_FINGER_DRAG:-0}" == 1 ]]; then
+if [[ "${MACPOLY_STUDIO_DYNAMICS:-0}" == 1 ]]; then
+    suites=(DynamicBoneTests DynamicMotionTests BreastDynamicsTests BodyDynamicsDeliveryTests)
+    while read -r method; do
+        suites+=("CharacterToolTests/$method")
+    done < <(awk '/func testStudio(NaturalV1|Dynamics|Upper|Lower|MotionMask)/ { sub(/\(.*/,"",$2); print $2 }' Tests/PolyMCPTests/CharacterToolTests.swift)
+elif [[ "${MACPOLY_STUDIO_FINGER_DRAG:-0}" == 1 ]]; then
     suites=(StudioHandAnimationTests StudioCharacterTests/testSingleFingerKeepsOtherDigitsAndKeysEveryClip
             StudioCharacterTests/testHandPoseCanBeClearedWithoutChangingTheCachedRig
             StudioUpperBodyTests/testKeyedWristHeadAndFingerInInsertedAndReopenedGLB)
