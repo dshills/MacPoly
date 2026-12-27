@@ -323,6 +323,33 @@ def add_copies_keys(host, modifier, spec):
         raise ValueError("Blender could not represent the original Copies keys exactly.")
 
 
+def check_copies_playback(host, curve, keys, spec):
+    # The native profile bounds the clip to 0...1048574. Walk the keys once
+    # and evaluate only the F-curve, never the scene or geometry per frame.
+    right = 1
+    for frame in range(spec["start"], spec["end"] + 1):
+        if frame <= keys[0][0]:
+            native = keys[0][1]
+        elif frame >= keys[-1][0]:
+            native = keys[-1][1]
+        else:
+            while frame > keys[right][0]:
+                right += 1
+            start, a = keys[right - 1]
+            end, b = keys[right]
+            # Match AnimationEvaluator.rawScalar's Double operation order.
+            # For whole frames at 24 fps the common tick factor cancels.
+            # GeometryNodeGraph.animate rounds positive ties up, unlike round().
+            share = (frame - start) / (end - start)
+            value = a + (b - a) * share
+            native = math.floor(value + 0.5)
+        blender = curve.evaluate(frame)
+        if blender != native:
+            raise ValueError(f"{host.name} Copies differs at frame {frame}: "
+                             f"MacPoly {native}, Blender {blender:g}. "
+                             "Choose key values that play the same in both applications.")
+
+
 def read_copies_keys(host, path, spec):
     scene = bpy.context.scene
     render = scene.render
@@ -335,12 +362,17 @@ def read_copies_keys(host, path, spec):
     if (curve.mute or (curve.group and curve.group.mute) or curve.modifiers or curve.sampled_points
             or curve.extrapolation != "CONSTANT" or not curve.is_valid):
         raise ValueError("Copies must be an active unmodified curve with constant extrapolation.")
+    if len(curve.keyframe_points) != len(spec["keys"]):
+        raise ValueError("Keep the original Copies key count.")
     keys = []
-    for point in curve.keyframe_points:
+    for point, (original_frame, _) in zip(curve.keyframe_points, spec["keys"]):
         frame, value = point.co
         if point.interpolation != "LINEAR" or not frame.is_integer() or not value.is_integer():
             raise ValueError("Copies requires linear integer keys at whole frames.")
+        if frame != original_frame:
+            raise ValueError("Keep the original Copies frame numbers.")
         keys.append([int(frame), int(value)])
+    check_copies_playback(host, curve, keys, spec)
     return keys
 
 
