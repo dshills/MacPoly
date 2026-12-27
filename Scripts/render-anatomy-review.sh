@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 derived="${MACPOLY_DERIVED_DATA:-$PWD/.build/DD}"
 mode="${1:-}"
 configuration=Debug
-if [[ "$mode" == --timing ]]; then configuration=Release; fi
+if [[ "$mode" == --timing || "$mode" == --readiness ]]; then configuration=Release; fi
 products="$derived/Build/Products/$configuration"
 test -f "$products/libPolyEvaluation.a" || { echo "Build the selected configuration of MacPoly-Focused first." >&2; exit 1; }
 mkdir -p .build/anatomy
@@ -105,6 +105,18 @@ case "$mode" in
             "Scripts/Parity/body-dynamics-$check.swift" -o "$run/$check"
         MACPOLY_ISOLATED_DEFAULTS=1 MACPOLY_RECOVERY_DIR="$run/Recovery" HOME="$run" \
             MACPOLY_OFFSCREEN=1 MACPOLY_SIMULATE_NO_METAL=1 CFFIXED_USER_HOME="$run" "$run/$check" "$run" | tee "$run/$check.log"
+        exit 0 ;;
+    --readiness)
+        cp Scripts/Parity/body-dynamics-timing.swift "$run/main.swift"
+        xcrun swiftc -j 2 -swift-version 6 -O -target "$(uname -m)-apple-macos15.0" \
+            -I "$products" -I Sources/PolyGeometry/include -L "$products" -module-cache-path "$run/cache" \
+            -lPolyEvaluation -lPolyAutomation -lPolyCore -lPolyGeometry -lc++ -lz \
+            Sources/PolyMetal/StudioSoftwarePreview.swift "$run/main.swift" -o "$run/time"
+        for side in off on; do
+            "$run/time" "--$side" --no-render | tee "$run/$side.log"
+            "$run/time" "--$side" --natural "$run" | tee "$run/$side-natural.log"
+        done
+        "$run/time" --on --paired | tee "$run/paired.log"
         exit 0 ;;
     --timing)
         cp Scripts/Parity/body-dynamics-timing.swift "$run/main.swift"

@@ -315,6 +315,29 @@ python3 Scripts/Parity/body-dynamics-clients.py "$MACPOLY_DERIVED_DATA/Build/Pro
 
 The session and panel checks link the testable app library. If it was linked separately from the Debug app objects, set `MACPOLY_DEBUG_BIN` to the directory containing `MacPoly.debug.dylib`. The offscreen accessibility press exposed the chest, lower and upper controls, disabled the completed action, restored the starting draft with one undo and reapplied it with redo. Python, TypeScript, Go, Rust, C and C++ returned v5 on clean Theo. Python without `tools.run` was refused and wrote no document. Physical keyboard traversal and the installed app remain outside this check.
 
+#### M12 local results · 27 December 2026
+
+The Release libraries and software renderer used the product sources of `deac40ebb` on Apple M4 Pro, macOS 27.2.1 (26B131), Xcode 27.3 (27C47), arm64, Swift 6 with optimization. The replay was developed against the same sources at the documentation commit `8dfb1c8b3`. Native and host checks used testable Debug products. The v6 fixture originally tried to lock hair on a character without a hair layer. With the layered style selected, all 18 group tests passed on rerun. The focused total of 55 includes two additional checks for protected insertion and manual bake edits.
+
+| Gate | Evidence and scope |
+| --- | --- |
+| A | Eight dynamic bone checks cover steady travel, a stop, settling, gravity, compression, contact and traveling loops. |
+| B | Timing, half-frame, independent snapshot and layered IK tests passed. M11 supplies the full sampled clip and retiming comparisons. |
+| C | Five motion checks cover cancellation, manual changes, protection, snapshot independence and contact diagnostics. No fresh exhaustive eviction sweep. |
+| D | The 18 regional checks include the response contract, binding, asymmetric masks, arm contact, combined groups and preview reuse. Natural v1 adds 12 helpers to an unconfigured rig. |
+| E | A neutral setup preserved static jacket, glove and boot corrections across reopen. A changed motion discarded the clip-specific correction. Dressed comparison included a fitted shirt and a jacket. Existing M5 contact limits still apply. M9 volume and M10 pressure remain offline. |
+| F | Recipes v1–v7, disabled overrides, invalid input, repeat, undo and redo passed. 19 host checks cover the shared draft operations, protected insertions and bake guards. Primary also confirmed the painted v7 control. No physical keyboard or crash recovery drill. |
+| G | Five delivery checks passed, including masked and asymmetric clips, preview, insertion, project reopen and GLB reimport. Primary reopened the integrated GLB. This replay does not export the synthetic two-actor action. Retain M11’s shading and native groom qualifications. |
+| H | See local CPU measurements below. This is a single-machine check. Metal and other hardware were not measured for M12. |
+
+Run `bash Scripts/render-anatomy-review.sh --readiness` with `MACPOLY_DERIVED_DATA` pointing to Release products for PolyEvaluation and its dependencies. It produces two editable Theo recipes, ten matched frame pairs, and timing logs. Use the printed directory’s `time --on --natural OUTPUT_DIR` and `--off` equivalents to repeat the layered check in fresh processes. The output directory must exist.
+
+**Two-helper reference.** Morgan Jump uses a fitted shirt, medium detail, projection 0.6, identical framing and 400 × 500 software output. One 300-frame warm-up per side preceded five paired 300-frame runs, alternating draw order. The workload cycles through the Jump frames for 300 samples. The median paired change in process CPU p95 was +0.037 ms (range +0.001 to +0.349 ms) and median wall rate was 40.59 → 40.55 fps. The CPU, cache and cancellation targets passed. Separate processes measured 64.89 ms cold solve and key generation, 0.012 ms cancellation acknowledgement, median random pose p95 of 0.053 → 0.057 ms and peak RSS of 281,034,752 → 282,902,528 bytes. The full-scene cache estimate rose from 468,998,024 to 470,582,464 bytes (+1,584,440). This measures the cache estimate separately from process memory.
+
+**Natural v1.** Theo wears a fitted shirt, Kai a jacket, both with gloves, boots and layered hair. The two-actor test combines the independent Jump tracks only in the measurement snapshot. Different leg lengths end the takes at frames 41 and 39, so sampling stops at the last shared frame. Each run measures shuffled full-scene seeks twice and ten separate 720 × 720 CPU draws. Across three runs (off/on, on/off, off/on), median second-pass p95 was 7.67 → 7.27 ms for Theo and 9.28 → 9.00 ms for the pair. The first enabled two-actor pass after warm-up took 22.20 ms at p95. The following two measured 9.00 and 8.85 ms. Median software rates were 20.93 → 20.72 fps and 14.25 → 14.24 fps respectively. The two-actor software preview remains below 30 fps. The first run’s estimated cache grew by 46,080 bytes for one figure and 92,160 bytes for two near the cache limit. The estimate does not include all process allocations. Treat the layered numbers as observations. The 2 ms target is defined for the two-helper reference only.
+
+Physical desktop, Metal, external hardware, broad regression testing, packaging and installation remain separate from this local handoff.
+
 Each milestone includes matching native, MCP and scripting paths, a local tested commit, a dressed example and a coordinator handoff. Primary owns integration for M12.
 
 ## Acceptance matrix
