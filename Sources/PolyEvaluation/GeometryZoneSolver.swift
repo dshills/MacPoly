@@ -35,6 +35,30 @@ public struct GeometryZoneSolver: SimulationSolver {
         }
     }
 
+    /// Live inspection and each solver step read the same immutable upstream
+    /// values. Each evaluation gets fresh lookup state and a fresh work budget.
+    static func inspect(_ program: GeometryFieldProgram, domain: GeometryFieldDomain, frame: Int,
+                        resume: GeometryFieldCheckpoint?, cache: SimulationCache?, scene: GeometryNodeScene?,
+                        stored: StoredValueFlow.Held, makeContext: @escaping @Sendable () throws -> GeometryFieldContext) throws -> GeometryFieldResult {
+        @Sendable func inputs() throws -> GeometryFieldContext {
+            let context = try makeContext()
+            let lookups = GeometrySurfaceLookups(scene, maxTriangles: ModifierStackEvaluator.defaultMaxTriangles)
+            lookups.stored = { stored }
+            context.lookups = lookups
+            return context
+        }
+        guard let cache else {
+            return try GeometryFieldInterpreter.evaluate(program, context: inputs(), domain: domain, frame: frame, resume: resume)
+        }
+        let digest = try program.usesSimulation
+            ? GeometryFieldInterpreter.storedInputDigest(program, domain: domain, read: { stored }) : nil
+        let solver = try Self(program: program, domain: domain) { step, previous in
+            try GeometryFieldInterpreter.evaluate(program, context: inputs(), domain: domain, frame: step,
+                                                  resume: previous, storedDigest: digest)
+        }
+        return try solver.result(at: cache.bake(solver, through: frame).state)
+    }
+
     private init(program: GeometryFieldProgram, domain: GeometryFieldDomain,
                  evaluate: @escaping @Sendable (Int, GeometryFieldCheckpoint?) throws -> GeometryFieldResult) throws {
         guard program.usesSimulation else { throw SimulationCacheError("Select a field with a simulation zone.") }
