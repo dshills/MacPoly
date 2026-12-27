@@ -4,7 +4,7 @@ A character made with the same settings should behave the same in the native edi
 
 ## Workflow checks
 
-The initial automation milestone adds validated version-one drafts and scene insertion. See the [MCP and Python examples](CHARACTER_STUDIO_MCP.md). “Scene” means the operation acts on a figure already added to the document. “Partial” means related operations exist but do not cover the whole row. “Open” means a working equivalent still needs to be demonstrated.
+Drafts use version one by default. Body dynamics opts into version two. Clearing the settings restores version one. See the [MCP and Python examples](CHARACTER_STUDIO_MCP.md). “Scene” means the operation acts on a figure already added to the document. “Partial” means related operations exist but do not cover the whole row. “Open” means a working equivalent still needs to be demonstrated.
 
 | Artist operation | MCP | Scripting | Completion check |
 | --- | --- | --- | --- |
@@ -17,16 +17,19 @@ The initial automation milestone adds validated version-one drafts and scene ins
 | Comb hair, edit individual guides, mirror and lock them | Partial, `character_hair` | Partial, `character_hair` | Compare guide positions and locks after changing the head |
 | Dress, adjust hems and trim, inspect and refine motion fit | Partial, `character_dress`, `character_strap`, `character_ruffle` | Partial, same tools | Compare fit metrics and sample frames, cancel without changes, then apply and reopen |
 | Pose and key the spine, limbs, feet, wrists and fingers | Partial, `character_hands`, `character_moves` | Partial, same tools | Add, replace and delete keys on one side. Compare joint transforms and timing |
-| Preview a draft, measure, scrub and capture a frame | Scene, `render_frame` and `render_multiview_contact_sheet` | Scene, same tools | Match the chosen character, camera, expression and sample time before insertion |
-| Export just the edited character to rigged GLB | Partial, scene `export_glb` | Partial, scene `export_glb` | Reimport and compare joints, weights, morphs, materials, motion, timing and reported losses. Exclude unrelated objects |
-| Configure, preview and bake body dynamics | In development | In development | Disabled output matches the baseline. Preserve asymmetric settings, garment response and editable source clips |
+| Preview a draft, measure, scrub and capture a frame | `character_studio_preview` | `character_studio_preview` | Match the chosen character, camera, expression and sample time before insertion |
+| Export just the edited character to rigged GLB | `character_studio_export` with a reviewed report | `character_studio_export` with file permission and review | Reimport and compare joints, weights, morphs, materials, motion, timing and reported losses. Exclude unrelated objects |
+| Configure, preview and bake body dynamics | `character_studio_recipe`, `character_studio_preview`, `character_studio_review_bake` then `character_studio_apply` | Same draft tools, then `character_studio_bake` on the script copy | Disabled output matches the baseline. Preserve asymmetric settings, garment response and editable source clips |
 
 ## Draft and insertion evidence
 
 - [MCP checks](../Tests/PolyMCPTests/CharacterToolTests.swift) cover recipe edits, reviewed insertion, undo and refusal of unsupported drafts and locked targets.
 - [Script checks](../Tests/PolyMCPTests/ScriptToolsTests.swift) cover approved files, private scene edits and a single undo. Live review tokens stay on the MCP connection.
 - The Python example created Sol from Kai, saved and reopened the 1.78 m recipe, inserted the figure and set scene height to 1.81 m. Reopening the scene produced a 57-joint figure with Idle and Wave. The draft and inserted character remain independent.
-- Seven native fixture files passed an MCP rename, save and reopen comparison. Both invalid fixture files were refused. Direct control of an open Studio window, previewing drafts and full garment review remain separate work.
+- Seven native fixture files passed an MCP rename, save and reopen comparison. Both invalid fixture files were refused. Direct control of an open Studio window and full garment review remain separate work.
+- In CharacterToolTests, `testStudioPreviewAndScriptCaptureMatchNative` compares draft captures. `testStudioHandViewUsesDegreesLikeBodyView` checks camera angles. Choose a whole clip frame for motion. Measurements describe the body at rest.
+- `testStudioExportRequiresReviewedSourceAndReopensOnlyThatCharacter` checks GLB delivery and review. Changing the source invalidates approval.
+- `testStudioDynamicsOptInRelinkClearAndRoundTrip`, `testStudioBakeReviewScriptAndHandAuthoredProtection` and `testStudioDynamicsInspectionAndBoundRigLock` cover the [body dynamics](BODY_DYNAMICS.md) workflow. A Python script previewed Vale at frame 33, reopened both version-two drafts and baked a separate take while keeping the original Wave clip.
 
 ## How to verify a change
 
