@@ -2,15 +2,12 @@
 #include "pg_folds.hpp"
 #include "pg_rework.hpp"
 #include "pg_layer_sources.hpp"
+#include <algorithm>
 #include <cmath>
 #include <numeric>
 #include <queue>
 
 using namespace pg;
-
-namespace pg {
-std::shared_ptr<const PGQuadSplits> splitsForPose(const PGMeshOpaque& rest);
-}
 
 namespace {
 
@@ -90,7 +87,7 @@ std::unique_ptr<PGMeshOpaque> orientedCopy(const PGMeshOpaque& mesh,
         out->rebuildTopology();
         transferMapLayers(mesh, *out, source);
         if (mesh.quadSplits) {
-            auto splits = std::make_shared<PGQuadSplits>();
+            PGQuadSplits splits;
             for (auto q : *mesh.quadSplits) {
                 const auto flipFirst = reversed[mesh.faceIndex.at(q.first)];
                 if (flipFirst != reversed[mesh.faceIndex.at(q.second)]) continue;
@@ -98,9 +95,9 @@ std::unique_ptr<PGMeshOpaque> orientedCopy(const PGMeshOpaque& mesh,
                     std::reverse(q.vertices.begin(), q.vertices.end());
                     std::reverse(q.corners.begin(), q.corners.end());
                 }
-                splits->push_back(q);
+                splits.push_back(q);
             }
-            if (!splits->empty()) out->quadSplits = std::move(splits);
+            if (!splits.empty()) out->quadSplits = std::make_shared<const PGQuadHistory>(std::move(splits));
         }
     } else {
         out->quadSplits = mesh.quadSplits;
@@ -345,6 +342,57 @@ bool relativeMotion(const PGMeshOpaque& m, const std::vector<PGVertexRecord>& mo
     return false;
 }
 
+// Gather only recorded parents touching a candidate fan. The vertex across
+// a triangle's diagonal may be the only one with an authored direction.
+template<class Visit>
+void visitNearbySplits(const PGMeshOpaque& m, const std::vector<uint32_t>& candidates, Visit visit) {
+    const auto& history = *m.quadSplits;
+    auto neighborhood = [&](auto include) {
+        for (auto fi : candidates) {
+            const auto& f = m.faces[fi];
+            for (uint32_t i = f.cornerStart; i < f.cornerStart + f.cornerCount; ++i) {
+                include(i);
+                if (f.cornerCount == 3 && m.cornerTwin[i] != kInvalidIdx)
+                    include(m.cornerPrev[m.cornerTwin[i]]);
+            }
+        }
+    };
+
+    // For broad selections a single pass avoids sorting repeated hits from
+    // most of the cage. Neither path materializes a filtered pose history.
+    if (candidates.size() >= std::max<size_t>(32, history.size() / 2)) {
+        std::unordered_set<uint64_t> nearby;
+        neighborhood([&](uint32_t ci) { nearby.insert(m.corners[ci].vertexID); });
+        for (const auto& q : history) {
+            if (std::any_of(q.vertices.begin(), q.vertices.end(), [&](auto v) { return nearby.count(v); }))
+                visit(q);
+        }
+        return;
+    }
+
+    std::vector<uint32_t> nearby;
+    neighborhood([&](uint32_t ci) { nearby.push_back(m.cornerVert[ci]); });
+    std::sort(nearby.begin(), nearby.end());
+    nearby.erase(std::unique(nearby.begin(), nearby.end()), nearby.end());
+
+    std::vector<const PGQuadSplit*> local;
+    for (auto vi : nearby) {
+        for (auto ci : m.vertexCorners[vi]) {
+            if (m.faces[m.cornerFace[ci]].cornerCount != 3) continue;
+            // An incident diagonal leaves vi on one of its two children.
+            // The edge opposite vi is the next edge of this triangle.
+            for (auto i : {ci, m.cornerNext[ci]}) {
+                if (m.cornerTwin[i] == kInvalidIdx) continue;
+                if (const auto* q = history.findDiagonal(m.corners[i].edgeID)) local.push_back(q);
+            }
+        }
+    }
+    // All hits point into the same immutable vector. Visit in record order.
+    std::sort(local.begin(), local.end());
+    local.erase(std::unique(local.begin(), local.end()), local.end());
+    for (const auto* q : local) visit(*q);
+}
+
 // Work in the control surface before cutting any warped faces. Include
 // stationary neighbors: their smooth fans also contain the turned faces.
 NormalEdits transportCageNormals(const PGMeshOpaque& m, const std::vector<PGVertexRecord>& moved,
@@ -357,34 +405,12 @@ NormalEdits transportCageNormals(const PGMeshOpaque& m, const std::vector<PGVert
     struct Links { uint32_t prev, next; };
     std::unordered_map<uint32_t, Links> perimeter;
     if (m.quadSplits) {
-        // Only cache links in the edited neighborhood. An edited triangle
-        // may also bring in the fourth vertex across its former diagonal.
-        std::unordered_set<uint64_t> nearby;
-        bool touchesTriangles = false;
-        auto include = [&](uint32_t ci) {
-            if (!nearby.insert(m.corners[ci].vertexID).second || touchesTriangles) return;
-            for (auto i : m.vertexCorners[m.cornerVert[ci]]) {
-                if (m.faces[m.cornerFace[i]].cornerCount == 3) { touchesTriangles = true; break; }
-            }
-        };
-        for (auto fi : candidates) {
-            const auto& f = m.faces[fi];
-            for (uint32_t i = f.cornerStart; i < f.cornerStart + f.cornerCount; ++i) {
-                include(i);
-                if (f.cornerCount == 3 && m.cornerTwin[i] != kInvalidIdx)
-                    include(m.cornerPrev[m.cornerTwin[i]]);
-            }
-        }
-        const auto parents = touchesTriangles ? splitsForPose(m) : nullptr;
-        if (parents) {
+        visitNearbySplits(m, candidates, [&](const PGQuadSplit& q) {
             std::array<uint32_t, 4> loop;
-            for (const auto& q : *parents) {
-                if (std::none_of(q.vertices.begin(), q.vertices.end(), [&](auto v) { return nearby.count(v); })) continue;
-                if (!m.splitBoundary(q, loop)) continue;
-                for (unsigned i = 0; i < 4; ++i)
-                    perimeter.emplace(loop[i], Links{loop[(i + 3) % 4], loop[(i + 1) % 4]});
-            }
-        }
+            if (!usableQuad(m, q, loop)) return;
+            for (unsigned i = 0; i < 4; ++i)
+                perimeter.emplace(loop[i], Links{loop[(i + 3) % 4], loop[(i + 1) % 4]});
+        });
     }
     auto links = [&](uint32_t c) {
         auto it = perimeter.find(c);
@@ -723,8 +749,8 @@ PGStatus pg_mesh_transform_vertices(
                 const auto it = result.cornerIndex.find(mesh->corners[ci].id);
                 if (it != result.cornerIndex.end()) result.corners[it->second].splitNormal = normal;
             }
-            auto splits = std::make_shared<PGQuadSplits>();
-            if (mesh->quadSplits) *splits = *mesh->quadSplits;
+            PGQuadSplits splits;
+            if (mesh->quadSplits) splits.assign(mesh->quadSplits->begin(), mesh->quadSplits->end());
             const auto& entries = remap.faceRemaps;
             for (size_t i = 0, end; i < entries.size(); i = end) {
                 const auto parent = entries[i].sourceID;
@@ -743,9 +769,10 @@ PGStatus pg_mesh_transform_vertices(
                     const auto edge = result.corners[child.cornerStart + j].edgeID;
                     if (mesh->edgeIndex.find(edge) == mesh->edgeIndex.end()) q.diagonal = edge;
                 }
-                if (q.diagonal) splits->push_back(q);
+                if (q.diagonal) splits.push_back(q);
             }
-            if (result.validSplitHistory(*splits)) result.quadSplits = std::move(splits);
+            if (result.validSplitHistory(splits))
+                result.quadSplits = std::make_shared<const PGQuadHistory>(std::move(splits));
         };
 
         if (warpedFaces.empty()) {
