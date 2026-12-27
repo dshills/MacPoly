@@ -258,43 +258,96 @@ final class HeelHeightTests: XCTestCase {
         }
         var eased = legs { every(5, $0, .linear) }
         eased.clips[walk.clip]!.action = ActionSettings(channels: eased.clips[walk.clip]!.tracks.filter { walk.isLeg($0.target) }.map { ActionChannel(trackID: $0.id, eases: $0.keyframes.map { KeyEase(keyID: $0.id, curve: KeyEaseCurve(.cubic)) }) })
-        let later = legs { $0.map { var key = $0; key.tick += TimeClock.ticksPerSecond / 60; return key } }
+        func late(_ keys: [Keyframe]) -> [Keyframe] { keys.map { var key = $0; key.tick += TimeClock.ticksPerSecond / 60; return key } }
+        let later = walk.changed { clip in for i in clip.tracks.indices { if case .jointRotation(_, let bone) = clip.tracks[i].target, walk.sides.contains(where: { $0.foot == bone }) { clip.tracks[i].keyframes = late(clip.tracks[i].keyframes) } } }
         var cycled = legs { Array($0.prefix($0.count / 2)) }
         for i in cycled.clips[walk.clip]!.tracks.indices where walk.isLeg(cycled.clips[walk.clip]!.tracks[i].target) { cycled.clips[walk.clip]!.tracks[i].extrapolation = .cycle }
-        for (name, scene) in [("stepped", legs { every(1, $0, .step) }), ("every 5th", legs { every(5, $0, .linear) }), ("every 5th, stepped", legs { every(5, $0, .step) }), ("eased", eased), ("half a frame later", later), ("smooth goals", smooth(weighted: false)), ("weighted goals", smooth(weighted: true)), ("cycled", cycled)] {
+        // Legs that never have a key together with their goals cannot tell the block, so they keep the skin on the ground, which reads between keys a little less exactly.
+        for (name, scene) in [("stepped", legs { every(1, $0, .step) }), ("every 5th", legs { every(5, $0, .linear) }), ("every 5th, stepped", legs { every(5, $0, .step) }), ("eased", eased), ("feet half a frame later", later), ("legs half a frame later", legs(late)), ("smooth goals", smooth(weighted: false)), ("weighted goals", smooth(weighted: true)), ("cycled", cycled)] {
             let high = try run(scene.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, scene)
-            XCTAssertLessThan(try walk.farthest(run(high.dressCommand([Garment(.boots)], on: walk.id).command, high), scene), 5e-5, name)
+            XCTAssertLessThan(try walk.farthest(run(high.dressCommand([Garment(.boots)], on: walk.id).command, high), scene), name.hasPrefix("legs") ? 5e-4 : 5e-5, name)
         }
     }
 
-    /// Of several goals of one foot, the last one that is on leads it. The boots change the same scene the same way every time.
-    func testTheLastGoalThatIsOnLeadsTheFoot() throws {
+    /// Which of two goals leads a foot can change while the boots are on. Everything comes back all the same, and the same way each time.
+    func testAFootWithTwoGoalsComesBackWhicheverLeads() throws {
         let walk = try Walk()
-        var results = [String: [[KeyframeValue]]]()
-        for (name, first, second) in [("first", 1.0, 0.0), ("second", 0, 1), ("both", 1, 1), ("half", 1, 0.5), ("none", 0, 0)] {
-            var scene = walk.bare, rig = walk.rig
-            for goal in walk.goals {
-                let i = try XCTUnwrap(rig.ikConstraints.firstIndex { $0.targetObjectID == goal }), old = try XCTUnwrap(scene.objects[goal]), leads = rig.ikConstraints[i], new = ObjectID()
-                var object = SceneObject(id: new, name: "Second", collectionID: old.collectionID, transform: old.transform, kind: .empty)
-                object.parentID = old.parentID
-                scene = try run(.addObject(object: object), scene)
-                rig.ikConstraints[i].weight = first
-                rig.ikConstraints.append(IKConstraint(name: "Second", endEffectorJointID: leads.endEffectorJointID, targetObjectID: new, targetWorldPosition: leads.targetWorldPosition, poleTargetPosition: leads.poleTargetPosition, weight: second, poleObjectID: leads.poleObjectID))
-                let keys = try XCTUnwrap(scene.clips[walk.clip]?.tracks.first { $0.target == .objectTranslation(goal) }?.keyframes)
-                scene.clips[walk.clip]!.tracks.append(AnimationTrack(target: .objectTranslation(new), keyframes: keys.enumerated().filter { $0.offset % 2 == 0 || $0.offset == keys.count - 1 }.map { _, key in
-                    if case .vec3(let place) = key.value { Keyframe(tick: key.tick, value: .vec3(place + [0.012, 0.025, 0])) } else { key }
-                }))
-            }
-            scene.skeletons[rig.id] = rig
-            let high = try run(scene.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, scene)
-            for _ in 0..<5 { XCTAssertEqual(walk.values(high), try walk.values(run(scene.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, scene)), name) }
-            XCTAssertLessThan(try walk.farthest(run(high.dressCommand([Garment(.boots)], on: walk.id).command, high), scene), 5e-5, name)
-            results[name] = walk.values(high)
+        var scene = walk.bare, rig = walk.rig
+        for goal in walk.goals {
+            let leads = try XCTUnwrap(rig.ikConstraints.first { $0.targetObjectID == goal }), old = try XCTUnwrap(scene.objects[goal]), new = ObjectID()
+            var object = SceneObject(id: new, name: "Second", collectionID: old.collectionID, transform: old.transform, kind: .empty)
+            object.parentID = old.parentID
+            scene = try run(.addObject(object: object), scene)
+            rig.ikConstraints.append(IKConstraint(name: "Second", endEffectorJointID: leads.endEffectorJointID, targetObjectID: new, targetWorldPosition: leads.targetWorldPosition, poleTargetPosition: leads.poleTargetPosition, poleObjectID: leads.poleObjectID))
+            let keys = try XCTUnwrap(scene.clips[walk.clip]?.tracks.first { $0.target == .objectTranslation(goal) }?.keyframes)
+            scene.clips[walk.clip]!.tracks.append(AnimationTrack(target: .objectTranslation(new), keyframes: keys.enumerated().filter { $0.offset % 2 == 0 || $0.offset == keys.count - 1 }.map { _, key in
+                if case .vec3(let place) = key.value { Keyframe(tick: key.tick, value: .vec3(place + [0.012, 0.025, 0])) } else { key }
+            }))
         }
-        XCTAssertEqual(results["second"], results["both"])
-        XCTAssertNotEqual(results["first"], results["second"])
-        // One that leads only in part keeps the skin on the ground, as without a leader.
-        XCTAssertEqual(results["half"], results["none"])
+        scene.skeletons[rig.id] = rig
+        func led(_ scene: DocumentSnapshot, _ first: Double, _ second: Double) -> DocumentSnapshot {
+            var scene = scene
+            for i in rig.ikConstraints.indices where walk.sides.contains(where: { $0.foot == rig.ikConstraints[i].endEffectorJointID }) { scene.skeletons[rig.id]!.ikConstraints[i].weight = rig.ikConstraints[i].name == "Second" ? second : first }
+            return scene
+        }
+        let ways = [(1.0, 0.0), (0, 1), (1, 1), (1, 0.5), (0, 0)]
+        for (first, second) in ways {
+            let start = led(scene, first, second), high = try run(start.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, start)
+            for _ in 0..<3 { XCTAssertEqual(walk.values(high), try walk.values(run(start.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, start))) }
+            for (one, two) in ways {
+                let other = led(high, one, two)
+                XCTAssertLessThan(try walk.farthest(run(other.dressCommand([Garment(.boots)], on: walk.id).command, other), led(scene, one, two)), 5e-5, "\(first) \(second) then \(one) \(two)")
+            }
+        }
+    }
+
+    /// What is changed around the keys while the boots are on, or was there before and is taken away, leaves nothing of the boots behind.
+    func testWhatChangesAroundTheKeysOnHeelsLeavesNothingBehind() throws {
+        let walk = try Walk(), goal = TrackTarget.objectTranslation(walk.goals[0]), leg = try XCTUnwrap(walk.rig.ikConstraints.firstIndex { $0.targetObjectID == walk.goals[0] })
+        func modified(_ target: TrackTarget) -> (inout DocumentSnapshot) -> Void {
+            { scene in
+                guard let track = scene.clips[walk.clip]?.tracks.first(where: { $0.target == target }) else { return XCTFail("\(target)") }
+                scene.clips[walk.clip]!.action = ActionSettings(channels: [ActionChannel(trackID: track.id, modifiers: [.stepped(ticks: 1)])])
+            }
+        }
+        let changes: [(String, (inout DocumentSnapshot) -> Void)] = [
+            ("goal stepped", modified(goal)), ("thigh stepped", modified(.jointRotation(walk.rig.id, walk.sides[0].thigh))),
+            ("goal cycled", { scene in for i in scene.clips[walk.clip]!.tracks.indices where scene.clips[walk.clip]!.tracks[i].target == goal { scene.clips[walk.clip]!.tracks[i].extrapolation = .cycle } }),
+            ("half led", { $0.skeletons[walk.rig.id]!.ikConstraints[leg].weight = 0.5 }), ("let go", { $0.skeletons[walk.rig.id]!.ikConstraints[leg].weight = 0 }), ("longer chain", { $0.skeletons[walk.rig.id]!.ikConstraints[leg].chainLength = 3 }),
+        ]
+        let plain = try run(walk.bare.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, walk.bare)
+        for (name, change) in changes {
+            var wanted = walk.bare, added = plain
+            change(&wanted)
+            change(&added)
+            XCTAssertLessThan(try walk.farthest(run(added.dressCommand([Garment(.boots)], on: walk.id).command, added), wanted), 5e-5, "\(name) on heels")
+            var taken = try run(wanted.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, wanted)
+            XCTAssertLessThan(try walk.farthest(run(taken.dressCommand([Garment(.boots)], on: walk.id).command, taken), wanted), 5e-5, "\(name) all the time")
+            taken.clips[walk.clip]!.action = walk.bare.clips[walk.clip]!.action
+            for i in taken.clips[walk.clip]!.tracks.indices { taken.clips[walk.clip]!.tracks[i].extrapolation = walk.bare.clips[walk.clip]!.tracks[i].extrapolation }
+            (taken.skeletons[walk.rig.id]!.ikConstraints[leg].weight, taken.skeletons[walk.rig.id]!.ikConstraints[leg].chainLength) = (walk.rig.ikConstraints[leg].weight, walk.rig.ikConstraints[leg].chainLength)
+            XCTAssertLessThan(try walk.farthest(run(taken.dressCommand([Garment(.boots)], on: walk.id).command, taken), walk.bare), 5e-5, "\(name) until the boots were on")
+        }
+    }
+
+    /// One or two goals for each foot cannot tell what the boots added once they are all moved by hand, so they get what can always be taken off again.
+    func testAFewGoalsMovedByHandStayMoved() throws {
+        let walk = try Walk(), human = try HumanBones(walk.rig)
+        func moved(_ scene: DocumentSnapshot, _ way: SIMD3<Double>) -> DocumentSnapshot {
+            var scene = scene
+            for i in scene.clips[walk.clip]!.tracks.indices where walk.isGoal(scene.clips[walk.clip]!.tracks[i].target) {
+                for k in scene.clips[walk.clip]!.tracks[i].keyframes.indices { if case .vec3(let place) = scene.clips[walk.clip]!.tracks[i].keyframes[k].value { scene.clips[walk.clip]!.tracks[i].keyframes[k].value = .vec3(place + way) } }
+            }
+            return scene
+        }
+        for (gap, limit) in [(0, 5e-5), (1000, 5e-5), (8, 0.012)] {
+            let few = walk.changed { clip in for i in clip.tracks.indices where walk.isGoal(clip.tracks[i].target) { let keys = clip.tracks[i].keyframes; clip.tracks[i].keyframes = gap == 0 ? [keys[0]] : keys.enumerated().filter { $0.offset % gap == 0 || $0.offset == keys.count - 1 }.map(\.element) } }
+            for way in [human.side * 0.024, human.side * 0.01 + human.up * 0.02 - human.forward * 0.015] {
+                let high = moved(try run(few.dressCommand([Garment(.boots, boot: .heeled)], on: walk.id).command, few), way)
+                // Between keys of a moved goal the leg bends a little differently.
+                XCTAssertLessThan(try walk.farthest(run(high.dressCommand([Garment(.boots)], on: walk.id).command, high), moved(few, way)), limit, "every \(gap) \(way)")
+            }
+        }
     }
 
     /// Keys at both ends of time lie further apart than their own numbers can count.
