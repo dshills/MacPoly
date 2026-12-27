@@ -1632,6 +1632,52 @@ final class MeshPreviewResidencyTests: XCTestCase {
         XCTAssertEqual(evaluator.cacheSummary().cachedStackCount, 6)
     }
 
+    @MainActor func testTightBrokerReusesReplacementOnCommitAndRestoresBaseOnCancel() throws {
+        // Two meshes also exercise parallel display triangulation.
+        for (count, commit) in [(1, false), (1, true), (2, true)] {
+            let history = try fixture(count: count)
+            var limits = ResourceRequest.systemLimits
+            limits.cacheBytes = count * (5 << 19) // 2.5 MiB per object fits the base and one preview.
+            let broker = ResourceBroker(limits: limits)
+            let evaluator = SceneEvaluator(maxCacheBytes: 5 << 20, resourceBroker: broker)
+            let original = solve(history, evaluator)
+            let base = original.stats.estimatedCacheBytes
+            try history.beginPreview(label: "Drag").get()
+            try move(history, step: 1)
+            let first = solve(history, evaluator)
+            let resident = first.stats.estimatedCacheBytes
+            XCTAssertLessThan(resident, limits.cacheBytes)
+            XCTAssertGreaterThan(resident + (resident - base), limits.cacheBytes)
+            try move(history, step: 2)
+            let replacement = solve(history, evaluator)
+            XCTAssertNotEqual(replacement.instances.first?.contentKey, first.instances.first?.contentKey)
+            XCTAssertEqual(replacement.stats.estimatedCacheBytes, resident)
+            XCTAssertEqual(broker.snapshot.usage.cacheBytes, resident)
+            XCTAssertTrue(replacement.differences(from: solve(history, SceneEvaluator(mode: .reference))).isEmpty)
+
+            if commit {
+                // Repeating the preview before commit could warm a missing entry.
+                XCTAssertTrue(history.commitPreview().isCommitted)
+            } else {
+                let unchanged = solve(history, evaluator)
+                XCTAssertEqual(unchanged.stats.meshCacheHits, count)
+                XCTAssertEqual(unchanged.stats.displayCacheHits, 2 * count)
+                history.cancelPreview()
+            }
+            XCTAssertFalse(history.hasMeshPreview)
+            let restored = solve(history, evaluator)
+            let expected = commit ? replacement : original
+            XCTAssertEqual(restored.instances.map(\.contentKey), expected.instances.map(\.contentKey))
+            XCTAssertEqual(restored.stats.meshCacheHits, count)
+            XCTAssertEqual(restored.stats.displayCacheHits, 2 * count)
+            XCTAssertEqual(restored.stats.estimatedCacheBytes, commit ? resident : base)
+            XCTAssertTrue(restored.differences(from: solve(history, SceneEvaluator(mode: .reference))).isEmpty)
+            XCTAssertLessThanOrEqual(broker.snapshot.highWater.cacheBytes, limits.cacheBytes)
+            evaluator.clearCaches()
+            XCTAssertEqual(broker.snapshot.activeLeases, 0)
+        }
+    }
+
     @MainActor func testTightBudgetAndPressure() throws {
         let history = try fixture(), broker = ResourceBroker()
         let evaluator = SceneEvaluator(resourceBroker: broker)
