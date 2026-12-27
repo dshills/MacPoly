@@ -137,3 +137,77 @@ per command, the same scene passed at 256 × 320 and 480 × 600. All 19
 comparison captures reported hardware tracing with no warnings. At 160 × 200,
 16 samples, wax, jade and all three skin presets without profiles matched
 the earlier 3c2105b8a runtime byte for byte. Keep the scan and outputs local.
+
+## Optical eyes
+
+On the same machine, point PRODUCTS at a compatible product directory and run
+the following from the repository root. The source directory holds the M2
+Skin.macpoly and attribution files. Use a new destination. The last command
+uses Debug modules with testing enabled for the in-process MCP registry.
+
+```sh
+bash Scripts/Portrait/study.sh eyes .build/Skin .build/Eyes
+python3 Scripts/Portrait/render.py .build/Eyes .build/EyeRenders --eyes --runtime-revision "$CLI_REVISION"
+PRODUCTS="$PWD/.build/DerivedData/Build/Products/Debug" bash Scripts/Portrait/study.sh check-eyes .build/Eyes
+```
+
+Set CLI_REVISION to the commit of the CLI being tested. The serial render
+suite stops on any warning, retaining the CLI report. It captures all three
+portrait views, both eyes together and the right eye at 68° with four and
+eight bounces. The generator checks the scan mesh after normalizing its
+per-import ID. Keep both credit files with local packages and renders.
+
+Open Optical.macpoly, pick the Eyes, Detail or Grazing camera and use
+Realistic for final reflections. Closed preserves the original geometry.
+Base opens the lids with plain eyes. Softbox moves only Key. Look aims
+both eyes at (325, −6, 1200) mm in head space. Scripted adds warm irises
+and opens each pupil from 2.18 to 2.75 mm radius at that gaze.
+
+| Edit | Native inspector | MCP automation_run v1 | Python |
+| --- | --- | --- | --- |
+| Fit | Right gaze or Left gaze → Transform, translation and uniform scale | object.transform with id, translation in metres and scale | fit_eye with center and radius in mm |
+| Gaze | Same pivot, local XYZ rotation in degrees | object.transform with degrees | fit_eye with target in mm |
+| Pupil | Right pupil or Left pupil → scale X and Y equally | object.transform with scale [factor,factor,1] | fit_eye with pupil in mm |
+| Iris tint | UV & Materials → Iris → Base Color | material.set with materialID and settings.baseColor | scene.find_material("Iris").set(base_color=rgba) |
+
+Use objects.list and materials.list to resolve IDs in each document.
+[aim.py](aim.py) shows the script edit and [CheckEyes.swift](CheckEyes.swift)
+builds the matching request. The check compares native transactions, a
+reopened script result and the MCP registry, including one undo and redo.
+It checks the cap seams, pole normals, layer order and fixed wet margins.
+For live editing, keep the pivot's scale uniform. The lids have a fixed
+fit and large adjustments can intersect them.
+
+The static scan has no separable eyes. Only on a working copy, trace two
+34-point socket loops, remove their enclosed patches, and rebuild smooth
+lid strips. Each 14.4 mm globe looks along local +Z with +Y up. Right and
+left centers in mm are (−31.45, −6.95, 2.00) and (31.45, −6.50, 2.65).
+A 6 mm iris recess sits inside a closed corneal cap of curvature radius
+8.5 mm. A shared clear medium extends behind the recessed iris to avoid
+the false internal reflection seen at 68° with an air gap. IOR 1.376 stays
+above the tracer's water cutoff of 1.361. The highlights come from the
+existing rectangular lamps. Raster shows the textured iris but lacks the
+same transmitted depth and reflected key. Evaluate optics in Realistic.
+
+The scan remains independent of Character Studio. For a rigged adaptation,
+supply head-local pivots and fit each socket on its own topology. Preserve
+head weights and morph IDs. Studio owns gaze animation and blink deformations,
+including moving the wet strip with the lid. Do not use these scan vertex
+loops on a generated character. Native shading is the reference for review.
+
+### M3 measurements
+
+Source 844a50ea9, MacPoly 9.6.0 Debug runtime 0bcf5e649 on the M4 Pro.
+Single hardware-traced samples of elapsed time at 240 × 300, 32 spp, four
+bounces and native denoising, with other CPU activity on the machine.
+
+| Camera | Closed | Optical |
+| --- | ---: | ---: |
+| Front | 5.15 s | 7.11 s |
+| Three-quarter | 5.48 s | 6.79 s |
+| Profile | 5.10 s | 7.53 s |
+
+These six checks completed without warnings. At 720 × 292, 160 spp and
+eight bounces, the closed and moved-key shots each reported one recovered
+graphics reset. Both completed, as did the other four close-ups. The cause
+is unresolved. Keep warning checks enabled.

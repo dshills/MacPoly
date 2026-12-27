@@ -55,6 +55,10 @@ Build a minimal version of the lights in step 1. Keep that setup locked through 
 
 **Exit** — At fixed gaze the highlight follows a moving softbox. At fixed lighting the iris follows gaze independently. Side views show corneal curvature and iris depth without floating discs, black glass or doubled highlights. Test both eyes, upper-lid shadow, grazing angles, save/reopen and unchanged anime glints.
 
+**Prototype** — [Reproduce the editable scan study](../Scripts/Portrait/README.md#optical-eyes).
+The controls use existing object and material commands. The optical result is
+specific to the native path tracer. Rigged Studio attachment is a separate check.
+
 ## 4. Add scalp strands, brows, lashes and facial fuzz
 
 - Use the [existing groom model](../Sources/PolyCore/Groom.swift). [DocumentSnapshot](../Sources/PolyCore/DocumentModel.swift) currently holds one groom per object with one material slot. Bind fuzz to the head, scalp strands to a separate fitted scalp cap, and use separate brow and lash meshes where available. Avoid coincident duplicate skin. If separate hosts prove insufficient, design a layer migration separately.
