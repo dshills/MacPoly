@@ -1369,7 +1369,8 @@ extension StudioCharacter {
     /// Measure the saved and trial shells against exactly the same body.
     fileprivate func inspectClothing(_ scene: DocumentSnapshot, rig id: SkeletonID, wearer: ObjectID,
                                      clip: ClipID, frame: Int, adjusting kind: Garment.Kind?,
-                                     region: Clearance.Region?, budgetMM: Double) throws -> PoseClothing {
+                                     region: Clearance.Region?, budgetMM: Double,
+                                     compare: Garment.Kind? = nil, trial: MotionFit? = nil) throws -> PoseClothing {
         guard let rig = scene.skeletons[id], let action = scene.clips[clip],
               (action.startFrame...action.endFrame).contains(frame), (1...10).contains(budgetMM) else {
             throw PolyCoreError.invalidOperation("Choose a motion frame and a shift between 1 and 10 mm.")
@@ -1400,6 +1401,7 @@ extension StudioCharacter {
                   let binding = data.skinBinding, let original = scene.meshes[data.meshID], let place = worlds[piece] else {
                 throw PolyCoreError.invalidOperation("A fitted piece is missing its skin or mesh.")
             }
+            if let compare, garment.kind != compare { continue }
             let labels = rig.joints.map { node -> Clearance.Region in
                 var current: JointID? = node.id
                 while let bone = current {
@@ -1433,7 +1435,8 @@ extension StudioCharacter {
                 var result = Patch(report: .init(kind: garment.kind, name: title))
                 var panels = PoseClothing.Surface(), trim = PoseClothing.Surface()
                 if collect { result.faces = tris }
-                for t in tris {
+                for (ordinal, t) in tris.enumerated() {
+                    if ordinal.isMultiple(of: 256) { try Task.checkCancellation() }
                     let zone = zones[t.ids.y] == zones[t.ids.z] ? (zones[t.ids.y] ?? .torso) : (zones[t.ids.x] ?? .torso)
                     var pairs = 0, length = 0.0
                     grid.crossings(t) { _, point, extent in
@@ -1470,6 +1473,11 @@ extension StudioCharacter {
             }
             let start = try inspect(saved, collect: active)
             report.pieces.append(start.report)
+            if compare != nil {
+                try Task.checkCancellation()
+                if let trial { report.trial = try inspect(trial, collect: false).report }
+                break
+            }
             guard active, !start.affected.isEmpty else { continue }
             func skinMotion(_ solved: EvaluatedSkeleton, _ place: simd_double4x4) -> SkinningEvaluator.BoneMotion {
                 let back = place.inverse
@@ -1624,5 +1632,162 @@ extension StudioCharacter.Preview {
         guard let clip = base.clipID else { throw PolyCoreError.invalidOperation("Choose a motion to check clothing.") }
         return try recipe.inspectClothing(base.scene, rig: base.skeletonID, wearer: base.bodyID,
                                           clip: clip, frame: frame, adjusting: adjusting, region: region, budgetMM: budgetMM)
+    }
+}
+
+/// A read-only comparison of one garment with its proposed rest shape.
+/// Frames are whole, playable frames. No interpolated or unmeasured entries.
+public struct StudioClothingRange: Sendable {
+    public typealias Piece = StudioCharacter.PoseClothing.Piece
+    public typealias Region = StudioCharacter.Clearance.Region
+
+    public enum Coverage: String, CaseIterable, Sendable {
+        case keys = "Pose keys", sampled = "Sample", all = "All frames"
+
+        public func frames(in recipe: StudioCharacter, anchor: Int, last: Int) -> [Int] {
+            guard last >= 0, (0...last).contains(anchor) else { return [] }
+            if self == .all { return Array(0...last) }
+            var chosen = Set([anchor])
+            for region in StudioCharacter.PoseRegion.allCases {
+                for key in recipe.poseKeys(region, last: last) { chosen.insert(key.frame) }
+            }
+            if self == .sampled {
+                for i in 0...8 { chosen.insert(last * i / 8) }
+            }
+            return chosen.sorted()
+        }
+    }
+
+    public enum Metric: String, CaseIterable, Sendable {
+        case crossed = "All crossings", fabric = "Fabric", trim = "Trim"
+        case left = "Left", right = "Right", torso = "Torso", hem = "Hip / hem"
+        case length = "Intersection mm", inside = "Inside samples"
+
+        public var region: Region? {
+            switch self {
+            case .left: .left
+            case .right: .right
+            case .torso: .torso
+            case .hem: .hem
+            default: nil
+            }
+        }
+
+        public func value(_ piece: Piece) -> Double {
+            switch self {
+            case .crossed: Double(piece.crossed)
+            case .fabric: Double(piece.fabric.crossed)
+            case .trim: Double(piece.trim.crossed)
+            case .length: piece.lengthMM
+            case .inside: Double(piece.fabric.inside + piece.trim.inside)
+            default: Double(region.flatMap { piece.regions[$0]?.count } ?? 0)
+            }
+        }
+
+        public func increased(_ row: Frame) -> Bool {
+            row.change(self) > (self == .length ? 0.01 : 0)
+        }
+    }
+
+    public struct Frame: Sendable {
+        public let number: Int
+        public let source: Piece
+        public let adjusted: Piece?
+
+        public init(number: Int, source: Piece, adjusted: Piece?) {
+            self.number = number
+            self.source = source
+            self.adjusted = adjusted
+        }
+
+        public func change(_ metric: Metric) -> Double {
+            adjusted.map { metric.value($0) - metric.value(source) } ?? 0
+        }
+
+        public var regionalIncrease: Bool {
+            Region.allCases.contains { area in
+                (adjusted?.regions[area]?.count ?? 0) > (source.regions[area]?.count ?? 0)
+            }
+        }
+
+        /// Use a common center even if that contact disappears in the trial.
+        public func focus(_ metric: Metric) -> Region? {
+            if let region = metric.region { return region }
+            let regions = Region.allCases
+            func count(_ r: Region) -> Int { source.regions[r]?.count ?? 0 }
+            func increase(_ r: Region) -> Int { (adjusted?.regions[r]?.count ?? 0) - count(r) }
+            if let worse = regions.max(by: { increase($0) < increase($1) }), increase(worse) > 0 { return worse }
+            return regions.filter { count($0) > 0 }.max { count($0) < count($1) }
+        }
+    }
+
+    /// Keep prior measurements when expanding a review. Changing the fit
+    /// starts a fresh table. A partial scan never implies a clean frame.
+    public struct Table: Sendable {
+        public let anchor: Int
+        public let last: Int
+        public private(set) var rows: [Frame]
+
+        public init(_ current: Frame, last: Int) {
+            anchor = current.number
+            self.last = last
+            rows = [current]
+        }
+
+        public mutating func record(_ row: Frame) {
+            guard (0...last).contains(row.number), !rows.contains(where: { $0.number == row.number }) else { return }
+            rows.append(row)
+            if rows.count > 1 && rows[rows.count - 2].number > row.number { rows.sort { $0.number < $1.number } }
+        }
+
+        public func pending(_ frames: [Int]) -> [Int] {
+            let seen = Set(rows.map(\.number))
+            return frames.filter { !seen.contains($0) }
+        }
+
+        public func worse(_ metric: Metric) -> [Frame] {
+            rows.filter { metric.increased($0) }.sorted {
+                let a = $0.change(metric), b = $1.change(metric)
+                return a == b ? $0.number < $1.number : a > b
+            }
+        }
+
+        public func peak(_ metric: Metric, adjusted: Bool) -> Frame? {
+            func value(_ f: Frame) -> Double {
+                metric.value(adjusted ? f.adjusted ?? f.source : f.source)
+            }
+            return rows.max { value($0) < value($1) }
+        }
+
+    }
+
+    private let base: StudioCharacter.Preview.FrameSource
+    private let recipe: StudioCharacter
+    private let kind: Garment.Kind
+    private let fit: StudioCharacter.MotionFit?
+
+    /// Copy the warm model by value on a worker. The drawing actor can keep
+    /// evaluating independent viewpoints and exact frames during the scan.
+    public init(model: StudioCharacter.Preview, recipe: StudioCharacter,
+                kind: Garment.Kind, trial: StudioCharacter.MotionFit?) throws {
+        try recipe.validate()
+        var model = model, clean = recipe
+        clean.clearGarmentFits()
+        self.base = try model.prepare(clean, animated: true)
+        self.recipe = recipe
+        self.kind = kind
+        self.fit = trial
+    }
+
+    public func measure(_ frame: Int) throws -> Frame {
+        try Task.checkCancellation()
+        guard let clip = base.clipID else { throw PolyCoreError.invalidOperation("Missing clothing motion.") }
+        let pair = try recipe.inspectClothing(base.scene, rig: base.skeletonID, wearer: base.bodyID,
+                                              clip: clip, frame: frame, adjusting: nil, region: nil, budgetMM: 6,
+                                              compare: kind, trial: fit)
+        guard let before = pair.pieces.first, before.kind == kind else {
+            throw PolyCoreError.invalidOperation("The selected garment is unavailable.")
+        }
+        return Frame(number: frame, source: before, adjusted: pair.trial)
     }
 }

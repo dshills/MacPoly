@@ -151,14 +151,14 @@ struct CharacterStudioView: View {
                 } else if session.error.isEmpty {
                     ProgressView("Building \(draft.name)…")
                 }
-                if session.fitRegion != nil && !session.portrait && !session.updating {
+                if (session.activeRange == nil ? session.fitRegion != nil : session.activeRange?.point != nil) && !session.portrait && !session.updating {
                     Circle().stroke(.black.opacity(0.55), lineWidth: 3).frame(width: 44, height: 44)
                         .overlay(Circle().stroke(accent, lineWidth: 1.5)).offset(y: 8).allowsHitTesting(false)
                 }
                 VStack {
                     HStack {
                         Picker("Framing", selection: $session.portrait) {
-                            Text(session.focusPoint != nil ? "Contact" : (session.inspectionFrame == nil ? "Full body" : "Garment")).tag(false)
+                            Text((session.activeRange == nil ? session.focusPoint : session.activeRange?.point) != nil ? "Contact" : (session.inspectionFrame == nil ? "Full body" : "Garment")).tag(false)
                             Text(session.poseTimeline ? (session.poseRegion.lowerBody ? "Legs & feet" : "Upper body") : session.section == .hands ? "Hand" : "Portrait").tag(true)
                         }.pickerStyle(.segmented).labelsHidden().frame(width: session.poseTimeline ? 188 : 158)
                             .onChange(of: session.portrait) { session.refresh() }
@@ -179,7 +179,7 @@ struct CharacterStudioView: View {
                             .background(.black.opacity(0.6), in: Capsule())
                     }
                     if session.checkingPoseClothing, let piece = session.sourcePiece {
-                        Text("\(piece.name) · \(session.showingFit ? "Adjusted" : "Source") · F\(session.timelineFrame)")
+                        Text("\(piece.name) · \(session.showingFit ? "Adjusted" : "Source") · F\(session.clothingFrame)")
                             .monospacedDigit().padding(.horizontal, 14).padding(.vertical, 7)
                             .background(.black.opacity(0.55), in: Capsule())
                     } else if session.poseTimeline && session.timelineReady {
@@ -279,7 +279,11 @@ struct CharacterStudioView: View {
                     case .hair: grooming
                     case .outfit: outfit
                     case .pose:
-                        if session.checkingPoseClothing {
+                        if session.confirmingFit, let review = session.rangeReview {
+                            confirmPanel(review)
+                        } else if let review = session.activeRange {
+                            rangePanel(review)
+                        } else if session.checkingPoseClothing {
                             poseClothing
                         } else {
                             poseMode
@@ -288,7 +292,7 @@ struct CharacterStudioView: View {
                         }
                     }
                 }.padding(17)
-            }.id(session.section.rawValue + (session.motionReview == nil && !session.checkingPoseClothing ? "" : ".review"))
+            }.id(inspectorPage)
         }
     }
 
@@ -934,6 +938,236 @@ struct CharacterStudioView: View {
         }
     }
 
+    private var inspectorPage: String {
+        if session.confirmingFit { return "confirmFit" }
+        if session.activeRange != nil { return "motionRange" }
+        return session.section.rawValue + (session.motionReview == nil && !session.checkingPoseClothing ? "" : ".review")
+    }
+
+    private typealias Sweep = StudioClothingRange
+
+    // Draw measured frames only. A gap is unmeasured, including when a
+    // partial run is stopped or a sparse scan is expanded to the full clip.
+    private func rangeChart(_ review: StudioRangeReview) -> some View {
+        let rows = review.table.rows, metric = review.metric
+        let last = review.table.last, selected = review.current.number
+        let peak = rows.reduce(1.0) { max($0, metric.value($1.source), metric.value($1.adjusted ?? $1.source)) }
+        return GeometryReader { layout in
+            Canvas { ctx, size in
+                let dx = size.width / CGFloat(last + 1)
+                let width = max(1, min(7, dx * 0.84))
+                let h = size.height - 12
+                func bar(_ x: CGFloat, _ value: Double, _ color: Color) {
+                    let height = max(1, h * value / peak)
+                    ctx.fill(Path(CGRect(x: x, y: h - height, width: width / 2, height: height)), with: .color(color))
+                }
+                for item in rows {
+                    let center = (CGFloat(item.number) + 0.5) * dx
+                    let increased = metric.increased(item)
+                    bar(center - width / 2, metric.value(item.source), .white.opacity(0.6))
+                    if let after = item.adjusted {
+                        bar(center, metric.value(after), increased ? .orange : accent)
+                    }
+                    if increased {
+                        ctx.fill(Path(ellipseIn: CGRect(x: center - 2, y: h + 3, width: 4, height: 4)), with: .color(.orange))
+                    }
+                    if item.number == selected {
+                        let box = CGRect(x: center - width / 2 - 1, y: 1, width: width + 2, height: h + 9)
+                        ctx.stroke(Path(box), with: .color(.white), lineWidth: 1)
+                    }
+                }
+            }.contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                    let target = Int(drag.location.x / max(layout.size.width, 1) * CGFloat(last + 1))
+                    if let item = rows.min(by: { abs($0.number - target) < abs($1.number - target) }),
+                       item.number != selected { session.seekClothing(item, debounce: true) }
+                })
+        }.frame(height: 55).padding(6).background(.black.opacity(0.24), in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    private func rangeControls(_ review: StudioRangeReview) -> some View {
+        let frames = review.frames, pending = review.pending.count
+        let count = review.table.rows.count, total = review.table.last + 1
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 5) {
+                ForEach(Sweep.Coverage.allCases, id: \.self) { mode in
+                    let selected = mode == review.coverage
+                    Button { review.setCoverage(mode) } label: {
+                        Text(mode.rawValue).frame(maxWidth: .infinity).padding(.vertical, 6)
+                            .foregroundStyle(selected ? .black : .white)
+                            .background(selected ? accent : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                    }.buttonStyle(.plain).disabled(review.running).accessibilityIdentifier("studio.scan." + mode.rawValue)
+                }
+            }
+            Group {
+                switch review.coverage {
+                case .keys: Text("F\(review.table.anchor) + keyed joints · \(frames.count) frames")
+                case .sampled: Text("Keys + up to 9 samples · \(frames.count) frames")
+                case .all: Text("Every whole frame · F0–\(total - 1)")
+                }
+            }.font(.callout).foregroundStyle(.secondary)
+            HStack {
+                Text("\(count) / \(total) checked").monospacedDigit().fontWeight(.medium)
+                Spacer()
+                if review.running {
+                    Button("Stop") { review.stop() }.accessibilityIdentifier("studio.scanStop")
+                } else if pending > 0 {
+                    Button(review.stopped ? "Resume" : "Check \(pending) more") { session.scanClothing() }
+                        .accessibilityIdentifier("studio.scanRun")
+                } else {
+                    Text(review.unseen == 0 ? "Full clip" : "\(review.unseen) unseen").foregroundStyle(accent)
+                }
+            }
+            ProgressView(value: Double(count), total: Double(total)).tint(accent)
+            if !review.failure.isEmpty { Text(review.failure).foregroundStyle(.orange) }
+            else if review.stopped { Text("Stopped · partial results retained").foregroundStyle(.orange).font(.callout) }
+        }
+    }
+
+    private func rangeNavigation(_ review: StudioRangeReview) -> some View {
+        let metric = review.metric, cursor = review.cursor, row = review.current
+        let rows = review.table.rows
+        let warnings = review.worse.count
+        let number = { (v: Double) in String(format: metric == .length ? "%.2f" : "%.0f", v) }
+        return VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Menu(metric.rawValue) {
+                    ForEach(Sweep.Metric.allCases, id: \.self) { m in
+                        let count = review.table.worse(m).count
+                        Button(m.rawValue + (count > 0 ? " · \(count) ↑" : "")) {
+                            review.metric = m
+                            let warning = review.worse.first
+                            session.seekClothing(warning ?? review.table.peak(m, adjusted: session.showingFit), increase: warning != nil)
+                        }
+                    }
+                }.fixedSize().accessibilityIdentifier("studio.scanMetric")
+                Spacer()
+                Button("Peak") {
+                    session.seekClothing(review.table.peak(metric, adjusted: session.showingFit))
+                }.accessibilityIdentifier("studio.scanPeak").help("Most on the displayed cut")
+                if review.trial != nil {
+                    Button("Worse \(warnings)") { session.seekClothing(review.nextIncrease(), increase: true) }
+                        .disabled(warnings == 0).foregroundStyle(warnings == 0 ? Color.secondary : .orange)
+                        .accessibilityIdentifier("studio.scanWorse").help("Largest increase first, then each worse frame")
+                }
+            }
+            rangeChart(review)
+            HStack {
+                Button { session.seekClothing(rows[max(0, cursor - 1)]) } label: { Image(systemName: "chevron.left") }
+                    .disabled(cursor == 0).accessibilityLabel("Previous checked frame").accessibilityIdentifier("studio.scanPrev")
+                Text("F\(row.number)").bold()
+                Text(number(metric.value(row.source))).foregroundStyle(.secondary)
+                if let trial = row.adjusted {
+                    Text("→ " + number(metric.value(trial))).foregroundStyle(metric.increased(row) ? Color.orange : accent)
+                }
+                Spacer()
+                Button(review.closeUp ? "Full" : "Focus") {
+                    review.closeUp.toggle()
+                    session.seekClothing(row)
+                }.accessibilityIdentifier("studio.scanFocus")
+                Button { session.seekClothing(rows[min(cursor + 1, rows.count - 1)]) } label: { Image(systemName: "chevron.right") }
+                    .disabled(cursor == rows.count - 1).accessibilityLabel("Next checked frame").accessibilityIdentifier("studio.scanNext")
+            }.monospacedDigit().controlSize(.small)
+            if let area = review.region {
+                let garment = row.source.kind == .shirt || row.source.kind == .jacket
+                let title = garment ? area.rawValue : area == .left ? "Left" : "Right"
+                Text("Focus · \(title) · F\(row.number)").font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func riskSummary(_ review: StudioRangeReview) -> some View {
+        let table = review.table, crossed = table.worse(.crossed).count
+        let fabric = table.worse(.fabric).count, trim = table.worse(.trim).count
+        let areas = table.rows.filter(\.regionalIncrease).count
+        let inside = table.worse(.inside).count, length = table.worse(.length).count
+        return VStack(alignment: .leading, spacing: 5) {
+            Label("Frames with increases", systemImage: "exclamationmark.triangle")
+                .fontWeight(.semibold).foregroundStyle(crossed + fabric + trim + areas + inside + length > 0 ? Color.orange : Color.secondary)
+            Text("All \(crossed)  ·  Fabric \(fabric)  ·  Trim \(trim)")
+            Text("Area \(areas)  ·  Inside \(inside)  ·  Length \(length)")
+            if review.unseen > 0 {
+                Text("\(review.unseen) frames unchecked").foregroundStyle(.orange).fontWeight(.medium)
+            }
+        }.font(.callout).monospacedDigit().padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            .background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func rangePanel(_ review: StudioRangeReview) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Motion review", systemImage: "chart.bar").font(.title3.bold())
+                Spacer()
+                Text("\(draft.motion.title) · F\(review.current.number)").monospacedDigit().foregroundStyle(accent)
+            }
+            HStack {
+                Text(review.current.source.name).fontWeight(.medium)
+                Spacer()
+                if review.trial != nil {
+                    Button("Source") { session.compareClothing(false) }.foregroundStyle(session.showingFit ? Color.white : accent)
+                        .accessibilityIdentifier("studio.clothSource")
+                    Button("Adjusted") { session.compareClothing(true) }.foregroundStyle(session.showingFit ? accent : Color.white)
+                        .accessibilityIdentifier("studio.clothAdjusted")
+                }
+            }
+            rangeControls(review)
+            Divider()
+            rangeNavigation(review)
+            if review.trial != nil {
+                riskSummary(review)
+                Text("Orange marks increases. Drag to checked frames. Peak follows the displayed cut.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Drag to checked frames. Choose a frame to start fitting there.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            HStack {
+                Button("Cancel") { session.closeClothing() }.keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("studio.clothCancel")
+                Button("Edit fit") { session.leaveRange() }.accessibilityIdentifier("studio.scanBack")
+                Spacer()
+                if review.trial == nil {
+                    Button("Fit at F\(review.current.number)") { session.fitHere() }
+                        .accessibilityIdentifier("studio.scanHere")
+                } else {
+                    Button("Apply…") { session.reviewApply() }
+                        .disabled(!session.canReviewFit).accessibilityIdentifier("studio.scanApply")
+                }
+            }
+        }
+    }
+
+    private func confirmPanel(_ review: StudioRangeReview) -> some View {
+        let count = review.table.rows.count
+        return VStack(alignment: .leading, spacing: 14) {
+            Text("Apply to \(review.current.source.name.lowercased())?").font(.title3.bold())
+            Text("\(draft.motion.title) · \(count) of \(review.table.last + 1) frames checked").fontWeight(.medium)
+            riskSummary(review)
+            if let first = review.table.worse(.crossed).first {
+                Button("Inspect F\(first.number) · +\(Int(first.change(.crossed))) crossings") {
+                    session.confirmingFit = false
+                    session.reviewRange()
+                    review.metric = .crossed
+                    session.seekClothing(first, increase: true)
+                }.accessibilityIdentifier("studio.scanInspect")
+            }
+            Text("This changes the garment across all poses and clips. Covered skin is included. Unchecked motion and between-frame contacts can differ.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button("Back to motion review") {
+                session.confirmingFit = false
+                session.reviewRange()
+            }.accessibilityIdentifier("studio.scanReturn")
+            HStack {
+                Button("Cancel") { session.closeClothing() }.keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("studio.clothCancel")
+                Spacer()
+                Button("Apply to garment") { session.closeClothing(apply: true) }
+                    .disabled(!session.canReviewFit)
+                    .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.clothApply")
+            }
+        }
+    }
+
     private var poseClothing: some View {
         let trial = session.attemptedFit ? session.clothing?.trial : nil
         return VStack(alignment: .leading, spacing: 12) {
@@ -988,14 +1222,19 @@ struct CharacterStudioView: View {
                     Text(session.clothing == nil ? "Checking this pose…" : "Testing across the motion…")
                 }
             }
+            if !session.checkingFit, session.sourcePiece != nil {
+                Button { session.reviewRange() } label: {
+                    Label("Review motion range", systemImage: "chart.bar").frame(maxWidth: .infinity)
+                }.accessibilityIdentifier("studio.clothRange")
+            }
             HStack {
                 Button("Cancel") { session.closeClothing() }.keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("studio.clothCancel")
                 Spacer()
                 if trial != nil {
-                    Button("Apply to garment") { session.closeClothing(apply: true) }
-                        .disabled(!session.showingFit || session.updating || !session.error.isEmpty)
-                        .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.clothApply")
+                    Button("Apply…") { session.reviewApply() }
+                        .disabled(!session.canReviewFit)
+                        .buttonStyle(.borderedProminent).accessibilityIdentifier("studio.scanApply")
                 } else if let piece = session.sourcePiece {
                     Button("Preview adjustment") { session.checkClothing(adjust: true) }
                         .disabled(session.checkingFit || piece.crossed == 0 || session.attemptedFit)

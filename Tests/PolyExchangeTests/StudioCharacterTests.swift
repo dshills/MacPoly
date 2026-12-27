@@ -7,6 +7,29 @@ import simd
 import XCTest
 
 final class StudioPoseClothingTests: XCTestCase {
+    func testRangeCoverageUsesProjectedJointKeysAndOnlyPlayableFrames() throws {
+        typealias Mode = StudioClothingRange.Coverage
+        var figure = StudioCharacter(.theo)
+        figure.motion = .wave
+        let original = try figure.encoded()
+        XCTAssertEqual(Mode.keys.frames(in: figure, anchor: 5, last: 72), [5])
+        for region: StudioCharacter.PoseRegion in [.leftLeg, .leftFoot, .rightWrist] {
+            for frame in [12, 36, 48] {
+                try figure.editPose(.add(.init()), region: region, frame: frame, last: 72)
+            }
+        }
+        try figure.editPose(.add(.init()), region: .head, frame: 18, last: 72)
+        XCTAssertEqual(Mode.keys.frames(in: figure, anchor: 36, last: 72), [12, 18, 36, 48])
+        XCTAssertEqual(Mode.keys.frames(in: figure, anchor: 8, last: 36), [6, 8, 9, 18, 24])
+        XCTAssertEqual(Mode.sampled.frames(in: figure, anchor: 36, last: 72), [0, 9, 12, 18, 27, 36, 45, 48, 54, 63, 72])
+        XCTAssertEqual(Mode.all.frames(in: figure, anchor: 36, last: 73), Array(0...73))
+        XCTAssertTrue(Mode.all.frames(in: figure, anchor: 74, last: 73).isEmpty)
+        figure.motion = .idle
+        XCTAssertEqual(Mode.keys.frames(in: figure, anchor: 5, last: 72), [5])
+        XCTAssertEqual(Mode.sampled.frames(in: figure, anchor: 2, last: 3), [0, 1, 2, 3])
+        XCTAssertEqual(try StudioCharacter.read(original).keyedPoses, [])
+    }
+
     func testInteriorCrossingWithoutInsideVerticesAndTouchExclusions() throws {
         let a = StudioTriangle([0,0,0], [2,0,0], [0,2,0])
         let b = StudioTriangle([-1,0.5,-1], [3,0.5,-1], [1,0.5,1])
@@ -49,6 +72,33 @@ final class StudioPoseClothingTests: XCTestCase {
         }
         XCTAssertLessThanOrEqual(check.maximumMM, 6.02)
         XCTAssertGreaterThan(check.moved, 0)
+        let range = try StudioClothingRange(model: preview, recipe: draft, kind: .shirt, trial: check.replacement)
+        let anchor = try range.measure(f)
+        XCTAssertEqual(anchor.source.fabric, a.fabric)
+        XCTAssertEqual(anchor.source.trim, a.trim)
+        XCTAssertEqual(anchor.adjusted?.fabric, b.fabric)
+        XCTAssertEqual(anchor.adjusted?.trim, b.trim)
+        XCTAssertLessThan(anchor.change(.crossed), 0)
+        XCTAssertThrowsError(try range.measure(last + 1))
+        XCTAssertThrowsError(try range.measure(-1))
+        var table = StudioClothingRange.Table(anchor, last: last)
+        // Reverse the measured pair to create equal regressions. Ties must
+        // be stable even when the scan started in the middle of a clip.
+        for frame in [last, 0, last, f] {
+            table.record(.init(number: frame, source: b, adjusted: a))
+        }
+        XCTAssertEqual(table.rows.map(\.number), [0, f, last])
+        XCTAssertEqual(table.worse(.crossed).map(\.number), [0, last])
+        XCTAssertEqual(table.worse(.length).map(\.number), [0, last])
+        XCTAssertEqual(table.peak(.crossed, adjusted: true)?.number, 0)
+        XCTAssertEqual(table.peak(.crossed, adjusted: false)?.number, f)
+        XCTAssertEqual(table.pending([0, 1, 2, f, last]), [1, 2])
+        let sourceRange = try StudioClothingRange(model: preview, recipe: draft, kind: .shirt, trial: nil)
+        let raw = try sourceRange.measure(f - 1)
+        XCTAssertNil(raw.adjusted)
+        XCTAssertEqual(raw.change(.crossed), 0)
+        XCTAssertEqual(raw.source.fabric, try range.measure(f - 1).source.fabric)
+        XCTAssertEqual(try draft.encoded(), saved)
         draft.motionFit = try XCTUnwrap(check.replacement)
         let copy = try StudioCharacter.read(draft.encoded())
         XCTAssertEqual(draft, copy)

@@ -144,7 +144,120 @@ extension MacPolyDocumentController {
         InterfaceSnapshots.isReady = { session.image != nil && !session.updating && session.error.isEmpty }
     }
 
-    private func checkGarmentPose(_ tag: String, prior: StudioCharacter,
+    private func checkRange(_ tag: String, prior: StudioCharacter, folder: URL, invalidate: Bool,
+                            press: @MainActor (String, Bool, Bool) async throws -> Void,
+                            picture: @MainActor (String) async throws -> Void,
+                            settle: @MainActor () async throws -> Void) async throws {
+        func expect(_ ok: Bool, _ note: String) throws {
+            if !ok { throw PolyCoreError.invalidOperation("Motion review failed at \(note).") }
+        }
+        func act(_ id: String) async throws { try await press(id, false, false) }
+        try await act("clothRange")
+        guard let review = session.activeRange, let expected = session.clothing?.replacement else {
+            throw PolyCoreError.invalidOperation("Missing frame comparison.")
+        }
+        let last = session.frameCount
+        try expect(review.table.rows.count == 1 && !review.running && review.current.number == 36, "on demand")
+        func waitFor(_ target: Int) async throws {
+            let start = ContinuousClock.now
+            while review.running && review.table.rows.count < target && ContinuousClock.now - start < .seconds(180) {
+                try await Task.sleep(for: .milliseconds(30))
+            }
+            try expect(review.failure.isEmpty && review.table.rows.count >= target, "progress \(review.failure)")
+        }
+        func finish() async throws {
+            let started = ContinuousClock.now
+            let pending = review.pending.count
+            try await act("scanRun")
+            while review.running && ContinuousClock.now - started < .seconds(180) {
+                try await Task.sleep(for: .milliseconds(60))
+            }
+            try expect(!review.running && review.failure.isEmpty && review.pending.isEmpty, "completion \(review.failure)")
+            print("STUDIO RANGE \(tag) \(review.coverage.rawValue) +\(pending) rows \(review.table.rows.count)/\(last + 1) \(ContinuousClock.now - started)")
+        }
+        if invalidate {
+            try await act("scan.All frames")
+            try await act("scanRun")
+            try await waitFor(2)
+            try expect(!session.canReviewFit && review.running, "apply during check")
+            session.closeClothing(apply: true)
+            try expect(session.recipe == prior && session.activeRange === review, "apply guarded")
+            let before = review.table.rows.count, start = ContinuousClock.now
+            try await act("clothSource")
+            try await picture(tag + "-scanning")
+            try expect(review.running && !session.showingFit && session.recipe == prior, "redraw during scan")
+            print("STUDIO RANGE \(tag) redraw with capture \(ContinuousClock.now - start), rows \(before) -> \(review.table.rows.count)")
+            let abort = ContinuousClock.now
+            try await act("scanStop")
+            let n = review.table.rows.count
+            try expect(review.stopped && !review.running && review.unseen > 0, "stop")
+            print("STUDIO RANGE \(tag) stop with control dispatch \(ContinuousClock.now - abort) at \(n)")
+            try await Task.sleep(for: .milliseconds(350))
+            try expect(review.table.rows.count == n, "no stale result")
+            try await act("scanRun")
+            try await waitFor(n + 1)
+            try await act("scanBack")
+            try expect(!review.running && session.activeRange == nil && session.clothingFrame == 36, "back")
+            try await press("clothShift", true, false)
+            try expect(session.rangeReview == nil && !session.attemptedFit && session.shiftMM > 6, "edit invalidation")
+            try await press("clothShift", false, true)
+            try expect(session.shiftMM == 6 && session.recipe == prior && !session.canUndo, "edit rollback")
+            return
+        }
+        try await finish()
+        try expect(review.table.rows.map(\.number) == [12,18,36,48], "distinct pose keys")
+        try await act("scan.Sample")
+        try await finish()
+        try expect(review.unseen > 0 && review.table.rows.first?.number == 0 && review.table.rows.last?.number == last, "sample endpoints")
+        try await picture(tag + "-sample")
+        try await act("scan.All frames")
+        try await finish()
+        let table = review.table, worse = table.worse(.crossed)
+        try expect(table.rows.map(\.number) == Array(0...last), "complete coverage")
+        guard let first = worse.first, let peak = table.peak(.crossed, adjusted: true) else {
+            throw PolyCoreError.invalidOperation("Expected a visible trade-off.")
+        }
+        var csv = "frame,fabric,trim,adjustedFabric,adjustedTrim,sourceMM,adjustedMM,inside,adjustedInside,near,adjustedNear\n"
+        for row in table.rows {
+            guard let b = row.adjusted else { throw PolyCoreError.invalidOperation("Unpaired range result.") }
+            let a = row.source
+            csv += "\(row.number),\(a.fabric.crossed),\(a.trim.crossed),\(b.fabric.crossed),\(b.trim.crossed),\(a.lengthMM),\(b.lengthMM),"
+            csv += "\(a.fabric.inside + a.trim.inside),\(b.fabric.inside + b.trim.inside),\(a.fabric.near + a.trim.near),\(b.fabric.near + b.trim.near)\n"
+        }
+        try csv.write(to: folder.appendingPathComponent(tag + "-range.csv"), atomically: true, encoding: .utf8)
+        try await act("scanPeak")
+        try await picture(tag + "-peak")
+        try expect(session.clothingFrame == peak.number && session.timelineFrame == 36, "trial peak")
+        try await act("scanWorse")
+        try await picture(tag + "-worse")
+        try expect(review.current.number == first.number && first.change(.crossed) > 0, "worst regression")
+        let after = session.image?.dataProvider?.data
+        try await act("clothSource")
+        try await picture(tag + "-original")
+        try expect(session.clothingFrame == first.number && !session.canReviewFit, "source frame")
+        try await act("scanPeak")
+        try await settle()
+        try expect(session.clothingFrame == table.peak(.crossed, adjusted: false)?.number, "source peak")
+        try await act("clothAdjusted")
+        try await settle()
+        try await act("scanApply")
+        try await picture(tag + "-warning")
+        try expect(session.confirmingFit && session.recipe == prior && !session.canUndo, "before apply")
+        try await act("scanInspect")
+        try await settle()
+        guard let after, let comparison = session.image?.dataProvider?.data, CFEqual(after, comparison) else {
+            throw PolyCoreError.invalidOperation("Jump back changed the adjusted frame.")
+        }
+        try expect(session.clothingFrame == first.number && session.clothing?.replacement == expected, "warning jump")
+        try await act("scanWorse")
+        try await settle()
+        try expect(session.clothingFrame == worse[1 % worse.count].number, "next increase")
+        try await act("scanApply")
+        try await settle()
+        print("STUDIO RANGE \(tag) peak \(peak.number) worst \(first.number) regressions \(worse.map(\.number))")
+    }
+
+    private func checkGarmentPose(_ tag: String, prior: StudioCharacter, folder: URL,
                                   press: @MainActor (String, Bool, Bool) async throws -> Void,
                                   picture: @MainActor (String) async throws -> Void,
                                   settle: @MainActor () async throws -> Void) async throws {
@@ -211,11 +324,13 @@ extension MacPolyDocumentController {
         }
         try await act("clothAdjusted")
         try await settle()
+        try await checkRange(tag, prior: prior, folder: folder, invalidate: true, press: press, picture: picture, settle: settle)
         try await act("clothCancel")
         try await settle()
         try expect(!session.canUndo && session.recipe == prior && session.timelineFrame == 36, "discard trial")
         try await measured("clothCheck")
         try await measured("clothPreview")
+        try await checkRange(tag, prior: prior, folder: folder, invalidate: false, press: press, picture: picture, settle: settle)
         try await act("clothApply")
         let applied = session.recipe
         var reset = applied
@@ -401,7 +516,7 @@ extension MacPolyDocumentController {
             try await act("Motion")
             try await act("poseKeys")
             if clothing {
-                try await checkGarmentPose(tag, prior: prior, press: press, picture: picture, settle: settle)
+                try await checkGarmentPose(tag, prior: prior, folder: folder, press: press, picture: picture, settle: settle)
                 let unchanged = try Data(contentsOf: url) == original
                 try expect(unchanged, "unchanged keyed recipe")
             } else if lower {
@@ -1626,11 +1741,123 @@ extension MacPolyDocumentController {
     #endif
 }
 
+/// One review owns one fixed garment, cut, motion and trial. Only the
+/// diagram and cursor live on the main actor. The scan has no drawing work.
+@MainActor @Observable final class StudioRangeReview {
+    typealias Sweep = StudioClothingRange
+    typealias Frame = Sweep.Frame
+    let recipe: StudioCharacter
+    let trial: StudioCharacter.MotionFit?
+    let kind: Garment.Kind
+    private(set) var table: Sweep.Table
+    private(set) var coverage = Sweep.Coverage.keys
+    private(set) var running = false
+    private(set) var stopped = false
+    private(set) var failure = ""
+    private(set) var current: Frame
+    var metric: Sweep.Metric = .crossed
+    var closeUp = true
+    var visible = false
+    @ObservationIgnored private var job: Task<Void, Never>?
+    @ObservationIgnored private var generation = 0
+
+    init(_ recipe: StudioCharacter, source: Sweep.Piece, comparison: StudioCharacter.PoseClothing,
+         useTrial: Bool, last: Int) {
+        self.recipe = recipe
+        kind = source.kind
+        trial = useTrial ? comparison.replacement : nil
+        let first = Frame(number: comparison.frame, source: source, adjusted: useTrial ? comparison.trial : nil)
+        table = .init(first, last: last)
+        current = first
+    }
+
+    var frames: [Int] { coverage.frames(in: recipe, anchor: table.anchor, last: table.last) }
+    var pending: [Int] { table.pending(frames) }
+    var unseen: Int { table.last + 1 - table.rows.count }
+    var cursor: Int { table.rows.firstIndex { $0.number == current.number } ?? 0 }
+    var worse: [Frame] { table.worse(metric) }
+    var region: Sweep.Region? { closeUp ? current.focus(metric) : nil }
+    var point: SIMD3<Double>? {
+        guard let region else { return nil }
+        return current.source.regions[region]?.point ?? current.adjusted?.regions[region]?.point
+    }
+
+    func setCoverage(_ requested: Sweep.Coverage) {
+        guard !running else { return }
+        coverage = requested
+        stopped = false
+        failure = ""
+    }
+
+    // Peak, scrubbing and ordinary frame steps can land on a regression
+    // by coincidence. Only a deliberate warning jump starts a cycle.
+    @ObservationIgnored private var cycling: Sweep.Metric?
+
+    func select(_ frame: Frame, increase: Bool) {
+        current = frame
+        cycling = increase ? metric : nil
+    }
+
+    func nextIncrease() -> Frame? {
+        let warnings = worse
+        guard !warnings.isEmpty else { return nil }
+        guard cycling == metric, let i = warnings.firstIndex(where: { $0.number == current.number }) else { return warnings.first }
+        return warnings[(i + 1) % warnings.count]
+    }
+
+    func stop() {
+        generation += 1
+        job?.cancel()
+        job = nil
+        if running { stopped = true }
+        running = false
+    }
+
+    fileprivate func run(_ preview: CharacterStudioPreview) {
+        let remaining = pending
+        guard !running, !remaining.isEmpty else { return }
+        generation += 1
+        cycling = nil
+        let ticket = generation, value = recipe, garment = kind, fit = trial
+        running = true
+        stopped = false
+        failure = ""
+        job = Task.detached(priority: .utility) { [weak self] in
+            do {
+                let copy = await preview.clothingModel()
+                try Task.checkCancellation()
+                let scan = try Sweep(model: copy, recipe: value, kind: garment, trial: fit)
+                for frame in remaining {
+                    let measured = try scan.measure(frame)
+                    try Task.checkCancellation()
+                    await self?.record(measured, ticket: ticket)
+                }
+                await self?.finish(ticket, error: "")
+            } catch {
+                if !Task.isCancelled { await self?.finish(ticket, error: error.localizedDescription) }
+            }
+        }
+    }
+
+    private func record(_ frame: Frame, ticket: Int) {
+        guard running, ticket == generation else { return }
+        table.record(frame)
+    }
+
+    private func finish(_ ticket: Int, error: String) {
+        guard ticket == generation else { return }
+        running = false
+        job = nil
+        failure = error
+    }
+}
+
 /// A renderer belongs to one draft. Frames are bounded and keyed by all settings
 /// affecting their appearance. No generated mesh is shared with a live document.
 private actor CharacterStudioPreview {
     private lazy var artist = PictureArtist()
     private var model = StudioCharacter.Preview()
+    func clothingModel() -> StudioCharacter.Preview { model }
 
     func clothing(_ recipe: StudioCharacter, frame: Int, adjusting: Garment.Kind?,
                   region: StudioCharacter.Clearance.Region?, budgetMM: Double) throws -> StudioCharacter.PoseClothing {
@@ -2366,11 +2593,12 @@ private actor CharacterStudioPreview {
 
     func refresh(debounce: Bool = false) {
         drawing?.cancel()
+        let focus = activeRange == nil ? focusPoint : activeRange?.point
         let view = CharacterStudioPreview.Viewpoint(azimuth: angle, portrait: portrait,
                                                     leftHand: section == .hands && portrait ? leftHand : nil,
                                                     upperBody: poseTimeline, lowerBody: poseTimeline && poseRegion.lowerBody,
-                                                    animated: animated, zoom: zoom, fitting: inspectionFrame != nil || focusPoint != nil,
-                                                    focus: focusPoint)
+                                                    animated: animated, zoom: zoom, fitting: inspectionFrame != nil || focus != nil,
+                                                    focus: focus)
         updating = true
         error = ""
         drawing = Task { [weak self, preview] in
@@ -2388,7 +2616,9 @@ private actor CharacterStudioPreview {
                         previewValue.motionFit = self?.showingFit == true ? review.fit : review.sourceFit
                     }
                     let exact: Int?
-                    if self?.usingTimeline == true {
+                    if let review = self?.activeRange {
+                        exact = review.current.number
+                    } else if self?.usingTimeline == true {
                         exact = self?.enterFromBody == true ? nil : (nextFrame ?? self?.timelineFrame)
                     } else {
                         exact = self?.inspectionFrame ?? (view.animated ? self?.exactBodyFrame : nil)
@@ -2405,7 +2635,9 @@ private actor CharacterStudioPreview {
                     if bodyDimensions != frame.dimensions { bodyDimensions = frame.dimensions }
                     if usingTimeline {
                         timelineReady = frame.last > 0
-                        timelineFrame = min(exact ?? (index * frame.last / 24), frame.last)
+                        if activeRange == nil {
+                            timelineFrame = min(exact ?? (index * frame.last / 24), frame.last)
+                        }
                         enterFromBody = false
                     }
                     updating = false
@@ -2437,6 +2669,85 @@ private actor CharacterStudioPreview {
         owner = nil
     }
 
+    private(set) var rangeReview: StudioRangeReview?
+    var activeRange: StudioRangeReview? { rangeReview?.visible == true ? rangeReview : nil }
+    var clothingFrame: Int { activeRange?.current.number ?? timelineFrame }
+    var confirmingFit = false
+    private var rangeCamera: (portrait: Bool, zoom: Double, angle: Int)?
+
+    private func discardRange() {
+        rangeReview?.stop()
+        rangeReview = nil
+        rangeCamera = nil
+        confirmingFit = false
+    }
+
+    func reviewRange() {
+        guard !checkingFit, let report = clothing, let source = sourcePiece else { return }
+        if rangeReview == nil {
+            rangeReview = StudioRangeReview(recipe, source: source, comparison: report,
+                                            useTrial: attemptedFit && report.trial != nil, last: frameCount)
+        }
+        guard let review = rangeReview else { return }
+        confirmingFit = false
+        if !review.visible { rangeCamera = (portrait, zoom, angle) }
+        review.visible = true
+        portrait = false
+        zoom = 1
+        refresh()
+    }
+
+    func scanClothing() {
+        guard let review = activeRange, !confirmingFit, matchesReview(review) else { return }
+        review.run(preview)
+    }
+
+    private func matchesReview(_ review: StudioRangeReview) -> Bool {
+        review.recipe == recipe && review.kind == selectedPiece && review.table.anchor == timelineFrame
+            && review.trial == (attemptedFit ? clothing?.replacement : nil)
+    }
+
+    func seekClothing(_ frame: StudioClothingRange.Frame?, debounce: Bool = false, increase: Bool = false) {
+        guard let frame, let review = activeRange else { return }
+        review.select(frame, increase: increase)
+        portrait = false
+        refresh(debounce: debounce)
+    }
+
+    func leaveRange() {
+        rangeReview?.stop()
+        rangeReview?.visible = false
+        if let camera = rangeCamera {
+            portrait = camera.portrait
+            zoom = camera.zoom
+            angle = camera.angle
+        }
+        rangeCamera = nil
+        refresh()
+    }
+
+    func fitHere() {
+        guard let review = activeRange, review.trial == nil else { return }
+        let frame = review.current.number, piece = review.kind
+        closeClothing()
+        seekTimeline(frame)
+        checkClothing(preferred: piece)
+    }
+
+    var canReviewFit: Bool {
+        guard !checkingFit, !updating, error.isEmpty, showingFit, attemptedFit,
+              selectedPiece == clothing?.trial?.kind, clothing?.replacement != nil,
+              timelineFrame == clothing?.frame else { return false }
+        if let review = rangeReview { return !review.running && review.failure.isEmpty && matchesReview(review) }
+        return true
+    }
+
+    func reviewApply() {
+        guard canReviewFit else { return }
+        if rangeReview == nil { reviewRange() }
+        confirmingFit = true
+    }
+
     private var clothingView: (portrait: Bool, zoom: Double, angle: Int)?
     var checkingPoseClothing: Bool { clothingView != nil }
     private(set) var clothing: StudioCharacter.PoseClothing?
@@ -2448,7 +2759,7 @@ private actor CharacterStudioPreview {
         clothing?.pieces.first { $0.kind == selectedPiece }
     }
 
-    func checkClothing(adjust: Bool = false) {
+    func checkClothing(adjust: Bool = false, preferred: Garment.Kind? = nil) {
         guard poseTimeline, timelineReady, !playing, !busy, !checkingFit,
               !editingKey, !showingPoseSource, adjust == checkingPoseClothing else { return }
         if !adjust {
@@ -2458,6 +2769,7 @@ private actor CharacterStudioPreview {
             zoom = 1
             refresh()
         }
+        discardRange()
         let value = recipe, frame = timelineFrame, piece = adjust ? selectedPiece : nil
         let region = fitLocal ? fitRegion : nil, budget = shiftMM
         checkingFit = true
@@ -2476,7 +2788,7 @@ private actor CharacterStudioPreview {
                     refresh()
                 } else {
                     let first = report.pieces.max { $0.crossed < $1.crossed }
-                    choosePiece(first?.kind)
+                    choosePiece(report.pieces.first { $0.kind == preferred }?.kind ?? first?.kind)
                 }
             } catch {
                 guard let self, !Task.isCancelled else { return }
@@ -2488,6 +2800,7 @@ private actor CharacterStudioPreview {
 
     func choosePiece(_ kind: Garment.Kind?) {
         guard !checkingFit else { return }
+        discardRange()
         selectedPiece = kind
         fitLocal = false
         let region = StudioCharacter.Clearance.Region.allCases.max {
@@ -2509,6 +2822,7 @@ private actor CharacterStudioPreview {
 
     func changeShift(_ amount: Double, local: Bool) {
         guard !checkingFit else { return }
+        discardRange()
         shiftMM = amount
         fitLocal = local && fitRegion != nil
         attemptedFit = false
@@ -2525,9 +2839,8 @@ private actor CharacterStudioPreview {
         guard let old = clothingView else { return }
         var copy = recipe
         if apply {
-            guard !checkingFit, !updating, error.isEmpty, showingFit, attemptedFit,
-                  let fit = clothing?.replacement, let kind = selectedPiece,
-                  kind == clothing?.trial?.kind, timelineFrame == clothing?.frame else { return }
+            guard confirmingFit, canReviewFit, let fit = clothing?.replacement,
+                  let kind = selectedPiece else { return }
             copy[fit: kind] = fit
         }
         clearFit()
@@ -2541,6 +2854,7 @@ private actor CharacterStudioPreview {
     }
 
     func clearFit() {
+        discardRange()
         clothingView = nil
         clothing = nil
         selectedPiece = nil
