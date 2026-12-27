@@ -132,22 +132,82 @@ private final class FieldScope {
         captures = named
     }
 
+    // Worker queues have a small stack. Keep pending operands on the heap so
+    // each ordinary instruction finishes before another enters execute().
+    private enum Work {
+        case visit(String, Domain)
+        case choose(GeometryFieldNode, Domain)
+        case finish(GeometryFieldNode, Domain, GeometryFieldNode)
+    }
+
     func resolve(_ id: String, on domain: Domain) throws -> FieldColumn {
-        if let result = memo[domain]?[id] { return result }
-        guard let node = nodes[id] else { throw PolyCoreError.invalidOperation("Unknown field source '\(id)'.") }
-        let key = GeometryFieldNode(node.op == .simulationZone ? id : "", node.op, inputs: node.inputs,
-                                    value: node.value, key: node.key, domain: node.domain,
-                                    iterations: node.iterations, muted: node.muted)
-        if let cached = expressions[domain]?[key] {
-            run.reused += 1
-            return cached
+        var work: [Work] = [.visit(id, domain)]
+        while let item = work.popLast() {
+            switch item {
+            case let .visit(source, d):
+                if memo[d]?[source] != nil { continue }
+                guard let node = nodes[source] else {
+                    throw PolyCoreError.invalidOperation("Unknown field source '\(source)'.")
+                }
+                let key = GeometryFieldNode(node.op == .simulationZone ? source : "", node.op, inputs: node.inputs,
+                                            value: node.value, key: node.key, domain: node.domain,
+                                            iterations: node.iterations, muted: node.muted)
+                if let cached = expressions[d]?[key] {
+                    run.reused += 1
+                    memo[d, default: [:]][source] = cached
+                    continue
+                }
+                run.evaluated += 1
+                guard run.evaluated <= 500_000 else { throw PolyCoreError.invalidOperation("Field instruction budget exceeded.") }
+                work.append(.finish(node, d, key))
+                if let bypass = bypass(node) {
+                    work.append(.visit(bypass, d))
+                } else if node.op == .select {
+                    work.append(.choose(node, d))
+                    work.append(.visit(node.inputs["condition"]!, d))
+                } else if node.op == .attribute {
+                    work.append(.visit(captures[node.key!]!, d))
+                } else if node.op == .capture {
+                    work.append(.visit(node.inputs["value"]!, node.domain ?? d))
+                } else {
+                    for port in node.inputs.keys.sorted().reversed() {
+                        work.append(.visit(node.inputs[port]!, d))
+                    }
+                }
+            case let .choose(node, d):
+                // A uniform condition must never run the inactive branch.
+                if case .uniform(.bool(let condition)) = memo[d]?[node.inputs["condition"]!] {
+                    work.append(.visit(node.inputs[condition ? "a" : "b"]!, d))
+                } else {
+                    work.append(.visit(node.inputs["b"]!, d))
+                    work.append(.visit(node.inputs["a"]!, d))
+                }
+            case let .finish(node, d, key):
+                let result: FieldColumn
+                if let source = bypass(node) {
+                    result = try resolved(source, on: d)
+                } else if node.op == .group || node.op == .repeatZone || node.op == .simulationZone {
+                    result = try evaluateGroup(node, on: d)
+                } else {
+                    result = try execute(node, on: d)
+                }
+                memo[d, default: [:]][node.id] = result
+                expressions[d, default: [:]][key] = result
+            }
         }
-        run.evaluated += 1
-        guard run.evaluated <= 500_000 else { throw PolyCoreError.invalidOperation("Field instruction budget exceeded.") }
-        let result = try execute(node, on: domain)
-        memo[domain, default: [:]][id] = result
-        expressions[domain, default: [:]][key] = result
-        return result
+        return try resolved(id, on: domain)
+    }
+
+    private func resolved(_ id: String, on domain: Domain) throws -> FieldColumn {
+        guard let column = memo[domain]?[id] else {
+            throw PolyCoreError.invalidOperation("Missing evaluated field input '\(id)'.")
+        }
+        return column
+    }
+
+    private func bypass(_ node: GeometryFieldNode) -> String? {
+        guard node.muted else { return nil }
+        return node.inputs["a"] ?? node.inputs["value"] ?? node.inputs["initial"]
     }
 
     // The program validator proves every port exists and carries its expected
@@ -156,14 +216,11 @@ private final class FieldScope {
         let ctx = run.context
         let ids = try ctx.ids(domain)
         let count = ids.count
-        func arg(_ key: String) throws -> FieldColumn { try resolve(node.inputs[key]!, on: domain) }
+        func arg(_ key: String) throws -> FieldColumn { try resolved(node.inputs[key]!, on: domain) }
         func compute(_ type: GeometryFieldType, _ sources: [FieldColumn], _ block: (Int) throws -> NodeValue) throws -> FieldColumn {
             let uniform = !sources.isEmpty && sources.allSatisfy(\.isUniform)
             try ctx.reserve(uniform ? 1 : count, stride: type == .vec3 || type == .color ? 32 : 8)
             return try .make(type, count: count, uniform: uniform, body: block)
-        }
-        if node.muted, let id = node.inputs["a"] ?? node.inputs["value"] ?? node.inputs["initial"] {
-            return try resolve(id, on: domain)
         }
         switch node.op {
         case .constant: return .uniform(node.value!)
@@ -325,44 +382,50 @@ private final class FieldScope {
             return column
         case .capture:
             let source = node.domain ?? domain
-            let values = try resolve(node.inputs["value"]!, on: source)
+            let values = try resolved(node.inputs["value"]!, on: source)
             return try ctx.adapt(values, from: source, to: domain)
         case .storedValue: return try ctx.stored(node, domain: domain)
-        case .attribute: return try resolve(captures[node.key!]!, on: domain)
+        case .attribute: return try resolved(captures[node.key!]!, on: domain)
         case .group, .repeatZone, .simulationZone:
-            let body = run.groups[node.key!]!
-            var bound: [String: FieldColumn] = [:]
-            for socket in body.sockets {
-                if node.inputs[socket.id] != nil { bound[socket.id] = try arg(socket.id) }
-                else { bound[socket.id] = .uniform(socket.value) }
-            }
-            func step() throws -> FieldColumn {
-                let local = FieldScope(run: run, nodes: body.nodes, bindings: bound, domain: domain)
-                return try local.resolve(body.output, on: domain)
-            }
-            if node.op == .group { return try step() }
-            let simulation = node.op == .simulationZone
-            let key = domain.rawValue + "/" + node.id
-            let start = simulation ? run.resume?.frame ?? 0 : 0
-            let end = simulation ? run.frame : node.iterations!
-            guard end - start <= 4096 else {
-                throw PolyCoreError.invalidOperation("Run at most 4096 steps before saving a simulation checkpoint.")
-            }
-            var state = try arg("initial")
-            if simulation, let checkpoint = run.resume {
-                guard let restored = checkpoint.states[key], restored.valid(count: count, type: state.type) else {
-                    throw PolyCoreError.invalidOperation("Missing or incompatible state for simulation '\(node.id)'.")
-                }
-                state = restored
-            }
-            for i in start..<end {
-                try Task.checkCancellation()
-                bound["state"] = state
-                bound["step"] = .uniform(.int(i))
-                state = try step()
-            }
-            if simulation { run.states[key] = state }
-            return state
+            preconditionFailure("Group instructions run outside the arithmetic interpreter.")
         }
+    }
+
+    private func evaluateGroup(_ node: GeometryFieldNode, on domain: Domain) throws -> FieldColumn {
+        let count = try run.context.ids(domain).count
+        func arg(_ key: String) throws -> FieldColumn { try resolved(node.inputs[key]!, on: domain) }
+        let body = run.groups[node.key!]!
+        var bound: [String: FieldColumn] = [:]
+        for socket in body.sockets {
+            if node.inputs[socket.id] != nil { bound[socket.id] = try arg(socket.id) }
+            else { bound[socket.id] = .uniform(socket.value) }
+        }
+        func step() throws -> FieldColumn {
+            let local = FieldScope(run: run, nodes: body.nodes, bindings: bound, domain: domain)
+            return try local.resolve(body.output, on: domain)
+        }
+        if node.op == .group { return try step() }
+        let simulation = node.op == .simulationZone
+        let key = domain.rawValue + "/" + node.id
+        let start = simulation ? run.resume?.frame ?? 0 : 0
+        let end = simulation ? run.frame : node.iterations!
+        guard end - start <= 4096 else {
+            throw PolyCoreError.invalidOperation("Run at most 4096 steps before saving a simulation checkpoint.")
+        }
+        var state = try arg("initial")
+        if simulation, let checkpoint = run.resume {
+            guard let restored = checkpoint.states[key], restored.valid(count: count, type: state.type) else {
+                throw PolyCoreError.invalidOperation("Missing or incompatible state for simulation '\(node.id)'.")
+            }
+            state = restored
+        }
+        for i in start..<end {
+            try Task.checkCancellation()
+            bound["state"] = state
+            bound["step"] = .uniform(.int(i))
+            state = try step()
+        }
+        if simulation { run.states[key] = state }
+        return state
     }
 }

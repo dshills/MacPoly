@@ -4,6 +4,7 @@ import json
 import math
 import os
 from pathlib import Path
+import struct
 import subprocess
 import sys
 
@@ -114,6 +115,21 @@ def check(root):
     cli = os.getenv("MACPOLY_CLI", "/Applications/MacPoly.app/Contents/Helpers/macpoly")
     blender = os.getenv("BLENDER", "/Applications/Blender.app/Contents/MacOS/Blender")
     root.mkdir()
+    # The six-object path bypasses the original radial graph for staging.
+    # Export it alone too, exercising the field interpreter on the CLI worker.
+    with bridge.macpoly(cli) as call:
+        call("scene_new", template="empty")
+        call("object_add_primitive", kind="cube", name="Host")
+        call("geo_nodes_apply_starter", object="Host", starter="radial")
+        call("scene_save", path=str(root / "Host.macpoly"))
+        count = call("geo_nodes_spreadsheet", object="Host", node="Spiral", domain="instance", limit=1)["total"]
+        call("export_glb", outputPath=str(root / "Host.glb"), allowLoss=["all"])
+        with (root / "Host.glb").open("rb") as glb:
+            glb.seek(12)
+            size, chunk = struct.unpack("<I4s", glb.read(8))
+            assert chunk == b"JSON"
+            nodes = json.loads(glb.read(size))["nodes"]
+            assert sum("mesh" in node for node in nodes) == count == 16
     old, new = root / "Original.macpoly", root / "Returned.macpoly"
     with bridge.macpoly(cli) as call:
         fixture(call, old)
