@@ -432,7 +432,16 @@ public struct ModifierStackEvaluator: Sendable {
     }
 
     static func keepsFoldsUntilSubdivision(_ modifiers: [ModifierSpec], quality: EvaluationQuality) -> Bool {
+        reachesSubdivision(modifiers, quality: quality, allowCurveArrays: false)
+    }
+
+    private static func reachesSubdivision(
+        _ modifiers: [ModifierSpec], quality: EvaluationQuality, allowCurveArrays: Bool
+    ) -> Bool {
         for modifier in modifiers where modifier.enabled {
+            // Rigid curve placements preserve disjoint split pairs. The
+            // placement API requires valid faces, so never pass folds to it.
+            if allowCurveArrays, modifier.reach == nil, case .surface(.curveArray) = modifier.kind { continue }
             guard takesFolds(modifier) else { return false }
             guard case .subdivide(let levels, let viewport, _, _) = modifier.kind else { continue }
             // Without a level at this quality it passes the mesh on as it is.
@@ -462,7 +471,7 @@ public struct ModifierStackEvaluator: Sendable {
         let enabled = modifiers.filter(\.enabled)
         // Only whole disjoint replicas may precede restoration. A partial
         // modifier's whole-operation callback must keep the editable faces.
-        let useSplitHistory = keepsFoldsUntilSubdivision(enabled, quality: quality)
+        let useSplitHistory = reachesSubdivision(enabled, quality: quality, allowCurveArrays: true)
         func sources(after index: Int) -> Set<ModifierReach.Source> { Set(enabled.dropFirst(index + 1).compactMap(\.reach?.source)) }
         var fields = ReachFields()
         var prefixKeys: [String] = []

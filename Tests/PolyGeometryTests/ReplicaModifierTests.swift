@@ -297,6 +297,16 @@ final class ReplicaModifierTests: XCTestCase {
         defer { pg_mesh_release(split) }
         let reloaded = try roundTrip(split, version: 3)
         defer { pg_mesh_release(reloaded) }
+        // Reverse both siblings and reload before undoing the reversal.
+        // This includes authored normals, the second UV layer, pins and color.
+        var reversed: PGMeshRef?, restored: PGMeshRef?
+        defer { pg_mesh_release(reversed); pg_mesh_release(restored) }
+        XCTAssertEqual(pg_mesh_recalculate_normals(reloaded, false, &reversed, nil), PG_OK)
+        let flipped = try roundTrip(XCTUnwrap(reversed), version: 3)
+        defer { pg_mesh_release(flipped) }
+        XCTAssertEqual(pg_modifier_preflight_subdivide(flipped, 1, 16).status, PG_OK)
+        XCTAssertEqual(pg_mesh_flip_normals(flipped, nil, 0, &restored, nil), PG_OK)
+        XCTAssertEqual(try encoded(XCTUnwrap(restored)), try encoded(reloaded))
         let points = UnsafeBufferPointer(start: pg_mesh_vertices(split), count: 6).map(\.position)
         XCTAssertEqual(pg_mesh_replace_positions_and_normals(layered, points, 6, nil, 0, &intact, nil), PG_OK)
         XCTAssertEqual(pg_mesh_face_count(intact), 2)

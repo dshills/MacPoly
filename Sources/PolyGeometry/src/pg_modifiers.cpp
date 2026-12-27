@@ -291,7 +291,9 @@ PGStatus replicateMesh(PGMeshOpaque& src, uint32_t count, PGMat4d step,
     };
     // Reserve retired parent and corner IDs after all live domains. Neither
     // the layout of live replicas nor the cached topology offsets change.
-    const size_t history = src.quadSplits && !placements ? src.quadSplits->size() : 0;
+    // Explicit placements use the same disjoint ID layout and per-copy
+    // winding as a linear array. They still require ordinary valid input.
+    const size_t history = src.quadSplits ? src.quadSplits->size() : 0;
     if (std::max({nv, ne, nf, nc}) > UINT32_MAX / count ||
         (count > 1 && stride + 5 * history > (UINT64_MAX - src.nextID) / (count - 1))) {
         return fail(PG_ERR_OVERFLOW, "Replicated mesh exceeds index or element ID capacity");
