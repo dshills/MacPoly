@@ -199,6 +199,85 @@ final class ReplicaModifierTests: XCTestCase {
         XCTAssertEqual(pg_mesh_face_count(split), 4)
     }
 
+    func testSubdivisionUsesOnlyContinuousSplitPairsAndExactBudget() throws {
+        let base = try twoSeamedQuads()
+        defer { pg_mesh_release(base) }
+        let split = try preview(base, slide: 0, lift: 0.2)
+        defer { pg_mesh_release(split) }
+        let source = try roundTrip(split, version: 3)
+        defer { pg_mesh_release(source) }
+        let before = try encoded(source)
+        func check(_ mesh: PGMeshRef?, _ faces: Int) throws {
+            let pre = pg_modifier_preflight_subdivide(mesh, 1, UInt64(2 * faces))
+            XCTAssertEqual(pre.status, PG_OK)
+            XCTAssertEqual(pre.estimatedTriangles, UInt64(2 * faces))
+            var smooth: PGMeshRef?
+            defer { pg_mesh_release(smooth) }
+            XCTAssertEqual(pg_modifier_subdivide(mesh, 1, true, UInt64(2 * faces - 1), &smooth, nil), PG_ERR_LIMIT_EXCEEDED)
+            XCTAssertNil(smooth)
+            XCTAssertEqual(pg_modifier_subdivide(mesh, 1, true, UInt64(2 * faces), &smooth, nil), PG_OK)
+            XCTAssertEqual(pg_mesh_face_count(smooth), faces)
+            XCTAssertEqual(pg_mesh_validate(smooth, nil), PG_OK)
+        }
+        try check(source, 8)
+        XCTAssertEqual(pg_modifier_preflight_subdivide_faces(source, 1, 24).estimatedTriangles, 24)
+        var explicit: PGMeshRef?, zero: PGMeshRef?, mirror: PGMeshRef?
+        defer { pg_mesh_release(explicit); pg_mesh_release(zero); pg_mesh_release(mirror) }
+        XCTAssertEqual(pg_modifier_subdivide(source, 0, true, 4, &zero, nil), PG_OK)
+        XCTAssertEqual(try encoded(XCTUnwrap(zero)), before)
+        XCTAssertEqual(pg_mesh_commit_triangulate(source, &explicit, nil, nil), PG_OK)
+        try check(explicit, 12)
+        XCTAssertEqual(pg_modifier_mirror(source, PG_AXIS_X, false, 0, false, 8, &mirror, nil), PG_OK)
+        try check(mirror, 16)
+        for x in [-1.0, 1.0] {
+            var matrix = PGMat4d(), transformed: PGMeshRef?
+            matrix.m.0 = x
+            matrix.m.5 = 1
+            matrix.m.10 = 1
+            matrix.m.15 = 1
+            defer { pg_mesh_release(transformed) }
+            XCTAssertEqual(pg_mesh_apply_transform(source, matrix, &transformed, nil), PG_OK)
+            let reloaded = try roundTrip(XCTUnwrap(transformed), version: 3)
+            defer { pg_mesh_release(reloaded) }
+            try check(reloaded, 8)
+        }
+
+        let oldEdges = Set(UnsafeBufferPointer(start: pg_mesh_edges(base), count: pg_mesh_edge_count(base)).map(\.id))
+        let corners = UnsafeBufferPointer(start: pg_mesh_corners(source), count: pg_mesh_corner_count(source))
+        let i = try XCTUnwrap(corners.firstIndex { !oldEdges.contains($0.edgeID) })
+        let c = corners[i]
+        for flag in [UInt32(PG_EDGE_SEAM.rawValue), UInt32(PG_EDGE_SHARP.rawValue), UInt32(PG_EDGE_CREASE.rawValue)] {
+            var marked: PGMeshRef?
+            defer { pg_mesh_release(marked) }
+            XCTAssertEqual(pg_mesh_set_edge_flags(source, [c.edgeID], 1, flag, 0, &marked, nil), PG_OK)
+            try check(marked, 10)
+        }
+        var pinned: PGMeshRef?, uv: PGMeshRef?, colored: PGMeshRef?, changed: PGMeshRef?, hidden: PGMeshRef?
+        defer {
+            pg_mesh_release(pinned); pg_mesh_release(uv); pg_mesh_release(colored)
+            pg_mesh_release(changed); pg_mesh_release(hidden)
+        }
+        XCTAssertEqual(pg_uv_set_pins(source, [c.id], 1, true, &pinned, nil), PG_OK)
+        try check(pinned, 10)
+        var coords = corners.map(\.uv)
+        coords[i].x += 0.5
+        XCTAssertEqual(pg_mesh_edit_layer(source, false, PG_LAYER_ADD, 0, 0, "Back", coords, nil, coords.count, &uv), PG_OK)
+        try check(uv, 10)
+        var colors = Array(repeating: PGVec4f(x: 1, y: 0, z: 0, w: 1), count: corners.count)
+        colors[i].y = 1
+        XCTAssertEqual(pg_mesh_edit_layer(source, true, PG_LAYER_ADD, 0, 0, "Paint", nil, colors, colors.count, &colored), PG_OK)
+        try check(colored, 10)
+        let points = UnsafeBufferPointer(start: pg_mesh_vertices(source), count: pg_mesh_vertex_count(source)).map(\.position)
+        var normals = corners.map(\.splitNormal)
+        normals[i] = .init(x: 0, y: 1, z: 0)
+        XCTAssertEqual(pg_mesh_replace_positions_and_normals(source, points, points.count, normals, normals.count, &changed, nil), PG_OK)
+        try check(changed, 10)
+        XCTAssertEqual(pg_mesh_set_face_sets(source, [UInt32(PG_FACE_SCULPT_HIDDEN.rawValue), 0, 0, 0], 4, &hidden), PG_OK)
+        try check(hidden, 10)
+        XCTAssertEqual(try encoded(source), before)
+        try check(source, 8)
+    }
+
     func testReplicaChangesRecheckWindingWeldSplitsAndBudgets() throws {
         let base = try twoSeamedQuads(offset: -1)
         defer { pg_mesh_release(base) }

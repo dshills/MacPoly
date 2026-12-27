@@ -85,7 +85,21 @@ std::unique_ptr<PGMeshOpaque> orientedCopy(const PGMeshOpaque& mesh,
         }
         out->rebuildTopology();
         transferMapLayers(mesh, *out, source);
+        if (mesh.quadSplits) {
+            auto splits = std::make_shared<PGQuadSplits>();
+            for (auto q : *mesh.quadSplits) {
+                const auto flipFirst = reversed[mesh.faceIndex.at(q.first)];
+                if (flipFirst != reversed[mesh.faceIndex.at(q.second)]) continue;
+                if (flipFirst) {
+                    std::reverse(q.vertices.begin(), q.vertices.end());
+                    std::reverse(q.corners.begin(), q.corners.end());
+                }
+                splits->push_back(q);
+            }
+            if (!splits->empty()) out->quadSplits = std::move(splits);
+        }
     } else {
+        out->quadSplits = mesh.quadSplits;
         out->layers = mesh.layers;
         out->refreshBounds();
     }
