@@ -9,6 +9,9 @@ tool=iona
 if [[ "${1:-}" == pearl ]]; then
     sources=(Scripts/Iona/{Pearl,Waves,Relief,Styled}.swift)
     tool=pearl
+elif [[ "${1:-}" == mouth ]]; then
+    sources=(Scripts/Iona/{Pearl,Waves,Mouth}.swift)
+    tool=mouth
 elif [[ "${1:-}" == review ]]; then
     sources=(-parse-as-library Scripts/Iona/Review.swift)
     tool=review

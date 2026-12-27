@@ -7,6 +7,7 @@ This is a local character and lighting fixture. Start from the v7 Headland draft
 * Open `Iona.macpoly` to inspect the editable figure, facial shapes, material maps, fitted shirt, lights and cameras. Scrub the active Idle clip. The 30 fps arc covers frames 0–119, the eyes close at 36–37 and the smile peaks around 80. The six named cameras use 85 mm lenses.
 * In this local build choose **File → Character Studio… → Open** for `Iona.mpcharacter`. The v9 draft holds the new rest shape, left and right cheek adjustments, portrait material selection and performance. Go to **Face → Front → Edit on face** for oblique and clay views. Use **Pin for drag** to hold one side. Use **Drag cheeks in depth** or the numerical depth fields. The draft and inserted scene are independent.
 * Open `Pearl/Iona.macpoly` for the blonde styling. It has an additional pass on the same facial cage, a revised blink falloff, complexion, lashes, optical catchlight maps, dark shirt and skinned, tapered hair ribbons. The highlights on the eye maps move with the eyes. They are not reflections calculated from the light positions. Hair follows the skull without a wind solver. The styled scene contains its own geometry, rig, keyframes, textures and framing. These scene edits are not stored in the base draft. Save a copy before regenerating a fitted character.
+* Open `Lips/Iona.macpoly` for the second pass on the blonde portrait. It narrows the mouth, lowers the corners and sculpts a small opening at rest. The skin and lip UVs around the mouth carry the new complexion through the existing performance. The underlying Studio draft is unchanged.
 * The hair-free three-view comparison uses identical cameras, samples and lights before and after the study. The styled scene changes these settings and is an art-direction reference only. The skin pigment step uses a local frontal portrait. Only the resulting texture travels with the styled scene. The input photo is separate and is not tracked.
 
 ## Rebuild locally
@@ -16,6 +17,7 @@ The scripts expect the local arm64 Mac build products. Set `P` to the folder con
 ```bash
 bash Scripts/Iona/build.sh
 bash Scripts/Iona/build.sh pearl
+bash Scripts/Iona/build.sh mouth
 bash Scripts/Iona/build.sh review
 out="$PWD/.build/portrait-render"
 draft="Scripts/Iona/Original.mpcharacter"
@@ -23,9 +25,11 @@ STOCK=1 WIDTH=896 SAMPLES=112 .build/iona "$out/Stock" "$draft"
 WIDTH=896 SAMPLES=112 .build/iona "$out" "$draft"
 .build/review "$out"
 SAVE=1 WIDTH=1024 SAMPLES=112 .build/pearl "$out" "$out/Pearl" "$PORTRAIT"
+SAVE=1 WIDTH=1024 SAMPLES=112 .build/mouth "$out" "$out/Lips" "$PORTRAIT"
 MOVIE=1 WIDTH=576 SAMPLES=24 .build/iona "$out" "$out/frames"
 MOVIE=1 WIDTH=640 SAMPLES=28 .build/iona "$out/Pearl" "$out/Pearl/frames"
-for folder in "$out" "$out/Pearl"; do
+MOVIE=1 WIDTH=640 SAMPLES=28 .build/iona "$out/Lips" "$out/Lips/frames"
+for folder in "$out" "$out/Pearl" "$out/Lips"; do
   ffmpeg -framerate 30 -i "$folder/frames/%03d.png" \
     -vf 'scale=out_color_matrix=bt709,format=yuv420p' -colorspace bt709 \
     -color_primaries bt709 -color_trc bt709 -c:v libx264 -crf 15 \
@@ -35,5 +39,7 @@ cp Scripts/Iona/Review.html "$out/"
 ```
 
 The optional `pearl` pass expects `PORTRAIT` to point to the specific 1024 × 1280 local blonde reference. Its hand-placed landmarks and fixed material order are specific to this fixture. It is not a general photo importer. Run without that pass for the unstyled study. Project files are written and reopened before rendering. Rendering uses the path tracer's independent sample budget. The project keeps the supported four-sample viewport setting.
+
+The `mouth` pass needs the saved Pearl scene, its base draft and the same private reference. It checks vertex IDs and corner bindings before writing. It compares the reopened scene hash and verifies that the object records, rigs and animation match Pearl. The stills use cameras 01, 02, 04 and 06 at frame 0 and 05 at frame 78. Skip both `pearl` and `mouth` and their movie commands when working without the reference.
 
 The review checks source and package rest vertices by stable ID and compares evaluated meshes at 0, 36, 37, 78 and 119. Set `CHECK_ONLY=1` for the comparison without additional renders. For the native replay and MCP/script coverage see [Character Studio parity](../../docs/CHARACTER_STUDIO_PARITY.md).
