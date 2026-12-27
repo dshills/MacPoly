@@ -28,7 +28,7 @@ With the Studio window active, Command-O opens recipes and Command-S saves the c
 
 ## Focused checks
 
-Build the tracked `MacPoly` scheme in Debug. Set `MACPOLY_DERIVED_DATA` to its DerivedData directory, optionally set `MACPOLY_REPORTS_DIR`, and run `Scripts/check-character-studio.sh`. This compiles a small XCTest bundle against the built modules and runs the Studio checks, two GLB timing checks and the MCP inventory assertion. Each run writes a fresh disposable fixture with the recipe, scene package and exported GLB under the report directory. Scene resource IDs are fresh on each run. Tests compare settings, geometry and relationships instead of requiring byte-identical exported scenes.
+Build the tracked `MacPoly` scheme in Debug. Set `MACPOLY_DERIVED_DATA` to its DerivedData directory, optionally set `MACPOLY_REPORTS_DIR`, and run `Scripts/check-character-studio.sh`. This compiles a small XCTest bundle against the built modules and runs the Studio checks, two GLB timing checks, two skinning checks and the MCP inventory assertion. Each run writes a fresh disposable fixture with the recipe, scene package and exported GLB under the report directory. Scene resource IDs are fresh on each run. Tests compare settings, geometry and relationships instead of requiring byte-identical exported scenes.
 
 For a coordinated, offscreen Metal check, use the Debug app executable with isolated defaults, private temporary and recovery directories, no MCP socket, `MACPOLY_SNAPSHOT_ONLY=character-studio` and a private `MACPOLY_SNAPSHOT_DIR`. Check for `READY character-studio true`, the full-body, face and wave PNGs, and successful process exit.
 

@@ -323,6 +323,14 @@ public enum SkinningEvaluator {
             }
         }
 
+        // Imported skins may have authored normals. A position-only clone
+        // leaves their lighting in the bind pose. Use the same per-corner
+        // rotation as mesh-motion playback and invalidate the display key.
+        if hasSkinning, baseMesh.corners.contains(where: { $0.flags & UInt32(PG_CORNER_HAS_SPLIT_NORMAL.rawValue) != 0 }),
+           case .success(let moved) = baseMesh.moving(to: positions) {
+            return (moved, nil)
+        }
+
         // Preserve stable IDs and every corner layer across deformation. Only the
         // legacy read-only or degenerate case requires reconstructing a preview.
         if let mesh = keepsFolds ? baseMesh.deformedKeepingFolds(to: positions) : baseMesh.deformed(to: positions) { return (mesh, baseMesh) }

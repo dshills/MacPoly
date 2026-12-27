@@ -6,6 +6,28 @@ import XCTest
 import simd
 
 final class StudioDeliveryTests: XCTestCase {
+    func testAuthoredNormalsFollowSkinnedGeometryOnPlayback() throws {
+        let panel = try MeshHandle.buildFromRaw(positions: [[0, 0, 0], [1, 0, 0], [0, 1, 0]],
+                                               faceCornerCounts: [3], faceVertexIndices: [0, 1, 2],
+                                               cornerNormals: Array(repeating: [0, 0, 1], count: 3)).get().mesh
+        let joint = JointID()
+        let turn = Transform(rotation: Quatd(axis: [0, 1, 0], angleDegrees: 90))
+        let bone = EvaluatedBoneSegment(jointID: joint, name: "Wrist", headWorld: .zero,
+                                        tailWorld: [0, 1, 0], isEndEffector: false)
+        let solved = EvaluatedSkeleton(id: SkeletonID(), name: "Gesture", bones: [bone], jointWorldMatrices: [joint: turn.matrix])
+        let pulls = Dictionary(uniqueKeysWithValues: panel.vertices.map { ($0.id, VertexSkinInfluence()) })
+        for dual in [false, true] {
+            let binding = MeshSkinBinding(skeletonID: solved.id, vertexWeights: pulls, useDualQuaternion: dual)
+            let moved = SkinningEvaluator.deformMesh(baseMesh: panel, meshWorldMatrix: matrix_identity_double4x4,
+                                                    shapeKeys: [], skinBinding: binding, evaluatedSkeleton: solved, pose: .init())
+            XCTAssertEqual(moved.vertices.map(\.id), panel.vertices.map(\.id))
+            XCTAssertEqual(moved.vertices[1].position.z, -1, accuracy: 1e-5)
+            XCTAssertEqual(moved.corners[0].splitNormal.x, 1, accuracy: 1e-5)
+            XCTAssertEqual(moved.corners[0].splitNormal.z, 0, accuracy: 1e-5)
+            XCTAssertEqual(panel.corners[0].splitNormal.z, 1)
+        }
+    }
+
     func testOnlyMatchingStudioTimingOverridesAnEndBoundary() {
         let clip = AnimationClip(name: "Gesture", fps: 30, startFrame: 10, endFrame: 89)
         let tags = ["extras": GLBFrameRate.extras(clip, preservePlayback: true)]

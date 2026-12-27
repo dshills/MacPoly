@@ -151,7 +151,7 @@ public enum StudioDelivery {
         guard skins > 0, parts.isEmpty else { throw failure("The set of character meshes changed.") }
         try checkMotion(expected, rig, copy, other, shapes)
         return "MacPoly GLB reimport verified\n1 skeleton · \(other.joints.count) joints · \(skins) skinned \(skins == 1 ? "mesh" : "meshes")" +
-            "\n\(vertices) vertices with normalized weights · \(morphs) morphs · \(copy.clips.count) clips · \(materials.count) materials"
+            "\n\(vertices) vertices with normalized weights · \(morphs) morphs · \(copy.clips.count) \(copy.clips.count == 1 ? "clip" : "clips") · \(materials.count) materials"
     }
 
     /// glTF stores positions in Float32 and may split a point at each UV,
