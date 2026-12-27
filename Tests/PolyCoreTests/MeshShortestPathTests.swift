@@ -119,6 +119,60 @@ final class MeshShortestPathTests: XCTestCase {
         }
     }
 
+    func testTwoEndpointToggleBeforeCheckerFiltering() throws {
+        struct Case: Decodable {
+            let domain: ComponentDomain
+            let selected, skipped, offset: Int
+            let last: Int
+            let indices: [Int]
+        }
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let file = root.appendingPathComponent("Fixtures/Parity/endpoint-pairs.json")
+        let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: file))
+        XCTAssertEqual(cases.count, 216)
+        let mesh = try sheet()
+        var scene = DocumentSnapshot.makeEmpty()
+        let obj = SceneObject(name: "Sheet", collectionID: scene.rootCollectionID,
+                              kind: .mesh(.init(meshID: mesh.meshID)))
+        scene.meshes[mesh.meshID] = mesh
+        scene.objects[obj.id] = obj
+        scene.objectOrder = [obj.id]
+        let vertices = mesh.vertices.map(\.id)
+        func edge(_ index: Int) throws -> UInt64 {
+            let pair = Set([vertices[index], vertices[index+1]])
+            return try XCTUnwrap(mesh.edges.first { Set([$0.v0, $0.v1]) == pair }).id
+        }
+        let elements: [ComponentDomain: [UInt64]] = [
+            .vertex: vertices, .edge: try [edge(0), edge(1), edge(2), edge(3)], .face: mesh.faces.map(\.id)
+        ]
+        func apply(_ domain: ComponentDomain, _ last: Int, _ options: MeshPathOptions) throws -> MeshComponentSelection {
+            let ids = try XCTUnwrap(elements[domain])
+            var state = SelectionState(mode: .edit, domain: domain,
+                                       selectedObjectIDs: [obj.id], activeObjectID: obj.id)
+            var group = MeshComponentSelection()
+            group[domain] = [ids[0], ids[last]]
+            group.active = ids[0]
+            state.setComponents(group, for: obj.id)
+            try state.selectShortestPath(in: scene, options: options)
+            return state.components(for: obj.id)
+        }
+        for row in cases {
+            let ids = try XCTUnwrap(elements[row.domain])
+            let options = MeshPathOptions(route: .fewestSteps, selected: row.selected,
+                                          skipped: row.skipped, offset: row.offset)
+            let result = try apply(row.domain, row.last, options)
+            let expected = Set(row.indices.map { ids[$0] })
+            XCTAssertEqual(result[row.domain], expected, "\(row)")
+            XCTAssertEqual(result.active, expected.isEmpty ? nil : ids[0])
+        }
+        for (domain, ids) in elements {
+            XCTAssertTrue(try apply(domain, 1, .init(route: .fill))[domain].isEmpty)
+            XCTAssertTrue(try apply(domain, 1, .init(route: .fewestSteps))[domain].isEmpty)
+            XCTAssertEqual(try apply(domain, 2, .init(skipped: 1))[domain], [ids[0], ids[2]])
+        }
+    }
+
     /// Quads split along alternating diagonals, on a flat or uneven surface.
     private func triangles(uneven: Bool) throws -> MeshHandle {
         var points = [SIMD3<Double>](), corners = [UInt32]()
@@ -147,8 +201,8 @@ final class MeshShortestPathTests: XCTestCase {
                                     selected:selected,skipped:skipped,offset:offset)
                                 let period = selected + skipped
                                 let kept = full.indices.filter { i in
-                                    let phase = ((i + offset) % period + period) % period
-                                    return i == 0 || i == full.count-1 || phase < selected
+                                    let phase = ((i - 1 + offset) % period + period) % period
+                                    return i == 0 || i == full.count-1 || phase >= skipped
                                 }.map { full[$0] }
                                 XCTAssertEqual(try mesh.shortestPath(in:domain,from:start,to:end,options:options),kept)
                             }
@@ -225,9 +279,9 @@ final class MeshShortestPathTests: XCTestCase {
         second.vertices.insert(other.vertices[1].id)
         s.setComponents(second,for:b.id)
         try s.selectShortestPath(in:scene,options:.init(selected:2,skipped:2,offset:-1))
-        XCTAssertEqual(s.selectedVertexIDs,[start,mesh.vertices[16].id,mesh.vertices[17].id,end])
+        XCTAssertEqual(s.selectedVertexIDs,[start,mesh.vertices[16].id,end])
         XCTAssertEqual(s.activeElementID,start)
-        XCTAssertEqual(s.components(for:b.id).vertices,second.vertices)
+        XCTAssertEqual(s.components(for:b.id), MeshComponentSelection())
         XCTAssertThrowsError(try mesh.shortestPath(in:.vertex,from:start,to:end,options:.init(selected:0)))
         XCTAssertThrowsError(try mesh.shortestPath(in:.vertex,from:start,to:end,options:.init(skipped:Int.max)))
         XCTAssertThrowsError(try mesh.shortestPath(in:.vertex,from:start,to:start))

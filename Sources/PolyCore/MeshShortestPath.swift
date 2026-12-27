@@ -25,6 +25,13 @@ public extension MeshHandle {
     func shortestPath(in domain: ComponentDomain, from start: UInt64, to end: UInt64,
                       options: MeshPathOptions = .init(), broker: ResourceBroker = .shared,
                       documentID: DocumentID? = nil) throws -> [UInt64] {
+        try pathIDs(in: domain, from: start, to: end, options: options, broker: broker,
+                    documentID: documentID, togglePair: false)
+    }
+
+    fileprivate func pathIDs(in domain: ComponentDomain, from start: UInt64, to end: UInt64,
+                             options: MeshPathOptions, broker: ResourceBroker,
+                             documentID: DocumentID?, togglePair: Bool) throws -> [UInt64] {
         guard options.route == .fill || ((1...1_000_000).contains(options.selected) &&
               (0...1_000_000).contains(options.skipped)) else {
             throw PolyCoreError.invalidOperation("Select 1–1000000 elements and skip 0–1000000 per repeat.")
@@ -53,11 +60,19 @@ public extension MeshHandle {
         default: throw PolyCoreError.invalidOperation("Shortest path failed (geometry error \(status.rawValue)).")
         }
         let ids = UnsafeBufferPointer(start: result.ids, count: result.count)
-        if options.route == .fill || options.skipped == 0 { return Array(ids) }
+        // Toggle only a complete two-element route. Checker filtering can
+        // leave two endpoints on a much longer route, which must stay selected.
+        let pair = togglePair && ids.count == 2
+        if options.route == .fill || options.skipped == 0 { return pair ? [] : Array(ids) }
         let period = options.selected + options.skipped
         let shift = (options.offset % period + period) % period
+        if pair {
+            if shift < options.skipped { return [start, end] }
+            return shift == options.skipped ? [start] : []
+        }
         return ids.enumerated().compactMap { index, id in
-            id == start || id == end || (index + shift) % period < options.selected ? id : nil
+            // The first interior step starts with the skip interval.
+            id == start || id == end || (index - 1 + shift) % period >= options.skipped ? id : nil
         }
     }
 }
@@ -81,15 +96,11 @@ public extension SelectionState {
                   !snapshot.effectiveLocked(objectID: object) else {
                 throw PolyCoreError.invalidOperation("Select exactly two endpoints per visible, unlocked mesh.")
             }
-            let ids = try mesh.shortestPath(in: domain, from: first, to: last, options: options,
-                                            documentID: snapshot.documentID)
+            let ids = try mesh.pathIDs(in: domain, from: first, to: last, options: options,
+                                       broker: .shared, documentID: snapshot.documentID, togglePair: true)
             var result = MeshComponentSelection()
-            // Blender toggles an already filled pair off. Keep the geometry
-            // query nonempty to distinguish this case from disconnected islands.
-            if domain != .edge || options.route != .fill || ids.count > 2 {
-                result[domain] = Set(ids)
-                result.active = first
-            }
+            result[domain] = Set(ids)
+            result.active = ids.isEmpty ? nil : first
             next.setComponents(result, for: object)
         }
         self = next

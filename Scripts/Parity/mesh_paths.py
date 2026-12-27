@@ -37,6 +37,23 @@ def path(mode, start, end, **options):
     bpy.ops.object.mode_set(mode="OBJECT")
     return result
 
+# The edit command toggles an already selected pair. The underlying route
+# query still returns the path, so compare these separately at the command level.
+if "--endpoint-pairs" in sys.argv:
+    pairs = []
+    for mode, row in [("VERT", list(range(5))), ("FACE", list(range(4))),
+                      ("EDGE", [[i, i+1] for i in range(4)])]:
+        for last in (1, len(row)-1):
+            for selected, skipped in [(1, 0), (1, 1), (1, 2), (2, 1), (2, 2), (3, 2)]:
+                for offset in range(-2, 4):
+                    result = path(mode, row[last], row[0], use_topology_distance=True,
+                                  nth=selected, skip=skipped, offset=offset)
+                    pairs.append(dict(domain={"VERT": "vertex", "FACE": "face", "EDGE": "edge"}[mode],
+                                      selected=selected, skipped=skipped, offset=offset, last=last,
+                                      indices=sorted(row.index(item) for item in result)))
+    Path(sys.argv[-1]).write_text("[\n" + ",\n".join("  " + json.dumps(row) for row in pairs) + "\n]\n")
+    sys.exit(0)
+
 tests = []
 for mode, start, end in [
     ("VERT",5,9), ("VERT",0,18), ("VERT",15,19), ("VERT",10,18),
