@@ -18,7 +18,7 @@ precondition(oldHash == original.semanticHash())
 precondition(original.clips == portrait.clips && original.skeletons == portrait.skeletons)
 precondition(original.objects == portrait.objects)
 let clip = original.clips[source.clipID!]!
-precondition(original.skeletons[source.skeletonID]?.bodyDynamics?.count == 2)
+precondition(original.skeletons[source.skeletonID]?.bodyDynamics?.count == (recipe.lowerBodyDynamics == nil ? 2 : 4))
 let shirt = original.objects.values.first { $0.garment?.kind == .shirt }!
 let pair = [source.bodyID, shirt.id]
 for id in pair {
@@ -29,7 +29,7 @@ for id in pair {
     precondition(old.corners.map(\.vertexID) == new.corners.map(\.vertexID))
     if id == shirt.id { precondition(old === new) }
 }
-for half in [0, 15, 16, 17, 42, 2 * clip.endFrame] {
+for half in [0, 15, 16, 17, 18, 42, 74, 2 * clip.endFrame] {
     let frame = half / 2
     let tick = clip.tick(atFrame: frame) + (half % 2 == 0 ? 0 : (clip.tick(atFrame: frame + 1) - clip.tick(atFrame: frame)) / 2)
     let a = SceneEvaluator().evaluate(snapshot: original, clipID: clip.id, tick: tick, quality: .full)

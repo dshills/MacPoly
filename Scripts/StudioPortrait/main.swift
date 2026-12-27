@@ -38,12 +38,12 @@ var model = StudioCharacter.Preview()
 let source = try model.prepare(reopened, animated: true)
 let scene = CommandLine.arguments.contains("--portrait") ? try source.portraitScene() : source.scene
 guard let id = source.clipID, let clip = scene.clips[id],
-      let rig = scene.skeletons[source.skeletonID], rig.bodyDynamics?.count == 2,
+      let rig = scene.skeletons[source.skeletonID], rig.bodyDynamics?.count == (draft.lowerBodyDynamics == nil ? 2 : 4),
       scene.objects.values.contains(where: { $0.garment?.kind == .shirt }),
       let keys = scene.objects[source.bodyID]?.kind.meshData?.shapeKeys,
       let wink = keys.first(where: { $0.name == "eyeBlinkLeft" }),
       let other = keys.first(where: { $0.name == "eyeBlinkRight" }) else {
-    throw PolyCoreError.invalidOperation("Expected a dressed Studio performer with two motion helpers.")
+    throw PolyCoreError.invalidOperation("Expected a dressed Studio performer with the expected motion helpers.")
 }
 let frames = clip.startFrame...clip.endFrame
 let weights = frames.map { AnimationEvaluator.evaluate(snapshot: scene, clipID: id, frame: $0).shapeKeyWeights }

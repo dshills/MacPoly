@@ -32,7 +32,7 @@ public extension StudioCharacter.Preview.FrameSource {
         let (eye, iris) = try slot(.eyes)
         let (white, sclera) = try slot(.eyeWhites)
         let (pupil, dark) = try slot(.pupils)
-        let (_, skin) = try slot(.skin)
+        let (skinSlot, skin) = try slot(.skin)
         let points = Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, SIMD3<Double>(pgVec3d: $0.position)) })
         // The shared sclera border gives the actual socket, including artist face edits.
         // Derive each projection from its pupil instead of assuming scan dimensions.
@@ -71,7 +71,7 @@ public extension StudioCharacter.Preview.FrameSource {
                 }
             }
         }
-        result.meshes[data.meshID] = try mesh.replacingActiveUVs(uv)
+        let mapped = try mesh.replacingActiveUVs(uv)
         let map = try Self.irisTexture.get()
         result.images[map.id] = map
         var colored = iris, face = skin
@@ -83,6 +83,8 @@ public extension StudioCharacter.Preview.FrameSource {
             result.materials[item.id] = surface
         }
         try face.setSkin(radiusMM: SkinProfile.standard.radiusMM, mask: false, detail: 1)
+        result.meshes[data.meshID] = try StudioComplexion.apply(figure, mesh: mapped, points: points,
+            slot: skinSlot, skin: &face, scene: &result)
         result.materials[face.id] = face
         return result
     }
@@ -110,5 +112,105 @@ public extension StudioCharacter.Preview.FrameSource {
         }
         let bytes = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: side, height: side, isSRGB: true).get()
         return ImageResource(name: "Studio iris fibers", format: .png, width: side, height: side, encodedBytes: bytes)
+    }
+}
+
+// Stable skin coordinates in the rest pose. Keep the active and render maps
+// intact for the iris, clothes, mouth interior and all non-portrait callers.
+private enum StudioComplexion {
+    typealias V = SIMD3<Double>
+    typealias UV = SIMD2<Float>
+    static let maps = Result { try makeMaps() }
+
+    static func apply(_ figure: FigureShape, mesh: MeshHandle, points: [UInt64: V],
+                      slot: UInt32, skin: inout MaterialResource, scene: inout DocumentSnapshot) throws -> MeshHandle {
+        let unit = figure.height * figure.head
+        let chin = V(0, figure.height - unit, 0)
+        let marks = FaceLandmarks.project(figure.face, height: 1)
+        let eye = marks.rightEye - [0.642, 0.5]
+        let mouth = marks.mouthRight - [0.586, 0.7785]
+        // Warp a shared atlas to the actual face rather than rebaking for every slider edit.
+        func coordinate(_ p: V) -> UV {
+            let x = abs(p.x), y = 1 - p.y
+            func near(_ dx: Double, _ dy: Double) -> Double { exp(-dx * dx - dy * dy) }
+            let socket = near((x - 0.142) / 0.105, (y - 0.5) / 0.094)
+            let lip = near((x - 0.04) / 0.118, (y - 0.7785) / 0.091)
+            let nose = near(x / 0.08, (y - 0.625) / 0.09)
+            let s = min(1, x / 0.086)
+            let u = x - s * (eye.x * socket + mouth.x * lip)
+            let v = y - eye.y * socket - mouth.y * lip - (marks.nose.y - 0.625) * nose
+            return UV(Float(0.5 + (p.x < 0 ? -u : u) / 0.8), Float((v - 0.2) / 0.8))
+        }
+        var coords = [UV](repeating: .zero, count: mesh.corners.count)
+        for f in mesh.faces where f.materialSlot == slot {
+            let range = Int(f.cornerStart)..<Int(f.cornerStart + f.cornerCount)
+            guard let first = points[mesh.corners[range.lowerBound].vertexID],
+                  first.y > chin.y - 0.1 * unit, first.z > 0 else { continue }
+            for i in range {
+                if let p = points[mesh.corners[i].vertexID] { coords[i] = coordinate((p - chin) / unit) }
+            }
+        }
+        let mapped = try mesh.addingUVLayer(name: "Portrait skin", coordinates: coords)
+        guard let layer = mapped.uvLayers.first(where: { $0.name == "Portrait skin" }) else {
+            throw PolyCoreError.invalidOperation("Missing portrait skin coordinates.")
+        }
+        let (pigment, relief) = try maps.get()
+        scene.images[pigment.id] = pigment
+        scene.images[relief.id] = relief
+        skin.baseColorTexture = TextureBinding(imageID: pigment.id, wrapS: .clampToEdge, wrapT: .clampToEdge, uvLayerID: layer.id)
+        skin.normalTexture = TextureBinding(imageID: relief.id, wrapS: .clampToEdge, wrapT: .clampToEdge, uvLayerID: layer.id)
+        skin.normalScale = 0.42
+        return try mapped.activatingUVLayer(mesh.activeUVLayerID).settingRenderUVLayer(mesh.renderUVLayerID)
+    }
+
+    private static func makeMaps() throws -> (ImageResource, ImageResource) {
+        let side = 512
+        var pigment = [UInt8](repeating: 255, count: side * side * 4)
+        var normal = pigment
+        var state: UInt64 = 1928
+        func grain() -> Double {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return Double(state >> 40) / 16777216 - 0.5
+        }
+        func bell(_ x: Double) -> Double { exp(-x * x) }
+        for j in 0..<side {
+            let y = 0.8 * (1 - (Double(j) + 0.5) / Double(side))
+            for i in 0..<side {
+                let x = abs((Double(i) + 0.5) / Double(side) - 0.5) * 0.8
+                let index = 4 * (i + j * side)
+                normal[index] = 128
+                normal[index + 1] = 128
+                guard x < 0.30, y > 0.04, y < 0.77 else { continue }
+                func patch(_ a: Double, _ b: Double, _ w: Double, _ h: Double) -> Double {
+                    bell((x - a) / w) * bell((y - b) / h)
+                }
+                let fade = min(1, (0.30 - x) * 20, (y - 0.04) * 16, (0.77 - y) * 14)
+                let socket = patch(0.137, 0.506, 0.084, 0.054)
+                let cheek = patch(0.194, 0.37, 0.079, 0.060)
+                let d = (x - 0.142) / 0.062
+                let fold = patch(0.142, 0.548 - 0.021 * d * d, 0.053, 0.005)
+                let lower = patch(0.145, 0.455 + 0.019 * d * d, 0.050, 0.006)
+                let nostril = patch(0.027, 0.345 - 0.21 * (x - 0.027), 0.016, 0.007)
+                let ala = patch(0.052, 0.358, 0.010, 0.017)
+                let wing = patch(0.040, 0.37, 0.042, 0.032)
+                let lip = patch(0.085, 0.224, 0.018, 0.010) + patch(0, 0.178, 0.061, 0.012)
+                let bridge = patch(0.049, 0.44, 0.019, 0.075)
+                let warmth = 0.28 * cheek + 0.23 * wing + 0.20 * socket + 0.09 * lip
+                let pore = grain()
+                var tone = 0.94 + 0.084 * pore - 0.27 * socket - 0.18 * fold - 0.08 * lower
+                tone -= 0.80 * nostril + 0.30 * ala + 0.13 * bridge + 0.24 * lip
+                let tint = V(1, 1 - warmth, 1 - 0.82 * warmth) * max(0.035, tone)
+                for k in 0..<3 {
+                    pigment[index + k] = ColorService.linearToSRGB8(Float(1 + (tint[k] - 1) * fade), shift: 0)
+                }
+                normal[index] = UInt8(128 + 34 * grain() * fade)
+                normal[index + 1] = UInt8(128 + 34 * grain() * fade)
+            }
+        }
+        func resource(_ pixels: [UInt8], _ name: String, _ sRGB: Bool) throws -> ImageResource {
+            let bytes = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: side, height: side, isSRGB: sRGB).get()
+            return ImageResource(name: name, format: .png, width: side, height: side, encodedBytes: bytes)
+        }
+        return try (resource(pigment, "Studio complexion", true), resource(normal, "Studio pores", false))
     }
 }

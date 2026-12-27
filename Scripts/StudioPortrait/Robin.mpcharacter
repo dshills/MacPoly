@@ -1,0 +1,140 @@
+{
+  "autoBlink" : true,
+  "blink" : 0,
+  "bottom" : [
+    0.17,
+    0.24,
+    0.38
+  ],
+  "brows" : 0,
+  "curl" : 0.18,
+  "customization" : {
+    "asymmetricSmile" : 0,
+    "boots" : false,
+    "chest" : 0,
+    "ease" : 0.16,
+    "gloves" : false,
+    "hips" : 0,
+    "lookUp" : 0,
+    "outerwear" : "shirt",
+    "shoulders" : 0,
+    "sleeves" : 0.25,
+    "squint" : 0,
+    "tones" : {
+      "darkness" : 0.55,
+      "shineHeight" : 0.25,
+      "shineStrength" : 0.65
+    },
+    "trim" : [
+      0.37,
+      0.17,
+      0.072
+    ],
+    "waist" : 0,
+    "wink" : 0
+  },
+  "cut" : "short",
+  "detail" : "medium",
+  "drape" : 0.64,
+  "eyes" : [
+    0.24,
+    0.118,
+    0.028
+  ],
+  "face" : {
+    "settings" : {
+      "cheeks" : -0.18,
+      "jaw" : 0.35,
+      "noseSize" : 0.22
+    },
+    "style" : "natural"
+  },
+  "flare" : 0.48,
+  "fringe" : 0.18,
+  "gaze" : 0,
+  "hair" : [
+    0.036,
+    0.017,
+    0.012
+  ],
+  "hand" : {
+    "fingerLength" : 1,
+    "fingerThickness" : 1,
+    "knuckles" : 1,
+    "nails" : 1,
+    "size" : 1
+  },
+  "head" : 0.135,
+  "height" : 1.84,
+  "hem" : 0.52,
+  "jaw" : 0,
+  "legs" : 0.5,
+  "length" : 1,
+  "lowerBodyDynamics" : {
+    "enabled" : true,
+    "garmentSupport" : 0,
+    "glutes" : {
+      "enabled" : true,
+      "left" : {
+        "damping" : 0.82,
+        "frequency" : 4.2,
+        "gravityResponse" : 0.28,
+        "inertia" : 0.7,
+        "support" : 0,
+        "tiltDegrees" : 3,
+        "travel" : [
+          0.01,
+          0.014,
+          0.012
+        ]
+      }
+    },
+    "thighs" : {
+      "enabled" : true,
+      "left" : {
+        "damping" : 0.82,
+        "frequency" : 5,
+        "gravityResponse" : 0.28,
+        "inertia" : 0.7,
+        "support" : 0,
+        "tiltDegrees" : 3,
+        "travel" : [
+          0.008,
+          0.01,
+          0.009
+        ]
+      }
+    }
+  },
+  "motion" : "jump",
+  "name" : "Robin",
+  "outfit" : "fitted",
+  "part" : 0,
+  "roughness" : 0.52,
+  "scatter" : 0.09,
+  "shoes" : [
+    0.105,
+    0.058,
+    0.042
+  ],
+  "skin" : [
+    0.42,
+    0.19,
+    0.108
+  ],
+  "smile" : 0.18,
+  "speed" : 1,
+  "stiffness" : 0.35,
+  "swing" : 0,
+  "teeth" : false,
+  "tone" : 0,
+  "top" : [
+    0.045,
+    0.31,
+    0.36
+  ],
+  "version" : 4,
+  "volume" : 1,
+  "wearsHair" : true,
+  "width" : 1.04
+}
