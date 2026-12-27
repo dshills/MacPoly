@@ -62,6 +62,56 @@ final class RiggingToolTests: XCTestCase {
         XCTAssertEqual(after, revision)
     }
 
+    func testExactWeightPagesCountDistinctVertexIDs() async throws {
+        let (registry, host, rig) = try setup()
+        func ids(_ values: [Int64]) -> JSONValue { .array(values.map(JSONValue.int)) }
+        let groups: [JSONValue] = [
+            .object(["bones": .object(["Upper": .int(1)])]),
+            .object(["vertexIDs": ids([1, 2, 3, 4, 5, 6]), "bones": .object(["Lower": .int(1)])])
+        ]
+        _ = try await call(registry, "rig_set_weights", ["object": .string("Arm"), "skeleton": .string(rig.name), "weights": .array(groups)])
+        let revision = await host.readSnapshot().revision
+        let repeated = ids([6, 2, 4, 1, 2, 5, 3, 7, 5, 5, 8])
+        var args: [String: JSONValue] = ["object": .string("Arm"), "bone": .string("Lower"), "limit": .int(2), "vertexIDs": repeated]
+        for (matching, page) in [(6, [1, 2]), (4, [3, 4]), (2, [5, 6])] {
+            let read = try await call(registry, "rig_get_weights", args)
+            XCTAssertEqual(read["matching"]?.intValue, matching)
+            XCTAssertEqual(read["points"]?.arrayValue?.compactMap { $0["vertexID"]?.intValue }, page)
+            if matching > 2 {
+                XCTAssertEqual(read["continueAfter"]?.intValue, page.last)
+                args["after"] = try XCTUnwrap(read["continueAfter"])
+            } else {
+                XCTAssertNil(read["continueAfter"])
+            }
+        }
+
+        // Validate the entire request, including IDs below the cursor or beyond the page.
+        let invalid: [(Int64, Int64)] = [(0, 4), (-1, 4), (9, 4), (9, 10)]
+        for (badID, cursor) in invalid {
+            args["after"] = .int(cursor)
+            args["vertexIDs"] = ids([5, 6, badID])
+            let response = await registry.callTool(name: "rig_get_weights", arguments: args)
+            XCTAssertTrue(response.isError)
+            guard case .text(let text) = response.content.first else { return XCTFail("Missing weight error") }
+            let error = try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+            XCTAssertEqual(error["code"]?.stringValue, "INVALID_WEIGHTS")
+        }
+
+        let controls: [(JSONValue?, [Int])] = [
+            (repeated, Array(1...8)), (ids([7, 3]), [3, 7]), (ids([5, 5, 5]), [5]), (ids([]), []), (nil, Array(1...8))
+        ]
+        for (filter, expected) in controls {
+            var query: [String: JSONValue] = ["object": .string("Arm")]
+            query["vertexIDs"] = filter
+            let read = try await call(registry, "rig_get_weights", query)
+            XCTAssertEqual(read["matching"]?.intValue, expected.count)
+            XCTAssertEqual(read["points"]?.arrayValue?.compactMap { $0["vertexID"]?.intValue }, expected)
+            XCTAssertNil(read["continueAfter"])
+        }
+        let after = await host.readSnapshot().revision
+        XCTAssertEqual(after, revision)
+    }
+
     func testExactWeightsTakeUpToEightBones() async throws {
         var (registry, host, rig) = try setup()
         var doc = await host.readSnapshot()
