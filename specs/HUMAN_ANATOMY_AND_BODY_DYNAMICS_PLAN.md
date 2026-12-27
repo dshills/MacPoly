@@ -21,9 +21,9 @@ source time. Label any measurement overlay or slowed playback explicitly.
 
 Show one camera-locked comparison of the same fitted adult character walking, turning, stopping and leaning. Switch between Off, Natural and increased support without changing the rest shape or source clip. Pause on the first footfall, the stop and the final settled pose. Show the same sequence in profile and three-quarter view, with an optional overlay for roots, movable points and contact. Include a real-time playback and a slower replay of the same solved samples. Record any clipping. This review decides whether the bone model is adequate before broader anatomy work.
 
-## Proposed ownership
+## Ownership
 
-These are proposed work boundaries. Assign one writer per shared file after the implementation window opens. Use fresh worktrees from the coordinator's baseline and separate local test outputs.
+Confirm a single writer per shared file at each implementation window. Use fresh worktrees from the coordinator's baseline and separate local test outputs.
 
 | Area | Intended owner and paths | Depends on |
 | --- | --- | --- |
@@ -147,6 +147,55 @@ The candidate reduces peak shape change on both builds while retaining vertical 
 
 Reproduction commands and artifact meanings are in the [review guide](../docs/BODY_DYNAMICS.md).
 
+### M6 · Anatomical regions and weight painting
+
+Authorized from published M5 `7371e2eee`. The anatomy worktree owns native binding, Studio mask editing, recipe versioning, native tests and visual evidence. Studio automation owns schemas, clients and the parity matrix. The coordinator owns integration and physical UI scheduling. No new scene package version.
+
+1. Implement REG-01–05 in a reusable normalized mask and map the existing paired chest fields to it. Prove M5 identity without paint. Test side selection, mirrored edits, independent spring settings, pin, soften, restore, bounds and malformed input.
+2. Bind body and fitted tops with the same mask. Compare neutral vertices, helper tracks, protected vertices, normalized weights, displaced points and unmasked garment contacts to the same unpainted figure. Include medium and high detail. Keep original rest projection and unused chest weight.
+3. Add an interactive map, precise input, preview, cancellation and one-step undo. Round-trip v1/v2/v3 and reject unsupported versions. Recheck static and clip-specific fits, preview invalidation, scene insertion, reopening and GLB. Share the exact contract with automation before integration.
+4. Deliver a dressed replay with matching frames for motion off, M5 and painted response. Include measured surface differences and a map. Compare equivalent native, MCP and real script results plus a refusal. Record untested surfaces.
+
+**Exit** — A local edit changes the intended side on body and garment while preserving the other side, rest shape, helper solve and protected attachments. Mirrored input affects both sides. Clearing recovers M5, and opening a painted draft recovers editable strokes. Apply D–G below to the new fixtures.
+
+### M7 · Lower-body dynamics
+
+Depends on M6. Bind paired gluteal and upper-thigh regions, resolve overlapping shares and extend transfer to fitted lower garments. Test walk, run, single-leg lift, jump, seat contact, stand and mirrored edits with fitted trousers and a skirt. Compare against response off at matching source times.
+
+**Exit** — Apply A–G to each profile. Preserve planted feet, knee and pelvis boundaries, waistband anchoring and independent legs. Collect a seated compression baseline for M9.
+
+### M8 · Torso and upper-body dynamics
+
+Depends on M6 and the overlap rules from M7. Add abdomen, waist and upper-arm controls. Compose breathing and posture with keyed motion. Compare quiet standing, breath hold, reach, torso twist and sprint, including asymmetrical arm contact.
+
+**Exit** — No duplicate breathing, motion on locked shoulders or elbows, drift during breath hold or new visible garment crossings. Exercise each region separately and with M7 enabled through all clients.
+
+### M9 · Volume preservation
+
+Use M5, M7 and M8 surface measurements as references. Prototype a bounded local cage after skinning. Measure signed volume, tangential sliding, rim motion, compression, face orientation, contact and cost. Agree on cache, fallback and delivery contracts before enabling production use.
+
+**Exit** — Demonstrate smaller peak absolute volume changes on both builds in lean and seated tests without new inversions, boundary drift or unintended motion elsewhere. Show delivered corrections within G or disclose and gate unsupported delivery.
+
+### M10 · Clothing interaction
+
+Use M9 contact surfaces to test coverage, support and layered pressure. Begin with fitted clothing, then loose panels, lining and overlapping garments. Test removal, refit, changes in layer order, pressure release and cancellation. Keep a comparison with one-way support.
+
+**Exit** — Pass E under agreed layer combinations. No residual support after removal, unstable feedback or damaged unrelated fits. Record any limits for imported outfits and unsupported combinations.
+
+### M11 · Integrated human performance
+
+Coordinate facial, eye, clothing and animation owners. Repeat the shared Theo Jump with wink, gaze and arm lift, unkeyed Idle and Walk with a head turn. Add breathing, torso and lower-body response. Test retiming and forward, reverse and random seeks across preview, insertion, reopening and delivery.
+
+**Exit** — Compare head, socket, gaze, lid, garment and body landmarks at whole and half frames. Keep authored controls dominant, no doubled effects or drift. Record surface and shading defects separately from trajectory errors.
+
+### M12 · Production readiness
+
+Freeze stable presets and migration fixtures. Profile single and multiple figures with layered clothing on supported hardware. Review UI keyboard access, automation permissions, client discovery, undo, cancellation, recovery, export and fallback. Schedule integrated checks and record exact versions with the coordinator.
+
+**Exit** — Publish an A–H result matrix with per-backend timing and memory, a visual comparison pack, reproducible examples, user guidance and explicitly accepted exceptions. Release and installation remain separate decisions.
+
+Each milestone includes matching native, MCP and scripting paths, a local tested commit, a dressed example and a coordinator handoff. M7–M12 are scheduled separately after review of their dependencies.
+
 ## Acceptance matrix
 
 Numbers below are proposed engineering targets, not measured results. Freeze them or document adjustments at M0 before evaluating the implementation. Use the same physical trajectory at each frame rate. Keep disabled and enabled runs paired.
@@ -168,7 +217,7 @@ For visual review, inspect normal speed first. Use slow motion and motion traces
 
 - Add focused cases alongside `HairSwingTests`, `HairMotionTests`, `RuffleMotionTests`, `BodyAnatomyTests`, `RiggingSkinningTests`, `LayeredActionsTests`, `OutfitMotionTests` and `GLBCharacterTests`. Run the existing suites as regressions.
 - Use `Scripts/check.sh unit`, `exchange` and `recovery` in the implementation worktree. Recheck Studio's merged test script and use its own testable Debug products for the Studio replay. Schedule `Scripts/check.sh all`, separate UI and docs checks, and serialized hardware comparisons through the coordinator. Report exact revisions and skipped checks.
-- Later, reuse validated region bindings for abdomen, buttocks, arms and thighs. Evaluate localized post-skinning cages against the bone baseline for volume retention, seated compression and garment pressure. Specify a separate cache and interchange contract before introducing a second deformation stage.
+- Use the M6–M12 gates above to extend regional binding and evaluate volume, pressure and performance.
 
 ## Decisions for the prototype review
 
