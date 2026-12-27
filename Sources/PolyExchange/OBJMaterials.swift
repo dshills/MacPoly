@@ -13,10 +13,10 @@ public enum OBJMaterials {
         var snapshot = result.snapshot
         var report = result.report
         guard let text = String(data: bytes, encoding: .utf8) else { throw ExchangeError.invalidInput("Expected UTF-8 OBJ.") }
-        var loaded = Set<String>(), names = Set<String>(), ignored = Set<String>()
+        var loaded = Set<String>(), names = Set<OBJIdentifier>(), ignored = Set<String>()
         var loadedImages = [String: ImageID]()
         var total = 0
-        let byName = Dictionary(uniqueKeysWithValues: snapshot.materials.values.map { ($0.name, $0.id) })
+        let byName = Dictionary(uniqueKeysWithValues: snapshot.materials.values.map { (OBJIdentifier($0.name), $0.id) })
         func parts(_ line: Substring) -> [String] {
             let trimmed = line.prefix { $0 != "#" }
             return trimmed.split(whereSeparator: { $0.isWhitespace }).map(String.init)
@@ -37,8 +37,8 @@ public enum OBJMaterials {
                 let values = parts(entry)
                 guard let field = values.first else { continue }
                 if field == "newmtl" {
-                    let key = values.dropFirst().joined(separator: " ")
-                    guard !key.isEmpty, names.insert(key).inserted else {
+                    let key = OBJIdentifier(values.dropFirst().joined(separator: " "))
+                    guard !key.text.isEmpty, names.insert(key).inserted else {
                         throw ExchangeError.invalidInput("Empty or repeated MTL material name.")
                     }
                     selected = byName[key]
@@ -88,16 +88,18 @@ public enum OBJMaterials {
         if !loaded.isEmpty {
             report.warnings.removeAll { $0.code == "OBJ_MTLLIB_IGNORED" }
             report.informationalNotes.append("Loaded \(loaded.count) authorized MTL libraries.")
-            for missing in Set(byName.keys).subtracting(names).sorted() {
+            for missing in Set(byName.keys).subtracting(names).sorted(by: { $0.text.utf8.lexicographicallyPrecedes($1.text.utf8) }) {
                 report.warnings.append(.init(code:"OBJ_MATERIAL_MISSING",severity:.warning,
-                    message:"No MTL definition for \(missing). Used a default material."))
+                    message:"No MTL definition for \(missing.text). Used a default material."))
             }
         }
         if !ignored.isEmpty {
             report.warnings.append(.init(code:"OBJ_MTL_PARTIAL",severity:.warning,
                 message:"Ignored MTL fields: " + ignored.sorted().joined(separator:", ")))
         }
-        return .init(snapshot:snapshot, bounds:result.bounds, report:report, isPartialPreview:result.isPartialPreview)
+        var paired = ExchangeImportResult(snapshot: snapshot, bounds: result.bounds, report: report, isPartialPreview: result.isPartialPreview)
+        paired.authoredNames = result.authoredNames
+        return paired
     }
 
     static func name(_ id: MaterialID, in snapshot: DocumentSnapshot) -> String {

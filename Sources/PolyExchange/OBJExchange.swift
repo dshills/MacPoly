@@ -63,6 +63,23 @@ public func exportOBJ(
 
 // MARK: - OBJExchange (IO-02)
 
+/// OBJ and MTL identifiers match by the UTF-8 spelling of the parsed name.
+/// Keep the original string for display and avoid copying its bytes per face.
+struct OBJIdentifier: Hashable {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.text.utf8.elementsEqual(rhs.text.utf8)
+    }
+
+    func hash(into hasher: inout Hasher) {
+        var spelling = text
+        spelling.withUTF8 { hasher.combine(bytes: UnsafeRawBufferPointer($0)) }
+    }
+}
+
 public enum OBJExchange {
 
     // MARK: - Bounds Preview (IO-02)
@@ -170,8 +187,8 @@ public enum OBJExchange {
         let name: String
         var faces: [OBJFace] = []
         /// `nil` entry represents bare (unmaterialed) faces so a named `usemtl Default` never aliases them.
-        var materialNames: [String?] = []
-        var materialSlotByName: [String: UInt32] = [:]
+        var materialNames: [OBJIdentifier?] = []
+        var materialSlotByName: [OBJIdentifier: UInt32] = [:]
         var bareMaterialSlot: UInt32? = nil
     }
 
@@ -191,9 +208,9 @@ public enum OBJExchange {
         var normals: [SIMD3<Double>] = []
 
         var sections: [OBJGroupSection] = []
-        var sectionIndexByName: [String: Int] = [:]
-        var activeSectionName = name.isEmpty ? "Imported" : name
-        var activeMaterialName: String? = nil
+        var sectionIndexByName: [OBJIdentifier: Int] = [:]
+        var activeSectionName = OBJIdentifier(name.isEmpty ? "Imported" : name)
+        var activeMaterialName: OBJIdentifier?
 
         var warnings: [DiagnosticItem] = []
         var errors: [DiagnosticItem] = []
@@ -206,7 +223,7 @@ public enum OBJExchange {
                 return existing
             }
             let idx = sections.count
-            sections.append(OBJGroupSection(name: activeSectionName))
+            sections.append(OBJGroupSection(name: activeSectionName.text))
             sectionIndexByName[activeSectionName] = idx
             return idx
         }
@@ -246,15 +263,15 @@ public enum OBJExchange {
 
             case "o":
                 let objName = parts.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespaces)
-                activeSectionName = objName.isEmpty ? name : objName
+                activeSectionName = OBJIdentifier(objName.isEmpty ? name : objName)
 
             case "g":
                 let grpName = parts.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespaces)
-                activeSectionName = grpName.isEmpty ? name : grpName
+                activeSectionName = OBJIdentifier(grpName.isEmpty ? name : grpName)
 
             case "usemtl":
                 let matName = parts.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespaces)
-                activeMaterialName = matName.isEmpty ? nil : matName
+                activeMaterialName = matName.isEmpty ? nil : OBJIdentifier(matName)
 
             case "mtllib":
                 // SECURITY (IO-02 / ARCH-04): NEVER read external material library paths!
@@ -352,7 +369,8 @@ public enum OBJExchange {
         var meshes: [MeshID: MeshHandle] = [:]
         var meshNames: [MeshID: String] = [:]
         var materials: [MaterialID: MaterialResource] = [:]
-        var materialIDByName: [String: MaterialID] = [:]
+        var materialIDByName: [OBJIdentifier: MaterialID] = [:]
+        var authoredNames = [ObjectID: String]()
 
         var nameAllocator = UniqueNameAllocator()
         var worldBounds = BoundingBox3d.empty
@@ -453,7 +471,7 @@ public enum OBJExchange {
                     if let existingID = materialIDByName[mName] {
                         slotMatIDs.append(existingID)
                     } else {
-                        let mat = MaterialResource(name: mName)
+                        let mat = MaterialResource(name: mName.text)
                         materials[mat.id] = mat
                         materialIDByName[mName] = mat.id
                         slotMatIDs.append(mat.id)
@@ -462,6 +480,8 @@ public enum OBJExchange {
             }
 
             let oid = ObjectID()
+            // A unique display suffix must not change which section is replaced.
+            if !sec.name.isEmpty, !uniqueName.utf8.elementsEqual(sec.name.utf8) { authoredNames[oid] = sec.name }
             let obj = SceneObject(
                 id: oid,
                 name: uniqueName,
@@ -533,12 +553,14 @@ public enum OBJExchange {
             isBlocked: false
         )
 
-        return ExchangeImportResult(
+        var result = ExchangeImportResult(
             snapshot: snapshot,
             bounds: worldBounds,
             report: report,
             isPartialPreview: isPartialPreview
         )
+        if !authoredNames.isEmpty { result.authoredNames = authoredNames }
+        return result
     }
 
     // MARK: - OBJ Preflight & Exporter (IO-02)
