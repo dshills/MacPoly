@@ -5,6 +5,49 @@ import simd
 import XCTest
 
 final class BreastDynamicsTests: XCTestCase {
+    func testMotionPatchPreservesFittedPiecesAcrossReopen() throws {
+        var draft = StudioCharacter(.theo)
+        draft.motion = .wave
+        draft.fittings.outerwear = .jacket
+        draft.fittings.gloves = true
+        draft.fittings.boots = true
+        let cut = try draft.make(animated: false).scene
+        draft.breastDynamics = .init()
+        // Give each piece a different small displacement on its actual cut.
+        // Reading the recipe rechecks topology, positions and offset sizes.
+        func fit(_ kind: Garment.Kind, byte: UInt8, animated: Bool = false) throws -> StudioCharacter.MotionFit {
+            let piece = try XCTUnwrap(cut.objects.values.first { $0.garment?.kind == kind })
+            let mesh = try XCTUnwrap(cut.meshes[try XCTUnwrap(piece.kind.meshData).meshID])
+            var offsets = Data(count: mesh.vertexCount * 6)
+            offsets[0] = byte
+            var fields: [String: Any] = [
+                "surface": StudioCharacter.MotionFit.stamp(mesh).base64EncodedString(),
+                "offsets": offsets.base64EncodedString(), "limitMM": 8, "amount": 1
+            ]
+            if animated { fields["clip"] = draft.motion.rawValue }
+            return try JSONDecoder().decode(StudioCharacter.MotionFit.self, from: JSONSerialization.data(withJSONObject: fields))
+        }
+        draft[fit: .boots] = try fit(.boots, byte: 10)
+        draft[fit: .gloves] = try fit(.gloves, byte: 20)
+        draft[fit: .jacket] = try fit(.jacket, byte: 30)
+        let off = try draft.applyingBreastDynamicsPatch(Data(#"{"enabled":false}"#.utf8))
+        let reopened = try StudioCharacter.read(off.encoded())
+        XCTAssertEqual(reopened.breastDynamics?.enabled, false)
+        for kind in [Garment.Kind.jacket, .boots, .gloves] {
+            XCTAssertNotNil(draft[fit: kind])
+            XCTAssertEqual(reopened[fit: kind], draft[fit: kind])
+        }
+        draft.motionFit = try fit(.jacket, byte: 40, animated: true)
+        let unchanged = try draft.applyingBreastDynamicsPatch(Data(#"{"enabled":true}"#.utf8))
+        XCTAssertEqual(unchanged.motionFit, draft.motionFit)
+        let changed = try draft.applyingBreastDynamicsPatch(Data(#"{"left":{"frequency":4}}"#.utf8))
+        XCTAssertNil(changed.motionFit)
+        XCTAssertEqual(changed[fit: .boots], draft[fit: .boots])
+        XCTAssertEqual(changed[fit: .gloves], draft[fit: .gloves])
+        let recut = try draft.applyingBreastDynamicsPatch(Data(#"{"shape":{"projection":0.5}}"#.utf8))
+        XCTAssertFalse(recut.hasGarmentFit)
+    }
+
     func testPartialUpdatesLinkAndClearWithoutLosingSettings() throws {
         let base = StudioCharacter(.kai)
         let unchanged = try base.encoded()

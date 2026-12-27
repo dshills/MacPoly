@@ -262,7 +262,13 @@ extension StudioCharacter {
             }
             result.breastDynamics = try JSONDecoder().decode(BreastDynamics.self, from: JSONSerialization.data(withJSONObject: object))
         }
-        if result.breastDynamics != breastDynamics { result.clearGarmentFits() }
+        // Mirror the Studio editor. A new cut invalidates all offsets. A
+        // response-only change invalidates just the animated outerwear fit.
+        if !result.sameCut(as: self) {
+            result.clearGarmentFits()
+        } else if motionFit?.clip != nil, !result.sameFitMotion(as: self) {
+            result.motionFit = nil
+        }
         try result.validate()
         return result
     }
