@@ -1380,6 +1380,8 @@ PGStatus pg_mesh_mask_clear(PGMeshRef mesh, PGMeshRef* outMesh);
 // Binary Codec (.mpmesh) (DOC-01 / DOC-02)
 // ============================================================================
 
+/// Whether encoding this mesh requires the MPMS quad-split history section.
+bool pg_mesh_has_quad_splits(PGMeshRef mesh);
 PGStatus pg_mesh_encode_mpmesh(PGMeshRef mesh, PGByteBuffer* outBuffer, PGDiagnosticList* outDiagnostics);
 PGStatus pg_mesh_decode_mpmesh(
     const uint8_t* data,

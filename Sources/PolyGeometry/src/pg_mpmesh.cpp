@@ -176,6 +176,10 @@ bool decodeLayers(const uint8_t* p, size_t size, PGMeshOpaque& mesh) {
 
 } // namespace
 
+bool pg_mesh_has_quad_splits(PGMeshRef mesh) {
+    return mesh && mesh->quadSplits && !mesh->quadSplits->empty();
+}
+
 PGStatus pg_mesh_encode_mpmesh(PGMeshRef mesh, PGByteBuffer* outBuffer, PGDiagnosticList* outDiagnostics) {
     if (!mesh || !outBuffer) return PG_ERR_INVALID_ARGUMENT;
     outBuffer->data = nullptr;
@@ -189,7 +193,7 @@ PGStatus pg_mesh_encode_mpmesh(PGMeshRef mesh, PGByteBuffer* outBuffer, PGDiagno
 
         if (mesh->layers && !mesh->layers->valid(mesh->corners.size())) return PG_ERR_TOPOLOGY_INVARIANT;
         const size_t layerBytes = mesh->layers ? layerByteCount(*mesh->layers, mesh->corners.size()) : 0;
-        const size_t splitCount = mesh->quadSplits ? mesh->quadSplits->size() : 0;
+        const size_t splitCount = pg_mesh_has_quad_splits(mesh) ? mesh->quadSplits->size() : 0;
         const uint32_t sectionCount = 4 + bool(mesh->layers) + bool(splitCount);
         size_t dirEnd = kHeaderSize + sectionCount * kDirEntrySize;
 
@@ -287,7 +291,7 @@ PGStatus pg_mesh_encode_mpmesh(PGMeshRef mesh, PGByteBuffer* outBuffer, PGDiagno
 
         if (mesh->layers) encodeLayers(buf + offLayers, *mesh->layers, mesh->corners.size());
         outBuffer->data = buf;
-        if (mesh->quadSplits) {
+        if (splitCount) {
             auto* cursor = buf + offSplits;
             for (const auto& split : *mesh->quadSplits) {
                 for (auto word : std::bit_cast<PGQuadSplit::Words>(split)) {

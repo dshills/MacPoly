@@ -129,12 +129,13 @@ public enum PackageFeature: String, CaseIterable, Sendable {
     case weather = "weather.v1"
     case boneGroups = "bone-groups.v1"
     case eightWeights = "eight-weights.v1"
+    case quadSplits = "quad-splits.v1"
 
     public var minimumReader: String {
         switch self {
         case .animationEditing, .curveTools: return "1.16.0"
         case .volumes: return "1.16.0"
-        case .animals, .largePictures, .eightWeights, .gameSets, .rectangularTiles: return "1.17.0"
+        case .animals, .largePictures, .eightWeights, .quadSplits, .gameSets, .rectangularTiles: return "1.17.0"
         case .grading, .compositeFilter, .gaussianBlur, .compositeCanvas, .objectRules, .ruffles, .straps, .hairLayers, .boneGroups, .tiltingFeet, .cadLink, .haze, .starryNight, .softAurora, .waterLight, .sunShafts, .fullSkyLight, .weather, .viewLight, .bounceLimit, .projectPalette, .keySets, .hairStyles, .outfits, .gloves, .bootShapes, .shirtShapes, .faceShapes, .importSources, .importFigures, .colorLinks, .groomShape, .realSize, .tintDepth, .softEdges, .animeLook, .variedCopies, .realisticSurfaces, .surfaceAging, .particles, .cameraOptics, .lightShaping, .meshCaches, .assetMarks, .geometryGroupAssets, .movingPoles, .boneAttachments, .riggedSculpts, .carriedRigs, .ownClips, .bakedLight, .bakeRecords: return "1.17.0"
         case .physics: return "1.15.0"
         case .shapeKeyTools, .blinking: return "1.17.0"
@@ -224,6 +225,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         case .largePictures: return "Render pictures of more than 4,096 pixels a side."
         case .movingPoles: return "Aim elbows and knees at objects that move."
         case .boneGroups: return "Keep the colors of bone groups, and which groups are hidden."
+        case .quadSplits: return "Remember which triangles came from a four-sided face when its points moved."
         case .eightWeights: return "Let points of a mesh follow up to eight bones."
         case .tiltingFeet: return "Tilt feet with the ground they stand on."
         case .carriedRigs: return "Take bones along when their figure is moved, turned or resized."
@@ -325,6 +327,7 @@ public enum PackageFeature: String, CaseIterable, Sendable {
         }
         try snapshot.validateCurveTargets()
         var features: [PackageFeature] = []
+        if snapshot.meshes.values.contains(where: \.hasQuadSplits) { features.append(.quadSplits) }
         if weighted { features.append(.edgeCreases) }
         if try snapshot.validateChildOf() { features.append(.childOf) }
         if snapshot.usesBoneAttachments {

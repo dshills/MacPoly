@@ -993,6 +993,9 @@ public final class MeshHandle: @unchecked Sendable, Equatable {
 
     // MARK: - Binary Codec (.mpmesh)
 
+    /// True when the saved mesh carries the original quads of a vertex edit.
+    public var hasQuadSplits: Bool { pg_mesh_has_quad_splits(rawRef) }
+
     public func encodeMPMesh() -> Result<Data, PolyCoreError> {
         var buf = PGByteBuffer(data: nil, size: 0)
         var diagList = PGDiagnosticList(items: nil, count: 0)
