@@ -55,6 +55,41 @@ final class USDSamples {
         return (times, false)
     }
 
+    /// Meshes can share one animation and use different subsets of its weight array.
+    /// Compare each sampled array once, including a held override of the untimed pose.
+    func changedWeights(_ property: Property, mapped: Set<Int>) -> Set<Int> {
+        let times = list(property)
+        guard !times.isEmpty, let last = mapped.max(), let rest = numbers(property, at: nil) else { return [] }
+        let indices = mapped.sorted()
+        var changed = Set<Int>(), shortest = rest.count
+        for sample in times {
+            let values = layer.numbers(sample.value, limit: last + 1)
+            shortest = min(shortest, values.count)
+            for index in indices {
+                guard index < values.count else { break }
+                if weight(values, index) != weight(rest, index) { changed.insert(index) }
+            }
+            if changed.count == mapped.count { break }
+        }
+        // A missing entry has weight zero. Check a short tail once, even for many sparse samples.
+        for index in indices where index >= shortest && weight(rest, index) != 0 { changed.insert(index) }
+        return changed
+    }
+
+    private func weight(_ values: [Double], _ index: Int) -> Double {
+        values.indices.contains(index) && values[index].isFinite ? values[index] : 0
+    }
+
+    /// Interpolate only the requested weight. Like numbers(_:at:), hold arrays of unequal length.
+    func weight(_ property: Property, index: Int, at time: Double) -> Double {
+        guard let (low, high, share) = around(property, time) else { return 0 }
+        let a = numbers(low)
+        guard share > 0, low != high, case let b = numbers(high), a.count == b.count,
+              a.indices.contains(index) else { return weight(a, index) }
+        let value = a[index] + (b[index] - a[index]) * share
+        return value.isFinite ? value : 0
+    }
+
     private func numbers(_ range: Range<Int>) -> [Double] {
         if let known = parsed[range.lowerBound] { return known }
         let result = layer.numbers(range, limit: .max)
@@ -144,7 +179,7 @@ extension USDSceneBuilder {
     struct ShapeWeight {
         let object: ObjectID
         let key: ShapeKeyID
-        let animation: Node
+        let property: USDPrim.Property
         let index: Int
     }
 
@@ -464,7 +499,8 @@ extension USDSceneBuilder {
         var copies = [Int: [UInt64]](), names = UniqueNameAllocator()
         for (vertex, point) in points.enumerated() { copies[point, default: []].append(vertices[vertex]) }
         let channels = rig.animation.map { words($0, "blendShapes") } ?? []
-        let weights = rig.animation?.property("blendShapeWeights").flatMap { samples.numbers($0, at: nil) } ?? []
+        let property = rig.animation?.property("blendShapeWeights")
+        let weights = property.flatMap { samples.numbers($0, at: nil) } ?? []
         for (token, target) in zip(tokens, targets) {
             try Task.checkCancellation()
             guard let shape = locate(target), let range = shape.property("offsets").flatMap(current) else { omit("Shape keys without any points were left out", title); continue }
@@ -478,11 +514,27 @@ extension USDSceneBuilder {
             let index = channels.firstIndex(of: token), weight = index.flatMap { weights.indices.contains($0) ? weights[$0] : nil } ?? 0
             let key = ShapeKey(name: names.allocate(token, fallback: "Shape"), weight: min(1, max(0, weight.isFinite ? weight : 0)), vertexDeltas: deltas)
             data.shapeKeys.append(key)
-            if let index, let motion = rig.animation { shapeWeights.append(ShapeWeight(object: object, key: key.id, animation: motion, index: index)) }
+            if let index, let property, property.samples != nil {
+                shapeWeights.append(ShapeWeight(object: object, key: key.id, property: property, index: index))
+            }
         }
     }
 
     // MARK: - Clip
+
+    private func activeShapeWeights(into keys: inout Set<Double>) -> [ShapeWeight] {
+        let groups = Dictionary(grouping: shapeWeights.indices) { shapeWeights[$0].property.samples }
+        var active = Set<Int>()
+        for group in groups.values {
+            guard let first = group.first else { continue }
+            let property = shapeWeights[first].property
+            let changed = samples.changedWeights(property, mapped: Set(group.map { shapeWeights[$0].index }))
+            guard !changed.isEmpty else { continue }
+            keys.formUnion(samples.list(property).lazy.map(\.time))
+            for i in group where changed.contains(shapeWeights[i].index) { active.insert(i) }
+        }
+        return shapeWeights.indices.compactMap { active.contains($0) ? shapeWeights[$0] : nil }
+    }
 
     mutating func addMotion() throws {
         let objects = places.indices.filter { places[$0].object != nil && (places[$0].moves || placement(places[$0].node).resets && places[$0].parent.flatMap(carrier) != nil) }
@@ -492,7 +544,7 @@ extension USDSceneBuilder {
             guard let kind = snapshot.objects[item.object]?.kind else { return false }
             return collectSettingTimes(item.content, for: kind, into: &keys)
         }
-        let weights = shapeWeights.filter { $0.animation.property("blendShapeWeights").map(samples.varies) ?? false }
+        let weights = activeShapeWeights(into: &keys)
         guard !objects.isEmpty || !moving.isEmpty || !lenses.isEmpty || !weights.isEmpty || !movers.isEmpty else { return }
 
         func collect(_ node: Node, _ wanted: (String) -> Bool) {
@@ -507,7 +559,6 @@ extension USDSceneBuilder {
             }
         }
         for rig in moving { rig.animation.map { collect($0) { ["translations", "rotations", "scales"].contains($0) } } }
-        for item in weights { collect(item.animation) { $0 == "blendShapeWeights" } }
         for item in movers { collect(item.content) { $0 == "points" } }
         guard let first = keys.min(), let last = keys.max() else { return }
 
@@ -580,11 +631,7 @@ extension USDSceneBuilder {
         }
         var outside = false
         for item in weights {
-            guard let property = item.animation.property("blendShapeWeights") else { continue }
-            let values = made.samples.map { sample -> Double in
-                let all = samples.numbers(property, at: sample.time) ?? []
-                return all.indices.contains(item.index) && all[item.index].isFinite ? all[item.index] : 0
-            }
+            let values = made.samples.map { samples.weight(item.property, index: item.index, at: $0.time) }
             outside = outside || values.contains { !ShapeKey.limits.contains($0) }
             let rest = snapshot.objects[item.object]?.kind.meshData?.shapeKeys.first { $0.id == item.key }?.weight ?? 0
             made.numbers(.shapeKeyWeight(item.object, item.key), values.map(ShapeKey.arriving), rest: rest)
