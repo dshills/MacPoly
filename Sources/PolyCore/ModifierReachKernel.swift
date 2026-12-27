@@ -43,8 +43,9 @@ public extension MeshHandle {
 
     func preflightBevel(segments: UInt32, filter: BevelFilter, angleDegrees: Double, shape: BevelShape,
                         within weights: [Float], maxTriangles: UInt64) -> MeshPreflightResult {
-        Self.convertPreflight(pg_modifier_preflight_bevel_within(rawRef, shape.points ? PG_DOMAIN_VERTEX : PG_DOMAIN_EDGE,
-            segments, filter.pgFilter, angleDegrees * .pi / 180, weights, weights.count, maxTriangles))
+        let options = PGBevelOptions(width: 0, segments: segments, profile: shape.profile, corner: shape.corner.pgCorner)
+        return Self.convertPreflight(pg_modifier_preflight_bevel_within_options(rawRef, shape.points ? PG_DOMAIN_VERTEX : PG_DOMAIN_EDGE,
+            options, filter.pgFilter, angleDegrees * .pi / 180, weights, weights.count, maxTriangles))
     }
 
     func preflightSolidify(createRim: Bool, within weights: [Float], maxTriangles: UInt64) -> MeshPreflightResult {

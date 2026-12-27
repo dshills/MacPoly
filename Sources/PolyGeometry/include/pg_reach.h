@@ -18,6 +18,11 @@ PGStatus pg_mesh_with_mask(PGMeshRef mesh, const float* values, size_t count, PG
 // and use the reserving variant below for any additional storage needed during fold repair.
 PGPreflightResult pg_modifier_preflight_bevel_within(PGMeshRef mesh, PGDomain domain, uint32_t segments, PGBevelFilter filter,
                                                      double angleRadians, const float* weights, size_t count, uint64_t maxTriangles);
+// As above, accounting for flat point caps. Only segments and corner affect this estimate.
+// Width and profile may change the patch built, so check the final triangle count as well.
+PGPreflightResult pg_modifier_preflight_bevel_within_options(PGMeshRef mesh, PGDomain domain, PGBevelOptions options,
+                                                             PGBevelFilter filter, double angleRadians, const float* weights,
+                                                             size_t count, uint64_t maxTriangles);
 PGPreflightResult pg_modifier_preflight_solidify_within(PGMeshRef mesh, bool createRim, const float* weights, size_t count, uint64_t maxTriangles);
 
 // Bevels the edges that pass `filter` and have both ends inside the area. The width follows the smaller weight of the
