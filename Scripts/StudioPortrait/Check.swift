@@ -18,7 +18,32 @@ let oldHash = original.semanticHash()
 let portrait = try source.portraitScene()
 precondition(oldHash == original.semanticHash())
 precondition(original.clips == portrait.clips && original.skeletons == portrait.skeletons)
+// Only the added lash tubes may extend the original skin and morph streams.
+let body = original.objects[source.bodyID]!.kind.meshData!
 var restored = portrait
+let baseBody = original.meshes[body.meshID]!
+let joined = portrait.meshes[body.meshID]!
+let extra = Set(joined.vertices.dropFirst(baseBody.vertexCount).map(\.id))
+defer { withExtendedLifetime((baseBody, joined)) {} }
+if !extra.isEmpty {
+    var data = restored.objects[source.bodyID]!.kind.meshData!
+    precondition(data.materialSlots.count == body.materialSlots.count + 1)
+    let slot = body.materialSlots.count
+    precondition(extra.count.isMultiple(of: 18))
+    let faces = joined.faces.dropFirst(baseBody.faceCount)
+    precondition(faces.count == extra.count / 18 * 30)
+    precondition(faces.allSatisfy { $0.cornerCount == 3 && $0.materialSlot == UInt32(slot) })
+    precondition(joined.corners.dropFirst(baseBody.corners.count).allSatisfy { extra.contains($0.vertexID) })
+    precondition(extra.allSatisfy { data.skinBinding?.vertexWeights[$0] != nil })
+    data.materialSlots.removeLast()
+    var skin = data.skinBinding!
+    skin.vertexWeights = skin.vertexWeights.filter { !extra.contains($0.key) }
+    data.skinBinding = skin
+    for i in data.shapeKeys.indices {
+        data.shapeKeys[i].vertexDeltas = data.shapeKeys[i].vertexDeltas.filter { !extra.contains($0.key) }
+    }
+    restored.objects[source.bodyID]?.kind = .mesh(data)
+}
 for id in portrait.grooms.keys where original.grooms[id] == nil {
     var data = restored.objects[id]!.kind.meshData!
     for case let material? in data.materialSlots where original.materials[material] == nil {
@@ -40,8 +65,11 @@ for id in pair {
     let data = original.objects[id]!.kind.meshData!
     let old = original.meshes[data.meshID]!, new = portrait.meshes[data.meshID]!
     defer { withExtendedLifetime((old, new)) {} }
-    precondition(old.vertices.map(\.id) == new.vertices.map(\.id))
-    precondition(old.corners.map(\.vertexID) == new.corners.map(\.vertexID))
+    let added = id == source.bodyID ? extra : []
+    precondition(new.vertexCount == old.vertexCount + added.count)
+    precondition(old.vertices.map(\.id) == new.vertices.prefix(old.vertexCount).map(\.id))
+    precondition(new.corners.count == old.corners.count + (added.count / 18) * 90)
+    precondition(old.corners.map(\.vertexID) == new.corners.prefix(old.corners.count).map(\.vertexID))
     if id == shirt.id { precondition(old === new) }
 }
 let samples = recipe.motion == .jump ? [0, 15, 16, 17, 18, 42, 74, 2 * clip.endFrame] :
@@ -59,7 +87,9 @@ for half in samples {
         }
         let x = mesh(a), y = mesh(b)
         defer { withExtendedLifetime((x,y)) {} }
-        precondition(x.vertices.elementsEqual(y.vertices) { l, r in
+        let attached = id == source.bodyID ? extra : []
+        precondition(y.vertexCount == x.vertexCount + attached.count)
+        precondition(x.vertices.elementsEqual(y.vertices.filter { !attached.contains($0.id) }) { l, r in
             l.id == r.id && l.position.x == r.position.x && l.position.y == r.position.y && l.position.z == r.position.z
         })
         if let groom = portrait.grooms[id] {

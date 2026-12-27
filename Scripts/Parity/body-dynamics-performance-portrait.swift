@@ -17,8 +17,20 @@ func verifyPortrait(_ recipe: StudioCharacter, _ raw: StudioCharacter, _ styled:
     // A material pass must preserve the actual IDs. Rebuilding a preview creates
     // transient helper and eye-arc channels, so compare those by role instead.
     let decorated = try source.withPortraitMaterials()
+    // The generated lashes extend the existing expression keys. Compare the
+    // complete original stream after removing only deltas for added points.
+    let base = source.scene.objects[source.bodyID]!.kind.meshData!
+    let enhanced = decorated.scene.objects[decorated.bodyID]!.kind.meshData!
+    let oldIDs = Set(source.scene.meshes[base.meshID]!.vertices.map(\.id))
+    let newIDs = Set(decorated.scene.meshes[enhanced.meshID]!.vertices.map(\.id))
+    try require(oldIDs.isSubset(of: newIDs), "Portrait removed original body vertices")
+    let added = newIDs.subtracting(oldIDs)
+    var keys = enhanced.shapeKeys
+    for i in keys.indices {
+        keys[i].vertexDeltas = keys[i].vertexDeltas.filter { !added.contains($0.key) }
+    }
     try require(source.scene.skeletons == decorated.scene.skeletons && source.scene.clips == decorated.scene.clips
-                && originalKeys == decorated.scene.objects[decorated.bodyID]!.kind.meshData!.shapeKeys,
+                && originalKeys == keys,
                 "A material pass replaced the rig or expression channels")
     for version in [toggled, back] {
         let rebuilt = version.scene.objects[version.bodyID]!.kind.meshData!.shapeKeys

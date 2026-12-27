@@ -247,6 +247,17 @@ def audit_glb(path, draft, frame, fps, report):
     node = gltf["nodes"][channel["target"]["node"]]
     names = gltf["meshes"][node["mesh"]]["extras"]["targetNames"]
     assert sorted(names) == report["shapes"]
+    if draft.get("portraitMaterials"):
+        # These edited fixtures keep the lid geometry on the animated body.
+        parts = gltf["meshes"][node["mesh"]]["primitives"]
+        lashes = [p for p in parts if gltf["materials"][p["material"]]["name"] == draft["name"] + " Lid lashes"]
+        assert len(lashes) == 1 and "skin" in node
+        lash = lashes[0]
+        assert {"POSITION", "JOINTS_0", "WEIGHTS_0", "NORMAL"}.issubset(lash["attributes"])
+        assert len(lash["targets"]) == len(names)
+        count = gltf["accessors"][lash["indices"]]["count"]
+        assert count % 90 == 0 and 50 <= count // 90 <= 112
+
 
     def values(key):
         sampler = animation["samplers"][channel["sampler"]]
@@ -353,7 +364,8 @@ def exercise(call, folder, actor, sdk=False):
     check = studio("export", character=actor)
     assert not check["written"]
     if styled:
-        assert "Attached strands stay in MacPoly" in check["report"]
+        assert "Attached strands and individual guide edits stay in MacPoly" in check["report"]
+        assert "fitted hair mesh with its tint and motion" in check["report"]
         assert "Portrait textures travel" in check["report"] and "renderer" in check["report"]
         (folder / "report.txt").write_text(check["report"])
         refusal(lambda: studio("export", character=actor, outputPath="rejected.glb", acceptReview="bad"), "review")

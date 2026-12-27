@@ -24,6 +24,8 @@ For a natural face at medium or high detail, choose **Surface → Portrait mater
 
 The saved option requires recipe version 7. Turning it off returns to the version required by the other settings, including guide locks. Short, swept and curly single-material cuts can carry strands. Layered cuts retain their original styling. In a native project the materials, rig and strand guides are editable. GLB carries textures, animation and the skinned haircut. Individual fibers and the exact scattering and eye lighting stay in MacPoly.
 
+When Studio can fit upper lashes to both eyelids, it adds them to the animated face. They follow blinks and travel with the face in GLB. If a custom groom cannot use the fitted haircut, export names the affected object and stops. Keep the native project and remove the unsupported groom only from a separate export copy.
+
 Use [the same setting in MCP and scripts](CHARACTER_STUDIO_MCP.md) with `character_studio_recipe` and `changes.portraitMaterials`. Use `character_studio_preview` to compare the two looks.
 
 ## Sculpt the resting face

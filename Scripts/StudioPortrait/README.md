@@ -57,4 +57,8 @@ study's strand lighting applies in the Metal path tracer. Other renderers can
 show simpler highlights and report MATERIAL_APPROXIMATION. Version 7 saves this choice in the Studio recipe. Native project files retain
 the guides, materials and animation. The GLB copy retains the fitted lock geometry. Existing grooms and layered
 hairstyles stay intact.
-The lash line and wet lower edge move with the original eyelid surfaces.
+The wet lower edge moves with the original eyelid. Portrait lashes extend
+the body mesh and follow its skin weights and expression keys. The replay
+compares every original point and checks the new lash triangles separately.
+GLB keeps these lashes as part of the animated face. Export stops if an
+attached custom groom has no supported fitted haircut.
