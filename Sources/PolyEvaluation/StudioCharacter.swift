@@ -96,29 +96,88 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         }
     }
 
-    public struct HandKey: Codable, Equatable, Sendable {
+    public struct MotionKey<Cue: Equatable & Codable & Sendable>: Codable, Equatable, Sendable {
         public let frame: Int
-        public var cue: HandCue
+        public var cue: Cue
     }
 
-    private struct HandTrack: Codable, Equatable, Sendable {
+    private struct MotionTrack<Cue: Equatable & Codable & Sendable>: Codable, Equatable, Sendable {
         let last: Int
-        var keys: [HandKey]
+        var keys: [MotionKey<Cue>]
         var valid: Bool {
-            (1...10_000).contains(last) && (1...StudioCharacter.maxHandKeys).contains(keys.count)
-                && keys.allSatisfy { (0...last).contains($0.frame) && $0.cue.valid }
+            (1...10_000).contains(last) && (1...StudioCharacter.keyLimit).contains(keys.count)
+                && keys.allSatisfy { (0...last).contains($0.frame) }
                 && zip(keys, keys.dropFirst()).allSatisfy { $0.frame < $1.frame }
         }
 
-        func projected(_ end: Int) -> [HandKey] {
+        func projected(_ end: Int) -> [MotionKey<Cue>] {
             guard valid else { return [] }
             let frames = StudioCharacter.projectedFrames(keys.map(\.frame), from: last, to: end)
-            return zip(frames, keys).map { HandKey(frame: $0, cue: $1.cue) }
+            return zip(frames, keys).map { MotionKey(frame: $0, cue: $1.cue) }
         }
     }
 
-    public static let maxHandKeys = 8
-    private var handTracks: [String: HandTrack]?
+    public enum MotionEdit<Cue: Sendable>: Sendable {
+        case add(Cue)
+        case replace(frame: Int, with: Cue)
+        case delete
+        case clear
+    }
+
+    private static let keyLimit = 8
+    public static let maxHandKeys = keyLimit
+    public static let maxPoseKeys = keyLimit
+
+    /// A move and value change are one edit. Frame is the destination.
+    /// Reserve distinct frames and reject collisions within the same track.
+    private static func editTrack<Cue>(_ stored: inout [String: MotionTrack<Cue>]?, id: String, edit: MotionEdit<Cue>,
+                                       frame: Int, last: Int, validate: (Cue) -> Bool) throws {
+        var tracks = stored ?? [:]
+        if case .clear = edit {
+            tracks[id] = nil
+            stored = tracks.isEmpty ? nil : tracks
+            return
+        }
+        guard (1...10_000).contains(last), (0...last).contains(frame) else {
+            throw PolyCoreError.invalidOperation("Choose a playable frame.")
+        }
+        var keys = tracks[id]?.projected(last) ?? []
+        guard keys.count == (tracks[id]?.keys.count ?? 0) else {
+            throw PolyCoreError.invalidOperation("This clip is too short for the saved keys.")
+        }
+        let taken = keys.firstIndex { $0.frame == frame }
+        switch edit {
+        case .add(let cue):
+            guard taken == nil else { throw PolyCoreError.invalidOperation("A key already exists here. Choose Edit.") }
+            guard keys.count < keyLimit else { throw PolyCoreError.invalidOperation("Delete a key before adding another.") }
+            keys.append(.init(frame: frame, cue: cue))
+        case .replace(let time, let cue):
+            guard let i = keys.firstIndex(where: { $0.frame == time }) else {
+                throw PolyCoreError.invalidOperation("Choose an existing key.")
+            }
+            guard taken == nil || taken == i else { throw PolyCoreError.invalidOperation("Move to an empty frame.") }
+            keys[i] = .init(frame: frame, cue: cue)
+        case .delete:
+            guard let taken else { throw PolyCoreError.invalidOperation("No key at this frame.") }
+            tracks[id]?.keys.remove(at: taken)
+            if tracks[id]?.keys.isEmpty == true { tracks[id] = nil }
+            stored = tracks.isEmpty ? nil : tracks
+            return
+        case .clear: return
+        }
+        guard keys.allSatisfy({ validate($0.cue) }) else { throw PolyCoreError.invalidOperation("Check the selected joints and angles.") }
+        if case .replace(let old, _) = edit, old == frame, let taken {
+            // Editing a key at a different speed must not shift its neighbors.
+            tracks[id]?.keys[taken].cue = keys[taken].cue
+        } else {
+            tracks[id] = MotionTrack(last: last, keys: keys.sorted { $0.frame < $1.frame })
+        }
+        stored = tracks
+    }
+
+    public typealias HandKey = MotionKey<HandCue>
+    public typealias HandEdit = MotionEdit<HandCue>
+    private var handTracks: [String: MotionTrack<HandCue>]?
 
     private static func handTrack(_ move: HumanMove, left: Bool) -> String {
         move.rawValue + (left ? ".left" : ".right")
@@ -132,58 +191,131 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         handTracks?[Self.handTrack(motion, left: left)]?.projected(last) ?? []
     }
 
-    public enum HandEdit: Sendable {
-        case add(HandCue)
-        case replace(frame: Int, with: HandCue)
-        case delete
-        case clear
-    }
-
-    /// For replacement, frame is the destination. A move and a pose change
-    /// are one edit. Never silently overwrite another key on the same side.
     public mutating func editHand(_ edit: HandEdit, left: Bool, frame: Int, last: Int) throws {
         let id = Self.handTrack(motion, left: left)
-        var tracks = handTracks ?? [:]
-        if case .clear = edit {
-            tracks[id] = nil
-            handTracks = tracks.isEmpty ? nil : tracks
-            return
-        }
-        guard (1...10_000).contains(last), (0...last).contains(frame) else {
-            throw PolyCoreError.invalidOperation("Choose a playable hand frame.")
-        }
-        var keys = handKeys(left: left, last: last)
-        guard keys.count == (tracks[id]?.keys.count ?? 0) else {
-            throw PolyCoreError.invalidOperation("This clip is too short for the saved hand keys.")
-        }
-        let taken = keys.firstIndex { $0.frame == frame }
-        switch edit {
-        case .add(let cue):
-            guard taken == nil else { throw PolyCoreError.invalidOperation("A hand key already exists here. Choose Edit.") }
-            guard keys.count < Self.maxHandKeys else { throw PolyCoreError.invalidOperation("Delete a key before adding another.") }
-            keys.append(.init(frame: frame, cue: cue))
-        case .replace(let time, let cue):
-            guard let i = keys.firstIndex(where: { $0.frame == time }) else {
-                throw PolyCoreError.invalidOperation("Choose an existing hand key.")
+        try Self.editTrack(&handTracks, id: id, edit: edit, frame: frame, last: last, validate: \.valid)
+    }
+
+    public enum PoseRegion: String, CaseIterable, Sendable, Codable {
+        case leftArm, rightArm, spine, leftWrist, rightWrist, head
+
+        public var title: String {
+            switch self {
+            case .leftArm: "Left arm"
+            case .rightArm: "Right arm"
+            case .leftWrist: "Left wrist"
+            case .rightWrist: "Right wrist"
+            case .spine: "Spine"
+            case .head: "Head"
             }
-            guard taken == nil || taken == i else { throw PolyCoreError.invalidOperation("Move to an empty frame.") }
-            keys[i] = .init(frame: frame, cue: cue)
-        case .delete:
-            guard let taken else { throw PolyCoreError.invalidOperation("No hand key at this frame.") }
-            tracks[id]?.keys.remove(at: taken)
-            if tracks[id]?.keys.isEmpty == true { tracks[id] = nil }
-            handTracks = tracks.isEmpty ? nil : tracks
-            return
-        case .clear: return
         }
-        guard keys.allSatisfy({ $0.cue.valid }) else { throw PolyCoreError.invalidOperation("Check the finger angles and gesture.") }
-        if case .replace(let old, _) = edit, old == frame, let taken {
-            // Editing a gesture at a different speed must not shift its neighbors.
-            tracks[id]?.keys[taken].cue = keys[taken].cue
-        } else {
-            tracks[id] = HandTrack(last: last, keys: keys.sorted { $0.frame < $1.frame })
+
+        public var axes: [PoseAxis] {
+            switch self {
+            case .leftArm, .rightArm: [.lift, .swing, .elbow]
+            case .leftWrist, .rightWrist: [.bend, .roll]
+            case .spine: [.turn, .lean]
+            case .head: [.turn, .nod, .tilt]
+            }
         }
-        handTracks = tracks
+
+        public func limits(_ axis: PoseAxis) -> ClosedRange<Double> {
+            switch axis {
+            case .lift, .swing: -40...40
+            case .elbow: -45...45
+            case .bend: -55...55
+            case .roll: -85...85
+            case .turn: self == .head ? -65...65 : -38...38
+            case .nod: -30...35
+            case .tilt: -18...18
+            case .lean: -18...28
+            }
+        }
+
+        fileprivate func accepts(_ cue: PoseCue) -> Bool {
+            cue.degrees.allSatisfy { name, value in
+                guard let axis = PoseAxis(rawValue: name), axes.contains(axis) else { return false }
+                return limits(axis).contains(value)
+            }
+        }
+    }
+
+    public enum PoseAxis: String, Codable, Sendable {
+        case lift, swing, elbow, bend, roll, turn, nod, tilt, lean
+
+        public var label: String {
+            switch self {
+            case .lift: "Arm lift"
+            case .swing: "Arm swing"
+            case .elbow: "Elbow bend"
+            case .bend: "Wrist bend"
+            case .roll: "Wrist roll"
+            case .turn: "Turn"
+            case .nod: "Nod"
+            case .tilt: "Tilt"
+            case .lean: "Forward lean"
+            }
+        }
+    }
+
+    /// Signed offsets from the moving clip. An empty cue pins the source
+    /// at this frame. Angles never replace the underlying arm or hand pose.
+    public struct PoseCue: Codable, Equatable, Sendable {
+        fileprivate var degrees: [String: Double] = [:]
+        public init() {}
+        public subscript(_ axis: PoseAxis) -> Double {
+            get { degrees[axis.rawValue] ?? 0 }
+            set { degrees[axis.rawValue] = newValue == 0 ? nil : newValue }
+        }
+        public var isSource: Bool { degrees.isEmpty }
+    }
+
+    public typealias PoseKey = MotionKey<PoseCue>
+    public typealias PoseEdit = MotionEdit<PoseCue>
+    private var poseTracks: [String: MotionTrack<PoseCue>]?
+
+    private static func poseTrack(_ move: HumanMove, _ region: PoseRegion) -> String {
+        move.rawValue + "." + region.rawValue
+    }
+
+    public var keyedPoses: [HumanMove] {
+        Self.motions.filter { move in
+            PoseRegion.allCases.contains { poseTracks?[Self.poseTrack(move, $0)] != nil }
+        }
+    }
+
+    public func poseKeys(_ region: PoseRegion, last: Int) -> [PoseKey] {
+        poseTracks?[Self.poseTrack(motion, region)]?.projected(last) ?? []
+    }
+
+    public mutating func editPose(_ edit: PoseEdit, region: PoseRegion, frame: Int, last: Int) throws {
+        let id = Self.poseTrack(motion, region)
+        try Self.editTrack(&poseTracks, id: id, edit: edit, frame: frame, last: last, validate: region.accepts)
+    }
+
+    private static func offsets(_ keys: [PoseKey], last: Int, looping: Bool) -> [PoseKey] {
+        var points = keys
+        if points.first?.frame != 0 { points.insert(.init(frame: 0, cue: .init()), at: 0) }
+        if looping { points.append(.init(frame: last + 1, cue: points[0].cue)) }
+        else if points.last?.frame != last { points.append(.init(frame: last, cue: .init())) }
+        return points
+    }
+
+    private static func poseSample(_ points: [PoseKey], region: PoseRegion, frame: Int) -> PoseCue {
+        guard let i = points.firstIndex(where: { $0.frame >= frame }) else { return .init() }
+        let b = points[i]
+        guard i > 0, b.frame != frame else { return b.cue }
+        let a = points[i - 1], t = Double(frame - a.frame) / Double(b.frame - a.frame)
+        var result = PoseCue()
+        for axis in region.axes { result[axis] = a.cue[axis] + t * (b.cue[axis] - a.cue[axis]) }
+        return result
+    }
+
+    public func poseOffset(_ region: PoseRegion, frame: Int, last: Int) -> PoseCue {
+        let keys = poseKeys(region, last: last)
+        guard !keys.isEmpty else { return .init() }
+        let points = Self.offsets(keys, last: last, looping: motion.loops)
+        return Self.poseSample(points, region: region, frame: frame)
     }
 
     public struct FaceKey: Equatable, Codable, Sendable {
@@ -489,9 +621,19 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             template.layers = style.validationLayers
             _ = try grooming(template, edits: edits)
         }
+        if let tracks = poseTracks {
+            var allowed = [String: PoseRegion]()
+            for move in Self.motions {
+                for region in PoseRegion.allCases { allowed[Self.poseTrack(move, region)] = region }
+            }
+            guard !tracks.isEmpty, tracks.allSatisfy({ id, track in
+                guard let region = allowed[id], track.valid else { return false }
+                return track.keys.allSatisfy { region.accepts($0.cue) }
+            }) else { throw PolyCoreError.invalidOperation("Invalid pose track, joint angle or motion timing.") }
+        }
         if let tracks = handTracks {
             let names = Set(Self.motions.flatMap { move in [true, false].map { Self.handTrack(move, left: $0) } })
-            guard !tracks.isEmpty, tracks.allSatisfy({ names.contains($0.key) && $0.value.valid }) else {
+            guard !tracks.isEmpty, tracks.allSatisfy({ names.contains($0.key) && $0.value.valid && $0.value.keys.allSatisfy { $0.cue.valid } }) else {
                 throw PolyCoreError.invalidOperation("Invalid gesture, motion or finger timing.")
             }
         }
@@ -536,6 +678,148 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         public let skeletonID: SkeletonID
         public let clipID: ClipID?
         public let command: DocumentCommand
+    }
+
+    /// Work on the generated action before secondary hair motion. Preserve
+    /// the rig, static pose, constraints, translations and all other channels.
+    private func animateUpperBody(_ scene: inout DocumentSnapshot, rig id: SkeletonID,
+                                  clips: [(HumanMove, ClipID)]) throws {
+        guard let poseTracks, let rig = scene.skeletons[id] else { return }
+        let body = try HumanBones(rig), rest = rig.restWorldMatrices()
+        let joints = Dictionary(uniqueKeysWithValues: rig.joints.map { ($0.id, $0) })
+        for (move, clipID) in clips {
+            guard var clip = scene.clips[clipID], clip.startFrame == 0,
+                  clip.terminalKeyFrame == nil || clip.terminalKeyFrame == clip.endFrame + 1 else {
+                throw PolyCoreError.invalidOperation("Pose keys need a Studio motion starting at frame zero.")
+            }
+            for region in PoseRegion.allCases {
+                guard let track = poseTracks[Self.poseTrack(move, region)] else { continue }
+                let keys = track.projected(clip.endFrame)
+                guard !keys.isEmpty else { throw PolyCoreError.invalidOperation("Too few frames for the pose keys.") }
+                let points = Self.offsets(keys, last: clip.endFrame, looping: clip.terminalKeyFrame != nil)
+                let frames = 0...(clip.terminalKeyFrame ?? clip.endFrame)
+                let samples = frames.map { Self.poseSample(points, region: region, frame: $0) }
+                func write(_ joint: JointID, axes: [PoseAxis], turn: (Quatd, PoseCue) -> Quatd) throws {
+                    guard keys.contains(where: { key in axes.contains { key.cue[$0] != 0 } }) else { return }
+                    try Task.checkCancellation()
+                    let target = TrackTarget.jointRotation(id, joint)
+                    let index = clip.tracks.firstIndex { $0.target == target }
+                    let original = index.map { clip.tracks[$0] }
+                    guard let fallback = rig.poseOverrides[joint]?.rotation ?? joints[joint]?.restLocalTransform.rotation else {
+                        throw PolyCoreError.invalidOperation("The selected joint is missing.")
+                    }
+                    var values = [Keyframe](), previous: Quatd?
+                    for f in frames {
+                        let tick = clip.tick(atFrame: f == clip.terminalKeyFrame ? 0 : f)
+                        let source = original.map { AnimationEvaluator.sampleQuaternion(track: $0, at: tick, defaultValue: fallback) } ?? fallback
+                        let q = axes.contains(where: { samples[f][$0] != 0 }) ? turn(source, samples[f]) : source
+                        guard let unit = q.normalized() else { throw PolyCoreError.invalidOperation("Invalid joint rotation.") }
+                        let next = previous.map { unit.ensuredSignContinuity(relativeTo: $0) } ?? unit
+                        values.append(.init(tick: clip.tick(atFrame: f), value: .quat(next), interpolation: .linear))
+                        previous = next
+                    }
+                    if let index { clip.tracks[index].keyframes = values }
+                    else { clip.tracks.append(.init(target: target, keyframes: values)) }
+                }
+
+                let left = region == .leftArm || region == .leftWrist
+                let side = body.side(isLeft: left), sign = left ? 1.0 : -1.0
+                switch region {
+                case .leftWrist, .rightWrist:
+                    guard let hand = side.fullHand, let world = rest[side.hand] else {
+                        throw PolyCoreError.invalidOperation("Wrist keys require articulated hands.")
+                    }
+                    // Match Picture Pose's bone axes and handedness.
+                    let axis = world.inverse.transformDirection(hand.axes.columns.0)
+                    let across = world.inverse.transformDirection(hand.axes.columns.2)
+                    try write(side.hand, axes: region.axes) { source, cue in
+                        source * Quatd(axis: axis, angleDegrees: sign * cue[.roll])
+                            * Quatd(axis: across, angleDegrees: -sign * cue[.bend])
+                    }
+                case .leftArm, .rightArm:
+                    guard let parent = joints[side.upperArm]?.parentJointID, let world = rest[parent],
+                          let upper = joints[side.forearm]?.restLocalTransform.translation.normalized(),
+                          let lower = joints[side.hand]?.restLocalTransform.translation.normalized() else {
+                        throw PolyCoreError.invalidOperation("Arm keys require a complete arm chain.")
+                    }
+                    let front = world.inverse.transformDirection(body.forward)
+                    let across = world.inverse.transformDirection(body.side)
+                    try write(side.upperArm, axes: [.lift, .swing]) { source, cue in
+                        Quatd(axis: front, angleDegrees: sign * cue[.lift])
+                            * Quatd(axis: across, angleDegrees: -cue[.swing]) * source
+                    }
+                    try write(side.forearm, axes: [.elbow]) { source, cue in
+                        // Bend in the moving elbow plane. Stop at straight
+                        // or 150° without flattening a deeper source pose.
+                        let a = source.inverse.rotate(upper)
+                        let cross = simd_cross(a, lower)
+                        let angle = atan2(simd_length(cross), simd_dot(a, lower)) * 180 / .pi
+                        let change = min(max(0, 150 - angle), max(-angle, cue[.elbow]))
+                        let hinge = cross.normalized() ?? SIMD3<Double>(1, 0, 0)
+                        return source * Quatd(axis: hinge, angleDegrees: change)
+                    }
+                case .head, .spine:
+                    let chain = region == .head ? [body.neck, body.head] : [body.spine, body.chest]
+                    let links = chain.compactMap { $0 }
+                    for joint in links {
+                        guard let world = rest[joint] else { throw PolyCoreError.invalidOperation("Missing torso joint.") }
+                        let up = world.inverse.transformDirection(body.up)
+                        let front = world.inverse.transformDirection(body.forward)
+                        let across = world.inverse.transformDirection(body.side)
+                        try write(joint, axes: region.axes) { source, cue in
+                            let delta = Quatd(axis: up, angleDegrees: cue[.turn])
+                                * Quatd(axis: front, angleDegrees: cue[.tilt])
+                                * Quatd(axis: across, angleDegrees: cue[.nod] + cue[.lean])
+                            return source * Quatd.slerp(.identity, delta, t: 1 / Double(links.count))
+                        }
+                    }
+                }
+            }
+            scene.clips[clipID] = clip
+            // A full-weight IK goal would otherwise pull an edited arm
+            // back to the source. A torso turn carries both goals with it.
+            func keyed(_ region: PoseRegion) -> Bool {
+                poseTracks[Self.poseTrack(move, region)]?.keys.contains { !$0.cue.isSource } == true
+            }
+            let arms = [true, false].filter { keyed(.spine) || keyed($0 ? .leftArm : .rightArm) }
+            if !arms.isEmpty { try alignArmGoals(&scene, clip: clip, body: body, sides: arms) }
+        }
+    }
+
+    /// Use the generated rig's forward pose to place its existing hand
+    /// targets and guide the elbows. Keep solver weights, bone lengths,
+    /// constraints and the armature-to-scene placement under native control.
+    private func alignArmGoals(_ scene: inout DocumentSnapshot, clip: AnimationClip,
+                               body: HumanBones, sides: [Bool]) throws {
+        guard let rig = scene.skeletons[body.skeleton.id] else {
+            throw PolyCoreError.invalidOperation("The pose rig is missing.")
+        }
+        let chains = sides.flatMap { left in
+            let arm = body.side(isLeft: left)
+            return rig.ikConstraints.filter { $0.endEffectorJointID == arm.hand && $0.weight > 0 }
+                .map { (arm, $0) }
+        }
+        guard !chains.isEmpty else { return }
+        let order = Array(rig.joints.indices)
+        var poses = [(frame: Int, change: PoseChange)]()
+        for frame in clip.startFrame...clip.endFrame {
+            try Task.checkCancellation()
+            let pose = AnimationEvaluator.evaluate(snapshot: scene, clipID: clip.id, frame: frame)
+            let locals = PoseDrag.locals(of: rig, pose: pose)
+            let forward = SkinningEvaluator.computeWorldMatrices(orderedIndices: order, joints: rig.joints, localTransforms: locals)
+            var change = PoseChange()
+            for (arm, goal) in chains {
+                guard goal.chainLength == 2, let hand = forward[arm.hand], let elbow = forward[arm.forearm] else {
+                    throw PolyCoreError.invalidOperation("Pose keys require a two-bone arm.")
+                }
+                change.goals[goal.id] = hand.transformPoint(.zero)
+                change.poles[goal.id] = elbow.transformPoint(.zero)
+            }
+            poses.append((frame, change))
+        }
+        let keys = PoseKeys(poses: poses, isSmooth: false, loopFrame: clip.terminalKeyFrame)
+        let command = try scene.poseKeysCommand(keys, skeletonID: rig.id, clip: clip, label: "Follow arm pose")
+        scene = try DocumentReducer.apply(command: command, to: scene, selection: .init(), nextRevision: scene.revision).get().snapshot
     }
 
     /// Layer hand cues over the same motions used by the preview and
@@ -706,6 +990,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             try apply(clips.command)
             clipID = clips.moves.first?.clipID
             madeClips = zip(moves, clips.moves).map { ($0, $1.clipID) }
+            try animateUpperBody(&scene, rig: rig.id, clips: madeClips)
             try animateFace(&scene, on: id, clips: madeClips)
             if let posture {
                 let pose = try scene.picturePoseCommand(posture.pose(), skeletonID: rig.id, height: height, name: label)
@@ -744,6 +1029,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         private var geometry: StudioCharacter?
         private var standing: FrameSource?
         private var performance: (HumanMove, HumanMove.Style, Double, DocumentSnapshot)?
+        private var posed: ([String: MotionTrack<PoseCue>]?, DocumentSnapshot)?
         public init() {}
 
         public mutating func prepare(_ recipe: StudioCharacter, animated: Bool) throws -> FrameSource {
@@ -753,7 +1039,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             key.name = "Studio"
             key.motion = .idle; key.speed = 1
             key.posture = nil
-            key.faceTracks = nil; key.handTracks = nil
+            key.faceTracks = nil; key.handTracks = nil; key.poseTracks = nil
             key.smile = 0; key.brows = 0; key.blink = 0; key.jaw = 0; key.gaze = 0
             key.fittings.asymmetricSmile = 0; key.fittings.wink = 0; key.fittings.lookUp = 0
             key.fittings.squint = 0
@@ -774,6 +1060,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 try Task.checkCancellation()
                 standing = FrameSource(scene: made.scene, bodyID: made.bodyID, skeletonID: made.skeletonID)
                 performance = nil
+                posed = nil
                 geometry = key
             }
             guard let standing, let object = standing.scene.objects[standing.bodyID], let data = object.kind.meshData else {
@@ -788,9 +1075,18 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                     let clips = try scene.humanMovesCommand(.init(moves: [recipe.motion], style: recipe.controls.style, speed: recipe.speed),
                                                             skeletonID: standing.skeletonID, name: object.name)
                     scene = try DocumentReducer.apply(command: clips.command, to: scene, selection: .init()).get().snapshot
-                    scene = try HairMotion.onNewFigure(standing.skeletonID, in: scene)
                     scene.renderSettings.activeClipID = clips.moves.first?.clipID
                     performance = (recipe.motion, recipe.controls.style, recipe.speed, scene)
+                    posed = nil
+                }
+                if let (tracks, cached) = posed, tracks == recipe.poseTracks {
+                    scene = cached
+                } else {
+                    if let clip = scene.renderSettings.activeClipID {
+                        try recipe.animateUpperBody(&scene, rig: standing.skeletonID, clips: [(recipe.motion, clip)])
+                    }
+                    scene = try HairMotion.onNewFigure(standing.skeletonID, in: scene)
+                    posed = (recipe.poseTracks, scene)
                 }
             }
             if !animated, recipe.posture != nil, let rig = scene.skeletons[standing.skeletonID] {

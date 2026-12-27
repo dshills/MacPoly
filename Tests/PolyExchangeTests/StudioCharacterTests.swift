@@ -382,6 +382,245 @@ final class StudioMotionRefinementTests: XCTestCase {
     }
 }
 
+final class StudioUpperBodyTests: XCTestCase {
+    private typealias Region = StudioCharacter.PoseRegion
+    private typealias Axis = StudioCharacter.PoseAxis
+
+    private func cue(_ axis: Axis, _ degrees: Double) -> StudioCharacter.PoseCue {
+        var value = StudioCharacter.PoseCue()
+        value[axis] = degrees
+        return value
+    }
+
+    private func wave() throws -> StudioCharacter {
+        var d = StudioCharacter(.mira)
+        d.motion = .wave
+        d.speed = 1.1
+        d.fittings.leftHand = .point
+        d.fittings.rightHand = .fist
+        d.controls.left[.index, axis: 0] = 24
+        d.stance.joints.right.wristRoll = -12
+        d.stance.joints.headTurn = -8
+        var blink = d.baseFacePose
+        blink.lidL = 1
+        blink.smileR = 0.44
+        try d.editFace(.add(blink), frame: 15, last: 72)
+        var fingers = StudioCharacter.Fingers()
+        fingers[.index, axis: 1] = 71
+        try d.editHand(.add(.init(.point)), left: false, frame: 24, last: 72)
+        try d.editHand(.add(.init(.point, fingers: fingers, only: .index)), left: false, frame: 36, last: 72)
+        return d
+    }
+
+    private func author(_ d: inout StudioCharacter) throws {
+        var wrist = cue(.roll, 34)
+        wrist[.bend] = 22
+        for frame in [12, 36, 48] {
+            try d.editPose(.add(frame == 36 ? wrist : .init()), region: .rightWrist, frame: frame, last: 72)
+        }
+        for (frame, angle) in [(18, 39.0), (36, -39.0)] {
+            try d.editPose(.add(cue(.turn, angle)), region: .head, frame: frame, last: 72)
+        }
+    }
+
+    func testPoseRecipesRetimingBoundsAndSeparateMotions() throws {
+        var d = try wave()
+        let legacy = try d.encoded()
+        XCTAssertFalse(String(decoding: legacy, as: UTF8.self).contains("poseTracks"))
+        d = try StudioCharacter.read(legacy)
+        try author(&d)
+        d = try StudioCharacter.read(d.encoded())
+        let prior = d
+        XCTAssertThrowsError(try d.editPose(.replace(frame: 36, with: .init()), region: .rightWrist, frame: 48, last: 72))
+        XCTAssertThrowsError(try d.editPose(.add(.init()), region: .head, frame: 18, last: 72))
+        XCTAssertThrowsError(try d.editPose(.add(cue(.elbow, 4)), region: .head, frame: 19, last: 72))
+        XCTAssertThrowsError(try d.editPose(.add(cue(.roll, 86)), region: .leftWrist, frame: 5, last: 72))
+        XCTAssertThrowsError(try d.editPose(.add(cue(.nod, .nan)), region: .head, frame: 1, last: 72))
+        XCTAssertThrowsError(try d.editPose(.delete, region: .head, frame: 73, last: 72))
+        XCTAssertEqual(prior, d)
+        let malformed = String(decoding: try d.encoded(), as: UTF8.self).replacingOccurrences(of: "wave.rightWrist", with: "wave.ankle")
+        XCTAssertThrowsError(try StudioCharacter.read(Data(malformed.utf8)))
+        try d.editPose(.replace(frame: 36, with: cue(.roll, 20)), region: .rightWrist, frame: 18, last: 72)
+        XCTAssertEqual(d.poseKeys(.rightWrist, last: 36).map(\.frame), [6, 9, 24])
+        XCTAssertEqual(d.poseKeys(.head, last: 72), prior.poseKeys(.head, last: 72))
+        for f in 0..<5 { try d.editPose(.add(cue(.bend, 11)), region: .rightWrist, frame: f, last: 72) }
+        XCTAssertThrowsError(try d.editPose(.add(.init()), region: .rightWrist, frame: 72, last: 72))
+        XCTAssertEqual(Set(d.poseKeys(.rightWrist, last: 9).map(\.frame)).count, 8)
+        d.motion = .idle
+        XCTAssertTrue(d.poseKeys(.rightWrist, last: 66).isEmpty)
+        try d.editPose(.add(cue(.lift, 12)), region: .leftArm, frame: 0, last: 66)
+        XCTAssertEqual(d.keyedPoses, [.idle, .wave])
+        try d.editPose(.delete, region: .leftArm, frame: 0, last: 66)
+        d.motion = .wave
+        for region in Region.allCases { try d.editPose(.clear, region: region, frame: 0, last: 72) }
+        XCTAssertEqual(try d.encoded(), legacy)
+    }
+
+    func testOnlyWristAndHeadChainChangeAcrossWave() throws {
+        var d = try wave()
+        var preview = StudioCharacter.Preview()
+        let plain = try preview.prepare(d, animated: true)
+        try author(&d)
+        let keyed = try preview.prepare(d, animated: true)
+        let skel = try XCTUnwrap(plain.scene.skeletons[plain.skeletonID])
+        let body = try HumanBones(skel)
+        XCTAssertEqual(plain.skeletonID, keyed.skeletonID)
+        XCTAssertEqual(keyed.scene.skeletons[skel.id], skel)
+        let clip = try XCTUnwrap(plain.scene.clips[try XCTUnwrap(plain.clipID)])
+        let hand = try XCTUnwrap(body.right.fullHand)
+        let wrist = body.right.hand
+        let rest = try XCTUnwrap(skel.restWorldMatrices()[wrist])
+        let roll = rest.inverse.transformDirection(hand.axes.columns.0)
+        let bend = rest.inverse.transformDirection(hand.axes.columns.2)
+        let headChain = [body.head, try XCTUnwrap(body.neck)]
+        let changed = Set(headChain + [wrist])
+        XCTAssertEqual(clip.endFrame, 72)
+        for f in 0...clip.endFrame {
+            let a = AnimationEvaluator.evaluate(snapshot: plain.scene, clipID: clip.id, frame: f)
+            let b = AnimationEvaluator.evaluate(snapshot: keyed.scene, clipID: clip.id, frame: f)
+            XCTAssertEqual(a.jointTranslations, b.jointTranslations)
+            XCTAssertEqual(a.jointScales, b.jointScales)
+            XCTAssertEqual(a.shapeKeyWeights, b.shapeKeyWeights)
+            XCTAssertEqual(a.jointRotations.filter { !changed.contains($0.key) }, b.jointRotations.filter { !changed.contains($0.key) })
+            let t = max(0, min(Double(f - 12) / 24, Double(48 - f) / 12))
+            let expected = try XCTUnwrap(a.jointRotations[wrist]) * Quatd(axis: roll, angleDegrees: -34 * t)
+                * Quatd(axis: bend, angleDegrees: 22 * t)
+            XCTAssertLessThan(try XCTUnwrap(b.jointRotations[wrist]).angularDistanceRadians(to: expected), 1e-6, "F\(f)")
+            for joint in headChain {
+                let angle = f <= 18 ? Double(f) / 18 : f < 36 ? 1 - Double(f - 18) / 9 : Double(f - 72) / 36
+                let turn = try XCTUnwrap(a.jointRotations[joint]) * Quatd(axis: body.up, angleDegrees: angle * 19.5)
+                XCTAssertLessThan(try XCTUnwrap(b.jointRotations[joint]).angularDistanceRadians(to: turn), 1e-6)
+            }
+        }
+        let cleared = try preview.prepare(wave(), animated: true)
+        XCTAssertEqual(cleared.skeletonID, plain.skeletonID)
+        let after = AnimationEvaluator.evaluate(snapshot: cleared.scene, clipID: clip.id, frame: 36)
+        let before = AnimationEvaluator.evaluate(snapshot: plain.scene, clipID: clip.id, frame: 36)
+        XCTAssertEqual(after.jointRotations, before.jointRotations)
+    }
+
+    func testArmPlaneLimitsSpineAndIdleLoop() throws {
+        var d = StudioCharacter(.theo)
+        d.motion = .idle
+        var preview = StudioCharacter.Preview()
+        let raw = try preview.prepare(d, animated: true)
+        let rig = try XCTUnwrap(raw.scene.skeletons[raw.skeletonID])
+        let body = try HumanBones(rig)
+        let clip = try XCTUnwrap(raw.scene.clips[try XCTUnwrap(raw.clipID)])
+        let last = clip.endFrame, terminal = try XCTUnwrap(clip.terminalKeyFrame)
+        var arm = cue(.lift, 24)
+        arm[.swing] = 12
+        arm[.elbow] = -45
+        try d.editPose(.add(arm), region: .leftArm, frame: 0, last: last)
+        try d.editPose(.add(cue(.elbow, 45)), region: .leftArm, frame: last / 2, last: last)
+        try d.editPose(.add(cue(.turn, 28)), region: .spine, frame: 0, last: last)
+        try d.editPose(.add(cue(.lean, 10)), region: .spine, frame: last, last: last)
+        try d.editPose(.add(cue(.bend, -22)), region: .leftWrist, frame: 0, last: last)
+        let changed = try preview.prepare(d, animated: true)
+        let motion = try XCTUnwrap(changed.scene.clips[clip.id])
+        let posedRig = try XCTUnwrap(changed.scene.skeletons[rig.id])
+        XCTAssertEqual(rig.ikConstraints.map(\.id), posedRig.ikConstraints.map(\.id))
+        XCTAssertEqual(rig.ikConstraints.map(\.weight), posedRig.ikConstraints.map(\.weight))
+        XCTAssertEqual(rig.ikConstraints.map(\.chainLength), posedRig.ikConstraints.map(\.chainLength))
+        XCTAssertEqual(rig.rigAuthoring, posedRig.rigAuthoring)
+        XCTAssertEqual(motion.terminalKeyFrame, terminal)
+        for bone in [body.left.upperArm, body.left.forearm, body.left.hand, body.chest, try XCTUnwrap(body.spine)] {
+            let track = try XCTUnwrap(motion.tracks.first { $0.target == .jointRotation(rig.id, bone) })
+            let zero = AnimationEvaluator.sampleQuaternion(track: track, at: clip.tick(atFrame: 0), defaultValue: .identity)
+            let loop = AnimationEvaluator.sampleQuaternion(track: track, at: clip.tick(atFrame: terminal), defaultValue: .identity)
+            let base = AnimationEvaluator.evaluate(snapshot: raw.scene, clipID: clip.id, frame: 0)
+            XCTAssertLessThan(zero.angularDistanceRadians(to: loop), 1e-6)
+            // Idle can omit a constant rotation. Evaluate the same local
+            // fallback as skinning before measuring the authored change.
+            let rest = try XCTUnwrap(rig.joints.first { $0.id == bone })
+            let source = base.jointRotations[bone] ?? rig.poseOverrides[bone]?.rotation ?? rest.restLocalTransform.rotation
+            XCTAssertGreaterThan(source.angularDistanceRadians(to: zero), 0.01, rest.name)
+        }
+        for f in [0, last / 2, last] {
+            let a = AnimationEvaluator.evaluate(snapshot: raw.scene, clipID: clip.id, frame: f)
+            let b = AnimationEvaluator.evaluate(snapshot: changed.scene, clipID: clip.id, frame: f)
+            for joint in [body.right.upperArm, body.right.forearm, body.right.hand, body.left.thigh, body.right.thigh] {
+                XCTAssertEqual(a.jointRotations[joint], b.jointRotations[joint])
+            }
+            let bones = [body.left.upperArm, body.left.forearm, body.left.hand]
+            // Missing goal objects turn off IK in the evaluator. Check the
+            // solved world with the animated targets and poles present.
+            var worlds = [[JointID: simd_double4x4]]()
+            for (scene, skeleton, pose) in [(raw.scene, rig, a), (changed.scene, posedRig, b)] {
+                let objects = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)
+                for c in skeleton.ikConstraints {
+                    if let target = c.targetObjectID { XCTAssertNotNil(objects[target]) }
+                    if let pole = c.poleObjectID { XCTAssertNotNil(objects[pole]) }
+                }
+                let solved = SkinningEvaluator.evaluateSkeleton(skeleton, pose: pose, objectWorldMatrices: objects, inOwnSpace: true)
+                worlds.append(solved.jointWorldMatrices)
+            }
+            let points = try worlds.map { world in try bones.map { try XCTUnwrap(world[$0]).transformPoint(.zero) } }
+            let intended = PoseDrag.locals(of: posedRig, pose: b)
+            for id in bones + [body.right.upperArm, body.right.forearm, body.right.hand] {
+                let joint = try XCTUnwrap(rig.joints.first { $0.id == id })
+                let parent = try XCTUnwrap(worlds[1][try XCTUnwrap(joint.parentJointID)])
+                let local = try parent.inverse * XCTUnwrap(worlds[1][id])
+                let wanted = try XCTUnwrap(intended[id]).matrix
+                for axis in 0...3 {
+                    XCTAssertLessThan(simd_distance(local[axis], wanted[axis]), 1e-6, "\(joint.name) at F\(f)")
+                }
+            }
+            if f == 0 { XCTAssertGreaterThan(simd_distance(points[0][2], points[1][2]), 0.05) }
+            func flex(_ p: [SIMD3<Double>]) -> Double {
+                let u = simd_normalize(p[1] - p[0]), v = simd_normalize(p[2] - p[1])
+                return atan2(simd_length(simd_cross(u, v)), simd_dot(u, v)) * 180 / .pi
+            }
+            for i in 0..<2 {
+                XCTAssertEqual(simd_distance(points[0][i], points[0][i+1]), simd_distance(points[1][i], points[1][i+1]), accuracy: 1e-6)
+            }
+            let angle = flex(points[0]) + d.poseOffset(.leftArm, frame: f, last: last)[.elbow]
+            XCTAssertEqual(flex(points[1]), min(150, max(0, angle)), accuracy: 1e-5)
+        }
+    }
+
+    func testKeyedWristHeadAndFingerInInsertedAndReopenedGLB() throws {
+        var d = try wave()
+        try author(&d)
+        d.motion = .idle
+        try d.editPose(.add(cue(.lift, 24)), region: .leftArm, frame: 0, last: 65)
+        try d.editPose(.add(cue(.turn, -15)), region: .spine, frame: 20, last: 65)
+        d.motion = .wave
+        var scene = DocumentSnapshot.makeEmpty()
+        let previous = ClipID()
+        scene.clips[previous] = AnimationClip(id: previous, name: "Existing", fps: 30, startFrame: 0, endFrame: 72)
+        scene.renderSettings.activeClipID = previous
+        let built = try StudioCharacter.read(d.encoded()).make(in: scene)
+        let native = try DocumentReducer.apply(command: built.command, to: scene, selection: .init()).get().snapshot
+        XCTAssertEqual(native.clips[previous], scene.clips[previous])
+        XCTAssertEqual(native.renderSettings.activeClipID, previous)
+        let output = try StudioDelivery.export(native, bodyID: built.bodyID)
+        let copy = try GLBImporter.importGLB(data: output.data).snapshot
+        XCTAssertEqual(copy.clips.count, 3)
+        let rig = try XCTUnwrap(native.skeletons[built.skeletonID])
+        let imported = try XCTUnwrap(copy.skeletons.values.first)
+        let bones = try HumanBones(rig)
+        let index = try XCTUnwrap(bones.right.fullHand).digits[1][1]
+        for name in [" Wave", " Idle", " Picture Pose"] {
+            let wave = try XCTUnwrap(native.clips.values.first { $0.name.hasSuffix(name) })
+            let twin = try XCTUnwrap(copy.clips.values.first { $0.name == wave.name })
+            XCTAssertEqual(wave.endFrame, twin.endFrame)
+            XCTAssertEqual(wave.terminalKeyFrame, twin.terminalKeyFrame)
+            for frame in Set([0, min(18, wave.endFrame), min(24, wave.endFrame), min(36, wave.endFrame), wave.endFrame]) {
+                let a = AnimationEvaluator.evaluate(snapshot: native, clipID: wave.id, frame: frame)
+                let b = AnimationEvaluator.evaluate(snapshot: copy, clipID: twin.id, frame: frame)
+                for id in [bones.left.hand, bones.right.hand, bones.head, index] {
+                    let joint = try XCTUnwrap(rig.joints.first { $0.id == id })
+                    let found = try XCTUnwrap(imported.joints.first { $0.name == joint.name })
+                    let source = a.jointRotations[id] ?? rig.poseOverrides[id]?.rotation ?? joint.restLocalTransform.rotation
+                    let actual = b.jointRotations[found.id] ?? imported.poseOverrides[found.id]?.rotation ?? found.restLocalTransform.rotation
+                    XCTAssertLessThan(source.angularDistanceRadians(to: actual), 1e-5, "\(name) · \(frame) · \(joint.name)")
+                }
+            }
+        }
+    }
+}
+
 final class StudioHandAnimationTests: XCTestCase {
     func testSparseHandRecipesRetimingLimitsAndClipIsolation() throws {
         var d = StudioCharacter(.mira)

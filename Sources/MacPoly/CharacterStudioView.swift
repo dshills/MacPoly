@@ -26,10 +26,10 @@ struct CharacterStudioView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header.disabled(session.previewingHand)
+            header.disabled(session.previewingKey)
             Divider()
             HStack(spacing: 0) {
-                rail.frame(width: 172).disabled(session.handTrial != nil)
+                rail.frame(width: 172).disabled(session.editingKey)
                 Divider()
                 stage
                 Divider()
@@ -159,8 +159,8 @@ struct CharacterStudioView: View {
                     HStack {
                         Picker("Framing", selection: $session.portrait) {
                             Text(session.inspectionFrame == nil ? "Full body" : "Garment").tag(false)
-                            Text(session.section == .hands ? "Hand" : "Portrait").tag(true)
-                        }.pickerStyle(.segmented).labelsHidden().frame(width: 158)
+                            Text(session.poseTimeline ? "Upper body" : session.section == .hands ? "Hand" : "Portrait").tag(true)
+                        }.pickerStyle(.segmented).labelsHidden().frame(width: session.poseTimeline ? 188 : 158)
                             .onChange(of: session.portrait) { session.refresh() }
                         Spacer()
                         Menu("View") {
@@ -177,6 +177,11 @@ struct CharacterStudioView: View {
                         Text(region.rawValue + "  ·  " + fitSurface.lowercased() + " gap this frame" + gap)
                             .foregroundStyle(accent).padding(.horizontal, 12).padding(.vertical, 6)
                             .background(.black.opacity(0.6), in: Capsule())
+                    }
+                    if session.poseTimeline && session.timelineReady {
+                        Text("\(session.poseRegion.title) · \(draft.motion.title) · F\(session.timelineFrame) · \(poseStatus)")
+                            .monospacedDigit().padding(.horizontal, 14).padding(.vertical, 7)
+                            .background(.black.opacity(0.55), in: Capsule())
                     }
                     if session.handTimeline && session.timelineReady {
                         Text("\(left ? "Left" : "Right") · \(draft.motion.title) · F\(session.timelineFrame) · \(handStatus)")
@@ -271,7 +276,8 @@ struct CharacterStudioView: View {
                     case .outfit: outfit
                     case .pose:
                         poseMode
-                        if session.animated { motion } else { posture }
+                        if session.poseTimeline { poseKeysPanel }
+                        else if session.animated { motion } else { posture }
                     }
                 }.padding(17)
             }.id(session.section.rawValue + (session.motionReview == nil ? "" : ".review"))
@@ -516,7 +522,7 @@ struct CharacterStudioView: View {
                 .disabled(frame == 0).accessibilityLabel("Previous frame").accessibilityIdentifier("studio.\(prefix)Prev")
             Slider(value: Binding(get: { Double(session.timelineReady ? session.timelineFrame : 0) }, set: { session.seekTimeline(Int($0.rounded())) }),
                    in: 0...Double(last), step: 1)
-                .accessibilityLabel(prefix == "face" ? "Expression frame" : "Hand frame").accessibilityIdentifier("studio.\(prefix)Scrub")
+                .accessibilityLabel(prefix == "face" ? "Expression frame" : prefix == "pose" ? "Pose frame" : "Hand frame").accessibilityIdentifier("studio.\(prefix)Scrub")
             Button { session.seekTimeline(session.timelineFrame + 1) } label: { Image(systemName: "chevron.right") }
                 .disabled(frame >= last).accessibilityLabel("Next frame").accessibilityIdentifier("studio.\(prefix)Next")
             Button { session.seekTimeline(last) } label: { Image(systemName: "forward.end.fill") }
@@ -590,7 +596,7 @@ struct CharacterStudioView: View {
                         let marked = draft.keyedHands(left: left).contains(move)
                         Text(move.title + (marked ? " ◆" : "")).tag(move)
                     }
-                }.labelsHidden().fixedSize().disabled(session.previewingHand)
+                }.labelsHidden().fixedSize().disabled(session.previewingKey)
                 Spacer()
                 Text(session.timelineReady ? "Frame \(frame) / \(session.frameCount)" : "Preparing…")
                     .fontWeight(.medium).monospacedDigit()
@@ -760,20 +766,194 @@ struct CharacterStudioView: View {
         slider("Nail length", \.hand.nails, 0...3)
     }
 
+    private var poseStatus: String {
+        if session.showingPoseSource { return "Original motion" }
+        if session.poseDestinationTaken { return "Occupied · saved pose" }
+        if session.poseTrial != nil { return session.poseSample.isSource ? "Preview · Source" : "Preview" }
+        if session.poseKey != nil { return session.poseSample.isSource ? "Source key" : "Key" }
+        return session.poseSample.isSource ? "Source" : "Between keys"
+    }
+
+    private var poseRegionGrid: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 5) {
+            ForEach(StudioCharacter.PoseRegion.allCases, id: \.self) { part in
+                let selected = session.poseRegion == part
+                let keys = draft.poseKeys(part, last: session.frameCount)
+                Button { session.chooseRegion(part) } label: {
+                    HStack(spacing: 3) {
+                        Text(part.title).lineLimit(1).minimumScaleFactor(0.9)
+                        if !keys.isEmpty {
+                            Image(systemName: keys.contains { $0.frame == session.timelineFrame } ? "diamond.fill" : "diamond")
+                                .font(.system(size: 8, weight: .bold))
+                        }
+                    }
+                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                    .frame(maxWidth: .infinity).padding(.vertical, 8)
+                    .foregroundStyle(selected ? Color.black : .white)
+                    .background(selected ? accent : .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
+                }.buttonStyle(.plain).accessibilityIdentifier("studio.region.\(part.rawValue)")
+                    .accessibilityValue("\(keys.count) keys")
+            }
+        }.disabled(session.editingKey)
+    }
+
+    private var poseStrip: some View {
+        let last = max(1, session.frameCount)
+        let frame = session.timelineFrame
+        return GeometryReader { g in
+            let scale = (g.size.width - 20) / Double(last)
+            ZStack {
+                Capsule().fill(.white.opacity(0.15)).frame(height: 3).padding(.horizontal, 10)
+                ForEach(session.poseKeys, id: \.frame) { key in
+                    Image(systemName: key.cue.isSource ? "diamond" : "diamond.fill")
+                        .font(.system(size: 12, weight: .bold)).foregroundStyle(accent)
+                        .opacity(session.poseTrial?.start == key.frame ? 0.3 : 1)
+                        .position(x: 10 + Double(key.frame) * scale, y: 16)
+                }
+                if session.poseTrial != nil && !session.poseDestinationTaken {
+                    Image(systemName: "diamond.fill").font(.system(size: 12)).foregroundStyle(.orange)
+                        .position(x: 10 + Double(frame) * scale, y: 16)
+                }
+                Rectangle().fill(.orange).frame(width: 2, height: 22)
+                    .position(x: 10 + Double(frame) * scale, y: 16)
+            }
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { event in
+                let time = Int(((event.location.x - 10) / max(scale, 0.1)).rounded())
+                if time != frame { session.seekTimeline(time) }
+            })
+        }.frame(height: 32).background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private var poseKeysPanel: some View {
+        let region = session.poseRegion
+        let frame = session.timelineFrame
+        let selected = session.poseKey != nil
+        let keys = session.poseKeys
+        return VStack(alignment: .leading, spacing: 11) {
+            HStack {
+                Picker("Motion", selection: session.field(\.motion)) {
+                    ForEach(StudioCharacter.motions) { move in
+                        Text(move.title + (draft.keyedPoses.contains(move) ? " ◆" : "")).tag(move)
+                    }
+                }.labelsHidden().fixedSize().disabled(session.previewingKey)
+                Spacer()
+                Text(session.timelineReady ? "Frame \(frame) / \(session.frameCount)" : "Preparing…")
+                    .fontWeight(.medium).monospacedDigit()
+                Button { session.playing.toggle(); session.refresh() } label: {
+                    Image(systemName: session.playing ? "pause.fill" : "play.fill").frame(width: 15)
+                }.disabled(!session.timelineReady || session.editingKey)
+                    .accessibilityLabel(session.playing ? "Pause" : "Play").accessibilityIdentifier("studio.posePlay")
+            }
+            poseRegionGrid
+            HStack {
+                Text(region.title).font(.headline)
+                Spacer()
+                Text("\(keys.count) / \(StudioCharacter.maxPoseKeys) keys").font(.callout).foregroundStyle(.secondary)
+            }
+            poseStrip
+            timelineTransport("pose")
+            if let trial = session.poseTrial {
+                HStack {
+                    let move = trial.replacing && trial.start != frame
+                    Text(session.poseDestinationTaken ? "Frame occupied" :
+                         move ? "F\(trial.start) → F\(frame)" : (trial.replacing ? "Edit" : "New") + " · F\(frame)")
+                        .foregroundStyle(session.poseDestinationTaken ? Color.orange : accent).fontWeight(.semibold)
+                    Spacer()
+                    Button("Cancel", action: session.cancelPoseKey).keyboardShortcut(.cancelAction)
+                        .accessibilityIdentifier("studio.poseCancel")
+                    Button(move ? "Move key" : "Apply key", action: session.applyPoseKey)
+                        .buttonStyle(.borderedProminent).disabled(session.poseDestinationTaken)
+                        .accessibilityIdentifier("studio.poseApply")
+                }
+                HStack {
+                    heading("Offset from clip")
+                    Spacer()
+                    Button("Use source here", action: session.zeroPoseKey).accessibilityIdentifier("studio.poseZero")
+                }
+                ForEach(region.axes, id: \.self) { axis in
+                    row(axis.label, session.poseField(axis), region.limits(axis), degrees: true)
+                }
+                Text(session.poseDestinationTaken ? "Choose an empty frame to preview this edit." :
+                     "Scrub to change the key’s time. Zero offsets follow the clip at that frame.")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else {
+                if !keys.isEmpty {
+                    HStack(spacing: 4) {
+                        ForEach(keys, id: \.frame) { key in
+                            Button { session.seekTimeline(key.frame) } label: {
+                                Text("\(key.frame)").font(.callout.monospacedDigit().bold())
+                                    .frame(maxWidth: .infinity).padding(.vertical, 7)
+                                    .foregroundStyle(key.frame == frame ? Color.black : .white)
+                                    .background(key.frame == frame ? accent : .white.opacity(0.08), in: RoundedRectangle(cornerRadius: 5))
+                            }.buttonStyle(.plain).accessibilityIdentifier("studio.poseCue.\(key.frame)")
+                                .accessibilityLabel("\(region.title) frame \(key.frame)")
+                        }
+                    }
+                }
+                if session.showingPoseSource {
+                    Label("Original \(region.title.lowercased())", systemImage: "eye")
+                        .font(.headline).foregroundStyle(accent)
+                    Text("Only this region’s offsets are muted. Clear them to keep the source motion.")
+                    HStack {
+                        Button("Back to keys", action: session.comparePoseSource).accessibilityIdentifier("studio.poseSource")
+                        Button("Clear region") { session.removePoseKeys(all: true) }
+                            .disabled(session.playing).accessibilityIdentifier("studio.poseClear")
+                    }
+                } else {
+                    HStack {
+                        Button(selected ? "Edit key" : "Add key", action: session.beginPoseKey)
+                            .buttonStyle(.borderedProminent)
+                            .disabled(!selected && keys.count >= StudioCharacter.maxPoseKeys)
+                            .accessibilityIdentifier("studio.poseEdit")
+                        Button("Delete") { session.removePoseKeys(all: false) }
+                            .disabled(!selected).accessibilityIdentifier("studio.poseDelete")
+                        Button("Clear region") { session.removePoseKeys(all: true) }
+                            .disabled(keys.isEmpty).accessibilityIdentifier("studio.poseClear")
+                    }.disabled(!session.timelineReady || session.playing)
+                    HStack {
+                        heading("Offset from clip")
+                        Spacer()
+                        Text(poseStatus).foregroundStyle(accent).font(.callout)
+                    }
+                    ForEach(region.axes, id: \.self) { axis in
+                        stat(axis.label, String(format: "%+.1f°", session.poseSample[axis]))
+                    }
+                    Button("Compare source", systemImage: "eye", action: session.comparePoseSource)
+                        .disabled(keys.isEmpty || !session.timelineReady).accessibilityIdentifier("studio.poseSource")
+                    Text(keys.isEmpty ? "Choose a frame, then add a key for this region. Finger and expression keys stay independent." :
+                         "Select a numbered key to edit it. Scrub while editing to move it. Hollow diamonds follow the source.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            if region == .leftArm || region == .rightArm {
+                Text("Elbow bend stops at straight or 150°. Check clothing after moving an arm.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private var poseMode: some View {
         HStack(spacing: 5) {
             ForEach([false, true], id: \.self) { playingClip in
                 Button {
                     session.showClip(playingClip)
                 } label: {
-                    let selected = playingClip == session.animated
-                    Text(playingClip ? "Clip · \(draft.motion.title)" : "Standing pose")
+                    let selected = !session.poseTimeline && playingClip == session.animated
+                    Text(session.section == .pose ? (playingClip ? "Clip" : "Standing") : (playingClip ? "Clip · \(draft.motion.title)" : "Standing pose"))
                         .frame(maxWidth: .infinity).padding(.vertical, 6)
                         .background(selected ? accent.opacity(0.16) : .white.opacity(0.045), in: RoundedRectangle(cornerRadius: 7))
                         .foregroundStyle(selected ? accent : .white)
                 }.buttonStyle(.plain).accessibilityIdentifier(playingClip ? "studio.clip" : "studio.standing")
             }
-        }
+            if session.section == .pose {
+                Button(action: session.openPoseKeys) {
+                    Text("Pose keys").frame(maxWidth: .infinity).padding(.vertical, 6)
+                        .background(session.poseTimeline ? accent.opacity(0.16) : .white.opacity(0.045), in: RoundedRectangle(cornerRadius: 7))
+                        .foregroundStyle(session.poseTimeline ? accent : .white)
+                }.buttonStyle(.plain).accessibilityIdentifier("studio.poseKeys")
+            }
+        }.disabled(session.editingKey)
     }
 
     @ViewBuilder private var posture: some View {
