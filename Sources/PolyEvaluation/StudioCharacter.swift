@@ -22,12 +22,22 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
     public var legRange: ClosedRange<Double> { 0.36...max(0.36, min(0.59, 0.78 - head)) }
     public private(set) var version = 1
     private var requiredRecipeVersion: Int {
+        if portraitMaterials == true { return 7 }
         if hasGuideLocks { return 6 }
         if upperBodyDynamics != nil { return 5 }
         if lowerBodyDynamics != nil { return 4 }
         guard let dynamics = breastDynamics else { return 1 }
         return dynamics.mask == nil ? 2 : 3
     }
+    /// Omission preserves the original recipe, including any independent dynamics or guide locks.
+    public var portraitMaterials: Bool? {
+        didSet {
+            if portraitMaterials == false { portraitMaterials = nil }
+            version = requiredRecipeVersion
+        }
+    }
+    public var supportsPortraitMaterials: Bool { face.style == .natural && detail != .lowPoly }
+
     public var upperBodyDynamics: UpperBodyDynamics? {
         didSet { version = requiredRecipeVersion }
     }
@@ -1062,6 +1072,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             throw PolyCoreError.invalidOperation("Give the character a name of 1 to 80 characters.")
         }
         if let problem = body.problem { throw PolyCoreError.invalidOperation(problem) }
+        if let portraitMaterials, !portraitMaterials || !supportsPortraitMaterials {
+            throw PolyCoreError.invalidOperation("Portrait materials require a natural face at medium or high detail.")
+        }
         guard Self.hemRange.contains(hemRoomMM) else {
             throw PolyCoreError.invalidOperation("Hem room must be between 0 and 6 mm.")
         }
@@ -1634,6 +1647,11 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             let created = scene.clips.keys.filter { base.clips[$0] == nil }.sorted()
             scene = try setup.animated(created, idle: Set(madeClips.filter { $0.0 == .idle }.map { $0.1 }))
         }
+        // Bind after all fitting, shapes and motion have been authored. Only the new figure is decorated.
+        if portraitMaterials == true {
+            scene = try Preview.FrameSource(scene: scene, bodyID: id, skeletonID: rig.id,
+                                            fittedLayers: fittedLayers).portraitScene()
+        }
         scene.renderSettings.activeClipID = base.clips.isEmpty ? clipID : base.renderSettings.activeClipID
         let command = DocumentCommand.batch(commands: [
             .requireRevision(documentID: base.documentID, revision: base.revision),
@@ -1927,6 +1945,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         private static func geometryKey(for recipe: StudioCharacter) -> StudioCharacter {
             var key = recipe
             key.name = "Studio"
+            key.portraitMaterials = nil
             key.breastDynamics = nil
             key.lowerBodyDynamics = nil
             key.upperBodyDynamics = nil
@@ -1953,6 +1972,7 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
         private static func standingRecipe(for recipe: StudioCharacter, name: String) -> StudioCharacter {
             var original = recipe
             original.name = name
+            original.portraitMaterials = nil
             original.breastDynamics = nil
             original.lowerBodyDynamics = nil
             original.upperBodyDynamics = nil
@@ -2070,9 +2090,10 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             if let setup = try recipe.dynamicsSetup(in: scene, body: standing.bodyID) {
                 scene = try setup.animated(clips.map { $0.1 }, idle: Set(clips.filter { $0.0 == .idle }.map { $0.1 }))
             }
-            let output = FrameSource(scene: scene, bodyID: standing.bodyID, skeletonID: standing.skeletonID,
+            var output = FrameSource(scene: scene, bodyID: standing.bodyID, skeletonID: standing.skeletonID,
                                      fittedLayers: standing.fittedLayers, steps: steps)
             try Task.checkCancellation()
+            if recipe.portraitMaterials == true { output = try output.withPortraitMaterials() }
             if recipe.hasBodyDynamics { response = (motionKey, animated, inspectLegs, output) }
             return output
         }

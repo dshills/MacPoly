@@ -24,10 +24,9 @@ private products directory. Pass a second argument to the command above.
   the same frame and rate. Both views use the portrait option.
 * `--check` compares joint tracks, skinning, face keys and fitted vertices.
   It checks strand anchors on the moving locks and reopens a native scratch
-  package with its guides intact. It verifies ordinary Studio GLB delivery
-  from the original recipe and separately checks a copy with the portrait
-  materials. The latter omits the preview fibers because GLB cannot transfer
-  skinned groom instances. Studio insert, save and export still use the recipe.
+  package with its guides intact. It exports the reopened portrait directly
+  through Studio delivery and verifies the textures and motion on GLB reimport.
+  The export copy uses tinted skinned locks in place of attached fibers.
 * `--metal` renders a front view and a three-quarter view with the shared
   portrait stage. The two views use frames 8 and 21 for Jump, or 16 and 38
   for the upper-body Contact fixture. Each original and portrait pair uses
@@ -55,8 +54,7 @@ For short, swept and curly single-material locks, the portrait preview uses
 the fitted mesh as an invisible emitter. It carries up to 3,600 guides with
 one child per guide. The paths follow Studio's strand cut. The MetaHuman
 study's strand lighting applies in the Metal path tracer. Other renderers can
-show simpler highlights and report MATERIAL_APPROXIMATION. The native
-scratch package retains these fibers. The GLB material check restores the
-original locks and their material slots. Existing grooms and layered
+show simpler highlights and report MATERIAL_APPROXIMATION. Version 7 saves this choice in the Studio recipe. Native project files retain
+the guides, materials and animation. The GLB copy retains the fitted lock geometry. Existing grooms and layered
 hairstyles stay intact.
 The lash line and wet lower edge move with the original eyelid surfaces.

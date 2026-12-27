@@ -77,7 +77,9 @@ func stage(_ scene: DocumentSnapshot, frame: Int, view: PortraitView,
 let dir = URL(fileURLWithPath: CommandLine.arguments[1])
 let draft = try StudioCharacter.read(Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))
 var preview = StudioCharacter.Preview()
-let source = try preview.prepare(draft, animated: true)
+var plain = draft
+plain.portraitMaterials = nil
+let source = try preview.prepare(plain, animated: true)
 let enhanced = try source.portraitScene()
 let checkOnly = CommandLine.arguments.contains("--stage-check")
 let tracer: MetalPathTracer?
@@ -90,7 +92,7 @@ if checkOnly {
     tracer = try MetalPathTracer(device: device)
 }
 let clip = source.scene.clips[source.clipID!]!
-let settings: [(Int, PortraitView)] = draft.upperBodyDynamics == nil ? [(8, .front), (21, .threeQuarter)] :
+let settings: [(Int, PortraitView)] = draft.motion == .jump ? [(8, .front), (21, .threeQuarter)] :
     [(16, .front), (38, .threeQuarter)]
 for (f, view) in settings where f <= clip.endFrame {
     let (plan, targets) = try stage(enhanced, frame: f, view: view, source: source, draft: draft)

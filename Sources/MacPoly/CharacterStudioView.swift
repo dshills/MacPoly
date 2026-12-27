@@ -328,11 +328,11 @@ struct CharacterStudioView: View {
                             Spacer()
                             Menu("View") {
                                 if session.allowsPortraitMaterials {
-                                    Toggle("Portrait materials", isOn: Binding(
+                                    Toggle("Show portrait materials", isOn: Binding(
                                         get: { session.portraitMaterials },
-                                        set: { session.portraitMaterials = $0; session.refresh() }
+                                        set: { session.portraitOverride = $0; session.refresh() }
                                     ))
-                                    .help("Preview detailed irises and skin lighting. Saved characters, scene insertion and exports stay unchanged.")
+                                    .help("Compare the preview without changing the saved character.")
                                     .accessibilityIdentifier("studio.portraitMaterials")
                                     Divider()
                                 }
@@ -2474,6 +2474,16 @@ struct CharacterStudioView: View {
     }
 
     @ViewBuilder private var surfaces: some View {
+        if draft.supportsPortraitMaterials {
+            Toggle("Portrait materials", isOn: Binding(
+                get: { session.recipe.portraitMaterials == true },
+                set: { session.savePortraitMaterials($0) }
+            ))
+            .accessibilityIdentifier("studio.savePortraitMaterials")
+            Text("Save detailed eyes, skin and supported hair with the character. GLB uses fitted locks instead of strands.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Divider()
+        }
         heading("Complexion")
         tint("Skin", \.skin)
         slider("Roughness", \.roughness)

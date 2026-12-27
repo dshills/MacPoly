@@ -1251,6 +1251,88 @@ final class StudioEyeAnimationTests: XCTestCase {
         XCTAssertEqual(objects, source.objects)
     }
 
+    func testPortraitRecipeRestoresEarlierSettings() throws {
+        var draft = StudioCharacter(.theo)
+        for version in 1...6 {
+            switch version {
+            case 2: draft.breastDynamics = .init()
+            case 3: draft.breastDynamics?.mask = [.init(side: .both, x: 0, y: 0, radius: 1, value: 0)]
+            case 4: draft.lowerBodyDynamics = .init()
+            case 5: draft.upperBodyDynamics = .init()
+            case 6:
+                draft.layers = .layered
+                draft[groom: "Side Locks"].setLocked(true, guides: [0])
+            default: break
+            }
+            let initial = try draft.encoded()
+            XCTAssertEqual(draft.version, version)
+            draft.portraitMaterials = true
+            XCTAssertEqual(draft.version, 7)
+            let saved = try draft.encoded()
+            draft = try StudioCharacter.read(saved)
+            XCTAssertEqual(draft.portraitMaterials, true)
+            draft.portraitMaterials = false
+            XCTAssertEqual(try draft.encoded(), initial)
+        }
+        var drawn = StudioCharacter(.aya)
+        drawn.portraitMaterials = true
+        XCTAssertThrowsError(try drawn.encoded())
+    }
+
+    func testSavedPortraitMovesAndSurvivesSceneEditAndDelivery() throws {
+        var recipe = StudioCharacter(.theo)
+        recipe.motion = .jump
+        recipe.face = .init()
+        recipe.wearsHair = true
+        recipe.layers = nil
+        recipe.cut = .short
+        recipe.portraitMaterials = true
+        let draft = try StudioCharacter.read(recipe.encoded())
+        var preview = StudioCharacter.Preview()
+        let animated = try preview.prepare(draft, animated: true)
+        XCTAssertNotNil(animated.clipID)
+        let first = try XCTUnwrap(animated.scene.hair(on: animated.bodyID).first)
+        XCTAssertNotNil(animated.scene.grooms[first])
+        let base = DocumentSnapshot.makeEmpty()
+        let history = TransactionHistory(initialSnapshot: base)
+        let made = try draft.make(in: base, at: [0.5, 0, 0])
+        XCTAssertTrue(history.commit(command: made.command).isCommitted)
+        let inserted = history.committedSnapshot
+        XCTAssertEqual(inserted.semanticHash(), made.scene.semanticHash())
+        let hair = try XCTUnwrap(inserted.hair(on: made.bodyID).first)
+        XCTAssertNotNil(inserted.grooms[hair])
+        XCTAssertEqual(Set(inserted.images.values.map(\.sha256)), Set(animated.scene.images.values.map(\.sha256)))
+        let eyes = try XCTUnwrap(inserted.materials.values.first { $0.name.hasSuffix(" Eyes") })
+        XCTAssertEqual(eyes.normalTexture.flatMap { inserted.images[$0.imageID]?.name }, "Corneal slope")
+        let image = try XCTUnwrap(eyes.baseColorTexture.flatMap { inserted.images[$0.imageID] })
+        let edit = try inserted.faceCommand(FaceShape(.natural, [.jaw: 0.18]), on: made.bodyID)
+        XCTAssertTrue(history.commit(command: edit).isCommitted)
+        XCTAssertEqual(history.committedSnapshot.materials[eyes.id], eyes)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.committedSnapshot.semanticHash(), inserted.semanticHash())
+        _ = try history.undo().get()
+        XCTAssertEqual(history.committedSnapshot.semanticHash(), base.semanticHash())
+        _ = try history.redo().get()
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        _ = try PackageWriter().write(snapshot: history.committedSnapshot, to: url)
+        let saved = try PackageReader().read(at: url).snapshot
+        XCTAssertEqual(saved.semanticHash(), inserted.semanticHash())
+        XCTAssertEqual(saved.grooms, inserted.grooms)
+        let file = try StudioDelivery.export(saved, bodyID: made.bodyID)
+        XCTAssertTrue(file.report.contains("Attached strands"))
+        XCTAssertTrue(file.report.contains("Portrait textures"))
+        let delivered = try GLBImporter.importGLB(data: file.data).snapshot
+        XCTAssertTrue(delivered.grooms.isEmpty)
+        let cap = try XCTUnwrap(delivered.objects.values.first { $0.name == saved.objects[hair]?.name }?.kind.meshData)
+        XCTAssertNotNil(cap.skinBinding)
+        let color = try XCTUnwrap(cap.materialSlots.compactMap { $0.flatMap { delivered.materials[$0] } }.first)
+        XCTAssertEqual(color.baseColorFactor.w, 1)
+        XCTAssertTrue(delivered.images.values.contains { $0.sha256 == image.sha256 })
+        XCTAssertEqual(delivered.clips.count, saved.clips.count)
+        XCTAssertEqual(saved.semanticHash(), inserted.semanticHash())
+    }
+
     func testColdTheoPreviewOnWorker() async throws {
         // Studio builds the standing figure and its performance on a cooperative
         // worker. A synchronous XCTest on the main thread hides Debug stack overflows.

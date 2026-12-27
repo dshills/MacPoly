@@ -2,7 +2,7 @@ import Foundation
 import PolyCore
 import simd
 
-// Only operate on the generated, unpainted Studio preview. Keep the original
+// Only operate on newly generated, unpainted Studio characters. Keep the original
 // eye vertices so that every authored look, arc and lid key stays on its rig.
 public extension StudioCharacter.Preview.FrameSource {
     /// Keep the frame's binding and motion data for the editor and hand cameras.
@@ -11,7 +11,7 @@ public extension StudioCharacter.Preview.FrameSource {
                  fittedLayers: fittedLayers, steps: steps)
     }
 
-    /// A display-only copy. The recipe, motion, fitted layers and delivery mesh stay untouched.
+    /// Decorate a fresh frame once, after fitting and animation. The source stays untouched.
     func portraitScene() throws -> DocumentSnapshot {
         var result = scene
         guard let object = result.objects[bodyID], let figure = object.figure,
@@ -78,14 +78,20 @@ public extension StudioCharacter.Preview.FrameSource {
             }
         }
         let mapped = try mesh.replacingActiveUVs(uv)
-        let map = try Self.irisTexture.get()
+        let (map, relief) = try StudioOptics.irisMaps.get()
         result.images[map.id] = map
+        result.images[relief.id] = relief
         var colored = iris, face = skin
         colored.baseColorTexture = TextureBinding(imageID: map.id, wrapS: .clampToEdge, wrapT: .clampToEdge)
+        colored.normalTexture = TextureBinding(imageID: relief.id, wrapS: .clampToEdge, wrapT: .clampToEdge)
+        colored.normalScale = 1
         for item in [colored, sclera, dark] {
             var surface = item
-            surface.clearcoatFactor = 0.85
-            surface.clearcoatRoughness = 0.10
+            let lens = item.id != sclera.id
+            surface.roughnessFactor = lens ? 0.162 : 0.26
+            surface.ior = 1.376
+            surface.clearcoatFactor = lens ? 1 : 0.7
+            surface.clearcoatRoughness = lens ? 0.068 : 0.14
             result.materials[item.id] = surface
         }
         try face.setSkin(radiusMM: SkinProfile.standard.radiusMM, mask: false, detail: 1)
@@ -124,35 +130,85 @@ public extension StudioCharacter.Preview.FrameSource {
         }
         return result
     }
+}
 
-    // One immutable texture for all frames and edits. Tint stays on the generated eye material.
-    private static let irisTexture = Result { try irisFibers() }
+// Studio adaptation of the portrait study. Work in socket coordinates, never fixed scan dimensions.
+private enum StudioOptics {
+    private static func image(_ name: String, _ pixels: [UInt8], _ side: Int, _ color: Bool) throws -> ImageResource
+    {
+        let bytes = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: side, height: side, isSRGB: color)
+            .get()
+        return ImageResource(name: name, format: .png, width: side, height: side, encodedBytes: bytes)
+    }
 
-    private static func irisFibers() throws -> ImageResource {
-        let side = 256
-        var pixels = [UInt8]()
-        pixels.reserveCapacity(4 * side * side)
-        func channel(_ c: Double) -> UInt8 { ColorService.linearToSRGB8(Float(max(0, min(1, c))), shift: 0) }
-        for y in 0..<side {
-            for x in 0..<side {
-                let u = (Double(x) + 0.5) / 128 - 1, v = (Double(y) + 0.5) / 128 - 1
-                let r = hypot(u, v), a = atan2(v, u)
-                let collar = 0.56 + 0.04 * sin(11 * a) + 0.025 * sin(31 * a)
-                let t = a + 0.017 * sin(21 * a + 7 * r) + 0.025 * cos(10 * a - 5 * r)
-                let spokes = 0.16 * cos(47 * t + sin(22 * a)) + 0.125 * sin(104 * t + 9 * r)
-                let rim = max(0.11, min(1, (1 - r) * 6.5))
-                let value = max(0.05, 0.76 + spokes - 0.14 * cos(32 * (r - collar))) * rim
-                let warm = min(1, max(0, (collar + 0.05 - r) * 9))
-                pixels += [channel(value), channel(value * (1 - 0.15 * warm)), channel(value * (1 - 0.4 * warm)), 255]
+    static let irisMaps = Result { try makeIris() }
+    private static func makeIris() throws -> (ImageResource, ImageResource) {
+        let n = 384
+        var tint = [UInt8]()
+        var normals = [UInt8]()
+        func byte(_ x: Double) -> UInt8 { UInt8(min(255, max(0, 255 * x))) }
+        for j in 0..<n {
+            for i in 0..<n {
+                let x = (Double(i) + 0.5) * 2 / Double(n) - 1
+                let y = (Double(j) + 0.5) * 2 / Double(n) - 1
+                let a = atan2(y, x)
+                let r = hypot(x, y)
+                let ray = a + 0.022 * sin(14 * a + 9 * r) + 0.01 * cos(31 * a - 11 * r)
+                let collar = 0.61 + 0.029 * sin(17 * a) + 0.019 * cos(37 * a)
+                let fine = sin(121 * ray + 3 * sin(8 * r + 9 * a)) * cos(44 * ray - 5 * r)
+                let fans = sin(37 * ray - 2 * r) + cos(62 * ray + 2 * sin(19 * a))
+                let crest = exp(-pow((r - collar) / 0.046, 2))
+                let rim = min(1, max(0.09, (1.006 - r + 0.012 * fine) * 7.4))
+                let depth = 0.72 + 0.13 * fans + 0.20 * fine + 0.23 * crest - 0.13 * cos(35 * r + 4 * ray)
+                let light = max(0.06, depth * rim * min(1, 0.25 + 10 * max(0, r - 0.44)))
+                let mix = min(1, max(0, (collar - r + 0.08) * 6))
+                for value in [light, light * (1 - 0.18 * mix), light * (1 - 0.39 * mix)] {
+                    tint.append(ColorService.linearToSRGB8(Float(min(1, value)), shift: 0))
+                }
+                tint.append(255)
+                // Radial corneal slope in the eye's UV frame, vanishing at
+                // both shared edges to keep the surface continuous.
+                let slope = 0.16 * max(0, sin(.pi * min(1, max(0, (r - 0.445) / 0.54))))
+                let nx = x * slope
+                let ny = -y * slope
+                normals += [
+                    byte(0.5 + 0.5 * nx), byte(0.5 + 0.5 * ny), byte(0.5 + 0.5 * sqrt(1 - nx * nx - ny * ny)), 255,
+                ]
             }
         }
-        let bytes = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: side, height: side, isSRGB: true).get()
-        return ImageResource(name: "Studio iris fibers", format: .png, width: side, height: side, encodedBytes: bytes)
+        return try (image("Optical iris", tint, n, true), image("Corneal slope", normals, n, false))
+    }
+
+    // The Studio complexion atlas is already warped to match the edited eye landmarks.
+    static func detailLids(tint: inout [UInt8], wet: inout [UInt8], side n: Int) {
+        func bell(_ x: Double) -> Double { exp(-x * x) }
+        for j in 0..<n {
+            let y = 0.8 * (1 - (Double(j) + 0.5) / Double(n)) - 0.5
+            guard abs(y) < 0.090 else { continue }
+            for i in 0..<n {
+                let x = (0.8 * abs((Double(i) + 0.5) / Double(n) - 0.5) - 0.142) / 0.0545
+                guard abs(x) < 1.5 else { continue }
+                let arch = sqrt(max(0, 1 - x * x))
+                let envelope = min(1, max(0, 5 * (1 - abs(x))))
+                let line = bell((y - 0.028 * arch - 0.002) / 0.0048) * envelope
+                let crease = bell((y - 0.039 * arch - 0.009) / 0.005) * envelope
+                let edge = bell((y + 0.024 * arch + 0.002) / 0.004) * envelope
+                let corner = bell((x + 0.93) / 0.16) * bell(y / 0.012)
+                let shadow = bell(x / 1.08) * bell((y - 0.023) / 0.042)
+                let factor = 1 - 0.28 * line - 0.085 * crease - 0.065 * shadow
+                let flush = 0.16 * corner + 0.073 * edge + 0.031 * shadow
+                let k = 4 * (i + j * n)
+                for c in 0...2 {
+                    let v = Double(tint[k + c]) * factor * (c == 0 ? 1 : 1 - flush)
+                    tint[k + c] = UInt8(min(255, max(0, v.rounded())))
+                }
+                wet[k + 1] = min(wet[k + 1], UInt8(255 - 205 * max(corner, edge)))
+            }
+        }
     }
 }
 
-// Stable skin coordinates in the rest pose. Keep the active and render maps
-// intact for the iris, clothes, mouth interior and all non-portrait callers.
+// Stable skin coordinates in the rest pose. Keep the active and render maps intact.
 private enum StudioComplexion {
     typealias V = SIMD3<Double>
     typealias UV = SIMD2<Float>
@@ -267,6 +323,7 @@ private enum StudioComplexion {
             let bytes = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: side, height: side, isSRGB: sRGB).get()
             return ImageResource(name: name, format: .png, width: side, height: side, encodedBytes: bytes)
         }
+        StudioOptics.detailLids(tint: &pigment, wet: &moisture, side: side)
         return try (resource(pigment, "Studio complexion", true), resource(normal, "Studio pores", false),
                     resource(moisture, "Studio lid moisture", false))
     }

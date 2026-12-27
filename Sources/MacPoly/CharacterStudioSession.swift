@@ -2165,6 +2165,40 @@ extension MacPolyDocumentController {
             }
             throw PolyCoreError.invalidOperation("No visible inspector in \(name).")
         }
+        if let path = ProcessInfo.processInfo.environment["MACPOLY_STUDIO_PORTRAIT_INPUT"] {
+            try session.open(from: URL(fileURLWithPath: path))
+            let plain = session.recipe
+            try expect(plain.supportsPortraitMaterials && plain.portraitMaterials == nil, "original recipe")
+            try await act("Surface")
+            session.showClip(true)
+            session.step = 5
+            session.angle = 0
+            session.refresh()
+            try await picture("plain")
+            try await act("savePortraitMaterials")
+            let enhanced = session.recipe
+            try expect(enhanced.version == 7 && enhanced.portraitMaterials == true, "saved appearance")
+            try await picture("portrait")
+            try await act("undo")
+            try expect(session.recipe == plain, "undo appearance")
+            try await act("redo")
+            try expect(session.recipe == enhanced, "redo appearance")
+            try await act("save")
+            try await act("savePortraitMaterials")
+            try expect(session.recipe == plain, "clear appearance")
+            try await act("open")
+            try await settle()
+            try expect(session.recipe == enhanced && !session.isEdited, "reopen appearance")
+            let prior = editor.committedSnapshot.semanticHash()
+            try await act("insert")
+            try await settle()
+            let scene = editor.committedSnapshot
+            try expect(scene.images.values.contains { $0.name == "Optical iris" }, "insert portrait eyes")
+            let undone = try editor.performUndoThrowing().snapshot
+            try expect(undone.semanticHash() == prior, "undo portrait insertion")
+            print("STUDIO PASS portrait toggle, motion, undo, redo, reopen, insert and undo")
+            return
+        }
         if ProcessInfo.processInfo.environment["MACPOLY_STUDIO_GUIDE_LOCK"] == "1" {
             try await checkComb("Mira", prior: session.recipe, folder: folder, press: act, picture: picture, settle: settle)
             print("STUDIO PASS locked guide, mirrored drag, undo/redo, protected selection, head refit and reopen")
@@ -3477,12 +3511,26 @@ private actor CharacterStudioPreview {
     }
 
     weak var owner: StudioWindowController?
-    var recipe = StudioCharacter()
+    var recipe = StudioCharacter() {
+        didSet {
+            if oldValue.portraitMaterials != recipe.portraitMaterials || !recipe.supportsPortraitMaterials {
+                portraitOverride = nil
+            }
+        }
+    }
     var section = Section.face
     var portrait = true
-    var portraitMaterials = false
+    // Temporary comparison never changes the saved draft.
+    var portraitOverride: Bool?
+    var portraitMaterials: Bool { portraitOverride ?? (recipe.portraitMaterials == true) }
+    func savePortraitMaterials(_ enabled: Bool) {
+        var copy = recipe
+        copy.portraitMaterials = enabled
+        portraitOverride = nil
+        edit(copy)
+    }
     var allowsPortraitMaterials: Bool {
-        recipe.face.style == .natural && recipe.detail != .lowPoly && !cameraLocked && hemTrial == nil
+        recipe.supportsPortraitMaterials && !cameraLocked && hemTrial == nil
     }
     var leftHand = true
     var playing = false
@@ -4630,6 +4678,7 @@ private actor CharacterStudioPreview {
         // Diagram displacements are absolute from mouse-down. A later event
         // can still carry the old offsets even after the first event cleared
         // them. Compare every sample with the cut that owns those offsets.
+        if !value.supportsPortraitMaterials { value.portraitMaterials = nil }
         let cut = dragOrigin ?? recipe
         let changedCut = cut.hasGarmentFit && !value.sameCut(as: cut)
         let changedMotion = cut.motionFit?.clip != nil && !value.sameFitMotion(as: cut)
@@ -4756,6 +4805,8 @@ private actor CharacterStudioPreview {
                     } else {
                         exact = self?.inspectionFrame ?? (view.animated ? self?.exactBodyFrame : nil)
                     }
+                    // The preview actor caches the underlying performance separately from its comparison view.
+                    previewValue.portraitMaterials = nil
                     let frame = try await preview.draw(previewValue, view: view, step: index, exactFrame: exact)
                     try Task.checkCancellation()
                     guard let self else { return }
@@ -5215,6 +5266,7 @@ private actor CharacterStudioPreview {
         timelineReady = false
         if handTimeline || poseTimeline { animated = true }
         if section == .expression { animated = value.keyedMotions.contains(value.motion) || value.keyedEyes.contains(value.motion) }
+        portraitOverride = nil
         restore(value)
         recipeURL = url.pathExtension.lowercased() == "mpcharacter" ? url : nil
         saved = value

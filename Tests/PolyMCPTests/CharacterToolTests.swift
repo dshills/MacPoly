@@ -751,6 +751,35 @@ extension CharacterToolTests {
         return try JSONDecoder().decode(JSONValue.self, from: result.reply)
     }
 
+    func testSavedPortraitMatchesScriptAndAllowsTemporaryPlainView() async throws {
+        let draft = StudioCharacter(.theo)
+        let original = try JSONDecoder().decode(JSONValue.self, from: draft.encoded())
+        let edit: [String: JSONValue] = ["recipe": original, "changes": .object(["portraitMaterials": .bool(true)])]
+        let updated = try await studio("recipe", edit)
+        let stored = try XCTUnwrap(updated["recipe"])
+        XCTAssertEqual(stored["version"]?.intValue, 7)
+        let args: [String: JSONValue] = ["recipe": stored, "view": .string("portrait"), "size": .int(256), "frame": .int(8)]
+        let (info, portrait) = try await portraitCapture(args)
+        XCTAssertEqual(info["portraitMaterials"], .bool(true))
+        XCTAssertEqual(try portraitScript(args)["pictures"]?.arrayValue?.first?["data"]?.stringValue, portrait.base64EncodedString())
+        var temporary = args
+        temporary["portraitMaterials"] = .bool(false)
+        let (off, plain) = try await portraitCapture(temporary)
+        XCTAssertNil(off["portraitMaterials"])
+        XCTAssertNotEqual(plain, portrait)
+        XCTAssertEqual(try portraitScript(temporary)["pictures"]?.arrayValue?.first?["data"]?.stringValue, plain.base64EncodedString())
+        for clear in [JSONValue.bool(false), .null] {
+            let restored = try await studio("recipe", ["recipe": stored, "changes": .object(["portraitMaterials": clear])])
+            XCTAssertEqual(restored["recipe"], original)
+        }
+        let review = try await studio("review_add", ["recipe": stored])
+        try await studio("apply", ["checkpoint": try XCTUnwrap(review["checkpoint"]), "accept": .bool(true)])
+        let inserted = await host.readSnapshot()
+        XCTAssertTrue(inserted.images.values.contains { $0.name == "Optical iris" })
+        XCTAssertFalse(inserted.grooms.isEmpty)
+        _ = try await host.undo()
+    }
+
     func testStudioPortraitMaterialsMatchNativeAndPreserveInsertion() async throws {
         var draft = StudioCharacter(.kai)
         draft.wearsHair = false
