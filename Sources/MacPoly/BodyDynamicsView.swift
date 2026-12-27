@@ -1,11 +1,79 @@
+import AppKit
 import SwiftUI
 import PolyCore
 import PolyEvaluation
+
+/// Watch Escape only during this slider's mouse tracking. Ignore any
+/// subsequent tracking samples until release, even outside the control.
+private struct DynamicsSlider: View {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let editing: (Bool) -> Void
+    let cancel: () -> Void
+    @State private var monitor: Any?
+    @State private var initial: Double?
+    @State private var cancelled = false
+
+    private func finish() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        if initial != nil && !cancelled { editing(false) }
+        initial = nil
+        cancelled = false
+    }
+
+    var body: some View {
+        Slider(value: Binding(get: { value }, set: { if !cancelled { value = $0 } }), in: range, onEditingChanged: { active in
+            guard active else { finish(); return }
+            guard initial == nil else { return }
+            initial = value
+            editing(true)
+            let window = NSApp.keyWindow
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                guard event.window === window, event.keyCode == 53, let original = initial else { return event }
+                if !cancelled {
+                    cancelled = true
+                    value = original
+                    cancel()
+                }
+                return nil
+            }
+        }).onDisappear { finish() }
+    }
+}
+
+/// SwiftUI may publish several valid prefixes while the user types.
+/// Keep them local until Return or focus loss. Escape drops the draft.
+private struct DynamicsNumber: View {
+    let title: String
+    @Binding var value: Double
+    @State private var draft: String?
+    @FocusState private var focused: Bool
+
+    private let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...3))
+
+    private func commit() {
+        guard let text = draft else { return }
+        draft = nil
+        if let number = try? format.parseStrategy.parse(text) { value = number }
+    }
+
+    var body: some View {
+        TextField(title, text: Binding(get: { draft ?? format.format(value) }, set: { draft = $0 }))
+            .textFieldStyle(.roundedBorder).frame(width: 70).multilineTextAlignment(.trailing)
+            .focused($focused)
+            .onSubmit { commit() }
+            .onChange(of: focused) { _, active in if !active { commit() } }
+            .onChange(of: value) { _, _ in draft = nil }
+            .onExitCommand { draft = nil; focused = false }
+    }
+}
 
 /// The same units and limits for a custom joint and a Studio profile.
 struct BoneResponseEditor: View {
     @Binding var value: DynamicBone
     var editing: (Bool) -> Void = { _ in }
+    var cancel: () -> Void = {}
 
     private func number(_ title: String, _ path: WritableKeyPath<DynamicBone, Double>,
                         _ range: ClosedRange<Double>, scale: Double = 1) -> some View {
@@ -16,10 +84,9 @@ struct BoneResponseEditor: View {
             HStack {
                 Text(title)
                 Spacer()
-                TextField(title, value: field, format: .number.precision(.fractionLength(0...3)))
-                    .textFieldStyle(.roundedBorder).frame(width: 70).multilineTextAlignment(.trailing)
+                DynamicsNumber(title: title, value: field)
             }
-            Slider(value: field, in: range, onEditingChanged: editing)
+            DynamicsSlider(value: field, range: range, editing: editing, cancel: cancel)
                 .accessibilityLabel(title).accessibilityIdentifier("studio.dynamics.\(title)")
         }.controlSize(.small)
     }
@@ -63,7 +130,7 @@ struct StudioBodyDynamicsView: View {
                 Spacer()
                 Text(field(path).wrappedValue, format: .number.precision(.fractionLength(2))).monospacedDigit()
             }
-            Slider(value: field(path), in: range, onEditingChanged: session.editing)
+            DynamicsSlider(value: field(path), range: range, editing: session.editing, cancel: session.cancelDynamicsGesture)
                 .accessibilityLabel(title).accessibilityIdentifier("studio.dynamics.\(title)")
         }
     }
@@ -111,7 +178,8 @@ struct StudioBodyDynamicsView: View {
                     }
                     BoneResponseEditor(value: Binding(get: { left ? settings.left : settings.right ?? settings.left },
                         set: { new in change { if left || $0.right == nil { $0.left = new } else { $0.right = new } } }),
-                        editing: session.editing)
+                        editing: session.editing, cancel: session.cancelDynamicsGesture)
+                        .id(left)
                 }.disabled(!settings.enabled)
                 Button("Remove setup") { session.field(\.breastDynamics).wrappedValue = nil }
             }
@@ -148,6 +216,7 @@ struct RigDynamicsView: View {
     private func bake() {
         guard let clip = editor.activeClip?.id else { return }
         let scene = editor.snapshot, id = rigID, driven = joint, input = settings
+        let request = editor.history.request
         message = ""
         job = Task {
             defer { job = nil }
@@ -157,7 +226,7 @@ struct RigDynamicsView: View {
             do {
                 let command = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
                 try Task.checkCancellation()
-                guard editor.snapshot.documentID == scene.documentID, editor.snapshot.revision == scene.revision,
+                guard editor.history.accepts(request), !editor.hasActivePreview, editor.activePaintStroke == nil,
                       editor.activeClip?.id == clip else { message = "Scene changed. Bake again."; return }
                 message = editor.commit(command) ? "Created an editable clip." : (editor.statusBannerMessage ?? "Could not bake.")
             } catch is CancellationError { message = "Bake cancelled." }
