@@ -2194,8 +2194,44 @@ bool validDeformation(PGMeshOpaque& mesh, const uint32_t* moved, size_t movedCou
         mesh.folded = !folds.empty();
         return true;
     }
-    return each(mesh.vertices.size(), [&] { return vertex; }) &&
-           each(mesh.edges.size(), [&] { return edge; }) && each(mesh.faces.size(), face);
+    if (!each(mesh.vertices.size(), [&] { return vertex; }) ||
+        !each(mesh.edges.size(), [&] { return edge; })) return false;
+    if (!keepFolds) return each(mesh.faces.size(), face);
+
+    // A dense pose can still fold just one quad. Reserve a unique slot per
+    // failure. No worker reads the slots until all ranges have joined.
+    std::array<uint32_t, 64> failed;
+    std::atomic<uint32_t> count{0};
+    if (!each(mesh.faces.size(), [&] {
+        return [&, check = face()](uint32_t i) mutable {
+            if (check(i)) return true;
+            if (mesh.faces[i].cornerCount != 4) return false;
+            const auto slot = count.fetch_add(1, std::memory_order_relaxed);
+            if (slot >= failed.size()) return false;
+            failed[slot] = i;
+            return true;
+        };
+    })) return false;
+
+    const auto n = count.load(std::memory_order_relaxed);
+    if (!n) return true;
+    // splitFolds adds an edge, a face and two corners per cut.
+    if (mesh.vertexEdges.size() != mesh.vertices.size() || mesh.nextID > UINT64_MAX - 4 * n ||
+        mesh.edges.size() >= UINT32_MAX - n || mesh.faces.size() >= UINT32_MAX - n ||
+        mesh.corners.size() >= UINT32_MAX - 2 * n) return false;
+
+    // Match splitFolds' face order. Only certify the preferred diagonal on
+    // proven topology. Leave conflicts and alternate cuts to validateLevel.
+    std::sort(failed.begin(), failed.begin() + n);
+    FoldEdges taken;
+    for (uint32_t i = 0; i < n; ++i) {
+        const auto& f = mesh.faces[failed[i]];
+        const auto* v = mesh.cornerVert.data() + f.cornerStart;
+        const auto diagonal = std::minmax(v[0], v[2]);
+        if (taken.contains(diagonal) || !certifiableFold(mesh, f, taken) || !taken.contains(diagonal)) return false;
+    }
+    mesh.folded = true;
+    return true;
 }
 
 } // namespace

@@ -111,6 +111,120 @@ final class TriangleDeformationTests: XCTestCase {
         XCTAssertNil(output)
     }
 
+    func testDenseFoldsMatchSparsePoseInFaceOrder() throws {
+        // Cross the parallel face threshold, with one fold in the first and last slices.
+        let source = try XCTUnwrap(pg_mesh_create_plane(nil, 96, 96, 96, 96))
+        defer { pg_mesh_release(source) }
+        XCTAssertEqual(pg_mesh_validate(source, nil), PG_OK)
+        var points = UnsafeBufferPointer(start: pg_mesh_vertices(source), count: pg_mesh_vertex_count(source)).map {
+            PGVec3d(x: $0.position.x, y: 1, z: $0.position.z)
+        }
+        var raw: PGMeshRef?
+        XCTAssertEqual(pg_mesh_deform_positions(source, points, points.count, &raw), PG_OK)
+        let translated = try XCTUnwrap(raw)
+        defer { pg_mesh_release(translated) }
+        points[0].z += 1.2
+        points[points.count - 1].z -= 1.2
+        XCTAssertEqual(pg_mesh_deform_positions(source, points, points.count, &raw), PG_ERR_DEGENERATE_GEOMETRY)
+        XCTAssertNil(raw)
+
+        func pose(_ base: PGMeshRef) throws -> [UInt8] {
+            var output: PGMeshRef?, split: PGMeshRef?
+            XCTAssertEqual(pg_mesh_deform_positions_keeping_folds(base, points, points.count, &output), PG_OK)
+            let folded = try XCTUnwrap(output)
+            defer { pg_mesh_release(folded) }
+            XCTAssertTrue(pg_mesh_has_folds(folded))
+            XCTAssertFalse(pg_mesh_has_validation_certificate(folded))
+            func faceIDs(_ mesh: PGMeshRef) -> [UInt64] {
+                UnsafeBufferPointer(start: pg_mesh_faces(mesh), count: pg_mesh_face_count(mesh)).map(\.id)
+            }
+            XCTAssertEqual(faceIDs(folded), faceIDs(source))
+            XCTAssertEqual(pg_mesh_split_folds(folded, &split, nil), PG_OK)
+            let surface = try XCTUnwrap(split)
+            defer { pg_mesh_release(surface) }
+            XCTAssertEqual(pg_mesh_validate(surface, nil), PG_OK)
+            XCTAssertEqual(pg_mesh_face_count(surface), pg_mesh_face_count(source) + 2)
+            var digest = [UInt8](repeating: 0, count: 32)
+            pg_mesh_compute_hash(surface, &digest)
+            return digest
+        }
+        XCTAssertEqual(try pose(source), try pose(translated))
+        for bad in [points[1], PGVec3d(x: .nan, y: 1, z: 0)] {
+            points[0] = bad
+            XCTAssertEqual(pg_mesh_deform_positions_keeping_folds(source, points, points.count, &raw), PG_ERR_DEGENERATE_GEOMETRY)
+            XCTAssertNil(raw)
+        }
+    }
+
+    func testDenseFoldsAtAndBeyondBoundPreserveNormalsAndRejectCollapsedFace() throws {
+        var rest = [PGVec3d]()
+        for i in 0..<65 {
+            rest += square.map { PGVec3d(x: $0.x + 2 * Double(i), y: $0.y, z: 0) }
+        }
+        let normals = Array(repeating: PGVec3f(x: 0, y: 0, z: 1), count: rest.count)
+        let indices = rest.indices.map { UInt32($0) }
+        var raw: PGMeshRef?
+        XCTAssertEqual(pg_mesh_build_from_raw(nil, rest, rest.count, Array(repeating: 4, count: 65), 65,
+                                              indices, indices.count, nil, normals, nil, false, &raw, nil), PG_OK)
+        let source = try XCTUnwrap(raw)
+        defer { pg_mesh_release(source) }
+        var points = rest.map { PGVec3d(x: $0.x, y: $0.y, z: 1) }
+        for i in 0..<65 {
+            points.swapAt(i * 4 + 1, i * 4 + 2)
+            if i < 63 { continue }
+            var output: PGMeshRef?, split: PGMeshRef?
+            XCTAssertEqual(pg_mesh_deform_positions_keeping_folds(source, points, points.count, &output), PG_OK)
+            let folded = try XCTUnwrap(output)
+            defer { pg_mesh_release(folded) }
+            XCTAssertTrue(pg_mesh_has_folds(folded))
+            XCTAssertEqual(pg_mesh_corners(folded), pg_mesh_corners(source))
+            XCTAssertEqual(pg_mesh_split_folds(folded, &split, nil), PG_OK)
+            let surface = try XCTUnwrap(split)
+            defer { pg_mesh_release(surface) }
+            XCTAssertEqual(pg_mesh_validate(surface, nil), PG_OK)
+            XCTAssertEqual(pg_mesh_face_count(surface), 65 + i + 1)
+            XCTAssertTrue(UnsafeBufferPointer(start: pg_mesh_corners(surface), count: pg_mesh_corner_count(surface))
+                .allSatisfy { $0.splitNormal.z == 1 })
+
+            // All boundary edges still have length, but neither diagonal makes two sound triangles.
+            var collapsed = points
+            for j in 0..<4 { collapsed[j] = PGVec3d(x: Double(j), y: 0, z: 1) }
+            var rejected: PGMeshRef?
+            XCTAssertEqual(pg_mesh_deform_positions_keeping_folds(source, collapsed, collapsed.count, &rejected),
+                           PG_ERR_DEGENERATE_GEOMETRY)
+            XCTAssertNil(rejected)
+        }
+    }
+
+    func testDenseFoldsCannotReuseADiagonal() throws {
+        // Three quads around two poles. All three request the same first diagonal (0, 1).
+        // Moving the loose points forces a dense edit.
+        let loose = (0..<128).map { PGVec3d(x: Double($0), y: 3, z: 0) }
+        let rest = [PGVec3d(x: 0, y: 0, z: 1), PGVec3d(x: 0, y: 0, z: -1), PGVec3d(x: 1, y: 0, z: 0),
+                    PGVec3d(x: -1, y: 1, z: 0), PGVec3d(x: -1, y: -1, z: 0)] + loose
+        var raw: PGMeshRef?
+        XCTAssertEqual(pg_mesh_build_from_raw(nil, rest, rest.count, [4, 4, 4], 3,
+            [0, 2, 1, 3, 0, 3, 1, 4, 0, 4, 1, 2], 12, nil, nil, nil, false, &raw, nil), PG_OK)
+        let source = try XCTUnwrap(raw)
+        defer { pg_mesh_release(source) }
+        var points = square + [PGVec3d(x: 0.75, y: 1, z: 0)]
+        points += loose.map { PGVec3d(x: $0.x, y: 4, z: 0) }
+        var output: PGMeshRef?, split: PGMeshRef?
+        XCTAssertEqual(pg_mesh_deform_positions_keeping_folds(source, points, points.count, &output), PG_OK)
+        let folded = try XCTUnwrap(output)
+        defer { pg_mesh_release(folded) }
+        XCTAssertEqual(pg_mesh_split_folds(folded, &split, nil), PG_OK)
+        let surface = try XCTUnwrap(split)
+        defer { pg_mesh_release(surface) }
+        XCTAssertEqual(pg_mesh_face_count(surface), 6)
+        XCTAssertEqual(pg_mesh_validate(surface, nil), PG_OK)
+
+        // The second quad's alternate cut now has a collinear triangle.
+        points[4] = PGVec3d(x: 0, y: 2, z: 0)
+        XCTAssertEqual(pg_mesh_deform_positions_keeping_folds(source, points, points.count, &raw), PG_ERR_DEGENERATE_GEOMETRY)
+        XCTAssertNil(raw)
+    }
+
     func testRejectedDeformationsReportSameElementsAsFullValidation() throws {
         for quad in [false, true] {
             let source = try mesh(quad: quad)
