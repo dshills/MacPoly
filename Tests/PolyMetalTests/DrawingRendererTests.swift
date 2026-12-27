@@ -98,6 +98,50 @@ final class DrawingRendererTests: XCTestCase {
         XCTAssertEqual(try value(clipped,32,24,"Drawing.A"), 0.35, accuracy: 1e-6)
     }
 
+    private func notch(shift: Double = 0, reversed: Bool = false, alpha: Float = 1,
+                       depth: LinearFilm? = nil) throws -> LinearFilm {
+        var drawing = DrawingProject(width: 49, height: 35, rate: try .init(24))
+        drawing.materials[0].width = 0
+        drawing.materials[0].fill = [1, 0, 0, alpha]
+        // Two arms occupy 3/8 of the same pixel each, at different depths.
+        let vertices: [SIMD3<Double>] = [
+            [6.25, 6, 1], [24.375, 6, 1], [24.375, 25, 1], [24.625, 25, 3],
+            [24.625, 6, 3], [41.75, 6, 3], [41.75, 30, 3], [6.25, 30, 1]
+        ]
+        var points = vertices.map { DrawingPoint($0 + SIMD3(shift, 0, 0)) }
+        if reversed { points.reverse() }
+        let stroke = DrawingStroke(material: drawing.materials[0].id, points: points, closed: true)
+        drawing.layers[0].exposures = [.init(frame: 0, strokes: [stroke])]
+        return try DrawingRenderer.render(drawing, frame: 0, depth: depth)
+    }
+
+    func testDisjointFillSpansPreserveAreaAcrossPixelBoundaries() throws {
+        for reversed in [false, true] {
+            for shift in [0.0, 0.5] {
+                let film = try notch(shift: shift, reversed: reversed)
+                guard case .float(let alpha) = film.channels["ViewLayer.Drawing.A"] else {
+                    return XCTFail("Missing fill pass.")
+                }
+                XCTAssertEqual(alpha[(6 * 49)..<(25 * 49)].reduce(0, +), 669.75)
+                XCTAssertEqual(try value(film, 24, 10), shift == 0 ? 0.75 : 0.875)
+                XCTAssertEqual(try value(film, 24, 25), 1)
+            }
+        }
+        let clipped = try notch(shift: -24)
+        XCTAssertEqual(try value(clipped, 0, 10), 0.75)
+    }
+
+    func testDisjointFillTestsDepthPerSpanAndAppliesOpacityOnce() throws {
+        let both = try notch(alpha: 0.5)
+        XCTAssertEqual(try value(both, 24, 10, "Drawing.R"), 0.375)
+        XCTAssertEqual(try value(both, 24, 10), 0.375)
+        var depth = LinearFilm(width: 49, height: 35)
+        depth.channels["ViewLayer.Depth.Z"] = .float(Array(repeating: 2, count: 49 * 35))
+        let front = try notch(alpha: 0.5, depth: depth)
+        XCTAssertEqual(try value(front, 24, 10), 0.1875)
+        XCTAssertEqual(try value(front, 25, 10), 0)
+    }
+
     func testFillLayerIsolationOnionAndPreservedPasses() throws {
         var drawing = DrawingProject(width: 32, height: 32, rate: try .init(24))
         drawing.materials[0].fill = [1,0,0,1]

@@ -120,14 +120,19 @@ private struct StrokeCanvas {
         covered.removeAll(keepingCapacity: true)
     }
 
-    /// Stroke coverage is the union of pressure-scaled round segments.
-    /// Compositing each segment separately would darken translucent joins.
-    private mutating func sample(x: Int, y: Int, z: Double, amount: Float) {
+    private enum Coverage { case stroke, fill }
+
+    /// Even-odd spans cover disjoint fractions of a pixel, so their visible
+    /// widths add. Overlapping brush segments keep the strongest coverage
+    /// to avoid darkening translucent joins. Paint applies ink opacity once.
+    private mutating func sample(x: Int, y: Int, z: Double, amount: Float, coverage: Coverage) {
         let index = y * width + x
         if z > 0, let depth, depth[index] > 0, Double(depth[index]) + 1e-5 < z { return }
-        if amount <= opacity[index] { return }
-        if opacity[index] == 0 { touched.append(index) }
-        opacity[index] = amount
+        let previous = opacity[index]
+        let next = coverage == .fill ? min(1, previous + amount) : max(previous, amount)
+        if next == previous { return }
+        if previous == 0 { touched.append(index) }
+        opacity[index] = next
     }
 
     private mutating func paint(_ color: SIMD4<Float>) {
@@ -250,7 +255,7 @@ private struct StrokeCanvas {
                 let r = radius * (a.pressure + (b.pressure-a.pressure)*f)
                 if r <= 0 { continue }
                 let amount = Float(min(1, r + 0.5 - simd_length(distance - delta*f)))
-                if amount > 0 { sample(x:x,y:y,z:z,amount:amount) }
+                if amount > 0 { sample(x: x, y: y, z: z, amount: amount, coverage: .stroke) }
             }
         }
     }
@@ -281,7 +286,7 @@ private struct StrokeCanvas {
                     let px = Double(x)
                     let amount = Float(min(px+1,b.x)-max(px,a.x))
                     let f = max(0, min(1, (px + 0.5 - a.x) / (b.x - a.x)))
-                    if amount > 0 { sample(x:x,y:y,z:a.y + (b.y-a.y)*f,amount:amount) }
+                    if amount > 0 { sample(x: x, y: y, z: a.y + (b.y-a.y)*f, amount: amount, coverage: .fill) }
                 }
             }
         }
