@@ -59,6 +59,20 @@ shaped = studio.character_studio_shape(
     reset=["Waist", "Hips"], locked=["Hips"])
 ```
 
+## Face and gaze
+
+Recipe and open results include `faceSettings` with every supported slider for the current face style, including neutral values. Edit the corresponding `face.settings` from −1 to 1. Read `face`, `leftEye` and `rightEye` for the unkeyed expression. Preview returns the same fields for the requested pose or animation frame.
+
+In front view, positive horizontal gaze looks toward screen right. Use `gaze` and `customization.lookUp` for the shared direction, each from −1 to 1. To aim just the left eye, also set `rightLook` to the right eye's current gaze. Clear a stored `rightLook` with null to link both again. For independent smiles use the smaller value for `smile` and left minus right for `customization.asymmetricSmile`. The same rule applies to `blink` and `customization.wink`.
+
+```python
+draft = studio.character_studio_recipe(preset="Theo")
+turned = studio.character_studio_recipe(
+    recipe=draft["recipe"], changes={
+        "gaze":0.15, "rightLook":draft["rightEye"]["gaze"],
+        "contours":{"left":{"jaw":0.25}}, "profileSculpt":{"nose":0.3}})
+```
+
 ## Standing pose
 
 Set `posture` on a draft to pose it before playback. Joint offsets are in degrees except for `step` and `lift`, which use fractions of leg length. Change just one side while preserving the other. Set `posture.offsets` to null to clear a stored articulation, or `posture` to null to remove the standing pose.
@@ -88,13 +102,13 @@ wrist = studio.character_studio_keys(
     action="add", frame=7, cue={"degrees":{"bend":23}})
 ```
 
-Copy a face or eye pose by listing at the source frame and passing the returned `sample` as the `cue` at the destination. For a hand, copy the stored `cue` of the chosen key. Gesture values include `open`, `fist`, `point`, `hold` and `pinch`. Set `only` to a digit number from 0 for thumb through 4 for little finger. The `fingers` object accepts `curl`, `spread` and `thumb` from −1 to 1. A sparse `angles` map such as `{"Index":{"1":37}}` sets an individual joint in degrees.
+Copy a face or eye pose by listing at the source frame and passing the returned `sample` as the `cue` at the destination. For a hand, copy the stored `cue` of the chosen key. Read the hand track’s `gestures` and `digits` for supported gestures, digit names, `only` indices and per-axis degree limits in index order. Gesture values include `open`, `fist`, `point`, `hold` and `pinch`. Set `only` to a digit number from 0 for thumb through 4 for little finger. The `fingers` object accepts `curl`, `spread` and `thumb` from −1 to 1. A sparse `angles` map such as `{"Index":{"1":37}}` sets an individual joint in degrees.
 
 ## Layered hair
 
 Call `character_studio_groom` with just a layered recipe for the fitted layers. Select one by `layer` to see its settings and guide points in head heights. The `numbers` map edits supported settings. A null value restores the default for that control.
 
-Pass distinct zero-based `guides` and set absolute `tip` or `bend` offsets. Comb locks by adding a `sweep` vector and a `lengthDelta` between −1 and 1. Native length saturates at 0.65 and 1.45. Choose `linked` for unpaired locks. For mirrored locks use `left` or `right`, and enable `mirror` to reflect the new stroke on the other side. Existing asymmetry survives. Use `clearComb` to remove strokes while preserving handles, or `reset` to restore the whole layer. Each cut keeps its own edits.
+Pass distinct zero-based `guides` and set absolute `tip` or `bend` offsets. Comb locks by adding a `sweep` vector and a `lengthDelta` between −1 and 1. Native length saturates at 0.65 and 1.45. Choose `linked` for unpaired locks. For mirrored locks use `left` or `right`, and enable `mirror` to reflect the new stroke on the other side. Existing asymmetry survives. Use `clearComb` to remove strokes while preserving handles, or `reset` to restore the whole layer. Each cut keeps its own edits. The guide selection belongs to the call. To protect a guide, leave its index out of the selection and avoid resetting the layer. The recipe has no persistent per-guide lock. After a head change, inspect the same layer again for its refitted points.
 
 ```python
 mira = studio.character_studio_recipe(preset="Mira")
@@ -136,7 +150,7 @@ Use `character_studio_preview` with a complete `recipe`. It uses the software re
 With capture on, each projected point uses the PNG's coordinates from the upper left, divided by image size. Multiply both coordinates by the returned `size` for pixels.
 
 - A standing front body image includes `widthPins`, a screen-left and screen-right pair for each visible width in the body diagram.
-- A standing front portrait includes visible `facePins` for `leftCheek`, `leftJaw`, `rightCheek` and `rightJaw` on the character's anatomical sides. Set `azimuth` to −90 for `nose` and `chin`. Each pin has a `point`, world `position` in metres, string `vertexID` on the generated mesh and an `occluded` flag. A profile pin can remain behind the silhouette. Cropped pins may be absent.
+- A standing front portrait includes visible `facePins` for `leftCheek`, `leftJaw`, `rightCheek` and `rightJaw` on the character's anatomical sides. Set `azimuth` to −90 for `nose` and `chin`. Each pin has a `point`, world `position` in metres, string `vertexID` on the generated mesh and an `occluded` flag. A profile pin can remain behind the silhouette. Cropped pins may be absent. For an unobstructed contour, preview a temporary draft with `wearsHair` set to false and keep edits on the original draft.
 - Hand images include `fingerPins` even during playback, in order from thumb through little finger. Each digit has three points from its base outward. A projected joint may be hidden or outside the image.
 
 For clip playback or scrubbing, send `frame: 0` to read `lastFrame` and `fps`. Then choose any whole frame from zero through that last playable frame. The reply includes sampled face and eye cues. `measurements` and `dimensions` use the rest body regardless of the sampled motion. Dimensions describe torso widths and depths, segment lengths and knee height in metres. For measurements alone, use `capture: false`.

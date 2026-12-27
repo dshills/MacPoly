@@ -1124,7 +1124,17 @@ extension MCPToolRegistry {
             else { draft = base }
         default: throw MCPToolGuide.unknownTool(tool)
         }
-        return .json(.object(["recipe": try Self.recipeJSON(draft)]))
+        // Sparse recipes omit neutral sliders. Report supported controls for
+        // this face style without materializing any new fields in the recipe.
+        let sliders = Dictionary(uniqueKeysWithValues: draft.face.supportedSettings.map { setting in
+            (setting.rawValue, JSONValue.double(draft.face[setting]))
+        })
+        return .json(.object([
+            "recipe": try Self.recipeJSON(draft), "faceSettings": .object(sliders),
+            "face": try Self.studioJSON(draft.baseFacePose),
+            "leftEye": try Self.studioJSON(draft.baseEye(left: true)),
+            "rightEye": try Self.studioJSON(draft.baseEye(left: false))
+        ]))
     }
 
     private func studioLocation(_ key: String, _ args: [String: JSONValue], extension suffix: String) throws -> URL {
@@ -1178,6 +1188,10 @@ extension MCPToolRegistry {
             reply["face"] = try Self.studioJSON(draft.facePose(frame: frame, last: last))
             reply["leftEye"] = try Self.studioJSON(draft.eyeSample(left: true, frame: frame, last: last))
             reply["rightEye"] = try Self.studioJSON(draft.eyeSample(left: false, frame: frame, last: last))
+        } else {
+            reply["face"] = try Self.studioJSON(draft.baseFacePose)
+            reply["leftEye"] = try Self.studioJSON(draft.baseEye(left: true))
+            reply["rightEye"] = try Self.studioJSON(draft.baseEye(left: false))
         }
         guard capture else { return .json(.object(reply)) }
         let image: CGImage
@@ -1389,6 +1403,14 @@ extension MCPToolRegistry {
             }
             reply["keys"] = try Self.studioJSON(draft.handKeys(left: left, last: last))
             reply["limit"] = .int(Int64(StudioCharacter.maxHandKeys))
+            reply["gestures"] = .array(HandPose.Ready.allCases.filter { $0 != .hip }.map { .string($0.rawValue) })
+            reply["digits"] = .array(HandModel.Finger.allCases.map { digit in
+                let axes: [JSONValue] = (0..<4).map { axis in
+                    let range = StudioCharacter.Fingers.limits(digit, axis: axis)
+                    return .object(["min": .double(range.lowerBound), "max": .double(range.upperBound)])
+                }
+                return .object(["name": .string(digit.bone), "only": .int(Int64(digit.rawValue)), "degrees": .array(axes)])
+            })
         default:
             guard let region else { throw Self.refused("Unknown pose region.") }
             if let change = try edit(draft.poseOffset(region, frame: from, last: last)) {
