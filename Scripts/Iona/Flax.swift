@@ -9,6 +9,7 @@ struct Flax {
     let origin: V
     private let swept: Bool
     private let fine: Bool
+    private let asymmetrical: Bool
     // Long guides use the shoulder sweep. The new crown and mantle
     // have their own authored paths, independent of sampling resolution.
     private enum Guide { case fringe, underlayer, wave, draped }
@@ -18,9 +19,10 @@ struct Flax {
     private var uv = [SIMD2<Float>]()
     private var normals = [SIMD3<Float>]()
     private var slots = [UInt32]()
-    init(unit: Double, origin: V, swept: Bool = false, fine: Bool = false) {
+    init(unit: Double, origin: V, swept: Bool = false, fine: Bool = false, asymmetrical: Bool = false) {
         self.swept = swept
         self.fine = fine
+        self.asymmetrical = asymmetrical
         self.unit = unit
         self.origin = origin
     }
@@ -564,6 +566,53 @@ struct Flax {
         return q
     }
 
+    // Sweep the camera-facing section around the cheek and over the back
+    // of the shoulder. Heights run from the temple to below the collar.
+    private let cascade: [V] = [
+        [213, 700, 319], [233, 600, 268], [271, 500, 191],
+        [324, 400, 129], [386, 300, -10], [375, 200, -80],
+        [412, 100, -40], [540, 0, -149], [554, -100, -364],
+        [486, -200, -491], [451, -300, -557], [437, -400, -585],
+        [469, -500, -614], [438, -600, -654], [368, -700, -682],
+        [344, -800, -656], [391, -900, -674], [423, -1000, -715],
+        [411, -1100, -703],
+    ]
+
+    private func overShoulder(_ p: V, side: Double, layer: Double, guide: Guide,
+        phase: Double, seed: Double, width: Double) -> V {
+        let front = guide == .underlayer ? layer < 1.1 : layer < 2.31
+        guard front && (guide == .underlayer || guide == .wave) else { return p }
+        var q = p
+        let y = p.y
+        let a = 0.54 * phase + side
+        let d = guide == .underlayer ? layer * 0.65 + 0.3 : layer / 2.31
+        if side < 0 {
+            q.z -= bell((y - 37) / 131) * (202 + 34 * cos(a))
+            return q
+        }
+        let curve = 0.009 * y + a
+        let fly = width < 0.5 ? 2.1 : 1.0
+        let lag = 33 * sin(a) + 17 * cos(phase) + 12 * sin(seed)
+        let drop = ease(540, 213, y)
+        let t = clamp((700 - y + (lag - 22 * d) * drop) / 1800)
+        let c = spline(cascade, t * 18)
+        let fade = ease(721, 435, y)
+        let crest = 23 * sin(curve) + 12 * sin(seed + 1.4 * curve) * fly
+        let spread = 46 * sin(curve * 1.1 + 2 * d) + 12 * cos(seed + 1.4 * curve) * fly
+        let curtain = ease(0.74, 0.07, d) * bell((y - 168) / 133)
+        let outer = c.x + 93 * d + crest + 0.22 * (p.x - 341) - 150 * curtain
+        let depth = c.z - (166 - 63 * ease(122, -170, y)) * d + spread + 127 * curtain
+        q.x += (outer - q.x) * fade
+        let collar = bell((y - 2) / 99)
+        q.x = max(q.x, collar * (486 + 53 * d + 0.6 * crest))
+        q.z += (depth - q.z) * fade
+        if y < 62 {
+            let edge = -416 - 165 * ease(-33, -395, y)
+            q.z = mix(q, V(q.x, q.y, min(q.z, edge + 41 * ease(387, 550, q.x) + 0.21 * spread)), ease(45, -181, y)).z
+        }
+        return q
+    }
+
     // Each skinned vertex needs its own record in scene.json. Spend those
     // records on the bends. Retain the buried root, emergence and final tip.
     private func samples(_ p: [V], steps: Int) -> [Int] {
@@ -602,7 +651,10 @@ struct Flax {
             let r = end * (0.60 * t + 0.40 * t * t)
             let c = spline(p, r)
             let styled = swept && guide != .draped ? sideSweep(c, layer, phase, guide, side) : c
-            path.append(fine ? loosen(styled, layer, side, phase, seed, guide, width, t) : styled)
+            let curl = fine ? loosen(styled, layer, side, phase, seed, guide, width, t) : styled
+            path.append(asymmetrical
+                ? overShoulder(curl, side: side, layer: layer, guide: guide, phase: phase, seed: seed, width: width)
+                : curl)
         }
         if fine && (guide == .underlayer || guide == .wave) {
             // Soften abrupt changes in curvature where the guides leave
