@@ -128,12 +128,163 @@ public extension StudioCharacter.Preview.FrameSource {
             result.objects[id] = hair
             result.grooms[id] = groom
         }
-        return result
+        return try StudioOptics.applyLashes(to: result, bodyID: bodyID, skin: skinSlot,
+                                            eyeSlots: [eye, pupil, white])
     }
 }
 
 // Studio adaptation of the portrait study. Work in socket coordinates, never fixed scan dimensions.
 private enum StudioOptics {
+    typealias Point = SIMD3<Double>
+
+    // Fit only after the eye and skin maps have been installed. Appending to
+    // the skinned mesh leaves the fitted clothing's Hide pass enabled.
+    static func applyLashes(to input: DocumentSnapshot, bodyID: ObjectID, skin: UInt32,
+                            eyeSlots: Set<UInt32>) throws -> DocumentSnapshot {
+        guard var object = input.objects[bodyID], let figure = object.figure,
+              figure.face[.lashes] > -0.99, input.grooms[bodyID] == nil,
+              var data = object.kind.meshData, let mesh = input.meshes[data.meshID],
+              let brow = data.materialSlots.compactMap({ $0.flatMap { input.materials[$0] } }).first(where: {
+                  $0.name == object.name + " " + CharacterBody.Part.brows.title
+              }),
+              let lashes = try lashGroom(mesh: mesh, figure: figure, skin: skin, eyeSlots: eyeSlots,
+                                         slot: UInt32(data.materialSlots.count)),
+              let joined = try appendLashes(lashes, on: mesh, data: &data) else { return input }
+        let material = MaterialResource(name: object.name + " Lid lashes", baseColorFactor: brow.baseColorFactor,
+                                        metallicFactor: 0, roughnessFactor: 0.64)
+        var scene = input
+        scene.materials[material.id] = material
+        data.materialSlots.append(material.id)
+        object.kind = .mesh(data)
+        scene.objects[bodyID] = object
+        scene.meshes[data.meshID] = joined
+        return scene
+    }
+
+    // The guides are temporary sampling data. A body groom would change
+    // when fitted clothing clips the body. Extend only the native skin and
+    // morph streams for the new points, leaving the original cage intact.
+    private static func appendLashes(_ groom: GroomResource, on mesh: MeshHandle, data: inout MeshObjectData) throws
+        -> MeshHandle?
+    {
+        guard var binding = data.skinBinding, data.shapeKeys.allSatisfy({ $0.area == nil }) else { return nil }
+        let strands = try groom.deformed(on: mesh, includeChildren: false)
+        var positions = [Point]()
+        var indices = [UInt32]()
+        var spans = [Range<Int>]()
+        for strand in strands {
+            let start = positions.count
+            for (i, p) in strand.points.enumerated() {
+                let last = strand.points.count - 1
+                let axis = simd_normalize(strand.points[min(i + 1, last)] - strand.points[max(0, i - 1)])
+                let side = simd_normalize(simd_cross(axis, Point(0, 1, 0)))
+                let up = simd_cross(axis, side)
+                let r = strand.radius * (1 - 0.86 * Double(i) / Double(last))
+                let base = UInt32(positions.count)
+                for k in 0..<3 {
+                    let a = Double(k) * 2 * Double.pi / 3
+                    positions.append(p + (side * cos(a) + up * sin(a)) * r)
+                    if i > 0 {
+                        let l = base + UInt32(k)
+                        let q = base + UInt32((k + 1) % 3)
+                        indices += [l - 3, q - 3, q, l - 3, q, l]
+                    }
+                }
+            }
+            spans.append(start..<positions.count)
+        }
+        let count = indices.count / 3
+        let tubes = try MeshHandle.buildFromRaw(
+            positions: positions, faceCornerCounts: Array(repeating: 3, count: count), faceVertexIndices: indices,
+            faceMaterialSlots: Array(repeating: groom.materialSlot, count: count)
+        ).get().mesh
+        let joined = try mesh.join(secondary: tubes).get().mesh
+        guard joined.vertexCount == mesh.vertexCount + positions.count, joined.faceCount == mesh.faceCount + count,
+            joined.vertices.prefix(mesh.vertexCount).elementsEqual(mesh.vertices, by: { $0.id == $1.id })
+        else { return nil }
+        let ids = joined.vertices.dropFirst(mesh.vertexCount).map(\.id)
+        var keys = data.shapeKeys
+        for (guide, range) in zip(groom.guides, spans) {
+            let v = guide.root.vertexIDs
+            let w = guide.root.barycentric
+            // Detailed Studio lids are rigidly weighted to the head.
+            guard let joint = binding.vertexWeights[v.x], joint == binding.vertexWeights[v.y],
+                joint == binding.vertexWeights[v.z]
+            else { return nil }
+            for i in range { binding.vertexWeights[ids[i]] = joint }
+            for k in keys.indices {
+                let d = keys[k].vertexDeltas
+                var delta = Point.zero
+                for j in 0..<3 { delta += (d[v[j]] ?? .zero) * w[j] }
+                if delta == .zero { continue }
+                let blink = keys[k].name.hasPrefix("eyeBlink")
+                for i in range {
+                    let vector = positions[i] - guide.root.restPoint
+                    // Leave the lid forward first, then curl downward. A
+                    // rigid rotation buries the roots behind the lower lid.
+                    let t = Double((i - range.lowerBound) / 3) / 5
+                    let fold = simd_quatd(angle: 0.38 + 0.68 * t, axis: Point(1, 0, 0))
+                    keys[k].vertexDeltas[ids[i]] = blink ? delta + fold.act(vector) - vector : delta
+                }
+            }
+        }
+        data.skinBinding = binding
+        data.shapeKeys = keys
+        return joined
+    }
+
+    private static func lashGroom(mesh: MeshHandle, figure: FigureShape, skin: UInt32, eyeSlots: Set<UInt32>, slot: UInt32)
+        throws -> GroomResource?
+    {
+        let index = try mesh.makeSurfaceIndex().get()
+        let material = Dictionary(uniqueKeysWithValues: mesh.faces.map { ($0.id, $0.materialSlot) })
+        let unit = figure.height * figure.head
+        let marks = FaceLandmarks.project(figure.face, height: 1)
+        guard let inner = marks.innerEye, let outer = marks.outerEye else { return nil }
+        var hits = [SurfaceHit]()
+        var tips = [Point]()
+        for side in [-1.0, 1.0] {
+            let count = hits.count
+            for k in 0..<56 {
+                let u = (Double(k) + 0.5) / 56
+                let f = 0.088 + 0.84 * u
+                let mark = inner + (outer - inner) * f
+                let x = side * (mark.x - 0.5) * unit
+                let y = figure.height - mark.y * unit
+                func cast(_ offset: Double) -> SurfaceHit? {
+                    index.raycast(origin: [x, y + offset * unit, 0.55 * unit], direction: [0, 0, -1])
+                }
+                // Bracket the real skin/eye boundary of the edited rest mesh.
+                guard let start = cast(0), let first = material[start.faceID], eyeSlots.contains(first) else {
+                    continue
+                }
+                var lo = 0.0
+                var hi = 0.065
+                for _ in 0..<11 {
+                    let m = (lo + hi) * 0.5
+                    if let hit = cast(m), material[hit.faceID] == skin { hi = m } else { lo = m }
+                }
+                let wave = sin(Double(k) * 2.39 + side)
+                guard let root = cast(hi + 0.0018 + 0.00065 * wave), material[root.faceID] == skin else { continue }
+                let span = sin(Double.pi * (0.08 + 0.84 * u))
+                let length =
+                    unit * (0.010 + 0.011 * span + 0.003 * wave + 0.006 * u)
+                    * (1 + 0.38 * figure.face[.lashes] + 0.16 * figure.face[.lashTips])
+                hits.append(root)
+                tips.append(root.point)
+                for j in 1...5 {
+                    let t = Double(j) / 5
+                    let fan = side * (0.74 * u - 0.20 + 0.12 * wave)
+                    tips.append(root.point + Point(fan, -0.03 + 0.66 * t, 1.0 - 0.31 * t) * length * t)
+                }
+            }
+            guard hits.count - count > 24 else { return nil }
+        }
+        let groom = try GroomResource.empty(on: mesh, materialSlot: slot).planting(
+            on: mesh, hits: hits, length: 0.004, radius: unit * 0.00039, segments: 5)
+        return try groom.applyingSolvedGuides(tips, on: mesh)
+    }
+
     private static func image(_ name: String, _ pixels: [UInt8], _ side: Int, _ color: Bool) throws -> ImageResource
     {
         let bytes = try MeshHandle.encodeRGBA8ToPNG(rgba8: Data(pixels), width: side, height: side, isSRGB: color)

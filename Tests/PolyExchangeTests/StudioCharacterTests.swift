@@ -1248,7 +1248,93 @@ final class StudioEyeAnimationTests: XCTestCase {
             data.materialSlots = original.materialSlots
             objects[id]?.kind = .mesh(data)
         }
-        XCTAssertEqual(objects, source.objects)
+        let body = try XCTUnwrap(source.objects.values.first { $0.figure != nil })
+        let original = try XCTUnwrap(body.kind.meshData)
+        var data = try XCTUnwrap(objects[body.id]?.kind.meshData)
+        let old = try XCTUnwrap(source.meshes[original.meshID])
+        let new = try XCTUnwrap(portrait.meshes[data.meshID])
+        defer { withExtendedLifetime((old, new)) {} }
+        let added = Set(new.vertices.dropFirst(old.vertexCount).map(\.id))
+        XCTAssertEqual(added.count, 112 * 18)
+        XCTAssertEqual(new.faceCount, old.faceCount + 112 * 30)
+        XCTAssertEqual(new.vertices.prefix(old.vertexCount).map(\.id), old.vertices.map(\.id))
+        XCTAssertEqual(new.edges.prefix(old.edges.count).map(\.id), old.edges.map(\.id))
+        XCTAssertEqual(new.faces.prefix(old.faceCount).map(\.id), old.faces.map(\.id))
+        XCTAssertEqual(new.corners.prefix(old.corners.count).map(\.id), old.corners.map(\.id))
+        XCTAssertEqual(data.materialSlots.count, original.materialSlots.count + 1)
+        let finish = try XCTUnwrap(data.materialSlots.last.flatMap { $0 }.flatMap { portrait.materials[$0] })
+        XCTAssertTrue(finish.name.hasSuffix(" Lid lashes"))
+        data.materialSlots.removeLast()
+        var binding = try XCTUnwrap(data.skinBinding)
+        let rig = try XCTUnwrap(portrait.skeletons[binding.skeletonID])
+        let head = try HumanBones(rig).head
+        let index = try XCTUnwrap(rig.joints.firstIndex { $0.id == head })
+        XCTAssertTrue(added.allSatisfy { binding.vertexWeights[$0]?.total(of: UInt16(index)) == 1 })
+        binding.vertexWeights = binding.vertexWeights.filter { !added.contains($0.key) }
+        data.skinBinding = binding
+        for i in data.shapeKeys.indices {
+            data.shapeKeys[i].vertexDeltas = data.shapeKeys[i].vertexDeltas.filter { !added.contains($0.key) }
+        }
+        objects[body.id]?.kind = .mesh(data)
+        XCTAssertTrue(objects == source.objects, "Only appended lashes and fitted hair slots should change the objects")
+    }
+
+    func testLashRefitFollowsEditedLidsAfterMaterialRename() throws {
+        var recipe = StudioCharacter(.theo)
+        recipe.portraitMaterials = true
+        recipe.motion = .jump
+        let made = try recipe.make()
+        let id = made.bodyID
+        var scene = made.scene
+        let data = try XCTUnwrap(scene.objects[id]?.kind.meshData)
+        let lash = try XCTUnwrap(data.materialSlots.last ?? nil)
+        let skin = try XCTUnwrap(data.materialSlots.first ?? nil)
+        scene.materials[skin]?.name = "Artist Lid lashes"
+        scene.materials[lash]?.name = "Mascara"
+        let mesh = try XCTUnwrap(scene.meshes[data.meshID])
+        defer { withExtendedLifetime(mesh) {} }
+        let ids = mesh.vertices.suffix(112 * 18).map(\.id)
+        XCTAssertTrue(mesh.faces.suffix(112 * 30).allSatisfy { Int($0.materialSlot) == data.materialSlots.count - 1 })
+        let history = TransactionHistory(initialSnapshot: scene)
+        var shape = try XCTUnwrap(scene.objects[id]?.figure?.face)
+        shape[.eyeSpacing] = 0.4
+        shape[.eyeHeight] = 0.27
+        let command = try scene.faceCommand(shape, on: id)
+        XCTAssertTrue(history.commit(command: command).isCommitted)
+        let edited = history.committedSnapshot
+        let changed = try XCTUnwrap(edited.meshes[data.meshID])
+        defer { withExtendedLifetime(changed) {} }
+        let after = try XCTUnwrap(edited.objects[id]?.kind.meshData)
+        XCTAssertTrue(after.skinBinding == data.skinBinding)
+        XCTAssertEqual(after.shapeKeys.map(\.id), data.shapeKeys.map(\.id))
+        XCTAssertEqual(edited.materials[lash]?.name, "Mascara")
+        let moved = zip(mesh.vertices.suffix(ids.count), changed.vertices.suffix(ids.count)).map {
+            SIMD3<Double>(pgVec3d: $1.position) - SIMD3<Double>(pgVec3d: $0.position)
+        }
+        XCTAssertGreaterThan(moved.map { simd_length($0) }.max() ?? 0, 0.0001)
+        for start in stride(from: 0, to: ids.count, by: 18) {
+            XCTAssertTrue(moved[start..<(start + 18)].allSatisfy { simd_distance($0, moved[start]) < 1e-12 })
+        }
+        for side in ["Left", "Right"] {
+            let key = try XCTUnwrap(after.shapeKeys.first { $0.name == "eyeBlink" + side })
+            let was = try XCTUnwrap(data.shapeKeys.first { $0.id == key.id })
+            XCTAssertTrue(ids.contains { key.vertexDeltas[$0] != nil && key.vertexDeltas[$0] != was.vertexDeltas[$0] })
+        }
+        _ = try history.undo().get()
+        XCTAssertEqual(history.committedSnapshot.semanticHash(), scene.semanticHash())
+        _ = try history.redo().get()
+        XCTAssertEqual(history.committedSnapshot.semanticHash(), edited.semanticHash())
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".macpoly")
+        defer { try? FileManager.default.removeItem(at: url) }
+        _ = try PackageWriter().write(snapshot: edited, to: url)
+        let saved = try PackageReader().read(at: url).snapshot
+        XCTAssertEqual(saved.semanticHash(), edited.semanticHash())
+        let exported = try StudioDelivery.export(saved, bodyID: id)
+        let copy = try GLBImporter.importGLB(data: exported.data).snapshot
+        let part = try XCTUnwrap(copy.objects.values.compactMap { $0.kind.meshData }.first { !$0.shapeKeys.isEmpty })
+        let slot = try XCTUnwrap(part.materialSlots.firstIndex { $0.flatMap { copy.materials[$0] }?.name == "Mascara" })
+        let delivered = try XCTUnwrap(copy.meshes[part.meshID])
+        XCTAssertEqual(delivered.faces.filter { Int($0.materialSlot) == slot }.count, 112 * 30)
     }
 
     func testPortraitRecipeRestoresEarlierSettings() throws {
@@ -1422,7 +1508,7 @@ final class StudioEyeAnimationTests: XCTestCase {
             XCTAssertNotEqual(map, mesh.renderUVLayerID)
             XCTAssertEqual(mesh.renderUVLayerID, enhanced.renderUVLayerID)
             XCTAssertEqual(mesh.activeUVLayerID, enhanced.activeUVLayerID)
-            XCTAssertEqual(enhanced.uvCoordinates(layerID: map)?.count, mesh.corners.count)
+            XCTAssertEqual(enhanced.uvCoordinates(layerID: map)?.count, enhanced.corners.count)
             XCTAssertNil(source.materials[skin.id]?.baseColorTexture)
             XCTAssertNil(source.materials[eyes.id]?.baseColorTexture)
             XCTAssertNotNil(eyes.baseColorTexture.flatMap { portrait.images[$0.imageID] })
