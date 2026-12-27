@@ -1916,9 +1916,9 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             }
         }
 
-        public mutating func prepare(_ recipe: StudioCharacter, animated: Bool, inspectLegs: Bool = false) throws -> FrameSource {
-            try recipe.validate()
-            try Task.checkCancellation()
+        // Finish the large value copies for cache comparison and standing pose
+        // before entering the rig builder on a cooperative worker's Debug stack.
+        private static func geometryKey(for recipe: StudioCharacter) -> StudioCharacter {
             var key = recipe
             key.name = "Studio"
             key.breastDynamics = nil
@@ -1941,21 +1941,33 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
             if recipe.fittings.outerwear == .none { key.top = .zero }
             if !recipe.fittings.gloves && !recipe.fittings.boots { key.shoes = .zero }
             if recipe.outfit == .fitted || recipe.outfit == .shorts { key.bottom = .zero }
+            return key
+        }
+
+        private static func standingRecipe(for recipe: StudioCharacter, name: String) -> StudioCharacter {
+            var original = recipe
+            original.name = name
+            original.breastDynamics = nil
+            original.lowerBodyDynamics = nil
+            original.upperBodyDynamics = nil
+            original.resetEyes()
+            original.clearGarmentFits()
+            original.contours = nil
+            original.profileSculpt = nil
+            original.profileDepths = nil
+            original.hemRoomMM = 0
+            original.posture = nil
+            original.fittings.leftHand = nil
+            original.fittings.rightHand = nil
+            return original
+        }
+
+        public mutating func prepare(_ recipe: StudioCharacter, animated: Bool, inspectLegs: Bool = false) throws -> FrameSource {
+            try recipe.validate()
+            try Task.checkCancellation()
+            let key = Self.geometryKey(for: recipe)
             if geometry != key || standing == nil {
-                var original = recipe
-                original.name = key.name
-                original.breastDynamics = nil
-                original.lowerBodyDynamics = nil
-                original.upperBodyDynamics = nil
-                original.resetEyes()
-                original.clearGarmentFits()
-                original.contours = nil
-                original.profileSculpt = nil
-                original.profileDepths = nil
-                original.hemRoomMM = 0
-                original.posture = nil
-                original.fittings.leftHand = nil
-                original.fittings.rightHand = nil
+                let original = Self.standingRecipe(for: recipe, name: key.name)
                 let made = try original.make(animated: false)
                 try Task.checkCancellation()
                 standing = FrameSource(scene: made.scene, bodyID: made.bodyID, skeletonID: made.skeletonID, fittedLayers: made.fittedLayers)
@@ -1963,6 +1975,10 @@ public struct StudioCharacter: Codable, Equatable, Sendable {
                 posed = nil
                 geometry = key
             }
+            return try prepareFrame(recipe, animated: animated, inspectLegs: inspectLegs)
+        }
+
+        private mutating func prepareFrame(_ recipe: StudioCharacter, animated: Bool, inspectLegs: Bool) throws -> FrameSource {
             guard let standing, let object = standing.scene.objects[standing.bodyID], let data = object.kind.meshData else {
                 throw PolyCoreError.invalidOperation("Missing preview body.")
             }

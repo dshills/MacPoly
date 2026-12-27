@@ -1209,6 +1209,20 @@ final class StudioEyeAnimationTests: XCTestCase {
         XCTAssertEqual(objects, source.objects)
     }
 
+    func testColdTheoPreviewOnWorker() async throws {
+        // Studio builds the standing figure and its performance on a cooperative
+        // worker. A synchronous XCTest on the main thread hides Debug stack overflows.
+        let frame = try await Task.detached {
+            var model = StudioCharacter.Preview()
+            var recipe = StudioCharacter(.theo)
+            recipe.motion = .jump
+            return try model.prepare(recipe, animated: true)
+        }.value
+        XCTAssertNotNil(frame.clipID)
+        XCTAssertNotNil(frame.scene.skeletons[frame.skeletonID])
+        XCTAssertNotNil(frame.scene.objects[frame.bodyID]?.kind.meshData)
+    }
+
     func testPortraitFibersStayOnTheFittedCut() throws {
         var model = StudioCharacter.Preview()
         var recipe = StudioCharacter(.theo)
