@@ -9,6 +9,16 @@ import simd
 enum SmoothMotion {
     static let loss = "Subdivided characters use one animated shape per pose. The motion plays at the clip rate, but the original editable bones and facial controls are omitted."
 
+    /// Skip only stages that leave the render cage untouched. A real modifier
+    /// before subdivision still rules out this bake.
+    private static func startsWithSubdivision(_ modifiers: [ModifierSpec]) -> Bool {
+        for modifier in modifiers where modifier.enabled && modifier.hiddenIn?.contains(.finalRender) != true {
+            guard modifier.reach == nil, case let .subdivide(levels, _, _, _) = modifier.kind else { return false }
+            if levels != 0 { return levels > 0 }
+        }
+        return false
+    }
+
     static func prepare(_ source: DocumentSnapshot, ids: Set<ObjectID>) throws -> (scene: DocumentSnapshot, names: [String]) {
         guard source.clips.count == 1, var clip = source.clips.values.first else { return (source, []) }
         let end = max(clip.endFrame, clip.terminalKeyFrame ?? clip.endFrame)
@@ -20,8 +30,7 @@ enum SmoothMotion {
             guard let object = source.objects[id], var body = object.kind.meshData,
                   let skin = body.skinBinding, let skeleton = source.skeletons[skin.skeletonID],
                   let original = source.meshes[body.meshID], body.geometryGraph == nil,
-                  let first = body.modifiers.first(where: \.enabled), first.reach == nil,
-                  case let .subdivide(levels, _, _, _) = first.kind, levels > 0,
+                  startsWithSubdivision(body.modifiers),
                   skin.weightReport(mesh: original, skeleton: skeleton).isValid else { continue }
             guard span <= 120 else {
                 throw ExchangeError.invalidInput("For ‘\(object.name)’, export up to 121 frames of smoothed motion, a single pose, or use USD.")
