@@ -1466,6 +1466,87 @@ final class HeelHeightTests: XCTestCase {
         XCTAssertEqual(try lowest(on), try lowest(flat), accuracy: 1e-4)
     }
 
+    /// Straps are laid on a new body together with the clothes and stay there. One that somebody shaped goes along once, with the bones of its hooks. Flat boots, block heels, and a second figure.
+    func testStrapsMoveOnce() throws {
+        let figure = ObjectID(), url = URL(fileURLWithPath: "/Hero.macpoly"), file = try walker(ObjectID(), isLarge: true, in: .makeEmpty()).rememberingImport(of: url)
+        func points(_ id: ObjectID, _ scene: DocumentSnapshot) throws -> [SIMD3<Double>] {
+            let mesh = try XCTUnwrap(scene.objects[id]?.kind.meshData.flatMap { scene.meshes[$0.meshID] }), world = scene.worldMatrix(objectID: id)
+            return mesh.vertices.map { world.transformPoint(SIMD3(pgVec3d: $0.position)) }
+        }
+        func far(_ a: [SIMD3<Double>], _ b: [SIMD3<Double>]) -> Double { a.count == b.count ? zip(a, b).map { simd_distance($0, $1) }.max() ?? 0 : .infinity }
+        func rig(_ id: ObjectID, _ scene: DocumentSnapshot) throws -> SkeletonResource { try XCTUnwrap(scene.objects[id]?.kind.meshData?.skinBinding.flatMap { scene.skeletons[$0.skeletonID] }) }
+        /// How far down the thigh a strap sits, from 0 at the hip to 1 at the knee.
+        func share(_ strap: ObjectID, _ id: ObjectID, _ scene: DocumentSnapshot) throws -> Double {
+            let bones = try rig(id, scene), human = try HumanBones(bones), rest = bones.restWorldMatrices(), all = try points(strap, scene)
+            let hip = try XCTUnwrap(rest[human.left.thigh]).transformPoint(.zero).y, knee = try XCTUnwrap(rest[human.left.shin]).transformPoint(.zero).y
+            return (hip - all.map(\.y).reduce(0, +) / Double(all.count)) / (hip - knee)
+        }
+        /// The farthest that a hook bone lies from its strap, for the size of the body.
+        func hooks(_ strap: ObjectID, _ id: ObjectID, _ scene: DocumentSnapshot) throws -> Double {
+            let bones = try rig(id, scene), rest = bones.restWorldMatrices(), all = try points(strap, scene), used = Set(try XCTUnwrap(scene.objects[strap]?.kind.meshData?.skinBinding).vertexWeights.values.flatMap { $0.shares.map { Int($0.bone) } })
+            return try used.filter { bones.joints[$0].name.hasPrefix("Hook ") }.map { i in let place = try XCTUnwrap(rest[bones.joints[i].id]).transformPoint(.zero); return all.map { simd_distance($0, place) }.min() ?? 0 }.max() ?? 0
+        }
+        for pieces in [[Garment(.trousers), Garment(.boots)], [Garment(.trousers), Garment(.boots, boot: .heeled)]] {
+            var scene = try walker(figure, in: .makeEmpty()).rememberingImport(of: url)
+            scene = try run(scene.dressCommand(pieces, on: figure).command, scene)
+            for set in [StrapSet.thigh, .belt] { scene = try run(scene.strapSetCommand(set, on: figure).command, scene) }
+            let bodies = scene.objectOrder.filter { scene.objects[$0]?.kind.meshData?.skinBinding != nil }
+            for isShaped in [false, true] {
+                let name = "\(pieces[1].boot) \(isShaped ? "shaped" : "as made")", straps = scene.straps(on: figure)
+                let thigh = try XCTUnwrap(straps.first { scene.objects[$0]?.strap?.route.part == .leftThigh }), belt = try XCTUnwrap(straps.first { scene.objects[$0]?.strap?.route.part == .hips })
+                var before = scene
+                // Somebody made both a little thicker, and put another strap a little further out.
+                let moved = try XCTUnwrap(straps.last { ![thigh, belt].contains($0) || $0 == straps.last }), out = SIMD3<Double>(0.004, 0, 0)
+                if isShaped {
+                    for id in [thigh, belt] {
+                        let mesh = try XCTUnwrap(before.objects[id]?.kind.meshData.flatMap { before.meshes[$0.meshID] })
+                        before = try run(.replaceMesh(meshID: mesh.meshID, newMesh: XCTUnwrap(mesh.bent(to: mesh.vertices.map { SIMD3<Double>(pgVec3d: $0.position) * SIMD3(1.03, 1, 1.03) })), label: "Shape"), before)
+                    }
+                } else {
+                    var place = try XCTUnwrap(before.objects[moved]).transform
+                    place.translation += out
+                    before = try run(.setTransform(objectID: moved, transform: place), before)
+                }
+                // The copy came from the same file, so both get the new body.
+                let known = Set(before.objects.keys), offset = SIMD3<Double>(1.5, 0, 0.5)
+                before = try reopened(run(.duplicateObjects(objectIDs: Array(Set(bodies.flatMap { before.objectSubtrees(rootedAt: [$0]) })).sorted(), linked: false, offset: offset), before))
+                let twin = try XCTUnwrap(before.objectOrder.first { !known.contains($0) && before.wearer(following: before.objects[$0]?.kind.meshData?.skinBinding?.skeletonID ?? SkeletonID()) == $0 })
+                let result = try XCTUnwrap(before.replacingImport(with: file, edited: .replace)), next = try reopened(run(result.command(), before))
+                XCTAssertEqual(result.figures.count, 2, name)
+                XCTAssertEqual(Set(next.objects.keys), Set(before.objects.keys), name)
+                for id in [figure, twin] {
+                    let all = before.straps(on: id), again = try next.layingStraps(on: id, after: []).reduce(next) { try run($1, $0) }
+                    XCTAssertEqual(next.straps(on: id), all, name)
+                    for strap in all {
+                        let old = try XCTUnwrap(before.objects[strap]), new = try XCTUnwrap(next.objects[strap]), title = "\(name), \(old.name)"
+                        XCTAssertEqual([new.name], [old.name])
+                        XCTAssertEqual(new.transform, old.transform, title)
+                        XCTAssertEqual(new.parentID, old.parentID, title)
+                        XCTAssertEqual(new.strap, old.strap, title)
+                        XCTAssertEqual(new.kind.meshData?.materialSlots, old.kind.meshData?.materialSlots, title)
+                        XCTAssertEqual(new.kind.meshData?.meshID, old.kind.meshData?.meshID, title)
+                        if !isShaped { XCTAssertLessThan(try far(points(strap, next), points(strap, again)), 1e-6, title) }
+                        guard old.strap?.route.part == .leftThigh || old.strap?.route.part == .hips else { continue }
+                        // The hips of the larger body are not as high above its thighs.
+                        XCTAssertEqual(try share(strap, id, next), try share(strap, id, before), accuracy: old.strap?.route.part == .hips ? 0.08 : 0.04, title)
+                        // A shape made by hand keeps its points, and is as much thicker as it was.
+                        if isShaped, [thigh, belt].contains(strap) || [thigh, belt].contains(where: { old.name == (before.objects[$0]?.name ?? "") + ".001" }) {
+                            let mine = try XCTUnwrap(next.objects[strap]?.kind.meshData.flatMap { next.meshes[$0.meshID] }), theirs = try XCTUnwrap(before.objects[strap]?.kind.meshData.flatMap { before.meshes[$0.meshID] })
+                            XCTAssertEqual(mine.vertices.map(\.id), theirs.vertices.map(\.id), title)
+                            XCTAssertGreaterThan(try far(points(strap, next), points(strap, again)), 1e-3, title)
+                        }
+                        XCTAssertLessThan(try hooks(strap, id, next), try hooks(strap, id, before) * 1.4 + 0.003, title)
+                    }
+                    XCTAssertEqual(try rig(id, next).joints.map(\.id), try rig(id, before).joints.map(\.id), name)
+                }
+                for a in before.straps(on: figure) {
+                    let title = try XCTUnwrap(before.objects[a]).name + ".001", b = try XCTUnwrap(before.straps(on: twin).first { before.objects[$0]?.name == title }, title)
+                    XCTAssertLessThan(try far(points(a, next).map { $0 + offset }, points(b, next)), 1e-6, "\(name), \(title)")
+                }
+            }
+        }
+    }
+
     /// One figure taken out of a clip that moves two brings only its own heels, also before it is saved.
     func testATakenFigureBringsOnlyItsOwnHeels() throws {
         let pair = try Pair(), clip = pair.clip, one = try wearing(.heeled, pair.rigs[0], pair.bare), both = try wearing(.heeled, pair.rigs[1], one)

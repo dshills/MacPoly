@@ -61,7 +61,7 @@ extension DocumentSnapshot {
                     break
                 }
             }
-            let pieces = before.garments(on: wearer), same = before.garmentsAsMade(on: wearer)
+            let pieces = before.garments(on: wearer), same = before.garmentsAsMade(on: wearer), laces = before.straps(on: wearer), laid = laces.isEmpty ? [] : before.strapsAsMade(on: wearer)
             if !same.isEmpty, let next = try? fitted(dressCommand(wardrobe(on: wearer), on: wearer).command) {
                 let old = self
                 self = next
@@ -71,6 +71,11 @@ extension DocumentSnapshot {
                     objects[id] = old.objects[id]
                     if let mesh = old.objects[id]?.kind.meshData?.meshID { meshes[mesh] = old.meshes[mesh] }
                 }
+                // Straps were laid on the new body with the clothes, and must not move a second time. One that found no place there still has the mesh that it had.
+                func isNew(_ id: ObjectID) -> Bool { objects[id] != nil && old.objects[id]?.kind.meshData.flatMap { old.meshes[$0.meshID] } !== objects[id]?.kind.meshData.flatMap { meshes[$0.meshID] } }
+                let fresh = laces.filter(isNew)
+                made.formUnion(fresh.filter(laid.contains))
+                try takeBack(fresh.filter { !laid.contains($0) }, from: old, on: rig.mine.id)
             }
         }
         for id in worn {
@@ -98,6 +103,36 @@ extension DocumentSnapshot {
             guard let mesh = objects[id]?.kind.meshData.flatMap({ meshes[$0.meshID] }), let made = again.objects[id]?.kind.meshData.flatMap({ again.meshes[$0.meshID] }) else { return false }
             return mesh.importHash == made.importHash
         })
+    }
+
+    /// The straps that still are what their settings make.
+    private func strapsAsMade(on wearer: ObjectID) -> Set<ObjectID> {
+        guard let commands = try? layingStraps(on: wearer, after: []), let again = try? fitted(.batch(commands: commands, label: "Lay Straps")) else { return [] }
+        return Set(straps(on: wearer).filter { id in
+            guard let mesh = objects[id]?.kind.meshData.flatMap({ meshes[$0.meshID] }), let made = again.objects[id]?.kind.meshData.flatMap({ again.meshes[$0.meshID] }) else { return false }
+            return mesh.importHash == made.importHash
+        })
+    }
+
+    /// Straps that somebody shaped get their shape back, and the bones that their hooks alone hang on rest and swing as they did.
+    private mutating func takeBack(_ straps: [ObjectID], from old: DocumentSnapshot, on id: SkeletonID) throws {
+        guard !straps.isEmpty, var rig = skeletons[id], let was = old.skeletons[id] else { return }
+        for id in straps {
+            objects[id] = old.objects[id]
+            if let mesh = old.objects[id]?.kind.meshData?.meshID { meshes[mesh] = old.meshes[mesh] }
+        }
+        func bones(_ ids: some Sequence<ObjectID>) -> Set<Int> {
+            ids.reduce(into: []) { all, one in
+                guard let skin = objects[one]?.kind.meshData?.skinBinding, skin.skeletonID == id else { return }
+                for pull in skin.vertexWeights.values { for share in pull.shares { all.insert(Int(share.bone)) } }
+            }
+        }
+        let own = bones(straps).subtracting(bones(objects.keys.filter { !straps.contains($0) })).filter { was.joints.indices.contains($0) && rig.joints[$0].name.hasPrefix(Self.hookPrefix) }
+        guard own.contains(where: { rig.joints[$0] != was.joints[$0] }) || rig.relations != was.relations else { return }
+        for i in own { rig.joints[i] = was.joints[i] }
+        let hooks = Set(own.map { was.joints[$0].id })
+        try rig.setRelations(rig.relations.filter { !hooks.contains($0.jointID) } + was.relations.filter { hooks.contains($0.jointID) })
+        skeletons[id] = rig
     }
 
     /// Takes the points of a skin to where its bones rest now.
