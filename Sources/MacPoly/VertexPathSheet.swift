@@ -335,3 +335,104 @@ struct LinkedFlatSheet: View {
         }
     }
 }
+
+struct AxisSelectionRequest: Identifiable {
+    let id = UUID()
+    let mirror: Bool
+    let stamp: HistoryRequest
+    let selection: SelectionState
+}
+
+struct AxisSelectionSheet: View {
+    private struct Options: Equatable, Sendable {
+        var axis = 0
+        var extend = false
+        var side = VertexSide.positive
+        var threshold = 0.0001
+    }
+
+    let editor: DocumentEditorState
+    let request: AxisSelectionRequest
+    @State private var options = Options()
+    @State private var result: (Options, SelectionState)?
+    @State private var issue: String?
+    @Environment(\.dismiss) private var dismiss
+
+    private var stale: Bool {
+        !editor.history.accepts(request.stamp) || editor.selection != request.selection || editor.hasActivePreview
+    }
+
+    private var preview: SelectionState? {
+        guard let (measured, selection) = result, measured == options, !stale else { return nil }
+        return selection
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(request.mirror ? "Select Mirror" : "Side of Active").font(.title2.bold())
+            Text(request.mirror
+                 ? "Find matching components across the local origin of each mesh."
+                 : "Extend the selection from the active vertex on each mesh.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Picker("Local axis", selection: $options.axis) {
+                Text("X").tag(0)
+                Text("Y").tag(1)
+                Text("Z").tag(2)
+            }.pickerStyle(.segmented)
+            if request.mirror {
+                Toggle("Keep original selection", isOn: $options.extend)
+            } else {
+                Picker("Side", selection: $options.side) {
+                    Text("Negative").tag(VertexSide.negative)
+                    Text("Aligned").tag(VertexSide.aligned)
+                    Text("Positive").tag(VertexSide.positive)
+                }.pickerStyle(.segmented)
+                HStack {
+                    TextField("Threshold", value: $options.threshold,
+                              format: .number.precision(.fractionLength(0...8)))
+                        .frame(width: 200)
+                    Text("Local units").foregroundStyle(.secondary)
+                }
+            }
+            if stale { Text("Selection changed. Reopen this command.").foregroundStyle(.red) }
+            else if let issue { Text(issue).foregroundStyle(.red) }
+            else if let preview {
+                let domain = request.selection.domain
+                Text("\(request.selection.componentCount(in: domain)) → \(preview.componentCount(in: domain)) selected")
+                    .monospacedDigit()
+            } else { ProgressView().controlSize(.small) }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Select") {
+                    guard let preview else { return }
+                    editor.updateSelection { $0 = preview }
+                    dismiss()
+                }.keyboardShortcut(.defaultAction).disabled(preview == nil)
+            }
+        }
+        .padding(20).frame(width: 420)
+        .task(id: options) {
+            result = nil
+            issue = nil
+            guard !stale else { return }
+            let input = request.selection, scene = editor.committedSnapshot, query = options, mirror = request.mirror
+            do {
+                try await Task.sleep(for: .milliseconds(100))
+                let output = try await Task.detached(priority: .userInitiated) {
+                    var next = input
+                    if mirror {
+                        try next.selectMirror(in: scene, axis: query.axis, extend: query.extend)
+                    } else {
+                        try next.selectSideOfActive(in: scene, axis: query.axis, side: query.side, threshold: query.threshold)
+                    }
+                    return next
+                }.value
+                guard !Task.isCancelled, !stale else { return }
+                result = (query, output)
+            } catch {
+                if !Task.isCancelled { issue = error.localizedDescription }
+            }
+        }
+    }
+}

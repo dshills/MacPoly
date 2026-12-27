@@ -86,3 +86,136 @@ final class TopologyQueryTests: XCTestCase {
         XCTAssertEqual(s,original)
     }
 }
+
+final class AxisSelectionTests: XCTestCase {
+    private struct Case: Decodable {
+        let axis: Int
+        let domain: ComponentDomain
+        let seeds, selected: [[Int]]
+        let action: String
+        let extend: Bool?
+        let sign: String?
+        let threshold: Double?
+    }
+
+    private func sheet(_ axis: Int) throws -> MeshHandle {
+        var points = [SIMD3<Double>]()
+        var loops = [UInt32]()
+        for i in 0..<15 {
+            var p = SIMD3<Double>.zero
+            p[axis] = Double(i % 5 - 2)
+            p[(axis + 1) % 3] = Double(i / 5 - 1)
+            points.append(p)
+            if i < 10 && i % 5 < 4 {
+                let j = UInt32(i)
+                loops += [j, j+1, j+6, j+5]
+            }
+        }
+        return try MeshHandle.buildFromRaw(positions: points, faceCornerCounts: Array(repeating: 4, count: 8),
+                                           faceVertexIndices: loops).get().mesh
+    }
+
+    private func scene(_ meshes: [MeshHandle]) -> DocumentSnapshot {
+        var doc = DocumentSnapshot.makeEmpty()
+        for mesh in meshes {
+            var item = SceneObject(name: "Offset", collectionID: doc.rootCollectionID,
+                                   kind: .mesh(.init(meshID: mesh.meshID)))
+            item.transform = Transform(translation: [10, 11, 12])
+            doc.meshes[mesh.meshID] = mesh
+            doc.objects[item.id] = item
+            doc.objectOrder.append(item.id)
+        }
+        return doc
+    }
+
+    func testAxisOperatorsAgainstBlender() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let url = root.appendingPathComponent("Fixtures/Parity/axis-selection.json")
+        let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: url))
+        XCTAssertEqual(cases.count, 54)
+        for (index, row) in cases.enumerated() {
+            let mesh = try sheet(row.axis), doc = scene([mesh])
+            let object = doc.objectOrder[0]
+            var ids = [[Int]: UInt64]()
+            switch row.domain {
+            case .vertex: for (i, vertex) in mesh.vertices.enumerated() { ids[[i]] = vertex.id }
+            case .face: for (i, face) in mesh.faces.enumerated() { ids[[i]] = face.id }
+            case .edge:
+                let offsets = Dictionary(uniqueKeysWithValues: mesh.vertices.enumerated().map { ($1.id, $0) })
+                for edge in mesh.edges {
+                    let pair = [try XCTUnwrap(offsets[edge.v0]), try XCTUnwrap(offsets[edge.v1])]
+                    ids[pair.sorted()] = edge.id
+                }
+            }
+            var s = SelectionState(mode: .edit, domain: row.domain, selectedObjectIDs: [object], activeObjectID: object)
+            var g = MeshComponentSelection()
+            let seeds = try row.seeds.map { try XCTUnwrap(ids[$0]) }
+            g[row.domain] = Set(seeds)
+            g.active = seeds.last
+            s.setComponents(g, for: object)
+            if row.action == "mirror" {
+                try s.selectMirror(in: doc, axis: row.axis, extend: XCTUnwrap(row.extend))
+            } else {
+                let side = try XCTUnwrap(VertexSide(rawValue: row.sign ?? ""))
+                try s.selectSideOfActive(in: doc, axis: row.axis, side: side, threshold: XCTUnwrap(row.threshold))
+                XCTAssertEqual(s.activeElementID, seeds.last)
+            }
+            let expected = Set(try row.selected.map { try XCTUnwrap(ids[$0]) })
+            XCTAssertEqual(s.components(for: object)[row.domain], expected, "Blender case \(index)")
+        }
+    }
+
+    func testAxisSelectionSkipsHiddenPartsAndRejectsStaleSeeds() throws {
+        let base = try sheet(0)
+        let right = Set([base.faces[3].id, base.faces[7].id])
+        let mesh = try base.hidingParts(right, in: .face)
+        let doc = scene([mesh]), seed = mesh.vertices[0].id
+        var s = SelectionState(mode: .edit, domain: .vertex, selectedObjectIDs: doc.objectOrder,
+                               activeObjectID: doc.objectOrder.first, selectedVertexIDs: [seed], activeElementID: seed)
+        let original = s
+        let tiny = ResourceBroker(limits: .init(cpuScratchBytes: 1))
+        XCTAssertThrowsError(try s.selectMirror(in: doc, axis: 0, extend: false, broker: tiny))
+        XCTAssertEqual(s, original)
+        try s.selectMirror(in: doc, axis: 0, extend: true)
+        XCTAssertEqual(s, original)
+        try s.selectSideOfActive(in: doc, axis: 0, side: .positive)
+        XCTAssertEqual(s.selectedVertexIDs.count, 12)
+        s.selectedVertexIDs.insert(mesh.vertices[4].id)
+        let stale = s
+        XCTAssertThrowsError(try s.selectMirror(in: doc, axis: 0, extend: false))
+        XCTAssertThrowsError(try s.selectSideOfActive(in: doc, axis: 0, side: .positive))
+        XCTAssertEqual(s, stale)
+    }
+
+    func testSideOfActiveAtomicityAndSelectionHistory() throws {
+        let a = try sheet(0), b = try sheet(1)
+        var doc = scene([a, b])
+        let other = doc.objectOrder[1]
+        var s = SelectionState(mode: .edit, domain: .vertex, selectedObjectIDs: doc.objectOrder,
+                               activeObjectID: doc.objectOrder[0], selectedVertexIDs: [a.vertices[7].id],
+                               activeElementID: a.vertices[7].id)
+        var g = MeshComponentSelection()
+        g.vertices = [b.vertices[7].id]
+        g.active = b.vertices[7].id
+        s.setComponents(g, for: other)
+        let initial = s
+        doc.objects[other]?.locked = true
+        XCTAssertThrowsError(try s.selectSideOfActive(in: doc, axis: 0, side: .aligned))
+        doc.objects[other]?.locked = false
+        for invalid in [0, -1, .nan, .infinity, 51] as [Double] {
+            XCTAssertThrowsError(try s.selectSideOfActive(in: doc, axis: 0, side: .aligned, threshold: invalid))
+        }
+        let tiny = ResourceBroker(limits: .init(cpuScratchBytes: 1))
+        XCTAssertThrowsError(try s.selectSideOfActive(in: doc, axis: 0, side: .aligned, broker: tiny))
+        XCTAssertEqual(s, initial)
+        try s.selectSideOfActive(in: doc, axis: 0, side: .aligned)
+        XCTAssertEqual(s.selectedVertexIDs.count, 3)
+        XCTAssertEqual(s.components(for: other).vertices.count, 15)
+        let history = TransactionHistory(initialSnapshot: doc, initialSelection: initial)
+        history.updateSelection(s)
+        XCTAssertFalse(history.isDirty)
+        XCTAssertFalse(history.canUndo)
+        XCTAssertEqual(history.currentSelection, s)
+    }
+}

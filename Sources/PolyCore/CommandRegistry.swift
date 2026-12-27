@@ -941,6 +941,22 @@ public final class CommandRegistry: @unchecked Sendable {
             }
         }
 
+        reg.register(CommandDescriptor(id: "select.mirror", title: "Select Mirror", category: "Selection",
+            tooltip: "Find matching vertices, edges or faces across a local axis.", scope: .editMode)) { ctx in
+            guard ctx.mode == .edit, ctx.selection.componentCount(in: ctx.domain) > 0 else {
+                return .disabled(reason: "Select mesh components in Edit mode.")
+            }
+            return .enabled
+        }
+
+        reg.register(CommandDescriptor(id: "select.sideOfActive", title: "Side of Active", category: "Selection",
+            tooltip: "Select vertices on one side of the active vertex or aligned with it.", scope: .editMode)) { ctx in
+            guard ctx.mode == .edit, ctx.domain == .vertex, ctx.selection.componentCount(in: .vertex) > 0 else {
+                return .disabled(reason: "Select a vertex in Edit mode.")
+            }
+            return .enabled
+        }
+
         reg.register(CommandDescriptor(id: "select.linkedFlat", title: "Select Linked Flat Faces", category: "Selection",
             tooltip: "Extend a face selection across adjoining faces up to an angle limit.", scope: .editMode)) { ctx in
             guard ctx.mode == .edit, ctx.domain == .face, ctx.selection.componentCount(in: .face) > 0 else {

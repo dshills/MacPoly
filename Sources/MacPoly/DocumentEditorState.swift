@@ -163,6 +163,7 @@ public final class DocumentEditorState {
     var similarityRequest: VertexPathRequest?
     var checkerRequest: VertexPathRequest?
     var linkedFlatRequest: VertexPathRequest?
+    var axisSelectionRequest: AxisSelectionRequest?
     var meshJoinRequest: MeshJoinRequest?
     public var faceMergeRequest: FaceMergeMode?
     var quadRemeshRequest: QuadRemeshRequest?
@@ -4773,6 +4774,13 @@ public final class DocumentEditorState {
                 } catch {
                     if let self, history.accepts(stamp), selection == seeds { reportTransientError(error.localizedDescription) }
                 }
+            }
+        case "select.mirror", "select.sideOfActive":
+            guard !hasActivePreview else { reportTransientError("Finish the active preview first."); return }
+            let request = AxisSelectionRequest(mirror: id == "select.mirror", stamp: history.request, selection: selection)
+            Task { @MainActor [weak self] in
+                await Task.yield()
+                self?.axisSelectionRequest = request
             }
         case "select.linkedFlat":
             guard !hasActivePreview else { reportTransientError("Finish the active preview first."); return }

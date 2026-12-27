@@ -593,3 +593,53 @@ public extension SelectionState {
         self = next
     }
 }
+
+public enum VertexSide: String, CaseIterable, Sendable {
+    case positive = "POS", negative = "NEG", aligned = "ALIGN"
+}
+
+public extension SelectionState {
+    /// Blender's local Side of Active. Extend using each participating cage's
+    /// active vertex, independent of transforms and of other cages' ID spaces.
+    mutating func selectSideOfActive(in scene: DocumentSnapshot, axis: Int, side: VertexSide,
+                                     threshold: Double = 0.0001, broker: ResourceBroker = .shared) throws {
+        guard mode == .edit, domain == .vertex, componentCount(in: .vertex) > 0,
+              (0...2).contains(axis), (0.000001...50).contains(threshold) else {
+            throw PolyCoreError.invalidOperation("Select an active vertex and use a threshold from 0.000001 to 50.")
+        }
+        var next = self
+        for object in selectedObjectIDs {
+            var group = components(for: object)
+            guard !group.vertices.isEmpty else { continue }
+            guard let active = group.active, group.vertices.contains(active),
+                  let id = scene.objects[object]?.kind.meshData?.meshID, let mesh = scene.meshes[id],
+                  scene.geometrySources[id] == nil, !scene.effectiveLocked(objectID: object),
+                  scene.effectiveViewportVisible(objectID: object),
+                  let origin = mesh.vertices.first(where: { $0.id == active }) else {
+                throw PolyCoreError.invalidOperation("Pick an active vertex on each visible, unlocked mesh.")
+            }
+            let scratch = mesh.vertexCount * 64 + (mesh.hasHiddenFaces ? mesh.cornerCount * 96 : 0)
+            let lease = try broker.acquire(.init(cpuScratchBytes: scratch), documentID: scene.documentID)
+            defer { lease.release() }
+            let shown = scene.sculpts[id] == nil ? mesh.visibleComponents()?.vertices : nil
+            let reference = SIMD3<Double>(pgVec3d: origin.position)[axis]
+            let seeds = group.vertices
+            var found = 0
+            for vertex in mesh.vertices where shown?.contains(vertex.id) != false {
+                if seeds.contains(vertex.id) { found += 1; continue }
+                let delta = SIMD3<Double>(pgVec3d: vertex.position)[axis] - reference
+                let include = switch side {
+                case .positive: delta > -threshold
+                case .negative: delta < threshold
+                case .aligned: abs(delta) < threshold
+                }
+                if include { group.vertices.insert(vertex.id) }
+            }
+            guard found == seeds.count else {
+                throw PolyCoreError.invalidOperation("Select visible vertices of the current mesh.")
+            }
+            next.setComponents(group, for: object)
+        }
+        self = next
+    }
+}

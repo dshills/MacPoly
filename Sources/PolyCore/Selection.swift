@@ -315,7 +315,8 @@ public struct SelectionState: Sendable, Hashable, Codable {
 extension SelectionState {
     /// Reflect the current domain in each editable cage's local origin plane (X, Y, Z).
     /// Replacement drops unmatched elements. Extend retains the original active element.
-    public mutating func selectMirror(in snapshot: DocumentSnapshot, axis: Int, extend: Bool) throws {
+    public mutating func selectMirror(in snapshot: DocumentSnapshot, axis: Int, extend: Bool,
+                                      broker: ResourceBroker = .shared) throws {
         guard (0...2).contains(axis) else {
             throw PolyCoreError.invalidOperation("Choose X, Y or Z for Select Mirror.")
         }
@@ -337,7 +338,17 @@ extension SelectionState {
             let source = components(for: object)
             let ids = source[domain]
             guard !ids.isEmpty else { continue }
-            let matches = try mesh.mirroredElements(ids, domain: domain, axis: axis)
+            // Bound the spatial index, reciprocal pairs and topology keys before allocation.
+            let scratch = mesh.vertexCount * 384 + (domain == .vertex ? 0 : mesh.cornerCount * 192)
+                + (mesh.hasHiddenFaces ? mesh.cornerCount * 96 : 0)
+            let lease = try broker.acquire(.init(cpuScratchBytes: scratch), documentID: snapshot.documentID)
+            defer { lease.release() }
+            let shown = snapshot.sculpts[id] == nil ? mesh.visibleComponents()?[domain] : nil
+            if let shown, !ids.isSubset(of: shown) {
+                throw PolyCoreError.invalidOperation("Select visible components of the current mesh.")
+            }
+            var matches = try mesh.mirroredElements(ids, domain: domain, axis: axis)
+            if let shown { matches = matches.filter { shown.contains($0.value) } }
             var group = MeshComponentSelection()
             group[domain] = extend ? ids.union(matches.values) : Set(matches.values)
             if let active = source.active, ids.contains(active) {
