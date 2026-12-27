@@ -1774,6 +1774,57 @@ final class PolyStorageTests: XCTestCase {
         XCTAssertTrue(blobs.allSatisfy { fs.itemExists(at: $0) })
     }
 
+    func testBlobCollectionStopsOnMetadataReadErrorDespiteFalseExistenceCheck() async throws {
+        try await checkIncompleteBlobCollection { fs, manager, retiring, metadata in
+            fs.inaccessiblePath.withLock { $0 = metadata.standardizedFileURL.path }
+            XCTAssertFalse(fs.itemExists(at: metadata))
+            do {
+                try await manager.retireCheckpoints(for: retiring)
+                XCTFail("An unreadable checkpoint must abort collection")
+            } catch StorageError.ioError(let operation, let path, _) {
+                XCTAssertEqual(operation, "read")
+                XCTAssertEqual(URL(fileURLWithPath: path).standardizedFileURL.path, metadata.standardizedFileURL.path)
+            }
+        }
+    }
+
+    func testBlobCollectionSkipsSweepWhenDocumentsRootAppearsMissing() async throws {
+        let documents = tempRoot.appendingPathComponent("documents", isDirectory: true)
+        try await checkIncompleteBlobCollection { fs, manager, retiring, _ in
+            fs.inaccessiblePath.withLock { $0 = documents.standardizedFileURL.path }
+            XCTAssertFalse(fs.itemExists(at: documents))
+            // With no reliable directory listing, collection should return without sweeping.
+            try await manager.retireCheckpoints(for: retiring)
+        }
+    }
+
+    private func checkIncompleteBlobCollection(
+        _ retire: (HookedFileSystem, RecoveryManager, DocumentID, URL) async throws -> Void
+    ) async throws {
+        let fs = HookedFileSystem()
+        let manager = RecoveryManager(baseDirectory: tempRoot, fileSystem: fs)
+        let retained = makeRichSnapshot(name: "Retained")
+        let saved = try await manager.writeCheckpoint(for: retained, isUntitled: true)
+        let retiring = DocumentSnapshot.makeDefault(name: "Retiring")
+        let removed = try await manager.writeCheckpoint(for: retiring, isUntitled: true)
+        let directory = tempRoot.appendingPathComponent("blobs", isDirectory: true)
+        let live = try fs.contentsOfDirectory(at: directory)
+        XCTAssertFalse(live.isEmpty)
+        let orphan = directory.appendingPathComponent("orphan")
+        try fs.writeData(Data([42]), to: orphan)
+        let metadata = saved.checkpointURL.appendingPathComponent("checkpoint-meta.json")
+
+        try await retire(fs, manager, retiring.documentID, metadata)
+        fs.inaccessiblePath.withLock { $0 = nil }
+        XCTAssertFalse(fs.itemExists(at: removed.checkpointURL))
+        XCTAssertTrue(fs.itemExists(at: orphan))
+        XCTAssertTrue(live.allSatisfy { fs.itemExists(at: $0) })
+
+        try await manager.retireCheckpoints(for: retiring.documentID)
+        XCTAssertFalse(fs.itemExists(at: orphan))
+        XCTAssertTrue(live.allSatisfy { fs.itemExists(at: $0) })
+    }
+
     func testRecoveryPrunePreservesFutureReaderAndUnknownFeatureCheckpointsAndBlobs() async throws {
         for scenario in ["futureReader", "unknownFeature"] {
             let baseDir = FileManager.default.temporaryDirectory
@@ -1836,7 +1887,7 @@ final class PolyStorageTests: XCTestCase {
     }
 }
 
-/// Runs a hook before each file write, so a test can pause or fail one exact step.
+/// Allows tests to pause writes or inject failures at a specific recovery path.
 private final class HookedFileSystem: StorageFileSystem, @unchecked Sendable {
     private let base = LocalFileSystem()
     private let hook = LockedBox<(@Sendable (URL) throws -> Void)?>(nil)
@@ -1848,7 +1899,17 @@ private final class HookedFileSystem: StorageFileSystem, @unchecked Sendable {
         try onWrite?(url)
         try base.writeData(data, to: url)
     }
-    func readData(at url: URL) throws -> Data { try base.readData(at: url) }
+    let inaccessiblePath = LockedBox<String?>(nil)
+    private func isInaccessible(_ url: URL) -> Bool {
+        guard let path = inaccessiblePath.withLock({ $0 }) else { return false }
+        return path == url.standardizedFileURL.path
+    }
+    func readData(at url: URL) throws -> Data {
+        if isInaccessible(url) {
+            throw StorageError.ioError(operation: "read", path: url.path, underlying: "Injected EIO")
+        }
+        return try base.readData(at: url)
+    }
     func createDirectory(at url: URL, withIntermediateDirectories: Bool) throws {
         try base.createDirectory(at: url, withIntermediateDirectories: withIntermediateDirectories)
     }
@@ -1856,7 +1917,9 @@ private final class HookedFileSystem: StorageFileSystem, @unchecked Sendable {
     func replaceItem(at destinationURL: URL, withItemAt sourceURL: URL) throws {
         try base.replaceItem(at: destinationURL, withItemAt: sourceURL)
     }
-    func itemExists(at url: URL) -> Bool { base.itemExists(at: url) }
+    func itemExists(at url: URL) -> Bool {
+        !isInaccessible(url) && base.itemExists(at: url)
+    }
     let denyAttributes = LockedBox<String?>(nil)
     func attributes(at url: URL) throws -> FileAttributes {
         if denyAttributes.withLock({ $0 == url.lastPathComponent }) {
@@ -1867,7 +1930,10 @@ private final class HookedFileSystem: StorageFileSystem, @unchecked Sendable {
     func fileIdentity(at url: URL) throws -> FileIdentity { try base.fileIdentity(at: url) }
     func fsync(at url: URL) throws { try base.fsync(at: url) }
     func isSymlink(at url: URL) throws -> Bool { try base.isSymlink(at: url) }
-    func contentsOfDirectory(at url: URL) throws -> [URL] { try base.contentsOfDirectory(at: url) }
+    func contentsOfDirectory(at url: URL) throws -> [URL] {
+        if isInaccessible(url) { throw StorageError.permissionDenied(path: url.path) }
+        return try base.contentsOfDirectory(at: url)
+    }
     func availableSpaceBytes(at url: URL) throws -> UInt64 { try base.availableSpaceBytes(at: url) }
 }
 
