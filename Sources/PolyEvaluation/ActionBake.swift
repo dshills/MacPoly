@@ -26,9 +26,81 @@ public extension AnimationEvaluator {
     /// Produce a fresh frame-sampled action, preserving all editable sources.
     /// On export, use it on a copy without the procedural rig and constraints.
     /// The flat motion format contains TRS, joints, shapes and optical channels.
-    /// `inWorld` is for files that keep bones apart from the object that carries them.
+    /// `inWorld` is for files that keep bones apart from the object that carries them. Such a sample says nothing about block heels, which only a scene can take off.
     static func bakedAction(snapshot: DocumentSnapshot, clipID: ClipID, inWorld: Bool = false) throws -> AnimationClip {
         let snapshot = snapshot.withoutCompanions()
+        var baked = try sampledAction(snapshot: snapshot, clipID: clipID, inWorld: inWorld)
+        if !inWorld { baked.setBlockHeels(try bakedHeels(on: baked, of: clipID, in: snapshot)) }
+        return baked
+    }
+
+    /// What block heels added to each key of a sampled clip: how it differs from the same sample of the same scene on flat feet. So layers, their timing
+    /// and their blending count as they are shown, and each new key owns what it has to give back.
+    private static func bakedHeels(on baked: AnimationClip, of clipID: ClipID, in snapshot: DocumentSnapshot) throws -> [BlockHeel] {
+        guard let clip = snapshot.clips[clipID] else { return [] }
+        let played = [clipID] + (clip.action?.layers ?? []).flatMap(\.strips).map(\.clipID)
+        let records = played.flatMap { snapshot.standing(snapshot.clips[$0]?.blockHeels ?? []) }
+        var flat = snapshot, lowered = Set<SkeletonID>()
+        for rig in Set(records.map(\.rig)).sorted() where lower(rig, in: &flat, clips: Set(played)) { lowered.insert(rig) }
+        // Without its figure nothing can lower an armature, so what the clip says about it stays.
+        var heels = snapshot.standing(clip.blockHeels ?? []).filter { !lowered.contains($0.rig) }
+        guard !lowered.isEmpty else { return heels }
+        let sampled = try sampledAction(snapshot: flat, clipID: clipID, inWorld: false)
+        let high = Dictionary(baked.tracks.map { ($0.target, $0.keyframes) }) { a, _ in a }, low = Dictionary(sampled.tracks.map { ($0.target, $0.keyframes) }) { a, _ in a }
+        func pairs(_ target: TrackTarget) -> [(Keyframe, Keyframe)] { zip(high[target] ?? [], low[target] ?? []).filter { $0.tick == $1.tick } }
+        for id in lowered.sorted() {
+            guard let rig = snapshot.skeletons[id], let rest = flat.skeletons[id] else { continue }
+            let place = (snapshot.rigPlace(of: rig) ?? matrix_identity_double4x4).inverse, own = records.filter { $0.rig == id }
+            for foot in Set(own.map(\.foot)).sorted() {
+                // The goal that leads the foot now comes before one that did. A foot whose goal is gone still turns.
+                let goals = own.filter { $0.foot == foot }.map(\.goal), leading = rig.ikConstraints.first { $0.endEffectorJointID == foot }?.targetObjectID
+                guard let goal = goals.first(where: { $0 == leading }) ?? goals.first(where: { snapshot.objects[$0] != nil }) ?? goals.first,
+                      let above = rig.joints.first(where: { $0.id == foot })?.restLocalTransform.rotation, let below = rest.joints.first(where: { $0.id == foot })?.restLocalTransform.rotation else { continue }
+                let parent = snapshot.objects[goal]?.parentID.map { snapshot.worldMatrix(objectID: $0) } ?? matrix_identity_double4x4, tilt = below.inverse * above
+                let ways: [BlockHeel.Shift] = pairs(.objectTranslation(goal)).compactMap { on, off in
+                    guard case .vec3(let a) = on.value, case .vec3(let b) = off.value else { return nil }
+                    let way = place.transformDirection(parent.transformDirection(a - b))
+                    return .init(key: on.id, tick: on.tick, change: [way.x, way.y, way.z])
+                }
+                let turns: [BlockHeel.Shift] = pairs(.jointRotation(id, foot)).compactMap { on, off in
+                    guard case .quat(let a) = on.value, case .quat(let b) = off.value, let q = (a * (b * tilt).inverse).normalized() else { return nil }
+                    return .init(key: on.id, tick: on.tick, change: [q.x, q.y, q.z, q.w])
+                }
+                heels.append(BlockHeel(rig: id, foot: foot, goal: goal, ways: ways, turns: turns))
+            }
+        }
+        return heels
+    }
+
+    /// Takes the heels off an armature, its goals and the keys of these clips. Meshes stay as they are, since nothing here looks at them.
+    private static func lower(_ rig: SkeletonID, in scene: inout DocumentSnapshot, clips: Set<ClipID>) -> Bool {
+        for id in scene.objectOrder {
+            guard scene.objects[id]?.garment == nil, scene.objects[id]?.kind.meshData?.skinBinding?.skeletonID == rig, let height = try? scene.heelHeight(of: id).height, height > 0,
+                  case .batch(let commands, _)? = try? scene.heelHeightCommand(0, on: id), !commands.isEmpty else { continue }
+            var keys = [ClipID: [TrackTarget: [KeyID: Keyframe]]]()
+            for command in commands {
+                switch command {
+                case .updateSkeleton(let skeleton): scene.skeletons[skeleton.id] = skeleton
+                case .transformObjects(let places, _): for (id, place) in places { scene.objects[id]?.transform = place }
+                case .insertKeyframe(let clip, let target, let key, _) where clips.contains(clip): keys[clip, default: [:]][target, default: [:]][key.id] = key
+                default: break
+                }
+            }
+            for id in clips {
+                guard var clip = scene.clips[id] else { continue }
+                clip.setBlockHeels((clip.blockHeels ?? []).filter { $0.rig != rig })
+                for t in clip.tracks.indices {
+                    guard let changed = keys[id]?[clip.tracks[t].target] else { continue }
+                    clip.tracks[t].keyframes = clip.tracks[t].keyframes.map { changed[$0.id] ?? $0 }
+                }
+                scene.clips[id] = clip
+            }
+            return true
+        }
+        return false
+    }
+
+    private static func sampledAction(snapshot: DocumentSnapshot, clipID: ClipID, inWorld: Bool) throws -> AnimationClip {
         guard let clip = snapshot.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
         try snapshot.validateActions()
         let stop = clip.terminalKeyFrame ?? clip.endFrame
@@ -38,7 +110,6 @@ public extension AnimationEvaluator {
         }
         var baked = AnimationClip(name: clip.name + " · Baked", fps: clip.fps, startFrame: clip.startFrame,
                                   endFrame: clip.endFrame, terminalKeyFrame: clip.terminalKeyFrame)
-        baked.setBlockHeels(snapshot.standing(clip.blockHeels ?? []))
         if let action = clip.action, action.frameRate != nil || !action.markers.isEmpty {
             baked.action = ActionSettings(frameRate: action.frameRate, markers: action.markers)
         }

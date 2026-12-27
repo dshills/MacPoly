@@ -911,6 +911,97 @@ final class HeelHeightTests: XCTestCase {
         XCTAssertEqual(beside.clips[clip]?.blockHeels, high.clips[clip]?.blockHeels)
     }
 
+    /// A baked clip has a key on every frame. Each one knows what the heels added to it, whatever the layers made of the time.
+    func testBakedKeysOwnWhatTheirHeelsAdded() throws {
+        let pair = try Pair(), clip = pair.clip, rig = pair.rigs[0], other = pair.rigs[1]
+        /// Every third key of one figure, held or as it was.
+        func sparse(_ mode: InterpolationMode?) -> DocumentSnapshot {
+            var scene = pair.bare
+            for t in scene.clips[clip]!.tracks.indices {
+                let all = scene.clips[clip]!.tracks[t].keyframes
+                scene.clips[clip]!.tracks[t].keyframes = all.indices.filter { $0 % 3 == 0 || $0 == all.count - 1 }.map { var key = all[$0]; if let mode { key.interpolation = mode }; return key }
+            }
+            return scene
+        }
+        typealias Layers = (inout ActionSettings, inout AnimationClip) -> Void
+        func layered(_ change: @escaping Layers) -> (inout AnimationClip) -> Void { { clip in var action = clip.layered(); change(&action, &clip); clip.action = action } }
+        let span = pair.bare.clips[clip]!.endTick - pair.bare.clips[clip]!.startTick, frames = pair.bare.clips[clip]!.endFrame
+        let half = TimeClock.ticksPerSecond / 60, twice: Layers = { $0.layers[0].strips[0].end += span; $1.endFrame += frames }
+        func late(_ keys: DocumentSnapshot) -> DocumentSnapshot { var scene = keys; for t in scene.clips[clip]!.tracks.indices { for k in scene.clips[clip]!.tracks[t].keyframes.indices { scene.clips[clip]!.tracks[t].keyframes[k].tick += half } }; return scene }
+        let cases: [(String, DocumentSnapshot, (inout AnimationClip) -> Void)] = [
+            ("plain", pair.bare, { _ in }), ("sparse", sparse(nil), { _ in }), ("held", sparse(.step), { _ in }), ("linear", sparse(.linear), { _ in }), ("late", late(pair.bare), { _ in }),
+            ("half speed", pair.bare, layered(twice)), ("reversed", pair.bare, layered { action, _ in action.layers[0].strips[0].reversed = true }),
+            ("half speed, sparse", sparse(nil), layered(twice)), ("twice as fast", pair.bare, layered { action, _ in action.layers[0].strips[0].repeats = 2 }),
+            ("a part, later", pair.bare, layered { action, _ in action.layers[0].strips[0].sourceStart += span / 4; action.layers[0].strips[0].start += span / 3 }),
+            ("half there", pair.bare, layered { action, _ in action.layers[0].strips[0].influence = 0.5 }),
+            ("fading", pair.bare, layered { action, _ in action.layers[0].strips[0].blendIn = span / 2; action.layers[0].strips[0].blendOut = span / 4 }),
+            ("one over the other", pair.bare, layered { action, clip in
+                var strip = ActionStrip(clip: clip, start: clip.startTick + span / 3)
+                (strip.reversed, strip.blendIn) = (true, span / 3)
+                action.layers.append(ActionLayer(name: "Over", strips: [strip]))
+                clip.endFrame += frames / 3
+            }),
+        ]
+        for (name, bare, change) in cases {
+            func baked(_ scene: DocumentSnapshot) throws -> (scene: DocumentSnapshot, clip: ClipID) {
+                var scene = scene
+                change(&scene.clips[clip]!)
+                scene.clips[clip]!.terminalKeyFrame = nil
+                let made = try AnimationEvaluator.bakedAction(snapshot: scene, clipID: clip)
+                return (try run(.createClip(clip: made), scene), made.id)
+            }
+            let flat = try baked(bare), one = try baked(wearing(.heeled, rig, bare)), both = try baked(wearing(.heeled, other, wearing(.heeled, rig, bare)))
+            XCTAssertNil(flat.scene.clips[flat.clip]?.blockHeels, name)
+            try expectOwnKeys(one.clip, [rig], one.scene, name)
+            try expectOwnKeys(both.clip, pair.rigs, both.scene, name)
+            try expectSameKeys(keys(one.clip, other, one.scene), keys(flat.clip, other, flat.scene), name + ", beside")
+            for scene in [both.scene, try reopened(both.scene)] {
+                let first = try wearing(.soft, rig, scene), last = try wearing(.soft, other, first)
+                try expectSameGoals(both.clip, rig, first, flat.clip, flat.scene, name)
+                try expectSameKeys(keys(both.clip, other, first), keys(both.clip, other, scene), name + ", other still on heels")
+                try expectSameGoals(both.clip, other, last, flat.clip, flat.scene, name)
+                XCTAssertNil(last.clips[both.clip]?.blockHeels, name)
+            }
+            try expectSameGoals(one.clip, rig, wearing(.soft, rig, one.scene), flat.clip, flat.scene, name)
+        }
+    }
+
+    /// The goals and feet of a figure stand at every key as they do in the clip that never had heels.
+    private func expectSameGoals(_ clip: ClipID, _ rig: SkeletonID, _ scene: DocumentSnapshot, _ flatClip: ClipID, _ flat: DocumentSnapshot, _ name: String, line: UInt = #line) throws {
+        let targets = try XCTUnwrap(flat.skeletons[rig]).ikConstraints.flatMap { [$0.targetObjectID.map { TrackTarget.objectTranslation($0) }, .jointRotation(rig, $0.endEffectorJointID)].compactMap { $0 } }
+        func all(_ clip: ClipID, _ scene: DocumentSnapshot) -> [[Keyframe]] { targets.map { target in scene.clips[clip]!.tracks.filter { $0.target == target }.flatMap(\.keyframes) } }
+        expectSameKeys(all(clip, scene), all(flatClip, flat), name, limit: 1e-5, line: line)
+    }
+
+    /// A clip that only plays another one has no keys and no record of its own. Its bake has both.
+    func testABakeKnowsTheHeelsOfTheClipsItPlays() throws {
+        let walk = try Walk(), rig = walk.rig.id
+        func baked(_ scene: DocumentSnapshot) throws -> (scene: DocumentSnapshot, clip: ClipID) {
+            var scene = scene, strip = ActionStrip(clip: scene.clips[walk.clip]!)
+            strip.end += strip.end - strip.start
+            let show = AnimationClip(name: "Show", fps: scene.clips[walk.clip]!.fps, startFrame: 0, endFrame: scene.clips[walk.clip]!.endFrame * 2, action: ActionSettings(layers: [ActionLayer(name: "Walk", strips: [strip])]))
+            scene = try run(.createClip(clip: show), scene)
+            XCTAssertNil(scene.clips[show.id]?.blockHeels)
+            let made = try AnimationEvaluator.bakedAction(snapshot: scene, clipID: show.id)
+            return (try run(.createClip(clip: made), scene), made.id)
+        }
+        let flat = try baked(walk.bare), high = try baked(wearing(.heeled, rig, walk.bare))
+        try expectOwnKeys(high.clip, [rig], high.scene, "played")
+        for scene in [high.scene, try reopened(high.scene)] { try expectSameGoals(high.clip, rig, wearing(.soft, rig, scene), flat.clip, flat.scene, "played") }
+        // Feet that lost their goals keep what the heels did to their own keys.
+        func loose(_ scene: DocumentSnapshot) throws -> (scene: DocumentSnapshot, clip: ClipID) { try baked(run(.deleteObjects(objectIDs: walk.goals, keepChildren: false), scene)) }
+        let alone = try loose(walk.bare), raised = try loose(wearing(.heeled, rig, walk.bare))
+        XCTAssertEqual(raised.scene.clips[raised.clip]?.blockHeels?.map(\.ways.count), [0, 0])
+        try expectSameKeys(keys(raised.clip, rig, wearing(.soft, rig, raised.scene)), keys(alone.clip, rig, alone.scene), "no goals", limit: 1e-5)
+        XCTAssertNil(try AnimationEvaluator.bakedAction(snapshot: high.scene, clipID: walk.clip, inWorld: true).blockHeels)
+        // Something that is locked stands in no way, and the scene itself stays as it was.
+        var locked = try wearing(.heeled, rig, walk.bare)
+        locked.objects[walk.goals[0]]!.locked = true
+        let made = try AnimationEvaluator.bakedAction(snapshot: locked, clipID: walk.clip)
+        XCTAssertEqual(made.blockHeels?.map(\.ways.count), made.blockHeels?.map(\.turns.count))
+        XCTAssertEqual(made.blockHeels?.count, 2)
+    }
+
     /// Feet that cannot bend are not raised, and nothing about their walk changes.
     func testFeetWithoutToesKeepTheirWalk() throws {
         let id = ObjectID(), empty = DocumentSnapshot.makeEmpty()
