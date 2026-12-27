@@ -51,7 +51,17 @@ public enum ViewLight {
 
         // A lamp can have the starter's rest values and still change during the shot.
         if let id = fallback.replacing {
-            if scene.clips.values.contains(where: { $0.tracks.contains { $0.target.objectID == id } }) { return nil }
+            for clip in scene.clips.values {
+                if clip.tracks.contains(where: { $0.target.objectID == id }) { return nil }
+                // A strip can play another object's keys on this lamp. Include muted strips as
+                // actionTargets does, but only inspect source tracks for slots aimed at the lamp.
+                for layer in clip.action?.layers ?? [] {
+                    for strip in layer.strips {
+                        guard let slot = strip.slot, slot.target == id, let source = scene.clips[strip.clipID] else { continue }
+                        if source.tracks.contains(where: { !$0.keyframes.isEmpty && slot.remap($0.target) != nil }) { return nil }
+                    }
+                }
+            }
             if let animation = scene.propertyAnimation,
                animation.curves.contains(where: { $0.target.owner == id.rawValue }) ||
                animation.drivers.contains(where: { $0.target.owner == id.rawValue }) { return nil }

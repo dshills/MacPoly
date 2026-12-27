@@ -146,6 +146,54 @@ final class ViewLightTests: XCTestCase {
         XCTAssertTrue(ViewLight.suits(scene), "Animation on the cube leaves the starter alone")
     }
 
+    func testStripsCanPlayAnotherLampsKeysOnTheStarter() throws {
+        var scene = DocumentSnapshot.makeDefault().asNewScene()
+        scene.renderSettings.viewLight = true
+        let key = try XCTUnwrap(scene.objects.values.first { $0.kind.lightData != nil }?.id)
+        func hiddenLamp(_ name: String) -> ObjectID {
+            let lamp = SceneObject(name: name, collectionID: scene.rootCollectionID, childOrder: scene.objectOrder.count,
+                                   renderVisible: false, kind: .light(LightData()))
+            scene.objects[lamp.id] = lamp
+            scene.objectOrder.append(lamp.id)
+            scene.collections[scene.rootCollectionID]?.objectIDs.append(lamp.id)
+            return lamp.id
+        }
+        let source = hiddenLamp("Source"), spare = hiddenLamp("Spare")
+        let tracks = [
+            AnimationTrack(target: .objectRotation(source), keyframes: [.init(tick: 0, value: .quat(.identity))]),
+            AnimationTrack(target: .lightIntensity(source), keyframes: [.init(tick: 0, value: .scalar(17))])
+        ]
+        for track in tracks {
+            let action = AnimationClip(name: "Source", tracks: [track])
+            func bind(_ from: ObjectID, to target: ObjectID, muted: Bool = false) throws {
+                let strip = ActionStrip(clip: action, muted: muted, slot: .init(source: from, target: target))
+                let shot = AnimationClip(name: "Shot", action: .init(layers: [.init(name: "Layer", strips: [strip])]))
+                scene.clips = [action.id: action, shot.id: shot]
+                scene.renderSettings.activeClipID = shot.id
+                try scene.validateActions()
+            }
+            try bind(source, to: spare)
+            XCTAssertTrue(ViewLight.suits(scene), "The strip plays on the spare")
+            try bind(spare, to: key)
+            XCTAssertTrue(ViewLight.suits(scene), "The spare has no keys to play on the starter")
+            try bind(source, to: key, muted: true)
+            try assertKeepsLamp(scene, "Muted strips still own their destination")
+
+            try bind(source, to: key)
+            try assertKeepsLamp(scene, "Retargeted \(track.target)")
+            let lit = try XCTUnwrap(ViewLight.lit(scene, named: "goldenHour"))
+            let packet = SceneEvaluator().evaluate(snapshot: lit, frame: 0, quality: .full)
+            let visible = packet.lights.filter(\.renderVisible)
+            XCTAssertEqual(visible.map(\.objectID), [key])
+            let lamp = try XCTUnwrap(visible.first)
+            if case .objectRotation = track.target {
+                XCTAssertEqual(lamp.worldDirection, [0, 0, -1])
+            } else {
+                XCTAssertEqual(lamp.intensity, 17)
+            }
+        }
+    }
+
     func testLeavesTheArtistsLightAlone() {
         var sky = DocumentSnapshot.makeDefault()
         sky.environment.hdriVisibleInBackground = true
