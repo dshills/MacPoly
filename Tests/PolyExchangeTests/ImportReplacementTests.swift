@@ -548,6 +548,65 @@ final class ImportReplacementTests: XCTestCase {
         XCTAssertNoThrow(try run(one.command(), scene))
     }
 
+    private func bodyFile(_ directory: String, width: Double) throws -> ExchangeImportResult {
+        let location = folder.appendingPathComponent(directory)
+        try FileManager.default.createDirectory(at: location, withIntermediateDirectories: true)
+        let url = location.appendingPathComponent("Model.glb")
+        let doc = parts(["Body"], order: [0], change: width - 1)
+        let losses = GLBExporter.preflightGLBExport(snapshot: doc).requiredLossCodes
+        try GLBExporter.exportGLB(snapshot: doc, options: .init(approvedLosses: losses)).data.write(to: url)
+        return try read(url)
+    }
+
+    func testAppendingAnotherLocationCannotExpandAReplacementPreview() throws {
+        let a = try bodyFile("A", width: 1), b = try bodyFile("B", width: 2), c = try bodyFile("C", width: 3)
+        let scene = try reopen(SceneImportPlan.add([a], to: .makeEmpty(name: "Stage")).snapshot)
+        let body = try object("Body", scene).id
+        let preview = try XCTUnwrap(c.replacement(in: scene))
+        XCTAssertFalse(preview.isSameFile)
+        XCTAssertEqual(preview.replaced, [body])
+        XCTAssertEqual(try width("Body", preview.snapshot), 3)
+
+        // The second step sees the first append, even though the preview did not.
+        let before = scene.semanticHash()
+        XCTAssertThrowsError(try SceneImportPlan.add([b, c], to: scene, replacing: [nil, .init()])) { error in
+            XCTAssertTrue(error.localizedDescription.contains("Model.glb"), "\(error)")
+            XCTAssertTrue(error.localizedDescription.contains("more than one location"), "\(error)")
+        }
+        XCTAssertEqual(scene.semanticHash(), before)
+        XCTAssertEqual(try width("Body", scene), 1)
+        let both = try reopen(SceneImportPlan.add([b], to: scene).snapshot)
+        XCTAssertThrowsError(try c.replacement(in: both, .init(edited: .replace, addsNew: false)))
+        XCTAssertEqual(try SceneImportPlan.add([c], to: both).objects.count, 1)
+    }
+
+    func testExactLocationWinsAndCopiesShareOneFallbackLocation() throws {
+        let a = try bodyFile("A", width: 1), b = try bodyFile("B", width: 2), c = try bodyFile("C", width: 1.5)
+        let scene = try SceneImportPlan.add([a], to: .makeEmpty(name: "Stage")).snapshot
+        let body = try object("Body", scene).id
+        let copies = try reopen(run(.duplicateObjects(objectIDs: [body], linked: true, offset: [0, 0, 4]), scene))
+        let fallback = try XCTUnwrap(c.replacement(in: copies))
+        XCTAssertFalse(fallback.isSameFile)
+        XCTAssertEqual(fallback.replaced.count, 2)
+        try checkReplacement(fallback, command: fallback.command(), in: copies)
+
+        // In the same batch an exact source still wins over a newly added namesake.
+        let updated = try bodyFile("A", width: 4)
+        let batch = try SceneImportPlan.add([b, updated], to: copies, replacing: [nil, .init()])
+        let exact = try XCTUnwrap(batch.replacements.first)
+        XCTAssertTrue(exact.isSameFile)
+        XCTAssertEqual(exact.replaced, fallback.replaced)
+        let applied = try run(batch.command, copies)
+        let other = try XCTUnwrap(batch.objects.first { applied.objects[$0]?.kind.meshData != nil })
+        for id in fallback.replaced + [other] {
+            let mesh = try XCTUnwrap(applied.objects[id]?.kind.meshData.flatMap { applied.meshes[$0.meshID] })
+            let x = mesh.vertices.map { Double($0.position.x) }
+            XCTAssertEqual(try XCTUnwrap(x.max()) - XCTUnwrap(x.min()), id == other ? 2 : 4)
+        }
+        let updatedB = try bodyFile("B", width: 5)
+        XCTAssertEqual(try updatedB.replacement(in: applied)?.replaced, [other])
+    }
+
     func testOlderImportsAndOtherFilesOfTheSameName() throws {
         var old = try SceneImportPlan.add([read(cart())], to: .makeEmpty(name: "Stage")).snapshot
         // A second file of this name somewhere else is offered, but never taken for the same one.

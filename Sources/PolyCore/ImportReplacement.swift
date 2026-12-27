@@ -235,7 +235,12 @@ public extension DocumentSnapshot {
         guard let origin = parts.lazy.compactMap(\.importSource).first else { return result }
         let named = objectOrder.compactMap { objects[$0] }.filter { $0.importSource?.file.caseInsensitiveCompare(origin.file) == .orderedSame }
         let same = named.filter { $0.importSource?.place == origin.place }
-        // Another file of the same name is not mixed up with this one.
+        // An earlier step in the same import may have added another file
+        // since preview. Copies from one location still share a replacement.
+        if same.isEmpty, let place = named.first?.importSource?.place,
+           named.contains(where: { $0.importSource?.place != place }) {
+            throw PolyCoreError.invalidOperation("“\(origin.file)” was imported from more than one location. Choose one of the original files to replace its objects, or add this file as a new copy.")
+        }
         let earlier = same.isEmpty ? named : same
         if !earlier.isEmpty {
             typealias Path = [ImportSource.Component]
