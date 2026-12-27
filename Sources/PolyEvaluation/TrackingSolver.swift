@@ -241,6 +241,20 @@ public struct UnsurveyedTrackingSolution: Sendable, Equatable {
     public let skippedTracks: Int
     /// Active validation tracks with no usable pair or no scorable interior sample.
     public let unscoredHeldOutTracks: Int
+
+    // Keep the solver's filtered arrays by value, including skipped training
+    // tracks. The poses already record the solved span and initial camera pose.
+    fileprivate let trainingCamera: TrackingCamera
+    fileprivate let trainingSamples: [UUID:[MarkerSample]]
+
+    /// Equality compares reconstruction outputs. The private inputs are only
+    /// used to check whether a diagnostic review still belongs to this solve.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.poses == rhs.poses && lhs.points == rhs.points &&
+        lhs.commonTracks == rhs.commonTracks && lhs.epipolarInliers == rhs.epipolarInliers &&
+        lhs.medianParallaxDegrees == rhs.medianParallaxDegrees && lhs.rejectedSamples == rhs.rejectedSamples &&
+        lhs.skippedTracks == rhs.skippedTracks && lhs.unscoredHeldOutTracks == rhs.unscoredHeldOutTracks
+    }
 }
 
 /// One-sided Jacobi SVD for the small 3- and 9-column systems below. Rotate
@@ -686,7 +700,8 @@ public extension TrackingSolver {
         return UnsurveyedTrackingSolution(poses:poses,points:seed.points.mapValues(world),
             commonTracks:pairs.count,epipolarInliers:seed.inliers,medianParallaxDegrees:seed.medianAngle,
             rejectedSamples:samples-fit.reduce(0) { $0+$1.inliers },skippedTracks:training.count-landmarks.count,
-            unscoredHeldOutTracks:unscored)
+            unscoredHeldOutTracks:unscored,trainingCamera:lens,
+            trainingSamples:Dictionary(uniqueKeysWithValues:training.lazy.map { ($0.id,$0.samples) }))
     }
 }
 
@@ -723,19 +738,31 @@ public struct UnsurveyedTrackDiagnostic: Sendable, Equatable {
 }
 
 public extension TrackingSolver {
-    /// Inspect a successful solve with its original project. No camera refit or
+    /// Check the caller's current frame selection before reviewing the solve.
+    static func unsurveyedTrackDiagnostics(_ project: TrackingProject, solution: UnsurveyedTrackingSolution,
+                                           frames: ClosedRange<Int>) throws -> [UnsurveyedTrackDiagnostic] {
+        try Task.checkCancellation()
+        guard solution.poses.first?.frame == frames.lowerBound, solution.poses.last?.frame == frames.upperBound else {
+            throw TrackingError("The frame range changed. Restore the solved range or solve again.")
+        }
+        return try unsurveyedTrackDiagnostics(project,solution:solution)
+    }
+
+    /// Inspect a successful solve over its original span. No camera refit or
     /// change of selection. Report reconstructed tracks supported in fewer than
     /// half their samples, and already excluded pairs with endpoint disagreement.
     /// A unique suggestion requires at least six visible interior samples, a
     /// strict majority within three pixels and just one endpoint outside that gate.
-    /// Pass the same input snapshot. Counts and point IDs cannot detect every edit.
+    /// The camera and visible training samples must match the solve. Marker
+    /// order, names and held-out measurements do not affect this review.
     static func unsurveyedTrackDiagnostics(_ project: TrackingProject, solution: UnsurveyedTrackingSolution) throws
         -> [UnsurveyedTrackDiagnostic] {
         try Task.checkCancellation()
         try project.validate()
         let poses = solution.poses
-        let mismatch = TrackingError("Review the solution with the original training tracks and camera.")
-        guard let first = poses.first, let last = poses.last, first.transform == project.initialCamera,
+        let mismatch = TrackingError("The training tracks or camera changed. Restore the original inputs or solve again.")
+        guard solution.trainingCamera == project.camera,
+              let first = poses.first, let last = poses.last, first.transform == project.initialCamera,
               (2...120).contains(poses.count), first.frame >= 0, first.frame < last.frame, last.frame <= 10_000_000,
               poses.enumerated().allSatisfy({ $0.element.frame == first.frame + $0.offset }) else { throw mismatch }
         let frames = first.frame...last.frame
@@ -748,7 +775,9 @@ public extension TrackingSolver {
             if samples.isEmpty { continue }
             active += 1
             total += samples.count
-            guard marker.position == nil, active <= 256, total <= 30_000 else { throw mismatch }
+            // Check even tracks with a missing endpoint or no reconstructed point.
+            guard marker.position == nil, active <= 256, total <= 30_000,
+                  let original = solution.trainingSamples[marker.id], original == samples else { throw mismatch }
             guard samples.first?.frame == first.frame, samples.last?.frame == last.frame else { continue }
             common += 1
             let point = solution.points[marker.id]
@@ -759,7 +788,7 @@ public extension TrackingSolver {
             if let review = audit.inspect(marker.id,samples,point:point) { diagnostics.append(review) }
         }
         guard common == solution.commonTracks, reconstructed == solution.points.count,
-              active == reconstructed + solution.skippedTracks,
+              active == solution.trainingSamples.count,
               fittedSamples == poses.reduce(solution.rejectedSamples,{ $0 + $1.inliers }) else { throw mismatch }
         try Task.checkCancellation()
         return diagnostics.sorted { $0.markerID.uuidString < $1.markerID.uuidString }
