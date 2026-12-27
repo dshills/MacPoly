@@ -2,16 +2,16 @@
 
 A character made with the same settings should behave the same in the native editor, over MCP and from a script. The [Studio guide](CHARACTER_STUDIO.md) describes the artist's controls. The [MCP guide](CHARACTER_STUDIO_MCP.md) describes the scene tools. Update this table as operations ship. Record a callable name and a passing example or test for each surface before marking a row complete.
 
-## Starting point
+## Workflow checks
 
-Checked on the Studio build at `3c2105b8a`. “Scene” means the operation acts on a figure already added to the document. “Partial” means related operations exist but do not cover the whole row. “Open” means a working equivalent still needs to be demonstrated.
+The initial automation milestone adds validated version-one drafts and scene insertion. See the [MCP and Python examples](CHARACTER_STUDIO_MCP.md). “Scene” means the operation acts on a figure already added to the document. “Partial” means related operations exist but do not cover the whole row. “Open” means a working equivalent still needs to be demonstrated.
 
 | Artist operation | MCP | Scripting | Completion check |
 | --- | --- | --- | --- |
-| Start from Theo, Kai, Mira or Aya and edit a named draft | Partial, `character_add` creates a scene figure | Partial, `character_add` | Edit one preset without changing another or inserting into the scene |
-| Inspect a fitted character, review edits and accept or discard | Scene, `character_studio_inspect`, `character_studio_review`, `character_studio_apply` | Open for equivalent review on the script copy | Compare measurements and proposed results, reject a stale proposal, undo once |
-| Save and reopen an editable `.mpcharacter` | Open | Open | Reopen across clients with all settings and keys intact. Reject unsupported versions without overwriting the input |
-| Add a draft to a scene | Open | Open | Verify independent rig, meshes, materials, bound parts, shape keys and clips, including undo and redo |
+| Start from Theo, Kai, Mira or Aya and edit a named draft | `character_studio_recipe` | `character_studio_recipe` | Edit one preset without changing another or inserting into the scene |
+| Inspect a fitted character, review edits and accept or discard | Scene, `character_studio_inspect`, `character_studio_review`, `character_studio_apply` | `character_studio_inspect` and `character_studio_edit` on the script copy | Compare measurements and proposed results, reject a stale proposal, undo once |
+| Save and reopen an editable `.mpcharacter` | `character_studio_save` and `character_studio_open` | Same tools with folder permission | Reopen across clients with all settings and keys intact. Reject unsupported versions without overwriting the input |
+| Add a draft to a scene | `character_studio_review_add` then `character_studio_apply` | `character_studio_add` | Verify independent rig, meshes, materials, bound parts, shape keys and clips, including undo and redo |
 | Set proportions, rest shape, profile, locks and resets | Partial, `character_add` | Partial, `character_add` | Compare dimensions and rest joints, reset unlocked controls only |
 | Sculpt the face, set appearance, aim each eye and animate expressions | Partial, `character_face`, `face_slider_edit` | Partial, same tools | Check a one-sided change and keyed samples across a save and reopen |
 | Comb hair, edit individual guides, mirror and lock them | Partial, `character_hair` | Partial, `character_hair` | Compare guide positions and locks after changing the head |
@@ -20,6 +20,13 @@ Checked on the Studio build at `3c2105b8a`. “Scene” means the operation acts
 | Preview a draft, measure, scrub and capture a frame | Scene, `render_frame` and `render_multiview_contact_sheet` | Scene, same tools | Match the chosen character, camera, expression and sample time before insertion |
 | Export just the edited character to rigged GLB | Partial, scene `export_glb` | Partial, scene `export_glb` | Reimport and compare joints, weights, morphs, materials, motion, timing and reported losses. Exclude unrelated objects |
 | Configure, preview and bake body dynamics | In development | In development | Disabled output matches the baseline. Preserve asymmetric settings, garment response and editable source clips |
+
+## Draft and insertion evidence
+
+- [MCP checks](../Tests/PolyMCPTests/CharacterToolTests.swift) cover recipe edits, reviewed insertion, undo and refusal of unsupported drafts and locked targets.
+- [Script checks](../Tests/PolyMCPTests/ScriptToolsTests.swift) cover approved files, private scene edits and a single undo. Live review tokens stay on the MCP connection.
+- The Python example created Sol from Kai, saved and reopened the 1.78 m recipe, inserted the figure and set scene height to 1.81 m. Reopening the scene produced a 57-joint figure with Idle and Wave. The draft and inserted character remain independent.
+- Seven native fixture files passed an MCP rename, save and reopen comparison. Both invalid fixture files were refused. Direct control of an open Studio window, previewing drafts and full garment review remain separate work.
 
 ## How to verify a change
 
