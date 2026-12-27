@@ -34,6 +34,52 @@ final class RiggingToolTests: XCTestCase {
 
     private func v(_ x: Double, _ y: Double, _ z: Double) -> JSONValue { .array([.double(x), .double(y), .double(z)]) }
 
+    func testMeshPointsWarnsWhenModifiersReplaceIDsAtTheSameCount() async throws {
+        var doc = DocumentSnapshot.makeEmpty()
+        let mesh = MeshHandle.plane(width: 3, depth: 1, segX: 3)
+        doc.meshes[mesh.meshID] = mesh
+        // Hide two quads, then duplicate the remaining quad to restore the original point count.
+        let group = VertexGroup(name: "Left", weights: VertexWeights([1: 1, 2: 1, 5: 1, 6: 1]))
+        let hide = ModifierSpec(kind: .shape(.hide), reach: .init(.group(group.id)))
+        let copies = ModifierSpec(kind: .array(count: 2, offset: [2, 0, 0], rotationDegrees: .zero, scale: .one))
+        let stacks: [(String, [ModifierSpec])] = [("Plain", []), ("Hidden", [hide]), ("Copies", [hide, copies])]
+        for (name, stack) in stacks {
+            let data = MeshObjectData(meshID: mesh.meshID, modifiers: stack, vertexGroups: [group])
+            let object = SceneObject(name: name, collectionID: doc.rootCollectionID, kind: .mesh(data))
+            doc.objects[object.id] = object
+            doc.objectOrder.append(object.id)
+        }
+        doc.collections[doc.rootCollectionID]?.objectIDs = doc.objectOrder
+        let host = InMemoryMCPDocumentHost(initialSnapshot: doc)
+        let registry = MCPToolRegistry(host: host, renderEngine: MCPRenderEngine())
+        func ids(_ reply: JSONValue) -> [Int] {
+            reply["points"]?.arrayValue?.compactMap { $0["vertexID"]?.intValue } ?? []
+        }
+        let authored = try await call(registry, "mesh_points", ["object": .string("Copies")])
+        XCTAssertEqual(ids(authored), Array(1...8))
+        XCTAssertNil(authored["note"])
+        let plain = try await call(registry, "mesh_points", ["object": .string("Plain"), "frame": .int(0)])
+        XCTAssertEqual(plain["points"], authored["points"])
+        XCTAssertNil(plain["note"])
+        let hidden = try await call(registry, "mesh_points", ["object": .string("Hidden"), "frame": .int(0)])
+        XCTAssertEqual(ids(hidden), [3, 4, 7, 8])
+        XCTAssertNotNil(hidden["note"])
+
+        var query: [String: JSONValue] = ["object": .string("Copies"), "frame": .int(0)]
+        let shown = try await call(registry, "mesh_points", query)
+        XCTAssertEqual(ids(shown).count, 8)
+        XCTAssertEqual(Set(ids(shown)).intersection(ids(authored)), Set(ids(hidden)))
+        XCTAssertNotNil(shown["note"])
+        // The first page contains only surviving IDs. The warning still applies to the whole mesh.
+        query["limit"] = .int(2)
+        let page = try await call(registry, "mesh_points", query)
+        XCTAssertEqual(ids(page), [3, 4])
+        XCTAssertEqual(page["continueAfter"]?.intValue, 4)
+        XCTAssertEqual(page["note"], shown["note"])
+        let after = await host.readSnapshot().revision
+        XCTAssertEqual(after, doc.revision)
+    }
+
     func testExactWeights() async throws {
         let (registry, host, rig) = try setup(), first = rig.joints[0].name, second = rig.joints[1].name
         func group(_ ids: [Int64]?, _ bones: [String: Double]) -> JSONValue {
@@ -60,6 +106,68 @@ final class RiggingToolTests: XCTestCase {
         await refused(registry, "rig_get_weights", ["object": .string("Arm"), "limit": .int(0)])
         let after = await host.readSnapshot().revision
         XCTAssertEqual(after, revision)
+    }
+
+    func testExactWeightReadPreservesTinyPositiveShare() async throws {
+        let (registry, host, rig) = try setup()
+        let ids: JSONValue = .array([.int(7)])
+        let groups: [JSONValue] = [
+            .object(["bones": .object(["Upper": .int(1)])]),
+            .object(["vertexIDs": ids, "bones": .object(["Upper": .double(0.999996), "Lower": .double(0.000004)])])
+        ]
+        _ = try await call(registry, "rig_set_weights", ["object": .string("Arm"), "skeleton": .string(rig.name), "weights": .array(groups)])
+        let revision = await host.readSnapshot().revision
+        let query: [String: JSONValue] = ["object": .string("Arm"), "bone": .string("Lower")]
+        let read = try await call(registry, "rig_get_weights", query)
+        XCTAssertEqual(read["matching"]?.intValue, 1)
+        let row = try XCTUnwrap(read["points"]?.arrayValue?.first)
+        XCTAssertEqual(row["vertexID"]?.intValue, 7)
+        let bones = try XCTUnwrap(row["bones"])
+        XCTAssertEqual(bones["Lower"]?.doubleValue, Double(Float(0.000004)))
+        XCTAssertEqual(bones["Upper"]?.doubleValue, Double(Float(0.999996)))
+
+        let write = try await call(registry, "rig_set_weights", ["object": .string("Arm"), "weights": .array([.object(["vertexIDs": ids, "bones": bones])])])
+        XCTAssertEqual(write["changedVertexCount"]?.intValue, 0)
+        let invalid: JSONValue = .object(["vertexIDs": ids, "bones": .object(["Lower": .double(-0.000004)])])
+        await refused(registry, "rig_set_weights", ["object": .string("Arm"), "weights": .array([groups[0], invalid])])
+        let reread = try await call(registry, "rig_get_weights", query)
+        XCTAssertEqual(reread, read)
+        let after = await host.readSnapshot().revision
+        XCTAssertEqual(after, revision)
+    }
+
+    func testExactWeightReadCombinesRepeatedJointSlots() async throws {
+        let (registry, host, rig) = try setup()
+        let scene = await host.readSnapshot()
+        let id = try XCTUnwrap(scene.objectOrder.first)
+        let meshID = try XCTUnwrap(scene.objects[id]?.kind.meshData?.meshID)
+        let mesh = try XCTUnwrap(scene.meshes[meshID])
+        // Seed file-style slots directly. The exact weight writer already merges repeated joints.
+        var weights = Dictionary(uniqueKeysWithValues: mesh.vertices.map { ($0.id, VertexSkinInfluence()) })
+        weights[1] = VertexSkinInfluence(jointIndices: [0, 1, 1, 0], weights: [0.5, 0.375, 0.125, 0])
+        weights[2] = VertexSkinInfluence(exactly: [0, 1, 1, 1, 1, 0, 0, 0], weights: [0.5, 0.125, 0.125, 0.125, 0.125, 0, 0, 0])
+        let binding = MeshSkinBinding(skeletonID: rig.id, vertexWeights: weights)
+        XCTAssertTrue(binding.weightReport(mesh: mesh, skeleton: rig).isValid)
+        _ = try await host.applyCommand(.bindMeshToSkeleton(objectID: id, binding: binding))
+
+        let query: [String: JSONValue] = ["object": .string("Arm"), "bone": .string(rig.joints[1].id.uuidString)]
+        let read = try await call(registry, "rig_get_weights", query)
+        let rows = try XCTUnwrap(read["points"]?.arrayValue)
+        XCTAssertEqual(rows.compactMap { $0["vertexID"]?.intValue }, [1, 2])
+        let groups = try rows.map { row -> JSONValue in
+            let bones = try XCTUnwrap(row["bones"])
+            XCTAssertEqual(bones, .object(["Upper": .double(0.5), "Lower": .double(0.5)]))
+            return .object(["vertexIDs": .array([try XCTUnwrap(row["vertexID"])]), "bones": bones])
+        }
+        _ = try await call(registry, "rig_set_weights", ["object": .string("Arm"), "weights": .array(groups)])
+        let updated = await host.readSnapshot()
+        let stored = try XCTUnwrap(updated.objects[id]?.kind.meshData?.skinBinding)
+        for vertexID: UInt64 in [1, 2] {
+            XCTAssertEqual(stored.weight(forVertexID: vertexID, jointIndex: 1), 0.5)
+            XCTAssertEqual(stored.weight(forVertexID: vertexID, jointIndex: 0), 0.5)
+        }
+        let reread = try await call(registry, "rig_get_weights", query)
+        XCTAssertEqual(reread, read)
     }
 
     func testExactWeightPagesCountDistinctVertexIDs() async throws {
