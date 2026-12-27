@@ -1,6 +1,23 @@
 # One vertex through Mirror → Subdivision → Array
 
-**The slide matched. The lift changed the surface.** On a 32 × 32 grid, the median slide took 1.411 ms through MacPoly’s direct stack, 2.865 ms through its scene evaluator and 1.369 ms through Blender’s dependency graph. The scene path also prepares CPU display geometry. These paths have different endpoints, and a small timing difference cannot establish a general speed ranking.
+**Both slides and lifts must match Blender by default.** The editable mesh still splits four warped quads into triangles during a lift. Subdivision uses the recorded split history to reconstruct eligible control quads temporarily. The original triangles and their IDs remain available for editing and picking.
+
+## Ordinary grid comparison
+
+Saved Debug CPU runs compared the baseline `6e077a767` and the candidate `ff7c5a573` with Blender 5.3.0 `02f0899d78e3` in single-thread background mode. Each gesture had 24 changed positions, including 21 warm steps. The table gives the final center displacement along the drag axis. Both MacPoly paths agreed at each revision.
+
+| Grid and drag | Editable faces in MacPoly | Baseline mm | Candidate mm | Blender mm | Matched vertices / faces on candidate |
+|---|---:|---:|---:|---:|---:|
+| 8² slide | 64 | 35.15625 | 35.15625 | 35.15625 | 1,156 / 1,024 |
+| 8² lift | 68 | 45.138889 | 35.15625 | 35.15625 | 1,156 / 1,024 |
+| 32² slide | 1,024 | 8.7890625 | 8.7890625 | 8.7890625 | 16,900 / 16,384 |
+| 32² lift | 1,028 | 11.284722 | 8.7890625 | 8.7890625 | 16,900 / 16,384 |
+
+Both baseline slides passed and both baseline lifts failed. The candidate passed all four cases. All 24 lift center samples matched Blender exactly on each grid. At the final offset, position and UV errors were zero, winding agreed and maximum geometric face-normal vector error was below 7.03 × 10⁻⁸. All 144 tilted faces matched on each lift. Each unchanged scene control recorded one mesh hit. These Debug runs establish geometry agreement. The optimized timings below come from earlier revisions.
+
+**Legacy meshes.** MPMS v1 and v2 contain no split history. A pair of triangles saved without that history stays triangulated, even when the faces look like a split quad. A fresh transform can record new splits. Meshes carrying that history require MPMS v3, even without an active subdivision modifier. Older readers cannot decode those meshes.
+
+**Custom normals.** A separate seamed probe on `7b5d60fed` used seven changes per gesture on both grids. The slides passed at a maximum split-normal angle of 0.007593°. Both lifts failed the 0.1° limit at 3.547853°, despite matching positions, UVs, winding, geometric normals and all 64 or 256 seam edges. Blender decodes custom normals relative to the moved surface while MacPoly preserves the authored vectors. The ordinary fixture checks geometric face normals only. The tracked `--dense` mode exercises seamed slides only.
 
 ## Preview retention and cancellation
 
@@ -27,7 +44,7 @@ On an 8 × 8 grid with a 5 MiB limit, first evaluate the committed edit cage, th
 | First restored mesh / display hits | 0 / 0 | 1 / 2 |
 | Cache after cancellation refresh, bytes | 4,999,120 | 1,345,440 |
 
-The 32 × 32 follow-up used the default limit and a cold start without a primed committed mesh. Each path ran 83 changed samples including 80 warm steps. Both unchanged controls hit. The new estimate stayed constant for the entire drag. Final surface data matched the original MacPoly output exactly, including the existing lift discrepancy with Blender.
+The 32 × 32 follow-up used the default limit and a cold start without a primed committed mesh. Each path ran 83 changed samples including 80 warm steps. Both unchanged controls hit. The new estimate stayed constant for the entire drag. Final surface data matched the original MacPoly output exactly, including the lift discrepancy with Blender at that revision.
 
 | Gesture | Final cache MiB before → after | Process peak RSS MiB before → after |
 |---|---:|---:|
@@ -83,9 +100,9 @@ The 32² direct-stack slide was noisy. Its per-run p95 was 7.976, 1.553 and 1.64
 
 **Surface findings.** The two MacPoly paths agreed in every case. On both slides, all positions, face windings and UVs matched Blender, with maximum face-normal error below 6 × 10⁻⁸. The 32² slide covered 16,900 vertices, 16,384 faces and 65,536 corners.
 
-On both lifts, [MacPoly’s transform](../Sources/PolyGeometry/src/pg_modeling.cpp#L481) split the four warped cage quads into triangles before the stack ran. Blender kept the quads. The 32² cage therefore had 1,028 versus 1,024 faces. After subdivision and replication, MacPoly had 16,932 vertices and 16,416 faces versus Blender’s 16,900 and 16,384. A 15.625 mm input lift moved the nearest evaluated center by 11.285 mm in MacPoly and 8.789 mm in Blender. Treat the lift timings as costs for **different outputs**.
+In these original runs, [MacPoly’s transform](../Sources/PolyGeometry/src/pg_modeling.cpp) split the four warped cage quads and subdivision treated the triangles as control faces. Blender kept the quads. The 32² cage therefore had 1,028 versus 1,024 faces. After subdivision and replication, MacPoly had 16,932 vertices and 16,416 faces versus Blender’s 16,900 and 16,384. A 15.625 mm input lift moved the nearest evaluated center by 11.285 mm in MacPoly and 8.789 mm in Blender. Treat the lift timings as costs for **different outputs**.
 
-At both grid sizes, 132 MacPoly vertices and 100 Blender vertices lacked counterparts. That left 176 and 144 unmatched faces respectively. UVs, winding and normals agreed on the remaining faces, but none of the tilted faces had a full match. Normal parity on the raised patch remains open.
+At both grid sizes, 132 MacPoly vertices and 100 Blender vertices lacked counterparts. That left 176 and 144 unmatched faces respectively. UVs, winding and normals agreed on the remaining faces, but none of the tilted faces had a full match. Those runs could not establish geometric normal agreement on the raised patch.
 
 ## Reproduce on Apple silicon
 
@@ -97,14 +114,14 @@ python3 Scripts/Comparison/drag.py
 
 The runner builds the tracked project's **Release PolyEvaluation target** and dependencies, then compiles the Swift driver with `-O`. All products, logs and evidence go under `.build/drag/`. Override `BLENDER` with the path to a Blender executable if needed. The default is `/Applications/Blender.app/Contents/MacOS/Blender`. No project generation, add-ons, UI automation, rendering or GPU tests are involved.
 
-Each invocation prints a unique `run-*/` directory. Keep its `result.json` together with each case's input `gesture.json`, raw `stack.json`, `scene.json`, `blender.json` and process logs. A raw file contains every timing and the final surface. To repeat a short run on the **same binary** or require exact coverage within tolerance, use
+Each invocation prints a unique `run-*/` directory. Keep its `result.json` together with each case's input `gesture.json`, raw `stack.json`, `scene.json`, `blender.json` and process logs. A raw file contains every timing and the final surface. To repeat a short run on the **same binary**, either command applies the same checks. The runner still accepts `--strict` for compatibility.
 
 ```sh
 python3 Scripts/Comparison/drag.py --reuse
 python3 Scripts/Comparison/drag.py --reuse --strict
 ```
 
-Rebuild after source changes. The runner accepts distinct even grid sizes from 4 to 64 and 1–100 warm steps. Use `--grids 8 --samples 5` for a quick harness check. Strict mode exits 1 after saving results if either gesture differs. The ordinary smoke run allows the observed lift mismatch counts with four extra cage faces and no attribute errors on matched faces. It requires agreement on the slide and between the two MacPoly paths. To reproduce the original smoke table, use the three commands above in order at the original harness revision `4d5da3aee`, take cold from each raw sample 0, pool samples from index 3 onward and take the maximum final `peak_bytes` divided by 2²⁰.
+Rebuild after source changes. The runner accepts distinct even grid sizes from 4 to 64 and 1–100 warm steps. Use `--grids 8 --samples 5` for a quick harness check. Both gestures require agreement between stack and scene and between scene and Blender. A failed step stops the run immediately. A final surface mismatch causes exit 1 after the runner saves the case results. To reproduce the original smoke table, use the three commands above in order at the original harness revision `4d5da3aee`, take cold from each raw sample 0, pool samples from index 3 onward and take the maximum final `peak_bytes` divided by 2²⁰.
 
 ## Inputs and timing
 
@@ -126,6 +143,6 @@ Cold is the first changed sample with no preceding evaluation of the stack. Proc
 
 ## Geometry checks
 
-After each step, the evaluated vertex nearest the original center must advance. On a regular quad grid the central Catmull–Clark weight is 9/16. The harness checks that displacement and the expected 4(2N + 1)² vertices and 16N² faces on both slides and Blender lifts. The MacPoly lift can change cage topology.
+After each step, the evaluated vertex nearest the original center must advance. On a regular quad grid the central Catmull–Clark weight is 9/16. The harness checks that displacement and the expected 4(2N + 1)² vertices and 16N² faces on every step of both gestures in all three paths. These counts describe the evaluated surface. The editable cage can change topology.
 
 At the final offset, map vertices one-to-one by position within 10⁻⁵ m using neighboring spatial cells. Reject ambiguous matches. Pair faces by mapped vertex membership, then check cyclic order without allowing reversal. Compare per-corner UVs by their corresponding vertices and geometric face normals from each engine. Euclidean tolerances are 10⁻⁵ in UV space and 10⁻⁴ for normal vectors. This does not test smooth shading or custom split normals. Unmatched vertices and faces are reported on each side separately. Error maxima and winding, UV and normal checks cover **matched geometry only**. A missing face cannot count as a passing face.

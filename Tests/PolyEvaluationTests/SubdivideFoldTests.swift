@@ -53,6 +53,83 @@ final class SubdivideFoldTests: XCTestCase {
         withExtendedLifetime(mesh) { mesh.edges.filter { !whole.contains($0.id) }.map { SIMD2(min($0.v0, $0.v1), max($0.v0, $0.v1)) } }
     }
 
+    private func splitPlane() throws -> MeshHandle {
+        let plane = MeshHandle.plane()
+        return try plane.transformVertices(vertexIDs: [plane.vertices[0].id],
+            transform: Transform(translation: [0, 0.25, 0]).matrix, pivot: .zero).get().mesh
+    }
+
+    func testWarpHistoryAcrossObjectOriginAndWindingChanges() throws {
+        let split = try splitPlane()
+        let original = try split.encodeMPMesh().get()
+        XCTAssertEqual(original[4], 3)
+        XCTAssertEqual(split.faceCount, 2)
+        let identity = try split.applyTransform(matrix_identity_double4x4).get().mesh
+        XCTAssertEqual(try identity.encodeMPMesh().get(), original)
+        let outward = try identity.recalculateNormals().get().mesh
+        XCTAssertEqual(try outward.encodeMPMesh().get(), original)
+        let inward = try outward.recalculateNormals(outward: false).get().mesh
+        XCTAssertEqual(try inward.encodeMPMesh().get(), try split.flipNormals().get().mesh.encodeMPMesh().get())
+        XCTAssertEqual(try inward.flipNormals().get().mesh.encodeMPMesh().get(), original)
+        XCTAssertThrowsError(try split.flipNormals(faceIDs: [split.faces[0].id]).get())
+
+        // Origin edits are allowed before adding any modifiers. Only the
+        // selected instance should detach from its shared data.
+        var scene = DocumentSnapshot.makeEmpty()
+        let root = scene.rootCollectionID
+        let a = SceneObject(name: "A", collectionID: root, kind: .mesh(.init(meshID: split.meshID)))
+        let b = SceneObject(name: "B", collectionID: root, kind: .mesh(.init(meshID: split.meshID)))
+        for command in [DocumentCommand.addObject(object: a, mesh: split), .addObject(object: b, mesh: nil),
+                        .setOrigin(objectID: a.id, newWorldOrigin: [3, 2, 1])] {
+            scene = try DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot
+        }
+        let movedID = try XCTUnwrap(scene.objects[a.id]?.kind.meshData?.meshID)
+        XCTAssertNotEqual(movedID, split.meshID)
+        XCTAssertEqual(scene.objects[b.id]?.kind.meshData?.meshID, split.meshID)
+        let moved = try XCTUnwrap(scene.meshes[movedID])
+        XCTAssertEqual(FaceList(moved), FaceList(split))
+        let expected = try split.applyTransform(Transform(translation: [-3, -2, -1]).matrix).get().mesh
+        XCTAssertEqual(try moved.clone(withNewID: split.meshID).encodeMPMesh().get(), try expected.encodeMPMesh().get())
+        for candidate in [identity, outward, inward, moved] {
+            let bytes = try candidate.encodeMPMesh().get()
+            XCTAssertEqual(bytes[4], 3)
+            let decoded = try MeshHandle.decodeMPMesh(data: bytes).get().mesh
+            XCTAssertEqual(try smooth(decoded, 1).faceCount, 4)
+        }
+        XCTAssertEqual(try scene.meshes[split.meshID]?.encodeMPMesh().get(), original)
+    }
+
+    func testStraightCurveArrayMatchesLinearArrayAfterLift() throws {
+        let split = try splitPlane()
+        let path = CurveSource(points: [CurvePoint([0, 0, 0]), CurvePoint([8, 0, 0])])
+        let target = ObjectID()
+        let context = ModifierSceneContext(hostWorldMatrix: matrix_identity_double4x4, targets: [
+            target: .init(mesh: .empty(), worldMatrix: matrix_identity_double4x4, meshHash: "line", curve: path)
+        ])
+        let sub = ModifierSpec(kind: .subdivide(levels: 1, viewportLevels: 1, preserveBoundaries: true))
+        for count in [1, 3] {
+            let line = ModifierSpec(kind: .array(count: count, offset: [4, 0, 0], rotationDegrees: .zero, scale: .one))
+            let curve = ModifierSpec(kind: .surface(.curveArray(.init(target: target, count: count))))
+            XCTAssertFalse(ModifierStackEvaluator.keepsFoldsUntilSubdivision([curve, sub], quality: .full))
+            let reference = ModifierStackEvaluator.evaluate(baseMesh: split, modifiers: [line, sub])
+            XCTAssertTrue(reference.isValid)
+            XCTAssertEqual(reference.mesh.faceCount, 4 * count)
+            let prefix = ModifierStackEvaluator.evaluate(baseMesh: split, modifiers: [curve], sceneContext: context)
+            XCTAssertTrue(prefix.isValid)
+            let bytes = try prefix.mesh.encodeMPMesh().get()
+            XCTAssertEqual(bytes[4], 3)
+            let decoded = try MeshHandle.decodeMPMesh(data: bytes).get().mesh
+            let output = ModifierStackEvaluator.evaluate(baseMesh: split, modifiers: [curve, sub], sceneContext: context)
+            XCTAssertTrue(output.isValid)
+            XCTAssertEqual(output.mesh.faceCount, 4 * count)
+            XCTAssertEqual(try smooth(decoded, 1).faceCount, 4 * count)
+            XCTAssertEqual(FaceList(output.mesh), FaceList(reference.mesh))
+            for (a, b) in zip(output.mesh.vertices, reference.mesh.vertices) {
+                XCTAssertEqual(SIMD3<Double>(pgVec3d: a.position), SIMD3<Double>(pgVec3d: b.position))
+            }
+        }
+    }
+
     @MainActor func testLiftUsesControlQuadsOnlyForWholeSubdivision() throws {
         let plane = try MeshHandle.plane(segX: 8, segZ: 8)
             .applyTransform(Transform(translation: [2, 0, 0]).matrix).get().mesh

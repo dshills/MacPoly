@@ -1,7 +1,7 @@
 """Compare one continuous vertex drag in Release MacPoly and headless Blender.
 
 --dense runs a strict 8² seamed slide gate before the 128², 80-warm-step
-benchmark. The original grid mode keeps the topology-changing lift separate.
+benchmark. The default grid mode requires both slides and lifts to match.
 """
 import argparse
 import collections
@@ -133,17 +133,17 @@ def summarize(path, run, gesture):
     samples = run["samples"]
     if len(samples) != len(gesture["offsets"]):
         raise ValueError("Missing steps")
+    n = gesture["n"]
     previous = 0
     for s, delta in zip(samples, gesture["offsets"]):
         if not previous < s["probe"] <= delta + EPS or not 0 <= s["edit_ms"] <= s["ms"]:
             raise ValueError(f"{path} stalled or invalid step: {s}")
         previous = s["probe"]
-        if gesture.get("dense") and s["cage_faces"] != gesture["n"]**2:
+        if gesture.get("dense") and s["cage_faces"] != n**2:
             raise ValueError(f"Connectivity changed: {s}")
-        if path == "blender" or gesture["axis"] == 0:
-            n = gesture["n"]
-            if (s["vertices"], s["faces"]) != (4 * (2*n+1)**2, 16*n*n) or abs(s["probe"] - 9*delta/16) > EPS:
-                raise ValueError(f"Expected regular level-one Catmull-Clark result: {s}")
+        # The editable lift may split quads. The evaluated surface must still match.
+        if (s["vertices"], s["faces"]) != (4 * (2*n+1)**2, 16*n*n) or abs(s["probe"] - 9*delta/16) > EPS:
+            raise ValueError(f"{path} expected regular level-one Catmull-Clark result: {s}")
     if path == "scene":
         if not run["repeat_hits"]:
             raise ValueError("Unchanged scene did not reuse the mesh cache")
@@ -217,22 +217,13 @@ def measure(folder, gesture):
     return summary
 
 
-def known_lift_gap(case, n):
-    # Allow only the observed split-quad discrepancy. A full match is always welcome.
-    cross = case["cross"]
-    return (case["scene"]["cage_faces"] == n*n + 4
-            and cross["unmatched_vertices"] == [132, 100]
-            and cross["unmatched_faces"] == [176, 144]
-            and not any(cross[k] for k in ("winding_errors", "uv_errors", "normal_errors")))
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dense", action="store_true", help="8² correctness gate then 128² UV-seamed slide, 80 warm samples")
     parser.add_argument("--grids", type=int, nargs="+")
     parser.add_argument("--samples", type=int, help="warm steps per gesture (default 21)")
     parser.add_argument("--reuse", action="store_true", help="skip compilation, use existing private binary")
-    parser.add_argument("--strict", action="store_true", help="fail even on known lift differences")
+    parser.add_argument("--strict", action="store_true", help="accepted for compatibility (geometry checks are always strict)")
     args = parser.parse_args()
     if args.dense and (args.grids is not None or args.samples is not None):
         parser.error("--dense fixes both grids and sample counts")
@@ -277,10 +268,7 @@ def main():
             print(name, flush=True)
             case = measure(out / name, dict(n=n, axis=axis, offsets=offsets))
             report["cases"][name] = case
-            known = axis == 1 and known_lift_gap(case, n)
-            if known:
-                print("  Known lift mismatch: four split cage quads", flush=True)
-            failed |= not case["internal"]["equal"] or not (case["cross"]["equal"] or (known and not args.strict))
+            failed |= not case["internal"]["equal"] or not case["cross"]["equal"]
             (out / "result.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     if failed:
         raise SystemExit("Geometry check failed. Inspect result.json and the per-case outputs.")

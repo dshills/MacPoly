@@ -259,6 +259,11 @@ final class ReplicaModifierTests: XCTestCase {
         }
         XCTAssertEqual(pg_uv_set_pins(source, [c.id], 1, true, &pinned, nil), PG_OK)
         try check(pinned, 10)
+        var active: PGMeshRef?
+        defer { pg_mesh_release(active) }
+        XCTAssertEqual(pg_uv_transform_corners(source, [c.id], 1, .init(x: 0.125, y: 0), 0,
+                                               .init(x: 1, y: 1), .init(), &active, nil), PG_OK)
+        try check(active, 10)
         var coords = corners.map(\.uv)
         coords[i].x += 0.5
         XCTAssertEqual(pg_mesh_edit_layer(source, false, PG_LAYER_ADD, 0, 0, "Back", coords, nil, coords.count, &uv), PG_OK)
@@ -276,6 +281,77 @@ final class ReplicaModifierTests: XCTestCase {
         try check(hidden, 10)
         XCTAssertEqual(try encoded(source), before)
         try check(source, 8)
+    }
+
+    func testLiftMatchesIntactQuadSamplesAfterReload() throws {
+        let base = try twoSeamedQuads()
+        defer { pg_mesh_release(base) }
+        var pinned: PGMeshRef?, colored: PGMeshRef?, layered: PGMeshRef?, intact: PGMeshRef?
+        defer { pg_mesh_release(pinned); pg_mesh_release(colored); pg_mesh_release(layered); pg_mesh_release(intact) }
+        let ids = try XCTUnwrap(pg_mesh_corners(base))
+        XCTAssertEqual(pg_uv_set_pins(base, [ids[1].id, ids[6].id], 2, true, &pinned, nil), PG_OK)
+        let colors = (0..<8).map { PGVec4f(x: Float($0) / 8, y: 0, z: 1, w: 1) }
+        XCTAssertEqual(pg_mesh_edit_layer(pinned, true, PG_LAYER_ADD, 0, 0, "Paint", nil, colors, 8, &colored), PG_OK)
+        XCTAssertEqual(pg_mesh_edit_layer(colored, false, PG_LAYER_ADD, 0, 0, "Back", nil, nil, 0, &layered), PG_OK)
+        let split = try preview(XCTUnwrap(layered), slide: 0, lift: 0.2)
+        defer { pg_mesh_release(split) }
+        let reloaded = try roundTrip(split, version: 3)
+        defer { pg_mesh_release(reloaded) }
+        // Reverse both siblings and reload before undoing the reversal.
+        // This includes authored normals, the second UV layer, pins and color.
+        var reversed: PGMeshRef?, restored: PGMeshRef?
+        defer { pg_mesh_release(reversed); pg_mesh_release(restored) }
+        XCTAssertEqual(pg_mesh_recalculate_normals(reloaded, false, &reversed, nil), PG_OK)
+        let flipped = try roundTrip(XCTUnwrap(reversed), version: 3)
+        defer { pg_mesh_release(flipped) }
+        XCTAssertEqual(pg_modifier_preflight_subdivide(flipped, 1, 16).status, PG_OK)
+        XCTAssertEqual(pg_mesh_flip_normals(flipped, nil, 0, &restored, nil), PG_OK)
+        XCTAssertEqual(try encoded(XCTUnwrap(restored)), try encoded(reloaded))
+        let points = UnsafeBufferPointer(start: pg_mesh_vertices(split), count: 6).map(\.position)
+        XCTAssertEqual(pg_mesh_replace_positions_and_normals(layered, points, 6, nil, 0, &intact, nil), PG_OK)
+        XCTAssertEqual(pg_mesh_face_count(intact), 2)
+        var actual: PGMeshRef?, control: PGMeshRef?
+        defer { pg_mesh_release(actual); pg_mesh_release(control) }
+        XCTAssertEqual(pg_modifier_subdivide(reloaded, 1, true, 16, &actual, nil), PG_OK)
+        XCTAssertEqual(pg_modifier_subdivide(intact, 1, true, 16, &control, nil), PG_OK)
+        let a = try XCTUnwrap(pg_mesh_corners(actual)), b = try XCTUnwrap(pg_mesh_corners(control))
+        let u = try XCTUnwrap(pg_mesh_inactive_uv_layer(actual, 1)), v = try XCTUnwrap(pg_mesh_inactive_uv_layer(control, 1))
+        var paint = PGLayerInfo()
+        XCTAssertTrue(pg_mesh_layer_info(colored, true, 0, &paint))
+        let ca = try XCTUnwrap(pg_mesh_color_layer(actual, paint.id))
+        let cb = try XCTUnwrap(pg_mesh_color_layer(control, paint.id))
+        guard pg_mesh_corner_count(actual) == 32, pg_mesh_corner_count(control) == 32 else {
+            return XCTFail("Expected two refined quads")
+        }
+        for i in 0..<32 {
+            XCTAssertEqual(a[i].flags, b[i].flags)
+            XCTAssertEqual([a[i].uv.x, a[i].uv.y, u[i].x, u[i].y], [b[i].uv.x, b[i].uv.y, v[i].x, v[i].y])
+            XCTAssertEqual([ca[i].x, ca[i].y, ca[i].z, ca[i].w], [cb[i].x, cb[i].y, cb[i].z, cb[i].w])
+            let x = a[i].splitNormal, y = b[i].splitNormal
+            XCTAssertEqual([x.x, x.y, x.z], [y.x, y.y, y.z])
+        }
+    }
+
+    func testSplitHistoryRechecksConcaveFoldedAndCollapsedOutlines() throws {
+        let base = try twoSeamedQuads()
+        defer { pg_mesh_release(base) }
+        let split = try preview(base, slide: 0, lift: 0.2)
+        defer { pg_mesh_release(split) }
+        var points = UnsafeBufferPointer(start: pg_mesh_vertices(base), count: 6).map(\.position)
+        for y in [0.8, 1.5] {
+            // Move one corner into the first quad, then across its opposite
+            // edge. Both triangles remain valid but their union is unsafe.
+            points[0] = .init(x: 1.8, y: y, z: 0)
+            var bent: PGMeshRef?
+            defer { pg_mesh_release(bent) }
+            XCTAssertEqual(pg_mesh_replace_positions_and_normals(split, points, 6, nil, 0, &bent, nil), PG_OK)
+            XCTAssertEqual(pg_modifier_preflight_subdivide(bent, 1, 20).estimatedTriangles, 20)
+        }
+        points[0] = points[1]
+        var collapsed: PGMeshRef?
+        XCTAssertNotEqual(pg_mesh_replace_positions_and_normals(split, points, 6, nil, 0, &collapsed, nil), PG_OK)
+        XCTAssertNil(collapsed)
+        XCTAssertEqual(pg_modifier_preflight_subdivide(split, 1, 16).status, PG_OK)
     }
 
     func testReplicaChangesRecheckWindingWeldSplitsAndBudgets() throws {
