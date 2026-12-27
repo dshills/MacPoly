@@ -1190,6 +1190,40 @@ private func studioLids(_ scene: DocumentSnapshot, clipID: ClipID?) throws -> [S
 }
 
 final class StudioEyeAnimationTests: XCTestCase {
+    func testPortraitFibersStayOnTheFittedCut() throws {
+        var model = StudioCharacter.Preview()
+        var recipe = StudioCharacter(.theo)
+        recipe.motion = .jump
+        for cut in [HairStyle.Cut.short, .swept, .curly] {
+            recipe.cut = cut
+            let frame = try model.prepare(recipe, animated: true)
+            let hair = try XCTUnwrap(frame.scene.hair(on: frame.bodyID).first)
+            let data = try XCTUnwrap(frame.scene.objects[hair]?.kind.meshData)
+            let original = try XCTUnwrap(frame.scene.meshes[data.meshID])
+            let portrait = try frame.withPortraitMaterials().scene
+            let locks = try XCTUnwrap(portrait.meshes[data.meshID])
+            defer { withExtendedLifetime((original, locks)) {} }
+            XCTAssertEqual(portrait.objects, frame.scene.objects)
+            XCTAssertEqual(portrait.clips, frame.scene.clips)
+            XCTAssertEqual(portrait.skeletons, frame.scene.skeletons)
+            XCTAssertEqual(locks.vertices.map(\.id), original.vertices.map(\.id))
+            XCTAssertNil(frame.scene.grooms[hair])
+            let material = try XCTUnwrap(data.materialSlots.first ?? nil)
+            let finish = try XCTUnwrap(portrait.materials[material])
+            XCTAssertEqual(finish.roughnessFactor, frame.scene.materials[material]?.roughnessFactor)
+            XCTAssertNotNil(finish.baseColorTexture.flatMap { portrait.images[$0.imageID] })
+            let groom = try XCTUnwrap(portrait.grooms[hair])
+            XCTAssertEqual(groom, try frame.portraitScene().grooms[hair])
+            XCTAssertEqual(groom.guides.count, 1200)
+            let packet = SceneEvaluator().evaluate(snapshot: portrait, frame: 9, quality: .full)
+            XCTAssertFalse(packet.hasBlockingErrors)
+            XCTAssertTrue(packet.instanceBatches.contains { $0.prototype.objectID == hair })
+            let key = try XCTUnwrap(packet.instances.first { $0.objectID == hair }?.contentKey)
+            let moving = try XCTUnwrap(packet.meshes[key]?.meshHandle)
+            XCTAssertEqual(try groom.deformed(on: moving).count, groom.guides.count)
+        }
+    }
+
     func testPortraitIsAReversibleViewOfTheSamePerformance() throws {
         var model = StudioCharacter.Preview()
         var recipe = StudioCharacter(.theo)

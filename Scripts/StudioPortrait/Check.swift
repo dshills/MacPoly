@@ -20,7 +20,11 @@ precondition(original.objects == portrait.objects)
 let clip = original.clips[source.clipID!]!
 precondition(original.skeletons[source.skeletonID]?.bodyDynamics?.count == (recipe.lowerBodyDynamics == nil ? 2 : 4))
 let shirt = original.objects.values.first { $0.garment?.kind == .shirt }!
-let pair = [source.bodyID, shirt.id]
+let hair = original.hair(on: source.bodyID)
+let pair = [source.bodyID, shirt.id] + hair
+if recipe.wearsHair && recipe.layers == nil && [.short, .swept, .curly].contains(recipe.cut) {
+    precondition(hair.count == 1 && portrait.grooms[hair[0]] != nil)
+}
 for id in pair {
     let data = original.objects[id]!.kind.meshData!
     let old = original.meshes[data.meshID]!, new = portrait.meshes[data.meshID]!
@@ -45,16 +49,38 @@ for half in [0, 15, 16, 17, 18, 42, 74, 2 * clip.endFrame] {
         precondition(x.vertices.elementsEqual(y.vertices) { l, r in
             l.id == r.id && l.position.x == r.position.x && l.position.y == r.position.y && l.position.z == r.position.z
         })
+        if let groom = portrait.grooms[id] {
+            precondition(b.instanceBatches.contains { $0.prototype.objectID == id })
+            let vertices = Dictionary(uniqueKeysWithValues: x.vertices.map { ($0.id, SIMD3<Double>(pgVec3d: $0.position)) })
+            let strands = try groom.deformed(on: y, includeChildren: false)
+            precondition(strands.count == groom.guides.count && !strands.isEmpty)
+            for (guide, strand) in zip(groom.guides, strands) {
+                let ids = guide.root.vertexIDs, weights = guide.root.barycentric
+                let anchor = vertices[ids.x]! * weights.x + vertices[ids.y]! * weights.y + vertices[ids.z]! * weights.z
+                precondition(simd_distance(anchor, strand.points[0]) < 1e-9)
+                precondition(strand.points.allSatisfy { $0.isFinite })
+            }
+            print("Attached guides", strands.count)
+        }
         count += x.vertexCount
     }
-    print("Exact body and fitted shirt positions", Double(half) / 2, count)
+    print("Exact body, fitted shirt and haircut positions", Double(half) / 2, count)
 }
 // Exercise interchange only on an explicit scratch snapshot. Ordinary delivery uses the recipe.
 let package = out.appendingPathComponent("Portrait.macpoly")
 _ = try PackageWriter().write(snapshot: portrait, to: package)
 let saved = try PackageReader().read(at: package).snapshot
 precondition(portrait.semanticHash() == saved.semanticHash())
-let file = try StudioDelivery.export(saved, bodyID: source.bodyID)
+precondition(portrait.grooms == saved.grooms)
+// Studio delivers the unmodified recipe. GLB cannot represent attached groom
+// instances on a skin. Also exercise the portrait materials separately, with
+// only this preview's generated fibers removed from the scratch copy.
+let delivery = try StudioDelivery.export(original, bodyID: source.bodyID)
+try delivery.data.write(to: out.appendingPathComponent("Performer.glb"))
+print(delivery.report)
+var materials = saved
+materials.grooms = original.grooms
+let file = try StudioDelivery.export(materials, bodyID: source.bodyID)
 try file.data.write(to: out.appendingPathComponent("Portrait.glb"))
 let copy = try GLBImporter.importGLB(data: file.data).snapshot
 let eyes = copy.materials.values.first { $0.name.hasSuffix(" Eyes") }!
