@@ -416,14 +416,14 @@ extension MCPToolRegistry {
         let required = properties.keys.sorted().map(JSONValue.string)
         if !paint {
             properties["region"] = MCPSchemaBuilder.string("Region to inspect. Defaults to chest.",
-                                                          enumValues: ["chest", "glutes", "thighs"])
+                                                          enumValues: ["chest", "glutes", "thighs", "abdomen", "waist", "upperArms"])
         }
         return .object([
             "type": paint ? .array([.string("array"), .string("null")]) : .string("array"),
             "minItems": .int(1), "maxItems": .int(Int64(AnatomyMask.capacity)),
             "description": .string(paint
                 ? "Replace this region's ordered brush stamps. Null clears the mask."
-                : "Read the retained motion fraction on chest (default), glutes or thighs after edits. Use rig_get_weights for actual skin weights."),
+                : "Read the retained motion fraction on chest (default), glutes, thighs, abdomen, waist or upperArms after edits. Use rig_get_weights for actual skin weights."),
             "items": .object(["type": .string("object"), "additionalProperties": .bool(false),
                               "required": .array(required), "properties": .object(properties)])
         ])
@@ -454,18 +454,31 @@ extension MCPToolRegistry {
                                    "description": .string("Seat height in meters above the figure floor. Null removes the seat.")]),
             "glutes": S.object(properties: profile), "thighs": S.object(properties: profile)
         ]
+        let upper: [String: JSONValue] = [
+            "enabled": S.boolean("Animate enabled upper profiles."), "garmentSupport": support,
+            "armContact": S.boolean("Use arm contact for upper-body motion."),
+            "breathing": S.string("Breathing mode.", enumValues: ["followPose", "hold", "off"]),
+            "breathAmount": .object(["type": .string("number"), "minimum": .int(0), "maximum": .int(1),
+                                    "description": .string("Breathing strength from 0 to 1.")]),
+            "abdomen": S.object(properties: profile), "waist": S.object(properties: profile),
+            "upperArms": S.object(properties: profile)
+        ]
         return .object([
             "type": .string("object"),
             "additionalProperties": .bool(true),
-            "description": .string("Native recipe settings. Objects merge, arrays replace, null clears optional fields. Configure breastDynamics and lowerBodyDynamics separately."),
+            "description": .string("Native recipe settings. Objects merge, arrays replace, null clears optional fields. Configure breastDynamics, lowerBodyDynamics and upperBodyDynamics separately."),
             "properties": .object([
                 "breastDynamics": .object([
                     "type": nullable, "properties": .object(chest),
-                    "description": .string("Chest settings, version 2 or 3 with paint unless lower profiles are present. Null clears the chest setup.")
+                    "description": .string("Chest settings alone use version 2 unpainted or 3 painted. Null clears the chest setup.")
                 ]),
                 "lowerBodyDynamics": .object([
                     "type": nullable, "properties": .object(lower), "additionalProperties": .bool(false),
-                    "description": .string("Configure glutes and thighs in a version 4 recipe. Null clears lower profiles and preserves chest settings.")
+                    "description": .string("Configure glutes and thighs in version 4 or later. Null clears only lower profiles.")
+                ]),
+                "upperBodyDynamics": .object([
+                    "type": nullable, "properties": .object(upper), "additionalProperties": .bool(false),
+                    "description": .string("Configure abdomen, waist, upper arms and breathing in version 5. Null clears only upper profiles.")
                 ])
             ])
         ])
@@ -1092,16 +1105,19 @@ extension MCPToolRegistry {
         var draft = draft
         // Native patchers own defaults, linked sides and recipe versions.
         // Clear a removed section first so that swaps fit the document budget.
-        let lowerKey = "lowerBodyDynamics", chestKey = "breastDynamics"
-        let sections = changes[lowerKey]?.isNull == true ? [lowerKey, chestKey] : [chestKey, lowerKey]
-        for key in sections {
-            guard let patch = changes.removeValue(forKey: key) else { continue }
-            do {
-                let data = try JSONEncoder().encode(patch)
-                draft = key == chestKey ? try draft.applyingBreastDynamicsPatch(data)
-                                         : try draft.applyingLowerBodyDynamicsPatch(data)
-            } catch let error as DecodingError {
-                throw invalidStudioField(error, prefix: [key])
+        let sections: [(String, (StudioCharacter, Data) throws -> StudioCharacter)] = [
+            ("breastDynamics", { try $0.applyingBreastDynamicsPatch($1) }),
+            ("lowerBodyDynamics", { try $0.applyingLowerBodyDynamicsPatch($1) }),
+            ("upperBodyDynamics", { try $0.applyingUpperBodyDynamicsPatch($1) })
+        ]
+        for clearing in [true, false] {
+            for (key, apply) in sections where changes[key]?.isNull == clearing {
+                guard let patch = changes.removeValue(forKey: key) else { continue }
+                do {
+                    draft = try apply(draft, JSONEncoder().encode(patch))
+                } catch let error as DecodingError {
+                    throw invalidStudioField(error, prefix: [key])
+                }
             }
         }
         // Optional sections are omitted from an untouched native recipe. Start
@@ -1231,8 +1247,18 @@ extension MCPToolRegistry {
                     }
                     let profile = point["region"] == .string("glutes") ? lower.glutes : lower.thighs
                     influence = try profile.maskInfluence(left: left, x: x, y: y)
+                case .string("abdomen"), .string("waist"), .string("upperArms"):
+                    guard let upper = draft.upperBodyDynamics else {
+                        throw Self.refused("Upper samples require a body dynamics setup. Set changes.upperBodyDynamics to an object first.")
+                    }
+                    let profile = switch point["region"] {
+                    case .string("abdomen"): upper.abdomen
+                    case .string("waist"): upper.waist
+                    default: upper.upperArms
+                    }
+                    influence = try profile.maskInfluence(left: left, x: x, y: y)
                 default:
-                    throw Self.refused("Choose chest, glutes or thighs for maskSamples[\(index)].region.")
+                    throw Self.refused("Choose chest, glutes, thighs, abdomen, waist or upperArms for maskSamples[\(index)].region.")
                 }
                 point["influence"] = .double(influence)
                 return .object(point)
