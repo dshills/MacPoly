@@ -8,14 +8,19 @@ struct Flax {
     let unit: Double
     let origin: V
     private let swept: Bool
+    private let fine: Bool
+    // Long guides use the shoulder sweep. The new crown and mantle
+    // have their own authored paths, independent of sampling resolution.
+    private enum Guide { case fringe, underlayer, wave, draped }
     private var rng = Sweep()
     private var points = [V]()
     private var indices = [UInt32]()
     private var uv = [SIMD2<Float>]()
     private var normals = [SIMD3<Float>]()
     private var slots = [UInt32]()
-    init(unit: Double, origin: V, swept: Bool = false) {
+    init(unit: Double, origin: V, swept: Bool = false, fine: Bool = false) {
         self.swept = swept
+        self.fine = fine
         self.unit = unit
         self.origin = origin
     }
@@ -61,6 +66,218 @@ struct Flax {
         ],
     ]
 
+    // A local fit to the upper forehead of this particular Iona mesh.
+    // Roots start just under the skin. Some follow it closely and turn
+    // out into the part, others curl back over the brow before lifting.
+    private func forehead(_ x: Double, _ y: Double) -> Double {
+        let d = y - 750
+        let curvature = 0.00215 + 0.000003 * d + 0.000000008 * x * x
+        return 348.5 - 0.41 * d - 0.0021 * d * d - curvature * x * x
+    }
+    private mutating func hairline(_ side: Double) {
+        for i in 0..<880 {
+            let s = pow(rng.rand(), 1.15)
+            let wisp = i % 6 == 0
+            let fine = i % 3 != 1
+            let x = -3.4 + 186 * s
+            let group = sin(0.134 * x + 3 * side)
+            let arch = 26 * bell((x - 96 + 7 * side) / 58)
+            let edge = 733 + arch + 11 * bell((x - 53) / 49) - 6 * bell((x - 7) / 18) - 39 * ease(119, 189, x) + 2 * sin(0.074 * x + side) + 3 * group
+            let h = edge + 27 * rng.rand() + 7 * rng.signed() - (wisp ? 1 : 0)
+            let z = forehead(x, h)
+            let rise = (wisp ? 2.0 : 18.0) + 10 * rng.signed() + 6 * group
+            let angle = 3.4 + 5 * rng.signed()
+            let spread = (wisp ? 8 : 19) + 13 * rng.rand()
+            let len = 1 - x / 220
+            let sweep = 17 * sin(0.027 * x + side) + 8 * rng.signed()
+            let over = 6 * rng.signed() + 18 * len
+            let end = wisp ? 4.0 + 1.9 * rng.rand() : 5.1 + 2.8 * rng.rand()
+            let p: [V] = [
+                [x - 1, h - 3, z - 6], [x, h, z - 0.5],
+                [x + angle, h + 0.39 * rise, z + 6], [x + spread, h + rise, z + 12],
+                [x + 37, h + rise + 10 * len, z + 13 + over - 0.13 * x],
+                [x + 53, h + rise + sweep - 8, z + over - 6],
+                [152 + 82 * s, 739 - 72 * s + sweep, 349 - 61 * s + over],
+                [191 + 66 * s, 681 - 84 * s + sweep, 336 - 73 * s + over],
+                [244 + 67 * s, 535 - 96 * s, 326 - 88 * s + over],
+            ]
+            let width = (wisp ? 0.22 : fine ? 0.35 : 0.62) + 0.17 * rng.rand()
+            ribbon(p: p.map { V(side * $0.x, $0.y, $0.z) }, side: side, layer: s, end: end,
+                width: width, phase: group + s * 52, slot: UInt32(2 + 5 * rng.rand()), steps: 28)
+        }
+        // Low staggered tufts soften the part without hiding the scalp.
+        for i in 0..<390 {
+            let d = rng.rand() * 2.61
+            let p = root(d)
+            let phase = 12 * d + side
+            let u = V(0, sin(.pi * d / 5), cos(.pi * d / 5))
+            let shift = V(0, u.z, -u.y)
+            let a = 0.8 + 9 * rng.rand() + 3.8 * rng.signed()
+            let r = p + V(side * a + 3 * sin(4 * d) + 1.2 * sin(19 * d) - 2, 0, 0)
+            let b = 15 * sin(phase) + 9 * rng.signed()
+            let k = 11 * rng.signed() + 2 * sin(17 * d)
+            let lift = 13 + 16 * rng.rand()
+            let t = V(side, 0, 0)
+            let guide = [
+                r - u * 9, r, r + t * k + u * 8 + shift * (0.15 * b),
+                r + t * (14 + k) + u * lift + shift * (0.6 * b),
+                r + t * 48 + u * (lift + 6) + shift * b,
+                r + t * 96 + u * (lift + 4) + shift * (b + k),
+                r + t * 159 - u * 18 + shift * (b + 10),
+            ]
+            ribbon(p: guide, side: side, layer: d, end: 3.9 + 2 * rng.rand(),
+                width: 0.34 + 0.34 * rng.rand(), phase: phase, slot: UInt32(1 + i % 6), steps: 18)
+        }
+    }
+
+    // Fine, overlapping locks on the far side of the crown. Taper them
+    // down the rear lengths so the part never turns into a hard outline.
+    private mutating func crown(_ side: Double) {
+        for i in 0..<467 {
+            let d = (Double(i) + rng.rand()) / 467
+            let x = cos(1.42 * d)
+            let z = sin(1.42 * d)
+            let b = 16 * sin(d * 21 + side) + 6 * rng.signed()
+            let h = 19 * rng.rand()
+            let lift = 13 * rng.signed()
+            let u = 103 + 217 * d
+            let v = 184 + 199 * x
+            let angle = 15 * d + side
+            var p: [V] = [
+                [15, 842, -u], [58, 983 - 93 * d, -u - 11],
+                [111 * x + 75, 976 - 128 * d, -u - 51],
+                [165 * x + 65, 936 - 144 * d, -u - 95],
+                [269 * x + 35, 851 - 142 * d, -u - 124],
+                [342 * x + 17, 727 - 112 * d, -u - 144],
+                [365 * x + 13, 591 - 101 * d, -u - 169],
+                [383 * x + 11, 438 - 87 * d, -u - 166],
+                [398 * x + 9, 319 - 52 * d, -u - 133],
+                [415 * x + 13, 147, -u - 170],
+                [430 * x, 66, -424 - z * 128],
+                [391 * x, -89, -512 - z * 124],
+                [355 * x, -238, -556 - z * 102],
+                [402 * x, -375, -567 - z * 131],
+                [v - 23, -521, -610 - z * 139],
+                [v - 97, -690, -653 - z * 118],
+                [v - 113, -872, -685 - z * 112],
+            ]
+            for j in p.indices {
+                let g = Double(j)
+                let swing = angle + g * 1.46
+                let fly = i % 6 == 0 ? 19.0 : 4.0
+                let wobble = 12 * sin(swing) + fly * rng.signed()
+                p[j].x = side * (p[j].x + b + lift + wobble)
+                p[j].y += lift + wobble + h
+                p[j].z += b + 12 * cos(swing) + fly * rng.signed() - h
+            }
+            let slot = UInt32(max(1, min(5, Int(3.6 + 1.16 * sin(angle) + rng.signed()))))
+            ribbon(p: p, side: side, layer: 3.25 + 1.35 * d, end: 14 + 2 * rng.rand(),
+                width: i % 6 == 0 ? 0.41 : 0.91 + rng.rand(), phase: angle, slot: slot, steps: 52, guide: .draped)
+        }
+    }
+
+    // Fill the space between the short temple layers and the rear sweep.
+    // Each lock falls over the ear then turns behind the shoulder. The
+    // outermost fibres follow a shallower arc than those next to the neck.
+    private mutating func mantle(_ side: Double) {
+        for i in 0..<710 {
+            let u = (Double(i) + rng.rand()) / 710
+            let a = 19 * u + side * 0.73
+            let b = sin(a) + 0.42 * sin(4.2 * a)
+            let seed = 10 * rng.signed()
+            let gap = 12 * rng.signed()
+            let loose = i % 7 == 0
+            let lift = 10 * b + gap + (loose ? 16 : 0)
+            let z = 132 - 398 * u
+            let x = 321 + 21 * b - 61 * u
+            let k = 24 * b + 33 * cos(1.9 * a) + seed
+            let top = 202 - 199 * u + lift * 0.64
+            var p: [V] = [
+                [56, 868, z], [122, 961 - 92 * u, z + 6],
+                [214, 924 - 87 * u, z + 8], [x, 824 - 67 * u, z + 49],
+                [x + 34, 722, z + 36], [x + 62, 605, z + 13],
+                [x + 73, 503 + k, z + 9], [x + 62, 380 + k, z + 31],
+                [x + 108, 294 + k * 0.57, top],
+                [434 + k, 210 + k * 0.29, top - 53 - u * 56],
+                [412 + k, 139 + lift, top - 181 - u * 40],
+                [453 + k, 115 + lift, top - 309 - u * 19],
+                [491 + k, 62 + lift, -271 - 165 * u],
+                [472 + k, -83 + k, -475 - 86 * u],
+                [443 + k, -252, -526 - 73 * u],
+                [381 + k, -404, -580 - 73 * u],
+                [434 + k, -594, -648 - 68 * u],
+                [506 + k, -720, -653 - 68 * u],
+                [428 + k, -870, -637 - 68 * u],
+                [410 + k, -1040, -673 - 68 * u],
+            ]
+            for j in p.indices {
+                let t = Double(j)
+                let fly = loose ? 19.0 : 5.0
+                p[j].x += lift + fly * cos(seed + 0.69 * t) + 5 * rng.signed()
+                p[j].x *= side
+                p[j].y += gap + fly * sin(seed + t)
+                p[j].z += fly * cos(1.7 * t + seed) + 5 * rng.signed() + 18 * sin(a + 0.6 * t)
+            }
+            let shade = min(6, max(1, Int(4.5 - 1.2 * u + 0.87 * b + rng.signed())))
+            let width = loose ? 0.35 : 0.72 + 1.31 * rng.rand()
+            ribbon(p: p, side: side, layer: 2.85 + u, end: 16 + 2.9 * rng.rand(),
+                width: width, phase: a, slot: UInt32(shade), steps: 60, guide: .draped)
+        }
+    }
+
+    // Neighbouring locks share a broad wave. Within each one fine fibres
+    // separate, cross and settle again. Avoid a hard turn at the shoulder.
+    private func loosen(_ p: V, _ layer: Double, _ side: Double, _ phase: Double,
+        _ seed: Double, _ guide: Guide, _ width: Double, _ t: Double) -> V {
+        guard guide == .wave || guide == .underlayer else { return p }
+        var q = p
+        let y = p.y
+        let fan = ease(0, 0.18, t)
+        let crown = ease(575, 817, y)
+        let fall = ease(650, 166, y)
+        let fly = width < 0.5
+        let breadth = fly ? 9.0 : 3.4
+        let roll = 0.5 * phase + side * 0.64
+        let drift = 0.0085 * y + seed
+        let amp = (breadth + fall * (fly ? 18 : 6)) * fan
+        q.x += side * amp * (0.72 * sin(drift + 0.64 * sin(seed)) + 0.48 * sin(1.7 * drift + seed))
+        q.z += amp * (0.61 * cos(drift * 1.19 + seed) + 0.42 * sin(2.2 * drift))
+        q.y += amp * (0.63 * sin(seed * 2) + 0.39 * sin(drift))
+        let wave = fall * (1 - crown)
+        q.x += side * wave * (24 * sin(y / 125 + roll) + 9 * cos(y / 84 + phase))
+        q.y += wave * (38 * sin(roll) + 20 * cos(1.74 * phase) + 13 * sin(seed))
+        q.z += wave * (37 * sin(roll + 1.52) + 20 * sin(y / 84 + 1.4 * roll))
+        let front = guide == .underlayer ? (layer < 1.1 ? 1.0 : 0.0) : (layer < 2.31 ? 1.0 : 0.0)
+        let bend = bell((y - 110) / 184)
+        q.z += front * bend * (62 + 36 * sin(roll + 3) + 12 * cos(seed))
+        q.x += side * front * bend * (9 + 16 * sin(phase))
+        let over = ease(382 + 62 * cos(roll), 15 + 42 * sin(phase), y)
+        let drop = ease(20, -556, y)
+        if front == 0 {
+            // The hair behind the ear flows over the back of the collar.
+            let back = -464 - 176 * drop - 38 * sin(roll + 1.5)
+            let ripple = 37 * sin(y / 97 + roll * 0.53) + 10 * sin(drift)
+            let dz = (guide == .underlayer ? -5.0 : 0.0) - 20 * cos(phase)
+            let volume = 56 * ease(2.31, 4.5, layer)
+            q.z += (back + ripple + dz - volume - q.z) * over
+            q.x -= side * 34 * ease(205, -155, y)
+        } else {
+            q.z -= (77 + 24 * cos(phase)) * bell((y - 236) / 182) * ease(0.83, 2.35, layer)
+            let start = 529 + 144 * drop + 33 * cos(roll) + 17 * cos(drift)
+            let margin = ease(150, -78, y)
+            if q.z < start { q.z += 0.88 * (start - q.z) * margin }
+            let light = sin(0.014 * y + 0.65 * layer + side)
+            q.x -= side * 30 * fall * (0.62 + light * 0.39)
+        }
+        if guide == .wave {
+            q.x += side * 32 * bell((y - 797) / 160) * bell((layer - 2.94) / 0.91)
+            let ridge = 3 * sin(4 * layer) + 1.2 * sin(19 * layer) - 2
+            q.x += ridge * (1 - fan)
+            q.y -= 6 * crown * fan
+        }
+        return q
+    }
+
     private func spline(_ p: [V], _ r: Double) -> V {
         let i = min(p.count - 2, max(0, Int(r)))
         let f = clamp(r - Double(i))
@@ -95,7 +312,9 @@ struct Flax {
                 let r = 0.114 * sin(s * 1.39) + 0.071 * sin(s * 0.728) + 0.219 * noise + 0.031 * gen.signed()
                 let root = ease(0.007, 0.254, t - offset)
                 let base = mix([0.471, 0.425, 0.411], [0.937, 0.893, 0.825], root)
-                let color = (base + V(repeating: r)) * (1 + 0.049 * sin(t * 30 + u * 0.012))
+                let fiber = fine ? mix([0.567, 0.501, 0.469], [0.957, 0.896, 0.818],
+                    ease(0.029, 0.227, t - offset)) : base
+                let color = (fiber + V(repeating: fine ? 0.59 * r : r)) * (1 + 0.049 * sin(t * 30 + u * 0.012))
                 let n = (y * w + x) * 4
                 for c in 0..<3 { data[n + c] = UInt8(255 * clamp(color[c]) + 0.5) }
             }
@@ -216,7 +435,8 @@ struct Flax {
             let k = UInt32(max(0, min(5, Int(shade + 1.2 * sin(phase) + 0.93 * h))))
             ribbon(
                 p: path, side: side, layer: front ? u : 2.52 + 1.23 * u, end: Double(path.count - 1) - 1.6 * h,
-                width: width, phase: phase, slot: k, steps: 68)
+                width: fine ? width * (front ? 0.41 : 0.16) : width,
+                phase: phase, slot: fine && !front ? min(3, k) : k, steps: 68, guide: .underlayer)
         }
     }
 
@@ -225,6 +445,7 @@ struct Flax {
         let stray = index % 6 == 0
         let temple = index % 11 == 2
         let width = stray ? 0.35 + 0.31 * rng.rand() : fine ? 0.55 + 0.65 * rng.rand() : 1.46 + 2.57 * rng.rand()
+        let stroke = self.fine ? width * (stray ? 0.67 : fine ? 0.69 : 0.51) : width
         let g = (Double(index) + rng.rand()) / Double(count)
         let layer = temple ? g * 0.68 : g < 0.565 ? g * 4.06 : 2.33 + (g - 0.565) * 6.132
         let group = floor(layer * 7)
@@ -237,7 +458,7 @@ struct Flax {
         let out = sin(phase) * 4 + rng.signed() * 9
         let gloss = 0.28 * cos(phase) + 0.39 * rng.signed() + 0.08 * out / 10
         let sweep = rng.signed() * 0.31 + phase
-        let end = 16.1 + 2.9 * rng.rand()
+        let end = self.fine ? 15.7 + 3.25 * rng.rand() : 16.1 + 2.9 * rng.rand()
         let spread = stray ? 20 + 44 * rng.rand() : fine ? 10.0 : 5.0
         let part = 2.30 + rng.signed() * 4.0 + sin(2 * layer + side) * 1.82 + side * 1.2 * sin(3 * layer)
         let delay = 19 * side + 23 * sin(6 * layer + side) + 5 * (local - 0.5)
@@ -301,22 +522,27 @@ struct Flax {
         }
         let shade =
             3.73 + 0.32 * front + gloss * 1.48 + 0.78 * cos(layer * 6.5 + 0.95) + 0.92 * ease(0.55, 0, layer)
-        let slot = UInt32(max(0, min(6, Int(shade.rounded()))))
-        ribbon(p: p, side: side, layer: layer, end: end, width: width, phase: sweep, slot: slot, steps: 94)
+        let streak = self.fine
+            ? 0.83 * cos(7 * layer + side * 0.51) - 0.55 * ease(1.75, 3, layer) : 0
+        let slot = UInt32(max(0, min(6, Int((shade + streak).rounded()))))
+        ribbon(p: p, side: side, layer: layer, end: end, width: stroke,
+            phase: sweep, slot: slot, steps: self.fine ? 74 : 94, guide: .wave)
     }
 
     // Sweep away from the temple to expose the eye in profile. Bring
     // strands forward again at different heights to clear the sweater.
-    private func sideSweep(_ p: V, _ depth: Double, _ phase: Double, _ steps: Int, _ side: Double)
+    private func sideSweep(_ p: V, _ depth: Double, _ phase: Double, _ guide: Guide, _ side: Double)
         -> V
     {
         let y = p.y
-        let t = steps == 68 ? depth / 1.9 : depth / 2.35
+        let t = guide == .underlayer ? depth / 1.9 : depth / 2.35
         let bias = sin(phase * 0.43)
         let start = ease(790, 497, y)
         let front = ease(2.62, 2.13, depth)
         let drop = ease(444, 167, y)
-        let shoulder = ease((side > 0 ? 246 : 157) + 32 * bias - 38 * t, -145 - 36 * t, y)
+        let shoulder = fine
+            ? ease(344 + 47 * bias - 54 * t, -109 - 44 * t, y)
+            : ease((side > 0 ? 246 : 157) + 32 * bias - 38 * t, -145 - 36 * t, y)
         let rear = ease(1.68, 2.81, depth)
         let part = 27 * cos(phase * 0.32 + y / 105)
         var q = p
@@ -338,15 +564,55 @@ struct Flax {
         return q
     }
 
+    // Each skinned vertex needs its own record in scene.json. Spend those
+    // records on the bends. Retain the buried root, emergence and final tip.
+    private func samples(_ p: [V], steps: Int) -> [Int] {
+        var ids = Array(0...steps)
+        let count = (steps * 3) / 5 + 1
+        while ids.count > count {
+            var cheapest = 2
+            var cost = Double.infinity
+            for j in 2..<(ids.count - 1) {
+                let a = p[ids[j - 1]]
+                let b = p[ids[j]]
+                let c = p[ids[j + 1]]
+                let v = c - a
+                let vv = max(1e-12, simd_length_squared(v))
+                let error = simd_length_squared(b - a - v * clamp(simd_dot(b - a, v) / vv))
+                let penalty = ids[j] < 6 ? 2.3 : 1.0
+                let score = (error + 0.000035 * vv) * penalty
+                if score < cost {
+                    cost = score
+                    cheapest = j
+                }
+            }
+            ids.remove(at: cheapest)
+        }
+        return ids
+    }
+
     private mutating func ribbon(
-        p: [V], side: Double, layer: Double, end: Double, width: Double, phase: Double, slot: UInt32, steps: Int
+        p: [V], side: Double, layer: Double, end: Double, width: Double, phase: Double, slot: UInt32,
+        steps: Int, guide: Guide = .fringe
     ) {
         var path = [V]()
+        let seed = fine ? rng.rand() * 24 : 0
         for i in 0...steps {
             let t = Double(i) / Double(steps)
             let r = end * (0.60 * t + 0.40 * t * t)
             let c = spline(p, r)
-            path.append(swept ? sideSweep(c, layer, phase, steps, side) : c)
+            let styled = swept && guide != .draped ? sideSweep(c, layer, phase, guide, side) : c
+            path.append(fine ? loosen(styled, layer, side, phase, seed, guide, width, t) : styled)
+        }
+        if fine && (guide == .underlayer || guide == .wave) {
+            // Soften abrupt changes in curvature where the guides leave
+            // the shoulders. Keep the first few root segments fixed.
+            for _ in 0..<3 {
+                let old = path
+                for i in 4..<(path.count - 1) {
+                    path[i] = old[i] * 0.5 + (old[i - 1] + old[i + 1]) * 0.25
+                }
+            }
         }
         let u = 0.022 + 0.956 * rng.rand()
         let grad = 0.78 + rng.rand() * 0.22
@@ -354,10 +620,11 @@ struct Flax {
         let base = UInt32(points.count)
         var flow = 0.0
         var prev = V.zero
-        for i in 0...steps {
+        let retained = fine ? samples(path, steps: steps) : Array(0...steps)
+        for (index, i) in retained.enumerated() {
             let t = Double(i) / Double(steps)
             let q = path[i]
-            if i > 0 { flow += simd_distance(path[i - 1], q) }
+            if index > 0 { flow += simd_distance(path[retained[index - 1]], q) }
             let tangent = simd_normalize(path[min(steps, i + 1)] - path[max(0, i - 1)])
             let w = min(1.0, layer * 0.25)
             let sweepAngle = swept ? 0.48 * ease(820, 531, q.y) * ease(-124, 282, q.y) : 0.0
@@ -375,7 +642,8 @@ struct Flax {
             prev = axis
             let normal = simd_normalize(simd_cross(tangent, axis))
             let tap = 0.035 + 0.965 * ease(1, 0.78, t)
-            let half = 0.5 * width * tap * (0.12 + 0.88 * ease(0, 0.134, t))
+            let rootScale = fine ? (0.41 + 0.59 * ease(0, 0.09, t)) : (0.12 + 0.88 * ease(0, 0.134, t))
+            let half = 0.5 * width * tap * rootScale
             for s in [-1.0, 1.0] {
                 points.append(origin + (q + s * half * axis) * (unit / 1000))
                 let norm = simd_normalize(normal + s * axis * 0.071)
@@ -383,7 +651,7 @@ struct Flax {
                 uv.append(SIMD2(Float(u + s * width / 2100), Float(min(0.99, grad * flow / 2220))))
             }
             if i > 0 {
-                let j = base + UInt32(i * 2)
+                let j = base + UInt32(index * 2)
                 indices += [j - 2, j, j - 1, j - 1, j, j + 1]
                 slots += [slot, slot]
             }
@@ -400,7 +668,10 @@ struct Flax {
         }
         let tex = try pigment()
         scene.images[tex.id] = tex
-        let colors: [V] = [
+        let colors: [V] = fine ? [
+            [0.23, 0.15, 0.103], [0.32, 0.23, 0.16], [0.425, 0.31, 0.215],
+            [0.568, 0.42, 0.29], [0.690, 0.539, 0.39], [0.808, 0.68, 0.515], [0.955, 0.844, 0.694],
+        ] : [
             [0.13, 0.079, 0.052], [0.205, 0.147, 0.095], [0.34, 0.254, 0.163],
             [0.487, 0.35, 0.214], [0.639, 0.476, 0.292], [0.803, 0.662, 0.431], [0.944, 0.832, 0.625],
         ]
@@ -410,18 +681,24 @@ struct Flax {
             }
             m.baseColorFactor = SIMD4(colors[i], 1)
             m.baseColorTexture = TextureBinding(imageID: tex.id, wrapS: .clampToEdge, wrapT: .clampToEdge)
-            m.roughnessFactor = 0.259
-            m.metallicFactor = 0.090
+            m.roughnessFactor = fine ? 0.312 : 0.259
+            m.metallicFactor = fine ? 0.034 : 0.090
             m.anisotropy = 0.74
             m.hairRoughness = 0
             scene.materials[key] = m
         }
         for side in [-1.0, 1.0] {
-            for index in 0..<1190 { grow(side: side, index: index, count: 1190) }
+            let count = fine ? 2660 : 1190
+            for index in 0..<count { grow(side: side, index: index, count: count) }
             layers(side: side)
-            fringe(side: side)
+            if fine { hairline(side) } else { fringe(side: side) }
         }
-        for side in [-1.0, 1.0] { down(side: side) }
+        if fine {
+            for side in [-1.0, 1.0] { mantle(side) }
+            for side in [-1.0, 1.0] { crown(side) }
+        } else {
+            for side in [-1.0, 1.0] { down(side: side) }
+        }
         let raw = try MeshHandle.buildFromRaw(
             id: hair.meshID, positions: points, faceCornerCounts: Array(repeating: 3, count: slots.count),
             faceVertexIndices: indices, cornerUVs: indices.map { uv[Int($0)] },

@@ -21,6 +21,9 @@ elif [[ "${1:-}" == silk ]]; then
 elif [[ "${1:-}" == eyes ]]; then
     sources=(Scripts/Iona/{Pearl,Waves,Flax,Eyes}.swift)
     tool=eyepass
+elif [[ "${1:-}" == gossamer ]]; then
+    sources=(Scripts/Iona/{Pearl,Waves,Flax,Gossamer}.swift)
+    tool=gossamerpass
 elif [[ "${1:-}" == review ]]; then
     sources=(-parse-as-library Scripts/Iona/Review.swift)
     tool=review
