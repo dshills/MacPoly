@@ -100,8 +100,8 @@ final class LightShapeRenderTests: XCTestCase {
     func testBallDistanceThroughTheRim() {
         let middle = simd_normalize(SIMD3<Float>(1, 2, 3))
         // Include the capped cone just outside the surface and origins on and inside it.
-        let sizes: [(Float, Float)] = [(100, 0.001), (900, 0.001), (1, 0.001), (3, 0.2), (0.02, 0.019),
-                                       (1, 0.99999), (1, 1), (1, 1.1), (1, 0)]
+        let sizes: [(Float, Float)] = [(100, 0.001), (900, 0.001), (30, 0.001), (30, 0.005), (1, 0.001),
+                                       (3, 0.2), (0.02, 0.019), (1, 0.99999), (1, 1), (1, 1.1), (1, 0)]
         for (distance, radius) in sizes {
             let d = Double(distance), r = Double(radius)
             let share = min(r * r / (d * d), 0.9999)
@@ -127,7 +127,7 @@ final class LightShapeRenderTests: XCTestCase {
     func testDistantBallShadowOnCPU() throws { try checkDistantBallShadow(onChip: false) }
     func testDistantBallShadowOnMetal() throws { try checkDistantBallShadow(onChip: true) }
 
-    /// Even 20 mm below the lamp, the screen covers every ray to its 1 mm radius surface.
+    /// Each screen is below the entire emitting sphere and covers every ray from the floor to it.
     private func checkDistantBallShadow(onChip: Bool) throws {
         let lamp = SIMD3<Double>(26.72612381, 53.45224762, 80.17836761)
         let near = lamp - SIMD3<Double>(0, 0.02, 0)
@@ -145,18 +145,19 @@ final class LightShapeRenderTests: XCTestCase {
         }
         let base: [DocumentCommand] = [.createMaterial(material: chalk), slab(floor, .zero, "Floor"),
                                        .addObject(object: camera), .setActiveCamera(camera.id)]
-        func energy(_ blocker: SIMD3<Double>?, radius: Double = 0.001, intensity: Double = 400_000) throws -> Double {
+        func energy(_ blocker: SIMD3<Double>?, radius: Double = 0.001, intensity: Double = 400_000,
+                    center: SIMD3<Double> = lamp, side: Int = 32) throws -> Double {
             let data = LightData(kind: .point, intensity: intensity, shaping: LightShaping(sourceRadius: radius))
             let light = SceneObject(name: "Lamp", collectionID: scene.rootCollectionID,
-                                    transform: Transform(translation: lamp), kind: .light(data))
+                                    transform: Transform(translation: center), kind: .light(data))
             var commands = base + [.addObject(object: light)]
             if let blocker { commands.append(slab(screen, blocker, "Screen")) }
             let doc = try DocumentReducer.apply(command: .batch(commands: commands, label: "Ball shadow"),
                                                 to: scene, selection: SelectionState()).get().snapshot
             let packet = SceneEvaluator().evaluate(snapshot: doc, frame: 0, quality: .full, aspectRatio: 1)
-            let picture = try render(packet, onChip: onChip, calibrated: true, samples: 64, side: 32)
-            XCTAssertEqual(picture.beauty.count, 1024)
-            XCTAssertEqual(picture.position.count, 1024)
+            let picture = try render(packet, onChip: onChip, calibrated: true, samples: 64, side: side)
+            XCTAssertEqual(picture.beauty.count, side * side)
+            XCTAssertEqual(picture.position.count, side * side)
             XCTAssertTrue(picture.beauty.allSatisfy { $0.w > 0.99 })
             XCTAssertTrue(picture.position.allSatisfy { abs($0.y) < 0.001 && abs($0.x) < 1 && abs($0.z) < 1 })
             return picture.mean
@@ -168,6 +169,16 @@ final class LightShapeRenderTests: XCTestCase {
         XCTAssertEqual(try energy(near), 0, accuracy: open * 1e-4)
         XCTAssertEqual(try energy(near, radius: 0), 0, accuracy: open * 1e-4)
         XCTAssertEqual(try energy(nil, radius: 0), open, accuracy: open * 0.01)
+
+        // At 30 m the larger sphere clears the screen by just 3 mm.
+        let studio = simd_normalize(SIMD3<Double>(1, 2, 3)) * 30
+        let screenBelow = studio - SIMD3<Double>(0, 0.008, 0)
+        for radius in [0.001, 0.005] {
+            let lit = try energy(nil, radius: radius, intensity: 36_000, center: studio, side: 24)
+            let blocked = try energy(screenBelow, radius: radius, intensity: 36_000, center: studio, side: 24)
+            XCTAssertGreaterThan(lit, 0.01)
+            XCTAssertEqual(blocked, 0, accuracy: lit * 1e-4, "30 m lamp, radius \(radius) m, 8 mm gap")
+        }
     }
 
     /// Making a light softer keeps its brightness.
