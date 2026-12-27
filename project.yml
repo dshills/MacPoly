@@ -652,6 +652,22 @@ schemes:
         - PolyStorageTests
         - PolyEvaluationTests
         - PolyExchangeTests
+  MacPoly-Focused:
+    build:
+      targets:
+        PolyGeometry: all
+        PolyCore: all
+        PolyStorage: all
+        PolyEvaluation: all
+        PolyExchange: all
+    test:
+      config: Debug
+      targets:
+        - PolyGeometryTests
+        - PolyCoreTests
+        - PolyStorageTests
+        - PolyEvaluationTests
+        - PolyExchangeTests
   MacPoly-Metal:
     build:
       targets:
