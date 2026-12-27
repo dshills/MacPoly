@@ -433,6 +433,35 @@ final class ReplicaModifierTests: XCTestCase {
         try check(source, 8)
     }
 
+    // Analytic reference for twoSeamedQuads. The sharp shared edge gives each
+    // corner a single-face fan. Both unit squares start with +Z normals and
+    // a quarter-turn wedge, with the authored tilt pointing along +X.
+    private func liftedQuadNormals(_ points: [PGVec3d]) -> [PGVec3f] {
+        let tilt = atan2(Double(Float(0.6)), Double(Float(0.8)))
+        var result: [PGVec3f] = []
+        for indices in [[0, 1, 4, 3], [1, 2, 5, 4]] {
+            let p = indices.map { SIMD3<Double>(points[$0].x, points[$0].y, points[$0].z) }
+            let n = simd_normalize(simd_cross(p[2] - p[0], p[3] - p[1]))
+            for i in 0..<4 {
+                let a = simd_normalize(p[(i + 1) % 4] - p[i])
+                let b = simd_normalize(p[(i + 3) % 4] - p[i])
+                let u = simd_normalize(a - simd_dot(a, n) * n)
+                let v = simd_normalize(b - simd_dot(b, n) * n)
+                let wedge = acos(simd_dot(u, v))
+                // +X starts on the first ray at corner 0 and the last ray
+                // at corner 3. Corners 1 and 2 divide the outside arc in thirds.
+                let third = (2 * Double.pi - wedge) / 3
+                let azimuth = [0, wedge + 2 * third, wedge + third, wedge][i]
+                let tangent = cos(azimuth) * u + sin(azimuth) * simd_cross(n, u)
+                // The original mean angle to the two rays was pi/2.
+                let polar = tilt * (acos(simd_dot(a, n)) + acos(simd_dot(b, n))) / Double.pi
+                let direction = cos(polar) * n + sin(polar) * tangent
+                result.append(.init(x: Float(direction.x), y: Float(direction.y), z: Float(direction.z)))
+            }
+        }
+        return result
+    }
+
     func testLiftMatchesIntactQuadSamplesAfterReload() throws {
         let base = try twoSeamedQuads()
         defer { pg_mesh_release(base) }
@@ -443,7 +472,15 @@ final class ReplicaModifierTests: XCTestCase {
         let colors = (0..<8).map { PGVec4f(x: Float($0) / 8, y: 0, z: 1, w: 1) }
         XCTAssertEqual(pg_mesh_edit_layer(pinned, true, PG_LAYER_ADD, 0, 0, "Paint", nil, colors, 8, &colored), PG_OK)
         XCTAssertEqual(pg_mesh_edit_layer(colored, false, PG_LAYER_ADD, 0, 0, "Back", nil, nil, 0, &layered), PG_OK)
-        let split = try preview(XCTUnwrap(layered), slide: 0, lift: 0.2)
+        let source = try XCTUnwrap(layered)
+        let originalBytes = try encoded(source)
+        guard pg_mesh_vertex_count(source) == 6, pg_mesh_corner_count(source) == 8 else {
+            return XCTFail("Expected two quads sharing one edge")
+        }
+        var points = UnsafeBufferPointer(start: pg_mesh_vertices(source), count: 6).map(\.position)
+        points[1].z += 0.2
+        let directions = liftedQuadNormals(points)
+        let split = try preview(source, slide: 0, lift: 0.2)
         defer { pg_mesh_release(split) }
         let reloaded = try roundTrip(split, version: 3)
         defer { pg_mesh_release(reloaded) }
@@ -457,15 +494,29 @@ final class ReplicaModifierTests: XCTestCase {
         XCTAssertEqual(pg_modifier_preflight_subdivide(flipped, 1, 16).status, PG_OK)
         XCTAssertEqual(pg_mesh_flip_normals(flipped, nil, 0, &restored, nil), PG_OK)
         XCTAssertEqual(try encoded(XCTUnwrap(restored)), try encoded(reloaded))
-        let points = UnsafeBufferPointer(start: pg_mesh_vertices(split), count: 6).map(\.position)
-        // The cage edit also turns the authored normals. Give the intact quads
-        // the same pre-save directions, matching both sides of the UV seam.
-        let original = UnsafeBufferPointer(start: pg_mesh_corners(layered), count: pg_mesh_corner_count(layered))
+        guard pg_mesh_vertex_count(split) == points.count, pg_mesh_corner_count(split) == 12 else {
+            return XCTFail("Expected four triangles on the six input vertices")
+        }
+        let moved = try XCTUnwrap(pg_mesh_vertices(split))
+        for (i, p) in points.enumerated() {
+            let actual = moved[i].position
+            XCTAssertEqual([actual.x, actual.y, actual.z], [p.x, p.y, p.z])
+        }
+        // The same vertex can have distinct normals on opposite sides of the seam.
+        let original = UnsafeBufferPointer(start: pg_mesh_corners(source), count: pg_mesh_corner_count(source))
         let edited = UnsafeBufferPointer(start: pg_mesh_corners(split), count: pg_mesh_corner_count(split))
-        let directions = try original.map { corner in
-            try XCTUnwrap(edited.first {
+        for (i, corner) in original.enumerated() {
+            let authored = corner.splitNormal
+            XCTAssertEqual([authored.x, authored.y, authored.z], [0.6, 0, 0.8])
+            let samples = edited.filter {
                 $0.vertexID == corner.vertexID && $0.uv.x == corner.uv.x && $0.uv.y == corner.uv.y
-            }).splitNormal
+            }
+            XCTAssertFalse(samples.isEmpty)
+            let expected = directions[i]
+            for sample in samples {
+                let value = sample.splitNormal
+                XCTAssertEqual([value.x, value.y, value.z], [expected.x, expected.y, expected.z])
+            }
         }
         XCTAssertTrue(directions.prefix(4).allSatisfy { $0.x < 0.6 && $0.y > 0 })
         XCTAssertTrue(directions.suffix(4).allSatisfy { $0.x > 0.6 && $0.y > 0 })
@@ -492,6 +543,7 @@ final class ReplicaModifierTests: XCTestCase {
             let x = a[i].splitNormal, y = b[i].splitNormal
             XCTAssertEqual([x.x, x.y, x.z], [y.x, y.y, y.z])
         }
+        XCTAssertEqual(try encoded(source), originalBytes)
     }
 
     func testSplitHistoryRechecksConcaveFoldedAndCollapsedOutlines() throws {
