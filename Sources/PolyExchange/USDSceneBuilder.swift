@@ -269,6 +269,28 @@ struct USDSceneBuilder {
         var exact: Transform?
         var resets = false
         var moves = false
+        var authoredScale: SIMD3<Double>?
+
+        /// A pivot or a reset can hide an ordinary TRS. Dividing out its signed
+        /// scale first avoids measuring a rotated minimum column just below 1e-6.
+        /// Only accept the scale if the remaining linear map is a proper rotation.
+        func withAuthoredScale(_ local: simd_double4x4) -> Transform? {
+            guard var scale = authoredScale else { return nil }
+            // A reset's authored scale is in world space. Keep the same local
+            // reflection axis as decompose when a parent animates through unit scale.
+            if resets {
+                scale = abs(scale)
+                if local.upperLeft3x3.determinant < 0 { scale.x = -scale.x }
+            }
+            var unscaled = local
+            for i in 0..<3 { unscaled[i] /= scale[i] }
+            guard var parts = try? Transform.decompose(matrix: unscaled, shearTolerance: 1e-6) else { return nil }
+            parts.scale = .one
+            let rigid = parts.matrix
+            for i in 0..<3 where simd_distance(rigid[i], unscaled[i]) > 128 * Double.ulpOfOne { return nil }
+            parts.scale = scale
+            return parts
+        }
     }
 
     /// Where a prim stands below its parent, at a time or without motion.
@@ -277,8 +299,15 @@ struct USDSceneBuilder {
         var result = Placement()
         let order = node.property("xformOpOrder").flatMap(current).map { layer.all($0, "\"", "\"", limit: 256) } ?? plain
         var parts = Transform.identity, isPlain = true, previous = -1
+        var sawScale = false
         for entry in order {
-            if entry == "!resetXformStack!" { result.resets = true; result.matrix = matrix_identity_double4x4; continue }
+            if entry == "!resetXformStack!" {
+                result.resets = true
+                result.matrix = matrix_identity_double4x4
+                result.authoredScale = nil
+                sawScale = false
+                continue
+            }
             let inverted = entry.hasPrefix("!invert!"), key = inverted ? String(entry.dropFirst(8)) : entry
             guard let property = node.property(key), let n = samples.numbers(property, at: time, turns: key.hasPrefix("xformOp:orient")) else { continue }
             if samples.varies(property) { result.moves = true }
@@ -302,16 +331,23 @@ struct USDSceneBuilder {
                 let repaired = FBXImporter.usable(raw)
                 parts.scale = raw
                 for i in 0..<3 where abs(raw[i]) < Transform.minScaleMagnitude { parts.scale[i] = repaired[i] }
+                // Only a single forward scale in the effective op order is a candidate.
+                result.authoredScale = !sawScale && !inverted && raw == parts.scale ? raw : nil
+                sawScale = true
                 m = Transform(scale: parts.scale).matrix
             case "orient" where n.count == 4:
+                result.authoredScale = nil
                 // Written with the real part first.
                 parts.rotation = Quatd(x: n[1], y: n[2], z: n[3], w: n[0]).normalized() ?? .identity
                 m = Transform(rotation: parts.rotation).matrix
             case "transform" where n.count == 16:
+                result.authoredScale = nil
+                sawScale = true
                 // USD multiplies from the left, so its rows are columns here.
                 m = simd_double4x4(columns: ([n[0], n[1], n[2], n[3]], [n[4], n[5], n[6], n[7]], [n[8], n[9], n[10], n[11]],
                                              [n[12] * unit, n[13] * unit, n[14] * unit, n[15]]))
             case let turn where turn.hasPrefix("rotate"):
+                result.authoredScale = nil
                 let letters = Array(turn.dropFirst(6)), axes: [Character: SIMD3<Double>] = ["X": [1, 0, 0], "Y": [0, 1, 0], "Z": [0, 0, 1]]
                 guard letters.count == n.count else { continue }
                 for letter in letters {
@@ -326,8 +362,12 @@ struct USDSceneBuilder {
                 parts.rotation = Quatd.fromRotationMatrix(result.matrix.upperLeft3x3)
             }
         }
-        if !result.matrix.isFinite { result.matrix = matrix_identity_double4x4; isPlain = false }
-        if isPlain, !result.resets { result.exact = parts }
+        if !result.matrix.isFinite {
+            result.matrix = matrix_identity_double4x4
+            result.authoredScale = nil
+        } else if isPlain, !result.resets {
+            result.exact = parts
+        }
         return result
     }
 
