@@ -1047,6 +1047,88 @@ final class HeelHeightTests: XCTestCase {
         XCTAssertEqual(both.clips[clip]?.blockHeels?.count, 4)
     }
 
+    /// A record whose foot is not there, as an older version can leave one, stays until somebody edits what it is about. A foot that goes takes only its own.
+    func testARecordWithoutItsFootStaysWhenOthersChange() throws {
+        let pair = try Pair(), clip = pair.clip, rig = pair.rigs[0], other = pair.rigs[1]
+        var high = try wearing(.heeled, other, wearing(.heeled, rig, pair.bare))
+        var odd = try XCTUnwrap(high.clips[clip]?.blockHeels?.first { $0.rig == other })
+        odd.foot = JointID()
+        high.clips[clip]!.setBlockHeels(high.clips[clip]!.blockHeels! + [odd])
+        high = try reopened(high)
+        let all = try XCTUnwrap(high.clips[clip]?.blockHeels)
+        XCTAssertTrue(all.contains(odd))
+        for id in pair.rigs {
+            var bones = try XCTUnwrap(high.skeletons[id])
+            bones.name = "Renamed"
+            XCTAssertEqual(try run(.updateSkeleton(skeleton: bones), high).clips, high.clips)
+        }
+        // The other figure takes its boots off, or gets another heel.
+        let off = try wearing(.soft, rig, high), figure = pair.ids[0], raised = try run(high.heelHeightCommand(0.03, on: figure), high)
+        XCTAssertEqual(off.clips[clip]?.blockHeels, all.filter { $0.rig == other })
+        XCTAssertEqual(raised.clips[clip]?.blockHeels?.filter { $0.rig == other }, all.filter { $0.rig == other })
+        XCTAssertEqual(try reopened(off).clips, off.clips)
+        // Its own figure keeps it on heels, and has nothing left to say on flat feet.
+        XCTAssertTrue(try XCTUnwrap(run(high.heelHeightCommand(0.03, on: pair.ids[1]), high).clips[clip]?.blockHeels).contains(odd))
+        XCTAssertEqual(try wearing(.soft, other, high).clips[clip]?.blockHeels, all.filter { $0.rig == rig })
+        // A new one is still refused, also beside one that is there.
+        var second = odd
+        second.foot = JointID()
+        XCTAssertThrowsError(try run(.updateClipRange(clipID: clip, blockHeels: all + [second]), high))
+        var changed = odd
+        changed.ways[0].change[1] += 0.01
+        XCTAssertThrowsError(try run(.updateClipRange(clipID: clip, blockHeels: all.filter { $0 != odd } + [changed]), high))
+        XCTAssertEqual(try run(.updateClipRange(clipID: clip, blockHeels: all), high).clips, high.clips)
+    }
+
+    /// A foot whose goal was deleted gets another one. Keys that came along give back exactly what they got, and those made on heels go down with the foot.
+    func testAFootWithANewGoalTakesItsHeelsOff() throws {
+        let pair = try Pair(), clip = pair.clip, rig = pair.rigs[0], other = pair.rigs[1], figure = pair.ids[0]
+        let bare = try XCTUnwrap(pair.bare.skeletons[rig]), left = try HumanBones(bare).left.foot, foot = try XCTUnwrap(bare.ikConstraints.first { $0.endEffectorJointID == left }), old = try XCTUnwrap(foot.targetObjectID), fresh = ObjectID()
+        /// Deletes the goal and lets a new one lead the foot. `renamed` gives its keys new identities, `way` moves some of them.
+        func led(_ scene: DocumentSnapshot, renamed: Bool, by way: SIMD3<Double> = .zero) throws -> DocumentSnapshot {
+            let goal = try XCTUnwrap(scene.objects[old]), keys = try XCTUnwrap(scene.clips[clip]?.tracks.first { $0.target == .objectTranslation(old) }).keyframes
+            var next = try run(.deleteObjects(objectIDs: [old], keepChildren: false), scene)
+            next = try run(.addObject(object: SceneObject(id: fresh, name: "New goal", collectionID: goal.collectionID, parentID: goal.parentID, transform: goal.transform, kind: goal.kind)), next)
+            var bones = try XCTUnwrap(next.skeletons[rig])
+            let i = try XCTUnwrap(bones.ikConstraints.firstIndex { $0.id == foot.id })
+            bones.ikConstraints[i].targetObjectID = fresh
+            next = try run(.updateSkeleton(skeleton: bones), next)
+            for (i, key) in keys.enumerated() {
+                guard case .vec3(let place) = key.value else { continue }
+                let made = Keyframe(id: renamed ? KeyID() : key.id, tick: key.tick, value: .vec3((4...9).contains(i) ? place + way : place), interpolation: key.interpolation, inTangent: key.inTangent, outTangent: key.outTangent)
+                next = try run(.insertKeyframe(clipID: clip, target: .objectTranslation(fresh), keyframe: made), next)
+            }
+            return next
+        }
+        let high = try wearing(.heeled, other, wearing(.heeled, rig, pair.bare)), beside = try XCTUnwrap(high.clips[clip]?.blockHeels).filter { $0.rig == other }
+        for (name, renamed, way, limit) in [("its keys", false, SIMD3<Double>.zero, 1e-6), ("its keys, moved", false, [0.01, 0.02, -0.03], 1e-6), ("new keys", true, .zero, 1e-3)] {
+            let wanted = try keys(clip, rig, led(pair.bare, renamed: renamed, by: way)), on = try led(high, renamed: renamed, by: way)
+            for heights in [[], [0.03], [0.03, 0.09]] as [[Double]] {
+                var scene = on
+                for height in heights { scene = try run(scene.heelHeightCommand(height, on: figure), scene) }
+                for (place, scene) in [("memory", scene), ("disk", try reopened(scene))] {
+                    let off = try wearing(.soft, rig, scene), text = "\(name), \(heights), \(place)"
+                    try expectSameKeys(keys(clip, rig, off), wanted, text, limit: limit)
+                    XCTAssertEqual(off.clips[clip]?.blockHeels, beside, text)
+                    try expectSameKeys(keys(clip, other, off), keys(clip, other, high), text + ", beside")
+                }
+            }
+        }
+        let on = try led(high, renamed: false), history = TransactionHistory(initialSnapshot: on)
+        XCTAssertTrue(try history.commit(command: on.dressCommand([Garment(.boots)], on: figure).command).isCommitted)
+        XCTAssertNotEqual(history.currentSnapshot.clips, on.clips)
+        _ = try history.undo().get()
+        XCTAssertEqual(history.currentSnapshot.clips, on.clips)
+    }
+
+    /// Heels that change while a foot has no goal say nothing new about the keys that are gone. They fit again when they come back.
+    func testKeysOfALostGoalKeepTheirWays() throws {
+        let walk = try Walk(), clip = walk.clip, goal = walk.goals[0], high = try wearing(.heeled, walk.rig.id, walk.bare), before = try XCTUnwrap(high.clips[clip]?.blockHeels?.first { $0.goal == goal })
+        let gone = try run(.deleteObjects(objectIDs: [goal], keepChildren: false), high), next = try run(gone.heelHeightCommand(0.03, on: walk.id), gone)
+        XCTAssertEqual(next.clips[clip]?.blockHeels?.first { $0.foot == before.foot }?.ways, before.ways)
+        XCTAssertNil(try wearing(.soft, walk.rig.id, next).clips[clip]?.blockHeels)
+    }
+
     /// Feet that cannot bend are not raised, and nothing about their walk changes.
     func testFeetWithoutToesKeepTheirWalk() throws {
         let id = ObjectID(), empty = DocumentSnapshot.makeEmpty()

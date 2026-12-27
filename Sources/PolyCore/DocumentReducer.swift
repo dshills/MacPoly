@@ -1909,7 +1909,7 @@ public enum DocumentReducer {
 
                 case .updateClipRange(let clipID, let fps, let startFrame, let endFrame, let terminalKeyFrame, let name, let blockHeels):
                     guard var clip = next.clips[clipID] else { throw PolyCoreError.clipNotFound(clipID) }
-                    let heels = try blockHeels.map { try checkedHeels($0, in: next) }
+                    let heels = try blockHeels.map { try checkedHeels($0, in: next, beside: clip.blockHeels ?? []) }
                     if let fps { clip.fps = fps; clip.action?.frameRate = nil }
                     if let startFrame { clip.startFrame = startFrame }
                     if let endFrame { clip.endFrame = endFrame }
@@ -2215,10 +2215,10 @@ public enum DocumentReducer {
                         throw PolyCoreError.invalidOperation("Reordering or deleting joints would invalidate skin indices. Unbind first.")
                     }
                     // An edit of the bones may have started before the figure got its clip.
-                    let clip = next.skeletons[skeleton.id]?.carrier?.clipID
+                    let before = next.skeletons.filter { $0.key == skeleton.id }, clip = before[skeleton.id]?.carrier?.clipID
                     next.skeletons[skeleton.id] = skeleton
                     if skeleton.carrier?.clipID == nil { next.skeletons[skeleton.id]?.carrier?.clipID = clip }
-                    next.forgetLostHeels()
+                    next.forgetHeels(ofFeetGoneFrom: before)
 
                 case .deleteSkeleton(let skeletonID):
                     guard next.skeletons[skeletonID] != nil else {
@@ -2259,8 +2259,9 @@ public enum DocumentReducer {
 
                 case .removeBones(let removal):
                     for id in removal.objectIDs { try ensureUnlocked(id, in: next) }
+                    let before = next.skeletons
                     try removal.apply(to: &next)
-                    next.forgetLostHeels()
+                    next.forgetHeels(ofFeetGoneFrom: before)
                     affectedObjectIDs = removal.objectIDs
 
                 case .setVertexGroups(let objectID, let groups, _):
@@ -2912,10 +2913,11 @@ public enum DocumentReducer {
         }
     }
 
-    private static func checkedHeels(_ heels: [BlockHeel], in snapshot: DocumentSnapshot) throws -> [BlockHeel] {
+    /// `present` is what the clip has already. It may name a foot that is missing, so that an edit of something else does not lose it.
+    private static func checkedHeels(_ heels: [BlockHeel], in snapshot: DocumentSnapshot, beside present: [BlockHeel] = []) throws -> [BlockHeel] {
         // An older version can leave an armature in here that is gone.
-        let known = heels.filter { snapshot.skeletons[$0.rig] != nil }
-        guard snapshot.standing(known).count == known.count else { throw PolyCoreError.invalidOperation("What a block heel added names a foot that its armature does not have.") }
+        let known = heels.filter { snapshot.skeletons[$0.rig] != nil }, new = known.filter { !present.contains($0) }
+        guard snapshot.standing(new).count == new.count else { throw PolyCoreError.invalidOperation("What a block heel added names a foot that its armature does not have.") }
         guard BlockHeel.areValid(known) else {
             throw PolyCoreError.invalidAnimationParameter("What a block heel added has to be finite ways and turns, and the same foot, key or time cannot have two different ones.")
         }

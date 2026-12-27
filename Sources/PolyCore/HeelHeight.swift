@@ -99,12 +99,19 @@ public extension DocumentSnapshot {
         return heels.filter { feet[$0.rig]?.contains($0.foot) == true }
     }
 
-    /// A foot that was removed takes its record along. What an armature that is gone left behind stays as it is.
-    internal mutating func forgetLostHeels() {
+    /// A foot that was just removed takes its record along. One that was missing before, as an older version can leave it, stays as it is.
+    internal mutating func forgetHeels(ofFeetGoneFrom before: [SkeletonID: SkeletonResource]) {
+        var gone = [SkeletonID: Set<JointID>]()
+        for (id, old) in before {
+            guard let now = skeletons[id] else { continue }
+            let lost = Set(old.joints.map(\.id)).subtracting(now.joints.map(\.id))
+            if !lost.isEmpty { gone[id] = lost }
+        }
+        guard !gone.isEmpty else { return }
         for id in clips.keys {
             guard let heels = clips[id]?.blockHeels else { continue }
-            let kept = Set(standing(heels))
-            clips[id]?.setBlockHeels(heels.filter { skeletons[$0.rig] == nil || kept.contains($0) })
+            let kept = heels.filter { gone[$0.rig]?.contains($0.foot) != true }
+            if kept.count < heels.count { clips[id]?.setBlockHeels(kept) }
         }
     }
 
@@ -283,9 +290,18 @@ public extension DocumentSnapshot {
             }
             var done = [TrackTarget: [Keyframe]](), written = [BlockHeel](), trails = [JointID: HeelTrail]()
             for foot in [stand.body.left.foot, stand.body.right.foot] {
-                let note = known.first { $0.foot == foot }, leg = stands[foot]
+                var note = known.first { $0.foot == foot }
+                let leg = stands[foot]
+                // The goal was deleted and another one leads the foot now. Only keys that came along have their record, the time alone says nothing about others.
+                if let lost = note, keys.track(.objectTranslation(lost.goal)) == nil, let target = leaders[foot]?.target, let track = keys.track(.objectTranslation(target)) {
+                    let here = Set(track.keyframes.map(\.id)), ways = lost.ways.filter { here.contains($0.key) }
+                    if leg != nil || !ways.isEmpty { note = BlockHeel(rig: lost.rig, foot: foot, goal: target, ways: ways, turns: lost.turns) }
+                }
                 guard let goal = note?.goal ?? leg?.target else { continue }
-                var heel = BlockHeel(rig: rig.id, foot: foot, goal: goal, ways: [], turns: [])
+                // Keys that are gone for now keep what is known about them.
+                var heel = BlockHeel(rig: rig.id, foot: foot, goal: goal, ways: note?.ways ?? [], turns: note?.turns ?? [])
+                /// Nobody knows how much of a key made on heels is due to them. What this change adds is not all of it, so nothing is written down and the leg tells later.
+                func isOpen(_ trail: HeelTrail, _ i: Int) -> Bool { wasOnBlock && leg != nil && !trail.isKnown(i) }
                 if let track = keys.track(.objectTranslation(goal)) {
                     let all = track.keyframes, old = HeelTrail(note?.ways ?? [], on: all)
                     func more(_ key: Keyframe) -> SIMD3<Double> {
@@ -301,7 +317,8 @@ public extension DocumentSnapshot {
                     done[track.target] = moved
                     after.replace(track, with: moved)
                     trails[foot] = HeelTrail(ways, on: all)
-                    heel.ways = all.indices.map { i in
+                    heel.ways = all.indices.compactMap { i in
+                        if isOpen(old, i) { return nil }
                         let way = old.way(i) + ways[i], slope = (old.slope(i) ?? .zero) + tilts[i], isBent = all[i].inTangent != nil || all[i].outTangent != nil
                         return .init(key: all[i].id, tick: all[i].tick, change: [way.x, way.y, way.z], slope: isBent ? [slope.x, slope.y, slope.z] : nil)
                     }
@@ -313,15 +330,21 @@ public extension DocumentSnapshot {
                     func more(_ key: Keyframe) -> Quatd { leg?.still(in: keys, after: after, at: key.tick) ?? .identity }
                     let stills = all.indices.map { i in comesOff && (old.isKnown(i) || leg == nil) ? old.turn(i).inverse : more(all[i]) }
                     done[track.target] = footed(all, foot, by: stills)
-                    heel.turns = all.indices.map { i in
+                    let shifts = all.indices.compactMap { i -> BlockHeel.Shift? in
+                        if isOpen(old, i) { return nil }
                         let q = (stills[i] * old.turn(i)).normalized() ?? .identity
                         return .init(key: all[i].id, tick: all[i].tick, change: [q.x, q.y, q.z, q.w])
                     }
+                    // No turns at all would say that this foot was never turned.
+                    if !shifts.isEmpty { heel.turns = shifts }
                 }
-                written.append(heel)
+                // The same goes for a foot without any record beside one that has its own.
+                if note != nil || !wasOnBlock { written.append(heel) }
             }
             if clip.blockHeels?.contains(where: { $0.rig == rig.id }) == true || meters > 0 && !written.isEmpty {
-                commands.append(.updateClipRange(clipID: clip.id, blockHeels: standing(clip.blockHeels ?? []).filter { $0.rig != rig.id } + (meters > 0 ? written : [])))
+                // Records of other armatures are not touched, nor those of a foot that this one does not have, as long as it stands on heels.
+                let others = (clip.blockHeels ?? []).filter { $0.rig != rig.id }, strange = known.filter { !feet.contains($0.foot) }
+                commands.append(.updateClipRange(clipID: clip.id, blockHeels: others + (meters > 0 ? strange + written : [])))
             }
             for track in clip.tracks {
                 func change(_ value: (KeyframeValue) -> KeyframeValue, slope: ([Double]) -> [Double] = { $0 }) {
