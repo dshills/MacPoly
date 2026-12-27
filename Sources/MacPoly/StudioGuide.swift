@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyAutomation
 
 /// Decides the one line of help at the bottom of the window: what to do next, given what the artist is doing now.
 /// It has no interface code, so the unit tests can check every situation.

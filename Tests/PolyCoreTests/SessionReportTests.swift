@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyAutomation
 import XCTest
 
 final class SessionReportTests: XCTestCase {

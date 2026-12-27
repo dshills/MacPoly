@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 import PolyCore
+import PolyAutomation
 
 final class ExtensionHostTests: XCTestCase {
     private static func review(_ fields: [String:Any] = [:]) throws -> ExtensionReview {

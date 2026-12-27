@@ -1,6 +1,7 @@
 import XCTest
 import simd
 @testable import PolyCore
+import PolyAutomation
 
 /// Boots with a block heel are a choice. Soft ones stay as they were.
 final class BootShapeTests: XCTestCase {

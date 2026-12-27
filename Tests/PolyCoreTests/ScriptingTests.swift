@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import PolyCore
+@testable import PolyAutomation
 
 final class ScriptingTests: XCTestCase {
     private typealias Record = [String: Any]

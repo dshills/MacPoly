@@ -1,6 +1,7 @@
 import XCTest
 import simd
 @testable import PolyCore
+import PolyAutomation
 @testable import PolyEvaluation
 
 /// Copy Location, Rotation, Scale and Track To with a bone in place of an object.

@@ -1,6 +1,7 @@
 import XCTest
 import simd
 @testable import PolyCore
+import PolyAutomation
 
 /// Clothes from a recipe fit every body, bend with it and leave out what they cover.
 final class GarmentTests: XCTestCase {

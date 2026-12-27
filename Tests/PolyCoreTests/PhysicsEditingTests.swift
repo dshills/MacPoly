@@ -1,4 +1,5 @@
 import PolyCore
+import PolyAutomation
 import PolyGeometry
 import XCTest
 import simd

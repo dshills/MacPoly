@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import PolyCore
+import PolyAutomation
 
 /// Real scripts in plain shell. They talk to MacPoly with nothing but printf
 /// and nc, as a language without a client package would.

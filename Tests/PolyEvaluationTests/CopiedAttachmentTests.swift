@@ -1,6 +1,6 @@
 import XCTest
 import simd
-@testable import PolyCore
+@_spi(Automation) @testable import PolyCore
 @testable import PolyEvaluation
 
 /// What a duplicated character holds goes to the copy's hand, and copied alone it stays on the hand it had.

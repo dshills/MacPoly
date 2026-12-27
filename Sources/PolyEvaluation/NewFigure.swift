@@ -1,5 +1,6 @@
 import Foundation
 import PolyCore
+import PolyAutomation
 import simd
 
 /// Adds a figure that looks good at once: a drawn one comes with hair that swings in its moves.

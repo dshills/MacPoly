@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import PolyCore
+import PolyAutomation
 
 final class ScriptNeedsTests: XCTestCase {
     private struct Example: Decodable {
