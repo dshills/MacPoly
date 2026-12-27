@@ -110,11 +110,21 @@ struct BoneResponseEditor: View {
 }
 
 enum DynamicsRegion: String {
-    case chest, glutes, thighs
+    case chest, glutes, thighs, abdomen, waist, upperArms
+
+    var upper: Bool { self == .abdomen || self == .waist || self == .upperArms }
+
+    func present(in recipe: StudioCharacter) -> Bool {
+        if self == .chest { return recipe.breastDynamics != nil }
+        return upper ? recipe.upperBodyDynamics != nil : recipe.lowerBodyDynamics != nil
+    }
 
     func mask(in recipe: StudioCharacter) -> [AnatomyMask.Stamp] {
         switch self {
         case .chest: recipe.breastDynamics?.mask ?? []
+        case .abdomen: recipe.upperBodyDynamics?.abdomen.mask ?? []
+        case .waist: recipe.upperBodyDynamics?.waist.mask ?? []
+        case .upperArms: recipe.upperBodyDynamics?.upperArms.mask ?? []
         case .glutes: recipe.lowerBodyDynamics?.glutes.mask ?? []
         case .thighs: recipe.lowerBodyDynamics?.thighs.mask ?? []
         }
@@ -127,12 +137,14 @@ extension CharacterStudioSession {
     func applyAnatomyMask(_ stamps: [AnatomyMask.Stamp]?, to origin: StudioCharacter,
                           region: DynamicsRegion = .chest) throws {
         guard !busy, !previewingKey, recipe == origin,
-              region == .chest ? origin.breastDynamics != nil : origin.lowerBodyDynamics != nil else {
+              region.present(in: origin) else {
             throw PolyCoreError.invalidOperation("The draft changed. Try painting again.")
         }
         let changes = ["mask": stamps]
         if region == .chest {
             edit(try origin.applyingBreastDynamicsPatch(JSONEncoder().encode(changes)))
+        } else if region.upper {
+            edit(try origin.applyingUpperBodyDynamicsPatch(JSONEncoder().encode([region.rawValue: changes])))
         } else {
             edit(try origin.applyingLowerBodyDynamicsPatch(JSONEncoder().encode([region.rawValue: changes])))
         }
@@ -157,7 +169,7 @@ private struct AnatomyMaskEditor: View {
     @State private var cancelled = false
     @State private var message = ""
 
-    private var identifier: String { region == .chest ? "studio.dynamics" : "studio.lower.\(region.rawValue)" }
+    private var identifier: String { region == .chest ? "studio.dynamics" : "studio.\(region.upper ? "upper" : "lower").\(region.rawValue)" }
 
     private var saved: [Stamp] { region.mask(in: session.recipe) }
     private var field: AnatomyMask.Field? { try? AnatomyMask.Field(saved + pending) }
@@ -328,34 +340,20 @@ private struct AnatomyMaskEditor: View {
     }
 }
 
-private struct LowerBodyEditor: View {
+private struct DynamicsPairEditor: View {
     @Bindable var session: CharacterStudioSession
-    @State private var region = DynamicsRegion.glutes
+    let region: DynamicsRegion
+    @Binding var profile: LowerBodyDynamics.Profile
+    let defaults: DynamicBone
     @State private var left = true
-    private var settings: LowerBodyDynamics { session.recipe.lowerBodyDynamics ?? .init() }
-    private var profile: LowerBodyDynamics.Profile { region == .glutes ? settings.glutes : settings.thighs }
-
-    private func edit(_ update: (inout LowerBodyDynamics) -> Void) {
-        var next = settings
-        update(&next)
-        session.field(\.lowerBodyDynamics).wrappedValue = next
-    }
 
     private func change(_ update: (inout LowerBodyDynamics.Profile) -> Void) {
-        edit { if region == .glutes { update(&$0.glutes) } else { update(&$0.thighs) } }
+        var value = profile
+        update(&value)
+        profile = value
     }
 
-    private func slider(_ title: String, range: ClosedRange<Double>, value: Double,
-                        set: @escaping (Double) -> Void) -> some View {
-        let field = Binding(get: { value }, set: { if $0.isFinite { set(min(range.upperBound, max(range.lowerBound, $0))) } })
-        return VStack(spacing: 1) {
-            HStack { Text(title); Spacer(); DynamicsNumber(title: title, value: field) }
-            DynamicsSlider(value: field, range: range, editing: session.editing, cancel: session.cancelDynamicsGesture)
-                .accessibilityLabel(title)
-        }
-    }
-
-    private var pair: some View {
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle("Enable this pair", isOn: Binding(get: { profile.enabled }, set: { flag in change { $0.enabled = flag } }))
             AnatomyMaskEditor(session: session, region: region)
@@ -377,9 +375,102 @@ private struct LowerBodyEditor: View {
             BoneResponseEditor(value: Binding(get: { left ? profile.left : profile.right ?? profile.left },
                 set: { value in change { if left || $0.right == nil { $0.left = value } else { $0.right = value } } }),
                 editing: session.editing, cancel: session.cancelDynamicsGesture,
-                defaults: region == .glutes ? LowerBodyDynamics().glutes.left : LowerBodyDynamics().thighs.left)
+                defaults: defaults)
                 .id(left)
-        }.id(region)
+        }
+    }
+}
+
+private struct UpperBodyEditor: View {
+    @Bindable var session: CharacterStudioSession
+    @State private var region = DynamicsRegion.abdomen
+    private var settings: UpperBodyDynamics { session.recipe.upperBodyDynamics ?? .init() }
+
+    private func field<T>(_ key: WritableKeyPath<UpperBodyDynamics, T>) -> Binding<T> {
+        Binding(get: { settings[keyPath: key] }, set: { value in
+            var copy = settings
+            copy[keyPath: key] = value
+            session.field(\.upperBodyDynamics).wrappedValue = copy
+        })
+    }
+
+    private var path: WritableKeyPath<UpperBodyDynamics, UpperBodyDynamics.Profile> {
+        switch region {
+        case .upperArms: \.upperArms
+        case .waist: \.waist
+        default: \.abdomen
+        }
+    }
+
+    private func slider(_ title: String, _ path: WritableKeyPath<UpperBodyDynamics, Double>) -> some View {
+        let value = field(path)
+        let limited = Binding(get: { value.wrappedValue }, set: { if $0.isFinite { value.wrappedValue = min(1,max(0,$0)) } })
+        return VStack(spacing: 1) {
+            HStack { Text(title); Spacer(); DynamicsNumber(title: title, value: limited) }
+            DynamicsSlider(value: limited, range: 0...1, editing: session.editing, cancel: session.cancelDynamicsGesture)
+                .accessibilityLabel(title)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if session.recipe.upperBodyDynamics == nil {
+                Button("Add Upper Body Dynamics") { session.field(\.upperBodyDynamics).wrappedValue = .init() }
+                    .disabled(session.recipe.detail == .lowPoly)
+                    .accessibilityIdentifier("studio.upper.add")
+            } else {
+                Toggle("Upper body motion", isOn: field(\.enabled)).accessibilityIdentifier("studio.upper.enabled")
+                Picker("Breathing", selection: field(\.breathing)) {
+                    Text("Follow Idle pose").tag(UpperBodyDynamics.Breathing.followPose)
+                    Text("Hold expansion").tag(UpperBodyDynamics.Breathing.hold)
+                    Text("Off").tag(UpperBodyDynamics.Breathing.off)
+                }
+                Text("Follow uses the existing Idle pose. Hold keeps a steady expansion. Both leave the source keys and spring response intact.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                slider("Breath amount", \.breathAmount).disabled(settings.breathing == .off)
+                Toggle("Arm and torso contact", isOn: field(\.armContact))
+                slider("Fitted top support", \.garmentSupport).disabled(session.recipe.fittings.outerwear == .none)
+                Picker("Region", selection: $region) {
+                    Text("Abdomen").tag(DynamicsRegion.abdomen)
+                    Text("Waist").tag(DynamicsRegion.waist)
+                    Text("Upper arms").tag(DynamicsRegion.upperArms)
+                }
+                if region == .upperArms {
+                    Text("In the mask, Outward runs from shoulder to elbow with the arms extended.")
+                        .font(.caption).fixedSize(horizontal: false, vertical: true)
+                }
+                DynamicsPairEditor(session: session, region: region, profile: field(path),
+                                   defaults: UpperBodyDynamics()[keyPath: path].left).id(region)
+                Button("Remove upper body setup") { session.field(\.upperBodyDynamics).wrappedValue = nil }
+            }
+        }
+    }
+}
+
+private struct LowerBodyEditor: View {
+    @Bindable var session: CharacterStudioSession
+    @State private var region = DynamicsRegion.glutes
+    private var settings: LowerBodyDynamics { session.recipe.lowerBodyDynamics ?? .init() }
+    private var profile: LowerBodyDynamics.Profile { region == .glutes ? settings.glutes : settings.thighs }
+
+    private func edit(_ update: (inout LowerBodyDynamics) -> Void) {
+        var next = settings
+        update(&next)
+        session.field(\.lowerBodyDynamics).wrappedValue = next
+    }
+
+    private func change(_ update: (inout LowerBodyDynamics.Profile) -> Void) {
+        edit { if region == .glutes { update(&$0.glutes) } else { update(&$0.thighs) } }
+    }
+
+    private func slider(_ title: String, range: ClosedRange<Double>, value: Double,
+                        set: @escaping (Double) -> Void) -> some View {
+        let field = Binding(get: { value }, set: { if $0.isFinite { set(min(range.upperBound, max(range.lowerBound, $0))) } })
+        return VStack(spacing: 1) {
+            HStack { Text(title); Spacer(); DynamicsNumber(title: title, value: field) }
+            DynamicsSlider(value: field, range: range, editing: session.editing, cancel: session.cancelDynamicsGesture)
+                .accessibilityLabel(title)
+        }
     }
 
     var body: some View {
@@ -406,8 +497,10 @@ private struct LowerBodyEditor: View {
                 Picker("Region", selection: $region) {
                     Text("Glutes").tag(DynamicsRegion.glutes)
                     Text("Upper thighs").tag(DynamicsRegion.thighs)
-                }.pickerStyle(.segmented).onChange(of: region) { _, _ in left = true }
-                pair
+                }.pickerStyle(.segmented)
+                DynamicsPairEditor(session: session, region: region,
+                                   profile: Binding(get: { profile }, set: { value in change { $0 = value } }),
+                                   defaults: region == .glutes ? LowerBodyDynamics().glutes.left : LowerBodyDynamics().thighs.left).id(region)
                 Button("Remove lower body setup") { session.field(\.lowerBodyDynamics).wrappedValue = nil }
             }
         }
@@ -445,6 +538,8 @@ struct StudioBodyDynamicsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Body Dynamics").font(.headline)
+            UpperBodyEditor(session: session)
+            Divider()
             LowerBodyEditor(session: session)
             Divider()
             if session.recipe.breastDynamics == nil {

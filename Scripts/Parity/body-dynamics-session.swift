@@ -110,6 +110,40 @@ import PolyEvaluation
             studio.undo()
             precondition(studio.recipe == previous)
         }
+        let upper = studio.field(\.upperBodyDynamics)
+        upper.wrappedValue = .init()
+        let torso = studio.recipe
+        studio.editing(true)
+        for amount in [0.1,0.25,0.7] { upper.wrappedValue?.breathAmount = amount }
+        studio.editing(false)
+        let breathing = studio.recipe
+        precondition(breathing.upperBodyDynamics?.breathAmount == 0.7)
+        studio.undo()
+        precondition(studio.recipe == torso)
+        studio.redo()
+        upper.wrappedValue?.breathing = .hold
+        let held = studio.recipe
+        studio.editing(true)
+        upper.wrappedValue?.waist.left.frequency = 7
+        studio.cancelDynamicsGesture()
+        studio.editing(false)
+        precondition(studio.recipe == held)
+        for region: DynamicsRegion in [.abdomen,.waist,.upperArms] {
+            try studio.applyAnatomyMask(stroke, to: held, region: region)
+            let saved = try StudioCharacter.read(studio.recipe.encoded())
+            precondition(saved.version == 5 && saved == studio.recipe && region.mask(in: saved) == stroke)
+            do {
+                try studio.applyAnatomyMask(nil, to: held, region: region)
+                fatalError("Accepted stale upper mask")
+            } catch { precondition(studio.recipe == saved) }
+            studio.undo()
+            precondition(studio.recipe == held)
+        }
+        for previous in [breathing, torso, legacy] {
+            studio.undo()
+            precondition(studio.recipe == previous)
+        }
+        print("Passed upper pair masks, stale refusal, hold, breath slider, undo, cancel, redo and v5 reopening.")
         print("Passed seat slider, independent lower maps, stale paint rejection, cancel, undo and v4 reopening.")
         print("Passed add, unlink, right drag, undo, cancel, redo, numeric commit and recipe round trip.")
     }

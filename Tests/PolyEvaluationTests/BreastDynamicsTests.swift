@@ -102,6 +102,48 @@ final class BreastDynamicsTests: XCTestCase {
         XCTAssertEqual(try prepare(recipe).controls.count, 6)
     }
 
+    func testUpperBreathTracksHeavyAndBouncyPosesAcrossPreviewAndInsertion() throws {
+        for style: HumanMove.Style in [.heavy, .bouncy] {
+            var recipe = StudioCharacter(.theo)
+            recipe.motion = .idle
+            recipe.controls.style = style
+            recipe.fittings.outerwear = .shirt
+            recipe.fittings.sleeves = 0.72
+            recipe.upperBodyDynamics = .init()
+            recipe.upperBodyDynamics?.armContact = false
+            recipe.upperBodyDynamics?.abdomen.left.gravityResponse = 0
+            recipe.upperBodyDynamics?.abdomen.left.inertia = 0
+            recipe.lowerBodyDynamics = .init()
+            var preview = StudioCharacter.Preview()
+            let shown = try preview.prepare(recipe, animated: true)
+            let made = try StudioCharacter.read(recipe.encoded()).make()
+            let clip = try XCTUnwrap(made.scene.clips[XCTUnwrap(made.clipID)])
+            let rig = try XCTUnwrap(made.scene.skeletons[made.skeletonID])
+            let controls = try XCTUnwrap(rig.bodyDynamics)
+            let displayed = try XCTUnwrap(shown.scene.skeletons[shown.skeletonID]?.bodyDynamics)
+            XCTAssertEqual(controls.count, 10)
+            let rest = try XCTUnwrap(rig.joints.first { $0.id == controls[4].joint }).restLocalTransform.translation
+            var values = [Double]()
+            for i in 0...clip.endFrame {
+                let a = AnimationEvaluator.evaluate(snapshot: made.scene, clipID: clip.id, frame: i)
+                let b = AnimationEvaluator.evaluate(snapshot: shown.scene, clipID: shown.clipID, frame: i)
+                for j in controls.indices {
+                    let p = try XCTUnwrap(a.jointTranslations[controls[j].joint])
+                    let q = try XCTUnwrap(b.jointTranslations[displayed[j].joint])
+                    XCTAssertLessThan(simd_distance(p,q), 1e-6)
+                    if j == 4 { values.append(simd_distance(p,rest)) }
+                }
+            }
+            let peak = try XCTUnwrap(values.max())
+            XCTAssertGreaterThan(peak, 0.003)
+            let crossings = values.indices.filter { i in
+                let prev = values[(i+values.count-1) % values.count]
+                return prev < peak/2 && values[i] >= peak/2
+            }
+            XCTAssertEqual(crossings.count, style == .bouncy ? 2 : 1)
+        }
+    }
+
     func testIdleBreathIsPoseDrivenHeldOrAbsentAndNeverAddedToRun() throws {
         var recipe = StudioCharacter(.kai)
         recipe.motion = .run

@@ -717,7 +717,7 @@ extension UpperBodyDynamics {
         let left: Bool
         let donor, helper: UInt16
         let center: V
-        let radius, extent, partition: Double
+        let radius, extent, partition, gain: Double
         let field: AnatomyMask.Field
 
         func fraction(_ p: V) -> (base: Double, masked: Double) {
@@ -744,7 +744,7 @@ extension UpperBodyDynamics {
                     surface = side * flank * smooth(abs(p.x) / radius)
                 }
             }
-            let base = 0.72 * surface * smooth(1 - d)
+            let base = gain * surface * smooth(1 - d)
             return (base, base * field.influence(left: left, x: x, y: y))
         }
     }
@@ -773,7 +773,7 @@ extension UpperBodyDynamics {
         var drive = DynamicMotion.StudioDrive(hips: human.hips, chest: human.chest,
             chestUp: simd_normalize(chest.inverse.transformDirection(frame.transformDirection([0,1,0]))),
             hipsForward: simd_normalize(hips.inverse.transformDirection(frame.transformDirection([0,0,1]))),
-            mode: breathing)
+            mode: breathing, style: recipe.controls.style)
         var scene = source, patches = [Patch]()
         var controls = prior?.controls ?? []
         let regions: [(Region, Profile)] = [(.abdomen, abdomen), (.waist, waist), (.arm, upperArms)]
@@ -805,15 +805,19 @@ extension UpperBodyDynamics {
                     let a = local.transformPoint(world.transformPoint(.zero))
                     let b = local.transformPoint(elbow.transformPoint(.zero))
                     center = a + (b-a) * 0.51
-                    radius = simd_distance(a,b) * 0.32
+                    radius = simd_distance(a,b) * 0.27
                     extent = armRadius * recipe.controls.upperArm * 1.65
                     expansion = .zero
                 }
                 let t = Transform(translation: world.inverse.transformPoint(frame.transformPoint(center)))
                 let helper = JointNode(name: name, parentJointID: parent, restLocalTransform: t,
                                        inverseBindMatrix: (world * t.matrix).inverse, boneLength: h * 0.016)
+                // Leave a larger fixed margin at the elbow and shoulder.
+                // A fitted sleeve needs room when the arm crosses the trunk.
+                let coverage = region == .arm && !tops.isEmpty ? min(1, recipe.fittings.sleeves / 0.60) : 0
                 patches.append(Patch(region: region, left: left, donor: UInt16(index), helper: UInt16(rig.joints.count),
-                                     center: center, radius: radius, extent: extent, partition: h * 0.055 * w, field: field))
+                                     center: center, radius: radius, extent: extent, partition: h * 0.055 * w,
+                                     gain: 0.72 - 0.32 * coverage, field: field))
                 rig.joints.append(helper)
                 var response = left ? profile.left : profile.right ?? profile.left
                 if !tops.isEmpty { response.support = max(response.support, garmentSupport) }
