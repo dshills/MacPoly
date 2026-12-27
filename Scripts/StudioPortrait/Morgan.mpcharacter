@@ -1,0 +1,137 @@
+{
+  "autoBlink" : true,
+  "blink" : 0,
+  "bottom" : [
+    0.046,
+    0.062,
+    0.104
+  ],
+  "breastDynamics" : {
+    "armContact" : true,
+    "enabled" : true,
+    "garmentSupport" : 0,
+    "left" : {
+      "damping" : 0.7,
+      "frequency" : 3,
+      "gravityResponse" : 0.45,
+      "inertia" : 0.7,
+      "support" : 0,
+      "tiltDegrees" : 9,
+      "travel" : [
+        0.018,
+        0.028,
+        0.014
+      ]
+    },
+    "mask" : [
+      {
+        "radius" : 0.9,
+        "side" : "left",
+        "value" : 0,
+        "x" : 0,
+        "y" : 0
+      }
+    ],
+    "shape" : {
+      "fullness" : 0,
+      "placement" : 0,
+      "projection" : 0.6,
+      "spacing" : 0
+    }
+  },
+  "brows" : 0,
+  "curl" : 0.74,
+  "customization" : {
+    "asymmetricSmile" : 0,
+    "boots" : false,
+    "chest" : 0,
+    "ease" : 0.16,
+    "gloves" : false,
+    "hips" : 0,
+    "lookUp" : 0,
+    "outerwear" : "shirt",
+    "shoulders" : 0,
+    "sleeves" : 0.25,
+    "squint" : 0,
+    "tones" : {
+      "darkness" : 0.55,
+      "shineHeight" : 0.25,
+      "shineStrength" : 0.65
+    },
+    "trim" : [
+      0.37,
+      0.17,
+      0.072
+    ],
+    "waist" : 0,
+    "wink" : 0
+  },
+  "cut" : "curly",
+  "detail" : "medium",
+  "drape" : 0.64,
+  "eyes" : [
+    0.18,
+    0.076,
+    0.034
+  ],
+  "face" : {
+    "settings" : {
+      "eyeTilt" : 0.28,
+      "faceWidth" : -0.15,
+      "jaw" : -0.21
+    },
+    "style" : "natural"
+  },
+  "flare" : 0.48,
+  "fringe" : 0.18,
+  "gaze" : 0,
+  "hair" : [
+    0.027,
+    0.014,
+    0.009
+  ],
+  "hand" : {
+    "fingerLength" : 1,
+    "fingerThickness" : 1,
+    "knuckles" : 1,
+    "nails" : 1,
+    "size" : 1
+  },
+  "head" : 0.14,
+  "height" : 1.69,
+  "hem" : 0.52,
+  "jaw" : 0,
+  "legs" : 0.495,
+  "length" : 1,
+  "motion" : "jump",
+  "name" : "Morgan",
+  "outfit" : "shorts",
+  "part" : 0,
+  "roughness" : 0.52,
+  "scatter" : 0.09,
+  "shoes" : [
+    0.105,
+    0.058,
+    0.042
+  ],
+  "skin" : [
+    0.29,
+    0.109,
+    0.065
+  ],
+  "smile" : 0.18,
+  "speed" : 1,
+  "stiffness" : 0.35,
+  "swing" : 0,
+  "teeth" : false,
+  "tone" : 0,
+  "top" : [
+    0.045,
+    0.31,
+    0.36
+  ],
+  "version" : 3,
+  "volume" : 1,
+  "wearsHair" : true,
+  "width" : 0.94
+}

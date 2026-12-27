@@ -14,3 +14,20 @@ active motion. The supplied Jump includes keyed gaze, a left wink and a raised
 arm. Compare the eyes at frame 21 and the fitted shirt across takeoff and
 landing. All frames are native software captures. If ffmpeg is available the
 script also makes a silent H.264 movie with a plain background at the clip rate.
+
+For a matched review, build Debug PolyExchange and PolyMetal in the same
+private products directory. Pass a second argument to the command above.
+
+* --portrait renders the same software movie with iris fibers. The software
+  renderer cannot reproduce all of the skin and coat lighting in Metal.
+* --check compares joint tracks, skinning, face keys and fitted vertices
+  at the start, during takeoff, at frame 21 and at the end. It explicitly
+  writes the temporary preview copy to a scratch package and GLB and checks
+  reimport. Studio's normal insert, save and GLB actions still use the recipe.
+* --metal renders the original and portrait versions of frames 8 and 21
+  under matched lights with Metal ray tracing. Run serially on a free GPU.
+
+Use Morgan.mpcharacter to exercise the asymmetric support mask on Jump.
+Its 40 frames have no keyed wink. Theo.mpcharacter has 42 frames. Both
+fixtures use the original character mesh, rig and clothing. The preview
+samples the existing eye surface, without adding another eyeball or lid.

@@ -1190,6 +1190,58 @@ private func studioLids(_ scene: DocumentSnapshot, clipID: ClipID?) throws -> [S
 }
 
 final class StudioEyeAnimationTests: XCTestCase {
+    func testPortraitIsAReversibleViewOfTheSamePerformance() throws {
+        var model = StudioCharacter.Preview()
+        var recipe = StudioCharacter(.theo)
+        recipe.motion = .wave
+        for animated in [false, true] {
+            // The dynamics path retains a response across requests. Without dynamics
+            // a new prepare can allocate fresh animation IDs for the same motion.
+            if animated { recipe.breastDynamics = .init() }
+            let frame = try model.prepare(recipe, animated: animated)
+            let source = frame.scene
+            let before = source.semanticHash()
+            let portrait = try frame.portraitScene()
+            XCTAssertEqual(portrait.objects, source.objects)
+            XCTAssertEqual(portrait.clips, source.clips)
+            XCTAssertEqual(portrait.skeletons, source.skeletons)
+            let body = try XCTUnwrap(source.objects[frame.bodyID])
+            let meshID = try XCTUnwrap(body.kind.meshData?.meshID)
+            let mesh = try XCTUnwrap(source.meshes[meshID])
+            let enhanced = try XCTUnwrap(portrait.meshes[meshID])
+            defer { withExtendedLifetime((mesh, enhanced)) {} }
+            let eyes = try XCTUnwrap(portrait.materials.values.first { $0.name == body.name + " Eyes" })
+            let skin = try XCTUnwrap(portrait.materials.values.first { $0.name == body.name + " Skin" })
+            XCTAssertNotNil(skin.skinProfile)
+            XCTAssertNil(source.materials[eyes.id]?.baseColorTexture)
+            XCTAssertNotNil(eyes.baseColorTexture.flatMap { portrait.images[$0.imageID] })
+            XCTAssertEqual(eyes.baseColorFactor, source.materials[eyes.id]?.baseColorFactor)
+            let slots = try XCTUnwrap(body.kind.meshData?.materialSlots)
+            let iris = try XCTUnwrap(slots.firstIndex(of: eyes.id))
+            var mapped = 0
+            for face in mesh.faces {
+                for j in face.cornerStart..<(face.cornerStart + face.cornerCount) {
+                    let a = mesh.corners[Int(j)], b = enhanced.corners[Int(j)]
+                    XCTAssertEqual(a.vertexID, b.vertexID)
+                    if face.materialSlot == iris {
+                        XCTAssertTrue((0...1).contains(b.uv.x) && (0...1).contains(b.uv.y))
+                        if a.uv.x != b.uv.x || a.uv.y != b.uv.y { mapped += 1 }
+                    } else {
+                        XCTAssertEqual(a.uv.x, b.uv.x)
+                        XCTAssertEqual(a.uv.y, b.uv.y)
+                    }
+                }
+            }
+            XCTAssertGreaterThan(mapped, 0)
+            XCTAssertEqual(before, frame.scene.semanticHash())
+            XCTAssertEqual(before, try model.prepare(recipe, animated: animated).scene.semanticHash())
+        }
+        let illustrated = try model.prepare(StudioCharacter(.aya), animated: false)
+        let original = illustrated.scene.semanticHash()
+        XCTAssertThrowsError(try illustrated.portraitScene())
+        XCTAssertEqual(original, illustrated.scene.semanticHash())
+    }
+
     func testAutomaticBlinkMatchesReopenedDraftAndDeliveredWave() throws {
         var draft = StudioCharacter(.theo)
         draft.motion = .wave

@@ -36,7 +36,7 @@ let reopened = try StudioCharacter.read(Data(contentsOf: url))
 precondition(reopened == draft)
 var model = StudioCharacter.Preview()
 let source = try model.prepare(reopened, animated: true)
-let scene = source.scene
+let scene = CommandLine.arguments.contains("--portrait") ? try source.portraitScene() : source.scene
 guard let id = source.clipID, let clip = scene.clips[id],
       let rig = scene.skeletons[source.skeletonID], rig.bodyDynamics?.count == 2,
       scene.objects.values.contains(where: { $0.garment?.kind == .shirt }),
