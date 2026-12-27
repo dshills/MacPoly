@@ -309,6 +309,107 @@ final class PhysicsWakingTests: XCTestCase {
         }
     }
 
+    // MARK: What things really stand on
+
+    private typealias Thing = (shape: any PhysicsCollider, state: PhysicsBodyState)
+
+    /// Things of one kilogram each, bonded one to the next, on level ground or on what is given instead.
+    private func standing(_ things: [Thing], on ground: [Thing] = [(PhysicsColliders.ground(height: 0), .at(0, 0))], asleep: Bool = true) throws -> RigidWorld {
+        func body(_ shape: any PhysicsCollider, mass: Double) -> PhysicsBody {
+            var body = PhysicsBody.test(.floor, mass: mass, friction: 0.75, asleep: asleep && mass > 0)
+            body.collider = shape
+            return body
+        }
+        let joints = things.indices.dropFirst().map { i -> RigidJoint in
+            let (a, b) = (things[i - 1].state.pose, things[i].state.pose), middle = (a.position + b.position) / 2
+            return RigidJoint(settings: PhysicsJoint(name: "Bond", kind: .fixed, first: ObjectID()), first: i - 1, second: i, frameA: .init(position: a.local(middle), rotation: a.rotation.inverse),
+                              frameB: .init(position: b.local(middle), rotation: b.rotation.inverse), bond: 0.01)
+        }
+        return try RigidWorld.test(things.map { (body($0.shape, mass: 1), $0.state) } + ground.map { (body($0.shape, mass: 0), $0.state) }, joints: joints)
+    }
+
+    /// A beam across the top of a post, one kilogram each, turned about the vertical.
+    private func tee(_ degrees: Double) -> [Thing] {
+        [(PhysicsConvexCollider.box(half: [0.1, 1, 0.25]), .at(0, 1, turn: turn(degrees))), (PhysicsConvexCollider.box(half: [1, 0.1, 0.25]), .at(0, 2.1, turn: turn(degrees)))]
+    }
+
+    /// The least push that wakes it is the one that tips or rolls it when it is awake: a tenth less does nothing, a tenth more does.
+    private func checkLeast(_ things: [Thing], _ way: SIMD3<Double>, _ expected: Double, _ label: String, file: StaticString = #filePath, line: UInt = #line) throws {
+        let world = try standing(things), awake = try standing(things, asleep: false)
+        XCTAssertEqual(leastPush(world, way), expected, accuracy: 0.002 * expected + 1e-3, label, file: file, line: line)
+        for (share, moves) in [(0.9, false), (1.1, true)] {
+            XCTAssertEqual(wakes(world, way * expected * share), moves, "\(label), \(share)", file: file, line: line)
+            let end = try pushed(awake, way * expected * share, steps: 960)
+            let moved = simd_distance(end.state.pose.position, awake.states[0].pose.position)
+            XCTAssertEqual(moved > 0.05 || end.tilt > 5, moves, "\(label), \(share), awake", file: file, line: line)
+        }
+    }
+
+    func testATopWiderThanItsFootTipsAboutTheFoot() throws {
+        // The middle is 1.55 m up and the foot reaches 0.1 m from it, whatever the beam above does.
+        let limit = (0.1 * 9.81 + RigidWorld.leastPull * simd_length(SIMD2(0.1, 1.55))) / 1.55
+        for degrees in [0.0, 30, 45, 90, 200] {
+            let world = try standing(tee(degrees)), way = turn(degrees).act([1, 0, 0])
+            for side in [way, -way] {
+                XCTAssertEqual(leastPush(world, side), limit, accuracy: 2e-3, "\(degrees)")
+                XCTAssertNil(try pushed(world, side * 0.6).woke, "\(degrees)")
+                XCTAssertLessThan(try pushed(standing(tee(degrees), asleep: false), side * 0.6).tilt, 0.05, "\(degrees)")
+                let waited = try pushed(world, side * 0.8, steps: 576), awake = try pushed(standing(tee(degrees), asleep: false), side * 0.8, steps: 576)
+                XCTAssertEqual(waited.woke, 1, "\(degrees)")
+                XCTAssertGreaterThan(waited.tilt, 45, "\(degrees)")
+                XCTAssertLessThan(simd_distance(waited.state.pose.position, awake.state.pose.position), 1e-9, "\(degrees)")
+            }
+        }
+    }
+
+    func testNarrowTipsFallAndRoundThingsRoll() throws {
+        // A block that is ten times as wide at the top as at the bottom.
+        var corners = [SIMD3<Double>]()
+        for x in [-1.0, 1] { for z in [-0.25, 0.25] { corners += [SIMD3(0.1 * x, 0, z), SIMD3(x, 2, z)] } }
+        let middle = try PhysicsConvexCollider.hull(corners).center, wedge = try PhysicsConvexCollider.hull(corners.map { $0 - middle })
+        let limit = (0.1 * 9.81 + RigidWorld.leastPull * simd_length(SIMD2(0.1, middle.y))) / middle.y
+        try checkLeast([(wedge, .at(0, middle.y))], [1, 0, 0], limit, "wedge")
+        // What touches the ground in a line or a point has nothing to tip over. Only the limit of rest is left.
+        let lying = simd_quatd(angle: .pi / 2, axis: [1, 0, 0]), roller = PhysicsConvexCollider.cylinder(radius: 0.5, half: 1)
+        for degrees in [0.0, 25, 90] {
+            let world = try standing([(roller, .at(0, 0.5, turn: turn(degrees) * lying))]), way = turn(degrees).act([1, 0, 0])
+            XCTAssertFalse(wakes(world, way * 0.055), "\(degrees)")
+            XCTAssertEqual(leastPush(world, way), RigidWorld.leastPull, accuracy: 0.01, "\(degrees)")
+            XCTAssertFalse(wakes(world, turn(degrees).act([0, 0, 6])), "\(degrees)")
+        }
+        for (name, shape, height) in [("ball", PhysicsConvexCollider.sphere(radius: 0.5), 0.5), ("capsule", .capsule(radius: 0.2, halfLine: 0.6), 0.8)] {
+            let world = try standing([(shape, .at(0, height))])
+            XCTAssertFalse(wakes(world, [0.055, 0, 0]), name)
+            XCTAssertEqual(leastPush(world, [1, 0, 0]), RigidWorld.leastPull, accuracy: 0.01, name)
+        }
+        let rolled = try pushed(standing([(roller, .at(0, 0.5, turn: lying))]), [0.3, 0, 0])
+        XCTAssertEqual(rolled.woke, 1)
+        XCTAssertGreaterThan(rolled.state.pose.position.x, 0.2)
+    }
+
+    func testWhatIsCarriedElsewhereStaysWhereItIs() throws {
+        let cube = PhysicsConvexCollider.box(half: [0.5, 0.5, 0.5]), ground = PhysicsColliders.ground(height: 0), ball = PhysicsConvexCollider.sphere(radius: 0.5)
+        func check(_ name: String, _ things: [Thing], on support: [Thing], _ push: SIMD3<Double>) throws {
+            XCTAssertFalse(wakes(try standing(things, on: support), push), name)
+            let end = try pushed(standing(things, on: support, asleep: false), push).state.pose.position
+            XCTAssertLessThan(simd_distance(end, things[0].state.pose.position), 0.01, "\(name), awake")
+        }
+        // The lowest point of a box on a slope is only an edge, but the whole face carries it.
+        for degrees in [0.1, 5, 20] {
+            let slope = simd_quatd(angle: degrees * .pi / 180, axis: [0, 0, 1]), place = slope.act([0, 0.5, 0])
+            for push in [1.0, -1.0] { try check("slope \(degrees)", [(cube, .at(place.x, place.y, turn: slope))], on: [(ground, .at(0, 0, turn: slope))], [push, 0, 0]) }
+        }
+        // Between two blocks nothing is below the middle.
+        let block = PhysicsConvexCollider.box(half: [0.1, 0.25, 0.25])
+        try check("bridge", [(PhysicsConvexCollider.box(half: [1, 0.1, 0.25]), .at(0, 0.6))], on: [(ground, .at(0, 0)), (block, .at(-0.8, 0.25)), (block, .at(0.8, 0.25))], [3, 0, 0])
+        // A wall stops what is pushed against it, but not what is pushed away from it.
+        let wall: Thing = (PhysicsConvexCollider.box(half: [0.5, 2, 1]), .at(1, 2))
+        try check("wall", [(ball, .at(0, 0.5))], on: [(ground, .at(0, 0)), wall], [3, 0, 0])
+        XCTAssertTrue(wakes(try standing([(ball, .at(0, 0.5))], on: [(ground, .at(0, 0)), wall]), [-0.1, 0, 0]))
+        // In mid air it waits as before.
+        XCTAssertFalse(wakes(try standing([(ball, .at(0, 3))]), [3, 0, 0]))
+    }
+
     // MARK: Shattered objects
 
     private struct Wall {
