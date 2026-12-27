@@ -67,6 +67,7 @@ enum StudioOptics {
                     mesh: mesh, figure: figure, skin: skin, eyeSlots: [eye, pupil, white],
                     slot: UInt32(data.materialSlots.count))
             else { return scene }
+            guard let joined = try appendLashes(lashes, on: mesh, data: &data) else { return scene }
             let material = MaterialResource(
                 name: object.name + " Lid lashes", baseColorFactor: brow.baseColorFactor, metallicFactor: 0,
                 roughnessFactor: 0.64)
@@ -74,7 +75,7 @@ enum StudioOptics {
             data.materialSlots.append(material.id)
             object.kind = .mesh(data)
             scene.objects[bodyID] = object
-            scene.grooms[bodyID] = lashes
+            scene.meshes[data.meshID] = joined
         }
         return scene
     }
@@ -164,9 +165,77 @@ enum StudioOptics {
         return try (image("Lid folds", tint, n, true), image("Wet lid margins", wet, n, false))
     }
 
-    private static func lashGroom(
-        mesh: MeshHandle, figure: FigureShape, skin: UInt32, eyeSlots: Set<UInt32>, slot: UInt32
-    ) throws -> GroomResource? {
+    // The guides are temporary sampling data. A body groom would change
+    // when fitted clothing clips the body. Extend only the native skin and
+    // morph streams for the new points, leaving the original cage intact.
+    private static func appendLashes(_ groom: GroomResource, on mesh: MeshHandle, data: inout MeshObjectData) throws
+        -> MeshHandle?
+    {
+        guard var binding = data.skinBinding, data.shapeKeys.allSatisfy({ $0.area == nil }) else { return nil }
+        let strands = try groom.deformed(on: mesh, includeChildren: false)
+        var positions = [Point]()
+        var indices = [UInt32]()
+        var spans = [Range<Int>]()
+        for strand in strands {
+            let start = positions.count
+            for (i, p) in strand.points.enumerated() {
+                let last = strand.points.count - 1
+                let axis = simd_normalize(strand.points[min(i + 1, last)] - strand.points[max(0, i - 1)])
+                let side = simd_normalize(simd_cross(axis, Point(0, 1, 0)))
+                let up = simd_cross(axis, side)
+                let r = strand.radius * (1 - 0.86 * Double(i) / Double(last))
+                let base = UInt32(positions.count)
+                for k in 0..<3 {
+                    let a = Double(k) * 2 * Double.pi / 3
+                    positions.append(p + (side * cos(a) + up * sin(a)) * r)
+                    if i > 0 {
+                        let l = base + UInt32(k)
+                        let q = base + UInt32((k + 1) % 3)
+                        indices += [l - 3, q - 3, q, l - 3, q, l]
+                    }
+                }
+            }
+            spans.append(start..<positions.count)
+        }
+        let count = indices.count / 3
+        let tubes = try MeshHandle.buildFromRaw(
+            positions: positions, faceCornerCounts: Array(repeating: 3, count: count), faceVertexIndices: indices,
+            faceMaterialSlots: Array(repeating: groom.materialSlot, count: count)
+        ).get().mesh
+        let joined = try mesh.join(secondary: tubes).get().mesh
+        guard joined.vertexCount == mesh.vertexCount + positions.count, joined.faceCount == mesh.faceCount + count,
+            joined.vertices.prefix(mesh.vertexCount).elementsEqual(mesh.vertices, by: { $0.id == $1.id })
+        else { return nil }
+        let ids = joined.vertices.dropFirst(mesh.vertexCount).map(\.id)
+        let fold = simd_quatd(angle: 1.13, axis: Point(1, 0, 0))
+        var keys = data.shapeKeys
+        for (guide, range) in zip(groom.guides, spans) {
+            let v = guide.root.vertexIDs
+            let w = guide.root.barycentric
+            // Detailed Studio lids are rigidly weighted to the head.
+            guard let joint = binding.vertexWeights[v.x], joint == binding.vertexWeights[v.y],
+                joint == binding.vertexWeights[v.z]
+            else { return nil }
+            for i in range { binding.vertexWeights[ids[i]] = joint }
+            for k in keys.indices {
+                let d = keys[k].vertexDeltas
+                var delta = Point.zero
+                for j in 0..<3 { delta += (d[v[j]] ?? .zero) * w[j] }
+                if delta == .zero { continue }
+                let blink = keys[k].name.hasPrefix("eyeBlink")
+                for i in range {
+                    let vector = positions[i] - guide.root.restPoint
+                    keys[k].vertexDeltas[ids[i]] = blink ? delta + fold.act(vector) - vector : delta
+                }
+            }
+        }
+        data.skinBinding = binding
+        data.shapeKeys = keys
+        return joined
+    }
+    static func lashGroom(mesh: MeshHandle, figure: FigureShape, skin: UInt32, eyeSlots: Set<UInt32>, slot: UInt32)
+        throws -> GroomResource?
+    {
         let index = try mesh.makeSurfaceIndex().get()
         let material = Dictionary(uniqueKeysWithValues: mesh.faces.map { ($0.id, $0.materialSlot) })
         let unit = figure.height * figure.head
