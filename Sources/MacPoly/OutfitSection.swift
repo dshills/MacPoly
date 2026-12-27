@@ -174,14 +174,14 @@ struct OutfitSection: View {
         }
     }
 
-    func put(on pieces: [Garment], _ wearer: ObjectID, triangles: Int? = nil, then: (@MainActor () -> Void)? = nil) {
+    func put(on pieces: [Garment], _ wearer: ObjectID, triangles: Int? = nil, refit: Bool = false, then: (@MainActor () -> Void)? = nil) {
         // Worked out from the stored scene, so that the steps of a drag do not add up.
         let scene = editor.committedSnapshot, keep = object.garment.map { own in pieces.contains { $0.kind == own.kind } } ?? true ? object.id : wearer
-        editor.dress(wearer, in: pieces, triangles: triangles, from: scene, selecting: keep, inBackground: isSlow(wearer), busy: { isBusy = $0; if !$0 { draft = nil } }, then: then)
+        editor.dress(wearer, in: pieces, triangles: triangles, refit: refit, from: scene, selecting: keep, inBackground: isSlow(wearer), busy: { isBusy = $0; if !$0 { draft = nil } }, then: then)
     }
 
     private func fitAgain(_ wearer: ObjectID) {
-        put(on: editor.snapshot.wardrobe(on: wearer), wearer) {
+        put(on: editor.snapshot.wardrobe(on: wearer), wearer, refit: true) {
             let scene = editor.snapshot, every = isLarge(wearer) ? 6 : 2
             guard let rig = scene.objects[wearer]?.kind.meshData?.skinBinding.flatMap({ scene.skeletons[$0.skeletonID] }) else { return }
             isBusy = true
@@ -205,9 +205,9 @@ struct OutfitSection: View {
 
 extension DocumentEditorState {
     /// Puts clothes on a figure in one undo step. Detailed figures take a moment, and the window stays free meanwhile.
-    func dress(_ wearer: ObjectID, in pieces: [Garment], triangles: Int? = nil, from scene: DocumentSnapshot, selecting: ObjectID, inBackground: Bool, busy: @escaping @MainActor (Bool) -> Void = { _ in }, then: (@MainActor () -> Void)? = nil) {
+    func dress(_ wearer: ObjectID, in pieces: [Garment], triangles: Int? = nil, refit: Bool = false, from scene: DocumentSnapshot, selecting: ObjectID, inBackground: Bool, busy: @escaping @MainActor (Bool) -> Void = { _ in }, then: (@MainActor () -> Void)? = nil) {
         let make: @Sendable () throws -> DocumentCommand = {
-            let start = Date(), dressed = try scene.dressCommand(pieces, on: wearer, triangles: triangles).command
+            let start = Date(), dressed = try scene.dressCommand(pieces, on: wearer, triangles: triangles, refit: refit).command
             let command = try scene.objects[wearer]?.kind.meshData?.skinBinding.map { try HairMotion.adding(to: dressed, of: $0.skeletonID, in: scene) } ?? dressed, seconds = Date().timeIntervalSince(start)
             Task { @MainActor in OutfitPace.seconds[wearer] = seconds }
             return command

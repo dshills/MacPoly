@@ -40,6 +40,26 @@ final class AutomationCharacterTests: XCTestCase {
         }
     }
 
+    func testScriptBootChangesKeepShirtUntilDressWithOnlyTheRig() throws {
+        let rig = UUID().uuidString
+        let dress: [String: Any] = ["op": "character.dress", "skeletonID": rig]
+        let start = try run([["op": "character.add", "id": UUID().uuidString, "skeletonID": rig, "name": "Hero", "moves": ["idle"]],
+                             dress.merging(["pieces": ["shirt", "boots"]]) { a, _ in a }], on: .makeEmpty()).scene
+        let key = try XCTUnwrap(start.objects.values.first { $0.garment?.kind == .shirt }?.kind.meshData?.meshID)
+        let shirt = try XCTUnwrap(start.meshes[key])
+        let wide = try shirt.applyTransform(Transform(scale: [1.03, 1, 1.03]).matrix).get().mesh
+        var scene = try DocumentReducer.apply(command: .replaceMesh(meshID: key, newMesh: wide, label: "Widen"), to: start, selection: .init()).get().snapshot
+        for edit: [String: Any] in [["pieces": ["boots"], "bootShape": "heeled"], ["takeOff": ["boots"]], ["pieces": []], ["replace": false]] {
+            scene = try run([dress.merging(edit) { a, _ in a }], on: scene).scene
+            XCTAssertEqual(try XCTUnwrap(scene.meshes[key]).bounds.max.x, wide.bounds.max.x, accuracy: 1e-8)
+        }
+        for bad: [String: Any] in [["pieces": ["boots"], "bootShape": "high"], ["takeOff": NSNull()], ["bootShapes": "soft"]] {
+            XCTAssertThrowsError(try run([dress.merging(bad) { a, _ in a }], on: scene))
+        }
+        let fitted = try run([dress], on: scene).scene
+        XCTAssertEqual(try XCTUnwrap(fitted.meshes[key]).bounds.max.x, shirt.bounds.max.x, accuracy: 1e-8)
+    }
+
     func testAScriptDressesACharacter() throws {
         let id = UUID().uuidString, rig = UUID().uuidString
         var palette = ProjectPalette()
