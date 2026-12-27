@@ -1566,6 +1566,217 @@ final class USDFilesTests: XCTestCase {
         try assertRefusedPlacement(motionPanel(url, group: pulse), in: split)
     }
 
+    private func numericPanel(_ url: URL, lens: String?, power: Bool = false, x: Int = 3,
+                              group: String = "", focal: Int = 35, support: Bool = true) throws -> ExchangeImportResult {
+        let eye = lens.map { samples in
+            """
+            def Camera "Lens" {
+                float focalLength = \(focal)
+                float horizontalAperture = 36
+                float horizontalApertureOffset = 0
+                float verticalApertureOffset = 0
+                float focusDistance = 4
+                float fStop = 2
+                \(samples)
+            }
+            """
+        } ?? ""
+        let stage = """
+        #usda 1.0
+        (
+            metersPerUnit = 1
+            upAxis = "Y"
+            startTimeCode = 0
+            endTimeCode = 24
+            timeCodesPerSecond = 24
+            framesPerSecond = 24
+        )
+        def Cube "Anchor" {}
+        def Xform "Panel" {
+            double3 xformOp:translate = (\(x),0,0)
+            \(group)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+            \(support ? "def Cube \"Support\" {}" : "")
+            \(eye)
+        }
+        def RectLight "Lamp" {
+            float inputs:intensity = 5
+            float inputs:exposure = 1
+            \(power ? "float inputs:intensity.timeSamples = {-1:5,0:20}\nfloat inputs:exposure.timeSamples = {11:2}" : "")
+        }
+        """
+        try Data(stage.utf8).write(to: url)
+        return try SceneImportSettings().read(url)
+    }
+
+    // The sample before the playback range leaves a single constant override for frames 0...24.
+    private var numericLens: String {
+        """
+        float focalLength.timeSamples = {-1:35,0:70}
+        float horizontalAperture.timeSamples = {10:18,12:18}
+        float horizontalApertureOffset.timeSamples = {11:4.5}
+        float verticalApertureOffset.timeSamples = {11:-2.25}
+        float focusDistance.timeSamples = {11:9}
+        float fStop.timeSamples = {11:4}
+        """
+    }
+
+    private func numericValues(_ scene: DocumentSnapshot) throws -> [[Double]] {
+        let lens = try XCTUnwrap(scene.objects.values.first { $0.kind.cameraData != nil })
+        let camera = try XCTUnwrap(lens.kind.cameraData)
+        guard case .perspective(let rest) = camera.projection else { return [] }
+        let lamp = try XCTUnwrap(scene.objects.values.first { $0.kind.lightData != nil })
+        let power = try XCTUnwrap(lamp.kind.lightData?.intensity)
+        return try (0...48).map { half in
+            let tick = TimeClock.frameToTicks(frame: half, fps: 48)
+            let pose = AnimationEvaluator.evaluate(snapshot: scene, clipID: scene.renderSettings.activeClipID, tick: tick)
+            let worlds = try AnimationEvaluator.evaluatedWorldMatrices(snapshot: scene, pose: pose)
+            let optics = CameraOptics.evaluated(camera.optics, of: lens.id, pose: pose, worldMatrices: worlds)
+            let focus = try XCTUnwrap(optics.focus)
+            let x = try XCTUnwrap(worlds[lens.id])[3].x
+            return [pose.cameraFocalLengths[lens.id] ?? rest, optics.shiftX, optics.shiftY, focus.distance,
+                    focus.fStop, pose.lightIntensities[lamp.id] ?? power, x]
+        }
+    }
+
+    func testUSDReplacementChecksUntimedOpticsAndKeepsLocalCameraControls() throws {
+        let url = try sandbox().appendingPathComponent("Static.usda")
+        let original = try numericPanel(url, lens: "")
+        let scene = try reopen(original.snapshot)
+        let lens = try XCTUnwrap(scene.objects.values.first { $0.kind.cameraData != nil })
+        var camera = try XCTUnwrap(lens.kind.cameraData)
+        camera.showSafeFrame.toggle()
+        let edit = DocumentCommand.updateCamera(objectID: lens.id, camera: camera)
+        let local = try reopen(DocumentReducer.apply(command: edit, to: scene, selection: .init()).get().snapshot)
+        let moved = try numericPanel(url, lens: "", x: 12)
+        let kept = try SceneImportPlan.add([moved], to: local, replacing: [.init()])
+        let stored = try reopen(kept.snapshot)
+        XCTAssertEqual(stored.objects[lens.id]?.kind.cameraData, camera)
+        XCTAssertEqual(stored.worldMatrix(objectID: lens.id)[3].x, 12)
+        let changed = try numericPanel(url, lens: "", focal: 70)
+        try assertRefusedPlacement(changed, in: scene)
+        try assertRefusedPlacement(original, in: reopen(changed.snapshot))
+    }
+
+    func testUSDReplacementChecksCameraTracksAndPropertyOnlyTakesBothWays() throws {
+        let url = try sandbox().appendingPathComponent("Take.usda")
+        let plain = try numericPanel(url, lens: "")
+        let start = try reopen(plain.snapshot)
+        for samples in ["float focalLength.timeSamples = {-1:35,0:70}",
+                        "float fStop.timeSamples = {-1:2,0:4}", numericLens] {
+            let keyed = try numericPanel(url, lens: samples)
+            let stored = try reopen(keyed.snapshot)
+            let clip = try XCTUnwrap(stored.clips.values.first)
+            if samples.hasPrefix("float fStop") {
+                XCTAssertTrue(clip.tracks.isEmpty)
+                XCTAssertEqual(stored.propertyAnimation?.curves.map(\.target.channel), [.cameraFStop])
+            }
+            try assertRefusedPlacement(keyed, in: start)
+            try assertRefusedPlacement(plain, in: stored)
+            let same = try numericPanel(url, lens: samples)
+            let next = try SceneImportPlan.add([same], to: stored, replacing: [.init()])
+            XCTAssertEqual(try reopen(next.snapshot).semanticHash(), stored.semanticHash())
+        }
+        let absent = try reopen(numericPanel(url, lens: nil).snapshot)
+        let added = try numericPanel(url, lens: numericLens)
+        XCTAssertThrowsError(try added.replacement(in: absent))
+        XCTAssertThrowsError(try SceneImportPlan.add([added], to: absent, replacing: [.init()]))
+        let skipped = try SceneImportPlan.add([added], to: absent, replacing: [.init(addsNew: false)])
+        XCTAssertEqual(try reopen(skipped.snapshot).semanticHash(), absent.semanticHash())
+    }
+
+    func testUSDReplacementChecksEveryOpticalChannelAlongsideLampKeys() throws {
+        let url = try sandbox().appendingPathComponent("Optics.usda")
+        let start = try reopen(numericPanel(url, lens: numericLens, power: true).snapshot)
+        let moved = try numericPanel(url, lens: numericLens, power: true, x: 12)
+        let plan = try SceneImportPlan.add([moved], to: start, replacing: [.init()])
+        let stored = try reopen(plan.snapshot)
+        XCTAssertEqual(stored.clips, start.clips)
+        XCTAssertEqual(stored.propertyAnimation, start.propertyAnimation)
+        let values = try numericValues(stored)
+        XCTAssertEqual(values.count, 49)
+        XCTAssertTrue(values.allSatisfy { $0 == [140, 0.25, -0.125, 9, 4, 80, 12] })
+        for (sample, value) in [("0:70", "0:50"), ("11:4.5", "11:3"), ("11:-2.25", "11:1"), ("11:9", "11:7"), ("11:4}", "11:8}")] {
+            let changed = numericLens.replacingOccurrences(of: sample, with: value)
+            let file = try numericPanel(url, lens: changed, power: true, x: 12)
+            XCTAssertThrowsError(try file.replacement(in: stored)) { error in
+                XCTAssertTrue(error.localizedDescription.contains("camera"), "\(error)")
+                XCTAssertTrue(error.localizedDescription.contains("new copy"), "\(error)")
+            }
+            try assertRefusedPlacement(file, in: stored)
+        }
+        let plain = try numericPanel(url, lens: "", power: true)
+        try assertRefusedPlacement(plain, in: stored)
+        try assertRefusedPlacement(moved, in: reopen(plain.snapshot))
+    }
+
+    func testUSDReplacementChecksCameraAndParentMotionBetweenFrames() throws {
+        let url = try sandbox().appendingPathComponent("Motion.usda")
+        let keys = "double3 xformOp:translate.timeSamples = {0:(0,0,0),11:(0,0,0),11.5:(9,0,0),12:(0,0,0),24:(0,0,0)}"
+        let own = keys + "\nuniform token[] xformOpOrder = [\"xformOp:translate\"]"
+        let start = try numericPanel(url, lens: own)
+        let saved = try reopen(start.snapshot)
+        let moved = try numericPanel(url, lens: own, x: 12)
+        let plan = try SceneImportPlan.add([moved], to: saved, replacing: [.init()])
+        let values = try numericValues(reopen(plan.snapshot))
+        XCTAssertEqual(values, try numericValues(moved.snapshot))
+        XCTAssertEqual(values[23].last, 21)
+        let group = try numericPanel(url, lens: "", group: keys)
+        let plain = try numericPanel(url, lens: "")
+        for file in [group, start] {
+            try assertRefusedPlacement(plain, in: reopen(file.snapshot))
+            try assertRefusedPlacement(file, in: reopen(plain.snapshot))
+        }
+        try assertRefusedPlacement(group, in: saved)
+        try assertRefusedPlacement(start, in: reopen(group.snapshot))
+    }
+
+    func testUSDReplacementKeepsUnrelatedClipsButCannotBorrowLensCurves() throws {
+        let url = try sandbox().appendingPathComponent("Clips.usda")
+        let file = try numericPanel(url, lens: numericLens, power: true)
+        let start = file.snapshot
+        let clip = try XCTUnwrap(start.clips.values.first)
+        let anchor = try XCTUnwrap(start.objects.values.first { $0.name == "Anchor" })
+        let keys = [Keyframe(tick: 0, value: .vec3(.zero)), Keyframe(tick: clip.endTick, value: .vec3([8, 0, 0]))]
+        let spare = AnimationClip(name: clip.name, endFrame: 24, tracks: [.init(target: .objectTranslation(anchor.id), keyframes: keys)])
+        let copy = try DocumentReducer.apply(command: .createClip(clip: spare), to: start, selection: .init()).get().snapshot
+        let scene = try reopen(copy)
+        let same = try numericPanel(url, lens: numericLens, power: true)
+        let kept = try SceneImportPlan.add([same], to: scene, replacing: [.init()])
+        XCTAssertEqual(try reopen(kept.snapshot).semanticHash(), scene.semanticHash())
+
+        var motion = try XCTUnwrap(scene.propertyAnimation)
+        let curve = try XCTUnwrap(motion.curves.first)
+        func changed(_ edit: PropertyAnimation) throws -> DocumentSnapshot {
+            let command = DocumentCommand.setPropertyAnimation(edit)
+            return try reopen(DocumentReducer.apply(command: command, to: scene, selection: .init()).get().snapshot)
+        }
+        motion.curves[0] = PropertyCurve(clipID: spare.id, target: curve.target, keys: curve.keys)
+        try assertRefusedPlacement(same, in: changed(motion))
+        motion.curves[0] = curve
+        motion.curves[0].channel = ActionChannel(trackID: curve.id, modifiers: [.affine(scale: 2, offset: 0)])
+        try assertRefusedPlacement(same, in: changed(motion))
+    }
+
+    func testUSDReplacementRefusesAChangeOfCameraSpaceEvenWhenAdditionsAreOff() throws {
+        let url = try sandbox().appendingPathComponent("Tripod.usda")
+        let motion = """
+        double3 xformOp:translate.timeSamples = {0:(0,0,0),12:(9,0,0),24:(0,0,0)}
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+        """
+        let still = try numericPanel(url, lens: "", support: false)
+        let moving = try numericPanel(url, lens: motion, support: false)
+        for (file, other) in [(still, moving), (moving, still)] {
+            let saved = try reopen(file.snapshot)
+            let camera = try XCTUnwrap(saved.objects.values.first { $0.kind.cameraData != nil })
+            let values = try numericValues(saved)
+            XCTAssertEqual(values[24].last, camera.parentID == nil ? 3 : 12)
+            let kept = try SceneImportPlan.add([file], to: saved, replacing: [.init()])
+            XCTAssertEqual(try reopen(kept.snapshot).semanticHash(), saved.semanticHash())
+            try assertRefusedPlacement(other, in: saved)
+        }
+    }
+
     func testUSDReplacementChecksAGroupAfterItsLastLightWasDeleted() throws {
         let url = try sandbox().appendingPathComponent("Motion.usda")
         let first = try motionPanel(url, group: pulse, fill: [])
