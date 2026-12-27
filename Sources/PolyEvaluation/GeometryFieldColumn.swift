@@ -63,6 +63,36 @@ enum FieldColumn: Sendable, Equatable, Codable {
         }
     }
 
+    /// Hash the storage type and extent as well as the payload. Uniform columns
+    /// stay scalar, and dense columns never become a second full-size buffer.
+    func updateSimulationHash(_ hash: inout SHA256) throws {
+        hash.update(data: Data("\(type?.rawValue ?? "unknown"):\(count ?? -1):".utf8))
+        switch self {
+        case .uniform(let value):
+            hash.update(data: try SimulationIdentity.encode(value))
+        case .floats(let values): try Self.hashRows(values, into: &hash)
+        case .ints(let values): try Self.hashRows(values, into: &hash)
+        case .bools(let values): try Self.hashRows(values, into: &hash)
+        case .colors(let values): try Self.hashRows(values, into: &hash)
+        case .vectors(let values):
+            // The fourth lane of SIMD3 is unspecified.
+            for start in stride(from: 0, to: values.count, by: 2048) {
+                let end = min(start + 2048, values.count)
+                try Self.hashRows(values[start..<end].map { SIMD4($0, 0) }, into: &hash)
+            }
+        }
+    }
+
+    static func hashRows<T>(_ values: [T], into hash: inout SHA256) throws {
+        try values.withUnsafeBytes { bytes in
+            for start in stride(from: 0, to: bytes.count, by: 65536) {
+                try Task.checkCancellation()
+                let end = min(start + 65536, bytes.count)
+                hash.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes[start..<end]))
+            }
+        }
+    }
+
     func valid(count expected: Int, type expectedType: GeometryFieldType?) -> Bool {
         guard type == expectedType, count == nil || count == expected else { return false }
         return (0..<(count ?? 1)).allSatisfy { self[$0].isFiniteValue }

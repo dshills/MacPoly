@@ -22,8 +22,8 @@ public enum GeometryFieldInterpreter {
     }
 
     static func evaluate(_ program: GeometryFieldProgram, context: GeometryFieldContext,
-                                 domain: GeometryFieldDomain, frame: Int,
-                                 resume: GeometryFieldCheckpoint? = nil) throws -> GeometryFieldResult {
+                         domain: GeometryFieldDomain, frame: Int, resume: GeometryFieldCheckpoint? = nil,
+                         storedDigest: Data? = nil) throws -> GeometryFieldResult {
         try program.validate()
         let ids = try context.ids(domain)
         let start = resume?.frame ?? 0
@@ -58,6 +58,11 @@ public enum GeometryFieldInterpreter {
             if !batch.isEmpty { batch.withUnsafeBytes { hash.update(bufferPointer: $0) } }
         }
         if program.usesSimulation {
+            // A bake holds its input columns fixed and computes this once for the whole timeline.
+            let stored = try storedDigest ?? storedInputDigest(program, domain: domain, curveSpots: context.curveSpots) {
+                try context.lookups?.stored?() ?? .init()
+            }
+            if !stored.isEmpty { hash.update(data: stored) }
             // A resumed state must come from the same surroundings too.
             if let digest = context.lookups?.digest, !digest.isEmpty { hash.update(data: Data(digest.utf8)) }
             if let places = context.parameters { places.withUnsafeBytes { hash.update(bufferPointer: $0) } }
@@ -90,6 +95,46 @@ public enum GeometryFieldInterpreter {
         let checkpoint = GeometryFieldCheckpoint(frame: frame, signature: signature, states: run.states)
         return GeometryFieldResult(ids: ids, domain: domain, checkpoint: checkpoint,
                                    evaluatedNodes: run.evaluated, reusedExpressions: run.reused, columns: columns)
+    }
+
+    /// Even a zero-step bake depends on reads inside the zone body. Identify
+    /// source layers before adaptation, without evaluating unused field branches.
+    static func storedInputDigest(_ program: GeometryFieldProgram, domain: GeometryFieldDomain,
+                                  curveSpots: [CurveSpot]? = nil, read: () throws -> StoredValueFlow.Held) throws -> Data {
+        var names = Set<String>()
+        func collect(_ nodes: [GeometryFieldNode]) {
+            for node in nodes where node.op == .storedValue {
+                if let name = node.value?.stringValue { names.insert(name) }
+            }
+        }
+        collect(program.nodes)
+        for group in program.groups { collect(group.nodes) }
+        guard !names.isEmpty else { return Data() }
+        let held = try read()
+        let mesh = domain != .point && domain != .instance
+        var hash = SHA256()
+        for name in names.sorted() {
+            hash.update(data: Data("\(name.utf8.count):\(name)".utf8))
+            if mesh, let layer = held.mesh?.layers[name] {
+                hash.update(data: Data("mesh:\(layer.domain.rawValue):".utf8))
+                try layer.column.updateSimulationHash(&hash)
+            } else if let spots = curveSpots, let layer = held.curve.layers[name] {
+                hash.update(data: Data("curve:\(spots.count):".utf8))
+                for start in stride(from: 0, to: spots.count, by: 2048) {
+                    let end = min(start + 2048, spots.count)
+                    try layer.column(at: Array(spots[start..<end])).updateSimulationHash(&hash)
+                }
+            } else if !mesh, curveSpots == nil, let layer = held.rows.layers[name] {
+                // Layers on copies can have a different row order from the reader.
+                hash.update(data: Data("rows:\(layer.rows.ids.count):".utf8))
+                try FieldColumn.hashRows(layer.rows.ids, into: &hash)
+                try layer.column.updateSimulationHash(&hash)
+            } else {
+                // Painted color fallback is already covered by the mesh hash.
+                hash.update(data: Data("absent:".utf8))
+            }
+        }
+        return Data(hash.finalize())
     }
 }
 

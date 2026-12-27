@@ -26,7 +26,6 @@ public struct GeometrySpreadsheet: Sendable {
             throw PolyCoreError.invalidOperation("Enter a nonnegative frame and offset and a page size of 1–256.")
         }
         let graph = try graph.resolvedForEvaluation()
-        let lookups = GeometrySurfaceLookups(scene, maxTriangles: ModifierStackEvaluator.defaultMaxTriangles)
         guard let node = graph.nodes.first(where: { $0.id == nodeID }) else {
             throw PolyCoreError.invalidOperation("No matching geometry node.")
         }
@@ -68,33 +67,31 @@ public struct GeometrySpreadsheet: Sendable {
             }
             if domain == .point {
                 let points = evaluated.distributedPoints
-                if let pointFields {
-                    let fields: GeometryFieldResult
-                    if let simulationCache {
-                        let solver = try GeometryZoneSolver(program: pointFields, points: points, scene: scene)
-                        fields = try solver.result(at: simulationCache.bake(solver, through: frame).state)
-                    } else {
-                        let context = try GeometryFieldContext(points: points)
-                        context.lookups = lookups
-                        fields = try GeometryFieldInterpreter.evaluate(pointFields, context: context, domain: .instance,
-                                                                       frame: frame, resume: resume)
-                    }
-                    let columns = ["position", "normal"] + fields.columnNames.map { "field." + $0 }
-                    return try page(ids: fields.ids, columns: columns, offset: offset, limit: limit,
-                                    stableID: stableID, checkpoint: fields.checkpoint) { index in
-                        var values: [String: NodeValue] = ["position": .vec3(points[index].position),
-                                                          "normal": .vec3(points[index].normal)]
-                        for name in fields.columnNames { values["field." + name] = fields.value(name, at: index) }
-                        return values
+                let held = evaluated.held ?? .init()
+                let fields = try pointFields.map { program in
+                    try GeometryZoneSolver.inspect(program, domain: .instance, frame: frame, resume: resume,
+                                                   cache: simulationCache, scene: scene, stored: held) {
+                        try GeometryFieldContext(points: points)
                     }
                 }
-                let stored = evaluated.held?.rows.layers ?? [:], names = stored.keys.sorted()
-                return try page(ids: points.map(\.stableID), columns: ["position", "normal", "scale", "rotationY"] + names.map { "stored." + $0 },
-                                offset: offset, limit: limit, stableID: stableID) { index in
+                let stored = held.rows.layers, names = stored.keys.sorted()
+                let fieldNames = fields?.columnNames.map { "field." + $0 } ?? ["scale", "rotationY"]
+                let columns = ["position", "normal"] + fieldNames + names.map { "stored." + $0 }
+                return try page(ids: fields?.ids ?? points.map(\.stableID), columns: columns,
+                                offset: offset, limit: limit, stableID: stableID, checkpoint: fields?.checkpoint) { index in
                     let point = points[index]
-                    var values: [String: NodeValue] = ["position": .vec3(point.position), "normal": .vec3(point.normal),
-                                                      "scale": .float(point.scale), "rotationY": .float(point.rotationY)]
-                    for name in names { values["stored." + name] = stored[name]?.value(point.stableID) }
+                    var values: [String: NodeValue] = ["position": .vec3(point.position), "normal": .vec3(point.normal)]
+                    if let fields {
+                        for name in fields.columnNames { values["field." + name] = fields.value(name, at: index) }
+                    } else {
+                        values["scale"] = .float(point.scale)
+                        values["rotationY"] = .float(point.rotationY)
+                    }
+                    for (name, layer) in stored {
+                        // Avoid indexing the entire distribution for an already aligned page.
+                        let aligned = layer.rows.ids.indices.contains(index) && layer.rows.ids[index] == point.stableID
+                        values["stored." + name] = aligned ? layer.column[index] : layer.value(point.stableID)
+                    }
                     return values
                 }
             }
@@ -139,16 +136,9 @@ public struct GeometrySpreadsheet: Sendable {
             let incoming = try geometryInput(of: node, graph: graph, base: input, frame: frame, scene: scene)
             let surface = incoming?.mesh ?? input
             let held = incoming?.held ?? .init()
-            let fields: GeometryFieldResult
-            if let simulationCache {
-                let solver = try GeometryZoneSolver(program: program, mesh: surface, domain: domain, scene: scene)
-                fields = try solver.result(at: simulationCache.bake(solver, through: frame).state)
-            } else {
-                let context = GeometryFieldContext(mesh: surface)
-                let reading = lookups
-                reading.stored = { held }
-                context.lookups = reading
-                fields = try GeometryFieldInterpreter.evaluate(program, context: context, domain: domain, frame: frame, resume: resume)
+            let fields = try GeometryZoneSolver.inspect(program, domain: domain, frame: frame, resume: resume,
+                                                        cache: simulationCache, scene: scene, stored: held) {
+                GeometryFieldContext(mesh: surface)
             }
             let context = GeometryFieldContext(mesh: surface)
             let stored = try (held.mesh?.layers ?? [:]).mapValues { try context.adapt($0.column, from: $0.domain, to: domain) }
